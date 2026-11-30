@@ -75,8 +75,22 @@ pub struct Column {
 pub struct Terrain {
     pub plan: std::sync::Arc<WorldPlan>,
 }
-/// Sand on the sea floor goes this deep, in blocks of water. Deeper floor is bare stone.
-const SAND_MAX_DEPTH: i32 = 10;
+/// Underwater ground by place and depth: Perlin patches of sand, gravel and clay. Shallows are mostly
+/// sand in fine patches; deeper water has broader patches with more gravel, and clay pools in the deep.
+/// Depends only on the seed and the column, so it is the same whatever order chunks load in.
+fn seabed_material(seed: u64, x: f32, z: f32, depth: i32) -> Block {
+    let deep = smoothstep(2.0, 9.0, depth as f32);
+    let freq = 0.09 - 0.05 * deep;
+    let patch = perlin(seed ^ 50, x * freq, z * freq);
+    let clay = perlin(seed ^ 51, x * 0.05, z * 0.05);
+    if deep > 0.3 && clay > 0.72 {
+        Block::Clay
+    } else if patch > 0.66 - 0.14 * deep {
+        Block::Gravel
+    } else {
+        Block::Sand
+    }
+}
 
 /// Gentle beach slope. Heights at or below the sea are unchanged, so the coastline stays where it is.
 /// Land above the sea is pulled down to half its height over the first 6 blocks, which spreads the
@@ -220,9 +234,9 @@ impl Terrain {
         } else {
             Biome::Meadow
         };
-        // Sand lies only where real shores put it: near the water, on gentle ground.
+        // Shore sand lies only where real shores put it: near the water, on gentle ground.
         let sand_here = if above < 0 {
-            -above <= SAND_MAX_DEPTH
+            false
         } else if above <= 6 && slope < 3 {
             let reach = self.sand_reach(xf, zf, slope);
             reach > 0.0 && self.water_within(x, z, reach)
@@ -241,8 +255,8 @@ impl Terrain {
         } else if sand_here {
             Block::Sand
         } else if above < 0 {
-            // Deep seabed past the sand line: bare stone.
-            Block::Stone
+            // Underwater ground: patches of sand, gravel and clay.
+            seabed_material(seed, xf, zf, -above)
         } else {
             match biome {
                 Biome::Snow => Block::Snow,

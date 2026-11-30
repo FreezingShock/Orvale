@@ -138,6 +138,15 @@ fn water_quads(p: &[u8], depth: &[u8]) -> Vec<u64> {
                     continue;
                 }
                 let dq = depth.get(x + z * CS).copied().unwrap_or(0) as u64;
+                // Shore: land touches this water cell from a side, at this level or the one below.
+                // Only shore water gets foam, so open water stays calm. Bit 48 carries the flag.
+                let (xp, yp, zp) = (x + 1, y + 1, z + 1);
+                let land = |b: u8| b != 0 && b != WATER;
+                let shore = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| {
+                    let (nx, nz) = ((xp as i32 + dx) as usize, (zp as i32 + dz) as usize);
+                    land(p[pidx(nx, yp, nz)]) || land(p[pidx(nx, yp - 1, nz)])
+                });
+                let shore_bit = if shore { 1u64 << 48 } else { 0 };
                 for face in 0..6 {
                     let d = face / 2;
                     let mut n = [x + 1, y + 1, z + 1];
@@ -149,7 +158,7 @@ fn water_quads(p: &[u8], depth: &[u8]) -> Vec<u64> {
                     if p[pidx(n[0], n[1], n[2])] != 0 {
                         continue;
                     }
-                    out.push(pack(x, y, z, 1, 1, face, WATER) | dq << 40);
+                    out.push(pack(x, y, z, 1, 1, face, WATER) | dq << 40 | shore_bit);
                 }
             }
         }
@@ -172,6 +181,41 @@ mod tests {
         }
         p
     }
+    #[test]
+    fn only_water_beside_land_is_flagged_as_shore() {
+        // Water over the whole chunk, with one stone block standing in it at (10, 1, 10).
+        let mut p = vec![0u8; P * P * P];
+        for z in 1..=CS {
+            for x in 1..=CS {
+                p[pidx(x, 2, z)] = WATER;
+            }
+        }
+        p[pidx(11, 2, 11)] = Block::Stone as u8;
+        let depth = vec![1u8; CS * CS];
+        let qs = water_quads(&p, &depth);
+        let at = |x: u64, y: u64, z: u64| (x & 63) | (y & 63) << 6 | (z & 63) << 12;
+        let flag = |q: u64| (q >> 48) & 1 == 1;
+        // Position bits only (x, y, z are the low 18 bits); the face is ignored.
+        let cell_of = |x: u64, y: u64, z: u64| {
+            qs.iter()
+                .copied()
+                .filter(move |&q| (q & 0x3FFFF) == at(x, y, z))
+                .collect::<Vec<u64>>()
+        };
+        let beside = cell_of(9, 1, 10);
+        assert!(!beside.is_empty());
+        assert!(
+            beside.iter().all(|&q| flag(q)),
+            "water beside stone must be shore"
+        );
+        let open = cell_of(3, 1, 3);
+        assert!(!open.is_empty());
+        assert!(
+            open.iter().all(|&q| !flag(q)),
+            "open water must not be shore"
+        );
+    }
+
     fn area(q: u64) -> u64 {
         (((q >> 18) & 31) + 1) * (((q >> 23) & 31) + 1)
     }

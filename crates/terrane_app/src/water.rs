@@ -51,7 +51,9 @@ pub fn water_vertices(pos: ChunkPos, quads: &[u64]) -> Vec<Vertex> {
         if face % 2 == 0 {
             base[d] += 1.0;
         }
-        let color = [depth, 0, 0, face as u8];
+        // Green channel: 255 on shore water (land beside it), which is the only water with foam.
+        let shore = if (q >> 48) & 1 == 1 { 255 } else { 0 };
+        let color = [depth, shore, 0, face as u8];
         let corner = |a: f32, b: f32| {
             let mut p = base;
             p[u] += w * a;

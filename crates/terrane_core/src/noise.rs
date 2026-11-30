@@ -44,3 +44,25 @@ pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
+
+/// Gradient (Perlin-style) noise, 0.0 ..= 1.0. Each lattice point has a seeded unit direction, so
+/// patches come out round and irregular with no visible grid. Use it where patches should read as
+/// natural shapes; `fbm` is the cheaper choice for terrain height.
+pub fn perlin(seed: u64, x: f32, z: f32) -> f32 {
+    let (xi, zi) = (x.floor() as i32, z.floor() as i32);
+    let (fx, fz) = (x - xi as f32, z - zi as f32);
+    let grad = |ix: i32, iz: i32, dx: f32, dz: f32| {
+        let a = rand(seed ^ 0x9E37, ix, iz) * std::f32::consts::TAU;
+        a.cos() * dx + a.sin() * dz
+    };
+    let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    let (u, v) = (fade(fx), fade(fz));
+    let n00 = grad(xi, zi, fx, fz);
+    let n10 = grad(xi + 1, zi, fx - 1.0, fz);
+    let n01 = grad(xi, zi + 1, fx, fz - 1.0);
+    let n11 = grad(xi + 1, zi + 1, fx - 1.0, fz - 1.0);
+    let n0 = n00 + (n10 - n00) * u;
+    let n1 = n01 + (n11 - n01) * u;
+    // The raw value sits roughly within -0.7 ..= 0.7; map it onto 0 ..= 1.
+    ((n0 + (n1 - n0) * v) * 0.7 + 0.5).clamp(0.0, 1.0)
+}
