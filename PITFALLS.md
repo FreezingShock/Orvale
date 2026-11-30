@@ -26,8 +26,11 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Generation must not depend on load order.** Never read a neighbouring chunk while generating; derive
   everything from the seed and world position. Landmark shapes are functions for the same reason.
 - **Water is stored as an ordinary block.** The renderer must draw it in its own translucent pass.
-- **rustfmt and clippy are not clean yet** (about 70 files off format, about 35 clippy warnings, none
-  found to be real bugs). Do not mix a whole-repo reformat into a feature PR; do it as its own PR.
+- **rustfmt is clean on main; keep it that way.** Run `cargo fmt --all` before every PR. Do not mix a
+  whole-repo reformat into a feature PR; do it as its own PR.
+- **Clippy has 23 warnings left, all in `gen.rs` (20, manual range checks), `plan.rs` (1) and `lod.rs` (1).**
+  They sit in worldgen and LOD files owned by other threads. None found to be real bugs. Clear them in
+  those threads, not in a drive-by PR.
 
 ## Repo and parallel threads
 
