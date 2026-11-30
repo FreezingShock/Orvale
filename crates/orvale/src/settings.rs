@@ -19,6 +19,8 @@ pub struct Settings {
     pub detail_levels: u8,
     /// Scale on mouse look speed, 0.25 to 3.0.
     pub mouse_sensitivity: f32,
+    /// Check origin/main when the launcher starts.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -30,6 +32,7 @@ impl Default for Settings {
             view_distance: 6,
             detail_levels: 5,
             mouse_sensitivity: 1.0,
+            check_updates: true,
         }
     }
 }
@@ -53,6 +56,7 @@ impl Settings {
                 "fov_deg" => s.fov_deg = value.parse().unwrap_or(s.fov_deg),
                 "view_distance" => s.view_distance = value.parse().unwrap_or(s.view_distance),
                 "detail_levels" => s.detail_levels = value.parse().unwrap_or(s.detail_levels),
+                "check_updates" => s.check_updates = parse_bool(value).unwrap_or(s.check_updates),
                 "mouse_sensitivity" => {
                     s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
                 }
@@ -71,13 +75,15 @@ impl Settings {
              fov_deg = {}\n\
              view_distance = {}\n\
              detail_levels = {}\n\
-             mouse_sensitivity = {}\n",
+             mouse_sensitivity = {}\n\
+             check_updates = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
             self.view_distance,
             self.detail_levels,
             self.mouse_sensitivity,
+            self.check_updates,
         )
     }
 
@@ -129,25 +135,31 @@ fn finite_or(value: f32, fallback: f32) -> f32 {
     }
 }
 
-/// Where the settings file lives: the user's own config folder for Orvale.
-/// Windows: `%APPDATA%\Orvale\settings.txt`. macOS: `~/Library/Application Support/Orvale/settings.txt`.
-/// Elsewhere: `$XDG_CONFIG_HOME/orvale/settings.txt`, or `~/.config/orvale/settings.txt`.
-pub fn path() -> Option<PathBuf> {
+/// The user's config folder for Orvale, created by nobody here; callers create it when they write.
+/// Windows: `%APPDATA%\Orvale`. macOS: `~/Library/Application Support/Orvale`.
+/// Elsewhere: `$XDG_CONFIG_HOME/orvale`, or `~/.config/orvale`.
+pub fn config_dir() -> Option<PathBuf> {
     let var = |key: &str| {
         std::env::var_os(key)
             .map(PathBuf::from)
             .filter(|p| !p.as_os_str().is_empty())
     };
-    let dir = if cfg!(windows) {
-        var("APPDATA")?.join("Orvale")
+    if cfg!(windows) {
+        Some(var("APPDATA")?.join("Orvale"))
     } else if cfg!(target_os = "macos") {
-        var("HOME")?.join("Library/Application Support/Orvale")
+        Some(var("HOME")?.join("Library/Application Support/Orvale"))
     } else {
-        var("XDG_CONFIG_HOME")
-            .or_else(|| var("HOME").map(|h| h.join(".config")))?
-            .join("orvale")
-    };
-    Some(dir.join("settings.txt"))
+        Some(
+            var("XDG_CONFIG_HOME")
+                .or_else(|| var("HOME").map(|h| h.join(".config")))?
+                .join("orvale"),
+        )
+    }
+}
+
+/// Where the settings file lives: `settings.txt` in the config folder.
+pub fn path() -> Option<PathBuf> {
+    config_dir().map(|dir| dir.join("settings.txt"))
 }
 
 #[cfg(test)]
@@ -168,6 +180,7 @@ mod tests {
             view_distance: 10,
             detail_levels: 4,
             mouse_sensitivity: 1.5,
+            check_updates: false,
         };
         assert_eq!(Settings::from_text(&s.to_text()), s);
     }
