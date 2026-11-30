@@ -97,6 +97,100 @@ pub const CAIRN: [(u8, u8, u8, u8, Rgb); 5] = [
     (5, 0, 3, 3, EMBER),
 ];
 
+/// The detailed cairn for the title screen and large sizes (48 px and up). Drawn on a 16 by 16 grid, the same
+/// (x, y, width, height, colour) form as `CAIRN`. Each stone is a body with a lit top edge and a dark underside,
+/// and the top edges are shorter than the stones, so the corners look chipped by hand. The sun is carved: a warm
+/// square with a glowing centre. A ground line sits under it. Use `CAIRN` below 48 px, where this detail blurs.
+pub const CAIRN_DETAILED_GRID: u8 = 16;
+pub const CAIRN_DETAILED: &[(u8, u8, u8, u8, Rgb)] = &[
+    // Bottom stone: body, lit edge, dark underside.
+    (1, 12, 14, 3, STONE),
+    (2, 12, 12, 1, STONE_LIGHT),
+    (1, 14, 14, 1, SLATE),
+    // Second stone.
+    (3, 9, 10, 3, STONE_LIGHT),
+    (4, 9, 8, 1, CREAM),
+    (3, 11, 10, 1, SLATE),
+    // Third stone.
+    (4, 6, 8, 3, STONE),
+    (5, 6, 6, 1, STONE_LIGHT),
+    (4, 8, 8, 1, SLATE),
+    // Top stone.
+    (6, 3, 5, 3, STONE_LIGHT),
+    (7, 3, 3, 1, CREAM),
+    (6, 5, 5, 1, SLATE),
+    // Carved sun, to the right of the stack.
+    (11, 0, 4, 4, EMBER),
+    (12, 1, 2, 2, GLOW),
+    // Ground.
+    (0, 15, 16, 1, RULE),
+];
+
+/// Ornaments and panel frames. Panels are a flat `PANEL` fill inside a double frame: an outer 1 px `STROKE` line
+/// and an inner 1 px `RULE` line set `PANEL_FRAME_INSET` in. Corners are cut at 45 degrees by `PANEL_CHAMFER`.
+pub const PANEL_FRAME_INSET: f32 = 4.0;
+/// Corner cut of panels, in pixels. Matches `BUTTON_CHAMFER` so buttons and panels read as one set.
+pub const PANEL_CHAMFER: f32 = 6.0;
+/// Height of a panel's header band, where the Marcellus heading sits over a short `EMBER` underline.
+pub const PANEL_HEADER_H: f32 = 32.0;
+/// Length of the `EMBER` underline under a panel heading, in pixels.
+pub const ORNAMENT_RULE_W: f32 = 40.0;
+
+// ---- Buttons and sliders: rustic shape and sizes in pixels ----
+
+/// Corner cut of buttons. A chamfer, not a round corner: the cut is 45 degrees.
+pub const BUTTON_CHAMFER: f32 = 4.0;
+/// How far a pressed button sinks, in pixels.
+pub const BUTTON_PRESS_DROP: f32 = 2.0;
+/// The darker step under Play, in pixels, drawn in `EMBER_PRESSED`.
+pub const BUTTON_STEP: f32 = 3.0;
+/// Slider track height. Thicker than the old 6 px so it can be seen and pressed.
+pub const SLIDER_TRACK_H: f32 = 8.0;
+/// Slider knob size, resting.
+pub const SLIDER_KNOB: f32 = 26.0;
+/// Slider knob size while it is hovered or dragged.
+pub const SLIDER_KNOB_ACTIVE: f32 = 30.0;
+/// A pointer within this many pixels of the track grabs the slider, even off the knob. Makes it easier to catch.
+pub const SLIDER_GRAB_PAD: f32 = 22.0;
+/// Tick marks on the track, one per this fraction of the range (0.1 = every tenth).
+pub const SLIDER_TICK_STEP: f32 = 0.1;
+/// Height of a tick mark, in pixels, drawn in `RULE`.
+pub const SLIDER_TICK_H: f32 = 6.0;
+
+// ---- Blank space: spacing between things, in pixels ----
+// Spaces separate groups of controls. The empty field is `NIGHT`, a panel is `PANEL` with its frame, and a
+// section break is a `RULE` line with `SPACE_SECTION` on each side. Use the same step everywhere.
+
+pub const SPACE_XS: f32 = 4.0;
+pub const SPACE_S: f32 = 8.0;
+pub const SPACE_M: f32 = 16.0;
+pub const SPACE_L: f32 = 24.0;
+pub const SPACE_XL: f32 = 40.0;
+pub const SPACE_XXL: f32 = 64.0;
+/// Space between controls in one group.
+pub const SPACE_GROUP: f32 = SPACE_M;
+/// Space above and below a section break.
+pub const SPACE_SECTION: f32 = SPACE_XL;
+/// Space between the screen edge and its content, on desktop.
+pub const SPACE_SCREEN: f32 = SPACE_XL;
+
+// ---- Motion: durations in milliseconds ----
+// Everything moves ease-out, which starts fast and settles. Anything that moves must drop to 0 ms when the
+// operating system asks for reduced motion.
+
+/// Hover fill and knob growth.
+pub const MOTION_HOVER_MS: u32 = 120;
+/// Press down.
+pub const MOTION_PRESS_MS: u32 = 60;
+/// Release back up.
+pub const MOTION_RELEASE_MS: u32 = 140;
+/// A panel slides in and fades up.
+pub const MOTION_PANEL_IN_MS: u32 = 220;
+/// A panel slides out and fades down. Quicker than opening.
+pub const MOTION_PANEL_OUT_MS: u32 = 160;
+/// How far a panel travels on opening, in pixels.
+pub const MOTION_PANEL_TRAVEL: f32 = 24.0;
+
 /// Marcellus, for titles and buttons (SIL Open Font License, see `assets/fonts/OFL-Marcellus.txt`).
 pub const FONT_DISPLAY: &[u8] = include_bytes!("../assets/fonts/Marcellus-Regular.ttf");
 /// Spectral, for body text (SIL Open Font License, see `assets/fonts/OFL-Spectral.txt`).
@@ -165,5 +259,46 @@ mod tests {
         for c in [NIGHT, PANEL, DUSK, HAZE, RULE, STROKE] {
             assert!(c[2] > c[0] && c[2] > c[1], "{c:?} is not blue-purple");
         }
+    }
+
+    #[test]
+    fn marks_stay_on_their_grids() {
+        for (x, y, w, h, _) in CAIRN_DETAILED.iter().copied() {
+            let g = CAIRN_DETAILED_GRID;
+            assert!(w > 0 && h > 0, "empty rect at ({x}, {y})");
+            assert!(
+                x + w <= g && y + h <= g,
+                "rect ({x}, {y}, {w}, {h}) leaves the {g} by {g} grid"
+            );
+        }
+        for (x, y, w, h, _) in CAIRN.iter().copied() {
+            assert!(
+                x + w <= 8 && y + h <= 8,
+                "rect ({x}, {y}, {w}, {h}) leaves the 8 by 8 grid"
+            );
+        }
+    }
+
+    #[test]
+    fn controls_are_big_enough_to_use() {
+        assert!(BUTTON_HEIGHT >= TARGET_MIN);
+        assert!(SLIDER_KNOB >= 24.0, "knob too small to grab");
+        assert!(SLIDER_KNOB_ACTIVE > SLIDER_KNOB);
+        assert!(
+            SLIDER_GRAB_PAD >= SLIDER_KNOB / 2.0 + 4.0,
+            "grab zone must reach past the knob"
+        );
+        assert!(TARGET_MIN >= 44.0);
+        assert!(SLIDER_TRACK_H >= 6.0);
+    }
+
+    #[test]
+    fn motion_is_quick_and_panels_close_faster_than_they_open() {
+        assert!(MOTION_PRESS_MS <= MOTION_HOVER_MS);
+        assert!(
+            MOTION_HOVER_MS <= 200 && MOTION_RELEASE_MS <= 200,
+            "controls should answer within 200 ms"
+        );
+        assert!(MOTION_PANEL_OUT_MS < MOTION_PANEL_IN_MS);
     }
 }
