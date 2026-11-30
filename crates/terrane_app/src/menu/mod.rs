@@ -2,16 +2,19 @@
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod gallery;
+mod liquid;
 mod look;
 mod options;
 mod pause;
 mod title;
 mod widgets;
 
+pub use liquid::wanted_by_env;
 pub use look::apply as apply_look;
 
 use egui::Context;
 use orvale::settings::Settings;
+use terrane_ui::glass::Panel;
 
 /// Which screen of the menus is showing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -59,6 +62,11 @@ pub struct Menu {
     focus_seed: bool,
     /// Where Back goes from the options page.
     back: Page,
+    /// Draw the menus as liquid glass instead of stone (see `liquid`). Set from the environment
+    /// (`TERRANE_MENU_THEME=glass`) or by a capture preset with `+glass`.
+    pub glass: bool,
+    /// The glass panels of the last frame, in draw order. Empty when the menus are closed or stone.
+    pub panels: Vec<Panel>,
 }
 
 impl Menu {
@@ -119,11 +127,32 @@ impl Menu {
     }
 }
 
-/// The page a capture preset shows, or None for the plain world.
-pub fn preset_page(name: &str) -> Option<(Page, Tab)> {
+/// What a capture preset shows: the screen, the tab, and whether the menus are glass.
+pub struct Preset {
+    pub page: Page,
+    pub tab: Tab,
+    pub glass: bool,
+}
+
+/// The menu a capture preset shows, or None for the plain world. A preset name is a pose, then
+/// optional parts after '+': a screen (`pause`, `options`, ...) and `glass`. For example
+/// `far_view+pause+glass` shows the pause menu in glass over the far view. A bare screen name
+/// (`title`, `pause_menu`) shows that screen over the start view.
+pub fn preset_page(name: &str) -> Option<Preset> {
+    let mut parts = name.split('+');
+    let first = parts.next().unwrap_or("");
+    let rest: Vec<&str> = parts.collect();
+    let glass = rest.contains(&"glass") || liquid::wanted_by_env();
+    let (page, tab) = std::iter::once(first)
+        .chain(rest.iter().copied())
+        .find_map(screen_named)?;
+    Some(Preset { page, tab, glass })
+}
+
+fn screen_named(name: &str) -> Option<(Page, Tab)> {
     match name {
         "title" => Some((Page::Title, Tab::Graphics)),
-        "pause_menu" => Some((Page::Pause, Tab::Graphics)),
+        "pause" | "pause_menu" => Some((Page::Pause, Tab::Graphics)),
         "seed" => Some((Page::Seed, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
         "options_controls" => Some((Page::Options, Tab::Controls)),
@@ -137,6 +166,7 @@ pub fn preset_page(name: &str) -> Option<(Page, Tab)> {
 /// `settings` is changed in place by the sliders and switches; the app saves and applies it.
 pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) -> Vec<Act> {
     let mut acts = Vec::new();
+    liquid::begin(ctx, menu.glass);
     match menu.page {
         Page::Title => title::show(ctx, menu, &mut acts),
         Page::Pause => pause::show(ctx, menu, seed, &mut acts),
@@ -145,6 +175,7 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
     }
+    menu.panels = liquid::end(ctx);
     // Keep every value inside the range the game can draw.
     *settings = settings.clone().clamped();
     acts

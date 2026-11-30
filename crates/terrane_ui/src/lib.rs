@@ -5,6 +5,8 @@
 //! result into the frame's encoder, after the world. Nothing here knows about any game.
 //!
 //! Versions: egui 0.31.1 with egui-wgpu 0.31.1 uses wgpu 24, the version Terrane is pinned to.
+pub mod glass;
+
 use egui::epaint::ClippedPrimitive;
 use egui::{Context, FullOutput, TexturesDelta, ViewportId};
 use egui_wgpu::ScreenDescriptor;
