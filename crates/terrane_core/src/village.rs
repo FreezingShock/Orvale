@@ -203,6 +203,24 @@ const FENCES: [((i32, i32), (i32, i32)); 3] = [
     ((-30, -15), (-16, -15)),
 ];
 
+/// The block that tops the spawn plaza's flat ground at a column, or None where the plaza leaves it alone.
+/// `dx` and `dz` are offsets from spawn. The landmark pass and the column top both use this, so the paving
+/// shows at every level of detail: the coarse levels never sample the ground layer (`dy` 0) on their own.
+pub fn surface(dx: i32, dz: i32, seed: u64) -> Option<B> {
+    ground(dx, 0, dz, seed)
+}
+
+/// Where the spawn camera starts: on the flat plaza, south-west of the cairn and looking at it.
+/// Returns the eye position, and the yaw and pitch (radians) that look at the cairn.
+pub fn spawn_view(ground: f32) -> ([f32; 3], f32, f32) {
+    let eye = [-27.0f32, ground + 14.0, -27.0];
+    let target = [0.0f32, ground + 4.0, 0.0];
+    let (dx, dy, dz) = (target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
+    let yaw = dz.atan2(dx);
+    let pitch = dy.atan2((dx * dx + dz * dz).sqrt());
+    (eye, yaw, pitch)
+}
+
 /// The block at an offset from spawn, or None where the plaza leaves the ground or air alone.
 /// Only called for the spawn landmark (see `gen::landmark_block`).
 pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
