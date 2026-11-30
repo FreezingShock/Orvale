@@ -367,3 +367,32 @@ Not verified
 Next
 1. Merge this PR, then open a docs-only PR (a one-line SESSION_LOG change) and confirm it auto-merges with two skipped jobs.
 2. Nathan decides whether to turn on a merge queue. Recommendation: wait until `main` breaks from parallel merges.
+## 2026-11-30 (water pass: surface, seabed depth, props, shore, thread `claude/project-thread-xh97us`)
+
+Made
+- Water is meshed on its own (`terrane_core/src/mesh.rs`). Solid faces are kept where they touch air or water, so the seabed shows through. Water faces are kept where they touch air: one quad per cell, not merged, each carrying the seabed depth in bits 40-47.
+- Depth comes from the generator's columns (`seabed::water_depths`), so it does not read neighbours. Digging a seabed does not update the depth tint until the chunk is regenerated.
+- `water.wgsl` (new, own file): the surface waves (three travelling sines, damped to nothing at the shore), shallow-to-deep colour by depth, quarter-block caustics, shore foam on the first ring of water, sun glitter from the wave normal, fog into the sky colour. Surface sits 0.12 block below its block top (`WATER_DROP`) so sand tops at the sea line no longer z-fight with it. The same offset applies at every level of detail, so level seams stay closed.
+- Seabed relief (`terrain.rs`): up to 5 blocks of rise and dip on the sea floor, fading out at the shore. Max change keeps every point under the sea below the sea.
+- Shore profile (`terrain.rs`, `shore_profile`): land within 6 blocks of the sea is pulled down to a gentle slope (about 1 in 2 at the water's edge), so the beach is a wide band. Heights at or below the sea do not change, so the coastline does not move.
+- Seabed props (`terrane_core/src/seabed.rs`): rocks on water 2+ blocks deep, seagrass on sand 3 to 12 blocks deep. Placed from the seed and the column only. Only the finest level has props. Rocks are fine-voxel ellipsoids sitting on the floor; seagrass is three one-voxel-wide blades that bend, with the root fixed and the tip swaying in the shader.
+- `water.rs` (new): builds the fine-voxel meshes, owns the water and prop pipelines and buffers, draws props then surface after the solid world. `main.rs` changes are the hook only: `Msg::Mesh` carries the extra data, the worker builds it, the frame loop uploads and drops it, and the main pass calls `water.draw`.
+- `world.rs`: `mesh_seams` passes the depth into the mesher. Nothing else in world.rs changed. `gen.rs` is not touched.
+
+Verified
+- `cargo test --release -p terrane_core`: 14 pass (9 old, 5 new: water meshed apart with the seabed showing through; plain mesh has depth 0; props stable and inside their chunk; props only at the finest level; water depths match the seabed; shore profile keeps the sea and never dips).
+- `cargo test --release -p terrane_app`: 7 pass, including `water.wgsl` parsing and validating with naga (through `wgpu::naga`), whole triangles for props, and a rock's lowest vertex sitting exactly on its base.
+- `cargo build --release --workspace`: builds (Linux container). `cargo fmt` applied to the changed files only.
+- Counts, seed 7, lod-0 chunks in x and z -8..8 at y 0..1 (taken before the density bump below): 512 chunks, 6 with water, 3,336 water quads, 31 props (9 rocks, 22 seagrass clumps).
+
+Not verified
+- Nothing seen running. No GPU in this container, so no screenshot, no look at the waves, the shore band or the z-fight fix. The shader is checked for syntax and types only, not for how it looks.
+- Pipeline and bind-group compatibility is only checked by reading. Validation errors would show at startup on the PC.
+- Windows and macOS builds are left to CI (`app-windows`, `app-macos`).
+- Rock density was raised from 0.6% to 1.2% and seagrass from 2% to 3.5% of eligible columns after the counts above. Expect a few more props than those numbers.
+- Props do not cast shadows. Water does not reflect anything.
+
+Next
+1. Nate runs the PC build and walks the shoreline in daylight. Check: no flicker where sand meets water; beach width reads as a slope; puddles on the flats.
+2. If the shore band looks too wide or too narrow, tune `shore_profile` (the 6-block reach and the 0.5 factor).
+3. If seagrass or rocks are too sparse or too heavy, tune `ROCK_CHANCE` and `GRASS_CHANCE` in `seabed.rs`.

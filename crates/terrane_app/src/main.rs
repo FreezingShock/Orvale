@@ -20,6 +20,8 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
+mod water;
+
 const VIEW_RADIUS: i32 = 6; // chunks per level of detail, must be even
 const VIEW_LEVELS: u8 = 5; // 5 levels reach about 3,500 blocks
 const WATER: u8 = 17;
@@ -58,7 +60,7 @@ enum Cmd {
     Quit,
 }
 enum Msg {
-    Mesh(ChunkPos, Vec<Vertex>),
+    Mesh(ChunkPos, Vec<Vertex>, water::Extra),
     Drop(ChunkPos),
 }
 
@@ -250,7 +252,11 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
             let mesh = world.mesh_seams(p, open);
             sent.insert(p);
             masks.insert(p, open);
-            if tx.send(Msg::Mesh(p, expand(p, &mesh))).is_err() {
+            let extra = water::Extra {
+                water: water::water_vertices(p, &mesh.water),
+                props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
+            };
+            if tx.send(Msg::Mesh(p, expand(p, &mesh), extra)).is_err() {
                 return;
             }
         }
@@ -452,6 +458,8 @@ struct Gpu {
     shadow_pipeline: wgpu::RenderPipeline,
     chunks: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
     present_modes: Vec<wgpu::PresentMode>,
+    /// Translucent water surface and seabed props, drawn after the solid world.
+    water: water::Renderer,
     /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
     shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
@@ -712,6 +720,7 @@ impl Gpu {
             false,
             wgpu::CompareFunction::Always,
         );
+        let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
         let depth = make_depth(&device, &config);
         Gpu {
             window,
@@ -729,6 +738,7 @@ impl Gpu {
             shadow_pipeline,
             chunks: HashMap::new(),
             present_modes: caps.present_modes,
+            water,
             shadow_key: None,
             shadow_dirty: true,
         }
@@ -832,6 +842,7 @@ impl Gpu {
                 pass.draw(0..*count, 0..1);
                 triangles += count / 3;
             }
+            self.water.draw(&self.queue, &mut pass);
         }
         self.queue.submit(Some(encoder.finish()));
         frame.present();
@@ -934,10 +945,11 @@ impl App {
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
         for _ in 0..48 {
             match self.from_world.try_recv() {
-                Ok(Msg::Mesh(p, verts)) => {
+                Ok(Msg::Mesh(p, verts, extra)) => {
                     if p.lod <= 1 {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
                     }
+                    gpu.water.upload(&gpu.device, p, &extra);
                     if verts.is_empty() {
                         gpu.chunks.remove(&p);
                         continue;
@@ -956,6 +968,7 @@ impl App {
                         gpu.shadow_dirty = true;
                     }
                     gpu.chunks.remove(&p);
+                    gpu.water.remove(p);
                 }
                 Err(_) => break,
             }
