@@ -24,6 +24,9 @@
 | 2026-11-30 | Far levels 0 to 2 draw the same trees at coarse resolution; levels 3 and up use a leaf carpet, because planting every far tree cost about 6 times the generation time | Decided |
 | 2026-11-30 | Ground foliage (tall and short grass, ferns, daisies, poppies) is fine-voxel sprite data in `terrane_core/src/foliage.rs`, placed from the seed by world column with noise patches. Not drawn yet: needs the fine-voxel layer in the renderer, which waits for the main.rs split. See `docs/game/FOLIAGE.md` | Decided (data); Open (drawing) |
 | 2026-11-30 | The fine-voxel layer is generic engine code: meshing, half detail and distance bands in `terrane_core/src/fine.rs`, drawing in its own crate `terrane_props` (instanced, one draw per prop per chunk). Props use a grid of 10 cells per block. Wiring into `terrane_app` waits for the main.rs split. See `docs/engine/FINE_VOXELS.md` | Decided |
+| 2026-11-30 | The spawn village is content in `terrane_core/src/village.rs` for now (like the tree species); it moves to `crates/orvale` later. Layout and rules in `docs/game/VILLAGE.md` | Decided |
+| 2026-11-30 | Spawn ground eases back to the land over 3.5 times the plaza radius (was 2.4), and trees clear to 56 blocks with a soft edge to 86 | Decided |
+| 2026-11-30 | Village trees and hedges are left out until far levels draw landmark props; the far-canopy test checks every leaf block | Decided |
 | 2026-11-30 | Docs-only PRs skip the two app builds; required check names unchanged; app builds stay `--release`; merge queue off for now (`docs/GITHUB_SETUP.md`) | Decided |
 | 2026-11-30 | Water is its own pass: solid faces are kept where they meet water, and water is a translucent surface with the seabed depth in each cell. Seabed props (rocks, seagrass) are fine voxels placed by `terrane_core/src/seabed.rs` | Decided |
 

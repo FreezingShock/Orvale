@@ -337,6 +337,47 @@ Not verified
 - Worldgen: the ground color change alters terrain colors in every biome with grass; saves keep old block ids.
 
 Next
+1. Nathan decides whether the ground grass should vary by biome too (terrain change).
+
+## 2026-11-30 (spawn village overhaul, thread `Overhaul the starting village`, branch `claude/project-thread-ncf6fo`)
+
+Made
+- Terrain blend around spawn: the plaza's ground eases back to the land over 3.5 times its radius (was 2.4).
+  `plan.rs` gets `Kind::blend_outer`, `Kind::clear_radius` (56 for spawn), `Landmark::tree_allowed` (soft edge to 86).
+  `terrain.rs` changes one loop to use `blend_outer`; `gen.rs` uses `tree_allowed` for tree candidates.
+- `village.rs` (new): stone disc with a cairn (kept: lantern at dy 10), a well, seven buildings in five kinds
+  (tavern, smithy, chapel with a bell tower, two cottages of different roofs, small cottage, barn), winding stone and
+  dirt paths from the disc to each door with trodden grass beside the dirt, lantern posts, barrels, a bench, a cart, a
+  hay stack, flower beds, low fences. All doors face the plaza.
+- `block.rs`: five blocks appended (Thatch, Tile, Rose, Wheat, WornGrass); COLORS is now 29 entries.
+- `bin/villagesheet.rs` (new): offline oblique and top-down PNGs of the spawn area, from the generator.
+- `docs/game/VILLAGE.md` (new), `PITFALLS.md` (two lines), `memory/DECISIONS.md` (three rows).
+
+Verified
+- `cargo test --release -p terrane_core`: 11 pass, including the spawn-plaza test and determinism and load-order tests.
+- `cargo build --release -p terrane_app`: builds on Linux (no GPU run).
+- `cargo clippy -p terrane_core`: no warnings in the new code. One existing warning in `plan.rs` (map_or) is left alone.
+- Bench (seed 7, same machine): generation 0.934 s on the base commit and 0.934 s on this branch. No measurable cost.
+- Terrain scan, seeds 1 to 40: the worst plateau gap is 8.5 blocks (was 18.8); the steepest step at 55 blocks out is
+  0.3 per block (was 0.9). Seed 7 render: `village_oblique.png`, `village_top.png`, and a 30-block close-up.
+
+Not verified
+- Not seen running in the game. This cloud container has no GPU and no display. Pictures are offline renders of the
+  generator's blocks with flat shading, not game screenshots.
+- Windows and macOS builds: left to CI (`app-windows`, `app-macos`).
+- The far levels (1 and up) of the village were not looked at. Landmark props are sampled coarsely there.
+- The user's own spawn (their screenshot) may be a seed not in the scan; the pit it showed is not reproduced in seed 7.
+
+Not done, on purpose
+- Village trees and hedges: removed. Their leaves are missing at far levels and the far-canopy test caught it.
+- Fine voxels for props: the engine has no fine-voxel layer yet. The prop lists are data for it later.
+- Moving the village to `crates/orvale`: waits for that crate.
+
+Next
+1. Nathan runs the game on the PC and walks to spawn. Check the blend (no cliff at the plaza edge) and the village colours.
+2. Fine-voxel layer (foliage thread): move fences, lanterns and flower beds to it.
+3. Far rule for landmark props, then bring back village trees and hedges.
+
 1. Check forest and autumn greens at sunset in the game; retune the values if they clash with the sky.
 
 ## 2026-11-30 (CI speed and auto-merge, thread `ci-speed`)
@@ -370,6 +411,21 @@ Not verified
 Next
 1. Docs-only check PR (changes this log only): confirm `app-windows` and `app-macos` show as skipped and that it merges on its own.
 2. Nathan decides whether to turn on a merge queue. Recommendation: wait until `main` breaks from parallel merges.
+
+## 2026-11-30 (memory log merge conflicts, thread `ci-speed`)
+
+Made
+- `.gitattributes`: `merge=union` on `memory/SESSION_LOG.md` and `memory/DECISIONS.md`.
+- `docs/GITHUB_SETUP.md`: section on memory log conflicts, with the caveat below and the per-session-file alternative.
+
+Verified
+- `git check-attr merge` reports `union` for both files.
+
+Not verified
+- Whether GitHub's server-side merge honours `merge=union`. Not tested on github.com.
+
+Next
+1. Nathan decides whether to move to one log file per session if PRs still go dirty.
 ## 2026-11-30 (water pass: surface, seabed depth, props, shore, thread `claude/project-thread-xh97us`)
 
 Made
