@@ -76,6 +76,9 @@ pub fn spot(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<S
         Biome::Forest => 0.55,
         Biome::Autumn => 0.45,
         Biome::PineForest => 0.35,
+        Biome::Highland => 0.12,
+        Biome::Marsh => 0.70,
+        Biome::Steppe => 0.35,
         _ => return None,
     };
     if plan
@@ -136,6 +139,8 @@ pub fn spot(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<S
                     Plant::ShortGrass
                 }
             }
+            Biome::Highland | Biome::Steppe => Plant::ShortGrass,
+            Biome::Marsh => Plant::TallGrass,
             Biome::PineForest => {
                 if pick < 0.6 {
                     Plant::Fern

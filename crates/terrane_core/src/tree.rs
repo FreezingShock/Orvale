@@ -50,6 +50,7 @@ impl Species {
             (Species::Palm, _) => [B::Palm, B::Palm],
             (_, Biome::Forest) => [B::LeafForest, B::LeafForestLight],
             (_, Biome::Autumn) => [B::LeafOlive, B::LeafOliveLight],
+            (_, Biome::Marsh) => [B::LeafPine, B::LeafPineLight],
             _ => [B::LeafMeadow, B::LightLeaf],
         }
     }
@@ -87,6 +88,9 @@ pub fn choose(biome: Biome, ground: i32, roll: f32) -> Species {
                 Species::Birch
             }
         }
+        Biome::Highland => Species::Spruce,
+        Biome::Marsh => Species::Willow,
+        Biome::Steppe => Species::Acacia,
         _ => Species::Oak,
     }
 }

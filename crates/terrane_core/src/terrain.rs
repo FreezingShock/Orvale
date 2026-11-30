@@ -28,6 +28,9 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Desert => Block::Wheat,
         Biome::PineForest => Block::PineGrass,
         Biome::Meadow => Block::Grass,
+        Biome::Highland => Block::WornGrass,
+        Biome::Marsh => Block::PineGrass,
+        Biome::Steppe => Block::OliveGrass,
     }
 }
 
@@ -41,6 +44,12 @@ pub enum Biome {
     Autumn,
     Desert,
     Snow,
+    /// High bare ground above the tree line: scree, and heath between the rocks.
+    Highland,
+    /// Low wet ground just above the water: dark reed-green with clay mud and willows.
+    Marsh,
+    /// Dry open grass between meadow and desert: olive grass with wheat patches and sparse acacias.
+    Steppe,
 }
 
 /// Raw land height before landmarks touch it. Continents, hills, and ridged mountains inland.
@@ -243,8 +252,12 @@ impl Terrain {
             Biome::Beach
         } else if temp < 0.26 {
             Biome::Snow
+        } else if above > 70 {
+            Biome::Highland
         } else if temp > 0.60 && moist < 0.42 {
             Biome::Desert
+        } else if above < 12 && moist > 0.52 && slope < 2 {
+            Biome::Marsh
         } else if moist > 0.45 {
             if temp < 0.40 {
                 Biome::PineForest
@@ -253,6 +266,8 @@ impl Terrain {
             } else {
                 Biome::Forest
             }
+        } else if temp > 0.48 {
+            Biome::Steppe
         } else {
             Biome::Meadow
         };
@@ -282,6 +297,27 @@ impl Terrain {
         } else {
             match biome {
                 Biome::Snow => Block::Snow,
+                Biome::Highland => {
+                    if fbm(seed ^ salt::SCREE, xf * 0.05, zf * 0.05, 2) > 0.52 {
+                        Block::Stone
+                    } else {
+                        Block::WornGrass
+                    }
+                }
+                Biome::Marsh => {
+                    if fbm(seed ^ salt::MARSH_MUD, xf * 0.04, zf * 0.04, 2) > 0.58 {
+                        Block::Clay
+                    } else {
+                        Block::PineGrass
+                    }
+                }
+                Biome::Steppe => {
+                    if fbm(seed ^ salt::STEPPE_WHEAT, xf * 0.05, zf * 0.05, 2) > 0.56 {
+                        Block::Wheat
+                    } else {
+                        Block::OliveGrass
+                    }
+                }
                 // Beach ground that the sand rule left out is grass, not sand.
                 Biome::Beach => Block::Grass,
                 // Dry ground is straw, with olive patches so it reads as grass, not as a flat floor.
@@ -319,6 +355,12 @@ impl Terrain {
                 Biome::PineForest => 0.80 + 0.15 * wood,
                 Biome::Meadow => 0.12 + 0.40 * grove,
                 Biome::Snow => 0.20,
+                // Scattered spruce on high ground, thinning toward bare rock.
+                Biome::Highland => 0.05 + 0.15 * grove,
+                // Willow stands in the wet lowland, thicker in the wood fields.
+                Biome::Marsh => 0.30 + 0.30 * wood,
+                // Lone acacias on the dry grass.
+                Biome::Steppe => 0.04 + 0.16 * grove,
                 // Palm groves on the shore, thinning to single palms.
                 // Palms need sand under them; beach grass gets none.
                 Biome::Beach if top == Block::Sand => 0.05 + 0.25 * grove,
@@ -340,6 +382,21 @@ impl Terrain {
             let c = COLORS[grass_for(b) as usize];
             for (m, &v) in mix.iter_mut().zip(c.iter()) {
                 *m += w * v as f32;
+            }
+        }
+        // The new biomes fade in over the same kind of soft weight, so their grass borders blend too.
+        let high = smoothstep(64.0, 80.0, above as f32);
+        // Wide ramp: the marsh colour fades over 24 blocks, since its green is far from meadow.
+        let marsh = (1.0 - smoothstep(-8.0, 16.0, above as f32)) * smoothstep(0.48, 0.54, moist);
+        let steppe = smoothstep(0.44, 0.50, temp) * (1.0 - smoothstep(0.40, 0.45, moist));
+        for (b, w) in [
+            (Biome::Highland, high),
+            (Biome::Marsh, marsh),
+            (Biome::Steppe, steppe),
+        ] {
+            let c = COLORS[grass_for(b) as usize];
+            for (m, &v) in mix.iter_mut().zip(c.iter()) {
+                *m += w * (v as f32 - *m);
             }
         }
         Column {
