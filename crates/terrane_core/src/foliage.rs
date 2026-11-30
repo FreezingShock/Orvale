@@ -12,6 +12,7 @@ use crate::{
     block::COLORS,
     noise::{fbm, hash, rand, smoothstep},
     plan::WorldPlan,
+    salt,
     terrain::{grass_for, Biome, Column},
     SEA,
 };
@@ -86,15 +87,24 @@ pub fn spot(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<S
     }
     let (fx, fz) = (x as f32, z as f32);
     // Patches: the field is near 0.5 on average, so only its high parts become grass.
-    let patch = smoothstep(0.50, 0.62, fbm(seed ^ 0xF10, fx * 0.045, fz * 0.045, 3));
-    if rand(seed ^ 0xF11, x, z) >= base * patch {
+    let patch = smoothstep(
+        0.50,
+        0.62,
+        fbm(seed ^ salt::FOLIAGE_PATCH, fx * 0.045, fz * 0.045, 3),
+    );
+    if rand(seed ^ salt::FOLIAGE_ROLL, x, z) >= base * patch {
         return None;
     }
     // Flowers come only in their own smaller patches inside the meadow.
     let flower_patch = c.biome == Biome::Meadow
-        && rand(seed ^ 0xF14, x, z)
-            < 0.45 * smoothstep(0.58, 0.68, fbm(seed ^ 0xF13, fx * 0.09, fz * 0.09, 2));
-    let pick = rand(seed ^ 0xF15, x, z);
+        && rand(seed ^ salt::FOLIAGE_SPOT, x, z)
+            < 0.45
+                * smoothstep(
+                    0.58,
+                    0.68,
+                    fbm(seed ^ salt::FOLIAGE_DENSITY, fx * 0.09, fz * 0.09, 2),
+                );
+    let pick = rand(seed ^ salt::FOLIAGE_PICK, x, z);
     let plant = if flower_patch {
         if pick < 0.6 {
             Plant::Daisy
@@ -136,7 +146,7 @@ pub fn spot(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<S
             _ => return None,
         }
     };
-    let variant = (hash(seed ^ 0xF16, x, z) % variants(plant) as u32) as u8;
+    let variant = (hash(seed ^ salt::FOLIAGE_VARIANT, x, z) % variants(plant) as u32) as u8;
     Some(Spot { plant, variant })
 }
 

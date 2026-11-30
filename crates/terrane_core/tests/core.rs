@@ -253,6 +253,13 @@ fn far_levels_draw_the_near_canopy() {
         B::ForestLight,
         B::OliveLight,
         B::PineLight,
+        B::LeafMeadow,
+        B::LeafForest,
+        B::LeafForestLight,
+        B::LeafOlive,
+        B::LeafOliveLight,
+        B::LeafPine,
+        B::LeafPineLight,
     ];
     let mut far: HashMap<ChunkPos, Vec<u8>> = HashMap::new();
     let mut tested = 0;

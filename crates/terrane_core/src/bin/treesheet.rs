@@ -25,7 +25,7 @@ struct Vox {
     c: [u8; 3],
 }
 
-const LEAVES: [u8; 9] = [
+const LEAVES: [u8; 16] = [
     B::ForestGrass as u8,
     B::ForestLight as u8,
     B::OliveGrass as u8,
@@ -33,6 +33,13 @@ const LEAVES: [u8; 9] = [
     B::Leaf as u8,
     B::LightLeaf as u8,
     B::PineGrass as u8,
+    B::LeafMeadow as u8,
+    B::LeafForest as u8,
+    B::LeafForestLight as u8,
+    B::LeafOlive as u8,
+    B::LeafOliveLight as u8,
+    B::LeafPine as u8,
+    B::LeafPineLight as u8,
     B::AutumnLeaf as u8,
     B::GoldLeaf as u8,
 ];
@@ -78,7 +85,7 @@ fn main() -> std::io::Result<()> {
             z: 0,
             biome,
             snowy,
-            seed: seed ^ 0x7EE5,
+            seed: seed ^ terrane_core::salt::TREE_SUBSEED,
         };
         grow(&tree, &mut |x, y, z, b: B| {
             vox.push(Vox {

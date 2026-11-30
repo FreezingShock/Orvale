@@ -15,17 +15,23 @@ const BYTES_PER_QUAD: usize = 6 * 16;
 struct Counts {
     solid: usize,
     cutout: usize,
+    /// Leaf faces toward other leaves (finest ring only).
+    inner: usize,
+    /// Bushy shells: one or two per outer leaf face (two at lod 0, one at lod 1), made by `expand` in the app.
+    shell: usize,
     glass: usize,
     water: usize,
 }
 
 impl Counts {
     fn total(&self) -> usize {
-        self.solid + self.cutout + self.glass + self.water
+        self.solid + self.cutout + self.inner + self.shell + self.glass + self.water
     }
     fn add(&mut self, o: &Counts) {
         self.solid += o.solid;
         self.cutout += o.cutout;
+        self.inner += o.inner;
+        self.shell += o.shell;
         self.glass += o.glass;
         self.water += o.water;
     }
@@ -33,9 +39,11 @@ impl Counts {
 
 fn print_counts(label: &str, c: &Counts) {
     println!(
-        "{label:<14} solid {:>8}  cutout {:>6}  glass {:>6}  water {:>8}  | {:>9} quads  {:>10} vertices  {:>7.2} MiB",
+        "{label:<14} solid {:>8}  cutout {:>6}  inner {:>6}  shell {:>6}  glass {:>6}  water {:>8}  | {:>9} quads  {:>10} vertices  {:>7.2} MiB",
         c.solid,
         c.cutout,
+        c.inner,
+        c.shell,
         c.glass,
         c.water,
         c.total(),
@@ -83,6 +91,19 @@ fn main() {
         let c = Counts {
             solid: m.quads.len(),
             cutout: m.cutout.len(),
+            inner: m.inner.len(),
+            shell: match p.lod {
+                0 => {
+                    m.cutout.len()
+                        + m.cutout
+                            .iter()
+                            .filter(|&&q| {
+                                (q >> 28) & 7 != 3 && ((q ^ (q >> 7) ^ (q >> 13)) & 1) == 0
+                            })
+                            .count()
+                }
+                _ => 0,
+            },
             glass: m.glass.len(),
             water: m.water.len(),
             ..Counts::default()
@@ -111,6 +132,8 @@ fn main() {
         &Counts {
             solid: sum.solid / n,
             cutout: sum.cutout / n,
+            inner: sum.inner / n,
+            shell: sum.shell / n,
             glass: sum.glass / n,
             water: sum.water / n,
         },
@@ -130,22 +153,36 @@ fn main() {
     // world, and the clock is read after each one. Compares the old distance bias with `lod::load_order`.
     println!("\nbuild order, seed {seed}, camera {cam:?} (one thread, generate + mesh, in order):");
     println!(
-        "{:<28} {:>9} {:>11} {:>11} {:>11}",
-        "order", "ground s", "horizon s", "level2+ s", "all s"
+        "{:<30} {:>10} {:>11} {:>11} {:>9}",
+        "order", "gap s", "horizon s", "level2+ s", "all s"
     );
-    let orders = [
-        ("old distance bias", legacy_order(cam, &selection)),
+    let orders: Vec<(String, Vec<ChunkPos>)> = vec![
         (
-            "coarse first (load_order)",
+            "old distance bias".to_string(),
+            legacy_order(cam, &selection),
+        ),
+        (
+            "coarse first, no near zone".to_string(),
+            lod::load_order_within(cam, selection.clone(), 0),
+        ),
+        (
+            "near zone 96, then coarse".to_string(),
+            lod::load_order_within(cam, selection.clone(), 96),
+        ),
+        (
+            format!("near zone {}, then coarse", lod::NEAR_BLOCKS),
             lod::load_order(cam, selection.clone()),
         ),
     ];
     for (name, order) in &orders {
-        let (ground, horizon, mid, all, per_level) = time_order(seed, &drawn, cam, order);
-        println!("{name:<28} {ground:>9.3} {horizon:>11.3} {mid:>11.3} {all:>11.3}");
-        if name.starts_with("coarse") {
-            println!("\nwhere the time goes, coarse-first order:");
-            for (lod, (n, secs)) in per_level.iter().enumerate() {
+        let t = time_order(seed, &drawn, cam, order);
+        println!(
+            "{name:<30} {:>10.3} {:>11.3} {:>11.3} {:>9.3}",
+            t.gap, t.horizon, t.mid, t.all
+        );
+        if name.starts_with(&format!("near zone {}", lod::NEAR_BLOCKS)) {
+            println!("\nwhere the time goes, shipped order:");
+            for (lod, (n, secs)) in t.per_level.iter().enumerate() {
                 println!(
                     "  level {lod}: {n:>5} chunks  {secs:>7.3} s  {:>6.2} ms per chunk",
                     secs * 1000.0 / (*n).max(1) as f64
@@ -154,7 +191,8 @@ fn main() {
         }
     }
     println!(
-        "ground = the 3x3 full-detail columns around the camera; horizon = level 3 and up; level2+ = level 2 and up."
+        "gap = every chunk centred within {} blocks of the camera (the ground around the player); horizon = level 3 and up; level2+ = level 2 and up.",
+        lod::NEAR_BLOCKS
     );
 }
 
@@ -176,22 +214,38 @@ fn legacy_order(cam: (i32, i32, i32), chunks: &[ChunkPos]) -> Vec<ChunkPos> {
     v
 }
 
-/// Builds `order` on one world and returns (seconds until the ground around the camera is done, until
-/// level 3 and up are done, until level 2 and up are done, until all are done, per-level (chunks, seconds)).
+struct Timing {
+    /// Seconds until every chunk centred within NEAR_BLOCKS of the camera is built.
+    gap: f64,
+    /// Seconds until level 3 and up are all built.
+    horizon: f64,
+    /// Seconds until level 2 and up are all built.
+    mid: f64,
+    /// Seconds until everything is built.
+    all: f64,
+    /// (chunks, seconds) per level.
+    per_level: Vec<(usize, f64)>,
+}
+
+/// Builds `order` on one world and reads the clock after each chunk.
 fn time_order(
     seed: u64,
     drawn: &std::collections::HashSet<ChunkPos>,
     cam: (i32, i32, i32),
     order: &[ChunkPos],
-) -> (f64, f64, f64, f64, Vec<(usize, f64)>) {
+) -> Timing {
     let mut world = World::new(seed, BUDGET, None);
-    let cam_cell = (cam.0.div_euclid(32), cam.2.div_euclid(32));
-    let is_ground =
-        |p: &ChunkPos| p.lod == 0 && (p.x - cam_cell.0).abs() <= 1 && (p.z - cam_cell.1).abs() <= 1;
-    let mut ground_left = order.iter().filter(|p| is_ground(p)).count();
+    let in_gap = |p: &ChunkPos| {
+        let s = (terrane_core::CS as i64) << p.lod;
+        let half = s / 2;
+        let dx = p.x as i64 * s + half - cam.0 as i64;
+        let dz = p.z as i64 * s + half - cam.2 as i64;
+        dx * dx + dz * dz <= lod::NEAR_BLOCKS * lod::NEAR_BLOCKS
+    };
+    let mut gap_left = order.iter().filter(|p| in_gap(p)).count();
     let mut horizon_left = order.iter().filter(|p| p.lod >= 3).count();
     let mut mid_left = order.iter().filter(|p| p.lod >= 2).count();
-    let (mut ground_t, mut horizon_t, mut mid_t) = (0.0, 0.0, 0.0);
+    let (mut gap_t, mut horizon_t, mut mid_t) = (0.0, 0.0, 0.0);
     let mut per_level = vec![(0usize, 0.0f64); 5];
     let t0 = std::time::Instant::now();
     for &p in order {
@@ -202,10 +256,10 @@ fn time_order(
         slot.0 += 1;
         slot.1 += dt;
         let now = t0.elapsed().as_secs_f64();
-        if is_ground(&p) {
-            ground_left -= 1;
-            if ground_left == 0 {
-                ground_t = now;
+        if in_gap(&p) {
+            gap_left -= 1;
+            if gap_left == 0 {
+                gap_t = now;
             }
         }
         if p.lod >= 3 {
@@ -221,6 +275,11 @@ fn time_order(
             }
         }
     }
-    let all = t0.elapsed().as_secs_f64();
-    (ground_t, horizon_t, mid_t, all, per_level)
+    Timing {
+        gap: gap_t,
+        horizon: horizon_t,
+        mid: mid_t,
+        all: t0.elapsed().as_secs_f64(),
+        per_level,
+    }
 }

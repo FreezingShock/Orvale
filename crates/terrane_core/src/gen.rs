@@ -5,6 +5,7 @@ use crate::{
     chunk::{idx, Chunk},
     noise::rand,
     plan::{Kind, Landmark, WorldPlan},
+    salt,
     terrain::{Biome, Column, Terrain, MAX_TREE_DENSITY},
     tree::{self, Tree, MAX_HEIGHT, MAX_REACH},
     ChunkPos, CS, CS3, SEA,
@@ -268,20 +269,24 @@ impl Generator {
                     continue;
                 }
                 if c.height <= SEA
-                    || rand(seed ^ 0x7EE, x, z) >= c.tree_density * 0.7
+                    || rand(seed ^ salt::FAR_TREE_ROLL, x, z) >= c.tree_density * 0.7
                     || self
                         .terrain
                         .plan
                         .landmarks
                         .iter()
-                        .any(|l| !l.tree_allowed(x, z, rand(seed ^ 0x56, x, z)))
+                        .any(|l| !l.tree_allowed(x, z, rand(seed ^ salt::LANDMARK_TREE_ROLL, x, z)))
                 {
                     continue;
                 }
                 let leaf = tree::choose(
                     c.biome,
                     c.height,
-                    rand(seed ^ 0x7EF, ox + i as i32 * cell, oz + k as i32 * cell),
+                    rand(
+                        seed ^ salt::FAR_LEAF,
+                        ox + i as i32 * cell,
+                        oz + k as i32 * cell,
+                    ),
                 )
                 .far_leaf(c.biome);
                 for j in 0..CS {
@@ -309,11 +314,11 @@ impl Generator {
         for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
             for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
                 let (tx, tz) = (
-                    gx * G + (rand(seed ^ 0x51, gx, gz) * G as f32) as i32,
-                    gz * G + (rand(seed ^ 0x52, gx, gz) * G as f32) as i32,
+                    gx * G + (rand(seed ^ salt::TREE_CELL_X, gx, gz) * G as f32) as i32,
+                    gz * G + (rand(seed ^ salt::TREE_CELL_Z, gx, gz) * G as f32) as i32,
                 );
                 // No column is denser than MAX_TREE_DENSITY, so a higher roll can never plant. Skip it before looking up the column.
-                let r = rand(seed ^ 0x53, gx, gz);
+                let r = rand(seed ^ salt::TREE_CELL_ROLL, gx, gz);
                 if r >= MAX_TREE_DENSITY {
                     continue;
                 }
@@ -326,7 +331,7 @@ impl Generator {
                 {
                     continue;
                 }
-                let keep_roll = rand(seed ^ 0x56, gx, gz);
+                let keep_roll = rand(seed ^ salt::LANDMARK_TREE_ROLL, gx, gz);
                 if plan
                     .landmarks
                     .iter()
@@ -334,7 +339,8 @@ impl Generator {
                 {
                     continue;
                 }
-                let species = tree::choose(c.biome, c.height, rand(seed ^ 0x55, gx, gz));
+                let species =
+                    tree::choose(c.biome, c.height, rand(seed ^ salt::TREE_SPECIES, gx, gz));
                 // A palm stands on dry sand. Its fronds that would reach over the water are dropped below.
                 if species == tree::Species::Palm && c.height < SEA {
                     continue;
@@ -346,7 +352,7 @@ impl Generator {
                     z: tz,
                     biome: c.biome,
                     snowy: c.biome == Biome::Snow,
-                    seed: seed ^ 0x7EE5,
+                    seed: seed ^ salt::TREE_SUBSEED,
                 };
                 tree::grow(&tree, &mut |x: i32, y: i32, z: i32, b: B| {
                     // A palm block whose cell reaches the water is dropped, so no palm touches the sea.
@@ -511,11 +517,13 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
                 return Some(B::Trunk);
             }
             if (r / 22.0).powi(2) + ((y - 52.0) / 14.0).powi(2) <= 1.0 {
-                return Some(if rand(seed ^ 0xE1, dx + dy * 5, dz - dy * 3) < 0.3 {
-                    B::LightLeaf
-                } else {
-                    B::Leaf
-                });
+                return Some(
+                    if rand(seed ^ salt::LANDMARK_SCATTER, dx + dy * 5, dz - dy * 3) < 0.3 {
+                        B::LightLeaf
+                    } else {
+                        B::Leaf
+                    },
+                );
             }
             None
         }

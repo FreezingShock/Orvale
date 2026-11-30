@@ -15,6 +15,10 @@ pub fn is_blended(block: usize) -> bool {
         Block::ForestGrass,
         Block::OliveGrass,
         Block::PineGrass,
+        Block::LeafMeadow,
+        Block::LeafForest,
+        Block::LeafOlive,
+        Block::LeafPine,
     ]
     .iter()
     .any(|&b| b as usize == block)
