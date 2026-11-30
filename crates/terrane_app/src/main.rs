@@ -14,8 +14,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use terrane_core::{
-    block::COLORS, lod, mesh::Mesh, plan::WorldPlan, region::RegionStore, world::World, ChunkPos,
-    CS,
+    block::COLORS, gencache::GenCache, lod, mesh::Mesh, plan::WorldPlan, region::RegionStore,
+    world::World, ChunkPos, CS,
 };
 mod capture;
 use capture::{Capture, Shot};
@@ -219,7 +219,7 @@ fn start_world(
 /// `view` is (chunks each way per level, detail levels) from the settings file.
 fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
     let store = RegionStore::open(format!("saves/seed_{seed}")).ok();
-    let mut world = World::new(seed, 768 << 20, store);
+    let mut world = World::new(seed, 768 << 20, store).with_gen_cache(GenCache::open_default(seed));
     let mut cam = [0i32, 64, 0];
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
@@ -228,6 +228,7 @@ fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sen
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
+    let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
     let mut last_save = Instant::now();
     let mut sync: Option<u64> = None;
     loop {
@@ -309,7 +310,7 @@ fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sen
         }
         if dirty {
             dirty = false;
-            let selection = lod::select((cam[0], cam[1], cam[2]), view.0, view.1);
+            let selection = hold.select((cam[0], cam[1], cam[2]), view.0, view.1);
             wanted = selection.iter().copied().collect();
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
@@ -339,21 +340,14 @@ fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sen
             for p in changed {
                 sent.remove(&p);
             }
-            queue = selection
+            // Build order: the ground under the camera, then the coarsest rings first so the horizon fills
+            // early, then finer rings nearest first (`lod::load_order`). `pop` takes from the end, so reverse.
+            let pending: Vec<ChunkPos> = selection
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            let dist = |p: &ChunkPos| {
-                let (x, y, z) = p.origin();
-                let h = (CS as i32 * p.cell() / 2) as i64;
-                let d = [
-                    (x as i64 + h - cam[0] as i64),
-                    (y as i64 + h - cam[1] as i64),
-                    (z as i64 + h - cam[2] as i64),
-                ];
-                (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) >> (2 * p.lod as i64)
-            }; // coarse far chunks get a head start so the horizon fills in early
-            queue.sort_by_key(|p| std::cmp::Reverse(dist(p))); // nearest chunk ends up last, so pop() takes it first
+            queue = lod::load_order((cam[0], cam[1], cam[2]), pending);
+            queue.reverse();
             queued = queue.iter().copied().collect();
         }
         for _ in 0..12 {
