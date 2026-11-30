@@ -39,6 +39,17 @@ a hay stack, two flower beds (roses and wheat), and low fences (birch posts, pla
 - Trees are cleared to 56 blocks from spawn. Between 56 and 86 blocks the tree chance rises
   smoothly, so the forest edge is soft.
 
+## Spawn view
+
+The player starts at `village::spawn_view`: 27 blocks south-west of the cairn and 14 above the plaza, looking at it.
+It is inside the flat plaza, and a test walks the sight line to make sure no block is in the way on five seeds.
+
+## Paving at every level
+
+The plaza's paving is set on the column top (`terrain::column_with` calls `village::surface`), not only in the
+landmark pass. The landmark pass samples at each level's cell centres and never reaches the ground layer on some
+levels, which showed sand or dirt from far away. A test checks that the paving is Cobble at levels 0 to 3.
+
 ## Rules that shaped it
 
 - Generation is a function of the offset from spawn and the seed. Nothing reads a neighbouring chunk.

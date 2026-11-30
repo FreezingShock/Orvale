@@ -2,6 +2,9 @@
 //! A dev tool, like `treesheet`: no window, no input, no GPU. Flat shading, no textures.
 //! Usage: cargo run --release -p terrane_core --bin villagesheet -- [seed] [output folder] [half-width in blocks]
 use std::{fs, path::PathBuf};
+/// Four corners of a face, in blocks.
+type Quad = [(f32, f32, f32); 4];
+
 use terrane_core::{
     block::{Block as B, COLORS},
     plan::WorldPlan,
@@ -93,7 +96,7 @@ fn main() -> std::io::Result<()> {
     for &(x, y, z, c) in &vox {
         let (x, y, z) = (x as f32, y as f32, z as f32);
         let sc = |px: f32, py: f32, pz: f32| (ox + (px - pz) * p, oy + ((px + pz) * 0.5 - py) * p);
-        let faces: [([(f32, f32, f32); 4], f32); 3] = [
+        let faces: [(Quad, f32); 3] = [
             (
                 [
                     (x, y + 1.0, z),

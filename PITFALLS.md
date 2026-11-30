@@ -68,3 +68,8 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   (`Kind::blend_outer`) and scan seeds (1 to 40) for the step at 55 blocks before changing a blend.
 - **Landmark props do not reach far levels.** Leaves placed by a landmark are missing from levels 1 and up, which fails
   `far_levels_draw_the_near_canopy`. Keep canopies out of landmark props until far levels draw them.
+- **Coarse levels never sample a layer that sits at an odd height.** Landmark blocks are sampled at each level's
+  cell centres, so the spawn plaza's ground layer (`dy` 0) was missing at levels 2 and up, and the column top showed
+  through (sand or dirt). Set the paving on the column (`terrain::column_with`, via `village::surface`) instead.
+  Check with a probe at each level before changing a landmark's ground.
+

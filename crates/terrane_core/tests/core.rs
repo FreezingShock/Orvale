@@ -297,3 +297,62 @@ fn far_levels_draw_the_near_canopy() {
     }
     assert!(tested > 500, "only {tested} leaves tested");
 }
+
+#[test]
+fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
+    use std::sync::Arc;
+    use terrane_core::{chunk::idx, village::spawn_view};
+    for seed in [1u64, 2, 7, 99, 2026] {
+        let plan = Arc::new(WorldPlan::new(seed));
+        let ground = plan.landmarks[0].ground as i32;
+        let (eye, yaw, pitch) = spawn_view(ground as f32);
+        assert!(
+            (eye[0].powi(2) + eye[2].powi(2)).sqrt() < 40.0,
+            "seed {seed}: the spawn eye must stand on the flat plaza"
+        );
+        // Walk the sight line to just short of the cairn: every sample must be open air.
+        let dir = [
+            yaw.cos() * pitch.cos(),
+            pitch.sin(),
+            yaw.sin() * pitch.cos(),
+        ];
+        let mut w = World::new(seed, 1 << 28, None);
+        for s in 0..=70 {
+            let t = s as f32 * 0.5;
+            let p = [
+                eye[0] + dir[0] * t,
+                eye[1] + dir[1] * t,
+                eye[2] + dir[2] * t,
+            ];
+            let b = w.get_block(
+                p[0].floor() as i32,
+                p[1].floor() as i32,
+                p[2].floor() as i32,
+            );
+            assert_eq!(
+                b,
+                B::Air as u8,
+                "seed {seed}: block {b} at {p:?} blocks the spawn view"
+            );
+        }
+        // The paving at the plaza is Cobble at every level of detail, not the column's biome block.
+        let g = Generator::new(plan.clone());
+        for lod in 0u8..4 {
+            let cell = 1i32 << lod;
+            let span = CS as i32 * cell;
+            let (cx, cz) = (5i32.div_euclid(span), 5i32.div_euclid(span));
+            let cy = ground.div_euclid(span);
+            let dense = g.generate(ChunkPos::new(lod, cx, cy, cz)).to_dense();
+            let (i, k) = (
+                (5 - cx * span).div_euclid(cell) as usize,
+                (5 - cz * span).div_euclid(cell) as usize,
+            );
+            let top = (0..CS).rev().map(|j| dense[idx(i, j, k)]).find(|&b| b != 0);
+            assert_eq!(
+                top,
+                Some(B::Cobble as u8),
+                "seed {seed}: the plaza paving at level {lod} is not Cobble"
+            );
+        }
+    }
+}

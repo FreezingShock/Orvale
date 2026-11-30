@@ -128,6 +128,14 @@ impl Terrain {
         }
         (h, on_trail)
     }
+    /// The top block of a column in the spawn plaza's flat ground, or the block it already had.
+    fn village_top(&self, x: i32, z: i32, height: i32, top: Block) -> Block {
+        let spawn = self.plan.landmarks[0].ground as i32;
+        if (height - spawn).abs() > 2 || x.abs() > 48 || z.abs() > 48 {
+            return top;
+        }
+        crate::village::surface(x, z, self.plan.seed).unwrap_or(top)
+    }
     pub fn column(&self, x: i32, z: i32, slope: i32) -> Column {
         let (h, t) = self.height(x as f32, z as f32);
         self.column_with(x, z, h, t, slope)
@@ -239,6 +247,8 @@ impl Terrain {
                 _ => grass_for(biome),
             }
         };
+        // The spawn plaza's paving and paths, set on the column itself so every level of detail shows them.
+        let top = self.village_top(x, z, height, top);
         let tree_density = if on_trail || slope >= 3 {
             0.0
         } else {

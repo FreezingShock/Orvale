@@ -1102,7 +1102,9 @@ fn main() {
         .name("world".into())
         .spawn(move || worker(seed, world_rx, world_tx))
         .expect("start world thread");
-    let pos = Vec3::new(-52.0, ground + 16.0, -52.0); // above the plaza's edge, looking back at the cairn
+    // Start on the plaza, looking at the cairn (see `village::spawn_view`).
+    let (eye, start_yaw, start_pitch) = terrane_core::village::spawn_view(ground);
+    let pos = Vec3::new(eye[0], eye[1], eye[2]);
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
     let mut app = App {
         seed,
@@ -1111,8 +1113,8 @@ fn main() {
         from_world,
         world_thread: Some(world_thread),
         pos,
-        yaw: std::f32::consts::FRAC_PI_4,
-        pitch: -0.22,
+        yaw: start_yaw,
+        pitch: start_pitch,
         keys: HashSet::new(),
         grabbed: false,
         last: Instant::now(),
