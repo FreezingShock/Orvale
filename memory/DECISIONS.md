@@ -1,0 +1,26 @@
+# Decisions
+
+| Date | Decision | Status |
+| --- | --- | --- |
+| 2026-11-29 | Plinky (2D pixel game) is retired in favor of this project | Decided |
+| 2026-11-29 | Engine is named Terrane | Decided |
+| 2026-11-30 | The game is named Orvale. Engine (Terrane) and game (Orvale) stay separate in code and docs | Decided |
+| 2026-11-29 | The game's visuals and UI follow the Farcairn direction (sunset palette, Marcellus and Spectral type, cairn mark). Farcairn is a look, not the game's name | Decided |
+| 2026-11-29 | All Rust with wgpu. No C++ | Decided |
+| 2026-11-29 | Engine first; what the game is comes later. A button simulator is one idea, not a commitment | Decided |
+| 2026-11-29 | Every block editable at runtime. Editing at block scale, not fine-voxel scale | Decided |
+| 2026-11-29 | Player spawns in a landmark plaza at the origin. Terrain is endless in all directions with other landmarks around it | Decided |
+| 2026-11-29 | Current focus: procedural terrain, level of detail, caching, the custom engine | Decided |
+| 2026-11-29 | Renderer pinned to wgpu 24 because it was written without a compiler. Move to 30 once it runs | Temporary |
+| 2026-11-30 | Code lives in the public GitHub repo FreezingShock/Orvale. Changes land by PR with auto-merge (squash) into `main`; required CI checks `core-tests`, `app-windows`, `app-macos` | Decided |
+| 2026-11-30 | One long-lived branch (`main`). No integration branch unless `main` breaks often (see `docs/WORKFLOW.md`) | Decided |
+| 2026-11-30 | The @cezoram_ reference frames stay out of the public repo, on Nathan's machines only | Decided |
+| 2026-11-30 | Work is done by parallel threads, each owning one part's files, following `docs/WORKFLOW.md` | Decided |
+| 2026-11-30 | Game-only code moves into its own crate (`crates/orvale`) when the first game feature (UI, journal) is built | Planned |
+
+## Open
+- Which landmarks the game actually wants. The seven in code are stand-ins.
+- Chunk size: 32 now; 62 if the bitwise mesher crate is adopted.
+- Whether the far world needs more than 5 detail levels.
+- What the game is beyond exploration.
+- Whether the laptop is the Mac or a second Windows machine.

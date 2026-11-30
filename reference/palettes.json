@@ -1,0 +1,444 @@
+{
+ "A_world-showcase/01_sunset-ridge-run": {
+  "time": [
+   0.0,
+   3.67
+  ],
+  "frames": 11,
+  "palette": [
+   "#211d24",
+   "#2a2a3c",
+   "#fefec9",
+   "#fbf2c5",
+   "#4a434d",
+   "#caa88d",
+   "#171318",
+   "#242638"
+  ]
+ },
+ "A_world-showcase/02_lagoon-palm-island": {
+  "time": [
+   3.67,
+   6.87
+  ],
+  "frames": 9,
+  "palette": [
+   "#557984",
+   "#cdc8c7",
+   "#8f9185",
+   "#f2ebe8",
+   "#608898",
+   "#9aaaba",
+   "#beb6ad",
+   "#374a4b"
+  ]
+ },
+ "A_world-showcase/03_river-raft-forest": {
+  "time": [
+   6.87,
+   10.1
+  ],
+  "frames": 9,
+  "palette": [
+   "#4b7e8d",
+   "#ab9c7e",
+   "#3f5a51",
+   "#6681a2",
+   "#313a30",
+   "#396baf",
+   "#5a7182",
+   "#749798"
+  ]
+ },
+ "A_world-showcase/04_rain-forest-path": {
+  "time": [
+   10.1,
+   13.8
+  ],
+  "frames": 11,
+  "palette": [
+   "#5b4f42",
+   "#a8a8a3",
+   "#223c23",
+   "#3c3f39",
+   "#475b35",
+   "#64584b",
+   "#1a2018",
+   "#7b8173"
+  ]
+ },
+ "A_world-showcase/05_rain-under-red-canopy": {
+  "time": [
+   13.8,
+   16.93
+  ],
+  "frames": 9,
+  "palette": [
+   "#0f0504",
+   "#10260d",
+   "#0a0604",
+   "#1d110b",
+   "#160505",
+   "#0a1107",
+   "#1c3e18",
+   "#070203"
+  ]
+ },
+ "A_world-showcase/06_autumn-cliff-river": {
+  "time": [
+   16.93,
+   18.47
+  ],
+  "frames": 4,
+  "palette": [
+   "#77635a",
+   "#4571c0",
+   "#42525c",
+   "#8c9ea3",
+   "#2f2a2b",
+   "#734438",
+   "#64747b",
+   "#6c8488"
+  ]
+ },
+ "A_world-showcase/07_sunset-overlook": {
+  "time": [
+   18.47,
+   20.97
+  ],
+  "frames": 7,
+  "palette": [
+   "#2a2f43",
+   "#181a1c",
+   "#fdfcc1",
+   "#fdfdd2",
+   "#383842",
+   "#f7d9a9",
+   "#94784b",
+   "#262b3a"
+  ]
+ },
+ "A_world-showcase/08_river-raft-mountain": {
+  "time": [
+   20.97,
+   23.63
+  ],
+  "frames": 8,
+  "palette": [
+   "#2d6784",
+   "#4c7a8c",
+   "#b0b5d0",
+   "#27362a",
+   "#647fa0",
+   "#8695ae",
+   "#365554",
+   "#4a697c"
+  ]
+ },
+ "A_world-showcase/09_rain-path-run-a": {
+  "time": [
+   23.63,
+   24.5
+  ],
+  "frames": 2,
+  "palette": [
+   "#605449",
+   "#a1a09b",
+   "#0c1109",
+   "#262e20",
+   "#0f2c16",
+   "#4b5235",
+   "#453f39",
+   "#647256"
+  ]
+ },
+ "A_world-showcase/10_rain-path-run-b": {
+  "time": [
+   24.5,
+   25.9
+  ],
+  "frames": 4,
+  "palette": [
+   "#23551c",
+   "#5c5644",
+   "#9a9b95",
+   "#0e2f11",
+   "#081508",
+   "#1e2a1b",
+   "#37352f",
+   "#406b36"
+  ]
+ },
+ "A_world-showcase/11_rain-dirt-cliff-climb": {
+  "time": [
+   25.9,
+   28.2
+  ],
+  "frames": 7,
+  "palette": [
+   "#372c20",
+   "#535847",
+   "#423424",
+   "#272d20",
+   "#686c6a",
+   "#4f4839",
+   "#201b15",
+   "#384331"
+  ]
+ },
+ "A_world-showcase/12_beach-reeds-shallows": {
+  "time": [
+   28.2,
+   33.17
+  ],
+  "frames": 15,
+  "palette": [
+   "#187bbd",
+   "#85a1ad",
+   "#313737",
+   "#4997ac",
+   "#5cb6c4",
+   "#a7cad1",
+   "#296cad",
+   "#437eb9"
+  ]
+ },
+ "B_critters/01_meadow-combat-particles": {
+  "time": [
+   0.0,
+   1.73
+  ],
+  "frames": 5,
+  "palette": [
+   "#4bb33a",
+   "#49b238",
+   "#47af36",
+   "#303e34",
+   "#457840",
+   "#43a034",
+   "#56b646",
+   "#53a542"
+  ]
+ },
+ "B_critters/02_owl-critter": {
+  "time": [
+   1.73,
+   11.47
+  ],
+  "frames": 29,
+  "palette": [
+   "#49b337",
+   "#377931",
+   "#425136",
+   "#2e2923",
+   "#597c7e",
+   "#70bb6f",
+   "#43a633",
+   "#53a94f"
+  ]
+ },
+ "B_critters/03_cat-loaf-courtyard": {
+  "time": [
+   11.47,
+   14.37
+  ],
+  "frames": 8,
+  "palette": [
+   "#495566",
+   "#434c5b",
+   "#6d6862",
+   "#575b64",
+   "#272625",
+   "#4d4a49",
+   "#aca17f",
+   "#3d4755"
+  ]
+ },
+ "B_critters/04_cat-lantern-dusk": {
+  "time": [
+   14.37,
+   16.83
+  ],
+  "frames": 7,
+  "palette": [
+   "#413f4b",
+   "#323831",
+   "#524b50",
+   "#2d2728",
+   "#999575",
+   "#4f583f",
+   "#494047",
+   "#36483b"
+  ]
+ },
+ "B_critters/05_cat-stone-stairs": {
+  "time": [
+   16.83,
+   19.53
+  ],
+  "frames": 8,
+  "palette": [
+   "#464554",
+   "#525763",
+   "#292d2f",
+   "#36353d",
+   "#3c434f",
+   "#1d1d21",
+   "#413b45",
+   "#414a4f"
+  ]
+ },
+ "B_critters/06_turtle-beach-walk": {
+  "time": [
+   19.53,
+   23.8
+  ],
+  "frames": 13,
+  "palette": [
+   "#a7ae8f",
+   "#718069",
+   "#9ab3b8",
+   "#353c2f",
+   "#95987d",
+   "#b2bca6",
+   "#6a928d",
+   "#94aa9f"
+  ]
+ },
+ "B_critters/07_turtle-shell-hide": {
+  "time": [
+   23.8,
+   24.6
+  ],
+  "frames": 2,
+  "palette": [
+   "#a9b090",
+   "#6f8263",
+   "#42513c",
+   "#adb697",
+   "#9f9f7c",
+   "#a0ad8f",
+   "#629663",
+   "#a1af96"
+  ]
+ },
+ "B_critters/08_turtle-shell-closeup": {
+  "time": [
+   24.6,
+   28.83
+  ],
+  "frames": 12,
+  "palette": [
+   "#a6ae90",
+   "#a9b294",
+   "#838d78",
+   "#6b9bdd",
+   "#51584f",
+   "#9cb3b9",
+   "#99a59e",
+   "#aebdb0"
+  ]
+ },
+ "B_critters/09_penguin-snow": {
+  "time": [
+   28.83,
+   36.47
+  ],
+  "frames": 23,
+  "palette": [
+   "#99b4ea",
+   "#a0b9ec",
+   "#9ab8ed",
+   "#7a99d7",
+   "#3d4a57",
+   "#6584c2",
+   "#98abd7",
+   "#aac3ef"
+  ]
+ },
+ "B_critters/10_lizard-beach": {
+  "time": [
+   36.47,
+   39.27
+  ],
+  "frames": 8,
+  "palette": [
+   "#a8b192",
+   "#a5ae8f",
+   "#789dd6",
+   "#abcbec",
+   "#53759c",
+   "#a8b39a",
+   "#9baa9e",
+   "#9fb1a6"
+  ]
+ },
+ "B_critters/11_lizard-sand-ledge": {
+  "time": [
+   39.27,
+   40.5
+  ],
+  "frames": 3,
+  "palette": [
+   "#908c6b",
+   "#221b17",
+   "#3b4b37",
+   "#97a596",
+   "#555747",
+   "#2c3225",
+   "#507aac",
+   "#a6b6a3"
+  ]
+ },
+ "B_critters/12_birds-bamboo-fence": {
+  "time": [
+   40.5,
+   46.63
+  ],
+  "frames": 18,
+  "palette": [
+   "#2fa03b",
+   "#33a440",
+   "#4a4942",
+   "#2d3629",
+   "#31a23e",
+   "#677561",
+   "#3b713f",
+   "#68b071"
+  ]
+ },
+ "B_critters/13_bird-crop-field-a": {
+  "time": [
+   46.63,
+   49.17
+  ],
+  "frames": 7,
+  "palette": [
+   "#288734",
+   "#74ae83",
+   "#abcdd8",
+   "#cbebea",
+   "#3c422c",
+   "#356c34",
+   "#608e68",
+   "#509e52"
+  ]
+ },
+ "B_critters/14_bird-crop-field-b": {
+  "time": [
+   49.17,
+   52.97
+  ],
+  "frames": 11,
+  "palette": [
+   "#2c8835",
+   "#728c6c",
+   "#c7e9e6",
+   "#3b6533",
+   "#344429",
+   "#a4c3c2",
+   "#4d9d4f",
+   "#59a75f"
+  ]
+ }
+}

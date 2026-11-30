@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # Keeps the CI actions current. Cargo is left alone on purpose: wgpu is pinned to 24 by decision.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

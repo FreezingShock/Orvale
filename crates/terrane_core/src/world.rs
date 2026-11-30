@@ -1,0 +1,58 @@
+//! The world as the game sees it: ask for any chunk or block and it is loaded from disk,
+//! taken from memory, or generated. Memory stays under a budget by dropping the chunks used longest ago.
+use crate::{block::AIR, chunk::{idx, Chunk}, gen::Generator, mesh::{mesh_padded, pidx, Mesh, P}, plan::WorldPlan, region::RegionStore, ChunkPos, CS};
+use std::{collections::HashMap, sync::Arc};
+struct Slot { chunk: Chunk, used: u64, dirty: bool }
+#[derive(Default, Debug, Clone)]
+pub struct Stats { pub generated: u64, pub loaded: u64, pub hits: u64, pub evicted: u64, pub saved: u64 }
+pub struct World { pub plan: Arc<WorldPlan>, pub gen: Generator, slots: HashMap<ChunkPos, Slot>, bytes: usize, pub budget: usize, tick: u64, store: Option<RegionStore>, pub stats: Stats }
+impl World {
+    pub fn new(seed: u64, budget_bytes: usize, store: Option<RegionStore>) -> Self { let plan = Arc::new(WorldPlan::new(seed)); Self { gen: Generator::new(plan.clone()), plan, slots: HashMap::new(), bytes: 0, budget: budget_bytes, tick: 0, store, stats: Stats::default() } }
+    pub fn loaded(&self) -> usize { self.slots.len() }
+    pub fn memory(&self) -> usize { self.bytes }
+    fn ensure(&mut self, pos: ChunkPos) {
+        self.tick += 1;
+        if let Some(s) = self.slots.get_mut(&pos) { s.used = self.tick; self.stats.hits += 1; return; }
+        let saved = if pos.lod == 0 { self.store.as_mut().and_then(|s| s.load(pos)) } else { None };
+        let chunk = match saved { Some(c) => { self.stats.loaded += 1; c } None => { self.stats.generated += 1; self.gen.generate(pos) } };
+        self.bytes += chunk.bytes() + 64; self.slots.insert(pos, Slot { chunk, used: self.tick, dirty: false });
+        if self.bytes > self.budget { self.evict(pos); }
+    }
+    fn evict(&mut self, keep: ChunkPos) {
+        let mut order: Vec<(u64, ChunkPos)> = self.slots.iter().filter(|(p, _)| **p != keep).map(|(p, s)| (s.used, *p)).collect(); order.sort_unstable_by_key(|e| e.0);
+        for (_, p) in order { if self.bytes <= self.budget * 3 / 4 { break; }
+            let s = self.slots.remove(&p).unwrap(); self.bytes -= s.chunk.bytes() + 64; self.stats.evicted += 1;
+            if s.dirty { if let Some(st) = self.store.as_mut() { st.save(p, &s.chunk); self.stats.saved += 1; } } }
+    }
+    pub fn chunk(&mut self, pos: ChunkPos) -> &Chunk { self.ensure(pos); &self.slots[&pos].chunk }
+    fn locate(x: i32, y: i32, z: i32) -> (ChunkPos, usize) { let c = CS as i32; (ChunkPos::new(0, x.div_euclid(c), y.div_euclid(c), z.div_euclid(c)), idx(x.rem_euclid(c) as usize, y.rem_euclid(c) as usize, z.rem_euclid(c) as usize)) }
+    pub fn get_block(&mut self, x: i32, y: i32, z: i32) -> u8 { let (p, i) = Self::locate(x, y, z); self.chunk(p).get(i) }
+    /// Change one block. The chunk is marked changed and will be saved when it leaves memory or on `flush`.
+    pub fn set_block(&mut self, x: i32, y: i32, z: i32, block: u8) { let (p, i) = Self::locate(x, y, z); self.ensure(p); let s = self.slots.get_mut(&p).unwrap(); let before = s.chunk.bytes(); s.chunk.set(i, block); s.dirty = true; self.bytes = self.bytes + s.chunk.bytes() - before; }
+    /// Highest solid block in a column, searching down from `from`.
+    pub fn surface_y(&mut self, x: i32, z: i32, from: i32) -> i32 { let mut y = from; while y > 0 && self.get_block(x, y, z) == AIR { y -= 1; } y }
+    /// The chunk plus a one-cell border from its six neighbours, which is what the mesher needs.
+    /// With `open_sides` the four side neighbours are treated as empty, so the chunk gets walls on
+    /// its sides. Those walls hide the cracks where two levels of detail meet.
+    pub fn padded(&mut self, pos: ChunkPos, open_sides: bool) -> Vec<u8> {
+        let mut p = vec![0u8; P * P * P]; let dense = self.chunk(pos).to_dense();
+        for y in 0..CS { for z in 0..CS { for x in 0..CS { p[pidx(x + 1, y + 1, z + 1)] = dense[idx(x, y, z)]; } } }
+        for (d, s) in [(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)] {
+            if open_sides && d != 1 { continue; }
+            let mut np = pos; match d { 0 => np.x += s, 1 => np.y += s, _ => np.z += s }
+            if np.y < 0 { for a in 0..CS { for b in 0..CS { p[pidx(a + 1, 0, b + 1)] = 1; } } continue; }       // below the world counts as solid
+            let n = self.chunk(np); let (from, to) = if s < 0 { (CS - 1, 0) } else { (0, CS + 1) };
+            for a in 0..CS { for b in 0..CS { let (src, dst) = match d { 0 => (idx(from, a, b), pidx(to, a + 1, b + 1)), 1 => (idx(a, from, b), pidx(a + 1, to, b + 1)), _ => (idx(a, b, from), pidx(a + 1, b + 1, to)) }; p[dst] = n.get(src); } }
+        }
+        p
+    }
+    pub fn mesh(&mut self, pos: ChunkPos) -> Mesh { let p = self.padded(pos, false); mesh_padded(&p) }
+    /// Mesh with side walls. Use this for anything drawn with levels of detail.
+    pub fn mesh_open(&mut self, pos: ChunkPos) -> Mesh { let p = self.padded(pos, true); mesh_padded(&p) }
+    /// Save every changed chunk still in memory. Returns bytes written to disk.
+    pub fn flush(&mut self) -> std::io::Result<usize> {
+        let Some(st) = self.store.as_mut() else { return Ok(0) };
+        for (p, s) in self.slots.iter_mut() { if s.dirty { st.save(*p, &s.chunk); s.dirty = false; self.stats.saved += 1; } }
+        st.flush()
+    }
+}

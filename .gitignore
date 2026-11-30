@@ -1,0 +1,16 @@
+/target
+/saves
+*.tmp
+build_log.txt
+
+# Reference frames are cut from another creator's clips. They stay on Nathan's machines only,
+# never in this public repo. palettes.json and palette_swatches.png (colors only) are kept.
+/reference/frames/
+/reference/frames.zip
+/reference/contact_sheets/
+
+# Secrets never go in the repo.
+.env
+.env.*
+*.pem
+*.key

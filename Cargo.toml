@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = ["crates/terrane_core", "crates/terrane_app"]
+
+[profile.release]
+opt-level = 3
+
+# The world generator is far too slow unoptimized, so optimize it even in debug builds.
+[profile.dev.package.terrane_core]
+opt-level = 3
