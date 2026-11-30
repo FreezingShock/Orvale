@@ -271,21 +271,14 @@ fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sen
             for p in changed {
                 sent.remove(&p);
             }
-            queue = selection
+            // Build order: the ground under the camera, then the coarsest rings first so the horizon fills
+            // early, then finer rings nearest first (`lod::load_order`). `pop` takes from the end, so reverse.
+            let pending: Vec<ChunkPos> = selection
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            let dist = |p: &ChunkPos| {
-                let (x, y, z) = p.origin();
-                let h = (CS as i32 * p.cell() / 2) as i64;
-                let d = [
-                    (x as i64 + h - cam[0] as i64),
-                    (y as i64 + h - cam[1] as i64),
-                    (z as i64 + h - cam[2] as i64),
-                ];
-                (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) >> (2 * p.lod as i64)
-            }; // coarse far chunks get a head start so the horizon fills in early
-            queue.sort_by_key(|p| std::cmp::Reverse(dist(p))); // nearest chunk ends up last, so pop() takes it first
+            queue = lod::load_order((cam[0], cam[1], cam[2]), pending);
+            queue.reverse();
             queued = queue.iter().copied().collect();
         }
         for _ in 0..12 {

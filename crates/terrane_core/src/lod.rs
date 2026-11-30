@@ -91,6 +91,35 @@ impl Hold {
     }
 }
 
+/// The order to build `chunks` in, first to build first, for a camera at block position `cam`.
+///
+/// Three tiers. First, the full-detail chunks in the 3 by 3 columns around the camera, so the ground under
+/// the player is there early. Then the coarsest level down to level 1, so the whole horizon fills in while
+/// the finer rings are still queued. Within a tier, nearest first. The result depends only on the chunk
+/// set and the camera, so the same view always builds in the same order.
+pub fn load_order(cam: (i32, i32, i32), mut chunks: Vec<ChunkPos>) -> Vec<ChunkPos> {
+    let cam_cell = (cam.0.div_euclid(CS as i32), cam.2.div_euclid(CS as i32));
+    let key = |p: &ChunkPos| {
+        let near_ground =
+            p.lod == 0 && (p.x - cam_cell.0).abs() <= 1 && (p.z - cam_cell.1).abs() <= 1;
+        // Chunk centre in blocks, relative to the camera, squared. Only ever compared within one level.
+        let s = (CS as i64) << p.lod;
+        let half = s / 2;
+        let dx = p.x as i64 * s + half - cam.0 as i64;
+        let dy = p.y as i64 * s + half - cam.1 as i64;
+        let dz = p.z as i64 * s + half - cam.2 as i64;
+        // Equal distances fall back to position, so the order never depends on the input order.
+        (
+            !near_ground,
+            std::cmp::Reverse(p.lod),
+            dx * dx + dy * dy + dz * dz,
+            (p.x, p.y, p.z),
+        )
+    };
+    chunks.sort_by_key(key);
+    chunks
+}
+
 /// Which of a chunk's six faces get side walls. Face order matches `mesh`: -x, +x, -y, +y, -z, +z.
 /// A face is open (walled) unless the chunk beyond it is drawn at the same level, because only
 /// level boundaries can show a crack. Two drawn chunks at the same level have identical data
