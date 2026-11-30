@@ -89,12 +89,6 @@ fn seabed_material(seed: u64, x: f32, z: f32, depth: i32) -> Block {
     }
 }
 
-/// 0 in open country, 1 inside a grove. A slow field picks out patches a few hundred blocks across,
-/// so trees bunch into groves with open ground between them.
-fn grove(seed: u64, x: f32, z: f32) -> f32 {
-    smoothstep(0.52, 0.68, fbm(seed ^ 40, x * 0.011, z * 0.011, 3))
-}
-
 /// Gentle beach slope. Heights at or below the sea are unchanged, so the coastline stays where it is.
 /// Land above the sea is pulled down to half its height over the first 6 blocks, which spreads the
 /// sand into a wide band. Output is never below the sea when the input is not.
@@ -282,11 +276,9 @@ impl Terrain {
             0.0
         } else {
             match biome {
-                // Forests are dense everywhere, and denser in the groves.
-                Biome::Forest | Biome::Autumn => 0.70 + 0.15 * grove(seed, xf, zf),
+                Biome::Forest | Biome::Autumn => 0.75,
                 Biome::PineForest => 0.85,
-                // Meadows get a steady scatter of trees, and thick clumps where the groves are.
-                Biome::Meadow => 0.22 + 0.50 * grove(seed, xf, zf),
+                Biome::Meadow => 0.10,
                 Biome::Snow => 0.18,
                 _ => 0.0,
             }

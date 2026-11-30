@@ -1,4 +1,4 @@
-# 2026-11-30: shore foam, denser trees, seabed patches and props (thread `claude/project-thread-xh97us`)
+# 2026-11-30: shore foam, seabed patches and props (thread `claude/project-thread-xh97us`)
 
 ## Made
 - Foam only on shore water. `mesh.rs` `water_quads` sets bit 48 on a water quad when land touches it
@@ -6,7 +6,7 @@
   `water.wgsl` multiplies foam by it. Open water gets no foam.
 - Calmer open water. Caustics, shimmer and glitter fade out by about 4 blocks of water depth
   (`near` mask in `fs_surface`). Prop tint toward deep water is 12%.
-- Trees: forests 0.70 to 0.85 density, meadows 0.22 base with groves up to 0.72 (`grove()` in `terrain.rs`).
+- Tree density is not changed here. The trees thread (PR #30) owns it.
 - Perlin-style gradient noise: `noise::perlin`. Seeded unit gradients, so patches are round and have no grid.
 - Underwater ground is Perlin patches of Sand, Gravel and Clay (`seabed_material` in `terrain.rs`).
   Fine patches in the shallows, broader patches deeper, clay pools in deep water. Steep banks stay stone.
