@@ -252,7 +252,8 @@ impl Terrain {
             Biome::Beach
         } else if temp < 0.26 {
             Biome::Snow
-        } else if above > 70 {
+        } else if above > 70 && moist < 0.45 {
+            // Only dry high ground is bare: wet hills keep their forest.
             Biome::Highland
         } else if temp > 0.60 && moist < 0.42 {
             Biome::Desert
@@ -385,7 +386,7 @@ impl Terrain {
             }
         }
         // The new biomes fade in over the same kind of soft weight, so their grass borders blend too.
-        let high = smoothstep(64.0, 80.0, above as f32);
+        let high = smoothstep(64.0, 80.0, above as f32) * (1.0 - smoothstep(0.40, 0.45, moist));
         // Wide ramp: the marsh colour fades over 24 blocks, since its green is far from meadow.
         let marsh = (1.0 - smoothstep(-8.0, 16.0, above as f32)) * smoothstep(0.48, 0.54, moist);
         let steppe = smoothstep(0.44, 0.50, temp) * (1.0 - smoothstep(0.40, 0.45, moist));
