@@ -84,3 +84,14 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   through (sand or dirt). Set the paving on the column (`terrain::column_with`, via `village::surface`) instead.
   Check with a probe at each level before changing a landmark's ground.
 
+
+## Found in the 30 Nov 2026 audit
+
+- **A stale `origin/main` hides merged work.** The audit read docs that were 36 commits behind the remote.
+  Run `git fetch origin main` before you read `docs/` or the code, and check `git log origin/main -1`.
+- **The view is 14 by 6 by 14 chunks, not 13 by 5 by 13.** `lod::select` uses inclusive loops, so each level
+  draws one chunk more on the + side and one more up. Comments that say 13 by 13 are wrong. Fix the loop or the
+  comment on purpose (`docs/AUDIT_2026-11.md` finding 4). Do not "fix" one side only.
+- **Edits may not show past the finest ring (from code reading, not yet seen in the game).** Levels 1 and up never
+  read the save files, so a dug hole may revert once you walk out of the six-chunk ring. Check it in the game before
+  fixing; the fix belongs to the saves thread, not the renderer.
