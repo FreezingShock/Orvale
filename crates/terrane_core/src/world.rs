@@ -36,6 +36,8 @@ pub struct World {
     store: Option<RegionStore>,
     gcache: Option<GenCache>,
     pub stats: Stats,
+    /// Keep the faces between neighbouring leaf blocks (finest ring), for see-through canopies. Costs quads.
+    pub inner_leaves: bool,
 }
 impl World {
     pub fn new(seed: u64, budget_bytes: usize, store: Option<RegionStore>) -> Self {
@@ -50,6 +52,7 @@ impl World {
             store,
             gcache: None,
             stats: Stats::default(),
+            inner_leaves: true,
         }
     }
     /// Adds the generated-chunk cache. Chunks saved by a player still come from the saves first; the cache
@@ -228,7 +231,7 @@ impl World {
         let p = self.padded(pos, open);
         let depth = seabed::water_depths(&self.gen, pos);
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
-        mesh_padded_opts(&p, &depth, pos.lod == 0)
+        mesh_padded_opts(&p, &depth, pos.lod == 0 && self.inner_leaves)
     }
     pub fn mesh(&mut self, pos: ChunkPos) -> Mesh {
         self.mesh_seams(pos, [false; 6])

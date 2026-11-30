@@ -62,6 +62,8 @@ struct Globals {
 
 enum Cmd {
     Camera([i32; 3]),
+    /// Leaf quality 0 to 3 (see `Settings::leaf_quality`).
+    Leaf(u8),
     Dig {
         eye: [f32; 3],
         dir: [f32; 3],
@@ -109,12 +111,18 @@ fn shell2_wanted(q: u64) -> bool {
 
 /// Unpack the mesher's rectangles into triangles in world space. Opaque first, then the leaf pass:
 /// outer leaves, inner leaves, bushy shells (the finest ring only, see `world::mesh_seams`).
-fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> (Vec<Vertex>, Ranges) {
+fn expand(
+    pos: ChunkPos,
+    mesh: &Mesh,
+    gen: &terrane_core::gen::Generator,
+    leaf: u8,
+) -> (Vec<Vertex>, Ranges) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
     // Holes apply at every level; inner faces and shells are the finest ring only (they cost quads).
-    let bushy = pos.lod == 0;
+    // `leaf` is the leaf quality: 0 solid, 1 holes, 2 holes + shell, 3 adds the second shell and inner faces.
+    let bushy = pos.lod == 0 && leaf >= 2;
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
     // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and
@@ -169,19 +177,26 @@ fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> (Ve
     }
     let solid = out.len() as u32;
     for &q in &mesh.cutout {
-        emit(&mut out, q, LEAF_HOLES, 0.0, 0.0);
+        emit(
+            &mut out,
+            q,
+            if leaf >= 1 { LEAF_HOLES } else { 0 },
+            0.0,
+            0.0,
+        );
     }
     let shadow = out.len() as u32;
     for &q in &mesh.inner {
         emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
     }
     if bushy {
-        for &q in &mesh.cutout {
+        // Never under the canopy: nobody sees a shell hanging below a face that looks down.
+        for &q in mesh.cutout.iter().filter(|&&q| (q >> 28) & 7 != 3) {
             emit(&mut out, q, LEAF_SHELL, SHELL_OUT, SHELL_GROW);
         }
         // The sparser outer shell goes on the sun-facing and side faces only (not under the canopy), and only
         // the finest ring: it is the most expensive layer and the least seen.
-        if pos.lod == 0 {
+        if leaf >= 3 {
             for &q in mesh.cutout.iter().filter(|&&q| shell2_wanted(q)) {
                 emit(&mut out, q, LEAF_SHELL2, SHELL2_OUT, SHELL2_GROW);
             }
@@ -202,6 +217,7 @@ fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> (Ve
 fn start_world(
     seed: u64,
     view: (i32, u8),
+    leaf: u8,
 ) -> (
     mpsc::Sender<Cmd>,
     mpsc::Receiver<Msg>,
@@ -211,16 +227,23 @@ fn start_world(
     let (world_tx, from_world) = mpsc::channel();
     let thread = std::thread::Builder::new()
         .name("world".into())
-        .spawn(move || worker(seed, view, world_rx, world_tx))
+        .spawn(move || worker(seed, view, leaf, world_rx, world_tx))
         .expect("start world thread");
     (to_world, from_world, thread)
 }
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
 /// `view` is (chunks each way per level, detail levels) from the settings file.
-fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
+fn worker(
+    seed: u64,
+    mut view: (i32, u8),
+    mut leaf: u8,
+    rx: mpsc::Receiver<Cmd>,
+    tx: mpsc::Sender<Msg>,
+) {
     let store = RegionStore::open(format!("saves/seed_{seed}")).ok();
     let mut world = World::new(seed, 768 << 20, store).with_gen_cache(GenCache::open_default(seed));
+    world.inner_leaves = leaf >= 3;
     let mut cam = [0i32, 64, 0];
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
@@ -253,6 +276,14 @@ fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sen
                 Cmd::Sync(id) => sync = Some(id),
                 Cmd::View(v) => {
                     view = v;
+                    dirty = true;
+                }
+                Cmd::Leaf(q) => {
+                    // Every chunk is drawn again with the new leaf quality.
+                    leaf = q;
+                    world.inner_leaves = q >= 3;
+                    sent.clear();
+                    masks.clear();
                     dirty = true;
                 }
                 Cmd::Quit => {
@@ -362,7 +393,7 @@ fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sen
                 water: water::water_vertices(p, &mesh.water, &mesh.water_corners),
                 props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
             };
-            let (verts, ranges) = expand(p, &mesh, &world.gen);
+            let (verts, ranges) = expand(p, &mesh, &world.gen, leaf);
             if tx.send(Msg::Mesh(p, verts, ranges, extra)).is_err() {
                 return;
             }
@@ -1104,7 +1135,7 @@ impl App {
         self.yaw = yaw;
         self.pitch = pitch;
         let view = (self.settings.view_distance, self.settings.detail_levels);
-        let (to_world, from_world, thread) = start_world(seed, view);
+        let (to_world, from_world, thread) = start_world(seed, view, self.settings.leaf_quality);
         let _ = to_world.send(Cmd::Camera([
             self.pos.x as i32,
             self.pos.y as i32,
@@ -1125,6 +1156,9 @@ impl App {
             let _ = self
                 .to_world
                 .send(Cmd::View((now.view_distance, now.detail_levels)));
+        }
+        if now.leaf_quality != before.leaf_quality {
+            let _ = self.to_world.send(Cmd::Leaf(now.leaf_quality));
         }
         if now.vsync != before.vsync {
             self.vsync = now.vsync;
@@ -1506,7 +1540,7 @@ fn main() {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
     let view = (settings.view_distance, settings.detail_levels);
-    let (to_world, from_world, world_thread) = start_world(seed, view);
+    let (to_world, from_world, world_thread) = start_world(seed, view, settings.leaf_quality);
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
     let (eye, start_yaw, start_pitch) = terrane_core::village::spawn_view(ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
