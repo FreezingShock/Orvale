@@ -20,6 +20,7 @@ Six species. Each is a silhouette plus two leaf blocks and a wood block.
 | Maple | Short trunk forking into two limbs, each under its own dome | biome leaves, wood: Trunk | Autumn |
 | Acacia | Trunk that bends by one block, flat umbrella canopy | Leaf, LightLeaf, wood: Trunk | Meadow |
 | Willow | Dome of leaves with strands hanging down to two to four blocks below the rim | Leaf, LightLeaf strands, wood: Trunk | Lowland forest near water (ground up to 4 blocks above sea level) |
+| Palm | Trunk leaning one way, stepping sideways at heights 3 and 5. Eight drooping fronds from the top: straight ones reach three blocks, diagonals two | Palm (new block, #2f8f3a, drawn as cutout leaves), wood: Trunk | Sand on the shore, just above the water; groves where the grove field is high |
 
 Choice by biome (`tree::choose`): pine forest and snow get spruce; autumn 70% maple, 30% birch;
 forest 45% willow when near water, otherwise 72% oak and the rest birch; meadow 60% acacia, 40% birch.
@@ -55,7 +56,7 @@ sunset in the game before settling the exact values.
 
 - One candidate tree per 7x7 cell of ground, at a hashed position in the cell.
 - Density by biome (`terrain.rs`): forest and autumn 0.75, pine 0.85, snow 0.18, meadow 0.10.
-- No trees on steep ground, trails, beaches, or within 1.15 radii of a landmark.
+- No trees on steep ground, trails, or within 1.15 radii of a landmark. Beaches take palms only, and only on sand.
 - Trees grow up to 6 blocks sideways and 18 blocks up (`MAX_REACH`, `MAX_HEIGHT`). Planting scans
   that margin around each chunk, so a canopy is never cut at a chunk edge.
 - Wood overwrites leaves where trees meet; leaves only fill air.
@@ -89,3 +90,4 @@ offline render, not the game window.
 - Oak branches are short and mostly hidden by the crown at this block size.
 - Far carpets (levels 3+) show no species shape.
 - Willows only form in the lowlands near water; there is no water-edge placement pass.
+- Palms: the shore sand is narrow, so palms stand at the edge; a wider beach would need a different shore rule.

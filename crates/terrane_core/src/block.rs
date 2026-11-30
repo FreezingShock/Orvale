@@ -37,8 +37,10 @@ pub enum Block {
     Gravel,
     /// See-through. Solid for the player; meshed into its own list (`Mesh.glass`).
     Glass,
+    /// Palm fronds. Drawn as a cutout like the other leaves.
+    Palm,
 }
-pub const COLORS: [[u8; 3]; 34] = [
+pub const COLORS: [[u8; 3]; 35] = [
     [0, 0, 0],
     [75, 179, 58],
     [107, 84, 64],
@@ -74,6 +76,7 @@ pub const COLORS: [[u8; 3]; 34] = [
     [136, 128, 120],
     // Glass: pale blue-grey, a lighter step of Slate (#6B5A6E family) pulled toward Sky so it never reads black.
     [184, 206, 224],
+    [47, 143, 58],
 ];
 pub const AIR: u8 = 0;
 /// Glass block id, for the mesher's hot loop.
@@ -81,5 +84,5 @@ pub const GLASS: u8 = Block::Glass as u8;
 /// Leaf blocks: drawn as a cutout (holes in the canopy) rather than as opaque cubes.
 #[inline]
 pub fn is_leaf(b: u8) -> bool {
-    (Block::Leaf as u8..=Block::GoldLeaf as u8).contains(&b)
+    (Block::Leaf as u8..=Block::GoldLeaf as u8).contains(&b) || b == Block::Palm as u8
 }

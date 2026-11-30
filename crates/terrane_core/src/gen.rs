@@ -227,6 +227,13 @@ impl Generator {
     }
     /// The exact ground under a tree candidate, cached. Trees are only planted at levels 0 to 2, so
     /// their base height matches block for block across those levels.
+    /// True when every fine column under the cell that holds (x, z) is above the water. Cells are
+    /// aligned to the level's grid, so each level asks the same question about the same ground.
+    fn cell_is_dry(&self, x: i32, z: i32, cell: i32) -> bool {
+        let (x0, z0) = (x.div_euclid(cell) * cell, z.div_euclid(cell) * cell);
+        (0..cell).all(|a| (0..cell).all(|b| self.tree_column(x0 + a, z0 + b).height >= SEA))
+    }
+
     fn tree_column(&self, x: i32, z: i32) -> Column {
         if let Some(c) = self.tree_cols.lock().unwrap().get(&(x, z)) {
             return *c;
@@ -250,6 +257,9 @@ impl Generator {
             for i in 0..CS {
                 let c = &cols[i + k * CS];
                 let (x, z) = (ox + i as i32 * cell, oz + k as i32 * cell);
+                if c.biome == Biome::Beach && !self.cell_is_dry(x, z, cell) {
+                    continue;
+                }
                 if c.height <= SEA
                     || rand(seed ^ 0x7EE, x, z) >= c.tree_density * 0.7
                     || self
@@ -300,7 +310,8 @@ impl Generator {
                 }
                 let c = self.tree_column(tx, tz);
                 if r >= c.tree_density
-                    || c.height <= SEA + 2
+                    || (c.biome != Biome::Beach && c.height <= SEA + 2)
+                    || (c.biome == Biome::Beach && c.height < SEA)
                     || c.height + MAX_HEIGHT < oy
                     || c.height > oy + span
                 {
@@ -314,8 +325,13 @@ impl Generator {
                 {
                     continue;
                 }
+                let species = tree::choose(c.biome, c.height, rand(seed ^ 0x55, gx, gz));
+                // A palm stands on dry sand. Its fronds that would reach over the water are dropped below.
+                if species == tree::Species::Palm && c.height < SEA {
+                    continue;
+                }
                 let tree = Tree {
-                    species: tree::choose(c.biome, c.height, rand(seed ^ 0x55, gx, gz)),
+                    species,
                     x: tx,
                     base: c.height,
                     z: tz,
@@ -324,6 +340,10 @@ impl Generator {
                     seed: seed ^ 0x7EE5,
                 };
                 tree::grow(&tree, &mut |x: i32, y: i32, z: i32, b: B| {
+                    // A palm block whose cell reaches the water is dropped, so no palm touches the sea.
+                    if tree.species == tree::Species::Palm && !self.cell_is_dry(x, z, cell) {
+                        return;
+                    }
                     if cell == 1 {
                         let (i, j, k) = (x - ox, y - oy, z - oz);
                         if i >= 0
