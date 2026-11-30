@@ -70,6 +70,39 @@ impl Generator {
                 ));
             }
         }
+        // A coarse cell is water when any fine column under it is under water, so each column keeps the
+        // lowest fine ground under it. Level 1 samples its four fine columns exactly, since its ring
+        // boundary is the one that shows. Levels 2 and up reuse the centre heights already computed for
+        // the 3x3 block of columns around each one, which is cheap but approximate. Level 0 keeps its
+        // height. Everything here depends only on the column's position, so it is the same whichever
+        // chunk asks.
+        if cell == 2 {
+            for k in 0..CS {
+                for i in 0..CS {
+                    let (x0, z0) = (ox + i as i32 * cell, oz + k as i32 * cell);
+                    let mut low = i32::MAX;
+                    for b in 0..2 {
+                        for a in 0..2 {
+                            let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                            low = low.min(hf.floor() as i32);
+                        }
+                    }
+                    cols[i + k * CS].low = low;
+                }
+            }
+        } else if cell > 2 {
+            for k in 1..=CS {
+                for i in 1..=CS {
+                    let mut low = i32::MAX;
+                    for b in k - 1..=k + 1 {
+                        for a in i - 1..=i + 1 {
+                            low = low.min(hs[a + b * n].0.floor() as i32);
+                        }
+                    }
+                    cols[(i - 1) + (k - 1) * CS].low = low;
+                }
+            }
+        }
         let cols = Arc::new(cols);
         let mut map = self.columns.lock().unwrap();
         if map.len() > COLUMN_CACHE_SETS {
@@ -92,7 +125,7 @@ impl Generator {
         let plan = &self.terrain.plan;
         let cols = self.columns(pos.lod, pos.x, pos.z);
         let (lo, hi) = cols.iter().fold((i32::MAX, i32::MIN), |(a, b), c| {
-            (a.min(c.height), b.max(c.height))
+            (a.min(c.low), b.max(c.height))
         });
         let near: Vec<&Landmark> = plan
             .landmarks
@@ -127,12 +160,10 @@ impl Generator {
                 };
                 for j in 0..CS {
                     let y = oy + j as i32 * cell;
-                    d[idx(i, j, k)] = if y > c.height {
-                        if y <= SEA {
-                            B::Water
-                        } else {
-                            B::Air
-                        }
+                    d[idx(i, j, k)] = if y <= SEA && y + cell - 1 > c.low {
+                        B::Water
+                    } else if y > c.height {
+                        B::Air
                     } else if y + cell > c.height {
                         c.top
                     } else if y + 4 * cell > c.height {
