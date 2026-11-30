@@ -109,7 +109,9 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut queue: Vec<ChunkPos> = Vec::new();
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
+    let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
+    let mut last_save = Instant::now();
     loop {
         let first = if queue.is_empty() && !dirty {
             match rx.recv_timeout(Duration::from_millis(100)) {
@@ -175,6 +177,13 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
                 }
             }
         }
+        // Save edits every 30 seconds, not only on quit, so a crash loses at most that much.
+        if last_save.elapsed() >= Duration::from_secs(30) {
+            last_save = Instant::now();
+            if let Err(e) = world.flush() {
+                eprintln!("save failed: {e}");
+            }
+        }
         if dirty {
             dirty = false;
             let selection = lod::select((cam[0], cam[1], cam[2]), VIEW_RADIUS, VIEW_LEVELS);
@@ -212,9 +221,11 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
                 (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) >> (2 * p.lod as i64)
             }; // coarse far chunks get a head start so the horizon fills in early
             queue.sort_by_key(|p| std::cmp::Reverse(dist(p))); // nearest chunk ends up last, so pop() takes it first
+            queued = queue.iter().copied().collect();
         }
         for _ in 0..12 {
             let Some(p) = queue.pop() else { break };
+            queued.remove(&p);
             let mesh = world.mesh_open(p);
             sent.insert(p);
             if tx.send(Msg::Mesh(p, expand(p, &mesh))).is_err() {
@@ -222,26 +233,88 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
             }
         }
         if !stale.is_empty() {
-            let overlaps = |a: &ChunkPos, b: &ChunkPos| {
-                let (ax, ay, az) = a.origin();
-                let s = CS as i32 * a.cell();
-                let (bx, by, bz) = b.origin();
-                let t = CS as i32 * b.cell();
-                ax < bx + t
-                    && bx < ax + s
-                    && ay < by + t
-                    && by < ay + s
-                    && az < bz + t
-                    && bz < az + s
-            };
+            let top = queued.iter().map(|p| p.lod).max();
             stale.retain(|s| {
-                if queue.iter().any(|q| overlaps(s, q)) {
+                if top.is_some_and(|t| covered(*s, &queued, t)) {
                     true
                 } else {
                     let _ = tx.send(Msg::Drop(*s));
                     false
                 }
             });
+        }
+    }
+}
+
+/// True when a chunk in `queued` covers some of the ground `s` covers. Each level's cells are aligned
+/// to the level below, so the only candidates are the one coarser chunk that contains `s` and the finer
+/// cells inside `s`. `top` is the coarsest level in `queued`. This replaces a scan of the whole queue
+/// for every stale chunk, which was quadratic.
+fn covered(s: ChunkPos, queued: &HashSet<ChunkPos>, top: u8) -> bool {
+    for lod in 0..=top {
+        if lod >= s.lod {
+            let f = 1i32 << (lod - s.lod);
+            let p = ChunkPos::new(lod, s.x.div_euclid(f), s.y.div_euclid(f), s.z.div_euclid(f));
+            if queued.contains(&p) {
+                return true;
+            }
+        } else {
+            let f = 1i32 << (s.lod - lod);
+            for x in s.x * f..(s.x + 1) * f {
+                for y in s.y * f..(s.y + 1) * f {
+                    for z in s.z * f..(s.z + 1) * f {
+                        if queued.contains(&ChunkPos::new(lod, x, y, z)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The box test the worker used before `covered`. Kept here to check the new code against it.
+    fn overlaps(a: &ChunkPos, b: &ChunkPos) -> bool {
+        let (ax, ay, az) = a.origin();
+        let s = CS as i32 * a.cell();
+        let (bx, by, bz) = b.origin();
+        let t = CS as i32 * b.cell();
+        ax < bx + t && bx < ax + s && ay < by + t && by < ay + s && az < bz + t && bz < az + s
+    }
+
+    #[test]
+    fn covered_matches_the_box_test() {
+        let mut seed = 1u64;
+        let mut rnd = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let pos = |rnd: &mut dyn FnMut(u64) -> u64| {
+            ChunkPos::new(
+                rnd(4) as u8,
+                rnd(12) as i32 - 6,
+                rnd(4) as i32 - 2,
+                rnd(12) as i32 - 6,
+            )
+        };
+        for _ in 0..300 {
+            let n = rnd(30) as usize;
+            let queued: Vec<ChunkPos> = (0..n).map(|_| pos(&mut rnd)).collect();
+            let set: HashSet<ChunkPos> = queued.iter().copied().collect();
+            let top = set.iter().map(|p| p.lod).max();
+            for _ in 0..60 {
+                let s = pos(&mut rnd);
+                let want = queued.iter().any(|q| overlaps(&s, q));
+                let got = top.is_some_and(|t| covered(s, &set, t));
+                assert_eq!(want, got, "stale {s:?} against queued {queued:?}");
+            }
         }
     }
 }

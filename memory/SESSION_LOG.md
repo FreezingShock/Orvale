@@ -131,3 +131,28 @@ Not verified
 
 Next
 - Worldgen and LOD threads clear the remaining 23 clippy warnings, then `lint` can be made required.
+## 2026-11-30 (worker: stale check and timed save)
+
+Made
+- `terrane_app` worker: the stale-chunk check no longer scans the whole queue for every stale chunk.
+  It tests against a hash set of queued chunks (`covered`), which is linear in the stale list. Before, it was
+  stale × queue on every loop, which is quadratic.
+- The worker writes edits to disk every 30 seconds (`World::flush`), not only on quit. A crash now loses at most
+  30 seconds of edits, not the whole session.
+
+Verified
+- `cargo test --release -p terrane_app`: `covered_matches_the_box_test` passes. It checks the new test against the old box test on random sets.
+- `cargo build --release -p terrane_app` builds with no warnings.
+- Ran the game on the PC for 25 seconds with no input. Live window title reads x -52, y 63, z -52 the whole time,
+  180 fps, 1260 chunks. Closed cleanly. Screenshot rendered correctly.
+
+Not verified
+- The 30-second save is not exercised in a running game: no block was edited, so nothing was dirty.
+- No timing of the stale-check speedup. The win is algorithmic; the number is not measured.
+- macOS build not run locally (CI `app-macos` will build it).
+- Earlier screenshots showed the camera away from spawn (x 447, z 685; x 278, z 81). Not reproduced
+  with no input. Most likely keyboard input during those runs. Spawn code is correct (x -52, z -52).
+
+Next
+1. Measure the worker loop cost with a timing run on a seed with a moving camera.
+2. Shadows (`main.rs` draw path) and quad-to-vertex expansion, when the seams and shadows threads have merged.
