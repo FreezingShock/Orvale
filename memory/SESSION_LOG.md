@@ -358,12 +358,15 @@ Verified
 - YAML parses; the job names and required-check names match the ruleset (`core-tests`, `app-windows`, `app-macos`).
 - The file-filter logic was run against real PRs 12 and 14 (both code, `build app jobs: true`) and against sample paths.
 
-Not verified
-- Not run on GitHub yet. The skip-counts-as-passing behaviour for required checks is the standard GitHub behaviour but
-  is not tested here. First check: a docs-only PR must show `app-windows` and `app-macos` as skipped and merge on its own.
-- Windows and macOS timings after this change. Measured only on Linux here.
+Merged
+- PR #15 (squash, `a66c8ba`) ran on GitHub with the new workflow: `changes`, `core-tests`, `lint`, `app-windows` and `app-macos`
+  all green. Its run built the apps because the PR changed `.github/`.
 - The ruleset was read through the API and is unchanged. Nathan changes nothing for this PR.
 
+Not verified
+- The skip-counts-as-passing behaviour for a docs-only PR. The docs-only check PR below is the test.
+- Windows and macOS timings after this change. Measured only on Linux here, and the new run times on GitHub are not compared yet.
+
 Next
-1. Merge this PR, then open a docs-only PR (a one-line SESSION_LOG change) and confirm it auto-merges with two skipped jobs.
+1. Docs-only check PR (changes this log only): confirm `app-windows` and `app-macos` show as skipped and that it merges on its own.
 2. Nathan decides whether to turn on a merge queue. Recommendation: wait until `main` breaks from parallel merges.
