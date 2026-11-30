@@ -51,3 +51,24 @@ Next
 2. Run the game on the PC, screenshot it, and compare with the reference.
 3. Format and clippy cleanup as its own PR, then make `lint` required.
 4. Then the priorities in `memory/PROJECT_INSTRUCTIONS.md`.
+
+## 2026-11-30 (perf audit)
+
+Made
+- `docs/engine/PERFORMANCE.md`: a code-read audit of meshing, chunk loading, shadows and saves, with
+  seven ranked findings and a suggested order. Nothing in code changed.
+
+Verified
+- Read the source at origin/main `c62fa7b`. Confirmed: all first-party code is Rust (no C or C++ files
+  tracked); `terrane_core` has no dependencies; `World::flush` runs only on quit.
+
+Not verified
+- No timings were taken. Every ranking is from reading the code. A timing harness is the first item.
+- Whether any crate in `Cargo.lock` compiles C (`cargo tree -i cc` on the PC).
+- Shimmer in the shadow map is from the texel arithmetic, not from watching it.
+- Doc-only change; no build or test was run.
+
+Next
+1. Timing harness in `terrane_core` so the ranking can be checked.
+2. Fix the stale-chunk check (O(stale × queue) per loop).
+3. Flush dirty edits to disk on a timer, not only on quit (edits are lost on a crash today).
