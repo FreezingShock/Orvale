@@ -55,3 +55,11 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **No textures, ever.** Variation comes from per-block color jitter and lighting.
 - **UI mockups still say FARCAIRN.** The game is Orvale; Farcairn is only the visual direction.
   Retitle when the UI is built for real.
+
+## Worldgen and landmarks
+
+- **The spawn ground is forced to at least SEA + 6.** On coastal seeds the land around sits 10 to 19 blocks lower,
+  so the plaza stands on a plateau with a cliff edge (seeds 2, 8, 21, 29 in a scan). Blend the land over a long ramp
+  (`Kind::blend_outer`) and scan seeds (1 to 40) for the step at 55 blocks before changing a blend.
+- **Landmark props do not reach far levels.** Leaves placed by a landmark are missing from levels 1 and up, which fails
+  `far_levels_draw_the_near_canopy`. Keep canopies out of landmark props until far levels draw them.

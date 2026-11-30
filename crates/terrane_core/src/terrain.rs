@@ -62,12 +62,13 @@ impl Terrain {
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
         for lm in &self.plan.landmarks {
             let (dx, dz) = (x - lm.x as f32, z - lm.z as f32);
-            let reach = lm.radius * 2.4;
+            let outer = lm.kind.blend_outer();
+            let reach = lm.radius * outer;
             if dx.abs() > reach || dz.abs() > reach {
                 continue;
             }
             let d = (dx * dx + dz * dz).sqrt() / lm.radius;
-            let w = 1.0 - smoothstep(1.0, 2.4, d);
+            let w = 1.0 - smoothstep(1.0, outer, d);
             h += (lm.ground - h) * w;
         }
         (h, on_trail)

@@ -26,8 +26,13 @@ pub enum Block {
     ForestLight,
     OliveLeaf,
     OliveLight,
+    Thatch,
+    Tile,
+    Rose,
+    Wheat,
+    WornGrass,
 }
-pub const COLORS: [[u8; 3]; 24] = [
+pub const COLORS: [[u8; 3]; 29] = [
     [0, 0, 0],
     [75, 179, 58],
     [107, 84, 64],
@@ -52,5 +57,10 @@ pub const COLORS: [[u8; 3]; 24] = [
     [74, 150, 72],
     [166, 150, 62],
     [188, 172, 84],
+    [196, 152, 84],
+    [168, 84, 58],
+    [186, 66, 98],
+    [226, 186, 92],
+    [120, 150, 70],
 ];
 pub const AIR: u8 = 0;
