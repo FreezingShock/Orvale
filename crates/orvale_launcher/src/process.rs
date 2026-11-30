@@ -1,0 +1,248 @@
+//! Running git, cargo and the helper scripts from the launcher, without ever showing a console window.
+//! The launcher is a windows-subsystem program, so any console child it starts would get a window of its
+//! own unless it is told not to. Every child goes through `quiet`.
+use orvale::history::{self, Commit};
+use orvale::update::{self, Status};
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{self, Sender};
+use std::thread;
+use std::time::Duration;
+
+/// Stop a console child from opening its own window (Windows only; a no-op elsewhere).
+pub fn quiet(cmd: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
+}
+
+/// Messages from background work to the window.
+pub enum Event {
+    /// The check against origin/main finished.
+    Checked(Status),
+    /// The update feed: recent commits on origin/main, newest first.
+    History(Vec<Commit>),
+    /// A new stage started, with the overall progress (0 to 1) at its start.
+    Stage { label: &'static str, progress: f32 },
+    /// One line of output from git or cargo, shown under the bar.
+    Line(String),
+    /// Progress estimate inside the current stage.
+    Progress(f32),
+    /// The update finished and the game is built.
+    Updated,
+    /// The update stopped; the message says where.
+    Failed(String),
+}
+
+/// Check origin/main without blocking the window, and refresh the update feed. Gives up after 20 seconds, so
+/// an offline PC still starts; the feed then comes from the cache the window loaded at start.
+pub fn check(root: PathBuf, tx: Sender<Event>) {
+    thread::spawn(move || {
+        let (done_tx, done_rx) = mpsc::channel();
+        let worker_root = root.clone();
+        thread::spawn(move || {
+            let _ = done_tx.send(fetch_and_count(&worker_root));
+        });
+        match done_rx.recv_timeout(Duration::from_secs(20)) {
+            Ok((status, log)) => {
+                if let Some(text) = log {
+                    let _ = history::save_cache(&text);
+                    let _ = tx.send(Event::History(history::parse_log(&text)));
+                }
+                let _ = tx.send(Event::Checked(status));
+            }
+            Err(_) => {
+                let _ = tx.send(Event::Checked(Status::Offline(
+                    "origin did not answer in 20 seconds".into(),
+                )));
+            }
+        }
+    });
+}
+
+/// The status against origin/main, and the `git log` text when origin was reached.
+fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
+    if let Err(e) = git(root, &["fetch", "--quiet", "origin", "main"]) {
+        return (Status::Offline(first_line(&e)), None);
+    }
+    let log = git(
+        root,
+        &[
+            "log",
+            "origin/main",
+            "-n",
+            "200",
+            history::LOG_FORMAT,
+            "--date=short",
+        ],
+    )
+    .ok();
+    let status = match git(root, &["rev-list", "--count", "HEAD..origin/main"]) {
+        Ok(out) => update::status_from_count(&out),
+        Err(e) => Status::Offline(first_line(&e)),
+    };
+    (status, log)
+}
+
+fn git(root: &Path, args: &[&str]) -> Result<String, String> {
+    let out = quiet(
+        Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::null()),
+    )
+    .output()
+    .map_err(|e| format!("git did not start: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+fn first_line(text: &str) -> String {
+    text.lines()
+        .next()
+        .unwrap_or("unknown error")
+        .trim()
+        .to_string()
+}
+
+/// Pull origin/main and build the game. The launcher itself is rebuilt later by `relaunch`, because
+/// Windows does not let a running exe be overwritten.
+pub fn update(root: PathBuf, tx: Sender<Event>) {
+    thread::spawn(move || {
+        let result = (|| -> Result<(), String> {
+            stage(&tx, "Switching to main", 0.0);
+            run_streamed(&root, "git", &["switch", "main"], &tx, 0.0, 0.0)?;
+            stage(&tx, "Pulling the latest main", 0.05);
+            run_streamed(&root, "git", &["pull", "--ff-only"], &tx, 0.05, 0.0)?;
+            stage(&tx, "Building the game", 0.1);
+            run_streamed(
+                &root,
+                "cargo",
+                &["build", "--release", "-p", "terrane_app"],
+                &tx,
+                0.1,
+                0.8,
+            )?;
+            Ok(())
+        })();
+        let _ = tx.send(match result {
+            Ok(()) => Event::Updated,
+            Err(e) => Event::Failed(e),
+        });
+    });
+}
+
+fn stage(tx: &Sender<Event>, label: &'static str, progress: f32) {
+    let _ = tx.send(Event::Stage { label, progress });
+}
+
+/// Run a command, forwarding its output lines. `start` and `span` place its progress on the whole bar.
+/// Cargo's "Compiling" lines drive the estimate. On failure, the last lines of output go into the error.
+fn run_streamed(
+    root: &Path,
+    program: &str,
+    args: &[&str],
+    tx: &Sender<Event>,
+    start: f32,
+    span: f32,
+) -> Result<(), String> {
+    let mut child = quiet(
+        Command::new(program)
+            .args(args)
+            .current_dir(root)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("CARGO_TERM_COLOR", "never")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )
+    .spawn()
+    .map_err(|e| format!("could not start {program}: {e}"))?;
+
+    let (line_tx, line_rx) = mpsc::channel::<String>();
+    for pipe in [
+        child
+            .stdout
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+        child
+            .stderr
+            .take()
+            .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let line_tx = line_tx.clone();
+        thread::spawn(move || {
+            for line in BufReader::new(pipe).lines().map_while(Result::ok) {
+                let _ = line_tx.send(line);
+            }
+        });
+    }
+    drop(line_tx);
+
+    let mut compiled = 0u32;
+    let mut tail: Vec<String> = Vec::new();
+    for line in line_rx {
+        if update::is_compiling_line(&line) {
+            compiled += 1;
+            let _ = tx.send(Event::Progress(
+                start + span * update::build_fraction(compiled),
+            ));
+        }
+        if !line.trim().is_empty() {
+            tail.push(line.clone());
+            if tail.len() > 12 {
+                tail.remove(0);
+            }
+            let _ = tx.send(Event::Line(line));
+        }
+    }
+    let status = child
+        .wait()
+        .map_err(|e| format!("{program} did not finish: {e}"))?;
+    if status.success() {
+        let _ = tx.send(Event::Progress(start + span));
+        Ok(())
+    } else {
+        Err(format!(
+            "{program} {} failed. The last lines:\n{}",
+            args.join(" "),
+            tail.join("\n")
+        ))
+    }
+}
+
+/// Start the helper that rebuilds the launcher and opens it again, after this window has closed.
+/// It is the same script as the first start (`Orvale.vbs` on Windows, `update_and_run.sh` elsewhere), told
+/// to wait a moment first so this window is gone before the launcher is rebuilt.
+pub fn relaunch(root: &Path) -> Result<(), String> {
+    let mut cmd = if cfg!(windows) {
+        let mut c = Command::new("wscript.exe");
+        c.arg("//B").arg("//Nologo").arg(root.join("Orvale.vbs"));
+        quiet(&mut c);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.arg(root.join("update_and_run.sh"));
+        c
+    };
+    cmd.env("ORVALE_RELAUNCH", "1")
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not restart the launcher: {e}"))
+}

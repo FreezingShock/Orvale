@@ -1,24 +1,46 @@
-//! Orvale launcher: a small themed window with the version, a few settings, and Play.
-//! Play starts the game (`terrane_app`, which sits next to this file) and closes this window.
+//! Orvale launcher: the first thing the player sees. A borderless themed window with the cairn mark, one round
+//! button (Play, or Update when origin/main is ahead), the latest update, and two side sheets: Settings and the
+//! update feed. Play starts the game (`terrane_app`, next to this file) and closes the window. Update pulls
+//! origin/main and rebuilds the game; then the window rebuilds itself and opens again.
 //! On Windows it is built without a console, so double-clicking it shows only this window.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
-use eframe::egui::{self, Color32, FontData, FontFamily, RichText, Vec2};
+mod process;
+mod ui;
+
+use eframe::egui::{
+    self, Color32, FontData, FontFamily, Id, Order, Pos2, Rect, RichText, Sense, Stroke, Vec2,
+    ViewportCommand,
+};
+use orvale::history::{self, Commit};
 use orvale::settings::Settings;
+use orvale::update::{self, Status};
 use orvale::{theme, version};
+use process::Event;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 /// The game's program name without its extension.
 const GAME: &str = "terrane_app";
+const WIDTH: f32 = 440.0;
+const HEIGHT: f32 = 680.0;
+/// Commits added to the update feed each time the user scrolls near its end.
+const PAGE: usize = 20;
+const SHEET_WIDTH: f32 = 380.0;
+const SHEET_TIME: f32 = 0.28;
+/// Diameter of the round Play / Update button.
+const HERO: f32 = 170.0;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Orvale")
-            .with_inner_size([440.0, 640.0])
-            .with_resizable(false),
+            .with_inner_size([WIDTH, HEIGHT])
+            .with_resizable(false)
+            .with_decorations(false),
         ..Default::default()
     };
     eframe::run_native(
@@ -31,18 +53,78 @@ fn main() -> eframe::Result {
     )
 }
 
+/// Which side sheet is open. Both slide in from the right over the main screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sheet {
+    Settings,
+    Updates,
+}
+
+/// An update in progress: the stage label, the ring, and the last few lines of output.
+struct Running {
+    label: &'static str,
+    progress: f32,
+    lines: Vec<String>,
+    started: Instant,
+}
+
 struct Launcher {
     settings: Settings,
-    /// Shown under the settings: a save error, or why the game did not start.
+    /// A settings save error, shown in the Settings sheet.
     status: String,
+    /// What origin/main looks like from this checkout.
+    update: Status,
+    /// The checkout this program was built from, if any.
+    root: Option<PathBuf>,
+    running: Option<Running>,
+    /// Set when an update succeeded: the confirmation animation runs from here, then the window restarts.
+    confirmed_at: Option<Instant>,
+    /// Failure text from the last update, shown under the button.
+    update_error: Option<String>,
+    /// Update feed, newest first: the cache at start, replaced when origin answers.
+    feed: Vec<Commit>,
+    /// How many feed entries are shown. Grows by `PAGE` as the user scrolls down.
+    feed_shown: usize,
+    sheet: Option<Sheet>,
+    tx: Sender<Event>,
+    rx: Receiver<Event>,
 }
 
 impl Launcher {
     fn new() -> Self {
-        Launcher {
-            settings: Settings::load(),
+        let settings = Settings::load();
+        let root = std::env::current_exe()
+            .ok()
+            .and_then(|exe| update::repo_root(&exe));
+        let (tx, rx) = mpsc::channel();
+        let mut launcher = Launcher {
+            settings,
             status: String::new(),
-        }
+            update: Status::Checking,
+            root,
+            running: None,
+            confirmed_at: None,
+            update_error: None,
+            feed: history::load_cache(),
+            feed_shown: PAGE,
+            sheet: None,
+            tx,
+            rx,
+        };
+        launcher.start_check();
+        launcher
+    }
+
+    /// Ask origin about updates (and refresh the feed), if the setting is on and there is a checkout.
+    fn start_check(&mut self) {
+        self.update = match (&self.root, self.settings.check_updates) {
+            (None, _) => Status::NoRepo,
+            (Some(_), false) => Status::Skipped,
+            (Some(root), true) => {
+                process::check(root.clone(), self.tx.clone());
+                Status::Checking
+            }
+        };
     }
 
     /// Write the settings file now, so a change is kept even if the window is closed without Play.
@@ -55,19 +137,437 @@ impl Launcher {
 
     /// Start the game beside this program, then close the launcher.
     fn play(&mut self, ctx: &egui::Context) {
-        self.save();
         let Some(exe) = game_path() else {
-            self.status = "Could not find the game folder.".into();
+            self.update_error = Some("Could not find the game folder.".into());
             return;
         };
         if !exe.exists() {
-            self.status = format!("Could not find {} next to the launcher.", exe.display());
+            self.update_error = Some(format!(
+                "Could not find {} next to the launcher.",
+                exe.display()
+            ));
             return;
         }
-        match Command::new(&exe).spawn() {
-            Ok(_) => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-            Err(e) => self.status = format!("Could not start the game: {e}"),
+        match process::quiet(&mut Command::new(&exe)).spawn() {
+            Ok(_) => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Err(e) => self.update_error = Some(format!("Could not start the game: {e}")),
         }
+    }
+
+    fn begin_update(&mut self) {
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        self.update_error = None;
+        self.running = Some(Running {
+            label: "Starting",
+            progress: 0.0,
+            lines: Vec::new(),
+            started: Instant::now(),
+        });
+        process::update(root, self.tx.clone());
+    }
+
+    /// Apply background events. Called once per frame.
+    fn drain_events(&mut self) {
+        while let Ok(event) = self.rx.try_recv() {
+            match event {
+                Event::Checked(status) => self.update = status,
+                Event::History(commits) => self.feed = commits,
+                Event::Stage { label, progress } => {
+                    if let Some(run) = self.running.as_mut() {
+                        run.label = label;
+                        run.progress = progress.max(run.progress);
+                    }
+                }
+                Event::Progress(p) => {
+                    if let Some(run) = self.running.as_mut() {
+                        run.progress = p.max(run.progress);
+                    }
+                }
+                Event::Line(line) => {
+                    if let Some(run) = self.running.as_mut() {
+                        run.lines.push(line);
+                        if run.lines.len() > 6 {
+                            run.lines.remove(0);
+                        }
+                    }
+                }
+                Event::Updated => {
+                    self.running = None;
+                    self.update = Status::UpToDate;
+                    self.confirmed_at = Some(Instant::now());
+                }
+                Event::Failed(message) => {
+                    self.running = None;
+                    self.update_error = Some(message);
+                    // Still behind, so Play stays locked; ask origin again.
+                    self.start_check();
+                }
+            }
+        }
+    }
+
+    /// After the confirmation animation: rebuild and reopen the launcher, then close this window.
+    fn finish_confirmation(&mut self, ctx: &egui::Context) {
+        let Some(at) = self.confirmed_at else { return };
+        if at.elapsed() < Duration::from_millis(1400) {
+            return;
+        }
+        self.confirmed_at = None;
+        match self.root.clone().map(|root| process::relaunch(&root)) {
+            Some(Ok(())) => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Some(Err(e)) => self.update_error = Some(e),
+            None => {}
+        }
+    }
+
+    /// The whole main screen: title strip, header, the round button, and the latest update.
+    fn main_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::new().fill(color(theme::NIGHT)))
+            .show(ui, |ui| {
+                self.title_strip(ui, ctx);
+                egui::Frame::new()
+                    .inner_margin(egui::Margin {
+                        left: 22,
+                        right: 22,
+                        top: 0,
+                        bottom: 18,
+                    })
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        header(ui);
+                        ui.add_space(14.0);
+                        self.hero(ui, ctx);
+                        ui.add_space(14.0);
+                        self.latest(ui);
+                    });
+            });
+    }
+
+    /// A thin strip with the window controls. Dragging it moves the borderless window.
+    fn title_strip(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let (rect, drag) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::drag());
+        if drag.drag_started() {
+            ctx.send_viewport_cmd(ViewportCommand::StartDrag);
+        }
+        let y = rect.center().y;
+        let button =
+            |x: f32| Rect::from_center_size(Pos2::new(rect.right() - x, y), Vec2::splat(26.0));
+        // Added after the strip, so these clicks win over the drag.
+        if ui::icon_button(ui, button(22.0), Id::unique("win_close"), ui::cross).clicked() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        if ui::icon_button(ui, button(56.0), Id::unique("win_min"), ui::bar).clicked() {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
+        }
+        if ui::icon_button(ui, button(90.0), Id::unique("win_gear"), ui::gear).clicked() {
+            self.sheet = match self.sheet {
+                Some(Sheet::Settings) => None,
+                _ => Some(Sheet::Settings),
+            };
+        }
+    }
+
+    /// The round button and the line under it. What it does depends on the state.
+    fn hero(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if let Some(at) = self.confirmed_at {
+            let (rect, _) = ui
+                .allocate_exact_size(Vec2::new(ui.available_width(), HERO + 30.0), Sense::hover());
+            ui::confirmation(
+                ui.painter(),
+                rect.center(),
+                62.0,
+                at.elapsed().as_secs_f32(),
+            );
+            centered(ui, label("Updated. Reopening...", 20.0, theme::CREAM));
+        } else if let Some(run) = &self.running {
+            let (rect, _) = ui
+                .allocate_exact_size(Vec2::new(ui.available_width(), HERO + 30.0), Sense::hover());
+            ui::progress_ring(ui.painter(), rect.center(), 84.0, run.progress);
+            centered(ui, label(run.label, 20.0, theme::EMBER));
+            for line in run.lines.iter().rev().take(2).rev() {
+                let text = RichText::new(line).size(11.5).color(color(theme::MUTED));
+                ui.vertical_centered(|ui| ui.label(text));
+            }
+            let elapsed = format!("{}s elapsed", run.started.elapsed().as_secs());
+            centered(
+                ui,
+                RichText::new(elapsed).size(12.0).color(color(theme::FAINT)),
+            );
+        } else if let Status::Behind(n) = self.update {
+            let clicked = ui
+                .vertical_centered(|ui| {
+                    ui::round_button(
+                        ui,
+                        Id::unique("hero"),
+                        "UPDATE",
+                        HERO,
+                        true,
+                        theme::EMBER,
+                        true,
+                    )
+                    .clicked()
+                })
+                .inner;
+            if clicked {
+                self.begin_update();
+            }
+            let text = format!(
+                "origin/main has {n} new commit{}. Update to play.",
+                if n == 1 { "" } else { "s" }
+            );
+            centered(
+                ui,
+                RichText::new(text).size(13.0).color(color(theme::EMBER)),
+            );
+        } else {
+            let clicked = ui
+                .vertical_centered(|ui| {
+                    ui::round_button(
+                        ui,
+                        Id::unique("hero"),
+                        "PLAY",
+                        HERO,
+                        true,
+                        theme::EMBER,
+                        false,
+                    )
+                    .clicked()
+                })
+                .inner;
+            if clicked {
+                self.play(ctx);
+            }
+            let (text, tone) = status_line(&self.update);
+            centered(ui, RichText::new(text).size(13.0).color(color(tone)));
+        }
+
+        if let Some(error) = &self.update_error {
+            let short: Vec<&str> = error.lines().take(3).collect();
+            let text = RichText::new(short.join("\n"))
+                .size(12.0)
+                .color(color(theme::ROSE));
+            ui.vertical_centered(|ui| ui.label(text));
+        }
+    }
+
+    /// The most recent update, with a button to the full feed.
+    fn latest(&mut self, ui: &mut egui::Ui) {
+        let latest = self.feed.first().cloned();
+        egui::Frame::new()
+            .fill(color(theme::PANEL))
+            .stroke(Stroke::new(1.0, color(theme::RULE)))
+            .corner_radius(8.0)
+            .inner_margin(egui::Margin::same(16))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new("LATEST UPDATE")
+                        .size(11.0)
+                        .color(color(theme::FAINT)),
+                );
+                match &latest {
+                    Some(commit) => {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(&commit.title)
+                                .family(FontFamily::Name("text-bold".into()))
+                                .size(15.0)
+                                .color(color(theme::CREAM)),
+                        );
+                        ui.label(
+                            RichText::new(meta_line(commit))
+                                .size(12.0)
+                                .color(color(theme::FAINT)),
+                        );
+                    }
+                    None => {
+                        ui.add_space(4.0);
+                        ui.label(
+                            RichText::new(
+                                "No update history yet. It appears once origin has been reached.",
+                            )
+                            .size(13.0)
+                            .color(color(theme::FAINT)),
+                        );
+                    }
+                }
+                ui.add_space(10.0);
+                let button = egui::Button::new(
+                    RichText::new("All updates")
+                        .family(FontFamily::Name("display".into()))
+                        .size(16.0)
+                        .color(color(theme::EMBER)),
+                )
+                .fill(color(theme::DUSK))
+                .min_size(Vec2::new(ui.available_width(), 34.0));
+                if ui.add(button).clicked() {
+                    self.sheet = Some(Sheet::Updates);
+                }
+            });
+    }
+
+    /// The side sheets: a dimmed backdrop, then whichever sheet is open sliding in from the right.
+    fn sheets(&mut self, ctx: &egui::Context, screen: Rect) {
+        let t_settings = ctx.animate_bool_with_time(
+            Id::unique("sheet_settings"),
+            self.sheet == Some(Sheet::Settings),
+            SHEET_TIME,
+        );
+        let t_updates = ctx.animate_bool_with_time(
+            Id::unique("sheet_updates"),
+            self.sheet == Some(Sheet::Updates),
+            SHEET_TIME,
+        );
+        let t = t_settings.max(t_updates);
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.sheet = None;
+        }
+        if t <= 0.0 {
+            return;
+        }
+        let width = SHEET_WIDTH.min(screen.width() - 24.0);
+        let mut close = false;
+
+        egui::Area::new(Id::unique("sheet_dim"))
+            .fixed_pos(screen.min)
+            .order(Order::Foreground)
+            .show(ctx, |ui| {
+                let resp = ui.interact(screen, Id::unique("sheet_dim_hit"), Sense::click());
+                ui.painter()
+                    .rect_filled(screen, 0.0, ui::with_alpha(theme::NIGHT, 0.6 * t));
+                if resp.clicked() {
+                    close = true;
+                }
+            });
+
+        if t_settings > 0.0 {
+            let mut changed = false;
+            if sheet_panel(
+                ctx,
+                Id::unique("settings_sheet"),
+                screen,
+                width,
+                t_settings,
+                "Settings",
+                |ui, h| {
+                    changed = settings_body(ui, &mut self.settings, h);
+                },
+            ) {
+                close = true;
+            }
+            if changed {
+                self.save();
+            }
+        }
+        if t_updates > 0.0 {
+            let feed = &self.feed;
+            let shown = &mut self.feed_shown;
+            if sheet_panel(
+                ctx,
+                Id::unique("updates_sheet"),
+                screen,
+                width,
+                t_updates,
+                "Updates",
+                |ui, h| {
+                    updates_body(ui, feed, shown, h);
+                },
+            ) {
+                close = true;
+            }
+        }
+        if close {
+            self.sheet = None;
+        }
+    }
+}
+
+impl eframe::App for Launcher {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.drain_events();
+        let ctx = ui.ctx().clone();
+        self.finish_confirmation(&ctx);
+        // Background results arrive on a channel, so keep polling while something is in flight.
+        let waiting = self.running.is_some()
+            || self.confirmed_at.is_some()
+            || matches!(self.update, Status::Checking);
+        if waiting {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        }
+        let screen = ui.max_rect();
+        self.main_screen(ui, &ctx);
+        self.sheets(&ctx, screen);
+    }
+}
+
+fn header(ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(60.0), Sense::hover());
+        ui::draw_cairn(ui.painter(), rect);
+        ui.add_space(12.0);
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new("ORVALE")
+                    .family(FontFamily::Name("display".into()))
+                    .size(36.0)
+                    .color(color(theme::CREAM)),
+            );
+            ui.label(
+                RichText::new(theme::TAGLINE)
+                    .size(12.5)
+                    .color(color(theme::FAINT)),
+            );
+            ui.label(
+                RichText::new(version::label())
+                    .size(12.5)
+                    .color(color(theme::EMBER)),
+            );
+        });
+    });
+}
+
+fn label(text: &str, size: f32, c: theme::Rgb) -> RichText {
+    RichText::new(text)
+        .family(FontFamily::Name("display".into()))
+        .size(size)
+        .color(color(c))
+}
+
+fn centered(ui: &mut egui::Ui, text: RichText) {
+    ui.vertical_centered(|ui| {
+        ui.label(text);
+    });
+}
+
+fn meta_line(commit: &Commit) -> String {
+    match commit.pr {
+        Some(pr) => format!("{}  ·  PR #{pr}  ·  {}", commit.date, commit.hash),
+        None => format!("{}  ·  {}", commit.date, commit.hash),
+    }
+}
+
+/// The text under the button when Play is available, and its tone.
+fn status_line(status: &Status) -> (String, theme::Rgb) {
+    match status {
+        Status::Checking => ("Checking origin for updates...".into(), theme::FAINT),
+        Status::UpToDate => ("Up to date with origin/main.".into(), theme::FAINT),
+        Status::Behind(n) => (format!("origin/main has {n} new commits."), theme::EMBER),
+        Status::Offline(reason) => (
+            format!("Can't reach origin ({reason}). Playing this build."),
+            theme::FAINT,
+        ),
+        Status::Skipped => (
+            "Update checks are off. Playing this build.".into(),
+            theme::FAINT,
+        ),
+        Status::NoRepo => (
+            "Not a git checkout, so updates are off here.".into(),
+            theme::FAINT,
+        ),
     }
 }
 
@@ -101,9 +601,12 @@ fn apply_theme(ctx: &egui::Context) {
     fonts
         .families
         .insert(FontFamily::Name("display".into()), vec!["marcellus".into()]);
+    fonts.families.insert(
+        FontFamily::Name("text-bold".into()),
+        vec!["spectral-bold".into()],
+    );
     let text = fonts.families.entry(FontFamily::Proportional).or_default();
     text.insert(0, "spectral".into());
-    text.insert(1, "spectral-bold".into());
     ctx.set_fonts(fonts);
 
     let mut visuals = egui::Visuals::dark();
@@ -123,33 +626,65 @@ fn apply_theme(ctx: &egui::Context) {
     ctx.set_visuals(visuals);
 }
 
-/// Paint the cairn mark into a square.
-fn draw_cairn(painter: &egui::Painter, rect: egui::Rect) {
-    let unit = rect.width() / 8.0;
-    for (x, y, w, h, c) in theme::CAIRN {
-        let min = rect.min + Vec2::new(x as f32 * unit, y as f32 * unit);
-        let block = egui::Rect::from_min_size(min, Vec2::new(w as f32 * unit, h as f32 * unit));
-        painter.rect_filled(block.shrink(unit * 0.06), 0.0, color(c));
-    }
+/// A slide-in panel from the right edge. `body` gets the height it may scroll to. Returns true when its
+/// close button was pressed.
+fn sheet_panel(
+    ctx: &egui::Context,
+    id: Id,
+    screen: Rect,
+    width: f32,
+    t: f32,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui, f32),
+) -> bool {
+    let mut close = false;
+    let pos = Pos2::new(screen.right() - width * t, screen.top());
+    let inner_h = screen.height() - 36.0;
+    egui::Area::new(id)
+        .fixed_pos(pos)
+        .order(Order::Foreground)
+        .show(ctx, |ui| {
+            egui::Frame::new()
+                .fill(color(theme::PANEL))
+                .stroke(Stroke::new(1.0, color(theme::RULE)))
+                .inner_margin(egui::Margin {
+                    left: 20,
+                    right: 20,
+                    top: 18,
+                    bottom: 18,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(width - 40.0);
+                    ui.set_min_height(inner_h);
+                    ui.horizontal(|ui| {
+                        ui.label(label(title, 24.0, theme::CREAM));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+                            if ui::icon_button(ui, rect, id.with("close"), ui::cross).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(10.0);
+                    body(ui, inner_h - 60.0);
+                });
+        });
+    close
 }
 
 /// A titled panel with the settings inside.
 fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
     let mut changed = false;
     egui::Frame::new()
-        .fill(color(theme::PANEL))
-        .stroke(egui::Stroke::new(1.0, color(theme::RULE)))
+        .fill(color(theme::NIGHT))
+        .stroke(Stroke::new(1.0, color(theme::RULE)))
         .corner_radius(6.0)
         .inner_margin(egui::Margin::same(14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().slider_width = (ui.available_width() - 190.0).max(120.0);
-            ui.label(
-                RichText::new(title)
-                    .family(FontFamily::Name("display".into()))
-                    .size(18.0)
-                    .color(color(theme::EMBER)),
-            );
+            ui.label(label(title, 18.0, theme::EMBER));
             ui.add_space(6.0);
             changed = add(ui);
         });
@@ -157,115 +692,145 @@ fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> bool)
     changed
 }
 
-impl eframe::App for Launcher {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let ctx = ui.ctx().clone();
-        egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(color(theme::NIGHT))
-                    .inner_margin(egui::Margin::same(22)),
-            )
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(64.0), egui::Sense::hover());
-                    draw_cairn(ui.painter(), rect);
-                    ui.add_space(12.0);
-                    ui.vertical(|ui| {
-                        ui.label(
-                            RichText::new("ORVALE")
-                                .family(FontFamily::Name("display".into()))
-                                .size(38.0)
-                                .color(color(theme::CREAM)),
-                        );
-                        ui.label(
-                            RichText::new(theme::TAGLINE)
-                                .size(13.0)
-                                .color(color(theme::FAINT)),
-                        );
-                        ui.label(
-                            RichText::new(version::label())
-                                .size(13.0)
-                                .color(color(theme::EMBER)),
-                        );
-                    });
-                });
-                ui.add_space(16.0);
-
-                let s = &mut self.settings;
-                let mut changed = false;
-                changed |= card(ui, "Display", |ui| {
-                    let mut c = ui.checkbox(&mut s.fullscreen, "Fullscreen").changed();
-                    c |= ui.checkbox(&mut s.vsync, "V-sync").changed();
-                    ui.label(
-                        RichText::new(
-                            "Saved now. The game uses V-sync once its renderer reads it.",
-                        )
-                        .size(12.0)
-                        .color(color(theme::FAINT)),
-                    );
-                    c |= ui
-                        .add(
-                            egui::Slider::new(&mut s.fov_deg, 40.0..=90.0)
-                                .text("Field of view")
-                                .suffix("°")
-                                .fixed_decimals(0),
-                        )
-                        .changed();
-                    c
-                });
-                changed |= card(ui, "World", |ui| {
-                    let mut c = ui
-                        .add(
-                            egui::Slider::new(&mut s.view_distance, 2..=12)
-                                .step_by(2.0)
-                                .text("View distance")
-                                .suffix(" chunks"),
-                        )
-                        .changed();
-                    c |= ui
-                        .add(egui::Slider::new(&mut s.detail_levels, 3..=6).text("Detail levels"))
-                        .changed();
-                    c
-                });
-                changed |= card(ui, "Controls", |ui| {
-                    let c = ui
-                        .add(
-                            egui::Slider::new(&mut s.mouse_sensitivity, 0.25..=3.0)
-                                .text("Mouse sensitivity")
-                                .fixed_decimals(2),
-                        )
-                        .changed();
-                    ui.label(
-                        RichText::new(
-                            "Click to look around. WASD to walk, Space up, C down, Shift to run, \
-                             left click to dig, Esc to free the mouse.",
-                        )
-                        .size(12.0)
-                        .color(color(theme::FAINT)),
-                    );
-                    c
-                });
-                if changed {
-                    self.save();
-                }
-
-                if !self.status.is_empty() {
-                    ui.label(RichText::new(&self.status).color(color(theme::ROSE)));
-                }
-                ui.add_space(4.0);
-                let play = egui::Button::new(
-                    RichText::new("Play")
-                        .family(FontFamily::Name("display".into()))
-                        .size(22.0)
-                        .color(color(theme::NIGHT)),
-                )
-                .fill(color(theme::EMBER))
-                .min_size(Vec2::new(ui.available_width(), 46.0));
-                let clicked = ui.centered_and_justified(|ui| ui.add(play).clicked()).inner;
-                if clicked {
-                    self.play(&ctx);
-                }
+/// The Settings sheet. Returns true when a setting changed, so it can be saved.
+fn settings_body(ui: &mut egui::Ui, s: &mut Settings, height: f32) -> bool {
+    let mut changed = false;
+    egui::ScrollArea::vertical()
+        .max_height(height)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            changed |= card(ui, "Display", |ui| {
+                let mut c = ui.checkbox(&mut s.fullscreen, "Fullscreen").changed();
+                c |= ui.checkbox(&mut s.vsync, "V-sync").changed();
+                c |= ui
+                    .add(
+                        egui::Slider::new(&mut s.fov_deg, 40.0..=90.0)
+                            .text("Field of view")
+                            .suffix("°")
+                            .fixed_decimals(0),
+                    )
+                    .changed();
+                c
             });
+            changed |= card(ui, "World", |ui| {
+                let mut c = ui
+                    .add(
+                        egui::Slider::new(&mut s.view_distance, 2..=12)
+                            .step_by(2.0)
+                            .text("View distance")
+                            .suffix(" chunks"),
+                    )
+                    .changed();
+                c |= ui
+                    .add(egui::Slider::new(&mut s.detail_levels, 3..=6).text("Detail levels"))
+                    .changed();
+                c
+            });
+            changed |= card(ui, "Controls", |ui| {
+                let c = ui
+                    .add(
+                        egui::Slider::new(&mut s.mouse_sensitivity, 0.25..=3.0)
+                            .text("Mouse sensitivity")
+                            .fixed_decimals(2),
+                    )
+                    .changed();
+                ui.label(
+                    RichText::new(
+                        "Click to look around. WASD to walk, Space up, C down, Shift to run, \
+                         left click to dig, Esc to free the mouse.",
+                    )
+                    .size(12.0)
+                    .color(color(theme::FAINT)),
+                );
+                c
+            });
+            changed |= card(ui, "Updates", |ui| {
+                ui.checkbox(
+                    &mut s.check_updates,
+                    "Check origin/main when the launcher opens",
+                )
+                .changed()
+            });
+            ui.label(
+                RichText::new("Changes save as you make them.")
+                    .size(12.0)
+                    .color(color(theme::FAINT)),
+            );
+        });
+    changed
+}
+
+/// The Updates sheet: the cached feed, newest first. More entries load as the user nears the bottom.
+fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f32) {
+    let total = feed.len();
+    let visible = (*shown).min(total);
+    ui.label(
+        RichText::new(
+            "Newest first, from origin/main. Kept on this PC, so it still shows offline.",
+        )
+        .size(12.0)
+        .color(color(theme::FAINT)),
+    );
+    ui.add_space(8.0);
+    let out = egui::ScrollArea::vertical()
+        .max_height(height - 24.0)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            // Keep the text clear of the scrollbar.
+            ui.set_max_width(ui.available_width() - 12.0);
+            for commit in feed.iter().take(visible) {
+                ui.label(
+                    RichText::new(format!("{}  ·  {}", commit.date, commit.hash))
+                        .size(11.5)
+                        .color(color(theme::FAINT)),
+                );
+                ui.label(
+                    RichText::new(&commit.title)
+                        .family(FontFamily::Name("text-bold".into()))
+                        .size(15.0)
+                        .color(color(theme::CREAM)),
+                );
+                if let Some(pr) = commit.pr {
+                    ui.label(
+                        RichText::new(format!("Pull request #{pr}"))
+                            .size(11.5)
+                            .color(color(theme::EMBER)),
+                    );
+                }
+                ui.add_space(6.0);
+                ui.separator();
+                ui.add_space(6.0);
+            }
+            if total == 0 {
+                ui.label(
+                    RichText::new(
+                        "No update history yet. Open the launcher while online to load it.",
+                    )
+                    .size(13.0)
+                    .color(color(theme::FAINT)),
+                );
+            } else if visible < total {
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        RichText::new("Loading older updates...")
+                            .size(12.0)
+                            .color(color(theme::FAINT)),
+                    );
+                });
+            } else {
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        RichText::new(format!("All {total} updates in the cache."))
+                            .size(12.0)
+                            .color(color(theme::FAINT)),
+                    );
+                });
+            }
+        });
+    // Lazy loading: when the view is within a screen of the end, show another page.
+    let bottom = out.state.clamped_offset().y + out.inner_rect.height();
+    if visible < total && bottom >= out.content_size.y - 120.0 {
+        *shown = (visible + PAGE).min(total);
+        ui.ctx().request_repaint();
     }
 }
