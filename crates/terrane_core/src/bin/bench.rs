@@ -15,17 +15,23 @@ const BYTES_PER_QUAD: usize = 6 * 16;
 struct Counts {
     solid: usize,
     cutout: usize,
+    /// Leaf faces toward other leaves (finest ring only).
+    inner: usize,
+    /// Bushy shells: one or two per outer leaf face (two at lod 0, one at lod 1), made by `expand` in the app.
+    shell: usize,
     glass: usize,
     water: usize,
 }
 
 impl Counts {
     fn total(&self) -> usize {
-        self.solid + self.cutout + self.glass + self.water
+        self.solid + self.cutout + self.inner + self.shell + self.glass + self.water
     }
     fn add(&mut self, o: &Counts) {
         self.solid += o.solid;
         self.cutout += o.cutout;
+        self.inner += o.inner;
+        self.shell += o.shell;
         self.glass += o.glass;
         self.water += o.water;
     }
@@ -33,9 +39,11 @@ impl Counts {
 
 fn print_counts(label: &str, c: &Counts) {
     println!(
-        "{label:<14} solid {:>8}  cutout {:>6}  glass {:>6}  water {:>8}  | {:>9} quads  {:>10} vertices  {:>7.2} MiB",
+        "{label:<14} solid {:>8}  cutout {:>6}  inner {:>6}  shell {:>6}  glass {:>6}  water {:>8}  | {:>9} quads  {:>10} vertices  {:>7.2} MiB",
         c.solid,
         c.cutout,
+        c.inner,
+        c.shell,
         c.glass,
         c.water,
         c.total(),
@@ -83,6 +91,19 @@ fn main() {
         let c = Counts {
             solid: m.quads.len(),
             cutout: m.cutout.len(),
+            inner: m.inner.len(),
+            shell: match p.lod {
+                0 => {
+                    m.cutout.len()
+                        + m.cutout
+                            .iter()
+                            .filter(|&&q| {
+                                (q >> 28) & 7 != 3 && ((q ^ (q >> 7) ^ (q >> 13)) & 1) == 0
+                            })
+                            .count()
+                }
+                _ => 0,
+            },
             glass: m.glass.len(),
             water: m.water.len(),
             ..Counts::default()
@@ -111,6 +132,8 @@ fn main() {
         &Counts {
             solid: sum.solid / n,
             cutout: sum.cutout / n,
+            inner: sum.inner / n,
+            shell: sum.shell / n,
             glass: sum.glass / n,
             water: sum.water / n,
         },

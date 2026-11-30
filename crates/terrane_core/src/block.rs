@@ -39,8 +39,17 @@ pub enum Block {
     Glass,
     /// Palm fronds. Drawn as a cutout like the other leaves.
     Palm,
+    // Tree foliage in the biome colours. They share a colour with the ground blocks of the same biome (the
+    // renderer blends them the same way) but are separate ids so only the foliage gets leaf treatment.
+    LeafMeadow,
+    LeafForest,
+    LeafForestLight,
+    LeafOlive,
+    LeafOliveLight,
+    LeafPine,
+    LeafPineLight,
 }
-pub const COLORS: [[u8; 3]; 35] = [
+pub const COLORS: [[u8; 3]; 42] = [
     [0, 0, 0],
     [75, 179, 58],
     [107, 84, 64],
@@ -77,6 +86,14 @@ pub const COLORS: [[u8; 3]; 35] = [
     // Glass: pale blue-grey, a lighter step of Slate (#6B5A6E family) pulled toward Sky so it never reads black.
     [184, 206, 224],
     [47, 143, 58],
+    // Tree foliage, same colours as Grass, ForestGrass, ForestLight, OliveGrass, OliveLight, PineGrass, PineLight.
+    [75, 179, 58],
+    [52, 130, 60],
+    [74, 150, 72],
+    [166, 150, 62],
+    [188, 172, 84],
+    [34, 84, 64],
+    [52, 112, 84],
 ];
 pub const AIR: u8 = 0;
 /// Glass block id, for the mesher's hot loop.
@@ -84,5 +101,7 @@ pub const GLASS: u8 = Block::Glass as u8;
 /// Leaf blocks: drawn as a cutout (holes in the canopy) rather than as opaque cubes.
 #[inline]
 pub fn is_leaf(b: u8) -> bool {
-    (Block::Leaf as u8..=Block::GoldLeaf as u8).contains(&b) || b == Block::Palm as u8
+    (Block::Leaf as u8..=Block::GoldLeaf as u8).contains(&b)
+        || b == Block::Palm as u8
+        || (Block::LeafMeadow as u8..=Block::LeafPineLight as u8).contains(&b)
 }
