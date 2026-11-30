@@ -10,7 +10,7 @@ Status: Planned (design only; see `docs/engine/RENDERING_ROADMAP.md`)
 - Sprites are fine-voxel templates in `terrane_props`; game sprite data lives in `crates/orvale`, which gets a `terrane_core` dependency (Planned)
 
 ## Open
-- Underwater colour: Nate asked for deep blue-teal; `CLAUDE.md` fixes the shade as blue-purple, never black. Needs Nate's answer before U1 merges.
+- Underwater colour: teal fog and water tint, blue-purple shade on lit surfaces, never black (`CLAUDE.md`). Decided 30 Nov; no open question.
 - Whether leaves should be holes at all (changes how trees read from every distance).
 
 **Why:** Nate wants detailed sprites, see-through leaves and glass, and better water, and the render code must stay fast to load.

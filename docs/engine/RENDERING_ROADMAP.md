@@ -236,7 +236,7 @@ write in `main.rs` (absorbed by the split if it lands first). `shader.wgsl` fog 
    `k = UNDER_DENSITY * (1 + 0.03 * max(0, SEA - y))`, `fog = 1 - exp(-k * dist)`. The density grows with depth
    below the surface, so the deep seabed darkens faster than the shallow sand. Start at `UNDER_DENSITY = 0.03` per
    block and tune on captures. The fog colour is a deep blue-teal, about (0.10, 0.34, 0.42), which stays far from
-   black. Teal is what Nate asked for; see open question 2 about the blue-purple rule in `CLAUDE.md`.
+   black. Decided (30 Nov): teal fog and water tint. Lit surfaces keep the blue-purple shade, never black (`CLAUDE.md`).
 3. The seabed is opaque, so its fog is in `shader.wgsl` `fs_main`, the seams thread's file. Add the fog branch as a
    hand-off (H-SE) with the exact snippet, or land it after their merge. Water and props are in `water.wgsl`, owned
    by this section.
@@ -337,8 +337,8 @@ tip), so it needs an animation field in `terrane_props`. Add that in `terrane_pr
 
 1. Leaves as holes (D1), or keep leaves solid and only add the detail through props? Holes are the recommendation;
    it changes how trees look from every distance.
-2. Underwater colour: you asked for deep blue-teal (30 Nov). `CLAUDE.md` says the shade is blue-purple and never
-   black. Proposed: teal fog and water, blue-purple on lit surfaces. Confirm before U1 merges.
+2. Underwater colour: decided (30 Nov). Teal fog and water tint, blue-purple shade on lit surfaces, never black.
+   No question for Nate.
 3. Glass: should it show a faint sky reflection at grazing angles (S5, recommended), or stay flat?
 
 ## 7. Not verified

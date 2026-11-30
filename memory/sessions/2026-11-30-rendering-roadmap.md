@@ -20,5 +20,4 @@
 - The 48.6 degree critical angle is the standard value for water, not from a project source.
 
 ## Next
-1. Nate answers the underwater colour question (teal versus the blue-purple rule).
-2. Start U1 (underwater depth fog) first, then U2, U3, U4. Start S1 and S2 in parallel.
+1. Start U1 (underwater depth fog) first, then U2, U3, U4. Start S1 and S2 in parallel.
