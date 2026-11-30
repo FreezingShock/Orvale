@@ -200,3 +200,33 @@ Not verified
 Next
 1. Nate pulls on the PC and runs the game. Look at ring edges at the near/far boundary and the far edge of the view.
 2. If a seam still shows, the next candidate is geomorphing or matching the far forest's canopy to the near trees.
+
+## 2026-11-30 (shadows: texel snapping, culling, caching, thread `claude/project-thread-yqvu93`)
+
+Made
+- `terrane_app` `shadow_matrix`: the sun's box is snapped in the sun's own frame to whole steps of 16 shadow
+  texels (16 × 0.146 blocks = 2.34 blocks). Before, the box was snapped in world space to 16-block steps,
+  which does not line up with the tilted light's texel grid, so the edges slid as you moved (shimmer,
+  PERFORMANCE.md item 4). Now a world point lands on the same texel lines whatever the camera does.
+- Culling: the sun pass skips level 0–1 chunks whose box lies outside the light's clip volume (`chunk_in_light`).
+- Caching: the depth map is redrawn only when the snapped box key changes or a level 0–1 chunk arrives or leaves
+  (`shadow_dirty`). A still camera with no chunk changes draws no shadow pass.
+- Depth range unchanged (±700 blocks along the sun, 1 to 1400 in light depth). Shadow map still 4096².
+- `shader.wgsl` not changed. The shadow lookup already reads `g.light_vp`, which is the matrix the map is drawn with.
+
+Verified
+- `cargo build --release -p terrane_app`: builds, no warnings (Linux container).
+- `cargo test --release -p terrane_app`: 4 pass, including new `shadow_texels_stay_on_the_same_world_lines`,
+  `shadow_matrix_is_unchanged_for_small_moves`, `chunks_outside_the_sun_box_are_culled`.
+- `cargo test --release -p terrane_core`: 9 pass.
+- `cargo clippy --release -p terrane_app`: same 3 warnings before and after (none new).
+
+Not verified
+- Nothing seen running. No GPU in this container, so no screenshot and no look at shimmer or shadow edges.
+- The redraw count while walking and the cost of culling are not measured.
+- Shadow map size 4096 kept. Whether 2048 looks the same at 16 MB is still open; check on the PC.
+- macOS build left to CI `app-macos`.
+
+Next
+1. Nate runs the PC build and walks around in daylight with shadows on. Look for shimmer on the ground and tree edges.
+2. If the shadow map looks blocky at the reach edge, try a smaller `SHADOW_STEP` (fewer texels per step).
