@@ -159,6 +159,7 @@ fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sen
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
+    let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
     let mut last_save = Instant::now();
     let mut sync: Option<u64> = None;
     loop {
@@ -240,7 +241,7 @@ fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sen
         }
         if dirty {
             dirty = false;
-            let selection = lod::select((cam[0], cam[1], cam[2]), view.0, view.1);
+            let selection = hold.select((cam[0], cam[1], cam[2]), view.0, view.1);
             wanted = selection.iter().copied().collect();
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
