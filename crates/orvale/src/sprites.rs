@@ -137,6 +137,15 @@ impl Canvas {
     /// Finishing pass: a small deterministic per-voxel brightness jitter so flat areas are not dead flat, and a
     /// soft pull toward the blue-purple shade for voxels with another voxel directly above them (crevices and
     /// undersides). Glowing colours are left alone.
+    /// No jitter: colours stay exactly as set, so runs of one colour merge in the greedy mesh. For thin plants
+    /// where every vertex counts.
+    fn flat(self) -> Vec<Voxel> {
+        self.cells
+            .into_iter()
+            .map(|((x, y, z), rgb)| Voxel { x, y, z, rgb })
+            .collect()
+    }
+
     fn done(self) -> Vec<Voxel> {
         let cells = self.cells;
         cells
@@ -172,52 +181,88 @@ fn blade(c: &mut Canvas, x: i32, z: i32, h: i32, lean: (i32, i32), dark: Rgb, li
     }
 }
 
-fn tuft(blades: &[(i32, i32, i32, (i32, i32))], dark: Rgb, light: Rgb) -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    for &(x, z, h, lean) in blades {
-        blade(&mut c, x, z, h, lean, dark, light);
+/// One blade in three colour bands (dark foot, mid, light tip), so each band merges into one face.
+/// `lean` is the direction the upper part bends; `arch` adds a second step for the top third.
+fn banded_blade(
+    c: &mut Canvas,
+    x: i32,
+    z: i32,
+    h: i32,
+    lean: (i32, i32),
+    arch: bool,
+    cols: [Rgb; 3],
+) {
+    for i in 0..h {
+        let band = (i * 3 / h.max(1)) as usize;
+        let (mut bx, mut bz) = (x, z);
+        if i >= h / 2 {
+            bx += lean.0;
+            bz += lean.1;
+        }
+        if arch && i >= h * 2 / 3 {
+            bx += lean.0;
+            bz += lean.1;
+        }
+        c.set(bx.clamp(0, 9), i, bz.clamp(0, 9), cols[band.min(2)]);
     }
-    c.done()
 }
 
-/// Blades scattered over the whole 10 x 10 face of the block, so a patch reads as ground cover and not a
-/// single tuft in the middle. `dens` is the chance per cell (0 to 100), heights run `h0..=h1` and are taller
-/// toward a few random clumps. Deterministic from `seed`.
-fn meadow(seed: u32, dens: u32, h0: i32, h1: i32, dark: Rgb, light: Rgb) -> Vec<Voxel> {
+/// Tufts spread over the whole 10 x 10 face: a 3 x 3 grid of jittered clumps, each a fan of blades leaning
+/// outward from its centre, plus lone blades in the gaps. `h0..=h1` is the height range.
+fn tufts(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3]) -> Vec<Voxel> {
     let mut c = Canvas::new();
-    let leans = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (0, 0)];
-    for z in 0..10i32 {
-        for x in 0..10i32 {
-            let h = hash(x as u32 + seed * 13, z as u32 + seed * 101);
-            if h % 100 >= dens {
-                continue;
+    for gz in 0..3i32 {
+        for gx in 0..3i32 {
+            let r = hash(seed * 7 + gx as u32, seed * 13 + gz as u32 + 3);
+            let cx = (1 + gx * 3 + (r % 3) as i32 - 1).clamp(1, 8);
+            let cz = (1 + gz * 3 + ((r >> 4) % 3) as i32 - 1).clamp(1, 8);
+            let n = 3 + ((r >> 8) % 3) as i32;
+            for k in 0..n {
+                let ang =
+                    (k as f32 / n as f32 + ((r >> 12) % 7) as f32 / 40.0) * std::f32::consts::TAU;
+                let rad = 0.6 + ((hash(r, k as u32) % 3) as f32) * 0.7;
+                let (dx, dz) = (ang.cos(), ang.sin());
+                let bx = (cx as f32 + dx * rad).round() as i32;
+                let bz = (cz as f32 + dz * rad).round() as i32;
+                let lean = (dx.round() as i32, dz.round() as i32);
+                let hh = h0 + (hash(r + k as u32, 5) % (h1 - h0 + 1) as u32) as i32;
+                banded_blade(
+                    &mut c,
+                    bx.clamp(0, 9),
+                    bz.clamp(0, 9),
+                    hh,
+                    lean,
+                    hh >= 6,
+                    cols,
+                );
             }
-            // taller in clumps: a cheap two-point bump field
-            let bump = |cx: f32, cz: f32| {
-                let (dx, dz) = (x as f32 - cx, z as f32 - cz);
-                (1.0 - (dx * dx + dz * dz).sqrt() / 5.0).max(0.0)
-            };
-            let k = bump((seed % 7) as f32 + 1.0, (seed % 5) as f32 * 2.0 + 1.0)
-                .max(bump(8.0 - (seed % 3) as f32, 8.0 - (seed % 4) as f32));
-            let span = (h1 - h0) as f32;
-            let ht = h0 + (span * (0.25 * ((h >> 8) % 4) as f32 / 3.0 + 0.75 * k)).round() as i32;
-            let lean = leans[((h >> 12) % 7) as usize];
-            blade(&mut c, x, z, ht.clamp(h0, h1), lean, dark, light);
         }
     }
-    c.done()
+    for z in 0..10i32 {
+        for x in 0..10i32 {
+            let taken = c
+                .cells
+                .keys()
+                .any(|&(cx, _, cz)| cx as i32 == x && cz as i32 == z);
+            if !taken && hash(x as u32 + seed * 31, z as u32 + 9) % 100 < 10 {
+                let hh = (h0 + (hash(x as u32, z as u32 + seed) % 2) as i32).min(h1);
+                banded_blade(&mut c, x, z, hh, (0, 0), false, cols);
+            }
+        }
+    }
+    c.flat()
 }
 
 fn grass_tall() -> Vec<Voxel> {
-    meadow(1, 42, 4, 9, LEAF_D, LEAF_L)
+    tufts(1, 5, 9, [LEAF_D, LEAF, LEAF_L])
 }
 
 fn grass_short() -> Vec<Voxel> {
-    meadow(2, 55, 2, 4, LEAF_D, LEAF)
+    tufts(2, 2, 4, [LEAF_D, LEAF, LEAF_L])
 }
 
 fn grass_dry() -> Vec<Voxel> {
-    meadow(3, 40, 3, 8, DRY_D, DRY_L)
+    tufts(3, 4, 8, [DRY_D, DRY, DRY_L])
 }
 
 fn wheat() -> Vec<Voxel> {
@@ -225,21 +270,19 @@ fn wheat() -> Vec<Voxel> {
     for z in 0..10i32 {
         for x in 0..10i32 {
             let h = hash(x as u32 + 9, z as u32 + 211);
-            if h % 100 >= 34 {
+            if h % 100 >= 48 {
                 continue;
             }
             let ht = 6 + ((h >> 8) % 3) as i32;
             for y in 0..ht {
-                c.set(x, y, z, mix(DRY_D, DRY, y as f32 / ht as f32));
+                c.set(x, y, z, if y < ht / 2 { DRY_D } else { DRY });
             }
-            // the ear: gold cells with a thin awn on top
+            // the ear: gold, with a thin awn on top
             c.set(x, ht, z, GOLD);
-            if h % 2 == 0 {
-                c.set(x, ht + 1, z, DRY_L);
-            }
+            c.set(x, ht + 1, z, DRY_L);
         }
     }
-    c.done()
+    c.flat()
 }
 
 fn fern_with(dark: Rgb, mid: Rgb, light: Rgb) -> Vec<Voxel> {
@@ -1128,7 +1171,7 @@ pub fn build_library() -> (Library, Vec<(&'static str, u32)>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use terrane_core::fine::{coarse, mesh};
+    use terrane_core::fine::{coarse, mesh_greedy};
 
     #[test]
     fn templates_fit_and_are_nonempty() {
@@ -1157,8 +1200,8 @@ mod tests {
     #[test]
     fn vertex_budget_full_and_half() {
         for s in all() {
-            let full = mesh(&s.voxels, s.grid).len();
-            let half = mesh(&coarse(&s.voxels), s.grid.div_ceil(2)).len();
+            let full = mesh_greedy(&s.voxels, s.grid).len();
+            let half = mesh_greedy(&coarse(&s.voxels), s.grid.div_ceil(2)).len();
             assert!(full > 0 && full < 6000, "{} full {full}", s.name);
             assert!(
                 half > 0 && half <= full,
