@@ -177,7 +177,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
     for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let (pos, yaw, pitch) = match name {
             // The start view, the same one the app opens on (village::spawn_view).
-            "spawn" | "pause_menu" => {
+            "spawn" | "pause_menu" | "title" | "options" | "options_controls" | "seed"
+            | "gallery" | "gallery_sliders" => {
                 let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -199,6 +200,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
+            // Among broadleaf trees west of the village, a few blocks off the canopy, to judge see-through,
+            // bushy leaves (seed 7).
+            "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),
+            // Right up at one canopy, holes and tufts at full size (seed 7).
+            "leaves_close" => (Vec3::new(-214.0, 76.0, 82.0), 0.0, -0.05),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),

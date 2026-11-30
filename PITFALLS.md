@@ -53,11 +53,17 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   required checks sit at "waiting" and auto-merge never fires. Skip single jobs with `if:` instead
   (see `changes` in `ci.yml`).
 
+- **Trunks showed through canopies at levels 1 and 2.** Trees wrote wood first and kept the first block in each coarse cell, so a trunk held its cell and the leaves beside it were lost. Leaves now take a coarse cell over wood (`plant_trees`, the `over` layer). After a tree change, check `treesheet` at level 1 for dark trunk spots in the canopy.
 - **Full trees at far levels cost about 6x the generation time.** Each far chunk planted every tree at
   full size. Far levels now draw one leaf stack per forest column (`far_carpet`). Measure with `bench`
   before adding any per-tree work that runs in every chunk.
 - **Tree candidates must stay within `MAX_REACH` of the chunk.** A canopy wider than the planting margin is
   cut at the chunk edge. Keep species within `tree::MAX_REACH` and check with the species test.
+
+- **Changing generation code now also clears the chunk cache.** `gencache::SOURCES` hashes the files that decide
+  the blocks of a chunk, so a new module that `gen.rs` reaches must be added there. `tests/gencache.rs` fails if one
+  is missing. Colour edits in `block.rs` also clear it (colours share the file); a cold load then costs about 2.5x
+  a warm one for that run.
 
 ## Look
 
@@ -65,8 +71,7 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 - **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
 - **No textures, ever.** Variation comes from per-block color jitter and lighting.
-- **UI mockups still say FARCAIRN.** The game is Orvale; Farcairn is only the visual direction.
-  Retitle when the UI is built for real.
+- **UI mockups said FARCAIRN** until the Orvale look rename (30 Nov 2026). Retitled; check any new mockup for the old name.
 
 - **Per-voxel brightness jitter stops greedy merging.** `Canvas::done` gives most voxels their own brightness, so
   neighbouring faces rarely share a colour and `mesh_greedy` saves only about 7% on sprites. If merging matters more

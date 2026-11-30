@@ -4,7 +4,8 @@ use crate::{
     block::AIR,
     chunk::{idx, Chunk},
     gen::Generator,
-    mesh::{mesh_padded_depth, pidx, Mesh, P},
+    gencache::GenCache,
+    mesh::{mesh_padded_opts, pidx, Mesh, P},
     plan::WorldPlan,
     region::RegionStore,
     seabed, ChunkPos, CS,
@@ -19,6 +20,8 @@ struct Slot {
 pub struct Stats {
     pub generated: u64,
     pub loaded: u64,
+    /// Chunks read from the generated-chunk cache (`gencache`) instead of generated.
+    pub cached: u64,
     pub hits: u64,
     pub evicted: u64,
     pub saved: u64,
@@ -31,6 +34,7 @@ pub struct World {
     pub budget: usize,
     tick: u64,
     store: Option<RegionStore>,
+    gcache: Option<GenCache>,
     pub stats: Stats,
 }
 impl World {
@@ -44,8 +48,19 @@ impl World {
             budget: budget_bytes,
             tick: 0,
             store,
+            gcache: None,
             stats: Stats::default(),
         }
+    }
+    /// Adds the generated-chunk cache. Chunks saved by a player still come from the saves first; the cache
+    /// only replaces generation. `None` leaves generation as it was.
+    pub fn with_gen_cache(mut self, cache: Option<GenCache>) -> Self {
+        self.gcache = cache;
+        self
+    }
+    /// The generated-chunk cache, if one is attached, for its counts.
+    pub fn gen_cache(&self) -> Option<&GenCache> {
+        self.gcache.as_ref()
     }
     pub fn loaded(&self) -> usize {
         self.slots.len()
@@ -70,10 +85,20 @@ impl World {
                 self.stats.loaded += 1;
                 c
             }
-            None => {
-                self.stats.generated += 1;
-                self.gen.generate(pos)
-            }
+            None => match self.gcache.as_mut().and_then(|c| c.get(pos)) {
+                Some(c) => {
+                    self.stats.cached += 1;
+                    c
+                }
+                None => {
+                    self.stats.generated += 1;
+                    let c = self.gen.generate(pos);
+                    if let Some(gc) = self.gcache.as_mut() {
+                        gc.put(pos, &c);
+                    }
+                    c
+                }
+            },
         };
         self.bytes += chunk.bytes() + 64;
         self.slots.insert(
@@ -202,15 +227,19 @@ impl World {
     pub fn mesh_seams(&mut self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
         let p = self.padded(pos, open);
         let depth = seabed::water_depths(&self.gen, pos);
-        mesh_padded_depth(&p, &depth)
+        // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
+        mesh_padded_opts(&p, &depth, pos.lod == 0)
     }
     pub fn mesh(&mut self, pos: ChunkPos) -> Mesh {
         self.mesh_seams(pos, [false; 6])
     }
     /// Save every changed chunk still in memory. Returns bytes written to disk.
+    /// A failed cache write does not stop the save: it is counted in the cache's `stats.failed` and the
+    /// chunks are tried again on the next flush.
     pub fn flush(&mut self) -> std::io::Result<usize> {
+        let cached = self.gcache.as_mut().map_or(0, |c| c.flush().unwrap_or(0));
         let Some(st) = self.store.as_mut() else {
-            return Ok(0);
+            return Ok(cached);
         };
         for (p, s) in self.slots.iter_mut() {
             if s.dirty {
@@ -219,6 +248,6 @@ impl World {
                 self.stats.saved += 1;
             }
         }
-        st.flush()
+        Ok(cached + st.flush()?)
     }
 }

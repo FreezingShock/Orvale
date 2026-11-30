@@ -44,7 +44,7 @@ Everything a new session needs is in this repo. Nothing important lives only in 
 
 ## Online artifacts (in Nathan's Claude account)
 
-- Farcairn UI mockups: title, HUD, map and journal, settings. https://claude.ai/artifact/R8GCnFbw9AtmAX51skpFPs.
+- Orvale look UI mockups: title, HUD, map and journal, settings. https://claude.ai/artifact/R8GCnFbw9AtmAX51skpFPs.
   Copies in `brand/ui-mockups/`, summary in `docs/game/GAME.md`.
 - Voxel Style Lab: browser study of the full look, including water, clouds and rain not yet in the engine. Source copy in `reference/style-lab/`.
 - Voxel Engine Blueprint: the long-form design doc. Short form in `docs/engine/ENGINE_NOTES.md`.
