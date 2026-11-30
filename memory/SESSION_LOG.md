@@ -110,3 +110,24 @@ Not verified
 Next
 1. Fix the stale-chunk check (hash set) as its own PR.
 2. Timer-based `World::flush` (edits reach disk before quit).
+
+## 2026-11-30 (Clear lint debt: clippy PR)
+
+Made
+- Clippy fixes outside worldgen and LOD: `chunk.rs` (`div_ceil`), `region.rs` (`repeat_n`, a type alias for the per-region map), `bin/worldmap.rs` (parentheses where precedence was unclear). Same behavior.
+- Formatted `bin/bench.rs`, which landed on main after the rustfmt PR and was not formatted (it broke `cargo fmt --check`).
+- PITFALLS: rustfmt is clean; 23 clippy warnings left, in `gen.rs`, `plan.rs` and `lod.rs`.
+
+Verified
+- `cargo fmt --all -- --check` passes.
+- `cargo clippy -p terrane_core --release --all-targets`: 23 warnings left, all in `gen.rs`, `plan.rs`, `lod.rs`.
+- `cargo test --release -p terrane_core` passes 6 of 6 (Linux container).
+- `cargo build --release -p terrane_app` builds (Linux container).
+- `worldmap 7` runs to completion (Linux container).
+
+Not verified
+- Windows and macOS builds: left to CI.
+- Nothing run on screen.
+
+Next
+- Worldgen and LOD threads clear the remaining 23 clippy warnings, then `lint` can be made required.
