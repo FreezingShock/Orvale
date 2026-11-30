@@ -21,6 +21,8 @@ pub struct Settings {
     pub mouse_sensitivity: f32,
     /// Check origin/main when the launcher starts.
     pub check_updates: bool,
+    /// Cloud quality: 0 off, 1 low (fewer steps, distance LOD), 2 high. Low on macOS by default.
+    pub cloud_quality: u8,
 }
 
 impl Default for Settings {
@@ -33,6 +35,7 @@ impl Default for Settings {
             detail_levels: 5,
             mouse_sensitivity: 1.0,
             check_updates: true,
+            cloud_quality: if cfg!(target_os = "macos") { 1 } else { 2 },
         }
     }
 }
@@ -57,6 +60,7 @@ impl Settings {
                 "view_distance" => s.view_distance = value.parse().unwrap_or(s.view_distance),
                 "detail_levels" => s.detail_levels = value.parse().unwrap_or(s.detail_levels),
                 "check_updates" => s.check_updates = parse_bool(value).unwrap_or(s.check_updates),
+                "cloud_quality" => s.cloud_quality = value.parse().unwrap_or(s.cloud_quality),
                 "mouse_sensitivity" => {
                     s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
                 }
@@ -76,7 +80,8 @@ impl Settings {
              view_distance = {}\n\
              detail_levels = {}\n\
              mouse_sensitivity = {}\n\
-             check_updates = {}\n",
+             check_updates = {}\n\
+             cloud_quality = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
@@ -84,6 +89,7 @@ impl Settings {
             self.detail_levels,
             self.mouse_sensitivity,
             self.check_updates,
+            self.cloud_quality,
         )
     }
 
@@ -93,6 +99,7 @@ impl Settings {
         self.view_distance = self.view_distance.clamp(2, 12) & !1; // even: 2, 4, ... 12
         self.detail_levels = self.detail_levels.clamp(3, 6);
         self.mouse_sensitivity = finite_or(self.mouse_sensitivity, 1.0).clamp(0.25, 3.0);
+        self.cloud_quality = self.cloud_quality.min(2);
         self
     }
 
@@ -181,6 +188,7 @@ mod tests {
             detail_levels: 4,
             mouse_sensitivity: 1.5,
             check_updates: false,
+            cloud_quality: 0,
         };
         assert_eq!(Settings::from_text(&s.to_text()), s);
     }

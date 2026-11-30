@@ -31,3 +31,10 @@
 - Wind drift from `Globals.atmo.w` (sky clock, seconds). `shader.wgsl` `fs_sky` composites clouds over the sky, under the world.
 - Preset `sky_up` (plaza, looking up 0.32 rad). Lavapipe capture checked: separate puffs, lit tops, blue-purple undersides.
 - Not done: distance or LOD for the cloud march, temporal reprojection, a quality setting, and clouds at dusk and night. Cloud GPU cost not measured (no GPU here).
+
+## Cloud LOD and quality (third commit on PR #81)
+- Quality in `Globals.sun.w` (0 off, 1 low, 2 high). Settings key `cloud_quality` in orvale `settings.rs`, default 1 on macOS and 2 elsewhere, clamped to 0 to 2. No menu control yet: the menu thread can add it.
+- Distance LOD in the cloud march: samples past 700 blocks use two noise octaves, past 1400 one. Light is marched only inside 600 blocks; farther clouds take a flat light.
+- Low: 6 steps, one light step, at most two octaves. High: 12 steps, three light steps.
+- Lavapipe captures of `sky_up` and `spawn` at low and high look nearly the same. Saved to `/mnt/project-files/sky/`.
+- Not done: temporal reprojection, half-resolution cloud pass, dusk and night clouds. Cost on a real GPU not measured. The coordinator reports 13 fps on a MacBook Air and the Mac thread will capture on a real GPU.

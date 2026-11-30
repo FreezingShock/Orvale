@@ -1341,7 +1341,12 @@ impl App {
             right: [right.x, right.y, right.z, tan * aspect],
             up: [up.x, up.y, up.z, tan],
             fwd: [fwd.x, fwd.y, fwd.z, 0.0],
-            sun: [sun.x, sun.y, sun.z, 0.0],
+            sun: [
+                sun.x,
+                sun.y,
+                sun.z,
+                sky::cloud_quality_value(self.settings.cloud_quality),
+            ],
             light_vp: light_vp.to_cols_array_2d(),
             atmo: [tint[0], tint[1], tint[2], self.sky.time()],
         };

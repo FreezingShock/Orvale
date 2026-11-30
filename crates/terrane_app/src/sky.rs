@@ -18,6 +18,12 @@ pub fn biome_tint(b: Biome) -> [f32; 3] {
     }
 }
 
+/// Cloud quality: 0 off, 1 low, 2 high. Read from the settings file (`cloud_quality`). Low is the
+/// default on macOS, where the cloud march cost the most in the first capture runs.
+pub fn cloud_quality_value(q: u8) -> f32 {
+    q.min(2) as f32
+}
+
 /// How often the camera's biome is looked up, in blocks. Biomes are hundreds of blocks across, so a
 /// coarse grid costs almost nothing and avoids a lookup on every step.
 pub const LOOKUP_CELL: f32 = 8.0;
