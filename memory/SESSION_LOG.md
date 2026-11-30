@@ -200,3 +200,22 @@ Not verified
 Next
 1. Nate pulls on the PC and runs the game. Look at ring edges at the near/far boundary and the far edge of the view.
 2. If a seam still shows, the next candidate is geomorphing or matching the far forest's canopy to the near trees.
+
+## 2026-11-30 (sea level 47, thread `claude/sea-level-47`)
+
+Made
+- `SEA` changed from 40 to 47 in `terrane_core/src/lib.rs`. The water surface is now block 48, a multiple of 16. Every level of detail up to 16 blocks per cell has an exact water surface, so the water no longer steps at a ring boundary.
+- Cause of the lines (Nate's screenshot): with sea at block 40, the water top was block 41. A 2-block cell can only top out at an even block (40 or 42), so the coarse water sat one block off the fine water. That step showed as a dark line across the ring edge.
+
+Verified
+- `cargo test --release -p terrane_core`: 9 pass.
+- `worldmap` runs for seed 7.
+- `cargo build --release -p terrane_app` builds.
+
+Not verified
+- Not seen running. Shore, beach and spawn heights move up 7 blocks, so check the spawn plaza and beaches on the PC.
+- Sand and slope steps at ring boundaries are not fixed by this change. Those need a crossfade or geomorph as a follow-up.
+
+Next
+1. Nate checks the water lines are gone and the spawn plaza sits above the water.
+2. A follow-up PR for the sand and slope steps (crossfade or geomorph).
