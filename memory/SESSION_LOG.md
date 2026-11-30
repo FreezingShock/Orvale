@@ -631,3 +631,20 @@ Not verified
 
 Next
 1. Look into the dark lines at ring boundaries over water (seams thread).
+
+## 2026-11-30 (capture: frame-time readout)
+
+Made
+- Capture mode now times 30 frames after each shot and prints average and p95 frame times per preset
+  (`frame time <name>: average ... p95 ...`), and appends the same lines to `captures/frame_times.txt`.
+  Each timed frame drains the GPU, so the number includes the frame's GPU work. Vsync is off in capture mode.
+- The saved picture is taken on frame 3, as before, so readback is not in the timing.
+
+Verified
+- `cargo build --release -p terrane_app` passes. The only warning is an existing one in `orvale`.
+- On the PC, two headless shots (spawn, forest) printed frame-time lines and exited by themselves.
+  Spawn: average 1.13 ms, p95 1.60 ms. Forest view: average 1.04 ms, p95 1.33 ms (30 frames each).
+
+Not verified
+- The dense-forest GPU frame time for the leaves work. That needs the leaves presets after PR #51 merges.
+- 30 frames is a short sample, and the first frames of a pose may include shadow redraws.

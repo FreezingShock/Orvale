@@ -40,9 +40,16 @@ pub struct Capture {
     pub synced: bool,
     /// Frames drawn since the world answered. The shot waits a few frames so the uploads land first.
     pub waited: u32,
-    /// Every pose has been saved.
+    /// Every pose has been drawn and timed.
     pub done: bool,
+    /// Frame times in milliseconds for the timed frames of the current pose.
+    pub timings: Vec<f32>,
 }
+
+/// Frames timed per pose, after the shot. Each includes the GPU work (the device is drained).
+pub const TIMED_FRAMES: u32 = 30;
+/// The frame whose picture is saved. It waits a few frames so the chunk uploads land first.
+pub const SHOT_FRAME: u32 = 3;
 
 impl Capture {
     /// None when TERRANE_CAPTURE is not set. `ground` is the height of the spawn plaza.
@@ -64,6 +71,7 @@ impl Capture {
             sync_id: 0,
             synced: false,
             waited: 0,
+            timings: Vec::new(),
         }
     }
 
@@ -71,18 +79,51 @@ impl Capture {
         &self.poses[self.next]
     }
 
-    /// Save the frame just drawn for the current pose and move to the next one.
+    /// Save the frame just drawn for the current pose. The pose stays current until `finish_pose`.
     pub fn save(&mut self, rgba: &[u8], width: u32, height: u32) -> std::io::Result<PathBuf> {
         std::fs::create_dir_all(&self.out)?;
         let path = self.out.join(format!("{}.png", self.current().name));
         write_png(&path, rgba, width, height)?;
+        Ok(path)
+    }
+
+    /// Print and record the frame times for the current pose, then move to the next one.
+    pub fn finish_pose(&mut self) -> Option<String> {
+        let name = self.current().name.clone();
+        let line = frame_time_line(&name, &mut self.timings);
+        if let Some(line) = &line {
+            eprintln!("{line}");
+            let _ = std::fs::create_dir_all(&self.out).and_then(|_| {
+                use std::io::Write;
+                let mut f = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(self.out.join("frame_times.txt"))?;
+                writeln!(f, "{line}")
+            });
+        }
+        self.timings.clear();
         self.next += 1;
         self.posed = false;
         self.synced = false;
         self.waited = 0;
         self.done = self.next >= self.poses.len();
-        Ok(path)
+        line
     }
+}
+
+/// Average and 95th-percentile frame time for one pose, as a line of text. None if nothing was timed.
+fn frame_time_line(name: &str, times: &mut [f32]) -> Option<String> {
+    if times.is_empty() {
+        return None;
+    }
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let avg = times.iter().sum::<f32>() / times.len() as f32;
+    let p95 = times[((times.len() as f32 * 0.95).ceil() as usize).clamp(1, times.len()) - 1];
+    Some(format!(
+        "frame time {name}: average {avg:.2} ms, p95 {p95:.2} ms over {} frames (vsync off, GPU drained)",
+        times.len()
+    ))
 }
 
 /// A staging buffer that reads the frame back from the GPU. Only made in capture mode.

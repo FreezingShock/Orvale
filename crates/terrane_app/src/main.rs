@@ -1072,16 +1072,23 @@ impl App {
             sun: [sun.x, sun.y, sun.z, 0.0],
             light_vp: light_vp.to_cols_array_2d(),
         };
-        // Capture mode: once the world has answered for this pose, let the frame be read back.
+        // Capture mode: once the world has answered for this pose, save one frame, then time the next few.
         let shooting = match self.capture.as_mut() {
             Some(c) if !c.done && c.posed => {
                 if c.synced {
                     c.waited += 1;
                 }
-                c.waited >= 3
+                c.waited == capture::SHOT_FRAME
             }
             _ => false,
         };
+        let timing = self.capture.as_ref().is_some_and(|c| {
+            !c.done
+                && c.synced
+                && c.waited > capture::SHOT_FRAME
+                && c.waited <= capture::SHOT_FRAME + capture::TIMED_FRAMES
+        });
+        let started = Instant::now();
         let bgra = matches!(
             gpu.config.format,
             wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
@@ -1092,6 +1099,13 @@ impl App {
             return;
         };
         self.triangles = triangles;
+        if timing {
+            // Wait for the GPU, so the time covers the frame's work and not only the CPU side.
+            let _ = gpu.device.poll(wgpu::Maintain::Wait);
+            if let Some(c) = self.capture.as_mut() {
+                c.timings.push(started.elapsed().as_secs_f32() * 1000.0);
+            }
+        }
         if let (Some(shot), Some(c)) = (shot.as_ref(), self.capture.as_mut()) {
             let rgba = shot.read(&gpu.device);
             match c.save(&rgba, shot.width, shot.height) {
@@ -1100,6 +1114,11 @@ impl App {
                     eprintln!("capture failed: {e}");
                     c.done = true;
                 }
+            }
+        }
+        if let Some(c) = self.capture.as_mut() {
+            if !c.done && c.synced && c.waited >= capture::SHOT_FRAME + capture::TIMED_FRAMES {
+                c.finish_pose();
             }
         }
         self.frames += 1;
@@ -1131,9 +1150,10 @@ impl ApplicationHandler for App {
         self.hz = pacing::monitor_hz(&window);
         self.pacer.set_hz(self.hz);
         self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
-        // The saved V-sync setting replaces the default of on.
+        // The saved V-sync setting replaces the default of on. Capture mode turns it off, so the
+        // frame times it reports are not capped at the monitor's refresh.
         if let Some(gpu) = self.gpu.as_mut() {
-            gpu.set_vsync(self.vsync);
+            gpu.set_vsync(self.vsync && self.capture.is_none());
         }
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
