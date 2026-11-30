@@ -176,8 +176,15 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
     let mut out = Vec::new();
     for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let (pos, yaw, pitch) = match name {
-            // The start view: above the plaza's edge, looking back at the cairn.
-            "spawn" => (Vec3::new(-52.0, ground + 16.0, -52.0), FRAC_PI_4, -0.22),
+            // The start view, the same one the app opens on (village::spawn_view).
+            "spawn" => {
+                let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+                (Vec3::from_array(eye), yaw, pitch)
+            }
+            // Inland desert, looking east across the straw ground toward the coast (seed 7).
+            "desert_far" => (Vec3::new(180.0, 130.0, -90.0), 0.1, -0.3),
+            // Stepped ground on the desert edge, close and looking down (seed 7).
+            "terraces" => (Vec3::new(195.0, 75.0, -95.0), 0.25, -0.6),
             // High above the plaza, looking out over the rings of detail.
             "far_view" => (Vec3::new(-52.0, ground + 140.0, -52.0), FRAC_PI_4, -0.25),
             // Close to the cairn, low, so the sun's shadows show on the plaza.
