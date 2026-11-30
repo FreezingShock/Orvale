@@ -288,6 +288,12 @@ impl Renderer {
         self.prop_chunks.remove(&pos);
     }
 
+    /// Forget every chunk's water and props (a new seed).
+    pub fn clear(&mut self) {
+        self.water_chunks.clear();
+        self.prop_chunks.clear();
+    }
+
     /// Draw props, then the surface. The caller has bound groups 0 (globals) and 1 (shadow).
     pub fn draw(&self, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>) {
         let t = self.start.elapsed().as_secs_f32();
