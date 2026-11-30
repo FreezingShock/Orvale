@@ -125,4 +125,102 @@ fn main() {
         "cache: generated {}, hits {}, evicted {}",
         world.stats.generated, world.stats.hits, world.stats.evicted
     );
+
+    // Phase 3: the order the app builds the view in. Each chunk is generated and meshed in turn, on one
+    // world, and the clock is read after each one. Compares the old distance bias with `lod::load_order`.
+    println!("\nbuild order, seed {seed}, camera {cam:?} (one thread, generate + mesh, in order):");
+    println!(
+        "{:<28} {:>9} {:>11} {:>11} {:>11}",
+        "order", "ground s", "horizon s", "level2+ s", "all s"
+    );
+    let orders = [
+        ("old distance bias", legacy_order(cam, &selection)),
+        (
+            "coarse first (load_order)",
+            lod::load_order(cam, selection.clone()),
+        ),
+    ];
+    for (name, order) in &orders {
+        let (ground, horizon, mid, all, per_level) = time_order(seed, &drawn, cam, order);
+        println!("{name:<28} {ground:>9.3} {horizon:>11.3} {mid:>11.3} {all:>11.3}");
+        if name.starts_with("coarse") {
+            println!("\nwhere the time goes, coarse-first order:");
+            for (lod, (n, secs)) in per_level.iter().enumerate() {
+                println!(
+                    "  level {lod}: {n:>5} chunks  {secs:>7.3} s  {:>6.2} ms per chunk",
+                    secs * 1000.0 / (*n).max(1) as f64
+                );
+            }
+        }
+    }
+    println!(
+        "ground = the 3x3 full-detail columns around the camera; horizon = level 3 and up; level2+ = level 2 and up."
+    );
+}
+
+/// The build order the app used before `lod::load_order`: nearest by squared distance shifted down by
+/// 2 * level, so coarse chunks counted as nearer. Kept here only to measure against.
+fn legacy_order(cam: (i32, i32, i32), chunks: &[ChunkPos]) -> Vec<ChunkPos> {
+    let dist = |p: &ChunkPos| {
+        let (x, y, z) = p.origin();
+        let h = (terrane_core::CS as i32 * p.cell() / 2) as i64;
+        let d = [
+            x as i64 + h - cam.0 as i64,
+            y as i64 + h - cam.1 as i64,
+            z as i64 + h - cam.2 as i64,
+        ];
+        (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) >> (2 * p.lod as i64)
+    };
+    let mut v = chunks.to_vec();
+    v.sort_by_key(dist);
+    v
+}
+
+/// Builds `order` on one world and returns (seconds until the ground around the camera is done, until
+/// level 3 and up are done, until level 2 and up are done, until all are done, per-level (chunks, seconds)).
+fn time_order(
+    seed: u64,
+    drawn: &std::collections::HashSet<ChunkPos>,
+    cam: (i32, i32, i32),
+    order: &[ChunkPos],
+) -> (f64, f64, f64, f64, Vec<(usize, f64)>) {
+    let mut world = World::new(seed, BUDGET, None);
+    let cam_cell = (cam.0.div_euclid(32), cam.2.div_euclid(32));
+    let is_ground =
+        |p: &ChunkPos| p.lod == 0 && (p.x - cam_cell.0).abs() <= 1 && (p.z - cam_cell.1).abs() <= 1;
+    let mut ground_left = order.iter().filter(|p| is_ground(p)).count();
+    let mut horizon_left = order.iter().filter(|p| p.lod >= 3).count();
+    let mut mid_left = order.iter().filter(|p| p.lod >= 2).count();
+    let (mut ground_t, mut horizon_t, mut mid_t) = (0.0, 0.0, 0.0);
+    let mut per_level = vec![(0usize, 0.0f64); 5];
+    let t0 = std::time::Instant::now();
+    for &p in order {
+        let c = std::time::Instant::now();
+        let _ = world.mesh_seams(p, lod::open_faces(drawn, p));
+        let dt = c.elapsed().as_secs_f64();
+        let slot = &mut per_level[p.lod as usize];
+        slot.0 += 1;
+        slot.1 += dt;
+        let now = t0.elapsed().as_secs_f64();
+        if is_ground(&p) {
+            ground_left -= 1;
+            if ground_left == 0 {
+                ground_t = now;
+            }
+        }
+        if p.lod >= 3 {
+            horizon_left -= 1;
+            if horizon_left == 0 {
+                horizon_t = now;
+            }
+        }
+        if p.lod >= 2 {
+            mid_left -= 1;
+            if mid_left == 0 {
+                mid_t = now;
+            }
+        }
+    }
+    let all = t0.elapsed().as_secs_f64();
+    (ground_t, horizon_t, mid_t, all, per_level)
 }
