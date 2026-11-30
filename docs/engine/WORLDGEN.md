@@ -79,7 +79,7 @@ PR 1 changes no output. It was checked by:
 
 Eleven biomes. The three new ones use blocks the palette already has, so no block was added:
 
-- **Highland**: above 70 blocks (and not snow). Stone scree patches on WornGrass, spruce scattered thinly.
+- **Highland**: above 70 blocks, dry (moisture under 0.45), and not snow. Stone scree patches on WornGrass, spruce scattered thinly.
 - **Marsh**: under 12 blocks above the sea on wet, gently sloped ground. PineGrass with clay mud patches, willow stands.
 - **Steppe**: warm and dry, between meadow and desert. OliveGrass with wheat patches, sparse acacias.
 
