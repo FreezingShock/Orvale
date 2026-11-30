@@ -113,3 +113,14 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   the ground, air above, plus trees and landmarks. Measured on seed 7 at four cameras, a flood-fill walk through air
   kept 100.0% of quads. Underground stone already meshes to zero quads. What hides geometry is the view: use the
   frustum (`terrane_app/src/cull.rs`). Revisit cave culling only after the generator makes enclosed air.
+
+## Biomes
+
+- **A new biome must be added in four places, or main breaks.** `terrain.rs` (enum, `grass_for`, top block, tree
+  density, colour ramp), `tree.rs`, `foliage.rs`, and `gencache.rs` (`BIOMES` and the exhaustive
+  `biome_table_lists_every_biome` test). PR 82 merged green on a branch cut before the cache's biome table existed,
+  so main broke after the merge (fixed in PR 85). Rebase on current main and run `cargo test --release -p terrane_core`
+  before merging a biome PR.
+- **A high-ground rule must not override the moisture rule.** Highland was "above 70", which turned forested hills
+  into bare grey stone (about 10% of seed 7). It now needs dry ground too. Check a rule's share with `worldmap`
+  before merging.
