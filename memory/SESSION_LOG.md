@@ -514,7 +514,7 @@ Not done, and why
 ## 2026-11-30 (water look and inland sand, thread `claude/project-thread-xh97us`)
 
 Made
-- Inland sand was the desert biome: `column_with` painted every desert column sand, which made the sand patches and terraced slopes Nate saw. Desert ground is now `OliveGrass` (dry golden grass, the same block as autumn). Sand comes only from the shore rule.
+- Inland sand was the desert biome: `column_with` painted every desert column sand, which made the sand patches and terraced slopes Nate saw. Desert ground is now `Wheat` straw with `OliveLight` patches. Sand comes only from the shore rule. Seagrass is `ForestGrass` to `OliveGrass`, shorter, in tight clumps. Water caustics and prop tint are lower.
 - The sand test no longer skips desert, so every sand column in the sample has water within reach. It passes.
 - Water (`water.wgsl`): the shallow gradient is slower (`DEPTH_FADE` 0.2). Caustics are down to 0.12. Glitter is a wide lobe (pow 48, 0.35) instead of a tight one that striped. Foam is a thin line on depth-1 water only, broken up, at 0.7 strength, instead of a broad white band. A faint shimmer drifts over the shallows.
 - `docs/game/TREES.md`: desert is no longer listed as sand.

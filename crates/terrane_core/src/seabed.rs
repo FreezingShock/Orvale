@@ -168,19 +168,22 @@ fn seagrass(seed: u32) -> Vec<Voxel> {
     let s = seed as u64;
     let mut cells = BTreeMap::new();
     for b in 0..3u64 {
-        let root_i = (rand(s ^ (b + 11), 1, 0) * 5.0) as i32 - 2;
-        let root_k = (rand(s ^ (b + 21), 0, 1) * 5.0) as i32 - 2;
-        let height = 10 + (rand(s ^ (b + 31), 2, 2) * 9.0) as i32; // 1 to 2 blocks tall
+        // A tight clump: the three blades root within a 3 by 3 voxel patch.
+        let root_i = (rand(s ^ (b + 11), 1, 0) * 3.0) as i32 - 1;
+        let root_k = (rand(s ^ (b + 21), 0, 1) * 3.0) as i32 - 1;
+        // Short blades, about half a block to just under a block tall.
+        let height = 5 + (rand(s ^ (b + 31), 2, 2) * 5.0) as i32;
         let lean = rand(s ^ (b + 41), 3, 3) - 0.5;
         for j in 0..height {
             let t = j as f32 / height as f32;
-            // The blade bends: the top moves sideways by up to about two voxels.
+            // The blade bends: the top moves sideways by up to about one voxel.
             let bend = (lean * 2.0 * t * t).round() as i32;
             let at = [root_i + bend, j, root_k];
+            // Green at the root, olive toward the tip. Sea-grass reads as grass, not as a leaf.
             let block = if t < 0.5 {
-                Block::Leaf
+                Block::ForestGrass
             } else {
-                Block::LightLeaf
+                Block::OliveGrass
             };
             cells.insert(
                 at,
@@ -261,7 +264,7 @@ mod tests {
                 .all(|v| v.at[1] >= 0 && (0.0..=1.0).contains(&v.sway)));
             assert!(grass
                 .iter()
-                .all(|v| v.block == Block::Leaf || v.block == Block::LightLeaf));
+                .all(|v| v.block == Block::ForestGrass || v.block == Block::OliveGrass));
         }
     }
 

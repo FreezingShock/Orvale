@@ -18,8 +18,9 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Ocean | Biome::Beach => Block::Sand,
         Biome::Snow => Block::Snow,
         Biome::Forest => Block::ForestGrass,
-        // Dry inland ground is golden grass, not sand. Sand belongs to the shore only.
-        Biome::Autumn | Biome::Desert => Block::OliveGrass,
+        Biome::Autumn => Block::OliveGrass,
+        // Dry inland ground is straw, not sand. Sand belongs to the shore only.
+        Biome::Desert => Block::Wheat,
         Biome::PineForest => Block::PineGrass,
         Biome::Meadow => Block::Grass,
     }
@@ -236,6 +237,14 @@ impl Terrain {
                 Biome::Snow => Block::Snow,
                 // Beach ground that the sand rule left out is grass, not sand.
                 Biome::Beach => Block::Grass,
+                // Dry ground is straw, with olive patches so it reads as grass, not as a flat floor.
+                Biome::Desert => {
+                    if fbm(seed ^ 33, xf * 0.06, zf * 0.06, 2) > 0.56 {
+                        Block::OliveLight
+                    } else {
+                        Block::Wheat
+                    }
+                }
                 _ => grass_for(biome),
             }
         };

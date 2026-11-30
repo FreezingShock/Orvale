@@ -119,11 +119,11 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     // Shimmer: a soft, slow brightness drift over the shallows. It is kept low so it reads as light
     // moving, not as stripes.
     let drift = sin(in.world.x * 0.9 + t * 0.7) * sin(in.world.z * 0.8 - t * 0.5);
-    c *= 1.0 + 0.035 * drift * (1.0 - k);
+    c *= 1.0 + 0.015 * drift * (1.0 - k);
     // Caustics: faint light patterns, quantized to quarter blocks so they read as blocks.
     let cell = floor(in.world.xz * 4.0) / 4.0;
     let ca = sin(cell.x * 2.1 + sin(cell.y * 1.3 + t)) * sin(cell.y * 2.3 + sin(cell.x * 1.7 - t * 0.8));
-    c += vec3<f32>(0.5, 0.6, 0.5) * pow(max(ca, 0.0), 3.0) * (1.0 - k) * 0.12;
+    c += vec3<f32>(0.5, 0.6, 0.5) * pow(max(ca, 0.0), 3.0) * (1.0 - k) * 0.05;
     c *= light * sh;
     // Sun glitter from the wave normal. A wide lobe at low strength: a tight one aliases into stripes.
     let n = normalize(in.normal);
@@ -166,6 +166,6 @@ fn fs_prop(in: PropOut) -> @location(0) vec4<f32> {
     let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z));
     let lit = in.color.rgb * (ambient + SUN_COLOR * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n));
     // Props sit under the water, so they take some of its colour.
-    let under = mix(lit, DEEP * 1.4, 0.25);
+    let under = mix(lit, DEEP * 1.4, 0.12);
     return vec4<f32>(fog_mix(under, in.world), 1.0);
 }
