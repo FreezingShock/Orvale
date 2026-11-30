@@ -14,8 +14,9 @@ canopy and leaves around it were lost. Dark trunk blocks showed through the cano
 full and the trunk shows only below the crown.
 
 ## Consequences
-- Far canopies are a little fuller and rounder than before; the silhouette now matches level 0 more closely
-  (checked on the seed 7 forest patch in `treesheet`).
+- Canopies at levels 1 and 2 are a little fuller than before. On the seed 7 renders, trunk spots inside the
+  canopy are mostly gone at level 2 and reduced at level 1, not fully removed (level 1 still shows some trunk
+  bases and birch trunks at the edge).
 - Trunks inside a canopy are gone at coarse levels. The trunk still shows under the crown and above ground.
 - Levels 3 and up (`far_carpet`) are unchanged.
 

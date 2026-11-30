@@ -9,10 +9,15 @@
 ## Verified
 - `cargo test --release -p terrane_core`: all suites pass (18 in the lib, 16 in `core.rs`, including
   `far_levels_draw_the_near_canopy`).
-- `cargo build --release -p terrane_core --bins`: builds. `treesheet` and `lodsheet` rerun on seed 7.
-  Forest patch at chunk x 2, z -6. `treesheet_forest_lod1.png` now shows a full green canopy with the autumn
-  trees at the back, matching `treesheet_forest_lod0.png`. Before, the canopy was a blob with dark trunk spots
-  through its top.
+- `cargo build --release -p terrane_core --bins`: builds. Offline renders on seed 7, forest patch at chunk x 2,
+  z -6, before and after from a clean worktree of the pre-change commit (`treesheet`, `lodsheet` at level 2 with
+  half-width 200).
+  - Level 1 (`treesheet_forest_lod1.png`): fewer dark trunk spots in the canopy. Some remain at the canopy base
+    and at the front edge, and pale birch trunks still show. The canopy is fuller, but not perfectly solid.
+  - Level 2 (`lodsheet` seed 7): the dark and pale speckles inside the autumn and green canopies are mostly gone.
+  - Level 0 is byte-identical before and after.
+- Correction: an earlier note in this log said the level 1 canopy matched level 0 after the change. That render was
+  made by a stale binary and was really the pre-change output. The comparison above replaces it.
 - Probe (temporary test, not committed), 6x6 chunks at levels 0 to 2, seeds 7, 42, 2026. Wood cells at level 1 /
   level 2 for seed 7: 16859 / 23027 before, 4820 / 2441 after. Leaf cells: 6963 / 9655 before, 7531 / 11781 after.
   Wood with a leaf above and below and air beside it (trunk seen through the canopy): seed 7 level 1 6 before,
