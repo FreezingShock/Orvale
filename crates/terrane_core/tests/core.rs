@@ -1,10 +1,12 @@
 use terrane_core::{
     block::Block as B,
     chunk::{idx, Chunk},
+    gen::Generator,
     lod,
     mesh::{mesh_padded, pidx, P},
     plan::{Kind, WorldPlan},
     region::{decode, encode, RegionStore},
+    tree::{grow, Tree, MAX_HEIGHT, MAX_REACH, SPECIES},
     world::World,
     ChunkPos, CS, CS3,
 };
@@ -206,4 +208,90 @@ fn open_walls_only_add_faces() {
     let open = w.mesh_seams(p, [true; 6]).faces;
     assert!(open >= closed, "walls removed faces: {open} < {closed}");
     assert_eq!(w.mesh(p).faces, closed);
+}
+#[test]
+fn every_species_grows_within_its_reach_and_is_stable() {
+    let wood = [B::Trunk as u8, B::Birch as u8];
+    for (n, &species) in SPECIES.iter().enumerate() {
+        let t = Tree {
+            species,
+            x: 100 + n as i32,
+            base: 50,
+            z: -40,
+            snowy: false,
+            seed: 9,
+        };
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        grow(&t, &mut |x, y, z, blk| a.push((x, y, z, blk as u8)));
+        grow(&t, &mut |x, y, z, blk| b.push((x, y, z, blk as u8)));
+        assert_eq!(a, b, "{species:?} is not stable");
+        let wood_count = a.iter().filter(|v| wood.contains(&v.3)).count();
+        assert!(wood_count >= 4, "{species:?} has no trunk");
+        assert!(a.len() - wood_count > 30, "{species:?} has too few leaves");
+        for &(x, y, z, _) in &a {
+            assert!(
+                (x - t.x).abs() <= MAX_REACH && (z - t.z).abs() <= MAX_REACH,
+                "{species:?} reaches too far"
+            );
+            assert!(
+                y > t.base && y <= t.base + MAX_HEIGHT,
+                "{species:?} height {}",
+                y - t.base
+            );
+        }
+    }
+}
+#[test]
+fn far_levels_draw_the_near_canopy() {
+    use std::{collections::HashMap, sync::Arc};
+    let g = Generator::new(Arc::new(WorldPlan::new(7)));
+    let leaves = [
+        B::Leaf,
+        B::LightLeaf,
+        B::PineLeaf,
+        B::AutumnLeaf,
+        B::GoldLeaf,
+    ];
+    let mut far: HashMap<ChunkPos, Vec<u8>> = HashMap::new();
+    let mut tested = 0;
+    for cx in -6..6 {
+        for cz in -6..6 {
+            for cy in 0..6 {
+                let p0 = ChunkPos::new(0, cx, cy, cz);
+                let near = g.generate(p0).to_dense();
+                let (ox, oy, oz) = p0.origin();
+                for k in 0..CS {
+                    for j in 0..CS {
+                        for i in 0..CS {
+                            let b = near[idx(i, j, k)];
+                            if !leaves.iter().any(|l| *l as u8 == b) {
+                                continue;
+                            }
+                            let (wx, wy, wz) = (ox + i as i32, oy + j as i32, oz + k as i32);
+                            let p1 = ChunkPos::new(
+                                1,
+                                wx.div_euclid(64),
+                                wy.div_euclid(64),
+                                wz.div_euclid(64),
+                            );
+                            let dense = far.entry(p1).or_insert_with(|| g.generate(p1).to_dense());
+                            let (ox1, oy1, oz1) = p1.origin();
+                            let c = dense[idx(
+                                ((wx - ox1) / 2) as usize,
+                                ((wy - oy1) / 2) as usize,
+                                ((wz - oz1) / 2) as usize,
+                            )];
+                            assert_ne!(
+                                c,
+                                B::Air as u8,
+                                "near leaf at {wx},{wy},{wz} is missing from the far level"
+                            );
+                            tested += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(tested > 500, "only {tested} leaves tested");
 }

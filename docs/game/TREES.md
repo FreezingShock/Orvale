@@ -1,0 +1,90 @@
+# Trees: species, theme and placement
+
+Trees are generated, not stored. Every tree is a deterministic function of the seed and its own 7x7
+cell of ground, so a tree that crosses a chunk edge comes out the same from both chunks.
+
+Code: `crates/terrane_core/src/tree.rs` (species, shapes, `grow`) and `gen.rs` (`plant_trees`,
+`far_carpet`). The generic machinery is in the engine crate; which species appear where, and their
+colors, is the theme described here. (Worldgen calls the tree code directly, so the species table
+lives in `terrane_core` for now. Moving it to `crates/orvale` is a follow-up once that crate exists.)
+
+## Species
+
+Six species. Each is a silhouette plus two leaf blocks and a wood block.
+
+| Species | Silhouette | Blocks | Found in |
+| --- | --- | --- | --- |
+| Spruce | Straight trunk, ragged tiers stepping up to a tip | PineLeaf, wood: Trunk. Snow-capped on top tiers in snow | Pine forest, snow |
+| Oak | Trunk forking into 3 to 5 branches, each ending in a leafy clump, with a crown on top | Leaf, LightLeaf, wood: Trunk | Forest |
+| Birch | Slim pale trunk with a lean of up to 2 blocks, oval crown | LightLeaf, Leaf, wood: Birch (new block) | Forest, autumn, meadow |
+| Maple | Short trunk forking into two limbs, each under its own dome | AutumnLeaf, GoldLeaf, wood: Trunk | Autumn |
+| Acacia | Trunk that bends by one block, flat umbrella canopy | Leaf, LightLeaf, wood: Trunk | Meadow |
+| Willow | Dome of leaves with strands hanging down to two to four blocks below the rim | Leaf, LightLeaf strands, wood: Trunk | Lowland forest near water (ground up to 4 blocks above sea level) |
+
+Choice by biome (`tree::choose`): pine forest and snow get spruce; autumn 70% maple, 30% birch;
+forest 45% willow when near water, otherwise 72% oak and the rest birch; meadow 60% acacia, 40% birch.
+
+## Palette (Farcairn direction)
+
+Colors are the block table in `block.rs`. The world already uses this table, so the trees keep it
+rather than repaint every block. Mapping to the Farcairn palette (`BRAND_DIRECTIONS.md`):
+
+| Block | RGB | Nearest Farcairn color | Used by |
+| --- | --- | --- | --- |
+| PineLeaf | 31, 90, 51 | Pine #223C23 (darker) | Spruce |
+| Leaf | 63, 154, 52 | none; the world's main green | Oak, acacia, willow |
+| LightLeaf | 111, 191, 74 | none; lit green | Birch, oak accents, willow strands |
+| AutumnLeaf | 217, 112, 42 | Ember #F7B45A (warmer) | Maple |
+| GoldLeaf | 201, 161, 58 | Ember family | Maple accents |
+| Birch (bark) | 236, 231, 216 | First light #FDFCC1 (paler) | Birch trunks |
+| Trunk | 74, 47, 34 | Slate family | All trunks |
+
+Open for Nathan: the greens are the world's general greens, not Farcairn-tuned. Retuning them toward
+the Pine and Ember colors would repaint the whole world (every block), so it is a palette decision,
+not a tree decision.
+
+## Look rules
+
+- Flat palette colors, no textures. Shade is the three face directions (top, +x, +z) in
+  the `treesheet` tool. Blue-purple shade, never black, comes with the lighting pass, not here.
+- Blocks only. The engine has no fine-voxel (about 1/10 block) layer yet, so trees are built from
+  full blocks. The silhouettes use the block grid's steps, clumps and gaps to read as detail.
+
+## Placement
+
+- One candidate tree per 7x7 cell of ground, at a hashed position in the cell.
+- Density by biome (`terrain.rs`): forest and autumn 0.75, pine 0.85, snow 0.18, meadow 0.10.
+- No trees on steep ground, trails, beaches, or within 1.15 radii of a landmark.
+- Trees grow up to 6 blocks sideways and 18 blocks up (`MAX_REACH`, `MAX_HEIGHT`). Planting scans
+  that margin around each chunk, so a canopy is never cut at a chunk edge.
+- Wood overwrites leaves where trees meet; leaves only fill air.
+
+## Far levels
+
+- Levels 0 to 2: the same trees, block for block. A far tree is planted with the exact ground height
+  and drawn into the coarse cells it covers, so a level-1 forest has the silhouette of the near one.
+  Test: `far_levels_draw_the_near_canopy` checks every near leaf block has a far cell over it.
+- Levels 3 and up: too coarse, and too many trees to plant one by one (planting them all cost about
+  6 times the generation time). Each forest column is one short stack of its species' main leaf.
+  The silhouette is a canopy blob with the right color, not the species shape.
+
+## Cost
+
+Bench, seed 7, full view (`cargo run --release -p terrane_core --bin bench -- 7`), generation only:
+merged main 0.45 s for 2,744 chunks; with trees 0.61 s (about 35% more). Meshing was not re-measured
+after the tree change.
+
+## Pictures
+
+`cargo run --release -p terrane_core --bin treesheet -- 7 <folder>` writes three PNGs straight from
+the generator: `treesheet_species.png` (each species and a snowy spruce), `treesheet_forest_lod0.png`
+and `treesheet_forest_lod1.png` (the same forest at full detail and at level 1). This is a flat
+offline render, not the game window.
+
+## Not done
+
+- No game screenshot yet: the headless capture mode is not on main. Once it lands, shots from the
+  game window replace the offline pictures.
+- Oak branches are short and mostly hidden by the crown at this block size.
+- Far carpets (levels 3+) show no species shape.
+- Willows only form in the lowlands near water; there is no water-edge placement pass.

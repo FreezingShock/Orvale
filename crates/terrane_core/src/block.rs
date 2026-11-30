@@ -21,8 +21,9 @@ pub enum Block {
     Lantern,
     Water,
     Marble,
+    Birch,
 }
-pub const COLORS: [[u8; 3]; 19] = [
+pub const COLORS: [[u8; 3]; 20] = [
     [0, 0, 0],
     [75, 179, 58],
     [107, 84, 64],
@@ -42,5 +43,6 @@ pub const COLORS: [[u8; 3]; 19] = [
     [247, 180, 90],
     [60, 140, 190],
     [226, 224, 214],
+    [236, 231, 216],
 ];
 pub const AIR: u8 = 0;

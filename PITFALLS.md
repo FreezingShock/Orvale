@@ -43,6 +43,12 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   (`git switch main && git pull`), never from an old branch.
 - **`main` is protected.** Direct pushes and force pushes are refused. Use a PR with auto-merge.
 
+- **Full trees at far levels cost about 6x the generation time.** Each far chunk planted every tree at
+  full size. Far levels now draw one leaf stack per forest column (`far_carpet`). Measure with `bench`
+  before adding any per-tree work that runs in every chunk.
+- **Tree candidates must stay within `MAX_REACH` of the chunk.** A canopy wider than the planting margin is
+  cut at the chunk edge. Keep species within `tree::MAX_REACH` and check with the species test.
+
 ## Look
 
 - **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
