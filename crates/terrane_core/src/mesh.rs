@@ -5,7 +5,7 @@
 //! seabed shows through the water. Water faces are kept where they meet air. They are not merged,
 //! because each one carries the depth of the seabed under it, and depth changes from column to column.
 use crate::{
-    block::{is_leaf, Block},
+    block::{is_leaf, Block, GLASS},
     CS,
 };
 pub const P: usize = CS + 2; // padded edge: the chunk plus one cell of each neighbour
@@ -16,7 +16,8 @@ pub struct Mesh {
     pub quads: Vec<u64>,
     /// Leaf faces, greedy-merged, same packing as `quads`. Leaves merge only with the same leaf block.
     pub cutout: Vec<u64>,
-    /// Glass faces. Empty until the glass block exists.
+    /// Glass faces, greedy-merged per glass block and plane, same packing as `quads`.
+    /// Drawn after the solid and cutout lists and before water. Glass casts no shadow.
     pub glass: Vec<u64>,
     /** faces before merging, for comparison */
     pub faces: u32,
@@ -48,17 +49,20 @@ pub fn mesh_padded(p: &[u8]) -> Mesh {
 pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
     let mut quads = Vec::new();
     let mut cutout = Vec::new();
+    let mut glass = Vec::new();
     let mut faces = 0u32;
     // masks[0]: faces toward +d (even face index); masks[1]: toward -d (odd face index).
     // Both sides come from one read of each voxel and its two neighbours along the axis.
     // `lm` is the same for leaf faces, which go to the cutout list.
     let mut masks = [[0u8; CS * CS]; 2];
     let mut lm = [[0u8; CS * CS]; 2];
+    let mut gm = [[0u8; CS * CS]; 2];
     for d in 0..3 {
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
         for i in 0..CS {
             let mut any = [false; 2];
             let mut any_leaf = [false; 2];
+            let mut any_glass = [false; 2];
             for b in 0..CS {
                 for a in 0..CS {
                     let mut c = [0usize; 3];
@@ -73,6 +77,8 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
                         masks[1][k] = 0;
                         lm[0][k] = 0;
                         lm[1][k] = 0;
+                        gm[0][k] = 0;
+                        gm[1][k] = 0;
                         continue;
                     }
                     let (mut up, mut dn) = (c, c);
@@ -80,7 +86,22 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
                     dn[d] -= 1;
                     let nu = p[pidx(up[0], up[1], up[2])];
                     let nd = p[pidx(dn[0], dn[1], dn[2])];
-                    if is_leaf(m) {
+                    if m == GLASS {
+                        // A glass face shows against air, water and any block that is not glass. Glass to
+                        // glass is hidden. Against water the glass face is kept and the water pass draws
+                        // after it, so the water is seen through the glass.
+                        let open_up = nu != GLASS;
+                        let open_dn = nd != GLASS;
+                        masks[0][k] = 0;
+                        masks[1][k] = 0;
+                        lm[0][k] = 0;
+                        lm[1][k] = 0;
+                        gm[0][k] = if open_up { m } else { 0 };
+                        gm[1][k] = if open_dn { m } else { 0 };
+                        any_glass[0] |= open_up;
+                        any_glass[1] |= open_dn;
+                        faces += open_up as u32 + open_dn as u32;
+                    } else if is_leaf(m) {
                         // A leaf face shows against air, water and any non-leaf block. Leaf to leaf is hidden.
                         let open_up = is_open(nu) || !is_leaf(nu);
                         let open_dn = is_open(nd) || !is_leaf(nd);
@@ -88,6 +109,8 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
                         masks[1][k] = 0;
                         lm[0][k] = if open_up { m } else { 0 };
                         lm[1][k] = if open_dn { m } else { 0 };
+                        gm[0][k] = 0;
+                        gm[1][k] = 0;
                         any_leaf[0] |= open_up;
                         any_leaf[1] |= open_dn;
                         faces += open_up as u32 + open_dn as u32;
@@ -98,6 +121,8 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
                         masks[1][k] = if open_dn { m } else { 0 };
                         lm[0][k] = 0;
                         lm[1][k] = 0;
+                        gm[0][k] = 0;
+                        gm[1][k] = 0;
                         any[0] |= open_up;
                         any[1] |= open_dn;
                         faces += open_up as u32 + open_dn as u32;
@@ -111,6 +136,9 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
                 if any_leaf[side] {
                     greedy(&mut lm[side], [d, u, v], i, side, &mut cutout);
                 }
+                if any_glass[side] {
+                    greedy(&mut gm[side], [d, u, v], i, side, &mut glass);
+                }
             }
         }
     }
@@ -118,7 +146,7 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
     Mesh {
         quads,
         cutout,
-        glass: Vec::new(),
+        glass,
         faces,
         water,
     }
@@ -161,10 +189,10 @@ fn greedy(mask: &mut [u8; CS * CS], axes: [usize; 3], i: usize, side: usize, out
         }
     }
 }
-/// A solid face is drawn when the cell beside it is air or water.
+/// A solid face is drawn when the cell beside it is air, water or glass (it must show through the glass).
 #[inline]
 fn is_open(b: u8) -> bool {
-    b == 0 || b == WATER
+    b == 0 || b == WATER || b == GLASS
 }
 /// One quad per water face that touches air. Each carries the depth of its column in bits 40-47.
 fn water_quads(p: &[u8], depth: &[u8]) -> Vec<u64> {
@@ -359,5 +387,51 @@ mod tests {
             }
         }
         assert_eq!(mesh_padded(&q).cutout.len(), 6);
+    }
+
+    #[test]
+    fn single_glass_pane_gives_two_quads() {
+        // A one-block-thick pane, wide in x and y, one cell in z: front and back only on the big faces.
+        let mut p = vec![0u8; P * P * P];
+        for x in 3..7 {
+            for y in 3..7 {
+                p[pidx(x, y, 5)] = Block::Glass as u8;
+            }
+        }
+        let m = mesh_padded(&p);
+        assert!(m.quads.is_empty() && m.cutout.is_empty());
+        let big: Vec<_> = m.glass.iter().filter(|&&q| face(q) >= 4).collect();
+        assert_eq!(big.len(), 2);
+        assert!(big.iter().all(|&&q| area(q) == 16));
+    }
+
+    #[test]
+    fn glass_cube_interior_is_hidden() {
+        let mut p = vec![0u8; P * P * P];
+        for x in 3..6 {
+            for y in 3..6 {
+                for z in 3..6 {
+                    p[pidx(x, y, z)] = Block::Glass as u8;
+                }
+            }
+        }
+        let m = mesh_padded(&p);
+        assert_eq!(m.glass.len(), 6);
+        assert_eq!(total(&m.glass), 6 * 9);
+    }
+
+    #[test]
+    fn glass_beside_solid_and_water_keeps_both_faces() {
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = Block::Glass as u8;
+        p[pidx(6, 5, 5)] = Block::Stone as u8;
+        p[pidx(4, 5, 5)] = WATER;
+        let m = mesh_padded(&p);
+        // Glass: 6 faces, none hidden (stone and water neighbours do not hide it).
+        assert_eq!(m.glass.len(), 6);
+        // Stone's face toward the glass is drawn, so the pane is not a hole.
+        assert!(m.quads.iter().any(|&q| face(q) == 1));
+        // Glass casts no shadow and leaves nothing in the cutout list.
+        assert!(m.cutout.is_empty());
     }
 }

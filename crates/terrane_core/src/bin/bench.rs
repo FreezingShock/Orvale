@@ -10,8 +10,7 @@ const BUDGET: usize = 768 << 20;
 /// What `expand` in terrane_app writes per quad: 6 vertices of 16 bytes each.
 const BYTES_PER_QUAD: usize = 6 * 16;
 
-/// Quad counts for one chunk, per draw list. `cutout` and `glass` do not exist in `Mesh` yet
-/// (roadmap S1 and S3); they stay 0 here until those sections merge and add their lists.
+/// Quad counts for one chunk, per draw list.
 #[derive(Clone, Copy, Default)]
 struct Counts {
     solid: usize,
@@ -83,6 +82,8 @@ fn main() {
         quads += m.quads.len();
         let c = Counts {
             solid: m.quads.len(),
+            cutout: m.cutout.len(),
+            glass: m.glass.len(),
             water: m.water.len(),
             ..Counts::default()
         };
