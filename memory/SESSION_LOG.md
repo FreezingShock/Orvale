@@ -373,3 +373,33 @@ Next
 1. Renderer path: a per-chunk fine-voxel mesh drawn with the existing pipeline. Waits for the main.rs module split.
 2. Then the `gen.rs` hook at level 0 (after `plant_trees`), with trunks winning over plants.
 3. Sway in the vertex shader, and a distance cut-off for drawing.
+
+## 2026-11-30 (fine-voxel render layer, thread `grass-foliage`, stacked on PR #18)
+
+Made
+- `terrane_core/src/fine.rs` (new, generic): `Voxel`, `mesh` (visible faces in block units, faces against the
+  prop's own cells dropped), `coarse` (half detail), `Library` (props with a full and a half mesh), `Prop`,
+  `Lod` (near 40, far 90 blocks), `band`, `distance_to_box`. `foliage.rs` now re-exports `Voxel` and `SUB` from here.
+- `terrane_props/` (new crate, generic): `PropLayer` (wgpu 24). One vertex buffer for all meshes, one instance
+  buffer per chunk grouped by prop, distance bands per chunk, chunks past the far band skipped. `fine.wgsl`
+  uses the block shader's Globals layout, face shading and fog, no shadows yet.
+- Root `Cargo.toml`: adds `crates/terrane_props` to the workspace. `Cargo.lock` gains the new package entry.
+- `docs/engine/FINE_VOXELS.md` (new): layout, draw path, wiring steps, what is missing.
+- `terrane_app/src/main.rs`: not touched. The hook waits for the split.
+
+Verified
+- `cargo test --release -p terrane_core`: 11 old, 8 foliage, 7 fine (new) tests pass.
+- `cargo test --release -p terrane_props`: builds for wgpu 24.0.5 on Linux; the shader test parses and validates
+  `fine.wgsl` with naga 24.0.0 (the one wgpu 24 uses). No warnings.
+- `cargo fmt --all -- --check` passes. Clippy: no new warnings in the new code.
+
+Not verified
+- Nothing drawn. No GPU in the cloud, so the pipeline has not run and no picture of props exists from the layer.
+  The renders from `foliagesheet` are from the CPU-side sprites, not from the GPU path.
+- Windows and macOS builds of `terrane_app` are unaffected by this (no main.rs change), but CI has not run yet.
+
+Next
+1. After the main.rs split: wire `PropLayer` into the app (create, write globals, set chunks from the generator,
+   draw after terrain), then the foliage hook in `gen.rs` at level 0.
+2. Shadows for props: bind the shadow map as group 1 and reuse `shadow()` from the block shader.
+3. Frustum culling if the chunk count makes distance culling too slow.

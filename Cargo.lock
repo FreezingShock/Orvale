@@ -1593,6 +1593,16 @@ name = "terrane_core"
 version = "0.1.0"
 
 [[package]]
+name = "terrane_props"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "naga",
+ "terrane_core",
+ "wgpu",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"

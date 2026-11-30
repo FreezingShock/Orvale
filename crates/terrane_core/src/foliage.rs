@@ -16,8 +16,7 @@ use crate::{
     SEA,
 };
 
-/// Voxels per block edge. Every sprite fits one SUB x SUB x SUB box.
-pub const SUB: usize = 10;
+pub use crate::fine::{Voxel, SUB};
 
 /// Seed for the shapes of the sprites. Changing it reshapes every sprite, so keep it fixed.
 const SPRITE_SEED: u64 = 0x5EED_F011_A9E5;
@@ -57,15 +56,6 @@ pub fn variants(plant: Plant) -> u8 {
 pub struct Spot {
     pub plant: Plant,
     pub variant: u8,
-}
-
-/// One filled voxel of a sprite. Coordinates run 0..SUB; y = 0 is the ground face.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Voxel {
-    pub x: u8,
-    pub y: u8,
-    pub z: u8,
-    pub rgb: [u8; 3],
 }
 
 /// The grass color of a biome: the color of the ground block, so foliage reads as the ground under it.
