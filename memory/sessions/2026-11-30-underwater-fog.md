@@ -18,4 +18,5 @@
   underwater when the eye is below 47.88; none checked.
 
 ## Next
+- Retuned after the PC capture: density 0.01, and the surface from below shows a sky window (Snell cone) and a bright band outside it (water.wgsl `fs_surface`, a small first cut of U4).
 - PC: `TERRANE_CAPTURE=preset:underwater,underwater_up`, tune `UNDER_DENSITY`. U2 light shafts, U4 surface from below.
