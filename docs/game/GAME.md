@@ -17,6 +17,12 @@ someone came this way."
 Not decided. Engine first (decided 29 Nov). Exploration toward landmarks is the working premise; a button
 simulator was one idea, not a commitment. Open questions live in `memory/DECISIONS.md`.
 
+## UI status
+
+- Launcher built (`crates/orvale_launcher`): version, Display, World and Controls settings, Play.
+- Not built yet: the title screen with its spawn-plaza panorama, the in-game settings menu, the HUD. The
+  launcher settings are read by the game; V-sync is stored but the renderer does not read it yet.
+
 ## UI first pass (mockups, not built)
 
 Source: the "Farcairn UI mockups" design canvas in Nathan's Claude account

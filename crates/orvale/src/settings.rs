@@ -1,0 +1,199 @@
+//! Settings shared by the launcher and the game: one plain text file, one `key = value` per line.
+//! Unknown keys are ignored, a bad value falls back to its default, and a missing file means defaults.
+//! Every value is clamped to a range the game can draw, so a hand-edited file cannot break the game.
+use std::fs;
+use std::io;
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Wait for the screen before showing each frame. Stored now; the renderer reads it once it supports it.
+    pub vsync: bool,
+    /// Start in borderless fullscreen.
+    pub fullscreen: bool,
+    /// Vertical field of view in degrees, 40 to 90.
+    pub fov_deg: f32,
+    /// Chunks drawn each way from the camera, per detail level. Even, 2 to 12.
+    pub view_distance: i32,
+    /// How many detail levels are drawn, 3 to 6. More levels reach farther.
+    pub detail_levels: u8,
+    /// Scale on mouse look speed, 0.25 to 3.0.
+    pub mouse_sensitivity: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            vsync: true,
+            fullscreen: false,
+            fov_deg: 60.0,
+            view_distance: 6,
+            detail_levels: 5,
+            mouse_sensitivity: 1.0,
+        }
+    }
+}
+
+impl Settings {
+    /// Read settings from text. Missing or bad lines keep their defaults.
+    pub fn from_text(text: &str) -> Settings {
+        let mut s = Settings::default();
+        for line in text.lines() {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let value = value.trim();
+            match key.trim() {
+                "vsync" => s.vsync = parse_bool(value).unwrap_or(s.vsync),
+                "fullscreen" => s.fullscreen = parse_bool(value).unwrap_or(s.fullscreen),
+                "fov_deg" => s.fov_deg = value.parse().unwrap_or(s.fov_deg),
+                "view_distance" => s.view_distance = value.parse().unwrap_or(s.view_distance),
+                "detail_levels" => s.detail_levels = value.parse().unwrap_or(s.detail_levels),
+                "mouse_sensitivity" => {
+                    s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
+                }
+                _ => {}
+            }
+        }
+        s.clamped()
+    }
+
+    /// The file's text. Written by `save`, read back by `from_text`.
+    pub fn to_text(&self) -> String {
+        format!(
+            "# Orvale settings. The launcher and the in-game menu write this file.\n\
+             vsync = {}\n\
+             fullscreen = {}\n\
+             fov_deg = {}\n\
+             view_distance = {}\n\
+             detail_levels = {}\n\
+             mouse_sensitivity = {}\n",
+            self.vsync,
+            self.fullscreen,
+            self.fov_deg,
+            self.view_distance,
+            self.detail_levels,
+            self.mouse_sensitivity,
+        )
+    }
+
+    /// The same settings with every value pulled into its range.
+    pub fn clamped(mut self) -> Settings {
+        self.fov_deg = finite_or(self.fov_deg, 60.0).clamp(40.0, 90.0);
+        self.view_distance = self.view_distance.clamp(2, 12) & !1; // even: 2, 4, ... 12
+        self.detail_levels = self.detail_levels.clamp(3, 6);
+        self.mouse_sensitivity = finite_or(self.mouse_sensitivity, 1.0).clamp(0.25, 3.0);
+        self
+    }
+
+    /// Field of view in radians, for the projection matrix.
+    pub fn fov_rad(&self) -> f32 {
+        self.fov_deg.to_radians()
+    }
+
+    /// Read the settings file. Any failure gives the defaults, so the game always starts.
+    pub fn load() -> Settings {
+        path()
+            .and_then(|p| fs::read_to_string(p).ok())
+            .map(|text| Settings::from_text(&text))
+            .unwrap_or_default()
+    }
+
+    /// Write the settings file, creating its folder if needed.
+    pub fn save(&self) -> io::Result<()> {
+        let path = path().ok_or_else(|| io::Error::other("no user config folder found"))?;
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs::write(path, self.to_text())
+    }
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value.to_ascii_lowercase().as_str() {
+        "true" | "on" | "1" | "yes" => Some(true),
+        "false" | "off" | "0" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+fn finite_or(value: f32, fallback: f32) -> f32 {
+    if value.is_finite() {
+        value
+    } else {
+        fallback
+    }
+}
+
+/// Where the settings file lives: the user's own config folder for Orvale.
+/// Windows: `%APPDATA%\Orvale\settings.txt`. macOS: `~/Library/Application Support/Orvale/settings.txt`.
+/// Elsewhere: `$XDG_CONFIG_HOME/orvale/settings.txt`, or `~/.config/orvale/settings.txt`.
+pub fn path() -> Option<PathBuf> {
+    let var = |key: &str| {
+        std::env::var_os(key)
+            .map(PathBuf::from)
+            .filter(|p| !p.as_os_str().is_empty())
+    };
+    let dir = if cfg!(windows) {
+        var("APPDATA")?.join("Orvale")
+    } else if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library/Application Support/Orvale")
+    } else {
+        var("XDG_CONFIG_HOME")
+            .or_else(|| var("HOME").map(|h| h.join(".config")))?
+            .join("orvale")
+    };
+    Some(dir.join("settings.txt"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_lines_keep_defaults() {
+        assert_eq!(Settings::from_text(""), Settings::default());
+    }
+
+    #[test]
+    fn round_trips_through_text() {
+        let s = Settings {
+            vsync: false,
+            fullscreen: true,
+            fov_deg: 75.5,
+            view_distance: 10,
+            detail_levels: 4,
+            mouse_sensitivity: 1.5,
+        };
+        assert_eq!(Settings::from_text(&s.to_text()), s);
+    }
+
+    #[test]
+    fn values_are_clamped_and_view_distance_is_even() {
+        let s = Settings::from_text(
+            "fov_deg = 300\nview_distance = 7\ndetail_levels = 9\nmouse_sensitivity = -2",
+        );
+        assert_eq!(s.fov_deg, 90.0);
+        assert_eq!(s.view_distance, 6);
+        assert_eq!(s.detail_levels, 6);
+        assert_eq!(s.mouse_sensitivity, 0.25);
+        assert_eq!(Settings::from_text("view_distance = 1").view_distance, 2);
+        assert_eq!(Settings::from_text("view_distance = 99").view_distance, 12);
+    }
+
+    #[test]
+    fn bad_values_fall_back_and_unknown_keys_are_ignored() {
+        let s = Settings::from_text("vsync = maybe\nfov_deg = nan\nsomething = 4\n# note\n");
+        assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn booleans_accept_common_words() {
+        assert!(Settings::from_text("fullscreen = ON").fullscreen);
+        assert!(!Settings::from_text("vsync = 0").vsync);
+    }
+}

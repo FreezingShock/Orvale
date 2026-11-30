@@ -16,6 +16,13 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   `--release` for tests and runs anyway.
 - **CI cannot see the screen.** Green CI means it compiles and `terrane_core` tests pass, nothing more.
   Say "not seen running" unless someone actually looked.
+- **The launcher has no console on Windows.** Its errors do not print. It shows them in its own window, and
+  the build's output is in `build_log.txt`. Run `update_and_run.bat` from a terminal to see the messages.
+- **Linux test container needs two packages to see a window**: `libxkbcommon-x11-0` (or the launcher panics on
+  start) and `mesa-vulkan-drivers` (or the game fails at surface creation). Run under `xvfb-run` and take the
+  shot with `import -window root`. Software Vulkan is not the PC's GPU, so judge looks only roughly.
+- **`Cargo.lock` lists wgpu 30 next to wgpu 24.** Optional dependencies get locked even when nothing builds them.
+  Check what is built with `cargo tree -p terrane_app -i wgpu` (must show 24.0.5 only), not with the lock.
 
 ## Code
 
