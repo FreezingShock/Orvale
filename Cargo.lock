@@ -2434,9 +2434,9 @@ name = "terrane_props"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "naga",
+ "naga 24.0.0",
  "terrane_core",
- "wgpu",
+ "wgpu 24.0.5",
 ]
 
 [[package]]
