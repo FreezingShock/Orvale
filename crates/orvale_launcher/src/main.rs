@@ -583,7 +583,7 @@ fn color(c: theme::Rgb) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
 }
 
-/// Fonts and colours from the Farcairn look. Called once, when the window is created.
+/// Fonts and colours from the Orvale look. Called once, when the window is created.
 fn apply_theme(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(

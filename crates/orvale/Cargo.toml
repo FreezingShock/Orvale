@@ -2,7 +2,7 @@
 name = "orvale"
 version = "0.1.0"
 edition = "2021"
-description = "Orvale's shared pieces: version, settings file and the Farcairn theme tokens. Sprite templates for the fine-voxel props. No graphics; the only dependency is terrane_core (itself dependency-free). Used by the launcher and the game."
+description = "Orvale's shared pieces: version, settings file and the Orvale look tokens. Sprite templates for the fine-voxel props. No graphics; the only dependency is terrane_core (itself dependency-free). Used by the launcher and the game."
 
 
 # The game's version. Bump it by hand at each milestone; the launcher and title screen show it.

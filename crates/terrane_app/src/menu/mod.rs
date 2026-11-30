@@ -1,0 +1,151 @@
+//! The game's menus, drawn with egui over the world: the title screen, the pause menu, the options
+//! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
+//! The app acts on what `show` returns: it owns the world, the window and the settings file.
+mod gallery;
+mod look;
+mod options;
+mod pause;
+mod title;
+mod widgets;
+
+pub use look::apply as apply_look;
+
+use egui::Context;
+use orvale::settings::Settings;
+
+/// Which screen of the menus is showing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Page {
+    /// The first screen on start-up.
+    #[default]
+    Title,
+    /// Esc in the world.
+    Pause,
+    Options,
+    Seed,
+    /// Every control in every state, in two captures. Reached only through capture presets.
+    Gallery,
+    GallerySliders,
+}
+
+/// The tabs on the options page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tab {
+    #[default]
+    Graphics,
+    Controls,
+}
+
+/// What the player asked for this frame. Setting changes are not here: `show` writes them into the
+/// `Settings` it was given, and the app notices the difference.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    /// Close the menus and take the mouse (Play on the title, Resume in the pause menu).
+    Resume,
+    /// Use the typed text as the seed (blank means random).
+    UseSeed(String),
+    RandomSeed,
+    /// Leave the game. The world is saved on the way out.
+    Quit,
+}
+
+#[derive(Default)]
+pub struct Menu {
+    pub open: bool,
+    pub page: Page,
+    pub tab: Tab,
+    /// The seed field's text while the seed page is open.
+    pub seed_text: String,
+    focus_seed: bool,
+    /// Where Back goes from the options page.
+    back: Page,
+}
+
+impl Menu {
+    /// The menus at start-up: the title screen.
+    pub fn title() -> Menu {
+        Menu {
+            open: true,
+            page: Page::Title,
+            ..Default::default()
+        }
+    }
+
+    /// Open the menus on `page`.
+    pub fn open(&mut self, page: Page) {
+        self.open = true;
+        self.back = Page::Pause;
+        self.go(page);
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+        self.page = Page::Pause;
+    }
+
+    /// Esc inside the menus: step back a page, or close them from the pause page.
+    /// Returns true when the menus closed.
+    pub fn escape(&mut self) -> bool {
+        match self.page {
+            // The title screen stays until Play or Quit.
+            Page::Title => false,
+            Page::Pause | Page::Gallery | Page::GallerySliders => {
+                self.close();
+                true
+            }
+            Page::Options => {
+                self.go(self.back);
+                false
+            }
+            Page::Seed => {
+                self.go(Page::Pause);
+                false
+            }
+        }
+    }
+
+    fn go(&mut self, page: Page) {
+        self.page = page;
+        if page == Page::Seed {
+            self.seed_text.clear();
+            self.focus_seed = true;
+        }
+    }
+
+    /// Open the options page from `back`, which Back returns to.
+    fn options(&mut self, back: Page) {
+        self.back = back;
+        self.go(Page::Options);
+    }
+}
+
+/// The page a capture preset shows, or None for the plain world.
+pub fn preset_page(name: &str) -> Option<(Page, Tab)> {
+    match name {
+        "title" => Some((Page::Title, Tab::Graphics)),
+        "pause_menu" => Some((Page::Pause, Tab::Graphics)),
+        "seed" => Some((Page::Seed, Tab::Graphics)),
+        "options" => Some((Page::Options, Tab::Graphics)),
+        "options_controls" => Some((Page::Options, Tab::Controls)),
+        "gallery" => Some((Page::Gallery, Tab::Graphics)),
+        "gallery_sliders" => Some((Page::GallerySliders, Tab::Graphics)),
+        _ => None,
+    }
+}
+
+/// Draw the menu for this frame and return what the player asked for.
+/// `settings` is changed in place by the sliders and switches; the app saves and applies it.
+pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) -> Vec<Act> {
+    let mut acts = Vec::new();
+    match menu.page {
+        Page::Title => title::show(ctx, menu, &mut acts),
+        Page::Pause => pause::show(ctx, menu, seed, &mut acts),
+        Page::Seed => pause::seed(ctx, menu, &mut acts),
+        Page::Options => options::show(ctx, menu, settings),
+        Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
+        Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
+    }
+    // Keep every value inside the range the game can draw.
+    *settings = settings.clone().clamped();
+    acts
+}

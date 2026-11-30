@@ -1,7 +1,7 @@
 # Orvale (the game)
 
 **Name**: Orvale (decided 30 Nov 2026). Runs on the Terrane engine.
-**Look**: the Farcairn direction (`BRAND_DIRECTIONS.md`): sunset palette, blue-purple shade,
+**Look**: the Orvale look (`BRAND_DIRECTIONS.md`): sunset palette, blue-purple shade,
 Marcellus and Spectral type, cairn mark. Tagline under that direction: "Every stack of stones means
 someone came this way."
 
@@ -25,7 +25,7 @@ simulator was one idea, not a commitment. Open questions live in `memory/DECISIO
 
 ## UI first pass (mockups, not built)
 
-Source: the "Farcairn UI mockups" design canvas in Nathan's Claude account
+Source: the "Orvale look UI mockups" design canvas in Nathan's Claude account
 (https://claude.ai/artifact/R8GCnFbw9AtmAX51skpFPs). Copies of the four boards are in
 `brand/ui-mockups/` (open a `.dc.html` there only through that canvas; on its own it needs the canvas
 runtime).
@@ -37,7 +37,7 @@ runtime).
 | 3. Map and journal | Tabs Map, Landmarks, Cairns. "The Seven" list: found, seen from afar, unknown, with distances from the plaza. Set waypoint. |
 | 4. Settings | Display, World, Controls, Sound. View distance, detail levels (3 to 6), shadow squares (smooth, 1/8, 1/4, 1/2 block), shadow reach, fog, field of view, time of day. |
 
-The mockups still show the title FARCAIRN; the built UI will say ORVALE.
+The mockups said FARCAIRN until the Orvale look rename (30 Nov 2026); they now say ORVALE. The built UI says ORVALE.
 
 ## Other online material (Nathan's Claude account)
 

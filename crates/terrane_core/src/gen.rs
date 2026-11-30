@@ -281,7 +281,14 @@ impl Generator {
     /// aligned to the level's grid, so each level asks the same question about the same ground.
     fn cell_is_dry(&self, x: i32, z: i32, cell: i32) -> bool {
         let (x0, z0) = (x.div_euclid(cell) * cell, z.div_euclid(cell) * cell);
-        (0..cell).all(|a| (0..cell).all(|b| self.tree_column(x0 + a, z0 + b).height >= SEA))
+        // Only the ground height is needed. A column's height is the floor of `terrain.height` at its
+        // position, so this answers exactly as the full column did, without building biome and colour.
+        (0..cell).all(|a| {
+            (0..cell).all(|b| {
+                let h = self.terrain.height((x0 + a) as f32, (z0 + b) as f32).0;
+                h.floor() as i32 >= SEA
+            })
+        })
     }
 
     fn tree_column(&self, x: i32, z: i32) -> Column {
@@ -347,6 +354,8 @@ impl Generator {
         let span = CS as i32 * cell;
         let plan = &self.terrain.plan;
         let seed = plan.seed;
+        // Coarse cells of this chunk, filled by trees. Merged into the air of `d` at the end.
+        let mut over = vec![B::Air; CS3];
         for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
             for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
                 let (tx, tz) = (
@@ -409,7 +418,8 @@ impl Generator {
                             }
                         }
                     } else {
-                        // Coarse cell under this block; only air takes a block, so ground is never carved.
+                        // Coarse cell under this block. A leaf takes a cell over the wood in it, so a trunk
+                        // stays hidden inside its canopy at every level; wood shows only where no leaf reaches.
                         let (i, j, k) = (
                             (x - ox).div_euclid(cell),
                             (y - oy).div_euclid(cell),
@@ -423,12 +433,66 @@ impl Generator {
                             && (k as usize) < CS
                         {
                             let a = idx(i as usize, j as usize, k as usize);
-                            if d[a] == 0 {
-                                d[a] = b as u8;
+                            if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
+                                over[a] = b;
                             }
                         }
                     }
                 });
+            }
+        }
+        if cell > 1 {
+            // Wood with leaves on most of its sides is inside the canopy, so it becomes leaf. The test reads a
+            // copy, so the result does not depend on the order cells are visited. Neighbours outside this chunk
+            // are not counted; the rule is still deterministic per chunk.
+            let snap = over.clone();
+            for k in 0..CS {
+                for j in 0..CS {
+                    for i in 0..CS {
+                        let a = idx(i, j, k);
+                        if !tree::is_wood(snap[a]) {
+                            continue;
+                        }
+                        let mut leaves = 0;
+                        let mut lead = B::Air;
+                        for (di, dj, dk) in [
+                            (-1, 0, 0),
+                            (1, 0, 0),
+                            (0, -1, 0),
+                            (0, 1, 0),
+                            (0, 0, -1),
+                            (0, 0, 1),
+                        ] {
+                            let (ni, nj, nk) = (i as i32 + di, j as i32 + dj, k as i32 + dk);
+                            if (0..CS as i32).contains(&ni)
+                                && (0..CS as i32).contains(&nj)
+                                && (0..CS as i32).contains(&nk)
+                            {
+                                let n = snap[idx(ni as usize, nj as usize, nk as usize)];
+                                if n != B::Air && !tree::is_wood(n) {
+                                    leaves += 1;
+                                    if lead == B::Air {
+                                        lead = n;
+                                    }
+                                }
+                            }
+                        }
+                        // Birch is pale, so a birch cell that pokes out of the canopy edge (two leaf sides) is hidden
+                        // too. Other trunks need three, so a trunk under its crown still shows.
+                        let need = if snap[a] == B::Birch { 2 } else { 3 };
+                        if leaves >= need {
+                            over[a] = lead;
+                        }
+                    }
+                }
+            }
+        }
+        // Tree cells only fill air: ground, paving and landmark blocks are never carved or covered.
+        if cell > 1 {
+            for (a, &b) in over.iter().enumerate() {
+                if d[a] == 0 {
+                    d[a] = b as u8;
+                }
             }
         }
     }

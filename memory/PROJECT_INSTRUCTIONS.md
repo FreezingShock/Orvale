@@ -20,7 +20,7 @@ Fixed points unless Nathan changes them:
 - Blocks for terrain, fine voxels (about 1/10 block) for props and critters. Editing at block scale.
 - Generation is deterministic from the seed and independent of chunk load order.
 - Spawn in a landmark plaza at the origin. Terrain is endless. Other landmarks each exist once.
-- Orvale's look is the Farcairn direction: sunset palette, Marcellus and Spectral type, cairn mark.
+- Orvale's look is the "Orvale look" (formerly Farcairn): sunset palette, Marcellus and Spectral type, cairn mark.
 - The @cezoram_ frames are for technique and mood only. Do not copy that game's characters or assets.
 
 Current priorities, in order: confirm the app runs and looks right on the PC, detail-level seams and
