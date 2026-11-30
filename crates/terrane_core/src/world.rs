@@ -5,7 +5,7 @@ use crate::{
     chunk::{idx, Chunk},
     gen::Generator,
     gencache::GenCache,
-    mesh::{mesh_padded_depth, pidx, Mesh, P},
+    mesh::{mesh_padded_opts, pidx, Mesh, P},
     plan::WorldPlan,
     region::RegionStore,
     seabed, ChunkPos, CS,
@@ -243,7 +243,8 @@ impl World {
     pub fn mesh_seams(&mut self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
         let p = self.padded(pos, open);
         let depth = seabed::water_depths(&self.gen, pos);
-        mesh_padded_depth(&p, &depth)
+        // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
+        mesh_padded_opts(&p, &depth, pos.lod == 0)
     }
     pub fn mesh(&mut self, pos: ChunkPos) -> Mesh {
         self.mesh_seams(pos, [false; 6])
