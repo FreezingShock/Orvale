@@ -1,14 +1,28 @@
-//! The build order: ground under the camera first, then coarse rings, then finer rings nearest first.
+//! The build order: chunks near the camera first (nearest first), then coarse rings, then finer rings nearest first.
 use terrane_core::{lod, ChunkPos, CS};
 
 fn view(cam: (i32, i32, i32)) -> Vec<ChunkPos> {
     lod::select(cam, 6, 5)
 }
 
-fn is_ground(p: &ChunkPos, cam: (i32, i32, i32)) -> bool {
-    p.lod == 0
-        && (p.x - cam.0.div_euclid(CS as i32)).abs() <= 1
-        && (p.z - cam.2.div_euclid(CS as i32)).abs() <= 1
+/// Squared distance from the camera to a chunk's centre, in blocks, in full 3D.
+fn dist2(p: &ChunkPos, cam: (i32, i32, i32)) -> i64 {
+    let s = (CS as i64) << p.lod;
+    let c = |v: i32, o: i32| v as i64 * s + s / 2 - o as i64;
+    let (dx, dy, dz) = (c(p.x, cam.0), c(p.y, cam.1), c(p.z, cam.2));
+    dx * dx + dy * dy + dz * dz
+}
+
+/// Squared horizontal distance from the camera to a chunk's centre.
+fn horiz2(p: &ChunkPos, cam: (i32, i32, i32)) -> i64 {
+    let s = (CS as i64) << p.lod;
+    let c = |v: i32, o: i32| v as i64 * s + s / 2 - o as i64;
+    let (dx, dz) = (c(p.x, cam.0), c(p.z, cam.2));
+    dx * dx + dz * dz
+}
+
+fn is_near(p: &ChunkPos, cam: (i32, i32, i32)) -> bool {
+    horiz2(p, cam) <= lod::NEAR_BLOCKS * lod::NEAR_BLOCKS
 }
 
 #[test]
@@ -23,19 +37,35 @@ fn order_is_a_permutation_of_the_set() {
 }
 
 #[test]
-fn ground_under_the_camera_comes_first() {
-    let cam = (0, 64, 0);
-    let order = lod::load_order(cam, view(cam));
-    let ground = order.iter().filter(|p| is_ground(p, cam)).count();
-    assert!(ground > 0);
-    assert!(order[..ground].iter().all(|p| is_ground(p, cam)));
+fn the_near_zone_comes_first() {
+    for cam in [(0, 64, 0), (-200, 64, 517), (40, 64, -70)] {
+        let order = lod::load_order(cam, view(cam));
+        let near = order.iter().filter(|p| is_near(p, cam)).count();
+        assert!(near > 0);
+        assert!(
+            order[..near].iter().all(|p| is_near(p, cam)),
+            "a far chunk came before the near zone at {cam:?}"
+        );
+    }
 }
 
 #[test]
-fn levels_go_coarse_to_fine_after_the_ground() {
+fn the_near_zone_is_nearest_first() {
+    let cam = (40, 64, -70);
+    let order = lod::load_order(cam, view(cam));
+    let near: Vec<i64> = order
+        .iter()
+        .filter(|p| is_near(p, cam))
+        .map(|p| dist2(p, cam))
+        .collect();
+    assert!(near.windows(2).all(|w| w[0] <= w[1]));
+}
+
+#[test]
+fn the_rest_go_coarse_to_fine() {
     let cam = (-200, 64, 517);
     let order = lod::load_order(cam, view(cam));
-    let rest: Vec<&ChunkPos> = order.iter().filter(|p| !is_ground(p, cam)).collect();
+    let rest: Vec<&ChunkPos> = order.iter().filter(|p| !is_near(p, cam)).collect();
     for pair in rest.windows(2) {
         assert!(
             pair[0].lod >= pair[1].lod,
@@ -47,26 +77,27 @@ fn levels_go_coarse_to_fine_after_the_ground() {
 }
 
 #[test]
-fn nearest_first_within_a_level() {
+fn the_rest_are_nearest_first_within_a_level() {
     let cam = (40, 64, -70);
     let order = lod::load_order(cam, view(cam));
-    let dist = |p: &ChunkPos| {
-        let s = (CS as i64) << p.lod;
-        let c = |v: i32, o: i32| v as i64 * s + s / 2 - o as i64;
-        let (dx, dy, dz) = (c(p.x, cam.0), c(p.y, cam.1), c(p.z, cam.2));
-        dx * dx + dy * dy + dz * dz
-    };
-    for lod_level in 0..5u8 {
+    for level in 0..5u8 {
         let d: Vec<i64> = order
             .iter()
-            .filter(|p| p.lod == lod_level && !is_ground(p, cam))
-            .map(dist)
+            .filter(|p| p.lod == level && !is_near(p, cam))
+            .map(|p| dist2(p, cam))
             .collect();
         assert!(
             d.windows(2).all(|w| w[0] <= w[1]),
-            "level {lod_level} not nearest first"
+            "level {level} not nearest first"
         );
     }
+}
+
+#[test]
+fn zero_near_radius_is_coarse_first_throughout() {
+    let cam = (0, 64, 0);
+    let order = lod::load_order_within(cam, view(cam), 0);
+    assert!(order.windows(2).all(|w| w[0].lod >= w[1].lod));
 }
 
 #[test]
