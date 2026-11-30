@@ -65,8 +65,7 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 - **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
 - **No textures, ever.** Variation comes from per-block color jitter and lighting.
-- **UI mockups still say FARCAIRN.** The game is Orvale; Farcairn is only the visual direction.
-  Retitle when the UI is built for real.
+- **UI mockups said FARCAIRN** until the Orvale look rename (30 Nov 2026). Retitled; check any new mockup for the old name.
 
 - **Per-voxel brightness jitter stops greedy merging.** `Canvas::done` gives most voxels their own brightness, so
   neighbouring faces rarely share a colour and `mesh_greedy` saves only about 7% on sprites. If merging matters more

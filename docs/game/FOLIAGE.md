@@ -63,4 +63,4 @@ and placement does not depend on the order cells are visited.
   distance cut-off.
 - Breaking a grass block should remove the plant on it. Editing is block scale, so the plant goes with
   its block.
-- The look is not checked against the Farcairn palette at sunset. Check it in the game first.
+- The look is not checked against the Orvale look palette at sunset. Check it in the game first.
