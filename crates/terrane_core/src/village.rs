@@ -12,6 +12,7 @@
 use crate::{
     block::Block as B,
     noise::{fbm, rand},
+    salt,
 };
 
 /// Radius of the stone disc around the cairn. Past it, paths and grass take over.
@@ -272,11 +273,13 @@ fn cairn(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if (4..=9).contains(&dy) {
         let rr = 3.4 - (dy - 4) as f32 * 0.45;
         if r < rr {
-            return Some(if rand(seed ^ 0xCA1, dx + dy * 7, dz - dy * 5) < 0.5 {
-                B::Stone
-            } else {
-                B::Cobble
-            });
+            return Some(
+                if rand(seed ^ salt::VILLAGE_CAIRN, dx + dy * 7, dz - dy * 5) < 0.5 {
+                    B::Stone
+                } else {
+                    B::Cobble
+                },
+            );
         }
     }
     if dy == 10 && r < 1.0 {
@@ -475,7 +478,7 @@ fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     }
     for &(x0, x1, z0, z1) in FLOWER_BEDS.iter() {
         if (x0..=x1).contains(&dx) && (z0..=z1).contains(&dz) && dy == 1 {
-            let r = rand(seed ^ 0xF10, dx, dz);
+            let r = rand(seed ^ salt::VILLAGE_ROCK, dx, dz);
             return if r < 0.35 {
                 Some(B::Rose)
             } else if r < 0.6 {
@@ -526,7 +529,7 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         if d < 1.1 {
             return Some(if stone { B::Cobble } else { B::Path });
         }
-        if !stone && d < 2.6 && rand(seed ^ 0x9E, dx, dz) < 0.8 {
+        if !stone && d < 2.6 && rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz) < 0.8 {
             return Some(B::WornGrass);
         }
     }
@@ -537,7 +540,8 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
 /// from the disc's edge to the front of a door, wandering a few blocks either side of a straight line.
 fn nearest_path(dx: i32, dz: i32, seed: u64) -> Option<(f32, bool)> {
     let (x, z) = (dx as f32, dz as f32);
-    let wob = |a: f32, b: f32| (fbm(seed ^ 0x9A, a * 0.05, b * 0.05, 2) - 0.5) * 6.0;
+    let wob =
+        |a: f32, b: f32| (fbm(seed ^ salt::VILLAGE_WOBBLE, a * 0.05, b * 0.05, 2) - 0.5) * 6.0;
     let (px, pz) = (x + wob(x, z), z + wob(z, x));
     let mut best: Option<(f32, bool)> = None;
     for h in HOUSES.iter() {

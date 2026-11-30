@@ -11,7 +11,7 @@ use crate::{
 use std::collections::BTreeMap;
 
 /// Salt for the prop rolls, so they do not repeat the terrain's noise.
-const SALT: u64 = 0x5EA_BED;
+const SALT: u64 = crate::salt::SEABED_PROPS;
 /// Rocks gather in patches: a column in a rocky patch and at least 2 blocks of water gets a rock
 /// with this chance. Bare sand stretches are left between the patches.
 const ROCK_CHANCE: f32 = 0.06;

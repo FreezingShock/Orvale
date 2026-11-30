@@ -78,7 +78,7 @@ fn main() -> std::io::Result<()> {
             z: 0,
             biome,
             snowy,
-            seed: seed ^ 0x7EE5,
+            seed: seed ^ terrane_core::salt::TREE_SUBSEED,
         };
         grow(&tree, &mut |x, y, z, b: B| {
             vox.push(Vox {
