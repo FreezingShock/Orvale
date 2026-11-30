@@ -367,3 +367,34 @@ Not built (next PRs)
 1. Title screen: a panorama of the spawn plaza from a random seed, rendered at lower LOD, saved as an image once, loaded on later starts. Needs a decision on in-game text rendering first (see `memory/DECISIONS.md` open items).
 2. In-game settings menu that uses the same settings file, with the full list in the mockup (shadows, reach, fog, time of day).
 3. HUD and journal theming.
+## 2026-11-30 (CI speed and auto-merge, thread `ci-speed`)
+
+Made
+- `.github/workflows/ci.yml`: new `changes` job lists the PR's files through the REST API. Docs-only PRs (`docs/`,
+  `memory/`, `brand/`, top-level `*.md`) skip `app-windows` and `app-macos`; their check names still report.
+  Any other change, a push to `main`, or a merge-queue run builds everything. `cache-on-failure: true` on every
+  Rust cache. `merge_group` trigger added (inert until a queue is turned on). Job names unchanged.
+- `.github/dependabot.yml`: action updates grouped into one monthly PR.
+- `docs/GITHUB_SETUP.md`: docs-only rule, speed notes, merge-queue trade-off. `PITFALLS.md`: no workflow-level
+  `paths-ignore`. `memory/DECISIONS.md`: one row.
+
+Verified
+- Baseline from the Actions API, last 30 runs: warm PR and main runs 55 to 82 s wall clock, `app-windows` the slowest job.
+  Cold Windows cache 140 to 180 s.
+- Locally, Linux 4 cores, cold: `cargo test --release -p terrane_core` 7 s; `cargo build -p terrane_app` 41 s; `--release` 74 s;
+  warm release rebuild after a one-line edit 4 s. Debug build not adopted (see `docs/GITHUB_SETUP.md`).
+- YAML parses; the job names and required-check names match the ruleset (`core-tests`, `app-windows`, `app-macos`).
+- The file-filter logic was run against real PRs 12 and 14 (both code, `build app jobs: true`) and against sample paths.
+
+Merged
+- PR #15 (squash, `a66c8ba`) ran on GitHub with the new workflow: `changes`, `core-tests`, `lint`, `app-windows` and `app-macos`
+  all green. Its run built the apps because the PR changed `.github/`.
+- The ruleset was read through the API and is unchanged. Nathan changes nothing for this PR.
+
+Not verified
+- The skip-counts-as-passing behaviour for a docs-only PR. The docs-only check PR below is the test.
+- Windows and macOS timings after this change. Measured only on Linux here, and the new run times on GitHub are not compared yet.
+
+Next
+1. Docs-only check PR (changes this log only): confirm `app-windows` and `app-macos` show as skipped and that it merges on its own.
+2. Nathan decides whether to turn on a merge queue. Recommendation: wait until `main` breaks from parallel merges.

@@ -49,6 +49,9 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Branches are deleted after merge.** Start every task from a fresh `main`
   (`git switch main && git pull`), never from an old branch.
 - **`main` is protected.** Direct pushes and force pushes are refused. Use a PR with auto-merge.
+- **Never put `paths-ignore` on the whole CI workflow.** A skipped workflow reports no check, so the
+  required checks sit at "waiting" and auto-merge never fires. Skip single jobs with `if:` instead
+  (see `changes` in `ci.yml`).
 
 - **Full trees at far levels cost about 6x the generation time.** Each far chunk planted every tree at
   full size. Far levels now draw one leaf stack per forest column (`far_carpet`). Measure with `bench`

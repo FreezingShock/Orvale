@@ -27,6 +27,7 @@
 | 2026-11-30 | Version is `crates/orvale/Cargo.toml`'s version, bumped by hand per milestone, plus the short git hash (`+` if dirty). Shown in launcher and window title | Decided |
 | 2026-11-30 | Launcher and game UI colours come from the mockups in `brand/ui-mockups/` (Night, Panel, Ember, Cream, etc.). Marcellus and Spectral (SIL OFL) are bundled in `crates/orvale/assets/fonts/` | Decided |
 | 2026-11-30 | Player starts with `Orvale.vbs` (no window) or `update_and_run.bat`. The binary is still `terrane_app`; renaming it is a later task | Decided |
+| 2026-11-30 | Docs-only PRs skip the two app builds; required check names unchanged; app builds stay `--release`; merge queue off for now (`docs/GITHUB_SETUP.md`) | Decided |
 
 ## Open
 - Which landmarks the game actually wants. The seven in code are stand-ins.
