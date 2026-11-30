@@ -52,6 +52,23 @@ Next
 3. Format and clippy cleanup as its own PR, then make `lint` required.
 4. Then the priorities in `memory/PROJECT_INSTRUCTIONS.md`.
 
+## 2026-11-30 (Clear lint debt: formatting PR)
+
+Made
+- Ran `cargo fmt --all` across the repo. Formatting only, no logic changes (14 files, about 2,160 lines added and 460 removed, 73 files were off format).
+
+Verified
+- `cargo fmt --all -- --check` passes.
+- `cargo test --release -p terrane_core` passes 6 of 6 tests (Linux container, release).
+- `cargo build --release -p terrane_app` builds (Linux container, wgpu 24.0.5).
+
+Not verified
+- Windows and macOS builds were not run here; CI's `app-windows` and `app-macos` are the check.
+- Nothing was run on screen.
+
+Next
+- Clippy warnings in a second PR, avoiding LOD, meshing and worldgen files until those threads merge.
+
 ## 2026-11-30 (perf audit)
 
 Made
