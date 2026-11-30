@@ -1,27 +1,45 @@
 //! Draws fine-voxel props (`terrane_core::fine`) with wgpu. Generic engine code: no game names.
 //!
-//! - One vertex buffer holds every mesh in the library, full and half detail.
-//! - Each chunk keeps one instance buffer of prop origins, sorted by prop, so a chunk costs one draw per
-//!   prop it uses.
-//! - Distance picks the detail per chunk: full inside `Lod::near`, half detail out to `Lod::far`, and
-//!   nothing beyond. Chunks outside the far band are skipped without touching the GPU.
+//! - One vertex buffer and one index buffer hold every mesh in the library. Meshes are indexed quads: four
+//!   vertices of 8 bytes each (position in 1/60 block and the face, then the colour) and six u16 indices per quad.
+//! - Each chunk keeps one instance buffer of prop origins, sorted by prop, so a chunk costs one draw per prop it
+//!   uses. Near chunks draw every prop at full detail. Far chunks draw the half-detail mesh and only every second
+//!   prop (`plan::far_subset`), so the far band costs about half.
+//! - Distance picks the detail per chunk: full inside `Lod::near`, far out to `Lod::far`, nothing beyond.
+//!   Chunks outside the far band are skipped without touching the GPU.
+//! - The draw plan (which runs, which spans, how much a frame costs) is in `plan`, with no GPU, so it is tested
+//!   and benched on its own.
 //!
 //! The caller owns the window, the camera and the render pass. It writes the globals every frame with
 //! `write_globals` (the block shader's layout), calls `set_chunk` and `remove_chunk` when chunks change,
 //! and calls `draw` inside its own pass after the terrain.
+pub mod plan;
+
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
-use terrane_core::fine::{band, distance_to_box, mesh_index, Band, Library, Lod, Prop};
+use terrane_core::fine::{mesh_index, Library, Lod, Packed, Prop};
 use wgpu::util::DeviceExt;
+
+pub use plan::{Cost, Plan};
 
 /// Bytes of the globals uniform: the block shader's Globals (view_proj, cam, right, up, fwd, sun, light_vp).
 pub const GLOBALS_BYTES: usize = 208;
 
+/// One vertex as the GPU reads it: 8 bytes. `pos` is x, y, z in 1/QUANT block and the face direction 0..5.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct GpuVert {
-    pos: [f32; 3],
-    color: [u8; 4], // rgb, then the face direction 0..5 in alpha
+    pos: [u8; 4],
+    color: [u8; 4], // rgb, then 255
+}
+
+impl From<Packed> for GpuVert {
+    fn from(p: Packed) -> Self {
+        GpuVert {
+            pos: p.pos,
+            color: p.rgb,
+        }
+    }
 }
 
 #[repr(C)]
@@ -30,18 +48,9 @@ struct Origin {
     p: [f32; 3],
 }
 
-/// A run of instances in a chunk's buffer that all draw the same prop.
-struct Run {
-    prop: u32,
-    start: u32,
-    count: u32,
-}
-
 struct Chunk {
-    min: [f32; 3],
-    max: [f32; 3],
     origins: wgpu::Buffer,
-    runs: Vec<Run>,
+    far_origins: wgpu::Buffer,
 }
 
 pub struct PropLayer {
@@ -49,8 +58,8 @@ pub struct PropLayer {
     globals: wgpu::Buffer,
     globals_bg: wgpu::BindGroup,
     verts: wgpu::Buffer,
-    /// First vertex and vertex count of each mesh, by `mesh_index`.
-    spans: Vec<(u32, u32)>,
+    indices: wgpu::Buffer,
+    plan: Plan,
     chunks: HashMap<[i32; 3], Chunk>,
 }
 
@@ -64,24 +73,30 @@ impl PropLayer {
         lib: &Library,
     ) -> Self {
         let mut gpu = Vec::new();
-        let mut spans = Vec::new();
+        let mut indices: Vec<u16> = Vec::new();
         for m in 0..lib.mesh_count() {
-            let first = gpu.len() as u32;
-            for v in lib.mesh(m) {
-                gpu.push(GpuVert {
-                    pos: v.pos,
-                    color: [v.rgb[0], v.rgb[1], v.rgb[2], v.face],
-                });
-            }
-            spans.push((first, gpu.len() as u32 - first));
+            let q = lib.mesh(m);
+            gpu.extend(q.verts.iter().map(|&p| GpuVert::from(p)));
+            indices.extend_from_slice(&q.indices);
         }
         if gpu.is_empty() {
             gpu.push(GpuVert::zeroed()); // a zero-size buffer is refused; nothing draws it anyway
+        }
+        if indices.is_empty() {
+            indices.push(0);
+        }
+        if indices.len() % 2 == 1 {
+            indices.push(0); // keep the index buffer a whole number of 4-byte words
         }
         let verts = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("props vertices"),
             contents: bytemuck::cast_slice(&gpu),
             usage: wgpu::BufferUsages::VERTEX,
+        });
+        let indices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("props indices"),
+            contents: bytemuck::cast_slice(&indices),
+            usage: wgpu::BufferUsages::INDEX,
         });
 
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -121,7 +136,7 @@ impl PropLayer {
             bind_group_layouts: &[&group_layout],
             push_constant_ranges: &[],
         });
-        let vertex_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
+        let vertex_attrs = wgpu::vertex_attr_array![0 => Uint8x4, 1 => Unorm8x4];
         let origin_attrs = wgpu::vertex_attr_array![2 => Float32x3];
         let buffers = [
             wgpu::VertexBufferLayout {
@@ -173,7 +188,8 @@ impl PropLayer {
             globals,
             globals_bg,
             verts,
-            spans,
+            indices,
+            plan: Plan::new(lib),
             chunks: HashMap::new(),
         }
     }
@@ -199,46 +215,20 @@ impl PropLayer {
         props: &[Prop],
     ) {
         if props.is_empty() {
-            self.chunks.remove(&key);
+            self.remove_chunk(key);
             return;
         }
-        let mut sorted = props.to_vec();
-        sorted.sort_by_key(|p| p.prop);
-        let origins: Vec<Origin> = sorted
-            .iter()
-            .map(|p| Origin {
-                p: [p.x as f32, p.y as f32, p.z as f32],
-            })
-            .collect();
-        let mut runs: Vec<Run> = Vec::new();
-        for (i, p) in sorted.iter().enumerate() {
-            if let Some(r) = runs.last_mut().filter(|r| r.prop == p.prop) {
-                r.count += 1;
-            } else {
-                runs.push(Run {
-                    prop: p.prop,
-                    start: i as u32,
-                    count: 1,
-                });
-            }
-        }
-        let origins = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("props instances"),
-            contents: bytemuck::cast_slice(&origins),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
-        self.chunks.insert(
-            key,
-            Chunk {
-                min,
-                max,
-                origins,
-                runs,
-            },
-        );
+        let lay = plan::layout(props);
+        self.plan.set_chunk(key, min, max, &lay);
+        let chunk = Chunk {
+            origins: origin_buffer(device, "props instances", &lay.sorted),
+            far_origins: origin_buffer(device, "props far instances", &lay.far),
+        };
+        self.chunks.insert(key, chunk);
     }
 
     pub fn remove_chunk(&mut self, key: [i32; 3]) {
+        self.plan.remove_chunk(key);
         self.chunks.remove(&key);
     }
 
@@ -246,31 +236,61 @@ impl PropLayer {
         self.chunks.len()
     }
 
+    /// The cost of the next frame from `cam`, with the far density step on or off.
+    pub fn cost(&self, cam: [f32; 3], lod: Lod, far_density: bool) -> Cost {
+        self.plan.cost(cam, lod, far_density)
+    }
+
     /// Draws every chunk in range of the camera, at the detail its distance asks for.
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, cam: [f32; 3], lod: Lod) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.globals_bg, &[]);
         pass.set_vertex_buffer(0, self.verts.slice(..));
-        for chunk in self.chunks.values() {
-            let far = match band(lod, distance_to_box(cam, chunk.min, chunk.max)) {
-                Band::Near => false,
-                Band::Far => true,
-                Band::Culled => continue,
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
+        let spans = self.plan.spans();
+        for (planned, far) in self.plan.visible(cam, lod) {
+            let Some(chunk) = self.chunks.get(&planned.key) else {
+                continue;
             };
-            pass.set_vertex_buffer(1, chunk.origins.slice(..));
-            for run in &chunk.runs {
-                let (first, n) = self.spans[mesh_index(run.prop, far)];
-                if n == 0 {
+            let (buffer, runs) = if far {
+                (&chunk.far_origins, &planned.far_runs)
+            } else {
+                (&chunk.origins, &planned.runs)
+            };
+            pass.set_vertex_buffer(1, buffer.slice(..));
+            for run in runs {
+                let s = spans[mesh_index(run.prop, far)];
+                if s.index_count == 0 {
                     continue;
                 }
-                pass.draw(first..first + n, run.start..run.start + run.count);
+                pass.draw_indexed(
+                    s.first_index..s.first_index + s.index_count,
+                    s.base_vertex,
+                    run.start..run.start + run.count,
+                );
             }
         }
     }
 }
 
+fn origin_buffer(device: &wgpu::Device, label: &str, props: &[Prop]) -> wgpu::Buffer {
+    let origins: Vec<Origin> = props
+        .iter()
+        .map(|p| Origin {
+            p: [p.x as f32, p.y as f32, p.z as f32],
+        })
+        .collect();
+    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some(label),
+        contents: bytemuck::cast_slice(&origins),
+        usage: wgpu::BufferUsages::VERTEX,
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    use terrane_core::fine::QUANT;
+
     /// The shader must parse and validate with the naga that wgpu 24 uses. No GPU needed.
     #[test]
     fn shader_parses_and_validates() {
@@ -288,5 +308,17 @@ mod tests {
             .map(|e| e.name.as_str())
             .collect();
         assert!(names.contains(&"vs_prop") && names.contains(&"fs_prop"));
+    }
+
+    /// The vertex is the 8 bytes the layout declares, and the quantum is one the grids divide.
+    #[test]
+    fn vertex_is_eight_bytes_and_the_quantum_is_exact() {
+        assert_eq!(std::mem::size_of::<super::GpuVert>(), 8);
+        for grid in [5.0f32, 10.0, 20.0] {
+            for k in 0..=grid as i32 {
+                let p = k as f32 / grid;
+                assert_eq!((p * QUANT).round() / QUANT, p);
+            }
+        }
     }
 }

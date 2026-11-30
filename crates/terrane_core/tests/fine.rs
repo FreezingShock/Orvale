@@ -87,9 +87,11 @@ fn library_gives_each_prop_a_near_and_a_far_mesh() {
     assert_eq!(mesh_index(1, false), 2);
     assert_eq!(mesh_index(1, true), 3);
     // Near meshes are the full mesh, far meshes come from the 5-cell grid.
-    assert_eq!(lib.mesh(0).len(), 36);
-    assert_eq!(lib.mesh(1).len(), 36);
-    assert!(lib.mesh(3).len() <= lib.mesh(2).len());
+    // One cell: six quads, four vertices each. Three cells in a row: six quads after merging.
+    assert_eq!(lib.mesh(0).verts.len(), 24);
+    assert_eq!(lib.mesh(0).indices.len(), 36);
+    assert_eq!(lib.mesh(1).verts.len(), 24);
+    assert!(lib.mesh(3).verts.len() <= lib.mesh(2).verts.len());
 }
 
 #[test]
@@ -258,4 +260,60 @@ fn greedy_keeps_colours_apart() {
         assert!(q.iter().all(|p| p.rgb == rgb));
     }
     assert_eq!(unit_faces(&mesh(&[a, b], 10), 10), unit_faces(&merged, 10));
+}
+
+#[test]
+fn packed_quads_cover_the_same_faces_as_mesh() {
+    use terrane_core::fine::{pack, QUANT};
+    let mut shape = Vec::new();
+    for x in 0..4 {
+        for y in 0..3 {
+            for z in 0..5 {
+                if (x + y + z) % 3 != 0 {
+                    shape.push(Voxel {
+                        x,
+                        y,
+                        z,
+                        rgb: [60, 120, 30 + x * 10],
+                    });
+                }
+            }
+        }
+    }
+    let naive = mesh(&shape, 10);
+    let quads = pack(&mesh_greedy(&shape, 10));
+    // Every quad is four vertices and six indices; the bytes are 8 and 2 each.
+    assert_eq!(quads.verts.len() % 4, 0);
+    assert_eq!(quads.indices.len(), quads.verts.len() / 4 * 6);
+    assert_eq!(
+        quads.bytes(),
+        quads.verts.len() * 8 + quads.indices.len() * 2
+    );
+    // Rebuild the six-vertex list from the indexed quads and compare the unit faces.
+    let mut six = Vec::new();
+    for tri in quads.indices.chunks(6) {
+        for &i in tri {
+            let p = quads.verts[i as usize];
+            six.push(Vert {
+                pos: [
+                    p.pos[0] as f32 / QUANT,
+                    p.pos[1] as f32 / QUANT,
+                    p.pos[2] as f32 / QUANT,
+                ],
+                rgb: [p.rgb[0], p.rgb[1], p.rgb[2]],
+                face: p.pos[3],
+            });
+        }
+    }
+    assert_eq!(unit_faces(&naive, 10), unit_faces(&six, 10));
+    // Positions sit exactly on the 1/10 cell corners that the naive mesh uses.
+    assert!(quads
+        .verts
+        .iter()
+        .all(|p| p.pos[..3].iter().all(|&c| c % 6 == 0)));
+}
+
+#[test]
+fn packing_is_eight_bytes_a_vertex() {
+    assert_eq!(std::mem::size_of::<terrane_core::fine::Packed>(), 8);
 }
