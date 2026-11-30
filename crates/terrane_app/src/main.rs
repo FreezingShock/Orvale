@@ -19,6 +19,7 @@ use terrane_core::{
 };
 mod capture;
 use capture::{Capture, Shot};
+use terrane_ui::glass::{Glass, Panel};
 use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
@@ -507,6 +508,10 @@ struct Gpu {
     water: water::Renderer,
     /// The egui layer for the pause menu, drawn over the world.
     ui: terrane_ui::Ui,
+    /// Liquid glass menus: blurs the world and draws the panels (see `terrane_ui::glass`).
+    glass: Glass,
+    /// The surface can be copied, so the glass menu can blur the frame. False falls back to stone.
+    glass_ok: bool,
     /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
     shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
@@ -599,12 +604,12 @@ impl Gpu {
             .expect("surface not supported");
         // Colors are authored as final screen values, so pick a format that does not re-encode them.
         let caps = surface.get_capabilities(&adapter);
+        // Capture mode copies each frame out of the surface, and the glass menu copies it to blur it.
+        let can_copy = caps.usages.contains(wgpu::TextureUsages::COPY_SRC);
         if capture {
-            // Capture mode copies each frame out of the surface, so the surface must allow that.
-            assert!(
-                caps.usages.contains(wgpu::TextureUsages::COPY_SRC),
-                "this surface cannot be read back for capture"
-            );
+            assert!(can_copy, "this surface cannot be read back for capture");
+        }
+        if can_copy {
             config.usage |= wgpu::TextureUsages::COPY_SRC;
         }
         if let Some(f) = caps.formats.iter().copied().find(|f| !f.is_srgb()) {
@@ -778,6 +783,7 @@ impl Gpu {
         let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
         let depth = make_depth(&device, &config);
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
+        let glass = Glass::new(&device, config.format);
         Gpu {
             window,
             surface,
@@ -796,6 +802,8 @@ impl Gpu {
             present_modes: caps.present_modes,
             water,
             ui,
+            glass,
+            glass_ok: can_copy,
             shadow_key: None,
             shadow_dirty: true,
         }
@@ -833,6 +841,7 @@ impl Gpu {
         key: [i32; 3],
         light: Mat4,
         shot: Option<&Shot>,
+        panels: &[Panel],
     ) -> Option<u32> {
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
@@ -915,7 +924,20 @@ impl Gpu {
             }
             self.water.draw(&self.queue, &mut pass);
         }
-        // The pause menu, drawn over the world. Nothing happens when the menu is closed.
+        if self.glass_ok && !panels.is_empty() {
+            // Liquid glass: blur the finished world, then draw the glass panels over it.
+            let size = [self.config.width, self.config.height];
+            self.glass.draw(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &frame.texture,
+                &view,
+                size,
+                panels,
+            );
+        }
+        // The pause menu, drawn over the world (and over any glass). Nothing happens when it is closed.
         let ui_cmds = self.ui.paint(
             &self.device,
             &self.queue,
@@ -1056,6 +1078,9 @@ impl App {
         let before = self.settings.clone();
         let seed = self.seed;
         let Some(gpu) = self.gpu.as_mut() else { return };
+        if !gpu.glass_ok {
+            self.menu.glass = false;
+        }
         let acts = gpu.ui.run(&gpu.window, |ctx| {
             menu::show(ctx, &mut self.menu, &mut self.settings, seed)
         });
@@ -1092,9 +1117,10 @@ impl App {
                 self.pitch = p.pitch;
                 // Menu presets show a screen over the start view; every other preset has no menu.
                 match menu::preset_page(p.name.as_str()) {
-                    Some((page, tab)) => {
-                        self.menu.open(page);
-                        self.menu.tab = tab;
+                    Some(preset) => {
+                        self.menu.open(preset.page);
+                        self.menu.tab = preset.tab;
+                        self.menu.glass = preset.glass;
                     }
                     None => self.menu.close(),
                 }
@@ -1242,7 +1268,13 @@ impl App {
         );
         let shot =
             shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
-        let Some(triangles) = gpu.draw(&g, key, light_vp, shot.as_ref()) else {
+        // The glass panels of this frame's menu, if the menu is open.
+        let panels: &[Panel] = if self.menu.open {
+            &self.menu.panels
+        } else {
+            &[]
+        };
+        let Some(triangles) = gpu.draw(&g, key, light_vp, shot.as_ref(), panels) else {
             return;
         };
         self.triangles = triangles;
@@ -1455,6 +1487,8 @@ fn main() {
         },
         want_quit: false,
     };
+    // TERRANE_MENU_THEME=glass draws the menus as liquid glass. Stone is the default.
+    app.menu.glass = menu::wanted_by_env();
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");
     // Capture mode leaves without a close event, so stop the world thread here (a no-op otherwise).
