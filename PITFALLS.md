@@ -60,6 +60,11 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Tree candidates must stay within `MAX_REACH` of the chunk.** A canopy wider than the planting margin is
   cut at the chunk edge. Keep species within `tree::MAX_REACH` and check with the species test.
 
+- **Changing generation code now also clears the chunk cache.** `gencache::SOURCES` hashes the files that decide
+  the blocks of a chunk, so a new module that `gen.rs` reaches must be added there. `tests/gencache.rs` fails if one
+  is missing. Colour edits in `block.rs` also clear it (colours share the file); a cold load then costs about 2.5x
+  a warm one for that run.
+
 ## Look
 
 - **Sky, fog and shadow code exists twice.** `shader.wgsl` and `water.wgsl` each have a copy of `sky`, the fog and `shadow`, because WGSL has no include. Change both or the water will not match the world.

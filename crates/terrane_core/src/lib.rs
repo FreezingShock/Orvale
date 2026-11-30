@@ -5,6 +5,7 @@ pub mod chunk;
 pub mod fine;
 pub mod foliage;
 pub mod gen;
+pub mod gencache;
 pub mod lod;
 pub mod mesh;
 pub mod noise;
