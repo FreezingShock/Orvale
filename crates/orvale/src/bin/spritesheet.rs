@@ -5,7 +5,7 @@
 //! colours, not lighting.
 use orvale::sprites::all;
 use std::{fs, path::PathBuf};
-use terrane_core::fine::{coarse, mesh, Vert};
+use terrane_core::fine::{coarse, mesh_greedy, Vert};
 
 const CELL: usize = 150;
 const COLS: usize = 6;
@@ -29,9 +29,9 @@ fn main() -> std::io::Result<()> {
         }
         for (i, s) in sprites.iter().enumerate() {
             let verts = if half {
-                mesh(&coarse(&s.voxels), s.grid.div_ceil(2))
+                mesh_greedy(&coarse(&s.voxels), s.grid.div_ceil(2))
             } else {
-                mesh(&s.voxels, s.grid)
+                mesh_greedy(&s.voxels, s.grid)
             };
             render(&mut img, w, (i % COLS) * CELL, (i / COLS) * CELL, &verts);
         }
@@ -44,7 +44,11 @@ fn main() -> std::io::Result<()> {
     }
     let names: Vec<_> = sprites
         .iter()
-        .map(|s| format!("{:?} {}", s.kind, s.name))
+        .map(|s| {
+            let full = mesh_greedy(&s.voxels, s.grid).len();
+            let half = mesh_greedy(&coarse(&s.voxels), s.grid.div_ceil(2)).len();
+            format!("{:?} {} full={full} half={half}", s.kind, s.name)
+        })
         .collect();
     fs::write(out.join("names.txt"), names.join("\n") + "\n")?;
     println!("wrote {} sprites to {}", sprites.len(), out.display());
