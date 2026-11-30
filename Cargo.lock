@@ -2419,6 +2419,7 @@ dependencies = [
  "bytemuck",
  "glam",
  "orvale",
+ "png",
  "pollster",
  "terrane_core",
  "wgpu 24.0.5",
