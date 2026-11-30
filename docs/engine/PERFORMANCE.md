@@ -4,6 +4,25 @@ Status: **code-read audit, nothing measured.** No timings were taken in this pas
 comes from reading the source at `c62fa7b` (origin/main at the time). The first task in the list
 below is to add a timing harness so the ranking can be checked against numbers.
 
+## Status on main, 30 Nov 2026 (read this first)
+
+Checked against `origin/main` at `5d84734` (PR #38). The body below was written at `c62fa7b`, and several
+items have since been fixed. The body is kept as history; the list here is the current state.
+Full audit with ranking and proposed threads: `docs/AUDIT_2026-11.md`.
+
+| Item | State now | Where |
+| --- | --- | --- |
+| 1. Packed quads to the shader | **Open.** Still 6 vertices of 16 bytes per quad (`expand`). Bench: 83 MiB for the seed 7 view | `main.rs` `expand`; audit finding 1 |
+| 2. Stale-chunk check | **Done.** `covered` replaces the scan; checked against the box test | `main.rs` `covered` |
+| 3. Worker pool | **Open.** One world thread does generation, meshing and water | `main.rs` `worker`; audit finding 2 |
+| 4. Shadow map | **Mostly done.** Light-space snapping, culling against the sun box and redraw on key change are in. **Open:** the key steps every 2.34 blocks, so the map is redrawn about 15 times a second while walking; the 4096 size is unchecked on the PC | `shadow_matrix`, `chunk_in_light`, `shadow_key`; audit finding 8 |
+| 5. Saves | **Part 1 done:** flush every 30 s and on quit. **Part 2 open:** whole-file rewrite. **New:** a failed write drops the dirty flag, so the edit is never retried; and edits do not reach levels 1 and up | `main.rs` worker; `world.rs` `flush`, `ensure`; audit findings 5, 6 |
+| 6. Column cache | **Cap raised to 2,048 sets.** Still clears everything when full. Tree candidate columns are cached (`tree_column`) | `gen.rs` `columns`; audit finding 9 |
+| 7. Smaller items | **Seam walls done** (`open_faces`, only at level boundaries). Buffer pool and `to_dense` per chunk still open. Not checked: the two-pass visibility mask | `lod.rs`, `world.rs` `padded` |
+
+Also new since the body was written: two fine-voxel draw paths exist (`water.rs` on the CPU, `terrane_props`
+unused), and the three WGSL files repeat the sky, fog and shadow code. See audit finding 7.
+
 ## Language check
 
 - All first-party code is Rust. The tree contains `.rs`, `.wgsl`, batch/shell scripts and HTML
