@@ -5,7 +5,7 @@ use crate::{
     chunk::{idx, Chunk},
     noise::rand,
     plan::{Kind, Landmark, WorldPlan},
-    terrain::{Biome, Column, Terrain},
+    terrain::{Biome, Column, Terrain, MAX_TREE_DENSITY},
     tree::{self, Tree, MAX_HEIGHT, MAX_REACH},
     ChunkPos, CS, CS3, SEA,
 };
@@ -193,9 +193,15 @@ impl Generator {
         for k in 0..CS {
             for i in 0..CS {
                 let c = &cols[i + k * CS];
+                let (x, z) = (ox + i as i32 * cell, oz + k as i32 * cell);
                 if c.height <= SEA
-                    || rand(seed ^ 0x7EE, ox + i as i32 * cell, oz + k as i32 * cell)
-                        >= c.tree_density * 0.7
+                    || rand(seed ^ 0x7EE, x, z) >= c.tree_density * 0.7
+                    || self
+                        .terrain
+                        .plan
+                        .landmarks
+                        .iter()
+                        .any(|l| !l.tree_allowed(x, z, rand(seed ^ 0x56, x, z)))
                 {
                     continue;
                 }
@@ -231,9 +237,9 @@ impl Generator {
                     gx * G + (rand(seed ^ 0x51, gx, gz) * G as f32) as i32,
                     gz * G + (rand(seed ^ 0x52, gx, gz) * G as f32) as i32,
                 );
-                // The densest biome is 0.85, so a higher roll can never plant. Skip it before looking up the column.
+                // No column is denser than MAX_TREE_DENSITY, so a higher roll can never plant. Skip it before looking up the column.
                 let r = rand(seed ^ 0x53, gx, gz);
-                if r >= 0.85 {
+                if r >= MAX_TREE_DENSITY {
                     continue;
                 }
                 let c = self.tree_column(tx, tz);

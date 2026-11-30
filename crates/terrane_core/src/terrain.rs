@@ -61,6 +61,9 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> (f32, f32) {
         + (fbm(seed ^ 3, x * 0.035, z * 0.035, 2) - 0.5) * 5.0 * (0.25 + mountains);
     (h, hills)
 }
+/// The densest a column's tree density can be. A tree candidate above this roll never plants.
+pub const MAX_TREE_DENSITY: f32 = 0.95;
+
 #[derive(Clone, Copy)]
 pub struct Column {
     pub height: i32,
@@ -261,11 +264,17 @@ impl Terrain {
         let tree_density = if on_trail || slope >= 3 {
             0.0
         } else {
+            // Two slow noise fields decide the stands: `wood` makes thick woods and `grove` makes
+            // scattered groves in open meadow. Both are functions of (x, z) only, so every chunk agrees.
+            let wood = smoothstep(0.42, 0.60, fbm(seed ^ 0x90D, xf * 0.0045, zf * 0.0045, 3));
+            let grove = smoothstep(0.50, 0.62, fbm(seed ^ 0x90E, xf * 0.009, zf * 0.009, 2));
             match biome {
-                Biome::Forest | Biome::Autumn => 0.75,
-                Biome::PineForest => 0.85,
-                Biome::Meadow => 0.10,
-                Biome::Snow => 0.18,
+                Biome::Forest => 0.60 + 0.35 * wood,
+                // Autumn is patchier: open glades between thick woods.
+                Biome::Autumn => 0.20 + 0.65 * wood,
+                Biome::PineForest => 0.80 + 0.15 * wood,
+                Biome::Meadow => 0.12 + 0.40 * grove,
+                Biome::Snow => 0.20,
                 _ => 0.0,
             }
         };
