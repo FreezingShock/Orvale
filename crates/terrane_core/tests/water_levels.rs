@@ -46,6 +46,16 @@ fn coarse_cells_are_water_wherever_fine_water_is() {
             }
         }
     }
-    assert_eq!(stats.get("coarse solid over fine water").copied().unwrap_or(0), 0, "{stats:?}");
-    assert!(stats.get("water over water").copied().unwrap_or(0) > 0, "no water found to test: {stats:?}");
+    assert_eq!(
+        stats
+            .get("coarse solid over fine water")
+            .copied()
+            .unwrap_or(0),
+        0,
+        "{stats:?}"
+    );
+    assert!(
+        stats.get("water over water").copied().unwrap_or(0) > 0,
+        "no water found to test: {stats:?}"
+    );
 }
