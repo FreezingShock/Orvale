@@ -1092,6 +1092,9 @@ struct App {
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
     world_thread: Option<std::thread::JoinHandle<()>>,
+    /// Worker threads of worlds that were replaced by a seed change. Each one saves its chunks in the
+    /// background; they are joined when the app closes.
+    retired: Vec<std::thread::JoinHandle<()>>,
     pos: Vec3,
     yaw: f32,
     pitch: f32,
@@ -1146,10 +1149,21 @@ impl App {
         if let Some(t) = self.world_thread.take() {
             let _ = t.join();
         }
+        for t in self.retired.drain(..) {
+            let _ = t.join();
+        }
     }
-    /// Start a new world for `seed` at the plaza. The old world is saved first.
+    /// Let the current world's thread finish its save in the background, without waiting for it here.
+    /// Waiting on the UI thread stalled every seed change by 20 to 40 ms or more.
+    fn retire_world(&mut self) {
+        let _ = self.to_world.send(Cmd::Quit);
+        if let Some(t) = self.world_thread.take() {
+            self.retired.push(t);
+        }
+    }
+    /// Start a new world for `seed` at the plaza. The old world is saved first, in the background.
     fn set_seed(&mut self, seed: u64) {
-        self.shutdown();
+        self.retire_world();
         self.seed = seed;
         self.terrain = terrane_core::terrain::Terrain {
             plan: Arc::new(WorldPlan::new(seed)),
@@ -1236,6 +1250,17 @@ impl App {
         }
     }
     fn frame(&mut self) {
+        // Capture mode: a `seed` line starts a new world before its pose.
+        let seed_change = self.capture.as_ref().and_then(|c| {
+            if !c.done && !c.posed {
+                c.current().seed
+            } else {
+                None
+            }
+        });
+        if let Some(seed) = seed_change {
+            self.set_seed(seed);
+        }
         // Capture mode: put the camera on the next pose and ask the world to say when it has caught up.
         if let Some(c) = self.capture.as_mut() {
             if !c.done && !c.posed {
@@ -1392,10 +1417,15 @@ impl App {
                 if c.synced {
                     c.waited += 1;
                 }
-                c.waited >= 3
+                c.waited >= 3 && !c.noimage
             }
             _ => false,
         };
+        if let Some(c) = self.capture.as_mut() {
+            if c.noimage && !c.done && c.synced && c.waited >= 33 {
+                c.skip();
+            }
+        }
         let bgra = matches!(
             gpu.config.format,
             wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
@@ -1457,9 +1487,12 @@ impl ApplicationHandler for App {
         if let Some(gpu) = self.gpu.as_ref() {
             menu::apply_look(gpu.ui.ctx());
         }
-        // The saved V-sync setting replaces the default of on.
+        // The saved V-sync setting replaces the default of on. Capture runs turn it off, so their frame
+        // times show the work done, not the monitor's refresh. TERRANE_CAPTURE_VSYNC=1 keeps it on.
+        let capture_vsync_off =
+            self.capture.is_some() && std::env::var_os("TERRANE_CAPTURE_VSYNC").is_none();
         if let Some(gpu) = self.gpu.as_mut() {
-            gpu.set_vsync(self.vsync);
+            gpu.set_vsync(self.vsync && !capture_vsync_off);
         }
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -1603,6 +1636,7 @@ fn main() {
         to_world,
         from_world,
         world_thread: Some(world_thread),
+        retired: Vec::new(),
         pos,
         yaw: start_yaw,
         pitch: start_pitch,
@@ -1632,6 +1666,9 @@ fn main() {
     // Capture mode leaves without a close event, so stop the world thread here (a no-op otherwise).
     if let Some(t) = app.world_thread.take() {
         let _ = app.to_world.send(Cmd::Quit);
+        let _ = t.join();
+    }
+    for t in app.retired.drain(..) {
         let _ = t.join();
     }
 }

@@ -24,6 +24,8 @@ pub struct Pose {
     pub pos: Vec3,
     pub yaw: f32,
     pub pitch: f32,
+    /// A `seed <n>` line before this pose starts a new world with that seed first.
+    pub seed: Option<u64>,
 }
 
 /// The poses still to draw, and where the app is in drawing them.
@@ -42,6 +44,8 @@ pub struct Capture {
     pub waited: u32,
     /// Every pose has been saved.
     pub done: bool,
+    /// TERRANE_CAPTURE_NOIMAGE is set: poses are timed but no picture is taken or written.
+    pub noimage: bool,
 }
 
 impl Capture {
@@ -64,6 +68,7 @@ impl Capture {
             sync_id: 0,
             synced: false,
             waited: 0,
+            noimage: std::env::var_os("TERRANE_CAPTURE_NOIMAGE").is_some(),
         }
     }
 
@@ -82,6 +87,15 @@ impl Capture {
         self.waited = 0;
         self.done = self.next >= self.poses.len();
         Ok(path)
+    }
+
+    /// Move to the next pose without writing a picture. Used by TERRANE_CAPTURE_NOIMAGE timing runs.
+    pub fn skip(&mut self) {
+        self.next += 1;
+        self.posed = false;
+        self.synced = false;
+        self.waited = 0;
+        self.done = self.next >= self.poses.len();
     }
 }
 
@@ -220,6 +234,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             pos,
             yaw,
             pitch,
+            seed: None,
         });
     }
     Ok(out)
@@ -230,6 +245,7 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
     let mut poses = Vec::new();
     let mut out = PathBuf::from("captures");
+    let mut pending_seed: Option<u64> = None;
     for (n, raw) in text.lines().enumerate() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -239,6 +255,13 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
         let mut t = line.split_whitespace();
         match t.next() {
             Some("out") => out = PathBuf::from(t.next().ok_or_else(|| at("out needs a folder"))?),
+            Some("seed") => {
+                let tok = t.next().ok_or_else(|| at("seed needs a number"))?;
+                pending_seed = Some(
+                    tok.parse::<u64>()
+                        .map_err(|_| at(&format!("'{tok}' is not a seed")))?,
+                );
+            }
             Some("shot") => {
                 let name = t.next().ok_or_else(|| at("shot needs a name"))?.to_string();
                 let v = nums(&mut t, 5).map_err(|e| at(&e))?;
@@ -247,6 +270,7 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
                     pos: Vec3::new(v[0], v[1], v[2]),
                     yaw: v[3],
                     pitch: v[4],
+                    seed: pending_seed.take(),
                 });
             }
             Some("path") => {
@@ -271,6 +295,7 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
                         pos: Vec3::new(lerp(0), lerp(1), lerp(2)),
                         yaw: lerp(3),
                         pitch: lerp(4),
+                        seed: if i == 0 { pending_seed.take() } else { None },
                     });
                 }
             }
