@@ -47,6 +47,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("tree.rs", include_str!("tree.rs")),
     ("village.rs", include_str!("village.rs")),
     ("region.rs", include_str!("region.rs")),
+    ("salt.rs", include_str!("salt.rs")),
 ];
 
 /// 64-bit FNV-1a over the format number and every listed source. Changing any listed file changes it.
