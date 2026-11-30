@@ -11,6 +11,8 @@ const SUN_COLOR = vec3<f32>(1.00, 0.70, 0.40);
 const AMBIENT_SKY = vec3<f32>(0.50, 0.50, 0.68);
 const AMBIENT_GROUND = vec3<f32>(0.36, 0.33, 0.42);
 const FOG_DENSITY = 0.00075;
+// Positions arrive as integers in 1/QUANT of a block (see terrane_core::fine::QUANT).
+const QUANT = 60.0;
 
 fn sky(d: vec3<f32>) -> vec3<f32> {
     let t = clamp(d.y, 0.0, 1.0);
@@ -21,27 +23,30 @@ fn sky(d: vec3<f32>) -> vec3<f32> {
 struct VOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
-    @location(1) @interpolate(flat) color: vec4<f32>,
+    @location(1) @interpolate(flat) face: u32,
+    @location(2) @interpolate(flat) albedo: vec3<f32>,
 };
 
-// pos: block units from the prop's block cell. color.a carries the face direction 0..5.
+// pos: x, y, z in 1/QUANT of a block from the prop's block cell, and the face direction 0..5 in w.
+// color: the palette colour, 0..1 per channel (Unorm8x4).
 // origin: the prop's block cell, one per instance.
 @vertex
-fn vs_prop(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>, @location(2) origin: vec3<f32>) -> VOut {
+fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin: vec3<f32>) -> VOut {
     var out: VOut;
-    let world = origin + pos;
+    let local = vec3<f32>(pos.xyz) / QUANT;
+    let world = origin + local;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
-    out.color = color;
+    out.face = pos.w;
+    out.albedo = color.rgb;
     return out;
 }
 
 @fragment
 fn fs_prop(in: VOut) -> @location(0) vec4<f32> {
     var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
-    let face = min(u32(in.color.a * 255.0 + 0.5), 5u);
-    let n = normals[face];
-    let albedo = in.color.rgb;
+    let n = normals[min(in.face, 5u)];
+    let albedo = in.albedo;
     let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z));
     let lit = albedo * (ambient + SUN_COLOR * max(dot(n, g.sun.xyz), 0.0) * 0.85);
     let v = in.world - g.cam.xyz;

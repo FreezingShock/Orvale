@@ -216,10 +216,61 @@ pub fn coarse(voxels: &[Voxel]) -> Vec<Voxel> {
     out
 }
 
+/// Positions are stored in units of 1/QUANT of a block. 60 is divisible by 5, 10, 20 and the other grids the
+/// engine uses, so a cell corner lands exactly on a stored value. Other grids round to 1/120 of a block.
+pub const QUANT: f32 = 60.0;
+
+/// One vertex in 8 bytes: position in 1/QUANT block units and the face direction, then the colour (alpha 255).
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Packed {
+    pub pos: [u8; 4],
+    pub rgb: [u8; 4],
+}
+
+/// A mesh as indexed quads: four vertices per rectangle and six indices (two triangles) into them. Indices
+/// are relative to the mesh, so a mesh can be drawn with a base vertex.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Quads {
+    pub verts: Vec<Packed>,
+    pub indices: Vec<u16>,
+}
+
+impl Quads {
+    /// Bytes this mesh takes on the GPU: 8 per vertex and 2 per index.
+    pub fn bytes(&self) -> usize {
+        self.verts.len() * 8 + self.indices.len() * 2
+    }
+}
+
+fn quant(p: f32) -> u8 {
+    (p * QUANT).round().clamp(0.0, 255.0) as u8
+}
+
+/// Packs a mesh from `mesh` or `mesh_greedy` (six vertices per quad, in the order 0 1 2 0 2 3) into indexed
+/// quads. Panics if a mesh would need more than 16,384 quads, which a fine-voxel prop never does.
+pub fn pack(verts: &[Vert]) -> Quads {
+    let mut out = Quads::default();
+    for q in verts.chunks_exact(6) {
+        let base = out.verts.len();
+        assert!(base + 4 <= 1 << 16, "a mesh needs more than 16384 quads");
+        for c in [q[0], q[1], q[2], q[5]] {
+            out.verts.push(Packed {
+                pos: [quant(c.pos[0]), quant(c.pos[1]), quant(c.pos[2]), c.face],
+                rgb: [c.rgb[0], c.rgb[1], c.rgb[2], 255],
+            });
+        }
+        let b = base as u16;
+        out.indices
+            .extend_from_slice(&[b, b + 1, b + 2, b, b + 2, b + 3]);
+    }
+    out
+}
+
 /// Props by id. Each prop has two meshes: full detail and half detail. Mesh indices run 2 * prop and 2 * prop + 1.
 #[derive(Default)]
 pub struct Library {
-    meshes: Vec<Vec<Vert>>,
+    meshes: Vec<Quads>,
 }
 
 impl Library {
@@ -229,15 +280,15 @@ impl Library {
     /// Adds a prop on a `grid` box. Returns its id.
     pub fn add(&mut self, voxels: &[Voxel], grid: u8) -> u32 {
         let id = (self.meshes.len() / 2) as u32;
-        self.meshes.push(mesh_greedy(voxels, grid));
+        self.meshes.push(pack(&mesh_greedy(voxels, grid)));
         self.meshes
-            .push(mesh_greedy(&coarse(voxels), grid.div_ceil(2)));
+            .push(pack(&mesh_greedy(&coarse(voxels), grid.div_ceil(2))));
         id
     }
     pub fn mesh_count(&self) -> usize {
         self.meshes.len()
     }
-    pub fn mesh(&self, index: usize) -> &[Vert] {
+    pub fn mesh(&self, index: usize) -> &Quads {
         &self.meshes[index]
     }
     pub fn prop_count(&self) -> usize {

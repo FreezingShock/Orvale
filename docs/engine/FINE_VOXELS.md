@@ -29,6 +29,14 @@ When the main.rs split lands, `terrane_app` depends on it and calls it. See "Wir
 5. Colours are flat palette values, with face shading from the face direction in the vertex alpha. Fog fades into
    the sky colour, the same as the block shader.
 
+## Vertex layout and far density
+
+- Meshes are indexed quads (`fine::pack`): four 8-byte vertices (position in 1/60 block, face, colour) and six u16
+  indices a quad. The old layout was six 16-byte vertices a quad, with no index buffer.
+- Far chunks draw every second prop (`plan::far_subset`), so the far band costs about half. Near chunks draw all.
+- `terrane_props::plan` holds the draw plan and its cost with no GPU. `cargo run --release -p terrane_props --bin propbench`
+  prints the numbers.
+
 ## Wiring (for the hook after the main.rs split)
 
 - Create `PropLayer::new(device, surface_format, DEPTH_FORMAT, &library)` once, after the device exists.

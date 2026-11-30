@@ -53,11 +53,15 @@ fn main() {
     let t = Instant::now();
     let (lib, ids) = build_library();
     let build_ms = t.elapsed().as_secs_f64() * 1e3;
-    let bytes: usize = (0..lib.mesh_count()).map(|m| lib.mesh(m).len() * 16).sum();
+    let bytes: usize = (0..lib.mesh_count()).map(|m| lib.mesh(m).bytes()).sum();
+    let legacy: usize = (0..lib.mesh_count())
+        .map(|m| lib.mesh(m).indices.len() / 6 * 6 * 16)
+        .sum();
     println!(
-        "library: {} props, {} meshes (full + half), {:.1} KiB of vertices at 16 bytes, built in {:.2} ms",
+        "library: {} props, {} meshes (full + half), {:.1} KiB in the old layout (6 x 16-byte vertices a quad), {:.1} KiB packed (4 x 8-byte vertices + 6 u16 indices a quad), built in {:.2} ms",
         ids.len(),
         lib.mesh_count(),
+        legacy as f64 / 1024.0,
         bytes as f64 / 1024.0,
         build_ms
     );
