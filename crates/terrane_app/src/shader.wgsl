@@ -1,6 +1,6 @@
 // Terrane look, first pass: flat palette colors, three-tone faces, fog that takes the sky's color.
 // Shadows are looked up at a world position snapped to a sub-block grid, which makes their edges square.
-struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32> };
+// The Globals struct, sky and fog come from atmosphere.wgsl, which Rust puts in front of this file.
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
@@ -8,13 +8,8 @@ struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: v
 // Shadow edges are squares this fraction of a block wide: 4.0 means quarter-block squares.
 const SHADOW_GRID = 4.0;
 
-// Farcairn golden hour.
-const ZENITH = vec3<f32>(0.33, 0.40, 0.70);
-const HORIZON = vec3<f32>(1.00, 0.80, 0.52);
-const SUN_COLOR = vec3<f32>(1.00, 0.70, 0.40);
 const AMBIENT_SKY = vec3<f32>(0.50, 0.50, 0.68);
 const AMBIENT_GROUND = vec3<f32>(0.42, 0.38, 0.50);
-const FOG_DENSITY = 0.00075;
 
 // Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
 const SEA_F = 47.0;
@@ -32,11 +27,6 @@ fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     return mix(lit * UNDER_TINT, col, fog);
 }
 
-fn sky(d: vec3<f32>) -> vec3<f32> {
-    let t = clamp(d.y, 0.0, 1.0);
-    let s = max(dot(d, g.sun.xyz), 0.0);
-    return mix(HORIZON, ZENITH, pow(t, 0.55)) + SUN_COLOR * pow(s, 5.0) * 0.8;
-}
 fn hash3(p: vec3<f32>) -> f32 {
     var q = fract(p * 0.3183099 + vec3<f32>(0.1, 0.1, 0.1));
     q = q * 17.0;
@@ -86,13 +76,8 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>) -> vec4<f32> {
     let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z));
     let lit = albedo * (ambient + SUN_COLOR * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n));
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
-    // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
-    let v = in.world - g.cam.xyz;
-    let dist = length(v);
-    var dir = v / dist;
-    dir.y = max(dir.y, 0.02) * 0.35;
-    let fog = 1.0 - exp(-pow(dist * FOG_DENSITY, 1.35));
-    return vec4<f32>(mix(lit, sky(normalize(dir)), fog), 1.0);
+    // Fog fades into the sky colour in this direction, which turns far hills into silhouettes.
+    return vec4<f32>(sky_fog(lit, in.world), 1.0);
 }
 
 @fragment
@@ -176,5 +161,5 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
     if (g.cam.w > 0.5) { return vec4<f32>(mix(UNDER_FOG, UNDER_FOG * 1.5 + vec3<f32>(0.04), clamp(d.y, 0.0, 1.0)), 1.0); }
     let disc = smoothstep(0.9988, 0.9993, dot(d, g.sun.xyz));
-    return vec4<f32>(sky(d) + SUN_COLOR * disc * 2.0, 1.0);
+    return vec4<f32>(sky_color(d) + SUN_COLOR * disc * 2.0, 1.0);
 }

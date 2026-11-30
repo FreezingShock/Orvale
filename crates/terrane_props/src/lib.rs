@@ -22,8 +22,16 @@ use wgpu::util::DeviceExt;
 
 pub use plan::{Cost, Plan};
 
-/// Bytes of the globals uniform: the block shader's Globals (view_proj, cam, right, up, fwd, sun, light_vp).
-pub const GLOBALS_BYTES: usize = 208;
+/// Bytes of the globals uniform: the Globals in atmosphere.wgsl (view_proj, cam, right, up, fwd, sun, light_vp, atmo).
+pub const GLOBALS_BYTES: usize = 224;
+
+/// Sky, fog and atmosphere functions. Every shader that draws the sky or fog puts this source in front of its own.
+pub const ATMOSPHERE_WGSL: &str = include_str!("atmosphere.wgsl");
+
+/// The fine-prop shader source: the atmosphere functions, then fine.wgsl.
+pub fn fine_wgsl() -> String {
+    format!("{}\n{}", ATMOSPHERE_WGSL, include_str!("fine.wgsl"))
+}
 
 /// One vertex as the GPU reads it: 8 bytes. `pos` is x, y, z in 1/QUANT block and the face direction 0..5.
 #[repr(C)]
@@ -129,7 +137,7 @@ impl PropLayer {
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fine props"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("fine.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(fine_wgsl().into()),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fine props"),
@@ -294,8 +302,8 @@ mod tests {
     /// The shader must parse and validate with the naga that wgpu 24 uses. No GPU needed.
     #[test]
     fn shader_parses_and_validates() {
-        let module = naga::front::wgsl::parse_str(include_str!("fine.wgsl"))
-            .expect("fine.wgsl does not parse");
+        let module =
+            naga::front::wgsl::parse_str(&super::fine_wgsl()).expect("fine.wgsl does not parse");
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::empty(),

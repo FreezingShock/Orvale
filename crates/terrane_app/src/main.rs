@@ -27,6 +27,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
 mod ground_color;
+mod sky;
 mod water;
 
 const WATER: u8 = 17;
@@ -57,6 +58,8 @@ struct Globals {
     fwd: [f32; 4],
     sun: [f32; 4],
     light_vp: [[f32; 4]; 4],
+    /// Per-biome tint for the sky and fog (x, y, z; w unused). Ones mean no tint.
+    atmo: [f32; 4],
 }
 
 enum Cmd {
@@ -685,7 +688,9 @@ impl Gpu {
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("terrane"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                sky::shader_source(include_str!("shader.wgsl")).into(),
+            ),
         });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
@@ -1050,6 +1055,10 @@ struct App {
     menu: menu::Menu,
     /// Set by "Save and quit" in the menu; the loop closes the window on the next turn.
     want_quit: bool,
+    /// Sky tint by biome, eased toward the biome under the camera.
+    sky: sky::SkyTint,
+    /// The camera's lookup cell (`sky::LOOKUP_CELL` blocks), so the biome is read only when it changes.
+    sky_cell: [i32; 2],
 }
 impl App {
     fn forward(&self) -> Vec3 {
@@ -1108,6 +1117,7 @@ impl App {
         self.from_world = from_world;
         self.world_thread = Some(thread);
         self.last_cell = [i32::MAX; 3];
+        self.sky_cell = [i32::MAX; 2];
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.reset_world();
         }
@@ -1297,6 +1307,24 @@ impl App {
             * Mat4::look_to_rh(self.pos, fwd, Vec3::Y);
         let sun = Vec3::from_array(SUN).normalize();
         let (light_vp, key) = shadow_matrix(self.pos, sun);
+        // The biome under the camera sets the sky tint; the tint eases between biomes.
+        let cell = [
+            (self.pos.x / sky::LOOKUP_CELL).floor() as i32,
+            (self.pos.z / sky::LOOKUP_CELL).floor() as i32,
+        ];
+        if cell != self.sky_cell {
+            self.sky_cell = cell;
+            let biome = self
+                .terrain
+                .column(
+                    (cell[0] as f32 * sky::LOOKUP_CELL) as i32,
+                    (cell[1] as f32 * sky::LOOKUP_CELL) as i32,
+                    0,
+                )
+                .biome;
+            self.sky.set_biome(biome);
+        }
+        let tint = self.sky.step(dt);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
@@ -1315,6 +1343,7 @@ impl App {
             fwd: [fwd.x, fwd.y, fwd.z, 0.0],
             sun: [sun.x, sun.y, sun.z, 0.0],
             light_vp: light_vp.to_cols_array_2d(),
+            atmo: [tint[0], tint[1], tint[2], 0.0],
         };
         // Capture mode: once the world has answered for this pose, let the frame be read back.
         let shooting = match self.capture.as_mut() {
@@ -1544,6 +1573,8 @@ fn main() {
             menu::Menu::title()
         },
         want_quit: false,
+        sky: sky::SkyTint::new(),
+        sky_cell: [i32::MAX; 2],
     };
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");

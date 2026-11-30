@@ -1,9 +1,9 @@
 // Water surface and seabed props (rocks, seagrass).
 // Bindings match shader.wgsl: group 0 holds the globals, group 1 the sun's shadow map. Group 2 is the
-// water clock. The sky, fog and shadow functions are copies of shader.wgsl's, so keep them in step.
+// water clock. The Globals struct, sky and fog come from atmosphere.wgsl, which Rust puts in front of this file.
+// The shadow function is a copy of shader.wgsl's, so keep it in step.
 // The surface is drawn after the solid world, translucent, with depth writes off.
 
-struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32> };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
@@ -13,12 +13,8 @@ struct Clock { t: vec4<f32> };
 
 // Same as shader.wgsl.
 const SHADOW_GRID = 4.0;
-const ZENITH = vec3<f32>(0.33, 0.40, 0.70);
-const HORIZON = vec3<f32>(1.00, 0.80, 0.52);
-const SUN_COLOR = vec3<f32>(1.00, 0.70, 0.40);
 const AMBIENT_SKY = vec3<f32>(0.50, 0.50, 0.68);
 const AMBIENT_GROUND = vec3<f32>(0.36, 0.33, 0.42);
-const FOG_DENSITY = 0.00075;
 
 // Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
 const SEA_F = 47.0;
@@ -51,20 +47,9 @@ const WATER_DROP = 0.12;
 // from the shore, the same distance the old block-edge line used.
 const LINE_S = 0.44;
 
-fn sky(d: vec3<f32>) -> vec3<f32> {
-    let t = clamp(d.y, 0.0, 1.0);
-    let s = max(dot(d, g.sun.xyz), 0.0);
-    return mix(HORIZON, ZENITH, pow(t, 0.55)) + SUN_COLOR * pow(s, 5.0) * 0.8;
-}
-
 fn fog_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     if (g.cam.w > 0.5) { return under_mix(lit, world); }
-    let v = world - g.cam.xyz;
-    let dist = length(v);
-    var dir = v / dist;
-    dir.y = max(dir.y, 0.02) * 0.35;
-    let fog = 1.0 - exp(-pow(dist * FOG_DENSITY, 1.35));
-    return mix(lit, sky(normalize(dir)), fog);
+    return sky_fog(lit, world);
 }
 
 fn shadow(world: vec3<f32>, n: vec3<f32>) -> f32 {
@@ -209,7 +194,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         let dir = normalize(in.world - g.cam.xyz);
         let window = smoothstep(0.64, 0.68, dir.y);
         let outside = UNDER_FOG * 1.5 + vec3<f32>(0.05);
-        let seen = mix(outside, sky(dir) * UNDER_TINT * 0.85, window);
+        let seen = mix(outside, sky_color(dir) * UNDER_TINT * 0.85, window);
         return vec4<f32>(mix(seen, UNDER_FOG, 1.0 - exp(-UNDER_DENSITY * length(in.world - g.cam.xyz))), 0.97);
     }
     return vec4<f32>(fog_mix(c, in.world), alpha);

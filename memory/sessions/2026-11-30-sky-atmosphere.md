@@ -1,0 +1,27 @@
+# Sky and atmosphere, first PR (atmosphere and fog)
+
+## Made
+- `crates/terrane_props/src/atmosphere.wgsl`: `Globals` (with `atmo`), `sky_color` (two-colour gradient shaped by the sun: Rayleigh brightening, Mie halo, dusk band, night floor, biome tint) and `sky_fog`. Fog uses the same sky function.
+- `shader.wgsl`, `water.wgsl`, `fine.wgsl`: their own sky and fog copies removed; they call the shared functions.
+- `terrane_props/src/lib.rs`: `ATMOSPHERE_WGSL`, `fine_wgsl()`, `GLOBALS_BYTES` = 224.
+- `terrane_app/src/sky.rs`: per-biome tint table, eased `SkyTint`, `shader_source`, tests.
+- `terrane_app/src/main.rs`: `Globals.atmo`; the camera's biome is looked up per 8-block cell; `sky` and `sky_cell` fields.
+- `terrane_app/src/water.rs`: uses `sky::shader_source` in the pipeline and its naga test.
+- `terrane_app/Cargo.toml`: depends on `terrane_props`.
+
+## Verified
+- `cargo fmt --all` clean. `cargo build --release -p terrane_app` builds (wgpu 24.0.5).
+- `cargo test --release -p terrane_props -p terrane_app`: all pass. New tests: tints near white, tint settles on biome, Globals size matches GLOBALS_BYTES, block shader parses and validates with naga (water and props shaders were already tested).
+- Headless captures under Xvfb with Mesa lavapipe (software Vulkan, not the PC's GPU), seed 7, presets spawn, far_view, desert_far, ring_water, compared against origin/main built the same way. Looked at the PNGs.
+  - After one tuning pass (Rayleigh 0.18 to 0.06, halo 0.55 to 0.40), the spawn view is warmer and closer to the golden sunset. Before it drifted pink-lavender at the top.
+  - The sky top is still a little more peach than main's yellow, and the sun glow is tighter. This is a taste call for the PC.
+
+## Not verified
+- Not seen running on the PC or a real GPU. Lavapipe is a rough check of colour, not performance.
+- GPU cost of the sky per fog fragment not measured yet. The fog now evaluates `sky_color` per world fragment, as before.
+- Biome tints are subtle and not yet checked in a biome border.
+
+## Next
+- PC: `TERRANE_CAPTURE=preset:spawn,desert_far,ring_water,far_view` to judge the new sky against main. Say if the peach top is too pink.
+- Second PR: clouds (scattered cumulus, raymarched, LOD, drift).
+- Third PR: day/night cycle, aurora (frequent in cold biomes), medium sun rays.
