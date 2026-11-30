@@ -338,3 +338,38 @@ Not verified
 
 Next
 1. Check forest and autumn greens at sunset in the game; retune the values if they clash with the sky.
+
+## 2026-11-30 (grass and foliage: sprites and placement, thread `grass-foliage`)
+
+Made
+- `terrane_core/src/foliage.rs` (new): five plants as fine-voxel sprites (10 x 10 x 10 voxels per block).
+  Tall grass (3 variants), short grass (3), fern (2), daisy (3) and poppy (3). Every variant is a fixed
+  shape from its own seeded recipe. Grass colour is the biome's grass block (`tint`).
+- `spot(seed, plan, x, z, column)`: which plant, if any, grows on one column. Grass biomes only, on the
+  grass top block, above water, outside landmarks. Patches come from a fractal noise field, so plants cluster.
+  Flowers only in meadow patches. Everything is a function of the seed and the world cell.
+- `lib.rs`: one line, `pub mod foliage;`.
+- `bin/foliagesheet.rs` (new): offline PNGs of every sprite and a meadow patch, plus counts.
+- `docs/game/FOLIAGE.md` (new): plants, palette, placement, what is not done.
+- `tests/foliage.rs` (new): 8 tests (shape and stability, variants, height, tint, biome rules, variant use,
+  clustering, order independence).
+- `gen.rs` is not touched. Nothing draws foliage yet, so there is no caller for a hook.
+
+Verified
+- `cargo test --release -p terrane_core`: 11 old tests and 8 new pass. Core has no dependencies.
+- `cargo fmt --all` run. Clippy: no new warnings (the one `map_or` warning is in `plan.rs`, not new).
+- `foliagesheet 7`: sprites look like distinct plants (`sprites.png`). The meadow patch shows clustered
+  plants. Seed 7 window at (-300, 20), 160 x 160 columns: tall grass 2755, short 3437, fern 65, daisy 497,
+  poppy 378. Ferns are rare in that meadow window; they were not checked top-down in a forest.
+
+Not verified
+- Not seen running in the game. Nothing draws foliage yet, so no in-game screenshot exists. The pictures are
+  offline renders from the same functions.
+- The blades in the tall grass overlap into near-solid tufts at this scale. Thinning them is a tuning pass
+  once the fine layer is drawn.
+- Look against the Farcairn palette at sunset: not checked.
+
+Next
+1. Renderer path: a per-chunk fine-voxel mesh drawn with the existing pipeline. Waits for the main.rs module split.
+2. Then the `gen.rs` hook at level 0 (after `plant_trees`), with trunks winning over plants.
+3. Sway in the vertex shader, and a distance cut-off for drawing.
