@@ -941,6 +941,8 @@ impl Gpu {
 
 struct App {
     seed: u64,
+    /// The ground height function for `seed`, used to keep the camera above the ground.
+    terrain: terrane_core::terrain::Terrain,
     settings: Settings,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
@@ -1003,6 +1005,9 @@ impl App {
     fn set_seed(&mut self, seed: u64) {
         self.shutdown();
         self.seed = seed;
+        self.terrain = terrane_core::terrain::Terrain {
+            plan: Arc::new(WorldPlan::new(seed)),
+        };
         let ground = WorldPlan::new(seed).landmarks[0].ground;
         let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
         self.pos = Vec3::new(eye[0], eye[1], eye[2]);
@@ -1142,6 +1147,11 @@ impl App {
         if mv.length_squared() > 0.0 && !self.menu.open {
             self.pos += mv.normalize() * speed * dt;
         }
+        // The camera stays above the ground under it (so it cannot sink into rock or fall out of the
+        // world) and below the top chunk. Water and the sea floor are ground too, so swimming works.
+        let (ground_here, _) = self.terrain.height(self.pos.x, self.pos.z);
+        let top = (terrane_core::WORLD_CHUNKS_Y * CS as i32 - 2) as f32;
+        self.pos.y = self.pos.y.max(ground_here.floor() + 1.5).min(top);
         let cell = [
             (self.pos.x / 16.0).floor() as i32,
             (self.pos.y / 16.0).floor() as i32,
@@ -1418,6 +1428,9 @@ fn main() {
     };
     let mut app = App {
         seed,
+        terrain: terrane_core::terrain::Terrain {
+            plan: Arc::new(WorldPlan::new(seed)),
+        },
         vsync: settings.vsync,
         settings,
         gpu: None,
