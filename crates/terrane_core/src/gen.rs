@@ -13,15 +13,23 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+/// Column sets by (lod, chunk x, chunk z). Each set is the 32x32 columns under one chunk footprint.
+type ColumnMap = HashMap<(u8, i32, i32), Arc<Vec<Column>>>;
+/// Tree-candidate columns by block (x, z). Chunks stacked above one another ask for the same cells.
+const TREE_CACHE_CELLS: usize = 1 << 16;
+/// The view needs about 845 column sets (13x13 per level, 5 levels). 2048 holds it with room to move, about 24 MB at the cap.
+const COLUMN_CACHE_SETS: usize = 2048;
 pub struct Generator {
     pub terrain: Terrain,
-    columns: Mutex<HashMap<(u8, i32, i32), Arc<Vec<Column>>>>,
+    columns: Mutex<ColumnMap>,
+    tree_cols: Mutex<HashMap<(i32, i32), Column>>,
 }
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
         Self {
             terrain: Terrain { plan },
             columns: Mutex::new(HashMap::new()),
+            tree_cols: Mutex::new(HashMap::new()),
         }
     }
     /// The 32x32 columns under a chunk. Shared by every chunk stacked above the same ground.
@@ -63,13 +71,20 @@ impl Generator {
         }
         let cols = Arc::new(cols);
         let mut map = self.columns.lock().unwrap();
-        if map.len() > 512 {
+        if map.len() > COLUMN_CACHE_SETS {
             map.clear();
         }
         map.insert((lod, cx, cz), cols.clone());
         cols
     }
     pub fn generate(&self, pos: ChunkPos) -> Chunk {
+        self.build(pos, true)
+    }
+    /// The same chunk as `generate`, but never takes the cheap exits. Tests use it to prove the exits change nothing.
+    pub fn generate_exact(&self, pos: ChunkPos) -> Chunk {
+        self.build(pos, false)
+    }
+    fn build(&self, pos: ChunkPos, exits: bool) -> Chunk {
         let cell = pos.cell();
         let (ox, oy, oz) = pos.origin();
         let span = CS as i32 * cell;
@@ -91,7 +106,7 @@ impl Generator {
                     && oy + span > l.ground as i32 - 2
             })
             .collect();
-        if near.is_empty() {
+        if exits && near.is_empty() {
             // cheap exits: all sky, or all deep rock
             if oy > hi.max(SEA) + 16 {
                 return Chunk::uniform(B::Air as u8);
@@ -169,6 +184,19 @@ impl Generator {
         }
         Chunk::from_dense(&d)
     }
+    /// The column at a tree candidate, cached: it depends only on (x, z), and every chunk in a stack asks for it.
+    fn tree_column(&self, x: i32, z: i32) -> Column {
+        if let Some(c) = self.tree_cols.lock().unwrap().get(&(x, z)) {
+            return *c;
+        }
+        let c = self.terrain.column(x, z, 0);
+        let mut map = self.tree_cols.lock().unwrap();
+        if map.len() >= TREE_CACHE_CELLS {
+            map.clear();
+        }
+        map.insert((x, z), c);
+        c
+    }
     /// One possible tree per 7x7 cell of ground. Position and size come from the cell's hash,
     /// so a tree that straddles two chunks comes out identical from both sides.
     fn plant_trees(&self, d: &mut [u8], ox: i32, oy: i32, oz: i32) {
@@ -181,7 +209,7 @@ impl Generator {
                     gx * G + (rand(seed ^ 0x51, gx, gz) * G as f32) as i32,
                     gz * G + (rand(seed ^ 0x52, gx, gz) * G as f32) as i32,
                 );
-                let c = self.terrain.column(tx, tz, 0);
+                let c = self.tree_column(tx, tz);
                 let r = rand(seed ^ 0x53, gx, gz);
                 if r >= c.tree_density
                     || c.height <= SEA + 2
@@ -291,10 +319,10 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
                     },
                 );
             }
-            if dy >= 1 && dy <= 3 && r < 4.5 {
+            if (1..=3).contains(&dy) && r < 4.5 {
                 return Some(B::Marble);
             }
-            if dy >= 4 && dy <= 9 && r < 4.5 - (y - 3.0) * 0.6 {
+            if (4..=9).contains(&dy) && r < 4.5 - (y - 3.0) * 0.6 {
                 return Some(B::Stone);
             } // the cairn at the centre
             if dy == 10 && r < 1.0 {
@@ -303,7 +331,7 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
             for q in 0..8 {
                 let a = q as f32 * std::f32::consts::FRAC_PI_4 + 0.39;
                 if dx == (a.cos() * 22.0).round() as i32 && dz == (a.sin() * 22.0).round() as i32 {
-                    if dy >= 1 && dy <= 4 {
+                    if (1..=4).contains(&dy) {
                         return Some(B::Plank);
                     }
                     if dy == 5 {
@@ -322,23 +350,23 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
                 {
                     return Some(B::Plank);
                 }
-                if dy >= 5 && dy <= 8 && m <= 5 - (dy - 5) * 3 / 2 {
+                if (5..=8).contains(&dy) && m <= 5 - (dy - 5) * 3 / 2 {
                     return Some(B::DarkStone);
                 }
             }
             None
         }
         Kind::WatchTower => {
-            if dy >= 1 && dy <= 3 && r <= 8.0 {
+            if (1..=3).contains(&dy) && r <= 8.0 {
                 return Some(B::Cobble);
             }
-            if dy >= 1 && dy <= 44 && r <= 6.0 && r > 4.2 {
+            if (1..=44).contains(&dy) && r <= 6.0 && r > 4.2 {
                 return Some(B::Stone);
             }
             if dy == 44 && r <= 6.0 {
                 return Some(B::Plank);
             }
-            if dy >= 45 && dy <= 46 && r <= 7.0 && r > 5.2 && slot(12.0) < 0.5 {
+            if (45..=46).contains(&dy) && r <= 7.0 && r > 5.2 && slot(12.0) < 0.5 {
                 return Some(B::Stone);
             }
             if dy == 45 && r < 1.0 {
@@ -355,10 +383,10 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
             }
         }
         Kind::ElderTree => {
-            if dy >= 1 && dy <= 3 && r <= 7.0 - y {
+            if (1..=3).contains(&dy) && r <= 7.0 - y {
                 return Some(B::Trunk);
             }
-            if dy >= 1 && dy <= 46 && r <= 4.0 - y * 0.03 {
+            if (1..=46).contains(&dy) && r <= 4.0 - y * 0.03 {
                 return Some(B::Trunk);
             }
             if (r / 22.0).powi(2) + ((y - 52.0) / 14.0).powi(2) <= 1.0 {
@@ -371,41 +399,41 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
             None
         }
         Kind::StoneRing => {
-            if dy >= 1 && dy <= 2 && r < 3.0 {
+            if (1..=2).contains(&dy) && r < 3.0 {
                 return Some(B::Marble);
             }
             if (r - 18.0).abs() <= 1.6 {
-                if dy >= 1 && dy <= 9 && slot(10.0) < 0.32 {
+                if (1..=9).contains(&dy) && slot(10.0) < 0.32 {
                     return Some(B::DarkStone);
                 }
-                if dy >= 10 && dy <= 11 {
+                if (10..=11).contains(&dy) {
                     return Some(B::Stone);
                 }
             }
             None
         }
         Kind::Ziggurat => {
-            if dy >= 1 && dy <= 32 && sq <= 36 - ((dy - 1) / 4) * 4 {
+            if (1..=32).contains(&dy) && sq <= 36 - ((dy - 1) / 4) * 4 {
                 return Some(if (dy - 1) % 4 == 3 {
                     B::Marble
                 } else {
                     B::Sand
                 });
             }
-            if dy >= 33 && dy <= 36 && sq <= 2 {
+            if (33..=36).contains(&dy) && sq <= 2 {
                 return Some(if dy == 36 { B::Lantern } else { B::Marble });
             }
             None
         }
         Kind::Lighthouse => {
-            if dy >= 1 && dy <= 50 && r <= 5.5 - y * 0.04 {
+            if (1..=50).contains(&dy) && r <= 5.5 - y * 0.04 {
                 return Some(if (dy / 8) % 2 == 0 {
                     B::Marble
                 } else {
                     B::Cobble
                 });
             }
-            if dy >= 51 && dy <= 54 && r <= 2.5 {
+            if (51..=54).contains(&dy) && r <= 2.5 {
                 return Some(B::Lantern);
             }
             if dy == 55 && r <= 4.0 {
@@ -414,10 +442,10 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
             None
         }
         Kind::Obelisk => {
-            if dy >= 1 && dy <= 2 && sq <= 6 {
+            if (1..=2).contains(&dy) && sq <= 6 {
                 return Some(B::Marble);
             }
-            if dy >= 3 && dy <= 60 && sq <= 3 - dy / 24 {
+            if (3..=60).contains(&dy) && sq <= 3 - dy / 24 {
                 return Some(B::DarkStone);
             }
             if dy == 61 && sq == 0 {
