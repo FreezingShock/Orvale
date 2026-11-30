@@ -70,7 +70,7 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> (f32, f32) {
 /// The densest a column's tree density can be. A tree candidate above this roll never plants.
 pub const MAX_TREE_DENSITY: f32 = 0.95;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Column {
     pub height: i32,
     /// Lowest fine ground under this column. Equal to `height` at level 0. A coarse cell is water

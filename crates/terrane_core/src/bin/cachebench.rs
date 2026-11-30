@@ -53,15 +53,14 @@ fn main() {
     let mut w = World::new(seed, BUDGET, None)
         .with_gen_cache(Some(GenCache::open(&dir, seed).expect("cache folder")));
     let (q_cold, t_cold) = mesh_view(&mut w, &sel);
-    let t_flush = Instant::now();
-    let written = w.flush().expect("flush");
-    let t_flush = t_flush.elapsed().as_secs_f64();
     report("cold cache: generate, store, mesh", sel.len(), t_cold);
+    let t_flush = Instant::now();
+    let generated_cold = w.stats.generated;
+    drop(w); // flushes and waits for the writer thread to finish the files
+    let t_flush = t_flush.elapsed().as_secs_f64();
     println!(
-        "  flush to disk: {written} bytes in {t_flush:.3} s; generated {}, cached 0",
-        w.stats.generated
+        "  flush and wait for the writer: {t_flush:.3} s; generated {generated_cold}, cached 0"
     );
-    drop(w);
 
     // 3. Warm cache: a new world reads the stored chunks instead of generating them. Twice, to show
     //    that the second read is not a fluke of the first.
@@ -81,8 +80,8 @@ fn main() {
         report(&format!("warm cache #{run}: read, mesh"), sel.len(), t_warm);
         let cs = w.gen_cache().map(|c| c.stats).unwrap_or_default();
         println!(
-            "  read from cache {}, generated {}; region files read {}, lookups missed {}",
-            w.stats.cached, w.stats.generated, cs.region_reads, cs.misses
+            "  read from cache {}, generated {}; column sets read {}; region files read {}, lookups missed {}",
+            w.stats.cached, w.stats.generated, cs.column_hits, cs.region_reads, cs.misses
         );
         assert_eq!(
             q_warm, q_cold,

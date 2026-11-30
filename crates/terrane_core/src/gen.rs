@@ -127,6 +127,18 @@ impl Generator {
         map.insert((lod, cx, cz), cols.clone());
         cols
     }
+    /// Whether the column set under chunk footprint (`lod`, `cx`, `cz`) is already in memory.
+    pub fn has_columns(&self, lod: u8, cx: i32, cz: i32) -> bool {
+        self.columns.lock().unwrap().contains_key(&(lod, cx, cz))
+    }
+    /// Puts a column set that was computed earlier (the disk cache has it) in memory, as `columns` would.
+    pub fn insert_columns(&self, lod: u8, cx: i32, cz: i32, cols: Vec<Column>) {
+        let mut map = self.columns.lock().unwrap();
+        if map.len() > COLUMN_CACHE_SETS {
+            map.clear();
+        }
+        map.insert((lod, cx, cz), Arc::new(cols));
+    }
     pub fn generate(&self, pos: ChunkPos) -> Chunk {
         self.build(pos, true)
     }
