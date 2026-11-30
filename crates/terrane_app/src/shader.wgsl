@@ -18,7 +18,7 @@ const FOG_DENSITY = 0.00075;
 
 // Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
 const SEA_F = 47.0;
-const UNDER_DENSITY = 0.03;
+const UNDER_DENSITY = 0.01;
 const UNDER_FOG = vec3<f32>(0.10, 0.34, 0.42);
 const UNDER_DEEP = vec3<f32>(0.06, 0.22, 0.38);
 const UNDER_TINT = vec3<f32>(0.55, 0.85, 1.0);

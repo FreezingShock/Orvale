@@ -22,7 +22,7 @@ const FOG_DENSITY = 0.00075;
 
 // Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
 const SEA_F = 47.0;
-const UNDER_DENSITY = 0.03;
+const UNDER_DENSITY = 0.01;
 const UNDER_FOG = vec3<f32>(0.10, 0.34, 0.42);
 const UNDER_DEEP = vec3<f32>(0.06, 0.22, 0.38);
 const UNDER_TINT = vec3<f32>(0.55, 0.85, 1.0);
@@ -158,6 +158,15 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let foam = clamp((1.0 - smoothstep(1.0, 1.9, in.depth)) * breakup * 0.7 * in.shore, 0.0, 1.0);
     c = mix(c, vec3<f32>(0.92, 0.97, 0.96), foam);
     let alpha = max(mix(0.5, 0.93, k), foam);
+    if (g.cam.w > 0.5) {
+        // Seen from below: inside Snell's window (about 48.6 degrees from straight up, cos = 1 / 1.33) the sky
+        // shows through, dimmed and teal; outside it the surface is a flat bright water colour.
+        let dir = normalize(in.world - g.cam.xyz);
+        let window = smoothstep(0.64, 0.68, dir.y);
+        let outside = UNDER_FOG * 1.5 + vec3<f32>(0.05);
+        let seen = mix(outside, sky(dir) * UNDER_TINT * 0.85, window);
+        return vec4<f32>(mix(seen, UNDER_FOG, 1.0 - exp(-UNDER_DENSITY * length(in.world - g.cam.xyz))), 0.97);
+    }
     return vec4<f32>(fog_mix(c, in.world), alpha);
 }
 
