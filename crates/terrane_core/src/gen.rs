@@ -343,8 +343,7 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
                 let (lx, lz) = ((dx - hx).abs(), (dz - hz).abs());
                 let m = lx.max(lz);
                 if m <= 4
-                    && dy >= 1
-                    && dy <= 4
+                    && (1..=4).contains(&dy)
                     && m == 4
                     && !(dy <= 3 && lx.min(lz) == 0 && ((dx - hx) * hx + (dz - hz) * hz) < 0)
                 {
@@ -376,7 +375,7 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
         }
         Kind::GreatArch => {
             let rr = ((dx * dx + dy * dy) as f32).sqrt();
-            if dy >= 1 && dz.abs() <= 3 && rr >= 17.0 && rr <= 21.0 {
+            if dy >= 1 && dz.abs() <= 3 && (17.0..=21.0).contains(&rr) {
                 Some(B::Marble)
             } else {
                 None
