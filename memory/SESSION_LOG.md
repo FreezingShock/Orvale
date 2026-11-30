@@ -417,3 +417,19 @@ Not verified
 Next
 1. Nate checks the shore: beach a few blocks wide on gentle ground, grass or stone on banks, no hard sand line.
 2. Tune `sand_reach` (base 2.0, patch 1.5, exposure 2.5, dither 1.5) and the slope factor 0.4 if the band is too wide or narrow.
+
+## 2026-11-30 (shore search speed, thread `claude/project-thread-xh97us`)
+
+Made
+- The water search for shore sand skips trail levelling (a small change near paths, costly to compute). Its heights are memoized per thread in a bounded map keyed by (x, z, seed). The memo is a pure function, so it changes speed, not results.
+- Water search samples are whole blocks, four directions, out to the sand reach only.
+
+Verified
+- `bench` (seed 7, same view as the app): generate 2.11 s before, 1.37 s after; with the search turned off it was 0.81 s. Mesh phase 4.27 s before, 3.65 s after (noisy single runs).
+- `cargo test --release -p terrane_core` and `-p terrane_app` pass.
+
+Not verified
+- Not seen running. Sand edges can differ slightly next to paths, because the search ignores trails.
+
+Next
+- If more speed is needed: a height grid for each column set in `Generator::columns`, which needs a change to gen.rs (trees thread owns it). Not done.

@@ -1,5 +1,15 @@
 //! Height, climate and biome for any column in the world, with landmarks and trails blended in.
 use crate::{block::Block, noise::*, plan::WorldPlan, SEA};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+/// Entries kept in the shore height memo before it starts again. Each is about 24 bytes.
+const SHORE_MEMO_MAX: usize = 1 << 18;
+
+thread_local! {
+    /// Heights at whole-block points for the shore search, keyed by (x, z, seed).
+    static SHORE_HEIGHTS: RefCell<HashMap<(i32, i32, u64), f32>> = RefCell::new(HashMap::new());
+}
 
 /// The ground block of a biome. Trees take their leaf color from the same block, so a forest's
 /// leaves match the grass beside them.
@@ -77,6 +87,11 @@ pub fn shore_profile(h: f32) -> f32 {
 
 impl Terrain {
     pub fn height(&self, x: f32, z: f32) -> (f32, bool) {
+        self.shape(x, z, true)
+    }
+    /// The ground height. `trails` is false for the shore search, which only needs to know where
+    /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
+    fn shape(&self, x: f32, z: f32, trails: bool) -> (f32, bool) {
         let seed = self.plan.seed;
         let (base, hills) = base_parts(seed, x, z);
         let mut h = base;
@@ -89,7 +104,11 @@ impl Terrain {
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
         h = shore_profile(h);
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
-        let td = self.plan.trail_distance(x, z);
+        let td = if trails {
+            self.plan.trail_distance(x, z)
+        } else {
+            f32::MAX
+        };
         let on_trail = td < 2.5 && h > SEA as f32 + 0.5;
         if td < 12.0 {
             let smooth = h - (hills - fbm(seed ^ 1, x * 0.008, z * 0.008, 1)) * 24.0;
@@ -114,23 +133,39 @@ impl Terrain {
     }
     /// `slope` is the steepest height difference to a neighbouring column, in blocks per block.
     /// True when there is water within `reach` blocks of (x, z). Looks out in 4 directions, one
-    /// ring per block, and stops at `reach`, so a column far from water costs only a few samples.
+    /// block per step, and stops at `reach`, so a column far from water costs only a few samples.
     /// Depends only on the seed and the position.
-    fn water_within(&self, x: f32, z: f32, reach: f32) -> bool {
-        // Four directions are enough for a coastline at this scale and keep the cost low.
-        const DIRS: [(f32, f32); 4] = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)];
-        for r in 1..=(reach.ceil() as u32) {
+    fn water_within(&self, x: i32, z: i32, reach: f32) -> bool {
+        const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+        for r in 1..=(reach.ceil() as i32) {
             if r as f32 > reach {
                 break;
             }
             for (dx, dz) in DIRS {
-                let (h, _) = self.height(x + dx * r as f32, z + dz * r as f32);
-                if h < SEA as f32 {
+                if self.shore_height(x + dx * r, z + dz * r) < SEA as f32 {
                     return true;
                 }
             }
         }
         false
+    }
+    /// Ground height at a whole-block point for the shore search, memoized. The search asks for
+    /// the same points from many neighbouring columns, so the memo cuts most of the work. The value
+    /// is a pure function of the seed and the point, so the memo changes speed, never results.
+    fn shore_height(&self, x: i32, z: i32) -> f32 {
+        let key = (x, z, self.plan.seed);
+        if let Some(h) = SHORE_HEIGHTS.with(|m| m.borrow().get(&key).copied()) {
+            return h;
+        }
+        let (h, _) = self.shape(x as f32, z as f32, false);
+        SHORE_HEIGHTS.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() >= SHORE_MEMO_MAX {
+                m.clear();
+            }
+            m.insert(key, h);
+        });
+        h
     }
     /// How far sand reaches from the water, in blocks. Gentle ground holds sand; a steep bank holds none.
     /// Patches of noise make the band wider here and narrower there, and a dither breaks the edge so
@@ -176,7 +211,7 @@ impl Terrain {
             -above <= SAND_MAX_DEPTH
         } else if above <= 6 && slope < 3 {
             let reach = self.sand_reach(xf, zf, slope);
-            reach > 0.0 && self.water_within(xf, zf, reach)
+            reach > 0.0 && self.water_within(x, z, reach)
         } else {
             false
         };
@@ -245,7 +280,7 @@ mod tests {
                 if c.top == Block::Sand && c.biome != Biome::Desert {
                     sand += 1;
                     assert!(
-                        t.water_within(x as f32, z as f32, 6.75),
+                        t.water_within(x, z, 6.75),
                         "sand at {x},{z} is too far from water"
                     );
                 }
