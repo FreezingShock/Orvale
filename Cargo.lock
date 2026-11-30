@@ -1807,6 +1807,9 @@ dependencies = [
 [[package]]
 name = "orvale"
 version = "0.1.0"
+dependencies = [
+ "terrane_core",
+]
 
 [[package]]
 name = "orvale_launcher"
