@@ -1,0 +1,200 @@
+//! Fine voxels: small props drawn on a grid finer than the block grid. A prop is a list of filled cells
+//! in a `grid` x `grid` x `grid` box, where `grid` is cells per block edge (10 for the usual tenth-block
+//! scale). Generic engine code: no plant, landmark or story names here. What the props look like is the
+//! theme in the game's own docs.
+//!
+//! - `mesh`: the faces of a prop that show, in block units from the prop's block cell. Faces against
+//!   another filled cell of the same prop are dropped. Nothing else is looked at, so a prop never
+//!   depends on the blocks or other props around it.
+//! - `coarse`: the same prop at half the cells, for distant props. Every filled cell stays visible.
+//! - `Library`: props by id, each with a full and a half-detail mesh.
+//! - `Prop`: one library prop placed at a block cell.
+//! - `band`, `distance_to_box`: which detail to draw at what distance. Pure functions, so they are testable
+//!   without a GPU.
+
+/// Cells per block edge for the usual fine scale: one cell is a tenth of a block.
+pub const SUB: usize = 10;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Voxel {
+    pub x: u8,
+    pub y: u8,
+    pub z: u8,
+    pub rgb: [u8; 3],
+}
+
+/// One corner of a face, in block units from the prop's block cell. `face` is 0 +x, 1 -x, 2 +y, 3 -y, 4 +z, 5 -z,
+/// the same numbering the block mesh uses for its shading.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Vert {
+    pub pos: [f32; 3],
+    pub rgb: [u8; 3],
+    pub face: u8,
+}
+
+/// The visible faces of a prop on a `grid` cell box. Six vertices per face (two triangles), no indexing.
+pub fn mesh(voxels: &[Voxel], grid: u8) -> Vec<Vert> {
+    let g = grid as usize;
+    let mut cells: Vec<Option<[u8; 3]>> = vec![None; g * g * g];
+    for v in voxels {
+        let (x, y, z) = (v.x as usize, v.y as usize, v.z as usize);
+        if x < g && y < g && z < g {
+            cells[x + z * g + y * g * g] = Some(v.rgb);
+        }
+    }
+    let filled = |p: [i32; 3]| -> Option<[u8; 3]> {
+        let s = g as i32;
+        if p.iter().any(|&c| c < 0 || c >= s) {
+            return None;
+        }
+        cells[p[0] as usize + p[2] as usize * g + p[1] as usize * g * g]
+    };
+    let unit = 1.0 / grid as f32;
+    let mut out = Vec::new();
+    for y in 0..g {
+        for z in 0..g {
+            for x in 0..g {
+                let Some(rgb) = filled([x as i32, y as i32, z as i32]) else {
+                    continue;
+                };
+                let base = [x as f32, y as f32, z as f32];
+                for a in 0..3 {
+                    for neg in [false, true] {
+                        let mut n = [x as i32, y as i32, z as i32];
+                        n[a] += if neg { -1 } else { 1 };
+                        if filled(n).is_some() {
+                            continue;
+                        }
+                        let face = (a * 2 + neg as usize) as u8;
+                        let (u, w) = ((a + 1) % 3, (a + 2) % 3);
+                        let plane = base[a] + if neg { 0.0 } else { 1.0 };
+                        let corner = |du: f32, dw: f32| -> [f32; 3] {
+                            let mut p = [0.0f32; 3];
+                            p[a] = plane;
+                            p[u] = base[u] + du;
+                            p[w] = base[w] + dw;
+                            [p[0] * unit, p[1] * unit, p[2] * unit]
+                        };
+                        let q = [
+                            corner(0.0, 0.0),
+                            corner(1.0, 0.0),
+                            corner(1.0, 1.0),
+                            corner(0.0, 1.0),
+                        ];
+                        for i in [0usize, 1, 2, 0, 2, 3] {
+                            out.push(Vert {
+                                pos: q[i],
+                                rgb,
+                                face,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The same prop with half as many cells per edge. Each filled cell lands in the coarse cell that holds it,
+/// so a distant prop keeps every part that a near one shows. The colour is the last cell written there.
+pub fn coarse(voxels: &[Voxel]) -> Vec<Voxel> {
+    let mut out: Vec<Voxel> = Vec::new();
+    for v in voxels {
+        let c = Voxel {
+            x: v.x / 2,
+            y: v.y / 2,
+            z: v.z / 2,
+            rgb: v.rgb,
+        };
+        match out
+            .iter_mut()
+            .find(|e| e.x == c.x && e.y == c.y && e.z == c.z)
+        {
+            Some(e) => e.rgb = c.rgb,
+            None => out.push(c),
+        }
+    }
+    out
+}
+
+/// Props by id. Each prop has two meshes: full detail and half detail. Mesh indices run 2 * prop and 2 * prop + 1.
+#[derive(Default)]
+pub struct Library {
+    meshes: Vec<Vec<Vert>>,
+}
+
+impl Library {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Adds a prop on a `grid` box. Returns its id.
+    pub fn add(&mut self, voxels: &[Voxel], grid: u8) -> u32 {
+        let id = (self.meshes.len() / 2) as u32;
+        self.meshes.push(mesh(voxels, grid));
+        self.meshes.push(mesh(&coarse(voxels), grid.div_ceil(2)));
+        id
+    }
+    pub fn mesh_count(&self) -> usize {
+        self.meshes.len()
+    }
+    pub fn mesh(&self, index: usize) -> &[Vert] {
+        &self.meshes[index]
+    }
+    pub fn prop_count(&self) -> usize {
+        self.meshes.len() / 2
+    }
+}
+
+/// The mesh index to draw for a prop: full detail, or the half-detail mesh when `far` is set.
+pub fn mesh_index(prop: u32, far: bool) -> usize {
+    prop as usize * 2 + far as usize
+}
+
+/// One library prop placed at a block cell. The prop's origin is the corner of that cell.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Prop {
+    pub x: i32,
+    pub y: i32,
+    pub z: i32,
+    pub prop: u32,
+}
+
+/// Distances in blocks: full detail inside `near`, half detail out to `far`, nothing beyond.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Lod {
+    pub near: f32,
+    pub far: f32,
+}
+
+pub const LOD: Lod = Lod {
+    near: 40.0,
+    far: 90.0,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Band {
+    Near,
+    Far,
+    Culled,
+}
+
+pub fn band(lod: Lod, dist: f32) -> Band {
+    if dist <= lod.near {
+        Band::Near
+    } else if dist <= lod.far {
+        Band::Far
+    } else {
+        Band::Culled
+    }
+}
+
+/// The distance from a point to the nearest point of an axis-aligned box. Zero inside the box.
+pub fn distance_to_box(p: [f32; 3], min: [f32; 3], max: [f32; 3]) -> f32 {
+    let mut d2 = 0.0f32;
+    for a in 0..3 {
+        let c = p[a].clamp(min[a], max[a]);
+        d2 += (p[a] - c) * (p[a] - c);
+    }
+    d2.sqrt()
+}

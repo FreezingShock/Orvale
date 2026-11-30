@@ -380,34 +380,6 @@ Next
 
 1. Check forest and autumn greens at sunset in the game; retune the values if they clash with the sky.
 
-## 2026-11-30 (launcher, shared settings and version, thread `claude/project-thread-hwxz1w`)
-
-Made
-- `crates/orvale` (new, no graphics, no dependencies): `version` (crate version plus git hash, `+` when dirty, from `build.rs`), `settings` (text file `key = value` in the user config folder; clamped on read; defaults when missing), `theme` (colours from the mockups, cairn mark on an 8 by 8 grid, tagline, bundled Marcellus and Spectral with OFL texts).
-- `crates/orvale_launcher` (new): eframe 0.37 with the glow backend. Shows the cairn mark, ORVALE, tagline, version, and three cards: Display (Fullscreen, V-sync, field of view), World (view distance, detail levels), Controls (mouse sensitivity and a key list). Every change saves at once. Play saves, starts `terrane_app` beside the launcher, and closes the launcher. No console on Windows (`windows_subsystem`).
-- `terrane_app`: reads the settings at start. View distance and detail levels replace the old constants (6 and 5, so defaults are unchanged). Field of view, mouse sensitivity and fullscreen are applied. Window title and HUD title show the version. Hooks are small; `main.rs` shape otherwise unchanged.
-- `Orvale.vbs` (new) runs `update_and_run.bat` with no window, and shows a message box on failure. `update_and_run.bat` now builds the launcher and game, then opens the launcher. `update_and_run.sh` does the same on Mac and Linux.
-- CI: `app-windows` and `app-macos` build `orvale_launcher` too; `core-tests` runs `cargo test -p orvale`.
-- `.gitattributes`: `.vbs` uses CRLF.
-
-Verified
-- `cargo test --release -p terrane_core`: 9 pass. `cargo test --release -p orvale`: 6 pass. `cargo test --release -p terrane_app`: 4 pass.
-- `cargo build --release -p terrane_app -p orvale_launcher`: no warnings. `cargo clippy` on the two new crates: no warnings. `cargo fmt --all` applied.
-- `cargo tree -p terrane_app -i wgpu`: 24.0.5 only. wgpu 30 appears in `Cargo.lock` as an unbuilt optional dependency.
-- Under Xvfb with Mesa (linux, no GPU): launcher window renders, screenshot checked (fonts, palette, cairn, layout). Clicking Play with xdotool: launcher closes, `terrane_app` keeps running.
-- Under Xvfb with lavapipe (software Vulkan): `terrane_app` starts and draws the spawn plaza with its cairn and pavilions, with the new settings path.
-
-Not verified
-- Not run on Windows or macOS. CI's `app-windows` and `app-macos` are the first check of those builds.
-- `Orvale.vbs`, `update_and_run.bat` and the Windows `start` hand-off are untested. Run them on the PC.
-- V-sync is saved but not applied. It waits for the V-sync thread (#11).
-- The look on the PC's RTX 3060 Ti is not seen. Software rendering here is only a rough check.
-- Launching `orvale_launcher.exe` by double-clicking it inside `target\release` makes the game save relative to that folder. Start it through `Orvale.vbs`.
-
-Not built (next PRs)
-1. Title screen: a panorama of the spawn plaza from a random seed, rendered at lower LOD, saved as an image once, loaded on later starts. Needs a decision on in-game text rendering first (see `memory/DECISIONS.md` open items).
-2. In-game settings menu that uses the same settings file, with the full list in the mockup (shadows, reach, fog, time of day).
-3. HUD and journal theming.
 ## 2026-11-30 (CI speed and auto-merge, thread `ci-speed`)
 
 Made
@@ -538,3 +510,68 @@ Not verified
 
 Not done, and why
 - A per-column-set height grid in `gen.rs`. The shore search already shares heights through its memo, so a grid would evaluate the same points and save little. The remaining cost is the terrain height evaluation itself.
+
+## 2026-11-30 (grass and foliage: sprites and placement, thread `grass-foliage`)
+
+Made
+- `terrane_core/src/foliage.rs` (new): five plants as fine-voxel sprites (10 x 10 x 10 voxels per block).
+  Tall grass (3 variants), short grass (3), fern (2), daisy (3) and poppy (3). Every variant is a fixed
+  shape from its own seeded recipe. Grass colour is the biome's grass block (`tint`).
+- `spot(seed, plan, x, z, column)`: which plant, if any, grows on one column. Grass biomes only, on the
+  grass top block, above water, outside landmarks. Patches come from a fractal noise field, so plants cluster.
+  Flowers only in meadow patches. Everything is a function of the seed and the world cell.
+- `lib.rs`: one line, `pub mod foliage;`.
+- `bin/foliagesheet.rs` (new): offline PNGs of every sprite and a meadow patch, plus counts.
+- `docs/game/FOLIAGE.md` (new): plants, palette, placement, what is not done.
+- `tests/foliage.rs` (new): 8 tests (shape and stability, variants, height, tint, biome rules, variant use,
+  clustering, order independence).
+- `gen.rs` is not touched. Nothing draws foliage yet, so there is no caller for a hook.
+
+Verified
+- `cargo test --release -p terrane_core`: 11 old tests and 8 new pass. Core has no dependencies.
+- `cargo fmt --all` run. Clippy: no new warnings (the one `map_or` warning is in `plan.rs`, not new).
+- `foliagesheet 7`: sprites look like distinct plants (`sprites.png`). The meadow patch shows clustered
+  plants. Seed 7 window at (-300, 20), 160 x 160 columns: tall grass 2755, short 3437, fern 65, daisy 497,
+  poppy 378. Ferns are rare in that meadow window; they were not checked top-down in a forest.
+
+Not verified
+- Not seen running in the game. Nothing draws foliage yet, so no in-game screenshot exists. The pictures are
+  offline renders from the same functions.
+- The blades in the tall grass overlap into near-solid tufts at this scale. Thinning them is a tuning pass
+  once the fine layer is drawn.
+- Look against the Farcairn palette at sunset: not checked.
+
+Next
+1. Renderer path: a per-chunk fine-voxel mesh drawn with the existing pipeline. Waits for the main.rs module split.
+2. Then the `gen.rs` hook at level 0 (after `plant_trees`), with trunks winning over plants.
+3. Sway in the vertex shader, and a distance cut-off for drawing.
+
+## 2026-11-30 (fine-voxel render layer, thread `grass-foliage`, stacked on PR #18)
+
+Made
+- `terrane_core/src/fine.rs` (new, generic): `Voxel`, `mesh` (visible faces in block units, faces against the
+  prop's own cells dropped), `coarse` (half detail), `Library` (props with a full and a half mesh), `Prop`,
+  `Lod` (near 40, far 90 blocks), `band`, `distance_to_box`. `foliage.rs` now re-exports `Voxel` and `SUB` from here.
+- `terrane_props/` (new crate, generic): `PropLayer` (wgpu 24). One vertex buffer for all meshes, one instance
+  buffer per chunk grouped by prop, distance bands per chunk, chunks past the far band skipped. `fine.wgsl`
+  uses the block shader's Globals layout, face shading and fog, no shadows yet.
+- Root `Cargo.toml`: adds `crates/terrane_props` to the workspace. `Cargo.lock` gains the new package entry.
+- `docs/engine/FINE_VOXELS.md` (new): layout, draw path, wiring steps, what is missing.
+- `terrane_app/src/main.rs`: not touched. The hook waits for the split.
+
+Verified
+- `cargo test --release -p terrane_core`: 11 old, 8 foliage, 7 fine (new) tests pass.
+- `cargo test --release -p terrane_props`: builds for wgpu 24.0.5 on Linux; the shader test parses and validates
+  `fine.wgsl` with naga 24.0.0 (the one wgpu 24 uses). No warnings.
+- `cargo fmt --all -- --check` passes. Clippy: no new warnings in the new code.
+
+Not verified
+- Nothing drawn. No GPU in the cloud, so the pipeline has not run and no picture of props exists from the layer.
+  The renders from `foliagesheet` are from the CPU-side sprites, not from the GPU path.
+- Windows and macOS builds of `terrane_app` are unaffected by this (no main.rs change), but CI has not run yet.
+
+Next
+1. After the main.rs split: wire `PropLayer` into the app (create, write globals, set chunks from the generator,
+   draw after terrain), then the foliage hook in `gen.rs` at level 0.
+2. Shadows for props: bind the shadow map as group 1 and reuse `shadow()` from the block shader.
+3. Frustum culling if the chunk count makes distance culling too slow.

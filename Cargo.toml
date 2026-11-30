@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/terrane_core", "crates/terrane_app", "crates/orvale", "crates/orvale_launcher"]
+members = ["crates/terrane_core", "crates/terrane_app", "crates/terrane_props", "crates/orvale", "crates/orvale_launcher"]
 
 [profile.release]
 opt-level = 3

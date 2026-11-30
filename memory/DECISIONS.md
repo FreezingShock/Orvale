@@ -16,17 +16,14 @@
 | 2026-11-30 | One long-lived branch (`main`). No integration branch unless `main` breaks often (see `docs/WORKFLOW.md`) | Decided |
 | 2026-11-30 | The @cezoram_ reference frames stay out of the public repo, on Nathan's machines only | Decided |
 | 2026-11-30 | Work is done by parallel threads, each owning one part's files, following `docs/WORKFLOW.md` | Decided |
-| 2026-11-30 | Game-only shared code lives in `crates/orvale`: version, settings file, theme tokens. Game logic still sits in `terrane_app` until more of it is built | Decided |
+| 2026-11-30 | Game-only code moves into its own crate (`crates/orvale`) when the first game feature (UI, journal) is built | Planned |
 | 2026-11-30 | Vsync is on by default (Fifo, locked to the monitor's refresh). V toggles to uncapped (Immediate, may tear). Camera movement uses a smoothed frame step (`terrane_app/src/pacing.rs`) so motion does not judder | Decided |
 
 | 2026-11-30 | Trees are data: a species is a silhouette plus block types (`terrane_core/src/tree.rs`). Six species, placed from the seed. Theme and placement rules in `docs/game/TREES.md` | Decided |
 | 2026-11-30 | Each biome has one grass block (`terrain::grass_for`); the ground top and broadleaf leaves use it. Leaves match the ground beside them | Decided |
 | 2026-11-30 | Far levels 0 to 2 draw the same trees at coarse resolution; levels 3 and up use a leaf carpet, because planting every far tree cost about 6 times the generation time | Decided |
-| 2026-11-30 | The launcher is its own small app, `crates/orvale_launcher` (eframe 0.37, glow backend). It starts `terrane_app` beside itself and closes. It has no console on Windows | Decided |
-| 2026-11-30 | Settings are one plain text file (`key = value`) in the user's config folder, shared by launcher and game. Values are clamped on read; a missing or bad file gives defaults | Decided |
-| 2026-11-30 | Version is `crates/orvale/Cargo.toml`'s version, bumped by hand per milestone, plus the short git hash (`+` if dirty). Shown in launcher and window title | Decided |
-| 2026-11-30 | Launcher and game UI colours come from the mockups in `brand/ui-mockups/` (Night, Panel, Ember, Cream, etc.). Marcellus and Spectral (SIL OFL) are bundled in `crates/orvale/assets/fonts/` | Decided |
-| 2026-11-30 | Player starts with `Orvale.vbs` (no window) or `update_and_run.bat`. The binary is still `terrane_app`; renaming it is a later task | Decided |
+| 2026-11-30 | Ground foliage (tall and short grass, ferns, daisies, poppies) is fine-voxel sprite data in `terrane_core/src/foliage.rs`, placed from the seed by world column with noise patches. Not drawn yet: needs the fine-voxel layer in the renderer, which waits for the main.rs split. See `docs/game/FOLIAGE.md` | Decided (data); Open (drawing) |
+| 2026-11-30 | The fine-voxel layer is generic engine code: meshing, half detail and distance bands in `terrane_core/src/fine.rs`, drawing in its own crate `terrane_props` (instanced, one draw per prop per chunk). Props use a grid of 10 cells per block. Wiring into `terrane_app` waits for the main.rs split. See `docs/engine/FINE_VOXELS.md` | Decided |
 | 2026-11-30 | The spawn village is content in `terrane_core/src/village.rs` for now (like the tree species); it moves to `crates/orvale` later. Layout and rules in `docs/game/VILLAGE.md` | Decided |
 | 2026-11-30 | Spawn ground eases back to the land over 3.5 times the plaza radius (was 2.4), and trees clear to 56 blocks with a soft edge to 86 | Decided |
 | 2026-11-30 | Village trees and hedges are left out until far levels draw landmark props; the far-canopy test checks every leaf block | Decided |
@@ -39,7 +36,5 @@
 - Whether the far world needs more than 5 detail levels.
 - What the game is beyond exploration.
 - Whether the laptop is the Mac or a second Windows machine.
-- In-game UI text: egui drawn over the wgpu frame, or a small text renderer of our own. The launcher uses egui; the title screen and HUD are not built yet.
-- Where saves live. They are `saves/seed_<n>` relative to the working folder, so starting the game from a different folder moves them.
 - Farcairn retune of the green foliage blocks (repaints the whole world; see `docs/game/TREES.md`).
-- Fine-voxel (about 1/10 block) layer for props: not built. Trees are block-scale until it is.
+- Fine-voxel (about 1/10 block) layer for props: foliage sprites exist as data; the renderer does not draw them yet. Trees are block-scale until it does.
