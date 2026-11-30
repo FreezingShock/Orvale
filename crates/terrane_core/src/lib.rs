@@ -11,6 +11,7 @@ pub mod region;
 pub mod seabed;
 pub mod terrain;
 pub mod tree;
+pub mod village;
 pub mod world;
 
 /// Blocks per chunk edge. Every level of detail uses 32^3 cells; coarser levels use bigger cells.

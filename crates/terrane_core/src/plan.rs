@@ -51,6 +51,21 @@ impl Kind {
             _ => 22.0,
         }
     }
+    /// Distance, in multiples of the radius, where the ground stops bending toward the landmark's height.
+    /// Inside 1.0 the ground is flat; the spawn plaza eases out over a long ramp so its edge never cliffs.
+    pub fn blend_outer(self) -> f32 {
+        match self {
+            Kind::SpawnPlaza => 3.5,
+            _ => 2.4,
+        }
+    }
+    /// Trees are never planted closer than this to the landmark's centre.
+    pub fn clear_radius(self) -> f32 {
+        match self {
+            Kind::SpawnPlaza => 56.0,
+            _ => self.radius() * 1.15,
+        }
+    }
     /// How well a candidate site suits this landmark. Higher is better.
     fn score(self, ground: f32) -> f32 {
         let above = ground - SEA as f32;
@@ -59,6 +74,21 @@ impl Kind {
             Kind::WatchTower | Kind::Obelisk => above.min(120.0), // wants high ground
             _ => -(above - 14.0).abs(),               // wants gentle lowland
         }
+    }
+}
+impl Landmark {
+    /// Whether a tree candidate at (x, z) may be planted. `roll` is a hash in [0, 1) for this candidate.
+    /// The spawn plaza thins its forest edge over 30 blocks past its clearing, so the treeline is not a wall.
+    pub fn tree_allowed(&self, x: i32, z: i32, roll: f32) -> bool {
+        let d = (((x - self.x).pow(2) + (z - self.z).pow(2)) as f32).sqrt();
+        let clear = self.kind.clear_radius();
+        if d <= clear {
+            return false;
+        }
+        if self.kind == Kind::SpawnPlaza {
+            return roll < smoothstep(clear, clear + 30.0, d);
+        }
+        true
     }
 }
 /// Average land height over a landmark's footprint, so one bump under the centre cannot bury or strand it.
