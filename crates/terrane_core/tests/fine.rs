@@ -1,5 +1,6 @@
 use terrane_core::fine::{
-    band, coarse, distance_to_box, mesh, mesh_index, Band, Library, Lod, Voxel, LOD,
+    band, coarse, distance_to_box, mesh, mesh_greedy, mesh_index, Band, Library, Lod, Vert, Voxel,
+    LOD,
 };
 
 fn v(x: u8, y: u8, z: u8) -> Voxel {
@@ -111,4 +112,150 @@ fn distance_to_a_box_is_zero_inside_and_exact_outside() {
     assert_eq!(distance_to_box([5.0, 5.0, 5.0], lo, hi), 0.0);
     assert!((distance_to_box([35.0, 16.0, 16.0], lo, hi) - 3.0).abs() < 1e-5);
     assert!((distance_to_box([35.0, 35.0, 16.0], lo, hi) - (18.0f32).sqrt()).abs() < 1e-4);
+}
+
+/// Every unit face a mesh covers, as (face, plane, u cell, w cell, colour), sorted. Works for unit quads and for
+/// merged rectangles alike, so two meshes cover the same faces exactly when these lists match.
+fn unit_faces(verts: &[Vert], g: u8) -> Vec<(u8, i32, i32, i32, [u8; 3])> {
+    let s = g as f32;
+    let mut out = Vec::new();
+    for q in verts.chunks(6) {
+        let face = q[0].face;
+        let a = (face / 2) as usize;
+        let (u, w) = ((a + 1) % 3, (a + 2) % 3);
+        let plane = (q[0].pos[a] * s).round() as i32;
+        let lo = |k: usize| {
+            q.iter()
+                .map(|v| (v.pos[k] * s).round() as i32)
+                .min()
+                .unwrap()
+        };
+        let hi = |k: usize| {
+            q.iter()
+                .map(|v| (v.pos[k] * s).round() as i32)
+                .max()
+                .unwrap()
+        };
+        for i in lo(u)..hi(u) {
+            for j in lo(w)..hi(w) {
+                out.push((face, plane, i, j, q[0].rgb));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+#[test]
+fn greedy_covers_exactly_the_faces_of_mesh() {
+    // A solid block, a two-colour L, a checker board (nothing merges) and a hollow shell with a hole.
+    let mut shapes: Vec<Vec<Voxel>> = Vec::new();
+    let mut solid = Vec::new();
+    for x in 0..4 {
+        for y in 0..4 {
+            for z in 0..4 {
+                solid.push(v(x, y, z));
+            }
+        }
+    }
+    shapes.push(solid);
+    shapes.push(vec![
+        Voxel {
+            x: 0,
+            y: 0,
+            z: 0,
+            rgb: [200, 10, 10],
+        },
+        Voxel {
+            x: 1,
+            y: 0,
+            z: 0,
+            rgb: [200, 10, 10],
+        },
+        Voxel {
+            x: 2,
+            y: 0,
+            z: 0,
+            rgb: [10, 10, 200],
+        },
+        Voxel {
+            x: 0,
+            y: 1,
+            z: 0,
+            rgb: [200, 10, 10],
+        },
+        Voxel {
+            x: 0,
+            y: 2,
+            z: 0,
+            rgb: [10, 10, 200],
+        },
+    ]);
+    let mut checker = Vec::new();
+    for x in 0..5 {
+        for z in 0..5 {
+            if (x + z) % 2 == 0 {
+                checker.push(v(x, 0, z));
+            }
+        }
+    }
+    shapes.push(checker);
+    let mut shell = Vec::new();
+    for x in 0..5u8 {
+        for y in 0..5u8 {
+            for z in 0..5u8 {
+                let edge = [x, y, z].iter().any(|&c| c == 0 || c == 4);
+                if edge && !(x == 2 && y == 2) {
+                    shell.push(v(x, y, z));
+                }
+            }
+        }
+    }
+    shapes.push(shell);
+    for shape in &shapes {
+        let naive = mesh(shape, 10);
+        let merged = mesh_greedy(shape, 10);
+        assert_eq!(unit_faces(&naive, 10), unit_faces(&merged, 10));
+        assert!(merged.len() <= naive.len());
+    }
+}
+
+#[test]
+fn greedy_merges_a_solid_block_into_six_quads() {
+    let mut solid = Vec::new();
+    for x in 0..10 {
+        for y in 0..10 {
+            for z in 0..10 {
+                solid.push(v(x, y, z));
+            }
+        }
+    }
+    // Naive: 600 unit faces, 3600 vertices. Merged: one quad per side, 36 vertices.
+    assert_eq!(mesh(&solid, 10).len(), 600 * 6);
+    assert_eq!(mesh_greedy(&solid, 10).len(), 36);
+}
+
+#[test]
+fn greedy_keeps_colours_apart() {
+    // Two touching cells of different colour: the shared faces do not exist, but the outer faces of each
+    // colour must not merge across the colour boundary.
+    let a = Voxel {
+        x: 0,
+        y: 0,
+        z: 0,
+        rgb: [1, 2, 3],
+    };
+    let b = Voxel {
+        x: 1,
+        y: 0,
+        z: 0,
+        rgb: [4, 5, 6],
+    };
+    let merged = mesh_greedy(&[a, b], 10);
+    // Top and bottom of each cell can merge into one 2x1 strip, but the colours stay separate per quad.
+    for q in merged.chunks(6) {
+        let rgb = q[0].rgb;
+        assert!(q.iter().all(|p| p.rgb == rgb));
+    }
+    assert_eq!(unit_faces(&mesh(&[a, b], 10), 10), unit_faces(&merged, 10));
 }

@@ -68,19 +68,26 @@ fn hash(a: u32, b: u32) -> u32 {
 
 /// A sprite under construction. Later writes replace earlier ones. Out-of-grid writes panic, so a mistake
 /// shows in the tests instead of being clipped.
-#[derive(Default)]
 struct Canvas {
+    grid: i32,
     cells: BTreeMap<(u8, u8, u8), Rgb>,
 }
 
 impl Canvas {
     fn new() -> Self {
-        Self::default()
+        Self::with_grid(GRID as i32)
+    }
+    /// A canvas on a `grid` cube. Flying animals use 20 (a twentieth of a block per cell).
+    fn with_grid(grid: i32) -> Self {
+        Self {
+            grid,
+            cells: BTreeMap::new(),
+        }
     }
     fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
         for v in [x, y, z] {
             assert!(
-                (0..GRID as i32).contains(&v),
+                (0..self.grid).contains(&v),
                 "voxel outside grid: {x},{y},{z}"
             );
         }
@@ -103,8 +110,8 @@ impl Canvas {
     }
     /// A disc of radius `r` (cell centres, grid centre at 4.5) from `y0` to `y1`.
     fn disc(&mut self, cx: f32, cz: f32, r: f32, y0: i32, y1: i32, c: Rgb) {
-        for z in 0..GRID as i32 {
-            for x in 0..GRID as i32 {
+        for z in 0..self.grid {
+            for x in 0..self.grid {
                 let (dx, dz) = (x as f32 - cx, z as f32 - cz);
                 if dx * dx + dz * dz <= r * r {
                     for y in y0..=y1 {
@@ -115,9 +122,9 @@ impl Canvas {
         }
     }
     fn ellipsoid(&mut self, c: [f32; 3], r: [f32; 3], col: impl Fn(i32, i32, i32) -> Rgb) {
-        for y in 0..GRID as i32 {
-            for z in 0..GRID as i32 {
-                for x in 0..GRID as i32 {
+        for y in 0..self.grid {
+            for z in 0..self.grid {
+                for x in 0..self.grid {
                     let d = [x as f32 - c[0], y as f32 - c[1], z as f32 - c[2]];
                     let s: f32 = (0..3).map(|i| (d[i] / r[i]).powi(2)).sum();
                     if s <= 1.0 {
@@ -817,41 +824,6 @@ fn robin() -> Vec<Voxel> {
     c.done()
 }
 
-fn butterfly() -> Vec<Voxel> {
-    let mut c = Canvas::new();
-    c.fill((4, 5), (4, 5), (3, 6), NIGHT);
-    c.set(6, 6, 4, SLATE);
-    c.set(6, 6, 5, SLATE);
-    // wings spread to both sides in z: a forewing toward +x and a smaller hindwing toward -x, tips raised
-    for side in [0, 1] {
-        for d in 1..=4i32 {
-            let z = if side == 0 { 4 - d } else { 5 + d };
-            let y = 5 + (d >= 3) as i32;
-            for x in 4..=(9 - d) {
-                let edge = d == 4 || x == 9 - d;
-                c.set(
-                    x,
-                    y,
-                    z,
-                    if edge {
-                        NIGHT
-                    } else if (x + d) % 2 == 0 {
-                        ORANGE
-                    } else {
-                        GOLD
-                    },
-                );
-            }
-            if d <= 3 {
-                for x in 2..=3 {
-                    c.set(x, y, z, if d == 3 || x == 2 { ORANGE } else { EMBER });
-                }
-            }
-        }
-    }
-    c.done()
-}
-
 fn hedgehog() -> Vec<Voxel> {
     let mut c = Canvas::new();
     c.ellipsoid([4.0, 2.5, 4.5], [3.8, 2.6, 3.0], |x, y, z| {
@@ -898,6 +870,174 @@ fn fox() -> Vec<Voxel> {
     c.done()
 }
 
+/// Grid of the flying animals: twenty cells per block edge, a twentieth of a block per cell.
+pub const FLY_GRID: u8 = 20;
+
+/// A songbird in flight, facing +x, wings spread along z. `up` raises the wing tips (the top of the flap).
+fn bird(up: bool) -> Vec<Voxel> {
+    let mut c = Canvas::with_grid(FLY_GRID as i32);
+    // plump body: cream belly underneath, brown back, orange breast toward +x
+    c.ellipsoid([10.0, 9.0, 10.0], [5.8, 3.6, 3.3], |x, y, _| {
+        if y <= 7 {
+            CREAM
+        } else if x >= 13 && y <= 9 {
+            ORANGE
+        } else {
+            ROBIN_BACK
+        }
+    });
+    // head, dark crown, pale throat
+    c.ellipsoid([14.5, 11.5, 10.0], [2.9, 2.7, 2.7], |_, y, _| {
+        if y >= 12 {
+            mix(ROBIN_BACK, DUSK, 0.25)
+        } else {
+            ROBIN_BACK
+        }
+    });
+    c.fill((16, 17), (10, 10), (9, 10), GOLD); // beak
+    c.set(15, 11, 8, NIGHT); // eyes on the head sides
+    c.set(15, 11, 12, NIGHT);
+    // forked tail at -x
+    c.fill((2, 4), (7, 8), (8, 9), SLATE);
+    c.fill((2, 4), (7, 8), (11, 12), SLATE);
+    // wings: eight chords each side. A chord moves out along z, sweeps back toward -x, narrows toward the
+    // tip, and rises (up) or drops (down) with the flap.
+    for side in [-1i32, 1] {
+        for d in 0..8i32 {
+            let z = if side < 0 { 7 - d } else { 12 + d };
+            let fd = d as f32;
+            let cx = 10.0 - 0.6 * fd;
+            let half = (4.2 - fd * 0.35).max(1.5);
+            let y = if up {
+                10 + (fd * 0.7).round() as i32
+            } else {
+                10 - (fd * 0.6).round() as i32
+            };
+            let col = if d >= 5 {
+                DUSK // primary tips
+            } else if d % 2 == 0 {
+                SLATE
+            } else {
+                mix(SLATE, CREAM, 0.2) // a pale row of secondaries
+            };
+            let lo = (cx - half).round() as i32;
+            let hi = (cx + half).round() as i32;
+            for x in lo..=hi {
+                c.set(x, y, z, col);
+                if d <= 2 {
+                    c.set(x, y - 1, z, mix(col, ROBIN_BACK, 0.3)); // thicker at the root
+                }
+            }
+        }
+    }
+    c.done()
+}
+
+/// A bat in flight, facing +x. Its wings are leathery membrane between long finger bones, so it is
+/// violet-dark with a scalloped trailing edge, large ears, and no feathers or beak. Distinct from the bird.
+fn bat(up: bool) -> Vec<Voxel> {
+    let mut c = Canvas::with_grid(FLY_GRID as i32);
+    let fur = mix(NIGHT, DUSK, 0.5);
+    let membrane = mix(DUSK, VIOLET, 0.4);
+    let bone = mix(NIGHT, DUSK, 0.2);
+    // body and head
+    c.ellipsoid([10.0, 9.0, 10.0], [2.6, 2.6, 2.2], |_, _, _| fur);
+    c.ellipsoid([13.0, 11.0, 10.0], [1.6, 1.6, 1.6], |_, _, _| fur);
+    // ears: tall and pointed, a dark rim
+    for z in [9, 11] {
+        c.fill((12, 12), (13, 15), (z, z), fur);
+        c.set(12, 16, z, bone);
+    }
+    c.set(14, 11, 9, GOLD); // eyes
+    c.set(14, 11, 11, GOLD);
+    // wings: a shoulder at the body, a finger bone to each of four tips, membrane between them with
+    // a scalloped lower edge. The membrane is two cells thick in x.
+    let y_tip = if up { 17.0 } else { 7.0 };
+    for side in [-1i32, 1] {
+        for k in 0..8i32 {
+            let z = if side < 0 { 8 - k } else { 12 + k };
+            let t = (k as f32 + 1.0) / 8.0;
+            let top = (12.0 + (y_tip - 12.0) * t).round() as i32;
+            let sag = if k % 2 == 1 { 1 } else { 0 };
+            let bottom = (9.0 + (top as f32 - 12.0) * 0.4).round() as i32 - sag;
+            for y in bottom.max(0)..=top {
+                let edge = y == bottom || y == top;
+                let col = if edge {
+                    mix(membrane, LILAC, 0.25)
+                } else {
+                    membrane
+                };
+                for x in 9..=10 {
+                    c.set(x, y, z, col);
+                }
+            }
+            // finger bone along the leading edge
+            c.set(10, top, z, bone);
+        }
+    }
+    c.done()
+}
+
+/// A butterfly with its wings open, facing +x. `up` raises the wings' tips; the flap alternates the two poses.
+fn butterfly(up: bool) -> Vec<Voxel> {
+    let mut c = Canvas::with_grid(FLY_GRID as i32);
+    // body and head, a dark thorax with a pale stripe
+    c.fill((8, 11), (9, 10), (9, 10), DUSK);
+    c.fill((12, 12), (10, 11), (9, 10), NIGHT);
+    c.set(9, 10, 9, CREAM);
+    c.set(9, 10, 10, CREAM);
+    // antennae with gold tips
+    c.set(13, 12, 9, DUSK);
+    c.set(14, 13, 8, DUSK);
+    c.set(15, 14, 8, GOLD);
+    c.set(13, 12, 10, DUSK);
+    c.set(14, 13, 11, DUSK);
+    c.set(15, 14, 11, GOLD);
+    for side in [-1i32, 1] {
+        // forewing: long, rounded at the tip, orange with cream spots and a dark edge
+        for d in 0..8i32 {
+            let z = if side < 0 { 9 - d } else { 10 + d };
+            let fd = d as f32;
+            let cx = 10.5 - 0.3 * fd;
+            let half = 3.5 - fd * 0.25;
+            let y = if up {
+                10 + (fd * 0.9).round() as i32
+            } else {
+                10 - (fd * 0.4).round() as i32
+            };
+            for x in (cx - half).round() as i32..=(cx + half).round() as i32 {
+                let col = if d >= 6 {
+                    DUSK
+                } else if (x + d) % 3 == 0 {
+                    CREAM
+                } else if (x + d) % 2 == 0 {
+                    ORANGE
+                } else {
+                    EMBER
+                };
+                c.set(x, y, z, col);
+            }
+        }
+        // hindwing: smaller, darker orange, sitting behind the forewing
+        for d in 0..5i32 {
+            let z = if side < 0 { 9 - d } else { 10 + d };
+            let fd = d as f32;
+            let cx = 9.0 - 0.2 * fd;
+            let half = 2.5 - fd * 0.3;
+            let y = if up {
+                10 + (fd * 0.6).round() as i32
+            } else {
+                10 - (fd * 0.3).round() as i32
+            };
+            for x in (cx - half).round() as i32..=(cx + half).round() as i32 {
+                let col = if d >= 3 { DUSK } else { BRACKEN };
+                c.set(x, y, z, col);
+            }
+        }
+    }
+    c.done()
+}
+
 /// What a template is for, so the game can group them when it places them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -912,13 +1052,26 @@ pub enum Kind {
 pub struct Sprite {
     pub name: &'static str,
     pub kind: Kind,
+    /// Cells per block edge: `GRID` (10) for most templates, 20 for the flying animals.
+    pub grid: u8,
     pub voxels: Vec<Voxel>,
 }
 
 /// Every template, in a fixed order. The index in this list is the sprite's stable id in the game.
 pub fn all() -> Vec<Sprite> {
     use Kind::*;
-    let s = |name, kind, voxels| Sprite { name, kind, voxels };
+    let s = |name, kind, voxels| Sprite {
+        name,
+        kind,
+        grid: GRID,
+        voxels,
+    };
+    let fine = |name, kind, voxels| Sprite {
+        name,
+        kind,
+        grid: FLY_GRID,
+        voxels,
+    };
     vec![
         s("grass_tall", Grass, grass_tall()),
         s("grass_short", Grass, grass_short()),
@@ -953,9 +1106,16 @@ pub fn all() -> Vec<Sprite> {
         s("flower_pot", Prop, flower_pot()),
         s("rabbit", Critter, rabbit()),
         s("robin", Critter, robin()),
-        s("butterfly", Critter, butterfly()),
         s("hedgehog", Critter, hedgehog()),
         s("fox", Critter, fox()),
+        // Flying animals, on the 1/20 grid. Ids appended at the end so earlier ids stay put. Each has two
+        // wing poses (flap up, flap down) to swap between in the game.
+        fine("bird_flap_up", Critter, bird(true)),
+        fine("bird_flap_down", Critter, bird(false)),
+        fine("bat_flap_up", Critter, bat(true)),
+        fine("bat_flap_down", Critter, bat(false)),
+        fine("butterfly_up", Critter, butterfly(true)),
+        fine("butterfly_down", Critter, butterfly(false)),
     ]
 }
 
@@ -965,7 +1125,7 @@ pub fn build_library() -> (Library, Vec<(&'static str, u32)>) {
     let mut lib = Library::new();
     let ids = all()
         .into_iter()
-        .map(|s| (s.name, lib.add(&s.voxels, GRID)))
+        .map(|s| (s.name, lib.add(&s.voxels, s.grid)))
         .collect();
     (lib, ids)
 }
@@ -981,7 +1141,7 @@ mod tests {
             assert!(!s.voxels.is_empty(), "{} is empty", s.name);
             for v in &s.voxels {
                 assert!(
-                    v.x < GRID && v.y < GRID && v.z < GRID,
+                    v.x < s.grid && v.y < s.grid && v.z < s.grid,
                     "{} outside grid",
                     s.name
                 );
@@ -996,14 +1156,14 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 36);
+        assert_eq!(all.len(), 41);
     }
 
     #[test]
     fn vertex_budget_full_and_half() {
         for s in all() {
-            let full = mesh(&s.voxels, GRID).len();
-            let half = mesh(&coarse(&s.voxels), GRID.div_ceil(2)).len();
+            let full = mesh(&s.voxels, s.grid).len();
+            let half = mesh(&coarse(&s.voxels), s.grid.div_ceil(2)).len();
             assert!(full > 0 && full < 6000, "{} full {full}", s.name);
             assert!(
                 half > 0 && half <= full,
@@ -1026,8 +1186,11 @@ mod tests {
     #[test]
     fn sprites_touch_the_ground_and_are_deterministic() {
         for s in all() {
-            // a butterfly is the one template that is meant to hover
-            if s.name != "butterfly" {
+            // the flying animals are meant to hover
+            if !s.name.starts_with("bird")
+                && !s.name.starts_with("bat")
+                && !s.name.starts_with("butterfly")
+            {
                 assert!(s.voxels.iter().any(|v| v.y == 0), "{} floats", s.name);
             }
         }
