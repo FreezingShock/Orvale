@@ -77,17 +77,32 @@ impl Generator {
         // height. Everything here depends only on the column's position, so it is the same whichever
         // chunk asks.
         if cell == 2 {
-            for k in 0..CS {
-                for i in 0..CS {
-                    let (x0, z0) = (ox + i as i32 * cell, oz + k as i32 * cell);
-                    let mut low = i32::MAX;
-                    for b in 0..2 {
-                        for a in 0..2 {
-                            let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
-                            low = low.min(hf.floor() as i32);
+            // Only ground near the water line can change whether a level-1 cell is water, so the four
+            // exact samples are taken only there. Well above or below the water line the 3x3 centre
+            // window already decides it, and that costs no extra height calls.
+            const NEAR_SEA: i32 = 12;
+            for k in 1..=CS {
+                for i in 1..=CS {
+                    let mut near = i32::MAX;
+                    for b in k - 1..=k + 1 {
+                        for a in i - 1..=i + 1 {
+                            near = near.min(hs[a + b * n].0.floor() as i32);
                         }
                     }
-                    cols[i + k * CS].low = low;
+                    let col = (i - 1) + (k - 1) * CS;
+                    if !(SEA - NEAR_SEA..=SEA + NEAR_SEA).contains(&near) {
+                        cols[col].low = near;
+                        continue;
+                    }
+                    // The centre sample is the fine column at (1, 1) of this cell, so only the other
+                    // three fine columns need a height call.
+                    let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
+                    let mut low = hs[i + k * n].0.floor() as i32;
+                    for (a, b) in [(0, 0), (1, 0), (0, 1)] {
+                        let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                        low = low.min(hf.floor() as i32);
+                    }
+                    cols[col].low = low;
                 }
             }
         } else if cell > 2 {
