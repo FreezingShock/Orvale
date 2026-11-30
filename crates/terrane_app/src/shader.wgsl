@@ -75,13 +75,12 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     return out;
 }
 
-@fragment
-fn fs_main(in: VOut) -> @location(0) vec4<f32> {
+// Lighting, shadow and fog for one fragment of a face. `brighten` lifts the colour a little (leaf shells).
+fn shade(in: VOut, face: u32, brighten: f32) -> vec4<f32> {
     var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
-    let face = min(u32(in.face * 255.0 + 0.5), 5u);
-    let n = normals[face];
+    let n = normals[min(face, 5u)];
     // A few percent of per-block brightness jitter so big flat areas do not look like plastic.
-    let albedo = in.color * (0.955 + 0.09 * hash3(floor(in.world - n * 0.5)));
+    let albedo = in.color * brighten * (0.955 + 0.09 * hash3(floor(in.world - n * 0.5)));
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
     // Halving that falloff keeps the three-tone faces but lets the step edges read as light turning.
     let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z));
@@ -94,6 +93,51 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     dir.y = max(dir.y, 0.02) * 0.35;
     let fog = 1.0 - exp(-pow(dist * FOG_DENSITY, 1.35));
     return vec4<f32>(mix(lit, sky(normalize(dir)), fog), 1.0);
+}
+
+@fragment
+fn fs_main(in: VOut) -> @location(0) vec4<f32> {
+    return shade(in, u32(in.face * 255.0 + 0.5), 1.0);
+}
+
+// Leaves, the way Minecraft's fancy leaves and bushy-leaf packs do them: no texture, a procedural mask.
+// Each face is a grid of LEAF_TEXELS x LEAF_TEXELS texels per block; a texel is a hole when its hash falls
+// under the face kind's hole share. The grid is fixed in world space, so a hole is the same from every side.
+// The vertex alpha carries face (bits 0-2) and kind (bits 3-4): 0 solid, 1 outer face, 2 inner face, 3 shell.
+const LEAF_TEXELS = 4.0;
+const HOLES_OUTER = 0.30;
+const HOLES_INNER = 0.35;
+const HOLES_SHELL = 0.58;
+// Holes close up with distance: they would flicker below a pixel, and far canopies should read as masses.
+const HOLE_FADE_NEAR = 40.0;
+const HOLE_FADE_FAR = 90.0;
+
+@fragment
+fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
+    let code = u32(in.face * 255.0 + 0.5);
+    let face = code & 7u;
+    let kind = code >> 3u;
+    var brighten = 1.0;
+    if (kind != 0u) {
+        // Texel on the face's plane: round along the normal axis (the plane sits on a texel line), floor across.
+        let axis = face / 2u;
+        var t = in.world * LEAF_TEXELS;
+        var cell = floor(t + vec3<f32>(0.001));
+        if (axis == 0u) { cell.x = round(t.x); }
+        if (axis == 1u) { cell.y = round(t.y); }
+        if (axis == 2u) { cell.z = round(t.z); }
+        // Each kind and side gets its own pattern so the layers do not line up into straight tunnels.
+        let seed = vec3<f32>(f32(kind) * 7.31 + f32(face) * 1.7, f32(kind) * 3.17, f32(face) * 5.3);
+        let h = hash3(cell + seed);
+        var share = HOLES_OUTER;
+        if (kind == 2u) { share = HOLES_INNER; }
+        if (kind == 3u) { share = HOLES_SHELL; brighten = 1.07; }
+        let near = 1.0 - smoothstep(HOLE_FADE_NEAR, HOLE_FADE_FAR, length(in.world - g.cam.xyz));
+        if (h < share * near) { discard; }
+        // Inner faces sit in the canopy's shade; a little darker sells the depth.
+        if (kind == 2u) { brighten = 0.82; }
+    }
+    return shade(in, face, brighten);
 }
 
 struct SkyOut { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };

@@ -67,20 +67,44 @@ enum Cmd {
     Quit,
 }
 enum Msg {
-    Mesh(ChunkPos, Vec<Vertex>, water::Extra),
+    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra),
     Drop(ChunkPos),
     Synced(u64),
 }
 
-/// Unpack the mesher's rectangles into triangles in world space.
-fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> Vec<Vertex> {
+/// How the leaf pass treats a face. Carried in the vertex alpha above the face number (bits 3 and up),
+/// read again by `fs_leaf` in shader.wgsl: 0 solid, 1 holes in the face, 2 holes in an inner face,
+/// 3 a bushy shell standing off the face.
+const LEAF_HOLES: u8 = 1;
+const LEAF_INNER: u8 = 2;
+const LEAF_SHELL: u8 = 3;
+/// How far a bushy shell stands out from its leaf face, and how far it reaches past the face's edges (blocks).
+const SHELL_OUT: f32 = 0.25;
+const SHELL_GROW: f32 = 0.25;
+
+/// Where each kind of triangle starts in a chunk's vertex buffer, counted in vertices:
+/// `[0, solid)` opaque, `[solid, shadow)` outer leaves, `[shadow, total)` inner leaves, then shells.
+/// The shadow pass draws `[0, shadow)`: inner leaves and shells never cast, so the sun map stays cheap.
+#[derive(Clone, Copy)]
+struct Ranges {
+    solid: u32,
+    shadow: u32,
+    total: u32,
+}
+
+/// Unpack the mesher's rectangles into triangles in world space. Opaque first, then the leaf pass:
+/// outer leaves, inner leaves, bushy shells (the finest ring only, see `world::mesh_seams`).
+fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> (Vec<Vertex>, Ranges) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
-    let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len()) * 6);
+    let bushy = pos.lod == 0;
+    let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
-    // Cutout (leaf) faces share the solid shader until the cutout pass lands (roadmap S4).
-    for &q in mesh.quads.iter().chain(&mesh.cutout) {
+    // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and
+    // `grow` widens it on all sides (both in blocks, for bushy shells). The colour is taken at the face's
+    // own corners, so shells match the leaf blocks and the biome blend exactly.
+    let mut emit = |out: &mut Vec<Vertex>, q: u64, mode: u8, out_by: f32, grow: f32| {
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,
@@ -91,6 +115,7 @@ fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> Vec
         let block = ((q >> 32) & 255) as usize;
         let d = face / 2;
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+        let sign = if face % 2 == 0 { 1.0 } else { -1.0 };
         if face % 2 == 0 {
             base[d] += 1.0;
         }
@@ -101,7 +126,10 @@ fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> Vec
             p[u] += w * a;
             p[v] += h * b;
             let rgb = if grass { ground.corner_rgb(p) } else { rgb };
-            let color = [rgb[0], rgb[1], rgb[2], face as u8];
+            p[u] += grow * (2.0 * a - 1.0);
+            p[v] += grow * (2.0 * b - 1.0);
+            p[d] += sign * out_by;
+            let color = [rgb[0], rgb[1], rgb[2], face as u8 | (mode << 3)];
             Vertex {
                 pos: [
                     origin[0] + p[0] * cell,
@@ -119,8 +147,34 @@ fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> Vec
             corner(1.0, 1.0),
             corner(0.0, 1.0),
         ]);
+    };
+    for &q in &mesh.quads {
+        emit(&mut out, q, 0, 0.0, 0.0);
     }
-    out
+    let solid = out.len() as u32;
+    // Outer leaves: with holes in the finest ring, plain solid faces farther out.
+    let outer = if bushy { LEAF_HOLES } else { 0 };
+    for &q in &mesh.cutout {
+        emit(&mut out, q, outer, 0.0, 0.0);
+    }
+    let shadow = out.len() as u32;
+    for &q in &mesh.inner {
+        emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
+    }
+    if bushy {
+        for &q in &mesh.cutout {
+            emit(&mut out, q, LEAF_SHELL, SHELL_OUT, SHELL_GROW);
+        }
+    }
+    let total = out.len() as u32;
+    (
+        out,
+        Ranges {
+            solid,
+            shadow,
+            total,
+        },
+    )
 }
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
@@ -271,10 +325,8 @@ fn worker(seed: u64, view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<
                 water: water::water_vertices(p, &mesh.water),
                 props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
             };
-            if tx
-                .send(Msg::Mesh(p, expand(p, &mesh, &world.gen), extra))
-                .is_err()
-            {
+            let (verts, ranges) = expand(p, &mesh, &world.gen);
+            if tx.send(Msg::Mesh(p, verts, ranges, extra)).is_err() {
                 return;
             }
         }
@@ -474,13 +526,15 @@ struct Gpu {
     config: wgpu::SurfaceConfiguration,
     depth: wgpu::TextureView,
     world_pipeline: wgpu::RenderPipeline,
+    /// Leaves: the same vertices, with holes cut by `fs_leaf`. Drawn after the opaque world.
+    leaf_pipeline: wgpu::RenderPipeline,
     sky_pipeline: wgpu::RenderPipeline,
     globals: wgpu::Buffer,
     bind: wgpu::BindGroup,
     shadow_view: wgpu::TextureView,
     shadow_bind: wgpu::BindGroup,
     shadow_pipeline: wgpu::RenderPipeline,
-    chunks: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
+    chunks: HashMap<ChunkPos, (wgpu::Buffer, Ranges)>,
     present_modes: Vec<wgpu::PresentMode>,
     /// Translucent water surface and seabed props, drawn after the solid world.
     water: water::Renderer,
@@ -736,7 +790,19 @@ impl Gpu {
             "world",
             "vs_main",
             "fs_main",
-            &[vertex_layout],
+            &[vertex_layout.clone()],
+            true,
+            wgpu::CompareFunction::Less,
+        );
+        let leaf_pipeline = make_pipeline(
+            &device,
+            &pipeline_layout,
+            &shader,
+            &targets,
+            "leaf",
+            "vs_main",
+            "fs_leaf",
+            &[vertex_layout.clone()],
             true,
             wgpu::CompareFunction::Less,
         );
@@ -762,6 +828,7 @@ impl Gpu {
             config,
             depth,
             world_pipeline,
+            leaf_pipeline,
             sky_pipeline,
             globals,
             bind,
@@ -842,12 +909,12 @@ impl Gpu {
             });
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_bind_group(0, &self.bind, &[]);
-            for (pos, (buffer, count)) in self.chunks.iter() {
+            for (pos, (buffer, r)) in self.chunks.iter() {
                 if pos.lod > 1 || !chunk_in_light(&light, pos) {
                     continue;
                 }
                 pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..*count, 0..1);
+                pass.draw(0..r.shadow, 0..1);
             }
         }
         {
@@ -877,10 +944,18 @@ impl Gpu {
             pass.set_pipeline(&self.sky_pipeline);
             pass.draw(0..3, 0..1);
             pass.set_pipeline(&self.world_pipeline);
-            for (buffer, count) in self.chunks.values() {
+            for (buffer, r) in self.chunks.values() {
                 pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..*count, 0..1);
-                triangles += count / 3;
+                pass.draw(0..r.solid, 0..1);
+                triangles += r.total / 3;
+            }
+            // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
+            pass.set_pipeline(&self.leaf_pipeline);
+            for (buffer, r) in self.chunks.values() {
+                if r.total > r.solid {
+                    pass.set_vertex_buffer(0, buffer.slice(..));
+                    pass.draw(r.solid..r.total, 0..1);
+                }
             }
             self.water.draw(&self.queue, &mut pass);
         }
@@ -1011,7 +1086,7 @@ impl App {
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
         for _ in 0..48 {
             match self.from_world.try_recv() {
-                Ok(Msg::Mesh(p, verts, extra)) => {
+                Ok(Msg::Mesh(p, verts, ranges, extra)) => {
                     if p.lod <= 1 {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
                     }
@@ -1027,7 +1102,7 @@ impl App {
                             contents: bytemuck::cast_slice(&verts),
                             usage: wgpu::BufferUsages::VERTEX,
                         });
-                    gpu.chunks.insert(p, (buffer, verts.len() as u32));
+                    gpu.chunks.insert(p, (buffer, ranges));
                 }
                 Ok(Msg::Drop(p)) => {
                     if p.lod <= 1 {

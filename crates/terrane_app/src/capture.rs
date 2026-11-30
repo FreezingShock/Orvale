@@ -201,6 +201,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
             // Under the sea, level and a little up, to see the light shafts from the surface (seed 7).
             "underwater_shafts" => (Vec3::new(300.0, 43.0, 110.0), 0.0, 0.3),
+            // Among broadleaf trees west of the village, a few blocks off the canopy, to judge see-through,
+            // bushy leaves (seed 7).
+            "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),
+            // Right up at one canopy, holes and tufts at full size (seed 7).
+            "leaves_close" => (Vec3::new(-214.0, 76.0, 82.0), 0.0, -0.05),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),

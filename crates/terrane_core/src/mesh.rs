@@ -16,6 +16,9 @@ pub struct Mesh {
     pub quads: Vec<u64>,
     /// Leaf faces, greedy-merged, same packing as `quads`. Leaves merge only with the same leaf block.
     pub cutout: Vec<u64>,
+    /// Leaf faces that look at another leaf (only with `inner_leaves`). They show through the holes of the
+    /// outer leaves, so a canopy has depth. Same packing as `quads`; drawn with the cutout pass.
+    pub inner: Vec<u64>,
     /// Glass faces, greedy-merged per glass block and plane, same packing as `quads`.
     /// Drawn after the solid and cutout lists and before water. Glass casts no shadow.
     pub glass: Vec<u64>,
@@ -47,8 +50,14 @@ pub fn mesh_padded(p: &[u8]) -> Mesh {
 /// `depth` holds one byte per column of the chunk, indexed x + z * CS, in blocks of water above the
 /// seabed. Missing entries count as depth 0.
 pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
+    mesh_padded_opts(p, depth, false)
+}
+/// As `mesh_padded_depth`. With `inner_leaves` the faces between neighbouring leaf blocks are kept, in
+/// `Mesh::inner`, so holes in the outer leaves show more leaves behind them (see-through canopies).
+pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
     let mut quads = Vec::new();
     let mut cutout = Vec::new();
+    let mut inner = Vec::new();
     let mut glass = Vec::new();
     let mut faces = 0u32;
     // masks[0]: faces toward +d (even face index); masks[1]: toward -d (odd face index).
@@ -56,12 +65,14 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
     // `lm` is the same for leaf faces, which go to the cutout list.
     let mut masks = [[0u8; CS * CS]; 2];
     let mut lm = [[0u8; CS * CS]; 2];
+    let mut li = [[0u8; CS * CS]; 2];
     let mut gm = [[0u8; CS * CS]; 2];
     for d in 0..3 {
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
         for i in 0..CS {
             let mut any = [false; 2];
             let mut any_leaf = [false; 2];
+            let mut any_inner = [false; 2];
             let mut any_glass = [false; 2];
             for b in 0..CS {
                 for a in 0..CS {
@@ -77,6 +88,8 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
                         masks[1][k] = 0;
                         lm[0][k] = 0;
                         lm[1][k] = 0;
+                        li[0][k] = 0;
+                        li[1][k] = 0;
                         gm[0][k] = 0;
                         gm[1][k] = 0;
                         continue;
@@ -96,6 +109,8 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
                         masks[1][k] = 0;
                         lm[0][k] = 0;
                         lm[1][k] = 0;
+                        li[0][k] = 0;
+                        li[1][k] = 0;
                         gm[0][k] = if open_up { m } else { 0 };
                         gm[1][k] = if open_dn { m } else { 0 };
                         any_glass[0] |= open_up;
@@ -109,6 +124,13 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
                         masks[1][k] = 0;
                         lm[0][k] = if open_up { m } else { 0 };
                         lm[1][k] = if open_dn { m } else { 0 };
+                        // Toward another leaf: kept in its own list when see-through canopies are on.
+                        let in_up = inner_leaves && !open_up && is_leaf(nu);
+                        let in_dn = inner_leaves && !open_dn && is_leaf(nd);
+                        li[0][k] = if in_up { m } else { 0 };
+                        li[1][k] = if in_dn { m } else { 0 };
+                        any_inner[0] |= in_up;
+                        any_inner[1] |= in_dn;
                         gm[0][k] = 0;
                         gm[1][k] = 0;
                         any_leaf[0] |= open_up;
@@ -121,6 +143,8 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
                         masks[1][k] = if open_dn { m } else { 0 };
                         lm[0][k] = 0;
                         lm[1][k] = 0;
+                        li[0][k] = 0;
+                        li[1][k] = 0;
                         gm[0][k] = 0;
                         gm[1][k] = 0;
                         any[0] |= open_up;
@@ -136,6 +160,9 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
                 if any_leaf[side] {
                     greedy(&mut lm[side], [d, u, v], i, side, &mut cutout);
                 }
+                if any_inner[side] {
+                    greedy(&mut li[side], [d, u, v], i, side, &mut inner);
+                }
                 if any_glass[side] {
                     greedy(&mut gm[side], [d, u, v], i, side, &mut glass);
                 }
@@ -146,6 +173,7 @@ pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
     Mesh {
         quads,
         cutout,
+        inner,
         glass,
         faces,
         water,
@@ -387,6 +415,26 @@ mod tests {
             }
         }
         assert_eq!(mesh_padded(&q).cutout.len(), 6);
+    }
+
+    #[test]
+    fn inner_leaf_faces_only_with_the_option() {
+        // 3x3x3 leaves in the open: the plain mesh has no inner list; with it, faces between leaf blocks appear.
+        let mut p = vec![0u8; P * P * P];
+        for y in 1..=3 {
+            for z in 1..=3 {
+                for x in 1..=3 {
+                    p[pidx(x, y, z)] = Block::Leaf as u8;
+                }
+            }
+        }
+        let plain = mesh_padded(&p);
+        assert!(plain.inner.is_empty());
+        let m = mesh_padded_opts(&p, &[], true);
+        // The outer shell is unchanged; 3 planes between layers per axis, each 3x3, seen from both sides.
+        assert_eq!(total(&m.cutout), total(&plain.cutout));
+        assert_eq!(total(&m.inner), 3 * 2 * 2 * 9);
+        assert!(m.quads.is_empty());
     }
 
     #[test]
