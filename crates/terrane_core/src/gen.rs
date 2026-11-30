@@ -420,7 +420,10 @@ impl Generator {
                                 }
                             }
                         }
-                        if leaves >= 3 {
+                        // Birch is pale, so a birch cell that pokes out of the canopy edge (two leaf sides) is hidden
+                        // too. Other trunks need three, so a trunk under its crown still shows.
+                        let need = if snap[a] == B::Birch { 2 } else { 3 };
+                        if leaves >= need {
                             over[a] = lead;
                         }
                     }
