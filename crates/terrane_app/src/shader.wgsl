@@ -127,6 +127,10 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     var tint = vec3<f32>(1.0);
     if (kind != 0u) {
         let dist = length(in.world - g.cam.xyz);
+        // Inner faces and shells are only seen close up; past these distances they are dropped, which saves
+        // the stacked-layer fill that weak GPUs pay for.
+        if (kind == 2u && dist > 70.0) { discard; }
+        if (kind >= 3u && dist > 110.0) { discard; }
         let tx = leaf_texels(dist);
         // Texel on the face's plane: round along the normal axis (the plane sits on a texel line), floor across.
         let axis = face / 2u;

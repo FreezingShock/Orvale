@@ -115,6 +115,18 @@ fn graphics(ui: &mut Ui, s: &mut Settings) {
     ) {
         s.fov_deg = v as f32;
     }
+    ui.add_space(10.0);
+    if let Some(v) = widgets::slider(
+        ui,
+        "Leaf quality",
+        s.leaf_quality as f64,
+        (0.0, 3.0),
+        Some(1.0),
+        ["Solid", "Fast", "Balanced", "Fancy"][s.leaf_quality.min(3) as usize],
+        None,
+    ) {
+        s.leaf_quality = v.round() as u8;
+    }
     ui.add_space(18.0);
     widgets::toggle(ui, "V-sync", &mut s.vsync, None);
     widgets::toggle(ui, "Fullscreen", &mut s.fullscreen, None);
