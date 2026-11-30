@@ -25,32 +25,43 @@ pub fn pidx(x: usize, y: usize, z: usize) -> usize {
 pub fn mesh_padded(p: &[u8]) -> Mesh {
     let mut quads = Vec::new();
     let mut faces = 0u32;
-    let mut mask = [0u8; CS * CS];
+    // masks[0]: faces toward +d (even face index); masks[1]: toward -d (odd face index).
+    // Both sides come from one read of each voxel and its two neighbours along the axis.
+    let mut masks = [[0u8; CS * CS]; 2];
     for d in 0..3 {
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
-        for (side, step) in [(0usize, 1i32), (1, -1)] {
-            for i in 0..CS {
-                let mut any = false;
-                let mut c = [0usize; 3];
-                c[d] = i + 1;
-                for b in 0..CS {
+        for i in 0..CS {
+            let mut any = [false; 2];
+            for b in 0..CS {
+                for a in 0..CS {
+                    let mut c = [0usize; 3];
+                    c[d] = i + 1;
+                    c[u] = a + 1;
                     c[v] = b + 1;
-                    for a in 0..CS {
-                        c[u] = a + 1;
-                        let m = p[pidx(c[0], c[1], c[2])];
-                        let mut n = c;
-                        n[d] = (c[d] as i32 + step) as usize;
-                        let vis = m != 0 && p[pidx(n[0], n[1], n[2])] == 0;
-                        mask[a + b * CS] = if vis { m } else { 0 };
-                        if vis {
-                            any = true;
-                            faces += 1;
-                        }
+                    let k = a + b * CS;
+                    let m = p[pidx(c[0], c[1], c[2])];
+                    if m == 0 {
+                        masks[0][k] = 0;
+                        masks[1][k] = 0;
+                        continue;
                     }
+                    let (mut up, mut dn) = (c, c);
+                    up[d] += 1;
+                    dn[d] -= 1;
+                    let open_up = p[pidx(up[0], up[1], up[2])] == 0;
+                    let open_dn = p[pidx(dn[0], dn[1], dn[2])] == 0;
+                    masks[0][k] = if open_up { m } else { 0 };
+                    masks[1][k] = if open_dn { m } else { 0 };
+                    any[0] |= open_up;
+                    any[1] |= open_dn;
+                    faces += open_up as u32 + open_dn as u32;
                 }
-                if !any {
+            }
+            for side in 0..2 {
+                if !any[side] {
                     continue;
                 }
+                let mask = &mut masks[side];
                 for b in 0..CS {
                     let mut a = 0;
                     while a < CS {

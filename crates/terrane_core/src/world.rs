@@ -149,9 +149,9 @@ impl World {
         y
     }
     /// The chunk plus a one-cell border from its six neighbours, which is what the mesher needs.
-    /// With `open_sides` the four side neighbours are treated as empty, so the chunk gets walls on
-    /// its sides. Those walls hide the cracks where two levels of detail meet.
-    pub fn padded(&mut self, pos: ChunkPos, open_sides: bool) -> Vec<u8> {
+    /// `open[f]` (faces in -x, +x, -y, +y, -z, +z order) treats that neighbour as empty, so the chunk
+    /// gets a wall on that face. Use it on faces where the neighbour is drawn at another level.
+    pub fn padded(&mut self, pos: ChunkPos, open: [bool; 6]) -> Vec<u8> {
         let mut p = vec![0u8; P * P * P];
         let dense = self.chunk(pos).to_dense();
         for y in 0..CS {
@@ -161,8 +161,11 @@ impl World {
                 }
             }
         }
-        for (d, s) in [(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)] {
-            if open_sides && d != 1 {
+        for (f, (d, s)) in [(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)]
+            .into_iter()
+            .enumerate()
+        {
+            if open[f] {
                 continue;
             }
             let mut np = pos;
@@ -172,13 +175,14 @@ impl World {
                 _ => np.z += s,
             }
             if np.y < 0 {
+                // below the world counts as solid
                 for a in 0..CS {
                     for b in 0..CS {
                         p[pidx(a + 1, 0, b + 1)] = 1;
                     }
                 }
                 continue;
-            } // below the world counts as solid
+            }
             let n = self.chunk(np);
             let (from, to) = if s < 0 { (CS - 1, 0) } else { (0, CS + 1) };
             for a in 0..CS {
@@ -194,14 +198,13 @@ impl World {
         }
         p
     }
-    pub fn mesh(&mut self, pos: ChunkPos) -> Mesh {
-        let p = self.padded(pos, false);
+    /// Mesh with the given faces walled. All faces closed is the plain mesh.
+    pub fn mesh_seams(&mut self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
+        let p = self.padded(pos, open);
         mesh_padded(&p)
     }
-    /// Mesh with side walls. Use this for anything drawn with levels of detail.
-    pub fn mesh_open(&mut self, pos: ChunkPos) -> Mesh {
-        let p = self.padded(pos, true);
-        mesh_padded(&p)
+    pub fn mesh(&mut self, pos: ChunkPos) -> Mesh {
+        self.mesh_seams(pos, [false; 6])
     }
     /// Save every changed chunk still in memory. Returns bytes written to disk.
     pub fn flush(&mut self) -> std::io::Result<usize> {

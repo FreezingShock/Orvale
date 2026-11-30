@@ -107,6 +107,8 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
     let mut world = World::new(seed, 768 << 20, store);
     let mut cam = [0i32, 64, 0];
     let mut sent: HashSet<ChunkPos> = HashSet::new();
+    let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
+    let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new(); // faces each sent chunk was meshed with
     let mut queue: Vec<ChunkPos> = Vec::new();
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
@@ -187,7 +189,7 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
         if dirty {
             dirty = false;
             let selection = lod::select((cam[0], cam[1], cam[2]), VIEW_RADIUS, VIEW_LEVELS);
-            let wanted: HashSet<ChunkPos> = selection.iter().copied().collect();
+            wanted = selection.iter().copied().collect();
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
             sent.retain(|p| {
@@ -206,6 +208,16 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
                     true
                 }
             });
+            // A chunk's side walls depend on whether its neighbours are drawn at the same level.
+            // When a neighbour changes level, the chunk is meshed again with the new walls.
+            let changed: Vec<ChunkPos> = sent
+                .iter()
+                .copied()
+                .filter(|p| masks.get(p) != Some(&lod::open_faces(&wanted, *p)))
+                .collect();
+            for p in changed {
+                sent.remove(&p);
+            }
             queue = selection
                 .into_iter()
                 .filter(|p| !sent.contains(p))
@@ -226,22 +238,29 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
         for _ in 0..12 {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
-            let mesh = world.mesh_open(p);
+            let open = lod::open_faces(&wanted, p);
+            let mesh = world.mesh_seams(p, open);
             sent.insert(p);
+            masks.insert(p, open);
             if tx.send(Msg::Mesh(p, expand(p, &mesh))).is_err() {
                 return;
             }
         }
         if !stale.is_empty() {
             let top = queued.iter().map(|p| p.lod).max();
+            let mut dropped: Vec<ChunkPos> = Vec::new();
             stale.retain(|s| {
                 if top.is_some_and(|t| covered(*s, &queued, t)) {
                     true
                 } else {
-                    let _ = tx.send(Msg::Drop(*s));
+                    dropped.push(*s);
                     false
                 }
             });
+            for s in dropped {
+                masks.remove(&s);
+                let _ = tx.send(Msg::Drop(s));
+            }
         }
     }
 }

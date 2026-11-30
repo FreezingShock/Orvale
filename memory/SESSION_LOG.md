@@ -177,3 +177,26 @@ Not verified
 Next
 1. Measure the worker loop cost with a timing run on a seed with a moving camera.
 2. Shadows (`main.rs` draw path) and quad-to-vertex expansion, when the seams and shadows threads have merged.
+
+## 2026-11-30 (fix detail-level seams, thread `claude/project-thread-3mz6r8`)
+
+Made
+- Side walls only where levels meet. `lod::open_faces` walls a chunk's face unless the same-level chunk beyond it is drawn. Same-level neighbours stay closed, which removes the walls between equal-level chunks (perf audit item 7).
+- `World::padded` takes six per-face flags. `mesh_open` is replaced by `mesh_seams(pos, open)`. Open faces skip generating the neighbour, so fewer chunks are generated.
+- The world thread re-meshes a sent chunk when a neighbour changes level, so a boundary never stays with a stale wall state. Per-chunk flags are dropped with the chunk.
+- `mesh_padded` builds both sides' visibility masks in one pass per axis (perf audit item 7, mask note).
+- Tests: `seam_walls_appear_only_where_levels_meet` checks every drawn face against the level across it, and the world floor stays closed. `open_walls_only_add_faces`.
+
+Verified
+- `cargo test --release -p terrane_core`: 8 pass (6 old, 2 new). Built on Linux, no GPU.
+- `cargo build --release -p terrane_app` builds.
+- Bench, seed 7, view radius 6, 5 levels, 2,744 chunks: quads 755,368 before, 711,661 after (about 6% fewer). Mesh pass 2.71 s before, 1.96 s after, one run each on the same box, so the time is rough. Chunks generated 3,724 before, 2,744 after.
+
+Not verified
+- Nothing has been seen running. This cloud container has no GPU, so there is no screenshot and no look at the seams.
+- Pops from a ring swap are not removed. A swap still changes a chunk's shape. Removing those needs geomorphing in the vertex shader (a separate task that touches `shader.wgsl` and the vertex layout).
+- Forest canopies: a level-0 tree is a trunk and crown, while a level-1+ forest is leaf cells on top, so a forest silhouette changes at the ring edge.
+
+Next
+1. Nate pulls on the PC and runs the game. Look at ring edges at the near/far boundary and the far edge of the view.
+2. If a seam still shows, the next candidate is geomorphing or matching the far forest's canopy to the near trees.
