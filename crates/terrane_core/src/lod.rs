@@ -91,27 +91,39 @@ impl Hold {
     }
 }
 
+/// Chunks whose centre lies within this many blocks (horizontally) of the camera build first, nearest first.
+/// Inside this radius a missing chunk shows as a hole in the ground, so it is filled before the horizon.
+pub const NEAR_BLOCKS: i64 = 208;
+
 /// The order to build `chunks` in, first to build first, for a camera at block position `cam`.
 ///
-/// Three tiers. First, the full-detail chunks in the 3 by 3 columns around the camera, so the ground under
-/// the player is there early. Then the coarsest level down to level 1, so the whole horizon fills in while
-/// the finer rings are still queued. Within a tier, nearest first. The result depends only on the chunk
-/// set and the camera, so the same view always builds in the same order.
-pub fn load_order(cam: (i32, i32, i32), mut chunks: Vec<ChunkPos>) -> Vec<ChunkPos> {
-    let cam_cell = (cam.0.div_euclid(CS as i32), cam.2.div_euclid(CS as i32));
+/// Two tiers. First, every chunk within `NEAR_BLOCKS` of the camera, nearest first, whatever its level, so the
+/// ground around the player has no hole. Then the rest, coarsest level first, so the horizon fills while the
+/// finer rings are still queued; within a level, nearest first. The result depends only on the chunk set and
+/// the camera, so the same view always builds in the same order.
+pub fn load_order(cam: (i32, i32, i32), chunks: Vec<ChunkPos>) -> Vec<ChunkPos> {
+    load_order_within(cam, chunks, NEAR_BLOCKS)
+}
+
+/// `load_order` with the near radius given in blocks. `0` builds coarse-first with no near tier.
+pub fn load_order_within(
+    cam: (i32, i32, i32),
+    mut chunks: Vec<ChunkPos>,
+    near_blocks: i64,
+) -> Vec<ChunkPos> {
     let key = |p: &ChunkPos| {
-        let near_ground =
-            p.lod == 0 && (p.x - cam_cell.0).abs() <= 1 && (p.z - cam_cell.1).abs() <= 1;
-        // Chunk centre in blocks, relative to the camera, squared. Only ever compared within one level.
+        // Chunk centre in blocks, relative to the camera, squared horizontally and in full.
         let s = (CS as i64) << p.lod;
         let half = s / 2;
         let dx = p.x as i64 * s + half - cam.0 as i64;
         let dy = p.y as i64 * s + half - cam.1 as i64;
         let dz = p.z as i64 * s + half - cam.2 as i64;
+        let horiz2 = dx * dx + dz * dz;
+        let near = horiz2 <= near_blocks * near_blocks;
         // Equal distances fall back to position, so the order never depends on the input order.
         (
-            !near_ground,
-            std::cmp::Reverse(p.lod),
+            !near,
+            if near { 0 } else { -(p.lod as i32) },
             dx * dx + dy * dy + dz * dz,
             (p.x, p.y, p.z),
         )
@@ -119,7 +131,6 @@ pub fn load_order(cam: (i32, i32, i32), mut chunks: Vec<ChunkPos>) -> Vec<ChunkP
     chunks.sort_by_key(key);
     chunks
 }
-
 /// Which of a chunk's six faces get side walls. Face order matches `mesh`: -x, +x, -y, +y, -z, +z.
 /// A face is open (walled) unless the chunk beyond it is drawn at the same level, because only
 /// level boundaries can show a crack. Two drawn chunks at the same level have identical data

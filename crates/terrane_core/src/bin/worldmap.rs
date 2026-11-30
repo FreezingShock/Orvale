@@ -39,7 +39,7 @@ fn main() -> std::io::Result<()> {
     };
     let mut px = vec![0u8; N * N * 3];
     let mut hs = vec![0i32; N * N];
-    let mut counts = [0usize; 8];
+    let mut counts = [0usize; 11];
     for j in 0..N {
         for i in 0..N {
             let (x, z) = (
@@ -117,6 +117,9 @@ fn main() -> std::io::Result<()> {
         "Autumn",
         "Desert",
         "Snow",
+        "Highland",
+        "Marsh",
+        "Steppe",
     ];
     println!(
         "BIOMES  {}",

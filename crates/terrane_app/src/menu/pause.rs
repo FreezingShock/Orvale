@@ -1,4 +1,5 @@
 //! The pause menu (Esc) and the seed prompt: a stone panel over the dimmed world.
+use super::liquid;
 use super::look::{self, alpha, body_font, chamfer_points, color, display};
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
@@ -9,6 +10,10 @@ const PANEL_WIDTH: f32 = 380.0;
 
 /// The dimmed world behind the panel.
 fn backdrop(ctx: &Context) {
+    if liquid::on(ctx) {
+        liquid::scrim(ctx, liquid::DIM_TOP, liquid::DIM_BOTTOM);
+        return;
+    }
     egui::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show(ctx, |ui| look::dim(ui.painter(), ui.max_rect(), 0.82));
@@ -25,6 +30,8 @@ fn panel(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui)) {
             // The frame is painted after its content, so the background goes into a slot reserved
             // before the content. Then it sits behind the controls.
             let slot = ui.painter().add(Shape::Noop);
+            // Glass takes its place in the draw order now, so it sits behind the content drawn next.
+            let glass = liquid::on(ui.ctx()).then(|| liquid::reserve(ui.ctx()));
             let framed = egui::Frame::NONE
                 .inner_margin(Margin::same(24))
                 .show(ui, |ui| {
@@ -34,17 +41,28 @@ fn panel(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui)) {
             let r = framed.response.rect;
             let c = theme::PANEL_CHAMFER;
             let inner = r.shrink(theme::PANEL_FRAME_INSET);
-            let shape = Shape::Vec(vec![
-                Shape::convex_polygon(chamfer_points(r, c), color(theme::PANEL), Stroke::NONE),
-                Shape::closed_line(
-                    chamfer_points(r, c),
-                    Stroke::new(1.0_f32, color(theme::STROKE)),
-                ),
-                Shape::closed_line(
-                    chamfer_points(inner, (c - theme::PANEL_FRAME_INSET).max(1.0)),
-                    Stroke::new(1.0_f32, color(theme::RULE)),
-                ),
-            ]);
+            let shape = if let Some(index) = glass {
+                // Glass: the sheet is drawn behind, with a rounded outline to match its corners.
+                liquid::sheet_at(ui.ctx(), index, r);
+                Shape::rect_stroke(
+                    r,
+                    liquid::PANEL_RADIUS,
+                    Stroke::new(1.0_f32, alpha(theme::STROKE, 0.55)),
+                    egui::StrokeKind::Outside,
+                )
+            } else {
+                Shape::Vec(vec![
+                    Shape::convex_polygon(chamfer_points(r, c), color(theme::PANEL), Stroke::NONE),
+                    Shape::closed_line(
+                        chamfer_points(r, c),
+                        Stroke::new(1.0_f32, color(theme::STROKE)),
+                    ),
+                    Shape::closed_line(
+                        chamfer_points(inner, (c - theme::PANEL_FRAME_INSET).max(1.0)),
+                        Stroke::new(1.0_f32, color(theme::RULE)),
+                    ),
+                ])
+            };
             ui.painter().set(slot, shape);
         });
 }
@@ -120,7 +138,11 @@ pub fn seed(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>) {
         );
         ui.add_space(theme::SPACE_GROUP);
         let field = egui::Frame::NONE
-            .fill(color(theme::DUSK))
+            .fill(if liquid::on(ui.ctx()) {
+                alpha(theme::DUSK, 0.35)
+            } else {
+                color(theme::DUSK)
+            })
             .stroke(Stroke::new(1.0_f32, color(theme::STROKE)))
             .corner_radius(theme::CONTROL_RADIUS)
             .inner_margin(Margin::symmetric(12, 9))

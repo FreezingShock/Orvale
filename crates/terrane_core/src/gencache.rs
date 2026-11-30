@@ -69,6 +69,66 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("tree.rs", include_str!("tree.rs")),
     ("village.rs", include_str!("village.rs")),
     ("region.rs", include_str!("region.rs")),
+    ("salt.rs", include_str!("salt.rs")),
+];
+
+/// Every block in byte order: `BLOCKS[b] as u8 == b`. A test checks it against `COLORS`, so a new block
+/// that is not added here fails the test.
+const BLOCKS: [Block; 42] = [
+    Block::Air,
+    Block::Grass,
+    Block::Dirt,
+    Block::Sand,
+    Block::Stone,
+    Block::DarkStone,
+    Block::Snow,
+    Block::Path,
+    Block::Cobble,
+    Block::Plank,
+    Block::Trunk,
+    Block::Leaf,
+    Block::LightLeaf,
+    Block::PineLeaf,
+    Block::AutumnLeaf,
+    Block::GoldLeaf,
+    Block::Lantern,
+    Block::Water,
+    Block::Marble,
+    Block::Birch,
+    Block::ForestGrass,
+    Block::ForestLight,
+    Block::OliveGrass,
+    Block::OliveLight,
+    Block::PineGrass,
+    Block::PineLight,
+    Block::Thatch,
+    Block::Tile,
+    Block::Rose,
+    Block::Wheat,
+    Block::WornGrass,
+    Block::Clay,
+    Block::Gravel,
+    Block::Glass,
+    Block::Palm,
+    Block::LeafMeadow,
+    Block::LeafForest,
+    Block::LeafForestLight,
+    Block::LeafOlive,
+    Block::LeafOliveLight,
+    Block::LeafPine,
+    Block::LeafPineLight,
+];
+
+/// Biomes in declaration order, so `biome as u8` indexes this table.
+const BIOMES: [Biome; 8] = [
+    Biome::Ocean,
+    Biome::Beach,
+    Biome::Meadow,
+    Biome::Forest,
+    Biome::PineForest,
+    Biome::Autumn,
+    Biome::Desert,
+    Biome::Snow,
 ];
 
 /// Every block in byte order: `BLOCKS[b] as u8 == b`. A test checks it against `COLORS`, so a new block

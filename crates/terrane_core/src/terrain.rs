@@ -3,7 +3,7 @@ use crate::{
     block::{Block, COLORS},
     noise::*,
     plan::WorldPlan,
-    SEA,
+    salt, SEA,
 };
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -28,6 +28,9 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Desert => Block::Wheat,
         Biome::PineForest => Block::PineGrass,
         Biome::Meadow => Block::Grass,
+        Biome::Highland => Block::WornGrass,
+        Biome::Marsh => Block::PineGrass,
+        Biome::Steppe => Block::OliveGrass,
     }
 }
 
@@ -41,8 +44,13 @@ pub enum Biome {
     Autumn,
     Desert,
     Snow,
+    /// High bare ground above the tree line: scree, and heath between the rocks.
+    Highland,
+    /// Low wet ground just above the water: dark reed-green with clay mud and willows.
+    Marsh,
+    /// Dry open grass between meadow and desert: olive grass with wheat patches and sparse acacias.
+    Steppe,
 }
-pub const BIOME_COUNT: usize = 8;
 
 /// Raw land height before landmarks touch it. Continents, hills, and ridged mountains inland.
 pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
@@ -52,18 +60,20 @@ pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
 pub fn base_parts(seed: u64, x: f32, z: f32) -> (f32, f32) {
     // Bend the coordinates first so coasts and ranges meander instead of forming round blobs.
     let (wx, wz) = (
-        x + (fbm(seed ^ 5, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
-        z + (fbm(seed ^ 6, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
+        x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
+        z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
     );
     let cont = fbm(seed, wx * 0.0011, wz * 0.0011, 4);
-    let hills = fbm(seed ^ 1, x * 0.008, z * 0.008, 4);
-    let ridge = 1.0 - (value(seed ^ 2, wx * 0.0021, wz * 0.0021) * 2.0 - 1.0).abs();
+    let hills = fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 4);
+    let ridge = 1.0 - (value(seed ^ salt::RIDGE, wx * 0.0021, wz * 0.0021) * 2.0 - 1.0).abs();
     let mountains = smoothstep(0.52, 0.70, cont);
     let h = SEA as f32
         + (cont - 0.43) * 130.0
         + (hills - 0.5) * 24.0 * (0.4 + mountains)
         + mountains * ridge * ridge * 120.0
-        + (fbm(seed ^ 3, x * 0.035, z * 0.035, 2) - 0.5) * 5.0 * (0.25 + mountains);
+        + (fbm(seed ^ salt::MOUNTAIN_DETAIL, x * 0.035, z * 0.035, 2) - 0.5)
+            * 5.0
+            * (0.25 + mountains);
     (h, hills)
 }
 /// The densest a column's tree density can be. A tree candidate above this roll never plants.
@@ -91,8 +101,8 @@ pub struct Terrain {
 fn seabed_material(seed: u64, x: f32, z: f32, depth: i32) -> Block {
     let deep = smoothstep(2.0, 9.0, depth as f32);
     let freq = 0.09 - 0.05 * deep;
-    let patch = perlin(seed ^ 50, x * freq, z * freq);
-    let clay = perlin(seed ^ 51, x * 0.05, z * 0.05);
+    let patch = perlin(seed ^ salt::SEABED_PATCH, x * freq, z * freq);
+    let clay = perlin(seed ^ salt::SEABED_CLAY, x * 0.05, z * 0.05);
     if deep > 0.3 && clay > 0.72 {
         Block::Clay
     } else if patch > 0.66 - 0.14 * deep {
@@ -128,7 +138,7 @@ impl Terrain {
         // It fades out toward the shore, so the coastline and everything above the sea stay put.
         // Max change keeps h below SEA, so relief never turns a dip into dry land.
         let sea_w = 1.0 - smoothstep(SEA as f32 - 8.0, SEA as f32 - 1.0, h);
-        h += (fbm(seed ^ 20, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
+        h += (fbm(seed ^ salt::SEA_FLOOR, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
         // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
         h = shore_profile(h);
@@ -140,7 +150,7 @@ impl Terrain {
         };
         let on_trail = td < 2.5 && h > SEA as f32 + 0.5;
         if td < 12.0 {
-            let smooth = h - (hills - fbm(seed ^ 1, x * 0.008, z * 0.008, 1)) * 24.0;
+            let smooth = h - (hills - fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 1)) * 24.0;
             h += (smooth - h) * (1.0 - smoothstep(2.0, 12.0, td));
         }
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
@@ -217,9 +227,13 @@ impl Terrain {
     fn sand_reach(&self, x: f32, z: f32, slope: i32) -> f32 {
         let seed = self.plan.seed;
         let gentle = (1.0 - slope as f32 * 0.4).max(0.0);
-        let patch = fbm(seed ^ 30, x * 0.045, z * 0.045, 2);
-        let exposed = smoothstep(0.62, 0.80, fbm(seed ^ 31, x * 0.007, z * 0.007, 2));
-        let dither = (rand(seed ^ 32, x as i32, z as i32) - 0.5) * 1.5;
+        let patch = fbm(seed ^ salt::SAND_PATCH, x * 0.045, z * 0.045, 2);
+        let exposed = smoothstep(
+            0.62,
+            0.80,
+            fbm(seed ^ salt::SAND_EXPOSURE, x * 0.007, z * 0.007, 2),
+        );
+        let dither = (rand(seed ^ salt::SAND_DITHER, x as i32, z as i32) - 0.5) * 1.5;
         (2.0 + 1.5 * patch + 2.5 * exposed) * gentle + dither
     }
     pub fn column_with(&self, x: i32, z: i32, h: f32, on_trail: bool, slope: i32) -> Column {
@@ -227,9 +241,10 @@ impl Terrain {
         let (xf, zf) = (x as f32, z as f32);
         let height = h.floor() as i32;
         let above = height - SEA;
-        let temp = fbm(seed ^ 10, xf * 0.0014, zf * 0.0014, 3) - above.max(0) as f32 / 400.0;
-        let moist = fbm(seed ^ 11, xf * 0.0017, zf * 0.0017, 3);
-        let autumn_f = fbm(seed ^ 12, xf * 0.003, zf * 0.003, 2);
+        let temp = fbm(seed ^ salt::TEMPERATURE, xf * 0.0014, zf * 0.0014, 3)
+            - above.max(0) as f32 / 400.0;
+        let moist = fbm(seed ^ salt::MOISTURE, xf * 0.0017, zf * 0.0017, 3);
+        let autumn_f = fbm(seed ^ salt::AUTUMN, xf * 0.003, zf * 0.003, 2);
         let autumn = autumn_f > 0.63;
         let biome = if above < 0 {
             Biome::Ocean
@@ -237,8 +252,12 @@ impl Terrain {
             Biome::Beach
         } else if temp < 0.26 {
             Biome::Snow
+        } else if above > 70 {
+            Biome::Highland
         } else if temp > 0.60 && moist < 0.42 {
             Biome::Desert
+        } else if above < 12 && moist > 0.52 && slope < 2 {
+            Biome::Marsh
         } else if moist > 0.45 {
             if temp < 0.40 {
                 Biome::PineForest
@@ -247,6 +266,8 @@ impl Terrain {
             } else {
                 Biome::Forest
             }
+        } else if temp > 0.48 {
+            Biome::Steppe
         } else {
             Biome::Meadow
         };
@@ -276,11 +297,32 @@ impl Terrain {
         } else {
             match biome {
                 Biome::Snow => Block::Snow,
+                Biome::Highland => {
+                    if fbm(seed ^ salt::SCREE, xf * 0.05, zf * 0.05, 2) > 0.52 {
+                        Block::Stone
+                    } else {
+                        Block::WornGrass
+                    }
+                }
+                Biome::Marsh => {
+                    if fbm(seed ^ salt::MARSH_MUD, xf * 0.04, zf * 0.04, 2) > 0.58 {
+                        Block::Clay
+                    } else {
+                        Block::PineGrass
+                    }
+                }
+                Biome::Steppe => {
+                    if fbm(seed ^ salt::STEPPE_WHEAT, xf * 0.05, zf * 0.05, 2) > 0.56 {
+                        Block::Wheat
+                    } else {
+                        Block::OliveGrass
+                    }
+                }
                 // Beach ground that the sand rule left out is grass, not sand.
                 Biome::Beach => Block::Grass,
                 // Dry ground is straw, with olive patches so it reads as grass, not as a flat floor.
                 Biome::Desert => {
-                    if fbm(seed ^ 33, xf * 0.06, zf * 0.06, 2) > 0.56 {
+                    if fbm(seed ^ salt::DESERT_PATCH, xf * 0.06, zf * 0.06, 2) > 0.56 {
                         Block::OliveLight
                     } else {
                         Block::Wheat
@@ -296,8 +338,16 @@ impl Terrain {
         } else {
             // Two slow noise fields decide the stands: `wood` makes thick woods and `grove` makes
             // scattered groves in open meadow. Both are functions of (x, z) only, so every chunk agrees.
-            let wood = smoothstep(0.42, 0.60, fbm(seed ^ 0x90D, xf * 0.0045, zf * 0.0045, 3));
-            let grove = smoothstep(0.50, 0.62, fbm(seed ^ 0x90E, xf * 0.009, zf * 0.009, 2));
+            let wood = smoothstep(
+                0.42,
+                0.60,
+                fbm(seed ^ salt::WOOD, xf * 0.0045, zf * 0.0045, 3),
+            );
+            let grove = smoothstep(
+                0.50,
+                0.62,
+                fbm(seed ^ salt::GROVE, xf * 0.009, zf * 0.009, 2),
+            );
             match biome {
                 Biome::Forest => 0.60 + 0.35 * wood,
                 // Autumn is patchier: open glades between thick woods.
@@ -305,6 +355,12 @@ impl Terrain {
                 Biome::PineForest => 0.80 + 0.15 * wood,
                 Biome::Meadow => 0.12 + 0.40 * grove,
                 Biome::Snow => 0.20,
+                // Scattered spruce on high ground, thinning toward bare rock.
+                Biome::Highland => 0.05 + 0.15 * grove,
+                // Willow stands in the wet lowland, thicker in the wood fields.
+                Biome::Marsh => 0.30 + 0.30 * wood,
+                // Lone acacias on the dry grass.
+                Biome::Steppe => 0.04 + 0.16 * grove,
                 // Palm groves on the shore, thinning to single palms.
                 // Palms need sand under them; beach grass gets none.
                 Biome::Beach if top == Block::Sand => 0.05 + 0.25 * grove,
@@ -326,6 +382,21 @@ impl Terrain {
             let c = COLORS[grass_for(b) as usize];
             for (m, &v) in mix.iter_mut().zip(c.iter()) {
                 *m += w * v as f32;
+            }
+        }
+        // The new biomes fade in over the same kind of soft weight, so their grass borders blend too.
+        let high = smoothstep(64.0, 80.0, above as f32);
+        // Wide ramp: the marsh colour fades over 24 blocks, since its green is far from meadow.
+        let marsh = (1.0 - smoothstep(-8.0, 16.0, above as f32)) * smoothstep(0.48, 0.54, moist);
+        let steppe = smoothstep(0.44, 0.50, temp) * (1.0 - smoothstep(0.40, 0.45, moist));
+        for (b, w) in [
+            (Biome::Highland, high),
+            (Biome::Marsh, marsh),
+            (Biome::Steppe, steppe),
+        ] {
+            let c = COLORS[grass_for(b) as usize];
+            for (m, &v) in mix.iter_mut().zip(c.iter()) {
+                *m += w * (v as f32 - *m);
             }
         }
         Column {

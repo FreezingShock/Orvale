@@ -1,0 +1,65 @@
+//! Named sub-seed salts. Every noise field and random roll in the world is `seed ^ SALT` (or a
+//! `SALT`-derived value), so each feature has its own stream. Changing a value here changes the world
+//! for every seed, so do not edit one casually: it also clears the chunk cache.
+//!
+//! Every value is unique. Changing one changes the world for every seed, so the values are fixed once a
+//! feature ships. A new feature takes an unused value and says so in its PR.
+
+// --- terrain.rs: land shape ---
+pub const WARP_X: u64 = 5;
+pub const WARP_Z: u64 = 6;
+pub const HILLS: u64 = 1;
+pub const RIDGE: u64 = 2;
+pub const MOUNTAIN_DETAIL: u64 = 3;
+pub const SEA_FLOOR: u64 = 20;
+// --- terrain.rs: seabed and shore ---
+pub const SEABED_PATCH: u64 = 50;
+pub const SEABED_CLAY: u64 = 51;
+pub const SAND_PATCH: u64 = 30;
+pub const SAND_EXPOSURE: u64 = 31;
+pub const SAND_DITHER: u64 = 32;
+// --- terrain.rs: climate and surface ---
+pub const TEMPERATURE: u64 = 10;
+pub const MOISTURE: u64 = 11;
+pub const AUTUMN: u64 = 12;
+pub const DESERT_PATCH: u64 = 33;
+pub const SCREE: u64 = 0x58;
+pub const MARSH_MUD: u64 = 0x59;
+pub const STEPPE_WHEAT: u64 = 0x5A;
+pub const WOOD: u64 = 0x90D;
+pub const GROVE: u64 = 0x90E;
+// --- plan.rs ---
+pub const LANDMARK_RING_ANGLE: u64 = 0xA11;
+pub const LANDMARK_RING_DIST: u64 = 0xB22;
+pub const TRAIL_WARP_X: u64 = 0x77;
+pub const TRAIL_WARP_Z: u64 = 0x78;
+// --- gen.rs: trees and landmarks ---
+pub const TREE_CELL_X: u64 = 0x51;
+pub const TREE_CELL_Z: u64 = 0x52;
+pub const TREE_CELL_ROLL: u64 = 0x53;
+pub const TREE_SPECIES: u64 = 0x55;
+/// A landmark's forest edge (`Landmark::tree_allowed`).
+pub const LANDMARK_TREE_ROLL: u64 = 0x56;
+/// A tree cell's keep roll, separate from the landmark roll so the two are independent.
+pub const TREE_KEEP: u64 = 0x57;
+pub const FAR_TREE_ROLL: u64 = 0x7EE;
+pub const FAR_LEAF: u64 = 0x7EF;
+/// Sub-seed handed to a tree's own shape.
+pub const TREE_SUBSEED: u64 = 0x7EE5;
+pub const LANDMARK_SCATTER: u64 = 0xE1;
+// --- seabed.rs ---
+pub const SEABED_PROPS: u64 = 0x5EA_BED;
+// --- village.rs (spawn plaza) ---
+pub const VILLAGE_CAIRN: u64 = 0xCA1;
+pub const VILLAGE_ROCK: u64 = 0xF10;
+pub const VILLAGE_STONE_EDGE: u64 = 0x9E;
+pub const VILLAGE_WOBBLE: u64 = 0x9A;
+// --- foliage.rs ---
+pub const FOLIAGE_PATCH: u64 = 0xF17;
+pub const FOLIAGE_ROLL: u64 = 0xF11;
+pub const FOLIAGE_DENSITY: u64 = 0xF13;
+pub const FOLIAGE_SPOT: u64 = 0xF14;
+pub const FOLIAGE_PICK: u64 = 0xF15;
+pub const FOLIAGE_VARIANT: u64 = 0xF16;
+// --- noise.rs ---
+pub const PERLIN_GRADIENT: u64 = 0x9E37;

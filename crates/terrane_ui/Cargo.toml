@@ -12,3 +12,4 @@ egui-wgpu = "0.31.1"
 # Same wgpu as terrane_app (24). Checked with `cargo tree -i wgpu`: one wgpu 24 only.
 wgpu = "24.0"
 winit = "0.30"
+bytemuck = { version = "1", features = ["derive"] }

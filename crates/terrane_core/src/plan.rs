@@ -1,6 +1,6 @@
 //! The world plan: a tiny description of the whole world, computed once from the seed
 //! before any chunk exists. Chunks consult it, so they can be built in any order and still agree.
-use crate::{noise::*, terrain::base_height, SEA};
+use crate::{noise::*, salt, terrain::base_height, SEA};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -133,8 +133,8 @@ impl WorldPlan {
             let mut best: Option<(f32, Landmark)> = None;
             for attempt in 0..24 {
                 // try 24 sites, keep the one that suits it best
-                let r1 = rand(seed ^ 0xA11, i as i32, attempt);
-                let r2 = rand(seed ^ 0xB22, i as i32, attempt);
+                let r1 = rand(seed ^ salt::LANDMARK_RING_ANGLE, i as i32, attempt);
+                let r2 = rand(seed ^ salt::LANDMARK_RING_DIST, i as i32, attempt);
                 let angle = (slot as f32 + 0.15 + 0.7 * r1) / slots as f32 * std::f32::consts::TAU
                     + ring as f32 * 0.9;
                 let dist = dist0 * (0.8 + 0.4 * r2);
@@ -182,8 +182,8 @@ impl WorldPlan {
     /// Distance in blocks from (x, z) to the nearest trail centre line, with a gentle wander.
     pub fn trail_distance(&self, x: f32, z: f32) -> f32 {
         let (wx, wz) = (
-            x + (fbm(self.seed ^ 0x77, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
-            z + (fbm(self.seed ^ 0x78, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
+            x + (fbm(self.seed ^ salt::TRAIL_WARP_X, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
+            z + (fbm(self.seed ^ salt::TRAIL_WARP_Z, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
         );
         let mut best = f32::MAX;
         for &(a, b) in &self.routes {
