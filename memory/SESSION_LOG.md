@@ -314,3 +314,25 @@ Next
 1. Game screenshots of each species and the forest once the headless capture mode lands on main.
 2. Nathan decides the Farcairn retune of the green foliage blocks (see `docs/game/TREES.md`).
 3. If far seams show at level 2 to 3, the far carpet is the next candidate for a per-species stack.
+
+## 2026-11-30 (leaves take the biome grass color, thread `trees-species`, PR for branch `leaves-biome-grass`)
+
+Made
+- Broadleaf leaves use a per-biome palette: forest (new ForestLeaf, ForestLight), autumn (new OliveLeaf, OliveLight),
+  meadow (Leaf, LightLeaf). Spruce keeps PineLeaf. Four new blocks appended to the table, existing ids unchanged.
+- `Tree` carries its `biome`; `Species::leaves(biome)` and `far_leaf(biome)` replace the fixed palette.
+  Maple and birch now take the autumn olive; AutumnLeaf and GoldLeaf are no longer used by trees (kept for block ids).
+- `treesheet` shows each species in its home biome, plus birch in autumn.
+- `docs/game/TREES.md` palette section rewritten.
+
+Verified
+- `cargo test --release -p terrane_core`: 11 pass, including the far-level test (leaf list now covers the new blocks).
+- `cargo fmt --all -- --check` passes.
+- Renders: `treesheet_species.png` shows the biome tints (forest green, autumn olive, meadow green, pine, snow).
+
+Not verified
+- Not seen running in the game. The ground grass is one color in every biome, so forest and autumn leaves do not match the
+  ground beside them yet. Matching the ground is a terrain change, not made here.
+
+Next
+1. Nathan decides whether the ground grass should vary by biome too (terrain change).

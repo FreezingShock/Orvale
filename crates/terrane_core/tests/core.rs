@@ -218,6 +218,7 @@ fn every_species_grows_within_its_reach_and_is_stable() {
             x: 100 + n as i32,
             base: 50,
             z: -40,
+            biome: terrane_core::terrain::Biome::Forest,
             snowy: false,
             seed: 9,
         };
@@ -249,8 +250,10 @@ fn far_levels_draw_the_near_canopy() {
         B::Leaf,
         B::LightLeaf,
         B::PineLeaf,
-        B::AutumnLeaf,
-        B::GoldLeaf,
+        B::ForestLeaf,
+        B::ForestLight,
+        B::OliveLeaf,
+        B::OliveLight,
     ];
     let mut far: HashMap<ChunkPos, Vec<u8>> = HashMap::new();
     let mut tested = 0;

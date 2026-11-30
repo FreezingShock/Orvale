@@ -204,7 +204,7 @@ impl Generator {
                     c.height,
                     rand(seed ^ 0x7EF, ox + i as i32 * cell, oz + k as i32 * cell),
                 )
-                .far_leaf();
+                .far_leaf(c.biome);
                 for j in 0..CS {
                     let y = oy + j as i32 * cell;
                     if y > c.height && y <= c.height + tall * cell {
@@ -254,6 +254,7 @@ impl Generator {
                     x: tx,
                     base: c.height,
                     z: tz,
+                    biome: c.biome,
                     snowy: c.biome == Biome::Snow,
                     seed: seed ^ 0x7EE5,
                 };

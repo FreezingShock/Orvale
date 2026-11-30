@@ -15,33 +15,34 @@ Six species. Each is a silhouette plus two leaf blocks and a wood block.
 | Species | Silhouette | Blocks | Found in |
 | --- | --- | --- | --- |
 | Spruce | Straight trunk, ragged tiers stepping up to a tip | PineLeaf, wood: Trunk. Snow-capped on top tiers in snow | Pine forest, snow |
-| Oak | Trunk forking into 3 to 5 branches, each ending in a leafy clump, with a crown on top | Leaf, LightLeaf, wood: Trunk | Forest |
+| Oak | Trunk forking into 3 to 5 branches, each ending in a leafy clump, with a crown on top | biome leaves, wood: Trunk | Forest |
 | Birch | Slim pale trunk with a lean of up to 2 blocks, oval crown | LightLeaf, Leaf, wood: Birch (new block) | Forest, autumn, meadow |
-| Maple | Short trunk forking into two limbs, each under its own dome | AutumnLeaf, GoldLeaf, wood: Trunk | Autumn |
+| Maple | Short trunk forking into two limbs, each under its own dome | biome leaves, wood: Trunk | Autumn |
 | Acacia | Trunk that bends by one block, flat umbrella canopy | Leaf, LightLeaf, wood: Trunk | Meadow |
 | Willow | Dome of leaves with strands hanging down to two to four blocks below the rim | Leaf, LightLeaf strands, wood: Trunk | Lowland forest near water (ground up to 4 blocks above sea level) |
 
 Choice by biome (`tree::choose`): pine forest and snow get spruce; autumn 70% maple, 30% birch;
 forest 45% willow when near water, otherwise 72% oak and the rest birch; meadow 60% acacia, 40% birch.
 
-## Palette (Farcairn direction)
+## Palette: leaves take the biome's grass color
 
-Colors are the block table in `block.rs`. The world already uses this table, so the trees keep it
-rather than repaint every block. Mapping to the Farcairn palette (`BRAND_DIRECTIONS.md`):
+Broadleaf leaves take the grass color of the biome the tree grows in (Nathan, 30 Nov). Each biome has a
+base leaf and a lighter shade; about a third of the leaves use the shade, so each species varies
+subtly on top of the biome color. Spruce keeps its dark needle color everywhere, with snow on the top tiers.
 
-| Block | RGB | Nearest Farcairn color | Used by |
+| Biome | Base leaf | Shade | Species |
 | --- | --- | --- | --- |
-| PineLeaf | 31, 90, 51 | Pine #223C23 (darker) | Spruce |
-| Leaf | 63, 154, 52 | none; the world's main green | Oak, acacia, willow |
-| LightLeaf | 111, 191, 74 | none; lit green | Birch, oak accents, willow strands |
-| AutumnLeaf | 217, 112, 42 | Ember #F7B45A (warmer) | Maple |
-| GoldLeaf | 201, 161, 58 | Ember family | Maple accents |
-| Birch (bark) | 236, 231, 216 | First light #FDFCC1 (paler) | Birch trunks |
-| Trunk | 74, 47, 34 | Slate family | All trunks |
+| Forest | ForestLeaf 52, 130, 60 | ForestLight 74, 150, 72 | Oak, birch, willow |
+| Autumn | OliveLeaf 166, 150, 62 | OliveLight 188, 172, 84 | Maple, birch |
+| Meadow | Leaf 63, 154, 52 | LightLeaf 111, 191, 74 | Acacia, birch |
+| Pine forest, snow | PineLeaf 31, 90, 51 | PineLeaf | Spruce |
 
-Open for Nathan: the greens are the world's general greens, not Farcairn-tuned. Retuning them toward
-the Pine and Ember colors would repaint the whole world (every block), so it is a palette decision,
-not a tree decision.
+Wood: Trunk 74, 47, 34 for all but birch. Birch bark is `Birch` 236, 231, 216, close to First light #FDFCC1.
+The Farcairn palette (`BRAND_DIRECTIONS.md`) sets the sunset mood; these greens are the biome colors.
+
+Open: the ground grass is one color (`Block::Grass`) in every biome, so a forest's leaves are darker than
+the ground beside them. Matching the ground to each biome is a terrain change (`terrain.rs`), not a tree
+change. Not done in this change.
 
 ## Look rules
 
