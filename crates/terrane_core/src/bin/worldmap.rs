@@ -140,7 +140,7 @@ fn main() -> std::io::Result<()> {
     println!(
         "\nVIEW FROM SPAWN  radius 6 chunks x {levels} levels = {} chunks, reaching {} blocks",
         view.len(),
-        7 * 32 << (levels - 1)
+        (7 * 32) << (levels - 1)
     );
     println!("  level  cell  chunks  generate     mesh    faces -> rectangles   packed voxels");
     for l in 0..levels {
@@ -168,7 +168,7 @@ fn main() -> std::io::Result<()> {
             faces,
             quads,
             bytes / 1024,
-            ps.len() * CS3 >> 20
+            (ps.len() * CS3) >> 20
         );
     }
     println!(

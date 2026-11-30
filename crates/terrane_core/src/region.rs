@@ -7,9 +7,11 @@ use std::{
     path::PathBuf,
 };
 type RKey = (i32, i32, i32);
+/// The chunks of one region, keyed by their position inside it.
+type RegionChunks = HashMap<(u8, u8, u8), Vec<u8>>;
 pub struct RegionStore {
     dir: PathBuf,
-    regions: HashMap<RKey, HashMap<(u8, u8, u8), Vec<u8>>>,
+    regions: HashMap<RKey, RegionChunks>,
     dirty: HashSet<RKey>,
 }
 fn split(p: ChunkPos) -> (RKey, (u8, u8, u8)) {
@@ -52,7 +54,7 @@ pub fn decode(b: &[u8]) -> Option<Chunk> {
         let n = u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) as usize;
         let w = u64::from_le_bytes(b.get(at + 2..at + 10)?.try_into().ok()?);
         at += 10;
-        data.extend(std::iter::repeat(w).take(n));
+        data.extend(std::iter::repeat_n(w, n));
     }
     Some(Chunk {
         palette,
@@ -73,7 +75,7 @@ impl RegionStore {
     fn path(&self, r: RKey) -> PathBuf {
         self.dir.join(format!("r.{}.{}.{}.trn", r.0, r.1, r.2))
     }
-    fn region(&mut self, r: RKey) -> &mut HashMap<(u8, u8, u8), Vec<u8>> {
+    fn region(&mut self, r: RKey) -> &mut RegionChunks {
         if !self.regions.contains_key(&r) {
             let mut map = HashMap::new();
             if let Ok(bytes) = fs::read(self.path(r)) {

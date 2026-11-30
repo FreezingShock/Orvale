@@ -43,7 +43,7 @@ impl Chunk {
             };
         }
         let per = 64 / bits as usize;
-        let mut data = vec![0u64; (CS3 + per - 1) / per];
+        let mut data = vec![0u64; CS3.div_ceil(per)];
         for (i, &b) in dense.iter().enumerate() {
             data[i / per] |= (slot[b as usize] as u64) << ((i % per) * bits as usize);
         }
