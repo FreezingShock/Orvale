@@ -68,3 +68,8 @@ pub const COLORS: [[u8; 3]; 31] = [
     [120, 150, 70],
 ];
 pub const AIR: u8 = 0;
+/// Leaf blocks: drawn as a cutout (holes in the canopy) rather than as opaque cubes.
+#[inline]
+pub fn is_leaf(b: u8) -> bool {
+    (Block::Leaf as u8..=Block::GoldLeaf as u8).contains(&b)
+}

@@ -76,8 +76,9 @@ fn expand(pos: ChunkPos, mesh: &Mesh) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
-    let mut out = Vec::with_capacity(mesh.quads.len() * 6);
-    for &q in &mesh.quads {
+    let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len()) * 6);
+    // Cutout (leaf) faces share the solid shader until the cutout pass lands (roadmap S4).
+    for &q in mesh.quads.iter().chain(&mesh.cutout) {
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,
