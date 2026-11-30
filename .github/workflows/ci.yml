@@ -3,11 +3,16 @@ name: CI
 # Required checks for main (set in the branch ruleset, names must match exactly):
 #   core-tests, app-windows, app-macos
 # lint is informational until the existing rustfmt and clippy debt is cleared.
+#
+# Docs-only pull requests skip the two app builds. A skipped job reports as passing for a
+# required check, so auto-merge is not held up. Pushes to main and merge-queue runs always
+# build everything. Every job name above is still reported on every pull request.
 
 on:
   pull_request:
   push:
     branches: [main]
+  merge_group:
   workflow_dispatch:
 
 permissions:
@@ -19,8 +24,37 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  CARGO_NET_RETRY: 10
 
 jobs:
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      # "false" only when every changed file is documentation. Any other value, including an
+      # empty one from a failed lookup, means "build everything".
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Decide whether code changed
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          code=true
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename') || files=""
+            if [ -n "$files" ]; then
+              code_files=$(printf '%s\n' "$files" | grep -Ev '^(docs/|memory/|brand/|[^/]+\.md$)' || true)
+              if [ -z "$code_files" ]; then code=false; fi
+            fi
+          fi
+          echo "build app jobs: $code"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   core-tests:
     name: core-tests
     runs-on: ubuntu-latest
@@ -29,6 +63,8 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Test terrane_core (must stay green, no dependencies, no graphics)
         run: cargo test --release -p terrane_core
       - name: terrane_core has no dependencies
@@ -41,23 +77,31 @@ jobs:
 
   app-windows:
     name: app-windows
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Build terrane_app (release)
         run: cargo build --release -p terrane_app --locked
 
   app-macos:
     name: app-macos
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Build terrane_app (release)
         run: cargo build --release -p terrane_app --locked
 
@@ -72,6 +116,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: rustfmt
         run: cargo fmt --all -- --check
       - name: clippy (terrane_core only; the app needs a GPU stack only for running, not linting)

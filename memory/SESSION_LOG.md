@@ -281,3 +281,32 @@ Next
 1. Game screenshots of each species and the forest once the headless capture mode lands on main.
 2. Nathan decides the Farcairn retune of the green foliage blocks (see `docs/game/TREES.md`).
 3. If far seams show at level 2 to 3, the far carpet is the next candidate for a per-species stack.
+
+## 2026-11-30 (CI speed and auto-merge, thread `ci-speed`)
+
+Made
+- `.github/workflows/ci.yml`: new `changes` job lists the PR's files through the REST API. Docs-only PRs (`docs/`,
+  `memory/`, `brand/`, top-level `*.md`) skip `app-windows` and `app-macos`; their check names still report.
+  Any other change, a push to `main`, or a merge-queue run builds everything. `cache-on-failure: true` on every
+  Rust cache. `merge_group` trigger added (inert until a queue is turned on). Job names unchanged.
+- `.github/dependabot.yml`: action updates grouped into one monthly PR.
+- `docs/GITHUB_SETUP.md`: docs-only rule, speed notes, merge-queue trade-off. `PITFALLS.md`: no workflow-level
+  `paths-ignore`. `memory/DECISIONS.md`: one row.
+
+Verified
+- Baseline from the Actions API, last 30 runs: warm PR and main runs 55 to 82 s wall clock, `app-windows` the slowest job.
+  Cold Windows cache 140 to 180 s.
+- Locally, Linux 4 cores, cold: `cargo test --release -p terrane_core` 7 s; `cargo build -p terrane_app` 41 s; `--release` 74 s;
+  warm release rebuild after a one-line edit 4 s. Debug build not adopted (see `docs/GITHUB_SETUP.md`).
+- YAML parses; the job names and required-check names match the ruleset (`core-tests`, `app-windows`, `app-macos`).
+- The file-filter logic was run against real PRs 12 and 14 (both code, `build app jobs: true`) and against sample paths.
+
+Not verified
+- Not run on GitHub yet. The skip-counts-as-passing behaviour for required checks is the standard GitHub behaviour but
+  is not tested here. First check: a docs-only PR must show `app-windows` and `app-macos` as skipped and merge on its own.
+- Windows and macOS timings after this change. Measured only on Linux here.
+- The ruleset was read through the API and is unchanged. Nathan changes nothing for this PR.
+
+Next
+1. Merge this PR, then open a docs-only PR (a one-line SESSION_LOG change) and confirm it auto-merges with two skipped jobs.
+2. Nathan decides whether to turn on a merge queue. Recommendation: wait until `main` breaks from parallel merges.
