@@ -6,6 +6,7 @@
 mod pacing;
 
 use glam::{Mat4, Vec3};
+use orvale::settings::Settings;
 use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -20,8 +21,6 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
-const VIEW_RADIUS: i32 = 6; // chunks per level of detail, must be even
-const VIEW_LEVELS: u8 = 5; // 5 levels reach about 3,500 blocks
 const WATER: u8 = 17;
 const SHADOW_SIZE: u32 = 4096; // shadow map resolution
 const SHADOW_REACH: f32 = 300.0; // blocks from the camera that receive shadows
@@ -110,7 +109,8 @@ fn expand(pos: ChunkPos, mesh: &Mesh) -> Vec<Vertex> {
 }
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
-fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
+/// `view` is (chunks each way per level, detail levels) from the settings file.
+fn worker(seed: u64, view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
     let store = RegionStore::open(format!("saves/seed_{seed}")).ok();
     let mut world = World::new(seed, 768 << 20, store);
     let mut cam = [0i32, 64, 0];
@@ -196,7 +196,7 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
         }
         if dirty {
             dirty = false;
-            let selection = lod::select((cam[0], cam[1], cam[2]), VIEW_RADIUS, VIEW_LEVELS);
+            let selection = lod::select((cam[0], cam[1], cam[2]), view.0, view.1);
             wanted = selection.iter().copied().collect();
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
@@ -841,6 +841,7 @@ impl Gpu {
 
 struct App {
     seed: u64,
+    settings: Settings,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -961,7 +962,7 @@ impl App {
             }
         }
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
-        let fov = 1.05f32;
+        let fov = self.settings.fov_rad();
         let tan = (fov / 2.0).tan();
         let view_proj = Mat4::perspective_rh(fov, aspect, 0.3, 9000.0)
             * Mat4::look_to_rh(self.pos, fwd, Vec3::Y);
@@ -981,7 +982,7 @@ impl App {
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
             let sync = if self.vsync { "on" } else { "off" };
-            gpu.window.set_title(&format!("Terrane  seed {}  |  {:.0} fps  |  {} chunks  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", self.seed, fps, gpu.chunks.len(), self.triangles as f32 / 1e6, self.pos.x, self.pos.y, self.pos.z, sync, self.hz));
+            gpu.window.set_title(&format!("Orvale {}  |  seed {}  |  {:.0} fps  |  {} chunks  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", orvale::version::label(), self.seed, fps, gpu.chunks.len(), self.triangles as f32 / 1e6, self.pos.x, self.pos.y, self.pos.z, sync, self.hz));
             self.frames = 0;
             self.fps_at = now;
         }
@@ -992,13 +993,22 @@ impl ApplicationHandler for App {
         if self.gpu.is_some() {
             return;
         }
+        let fullscreen = self
+            .settings
+            .fullscreen
+            .then(|| winit::window::Fullscreen::Borderless(None));
         let attrs = Window::default_attributes()
-            .with_title("Terrane")
-            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0));
+            .with_title(format!("Orvale {}", orvale::version::label()))
+            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+            .with_fullscreen(fullscreen);
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         self.hz = pacing::monitor_hz(&window);
         self.pacer.set_hz(self.hz);
         self.gpu = Some(pollster::block_on(Gpu::new(window)));
+        // The saved V-sync setting replaces the default of on.
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_vsync(self.vsync);
+        }
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
@@ -1065,8 +1075,9 @@ impl ApplicationHandler for App {
     fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = event {
             if self.grabbed {
-                self.yaw += delta.0 as f32 * 0.0022;
-                self.pitch = (self.pitch - delta.1 as f32 * 0.0022).clamp(-1.5, 1.5);
+                let look = 0.0022 * self.settings.mouse_sensitivity;
+                self.yaw += delta.0 as f32 * look;
+                self.pitch = (self.pitch - delta.1 as f32 * look).clamp(-1.5, 1.5);
             }
         }
     }
@@ -1083,16 +1094,20 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(7);
     let ground = WorldPlan::new(seed).landmarks[0].ground;
+    let settings = Settings::load();
+    let view = (settings.view_distance, settings.detail_levels);
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
     let world_thread = std::thread::Builder::new()
         .name("world".into())
-        .spawn(move || worker(seed, world_rx, world_tx))
+        .spawn(move || worker(seed, view, world_rx, world_tx))
         .expect("start world thread");
     let pos = Vec3::new(-52.0, ground + 16.0, -52.0); // above the plaza's edge, looking back at the cairn
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
     let mut app = App {
         seed,
+        vsync: settings.vsync,
+        settings,
         gpu: None,
         to_world,
         from_world,
@@ -1104,7 +1119,6 @@ fn main() {
         grabbed: false,
         last: Instant::now(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
-        vsync: true,
         hz: pacing::FALLBACK_HZ,
         last_cell: [i32::MAX; 3],
         frames: 0,

@@ -13,12 +13,14 @@ game's look and working title. See `memory/DECISIONS.md`.
 
 ## Run it
 
-    cargo run --release -p terrane_app            # seed 7
+    cargo run --release -p orvale_launcher        # the launcher: version, settings, Play
+    cargo run --release -p terrane_app            # the game directly, seed 7
     cargo run --release -p terrane_app -- 2026    # any other seed
     cargo test --release -p terrane_core          # world core tests
     cargo run --release -p terrane_core --bin worldmap -- 7 maps    # stats and a top-down map
 
-On Windows, double-click `run.bat`: it builds, writes errors to `build_log.txt`, and starts the game.
+On Windows, double-click `Orvale.vbs`: it pulls `main`, builds, and opens the launcher with no console window.
+Its errors go to `build_log.txt`. `run.bat` still starts the game straight away with a console.
 
 Controls: click to capture the mouse, WASD to fly, Space up, C down, Shift fast, left click to dig,
 Esc to release the mouse. Edits save to `saves/seed_<n>/` when you close the window.
@@ -29,6 +31,8 @@ Esc to release the mouse. Edits save to `saves/seed_<n>/` when you close the win
 | --- | --- |
 | `crates/terrane_core` | World generation, chunk storage, meshing, level of detail, cache, saves. No dependencies. Tested. |
 | `crates/terrane_app` | Window and renderer (wgpu 24, winit 0.30). |
+| `crates/orvale` | Shared Orvale pieces: version, settings file, theme tokens, bundled fonts. No graphics code. |
+| `crates/orvale_launcher` | The launcher window (eframe, glow): version, settings, Play. |
 | `docs/` | Engine notes, reference dissection, brand directions, GitHub and CI setup. |
 | `memory/` | Decisions, session log, handoff and project instructions, so a new Claude session can pick up where the last one stopped. |
 | `reference/` | Palettes and the browser style lab. The @cezoram_ frames and contact sheets are kept locally only (see below). |

@@ -338,3 +338,32 @@ Not verified
 
 Next
 1. Check forest and autumn greens at sunset in the game; retune the values if they clash with the sky.
+
+## 2026-11-30 (launcher, shared settings and version, thread `claude/project-thread-hwxz1w`)
+
+Made
+- `crates/orvale` (new, no graphics, no dependencies): `version` (crate version plus git hash, `+` when dirty, from `build.rs`), `settings` (text file `key = value` in the user config folder; clamped on read; defaults when missing), `theme` (colours from the mockups, cairn mark on an 8 by 8 grid, tagline, bundled Marcellus and Spectral with OFL texts).
+- `crates/orvale_launcher` (new): eframe 0.37 with the glow backend. Shows the cairn mark, ORVALE, tagline, version, and three cards: Display (Fullscreen, V-sync, field of view), World (view distance, detail levels), Controls (mouse sensitivity and a key list). Every change saves at once. Play saves, starts `terrane_app` beside the launcher, and closes the launcher. No console on Windows (`windows_subsystem`).
+- `terrane_app`: reads the settings at start. View distance and detail levels replace the old constants (6 and 5, so defaults are unchanged). Field of view, mouse sensitivity and fullscreen are applied. Window title and HUD title show the version. Hooks are small; `main.rs` shape otherwise unchanged.
+- `Orvale.vbs` (new) runs `update_and_run.bat` with no window, and shows a message box on failure. `update_and_run.bat` now builds the launcher and game, then opens the launcher. `update_and_run.sh` does the same on Mac and Linux.
+- CI: `app-windows` and `app-macos` build `orvale_launcher` too; `core-tests` runs `cargo test -p orvale`.
+- `.gitattributes`: `.vbs` uses CRLF.
+
+Verified
+- `cargo test --release -p terrane_core`: 9 pass. `cargo test --release -p orvale`: 6 pass. `cargo test --release -p terrane_app`: 4 pass.
+- `cargo build --release -p terrane_app -p orvale_launcher`: no warnings. `cargo clippy` on the two new crates: no warnings. `cargo fmt --all` applied.
+- `cargo tree -p terrane_app -i wgpu`: 24.0.5 only. wgpu 30 appears in `Cargo.lock` as an unbuilt optional dependency.
+- Under Xvfb with Mesa (linux, no GPU): launcher window renders, screenshot checked (fonts, palette, cairn, layout). Clicking Play with xdotool: launcher closes, `terrane_app` keeps running.
+- Under Xvfb with lavapipe (software Vulkan): `terrane_app` starts and draws the spawn plaza with its cairn and pavilions, with the new settings path.
+
+Not verified
+- Not run on Windows or macOS. CI's `app-windows` and `app-macos` are the first check of those builds.
+- `Orvale.vbs`, `update_and_run.bat` and the Windows `start` hand-off are untested. Run them on the PC.
+- V-sync is saved but not applied. It waits for the V-sync thread (#11).
+- The look on the PC's RTX 3060 Ti is not seen. Software rendering here is only a rough check.
+- Launching `orvale_launcher.exe` by double-clicking it inside `target\release` makes the game save relative to that folder. Start it through `Orvale.vbs`.
+
+Not built (next PRs)
+1. Title screen: a panorama of the spawn plaza from a random seed, rendered at lower LOD, saved as an image once, loaded on later starts. Needs a decision on in-game text rendering first (see `memory/DECISIONS.md` open items).
+2. In-game settings menu that uses the same settings file, with the full list in the mockup (shadows, reach, fog, time of day).
+3. HUD and journal theming.

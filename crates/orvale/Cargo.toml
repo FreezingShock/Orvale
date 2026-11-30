@@ -1,0 +1,7 @@
+[package]
+name = "orvale"
+version = "0.1.0"
+edition = "2021"
+description = "Orvale's shared pieces: version, settings file and the Farcairn theme tokens. No graphics, no dependencies. Used by the launcher and the game."
+
+# The game's version. Bump it by hand at each milestone; the launcher and title screen show it.
