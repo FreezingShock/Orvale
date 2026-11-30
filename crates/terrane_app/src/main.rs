@@ -18,6 +18,7 @@ use terrane_core::{
     world::World, ChunkPos, CS,
 };
 mod capture;
+mod cull;
 use capture::{Capture, Shot};
 use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
@@ -919,6 +920,7 @@ impl Gpu {
         g: &Globals,
         key: [i32; 3],
         light: Mat4,
+        frustum: &cull::Frustum,
         shot: Option<&Shot>,
     ) -> Option<u32> {
         self.queue
@@ -995,15 +997,19 @@ impl Gpu {
             pass.set_pipeline(&self.sky_pipeline);
             pass.draw(0..3, 0..1);
             pass.set_pipeline(&self.world_pipeline);
-            for (buffer, r) in self.chunks.values() {
+            // Only chunks inside the view are drawn; the rest cost nothing on the GPU.
+            for (pos, (buffer, r)) in self.chunks.iter() {
+                if !frustum.contains_chunk(pos) {
+                    continue;
+                }
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..r.solid, 0..1);
                 triangles += r.total / 3;
             }
             // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
             pass.set_pipeline(&self.leaf_pipeline);
-            for (buffer, r) in self.chunks.values() {
-                if r.total > r.solid {
+            for (pos, (buffer, r)) in self.chunks.iter() {
+                if r.total > r.solid && frustum.contains_chunk(pos) {
                     pass.set_vertex_buffer(0, buffer.slice(..));
                     pass.draw(r.solid..r.total, 0..1);
                 }
@@ -1325,6 +1331,7 @@ impl App {
             self.sky.set_biome(biome);
         }
         let tint = self.sky.step(dt);
+        let frustum = cull::Frustum::new(view_proj);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
@@ -1366,7 +1373,7 @@ impl App {
         );
         let shot =
             shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
-        let Some(triangles) = gpu.draw(&g, key, light_vp, shot.as_ref()) else {
+        let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref()) else {
             return;
         };
         self.triangles = triangles;

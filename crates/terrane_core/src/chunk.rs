@@ -87,9 +87,6 @@ impl Chunk {
     pub fn bytes(&self) -> usize {
         self.palette.len() + self.data.len() * 8 + 1
     }
-    pub fn is_uniform(&self, block: u8) -> bool {
-        self.bits == 0 && self.palette[0] == block
-    }
 }
 #[inline]
 pub fn idx(x: usize, y: usize, z: usize) -> usize {

@@ -52,7 +52,7 @@ pub fn perlin(seed: u64, x: f32, z: f32) -> f32 {
     let (xi, zi) = (x.floor() as i32, z.floor() as i32);
     let (fx, fz) = (x - xi as f32, z - zi as f32);
     let grad = |ix: i32, iz: i32, dx: f32, dz: f32| {
-        let a = rand(seed ^ 0x9E37, ix, iz) * std::f32::consts::TAU;
+        let a = rand(seed ^ crate::salt::PERLIN_GRADIENT, ix, iz) * std::f32::consts::TAU;
         a.cos() * dx + a.sin() * dz
     };
     let fade = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);

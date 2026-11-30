@@ -11,6 +11,7 @@ pub mod mesh;
 pub mod noise;
 pub mod plan;
 pub mod region;
+pub mod salt;
 pub mod seabed;
 pub mod terrain;
 pub mod tree;
