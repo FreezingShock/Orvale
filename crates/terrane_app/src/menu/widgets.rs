@@ -2,6 +2,7 @@
 //! Each one is painted here, so the menus share one shape language (the rustic pass in
 //! `docs/game/ORVALE_LOOK.md`). `force` shows a control in a given state without pointer input;
 //! the gallery uses it to capture every state headless.
+use super::liquid;
 use super::look::{alpha, chamfer_fill, chamfer_line, color, display, display_font, mix, rule};
 use egui::{Align2, Key, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2};
 use orvale::theme;
@@ -125,6 +126,31 @@ pub fn button(
         ),
     };
     let body = face.translate(Vec2::new(0.0, sink * theme::BUTTON_PRESS_DROP));
+    if liquid::on(ui.ctx()) {
+        // Liquid glass: the face is glass, and the label, ember tick and focus ring are drawn as on stone.
+        liquid::button(ui, body, tone, state, hot);
+        let painter = ui.painter();
+        if !primary && hot > 0.0 {
+            let h = body.height() * 0.55 * hot;
+            let c = body.left_center();
+            painter.rect_filled(
+                Rect::from_center_size(Pos2::new(c.x + 1.5, c.y), Vec2::new(3.0, h)),
+                1.5,
+                alpha(theme::EMBER, hot),
+            );
+        }
+        painter.text(
+            body.center(),
+            Align2::CENTER_CENTER,
+            label.to_uppercase(),
+            display_font(theme::SIZE_BUTTON),
+            ink,
+        );
+        if resp.has_focus() && state != State::Disabled {
+            focus_ring(painter, body, chamfer);
+        }
+        return resp;
+    }
     let painter = ui.painter();
     if primary && state != State::Disabled {
         chamfer_fill(painter, rect, chamfer, alpha(theme::EMBER_PRESSED, 1.0));
@@ -236,13 +262,17 @@ pub fn toggle(ui: &mut Ui, label: &str, value: &mut bool, force: Option<State>) 
         Vec2::new(54.0, 26.0),
     );
     let edge = mix(theme::STROKE, theme::EMBER_SOFT, hot);
-    painter.rect_filled(track, 13.0, mix(theme::DUSK, theme::EMBER, t));
-    painter.rect_stroke(
-        track,
-        13.0,
-        Stroke::new(1.0_f32, edge),
-        egui::StrokeKind::Inside,
-    );
+    if liquid::on(ui.ctx()) {
+        liquid::bar(ui.ctx(), track, liquid::track_tint(t));
+    } else {
+        painter.rect_filled(track, 13.0, mix(theme::DUSK, theme::EMBER, t));
+        painter.rect_stroke(
+            track,
+            13.0,
+            Stroke::new(1.0_f32, edge),
+            egui::StrokeKind::Inside,
+        );
+    }
     let knob_x = egui::lerp((track.left() + 13.0)..=(track.right() - 13.0), t);
     let knob = Pos2::new(knob_x, track.center().y);
     if hot > 0.0 {
@@ -368,15 +398,20 @@ pub fn slider(
         );
     }
     // Rail: dusk, filled up to the knob in ember.
-    painter.rect_filled(track, 2.0, alpha(theme::DUSK, 1.0));
-    painter.rect_stroke(
-        track,
-        2.0,
-        Stroke::new(1.0_f32, color(theme::STROKE)),
-        egui::StrokeKind::Inside,
-    );
     let filled = Rect::from_min_max(track.min, Pos2::new(knob_x, track.max.y));
-    painter.rect_filled(filled, 2.0, alpha(theme::EMBER, 1.0));
+    if liquid::on(ui.ctx()) {
+        liquid::bar(ui.ctx(), track, liquid::track_tint(0.0));
+        liquid::bar(ui.ctx(), filled, (theme::EMBER, 0.78));
+    } else {
+        painter.rect_filled(track, 2.0, alpha(theme::DUSK, 1.0));
+        painter.rect_stroke(
+            track,
+            2.0,
+            Stroke::new(1.0_f32, color(theme::STROKE)),
+            egui::StrokeKind::Inside,
+        );
+        painter.rect_filled(filled, 2.0, alpha(theme::EMBER, 1.0));
+    }
     // The knob is a small stone: cream face, ember underside. It grows while the pointer is on it.
     let size = theme::SLIDER_KNOB + (theme::SLIDER_KNOB_ACTIVE - theme::SLIDER_KNOB) * hot;
     let knob = Rect::from_center_size(
@@ -386,7 +421,11 @@ pub fn slider(
     if hot > 0.0 {
         painter.circle_filled(knob.center(), size * 0.6, alpha(theme::EMBER, 0.18 * hot));
     }
-    chamfer_fill(painter, knob, 3.0, alpha(theme::CREAM, 1.0));
+    if liquid::on(ui.ctx()) {
+        liquid::bar(ui.ctx(), knob, (theme::CREAM, 0.80));
+    } else {
+        chamfer_fill(painter, knob, 3.0, alpha(theme::CREAM, 1.0));
+    }
     painter.rect_filled(
         Rect::from_min_max(
             Pos2::new(knob.left(), knob.bottom() - 4.0),
@@ -416,7 +455,11 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bo
     let hovered = force == Some(State::Hover) || resp.hovered();
     let painter = ui.painter();
     if selected {
-        painter.rect_filled(rect, 4.0, alpha(theme::DUSK, 0.7));
+        if liquid::on(ui.ctx()) {
+            liquid::tab(ui.ctx(), rect);
+        } else {
+            painter.rect_filled(rect, 4.0, alpha(theme::DUSK, 0.7));
+        }
         painter.rect_filled(
             Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
             1.5,

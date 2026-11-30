@@ -175,10 +175,12 @@ fn write_png(path: &Path, rgba: &[u8], width: u32, height: u32) -> std::io::Resu
 fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
     let mut out = Vec::new();
     for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        let (pos, yaw, pitch) = match name {
+        // A name is a pose, then optional '+' parts for the menu: far_view+pause+glass.
+        let base = name.split('+').next().unwrap_or(name);
+        let (pos, yaw, pitch) = match base {
             // The start view, the same one the app opens on (village::spawn_view).
-            "spawn" | "pause_menu" | "title" | "options" | "options_controls" | "seed"
-            | "gallery" | "gallery_sliders" => {
+            "spawn" | "pause_menu" | "pause" | "title" | "options" | "options_controls"
+            | "seed" | "gallery" | "gallery_sliders" => {
                 let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }

@@ -1,4 +1,5 @@
 //! The title screen: the sunset over the spawn plaza, the cairn, the wordmark, and three stone buttons.
+use super::liquid;
 use super::look::{body_font, color, display, sunset};
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
@@ -15,7 +16,11 @@ pub fn show(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>) {
         .frame(egui::Frame::NONE)
         .show(ctx, |ui| {
             let rect = ui.max_rect();
-            sunset(ui.painter(), rect, HORIZON, 0.94);
+            if liquid::on(ui.ctx()) {
+                liquid::scrim(ui.ctx(), liquid::SUNSET_TOP, liquid::SUNSET_BOTTOM);
+            } else {
+                sunset(ui.painter(), rect, HORIZON, 0.94);
+            }
             let h = rect.height();
             ui.vertical_centered(|ui| {
                 ui.add_space(h * 0.08);
