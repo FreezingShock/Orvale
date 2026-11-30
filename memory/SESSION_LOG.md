@@ -370,6 +370,21 @@ Not verified
 Next
 1. Docs-only check PR (changes this log only): confirm `app-windows` and `app-macos` show as skipped and that it merges on its own.
 2. Nathan decides whether to turn on a merge queue. Recommendation: wait until `main` breaks from parallel merges.
+
+## 2026-11-30 (memory log merge conflicts, thread `ci-speed`)
+
+Made
+- `.gitattributes`: `merge=union` on `memory/SESSION_LOG.md` and `memory/DECISIONS.md`.
+- `docs/GITHUB_SETUP.md`: section on memory log conflicts, with the caveat below and the per-session-file alternative.
+
+Verified
+- `git check-attr merge` reports `union` for both files.
+
+Not verified
+- Whether GitHub's server-side merge honours `merge=union`. Not tested on github.com.
+
+Next
+1. Nathan decides whether to move to one log file per session if PRs still go dirty.
 ## 2026-11-30 (water pass: surface, seabed depth, props, shore, thread `claude/project-thread-xh97us`)
 
 Made
