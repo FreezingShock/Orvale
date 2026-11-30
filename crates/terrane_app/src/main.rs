@@ -295,7 +295,7 @@ fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sen
             sent.insert(p);
             masks.insert(p, open);
             let extra = water::Extra {
-                water: water::water_vertices(p, &mesh.water),
+                water: water::water_vertices(p, &mesh.water, &mesh.water_corners),
                 props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
             };
             if tx
