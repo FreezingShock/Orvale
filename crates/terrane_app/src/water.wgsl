@@ -191,11 +191,13 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let wob2 = 0.04 * sin(t * 0.7 + in.world.x * 0.21 - in.world.z * 0.3);
     // Band half-width in share units, widened by fwidth so the line stays one pixel or so when it is far away.
     let band = 0.06 + 2.0 * fwidth(s_land);
-    let band2 = 0.06 + 2.0 * fwidth(s_deep);
+    // The offshore band is wider than the shore band, so the line reads from above, where a thin line
+    // falls between pixels.
+    let band2 = 0.14 + 2.0 * fwidth(s_deep);
     let line = 1.0 - smoothstep(band * 0.5, band, abs(s_land + wob - LINE_S));
-    // The offshore line sits only on the outer ring of the shallows (depth 1), at about two thirds strength.
+    // The offshore line sits only on the outer ring of the shallows (depth 1), at nearly full strength.
     let ring = select(0.0, 1.0, in.depth == 1.0);
-    let line2 = (1.0 - smoothstep(band2 * 0.5, band2, abs(s_deep + wob2 - LINE_S))) * ring * 0.7;
+    let line2 = (1.0 - smoothstep(band2 * 0.5, band2, abs(s_deep + wob2 - LINE_S))) * ring * 0.9;
     // Only the top surface gets foam. The side walls would otherwise draw a grid of lines.
     let top = select(0.0, 1.0, in.face == 2.0);
     let foam = clamp(max(line * 0.92, line2) * top, 0.0, 1.0);
