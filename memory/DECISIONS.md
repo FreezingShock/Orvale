@@ -23,6 +23,7 @@
 | 2026-11-30 | Each biome has one grass block (`terrain::grass_for`); the ground top and broadleaf leaves use it. Leaves match the ground beside them | Decided |
 | 2026-11-30 | Far levels 0 to 2 draw the same trees at coarse resolution; levels 3 and up use a leaf carpet, because planting every far tree cost about 6 times the generation time | Decided |
 | 2026-11-30 | Docs-only PRs skip the two app builds; required check names unchanged; app builds stay `--release`; merge queue off for now (`docs/GITHUB_SETUP.md`) | Decided |
+| 2026-11-30 | Water is its own pass: solid faces are kept where they meet water, and water is a translucent surface with the seabed depth in each cell. Seabed props (rocks, seagrass) are fine voxels placed by `terrane_core/src/seabed.rs` | Decided |
 
 ## Open
 - Which landmarks the game actually wants. The seven in code are stand-ins.
