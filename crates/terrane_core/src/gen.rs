@@ -384,6 +384,49 @@ impl Generator {
                 });
             }
         }
+        if cell > 1 {
+            // Wood with leaves on most of its sides is inside the canopy, so it becomes leaf. The test reads a
+            // copy, so the result does not depend on the order cells are visited. Neighbours outside this chunk
+            // are not counted; the rule is still deterministic per chunk.
+            let snap = over.clone();
+            for k in 0..CS {
+                for j in 0..CS {
+                    for i in 0..CS {
+                        let a = idx(i, j, k);
+                        if !tree::is_wood(snap[a]) {
+                            continue;
+                        }
+                        let mut leaves = 0;
+                        let mut lead = B::Air;
+                        for (di, dj, dk) in [
+                            (-1, 0, 0),
+                            (1, 0, 0),
+                            (0, -1, 0),
+                            (0, 1, 0),
+                            (0, 0, -1),
+                            (0, 0, 1),
+                        ] {
+                            let (ni, nj, nk) = (i as i32 + di, j as i32 + dj, k as i32 + dk);
+                            if (0..CS as i32).contains(&ni)
+                                && (0..CS as i32).contains(&nj)
+                                && (0..CS as i32).contains(&nk)
+                            {
+                                let n = snap[idx(ni as usize, nj as usize, nk as usize)];
+                                if n != B::Air && !tree::is_wood(n) {
+                                    leaves += 1;
+                                    if lead == B::Air {
+                                        lead = n;
+                                    }
+                                }
+                            }
+                        }
+                        if leaves >= 3 {
+                            over[a] = lead;
+                        }
+                    }
+                }
+            }
+        }
         // Tree cells only fill air: ground, paving and landmark blocks are never carved or covered.
         if cell > 1 {
             for (a, &b) in over.iter().enumerate() {
