@@ -73,7 +73,7 @@ pub const SOURCES: &[(&str, &str)] = &[
 
 /// Every block in byte order: `BLOCKS[b] as u8 == b`. A test checks it against `COLORS`, so a new block
 /// that is not added here fails the test.
-const BLOCKS: [Block; 35] = [
+const BLOCKS: [Block; 42] = [
     Block::Air,
     Block::Grass,
     Block::Dirt,
@@ -109,6 +109,13 @@ const BLOCKS: [Block; 35] = [
     Block::Gravel,
     Block::Glass,
     Block::Palm,
+    Block::LeafMeadow,
+    Block::LeafForest,
+    Block::LeafForestLight,
+    Block::LeafOlive,
+    Block::LeafOliveLight,
+    Block::LeafPine,
+    Block::LeafPineLight,
 ];
 
 /// Biomes in declaration order, so `biome as u8` indexes this table.

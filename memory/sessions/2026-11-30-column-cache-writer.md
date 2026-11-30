@@ -12,6 +12,8 @@
 - `tests/gencache.rs`: column round trip and preload check (added to the mesh test); `sync` used where a test
   checks the disk size straight after a flush.
 - `main.rs` is unchanged; the API used there is the same.
+- Merged main after #74 added seven leaf blocks. The block table in `gencache.rs` now lists all 42, and its
+  test caught the missing ones, as intended.
 
 ## Verified
 - `cargo test --release -p terrane_core`: all pass (including the new tests and the block table check).
