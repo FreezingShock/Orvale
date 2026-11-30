@@ -195,6 +195,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "shore_band" => (Vec3::new(248.0, 56.0, 96.0), 0.0, -0.40),
             // Along the beach, looking out at the foam line and the waves (seed 7).
             "waterline" => (Vec3::new(262.0, 58.0, 110.0), -0.5, -0.35),
+            // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
+            "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
+            // Under the sea, looking up at the surface (seed 7).
+            "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),

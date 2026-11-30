@@ -33,8 +33,10 @@ pub enum Block {
     Rose,
     Wheat,
     WornGrass,
+    Clay,
+    Gravel,
 }
-pub const COLORS: [[u8; 3]; 31] = [
+pub const COLORS: [[u8; 3]; 33] = [
     [0, 0, 0],
     [75, 179, 58],
     [107, 84, 64],
@@ -66,5 +68,12 @@ pub const COLORS: [[u8; 3]; 31] = [
     [186, 66, 98],
     [226, 186, 92],
     [120, 150, 70],
+    [158, 142, 126],
+    [136, 128, 120],
 ];
 pub const AIR: u8 = 0;
+/// Leaf blocks: drawn as a cutout (holes in the canopy) rather than as opaque cubes.
+#[inline]
+pub fn is_leaf(b: u8) -> bool {
+    (Block::Leaf as u8..=Block::GoldLeaf as u8).contains(&b)
+}

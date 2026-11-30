@@ -1,0 +1,1044 @@
+//! Orvale's fine-voxel sprite templates: flowers, plants, fungi, autumn bits, village props and small critters.
+//! Each template is a list of `Voxel`s on a 10 x 10 x 10 grid (one cell = a tenth of a block, y up, a sprite
+//! stands on the floor of its block cell). Colours are flat palette values with no textures, and the shade
+//! side is blue-purple, never black. Critters face +x.
+//!
+//! This is game data. It depends only on `terrane_core::fine` for the `Voxel` type and the `Library`; the
+//! drawing is `terrane_props`, wired in `main.rs` after the split (see `docs/engine/FINE_VOXELS.md`).
+//! Pictures: `cargo run --release -p orvale --bin spritesheet -- <out_dir>`.
+
+use std::collections::BTreeMap;
+use terrane_core::fine::{Library, Voxel};
+
+pub const GRID: u8 = 10;
+type Rgb = [u8; 3];
+
+// ---- palette (sunset autumn; see docs/game/BRAND_DIRECTIONS.md) ----
+const LEAF_D: Rgb = [0x4C, 0x6B, 0x35];
+const LEAF: Rgb = [0x6F, 0x8F, 0x3A];
+const LEAF_L: Rgb = [0xA3, 0xB5, 0x52];
+const DRY_D: Rgb = [0xA8, 0x86, 0x3E];
+const DRY: Rgb = [0xCF, 0xAE, 0x58];
+const DRY_L: Rgb = [0xE6, 0xCC, 0x7A];
+const BRACKEN_D: Rgb = [0xA0, 0x4A, 0x2A];
+const BRACKEN: Rgb = [0xC9, 0x6A, 0x30];
+const BRACKEN_L: Rgb = [0xE5, 0x92, 0x44];
+const WHITE: Rgb = [0xF4, 0xEB, 0xD0];
+const CREAM: Rgb = [0xE8, 0xD9, 0xA8];
+const GOLD: Rgb = [0xF2, 0xB8, 0x3C];
+const EMBER: Rgb = [0xF7, 0xB4, 0x5A];
+const ORANGE: Rgb = [0xE0, 0x7A, 0x2C];
+const RED: Rgb = [0xC8, 0x3A, 0x32];
+const CRIMSON: Rgb = [0x9E, 0x2A, 0x3C];
+const PINK: Rgb = [0xE0, 0x8F, 0xA8];
+const HEATHER: Rgb = [0xB0, 0x70, 0xA8];
+const VIOLET: Rgb = [0x8A, 0x70, 0xC8];
+const LILAC: Rgb = [0xB9, 0xA2, 0xE0];
+const DUSK: Rgb = [0x3B, 0x35, 0x50];
+const NIGHT: Rgb = [0x2A, 0x27, 0x40];
+const SLATE: Rgb = [0x6B, 0x5A, 0x6E];
+const ROSE: Rgb = [0x9A, 0x6F, 0x7A];
+const STONE: Rgb = [0x8E, 0x86, 0x92];
+const STONE_L: Rgb = [0xB0, 0xA8, 0xB0];
+const WOOD: Rgb = [0x8A, 0x5E, 0x3C];
+const WOOD_D: Rgb = [0x66, 0x44, 0x3A];
+const WOOD_L: Rgb = [0xB0, 0x82, 0x54];
+const BARK: Rgb = [0x5E, 0x42, 0x3A];
+const TERRA: Rgb = [0xB8, 0x64, 0x42];
+const GLOW: Rgb = [0xFD, 0xFC, 0xC1];
+const WATER: Rgb = [0x5E, 0x8F, 0xB8];
+const FUR_FOX: Rgb = [0xD9, 0x70, 0x2A];
+const FUR_RABBIT: Rgb = [0xB8, 0x98, 0x78];
+const ROBIN_BACK: Rgb = [0x7A, 0x62, 0x58];
+const SPINE: Rgb = [0x5A, 0x44, 0x48];
+
+fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let m = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+    [m(0), m(1), m(2)]
+}
+
+/// Deterministic hash for scatter, so a template is the same everywhere.
+fn hash(a: u32, b: u32) -> u32 {
+    let mut h = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA6B) ^ 0x27D4_EB2F;
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    h
+}
+
+/// A sprite under construction. Later writes replace earlier ones. Out-of-grid writes panic, so a mistake
+/// shows in the tests instead of being clipped.
+#[derive(Default)]
+struct Canvas {
+    cells: BTreeMap<(u8, u8, u8), Rgb>,
+}
+
+impl Canvas {
+    fn new() -> Self {
+        Self::default()
+    }
+    fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
+        for v in [x, y, z] {
+            assert!(
+                (0..GRID as i32).contains(&v),
+                "voxel outside grid: {x},{y},{z}"
+            );
+        }
+        self.cells.insert((x as u8, y as u8, z as u8), c);
+    }
+    /// Inclusive box.
+    fn fill(&mut self, x: (i32, i32), y: (i32, i32), z: (i32, i32), c: Rgb) {
+        for yy in y.0..=y.1 {
+            for zz in z.0..=z.1 {
+                for xx in x.0..=x.1 {
+                    self.set(xx, yy, zz, c);
+                }
+            }
+        }
+    }
+    fn column(&mut self, x: i32, z: i32, y0: i32, y1: i32, c: Rgb) {
+        for y in y0..=y1 {
+            self.set(x, y, z, c);
+        }
+    }
+    /// A disc of radius `r` (cell centres, grid centre at 4.5) from `y0` to `y1`.
+    fn disc(&mut self, cx: f32, cz: f32, r: f32, y0: i32, y1: i32, c: Rgb) {
+        for z in 0..GRID as i32 {
+            for x in 0..GRID as i32 {
+                let (dx, dz) = (x as f32 - cx, z as f32 - cz);
+                if dx * dx + dz * dz <= r * r {
+                    for y in y0..=y1 {
+                        self.set(x, y, z, c);
+                    }
+                }
+            }
+        }
+    }
+    fn ellipsoid(&mut self, c: [f32; 3], r: [f32; 3], col: impl Fn(i32, i32, i32) -> Rgb) {
+        for y in 0..GRID as i32 {
+            for z in 0..GRID as i32 {
+                for x in 0..GRID as i32 {
+                    let d = [x as f32 - c[0], y as f32 - c[1], z as f32 - c[2]];
+                    let s: f32 = (0..3).map(|i| (d[i] / r[i]).powi(2)).sum();
+                    if s <= 1.0 {
+                        self.set(x, y, z, col(x, y, z));
+                    }
+                }
+            }
+        }
+    }
+    /// Finishing pass: a small deterministic per-voxel brightness jitter so flat areas are not dead flat, and a
+    /// soft pull toward the blue-purple shade for voxels with another voxel directly above them (crevices and
+    /// undersides). Glowing colours are left alone.
+    fn done(self) -> Vec<Voxel> {
+        let cells = self.cells;
+        cells
+            .iter()
+            .map(|(&(x, y, z), &rgb)| {
+                let lum = rgb.iter().map(|&c| c as u32).sum::<u32>();
+                let mut out = rgb;
+                if lum < 700 {
+                    let j =
+                        (hash(x as u32 * 31 + y as u32, z as u32 * 17 + 5) % 9) as f32 / 8.0 - 0.5;
+                    out = if j > 0.0 {
+                        mix(out, WHITE, j * 0.12)
+                    } else {
+                        mix(out, DUSK, -j * 0.16)
+                    };
+                    if cells.contains_key(&(x, y + 1, z)) {
+                        out = mix(out, DUSK, 0.14);
+                    }
+                }
+                Voxel { x, y, z, rgb: out }
+            })
+            .collect()
+    }
+}
+
+/// One grass-like blade: `h` tall from (x, z), leaning `lean` cells (dx, dz) over its upper half.
+fn blade(c: &mut Canvas, x: i32, z: i32, h: i32, lean: (i32, i32), dark: Rgb, light: Rgb) {
+    for i in 0..h {
+        let up = i >= h / 2;
+        let (bx, bz) = if up { (x + lean.0, z + lean.1) } else { (x, z) };
+        let t = i as f32 / (h - 1).max(1) as f32;
+        c.set(bx.clamp(0, 9), i, bz.clamp(0, 9), mix(dark, light, t));
+    }
+}
+
+fn tuft(blades: &[(i32, i32, i32, (i32, i32))], dark: Rgb, light: Rgb) -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for &(x, z, h, lean) in blades {
+        blade(&mut c, x, z, h, lean, dark, light);
+    }
+    c.done()
+}
+
+fn grass_tall() -> Vec<Voxel> {
+    tuft(
+        &[
+            (4, 4, 9, (0, -1)),
+            (3, 5, 8, (-1, 0)),
+            (5, 3, 8, (1, 0)),
+            (5, 6, 7, (1, 1)),
+            (2, 3, 6, (-1, -1)),
+            (6, 4, 6, (1, 0)),
+            (4, 6, 5, (0, 1)),
+            (3, 2, 5, (0, -1)),
+        ],
+        LEAF_D,
+        LEAF_L,
+    )
+}
+
+fn grass_short() -> Vec<Voxel> {
+    tuft(
+        &[
+            (4, 4, 4, (1, 0)),
+            (3, 5, 3, (-1, 0)),
+            (5, 5, 3, (0, 1)),
+            (5, 3, 2, (1, 0)),
+            (3, 3, 2, (0, -1)),
+        ],
+        LEAF_D,
+        LEAF,
+    )
+}
+
+fn grass_dry() -> Vec<Voxel> {
+    tuft(
+        &[
+            (4, 4, 8, (1, 0)),
+            (3, 5, 7, (-1, 0)),
+            (5, 3, 7, (0, -1)),
+            (5, 6, 6, (1, 1)),
+            (2, 4, 5, (-1, 0)),
+            (6, 5, 4, (1, 0)),
+            (4, 2, 4, (0, -1)),
+        ],
+        DRY_D,
+        DRY_L,
+    )
+}
+
+fn wheat() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for &(x, z, h) in &[
+        (4, 4, 8),
+        (3, 5, 7),
+        (5, 5, 8),
+        (5, 3, 7),
+        (3, 3, 6),
+        (6, 4, 7),
+    ] {
+        for y in 0..h {
+            c.set(x, y, z, mix(DRY_D, DRY, y as f32 / h as f32));
+        }
+        // the ear: two gold cells with a thin awn on top
+        c.set(x, h, z, GOLD);
+        c.set(x, h + 1, z, DRY_L);
+    }
+    c.done()
+}
+
+fn fern_with(dark: Rgb, mid: Rgb, light: Rgb) -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.column(4, 4, 0, 2, dark);
+    let dirs: [(i32, i32); 8] = [
+        (1, 0),
+        (-1, 0),
+        (0, 1),
+        (0, -1),
+        (1, 1),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+    ];
+    for (n, &(dx, dz)) in dirs.iter().enumerate() {
+        let len = if dx != 0 && dz != 0 { 3 } else { 4 };
+        for i in 1..=len {
+            // arch: up for two cells, then down
+            let y = (2 + i.min(2) - (i - 2).max(0)).clamp(0, 9);
+            let (x, z) = (4 + dx * i, 4 + dz * i);
+            let col = mix(mid, light, i as f32 / len as f32);
+            c.set(x, y, z, col);
+            // leaflets either side of the rib
+            if (2..=3).contains(&i) && (n % 2 == 0 || i == 3) {
+                let (px, pz) = (-dz, dx);
+                if dx != 0 && dz != 0 {
+                    continue;
+                }
+                c.set(
+                    (x + px).clamp(0, 9),
+                    (y - 1).max(0),
+                    (z + pz).clamp(0, 9),
+                    mid,
+                );
+                c.set(
+                    (x - px).clamp(0, 9),
+                    (y - 1).max(0),
+                    (z - pz).clamp(0, 9),
+                    mid,
+                );
+            }
+        }
+    }
+    c.set(4, 3, 4, light);
+    c.done()
+}
+
+fn fern() -> Vec<Voxel> {
+    fern_with(LEAF_D, LEAF, LEAF_L)
+}
+fn bracken() -> Vec<Voxel> {
+    fern_with(BRACKEN_D, BRACKEN, BRACKEN_L)
+}
+
+fn reeds() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for &(x, z, h, cat) in &[
+        (4, 4, 9, true),
+        (3, 5, 8, false),
+        (5, 5, 8, true),
+        (6, 3, 6, false),
+        (3, 3, 7, true),
+    ] {
+        let top = if cat { h - 2 } else { h };
+        for y in 0..top {
+            c.set(x, y, z, mix(LEAF_D, LEAF_L, y as f32 / h as f32));
+        }
+        if cat {
+            c.set(x, h - 2, z, BARK);
+            c.set(x, h - 1, z, WOOD_D);
+        }
+    }
+    c.done()
+}
+
+/// A flower with a stem to `top`, a flat head at y = top + 1.
+fn stem(c: &mut Canvas, x: i32, z: i32, top: i32) {
+    c.column(x, z, 0, top, LEAF);
+    c.set(x, 0, z, LEAF_D);
+    c.set(x + 1, 2.min(top), z, LEAF);
+    c.set(x + 2, 3.min(top), z, LEAF_L);
+}
+
+fn daisy(petal: Rgb) -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    stem(&mut c, 4, 4, 5);
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            c.set(4 + dx, 6, 4 + dz, petal);
+        }
+    }
+    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
+        c.set(4 + dx, 6, 4 + dz, petal);
+    }
+    c.set(4, 6, 4, GOLD);
+    c.set(4, 7, 4, ORANGE);
+    c.done()
+}
+
+fn marigold() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    stem(&mut c, 4, 4, 4);
+    c.fill((3, 5), (5, 5), (3, 5), ORANGE);
+    c.fill((3, 5), (6, 6), (3, 5), GOLD);
+    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
+        c.set(4 + dx, 5, 4 + dz, GOLD);
+    }
+    c.set(4, 7, 4, EMBER);
+    c.set(4, 6, 4, ORANGE);
+    c.done()
+}
+
+fn aster() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    stem(&mut c, 4, 4, 5);
+    c.fill((3, 5), (6, 6), (3, 5), VIOLET);
+    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
+        c.set(4 + dx, 6, 4 + dz, LILAC);
+    }
+    for &(dx, dz) in &[(1, 1), (-1, -1), (1, -1), (-1, 1)] {
+        c.set(4 + dx, 6, 4 + dz, LILAC);
+    }
+    c.set(4, 6, 4, GOLD);
+    c.set(4, 7, 4, GOLD);
+    c.done()
+}
+
+fn poppy(petal: Rgb) -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    stem(&mut c, 4, 4, 6);
+    // a cup: four petals standing up around a dark centre, with a cap cell
+    c.fill((3, 5), (7, 7), (3, 5), petal);
+    c.set(4, 7, 4, NIGHT);
+    for &(dx, dz) in &[(1, 0), (-1, 0), (0, 1), (0, -1)] {
+        c.set(4 + dx, 8, 4 + dz, mix(petal, EMBER, 0.25));
+    }
+    c.set(4, 8, 4, DUSK);
+    c.set(4, 9, 4, DUSK);
+    c.done()
+}
+
+fn heather() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for &(x, z, h) in &[(4, 4, 8), (3, 5, 6), (5, 3, 6)] {
+        c.column(x, z, 0, h - 3, LEAF_D);
+        for y in (h - 3)..=h {
+            let col = if y % 2 == 0 { HEATHER } else { PINK };
+            c.set(x, y, z, col);
+            if y < h {
+                c.set(x + 1, y, z, col);
+                c.set(x, y, z + 1, mix(col, WHITE, 0.2));
+            }
+        }
+    }
+    c.done()
+}
+
+fn sunflower() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.column(4, 4, 0, 6, LEAF);
+    c.set(5, 2, 4, LEAF_L);
+    c.set(6, 3, 4, LEAF_L);
+    c.set(3, 4, 4, LEAF);
+    // head: a disc facing +z at z = 5, petals out to radius 3
+    for y in 4..=9 {
+        for x in 1..=7 {
+            let (dx, dy) = (x as f32 - 4.0, y as f32 - 7.0);
+            let d2 = dx * dx + dy * dy;
+            if d2 <= 9.5 {
+                let col = if d2 <= 2.5 {
+                    BARK
+                } else if d2 <= 5.0 {
+                    WOOD_D
+                } else {
+                    GOLD
+                };
+                c.set(x, y, 5, col);
+            }
+        }
+    }
+    c.set(4, 7, 6, WOOD_D);
+    c.done()
+}
+
+fn mushroom_red() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.fill((4, 5), (0, 3), (4, 5), CREAM);
+    c.fill((2, 7), (4, 4), (2, 7), RED);
+    c.fill((3, 6), (5, 5), (3, 6), RED);
+    c.fill((4, 5), (6, 6), (4, 5), mix(RED, ORANGE, 0.3));
+    c.set(3, 5, 3, WHITE);
+    c.set(6, 5, 5, WHITE);
+    c.set(4, 6, 4, WHITE);
+    c.set(2, 4, 5, WHITE);
+    c.set(5, 5, 6, WHITE);
+    c.done()
+}
+
+fn mushroom_brown() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for &(x, z, h, w) in &[(3, 3, 3, 1), (6, 4, 2, 0), (4, 6, 4, 1)] {
+        c.column(x, z, 0, h - 1, CREAM);
+        for dz in -w..=w {
+            for dx in -w..=w {
+                c.set(x + dx, h, z + dz, mix(WOOD, WOOD_L, 0.4));
+            }
+        }
+        c.set(x, h + 1, z, WOOD_L);
+        if w == 1 {
+            c.set(x + 1, h, z, WOOD_D);
+        }
+    }
+    c.done()
+}
+
+fn pumpkin() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.ellipsoid([4.5, 3.0, 4.5], [4.4, 3.2, 4.4], |x, _y, z| {
+        // ribs: darker in a ring of grooves every ~45 degrees
+        let (dx, dz) = (x as f32 - 4.5, z as f32 - 4.5);
+        let groove = (dx.abs() < 0.6 || dz.abs() < 0.6 || (dx.abs() - dz.abs()).abs() < 0.6)
+            && dx * dx + dz * dz > 2.0;
+        if groove {
+            mix(ORANGE, BRACKEN_D, 0.45)
+        } else {
+            ORANGE
+        }
+    });
+    c.fill((4, 5), (6, 7), (4, 5), LEAF_D);
+    c.set(5, 8, 5, WOOD_D);
+    c.set(6, 6, 4, LEAF);
+    c.done()
+}
+
+fn leaf_pile() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    let cols = [RED, ORANGE, GOLD, BRACKEN, CRIMSON, EMBER];
+    for z in 0..10i32 {
+        for x in 0..10i32 {
+            let (dx, dz) = (x as f32 - 4.5, z as f32 - 4.5);
+            let r2 = dx * dx + dz * dz;
+            if r2 <= 20.0 {
+                let h = hash(x as u32, z as u32 + 77);
+                let height =
+                    if r2 < 6.0 { 2 } else { 1 } + (h % 3 == 0) as i32 * (r2 < 12.0) as i32;
+                for y in 0..height.min(3) {
+                    let col = cols[(hash(x as u32 + y as u32 * 7, z as u32) % 6) as usize];
+                    c.set(x, y, z, col);
+                }
+            }
+        }
+    }
+    c.done()
+}
+
+fn pebbles() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.fill((1, 4), (0, 2), (4, 7), STONE);
+    c.fill((2, 3), (3, 3), (5, 6), STONE_L);
+    c.fill((5, 8), (0, 1), (1, 4), SLATE);
+    c.fill((6, 7), (2, 2), (2, 3), ROSE);
+    c.fill((6, 8), (0, 0), (6, 8), STONE_L);
+    c.set(7, 1, 7, ROSE);
+    c.done()
+}
+
+fn cairn_small() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.fill((1, 8), (0, 1), (2, 7), SLATE);
+    c.fill((2, 7), (2, 3), (3, 6), ROSE);
+    c.fill((3, 6), (4, 5), (3, 6), SLATE);
+    c.fill((4, 5), (6, 7), (4, 5), ROSE);
+    // the square sun, a tiny ember on the top stone
+    c.set(4, 8, 4, EMBER);
+    c.set(5, 8, 4, EMBER);
+    c.set(4, 8, 5, GOLD);
+    c.set(5, 8, 5, EMBER);
+    c.done()
+}
+
+fn barrel() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for y in 0..=8 {
+        let r: f32 = match y {
+            0 | 8 => 3.0,
+            1 | 7 => 3.5,
+            _ => 3.9,
+        };
+        let col = if y == 2 || y == 6 { SLATE } else { WOOD };
+        c.disc(4.5, 4.5, r, y, y, col);
+    }
+    c.disc(4.5, 4.5, 2.5, 8, 8, WOOD_D);
+    // staves: light vertical strips
+    for &(x, z) in &[(1, 4), (8, 5), (4, 1), (5, 8)] {
+        for y in 3..=5 {
+            c.set(x, y, z, WOOD_L);
+        }
+    }
+    c.done()
+}
+
+fn crate_box() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.fill((1, 8), (0, 7), (1, 8), WOOD_L);
+    // frame: darker edges and a diagonal brace on the faces
+    for y in 0..=7 {
+        for z in 1..=8 {
+            for x in 1..=8 {
+                let edge = [x == 1 || x == 8, y == 0 || y == 7, z == 1 || z == 8]
+                    .iter()
+                    .filter(|b| **b)
+                    .count();
+                if edge >= 2 {
+                    c.set(x, y, z, WOOD_D);
+                }
+            }
+        }
+    }
+    for i in 1..=6 {
+        c.set(1 + i, i, 8, WOOD);
+        c.set(8, i, 1 + i, WOOD);
+    }
+    c.done()
+}
+
+fn hay_bale() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.fill((0, 9), (0, 4), (2, 7), DRY);
+    for x in 0..=9 {
+        for z in 2..=7 {
+            if hash(x as u32, z as u32) % 3 == 0 {
+                c.set(x, 4, z, DRY_L);
+            }
+        }
+        for y in 0..=3 {
+            if hash(x as u32 + 40, y as u32) % 4 == 0 {
+                c.set(x, y, 2, DRY_D);
+                c.set(x, y, 7, DRY_D);
+            }
+        }
+    }
+    // twine straps
+    for &x in &[2, 7] {
+        for y in 0..=4 {
+            c.set(x, y, 2, WOOD_D);
+            c.set(x, y, 7, WOOD_D);
+        }
+        for z in 2..=7 {
+            c.set(x, 4, z, WOOD_D);
+        }
+    }
+    c.done()
+}
+
+fn lantern_post() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    // stone footing, a tapered wooden post, an iron bracket and a hanging lantern with a lit core
+    c.fill((3, 6), (0, 1), (3, 6), STONE);
+    c.fill((3, 6), (1, 1), (3, 6), STONE_L);
+    c.fill((4, 5), (2, 2), (4, 5), STONE);
+    c.fill((4, 5), (3, 6), (4, 5), WOOD_D);
+    c.fill((4, 5), (4, 5), (4, 5), WOOD);
+    c.fill((3, 6), (7, 7), (3, 6), SLATE);
+    for &(x, z) in &[(3, 3), (6, 3), (3, 6), (6, 6)] {
+        c.column(x, z, 8, 8, SLATE);
+    }
+    c.fill((4, 5), (8, 8), (4, 5), GLOW);
+    c.fill((4, 5), (9, 9), (4, 5), SLATE);
+    for &(x, z) in &[
+        (4, 3),
+        (5, 3),
+        (4, 6),
+        (5, 6),
+        (3, 4),
+        (3, 5),
+        (6, 4),
+        (6, 5),
+    ] {
+        c.set(x, 8, z, mix(GLOW, EMBER, 0.45));
+    }
+    c.done()
+}
+
+fn signpost() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.column(3, 4, 0, 8, WOOD_D);
+    c.fill((3, 8), (5, 7), (5, 5), WOOD_L);
+    c.set(9, 6, 5, WOOD_L);
+    c.fill((1, 2), (3, 4), (5, 5), WOOD);
+    // painted marks
+    for &x in &[4, 6] {
+        c.set(x, 6, 5, WOOD_D);
+    }
+    c.set(5, 5, 5, WOOD_D);
+    c.set(5, 7, 5, WOOD_D);
+    c.done()
+}
+
+fn fence() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for &x in &[0, 8] {
+        c.fill((x, x + 1), (0, 6), (4, 5), WOOD);
+        c.fill((x, x + 1), (7, 7), (4, 5), WOOD_L);
+    }
+    c.fill((2, 7), (2, 3), (4, 4), WOOD_L);
+    c.fill((2, 7), (5, 5), (4, 4), WOOD_L);
+    c.done()
+}
+
+fn bucket() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for y in 0..=4 {
+        let r: f32 = if y == 0 { 2.3 } else { 2.8 };
+        c.disc(
+            4.5,
+            4.5,
+            r,
+            y,
+            y,
+            if y == 1 || y == 4 { SLATE } else { WOOD },
+        );
+    }
+    c.disc(4.5, 4.5, 2.2, 4, 4, WATER);
+    // handle arc
+    c.set(2, 5, 4, SLATE);
+    c.set(7, 5, 4, SLATE);
+    c.fill((2, 7), (6, 6), (4, 4), SLATE);
+    c.set(2, 6, 4, SLATE);
+    c.done()
+}
+
+fn flower_pot() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for y in 0..=3 {
+        c.disc(
+            4.5,
+            4.5,
+            if y == 3 { 3.2 } else { 2.6 },
+            y,
+            y,
+            if y == 3 {
+                mix(TERRA, WHITE, 0.15)
+            } else {
+                TERRA
+            },
+        );
+    }
+    c.disc(4.5, 4.5, 2.4, 3, 3, BARK);
+    for &(x, z, h, col) in &[
+        (4, 4, 7, RED),
+        (3, 5, 6, GOLD),
+        (6, 4, 6, PINK),
+        (5, 6, 5, ORANGE),
+    ] {
+        c.column(x, z, 4, h - 1, LEAF);
+        c.set(x, h, z, col);
+        c.set(x + 1, h, z, col);
+        c.set(x, h, z + 1, mix(col, WHITE, 0.25));
+    }
+    c.done()
+}
+
+fn stump() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.disc(4.5, 4.5, 3.6, 0, 3, BARK);
+    c.disc(4.5, 4.5, 3.0, 4, 4, WOOD_L);
+    c.disc(4.5, 4.5, 2.0, 4, 4, WOOD);
+    c.disc(4.5, 4.5, 1.0, 4, 4, WOOD_L);
+    c.set(4, 4, 4, WOOD_D);
+    c.set(2, 5, 3, LEAF);
+    c.set(3, 5, 3, LEAF_L);
+    c.done()
+}
+
+fn log_fallen() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for x in 0..=9 {
+        for y in 0..=4 {
+            for z in 2..=7 {
+                let (dy, dz) = (y as f32 - 2.0, z as f32 - 4.5);
+                if dy * dy + dz * dz <= 5.4 {
+                    c.set(
+                        x,
+                        y,
+                        z,
+                        if hash(x as u32, z as u32 + y as u32 * 9) % 5 == 0 {
+                            WOOD_D
+                        } else {
+                            BARK
+                        },
+                    );
+                }
+            }
+        }
+    }
+    for &(y, z, col) in &[
+        (2, 4, WOOD_D),
+        (2, 5, WOOD),
+        (1, 4, WOOD),
+        (3, 4, WOOD),
+        (3, 5, WOOD_L),
+        (1, 5, WOOD_L),
+        (2, 3, WOOD_L),
+    ] {
+        c.set(9, y, z, col);
+    }
+    // moss on top
+    for x in 2..=6 {
+        c.set(x, 4, 4, LEAF);
+        if x % 2 == 0 {
+            c.set(x, 4, 5, LEAF_L);
+        }
+    }
+    c.done()
+}
+
+fn rabbit() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.ellipsoid([3.5, 2.5, 4.5], [3.2, 2.5, 2.4], |_, y, _| {
+        if y == 0 {
+            mix(FUR_RABBIT, DUSK, 0.3)
+        } else {
+            FUR_RABBIT
+        }
+    });
+    // head and ears
+    c.fill((6, 8), (3, 5), (4, 5), FUR_RABBIT);
+    c.fill((7, 7), (5, 8), (3, 3), FUR_RABBIT);
+    c.fill((7, 7), (5, 8), (6, 6), FUR_RABBIT);
+    c.set(7, 7, 3, ROSE);
+    c.set(7, 7, 6, ROSE);
+    c.set(8, 4, 4, NIGHT);
+    c.set(8, 4, 5, NIGHT);
+    c.set(9, 3, 4, PINK);
+    c.set(8, 3, 4, WHITE);
+    c.set(8, 3, 5, WHITE);
+    // tail and feet
+    c.set(0, 2, 4, WHITE);
+    c.set(0, 2, 5, WHITE);
+    c.set(0, 1, 4, WHITE);
+    c.fill((5, 6), (0, 0), (2, 3), mix(FUR_RABBIT, DUSK, 0.2));
+    c.fill((5, 6), (0, 0), (6, 7), mix(FUR_RABBIT, DUSK, 0.2));
+    c.done()
+}
+
+fn robin() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    // plump body, orange breast toward +x, brown back, tail up behind, legs and a small gold beak
+    c.ellipsoid([4.0, 3.5, 4.5], [3.3, 2.6, 2.4], |x, y, _| {
+        if x >= 4 && y <= 4 {
+            ORANGE
+        } else if y >= 5 {
+            ROBIN_BACK
+        } else {
+            mix(ROBIN_BACK, CREAM, 0.4)
+        }
+    });
+    c.fill((5, 7), (5, 7), (4, 5), ROBIN_BACK);
+    c.fill((7, 7), (4, 5), (4, 5), ORANGE);
+    c.set(7, 6, 3, NIGHT);
+    c.set(7, 6, 6, NIGHT);
+    c.set(8, 6, 4, GOLD);
+    c.set(8, 6, 5, GOLD);
+    c.set(8, 5, 4, mix(GOLD, ORANGE, 0.5));
+    // wing and tail
+    c.fill((2, 4), (3, 4), (2, 2), SLATE);
+    c.fill((2, 4), (3, 4), (7, 7), SLATE);
+    c.fill((0, 1), (3, 4), (4, 5), SLATE);
+    c.set(0, 5, 4, SLATE);
+    c.set(0, 5, 5, SLATE);
+    for &z in &[4, 5] {
+        c.set(4, 1, z, SPINE);
+        c.set(4, 0, z, GOLD);
+        c.set(5, 0, z, GOLD);
+    }
+    c.done()
+}
+
+fn butterfly() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.fill((4, 5), (4, 5), (3, 6), NIGHT);
+    c.set(6, 6, 4, SLATE);
+    c.set(6, 6, 5, SLATE);
+    // wings spread to both sides in z: a forewing toward +x and a smaller hindwing toward -x, tips raised
+    for side in [0, 1] {
+        for d in 1..=4i32 {
+            let z = if side == 0 { 4 - d } else { 5 + d };
+            let y = 5 + (d >= 3) as i32;
+            for x in 4..=(9 - d) {
+                let edge = d == 4 || x == 9 - d;
+                c.set(
+                    x,
+                    y,
+                    z,
+                    if edge {
+                        NIGHT
+                    } else if (x + d) % 2 == 0 {
+                        ORANGE
+                    } else {
+                        GOLD
+                    },
+                );
+            }
+            if d <= 3 {
+                for x in 2..=3 {
+                    c.set(x, y, z, if d == 3 || x == 2 { ORANGE } else { EMBER });
+                }
+            }
+        }
+    }
+    c.done()
+}
+
+fn hedgehog() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.ellipsoid([4.0, 2.5, 4.5], [3.8, 2.6, 3.0], |x, y, z| {
+        if hash(x as u32, y as u32 * 11 + z as u32) % 3 == 0 {
+            WOOD_D
+        } else {
+            SPINE
+        }
+    });
+    c.fill((7, 8), (0, 2), (4, 5), CREAM);
+    c.set(9, 1, 4, NIGHT);
+    c.set(9, 1, 5, NIGHT);
+    c.fill((2, 3), (0, 0), (3, 3), WOOD_D);
+    c.fill((2, 3), (0, 0), (6, 6), WOOD_D);
+    c.done()
+}
+
+fn fox() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    // a fox sitting, facing +x
+    c.fill((2, 5), (0, 4), (3, 6), FUR_FOX);
+    c.fill((3, 4), (0, 2), (3, 6), WHITE); // chest toward +x handled below
+    c.fill((2, 2), (0, 4), (3, 6), FUR_FOX);
+    c.fill((5, 6), (0, 1), (3, 3), DUSK); // front paws
+    c.fill((5, 6), (0, 1), (6, 6), DUSK);
+    c.fill((5, 6), (2, 3), (4, 5), WHITE); // chest ruff
+                                           // head
+    c.fill((5, 8), (5, 7), (3, 6), FUR_FOX);
+    c.fill((8, 9), (5, 6), (4, 5), WHITE);
+    c.set(9, 6, 4, NIGHT);
+    c.set(9, 5, 4, NIGHT);
+    // ears
+    for &z in &[3, 6] {
+        c.set(6, 8, z, FUR_FOX);
+        c.set(6, 9, z, DUSK);
+    }
+    c.set(8, 7, 3, NIGHT);
+    c.set(8, 7, 6, NIGHT);
+    // tail curling along the ground behind
+    c.fill((0, 1), (0, 2), (4, 5), FUR_FOX);
+    c.fill((0, 0), (0, 1), (6, 7), FUR_FOX);
+    c.set(0, 0, 7, WHITE);
+    c.set(0, 1, 7, WHITE);
+    c.done()
+}
+
+/// What a template is for, so the game can group them when it places them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Grass,
+    Flower,
+    Fungus,
+    Debris,
+    Prop,
+    Critter,
+}
+
+pub struct Sprite {
+    pub name: &'static str,
+    pub kind: Kind,
+    pub voxels: Vec<Voxel>,
+}
+
+/// Every template, in a fixed order. The index in this list is the sprite's stable id in the game.
+pub fn all() -> Vec<Sprite> {
+    use Kind::*;
+    let s = |name, kind, voxels| Sprite { name, kind, voxels };
+    vec![
+        s("grass_tall", Grass, grass_tall()),
+        s("grass_short", Grass, grass_short()),
+        s("grass_dry", Grass, grass_dry()),
+        s("wheat", Grass, wheat()),
+        s("fern", Grass, fern()),
+        s("bracken", Grass, bracken()),
+        s("reeds", Grass, reeds()),
+        s("daisy_white", Flower, daisy(WHITE)),
+        s("daisy_pink", Flower, daisy(PINK)),
+        s("marigold", Flower, marigold()),
+        s("aster", Flower, aster()),
+        s("poppy_red", Flower, poppy(RED)),
+        s("poppy_orange", Flower, poppy(ORANGE)),
+        s("heather", Flower, heather()),
+        s("sunflower", Flower, sunflower()),
+        s("mushroom_red", Fungus, mushroom_red()),
+        s("mushroom_brown", Fungus, mushroom_brown()),
+        s("pumpkin", Debris, pumpkin()),
+        s("leaf_pile", Debris, leaf_pile()),
+        s("pebbles", Debris, pebbles()),
+        s("cairn_small", Debris, cairn_small()),
+        s("stump", Debris, stump()),
+        s("log_fallen", Debris, log_fallen()),
+        s("barrel", Prop, barrel()),
+        s("crate", Prop, crate_box()),
+        s("hay_bale", Prop, hay_bale()),
+        s("lantern_post", Prop, lantern_post()),
+        s("signpost", Prop, signpost()),
+        s("fence", Prop, fence()),
+        s("bucket", Prop, bucket()),
+        s("flower_pot", Prop, flower_pot()),
+        s("rabbit", Critter, rabbit()),
+        s("robin", Critter, robin()),
+        s("butterfly", Critter, butterfly()),
+        s("hedgehog", Critter, hedgehog()),
+        s("fox", Critter, fox()),
+    ]
+}
+
+/// Adds every template to a `Library` (full detail and half detail via `fine::coarse`), in `all()` order.
+/// Returns the library and each sprite's name and library id.
+pub fn build_library() -> (Library, Vec<(&'static str, u32)>) {
+    let mut lib = Library::new();
+    let ids = all()
+        .into_iter()
+        .map(|s| (s.name, lib.add(&s.voxels, GRID)))
+        .collect();
+    (lib, ids)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use terrane_core::fine::{coarse, mesh};
+
+    #[test]
+    fn templates_fit_and_are_nonempty() {
+        for s in all() {
+            assert!(!s.voxels.is_empty(), "{} is empty", s.name);
+            for v in &s.voxels {
+                assert!(
+                    v.x < GRID && v.y < GRID && v.z < GRID,
+                    "{} outside grid",
+                    s.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn names_are_unique_and_count_is_stable() {
+        let all = all();
+        let mut names: Vec<_> = all.iter().map(|s| s.name).collect();
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), all.len());
+        assert_eq!(all.len(), 36);
+    }
+
+    #[test]
+    fn vertex_budget_full_and_half() {
+        for s in all() {
+            let full = mesh(&s.voxels, GRID).len();
+            let half = mesh(&coarse(&s.voxels), GRID.div_ceil(2)).len();
+            assert!(full > 0 && full < 6000, "{} full {full}", s.name);
+            assert!(
+                half > 0 && half <= full,
+                "{} half {half} vs full {full}",
+                s.name
+            );
+        }
+    }
+
+    #[test]
+    fn shade_is_never_black() {
+        for s in all() {
+            for v in &s.voxels {
+                let sum: u32 = v.rgb.iter().map(|&c| c as u32).sum();
+                assert!(sum >= 90, "{} has a near-black voxel {:?}", s.name, v.rgb);
+            }
+        }
+    }
+
+    #[test]
+    fn sprites_touch_the_ground_and_are_deterministic() {
+        for s in all() {
+            // a butterfly is the one template that is meant to hover
+            if s.name != "butterfly" {
+                assert!(s.voxels.iter().any(|v| v.y == 0), "{} floats", s.name);
+            }
+        }
+        let a: Vec<_> = all().into_iter().map(|s| s.voxels).collect();
+        let b: Vec<_> = all().into_iter().map(|s| s.voxels).collect();
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn library_holds_all() {
+        let (lib, ids) = build_library();
+        assert_eq!(lib.prop_count(), ids.len());
+    }
+}

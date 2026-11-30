@@ -76,8 +76,9 @@ fn expand(pos: ChunkPos, mesh: &Mesh) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
-    let mut out = Vec::with_capacity(mesh.quads.len() * 6);
-    for &q in &mesh.quads {
+    let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len()) * 6);
+    // Cutout (leaf) faces share the solid shader until the cutout pass lands (roadmap S4).
+    for &q in mesh.quads.iter().chain(&mesh.cutout) {
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,
@@ -1047,7 +1048,17 @@ impl App {
         let (light_vp, key) = shadow_matrix(self.pos, sun);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
-            cam: [self.pos.x, self.pos.y, self.pos.z, 0.0],
+            cam: [
+                self.pos.x,
+                self.pos.y,
+                self.pos.z,
+                // 1.0 when the eye is under the water surface (SEA + 1 less the surface drop).
+                if self.pos.y < terrane_core::SEA as f32 + 0.88 {
+                    1.0
+                } else {
+                    0.0
+                },
+            ],
             right: [right.x, right.y, right.z, tan * aspect],
             up: [up.x, up.y, up.z, tan],
             fwd: [fwd.x, fwd.y, fwd.z, 0.0],

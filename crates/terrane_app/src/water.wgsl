@@ -20,6 +20,22 @@ const AMBIENT_SKY = vec3<f32>(0.50, 0.50, 0.68);
 const AMBIENT_GROUND = vec3<f32>(0.36, 0.33, 0.42);
 const FOG_DENSITY = 0.00075;
 
+// Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
+const SEA_F = 47.0;
+const UNDER_DENSITY = 0.01;
+const UNDER_FOG = vec3<f32>(0.10, 0.34, 0.42);
+const UNDER_DEEP = vec3<f32>(0.06, 0.22, 0.38);
+const UNDER_TINT = vec3<f32>(0.55, 0.85, 1.0);
+
+fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let dist = length(world - g.cam.xyz);
+    // Thicker the deeper the fragment is; the colour also darkens toward blue with depth (never black).
+    let below = max(0.0, SEA_F - world.y);
+    let fog = 1.0 - exp(-UNDER_DENSITY * (1.0 + 0.03 * below) * dist);
+    let col = mix(UNDER_FOG, UNDER_DEEP, clamp(below / 60.0, 0.0, 1.0));
+    return mix(lit * UNDER_TINT, col, fog);
+}
+
 // Water. Shallow water is teal and deep water is blue; the blend is set by the depth in blocks.
 const SHALLOW = vec3<f32>(0.36, 0.86, 0.84);
 const DEEP = vec3<f32>(0.07, 0.33, 0.62);
@@ -37,6 +53,7 @@ fn sky(d: vec3<f32>) -> vec3<f32> {
 }
 
 fn fog_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    if (g.cam.w > 0.5) { return under_mix(lit, world); }
     let v = world - g.cam.xyz;
     let dist = length(v);
     var dir = v / dist;
@@ -91,6 +108,8 @@ struct SurfOut {
     @location(0) world: vec3<f32>,
     @location(1) @interpolate(flat) depth: f32,
     @location(2) normal: vec3<f32>,
+    // 1 on water that touches land, 0 on open water. Foam shows only on shore water.
+    @location(3) @interpolate(flat) shore: f32,
 };
 
 // The colour's red channel carries the seabed depth in blocks (0..255). Each surface cell is one quad,
@@ -105,6 +124,7 @@ fn vs_surface(v: SurfIn) -> SurfOut {
     out.clip = g.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
     out.depth = depth;
+    out.shore = step(0.5, v.color.g);
     out.normal = normalize(vec3<f32>(-w.y * damp, 1.0, -w.z * damp));
     return out;
 }
@@ -116,25 +136,37 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     var c = mix(SHALLOW, DEEP, k);
     let sh = mix(1.0, shadow(in.world, vec3<f32>(0.0, 1.0, 0.0)), 0.32);
     let light = dot(AMBIENT_SKY, vec3<f32>(0.45)) + dot(SUN_COLOR, vec3<f32>(0.33)) * max(g.sun.y, 0.15);
+    // Near-shore mask: 1 at the coast, fading to 0 by about 4 blocks of water. Open water gets none
+    // of the moving detail below, so it stays calm.
+    let near = 1.0 - smoothstep(1.5, 4.0, in.depth);
     // Shimmer: a soft, slow brightness drift over the shallows. It is kept low so it reads as light
     // moving, not as stripes.
     let drift = sin(in.world.x * 0.9 + t * 0.7) * sin(in.world.z * 0.8 - t * 0.5);
-    c *= 1.0 + 0.015 * drift * (1.0 - k);
+    c *= 1.0 + 0.015 * drift * (1.0 - k) * near;
     // Caustics: faint light patterns, quantized to quarter blocks so they read as blocks.
     let cell = floor(in.world.xz * 4.0) / 4.0;
     let ca = sin(cell.x * 2.1 + sin(cell.y * 1.3 + t)) * sin(cell.y * 2.3 + sin(cell.x * 1.7 - t * 0.8));
-    c += vec3<f32>(0.5, 0.6, 0.5) * pow(max(ca, 0.0), 3.0) * (1.0 - k) * 0.05;
+    c += vec3<f32>(0.5, 0.6, 0.5) * pow(max(ca, 0.0), 3.0) * (1.0 - k) * near * 0.05;
     c *= light * sh;
     // Sun glitter from the wave normal. A wide lobe at low strength: a tight one aliases into stripes.
     let n = normalize(in.normal);
     let vd = normalize(g.cam.xyz - in.world);
     let spec = pow(max(dot(reflect(-g.sun.xyz, n), vd), 0.0), 48.0);
-    c += SUN_COLOR * spec * 0.35 * sh;
-    // Foam: a thin line on the first ring of water (depth 1), broken up so it is not a solid band.
+    c += SUN_COLOR * spec * 0.35 * near * sh;
+    // Foam: a thin, broken line on shore water only, on the first ring of water (depth 1).
     let breakup = 0.55 + 0.45 * sin(in.world.x * 2.3 + t * 1.6) * sin(in.world.z * 1.9 - t * 1.1);
-    let foam = clamp((1.0 - smoothstep(1.0, 1.9, in.depth)) * breakup * 0.7, 0.0, 1.0);
+    let foam = clamp((1.0 - smoothstep(1.0, 1.9, in.depth)) * breakup * 0.7 * in.shore, 0.0, 1.0);
     c = mix(c, vec3<f32>(0.92, 0.97, 0.96), foam);
     let alpha = max(mix(0.5, 0.93, k), foam);
+    if (g.cam.w > 0.5) {
+        // Seen from below: inside Snell's window (about 48.6 degrees from straight up, cos = 1 / 1.33) the sky
+        // shows through, dimmed and teal; outside it the surface is a flat bright water colour.
+        let dir = normalize(in.world - g.cam.xyz);
+        let window = smoothstep(0.64, 0.68, dir.y);
+        let outside = UNDER_FOG * 1.5 + vec3<f32>(0.05);
+        let seen = mix(outside, sky(dir) * UNDER_TINT * 0.85, window);
+        return vec4<f32>(mix(seen, UNDER_FOG, 1.0 - exp(-UNDER_DENSITY * length(in.world - g.cam.xyz))), 0.97);
+    }
     return vec4<f32>(fog_mix(c, in.world), alpha);
 }
 
