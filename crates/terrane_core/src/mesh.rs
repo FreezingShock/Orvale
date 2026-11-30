@@ -1,13 +1,23 @@
-//! Greedy meshing: only faces that touch air are kept, and neighbouring faces of the same
+//! Greedy meshing: only faces that touch air or water are kept, and neighbouring faces of the same
 //! block merge into one rectangle. Output is one packed u64 per rectangle, ready for the GPU.
-use crate::CS;
+//!
+//! Water is meshed apart from solid blocks. Solid faces are kept where they meet air or water, so the
+//! seabed shows through the water. Water faces are kept where they meet air. They are not merged,
+//! because each one carries the depth of the seabed under it, and depth changes from column to column.
+use crate::{block::Block, CS};
 pub const P: usize = CS + 2; // padded edge: the chunk plus one cell of each neighbour
+/// Block id of water. Kept as a constant so the hot loops compare bytes.
+pub const WATER: u8 = Block::Water as u8;
 pub struct Mesh {
+    /// Solid faces, greedy-merged. Drawn opaque.
     pub quads: Vec<u64>,
     /** faces before merging, for comparison */
     pub faces: u32,
+    /// Water faces, one per cell. Drawn translucent, with the depth in bits 40-47.
+    pub water: Vec<u64>,
 }
 /// Bits: x 0-5, y 6-11, z 12-17, width-1 18-22, height-1 23-27, face 28-30, block 32-39.
+/// Water quads also use bits 40-47 for the depth of the seabed under them, in blocks.
 #[inline]
 pub fn pack(x: usize, y: usize, z: usize, w: usize, h: usize, face: usize, block: u8) -> u64 {
     x as u64
@@ -22,7 +32,13 @@ pub fn pack(x: usize, y: usize, z: usize, w: usize, h: usize, face: usize, block
 pub fn pidx(x: usize, y: usize, z: usize) -> usize {
     x + z * P + y * P * P
 }
+/// The plain mesh: no depth for water. Used by tests and tools; the app uses `mesh_padded_depth`.
 pub fn mesh_padded(p: &[u8]) -> Mesh {
+    mesh_padded_depth(p, &[])
+}
+/// `depth` holds one byte per column of the chunk, indexed x + z * CS, in blocks of water above the
+/// seabed. Missing entries count as depth 0.
+pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
     let mut quads = Vec::new();
     let mut faces = 0u32;
     // masks[0]: faces toward +d (even face index); masks[1]: toward -d (odd face index).
@@ -40,7 +56,8 @@ pub fn mesh_padded(p: &[u8]) -> Mesh {
                     c[v] = b + 1;
                     let k = a + b * CS;
                     let m = p[pidx(c[0], c[1], c[2])];
-                    if m == 0 {
+                    // Water is meshed on its own; solid faces are drawn wherever air or water is beside them.
+                    if m == 0 || m == WATER {
                         masks[0][k] = 0;
                         masks[1][k] = 0;
                         continue;
@@ -48,8 +65,8 @@ pub fn mesh_padded(p: &[u8]) -> Mesh {
                     let (mut up, mut dn) = (c, c);
                     up[d] += 1;
                     dn[d] -= 1;
-                    let open_up = p[pidx(up[0], up[1], up[2])] == 0;
-                    let open_dn = p[pidx(dn[0], dn[1], dn[2])] == 0;
+                    let open_up = is_open(p[pidx(up[0], up[1], up[2])]);
+                    let open_dn = is_open(p[pidx(dn[0], dn[1], dn[2])]);
                     masks[0][k] = if open_up { m } else { 0 };
                     masks[1][k] = if open_dn { m } else { 0 };
                     any[0] |= open_up;
@@ -99,5 +116,93 @@ pub fn mesh_padded(p: &[u8]) -> Mesh {
             }
         }
     }
-    Mesh { quads, faces }
+    let water = water_quads(p, depth);
+    Mesh {
+        quads,
+        faces,
+        water,
+    }
+}
+/// A solid face is drawn when the cell beside it is air or water.
+#[inline]
+fn is_open(b: u8) -> bool {
+    b == 0 || b == WATER
+}
+/// One quad per water face that touches air. Each carries the depth of its column in bits 40-47.
+fn water_quads(p: &[u8], depth: &[u8]) -> Vec<u64> {
+    let mut out = Vec::new();
+    for y in 0..CS {
+        for z in 0..CS {
+            for x in 0..CS {
+                if p[pidx(x + 1, y + 1, z + 1)] != WATER {
+                    continue;
+                }
+                let dq = depth.get(x + z * CS).copied().unwrap_or(0) as u64;
+                for face in 0..6 {
+                    let d = face / 2;
+                    let mut n = [x + 1, y + 1, z + 1];
+                    if face % 2 == 0 {
+                        n[d] += 1;
+                    } else {
+                        n[d] -= 1;
+                    }
+                    if p[pidx(n[0], n[1], n[2])] != 0 {
+                        continue;
+                    }
+                    out.push(pack(x, y, z, 1, 1, face, WATER) | dq << 40);
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A stone floor at y = 1 with a layer of water at y = 2 over the whole chunk.
+    fn floor_and_water() -> Vec<u8> {
+        let mut p = vec![0u8; P * P * P];
+        for z in 1..=CS {
+            for x in 1..=CS {
+                p[pidx(x, 1, z)] = Block::Stone as u8;
+                p[pidx(x, 2, z)] = WATER;
+            }
+        }
+        p
+    }
+    fn area(q: u64) -> u64 {
+        (((q >> 18) & 31) + 1) * (((q >> 23) & 31) + 1)
+    }
+    fn face(q: u64) -> u64 {
+        (q >> 28) & 7
+    }
+
+    #[test]
+    fn water_is_meshed_apart_and_the_seabed_shows_through() {
+        let depth = vec![3u8; CS * CS];
+        let m = mesh_padded_depth(&floor_and_water(), &depth);
+        // Solid: the stone top is drawn under the water, one full square.
+        let stone_top: u64 = m
+            .quads
+            .iter()
+            .filter(|&&q| face(q) == 2)
+            .map(|&q| area(q))
+            .sum();
+        assert_eq!(stone_top, (CS * CS) as u64);
+        // Water: one top quad per column, no greedy merging, each carrying its depth.
+        let water_top = m.water.iter().filter(|&&q| face(q) == 2).count();
+        assert_eq!(water_top, CS * CS);
+        assert!(m.water.iter().all(|&q| (q >> 40) & 255 == 3));
+        assert!(m.water.iter().all(|&q| (q >> 32) & 255 == WATER as u64));
+        // Water never enters the solid list.
+        assert!(m.quads.iter().all(|&q| (q >> 32) & 255 != WATER as u64));
+    }
+
+    #[test]
+    fn plain_mesh_has_depth_zero() {
+        let m = mesh_padded(&floor_and_water());
+        assert!(m.water.iter().all(|&q| (q >> 40) & 255 == 0));
+    }
 }
