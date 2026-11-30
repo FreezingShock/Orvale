@@ -114,6 +114,9 @@ struct SurfOut {
     @location(3) @interpolate(flat) edges: f32,
     // Cell size in blocks: 1 at the finest level, doubling with each level of detail.
     @location(4) @interpolate(flat) cell: f32,
+    // Which face of the water cell this is: 2 is the top surface (+y). Side faces of the cell are
+    // walls where water meets air, and they must not carry the foam lines.
+    @location(5) @interpolate(flat) face: f32,
 };
 
 // The colour's red channel carries the seabed depth in blocks (0..255). Each surface cell is one quad,
@@ -130,6 +133,7 @@ fn vs_surface(v: SurfIn) -> SurfOut {
     out.depth = depth;
     out.edges = round(v.color.g * 255.0);
     out.cell = exp2(round(v.color.b * 255.0));
+    out.face = round(v.color.a * 255.0);
     out.normal = normalize(vec3<f32>(-w.y * damp, 1.0, -w.z * damp));
     return out;
 }
@@ -182,7 +186,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let wob = 0.04 * sin(t * 1.4 + in.world.x * 0.6 + in.world.z * 0.45);
     let w = 0.12 * cs + fw * 1.5;
     let line = 1.0 - smoothstep(w * 0.4, w, max(d + wob, 0.0));
-    let foam = clamp(line * 0.92, 0.0, 1.0);
+    // Only the top surface gets foam. The side walls would otherwise draw a grid of lines.
+    let top = select(0.0, 1.0, in.face == 2.0);
+    let foam = clamp(line * 0.92 * top, 0.0, 1.0);
     c = mix(c, vec3<f32>(1.0), foam);
     let alpha = max(mix(0.5, 0.93, k), foam);
     if (g.cam.w > 0.5) {
