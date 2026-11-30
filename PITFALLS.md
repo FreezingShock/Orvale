@@ -54,6 +54,8 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 ## Look
 
+- **Sky, fog and shadow code exists twice.** `shader.wgsl` and `water.wgsl` each have a copy of `sky`, the fog and `shadow`, because WGSL has no include. Change both or the water will not match the world.
+
 - **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
 - **No textures, ever.** Variation comes from per-block color jitter and lighting.
 - **UI mockups still say FARCAIRN.** The game is Orvale; Farcairn is only the visual direction.
