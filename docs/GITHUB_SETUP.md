@@ -81,3 +81,12 @@ Repository → **Settings** (needs the owner account):
     gh pr merge --auto --squash
 
 After the merge GitHub deletes the branch. `git switch main && git pull` brings the local checkout back in line.
+
+## Memory log conflicts
+
+`memory/SESSION_LOG.md` and `memory/DECISIONS.md` are append-only and get edited by many threads at once, so
+they are the usual cause of a PR going "dirty". `.gitattributes` sets `merge=union` on both, so a local
+`git merge` keeps both sides. Not verified: whether GitHub's server-side merge honours that attribute. Git
+custom merge drivers are not normally run by GitHub, so treat it as a local help only. If PRs still go dirty
+on github.com, the fix is one log file per session (`memory/sessions/<date>-<thread>.md`), which needs
+`docs/WORKFLOW.md` and `CLAUDE.md` changed together. That is a decision for Nathan.

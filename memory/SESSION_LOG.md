@@ -337,6 +337,47 @@ Not verified
 - Worldgen: the ground color change alters terrain colors in every biome with grass; saves keep old block ids.
 
 Next
+1. Nathan decides whether the ground grass should vary by biome too (terrain change).
+
+## 2026-11-30 (spawn village overhaul, thread `Overhaul the starting village`, branch `claude/project-thread-ncf6fo`)
+
+Made
+- Terrain blend around spawn: the plaza's ground eases back to the land over 3.5 times its radius (was 2.4).
+  `plan.rs` gets `Kind::blend_outer`, `Kind::clear_radius` (56 for spawn), `Landmark::tree_allowed` (soft edge to 86).
+  `terrain.rs` changes one loop to use `blend_outer`; `gen.rs` uses `tree_allowed` for tree candidates.
+- `village.rs` (new): stone disc with a cairn (kept: lantern at dy 10), a well, seven buildings in five kinds
+  (tavern, smithy, chapel with a bell tower, two cottages of different roofs, small cottage, barn), winding stone and
+  dirt paths from the disc to each door with trodden grass beside the dirt, lantern posts, barrels, a bench, a cart, a
+  hay stack, flower beds, low fences. All doors face the plaza.
+- `block.rs`: five blocks appended (Thatch, Tile, Rose, Wheat, WornGrass); COLORS is now 29 entries.
+- `bin/villagesheet.rs` (new): offline oblique and top-down PNGs of the spawn area, from the generator.
+- `docs/game/VILLAGE.md` (new), `PITFALLS.md` (two lines), `memory/DECISIONS.md` (three rows).
+
+Verified
+- `cargo test --release -p terrane_core`: 11 pass, including the spawn-plaza test and determinism and load-order tests.
+- `cargo build --release -p terrane_app`: builds on Linux (no GPU run).
+- `cargo clippy -p terrane_core`: no warnings in the new code. One existing warning in `plan.rs` (map_or) is left alone.
+- Bench (seed 7, same machine): generation 0.934 s on the base commit and 0.934 s on this branch. No measurable cost.
+- Terrain scan, seeds 1 to 40: the worst plateau gap is 8.5 blocks (was 18.8); the steepest step at 55 blocks out is
+  0.3 per block (was 0.9). Seed 7 render: `village_oblique.png`, `village_top.png`, and a 30-block close-up.
+
+Not verified
+- Not seen running in the game. This cloud container has no GPU and no display. Pictures are offline renders of the
+  generator's blocks with flat shading, not game screenshots.
+- Windows and macOS builds: left to CI (`app-windows`, `app-macos`).
+- The far levels (1 and up) of the village were not looked at. Landmark props are sampled coarsely there.
+- The user's own spawn (their screenshot) may be a seed not in the scan; the pit it showed is not reproduced in seed 7.
+
+Not done, on purpose
+- Village trees and hedges: removed. Their leaves are missing at far levels and the far-canopy test caught it.
+- Fine voxels for props: the engine has no fine-voxel layer yet. The prop lists are data for it later.
+- Moving the village to `crates/orvale`: waits for that crate.
+
+Next
+1. Nathan runs the game on the PC and walks to spawn. Check the blend (no cliff at the plaza edge) and the village colours.
+2. Fine-voxel layer (foliage thread): move fences, lanterns and flower beds to it.
+3. Far rule for landmark props, then bring back village trees and hedges.
+
 1. Check forest and autumn greens at sunset in the game; retune the values if they clash with the sky.
 
 ## 2026-11-30 (launcher, shared settings and version, thread `claude/project-thread-hwxz1w`)
@@ -398,3 +439,102 @@ Not verified
 Next
 1. Docs-only check PR (changes this log only): confirm `app-windows` and `app-macos` show as skipped and that it merges on its own.
 2. Nathan decides whether to turn on a merge queue. Recommendation: wait until `main` breaks from parallel merges.
+
+## 2026-11-30 (memory log merge conflicts, thread `ci-speed`)
+
+Made
+- `.gitattributes`: `merge=union` on `memory/SESSION_LOG.md` and `memory/DECISIONS.md`.
+- `docs/GITHUB_SETUP.md`: section on memory log conflicts, with the caveat below and the per-session-file alternative.
+
+Verified
+- `git check-attr merge` reports `union` for both files.
+
+Not verified
+- Whether GitHub's server-side merge honours `merge=union`. Not tested on github.com.
+
+Next
+1. Nathan decides whether to move to one log file per session if PRs still go dirty.
+## 2026-11-30 (water pass: surface, seabed depth, props, shore, thread `claude/project-thread-xh97us`)
+
+Made
+- Water is meshed on its own (`terrane_core/src/mesh.rs`). Solid faces are kept where they touch air or water, so the seabed shows through. Water faces are kept where they touch air: one quad per cell, not merged, each carrying the seabed depth in bits 40-47.
+- Depth comes from the generator's columns (`seabed::water_depths`), so it does not read neighbours. Digging a seabed does not update the depth tint until the chunk is regenerated.
+- `water.wgsl` (new, own file): the surface waves (three travelling sines, damped to nothing at the shore), shallow-to-deep colour by depth, quarter-block caustics, shore foam on the first ring of water, sun glitter from the wave normal, fog into the sky colour. Surface sits 0.12 block below its block top (`WATER_DROP`) so sand tops at the sea line no longer z-fight with it. The same offset applies at every level of detail, so level seams stay closed.
+- Seabed relief (`terrain.rs`): up to 5 blocks of rise and dip on the sea floor, fading out at the shore. Max change keeps every point under the sea below the sea.
+- Shore profile (`terrain.rs`, `shore_profile`): land within 6 blocks of the sea is pulled down to a gentle slope (about 1 in 2 at the water's edge), so the beach is a wide band. Heights at or below the sea do not change, so the coastline does not move.
+- Seabed props (`terrane_core/src/seabed.rs`): rocks on water 2+ blocks deep, seagrass on sand 3 to 12 blocks deep. Placed from the seed and the column only. Only the finest level has props. Rocks are fine-voxel ellipsoids sitting on the floor; seagrass is three one-voxel-wide blades that bend, with the root fixed and the tip swaying in the shader.
+- `water.rs` (new): builds the fine-voxel meshes, owns the water and prop pipelines and buffers, draws props then surface after the solid world. `main.rs` changes are the hook only: `Msg::Mesh` carries the extra data, the worker builds it, the frame loop uploads and drops it, and the main pass calls `water.draw`.
+- `world.rs`: `mesh_seams` passes the depth into the mesher. Nothing else in world.rs changed. `gen.rs` is not touched.
+
+Verified
+- `cargo test --release -p terrane_core`: 14 pass (9 old, 5 new: water meshed apart with the seabed showing through; plain mesh has depth 0; props stable and inside their chunk; props only at the finest level; water depths match the seabed; shore profile keeps the sea and never dips).
+- `cargo test --release -p terrane_app`: 7 pass, including `water.wgsl` parsing and validating with naga (through `wgpu::naga`), whole triangles for props, and a rock's lowest vertex sitting exactly on its base.
+- `cargo build --release --workspace`: builds (Linux container). `cargo fmt` applied to the changed files only.
+- Counts, seed 7, lod-0 chunks in x and z -8..8 at y 0..1 (taken before the density bump below): 512 chunks, 6 with water, 3,336 water quads, 31 props (9 rocks, 22 seagrass clumps).
+
+Not verified
+- Nothing seen running. No GPU in this container, so no screenshot, no look at the waves, the shore band or the z-fight fix. The shader is checked for syntax and types only, not for how it looks.
+- Pipeline and bind-group compatibility is only checked by reading. Validation errors would show at startup on the PC.
+- Windows and macOS builds are left to CI (`app-windows`, `app-macos`).
+- Rock density was raised from 0.6% to 1.2% and seagrass from 2% to 3.5% of eligible columns after the counts above. Expect a few more props than those numbers.
+- Props do not cast shadows. Water does not reflect anything.
+
+Next
+1. Nate runs the PC build and walks the shoreline in daylight. Check: no flicker where sand meets water; beach width reads as a slope; puddles on the flats.
+2. If the shore band looks too wide or too narrow, tune `shore_profile` (the 6-block reach and the 0.5 factor).
+3. If seagrass or rocks are too sparse or too heavy, tune `ROCK_CHANCE` and `GRASS_CHANCE` in `seabed.rs`.
+
+## 2026-11-30 (shore sand: slope and water distance, thread `claude/project-thread-xh97us`)
+
+Made
+- Sand is no longer "any land within 2 blocks of the sea". A column is sand only when water is within its sand reach (`terrain.rs`, `sand_reach` and `water_within`). Reach is about 2 to 3.5 blocks on gentle ground and falls to nothing at slope 2 and up. Noise patches widen or narrow it, a low-frequency exposure field widens it at spits, and a per-column dither breaks the edge so sand fades into grass.
+- Steep shore banks (slope 3 and up) are stone at any height above the sea.
+- Seafloor deeper than 10 blocks is bare stone; shallower seafloor stays sand (seagrass still uses sand, 3 to 12 blocks deep).
+- Inland desert is still sand by biome.
+- Water search uses four directions, out to the sand reach only, so a column far from water costs a few samples. Core test time went from about 2.0 s to 3.7 s; shore columns are the cost.
+
+Verified
+- `cargo test --release -p terrane_core`: 16 pass, including `sand_above_the_sea_is_always_near_water` (every shore sand column has water within 6.75 blocks; sand covers under a quarter of the sampled land).
+- `cargo test --release -p terrane_app`: 7 pass. `cargo build --release --workspace` builds.
+
+Not verified
+- Not seen running. The band widths are a guess from the numbers, not from the screenshot's terrain. Look at them on the PC.
+- River mouths are not handled: the engine has no rivers yet, so spits are the only wide-beach case.
+
+Next
+1. Nate checks the shore: beach a few blocks wide on gentle ground, grass or stone on banks, no hard sand line.
+2. Tune `sand_reach` (base 2.0, patch 1.5, exposure 2.5, dither 1.5) and the slope factor 0.4 if the band is too wide or narrow.
+
+## 2026-11-30 (shore search speed, thread `claude/project-thread-xh97us`)
+
+Made
+- The water search for shore sand skips trail levelling (a small change near paths, costly to compute). Its heights are memoized per thread in a bounded map keyed by (x, z, seed). The memo is a pure function, so it changes speed, not results.
+- Water search samples are whole blocks, four directions, out to the sand reach only.
+
+Verified
+- `bench` (seed 7, same view as the app): generate 2.11 s before, 1.37 s after; with the search turned off it was 0.81 s. Mesh phase 4.27 s before, 3.65 s after (noisy single runs).
+- `cargo test --release -p terrane_core` and `-p terrane_app` pass.
+
+Not verified
+- Not seen running. Sand edges can differ slightly next to paths, because the search ignores trails.
+
+Next
+- If more speed is needed: a height grid for each column set in `Generator::columns`, which needs a change to gen.rs (trees thread owns it). Not done.
+
+## 2026-11-30 (rebase onto main, prop shapes as data, thread `claude/project-thread-xh97us`)
+
+Made
+- Rebased the water branch onto main (#10 to #15). Conflicts were in `main.rs` (added fields), the two docs, and `terrain.rs` (Beach ground now grass, not the old sand; main's `grass_for` kept for the other biomes).
+- Prop shapes moved into core as data: `seabed::shape(kind, seed) -> Vec<Voxel>` (position in tenths of a block, block id, shade, sway). Pure and ordered. `water.rs` only draws them, so the foliage layer can draw the same data when it lands.
+- Wave motion is unchanged from the earlier entries (three travelling sines, damped at the shore, exact normal for glitter). Not tuned by eye.
+
+Verified
+- `cargo test --release -p terrane_core`: 17 pass (new: prop shapes are data that sit on the floor, no repeats, ordered by seed).
+- `cargo test --release -p terrane_app`: 13 pass. `cargo build --release --workspace` builds. `cargo fmt --all -- --check` clean.
+- bench after rebase: generate 1.64 s, mesh 3.9 s (single noisy runs).
+
+Not verified
+- Not seen running. The wave motion has not been looked at.
+
+Not done, and why
+- A per-column-set height grid in `gen.rs`. The shore search already shares heights through its memo, so a grid would evaluate the same points and save little. The remaining cost is the terrain height evaluation itself.

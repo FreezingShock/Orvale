@@ -27,7 +27,11 @@
 | 2026-11-30 | Version is `crates/orvale/Cargo.toml`'s version, bumped by hand per milestone, plus the short git hash (`+` if dirty). Shown in launcher and window title | Decided |
 | 2026-11-30 | Launcher and game UI colours come from the mockups in `brand/ui-mockups/` (Night, Panel, Ember, Cream, etc.). Marcellus and Spectral (SIL OFL) are bundled in `crates/orvale/assets/fonts/` | Decided |
 | 2026-11-30 | Player starts with `Orvale.vbs` (no window) or `update_and_run.bat`. The binary is still `terrane_app`; renaming it is a later task | Decided |
+| 2026-11-30 | The spawn village is content in `terrane_core/src/village.rs` for now (like the tree species); it moves to `crates/orvale` later. Layout and rules in `docs/game/VILLAGE.md` | Decided |
+| 2026-11-30 | Spawn ground eases back to the land over 3.5 times the plaza radius (was 2.4), and trees clear to 56 blocks with a soft edge to 86 | Decided |
+| 2026-11-30 | Village trees and hedges are left out until far levels draw landmark props; the far-canopy test checks every leaf block | Decided |
 | 2026-11-30 | Docs-only PRs skip the two app builds; required check names unchanged; app builds stay `--release`; merge queue off for now (`docs/GITHUB_SETUP.md`) | Decided |
+| 2026-11-30 | Water is its own pass: solid faces are kept where they meet water, and water is a translucent surface with the seabed depth in each cell. Seabed props (rocks, seagrass) are fine voxels placed by `terrane_core/src/seabed.rs` | Decided |
 
 ## Open
 - Which landmarks the game actually wants. The seven in code are stand-ins.
