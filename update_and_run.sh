@@ -50,4 +50,15 @@ if [ ! -x "$LAUNCHER" ]; then
   fail "The build finished but the launcher is missing. Details are in build_log.txt."
 fi
 
-nohup "$LAUNCHER" >/dev/null 2>&1 &
+# Start the launcher with its output in launcher_log.txt. The old version sent that to /dev/null, so a launcher
+# that quit at once left no trace. Now it is checked after a moment, and if it has already quit, the dialog says so.
+LAUNCHER_LOG="$ROOT/launcher_log.txt"
+nohup "$LAUNCHER" > "$LAUNCHER_LOG" 2>&1 < /dev/null &
+PID=$!
+sleep 3
+if ! kill -0 "$PID" 2>/dev/null; then
+  wait "$PID"
+  status=$?
+  fail "The launcher quit straight after it started (exit code $status). Its output is in launcher_log.txt in the Orvale folder."
+fi
+echo "Orvale launcher is running (process $PID). Its output goes to launcher_log.txt."
