@@ -590,3 +590,28 @@ Next
    draw after terrain), then the foliage hook in `gen.rs` at level 0.
 2. Shadows for props: bind the shadow map as group 1 and reuse `shadow()` from the block shader.
 3. Frustum culling if the chunk count makes distance culling too slow.
+## 2026-11-30 (capture mode)
+
+Made
+- Headless capture mode in `terrane_app`: `TERRANE_CAPTURE=preset:<names>` or a script file draws camera
+  poses to PNGs under `captures/` and exits. The window is hidden and no input is sent. New module
+  `crates/terrane_app/src/capture.rs`, with small hooks in `main.rs` (a sync request to the world thread,
+  a frame read-back, drawing from `about_to_wait` because a hidden window gets no paint events).
+- Presets: `spawn`, `ring_water`, `far_view`, `shadow_close` (seed 7).
+- `docs/WORKFLOW.md`: a screenshots section and the standing rule that each visual PR adds a preset and
+  looks at the images before merging.
+- Adds the `png` crate (pure Rust) to `terrane_app`.
+
+Verified
+- Release build compiles with no warnings.
+- On the PC, `TERRANE_CAPTURE=preset:spawn,ring_water,far_view,shadow_close .\target\release\terrane_app.exe 7`
+  wrote four PNGs and exited by itself. The window was hidden; no input was sent.
+- Looked at each PNG. The spawn plaza, cairn and sun shadows render; the ring boundaries show as thin dark
+  lines across the water in `ring_water` and `far_view`. Those lines are not explained or fixed here.
+
+Not verified
+- Not run on macOS. The capture path uses `wgpu` readback, not checked on Metal.
+- Presets are seed 7 only.
+
+Next
+1. Look into the dark lines at ring boundaries over water (seams thread).
