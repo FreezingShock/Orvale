@@ -6,17 +6,48 @@ The repo is public. Changes land through pull requests that auto-merge (squash) 
 
 | Check name | Runner | What it proves | Required |
 | --- | --- | --- | --- |
-| `core-tests` | Ubuntu | `cargo test -p terrane_core` passes, `terrane_core` still has no dependencies, the seed 7 world map still generates | Yes |
+| `core-tests` | Ubuntu | `cargo test --release -p terrane_core` passes, `terrane_core` still has no dependencies, the seed 7 world map still generates | Yes |
 | `app-windows` | Windows | `terrane_app` release build compiles against the locked crates | Yes |
 | `app-macos` | macOS | Same on the Mac, since both machines must build | Yes |
 | `lint` | Ubuntu | rustfmt and clippy on `terrane_core` | No, informational until the existing format and clippy debt is cleared |
+| `changes` | Ubuntu | Helper, not required. Lists the PR's changed files and sets whether the two app builds run | No |
 
 CI compiles the app; it cannot run it (no GPU on the runners). Seeing it on screen is still Nathan's job.
 No secrets are needed. The workflow token is read-only (`permissions: contents: read`).
 
+### Docs-only pull requests
+
+If every changed file is under `docs/`, `memory/` or `brand/`, or is a top-level `*.md`, the two app
+builds are skipped. `core-tests` and `lint` still run. A skipped job counts as passing for a required
+check, so auto-merge goes ahead. Any other change, a push to `main`, or a merge-queue run builds everything.
+The rule lives in the `changes` job in `ci.yml`. Keep the allowlist tight: when in doubt, a path is code.
+
+Do not put a `paths-ignore` on the whole workflow instead. Then the required checks never report on a docs
+PR and auto-merge waits forever.
+
+### Speed notes (measured 30 Nov 2026)
+
+- Recent runs on `main` and PRs: about 55 to 80 seconds wall clock when the Rust cache is warm. A cold
+  Windows cache (after a `Cargo.lock` change) took 140 to 180 seconds.
+- Linux, 4 cores, cold: `cargo build -p terrane_app` (debug) 41 s, `--release` 74 s. A warm release
+  rebuild of `terrane_app` after one source edit: 4 s. The debug build was not adopted: it saves time
+  only on a cold cache, and it would stop CI building the same profile as `run.bat`.
+- `terrane_core` tests, release, cold on Linux: 7 s including compile. Not worth changing.
+- `cache-on-failure` is on, so a fix pushed after a red run reuses the dependencies it already built.
+- Merge queue is not on. Without it, PRs need not be up to date with `main`, so six threads merge in
+  parallel without waiting on each other. The trade-off is that two PRs that each pass alone can still
+  break `main` together. The `merge_group` trigger is already in `ci.yml`, so turning the queue on later is
+  a ruleset change only. Turn it on if `main` breaks from parallel merges.
+
 ## Settings already on (set by Nathan, checked 30 Nov 2026)
 
 - Allow auto-merge, automatically delete head branches.
+- Pull requests: squash merge only (merge commits and rebase merging are off).
+- Ruleset `main` (id 28364572): **active**. Targets the default branch. Blocks deletion and non-fast-forward
+  pushes. Requires a pull request with 0 approvals, squash only. Requires status checks `core-tests`,
+  `app-windows` and `app-macos` (source: GitHub Actions). "Require branches up to date" is off.
+- Threads can enable auto-merge straight after opening a PR. It merges once the three checks pass. It
+  does not merge before then, so a red PR stays open.
 
 ## Settings Nathan sets by hand
 
