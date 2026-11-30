@@ -47,6 +47,9 @@ const CAUSTIC = 0.3;
 // otherwise be exactly level with the water and flicker. Every level of detail shifts by the same
 // amount, so the level seams stay closed.
 const WATER_DROP = 0.12;
+// Where the foam line sits on the land-share (or deeper-share) curve: 0.44 is about 0.12 of a cell out
+// from the shore, the same distance the old block-edge line used.
+const LINE_S = 0.44;
 
 fn sky(d: vec3<f32>) -> vec3<f32> {
     let t = clamp(d.y, 0.0, 1.0);
@@ -110,30 +113,36 @@ struct SurfOut {
     @location(0) world: vec3<f32>,
     @location(1) @interpolate(flat) depth: f32,
     @location(2) normal: vec3<f32>,
-    // Bits 0 to 3: which sides of this cell touch land (+x, -x, +z, -z). Only those sides get foam.
-    @location(3) @interpolate(flat) edges: f32,
     // Cell size in blocks: 1 at the finest level, doubling with each level of detail.
-    @location(4) @interpolate(flat) cell: f32,
+    @location(3) @interpolate(flat) cell: f32,
     // Which face of the water cell this is: 2 is the top surface (+y). Side faces of the cell are
     // walls where water meets air, and they must not carry the foam lines.
-    @location(5) @interpolate(flat) face: f32,
+    @location(4) @interpolate(flat) face: f32,
+    // How many of the four cells around this point are land, and how many are deeper water (0 to 4).
+    // Each grid corner carries its count and the GPU interpolates it, so the value is smooth across the cell.
+    @location(5) land_n: f32,
+    @location(6) deep_n: f32,
 };
 
 // The colour's red channel carries the seabed depth in blocks (0..255). Each surface cell is one quad,
 // so the depth is the same across it. Waves are damped to nothing at the shore, so the edge stays put.
+// Green and blue carry the corner counts (count times 63); alpha carries face + 8 * level of detail.
 @vertex
 fn vs_surface(v: SurfIn) -> SurfOut {
     let depth = round(v.color.r * 255.0);
     let damp = smoothstep(0.5, 2.0, depth);
     let w = wave(v.pos.xz, clock.t.x);
     let p = vec3<f32>(v.pos.x, v.pos.y - WATER_DROP + w.x * damp, v.pos.z);
+    let af = round(v.color.a * 255.0);
+    let lod = floor(af / 8.0);
     var out: SurfOut;
     out.clip = g.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
     out.depth = depth;
-    out.edges = round(v.color.g * 255.0);
-    out.cell = exp2(round(v.color.b * 255.0));
-    out.face = round(v.color.a * 255.0);
+    out.cell = exp2(lod);
+    out.face = af - lod * 8.0;
+    out.land_n = round(v.color.g * 255.0) / 63.0;
+    out.deep_n = round(v.color.b * 255.0) / 63.0;
     out.normal = normalize(vec3<f32>(-w.y * damp, 1.0, -w.z * damp));
     return out;
 }
@@ -172,33 +181,21 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let vd = normalize(g.cam.xyz - in.world);
     let sp = pow(max(dot(reflect(-g.sun.xyz, nq), vd), 0.0), 160.0);
     c += SUN_COLOR * sp * 1.6 * sh;
-    // Shoreline foam: a thin white line along each side of the cell that touches land. Distance is
-    // measured inside the cell, so the line is as thin as the cell allows at any level of detail.
-    let cs = in.cell;
-    let lx = fract(in.world.x / cs) * cs;
-    let lz = fract(in.world.z / cs) * cs;
-    // Low nibble of in.edges: the sides that touch land. High nibble: the sides where the water is
-    // one block deeper. The offshore line is the lab's second, fainter line at about one block deep.
-    let m = u32(in.edges);
-    let land_m = m & 15u;
-    let deep_m = m >> 4u;
-    var d = 1000.0;
-    var d2 = 1000.0;
-    if ((land_m & 1u) != 0u) { d = min(d, cs - lx); }
-    if ((land_m & 2u) != 0u) { d = min(d, lx); }
-    if ((land_m & 4u) != 0u) { d = min(d, cs - lz); }
-    if ((land_m & 8u) != 0u) { d = min(d, lz); }
-    if ((deep_m & 1u) != 0u) { d2 = min(d2, cs - lx); }
-    if ((deep_m & 2u) != 0u) { d2 = min(d2, lx); }
-    if ((deep_m & 4u) != 0u) { d2 = min(d2, cs - lz); }
-    if ((deep_m & 8u) != 0u) { d2 = min(d2, lz); }
-    let wob = 0.04 * sin(t * 1.4 + in.world.x * 0.6 + in.world.z * 0.45);
-    let wob2 = 0.07 * sin(t * 0.7 + in.world.x * 0.21 - in.world.z * 0.3);
-    let w = 0.12 * cs + fw * 1.5;
-    let line = 1.0 - smoothstep(w * 0.4, w, max(d + wob, 0.0));
-    // The offshore line sits only on the outer ring of the shallows (depth 1), at about half strength.
+    // Shoreline foam: iso-lines of the smoothed land fraction. Around a point, land_n / 4 is the share of
+    // the four nearby cells that are land. Along a straight shore that is 0.5 on the shore line and falls
+    // to 0 one cell out, so a level of LINE_S sits about 0.12 of a cell into the water, and it follows a
+    // diagonal shore as a smooth curve. The offshore line uses the same method on the deeper-water share.
+    let s_land = in.land_n / 4.0;
+    let s_deep = in.deep_n / 4.0;
+    let wob = 0.03 * sin(t * 1.4 + in.world.x * 0.6 + in.world.z * 0.45);
+    let wob2 = 0.04 * sin(t * 0.7 + in.world.x * 0.21 - in.world.z * 0.3);
+    // Band half-width in share units, widened by fwidth so the line stays one pixel or so when it is far away.
+    let band = 0.06 + 2.0 * fwidth(s_land);
+    let band2 = 0.06 + 2.0 * fwidth(s_deep);
+    let line = 1.0 - smoothstep(band * 0.5, band, abs(s_land + wob - LINE_S));
+    // The offshore line sits only on the outer ring of the shallows (depth 1), at about two thirds strength.
     let ring = select(0.0, 1.0, in.depth == 1.0);
-    let line2 = (1.0 - smoothstep(w * 0.4, w, max(d2 + wob2, 0.0))) * ring * 0.55;
+    let line2 = (1.0 - smoothstep(band2 * 0.5, band2, abs(s_deep + wob2 - LINE_S))) * ring * 0.7;
     // Only the top surface gets foam. The side walls would otherwise draw a grid of lines.
     let top = select(0.0, 1.0, in.face == 2.0);
     let foam = clamp(max(line * 0.92, line2) * top, 0.0, 1.0);

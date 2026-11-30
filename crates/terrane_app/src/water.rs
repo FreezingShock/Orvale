@@ -31,18 +31,24 @@ pub struct Extra {
     pub props: Vec<PropVertex>,
 }
 
-/// Unpack the water quads of a chunk. The colour carries the depth in red and the face in alpha.
-pub fn water_vertices(pos: ChunkPos, quads: &[u64]) -> Vec<Vertex> {
+/// Unpack the water quads of a chunk. `corners` has one packed u32 per quad, from the mesher.
+/// Each vertex takes the counts for its own grid corner, so the GPU interpolates them smoothly over
+/// the cell. Colour: red is the seabed depth in blocks; green is the land count at the corner and blue
+/// the deeper-water count, each times 63 (so 0 to 4 becomes 0 to 252); alpha is the face (0 to 5) plus
+/// eight times the level of detail.
+pub fn water_vertices(pos: ChunkPos, quads: &[u64], corners: &[u32]) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
     let mut out = Vec::with_capacity(quads.len() * 6);
-    for &q in quads {
+    for (&q, &packed) in quads.iter().zip(corners) {
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,
             ((q >> 12) & 63) as f32,
         ];
+        // The cell's own x and z, before the face offset below moves base along its normal.
+        let (cell_x, cell_z) = (base[0], base[2]);
         let (w, h) = ((((q >> 18) & 31) + 1) as f32, (((q >> 23) & 31) + 1) as f32);
         let face = ((q >> 28) & 7) as usize;
         let depth = ((q >> 40) & 255) as u8;
@@ -51,15 +57,18 @@ pub fn water_vertices(pos: ChunkPos, quads: &[u64]) -> Vec<Vertex> {
         if face % 2 == 0 {
             base[d] += 1.0;
         }
-        // Green: low nibble, the sides that touch land (+x, -x, +z, -z); high nibble, the sides
-        // where the water is one block deeper. Blue: the level of detail, so the shader knows the
-        // cell size.
-        let edges = (((q >> 48) & 0xF) | (((q >> 52) & 0xF) << 4)) as u8;
-        let color = [depth, edges, pos.lod, face as u8];
+        let alpha = face as u8 + 8 * pos.lod;
         let corner = |a: f32, b: f32| {
             let mut p = base;
             p[u] += w * a;
             p[v] += h * b;
+            // Which grid corner of the cell this vertex sits on: dx + 2 dz, with dx and dz 0 or 1.
+            let dx = (p[0] - cell_x).round() as usize;
+            let dz = (p[2] - cell_z).round() as usize;
+            let c = (dx.min(1) + 2 * dz.min(1)) as u32;
+            let land = (packed >> (4 * c)) & 15;
+            let deeper = (packed >> (16 + 4 * c)) & 15;
+            let color = [depth, (land * 63) as u8, (deeper * 63) as u8, alpha];
             Vertex {
                 pos: [
                     origin[0] + p[0] * cell,
