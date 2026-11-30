@@ -282,3 +282,35 @@ Next
 1. Nathan runs the game on the PC and presses V. Check the title shows `vsync on at 165 Hz` (or the monitor's
    real rate) and that walking is even. Note whether the fps stays at the refresh rate in the scene.
 2. If it still judders with fps at the refresh rate, the next step is to measure frame times in the title.
+
+## 2026-11-30 (trees: six species, placed from the seed, thread `trees-species`)
+
+Made
+- `terrane_core/src/tree.rs` (new): six species (spruce, oak, birch, maple, acacia, willow), each a silhouette
+  plus block types. `grow` turns one planted tree into blocks; every roll comes from the seed and the tree's cell.
+  `choose` picks a species from the biome. New block `Birch` (pale bark), appended so existing block ids keep their meaning.
+- `gen.rs`: `plant_trees` uses the species. Levels 0 to 2 plant the same trees; levels 3 and up use `far_carpet`
+  (one leaf stack per forest column, leaf from the species table). Old carpet code removed.
+- `docs/game/TREES.md` (new): species, palette mapping to the Farcairn colors, placement, far-level rule, cost, open items.
+- Tests in `tests/core.rs`: `every_species_grows_within_its_reach_and_is_stable`, `far_levels_draw_the_near_canopy`.
+- `bin/treesheet.rs` (new): offline PNG renders of the species and a forest at levels 0 and 1, from the generator.
+  No window, no input.
+
+Verified
+- `cargo test --release -p terrane_core`: 11 pass (9 old, 2 new). Core has no dependencies.
+- `cargo build --release -p terrane_app` builds (Windows, this worktree).
+- `cargo fmt --all -- --check` passes. Clippy: only the existing `plan.rs` warning remains.
+- Bench, seed 7, same view: merged main 0.45 s, with trees 0.61 s (about 35% more). Full-detail trees at every far level were 2.3 s; cut by the far-carpet rule.
+- Renders from `treesheet 7`: `treesheet_species.png` shows six distinct species and a snowy spruce; forest lod 0 and lod 1 show the same canopy shape.
+
+Not verified
+- Not seen running in the game. No game window was opened: the headless capture mode is not on main yet, and launching
+  the window would take focus from other work on the PC. The pictures are offline renders of the same generator output.
+- Meshing time not re-measured after the tree change.
+- Oak reads as a clump at block scale; its branches are short.
+- Far carpets at levels 3+ carry no species shape. Ground height of far trees at levels 3+ is not used (no far trees there).
+
+Next
+1. Game screenshots of each species and the forest once the headless capture mode lands on main.
+2. Nathan decides the Farcairn retune of the green foliage blocks (see `docs/game/TREES.md`).
+3. If far seams show at level 2 to 3, the far carpet is the next candidate for a per-species stack.

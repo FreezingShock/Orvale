@@ -19,9 +19,14 @@
 | 2026-11-30 | Game-only code moves into its own crate (`crates/orvale`) when the first game feature (UI, journal) is built | Planned |
 | 2026-11-30 | Vsync is on by default (Fifo, locked to the monitor's refresh). V toggles to uncapped (Immediate, may tear). Camera movement uses a smoothed frame step (`terrane_app/src/pacing.rs`) so motion does not judder | Decided |
 
+| 2026-11-30 | Trees are data: a species is a silhouette plus block types (`terrane_core/src/tree.rs`). Six species, placed from the seed. Theme and placement rules in `docs/game/TREES.md` | Decided |
+| 2026-11-30 | Far levels 0 to 2 draw the same trees at coarse resolution; levels 3 and up use a leaf carpet, because planting every far tree cost about 6 times the generation time | Decided |
+
 ## Open
 - Which landmarks the game actually wants. The seven in code are stand-ins.
 - Chunk size: 32 now; 62 if the bitwise mesher crate is adopted.
 - Whether the far world needs more than 5 detail levels.
 - What the game is beyond exploration.
 - Whether the laptop is the Mac or a second Windows machine.
+- Farcairn retune of the green foliage blocks (repaints the whole world; see `docs/game/TREES.md`).
+- Fine-voxel (about 1/10 block) layer for props: not built. Trees are block-scale until it is.
