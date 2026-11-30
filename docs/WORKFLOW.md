@@ -25,8 +25,10 @@ effort), each on one part of the game or engine, each connected to his PC or his
      background), take a screenshot of the change, close it. Attach the screenshot to the PR or reply.
    - Say plainly what was not seen running.
 5. **Merge**: push, open a PR, turn on auto-merge (squash): `gh pr create --fill` then
-   `gh pr merge --auto --squash`. CI must pass `core-tests`, `app-windows`, `app-macos`.
-   If CI fails, fix it on the same branch.
+   `gh pr merge --auto --squash`. The `main` ruleset is active and requires `core-tests`, `app-windows`
+   and `app-macos`, squash only. Auto-merge enabled now merges by itself once those pass, so there is no
+   need to wait and watch. It does not merge before they pass. Docs-only PRs skip the two app builds,
+   which counts as passing (see `docs/GITHUB_SETUP.md`). If CI fails, fix it on the same branch.
 6. **Log**: add a dated entry to `memory/SESSION_LOG.md` in the same PR (what changed, what was
    verified and how, what was not). Edit `memory/DECISIONS.md` if a decision changed.
 7. **Hand back**: once merged, message the coordinator (or the thread on the machine Nathan will test

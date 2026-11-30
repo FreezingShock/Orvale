@@ -42,6 +42,12 @@ PR and auto-merge waits forever.
 ## Settings already on (set by Nathan, checked 30 Nov 2026)
 
 - Allow auto-merge, automatically delete head branches.
+- Pull requests: squash merge only (merge commits and rebase merging are off).
+- Ruleset `main` (id 28364572): **active**. Targets the default branch. Blocks deletion and non-fast-forward
+  pushes. Requires a pull request with 0 approvals, squash only. Requires status checks `core-tests`,
+  `app-windows` and `app-macos` (source: GitHub Actions). "Require branches up to date" is off.
+- Threads can enable auto-merge straight after opening a PR. It merges once the three checks pass. It
+  does not merge before then, so a red PR stays open.
 
 ## Settings Nathan sets by hand
 
