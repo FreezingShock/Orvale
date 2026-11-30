@@ -13,7 +13,7 @@ const ZENITH = vec3<f32>(0.33, 0.40, 0.70);
 const HORIZON = vec3<f32>(1.00, 0.80, 0.52);
 const SUN_COLOR = vec3<f32>(1.00, 0.70, 0.40);
 const AMBIENT_SKY = vec3<f32>(0.50, 0.50, 0.68);
-const AMBIENT_GROUND = vec3<f32>(0.36, 0.33, 0.42);
+const AMBIENT_GROUND = vec3<f32>(0.42, 0.38, 0.50);
 const FOG_DENSITY = 0.00075;
 
 fn sky(d: vec3<f32>) -> vec3<f32> {
@@ -65,7 +65,9 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     let n = normals[face];
     // A few percent of per-block brightness jitter so big flat areas do not look like plastic.
     let albedo = in.color.rgb * (0.955 + 0.09 * hash3(floor(in.world - n * 0.5)));
-    let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z));
+    // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
+    // Halving that falloff keeps the three-tone faces but lets the step edges read as light turning.
+    let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z));
     let lit = albedo * (ambient + SUN_COLOR * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n));
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
     let v = in.world - g.cam.xyz;
