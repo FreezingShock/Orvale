@@ -1,5 +1,6 @@
 //! The options page: a rail of tabs (Graphics, Controls) and the settings on the right. Opened from the
 //! title screen or the pause menu; Back or Esc returns to where it was opened from.
+use super::liquid;
 use super::look::{self, color, display};
 use super::widgets::{self, Tone};
 use super::{Menu, Tab};
@@ -17,12 +18,20 @@ pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
         .frame(egui::Frame::NONE)
         .show(ctx, |ui| {
             let rect = ui.max_rect();
-            look::dim(ui.painter(), rect, 0.90);
+            if liquid::on(ui.ctx()) {
+                liquid::scrim(ui.ctx(), liquid::DIM_TOP, liquid::DIM_BOTTOM);
+            } else {
+                look::dim(ui.painter(), rect, 0.90);
+            }
             let width = PAGE_WIDTH.min(rect.width() - 64.0);
             let page = egui::Rect::from_center_size(
                 rect.center(),
                 egui::vec2(width, rect.height() - 64.0),
             );
+            if liquid::on(ui.ctx()) {
+                // The settings sit on one glass sheet, so the text stays readable over the blur.
+                liquid::sheet(ui.ctx(), page);
+            }
             ui.allocate_new_ui(egui::UiBuilder::new().max_rect(page), |ui| {
                 header(ui);
                 ui.add_space(16.0);
