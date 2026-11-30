@@ -55,7 +55,7 @@ fn main() -> std::io::Result<()> {
         (Species::Willow, Biome::Forest, false),
         (Species::Birch, Biome::Forest, false),
         (Species::Maple, Biome::Autumn, false),
-        (Species::Birch, Biome::Autumn, false),
+        (Species::Palm, Biome::Beach, false),
         (Species::Acacia, Biome::Meadow, false),
     ];
     for (n, &(species, biome, snowy)) in tiles.iter().enumerate() {

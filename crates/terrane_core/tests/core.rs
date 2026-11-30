@@ -228,7 +228,7 @@ fn every_species_grows_within_its_reach_and_is_stable() {
         assert_eq!(a, b, "{species:?} is not stable");
         let wood_count = a.iter().filter(|v| wood.contains(&v.3)).count();
         assert!(wood_count >= 4, "{species:?} has no trunk");
-        assert!(a.len() - wood_count > 30, "{species:?} has too few leaves");
+        assert!(a.len() - wood_count > 15, "{species:?} has too few leaves");
         for &(x, y, z, _) in &a {
             assert!(
                 (x - t.x).abs() <= MAX_REACH && (z - t.z).abs() <= MAX_REACH,

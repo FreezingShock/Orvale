@@ -305,6 +305,9 @@ impl Terrain {
                 Biome::PineForest => 0.80 + 0.15 * wood,
                 Biome::Meadow => 0.12 + 0.40 * grove,
                 Biome::Snow => 0.20,
+                // Palm groves on the shore, thinning to single palms.
+                // Palms need sand under them; beach grass gets none.
+                Biome::Beach if top == Block::Sand => 0.05 + 0.25 * grove,
                 _ => 0.0,
             }
         };
