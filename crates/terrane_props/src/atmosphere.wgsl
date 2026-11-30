@@ -11,6 +11,7 @@
 // Fog takes the sky colour in its own direction, so far ground fades into the horizon, not into grey.
 //
 // Globals.atmo.xyz is a per-biome tint around (1, 1, 1), set from the camera's biome (see sky.rs).
+// Globals.atmo.w is the time in seconds, which drifts the clouds.
 
 struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32>, atmo: vec4<f32> };
 
@@ -62,4 +63,92 @@ fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     let dist = length(world - g.cam.xyz);
     let fog = 1.0 - exp(-pow(dist * FOG_DENSITY, 1.35));
     return mix(lit, sky_color(fog_dir(world)), fog);
+}
+
+// Clouds: a scattered cumulus layer between CLOUD_BASE and CLOUD_TOP (world blocks), raymarched through
+// the sky pass. The shape is value noise summed over three octaves, cut by a coverage threshold, so the
+// clouds are separate puffs. The sun lights each sample by a short march toward the sun. Clouds are flat
+// colours: a sunlit cream and a blue-purple shade, never black.
+const CLOUD_BASE = 190.0;
+const CLOUD_TOP = 230.0;
+const CLOUD_STEPS = 12;
+const CLOUD_LIGHT_STEPS = 3;
+const CLOUD_COVER = 0.52; // higher means fewer, smaller clouds
+const CLOUD_LIT = vec3<f32>(1.00, 0.93, 0.80);
+const CLOUD_SHADE = vec3<f32>(0.56, 0.54, 0.74);
+
+fn cloud_hash(p: vec3<f32>) -> f32 {
+    var q = fract(p * 0.1031);
+    q += dot(q, q.yzx + vec3<f32>(33.33));
+    return fract((q.x + q.y) * q.z);
+}
+
+fn cloud_noise(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = mix(
+        mix(cloud_hash(i), cloud_hash(i + vec3<f32>(1.0, 0.0, 0.0)), u.x),
+        mix(cloud_hash(i + vec3<f32>(0.0, 1.0, 0.0)), cloud_hash(i + vec3<f32>(1.0, 1.0, 0.0)), u.x),
+        u.y);
+    let b = mix(
+        mix(cloud_hash(i + vec3<f32>(0.0, 0.0, 1.0)), cloud_hash(i + vec3<f32>(1.0, 0.0, 1.0)), u.x),
+        mix(cloud_hash(i + vec3<f32>(0.0, 1.0, 1.0)), cloud_hash(i + vec3<f32>(1.0, 1.0, 1.0)), u.x),
+        u.y);
+    return mix(a, b, u.z);
+}
+
+fn cloud_fbm(p: vec3<f32>) -> f32 {
+    var sum = 0.0;
+    var amp = 0.5;
+    var q = p;
+    for (var i = 0; i < 3; i++) {
+        sum += amp * cloud_noise(q);
+        q = q * 2.03 + vec3<f32>(1.7, 9.2, 3.1);
+        amp *= 0.5;
+    }
+    return sum;
+}
+
+// Cloud density at a world point. Zero outside the layer. The layer drifts with the wind (atmo.w is time).
+fn cloud_density(p: vec3<f32>) -> f32 {
+    let height = smoothstep(CLOUD_BASE, CLOUD_BASE + 8.0, p.y) * (1.0 - smoothstep(CLOUD_TOP - 14.0, CLOUD_TOP, p.y));
+    if (height <= 0.0) { return 0.0; }
+    let drift = g.atmo.w * 1.6;
+    let q = vec3<f32>((p.x + drift) * 0.011, p.y * 0.02, (p.z + drift * 0.35) * 0.011);
+    return max(cloud_fbm(q) - CLOUD_COVER, 0.0) * 3.0 * height;
+}
+
+// The clouds seen along unit direction `d` from the camera, as premultiplied-free rgba: rgb is the cloud
+// colour, a is its opacity. a is 0 where there is no cloud, and fades with distance into the sky.
+fn cloud_view(d: vec3<f32>) -> vec4<f32> {
+    let ro = g.cam.xyz;
+    if (d.y < 0.02) { return vec4<f32>(0.0); }
+    let t0 = (CLOUD_BASE - ro.y) / d.y;
+    let t1 = (CLOUD_TOP - ro.y) / d.y;
+    let a0 = max(min(t0, t1), 0.0);
+    let a1 = min(max(t0, t1), 2400.0);
+    if (a1 <= a0) { return vec4<f32>(0.0); }
+    let step = (a1 - a0) / f32(CLOUD_STEPS);
+    let sun = g.sun.xyz;
+    var col = vec3<f32>(0.0);
+    var trans = 1.0;
+    for (var i = 0; i < CLOUD_STEPS; i++) {
+        let p = ro + d * (a0 + (f32(i) + 0.5) * step);
+        let dens = cloud_density(p);
+        if (dens > 0.001) {
+            var ls = 0.0;
+            for (var j = 1; j <= CLOUD_LIGHT_STEPS; j++) {
+                ls += cloud_density(p + sun * f32(j) * 9.0);
+            }
+            let light = exp(-ls * 0.5);
+            let a = 1.0 - exp(-dens * step * 0.9);
+            col += trans * a * mix(CLOUD_SHADE, CLOUD_LIT, light);
+            trans *= 1.0 - a;
+            if (trans < 0.03) { break; }
+        }
+    }
+    let alpha = 1.0 - trans;
+    let far = 1.0 - smoothstep(900.0, 2400.0, a1);
+    return vec4<f32>(col / max(alpha, 0.001), alpha * far);
 }

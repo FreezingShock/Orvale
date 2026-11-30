@@ -25,3 +25,9 @@
 - PC: `TERRANE_CAPTURE=preset:spawn,desert_far,ring_water,far_view` to judge the new sky against main. Say if the peach top is too pink.
 - Second PR: clouds (scattered cumulus, raymarched, LOD, drift).
 - Third PR: day/night cycle, aurora (frequent in cold biomes), medium sun rays.
+
+## Clouds (second commit on the same branch, PR #81)
+- `atmosphere.wgsl`: scattered cumulus layer between y 190 and 230, raymarched in `cloud_view` (12 steps, a 3-step light march toward the sun), value-noise fBm with 3 octaves cut at coverage 0.52. Flat cream lit side, blue-purple shade. Fades with distance past 900 blocks.
+- Wind drift from `Globals.atmo.w` (sky clock, seconds). `shader.wgsl` `fs_sky` composites clouds over the sky, under the world.
+- Preset `sky_up` (plaza, looking up 0.32 rad). Lavapipe capture checked: separate puffs, lit tops, blue-purple undersides.
+- Not done: distance or LOD for the cloud march, temporal reprojection, a quality setting, and clouds at dusk and night. Cloud GPU cost not measured (no GPU here).

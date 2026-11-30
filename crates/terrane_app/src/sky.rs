@@ -26,6 +26,7 @@ pub const LOOKUP_CELL: f32 = 8.0;
 pub struct SkyTint {
     cur: [f32; 3],
     target: [f32; 3],
+    time: f32,
 }
 
 impl SkyTint {
@@ -33,6 +34,7 @@ impl SkyTint {
         Self {
             cur: [1.0; 3],
             target: [1.0; 3],
+            time: 0.0,
         }
     }
 
@@ -40,8 +42,14 @@ impl SkyTint {
         self.target = biome_tint(b);
     }
 
+    /// Seconds since start, which drifts the clouds. Read by the shaders from `Globals.atmo.w`.
+    pub fn time(&self) -> f32 {
+        self.time
+    }
+
     /// Moves the tint toward the target over `dt` seconds (about a second to settle) and returns it.
     pub fn step(&mut self, dt: f32) -> [f32; 3] {
+        self.time += dt.max(0.0);
         let k = 1.0 - (-dt.max(0.0) * 3.0).exp();
         for i in 0..3 {
             self.cur[i] += (self.target[i] - self.cur[i]) * k;

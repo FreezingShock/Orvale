@@ -161,5 +161,8 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
     if (g.cam.w > 0.5) { return vec4<f32>(mix(UNDER_FOG, UNDER_FOG * 1.5 + vec3<f32>(0.04), clamp(d.y, 0.0, 1.0)), 1.0); }
     let disc = smoothstep(0.9988, 0.9993, dot(d, g.sun.xyz));
-    return vec4<f32>(sky_color(d) + SUN_COLOR * disc * 2.0, 1.0);
+    let sky = sky_color(d) + SUN_COLOR * disc * 2.0;
+    // Clouds are drawn over the sky and under the world, which the sky pass never writes depth for.
+    let cloud = cloud_view(d);
+    return vec4<f32>(mix(sky, cloud.rgb, cloud.a), 1.0);
 }

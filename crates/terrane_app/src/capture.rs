@@ -203,6 +203,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Among broadleaf trees west of the village, a few blocks off the canopy, to judge see-through,
             // bushy leaves (seed 7).
             "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),
+            // Standing in the plaza, looking up at the sky: the cloud layer and the sky gradient (seed 7).
+            "sky_up" => {
+                let (eye, yaw, _) = terrane_core::village::spawn_view(ground);
+                (Vec3::from_array(eye), yaw, 0.32)
+            }
             // Right up at one canopy, holes and tufts at full size (seed 7).
             "leaves_close" => (Vec3::new(-214.0, 76.0, 82.0), 0.0, -0.05),
             // The origin plaza from above the pavilions (seed 7).

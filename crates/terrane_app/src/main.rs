@@ -58,7 +58,7 @@ struct Globals {
     fwd: [f32; 4],
     sun: [f32; 4],
     light_vp: [[f32; 4]; 4],
-    /// Per-biome tint for the sky and fog (x, y, z; w unused). Ones mean no tint.
+    /// Per-biome sky tint (x, y, z; ones mean none), and the time in seconds for the clouds (w).
     atmo: [f32; 4],
 }
 
@@ -1343,7 +1343,7 @@ impl App {
             fwd: [fwd.x, fwd.y, fwd.z, 0.0],
             sun: [sun.x, sun.y, sun.z, 0.0],
             light_vp: light_vp.to_cols_array_2d(),
-            atmo: [tint[0], tint[1], tint[2], 0.0],
+            atmo: [tint[0], tint[1], tint[2], self.sky.time()],
         };
         // Capture mode: once the world has answered for this pose, let the frame be read back.
         let shooting = match self.capture.as_mut() {
