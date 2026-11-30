@@ -38,3 +38,9 @@
 - Low: 6 steps, one light step, at most two octaves. High: 12 steps, three light steps.
 - Lavapipe captures of `sky_up` and `spawn` at low and high look nearly the same. Saved to `/mnt/project-files/sky/`.
 - Not done: temporal reprojection, half-resolution cloud pass, dusk and night clouds. Cost on a real GPU not measured. The coordinator reports 13 fps on a MacBook Air and the Mac thread will capture on a real GPU.
+
+## Mac capture follow-up (fourth commit on PR #81)
+- Sky: peach at the horizon, gold above it, blue only near the top (three-stop gradient). The halo is gold. Mac capture said the top was too peach.
+- Clouds: isotropic puffs (scale 0.03, was squashed in y, which made streaks), a slow mask gathers them into separate clouds, coverage 0.60. The march starts at a fixed per-pixel jitter, which turns horizon banding into grain.
+- Lavapipe captures checked: `sky_up`, `spawn`, `desert_far`. Saved as `*_v2.png` in `/mnt/project-files/sky/`. Not seen on a real GPU.
+- Cost: the coordinator reports quality 0 to 1 is the big jump and 1 to 2 is nearly free. The mask adds one noise evaluation per sample.

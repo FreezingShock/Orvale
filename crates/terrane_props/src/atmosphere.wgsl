@@ -17,7 +17,8 @@ struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: v
 
 // The Orvale look's golden hour (flat palette values; docs/game/ORVALE_LOOK.md).
 const ZENITH = vec3<f32>(0.33, 0.40, 0.70);
-const HORIZON = vec3<f32>(1.00, 0.80, 0.52);
+const HORIZON = vec3<f32>(1.00, 0.76, 0.62); // peach at the horizon
+const GOLD = vec3<f32>(1.00, 0.84, 0.50); // the gold band above it, and the halo's colour
 const SUN_COLOR = vec3<f32>(1.00, 0.70, 0.40);
 const SUNSET_BAND = vec3<f32>(0.98, 0.44, 0.32);
 const NIGHT_SKY = vec3<f32>(0.12, 0.13, 0.27);
@@ -34,16 +35,17 @@ fn sky_color(d: vec3<f32>) -> vec3<f32> {
     let day = smoothstep(-0.12, 0.2, el);
     let dusk = 1.0 - smoothstep(0.0, 0.35, abs(el)); // peaks when the sun touches the horizon
 
-    // Air is thicker toward the horizon, so the horizon colour takes over from the zenith blue.
-    var base = mix(HORIZON, ZENITH, pow(t, 0.55));
+    // Peach at the horizon, gold above it, and the blue only near the top. Air is thicker toward the horizon.
+    var base = mix(HORIZON, GOLD, smoothstep(0.0, 0.3, t));
+    base = mix(base, ZENITH, smoothstep(0.3, 1.0, t));
     // Rayleigh phase, 1 + cos^2: a sideways brightening of the blue, strongest near the horizon.
     base += ZENITH * 0.06 * (1.0 + c * c) * (1.0 - t) * day;
     // Dusk: the band low on the sun's side goes red-orange.
     let band = clamp(dusk * pow(side, 3.0) * (1.0 - t), 0.0, 1.0);
     base = mix(base, SUNSET_BAND, band * 0.8);
     // Mie halo: a wide warm glow plus a tight core at the sun.
-    let halo = pow(side, 6.0) * 0.4 + pow(side, 40.0) * 0.9;
-    base += SUN_COLOR * halo * (0.6 + 0.8 * dusk) * day;
+    let halo = pow(side, 6.0) * 0.28 + pow(side, 40.0) * 0.7;
+    base += GOLD * halo * (0.6 + 0.8 * dusk) * day;
     // Night: keep a blue-purple floor under the sky, so it never reads as black.
     base = base * (0.25 + 0.75 * day) + NIGHT_SKY * (1.0 - day);
     // Biome tint, then clamp: a pale sky must not overflow the 0..1 range.
@@ -71,7 +73,7 @@ fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
 // colours: a sunlit cream and a blue-purple shade, never black.
 const CLOUD_BASE = 190.0;
 const CLOUD_TOP = 230.0;
-const CLOUD_COVER = 0.52; // higher means fewer, smaller clouds
+const CLOUD_COVER = 0.60; // higher means fewer, smaller clouds
 const CLOUD_LIT = vec3<f32>(1.00, 0.93, 0.80);
 const CLOUD_SHADE = vec3<f32>(0.56, 0.54, 0.74);
 
@@ -117,8 +119,13 @@ fn cloud_density(p: vec3<f32>, octaves: i32) -> f32 {
     let height = smoothstep(CLOUD_BASE, CLOUD_BASE + 8.0, p.y) * (1.0 - smoothstep(CLOUD_TOP - 14.0, CLOUD_TOP, p.y));
     if (height <= 0.0) { return 0.0; }
     let drift = g.atmo.w * 1.6;
-    let q = vec3<f32>((p.x + drift) * 0.011, p.y * 0.02, (p.z + drift * 0.35) * 0.011);
-    return max(cloud_fbm(q, octaves) - CLOUD_COVER, 0.0) * 3.0 * height;
+    let w = vec3<f32>(p.x + drift, p.y, p.z + drift * 0.35);
+    // Isotropic puffs about 30 blocks across. The old scale squashed them in y, which read as streaks.
+    let n = cloud_fbm(w * 0.03, octaves);
+    // A slow mask decides where clouds gather, so the puffs group into a few separate clouds with gaps.
+    let mask = smoothstep(0.5, 0.66, cloud_noise(vec3<f32>(w.x * 0.007, 0.0, w.z * 0.007)));
+    let puff = smoothstep(CLOUD_COVER, CLOUD_COVER + 0.10, n);
+    return puff * mask * 4.0 * height;
 }
 
 // The clouds seen along unit direction `d` from the camera, as rgba: rgb is the cloud colour, a is its
@@ -139,8 +146,11 @@ fn cloud_view(d: vec3<f32>) -> vec4<f32> {
     let sun = g.sun.xyz;
     var col = vec3<f32>(0.0);
     var trans = 1.0;
+    // Each ray starts at a random point inside its first step (fixed per pixel), which turns the
+    // banding on near-horizontal rays into fine grain instead of stripes.
+    let jitter = cloud_hash(d * 1000.0);
     for (var i = 0; i < steps; i++) {
-        let t = a0 + (f32(i) + 0.5) * step;
+        let t = a0 + (f32(i) + jitter) * step;
         let p = ro + d * t;
         var octaves = 3;
         if (t > 700.0) { octaves = 2; }
