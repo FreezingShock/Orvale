@@ -23,6 +23,11 @@ impl Frustum {
         }
     }
 
+    /// The planes as (normal xyz, offset w), for the GPU culler.
+    pub fn planes(&self) -> [[f32; 4]; 6] {
+        self.planes.map(|p| p.to_array())
+    }
+
     /// True unless the box from `min` to `max` (world blocks) lies wholly outside one plane. A box that
     /// only touches a plane counts as visible, so the test never hides something that could show.
     pub fn contains_box(&self, min: Vec3, max: Vec3) -> bool {
