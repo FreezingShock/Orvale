@@ -396,3 +396,24 @@ Next
 1. Nate runs the PC build and walks the shoreline in daylight. Check: no flicker where sand meets water; beach width reads as a slope; puddles on the flats.
 2. If the shore band looks too wide or too narrow, tune `shore_profile` (the 6-block reach and the 0.5 factor).
 3. If seagrass or rocks are too sparse or too heavy, tune `ROCK_CHANCE` and `GRASS_CHANCE` in `seabed.rs`.
+
+## 2026-11-30 (shore sand: slope and water distance, thread `claude/project-thread-xh97us`)
+
+Made
+- Sand is no longer "any land within 2 blocks of the sea". A column is sand only when water is within its sand reach (`terrain.rs`, `sand_reach` and `water_within`). Reach is about 2 to 3.5 blocks on gentle ground and falls to nothing at slope 2 and up. Noise patches widen or narrow it, a low-frequency exposure field widens it at spits, and a per-column dither breaks the edge so sand fades into grass.
+- Steep shore banks (slope 3 and up) are stone at any height above the sea.
+- Seafloor deeper than 10 blocks is bare stone; shallower seafloor stays sand (seagrass still uses sand, 3 to 12 blocks deep).
+- Inland desert is still sand by biome.
+- Water search uses four directions, out to the sand reach only, so a column far from water costs a few samples. Core test time went from about 2.0 s to 3.7 s; shore columns are the cost.
+
+Verified
+- `cargo test --release -p terrane_core`: 16 pass, including `sand_above_the_sea_is_always_near_water` (every shore sand column has water within 6.75 blocks; sand covers under a quarter of the sampled land).
+- `cargo test --release -p terrane_app`: 7 pass. `cargo build --release --workspace` builds.
+
+Not verified
+- Not seen running. The band widths are a guess from the numbers, not from the screenshot's terrain. Look at them on the PC.
+- River mouths are not handled: the engine has no rivers yet, so spits are the only wide-beach case.
+
+Next
+1. Nate checks the shore: beach a few blocks wide on gentle ground, grass or stone on banks, no hard sand line.
+2. Tune `sand_reach` (base 2.0, patch 1.5, exposure 2.5, dither 1.5) and the slope factor 0.4 if the band is too wide or narrow.

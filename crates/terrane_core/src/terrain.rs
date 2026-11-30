@@ -60,6 +60,9 @@ pub struct Column {
 pub struct Terrain {
     pub plan: std::sync::Arc<WorldPlan>,
 }
+/// Sand on the sea floor goes this deep, in blocks of water. Deeper floor is bare stone.
+const SAND_MAX_DEPTH: i32 = 10;
+
 /// Gentle beach slope. Heights at or below the sea are unchanged, so the coastline stays where it is.
 /// Land above the sea is pulled down to half its height over the first 6 blocks, which spreads the
 /// sand into a wide band. Output is never below the sea when the input is not.
@@ -110,6 +113,37 @@ impl Terrain {
         self.column_with(x, z, h, t, slope)
     }
     /// `slope` is the steepest height difference to a neighbouring column, in blocks per block.
+    /// True when there is water within `reach` blocks of (x, z). Looks out in 4 directions, one
+    /// ring per block, and stops at `reach`, so a column far from water costs only a few samples.
+    /// Depends only on the seed and the position.
+    fn water_within(&self, x: f32, z: f32, reach: f32) -> bool {
+        // Four directions are enough for a coastline at this scale and keep the cost low.
+        const DIRS: [(f32, f32); 4] = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)];
+        for r in 1..=(reach.ceil() as u32) {
+            if r as f32 > reach {
+                break;
+            }
+            for (dx, dz) in DIRS {
+                let (h, _) = self.height(x + dx * r as f32, z + dz * r as f32);
+                if h < SEA as f32 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    /// How far sand reaches from the water, in blocks. Gentle ground holds sand; a steep bank holds none.
+    /// Patches of noise make the band wider here and narrower there, and a dither breaks the edge so
+    /// sand fades into grass instead of stopping on a line. Wide spits come from a low-frequency
+    /// exposure field.
+    fn sand_reach(&self, x: f32, z: f32, slope: i32) -> f32 {
+        let seed = self.plan.seed;
+        let gentle = (1.0 - slope as f32 * 0.4).max(0.0);
+        let patch = fbm(seed ^ 30, x * 0.045, z * 0.045, 2);
+        let exposed = smoothstep(0.62, 0.80, fbm(seed ^ 31, x * 0.007, z * 0.007, 2));
+        let dither = (rand(seed ^ 32, x as i32, z as i32) - 0.5) * 1.5;
+        (2.0 + 1.5 * patch + 2.5 * exposed) * gentle + dither
+    }
     pub fn column_with(&self, x: i32, z: i32, h: f32, on_trail: bool, slope: i32) -> Column {
         let seed = self.plan.seed;
         let (xf, zf) = (x as f32, z as f32);
@@ -137,16 +171,37 @@ impl Terrain {
         } else {
             Biome::Meadow
         };
+        // Sand lies only where real shores put it: near the water, on gentle ground.
+        let sand_here = if above < 0 {
+            -above <= SAND_MAX_DEPTH
+        } else if above <= 6 && slope < 3 {
+            let reach = self.sand_reach(xf, zf, slope);
+            reach > 0.0 && self.water_within(xf, zf, reach)
+        } else {
+            false
+        };
         let top = if on_trail {
             Block::Path
-        } else if slope >= 3 && above > 2 {
+        } else if slope >= 3 {
+            // A steep bank is stone at the shore, and stone or dark stone further up.
             if above > 90 {
                 Block::DarkStone
             } else {
                 Block::Stone
             }
+        } else if sand_here {
+            Block::Sand
+        } else if above < 0 {
+            // Deep seabed past the sand line: bare stone.
+            Block::Stone
         } else {
-            grass_for(biome)
+            match biome {
+                Biome::Desert => Block::Sand,
+                Biome::Snow => Block::Snow,
+                // Beach ground that the sand rule left out is grass, not sand.
+                Biome::Beach => Block::Grass,
+                _ => grass_for(biome),
+            }
         };
         let tree_density = if on_trail || slope >= 3 {
             0.0
@@ -171,6 +226,35 @@ impl Terrain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sand_above_the_sea_is_always_near_water() {
+        use crate::world::World;
+        let w = World::new(7, 1 << 28, None);
+        let t = &w.gen.terrain;
+        let (mut sand, mut land) = (0, 0);
+        for z in (-1500..1500).step_by(7) {
+            for x in (-1500..1500).step_by(7) {
+                let (h, _) = t.height(x as f32, z as f32);
+                let c = t.column_with(x, z, h, false, 0);
+                if c.height < SEA {
+                    continue;
+                }
+                land += 1;
+                // Inland desert is sand by biome; the shore rule only covers the rest.
+                if c.top == Block::Sand && c.biome != Biome::Desert {
+                    sand += 1;
+                    assert!(
+                        t.water_within(x as f32, z as f32, 6.75),
+                        "sand at {x},{z} is too far from water"
+                    );
+                }
+            }
+        }
+        assert!(sand > 0, "no sand found in the sample");
+        // Sand is a band, not the whole shore country.
+        assert!(sand * 4 < land, "sand covers {sand} of {land} land samples");
+    }
 
     #[test]
     fn shore_keeps_the_sea_and_slopes_the_beach() {
