@@ -219,3 +219,36 @@ Not verified
 Next
 1. Nate checks the water lines are gone and the spawn plaza sits above the water.
 2. A follow-up PR for the sand and slope steps (crossfade or geomorph).
+
+## 2026-11-30 (smooth v-sync matched to the monitor, thread `claude/project-thread-hp5l4z`)
+
+Made
+- `terrane_app/src/pacing.rs` (new, no GPU code): `present_mode` picks Fifo when vsync is on, and Immediate
+  when it is off (Mailbox, then Fifo, if Immediate is missing). `Pacer` turns the measured frame time into the
+  camera step. Frames near the running average use the average, so a wobbling clock does not wobble the camera.
+  A stall or a real change of rate is shown as measured, and a new rate is accepted after six frames in a row.
+- `main.rs`: surface starts on Fifo. The monitor refresh comes from winit (`current_monitor` then
+  `refresh_rate_millihertz`, fallback 60 Hz), read at start and when the window moves. V toggles vsync.
+  The title shows `vsync on|off at N Hz`. The old `dt.min(0.1)` is now `MAX_STEP` inside the pacer.
+- Present mode is kept in the surface config. Toggling reconfigures the surface only when the mode changes.
+
+Verified
+- `cargo fmt --all` clean.
+- `cargo build --release -p terrane_app`: builds with no new warnings.
+- `cargo test --release -p terrane_app`: 7 pass (6 new pacing tests: present-mode choice, steady jitter,
+  first frame, stall, rate change, set_hz).
+- `cargo clippy --release -p terrane_app`: 2 warnings, both in code this change does not touch (`expand`, one
+  `clone` in pipeline setup). Pre-existing.
+
+Not verified
+- Nothing has been seen running. This cloud container has no GPU and no display. No screenshot, and no look at
+  whether motion is smooth at 144 or 165 Hz.
+- Windows and macOS builds: left to CI (`app-windows`, `app-macos`). `monitor_hz` uses the public winit API,
+  which compiles on every platform, but the returned value is only checked on the PC.
+- Whether Fifo holds 165 fps in the real scene. If the frame takes longer than one refresh, Fifo drops to half
+  rate, which judders. FifoRelaxed would avoid the halving but tear. Choose after timing on the PC.
+
+Next
+1. Nathan runs the game on the PC and presses V. Check the title shows `vsync on at 165 Hz` (or the monitor's
+   real rate) and that walking is even. Note whether the fps stays at the refresh rate in the scene.
+2. If it still judders with fps at the refresh rate, the next step is to measure frame times in the title.

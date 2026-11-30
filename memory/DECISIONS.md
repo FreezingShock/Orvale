@@ -17,6 +17,7 @@
 | 2026-11-30 | The @cezoram_ reference frames stay out of the public repo, on Nathan's machines only | Decided |
 | 2026-11-30 | Work is done by parallel threads, each owning one part's files, following `docs/WORKFLOW.md` | Decided |
 | 2026-11-30 | Game-only code moves into its own crate (`crates/orvale`) when the first game feature (UI, journal) is built | Planned |
+| 2026-11-30 | Vsync is on by default (Fifo, locked to the monitor's refresh). V toggles to uncapped (Immediate, may tear). Camera movement uses a smoothed frame step (`terrane_app/src/pacing.rs`) so motion does not judder | Decided |
 
 ## Open
 - Which landmarks the game actually wants. The seven in code are stand-ins.
