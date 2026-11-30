@@ -2,6 +2,7 @@
 
 ## Made
 - `sprites.rs`: `grass_tall`, `grass_short`, `grass_dry` and `wheat` now scatter blades over the full 10 x 10 face
+  Densities: tall 70%, short 80%, dry 65%, wheat 44% (the 6,000-vertex budget caps wheat; higher density breaks the budget test).
   (`meadow` helper, deterministic by seed, taller in clumps) instead of a tuft in the middle. Fern, bracken and reeds unchanged.
 
 ## Verified

@@ -202,15 +202,15 @@ fn meadow(seed: u32, dens: u32, h0: i32, h1: i32, dark: Rgb, light: Rgb) -> Vec<
 }
 
 fn grass_tall() -> Vec<Voxel> {
-    meadow(1, 42, 4, 9, LEAF_D, LEAF_L)
+    meadow(1, 70, 4, 9, LEAF_D, LEAF_L)
 }
 
 fn grass_short() -> Vec<Voxel> {
-    meadow(2, 55, 2, 4, LEAF_D, LEAF)
+    meadow(2, 80, 2, 4, LEAF_D, LEAF)
 }
 
 fn grass_dry() -> Vec<Voxel> {
-    meadow(3, 40, 3, 8, DRY_D, DRY_L)
+    meadow(3, 65, 3, 8, DRY_D, DRY_L)
 }
 
 fn wheat() -> Vec<Voxel> {
@@ -218,7 +218,7 @@ fn wheat() -> Vec<Voxel> {
     for z in 0..10i32 {
         for x in 0..10i32 {
             let h = hash(x as u32 + 9, z as u32 + 211);
-            if h % 100 >= 34 {
+            if h % 100 >= 44 {
                 continue;
             }
             let ht = 6 + ((h >> 8) % 3) as i32;
