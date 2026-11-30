@@ -14,8 +14,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use terrane_core::{
-    block::COLORS, lod, mesh::Mesh, plan::WorldPlan, region::RegionStore, world::World, ChunkPos,
-    CS,
+    block::COLORS, gencache::GenCache, lod, mesh::Mesh, plan::WorldPlan, region::RegionStore,
+    world::World, ChunkPos, CS,
 };
 mod capture;
 use capture::{Capture, Shot};
@@ -150,7 +150,7 @@ fn start_world(
 /// `view` is (chunks each way per level, detail levels) from the settings file.
 fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
     let store = RegionStore::open(format!("saves/seed_{seed}")).ok();
-    let mut world = World::new(seed, 768 << 20, store);
+    let mut world = World::new(seed, 768 << 20, store).with_gen_cache(GenCache::open_default(seed));
     let mut cam = [0i32, 64, 0];
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
