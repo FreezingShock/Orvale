@@ -5,6 +5,7 @@
 //! left click to dig, V to toggle vsync. Esc opens the pause menu (Esc again closes it).
 //! F6 starts a new world with a random seed. F7 opens the seed prompt in the pause menu.
 mod frame_stats;
+mod memory;
 mod menu;
 mod pacing;
 mod seed;
@@ -244,7 +245,11 @@ fn worker(
     tx: mpsc::Sender<Msg>,
 ) {
     let store = RegionStore::open(format!("saves/seed_{seed}")).ok();
-    let mut world = World::new(seed, 768 << 20, store).with_gen_cache(GenCache::open_default(seed));
+    let budget = memory::budget();
+    if budget.low_memory {
+        eprintln!("8 GB or less of memory: keeping {} MB of chunks in memory", budget.world_bytes >> 20);
+    }
+    let mut world = World::new(seed, budget.world_bytes, store).with_gen_cache(GenCache::open_default(seed));
     world.inner_leaves = leaf >= 3;
     let mut cam = [0i32, 64, 0];
     let mut sent: HashSet<ChunkPos> = HashSet::new();
