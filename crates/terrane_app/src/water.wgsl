@@ -201,3 +201,55 @@ fn fs_prop(in: PropOut) -> @location(0) vec4<f32> {
     let under = mix(lit, DEEP * 1.4, 0.12);
     return vec4<f32>(fog_mix(under, in.world), 1.0);
 }
+
+// Light shafts (roadmap U2). Thin camera-facing strips that hang from the surface toward the seabed, angled
+// along the sun's refracted direction, added to the frame. They draw only when the eye is underwater: from
+// above the vertex stage throws every strip off screen, so a surface view pays for no fragments.
+struct ShaftIn { @location(0) top: vec3<f32>, @location(1) p: vec4<f32> };
+struct ShaftOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    // x across the strip (-1..1), y along it (0 at the surface, 1 at the bottom).
+    @location(1) uv: vec2<f32>,
+    @location(2) @interpolate(flat) seed: f32,
+};
+
+const SHAFT_COLOR = vec3<f32>(0.55, 0.95, 0.90);
+
+@vertex
+fn vs_shaft(v: ShaftIn) -> ShaftOut {
+    var out: ShaftOut;
+    out.seed = v.p.w;
+    out.uv = v.p.xy;
+    if (g.cam.w < 0.5) {
+        out.clip = vec4<f32>(0.0, 0.0, 2.0, 1.0);
+        out.world = v.top;
+        return out;
+    }
+    // Light bends toward the vertical in water, so the shaft leans less than the sun does.
+    let d = normalize(vec3<f32>(-g.sun.x * 0.75, -max(g.sun.y, 0.3), -g.sun.z * 0.75));
+    let run = v.p.z / -d.y;
+    let centre = v.top + d * run * v.p.y;
+    var side = cross(d, centre - g.cam.xyz);
+    side = side / max(length(side), 1e-4);
+    let half = (0.3 + 0.5 * v.p.w) * (1.0 + 0.6 * v.p.y);
+    let w = centre + side * v.p.x * half;
+    out.world = w;
+    out.clip = g.view_proj * vec4<f32>(w, 1.0);
+    return out;
+}
+
+@fragment
+fn fs_shaft(in: ShaftOut) -> @location(0) vec4<f32> {
+    let t = clock.t.x;
+    let across = 1.0 - in.uv.x * in.uv.x;
+    let along = clamp(in.uv.y, 0.0, 1.0);
+    let fade = pow(1.0 - along, 1.6);
+    let shimmer = 0.65 + 0.35 * sin(t * 0.8 + in.seed * 40.0 + along * 3.0);
+    let dist = length(in.world - g.cam.xyz);
+    // Fades with distance like the murk does, and away from the eye so a strip never pops in face.
+    let reach = exp(-UNDER_DENSITY * dist * 1.5) * smoothstep(1.0, 5.0, dist);
+    let sun = smoothstep(0.05, 0.3, g.sun.y);
+    let a = across * across * fade * shimmer * reach * sun * 0.28;
+    return vec4<f32>(SHAFT_COLOR * a, 1.0);
+}

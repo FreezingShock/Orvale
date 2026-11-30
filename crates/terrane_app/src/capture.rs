@@ -199,6 +199,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
+            // Under the sea, level and a little up, to see the light shafts from the surface (seed 7).
+            "underwater_shafts" => (Vec3::new(300.0, 43.0, 110.0), 0.0, 0.3),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
