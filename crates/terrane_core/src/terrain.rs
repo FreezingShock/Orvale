@@ -16,6 +16,10 @@ pub const BIOME_COUNT: usize = 8;
 
 /// Raw land height before landmarks touch it. Continents, hills, and ridged mountains inland.
 pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
+    base_parts(seed, x, z).0
+}
+/// Raw height and the hill noise it is built from. `height` reuses the hill noise instead of computing it twice.
+pub fn base_parts(seed: u64, x: f32, z: f32) -> (f32, f32) {
     // Bend the coordinates first so coasts and ranges meander instead of forming round blobs.
     let (wx, wz) = (
         x + (fbm(seed ^ 5, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
@@ -25,11 +29,12 @@ pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
     let hills = fbm(seed ^ 1, x * 0.008, z * 0.008, 4);
     let ridge = 1.0 - (value(seed ^ 2, wx * 0.0021, wz * 0.0021) * 2.0 - 1.0).abs();
     let mountains = smoothstep(0.52, 0.70, cont);
-    SEA as f32
+    let h = SEA as f32
         + (cont - 0.43) * 130.0
         + (hills - 0.5) * 24.0 * (0.4 + mountains)
         + mountains * ridge * ridge * 120.0
-        + (fbm(seed ^ 3, x * 0.035, z * 0.035, 2) - 0.5) * 5.0 * (0.25 + mountains)
+        + (fbm(seed ^ 3, x * 0.035, z * 0.035, 2) - 0.5) * 5.0 * (0.25 + mountains);
+    (h, hills)
 }
 #[derive(Clone, Copy)]
 pub struct Column {
@@ -45,14 +50,13 @@ pub struct Terrain {
 impl Terrain {
     pub fn height(&self, x: f32, z: f32) -> (f32, bool) {
         let seed = self.plan.seed;
-        let mut h = base_height(seed, x, z);
+        let (base, hills) = base_parts(seed, x, z);
+        let mut h = base;
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
         let td = self.plan.trail_distance(x, z);
         let on_trail = td < 2.5 && h > SEA as f32 + 0.5;
         if td < 12.0 {
-            let smooth = h
-                - (fbm(seed ^ 1, x * 0.008, z * 0.008, 4) - fbm(seed ^ 1, x * 0.008, z * 0.008, 1))
-                    * 24.0;
+            let smooth = h - (hills - fbm(seed ^ 1, x * 0.008, z * 0.008, 1)) * 24.0;
             h += (smooth - h) * (1.0 - smoothstep(2.0, 12.0, td));
         }
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.

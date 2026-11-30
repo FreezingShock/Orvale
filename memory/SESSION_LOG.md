@@ -110,6 +110,27 @@ Not verified
 Next
 1. Fix the stale-chunk check (hash set) as its own PR.
 2. Timer-based `World::flush` (edits reach disk before quit).
+## 2026-11-30 (worldgen thread: column cache and exit check)
+
+Made
+- `Generator::columns` cache cap raised from 512 to 2048 sets (`COLUMN_CACHE_SETS`). The view needs about 845, so the old cap cleared the cache during normal movement (PERFORMANCE.md item 6). Output is unchanged; only the cache size moved.
+- `Generator::generate_exact`: same chunk as `generate`, with the cheap sky and deep-rock exits switched off. Lets tests check the exits.
+- Test `cheap_exits_never_change_a_chunk`: seeds 1, 7, 99, lod 0 and 1, a 16x16x6 chunk block each.
+
+Verified
+- `cargo test --release -p terrane_core`: 7 tests pass (6 old, 1 new), on the cloud Linux container.
+- Scratch sweep, not committed: 5 seeds x 46,080 chunks (lod 0 and 1, 48x48 columns, 10 levels): 0 chunks differ between `generate` and `generate_exact`.
+- Scratch timing, seed 7, 5 detail levels around spawn, one thread, cloud VM: about 0.55 s to generate all 2,401 chunks (lod 0: 190 us per chunk; lod 4: 730 us per chunk).
+
+Not verified
+- Not built on Windows or macOS. No GPU here, so nothing was seen running. The cache change is in `terrane_core` only.
+- The spawn plaza is unchanged this session. Its geometry is checked by the existing test only, not by eye.
+- Tree canopy at chunk edges from the neighbouring column is not proven safe by the sweep; it is only checked in the sampled area.
+
+Next
+1. Remove the duplicate `fbm` in `height` and reuse the `hills` value (same output).
+2. Cache `plant_trees` heights per 7x7 cell (PERFORMANCE.md item 6, second half).
+
 
 ## 2026-11-30 (Clear lint debt: clippy PR)
 
