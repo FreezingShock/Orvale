@@ -1,5 +1,5 @@
 //! The pause menu (Esc) and the seed prompt: a stone panel over the dimmed world.
-use super::look::{self, body_font, color, display};
+use super::look::{self, alpha, body_font, color, display};
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::{Align2, Context, Id, Margin, Order, RichText, Stroke, Ui, Vec2};
@@ -20,7 +20,7 @@ fn panel(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui)) {
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .order(Order::Foreground)
         .show(ctx, |ui| {
-            egui::Frame::NONE
+            let framed = egui::Frame::NONE
                 .fill(color(theme::PANEL))
                 .stroke(Stroke::new(1.0_f32, color(theme::RULE)))
                 .corner_radius(6.0)
@@ -29,6 +29,23 @@ fn panel(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui)) {
                     ui.set_width(PANEL_WIDTH - 48.0);
                     add(ui);
                 });
+            // A second, fainter rule outside the first, with an ember dot at each corner.
+            let outer = framed.response.rect.expand(5.0);
+            let painter = ui.painter();
+            painter.rect_stroke(
+                outer,
+                8.0,
+                Stroke::new(1.0_f32, alpha(theme::STROKE, 0.35)),
+                egui::StrokeKind::Inside,
+            );
+            for corner in [
+                outer.left_top(),
+                outer.right_top(),
+                outer.left_bottom(),
+                outer.right_bottom(),
+            ] {
+                painter.circle_filled(corner, 2.5, alpha(theme::EMBER, 0.8));
+            }
         });
 }
 

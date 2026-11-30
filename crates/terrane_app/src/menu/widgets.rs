@@ -70,31 +70,86 @@ pub fn button(
         matches!(state, State::Hover | State::Press),
         force.is_some(),
     );
-    let (fill, text) = match (tone, state) {
-        (_, State::Disabled) => (alpha(theme::DUSK, 0.45), alpha(theme::FAINT, 0.55)),
-        (Tone::Primary, State::Rest) => (alpha(theme::EMBER, 1.0), alpha(theme::NIGHT, 1.0)),
-        (Tone::Primary, State::Hover) => (alpha(theme::FIRST_LIGHT, 1.0), alpha(theme::NIGHT, 1.0)),
-        (Tone::Primary, State::Press) => {
-            (alpha(theme::EMBER_PRESSED, 1.0), alpha(theme::NIGHT, 1.0))
-        }
-        (Tone::Stone, State::Rest) => (alpha(theme::DUSK, 1.0), alpha(theme::CREAM, 1.0)),
-        (Tone::Stone, State::Hover) => (alpha(theme::HAZE, 1.0), alpha(theme::CREAM, 1.0)),
-        (Tone::Stone, State::Press) => (alpha(theme::NIGHT, 1.0), alpha(theme::EMBER, 1.0)),
+    // The face blends from rest to hover over 0.12 s; a press blends to the pressed colour at once.
+    let (rest, over, pressed, word) = match tone {
+        Tone::Primary => (
+            theme::EMBER,
+            theme::FIRST_LIGHT,
+            theme::EMBER_PRESSED,
+            theme::NIGHT,
+        ),
+        Tone::Stone => (theme::DUSK, theme::HAZE, theme::NIGHT, theme::CREAM),
     };
-    // A pressed stone sinks one pixel, like a stone set down.
-    let body = if state == State::Press {
-        rect.translate(Vec2::new(0.0, 1.0))
-    } else {
-        rect
+    let (fill, ink, edge) = match state {
+        State::Disabled => (
+            alpha(theme::DUSK, 0.45),
+            alpha(theme::FAINT, 0.55),
+            alpha(theme::STROKE, 0.5),
+        ),
+        State::Press => (
+            alpha(pressed, 1.0),
+            alpha(
+                if tone == Tone::Stone {
+                    theme::EMBER
+                } else {
+                    word
+                },
+                1.0,
+            ),
+            mix(theme::STROKE, theme::EMBER_SOFT, 1.0),
+        ),
+        _ => (
+            mix(rest, over, hot),
+            alpha(word, 1.0),
+            mix(theme::STROKE, theme::EMBER_SOFT, hot),
+        ),
     };
+    // A pressed stone sinks a pixel, like a stone set down. The sink is animated too.
+    let sink = hot_amount(
+        ui,
+        resp.id.with("down"),
+        state == State::Press,
+        force.is_some(),
+    );
+    let body = rect.translate(Vec2::new(0.0, sink));
     let painter = ui.painter();
     painter.rect_filled(body, theme::CONTROL_RADIUS, fill);
+    // A dark lip along the bottom edge, so the face reads as raised.
+    painter.line_segment(
+        [
+            body.left_bottom() + Vec2::new(1.0, -1.0),
+            body.right_bottom() + Vec2::new(-1.0, -1.0),
+        ],
+        Stroke::new(1.0_f32, alpha(theme::NIGHT, 0.35)),
+    );
     painter.rect_stroke(
         body,
         theme::CONTROL_RADIUS,
-        Stroke::new(1.0_f32, color(theme::STROKE)),
+        Stroke::new(1.0_f32, edge),
         egui::StrokeKind::Inside,
     );
+    // A fine inner line, which brightens on hover, so the face reads as cut stone.
+    painter.rect_stroke(
+        body.shrink(3.0),
+        1.0,
+        Stroke::new(1.0_f32, alpha(theme::CREAM, 0.08 + 0.06 * hot)),
+        egui::StrokeKind::Inside,
+    );
+    // Rivets in the four corners.
+    let rivet = if tone == Tone::Primary {
+        alpha(theme::NIGHT, 0.35)
+    } else {
+        alpha(theme::STONE, 0.7)
+    };
+    let inset = 7.0;
+    for p in [
+        body.left_top() + Vec2::splat(inset),
+        Pos2::new(body.right() - inset, body.top() + inset),
+        Pos2::new(body.left() + inset, body.bottom() - inset),
+        body.right_bottom() - Vec2::splat(inset),
+    ] {
+        painter.circle_filled(p, 1.8, rivet);
+    }
     // Light along the top edge, as on a stone face.
     painter.line_segment(
         [
@@ -118,7 +173,7 @@ pub fn button(
         Align2::CENTER_CENTER,
         label.to_uppercase(),
         display_font(theme::SIZE_BUTTON),
-        text,
+        ink,
     );
     resp
 }
@@ -190,17 +245,22 @@ pub fn slider(
     force: Option<State>,
 ) -> Option<f64> {
     let (rect, resp) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), 58.0),
+        Vec2::new(ui.available_width(), 64.0),
         Sense::click_and_drag(),
     );
     let (lo, hi) = range;
+    // The rail is 10 px tall. Its grab zone is 16 px above and below, so a press near the rail
+    // jumps the knob there, and a drag that starts in the zone keeps going wherever the pointer goes.
     let track = Rect::from_min_max(
-        Pos2::new(rect.left() + 8.0, rect.top() + 38.0),
-        Pos2::new(rect.right() - 8.0, rect.top() + 44.0),
+        Pos2::new(rect.left() + 10.0, rect.top() + 40.0),
+        Pos2::new(rect.right() - 10.0, rect.top() + 50.0),
     );
-    let dragging = force == Some(State::Press) || (resp.dragged() && force.is_none());
+    let grab = track.expand2(Vec2::new(0.0, 16.0));
+    let press_at = ui.input(|i| i.pointer.press_origin());
+    let grabbed = resp.is_pointer_button_down_on() && press_at.is_some_and(|p| grab.contains(p));
+    let dragging = force == Some(State::Press) || (grabbed && force.is_none());
     let mut out = None;
-    if force.is_none() && (resp.dragged() || resp.clicked()) {
+    if force.is_none() && grabbed {
         if let Some(pos) = resp.interact_pointer_pos() {
             let frac = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
             let mut v = lo + frac * (hi - lo);
@@ -269,8 +329,8 @@ pub fn slider(
         }
     }
     // The knob is a small stone: cream face, ember underside.
-    let w = 12.0 + 2.0 * hot;
-    let h = 22.0 + 4.0 * hot;
+    let w = 16.0 + 3.0 * hot;
+    let h = 28.0 + 6.0 * hot;
     let knob = Rect::from_center_size(Pos2::new(knob_x, track.center().y), Vec2::new(w, h));
     if hot > 0.0 {
         painter.circle_filled(knob.center(), 16.0, alpha(theme::EMBER, 0.18 * hot));
