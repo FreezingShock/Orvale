@@ -75,15 +75,31 @@ PR 1 changes no output. It was checked by:
 5. **Far generation is the cost.** `shape()` loops over every landmark and `trail_distance` over every route on
    each call; `base_parts` runs nine fbm calls. Level 4 chunks cost 7.4 ms each.
 
+## Biomes after PR 2
+
+Eleven biomes. The three new ones use blocks the palette already has, so no block was added:
+
+- **Highland**: above 70 blocks (and not snow). Stone scree patches on WornGrass, spruce scattered thinly.
+- **Marsh**: under 12 blocks above the sea on wet, gently sloped ground. PineGrass with clay mud patches, willow stands.
+- **Steppe**: warm and dry, between meadow and desert. OliveGrass with wheat patches, sparse acacias.
+
+Their grass colour fades in over wide height and moisture ramps (Marsh over 24 blocks, Highland over 16). A narrow
+ramp gave 64-level jumps between neighbouring blocks, which `grass_color_changes_gently_across_biome_borders` catches.
+
+Shared salts are fixed in the same change, since every world moves anyway: the tree keep roll now uses `TREE_KEEP`
+(0x57) and foliage patches use `FOLIAGE_PATCH` (0xF17).
+
+Known weak spot: marsh patches look speckled on the top-down map. The clay patches are a fine noise; a larger
+scale or a rule that keeps clay near the water would read better.
+
 ## Plan (PRs in order)
 
 1. **Audit, seed registry, dead code** (this PR). Output identical.
-2. **Biomes**: add 2 or 3 biomes with their own top block, grass tint, tree rule and foliage (highland rock
-   and heath, marsh, dry grassland). Changes the world. Each adds a top-down map and a headless capture preset.
+2. **Biomes** (done in PR 2): highland, marsh and steppe, with shared salts fixed.
 3. **Terrain**: ridges and valleys in the mountain noise, and an ocean with shelves and islands. Changes the world.
 4. **Landmarks**: place by terrain (watch towers and obelisks near ridges, lighthouse at a cape, ring in a valley),
    with a random choice among several sites per slot. Each stays unique. Changes the world.
-5. **Seed scheme**: fix the two collisions, and decide with Nathan whether to move to hashed per-feature sub-seeds.
+5. **Seed scheme**: decide with Nathan whether to move to hashed per-feature sub-seeds (the collisions are fixed in PR 2).
 6. **Speed**: profile level 4, cache per-landmark bounds, cut fbm calls in `base_parts`. Each change must keep the
    bench at or below the baseline above.
 

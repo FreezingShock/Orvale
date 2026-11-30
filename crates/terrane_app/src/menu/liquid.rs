@@ -1,0 +1,242 @@
+//! The liquid glass theme: the menus as real glass over the blurred world (see `terrane_ui::glass`).
+//! Stone is the default look; glass is switched on by `TERRANE_MENU_THEME=glass`, or by a capture
+//! preset with `+glass` in its name (for example `far_view+pause+glass`).
+//!
+//! The menu code calls these helpers where it would paint a stone fill. Each helper records a glass
+//! panel for this frame. The app draws the panels in the order they were recorded, before egui paints
+//! the text, lines and icons on top. The look (tints, refraction, corner radii) lives here, so the
+//! engine stays free of it.
+use super::widgets::{State, Tone};
+use egui::{Context, Id, Rect, Ui};
+use orvale::theme::{self, Rgb};
+use terrane_ui::glass::Panel;
+
+/// A tint: colour and how much of it covers the blur, 0 to 1.
+pub type Tint = (Rgb, f32);
+
+const ON: &str = "liquid_on";
+const SINK: &str = "liquid_sink";
+
+/// Glass panels are drawn with this corner radius, in points.
+pub const PANEL_RADIUS: f32 = 18.0;
+/// Buttons and fields.
+const BUTTON_RADIUS: f32 = 12.0;
+/// How far the rim of a panel bends the view, in points.
+const PANEL_REFRACT: f32 = 26.0;
+const BUTTON_REFRACT: f32 = 9.0;
+
+/// Panels: a dark blue-purple sheet, a little lighter at the top.
+const SHEET_TOP: Tint = ([0x2A, 0x2F, 0x43], 0.70);
+const SHEET_BOTTOM: Tint = ([0x1E, 0x22, 0x33], 0.78);
+
+/// The pause, seed and options screens: the world blurred and cooled.
+pub const DIM_TOP: Tint = ([0x1E, 0x22, 0x33], 0.38);
+pub const DIM_BOTTOM: Tint = ([0x3B, 0x35, 0x50], 0.50);
+
+/// The title screen: the sunset tint, night at the top and ember at the foot.
+pub const SUNSET_TOP: Tint = ([0x1E, 0x22, 0x33], 0.20);
+pub const SUNSET_BOTTOM: Tint = (theme::EMBER_SOFT, 0.42);
+
+/// The theme the environment asks for. `TERRANE_MENU_THEME=glass` turns glass on for the whole run.
+pub fn wanted_by_env() -> bool {
+    std::env::var("TERRANE_MENU_THEME").is_ok_and(|v| v.trim().eq_ignore_ascii_case("glass"))
+}
+
+/// True when the menus are drawn as glass this frame.
+pub fn on(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(Id::new(ON)))
+        .unwrap_or(false)
+}
+
+/// Start a frame: say whether it is glass, and clear the panels recorded last frame.
+pub fn begin(ctx: &Context, glass: bool) {
+    ctx.data_mut(|d| {
+        d.insert_temp(Id::new(ON), glass);
+        d.insert_temp(Id::new(SINK), Vec::<Panel>::new());
+    });
+}
+
+/// End a frame: the panels recorded this frame, in the order they were recorded.
+pub fn end(ctx: &Context) -> Vec<Panel> {
+    ctx.data_mut(|d| d.remove_temp::<Vec<Panel>>(Id::new(SINK)))
+        .unwrap_or_default()
+}
+
+fn push(ctx: &Context, panel: Panel) {
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<Vec<Panel>>(Id::new(SINK))
+            .push(panel)
+    });
+}
+
+/// A glass panel over `rect` (in points). `refract` and `rim` are in points and 0 to 1.
+fn panel(ctx: &Context, rect: Rect, radius: f32, refract: f32, rim: f32, top: Tint, bottom: Tint) {
+    let ppp = ctx.pixels_per_point();
+    push(
+        ctx,
+        Panel {
+            rect: [
+                rect.min.x * ppp,
+                rect.min.y * ppp,
+                rect.width() * ppp,
+                rect.height() * ppp,
+            ],
+            radius: radius * ppp,
+            refract: refract * ppp,
+            rim,
+            tint_top: tint4(top),
+            tint_bottom: tint4(bottom),
+            scrim: false,
+        },
+    );
+}
+
+fn tint4(t: Tint) -> [f32; 4] {
+    let c = t.0;
+    [
+        c[0] as f32 / 255.0,
+        c[1] as f32 / 255.0,
+        c[2] as f32 / 255.0,
+        t.1,
+    ]
+}
+
+/// The whole screen, blurred and tinted from `top` to `bottom`. Draw this first on a screen.
+pub fn scrim(ctx: &Context, top: Tint, bottom: Tint) {
+    let ppp = ctx.pixels_per_point();
+    let screen = ctx.screen_rect();
+    push(
+        ctx,
+        Panel {
+            rect: [
+                screen.min.x * ppp,
+                screen.min.y * ppp,
+                screen.width() * ppp,
+                screen.height() * ppp,
+            ],
+            radius: 0.0,
+            refract: 0.0,
+            rim: 0.0,
+            tint_top: tint4(top),
+            tint_bottom: tint4(bottom),
+            scrim: true,
+        },
+    );
+}
+
+/// Keep a place in the draw order for a panel whose size is known only after its content is laid
+/// out. Glass must sit behind the content, so the place is taken first. `sheet_at` fills it in.
+pub fn reserve(ctx: &Context) -> usize {
+    ctx.data_mut(|d| {
+        let v = d.get_temp_mut_or_default::<Vec<Panel>>(Id::new(SINK));
+        v.push(Panel {
+            rect: [0.0; 4],
+            radius: 0.0,
+            refract: 0.0,
+            rim: 0.0,
+            tint_top: [0.0; 4],
+            tint_bottom: [0.0; 4],
+            scrim: false,
+        });
+        v.len() - 1
+    })
+}
+
+/// Fill the place `reserve` gave with a sheet over `rect`.
+pub fn sheet_at(ctx: &Context, index: usize, rect: Rect) {
+    let ppp = ctx.pixels_per_point();
+    let (top, bottom) = (tint4(SHEET_TOP), tint4(SHEET_BOTTOM));
+    ctx.data_mut(|d| {
+        if let Some(p) = d
+            .get_temp_mut_or_default::<Vec<Panel>>(Id::new(SINK))
+            .get_mut(index)
+        {
+            *p = Panel {
+                rect: [
+                    rect.min.x * ppp,
+                    rect.min.y * ppp,
+                    rect.width() * ppp,
+                    rect.height() * ppp,
+                ],
+                radius: PANEL_RADIUS * ppp,
+                refract: PANEL_REFRACT * ppp,
+                rim: 1.0,
+                tint_top: top,
+                tint_bottom: bottom,
+                scrim: false,
+            };
+        }
+    });
+}
+
+/// A menu panel (the pause, seed and options sheets).
+pub fn sheet(ctx: &Context, rect: Rect) {
+    panel(
+        ctx,
+        rect,
+        PANEL_RADIUS,
+        PANEL_REFRACT,
+        1.0,
+        SHEET_TOP,
+        SHEET_BOTTOM,
+    );
+}
+
+/// A slider track, toggle track or tab. A thin glass bar with a light rim.
+pub fn bar(ctx: &Context, rect: Rect, tint: Tint) {
+    let r = rect.height() * 0.5;
+    panel(ctx, rect, r, 2.0, 0.6, tint, tint);
+}
+
+/// The body of a button, in glass. The label and the ember tick are painted by the caller.
+pub fn button(ui: &Ui, face: Rect, tone: Tone, state: State, hot: f32) {
+    let (top, bottom) = match (tone, state) {
+        (_, State::Disabled) => ((theme::DUSK, 0.30), (theme::DUSK, 0.30)),
+        (Tone::Primary, State::Press) => {
+            ((theme::EMBER_PRESSED, 0.92), (theme::EMBER_PRESSED, 0.96))
+        }
+        (Tone::Primary, _) => (
+            (mix_rgb(theme::EMBER, theme::FIRST_LIGHT, hot), 0.80),
+            (mix_rgb(theme::EMBER_PRESSED, theme::EMBER, hot), 0.88),
+        ),
+        (Tone::Stone, State::Press) => ((theme::NIGHT, 0.80), (theme::NIGHT, 0.86)),
+        (Tone::Stone, _) => (
+            (mix_rgb([0x55, 0x4C, 0x75], theme::HAZE, hot), 0.50),
+            (mix_rgb(theme::DUSK, theme::HAZE, hot), 0.70),
+        ),
+    };
+    panel(
+        ui.ctx(),
+        face,
+        BUTTON_RADIUS,
+        BUTTON_REFRACT,
+        0.8,
+        top,
+        bottom,
+    );
+}
+
+/// A colour between `a` and `b` by `t` (0 gives `a`).
+fn mix_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let t = t.clamp(0.0, 1.0);
+    let f = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+    [f(0), f(1), f(2)]
+}
+
+/// The selected tab in the options rail: a softer glass, with the ember bar drawn by the caller.
+pub fn tab(ctx: &Context, rect: Rect) {
+    panel(
+        ctx,
+        rect,
+        8.0,
+        4.0,
+        0.7,
+        (theme::DUSK, 0.55),
+        (theme::DUSK, 0.62),
+    );
+}
+
+/// The tint for a toggle or slider track. `t` is 0 when off and 1 when on.
+pub fn track_tint(t: f32) -> Tint {
+    (mix_rgb(theme::DUSK, theme::EMBER, t), 0.55)
+}

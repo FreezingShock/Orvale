@@ -2,9 +2,8 @@
 //! `SALT`-derived value), so each feature has its own stream. Changing a value here changes the world
 //! for every seed, so do not edit one casually: it also clears the chunk cache.
 //!
-//! Known shared salts (kept as they are, so the world does not change): `LANDMARK_TREE_ROLL` is used
-//! for two different rolls in `gen.rs`, `VILLAGE_ROCK` and `FOLIAGE_PATCH` are both `0xF10`. Both are
-//! listed in docs/engine/WORLDGEN.md as the first things to fix in the seed-scheme change.
+//! Every value is unique. Changing one changes the world for every seed, so the values are fixed once a
+//! feature ships. A new feature takes an unused value and says so in its PR.
 
 // --- terrain.rs: land shape ---
 pub const WARP_X: u64 = 5;
@@ -24,6 +23,9 @@ pub const TEMPERATURE: u64 = 10;
 pub const MOISTURE: u64 = 11;
 pub const AUTUMN: u64 = 12;
 pub const DESERT_PATCH: u64 = 33;
+pub const SCREE: u64 = 0x58;
+pub const MARSH_MUD: u64 = 0x59;
+pub const STEPPE_WHEAT: u64 = 0x5A;
 pub const WOOD: u64 = 0x90D;
 pub const GROVE: u64 = 0x90E;
 // --- plan.rs ---
@@ -36,8 +38,10 @@ pub const TREE_CELL_X: u64 = 0x51;
 pub const TREE_CELL_Z: u64 = 0x52;
 pub const TREE_CELL_ROLL: u64 = 0x53;
 pub const TREE_SPECIES: u64 = 0x55;
-/// Used for two rolls: a landmark's forest edge (`Landmark::tree_allowed`) and a tree cell's keep roll.
+/// A landmark's forest edge (`Landmark::tree_allowed`).
 pub const LANDMARK_TREE_ROLL: u64 = 0x56;
+/// A tree cell's keep roll, separate from the landmark roll so the two are independent.
+pub const TREE_KEEP: u64 = 0x57;
 pub const FAR_TREE_ROLL: u64 = 0x7EE;
 pub const FAR_LEAF: u64 = 0x7EF;
 /// Sub-seed handed to a tree's own shape.
@@ -51,7 +55,7 @@ pub const VILLAGE_ROCK: u64 = 0xF10;
 pub const VILLAGE_STONE_EDGE: u64 = 0x9E;
 pub const VILLAGE_WOBBLE: u64 = 0x9A;
 // --- foliage.rs ---
-pub const FOLIAGE_PATCH: u64 = 0xF10;
+pub const FOLIAGE_PATCH: u64 = 0xF17;
 pub const FOLIAGE_ROLL: u64 = 0xF11;
 pub const FOLIAGE_DENSITY: u64 = 0xF13;
 pub const FOLIAGE_SPOT: u64 = 0xF14;

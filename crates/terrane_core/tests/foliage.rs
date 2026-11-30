@@ -130,9 +130,16 @@ fn plants_only_grow_on_the_grass_of_a_biome_that_suits_them() {
                 "fern in {:?}",
                 r.2
             ),
+            // Grass plants: the four green biomes, plus the new highland heath, marsh reeds and steppe grass.
             _ => assert!(matches!(
                 r.2,
-                Biome::Meadow | Biome::Forest | Biome::Autumn | Biome::PineForest
+                Biome::Meadow
+                    | Biome::Forest
+                    | Biome::Autumn
+                    | Biome::PineForest
+                    | Biome::Highland
+                    | Biome::Marsh
+                    | Biome::Steppe
             )),
         }
     }
