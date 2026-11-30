@@ -2,7 +2,7 @@
 //! and no OS input is sent, so a capture can run behind a focused desktop without touching it.
 //!
 //! Turn it on with the environment variable TERRANE_CAPTURE:
-//!   TERRANE_CAPTURE=preset:spawn,far_view,shadow_close,ring_water   built-in shots, into ./captures
+//!   TERRANE_CAPTURE=preset:spawn,far_view,shadow_close,ring_water,village_glass   built-in shots, into ./captures
 //!   TERRANE_CAPTURE=shots.txt                                       a script file, see below
 //!
 //! Script lines ('#' starts a comment). Yaw and pitch are radians, as the app uses them:
@@ -205,6 +205,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::FRAC_PI_2,
                 -0.55,
             ),
+            // The small cottage's glass windows from the plaza side, door to the east (village at the origin).
+            "village_glass" => (
+                Vec3::new(-19.0, ground + 4.0, 10.0),
+                std::f32::consts::PI,
+                -0.12,
+            ),
+            // The barn's glass windows, front facing west, seen from the plaza.
+            "village_glass_barn" => (Vec3::new(14.0, ground + 4.5, 12.0), 0.0, -0.1),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {

@@ -28,6 +28,8 @@ pub struct PropVertex {
 #[derive(Default)]
 pub struct Extra {
     pub water: Vec<Vertex>,
+    /// Glass panes of the chunk (drawn by `glass::Renderer`).
+    pub glass: Vec<Vertex>,
     pub props: Vec<PropVertex>,
 }
 

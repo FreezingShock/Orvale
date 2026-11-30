@@ -23,6 +23,7 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
+mod glass;
 mod ground_color;
 mod water;
 
@@ -269,6 +270,7 @@ fn worker(seed: u64, view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<
             masks.insert(p, open);
             let extra = water::Extra {
                 water: water::water_vertices(p, &mesh.water),
+                glass: glass::vertices(p, &mesh.glass),
                 props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
             };
             if tx
@@ -484,6 +486,8 @@ struct Gpu {
     present_modes: Vec<wgpu::PresentMode>,
     /// Translucent water surface and seabed props, drawn after the solid world.
     water: water::Renderer,
+    /// Translucent glass panes, sorted back to front, drawn before the water.
+    glass: glass::Renderer,
     /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
     shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
@@ -753,6 +757,7 @@ impl Gpu {
             wgpu::CompareFunction::Always,
         );
         let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
+        let glass = glass::Renderer::new(&device, config.format, &layout);
         let depth = make_depth(&device, &config);
         Gpu {
             window,
@@ -771,6 +776,7 @@ impl Gpu {
             chunks: HashMap::new(),
             present_modes: caps.present_modes,
             water,
+            glass,
             shadow_key: None,
             shadow_dirty: true,
         }
@@ -813,6 +819,8 @@ impl Gpu {
                 return None;
             }
         };
+        self.glass
+            .prepare(&self.queue, [g.cam[0], g.cam[1], g.cam[2]]);
         let redraw_shadow = self.shadow_dirty || self.shadow_key != Some(key);
         let view = frame
             .texture
@@ -882,6 +890,7 @@ impl Gpu {
                 pass.draw(0..*count, 0..1);
                 triangles += count / 3;
             }
+            self.glass.draw(&mut pass);
             self.water.draw(&self.queue, &mut pass);
         }
         if let Some(shot) = shot {
@@ -1016,6 +1025,7 @@ impl App {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
                     }
                     gpu.water.upload(&gpu.device, p, &extra);
+                    gpu.glass.upload(&gpu.device, p, extra.glass);
                     if verts.is_empty() {
                         gpu.chunks.remove(&p);
                         continue;
@@ -1035,6 +1045,7 @@ impl App {
                     }
                     gpu.chunks.remove(&p);
                     gpu.water.remove(p);
+                    gpu.glass.remove(p);
                 }
                 Ok(Msg::Synced(id)) => {
                     if let Some(c) = self.capture.as_mut() {
