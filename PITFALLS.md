@@ -111,3 +111,10 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   window, which includes the neighbours' centres and misses dips inside the cell. At level 4 that hid fine water
   under solid grass (seed 7, 7 cells). Near the sea line the exact in-cell minimum is now used (`gen.rs` `columns`).
   `tests/coarse_water.rs` checks it. Keep the search near sea only: it costs one height call per fine column.
+
+## Culling and hidden geometry
+
+- **There are no caves, so cave (connectivity) culling hides nothing.** The generator makes a heightfield: stone under
+  the ground, air above, plus trees and landmarks. Measured on seed 7 at four cameras, a flood-fill walk through air
+  kept 100.0% of quads. Underground stone already meshes to zero quads. What hides geometry is the view: use the
+  frustum (`terrane_app/src/cull.rs`). Revisit cave culling only after the generator makes enclosed air.
