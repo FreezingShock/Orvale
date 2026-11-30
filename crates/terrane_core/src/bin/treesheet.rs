@@ -8,7 +8,7 @@ use terrane_core::{
     chunk::idx,
     gen::Generator,
     plan::WorldPlan,
-    terrain::Biome,
+    terrain::{grass_for, Biome},
     tree::{grow, Species, Tree},
     ChunkPos, CS,
 };
@@ -26,13 +26,13 @@ struct Vox {
 }
 
 const LEAVES: [u8; 9] = [
-    B::ForestLeaf as u8,
+    B::ForestGrass as u8,
     B::ForestLight as u8,
-    B::OliveLeaf as u8,
+    B::OliveGrass as u8,
     B::OliveLight as u8,
     B::Leaf as u8,
     B::LightLeaf as u8,
-    B::PineLeaf as u8,
+    B::PineGrass as u8,
     B::AutumnLeaf as u8,
     B::GoldLeaf as u8,
 ];
@@ -67,7 +67,7 @@ fn main() -> std::io::Result<()> {
                     y: -1,
                     z: b,
                     s: 1,
-                    c: COLORS[B::Grass as usize],
+                    c: COLORS[grass_for(biome) as usize],
                 });
             }
         }

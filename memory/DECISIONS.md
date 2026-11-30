@@ -20,6 +20,7 @@
 | 2026-11-30 | Vsync is on by default (Fifo, locked to the monitor's refresh). V toggles to uncapped (Immediate, may tear). Camera movement uses a smoothed frame step (`terrane_app/src/pacing.rs`) so motion does not judder | Decided |
 
 | 2026-11-30 | Trees are data: a species is a silhouette plus block types (`terrane_core/src/tree.rs`). Six species, placed from the seed. Theme and placement rules in `docs/game/TREES.md` | Decided |
+| 2026-11-30 | Each biome has one grass block (`terrain::grass_for`); the ground top and broadleaf leaves use it. Leaves match the ground beside them | Decided |
 | 2026-11-30 | Far levels 0 to 2 draw the same trees at coarse resolution; levels 3 and up use a leaf carpet, because planting every far tree cost about 6 times the generation time | Decided |
 
 ## Open
