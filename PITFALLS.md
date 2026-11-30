@@ -101,3 +101,10 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Edits may not show past the finest ring (from code reading, not yet seen in the game).** Levels 1 and up never
   read the save files, so a dug hole may revert once you walk out of the six-chunk ring. Check it in the game before
   fixing; the fix belongs to the saves thread, not the renderer.
+
+## Culling and hidden geometry
+
+- **There are no caves, so cave (connectivity) culling hides nothing.** The generator makes a heightfield: stone under
+  the ground, air above, plus trees and landmarks. Measured on seed 7 at four cameras, a flood-fill walk through air
+  kept 100.0% of quads. Underground stone already meshes to zero quads. What hides geometry is the view: use the
+  frustum (`terrane_app/src/cull.rs`). Revisit cave culling only after the generator makes enclosed air.

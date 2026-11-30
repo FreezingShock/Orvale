@@ -18,6 +18,7 @@ use terrane_core::{
     CS,
 };
 mod capture;
+mod cull;
 use capture::{Capture, Shot};
 use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
@@ -838,6 +839,7 @@ impl Gpu {
         g: &Globals,
         key: [i32; 3],
         light: Mat4,
+        frustum: &cull::Frustum,
         shot: Option<&Shot>,
     ) -> Option<u32> {
         self.queue
@@ -914,7 +916,11 @@ impl Gpu {
             pass.set_pipeline(&self.sky_pipeline);
             pass.draw(0..3, 0..1);
             pass.set_pipeline(&self.world_pipeline);
-            for (buffer, count) in self.chunks.values() {
+            // Only chunks inside the view are drawn; the rest cost nothing on the GPU.
+            for (pos, (buffer, count)) in self.chunks.iter() {
+                if !frustum.contains_chunk(pos) {
+                    continue;
+                }
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..*count, 0..1);
                 triangles += count / 3;
@@ -1211,6 +1217,7 @@ impl App {
             * Mat4::look_to_rh(self.pos, fwd, Vec3::Y);
         let sun = Vec3::from_array(SUN).normalize();
         let (light_vp, key) = shadow_matrix(self.pos, sun);
+        let frustum = cull::Frustum::new(view_proj);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
@@ -1246,7 +1253,7 @@ impl App {
         );
         let shot =
             shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
-        let Some(triangles) = gpu.draw(&g, key, light_vp, shot.as_ref()) else {
+        let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref()) else {
             return;
         };
         self.triangles = triangles;
