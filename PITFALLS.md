@@ -53,6 +53,7 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   required checks sit at "waiting" and auto-merge never fires. Skip single jobs with `if:` instead
   (see `changes` in `ci.yml`).
 
+- **Trunks showed through canopies at levels 1 and 2.** Trees wrote wood first and kept the first block in each coarse cell, so a trunk held its cell and the leaves beside it were lost. Leaves now take a coarse cell over wood (`plant_trees`, the `over` layer). After a tree change, check `treesheet` at level 1 for dark trunk spots in the canopy.
 - **Full trees at far levels cost about 6x the generation time.** Each far chunk planted every tree at
   full size. Far levels now draw one leaf stack per forest column (`far_carpet`). Measure with `bench`
   before adding any per-tree work that runs in every chunk.
