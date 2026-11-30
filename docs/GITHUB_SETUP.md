@@ -84,9 +84,8 @@ After the merge GitHub deletes the branch. `git switch main && git pull` brings 
 
 ## Memory log conflicts
 
-`memory/SESSION_LOG.md` and `memory/DECISIONS.md` are append-only and get edited by many threads at once, so
-they are the usual cause of a PR going "dirty". `.gitattributes` sets `merge=union` on both, so a local
-`git merge` keeps both sides. Not verified: whether GitHub's server-side merge honours that attribute. Git
-custom merge drivers are not normally run by GitHub, so treat it as a local help only. If PRs still go dirty
-on github.com, the fix is one log file per session (`memory/sessions/<date>-<thread>.md`), which needs
-`docs/WORKFLOW.md` and `CLAUDE.md` changed together. That is a decision for Nathan.
+The old shared logs, `memory/SESSION_LOG.md` and `memory/DECISIONS.md`, were append-only and edited by every
+thread, so they were the usual cause of a PR going "dirty". They are now frozen history. Each session gets its
+own file in `memory/sessions/`, and each decision its own file in `memory/decisions/`. Nothing shared is
+appended to, so nothing conflicts. `.gitattributes` still sets `merge=union` on the old logs. That helped local
+merges only: PRs #16, #17 and #22 still went dirty on github.com, which is why the switch was made.

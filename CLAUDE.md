@@ -7,13 +7,15 @@ Repository: `FreezingShock/Orvale`. Local folder: `C:\dev\Terrane` on the PC (th
 
 1. This file.
 2. `PITFALLS.md`: mistakes already made once. Do not repeat them.
-3. `memory/DECISIONS.md` and the last entry of `memory/SESSION_LOG.md`.
+3. Every file in `memory/decisions/` and the newest file in `memory/sessions/`.
 4. The docs for the part you touch: `docs/engine/` for engine work, `docs/game/` for game work,
    `docs/engine/REFERENCE_DISSECTION.md` and `docs/game/BRAND_DIRECTIONS.md` for anything visual.
 5. `docs/WORKFLOW.md` if you are a thread working in parallel with others.
 
-When a decision changes, edit `memory/DECISIONS.md`. At the end of a working session, add a dated
-entry to `memory/SESSION_LOG.md` saying what changed, what was verified (and how), and what was not.
+When a decision changes, add a file to `memory/decisions/`, named `<YYYY-MM-DD>-<slug>.md`. At the end of a
+working session, add a file to `memory/sessions/`, named `<YYYY-MM-DD>-<slug>.md`, saying what changed, what was
+verified (and how), and what was not. `memory/DECISIONS.md` and `memory/SESSION_LOG.md` are frozen history:
+read them, do not append to them. Appending made every thread's PR conflict with the others.
 
 ## Engine vs game
 
