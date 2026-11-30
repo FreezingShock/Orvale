@@ -535,3 +535,67 @@ Verified
 Not verified
 - Not seen running. No window, no GPU. The new start view is not looked at in a render.
 
+## 2026-11-30 (grass and foliage: sprites and placement, thread `grass-foliage`)
+
+Made
+- `terrane_core/src/foliage.rs` (new): five plants as fine-voxel sprites (10 x 10 x 10 voxels per block).
+  Tall grass (3 variants), short grass (3), fern (2), daisy (3) and poppy (3). Every variant is a fixed
+  shape from its own seeded recipe. Grass colour is the biome's grass block (`tint`).
+- `spot(seed, plan, x, z, column)`: which plant, if any, grows on one column. Grass biomes only, on the
+  grass top block, above water, outside landmarks. Patches come from a fractal noise field, so plants cluster.
+  Flowers only in meadow patches. Everything is a function of the seed and the world cell.
+- `lib.rs`: one line, `pub mod foliage;`.
+- `bin/foliagesheet.rs` (new): offline PNGs of every sprite and a meadow patch, plus counts.
+- `docs/game/FOLIAGE.md` (new): plants, palette, placement, what is not done.
+- `tests/foliage.rs` (new): 8 tests (shape and stability, variants, height, tint, biome rules, variant use,
+  clustering, order independence).
+- `gen.rs` is not touched. Nothing draws foliage yet, so there is no caller for a hook.
+
+Verified
+- `cargo test --release -p terrane_core`: 11 old tests and 8 new pass. Core has no dependencies.
+- `cargo fmt --all` run. Clippy: no new warnings (the one `map_or` warning is in `plan.rs`, not new).
+- `foliagesheet 7`: sprites look like distinct plants (`sprites.png`). The meadow patch shows clustered
+  plants. Seed 7 window at (-300, 20), 160 x 160 columns: tall grass 2755, short 3437, fern 65, daisy 497,
+  poppy 378. Ferns are rare in that meadow window; they were not checked top-down in a forest.
+
+Not verified
+- Not seen running in the game. Nothing draws foliage yet, so no in-game screenshot exists. The pictures are
+  offline renders from the same functions.
+- The blades in the tall grass overlap into near-solid tufts at this scale. Thinning them is a tuning pass
+  once the fine layer is drawn.
+- Look against the Farcairn palette at sunset: not checked.
+
+Next
+1. Renderer path: a per-chunk fine-voxel mesh drawn with the existing pipeline. Waits for the main.rs module split.
+2. Then the `gen.rs` hook at level 0 (after `plant_trees`), with trunks winning over plants.
+3. Sway in the vertex shader, and a distance cut-off for drawing.
+
+## 2026-11-30 (fine-voxel render layer, thread `grass-foliage`, stacked on PR #18)
+
+Made
+- `terrane_core/src/fine.rs` (new, generic): `Voxel`, `mesh` (visible faces in block units, faces against the
+  prop's own cells dropped), `coarse` (half detail), `Library` (props with a full and a half mesh), `Prop`,
+  `Lod` (near 40, far 90 blocks), `band`, `distance_to_box`. `foliage.rs` now re-exports `Voxel` and `SUB` from here.
+- `terrane_props/` (new crate, generic): `PropLayer` (wgpu 24). One vertex buffer for all meshes, one instance
+  buffer per chunk grouped by prop, distance bands per chunk, chunks past the far band skipped. `fine.wgsl`
+  uses the block shader's Globals layout, face shading and fog, no shadows yet.
+- Root `Cargo.toml`: adds `crates/terrane_props` to the workspace. `Cargo.lock` gains the new package entry.
+- `docs/engine/FINE_VOXELS.md` (new): layout, draw path, wiring steps, what is missing.
+- `terrane_app/src/main.rs`: not touched. The hook waits for the split.
+
+Verified
+- `cargo test --release -p terrane_core`: 11 old, 8 foliage, 7 fine (new) tests pass.
+- `cargo test --release -p terrane_props`: builds for wgpu 24.0.5 on Linux; the shader test parses and validates
+  `fine.wgsl` with naga 24.0.0 (the one wgpu 24 uses). No warnings.
+- `cargo fmt --all -- --check` passes. Clippy: no new warnings in the new code.
+
+Not verified
+- Nothing drawn. No GPU in the cloud, so the pipeline has not run and no picture of props exists from the layer.
+  The renders from `foliagesheet` are from the CPU-side sprites, not from the GPU path.
+- Windows and macOS builds of `terrane_app` are unaffected by this (no main.rs change), but CI has not run yet.
+
+Next
+1. After the main.rs split: wire `PropLayer` into the app (create, write globals, set chunks from the generator,
+   draw after terrain), then the foliage hook in `gen.rs` at level 0.
+2. Shadows for props: bind the shadow map as group 1 and reuse `shadow()` from the block shader.
+3. Frustum culling if the chunk count makes distance culling too slow.

@@ -11,13 +11,13 @@ Everything a new session needs is in this repo. Nothing important lives only in 
 
 ## How a working session goes
 
-1. Read `CLAUDE.md`, `PITFALLS.md`, `memory/DECISIONS.md`, the last entry in `memory/SESSION_LOG.md`.
+1. Read `CLAUDE.md`, `PITFALLS.md`, every file in `memory/decisions/`, the newest file in `memory/sessions/`.
 2. Branch from a fresh `main`, change code, `cargo test --release -p terrane_core`, build `terrane_app`.
 3. Where there is a screen, run the game (`TERRANE_NOPAUSE=1`) and screenshot it.
 4. PR with auto-merge. CI checks Windows and macOS builds and the core tests.
 5. After the merge the test machine runs `update_and_run.bat` (or `update_and_run.sh` on a Mac) and
    Nathan says what he saw. If the build fails, the errors are in `build_log.txt`.
-6. The session's entry in `memory/SESSION_LOG.md` goes in the same PR.
+6. The session's file in `memory/sessions/` goes in the same PR.
 
 ## State of things on 30 Nov 2026
 

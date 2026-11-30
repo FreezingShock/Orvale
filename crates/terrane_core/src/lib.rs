@@ -2,6 +2,8 @@
 //! The renderer (wgpu, later) only consumes the packed quads that `mesh` produces.
 pub mod block;
 pub mod chunk;
+pub mod fine;
+pub mod foliage;
 pub mod gen;
 pub mod lod;
 pub mod mesh;
