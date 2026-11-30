@@ -130,3 +130,50 @@ Not verified
 Next
 1. Remove the duplicate `fbm` in `height` and reuse the `hills` value (same output).
 2. Cache `plant_trees` heights per 7x7 cell (PERFORMANCE.md item 6, second half).
+
+
+## 2026-11-30 (Clear lint debt: clippy PR)
+
+Made
+- Clippy fixes outside worldgen and LOD: `chunk.rs` (`div_ceil`), `region.rs` (`repeat_n`, a type alias for the per-region map), `bin/worldmap.rs` (parentheses where precedence was unclear). Same behavior.
+- Formatted `bin/bench.rs`, which landed on main after the rustfmt PR and was not formatted (it broke `cargo fmt --check`).
+- PITFALLS: rustfmt is clean; 23 clippy warnings left, in `gen.rs`, `plan.rs` and `lod.rs`.
+
+Verified
+- `cargo fmt --all -- --check` passes.
+- `cargo clippy -p terrane_core --release --all-targets`: 23 warnings left, all in `gen.rs`, `plan.rs`, `lod.rs`.
+- `cargo test --release -p terrane_core` passes 6 of 6 (Linux container).
+- `cargo build --release -p terrane_app` builds (Linux container).
+- `worldmap 7` runs to completion (Linux container).
+
+Not verified
+- Windows and macOS builds: left to CI.
+- Nothing run on screen.
+
+Next
+- Worldgen and LOD threads clear the remaining 23 clippy warnings, then `lint` can be made required.
+## 2026-11-30 (worker: stale check and timed save)
+
+Made
+- `terrane_app` worker: the stale-chunk check no longer scans the whole queue for every stale chunk.
+  It tests against a hash set of queued chunks (`covered`), which is linear in the stale list. Before, it was
+  stale × queue on every loop, which is quadratic.
+- The worker writes edits to disk every 30 seconds (`World::flush`), not only on quit. A crash now loses at most
+  30 seconds of edits, not the whole session.
+
+Verified
+- `cargo test --release -p terrane_app`: `covered_matches_the_box_test` passes. It checks the new test against the old box test on random sets.
+- `cargo build --release -p terrane_app` builds with no warnings.
+- Ran the game on the PC for 25 seconds with no input. Live window title reads x -52, y 63, z -52 the whole time,
+  180 fps, 1260 chunks. Closed cleanly. Screenshot rendered correctly.
+
+Not verified
+- The 30-second save is not exercised in a running game: no block was edited, so nothing was dirty.
+- No timing of the stale-check speedup. The win is algorithmic; the number is not measured.
+- macOS build not run locally (CI `app-macos` will build it).
+- Earlier screenshots showed the camera away from spawn (x 447, z 685; x 278, z 81). Not reproduced
+  with no input. Most likely keyboard input during those runs. Spawn code is correct (x -52, z -52).
+
+Next
+1. Measure the worker loop cost with a timing run on a seed with a moving camera.
+2. Shadows (`main.rs` draw path) and quad-to-vertex expansion, when the seams and shadows threads have merged.
