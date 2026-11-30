@@ -217,7 +217,16 @@ fn water_quads(p: &[u8], depth: &[u8]) -> Vec<u64> {
                         edges |= 1 << bit;
                     }
                 }
-                let shore_bit = edges << 48;
+                // Deeper sides: the water beside this cell is one block deeper, so its seabed is lower.
+                // Bits 52 to 55. The shader draws the offshore line on depth-1 cells with these sides.
+                let mut deeper = 0u64;
+                for (bit, (dx, dz)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().enumerate() {
+                    let (nx, nz) = ((xp as i32 + dx) as usize, (zp as i32 + dz) as usize);
+                    if p[pidx(nx, yp, nz)] == WATER && p[pidx(nx, yp - 1, nz)] == WATER {
+                        deeper |= 1 << bit;
+                    }
+                }
+                let shore_bit = (edges << 48) | (deeper << 52);
                 for face in 0..6 {
                     let d = face / 2;
                     let mut n = [x + 1, y + 1, z + 1];
@@ -279,6 +288,44 @@ mod tests {
             cell.iter().all(|&q| (q >> 48) & 0xF == 0),
             "a seabed step is not a shore"
         );
+    }
+
+    #[test]
+    fn a_shallow_cell_knows_its_deeper_sides() {
+        // Water at the top level everywhere. Seabed at padded y = 2 for x up to 5 (depth 1 there),
+        // and water one level lower beyond that (depth 2).
+        let mut p = vec![0u8; P * P * P];
+        for z in 1..=CS {
+            for x in 1..=CS {
+                p[pidx(x, 3, z)] = WATER;
+                p[pidx(x, 1, z)] = Block::Stone as u8;
+                if x <= 6 {
+                    p[pidx(x, 2, z)] = Block::Stone as u8;
+                } else {
+                    p[pidx(x, 2, z)] = WATER;
+                }
+            }
+        }
+        let depth = vec![1u8; CS * CS];
+        let qs = water_quads(&p, &depth);
+        let cell_of = |x: u64, y: u64, z: u64| {
+            let at = (x & 63) | (y & 63) << 6 | (z & 63) << 12;
+            qs.iter()
+                .copied()
+                .filter(move |&q| (q & 0x3FFFF) == at)
+                .collect::<Vec<u64>>()
+        };
+        // Chunk cell (5, 2, 5) is the last depth-1 column; its +x side is the deeper water.
+        let edge = cell_of(5, 2, 5);
+        assert!(!edge.is_empty());
+        assert!(
+            edge.iter().all(|&q| (q >> 52) & 1 == 1),
+            "+x side should be deeper"
+        );
+        // Chunk cell (2, 2, 5) is well inside the shallow ring: no deeper side.
+        let inner = cell_of(2, 2, 5);
+        assert!(!inner.is_empty());
+        assert!(inner.iter().all(|&q| (q >> 52) & 0xF == 0));
     }
 
     #[test]

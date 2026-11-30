@@ -177,18 +177,31 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let cs = in.cell;
     let lx = fract(in.world.x / cs) * cs;
     let lz = fract(in.world.z / cs) * cs;
+    // Low nibble of in.edges: the sides that touch land. High nibble: the sides where the water is
+    // one block deeper. The offshore line is the lab's second, fainter line at about one block deep.
     let m = u32(in.edges);
+    let land_m = m & 15u;
+    let deep_m = m >> 4u;
     var d = 1000.0;
-    if ((m & 1u) != 0u) { d = min(d, cs - lx); }
-    if ((m & 2u) != 0u) { d = min(d, lx); }
-    if ((m & 4u) != 0u) { d = min(d, cs - lz); }
-    if ((m & 8u) != 0u) { d = min(d, lz); }
+    var d2 = 1000.0;
+    if ((land_m & 1u) != 0u) { d = min(d, cs - lx); }
+    if ((land_m & 2u) != 0u) { d = min(d, lx); }
+    if ((land_m & 4u) != 0u) { d = min(d, cs - lz); }
+    if ((land_m & 8u) != 0u) { d = min(d, lz); }
+    if ((deep_m & 1u) != 0u) { d2 = min(d2, cs - lx); }
+    if ((deep_m & 2u) != 0u) { d2 = min(d2, lx); }
+    if ((deep_m & 4u) != 0u) { d2 = min(d2, cs - lz); }
+    if ((deep_m & 8u) != 0u) { d2 = min(d2, lz); }
     let wob = 0.04 * sin(t * 1.4 + in.world.x * 0.6 + in.world.z * 0.45);
+    let wob2 = 0.07 * sin(t * 0.7 + in.world.x * 0.21 - in.world.z * 0.3);
     let w = 0.12 * cs + fw * 1.5;
     let line = 1.0 - smoothstep(w * 0.4, w, max(d + wob, 0.0));
+    // The offshore line sits only on the outer ring of the shallows (depth 1), at about half strength.
+    let ring = select(0.0, 1.0, in.depth == 1.0);
+    let line2 = (1.0 - smoothstep(w * 0.4, w, max(d2 + wob2, 0.0))) * ring * 0.55;
     // Only the top surface gets foam. The side walls would otherwise draw a grid of lines.
     let top = select(0.0, 1.0, in.face == 2.0);
-    let foam = clamp(line * 0.92 * top, 0.0, 1.0);
+    let foam = clamp(max(line * 0.92, line2) * top, 0.0, 1.0);
     c = mix(c, vec3<f32>(1.0), foam);
     let alpha = max(mix(0.5, 0.93, k), foam);
     if (g.cam.w > 0.5) {
