@@ -167,3 +167,43 @@ fn cheap_exits_never_change_a_chunk() {
         }
     }
 }
+#[test]
+fn seam_walls_appear_only_where_levels_meet() {
+    use std::collections::HashSet;
+    let sel = lod::select((1234, 70, -987), 6, 4);
+    let set: HashSet<ChunkPos> = sel.iter().copied().collect();
+    for p in &sel {
+        let open = lod::open_faces(&set, *p);
+        let o = [p.origin().0, p.origin().1, p.origin().2];
+        let s = CS as i32 * p.cell();
+        for (f, &is_open) in open.iter().enumerate() {
+            let (axis, step) = (f / 2, if f % 2 == 0 { -1 } else { 1 });
+            // Probe the first block just across this face, at the middle of the face.
+            let mut q = [o[0] + s / 2, o[1] + s / 2, o[2] + s / 2];
+            q[axis] = if step > 0 { o[axis] + s } else { o[axis] - 1 };
+            if axis == 1 && step < 0 && o[1] == 0 {
+                assert!(!is_open, "world floor must stay closed");
+                continue;
+            }
+            let across = sel.iter().find(|c| {
+                let (x, y, z) = c.origin();
+                let t = CS as i32 * c.cell();
+                q[0] >= x && q[0] < x + t && q[1] >= y && q[1] < y + t && q[2] >= z && q[2] < z + t
+            });
+            let same_level = matches!(across, Some(c) if c.lod == p.lod);
+            assert_eq!(
+                is_open, !same_level,
+                "chunk {p:?} face {f}: neighbour {across:?}"
+            );
+        }
+    }
+}
+#[test]
+fn open_walls_only_add_faces() {
+    let mut w = World::new(7, 1 << 28, None);
+    let p = ChunkPos::new(1, 0, 0, 0);
+    let closed = w.mesh_seams(p, [false; 6]).faces;
+    let open = w.mesh_seams(p, [true; 6]).faces;
+    assert!(open >= closed, "walls removed faces: {open} < {closed}");
+    assert_eq!(w.mesh(p).faces, closed);
+}

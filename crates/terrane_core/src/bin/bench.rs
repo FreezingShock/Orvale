@@ -38,12 +38,13 @@ fn main() {
     let mut world = World::new(seed, BUDGET, None);
     let t = Instant::now();
     let mut quads = 0usize;
+    let drawn: std::collections::HashSet<ChunkPos> = selection.iter().copied().collect();
     for &p in &selection {
-        quads += world.mesh_open(p).quads.len();
+        quads += world.mesh_seams(p, lod::open_faces(&drawn, p)).quads.len();
     }
     let secs = t.elapsed().as_secs_f64();
     report(
-        "mesh_open (world, as the app runs it)",
+        "mesh_seams (world, as the app runs it)",
         selection.len(),
         secs,
     );
