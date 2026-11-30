@@ -22,8 +22,14 @@ pub enum Block {
     Water,
     Marble,
     Birch,
+    ForestGrass,
+    ForestLight,
+    OliveGrass,
+    OliveLight,
+    PineGrass,
+    PineLight,
 }
-pub const COLORS: [[u8; 3]; 20] = [
+pub const COLORS: [[u8; 3]; 26] = [
     [0, 0, 0],
     [75, 179, 58],
     [107, 84, 64],
@@ -44,5 +50,11 @@ pub const COLORS: [[u8; 3]; 20] = [
     [60, 140, 190],
     [226, 224, 214],
     [236, 231, 216],
+    [52, 130, 60],
+    [74, 150, 72],
+    [166, 150, 62],
+    [188, 172, 84],
+    [34, 84, 64],
+    [52, 112, 84],
 ];
 pub const AIR: u8 = 0;

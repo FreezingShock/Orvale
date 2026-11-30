@@ -54,15 +54,11 @@ fn main() -> std::io::Result<()> {
                 let d = ((SEA - c.height) as f32 / 30.0).min(1.0);
                 rgb = [92.0 - 60.0 * d, 182.0 - 90.0 * d, 196.0 - 40.0 * d];
             } else if c.tree_density > 0.5 {
-                let leaf = COLORS[match c.biome {
-                    Biome::PineForest => Block::PineLeaf,
-                    Biome::Autumn => Block::AutumnLeaf,
-                    _ => Block::Leaf,
-                } as usize];
+                let leaf = COLORS[terrane_core::terrain::grass_for(c.biome) as usize];
                 for k in 0..3 {
                     rgb[k] = rgb[k] * 0.35 + leaf[k] as f32 * 0.65;
                 }
-            } else if c.height - SEA > 70 && c.top == Block::Grass {
+            } else if c.height - SEA > 70 && c.top == terrane_core::terrain::grass_for(c.biome) {
                 rgb = COLORS[Block::Stone as usize].map(|v| v as f32);
             }
             for k in 0..3 {

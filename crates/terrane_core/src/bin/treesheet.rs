@@ -8,7 +8,8 @@ use terrane_core::{
     chunk::idx,
     gen::Generator,
     plan::WorldPlan,
-    tree::{grow, Species, Tree, SPECIES},
+    terrain::{grass_for, Biome},
+    tree::{grow, Species, Tree},
     ChunkPos, CS,
 };
 
@@ -24,10 +25,14 @@ struct Vox {
     c: [u8; 3],
 }
 
-const LEAVES: [u8; 5] = [
+const LEAVES: [u8; 9] = [
+    B::ForestGrass as u8,
+    B::ForestLight as u8,
+    B::OliveGrass as u8,
+    B::OliveLight as u8,
     B::Leaf as u8,
     B::LightLeaf as u8,
-    B::PineLeaf as u8,
+    B::PineGrass as u8,
     B::AutumnLeaf as u8,
     B::GoldLeaf as u8,
 ];
@@ -42,9 +47,18 @@ fn main() -> std::io::Result<()> {
     // ---- one tile per species, plus a snow-capped spruce ----
     let (tw, th, p) = (300usize, 300usize, 10.0f32);
     let mut sheet = background(tw * 4, th * 2);
-    let mut tiles: Vec<(Species, bool)> = SPECIES.iter().map(|&s| (s, false)).collect();
-    tiles.push((Species::Spruce, true));
-    for (n, &(species, snowy)) in tiles.iter().enumerate() {
+    // Each species in the biome it grows in, plus birch in autumn to show the leaf colors change.
+    let tiles = [
+        (Species::Spruce, Biome::PineForest, false),
+        (Species::Spruce, Biome::Snow, true),
+        (Species::Oak, Biome::Forest, false),
+        (Species::Willow, Biome::Forest, false),
+        (Species::Birch, Biome::Forest, false),
+        (Species::Maple, Biome::Autumn, false),
+        (Species::Birch, Biome::Autumn, false),
+        (Species::Acacia, Biome::Meadow, false),
+    ];
+    for (n, &(species, biome, snowy)) in tiles.iter().enumerate() {
         let mut vox = vec![];
         for a in -6..=6 {
             for b in -6..=6 {
@@ -53,7 +67,7 @@ fn main() -> std::io::Result<()> {
                     y: -1,
                     z: b,
                     s: 1,
-                    c: COLORS[B::Grass as usize],
+                    c: COLORS[grass_for(biome) as usize],
                 });
             }
         }
@@ -62,6 +76,7 @@ fn main() -> std::io::Result<()> {
             x: 0,
             base: 0,
             z: 0,
+            biome,
             snowy,
             seed: seed ^ 0x7EE5,
         };

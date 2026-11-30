@@ -3,7 +3,11 @@
 //! own cell, so a tree that crosses a chunk edge comes out the same from both chunks.
 //! Generic on purpose: no landmark, UI or story names here. The look (which species sit where, and
 //! their colors) is the theme described in `docs/game/TREES.md`.
-use crate::{block::Block as B, noise::rand, terrain::Biome};
+use crate::{
+    block::Block as B,
+    noise::rand,
+    terrain::{grass_for, Biome},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Species {
@@ -38,20 +42,20 @@ impl Species {
             _ => B::Trunk,
         }
     }
-    /// The two leaf blocks; the second is used on about a third of the leaves.
-    pub fn leaves(self) -> [B; 2] {
-        match self {
-            Species::Spruce => [B::PineLeaf, B::PineLeaf],
-            Species::Oak => [B::Leaf, B::LightLeaf],
-            Species::Birch => [B::LightLeaf, B::Leaf],
-            Species::Maple => [B::AutumnLeaf, B::GoldLeaf],
-            Species::Acacia => [B::Leaf, B::LightLeaf],
-            Species::Willow => [B::Leaf, B::LightLeaf],
+    /// The two leaf blocks in a biome: the base, and a shade used on about a third of the leaves.
+    /// Broadleaf foliage takes the grass color of its biome, so a tree reads as part of that ground.
+    /// Spruce keeps its own dark needle color everywhere.
+    pub fn leaves(self, biome: Biome) -> [B; 2] {
+        match (self, biome) {
+            (Species::Spruce, _) => [B::PineGrass, B::PineLight],
+            (_, Biome::Forest) => [grass_for(biome), B::ForestLight],
+            (_, Biome::Autumn) => [grass_for(biome), B::OliveLight],
+            _ => [grass_for(biome), B::LightLeaf],
         }
     }
-    /// Block used for the far-level silhouette of this species (the main leaf).
-    pub fn far_leaf(self) -> B {
-        self.leaves()[0]
+    /// Block used for the far-level silhouette of this species in a biome (the main leaf).
+    pub fn far_leaf(self, biome: Biome) -> B {
+        self.leaves(biome)[0]
     }
 }
 
@@ -94,6 +98,8 @@ pub struct Tree {
     pub x: i32,
     pub base: i32,
     pub z: i32,
+    /// Biome the tree grows in: sets its leaf colors.
+    pub biome: Biome,
     /// Snow-capped (only spruce in snow).
     pub snowy: bool,
     /// Seed of this tree's own random sequence.
@@ -136,7 +142,7 @@ pub fn grow(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B)) {
     let mut r = Rolls::new(tree);
     let mut wood: Vec<(i32, i32, i32)> = Vec::new();
     let mut leaves: Vec<(i32, i32, i32, B)> = Vec::new();
-    let [lead, accent] = tree.species.leaves();
+    let [lead, accent] = tree.species.leaves(tree.biome);
     let (tx, tz, base) = (tree.x, tree.z, tree.base);
     // Pick a leaf block for one voxel: about a third of the time, the accent.
     let mut leaf_at = |r: &mut Rolls| if r.f() < 0.33 { accent } else { lead };

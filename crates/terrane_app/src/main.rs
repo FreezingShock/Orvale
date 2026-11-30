@@ -2,7 +2,9 @@
 //! this thread only uploads them and draws. Run: cargo run --release -p terrane_app -- <seed>
 //!
 //! Controls: click to capture the mouse, WASD to fly, Space up, C down, Shift fast,
-//! left click to dig, Esc to release the mouse.
+//! left click to dig, V to toggle vsync, Esc to release the mouse.
+mod pacing;
+
 use glam::{Mat4, Vec3};
 use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc};
@@ -449,6 +451,7 @@ struct Gpu {
     shadow_bind: wgpu::BindGroup,
     shadow_pipeline: wgpu::RenderPipeline,
     chunks: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
+    present_modes: Vec<wgpu::PresentMode>,
     /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
     shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
@@ -540,10 +543,12 @@ impl Gpu {
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .expect("surface not supported");
         // Colors are authored as final screen values, so pick a format that does not re-encode them.
-        let formats = surface.get_capabilities(&adapter).formats;
-        if let Some(f) = formats.iter().copied().find(|f| !f.is_srgb()) {
+        let caps = surface.get_capabilities(&adapter);
+        if let Some(f) = caps.formats.iter().copied().find(|f| !f.is_srgb()) {
             config.format = f;
         }
+        // Vsync on by default: each frame waits for the monitor's refresh, so nothing tears.
+        config.present_mode = pacing::present_mode(true, &caps.present_modes);
         surface.configure(&device, &config);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -723,8 +728,17 @@ impl Gpu {
             shadow_bind,
             shadow_pipeline,
             chunks: HashMap::new(),
+            present_modes: caps.present_modes,
             shadow_key: None,
             shadow_dirty: true,
+        }
+    }
+    /// Turn vsync on or off. Reconfigures the surface only when the mode actually changes.
+    fn set_vsync(&mut self, on: bool) {
+        let mode = pacing::present_mode(on, &self.present_modes);
+        if mode != self.config.present_mode {
+            self.config.present_mode = mode;
+            self.surface.configure(&self.device, &self.config);
         }
     }
     fn resize(&mut self, w: u32, h: u32) {
@@ -837,6 +851,9 @@ struct App {
     keys: HashSet<KeyCode>,
     grabbed: bool,
     last: Instant,
+    pacer: pacing::Pacer,
+    vsync: bool,
+    hz: f32,
     last_cell: [i32; 3],
     frames: u32,
     fps_at: Instant,
@@ -866,7 +883,8 @@ impl App {
     }
     fn frame(&mut self) {
         let now = Instant::now();
-        let dt = (now - self.last).as_secs_f32().min(0.1);
+        // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
+        let dt = self.pacer.step((now - self.last).as_secs_f32());
         self.last = now;
         let fwd = self.forward();
         let right = fwd.cross(Vec3::Y).normalize();
@@ -962,7 +980,8 @@ impl App {
         self.frames += 1;
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
-            gpu.window.set_title(&format!("Terrane  seed {}  |  {:.0} fps  |  {} chunks  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}", self.seed, fps, gpu.chunks.len(), self.triangles as f32 / 1e6, self.pos.x, self.pos.y, self.pos.z));
+            let sync = if self.vsync { "on" } else { "off" };
+            gpu.window.set_title(&format!("Terrane  seed {}  |  {:.0} fps  |  {} chunks  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", self.seed, fps, gpu.chunks.len(), self.triangles as f32 / 1e6, self.pos.x, self.pos.y, self.pos.z, sync, self.hz));
             self.frames = 0;
             self.fps_at = now;
         }
@@ -977,6 +996,8 @@ impl ApplicationHandler for App {
             .with_title("Terrane")
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0));
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
+        self.hz = pacing::monitor_hz(&window);
+        self.pacer.set_hz(self.hz);
         self.gpu = Some(pollster::block_on(Gpu::new(window)));
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -1000,6 +1021,12 @@ impl ApplicationHandler for App {
                         if code == KeyCode::Escape {
                             self.grab(false);
                         }
+                        if code == KeyCode::KeyV && !event.repeat {
+                            self.vsync = !self.vsync;
+                            if let Some(gpu) = self.gpu.as_mut() {
+                                gpu.set_vsync(self.vsync);
+                            }
+                        }
                     } else {
                         self.keys.remove(&code);
                     }
@@ -1021,6 +1048,16 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::Focused(false) => self.grab(false),
+            WindowEvent::Moved(_) => {
+                // Another monitor may have another refresh rate.
+                if let Some(gpu) = self.gpu.as_ref() {
+                    let hz = pacing::monitor_hz(&gpu.window);
+                    if hz != self.hz {
+                        self.hz = hz;
+                        self.pacer.set_hz(hz);
+                    }
+                }
+            }
             WindowEvent::RedrawRequested => self.frame(),
             _ => {}
         }
@@ -1066,6 +1103,9 @@ fn main() {
         keys: HashSet::new(),
         grabbed: false,
         last: Instant::now(),
+        pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
+        vsync: true,
+        hz: pacing::FALLBACK_HZ,
         last_cell: [i32::MAX; 3],
         frames: 0,
         fps_at: Instant::now(),
