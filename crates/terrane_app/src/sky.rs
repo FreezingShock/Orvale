@@ -15,6 +15,12 @@ pub fn biome_tint(b: Biome) -> [f32; 3] {
         Biome::Autumn => [1.05, 0.96, 0.92],
         Biome::Desert => [1.08, 0.99, 0.90],
         Biome::Snow => [0.95, 0.99, 1.10],
+        // Highland: thin, cool air above the tree line.
+        Biome::Highland => [0.94, 0.99, 1.07],
+        // Marsh: damp, slightly green haze.
+        Biome::Marsh => [0.96, 1.01, 1.00],
+        // Steppe: dry and dusty, a little warmer than meadow.
+        Biome::Steppe => [1.04, 1.00, 0.92],
     }
 }
 
@@ -73,7 +79,7 @@ pub fn shader_source(body: &str) -> String {
 mod tests {
     use super::*;
 
-    const ALL: [Biome; 8] = [
+    const ALL: [Biome; 11] = [
         Biome::Ocean,
         Biome::Beach,
         Biome::Meadow,
@@ -82,6 +88,9 @@ mod tests {
         Biome::Autumn,
         Biome::Desert,
         Biome::Snow,
+        Biome::Highland,
+        Biome::Marsh,
+        Biome::Steppe,
     ];
 
     #[test]
