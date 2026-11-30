@@ -126,12 +126,40 @@ impl Generator {
                         // the depth of the fill below the water depends on the rest of the cell.
                         let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
                         low = i32::MAX;
-                        'scan: for b in 0..cell {
-                            for a in 0..cell {
+                        // Sparse pass first: up to 5 offsets per axis. Only a cell whose sparse minimum is
+                        // within MARGIN blocks above the sea line gets the full scan, since only there can a
+                        // dip between the samples reach under the sea.
+                        const MARGIN: i32 = 4;
+                        let offs = |c: i32| -> Vec<i32> {
+                            let mut v: Vec<i32> =
+                                (0..c).filter(|&o| c <= 4 || o % (c / 4) == 0).collect();
+                            if c > 4 && v.last() != Some(&(c - 1)) {
+                                v.push(c - 1);
+                            }
+                            v
+                        };
+                        let (sx, sz) = (offs(cell), offs(cell));
+                        let mut sparse = i32::MAX;
+                        'sparse: for &b in &sz {
+                            for &a in &sx {
                                 let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
-                                low = low.min(hf.floor() as i32);
-                                if low < SEA {
-                                    break 'scan;
+                                sparse = sparse.min(hf.floor() as i32);
+                                if sparse < SEA {
+                                    break 'sparse;
+                                }
+                            }
+                        }
+                        low = sparse;
+                        if sparse >= SEA && sparse < SEA + MARGIN {
+                            low = i32::MAX;
+                            'scan: for b in 0..cell {
+                                for a in 0..cell {
+                                    let (hf, _) =
+                                        self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                                    low = low.min(hf.floor() as i32);
+                                    if low < SEA {
+                                        break 'scan;
+                                    }
                                 }
                             }
                         }
