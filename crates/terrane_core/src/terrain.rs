@@ -152,15 +152,20 @@ impl Terrain {
                 continue;
             }
             let d = (dx * dx + dz * dz).sqrt() / lm.radius;
-            let w = 1.0 - smoothstep(1.0, outer, d);
+            let w = 1.0 - smoothstep(lm.kind.blend_flat(), outer, d);
             h += (lm.ground - h) * w;
         }
         (h, on_trail)
     }
     /// The top block of a column in the spawn plaza's flat ground, or the block it already had.
+    /// The paving is laid over the flat pad, a circle, so its edge is where the ground starts to bend
+    /// and never a square cut into the ramp.
     fn village_top(&self, x: i32, z: i32, height: i32, top: Block) -> Block {
-        let spawn = self.plan.landmarks[0].ground as i32;
-        if (height - spawn).abs() > 2 || x.abs() > 48 || z.abs() > 48 {
+        let spawn_lm = &self.plan.landmarks[0];
+        let spawn = spawn_lm.ground as i32;
+        let pad = spawn_lm.radius * spawn_lm.kind.blend_flat();
+        let far = ((x * x + z * z) as f32).sqrt() > pad;
+        if (height - spawn).abs() > 2 || far {
             return top;
         }
         crate::village::surface(x, z, self.plan.seed).unwrap_or(top)

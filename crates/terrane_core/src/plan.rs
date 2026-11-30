@@ -59,6 +59,14 @@ impl Kind {
             _ => 2.4,
         }
     }
+    /// Distance, in multiples of the radius, inside which the ground is exactly the landmark's height.
+    /// The spawn plaza's flat pad reaches past its disc, so the paving never sits on the ramp.
+    pub fn blend_flat(self) -> f32 {
+        match self {
+            Kind::SpawnPlaza => 1.4,
+            _ => 1.0,
+        }
+    }
     /// Trees are never planted closer than this to the landmark's centre.
     pub fn clear_radius(self) -> f32 {
         match self {
