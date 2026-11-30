@@ -186,8 +186,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "ring_water" => (Vec3::new(150.0, 100.0, 96.0), 0.0, -0.25),
             // Close to the shore, looking out over the beach band and the foam line (seed 7).
             "shore_band" => (Vec3::new(248.0, 56.0, 96.0), 0.0, -0.40),
-            // Lower and closer, for the waterline itself (seed 7).
-            "waterline" => (Vec3::new(262.0, 50.0, 60.0), 0.3, -0.30),
+            // Along the beach, looking out at the foam line and the waves (seed 7).
+            "waterline" => (Vec3::new(262.0, 58.0, 110.0), -0.5, -0.35),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
