@@ -231,7 +231,14 @@ impl Generator {
     /// aligned to the level's grid, so each level asks the same question about the same ground.
     fn cell_is_dry(&self, x: i32, z: i32, cell: i32) -> bool {
         let (x0, z0) = (x.div_euclid(cell) * cell, z.div_euclid(cell) * cell);
-        (0..cell).all(|a| (0..cell).all(|b| self.tree_column(x0 + a, z0 + b).height >= SEA))
+        // Only the ground height is needed. A column's height is the floor of `terrain.height` at its
+        // position, so this answers exactly as the full column did, without building biome and colour.
+        (0..cell).all(|a| {
+            (0..cell).all(|b| {
+                let h = self.terrain.height((x0 + a) as f32, (z0 + b) as f32).0;
+                h.floor() as i32 >= SEA
+            })
+        })
     }
 
     fn tree_column(&self, x: i32, z: i32) -> Column {
