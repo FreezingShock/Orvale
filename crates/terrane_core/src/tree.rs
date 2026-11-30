@@ -1,0 +1,348 @@
+//! Trees as data. A species is a silhouette plus a few block types; `grow` turns one planted tree
+//! into a list of blocks in world coordinates. Everything is derived from the seed and the tree's
+//! own cell, so a tree that crosses a chunk edge comes out the same from both chunks.
+//! Generic on purpose: no landmark, UI or story names here. The look (which species sit where, and
+//! their colors) is the theme described in `docs/game/TREES.md`.
+use crate::{block::Block as B, noise::rand, terrain::Biome};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Species {
+    /// Stacked, ragged tiers on a straight trunk. Conifer forests and snow.
+    Spruce,
+    /// Trunk that forks into branches, each ending in a leafy clump.
+    Oak,
+    /// Slim pale trunk with a slight lean and a small oval crown.
+    Birch,
+    /// Short fork, broad rounded dome. Autumn woods.
+    Maple,
+    /// Bent trunk under a flat umbrella canopy. Open meadow.
+    Acacia,
+    /// Dome of leaves with strands hanging to the ground. Lowland by water.
+    Willow,
+}
+
+pub const SPECIES: [Species; 6] = [
+    Species::Spruce,
+    Species::Oak,
+    Species::Birch,
+    Species::Maple,
+    Species::Acacia,
+    Species::Willow,
+];
+
+impl Species {
+    /// The wood block of the trunk and branches.
+    pub fn wood(self) -> B {
+        match self {
+            Species::Birch => B::Birch,
+            _ => B::Trunk,
+        }
+    }
+    /// The two leaf blocks; the second is used on about a third of the leaves.
+    pub fn leaves(self) -> [B; 2] {
+        match self {
+            Species::Spruce => [B::PineLeaf, B::PineLeaf],
+            Species::Oak => [B::Leaf, B::LightLeaf],
+            Species::Birch => [B::LightLeaf, B::Leaf],
+            Species::Maple => [B::AutumnLeaf, B::GoldLeaf],
+            Species::Acacia => [B::Leaf, B::LightLeaf],
+            Species::Willow => [B::Leaf, B::LightLeaf],
+        }
+    }
+    /// Block used for the far-level silhouette of this species (the main leaf).
+    pub fn far_leaf(self) -> B {
+        self.leaves()[0]
+    }
+}
+
+/// Which species grows on a column of this biome, given a roll in 0..1 and the ground height.
+pub fn choose(biome: Biome, ground: i32, roll: f32) -> Species {
+    match biome {
+        Biome::PineForest | Biome::Snow => Species::Spruce,
+        Biome::Autumn => {
+            if roll < 0.7 {
+                Species::Maple
+            } else {
+                Species::Birch
+            }
+        }
+        Biome::Forest => {
+            if ground <= crate::SEA + 4 && roll < 0.45 {
+                Species::Willow
+            } else if roll < 0.72 {
+                Species::Oak
+            } else {
+                Species::Birch
+            }
+        }
+        Biome::Meadow => {
+            if roll < 0.6 {
+                Species::Acacia
+            } else {
+                Species::Birch
+            }
+        }
+        _ => Species::Oak,
+    }
+}
+
+/// One planted tree: where its trunk meets the ground and what it is.
+#[derive(Clone, Copy, Debug)]
+pub struct Tree {
+    pub species: Species,
+    /// Trunk base, world coordinates.
+    pub x: i32,
+    pub base: i32,
+    pub z: i32,
+    /// Snow-capped (only spruce in snow).
+    pub snowy: bool,
+    /// Seed of this tree's own random sequence.
+    pub seed: u64,
+}
+
+/// A deterministic sequence of rolls for one tree. Each roll is in 0..1.
+struct Rolls {
+    seed: u64,
+    x: i32,
+    z: i32,
+    n: i32,
+}
+impl Rolls {
+    fn new(tree: &Tree) -> Self {
+        Self {
+            seed: tree.seed,
+            x: tree.x,
+            z: tree.z,
+            n: 0,
+        }
+    }
+    fn f(&mut self) -> f32 {
+        self.n += 1;
+        rand(
+            self.seed,
+            self.x.wrapping_mul(31).wrapping_add(self.n),
+            self.z ^ self.n.wrapping_mul(0x9E37),
+        )
+    }
+    /// Integer in lo..=hi.
+    fn range(&mut self, lo: i32, hi: i32) -> i32 {
+        (lo + (self.f() * (hi - lo + 1) as f32) as i32).min(hi)
+    }
+}
+
+/// Grow a tree. `put` gets world coordinates and a block, in the order they should land:
+/// wood first, then leaves. The caller decides what overwrites what.
+pub fn grow(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B)) {
+    let mut r = Rolls::new(tree);
+    let mut wood: Vec<(i32, i32, i32)> = Vec::new();
+    let mut leaves: Vec<(i32, i32, i32, B)> = Vec::new();
+    let [lead, accent] = tree.species.leaves();
+    let (tx, tz, base) = (tree.x, tree.z, tree.base);
+    // Pick a leaf block for one voxel: about a third of the time, the accent.
+    let mut leaf_at = |r: &mut Rolls| if r.f() < 0.33 { accent } else { lead };
+
+    match tree.species {
+        Species::Spruce => {
+            let th = r.range(9, 14);
+            for y in 1..=th {
+                wood.push((0, y, 0));
+            }
+            let top = th + 1;
+            for y in 3..=top {
+                let frac = (y - 3) as f32 / (top - 3).max(1) as f32;
+                // Each tier is a short cone; the skirt just under a tier is wider.
+                let skirt = (y - 3) % 3 == 2;
+                let rad = (3.7 * (1.0 - frac) + 0.8) + if skirt { 0.9 } else { 0.0 };
+                for a in -5..=5i32 {
+                    for b in -5..=5i32 {
+                        let d = ((a * a + b * b) as f32).sqrt();
+                        if d > rad + 0.4 {
+                            continue;
+                        }
+                        // Ragged edge: drop some of the outermost leaves.
+                        if d > rad - 0.6 && r.f() < 0.25 {
+                            continue;
+                        }
+                        let snow_here = tree.snowy && y >= top - 4 && d > rad - 1.1 && r.f() < 0.6;
+                        leaves.push((a, y, b, if snow_here { B::Snow } else { lead }));
+                    }
+                }
+            }
+            leaves.push((0, top + 1, 0, lead));
+        }
+        Species::Oak => {
+            let th = r.range(5, 7);
+            for y in 1..=th {
+                wood.push((0, y, 0));
+            }
+            let nb = r.range(3, 5);
+            for i in 0..nb {
+                let ang = r.f() * std::f32::consts::TAU;
+                let len = r.range(2, 3);
+                let hb = th - 1 - (i % 3);
+                let (cx, cz) = (ang.cos(), ang.sin());
+                let mut last = (0, hb, 0);
+                for t in 1..=len {
+                    let p = (
+                        (cx * t as f32).round() as i32,
+                        hb + t / 2 + 1,
+                        (cz * t as f32).round() as i32,
+                    );
+                    wood.push(p);
+                    last = p;
+                }
+                // Leafy clump at the branch tip.
+                let rad = r.range(2, 3) as f32;
+                clump(&mut r, &mut leaves, last, rad, rad * 0.8, &mut leaf_at);
+            }
+            // Central crown above the trunk top.
+            clump(&mut r, &mut leaves, (0, th + 2, 0), 2.6, 2.0, &mut leaf_at);
+        }
+        Species::Birch => {
+            let th = r.range(7, 10);
+            let lean = r.range(-2, 2);
+            let off = |y: i32| ((lean as f32) * (y as f32 / th as f32) * 1.5).round() as i32;
+            for y in 1..=th {
+                wood.push((off(y), y, 0));
+            }
+            let top = (off(th), th, 0);
+            clump(
+                &mut r,
+                &mut leaves,
+                (top.0, th - 1, 0),
+                3.0,
+                3.4,
+                &mut leaf_at,
+            );
+            leaves.push((top.0, th + 2, 0, lead));
+        }
+        Species::Maple => {
+            let th = r.range(4, 6);
+            for y in 1..=th {
+                wood.push((0, y, 0));
+            }
+            // Fork into two limbs, each carrying its own dome.
+            let spread = r.range(1, 2);
+            for t in 1..=2 {
+                wood.push((-spread * t / 2, th + t, 0));
+                wood.push((spread * t / 2, th + t, 0));
+            }
+            let rad = 3.4 + r.f() * 0.8;
+            clump(&mut r, &mut leaves, (0, th + 2, 0), rad, 2.6, &mut leaf_at);
+            clump(
+                &mut r,
+                &mut leaves,
+                (-spread, th + 3, 0),
+                2.4,
+                2.0,
+                &mut leaf_at,
+            );
+            clump(
+                &mut r,
+                &mut leaves,
+                (spread, th + 3, 0),
+                2.4,
+                2.0,
+                &mut leaf_at,
+            );
+        }
+        Species::Acacia => {
+            let th = r.range(3, 4);
+            let lean = if r.f() < 0.5 { -1 } else { 1 };
+            // The trunk bends by at most one block, so the canopy stays within reach of the base.
+            let off = |y: i32| {
+                if y > th / 2 {
+                    lean * ((y - th / 2) / 2)
+                } else {
+                    0
+                }
+            };
+            for y in 1..=th + 1 {
+                wood.push((off(y), y, 0));
+            }
+            let (cx, cy) = (off(th + 1), th + 2);
+            let rad = r.range(3, 4);
+            for a in -rad - 1..=rad + 1 {
+                for b in -rad - 1..=rad + 1 {
+                    let d = ((a * a + b * b) as f32).sqrt();
+                    if d > rad as f32 + 0.3 {
+                        continue;
+                    }
+                    if d > rad as f32 - 0.7 && r.f() < 0.3 {
+                        continue;
+                    }
+                    leaves.push((cx + a, cy, b, leaf_at(&mut r)));
+                    if d <= rad as f32 - 1.5 {
+                        leaves.push((cx + a, cy + 1, b, lead));
+                    }
+                }
+            }
+        }
+        Species::Willow => {
+            let th = r.range(4, 6);
+            for y in 1..=th {
+                wood.push((0, y, 0));
+            }
+            let cy = th + 1;
+            clump(&mut r, &mut leaves, (0, cy, 0), 3.6, 2.4, &mut leaf_at);
+            // Strands fall from the rim of the dome; they only hang into air (the caller enforces that).
+            for a in -4..=4i32 {
+                for b in -4..=4i32 {
+                    let d = ((a * a + b * b) as f32).sqrt();
+                    if !(2.6..=3.8).contains(&d) || r.f() > 0.45 {
+                        continue;
+                    }
+                    let len = r.range(2, 4);
+                    for k in 0..len {
+                        leaves.push((a, cy - 1 - k, b, accent));
+                    }
+                }
+            }
+        }
+    }
+
+    for (dx, dy, dz) in wood {
+        put(tx + dx, base + dy, tz + dz, tree.species.wood());
+    }
+    for (dx, dy, dz, b) in leaves {
+        put(tx + dx, base + dy, tz + dz, b);
+    }
+}
+
+/// An ellipsoid of leaves centred on `c`, ragged at the shell. Horizontal radius `rh`, vertical `rv`.
+fn clump(
+    r: &mut Rolls,
+    out: &mut Vec<(i32, i32, i32, B)>,
+    c: (i32, i32, i32),
+    rh: f32,
+    rv: f32,
+    leaf_at: &mut dyn FnMut(&mut Rolls) -> B,
+) {
+    let ri = rh.ceil() as i32;
+    let vi = rv.ceil() as i32;
+    for dy in -vi..=vi {
+        for dx in -ri..=ri {
+            for dz in -ri..=ri {
+                let e = (dx * dx + dz * dz) as f32 / (rh * rh) + (dy * dy) as f32 / (rv * rv);
+                if e > 1.0 {
+                    continue;
+                }
+                if e > 0.55 && r.f() < 0.2 {
+                    continue;
+                }
+                out.push((c.0 + dx, c.1 + dy, c.2 + dz, leaf_at(r)));
+            }
+        }
+    }
+}
+
+/// Largest horizontal reach of any species from the trunk, in blocks. Planting looks this far
+/// around each tree cell, so `gen.rs` must scan at least this far beyond a chunk's edge.
+pub const MAX_REACH: i32 = 6;
+/// Highest block of any species above its base, in blocks.
+pub const MAX_HEIGHT: i32 = 18;
+
+/// Wood blocks overwrite leaves when two trees meet; leaves only fill air.
+pub fn is_wood(b: B) -> bool {
+    matches!(b, B::Trunk | B::Birch)
+}

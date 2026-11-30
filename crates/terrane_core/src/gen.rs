@@ -6,6 +6,7 @@ use crate::{
     noise::rand,
     plan::{Kind, Landmark, WorldPlan},
     terrain::{Biome, Column, Terrain},
+    tree::{self, Tree, MAX_HEIGHT, MAX_REACH},
     ChunkPos, CS, CS3, SEA,
 };
 use std::{
@@ -140,24 +141,6 @@ impl Generator {
                         B::Stone
                     } as u8;
                 }
-                // Far away, a forest is drawn as a few leaf cells on top of the ground instead of single trees.
-                if pos.lod > 0
-                    && c.height > SEA
-                    && rand(
-                        plan.seed ^ 0x7EE,
-                        ox + i as i32 * cell,
-                        oz + k as i32 * cell,
-                    ) < c.tree_density * 0.7
-                {
-                    let leaf = leaf_for(c.biome);
-                    let tall = (8 / cell).max(1);
-                    for j in 0..CS {
-                        let y = oy + j as i32 * cell;
-                        if y > c.height && y <= c.height + tall * cell {
-                            d[idx(i, j, k)] = leaf as u8;
-                        }
-                    }
-                }
             }
         }
         for lm in &near {
@@ -179,12 +162,15 @@ impl Generator {
                 }
             }
         }
-        if pos.lod == 0 {
-            self.plant_trees(&mut d, ox, oy, oz);
+        if pos.lod > 2 {
+            self.far_carpet(&mut d, pos, &cols, ox, oy, oz);
+        } else {
+            self.plant_trees(&mut d, pos, ox, oy, oz);
         }
         Chunk::from_dense(&d)
     }
-    /// The column at a tree candidate, cached: it depends only on (x, z), and every chunk in a stack asks for it.
+    /// The exact ground under a tree candidate, cached. Trees are only planted at levels 0 to 2, so
+    /// their base height matches block for block across those levels.
     fn tree_column(&self, x: i32, z: i32) -> Column {
         if let Some(c) = self.tree_cols.lock().unwrap().get(&(x, z)) {
             return *c;
@@ -197,24 +183,64 @@ impl Generator {
         map.insert((x, z), c);
         c
     }
-    /// One possible tree per 7x7 cell of ground. Position and size come from the cell's hash,
-    /// so a tree that straddles two chunks comes out identical from both sides.
-    fn plant_trees(&self, d: &mut [u8], ox: i32, oy: i32, oz: i32) {
+
+    /// Levels 3 and up are too coarse for single trees and too many to plant one by one. Each forest
+    /// column is drawn as a short stack of its species' main leaf instead, so the far forest keeps its colour.
+    fn far_carpet(&self, d: &mut [u8], pos: ChunkPos, cols: &[Column], ox: i32, oy: i32, oz: i32) {
+        let cell = pos.cell();
+        let seed = self.terrain.plan.seed;
+        let tall = (8 / cell).max(1);
+        for k in 0..CS {
+            for i in 0..CS {
+                let c = &cols[i + k * CS];
+                if c.height <= SEA
+                    || rand(seed ^ 0x7EE, ox + i as i32 * cell, oz + k as i32 * cell)
+                        >= c.tree_density * 0.7
+                {
+                    continue;
+                }
+                let leaf = tree::choose(
+                    c.biome,
+                    c.height,
+                    rand(seed ^ 0x7EF, ox + i as i32 * cell, oz + k as i32 * cell),
+                )
+                .far_leaf();
+                for j in 0..CS {
+                    let y = oy + j as i32 * cell;
+                    if y > c.height && y <= c.height + tall * cell {
+                        d[idx(i, j, k)] = leaf as u8;
+                    }
+                }
+            }
+        }
+    }
+
+    /// One possible tree per 7x7 cell of ground. Position, species and shape all come from the cell's
+    /// hash, so a tree that straddles two chunks comes out identical from both sides.
+    /// At level 0 the trees are placed block for block. At a coarser level the same trees are drawn
+    /// into the coarse cells they cover, so a far forest has the silhouette of the near one.
+    fn plant_trees(&self, d: &mut [u8], pos: ChunkPos, ox: i32, oy: i32, oz: i32) {
         const G: i32 = 7;
+        let cell = pos.cell();
+        let span = CS as i32 * cell;
         let plan = &self.terrain.plan;
         let seed = plan.seed;
-        for gz in (oz - 6).div_euclid(G)..=(oz + CS as i32 + 6).div_euclid(G) {
-            for gx in (ox - 6).div_euclid(G)..=(ox + CS as i32 + 6).div_euclid(G) {
+        for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
+            for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
                 let (tx, tz) = (
                     gx * G + (rand(seed ^ 0x51, gx, gz) * G as f32) as i32,
                     gz * G + (rand(seed ^ 0x52, gx, gz) * G as f32) as i32,
                 );
-                let c = self.tree_column(tx, tz);
+                // The densest biome is 0.85, so a higher roll can never plant. Skip it before looking up the column.
                 let r = rand(seed ^ 0x53, gx, gz);
+                if r >= 0.85 {
+                    continue;
+                }
+                let c = self.tree_column(tx, tz);
                 if r >= c.tree_density
                     || c.height <= SEA + 2
-                    || c.height + 22 < oy
-                    || c.height > oy + CS as i32
+                    || c.height + MAX_HEIGHT < oy
+                    || c.height > oy + span
                 {
                     continue;
                 }
@@ -223,78 +249,52 @@ impl Generator {
                 }) {
                     continue;
                 }
-                let mut put = |x: i32, y: i32, z: i32, b: B| {
-                    let (i, j, k) = (x - ox, y - oy, z - oz);
-                    if i >= 0
-                        && j >= 0
-                        && k >= 0
-                        && (i as usize) < CS
-                        && (j as usize) < CS
-                        && (k as usize) < CS
-                    {
-                        let a = idx(i as usize, j as usize, k as usize);
-                        if d[a] == 0 || b == B::Trunk {
-                            d[a] = b as u8;
-                        }
-                    }
+                let tree = Tree {
+                    species: tree::choose(c.biome, c.height, rand(seed ^ 0x55, gx, gz)),
+                    x: tx,
+                    base: c.height,
+                    z: tz,
+                    snowy: c.biome == Biome::Snow,
+                    seed: seed ^ 0x7EE5,
                 };
-                let base = c.height;
-                let size = (r / c.tree_density.max(0.01) * 5.0) as i32;
-                if matches!(c.biome, Biome::PineForest | Biome::Snow) {
-                    let th = 7 + size;
-                    for y in 1..=th {
-                        put(tx, base + y, tz, B::Trunk);
-                    }
-                    for (n, y) in (3..=th + 1).enumerate() {
-                        let wide = 3 - (n as i32 * 3) / (th - 1);
-                        let rad = if n % 2 == 1 { wide - 1 } else { wide }.max(1);
-                        for a in -rad..=rad {
-                            for b in -rad..=rad {
-                                if a.abs() + b.abs() <= rad + 1 {
-                                    put(tx + a, base + y, tz + b, B::PineLeaf);
-                                }
+                tree::grow(&tree, &mut |x: i32, y: i32, z: i32, b: B| {
+                    if cell == 1 {
+                        let (i, j, k) = (x - ox, y - oy, z - oz);
+                        if i >= 0
+                            && j >= 0
+                            && k >= 0
+                            && (i as usize) < CS
+                            && (j as usize) < CS
+                            && (k as usize) < CS
+                        {
+                            let a = idx(i as usize, j as usize, k as usize);
+                            if d[a] == 0 || tree::is_wood(b) {
+                                d[a] = b as u8;
                             }
                         }
-                    }
-                    put(tx, base + th + 2, tz, B::PineLeaf);
-                } else {
-                    let th = 4 + size % 3;
-                    for y in 1..=th {
-                        put(tx, base + y, tz, B::Trunk);
-                    }
-                    let (m1, m2) = if c.biome == Biome::Autumn {
-                        (B::AutumnLeaf, B::GoldLeaf)
                     } else {
-                        (B::Leaf, B::LightLeaf)
-                    };
-                    for y in -2i32..=2 {
-                        for a in -3i32..=3 {
-                            for b in -3i32..=3 {
-                                if ((a * a + b * b) as f32) / 9.6 + ((y * y) as f32) / 4.6 <= 1.0 {
-                                    put(
-                                        tx + a,
-                                        base + th + 2 + y,
-                                        tz + b,
-                                        if rand(seed ^ 0x54, tx + a + y * 7, tz + b - y * 3) < 0.3 {
-                                            m2
-                                        } else {
-                                            m1
-                                        },
-                                    );
-                                }
+                        // Coarse cell under this block; only air takes a block, so ground is never carved.
+                        let (i, j, k) = (
+                            (x - ox).div_euclid(cell),
+                            (y - oy).div_euclid(cell),
+                            (z - oz).div_euclid(cell),
+                        );
+                        if i >= 0
+                            && j >= 0
+                            && k >= 0
+                            && (i as usize) < CS
+                            && (j as usize) < CS
+                            && (k as usize) < CS
+                        {
+                            let a = idx(i as usize, j as usize, k as usize);
+                            if d[a] == 0 {
+                                d[a] = b as u8;
                             }
                         }
                     }
-                }
+                });
             }
         }
-    }
-}
-fn leaf_for(b: Biome) -> B {
-    match b {
-        Biome::PineForest | Biome::Snow => B::PineLeaf,
-        Biome::Autumn => B::AutumnLeaf,
-        _ => B::Leaf,
     }
 }
 
