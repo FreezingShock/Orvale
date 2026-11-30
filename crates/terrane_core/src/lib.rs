@@ -14,8 +14,10 @@ pub mod world;
 /// Blocks per chunk edge. Every level of detail uses 32^3 cells; coarser levels use bigger cells.
 pub const CS: usize = 32;
 pub const CS3: usize = CS * CS * CS;
-/// Water surface height in blocks.
-pub const SEA: i32 = 40;
+/// Highest block that holds water. The water surface is the top of this block, so it is SEA + 1 = 48.
+/// 48 is a multiple of 16, so every level of detail up to 16 blocks per cell has an exact water surface
+/// and the water does not step at a level boundary.
+pub const SEA: i32 = 47;
 /// Chunks never generate below y = 0 or above this many chunks at full detail.
 pub const WORLD_CHUNKS_Y: i32 = 10;
 
