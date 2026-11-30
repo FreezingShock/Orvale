@@ -1047,7 +1047,17 @@ impl App {
         let (light_vp, key) = shadow_matrix(self.pos, sun);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
-            cam: [self.pos.x, self.pos.y, self.pos.z, 0.0],
+            cam: [
+                self.pos.x,
+                self.pos.y,
+                self.pos.z,
+                // 1.0 when the eye is under the water surface (SEA + 1 less the surface drop).
+                if self.pos.y < terrane_core::SEA as f32 + 0.88 {
+                    1.0
+                } else {
+                    0.0
+                },
+            ],
             right: [right.x, right.y, right.z, tan * aspect],
             up: [up.x, up.y, up.z, tan],
             fwd: [fwd.x, fwd.y, fwd.z, 0.0],
