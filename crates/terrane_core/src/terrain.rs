@@ -72,8 +72,28 @@ pub struct Column {
 pub struct Terrain {
     pub plan: std::sync::Arc<WorldPlan>,
 }
-/// Sand on the sea floor goes this deep, in blocks of water. Deeper floor is bare stone.
-const SAND_MAX_DEPTH: i32 = 10;
+/// Underwater ground by place and depth: Perlin patches of sand, gravel and clay. Shallows are mostly
+/// sand in fine patches; deeper water has broader patches with more gravel, and clay pools in the deep.
+/// Depends only on the seed and the column, so it is the same whatever order chunks load in.
+fn seabed_material(seed: u64, x: f32, z: f32, depth: i32) -> Block {
+    let deep = smoothstep(2.0, 9.0, depth as f32);
+    let freq = 0.09 - 0.05 * deep;
+    let patch = perlin(seed ^ 50, x * freq, z * freq);
+    let clay = perlin(seed ^ 51, x * 0.05, z * 0.05);
+    if deep > 0.3 && clay > 0.72 {
+        Block::Clay
+    } else if patch > 0.66 - 0.14 * deep {
+        Block::Gravel
+    } else {
+        Block::Sand
+    }
+}
+
+/// 0 in open country, 1 inside a grove. A slow field picks out patches a few hundred blocks across,
+/// so trees bunch into groves with open ground between them.
+fn grove(seed: u64, x: f32, z: f32) -> f32 {
+    smoothstep(0.52, 0.68, fbm(seed ^ 40, x * 0.011, z * 0.011, 3))
+}
 
 /// Gentle beach slope. Heights at or below the sea are unchanged, so the coastline stays where it is.
 /// Land above the sea is pulled down to half its height over the first 6 blocks, which spreads the
@@ -217,9 +237,9 @@ impl Terrain {
         } else {
             Biome::Meadow
         };
-        // Sand lies only where real shores put it: near the water, on gentle ground.
+        // Shore sand lies only where real shores put it: near the water, on gentle ground.
         let sand_here = if above < 0 {
-            -above <= SAND_MAX_DEPTH
+            false
         } else if above <= 6 && slope < 3 {
             let reach = self.sand_reach(xf, zf, slope);
             reach > 0.0 && self.water_within(x, z, reach)
@@ -238,8 +258,8 @@ impl Terrain {
         } else if sand_here {
             Block::Sand
         } else if above < 0 {
-            // Deep seabed past the sand line: bare stone.
-            Block::Stone
+            // Underwater ground: patches of sand, gravel and clay.
+            seabed_material(seed, xf, zf, -above)
         } else {
             match biome {
                 Biome::Snow => Block::Snow,
@@ -262,9 +282,11 @@ impl Terrain {
             0.0
         } else {
             match biome {
-                Biome::Forest | Biome::Autumn => 0.75,
+                // Forests are dense everywhere, and denser in the groves.
+                Biome::Forest | Biome::Autumn => 0.70 + 0.15 * grove(seed, xf, zf),
                 Biome::PineForest => 0.85,
-                Biome::Meadow => 0.10,
+                // Meadows get a steady scatter of trees, and thick clumps where the groves are.
+                Biome::Meadow => 0.22 + 0.50 * grove(seed, xf, zf),
                 Biome::Snow => 0.18,
                 _ => 0.0,
             }

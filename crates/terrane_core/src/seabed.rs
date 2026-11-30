@@ -5,18 +5,24 @@
 use crate::{
     block::Block,
     gen::Generator,
-    noise::{hash, rand},
+    noise::{hash, perlin, rand},
     ChunkPos, CS, SEA,
 };
 use std::collections::BTreeMap;
 
 /// Salt for the prop rolls, so they do not repeat the terrain's noise.
 const SALT: u64 = 0x5EA_BED;
-/// Chance that a column in at least 2 blocks of water gets a rock.
-const ROCK_CHANCE: f32 = 0.012;
-/// Chance that a sandy column in 3 to 12 blocks of water gets a seagrass clump.
-const GRASS_CHANCE: f32 = 0.035;
-/// Seagrass grows only where the water is at least this deep, so a blade (up to about 2 blocks)
+/// Rocks gather in patches: a column in a rocky patch and at least 2 blocks of water gets a rock
+/// with this chance. Bare sand stretches are left between the patches.
+const ROCK_CHANCE: f32 = 0.06;
+const ROCK_PATCH_SCALE: f32 = 0.05;
+const ROCK_PATCH_LEVEL: f32 = 0.62;
+/// Seagrass gathers in meadows. Inside a meadow a sandy column in the depth band gets a clump with
+/// this chance.
+const GRASS_CHANCE: f32 = 0.22;
+const MEADOW_SCALE: f32 = 0.04;
+const MEADOW_LEVEL: f32 = 0.56;
+/// Seagrass grows only where the water is at least this deep, so the tallest blade (about 2.4 blocks)
 /// stays under the surface.
 const GRASS_MIN_DEPTH: i32 = 3;
 /// ...and only this shallow, in blocks of water above the seabed.
@@ -71,11 +77,20 @@ pub fn props(gen: &Generator, pos: ChunkPos) -> Vec<Prop> {
                 continue;
             }
             let (wx, wz) = (ox + i as i32, oz + k as i32);
+            let (fx, fz) = (wx as f32, wz as f32);
             let roll = rand(seed ^ SALT, wx, wz);
-            let kind = if depth >= 2 && roll < ROCK_CHANCE {
+            let rocky = perlin(
+                seed ^ SALT ^ 9,
+                fx * ROCK_PATCH_SCALE,
+                fz * ROCK_PATCH_SCALE,
+            ) > ROCK_PATCH_LEVEL;
+            let meadow =
+                perlin(seed ^ SALT ^ 10, fx * MEADOW_SCALE, fz * MEADOW_SCALE) > MEADOW_LEVEL;
+            let kind = if depth >= 2 && rocky && roll < ROCK_CHANCE {
                 Kind::Rock
             } else if (GRASS_MIN_DEPTH..=GRASS_MAX_DEPTH).contains(&depth)
                 && c.top == Block::Sand
+                && meadow
                 && roll < GRASS_CHANCE
             {
                 Kind::Seagrass
@@ -121,36 +136,44 @@ pub fn shape(kind: Kind, seed: u32) -> Vec<Voxel> {
     }
 }
 
+/// A rock is one of three forms: a boulder, a flat slab, or a cluster of pebbles. Warm stone colours,
+/// and some rocks carry a moss cap on top.
 fn rock(seed: u32) -> Vec<Voxel> {
     let s = seed as u64;
-    let r = 0.20 + 0.15 * rand(s, 0, 1); // radius in blocks
-    let (rx, ry) = (r / 0.1, r * 0.8 / 0.1); // radius in tenths of a block, across and up
-    let ny = ry.ceil() as i32;
-    let nx = rx.ceil() as i32;
-    let stones = [Block::Stone, Block::DarkStone, Block::Cobble];
-    let block = stones[(rand(s, 0, 2) * 3.0) as usize % 3];
+    let stone = [Block::Path, Block::Dirt, Block::Cobble][(rand(s, 0, 2) * 3.0) as usize % 3];
+    let moss = (rand(s ^ 77, 0, 6) < 0.4).then(|| {
+        if rand(s ^ 78, 0, 7) < 0.5 {
+            Block::ForestGrass
+        } else {
+            Block::PineGrass
+        }
+    });
+    let form = rand(s, 0, 4);
+    let r = 0.4 + 0.3 * rand(s, 0, 1); // blocks
     let mut cells = BTreeMap::new();
-    for j in -ny..=ny {
-        for k in -nx..=nx {
-            for i in -nx..=nx {
-                let (x, y, z) = (i as f32, j as f32, k as f32);
-                let d = (x / rx).powi(2) + (y / ry).powi(2) + (z / rx).powi(2);
-                // Lumpy edge: each voxel nudges the surface a little in or out.
-                let lump = (rand(s, i * 31 + k, j * 17 + 5) - 0.5) * 0.35;
-                if d + lump >= 1.0 {
-                    continue;
-                }
-                let shade = 0.94 + 0.12 * rand(s ^ 9, i * 13 + k, j * 7 + 3);
-                cells.insert(
-                    [i, j, k],
-                    Voxel {
-                        at: [i, j, k],
-                        block,
-                        shade,
-                        sway: 0.0,
-                    },
-                );
-            }
+    if form < 0.5 {
+        // Boulder: a rounded lump about a block across.
+        blob(&mut cells, s, 0, 0, r * 10.0, r * 7.5, stone, moss);
+    } else if form < 0.8 {
+        // Flat slab: wide and low.
+        blob(&mut cells, s, 0, 0, r * 14.0, r * 4.0, stone, moss);
+    } else {
+        // Pebble cluster: three to five stones close together.
+        let n = 3 + (rand(s, 0, 3) * 3.0) as u64;
+        for p in 0..n {
+            let a = rand(s ^ (p + 100), 1, 1) * std::f32::consts::TAU;
+            let d = 2.0 + rand(s ^ (p + 200), 2, 2) * 4.0; // voxels from the centre
+            let pr = 2.0 + rand(s ^ (p + 300), 3, 3) * 2.0; // voxel radius
+            blob(
+                &mut cells,
+                s ^ (p + 1),
+                (a.cos() * d) as i32,
+                (a.sin() * d) as i32,
+                pr,
+                pr * 0.8,
+                stone,
+                moss,
+            );
         }
     }
     // Shift the rock up so its lowest voxel sits exactly on the floor (y = 0).
@@ -164,36 +187,91 @@ fn rock(seed: u32) -> Vec<Voxel> {
         .collect()
 }
 
-fn seagrass(seed: u32) -> Vec<Voxel> {
-    let s = seed as u64;
-    let mut cells = BTreeMap::new();
-    for b in 0..3u64 {
-        // A tight clump: the three blades root within a 3 by 3 voxel patch.
-        let root_i = (rand(s ^ (b + 11), 1, 0) * 3.0) as i32 - 1;
-        let root_k = (rand(s ^ (b + 21), 0, 1) * 3.0) as i32 - 1;
-        // Short blades, about half a block to just under a block tall.
-        let height = 5 + (rand(s ^ (b + 31), 2, 2) * 5.0) as i32;
-        let lean = rand(s ^ (b + 41), 3, 3) - 0.5;
-        for j in 0..height {
-            let t = j as f32 / height as f32;
-            // The blade bends: the top moves sideways by up to about one voxel.
-            let bend = (lean * 2.0 * t * t).round() as i32;
-            let at = [root_i + bend, j, root_k];
-            // Green at the root, olive toward the tip. Sea-grass reads as grass, not as a leaf.
-            let block = if t < 0.5 {
-                Block::ForestGrass
-            } else {
-                Block::OliveGrass
-            };
-            cells.insert(
-                at,
-                Voxel {
+/// One lumpy ellipsoid of voxels, centred on (cx, cz) with its base low. `rx` and `ry` are in voxels.
+/// The top of the blob takes the moss block when there is one; the rest takes the stone.
+#[allow(clippy::too_many_arguments)]
+fn blob(
+    cells: &mut BTreeMap<[i32; 3], Voxel>,
+    s: u64,
+    cx: i32,
+    cz: i32,
+    rx: f32,
+    ry: f32,
+    stone: Block,
+    moss: Option<Block>,
+) {
+    let (nx, ny) = (rx.ceil() as i32, ry.ceil() as i32);
+    for j in -ny..=ny {
+        for k in -nx..=nx {
+            for i in -nx..=nx {
+                let (x, y, z) = (i as f32, j as f32, k as f32);
+                let d = (x / rx).powi(2) + (y / ry).powi(2) + (z / rx).powi(2);
+                // Lumpy edge: each voxel nudges the surface a little in or out.
+                let lump = (rand(s, i * 31 + k, j * 17 + 5) - 0.5) * 0.35;
+                if d + lump >= 1.0 {
+                    continue;
+                }
+                let block = match moss {
+                    Some(m) if y / ry > 0.45 && rand(s ^ 6, i, k) < 0.7 => m,
+                    _ => stone,
+                };
+                let shade = 0.9 + 0.2 * rand(s ^ 9, i * 13 + k, j * 7 + 3);
+                let at = [cx + i, j, cz + k];
+                cells.entry(at).or_insert(Voxel {
                     at,
                     block,
-                    shade: 1.0,
+                    shade,
+                    sway: 0.0,
+                });
+            }
+        }
+    }
+}
+
+/// A clump of blades rooted within a small patch. Each blade is green at the root and olive toward
+/// the tip, and blades vary in height, lean and width.
+fn seagrass(seed: u32) -> Vec<Voxel> {
+    let s = seed as u64;
+    let lush = 0.35 + 0.4 * rand(s ^ 90, 0, 3); // how much of the clump is green rather than olive
+    let blades = 4 + (rand(s ^ 91, 4, 4) * 3.0) as u64; // 4 to 6
+    let spread = 2.0 + rand(s ^ 92, 5, 5) * 2.0; // clump radius, in voxels
+    let mut cells = BTreeMap::new();
+    for b in 0..blades {
+        let salt = s ^ (b * 16 + 11);
+        let root_i = ((rand(salt, 1, 0) - 0.5) * 2.0 * spread) as i32;
+        let root_k = ((rand(salt ^ 1, 0, 1) - 0.5) * 2.0 * spread) as i32;
+        let height = 14 + (rand(salt ^ 2, 2, 2) * 11.0) as i32; // 14 to 24 voxels: 1.4 to 2.4 blocks
+        let lean = rand(salt ^ 3, 3, 3) - 0.5;
+        let wide = rand(salt ^ 4, 4, 4) < 0.5;
+        let green = if rand(salt ^ 5, 5, 5) < lush {
+            Block::ForestGrass
+        } else {
+            Block::PineGrass
+        };
+        let tip = if rand(salt ^ 6, 6, 6) < 0.5 {
+            Block::OliveGrass
+        } else {
+            Block::OliveLight
+        };
+        for j in 0..height {
+            let t = j as f32 / height as f32;
+            // The blade bends: the top moves sideways by up to about one and a half voxels.
+            let bend = (lean * 3.0 * t * t).round() as i32;
+            let block = if t < 0.55 { green } else { tip };
+            let shade = 0.88 + 0.24 * rand(salt ^ 7, j, b as i32);
+            let x = root_i + bend;
+            let mut put = |at: [i32; 3]| {
+                cells.entry(at).or_insert(Voxel {
+                    at,
+                    block,
+                    shade,
                     sway: t,
-                },
-            );
+                });
+            };
+            put([x, j, root_k]);
+            if wide && t < 0.6 {
+                put([x + 1, j, root_k]);
+            }
         }
     }
     cells.into_values().collect()
@@ -256,16 +334,36 @@ mod tests {
             seen.sort();
             seen.dedup();
             assert_eq!(seen.len(), rock.len(), "rock {seed} repeats a voxel");
+            assert!(
+                rock.iter().all(|v| v.block != Block::Leaf),
+                "rock {seed} is not stone"
+            );
 
             let grass = shape(Kind::Seagrass, seed);
             assert!(!grass.is_empty());
             assert!(grass
                 .iter()
                 .all(|v| v.at[1] >= 0 && (0.0..=1.0).contains(&v.sway)));
-            assert!(grass
-                .iter()
-                .all(|v| v.block == Block::ForestGrass || v.block == Block::OliveGrass));
+            assert!(grass.iter().all(|v| matches!(
+                v.block,
+                Block::ForestGrass | Block::PineGrass | Block::OliveGrass | Block::OliveLight
+            )));
         }
+    }
+
+    #[test]
+    fn rocks_are_bigger_than_before() {
+        // A boulder should be about a block across, not a pebble.
+        let widest = (0..40u32)
+            .map(|s| {
+                let v = shape(Kind::Rock, s);
+                let lo = v.iter().map(|v| v.at[0]).min().unwrap();
+                let hi = v.iter().map(|v| v.at[0]).max().unwrap();
+                hi - lo
+            })
+            .max()
+            .unwrap();
+        assert!(widest >= 10, "widest rock is {widest} tenths of a block");
     }
 
     #[test]
