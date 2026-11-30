@@ -234,6 +234,25 @@ impl Library {
             .push(mesh_greedy(&coarse(voxels), grid.div_ceil(2)));
         id
     }
+    /// Like `add`, but each cell is `cell` blocks wide instead of `1 / grid`. This lets a prop that is bigger
+    /// than one block (a rock, a long blade) sit in a larger `grid` box and still use tenth-block cells:
+    /// pass `grid` 32 and `cell` 0.1. The half-detail mesh has cells twice as wide.
+    pub fn add_scaled(&mut self, voxels: &[Voxel], grid: u8, cell: f32) -> u32 {
+        let id = (self.meshes.len() / 2) as u32;
+        let scale = |mut m: Vec<Vert>, g: u8, cell: f32| {
+            let k = cell * g as f32; // the mesh is in 1/g units; one cell must become `cell`
+            for v in &mut m {
+                v.pos = [v.pos[0] * k, v.pos[1] * k, v.pos[2] * k];
+            }
+            m
+        };
+        self.meshes
+            .push(scale(mesh_greedy(voxels, grid), grid, cell));
+        let half = grid.div_ceil(2);
+        self.meshes
+            .push(scale(mesh_greedy(&coarse(voxels), half), half, cell * 2.0));
+        id
+    }
     pub fn mesh_count(&self) -> usize {
         self.meshes.len()
     }

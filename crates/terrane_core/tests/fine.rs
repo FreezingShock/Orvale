@@ -259,3 +259,36 @@ fn greedy_keeps_colours_apart() {
     }
     assert_eq!(unit_faces(&mesh(&[a, b], 10), 10), unit_faces(&merged, 10));
 }
+
+#[test]
+fn add_scaled_keeps_cells_a_tenth_of_a_block_in_a_bigger_box() {
+    let mut lib = Library::new();
+    // One cell at (20, 0, 0) in a 32 box with 0.1 cells spans x 2.0 to 2.1 at full detail.
+    let id = lib.add_scaled(
+        &[Voxel {
+            x: 20,
+            y: 0,
+            z: 0,
+            rgb: [1, 2, 3],
+        }],
+        32,
+        0.1,
+    );
+    let full = lib.mesh(mesh_index(id, false));
+    let (lo, hi) = full.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| {
+        (lo.min(v.pos[0]), hi.max(v.pos[0]))
+    });
+    assert!(
+        (lo - 2.0).abs() < 1e-4 && (hi - 2.1).abs() < 1e-4,
+        "{lo} {hi}"
+    );
+    // Half detail: the cell lands in coarse cell 10 of 16, two tenths wide: x 2.0 to 2.2.
+    let half = lib.mesh(mesh_index(id, true));
+    let (lo, hi) = half.iter().fold((f32::MAX, f32::MIN), |(lo, hi), v| {
+        (lo.min(v.pos[0]), hi.max(v.pos[0]))
+    });
+    assert!(
+        (lo - 2.0).abs() < 1e-4 && (hi - 2.2).abs() < 1e-4,
+        "{lo} {hi}"
+    );
+}

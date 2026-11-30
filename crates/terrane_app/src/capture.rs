@@ -197,6 +197,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "waterline" => (Vec3::new(262.0, 58.0, 110.0), -0.5, -0.35),
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
             "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
+            // Looking down through shallow water at the seabed rocks and seagrass (seed 7).
+            "seabed_props" => (Vec3::new(300.6, 51.0, 121.0), 0.0, -1.2),
+            // The same seagrass and rocks from just under the surface, looking along the seabed (seed 7).
+            "seabed_props_under" => (Vec3::new(300.6, 46.5, 118.0), 1.5708, -0.2),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
             // The origin plaza from above the pavilions (seed 7).

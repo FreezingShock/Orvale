@@ -303,7 +303,9 @@ Keep the count per chunk under 64. Do not use screen-space god rays: they need a
 
 ## Section S11: move seabed props onto `terrane_props`
 
-**Goal.** One fine-voxel path, not two. `water.rs` currently has its own `PropVertex` pipeline for rocks and seagrass.
+**Status: done** (`memory/sessions/2026-11-30-seabed-props-prop-layer.md`). Props draw through `terrane_props`; the old pipeline is gone.
+
+**Goal.** One fine-voxel path, not two. `water.rs` had its own `PropVertex` pipeline for rocks and seagrass.
 
 **Owns:** `water.rs` (remove the prop pipeline once `terrane_props` draws the same props), `water.wgsl` (the prop
 functions). Depends on S6 wiring and on the water thread's agreement.

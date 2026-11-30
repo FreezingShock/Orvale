@@ -22,9 +22,12 @@ const ROCK_PATCH_LEVEL: f32 = 0.62;
 const GRASS_CHANCE: f32 = 0.22;
 const MEADOW_SCALE: f32 = 0.04;
 const MEADOW_LEVEL: f32 = 0.56;
-/// Seagrass grows only where the water is at least this deep, so the tallest blade (about 2.4 blocks)
+/// Seagrass grows only where the water is at least this deep, so the tallest blade (about 1.4 blocks)
 /// stays under the surface.
 const GRASS_MIN_DEPTH: i32 = 3;
+/// Blade height in fine voxels (a tenth of a block): the shortest blade, and the longest is 6 above it.
+pub const SEAGRASS_MIN_VOXELS: i32 = 8;
+pub const SEAGRASS_MAX_VOXELS: i32 = SEAGRASS_MIN_VOXELS + 6;
 /// ...and only this shallow, in blocks of water above the seabed.
 const GRASS_MAX_DEPTH: i32 = 12;
 
@@ -240,7 +243,8 @@ fn seagrass(seed: u32) -> Vec<Voxel> {
         let salt = s ^ (b * 16 + 11);
         let root_i = ((rand(salt, 1, 0) - 0.5) * 2.0 * spread) as i32;
         let root_k = ((rand(salt ^ 1, 0, 1) - 0.5) * 2.0 * spread) as i32;
-        let height = 14 + (rand(salt ^ 2, 2, 2) * 11.0) as i32; // 14 to 24 voxels: 1.4 to 2.4 blocks
+        // 8 to 14 voxels: 0.8 to 1.4 blocks. Was 1.4 to 2.4; cut by about 40% because it read too tall.
+        let height = SEAGRASS_MIN_VOXELS + (rand(salt ^ 2, 2, 2) * 7.0) as i32;
         let lean = rand(salt ^ 3, 3, 3) - 0.5;
         let wide = rand(salt ^ 4, 4, 4) < 0.5;
         let green = if rand(salt ^ 5, 5, 5) < lush {
@@ -349,6 +353,28 @@ mod tests {
                 Block::ForestGrass | Block::PineGrass | Block::OliveGrass | Block::OliveLight
             )));
         }
+    }
+
+    #[test]
+    fn seagrass_is_about_forty_percent_shorter() {
+        let mut tallest = 0;
+        let mut total = 0.0;
+        for seed in 0..80u32 {
+            let top = shape(Kind::Seagrass, seed)
+                .iter()
+                .map(|v| v.at[1])
+                .max()
+                .unwrap()
+                + 1;
+            assert!(
+                top <= SEAGRASS_MAX_VOXELS,
+                "seed {seed} is {top} voxels tall"
+            );
+            tallest = tallest.max(top);
+            total += top as f32;
+        }
+        // The old clumps averaged about 2.2 blocks at the tallest blade; now well under 1.5.
+        assert!(total / 80.0 <= 14.0 && tallest >= 11, "tallest {tallest}");
     }
 
     #[test]

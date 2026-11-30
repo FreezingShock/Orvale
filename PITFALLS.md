@@ -101,3 +101,8 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Edits may not show past the finest ring (from code reading, not yet seen in the game).** Levels 1 and up never
   read the save files, so a dug hole may revert once you walk out of the six-chunk ring. Check it in the game before
   fixing; the fix belongs to the saves thread, not the renderer.
+
+- **The prop layer's chunk key has no level.** `PropLayer::set_chunk_placed` and `remove_chunk` key on `[x, y, z]`. A
+  coarser chunk (level 1 and up) at the same x, y, z would replace or remove a level 0 chunk's props, and the seabed
+  went bare. `main.rs` calls them for level 0 only. Keep that guard, or put the level in the key, before any other
+  level draws props.

@@ -7,6 +7,7 @@ description = "Terrane window and renderer: draws the world that terrane_core ge
 [dependencies]
 terrane_core = { path = "../terrane_core" }
 orvale = { path = "../orvale" }
+terrane_props = { path = "../terrane_props" }
 # Pinned to the wgpu 24 API on purpose: this file was written without a compiler to check it,
 # and 24 is the version its calls are written against. Upgrade to 30 once it runs.
 wgpu = "24.0"

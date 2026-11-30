@@ -269,7 +269,7 @@ fn worker(seed: u64, view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<
             masks.insert(p, open);
             let extra = water::Extra {
                 water: water::water_vertices(p, &mesh.water),
-                props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
+                props: terrane_props::seabed::place(&terrane_core::seabed::props(&world.gen, p)),
             };
             if tx
                 .send(Msg::Mesh(p, expand(p, &mesh, &world.gen), extra))
@@ -482,8 +482,10 @@ struct Gpu {
     shadow_pipeline: wgpu::RenderPipeline,
     chunks: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
     present_modes: Vec<wgpu::PresentMode>,
-    /// Translucent water surface and seabed props, drawn after the solid world.
+    /// Translucent water surface, drawn after the solid world.
     water: water::Renderer,
+    /// Seabed rocks and seagrass: fine-voxel props, drawn after the solid world and before the water.
+    props: terrane_props::PropLayer,
     /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
     shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
@@ -753,6 +755,14 @@ impl Gpu {
             wgpu::CompareFunction::Always,
         );
         let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
+        let seabed = terrane_props::seabed::build();
+        let props = terrane_props::PropLayer::new_with_sway(
+            &device,
+            config.format,
+            DEPTH_FORMAT,
+            &seabed.library,
+            &seabed.sway,
+        );
         let depth = make_depth(&device, &config);
         Gpu {
             window,
@@ -771,6 +781,7 @@ impl Gpu {
             chunks: HashMap::new(),
             present_modes: caps.present_modes,
             water,
+            props,
             shadow_key: None,
             shadow_dirty: true,
         }
@@ -805,6 +816,8 @@ impl Gpu {
     ) -> Option<u32> {
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
+        self.props.write_globals(&self.queue, bytemuck::bytes_of(g));
+        self.props.set_time(&self.queue, self.water.time());
         let frame = match self.surface.get_current_texture() {
             Ok(f) => f,
             Err(_) => {
@@ -882,6 +895,14 @@ impl Gpu {
                 pass.draw(0..*count, 0..1);
                 triangles += count / 3;
             }
+            // Seabed props first (they bind their own groups 0 and 1), then the water over them.
+            self.props.draw(
+                &mut pass,
+                [g.cam[0], g.cam[1], g.cam[2]],
+                terrane_core::fine::LOD,
+            );
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
             self.water.draw(&self.queue, &mut pass);
         }
         if let Some(shot) = shot {
@@ -1016,6 +1037,20 @@ impl App {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
                     }
                     gpu.water.upload(&gpu.device, p, &extra);
+                    // Only level 0 has props (the seabed's rocks and seagrass), and the prop layer's key has no
+                    // level, so a coarser chunk at the same x, y, z must not touch it.
+                    if p.lod == 0 {
+                        let (ox, oy, oz) = p.origin();
+                        let min = [ox as f32, oy as f32, oz as f32];
+                        let span = CS as f32;
+                        gpu.props.set_chunk_placed(
+                            &gpu.device,
+                            [p.x, p.y, p.z],
+                            min,
+                            [min[0] + span, min[1] + span, min[2] + span],
+                            &extra.props,
+                        );
+                    }
                     if verts.is_empty() {
                         gpu.chunks.remove(&p);
                         continue;
@@ -1035,6 +1070,9 @@ impl App {
                     }
                     gpu.chunks.remove(&p);
                     gpu.water.remove(p);
+                    if p.lod == 0 {
+                        gpu.props.remove_chunk([p.x, p.y, p.z]);
+                    }
                 }
                 Ok(Msg::Synced(id)) => {
                     if let Some(c) = self.capture.as_mut() {
