@@ -7,6 +7,43 @@ use terrane_core::{lod, world::World, ChunkPos};
 const VIEW_RADIUS: i32 = 6; // same as terrane_app
 const VIEW_LEVELS: u8 = 5; // same as terrane_app
 const BUDGET: usize = 768 << 20;
+/// What `expand` in terrane_app writes per quad: 6 vertices of 16 bytes each.
+const BYTES_PER_QUAD: usize = 6 * 16;
+
+/// Quad counts for one chunk, per draw list. `cutout` and `glass` do not exist in `Mesh` yet
+/// (roadmap S1 and S3); they stay 0 here until those sections merge and add their lists.
+#[derive(Clone, Copy, Default)]
+struct Counts {
+    solid: usize,
+    cutout: usize,
+    glass: usize,
+    water: usize,
+}
+
+impl Counts {
+    fn total(&self) -> usize {
+        self.solid + self.cutout + self.glass + self.water
+    }
+    fn add(&mut self, o: &Counts) {
+        self.solid += o.solid;
+        self.cutout += o.cutout;
+        self.glass += o.glass;
+        self.water += o.water;
+    }
+}
+
+fn print_counts(label: &str, c: &Counts) {
+    println!(
+        "{label:<14} solid {:>8}  cutout {:>6}  glass {:>6}  water {:>8}  | {:>9} quads  {:>10} vertices  {:>7.2} MiB",
+        c.solid,
+        c.cutout,
+        c.glass,
+        c.water,
+        c.total(),
+        c.total() * 6,
+        (c.total() * BYTES_PER_QUAD) as f64 / (1 << 20) as f64
+    );
+}
 
 fn report(label: &str, chunks: usize, secs: f64) {
     println!(
@@ -38,9 +75,19 @@ fn main() {
     let mut world = World::new(seed, BUDGET, None);
     let t = Instant::now();
     let mut quads = 0usize;
+    let mut sum = Counts::default();
+    let mut per_chunk: Vec<(ChunkPos, Counts)> = Vec::with_capacity(selection.len());
     let drawn: std::collections::HashSet<ChunkPos> = selection.iter().copied().collect();
     for &p in &selection {
-        quads += world.mesh_seams(p, lod::open_faces(&drawn, p)).quads.len();
+        let m = world.mesh_seams(p, lod::open_faces(&drawn, p));
+        quads += m.quads.len();
+        let c = Counts {
+            solid: m.quads.len(),
+            water: m.water.len(),
+            ..Counts::default()
+        };
+        sum.add(&c);
+        per_chunk.push((p, c));
     }
     let secs = t.elapsed().as_secs_f64();
     report(
@@ -53,6 +100,26 @@ fn main() {
         quads as f64 / selection.len() as f64,
         bytes
     );
+    // Render budget: quads and bytes per list, at 6 vertices of 16 bytes per quad (what `expand` writes).
+    println!("\nrender budget, whole view:");
+    print_counts("view total", &sum);
+    println!("\nrender budget, per chunk:");
+    let n = per_chunk.len().max(1);
+    print_counts(
+        "mean",
+        &Counts {
+            solid: sum.solid / n,
+            cutout: sum.cutout / n,
+            glass: sum.glass / n,
+            water: sum.water / n,
+        },
+    );
+    let mut worst = per_chunk.clone();
+    worst.sort_by_key(|(_, c)| std::cmp::Reverse(c.total()));
+    for (p, c) in worst.iter().take(5) {
+        print_counts(&format!("L{} {},{},{}", p.lod, p.x, p.y, p.z), c);
+    }
+    println!();
     println!(
         "cache: generated {}, hits {}, evicted {}",
         world.stats.generated, world.stats.hits, world.stats.evicted
