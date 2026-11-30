@@ -331,7 +331,7 @@ impl Generator {
                 {
                     continue;
                 }
-                let keep_roll = rand(seed ^ salt::LANDMARK_TREE_ROLL, gx, gz);
+                let keep_roll = rand(seed ^ salt::TREE_KEEP, gx, gz);
                 if plan
                     .landmarks
                     .iter()
