@@ -41,6 +41,8 @@ const SHALLOW = vec3<f32>(0.36, 0.86, 0.84);
 const DEEP = vec3<f32>(0.07, 0.33, 0.62);
 // Slow fade, so the teal-to-blue gradient spans the sand's 6 to 10 blocks of depth.
 const DEPTH_FADE = 0.2;
+// Strength of the caustic light on the shallow floor.
+const CAUSTIC = 0.3;
 // The water surface sits this far below the top of its block. Sand tops at the sea line would
 // otherwise be exactly level with the water and flicker. Every level of detail shifts by the same
 // amount, so the level seams stay closed.
@@ -108,8 +110,10 @@ struct SurfOut {
     @location(0) world: vec3<f32>,
     @location(1) @interpolate(flat) depth: f32,
     @location(2) normal: vec3<f32>,
-    // 1 on water that touches land, 0 on open water. Foam shows only on shore water.
-    @location(3) @interpolate(flat) shore: f32,
+    // Bits 0 to 3: which sides of this cell touch land (+x, -x, +z, -z). Only those sides get foam.
+    @location(3) @interpolate(flat) edges: f32,
+    // Cell size in blocks: 1 at the finest level, doubling with each level of detail.
+    @location(4) @interpolate(flat) cell: f32,
 };
 
 // The colour's red channel carries the seabed depth in blocks (0..255). Each surface cell is one quad,
@@ -124,39 +128,62 @@ fn vs_surface(v: SurfIn) -> SurfOut {
     out.clip = g.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
     out.depth = depth;
-    out.shore = step(0.5, v.color.g);
+    out.edges = round(v.color.g * 255.0);
+    out.cell = exp2(round(v.color.b * 255.0));
     out.normal = normalize(vec3<f32>(-w.y * damp, 1.0, -w.z * damp));
     return out;
+}
+
+// Hash in [0, 1) for a point, the same as the style lab's. Drives the per-cell glare tilt.
+fn hash3(p0: vec3<f32>) -> f32 {
+    var p = fract(p0 * 0.3183099 + vec3<f32>(0.1));
+    p = p * 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
 }
 
 @fragment
 fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let t = clock.t.x;
+    let fw = fwidth(in.world.x);
     let k = 1.0 - exp(-max(in.depth, 0.0) * DEPTH_FADE);
     var c = mix(SHALLOW, DEEP, k);
     let sh = mix(1.0, shadow(in.world, vec3<f32>(0.0, 1.0, 0.0)), 0.32);
     let light = dot(AMBIENT_SKY, vec3<f32>(0.45)) + dot(SUN_COLOR, vec3<f32>(0.33)) * max(g.sun.y, 0.15);
-    // Near-shore mask: 1 at the coast, fading to 0 by about 4 blocks of water. Open water gets none
-    // of the moving detail below, so it stays calm.
+    // Caustics: light on the shallow floor, quantized to quarter blocks so they read as blocks.
+    // Only within a few blocks of the coast, so the open water stays clear.
+    let qcell = floor(in.world.xz * 4.0) / 4.0;
     let near = 1.0 - smoothstep(1.5, 4.0, in.depth);
-    // Shimmer: a soft, slow brightness drift over the shallows. It is kept low so it reads as light
-    // moving, not as stripes.
-    let drift = sin(in.world.x * 0.9 + t * 0.7) * sin(in.world.z * 0.8 - t * 0.5);
-    c *= 1.0 + 0.015 * drift * (1.0 - k) * near;
-    // Caustics: faint light patterns, quantized to quarter blocks so they read as blocks.
-    let cell = floor(in.world.xz * 4.0) / 4.0;
-    let ca = sin(cell.x * 2.1 + sin(cell.y * 1.3 + t)) * sin(cell.y * 2.3 + sin(cell.x * 1.7 - t * 0.8));
-    c += vec3<f32>(0.5, 0.6, 0.5) * pow(max(ca, 0.0), 3.0) * (1.0 - k) * near * 0.05;
+    let ca = sin(qcell.x * 2.1 + sin(qcell.y * 1.3 + t)) * sin(qcell.y * 2.3 + sin(qcell.x * 1.7 - t * 0.8));
+    c += vec3<f32>(0.5, 0.6, 0.5) * pow(max(ca, 0.0), 3.0) * (1.0 - k) * near * CAUSTIC;
     c *= light * sh;
-    // Sun glitter from the wave normal. A wide lobe at low strength: a tight one aliases into stripes.
-    let n = normalize(in.normal);
+    // Glare: every quarter-block cell tilts its normal a little, by a hash that drifts over time. Only
+    // the cells the sun reflects into the eye catch it, so the surface sparkles rather than streaks.
+    let h1 = hash3(vec3<f32>(qcell, 1.0));
+    let h2 = hash3(vec3<f32>(qcell, 2.0));
+    let nq = normalize(vec3<f32>(
+        sin(qcell.x * 3.0 + t * 2.0 + h1 * 6.28) * 0.07,
+        1.0,
+        cos(qcell.y * 2.7 + t * 1.7 + h2 * 6.28) * 0.07
+    ));
     let vd = normalize(g.cam.xyz - in.world);
-    let spec = pow(max(dot(reflect(-g.sun.xyz, n), vd), 0.0), 48.0);
-    c += SUN_COLOR * spec * 0.35 * near * sh;
-    // Foam: a thin, broken line on shore water only, on the first ring of water (depth 1).
-    let breakup = 0.55 + 0.45 * sin(in.world.x * 2.3 + t * 1.6) * sin(in.world.z * 1.9 - t * 1.1);
-    let foam = clamp((1.0 - smoothstep(1.0, 1.9, in.depth)) * breakup * 0.7 * in.shore, 0.0, 1.0);
-    c = mix(c, vec3<f32>(0.92, 0.97, 0.96), foam);
+    let sp = pow(max(dot(reflect(-g.sun.xyz, nq), vd), 0.0), 160.0);
+    c += SUN_COLOR * sp * 1.6 * sh;
+    // Shoreline foam: a thin white line along each side of the cell that touches land. Distance is
+    // measured inside the cell, so the line is as thin as the cell allows at any level of detail.
+    let cs = in.cell;
+    let lx = fract(in.world.x / cs) * cs;
+    let lz = fract(in.world.z / cs) * cs;
+    let m = u32(in.edges);
+    var d = 1000.0;
+    if ((m & 1u) != 0u) { d = min(d, cs - lx); }
+    if ((m & 2u) != 0u) { d = min(d, lx); }
+    if ((m & 4u) != 0u) { d = min(d, cs - lz); }
+    if ((m & 8u) != 0u) { d = min(d, lz); }
+    let wob = 0.04 * sin(t * 1.4 + in.world.x * 0.6 + in.world.z * 0.45);
+    let w = 0.12 * cs + fw * 1.5;
+    let line = 1.0 - smoothstep(w * 0.4, w, max(d + wob, 0.0));
+    let foam = clamp(line * 0.92, 0.0, 1.0);
+    c = mix(c, vec3<f32>(1.0), foam);
     let alpha = max(mix(0.5, 0.93, k), foam);
     if (g.cam.w > 0.5) {
         // Seen from below: inside Snell's window (about 48.6 degrees from straight up, cos = 1 / 1.33) the sky

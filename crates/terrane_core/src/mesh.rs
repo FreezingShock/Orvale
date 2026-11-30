@@ -204,15 +204,18 @@ fn water_quads(p: &[u8], depth: &[u8]) -> Vec<u64> {
                     continue;
                 }
                 let dq = depth.get(x + z * CS).copied().unwrap_or(0) as u64;
-                // Shore: land touches this water cell from a side, at this level or the one below.
-                // Only shore water gets foam, so open water stays calm. Bit 48 carries the flag.
+                // Shore edges: land touches this water cell from a side, at this level or the one
+                // below. Bits 48 to 51 say which sides (+x, -x, +z, -z). Only those edges get a foam line.
                 let (xp, yp, zp) = (x + 1, y + 1, z + 1);
                 let land = |b: u8| b != 0 && b != WATER;
-                let shore = [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|&(dx, dz)| {
+                let mut edges = 0u64;
+                for (bit, (dx, dz)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().enumerate() {
                     let (nx, nz) = ((xp as i32 + dx) as usize, (zp as i32 + dz) as usize);
-                    land(p[pidx(nx, yp, nz)]) || land(p[pidx(nx, yp - 1, nz)])
-                });
-                let shore_bit = if shore { 1u64 << 48 } else { 0 };
+                    if land(p[pidx(nx, yp, nz)]) || land(p[pidx(nx, yp - 1, nz)]) {
+                        edges |= 1 << bit;
+                    }
+                }
+                let shore_bit = edges << 48;
                 for face in 0..6 {
                     let d = face / 2;
                     let mut n = [x + 1, y + 1, z + 1];
@@ -260,7 +263,7 @@ mod tests {
         let depth = vec![1u8; CS * CS];
         let qs = water_quads(&p, &depth);
         let at = |x: u64, y: u64, z: u64| (x & 63) | (y & 63) << 6 | (z & 63) << 12;
-        let flag = |q: u64| (q >> 48) & 1 == 1;
+        let flag = |q: u64| (q >> 48) & 0xF != 0;
         // Position bits only (x, y, z are the low 18 bits); the face is ignored.
         let cell_of = |x: u64, y: u64, z: u64| {
             qs.iter()
