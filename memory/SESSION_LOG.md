@@ -433,3 +433,21 @@ Not verified
 
 Next
 - If more speed is needed: a height grid for each column set in `Generator::columns`, which needs a change to gen.rs (trees thread owns it). Not done.
+
+## 2026-11-30 (rebase onto main, prop shapes as data, thread `claude/project-thread-xh97us`)
+
+Made
+- Rebased the water branch onto main (#10 to #15). Conflicts were in `main.rs` (added fields), the two docs, and `terrain.rs` (Beach ground now grass, not the old sand; main's `grass_for` kept for the other biomes).
+- Prop shapes moved into core as data: `seabed::shape(kind, seed) -> Vec<Voxel>` (position in tenths of a block, block id, shade, sway). Pure and ordered. `water.rs` only draws them, so the foliage layer can draw the same data when it lands.
+- Wave motion is unchanged from the earlier entries (three travelling sines, damped at the shore, exact normal for glitter). Not tuned by eye.
+
+Verified
+- `cargo test --release -p terrane_core`: 17 pass (new: prop shapes are data that sit on the floor, no repeats, ordered by seed).
+- `cargo test --release -p terrane_app`: 13 pass. `cargo build --release --workspace` builds. `cargo fmt --all -- --check` clean.
+- bench after rebase: generate 1.64 s, mesh 3.9 s (single noisy runs).
+
+Not verified
+- Not seen running. The wave motion has not been looked at.
+
+Not done, and why
+- A per-column-set height grid in `gen.rs`. The shore search already shares heights through its memo, so a grid would evaluate the same points and save little. The remaining cost is the terrain height evaluation itself.

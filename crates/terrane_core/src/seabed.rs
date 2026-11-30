@@ -8,6 +8,7 @@ use crate::{
     noise::{hash, rand},
     ChunkPos, CS, SEA,
 };
+use std::collections::BTreeMap;
 
 /// Salt for the prop rolls, so they do not repeat the terrain's noise.
 const SALT: u64 = 0x5EA_BED;
@@ -98,6 +99,103 @@ pub fn props(gen: &Generator, pos: ChunkPos) -> Vec<Prop> {
     out
 }
 
+/// One fine voxel of a prop's shape, in tenths of a block from the prop's base.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Voxel {
+    pub at: [i32; 3],
+    /// The block whose palette colour this voxel takes.
+    pub block: Block,
+    /// Brightness, around 1.0. Each voxel varies a little, so a rock is not one flat colour.
+    pub shade: f32,
+    /// 0 at a blade's root, 1 at its tip. Rocks use 0.
+    pub sway: f32,
+}
+
+/// The fine-voxel shape of a prop. Pure: the same kind and seed always give the same voxels, in the
+/// same order, with no duplicates. A rock's lowest voxel is at y = 0, so it sits on the floor; seagrass
+/// grows up from y = 0. The app draws these; the foliage layer can draw them too.
+pub fn shape(kind: Kind, seed: u32) -> Vec<Voxel> {
+    match kind {
+        Kind::Rock => rock(seed),
+        Kind::Seagrass => seagrass(seed),
+    }
+}
+
+fn rock(seed: u32) -> Vec<Voxel> {
+    let s = seed as u64;
+    let r = 0.20 + 0.15 * rand(s, 0, 1); // radius in blocks
+    let (rx, ry) = (r / 0.1, r * 0.8 / 0.1); // radius in tenths of a block, across and up
+    let ny = ry.ceil() as i32;
+    let nx = rx.ceil() as i32;
+    let stones = [Block::Stone, Block::DarkStone, Block::Cobble];
+    let block = stones[(rand(s, 0, 2) * 3.0) as usize % 3];
+    let mut cells = BTreeMap::new();
+    for j in -ny..=ny {
+        for k in -nx..=nx {
+            for i in -nx..=nx {
+                let (x, y, z) = (i as f32, j as f32, k as f32);
+                let d = (x / rx).powi(2) + (y / ry).powi(2) + (z / rx).powi(2);
+                // Lumpy edge: each voxel nudges the surface a little in or out.
+                let lump = (rand(s, i * 31 + k, j * 17 + 5) - 0.5) * 0.35;
+                if d + lump >= 1.0 {
+                    continue;
+                }
+                let shade = 0.94 + 0.12 * rand(s ^ 9, i * 13 + k, j * 7 + 3);
+                cells.insert(
+                    [i, j, k],
+                    Voxel {
+                        at: [i, j, k],
+                        block,
+                        shade,
+                        sway: 0.0,
+                    },
+                );
+            }
+        }
+    }
+    // Shift the rock up so its lowest voxel sits exactly on the floor (y = 0).
+    let lowest = cells.keys().map(|k| k[1]).min().unwrap_or(0);
+    cells
+        .into_values()
+        .map(|mut v| {
+            v.at[1] -= lowest;
+            v
+        })
+        .collect()
+}
+
+fn seagrass(seed: u32) -> Vec<Voxel> {
+    let s = seed as u64;
+    let mut cells = BTreeMap::new();
+    for b in 0..3u64 {
+        let root_i = (rand(s ^ (b + 11), 1, 0) * 5.0) as i32 - 2;
+        let root_k = (rand(s ^ (b + 21), 0, 1) * 5.0) as i32 - 2;
+        let height = 10 + (rand(s ^ (b + 31), 2, 2) * 9.0) as i32; // 1 to 2 blocks tall
+        let lean = rand(s ^ (b + 41), 3, 3) - 0.5;
+        for j in 0..height {
+            let t = j as f32 / height as f32;
+            // The blade bends: the top moves sideways by up to about two voxels.
+            let bend = (lean * 2.0 * t * t).round() as i32;
+            let at = [root_i + bend, j, root_k];
+            let block = if t < 0.5 {
+                Block::Leaf
+            } else {
+                Block::LightLeaf
+            };
+            cells.insert(
+                at,
+                Voxel {
+                    at,
+                    block,
+                    shade: 1.0,
+                    sway: t,
+                },
+            );
+        }
+    }
+    cells.into_values().collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,6 +235,33 @@ mod tests {
             for z in -4..4 {
                 assert!(props(&w.gen, ChunkPos::new(1, x, 0, z)).is_empty());
             }
+        }
+    }
+
+    #[test]
+    fn prop_shapes_are_data_that_sits_on_the_floor() {
+        for seed in 0..40u32 {
+            let rock = shape(Kind::Rock, seed);
+            assert!(!rock.is_empty());
+            assert_eq!(rock, shape(Kind::Rock, seed));
+            assert_eq!(
+                rock.iter().map(|v| v.at[1]).min(),
+                Some(0),
+                "rock {seed} floats"
+            );
+            let mut seen: Vec<[i32; 3]> = rock.iter().map(|v| v.at).collect();
+            seen.sort();
+            seen.dedup();
+            assert_eq!(seen.len(), rock.len(), "rock {seed} repeats a voxel");
+
+            let grass = shape(Kind::Seagrass, seed);
+            assert!(!grass.is_empty());
+            assert!(grass
+                .iter()
+                .all(|v| v.at[1] >= 0 && (0.0..=1.0).contains(&v.sway)));
+            assert!(grass
+                .iter()
+                .all(|v| v.block == Block::Leaf || v.block == Block::LightLeaf));
         }
     }
 

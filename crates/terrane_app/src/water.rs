@@ -7,8 +7,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 use terrane_core::{
     block::COLORS,
-    noise::rand,
-    seabed::{Kind, Prop},
+    seabed::{self, Prop},
     ChunkPos,
 };
 use wgpu::util::DeviceExt;
@@ -78,89 +77,42 @@ pub fn water_vertices(pos: ChunkPos, quads: &[u64]) -> Vec<Vertex> {
     out
 }
 
-/// One fine voxel in a prop model: its colour and how far up the blade it is.
+/// One fine voxel as the renderer needs it: its colour and how far up the blade it is.
 #[derive(Clone, Copy)]
 struct Cell {
     color: [u8; 3],
     sway: f32,
 }
 
-/// Triangles for every prop in a chunk, in world space.
+/// Triangles for every prop in a chunk, in world space. The shapes are data from `terrane_core`.
 pub fn prop_vertices(props: &[Prop]) -> Vec<PropVertex> {
     let mut out = Vec::new();
     for p in props {
-        let cells = match p.kind {
-            Kind::Rock => rock(p.seed),
-            Kind::Seagrass => seagrass(p.seed),
-        };
+        let cells: HashMap<(i32, i32, i32), Cell> = seabed::shape(p.kind, p.seed)
+            .into_iter()
+            .map(|v| {
+                let c = COLORS[v.block as usize];
+                let color = [
+                    shade(c[0], v.shade),
+                    shade(c[1], v.shade),
+                    shade(c[2], v.shade),
+                ];
+                (
+                    (v.at[0], v.at[1], v.at[2]),
+                    Cell {
+                        color,
+                        sway: v.sway,
+                    },
+                )
+            })
+            .collect();
         emit(&cells, p.base, &mut out);
     }
     out
 }
 
-/// A rock: a lumpy ellipsoid, sitting on the seabed, in one of three stone colours.
-fn rock(seed: u32) -> HashMap<(i32, i32, i32), Cell> {
-    let s = seed as u64;
-    let r = 0.20 + 0.15 * rand(s, 0, 1); // radius in blocks
-    let (rx, ry) = (r / FINE, r * 0.8 / FINE); // radius in fine voxels, across and up
-    let ny = ry.ceil() as i32;
-    let nx = rx.ceil() as i32;
-    let stone = [COLORS[4], COLORS[5], COLORS[8]]; // Stone, DarkStone, Cobble
-    let base = stone[(rand(s, 0, 2) * 3.0) as usize % 3];
-    let mut cells = HashMap::new();
-    for j in -ny..=ny {
-        for k in -nx..=nx {
-            for i in -nx..=nx {
-                let (x, y, z) = (i as f32, j as f32, k as f32);
-                let d = (x / rx).powi(2) + (y / ry).powi(2) + (z / rx).powi(2);
-                // Lumpy edge: each voxel nudges the surface a little in or out.
-                let lump = (rand(s, i * 31 + k, j * 17 + 5) - 0.5) * 0.35;
-                if d + lump >= 1.0 {
-                    continue;
-                }
-                let shade = 0.94 + 0.12 * rand(s ^ 9, i * 13 + k, j * 7 + 3);
-                let color = [
-                    (base[0] as f32 * shade).min(255.0) as u8,
-                    (base[1] as f32 * shade).min(255.0) as u8,
-                    (base[2] as f32 * shade).min(255.0) as u8,
-                ];
-                cells.insert((i, j, k), Cell { color, sway: 0.0 });
-            }
-        }
-    }
-    // Shift the rock up so its lowest voxel sits exactly on the seabed (y index 0).
-    let lowest = cells.keys().map(|k| k.1).min().unwrap_or(0);
-    cells
-        .into_iter()
-        .map(|((i, j, k), c)| ((i, j - lowest, k), c))
-        .collect()
-}
-
-/// A clump of seagrass: three blades, one voxel wide, that bend toward the top.
-fn seagrass(seed: u32) -> HashMap<(i32, i32, i32), Cell> {
-    let s = seed as u64;
-    let mut cells = HashMap::new();
-    for b in 0..3u64 {
-        let root_i = (rand(s ^ (b + 11), 1, 0) * 5.0) as i32 - 2;
-        let root_k = (rand(s ^ (b + 21), 0, 1) * 5.0) as i32 - 2;
-        let height = 10 + (rand(s ^ (b + 31), 2, 2) * 9.0) as i32; // 1 to 2 blocks tall
-        let lean = rand(s ^ (b + 41), 3, 3) - 0.5;
-        for j in 0..height {
-            let t = j as f32 / height as f32;
-            // Bends: the top moves sideways by up to about two voxels.
-            let bend = (lean * 2.0 * t * t).round() as i32;
-            let tint = t * 0.5;
-            let base_green = [63.0, 154.0, 52.0];
-            let tip_green = [111.0, 191.0, 74.0];
-            let color = [
-                (base_green[0] + (tip_green[0] - base_green[0]) * tint) as u8,
-                (base_green[1] + (tip_green[1] - base_green[1]) * tint) as u8,
-                (base_green[2] + (tip_green[2] - base_green[2]) * tint) as u8,
-            ];
-            cells.insert((root_i + bend, j, root_k), Cell { color, sway: t });
-        }
-    }
-    cells
+fn shade(c: u8, s: f32) -> u8 {
+    (c as f32 * s).clamp(0.0, 255.0) as u8
 }
 
 /// Two triangles for every face of a voxel that has no voxel beside it. Positions are base plus
@@ -373,6 +325,7 @@ fn put<T: bytemuck::Pod>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use terrane_core::seabed::Kind;
 
     #[test]
     fn water_shader_parses_and_validates() {
