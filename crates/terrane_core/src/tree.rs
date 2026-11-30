@@ -3,7 +3,11 @@
 //! own cell, so a tree that crosses a chunk edge comes out the same from both chunks.
 //! Generic on purpose: no landmark, UI or story names here. The look (which species sit where, and
 //! their colors) is the theme described in `docs/game/TREES.md`.
-use crate::{block::Block as B, noise::rand, terrain::Biome};
+use crate::{
+    block::Block as B,
+    noise::rand,
+    terrain::{grass_for, Biome},
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Species {
@@ -43,10 +47,10 @@ impl Species {
     /// Spruce keeps its own dark needle color everywhere.
     pub fn leaves(self, biome: Biome) -> [B; 2] {
         match (self, biome) {
-            (Species::Spruce, _) => [B::PineLeaf, B::PineLeaf],
-            (_, Biome::Forest) => [B::ForestLeaf, B::ForestLight],
-            (_, Biome::Autumn) => [B::OliveLeaf, B::OliveLight],
-            _ => [B::Leaf, B::LightLeaf],
+            (Species::Spruce, _) => [B::PineGrass, B::PineLight],
+            (_, Biome::Forest) => [grass_for(biome), B::ForestLight],
+            (_, Biome::Autumn) => [grass_for(biome), B::OliveLight],
+            _ => [grass_for(biome), B::LightLeaf],
         }
     }
     /// Block used for the far-level silhouette of this species in a biome (the main leaf).
