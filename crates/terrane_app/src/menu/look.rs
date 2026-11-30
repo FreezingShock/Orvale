@@ -142,8 +142,48 @@ pub fn dim(painter: &Painter, rect: Rect, strength: f32) {
     painter.rect_filled(rect, 0.0, alpha(theme::NIGHT, strength));
 }
 
-/// The cairn mark (see `theme::CAIRN`) drawn into a square, with its sun and a soft halo.
+/// The corners of a rectangle with each corner cut at 45 degrees by `c` px, clockwise from the top edge.
+pub fn chamfer_points(r: Rect, c: f32) -> Vec<Pos2> {
+    vec![
+        Pos2::new(r.left() + c, r.top()),
+        Pos2::new(r.right() - c, r.top()),
+        Pos2::new(r.right(), r.top() + c),
+        Pos2::new(r.right(), r.bottom() - c),
+        Pos2::new(r.right() - c, r.bottom()),
+        Pos2::new(r.left() + c, r.bottom()),
+        Pos2::new(r.left(), r.bottom() - c),
+        Pos2::new(r.left(), r.top() + c),
+    ]
+}
+
+/// A filled rectangle with its corners cut at 45 degrees (the Orvale stone shape).
+pub fn chamfer_fill(painter: &Painter, r: Rect, c: f32, fill: Color32) {
+    painter.add(Shape::convex_polygon(
+        chamfer_points(r, c),
+        fill,
+        egui::Stroke::NONE,
+    ));
+}
+
+/// The outline of a chamfered rectangle, in `stroke`.
+pub fn chamfer_line(painter: &Painter, r: Rect, c: f32, stroke: egui::Stroke) {
+    painter.add(Shape::closed_line(chamfer_points(r, c), stroke));
+}
+
+/// The cairn mark drawn into a square. From 48 px up it is the detailed cairn (`theme::CAIRN_DETAILED`,
+/// on a 16 grid). Below that it is the plain one (`theme::CAIRN`, on an 8 grid) with its sun and a soft halo.
 pub fn cairn(painter: &Painter, rect: Rect) {
+    if rect.width() >= 48.0 {
+        let u = rect.width() / f32::from(theme::CAIRN_DETAILED_GRID);
+        for (x, y, w, h, c) in theme::CAIRN_DETAILED.iter().copied() {
+            let block = Rect::from_min_size(
+                rect.min + Vec2::new(x as f32 * u, y as f32 * u),
+                Vec2::new(w as f32 * u, h as f32 * u),
+            );
+            painter.rect_filled(block, 0.0, color(c));
+        }
+        return;
+    }
     let u = rect.width() / 8.0;
     let sun = theme::CAIRN[4];
     let centre = rect.min

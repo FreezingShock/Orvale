@@ -1,8 +1,9 @@
 //! The game's own controls: stone buttons, toggles, sliders with a stone knob, tabs and headings.
-//! Each one is painted here, so the menus share one shape language. `force` shows a control in a
-//! given state without pointer input; the gallery uses it to capture every state headless.
-use super::look::{alpha, color, display, display_font, mix, rule};
-use egui::{Align2, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2};
+//! Each one is painted here, so the menus share one shape language (the rustic pass in
+//! `docs/game/ORVALE_LOOK.md`). `force` shows a control in a given state without pointer input;
+//! the gallery uses it to capture every state headless.
+use super::look::{alpha, chamfer_fill, chamfer_line, color, display, display_font, mix, rule};
+use egui::{Align2, Key, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2};
 use orvale::theme;
 
 /// What a control looks like right now.
@@ -34,9 +35,9 @@ fn state_of(resp: &Response, enabled: bool, force: Option<State>) -> State {
     })
 }
 
-/// Animated 0 to 1 for a hover. A forced state skips the animation, so captures never catch a half
-/// transition.
-fn hot_amount(ui: &Ui, id: egui::Id, on: bool, forced: bool) -> f32 {
+/// Animated 0 to 1 over `ms` milliseconds. A forced state skips the animation, so captures never
+/// catch a half transition.
+fn hot_amount(ui: &Ui, id: egui::Id, on: bool, forced: bool, ms: u32) -> f32 {
     if forced {
         if on {
             1.0
@@ -44,8 +45,18 @@ fn hot_amount(ui: &Ui, id: egui::Id, on: bool, forced: bool) -> f32 {
             0.0
         }
     } else {
-        ui.ctx().animate_bool_with_time(id, on, 0.12)
+        ui.ctx().animate_bool_with_time(id, on, ms as f32 / 1000.0)
     }
+}
+
+/// A focus ring: 2 px `FIRST_LIGHT`, 3 px outside the control. Drawn only when the keyboard has it.
+fn focus_ring(painter: &egui::Painter, r: Rect, radius: f32) {
+    painter.rect_stroke(
+        r.expand(4.0),
+        radius + 4.0,
+        Stroke::new(2.0_f32, color(theme::FIRST_LIGHT)),
+        egui::StrokeKind::Middle,
+    );
 }
 
 /// A stone button of the given width. Returns the response; `clicked()` says it was pressed.
@@ -64,13 +75,29 @@ pub fn button(
     };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, theme::BUTTON_HEIGHT), sense);
     let state = state_of(&resp, enabled, force);
+    let forced = force.is_some();
     let hot = hot_amount(
         ui,
         resp.id.with("hot"),
         matches!(state, State::Hover | State::Press),
-        force.is_some(),
+        forced,
+        theme::MOTION_HOVER_MS,
     );
-    // The face blends from rest to hover over 0.12 s; a press blends to the pressed colour at once.
+    let sink = hot_amount(
+        ui,
+        resp.id.with("down"),
+        state == State::Press,
+        forced,
+        theme::MOTION_PRESS_MS,
+    );
+    let chamfer = theme::BUTTON_CHAMFER;
+    // A primary button stands on a darker step: the face is shorter by that step, and the step shows below it.
+    let primary = tone == Tone::Primary;
+    let face = if primary {
+        Rect::from_min_max(rect.min, rect.max - Vec2::new(0.0, theme::BUTTON_STEP))
+    } else {
+        rect
+    };
     let (rest, over, pressed, word) = match tone {
         Tone::Primary => (
             theme::EMBER,
@@ -88,14 +115,7 @@ pub fn button(
         ),
         State::Press => (
             alpha(pressed, 1.0),
-            alpha(
-                if tone == Tone::Stone {
-                    theme::EMBER
-                } else {
-                    word
-                },
-                1.0,
-            ),
+            alpha(if primary { word } else { theme::EMBER }, 1.0),
             mix(theme::STROKE, theme::EMBER_SOFT, 1.0),
         ),
         _ => (
@@ -104,39 +124,30 @@ pub fn button(
             mix(theme::STROKE, theme::EMBER_SOFT, hot),
         ),
     };
-    // A pressed stone sinks a pixel, like a stone set down. The sink is animated too.
-    let sink = hot_amount(
-        ui,
-        resp.id.with("down"),
-        state == State::Press,
-        force.is_some(),
-    );
-    let body = rect.translate(Vec2::new(0.0, sink));
+    let body = face.translate(Vec2::new(0.0, sink * theme::BUTTON_PRESS_DROP));
     let painter = ui.painter();
-    painter.rect_filled(body, theme::CONTROL_RADIUS, fill);
+    if primary && state != State::Disabled {
+        chamfer_fill(painter, rect, chamfer, alpha(theme::EMBER_PRESSED, 1.0));
+    }
+    chamfer_fill(painter, body, chamfer, fill);
     // A dark lip along the bottom edge, so the face reads as raised.
     painter.line_segment(
         [
-            body.left_bottom() + Vec2::new(1.0, -1.0),
-            body.right_bottom() + Vec2::new(-1.0, -1.0),
+            body.left_bottom() + Vec2::new(chamfer, -1.0),
+            body.right_bottom() + Vec2::new(-chamfer, -1.0),
         ],
         Stroke::new(1.0_f32, alpha(theme::NIGHT, 0.35)),
     );
-    painter.rect_stroke(
-        body,
-        theme::CONTROL_RADIUS,
-        Stroke::new(1.0_f32, edge),
-        egui::StrokeKind::Inside,
-    );
+    chamfer_line(painter, body, chamfer, Stroke::new(1.0_f32, edge));
     // A fine inner line, which brightens on hover, so the face reads as cut stone.
-    painter.rect_stroke(
+    chamfer_line(
+        painter,
         body.shrink(3.0),
-        1.0,
+        2.0,
         Stroke::new(1.0_f32, alpha(theme::CREAM, 0.08 + 0.06 * hot)),
-        egui::StrokeKind::Inside,
     );
     // Rivets in the four corners.
-    let rivet = if tone == Tone::Primary {
+    let rivet = if primary {
         alpha(theme::NIGHT, 0.35)
     } else {
         alpha(theme::STONE, 0.7)
@@ -153,12 +164,12 @@ pub fn button(
     // Light along the top edge, as on a stone face.
     painter.line_segment(
         [
-            body.left_top() + Vec2::new(5.0, 1.0),
-            body.right_top() + Vec2::new(-5.0, 1.0),
+            body.left_top() + Vec2::new(chamfer + 2.0, 1.0),
+            body.right_top() + Vec2::new(-(chamfer + 2.0), 1.0),
         ],
         Stroke::new(1.0_f32, alpha(theme::CREAM, 0.18)),
     );
-    if tone == Tone::Stone && hot > 0.0 {
+    if !primary && hot > 0.0 {
         // An ember tick on the left edge, growing in on hover.
         let h = body.height() * 0.55 * hot;
         let c = body.left_center();
@@ -175,6 +186,9 @@ pub fn button(
         display_font(theme::SIZE_BUTTON),
         ink,
     );
+    if resp.has_focus() && state != State::Disabled {
+        focus_ring(painter, body, chamfer);
+    }
     resp
 }
 
@@ -202,7 +216,13 @@ pub fn toggle(ui: &mut Ui, label: &str, value: &mut bool, force: Option<State>) 
         ui.ctx()
             .animate_bool_with_time(resp.id.with("switch"), *value, 0.18)
     };
-    let hot = hot_amount(ui, resp.id.with("hot"), hovered, forced);
+    let hot = hot_amount(
+        ui,
+        resp.id.with("hot"),
+        hovered,
+        forced,
+        theme::MOTION_HOVER_MS,
+    );
     let painter = ui.painter();
     painter.text(
         Pos2::new(rect.left() + 2.0, rect.center().y),
@@ -229,11 +249,18 @@ pub fn toggle(ui: &mut Ui, label: &str, value: &mut bool, force: Option<State>) 
         painter.circle_filled(knob, 17.0, alpha(theme::EMBER, 0.20 * hot));
     }
     painter.circle_filled(knob, 10.0, mix(theme::MUTED, theme::NIGHT, t));
+    if resp.has_focus() {
+        focus_ring(painter, track, 13.0);
+    }
     changed
 }
 
 /// A slider with a stone knob. `value` is shown as `shown` in the top right. Returns the new value
 /// when the player moves it.
+///
+/// The rail is `SLIDER_TRACK_H` tall. A press anywhere within `SLIDER_GRAB_PAD` of it jumps the knob
+/// there, and a drag that starts in that zone keeps the knob, wherever the pointer goes. With the
+/// keyboard focus on it, the arrow keys step the value.
 #[allow(clippy::too_many_arguments)]
 pub fn slider(
     ui: &mut Ui,
@@ -249,18 +276,22 @@ pub fn slider(
         Sense::click_and_drag(),
     );
     let (lo, hi) = range;
-    // The rail is 10 px tall. Its grab zone is 16 px above and below, so a press near the rail
-    // jumps the knob there, and a drag that starts in the zone keeps going wherever the pointer goes.
+    let top = rect.top() + 40.0;
     let track = Rect::from_min_max(
-        Pos2::new(rect.left() + 10.0, rect.top() + 40.0),
-        Pos2::new(rect.right() - 10.0, rect.top() + 50.0),
+        Pos2::new(rect.left() + 10.0, top),
+        Pos2::new(rect.right() - 10.0, top + theme::SLIDER_TRACK_H),
     );
-    let grab = track.expand2(Vec2::new(0.0, 16.0));
+    let grab = track.expand2(Vec2::new(0.0, theme::SLIDER_GRAB_PAD));
     let press_at = ui.input(|i| i.pointer.press_origin());
-    let grabbed = resp.is_pointer_button_down_on() && press_at.is_some_and(|p| grab.contains(p));
-    let dragging = force == Some(State::Press) || (grabbed && force.is_none());
+    let grabbed = force.is_none()
+        && resp.is_pointer_button_down_on()
+        && press_at.is_some_and(|p| grab.contains(p));
+    let dragging = force == Some(State::Press) || grabbed;
+    if force.is_none() && resp.clicked() {
+        resp.request_focus();
+    }
     let mut out = None;
-    if force.is_none() && grabbed {
+    if grabbed {
         if let Some(pos) = resp.interact_pointer_pos() {
             let frac = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
             let mut v = lo + frac * (hi - lo);
@@ -268,6 +299,28 @@ pub fn slider(
                 v = lo + ((v - lo) / s).round() * s;
             }
             let v = v.clamp(lo, hi);
+            if (v - value).abs() > 1e-9 {
+                out = Some(v);
+            }
+        }
+    }
+    if resp.has_focus() && force.is_none() {
+        let s = step.unwrap_or((hi - lo) / 50.0);
+        let (down, up) = ui.input(|i| {
+            (
+                i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowDown),
+                i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowUp),
+            )
+        });
+        let delta = if up {
+            s
+        } else if down {
+            -s
+        } else {
+            0.0
+        };
+        if delta != 0.0 {
+            let v = (value + delta).clamp(lo, hi);
             if (v - value).abs() > 1e-9 {
                 out = Some(v);
             }
@@ -281,6 +334,7 @@ pub fn slider(
         resp.id.with("hot"),
         hovered || dragging,
         force.is_some(),
+        theme::MOTION_HOVER_MS,
     );
     let knob_x = track.left() + track.width() * t;
     let painter = ui.painter();
@@ -302,54 +356,54 @@ pub fn slider(
             color(theme::EMBER)
         },
     );
+    // Ticks every tenth of the range, above the rail, in RULE.
+    for i in 0..=10 {
+        let x = track.left() + track.width() * (i as f32 / 10.0);
+        painter.line_segment(
+            [
+                Pos2::new(x, track.top() - 10.0),
+                Pos2::new(x, track.top() - 4.0),
+            ],
+            Stroke::new(1.0_f32, color(theme::RULE)),
+        );
+    }
     // Rail: dusk, filled up to the knob in ember.
-    painter.rect_filled(track, 3.0, alpha(theme::DUSK, 1.0));
+    painter.rect_filled(track, 2.0, alpha(theme::DUSK, 1.0));
     painter.rect_stroke(
         track,
-        3.0,
+        2.0,
         Stroke::new(1.0_f32, color(theme::STROKE)),
         egui::StrokeKind::Inside,
     );
     let filled = Rect::from_min_max(track.min, Pos2::new(knob_x, track.max.y));
-    painter.rect_filled(filled, 3.0, alpha(theme::EMBER, 1.0));
-    // Ticks at each step, when the range has few enough of them to read.
-    if let Some(s) = step {
-        let n = ((hi - lo) / s).round() as i32;
-        if n > 0 && n <= 12 {
-            for i in 0..=n {
-                let x = track.left() + track.width() * (i as f32 / n as f32);
-                painter.line_segment(
-                    [
-                        Pos2::new(x, track.top() - 3.0),
-                        Pos2::new(x, track.top() - 1.0),
-                    ],
-                    Stroke::new(1.0_f32, alpha(theme::MUTED, 0.45)),
-                );
-            }
-        }
-    }
-    // The knob is a small stone: cream face, ember underside.
-    let w = 16.0 + 3.0 * hot;
-    let h = 28.0 + 6.0 * hot;
-    let knob = Rect::from_center_size(Pos2::new(knob_x, track.center().y), Vec2::new(w, h));
-    if hot > 0.0 {
-        painter.circle_filled(knob.center(), 16.0, alpha(theme::EMBER, 0.18 * hot));
-    }
-    painter.rect_filled(knob, 3.0, alpha(theme::CREAM, 1.0));
-    painter.rect_stroke(
-        knob,
-        3.0,
-        Stroke::new(1.0_f32, alpha(theme::NIGHT, 1.0)),
-        egui::StrokeKind::Inside,
+    painter.rect_filled(filled, 2.0, alpha(theme::EMBER, 1.0));
+    // The knob is a small stone: cream face, ember underside. It grows while the pointer is on it.
+    let size = theme::SLIDER_KNOB + (theme::SLIDER_KNOB_ACTIVE - theme::SLIDER_KNOB) * hot;
+    let knob = Rect::from_center_size(
+        Pos2::new(knob_x, track.center().y),
+        Vec2::new(size * 0.62, size),
     );
+    if hot > 0.0 {
+        painter.circle_filled(knob.center(), size * 0.6, alpha(theme::EMBER, 0.18 * hot));
+    }
+    chamfer_fill(painter, knob, 3.0, alpha(theme::CREAM, 1.0));
     painter.rect_filled(
         Rect::from_min_max(
             Pos2::new(knob.left(), knob.bottom() - 4.0),
             knob.right_bottom(),
         ),
-        3.0,
+        0.0,
         alpha(theme::EMBER_SOFT, 1.0),
     );
+    chamfer_line(
+        painter,
+        knob,
+        3.0,
+        Stroke::new(1.0_f32, alpha(theme::NIGHT, 1.0)),
+    );
+    if resp.has_focus() && force.is_none() {
+        focus_ring(painter, track, 2.0);
+    }
     out
 }
 
@@ -383,6 +437,9 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bo
         display_font(theme::SIZE_BUTTON),
         alpha_color(text),
     );
+    if resp.has_focus() {
+        focus_ring(painter, rect, 4.0);
+    }
     resp.clicked() && force.is_none()
 }
 
