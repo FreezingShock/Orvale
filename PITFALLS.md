@@ -1,0 +1,48 @@
+# Pitfalls
+
+Things that already went wrong, or nearly did. Read before starting. Add to it when you hit a new one
+(one line on what happened, one on what to do instead).
+
+## Build and run
+
+- **`run.bat` ends in `pause`.** An automated run waits forever. Set `TERRANE_NOPAUSE=1` first
+  (`set TERRANE_NOPAUSE=1 && run.bat` in cmd, `$env:TERRANE_NOPAUSE=1; .\run.bat` in PowerShell).
+- **`run.bat` used `>/dev/null`**, which cmd treats as a real path and wrote a stray `C:\dev\null` file.
+  Fixed to `>nul`. Batch files use `nul`, never `/dev/null`.
+- **The app is a window that keeps running.** To check it yourself, start it in the background, wait,
+  screenshot, then close it. Do not block a turn on it.
+- **`build_log.txt` is overwritten each run** and is not committed. Read it right after a failed build.
+- **The world generator is slow unoptimized.** `terrane_core` is built at opt-level 3 even in dev. Use
+  `--release` for tests and runs anyway.
+- **CI cannot see the screen.** Green CI means it compiles and `terrane_core` tests pass, nothing more.
+  Say "not seen running" unless someone actually looked.
+
+## Code
+
+- **wgpu is pinned to 24 on purpose.** The renderer was written against the 24 API without a compiler.
+  Do not bump it in passing; it is its own task, tracked in `memory/DECISIONS.md`.
+- **`terrane_core` must have zero dependencies.** CI fails if one is added. Put anything needing a crate
+  in `terrane_app` or a new crate.
+- **Generation must not depend on load order.** Never read a neighbouring chunk while generating; derive
+  everything from the seed and world position. Landmark shapes are functions for the same reason.
+- **Water is stored as an ordinary block.** The renderer must draw it in its own translucent pass.
+- **rustfmt and clippy are not clean yet** (about 70 files off format, about 35 clippy warnings, none
+  found to be real bugs). Do not mix a whole-repo reformat into a feature PR; do it as its own PR.
+
+## Repo and parallel threads
+
+- **The repo is public.** Never commit the @cezoram_ frames, contact sheets, saves, `.env` files, keys or
+  tokens. `.gitignore` covers the known ones; check `git status` before every commit.
+- **Two threads editing the same file collide.** Each thread owns the files of its part. If you must
+  touch a shared file (`main.rs`, `lib.rs`, `block.rs`, `Cargo.toml`), keep the change small and say so
+  in the PR.
+- **Branches are deleted after merge.** Start every task from a fresh `main`
+  (`git switch main && git pull`), never from an old branch.
+- **`main` is protected.** Direct pushes and force pushes are refused. Use a PR with auto-merge.
+
+## Look
+
+- **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
+- **No textures, ever.** Variation comes from per-block color jitter and lighting.
+- **UI mockups still say FARCAIRN.** The game is Orvale; Farcairn is only the visual direction.
+  Retitle when the UI is built for real.

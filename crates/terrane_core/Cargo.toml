@@ -1,0 +1,6 @@
+[package]
+name = "terrane_core"
+version = "0.1.0"
+edition = "2021"
+description = "Terrane world core: procedural generation, palette chunks, greedy meshing, level of detail, caching and saves. No dependencies, no graphics."
+

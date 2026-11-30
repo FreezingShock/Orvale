@@ -1,0 +1,53 @@
+# Session log
+
+## 2026-11-29
+
+Made
+- Reference pack from two @cezoram_ clips (250 frames, 26 scenes). Two more clips failed to upload and are still missing; the water wheel is believed to be in one.
+- Voxel Style Lab: browser study of the look (snapped shadows, fog, water, clouds, rain, dig and build).
+- Voxel Engine Blueprint doc and three brand boards.
+- `terrane_core`: world plan, 8 biomes, 8 landmarks, palette chunks, greedy mesher, 5 detail levels, LRU cache, region saves.
+- `terrane_app`: window, sky, fogged flat-shaded terrain, streaming on a worker thread, fly camera, dig.
+
+Verified
+- `terrane_core` compiles and passes 6 tests. Seed 7: 2,401 chunks in view, generated in about 0.5 s and meshed in about 2.3 s on one thread.
+
+Not verified
+- `terrane_app` was written without being compiled. Expect compile errors on first build.
+- Nothing has been profiled on the RTX 3060 Ti or the Mac.
+
+Next
+1. Get `terrane_app` building and on screen.
+2. Grid-snapped shadow map (port from `reference/style-lab/voxel-style-lab.html`).
+3. Water as its own translucent pass.
+4. Bitwise mesher and more worker threads.
+5. Skirts or stitching at detail-level seams.
+
+## 2026-11-30
+
+Made
+- Put the folder under git and onto GitHub `FreezingShock/Orvale` (public) through a PR.
+- Named the game Orvale; Terrane stays the engine; Farcairn is the look. Split docs into `docs/engine/` and `docs/game/`.
+- Added `PITFALLS.md`, `docs/WORKFLOW.md` (parallel thread workflow, branch strategy), `docs/GITHUB_SETUP.md`
+  (rulesets and settings for Nathan), `docs/game/GAME.md`.
+- Copied the Farcairn UI mockups canvas (4 boards) into `brand/ui-mockups/`.
+- CI: `core-tests` (Ubuntu), `app-windows`, `app-macos`, and an informational `lint`. Dependabot for actions.
+- `run.bat`: fixed `>/dev/null` (it was writing a stray `C:\dev\null` file), skip frame extraction when the
+  zip is absent, `TERRANE_NOPAUSE=1` skips the pauses. Added `update_and_run.bat` and `update_and_run.sh`.
+- `.gitignore`: reference frames, contact sheets, saves, build log, env and key files stay out of the repo.
+- Rewrote CLAUDE.md, the project instructions text and the decisions table for the Orvale/Terrane split.
+
+Verified
+- On the PC: `cargo test --release -p terrane_core` passes 6 tests; `cargo build --release -p terrane_app` builds.
+- CI results are on the PR that carried this change.
+
+Not verified
+- No code changed, and nobody looked at the running game this session.
+- `rustfmt --check` fails on about 70 files and clippy gives about 35 warnings; left for a separate PR.
+- `update_and_run.sh` not run on a Mac.
+
+Next
+1. Nathan sets the `main` ruleset and settings in `docs/GITHUB_SETUP.md`.
+2. Run the game on the PC, screenshot it, and compare with the reference.
+3. Format and clippy cleanup as its own PR, then make `lint` required.
+4. Then the priorities in `memory/PROJECT_INSTRUCTIONS.md`.

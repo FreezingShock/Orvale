@@ -1,0 +1,30 @@
+//! Terrane world core. Everything here is plain data and math: no window, no GPU.
+//! The renderer (wgpu, later) only consumes the packed quads that `mesh` produces.
+pub mod noise;
+pub mod block;
+pub mod plan;
+pub mod terrain;
+pub mod chunk;
+pub mod gen;
+pub mod mesh;
+pub mod lod;
+pub mod region;
+pub mod world;
+
+/// Blocks per chunk edge. Every level of detail uses 32^3 cells; coarser levels use bigger cells.
+pub const CS: usize = 32;
+pub const CS3: usize = CS * CS * CS;
+/// Water surface height in blocks.
+pub const SEA: i32 = 40;
+/// Chunks never generate below y = 0 or above this many chunks at full detail.
+pub const WORLD_CHUNKS_Y: i32 = 10;
+
+/// Which chunk, at which level of detail. At `lod` L one cell is 2^L blocks wide,
+/// so the chunk covers 32 * 2^L blocks per edge. x, y, z count chunks of that size.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct ChunkPos { pub lod: u8, pub x: i32, pub y: i32, pub z: i32 }
+impl ChunkPos {
+    pub fn new(lod: u8, x: i32, y: i32, z: i32) -> Self { Self { lod, x, y, z } }
+    pub fn cell(&self) -> i32 { 1 << self.lod }
+    pub fn origin(&self) -> (i32, i32, i32) { let s = CS as i32 * self.cell(); (self.x * s, self.y * s, self.z * s) }
+}

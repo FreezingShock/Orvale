@@ -1,0 +1,70 @@
+// Terrane look, first pass: flat palette colors, three-tone faces, fog that takes the sky's color.
+// Grid-snapped shadows are not in yet; see docs/engine/ENGINE_NOTES.md.
+struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32> };
+@group(0) @binding(0) var<uniform> g: Globals;
+
+// Farcairn golden hour.
+const ZENITH = vec3<f32>(0.33, 0.40, 0.70);
+const HORIZON = vec3<f32>(1.00, 0.80, 0.52);
+const SUN_COLOR = vec3<f32>(1.00, 0.70, 0.40);
+const AMBIENT_SKY = vec3<f32>(0.50, 0.50, 0.68);
+const AMBIENT_GROUND = vec3<f32>(0.36, 0.33, 0.42);
+const FOG_DENSITY = 0.00075;
+
+fn sky(d: vec3<f32>) -> vec3<f32> {
+    let t = clamp(d.y, 0.0, 1.0);
+    let s = max(dot(d, g.sun.xyz), 0.0);
+    return mix(HORIZON, ZENITH, pow(t, 0.55)) + SUN_COLOR * pow(s, 5.0) * 0.8;
+}
+fn hash3(p: vec3<f32>) -> f32 {
+    var q = fract(p * 0.3183099 + vec3<f32>(0.1, 0.1, 0.1));
+    q = q * 17.0;
+    return fract(q.x * q.y * q.z * (q.x + q.y + q.z));
+}
+
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) @interpolate(flat) color: vec4<f32> };
+
+@vertex
+fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
+    var out: VOut;
+    out.clip = g.view_proj * vec4<f32>(pos, 1.0);
+    out.world = pos;
+    out.color = color;
+    return out;
+}
+
+@fragment
+fn fs_main(in: VOut) -> @location(0) vec4<f32> {
+    var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
+    let face = min(u32(in.color.a * 255.0 + 0.5), 5u);
+    let n = normals[face];
+    // A few percent of per-block brightness jitter so big flat areas do not look like plastic.
+    let albedo = in.color.rgb * (0.955 + 0.09 * hash3(floor(in.world - n * 0.5)));
+    let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z));
+    let lit = albedo * (ambient + SUN_COLOR * max(dot(n, g.sun.xyz), 0.0) * 0.85);
+    // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
+    let v = in.world - g.cam.xyz;
+    let dist = length(v);
+    var dir = v / dist;
+    dir.y = max(dir.y, 0.02) * 0.35;
+    let fog = 1.0 - exp(-pow(dist * FOG_DENSITY, 1.35));
+    return vec4<f32>(mix(lit, sky(normalize(dir)), fog), 1.0);
+}
+
+struct SkyOut { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
+
+@vertex
+fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
+    var out: SkyOut;
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - vec2<f32>(1.0, 1.0);
+    out.clip = vec4<f32>(p, 1.0, 1.0);
+    out.ndc = p;
+    return out;
+}
+
+@fragment
+fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
+    let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
+    let disc = smoothstep(0.9988, 0.9993, dot(d, g.sun.xyz));
+    return vec4<f32>(sky(d) + SUN_COLOR * disc * 2.0, 1.0);
+}

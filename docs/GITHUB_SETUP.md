@@ -1,0 +1,52 @@
+# GitHub setup for FreezingShock/Orvale
+
+The repo is public. Changes land through pull requests that auto-merge (squash) into `main` once CI passes.
+
+## What CI runs (`.github/workflows/ci.yml`)
+
+| Check name | Runner | What it proves | Required |
+| --- | --- | --- | --- |
+| `core-tests` | Ubuntu | `cargo test -p terrane_core` passes, `terrane_core` still has no dependencies, the seed 7 world map still generates | Yes |
+| `app-windows` | Windows | `terrane_app` release build compiles against the locked crates | Yes |
+| `app-macos` | macOS | Same on the Mac, since both machines must build | Yes |
+| `lint` | Ubuntu | rustfmt and clippy on `terrane_core` | No, informational until the existing format and clippy debt is cleared |
+
+CI compiles the app; it cannot run it (no GPU on the runners). Seeing it on screen is still Nathan's job.
+No secrets are needed. The workflow token is read-only (`permissions: contents: read`).
+
+## Settings already on (set by Nathan, checked 30 Nov 2026)
+
+- Allow auto-merge, automatically delete head branches.
+
+## Settings Nathan sets by hand
+
+Repository → **Settings** (needs the owner account):
+
+1. **Rules → Rulesets → New ruleset → New branch ruleset**
+   - Ruleset name: `main`. Enforcement status: **Active**.
+   - Bypass list: leave empty (or add *Repository admin* with "For pull requests only" if you want an emergency override).
+   - Target branches: **Add target → Include default branch**.
+   - Tick **Restrict deletions** and **Block force pushes**.
+   - Tick **Require a pull request before merging**. Required approvals: **0** (you work alone; with 1 you could never approve your own PRs and auto-merge would stall). Allowed merge methods: **Squash**.
+   - Tick **Require status checks to pass**. Click **Add checks** and add exactly `core-tests`, `app-windows`, `app-macos`. Leave "Require branches to be up to date before merging" off so auto-merge does not wait on manual branch updates.
+   - Do not add `lint` as required yet.
+   - **Create**.
+2. **General → Pull Requests**: untick *Allow merge commits* and *Allow rebase merging* so only squash remains (matches the ruleset). Tick *Always suggest updating pull request branches*.
+3. **Actions → General**
+   - Actions permissions: *Allow all actions and reusable workflows* is fine. Stricter option: *Allow FreezingShock, and select non-FreezingShock, actions*, tick *Allow actions created by GitHub*, and list `dtolnay/rust-toolchain@*, Swatinem/rust-cache@*`.
+   - Approval for running fork pull request workflows: **Require approval for all external contributors**.
+   - Workflow permissions: **Read repository contents and packages permissions**. Leave *Allow GitHub Actions to create and approve pull requests* off; nothing here needs it. Turn both on only if a future workflow has to open PRs itself.
+4. **Advanced Security** (called *Code security* on some accounts): turn on **Dependabot alerts**, **Dependabot security updates**, **Secret scanning** and **Push protection**. All free on public repos.
+5. **Secrets and variables → Actions**: nothing to add today.
+
+## Day to day
+
+    git switch main
+    git pull
+    git switch -c <short-branch-name>
+    # change, commit
+    git push -u origin <short-branch-name>
+    gh pr create --fill
+    gh pr merge --auto --squash
+
+After the merge GitHub deletes the branch. `git switch main && git pull` brings the local checkout back in line.
