@@ -1070,7 +1070,7 @@ impl App {
                     self.set_seed(seed::random());
                     self.resume();
                 }
-                menu::Act::SaveAndQuit => self.want_quit = true,
+                menu::Act::Quit => self.want_quit = true,
             }
         }
         if self.settings != before {
@@ -1090,11 +1090,13 @@ impl App {
                 self.pos = p.pos;
                 self.yaw = p.yaw;
                 self.pitch = p.pitch;
-                // The "pause_menu" preset is the start view with the menu open.
-                if p.name == "pause_menu" {
-                    self.menu.open(menu::Page::Main);
-                } else {
-                    self.menu.close();
+                // Menu presets show a screen over the start view; every other preset has no menu.
+                match menu::preset_page(p.name.as_str()) {
+                    Some((page, tab)) => {
+                        self.menu.open(page);
+                        self.menu.tab = tab;
+                    }
+                    None => self.menu.close(),
                 }
                 let _ = self.to_world.send(Cmd::Camera([
                     p.pos.x as i32,
@@ -1316,7 +1318,7 @@ impl ApplicationHandler for App {
                                     self.resume();
                                 }
                             } else {
-                                self.menu.open(menu::Page::Main);
+                                self.menu.open(menu::Page::Pause);
                                 self.grab(false);
                             }
                         }
@@ -1412,6 +1414,7 @@ fn main() {
     let (eye, start_yaw, start_pitch) = terrane_core::village::spawn_view(ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
+    let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
     let capture = match Capture::from_env(ground) {
         Some(Ok(c)) => Some(c),
         Some(Err(e)) => {
@@ -1444,7 +1447,12 @@ fn main() {
         fps_at: Instant::now(),
         triangles: 0,
         capture,
-        menu: menu::Menu::default(),
+        // The title screen opens first, except in capture mode, where the preset picks the screen.
+        menu: if capture_on {
+            menu::Menu::default()
+        } else {
+            menu::Menu::title()
+        },
         want_quit: false,
     };
     let event_loop = EventLoop::new().expect("create event loop");

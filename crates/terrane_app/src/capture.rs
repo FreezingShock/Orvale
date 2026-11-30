@@ -177,7 +177,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
     for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let (pos, yaw, pitch) = match name {
             // The start view, the same one the app opens on (village::spawn_view).
-            "spawn" | "pause_menu" => {
+            "spawn" | "pause_menu" | "title" | "options" | "options_controls" | "seed"
+            | "gallery" | "gallery_sliders" => {
                 let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
