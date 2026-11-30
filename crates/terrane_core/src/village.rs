@@ -18,6 +18,8 @@ use crate::{
 const DISC: f32 = 13.0;
 /// Where a house path meets the outer edge of the disc.
 const DISC_EDGE: f32 = 14.0;
+/// The highest block above the plaza ground. Nothing is drawn above it (checked by a test).
+pub const HEIGHT: i32 = 20;
 
 /// One building. Its door faces the plaza whatever its turn, so `rot` is set by hand for each one:
 /// the number of quarter turns (`turn`) that point the door (local -z) at the origin.

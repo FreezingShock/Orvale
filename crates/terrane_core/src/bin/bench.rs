@@ -17,7 +17,7 @@ struct Counts {
     cutout: usize,
     /// Leaf faces toward other leaves (finest ring only).
     inner: usize,
-    /// Bushy shells: one per outer leaf face in the finest ring, made by `expand` in the app.
+    /// Bushy shells: one or two per outer leaf face (two at lod 0, one at lod 1), made by `expand` in the app.
     shell: usize,
     glass: usize,
     water: usize,
@@ -92,7 +92,18 @@ fn main() {
             solid: m.quads.len(),
             cutout: m.cutout.len(),
             inner: m.inner.len(),
-            shell: if p.lod == 0 { m.cutout.len() } else { 0 },
+            shell: match p.lod {
+                0 => {
+                    m.cutout.len()
+                        + m.cutout
+                            .iter()
+                            .filter(|&&q| {
+                                (q >> 28) & 7 != 3 && ((q ^ (q >> 7) ^ (q >> 13)) & 1) == 0
+                            })
+                            .count()
+                }
+                _ => 0,
+            },
             glass: m.glass.len(),
             water: m.water.len(),
             ..Counts::default()

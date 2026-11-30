@@ -72,6 +72,9 @@ pub const MAX_TREE_DENSITY: f32 = 0.95;
 #[derive(Clone, Copy)]
 pub struct Column {
     pub height: i32,
+    /// Lowest fine ground under this column. Equal to `height` at level 0. A coarse cell is water
+    /// if any fine column under it is under water, so the water test uses this value.
+    pub low: i32,
     pub top: Block,
     pub biome: Biome,
     pub tree_density: f32,
@@ -149,15 +152,20 @@ impl Terrain {
                 continue;
             }
             let d = (dx * dx + dz * dz).sqrt() / lm.radius;
-            let w = 1.0 - smoothstep(1.0, outer, d);
+            let w = 1.0 - smoothstep(lm.kind.blend_flat(), outer, d);
             h += (lm.ground - h) * w;
         }
         (h, on_trail)
     }
     /// The top block of a column in the spawn plaza's flat ground, or the block it already had.
+    /// The paving is laid over the flat pad, a circle, so its edge is where the ground starts to bend
+    /// and never a square cut into the ramp.
     fn village_top(&self, x: i32, z: i32, height: i32, top: Block) -> Block {
-        let spawn = self.plan.landmarks[0].ground as i32;
-        if (height - spawn).abs() > 2 || x.abs() > 48 || z.abs() > 48 {
+        let spawn_lm = &self.plan.landmarks[0];
+        let spawn = spawn_lm.ground as i32;
+        let pad = spawn_lm.radius * spawn_lm.kind.blend_flat();
+        let far = ((x * x + z * z) as f32).sqrt() > pad;
+        if (height - spawn).abs() > 2 || far {
             return top;
         }
         crate::village::surface(x, z, self.plan.seed).unwrap_or(top)
@@ -297,6 +305,9 @@ impl Terrain {
                 Biome::PineForest => 0.80 + 0.15 * wood,
                 Biome::Meadow => 0.12 + 0.40 * grove,
                 Biome::Snow => 0.20,
+                // Palm groves on the shore, thinning to single palms.
+                // Palms need sand under them; beach grass gets none.
+                Biome::Beach if top == Block::Sand => 0.05 + 0.25 * grove,
                 _ => 0.0,
             }
         };
@@ -319,6 +330,7 @@ impl Terrain {
         }
         Column {
             height,
+            low: height,
             top,
             biome,
             tree_density,

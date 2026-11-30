@@ -2,8 +2,11 @@
 //! this thread only uploads them and draws. Run: cargo run --release -p terrane_app -- <seed>
 //!
 //! Controls: click to capture the mouse, WASD to fly, Space up, C down, Shift fast,
-//! left click to dig, V to toggle vsync, Esc to release the mouse.
+//! left click to dig, V to toggle vsync. Esc opens the pause menu (Esc again closes it).
+//! F6 starts a new world with a random seed. F7 opens the seed prompt in the pause menu.
+mod menu;
 mod pacing;
+mod seed;
 
 use glam::{Mat4, Vec3};
 use orvale::settings::Settings;
@@ -64,6 +67,8 @@ enum Cmd {
     },
     /// Capture mode: answer with `Msg::Synced(id)` once every chunk asked for so far is sent.
     Sync(u64),
+    /// New view distance and detail levels, from the settings menu.
+    View((i32, u8)),
     Quit,
 }
 enum Msg {
@@ -74,13 +79,16 @@ enum Msg {
 
 /// How the leaf pass treats a face. Carried in the vertex alpha above the face number (bits 3 and up),
 /// read again by `fs_leaf` in shader.wgsl: 0 solid, 1 holes in the face, 2 holes in an inner face,
-/// 3 a bushy shell standing off the face.
+/// 3 a bushy shell standing off the face, 4 a second, sparser shell farther out.
 const LEAF_HOLES: u8 = 1;
 const LEAF_INNER: u8 = 2;
 const LEAF_SHELL: u8 = 3;
+const LEAF_SHELL2: u8 = 4;
 /// How far a bushy shell stands out from its leaf face, and how far it reaches past the face's edges (blocks).
-const SHELL_OUT: f32 = 0.25;
-const SHELL_GROW: f32 = 0.25;
+const SHELL_OUT: f32 = 0.3;
+const SHELL_GROW: f32 = 0.3;
+const SHELL2_OUT: f32 = 0.6;
+const SHELL2_GROW: f32 = 0.2;
 
 /// Where each kind of triangle starts in a chunk's vertex buffer, counted in vertices:
 /// `[0, solid)` opaque, `[solid, shadow)` outer leaves, `[shadow, total)` inner leaves, then shells.
@@ -92,12 +100,19 @@ struct Ranges {
     total: u32,
 }
 
+/// Whether a leaf face gets the second, sparser shell: not under the canopy, and about every other face,
+/// picked from the face's own position so it is the same every time the chunk is meshed.
+fn shell2_wanted(q: u64) -> bool {
+    (q >> 28) & 7 != 3 && ((q ^ (q >> 7) ^ (q >> 13)) & 1) == 0
+}
+
 /// Unpack the mesher's rectangles into triangles in world space. Opaque first, then the leaf pass:
 /// outer leaves, inner leaves, bushy shells (the finest ring only, see `world::mesh_seams`).
 fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> (Vec<Vertex>, Ranges) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
+    // Holes apply at every level; inner faces and shells are the finest ring only (they cost quads).
     let bushy = pos.lod == 0;
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
@@ -152,10 +167,8 @@ fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> (Ve
         emit(&mut out, q, 0, 0.0, 0.0);
     }
     let solid = out.len() as u32;
-    // Outer leaves: with holes in the finest ring, plain solid faces farther out.
-    let outer = if bushy { LEAF_HOLES } else { 0 };
     for &q in &mesh.cutout {
-        emit(&mut out, q, outer, 0.0, 0.0);
+        emit(&mut out, q, LEAF_HOLES, 0.0, 0.0);
     }
     let shadow = out.len() as u32;
     for &q in &mesh.inner {
@@ -164,6 +177,13 @@ fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> (Ve
     if bushy {
         for &q in &mesh.cutout {
             emit(&mut out, q, LEAF_SHELL, SHELL_OUT, SHELL_GROW);
+        }
+        // The sparser outer shell goes on the sun-facing and side faces only (not under the canopy), and only
+        // the finest ring: it is the most expensive layer and the least seen.
+        if pos.lod == 0 {
+            for &q in mesh.cutout.iter().filter(|&&q| shell2_wanted(q)) {
+                emit(&mut out, q, LEAF_SHELL2, SHELL2_OUT, SHELL2_GROW);
+            }
         }
     }
     let total = out.len() as u32;
@@ -177,9 +197,27 @@ fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> (Ve
     )
 }
 
+/// Start the world thread for `seed`. Returns its channels and handle.
+fn start_world(
+    seed: u64,
+    view: (i32, u8),
+) -> (
+    mpsc::Sender<Cmd>,
+    mpsc::Receiver<Msg>,
+    std::thread::JoinHandle<()>,
+) {
+    let (to_world, world_rx) = mpsc::channel();
+    let (world_tx, from_world) = mpsc::channel();
+    let thread = std::thread::Builder::new()
+        .name("world".into())
+        .spawn(move || worker(seed, view, world_rx, world_tx))
+        .expect("start world thread");
+    (to_world, from_world, thread)
+}
+
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
 /// `view` is (chunks each way per level, detail levels) from the settings file.
-fn worker(seed: u64, view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
+fn worker(seed: u64, mut view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
     let store = RegionStore::open(format!("saves/seed_{seed}")).ok();
     let mut world = World::new(seed, 768 << 20, store);
     let mut cam = [0i32, 64, 0];
@@ -211,6 +249,10 @@ fn worker(seed: u64, view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<
                     dirty = true;
                 }
                 Cmd::Sync(id) => sync = Some(id),
+                Cmd::View(v) => {
+                    view = v;
+                    dirty = true;
+                }
                 Cmd::Quit => {
                     let _ = world.flush();
                     return;
@@ -322,7 +364,7 @@ fn worker(seed: u64, view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<
             sent.insert(p);
             masks.insert(p, open);
             let extra = water::Extra {
-                water: water::water_vertices(p, &mesh.water),
+                water: water::water_vertices(p, &mesh.water, &mesh.water_corners),
                 props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
             };
             let (verts, ranges) = expand(p, &mesh, &world.gen);
@@ -538,6 +580,8 @@ struct Gpu {
     present_modes: Vec<wgpu::PresentMode>,
     /// Translucent water surface and seabed props, drawn after the solid world.
     water: water::Renderer,
+    /// The egui layer for the pause menu, drawn over the world.
+    ui: terrane_ui::Ui,
     /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
     shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
@@ -820,6 +864,7 @@ impl Gpu {
         );
         let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
         let depth = make_depth(&device, &config);
+        let ui = terrane_ui::Ui::new(&window, &device, config.format);
         Gpu {
             window,
             surface,
@@ -838,9 +883,16 @@ impl Gpu {
             chunks: HashMap::new(),
             present_modes: caps.present_modes,
             water,
+            ui,
             shadow_key: None,
             shadow_dirty: true,
         }
+    }
+    /// Forget every chunk on screen, used when the seed changes.
+    fn reset_world(&mut self) {
+        self.chunks.clear();
+        self.water.clear();
+        self.shadow_dirty = true;
     }
     /// Turn vsync on or off. Reconfigures the surface only when the mode actually changes.
     fn set_vsync(&mut self, on: bool) {
@@ -959,10 +1011,19 @@ impl Gpu {
             }
             self.water.draw(&self.queue, &mut pass);
         }
+        // The pause menu, drawn over the world. Nothing happens when the menu is closed.
+        let ui_cmds = self.ui.paint(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            &view,
+            [self.config.width, self.config.height],
+        );
         if let Some(shot) = shot {
             shot.record(&mut encoder, &frame.texture);
         }
-        self.queue.submit(Some(encoder.finish()));
+        self.queue
+            .submit(ui_cmds.into_iter().chain(Some(encoder.finish())));
         frame.present();
         Some(triangles)
     }
@@ -970,6 +1031,8 @@ impl Gpu {
 
 struct App {
     seed: u64,
+    /// The ground height function for `seed`, used to keep the camera above the ground.
+    terrain: terrane_core::terrain::Terrain,
     settings: Settings,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
@@ -990,6 +1053,9 @@ struct App {
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
+    menu: menu::Menu,
+    /// Set by "Save and quit" in the menu; the loop closes the window on the next turn.
+    want_quit: bool,
 }
 impl App {
     fn forward(&self) -> Vec3 {
@@ -1013,6 +1079,100 @@ impl App {
         gpu.window.set_cursor_visible(!on);
         self.grabbed = on;
     }
+    /// Leave the pause menu and take the mouse back, as a click does.
+    fn resume(&mut self) {
+        self.menu.close();
+        self.grab(true);
+    }
+    /// Stop the world thread. It saves every changed chunk before it returns.
+    fn shutdown(&mut self) {
+        let _ = self.to_world.send(Cmd::Quit);
+        if let Some(t) = self.world_thread.take() {
+            let _ = t.join();
+        }
+    }
+    /// Start a new world for `seed` at the plaza. The old world is saved first.
+    fn set_seed(&mut self, seed: u64) {
+        self.shutdown();
+        self.seed = seed;
+        self.terrain = terrane_core::terrain::Terrain {
+            plan: Arc::new(WorldPlan::new(seed)),
+        };
+        let ground = WorldPlan::new(seed).landmarks[0].ground;
+        let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+        self.pos = Vec3::new(eye[0], eye[1], eye[2]);
+        self.yaw = yaw;
+        self.pitch = pitch;
+        let view = (self.settings.view_distance, self.settings.detail_levels);
+        let (to_world, from_world, thread) = start_world(seed, view);
+        let _ = to_world.send(Cmd::Camera([
+            self.pos.x as i32,
+            self.pos.y as i32,
+            self.pos.z as i32,
+        ]));
+        self.to_world = to_world;
+        self.from_world = from_world;
+        self.world_thread = Some(thread);
+        self.last_cell = [i32::MAX; 3];
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.reset_world();
+        }
+    }
+    /// Save the settings file and apply the changes the menu made.
+    fn apply_settings(&mut self, before: &Settings) {
+        let now = self.settings.clone();
+        if now.view_distance != before.view_distance || now.detail_levels != before.detail_levels {
+            let _ = self
+                .to_world
+                .send(Cmd::View((now.view_distance, now.detail_levels)));
+        }
+        if now.vsync != before.vsync {
+            self.vsync = now.vsync;
+            if let Some(gpu) = self.gpu.as_mut() {
+                gpu.set_vsync(now.vsync);
+            }
+        }
+        if now.fullscreen != before.fullscreen {
+            if let Some(gpu) = self.gpu.as_ref() {
+                let mode = now
+                    .fullscreen
+                    .then(|| winit::window::Fullscreen::Borderless(None));
+                gpu.window.set_fullscreen(mode);
+            }
+        }
+        if let Err(e) = now.save() {
+            eprintln!("settings not saved: {e}");
+        }
+    }
+    /// Run the pause menu for this frame and act on what the player chose.
+    fn menu_frame(&mut self) {
+        if !self.menu.open {
+            return;
+        }
+        let before = self.settings.clone();
+        let seed = self.seed;
+        let Some(gpu) = self.gpu.as_mut() else { return };
+        let acts = gpu.ui.run(&gpu.window, |ctx| {
+            menu::show(ctx, &mut self.menu, &mut self.settings, seed)
+        });
+        for act in acts {
+            match act {
+                menu::Act::Resume => self.resume(),
+                menu::Act::UseSeed(text) => {
+                    self.set_seed(seed::from_text(&text));
+                    self.resume();
+                }
+                menu::Act::RandomSeed => {
+                    self.set_seed(seed::random());
+                    self.resume();
+                }
+                menu::Act::SaveAndQuit => self.want_quit = true,
+            }
+        }
+        if self.settings != before {
+            self.apply_settings(&before);
+        }
+    }
     fn frame(&mut self) {
         // Capture mode: put the camera on the next pose and ask the world to say when it has caught up.
         if let Some(c) = self.capture.as_mut() {
@@ -1026,6 +1186,12 @@ impl App {
                 self.pos = p.pos;
                 self.yaw = p.yaw;
                 self.pitch = p.pitch;
+                // The "pause_menu" preset is the start view with the menu open.
+                if p.name == "pause_menu" {
+                    self.menu.open(menu::Page::Main);
+                } else {
+                    self.menu.close();
+                }
                 let _ = self.to_world.send(Cmd::Camera([
                     p.pos.x as i32,
                     p.pos.y as i32,
@@ -1034,6 +1200,7 @@ impl App {
                 let _ = self.to_world.send(Cmd::Sync(id));
             }
         }
+        self.menu_frame();
         let now = Instant::now();
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
@@ -1066,9 +1233,15 @@ impl App {
         } else {
             34.0
         };
-        if mv.length_squared() > 0.0 {
+        // The pause menu freezes the world: no movement while it is open.
+        if mv.length_squared() > 0.0 && !self.menu.open {
             self.pos += mv.normalize() * speed * dt;
         }
+        // The camera stays above the ground under it (so it cannot sink into rock or fall out of the
+        // world) and below the top chunk. Water and the sea floor are ground too, so swimming works.
+        let (ground_here, _) = self.terrain.height(self.pos.x, self.pos.z);
+        let top = (terrane_core::WORLD_CHUNKS_Y * CS as i32 - 2) as f32;
+        self.pos.y = self.pos.y.max(ground_here.floor() + 1.5).min(top);
         let cell = [
             (self.pos.x / 16.0).floor() as i32,
             (self.pos.y / 16.0).floor() as i32,
@@ -1206,18 +1379,22 @@ impl ApplicationHandler for App {
         self.hz = pacing::monitor_hz(&window);
         self.pacer.set_hz(self.hz);
         self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
+        if let Some(gpu) = self.gpu.as_ref() {
+            menu::apply_look(gpu.ui.ctx());
+        }
         // The saved V-sync setting replaces the default of on.
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.set_vsync(self.vsync);
         }
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        // egui sees every event first. While the pause menu is open it takes the pointer and keys.
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.ui.on_event(&gpu.window, &event);
+        }
         match event {
             WindowEvent::CloseRequested => {
-                let _ = self.to_world.send(Cmd::Quit);
-                if let Some(t) = self.world_thread.take() {
-                    let _ = t.join();
-                } // waits for edits to be saved
+                self.shutdown(); // waits for edits to be saved
                 event_loop.exit();
             }
             WindowEvent::Resized(size) => {
@@ -1229,14 +1406,27 @@ impl ApplicationHandler for App {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     if event.state == ElementState::Pressed {
                         self.keys.insert(code);
-                        if code == KeyCode::Escape {
+                        if code == KeyCode::Escape && !event.repeat {
+                            if self.menu.open {
+                                if self.menu.escape() {
+                                    self.resume();
+                                }
+                            } else {
+                                self.menu.open(menu::Page::Main);
+                                self.grab(false);
+                            }
+                        }
+                        if code == KeyCode::F7 && !event.repeat {
+                            self.menu.open(menu::Page::Seed);
                             self.grab(false);
                         }
-                        if code == KeyCode::KeyV && !event.repeat {
-                            self.vsync = !self.vsync;
-                            if let Some(gpu) = self.gpu.as_mut() {
-                                gpu.set_vsync(self.vsync);
-                            }
+                        if code == KeyCode::F6 && !event.repeat {
+                            self.set_seed(seed::random());
+                        }
+                        if code == KeyCode::KeyV && !event.repeat && !self.menu.open {
+                            let before = self.settings.clone();
+                            self.settings.vsync = !self.settings.vsync;
+                            self.apply_settings(&before);
                         }
                     } else {
                         self.keys.remove(&code);
@@ -1248,7 +1438,9 @@ impl ApplicationHandler for App {
                 button: MouseButton::Left,
                 ..
             } => {
-                if !self.grabbed {
+                if self.menu.open {
+                    // The menu takes the click; egui has already handled it.
+                } else if !self.grabbed {
                     self.grab(true);
                 } else {
                     let f = self.forward();
@@ -1287,6 +1479,11 @@ impl ApplicationHandler for App {
             event_loop.exit();
             return;
         }
+        if self.want_quit {
+            self.shutdown();
+            event_loop.exit();
+            return;
+        }
         if self.capture.is_some() {
             // A hidden window gets no paint events, so capture mode draws from here and keeps polling.
             event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
@@ -1306,12 +1503,7 @@ fn main() {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
     let view = (settings.view_distance, settings.detail_levels);
-    let (to_world, world_rx) = mpsc::channel();
-    let (world_tx, from_world) = mpsc::channel();
-    let world_thread = std::thread::Builder::new()
-        .name("world".into())
-        .spawn(move || worker(seed, view, world_rx, world_tx))
-        .expect("start world thread");
+    let (to_world, from_world, world_thread) = start_world(seed, view);
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
     let (eye, start_yaw, start_pitch) = terrane_core::village::spawn_view(ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
@@ -1326,6 +1518,9 @@ fn main() {
     };
     let mut app = App {
         seed,
+        terrain: terrane_core::terrain::Terrain {
+            plan: Arc::new(WorldPlan::new(seed)),
+        },
         vsync: settings.vsync,
         settings,
         gpu: None,
@@ -1345,6 +1540,8 @@ fn main() {
         fps_at: Instant::now(),
         triangles: 0,
         capture,
+        menu: menu::Menu::default(),
+        want_quit: false,
     };
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");

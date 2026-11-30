@@ -70,6 +70,54 @@ impl Generator {
                 ));
             }
         }
+        // A coarse cell is water when any fine column under it is under water, so each column keeps the
+        // lowest fine ground under it. Level 1 samples its four fine columns exactly, since its ring
+        // boundary is the one that shows. Levels 2 and up reuse the centre heights already computed for
+        // the 3x3 block of columns around each one, which is cheap but approximate. Level 0 keeps its
+        // height. Everything here depends only on the column's position, so it is the same whichever
+        // chunk asks.
+        if cell == 2 {
+            // Only ground near the water line can change whether a level-1 cell is water, so the four
+            // exact samples are taken only there. Well above or below the water line the 3x3 centre
+            // window already decides it, and that costs no extra height calls.
+            const NEAR_SEA: i32 = 12;
+            for k in 1..=CS {
+                for i in 1..=CS {
+                    let mut near = i32::MAX;
+                    for b in k - 1..=k + 1 {
+                        for a in i - 1..=i + 1 {
+                            near = near.min(hs[a + b * n].0.floor() as i32);
+                        }
+                    }
+                    let col = (i - 1) + (k - 1) * CS;
+                    if !(SEA - NEAR_SEA..=SEA + NEAR_SEA).contains(&near) {
+                        cols[col].low = near;
+                        continue;
+                    }
+                    // The centre sample is the fine column at (1, 1) of this cell, so only the other
+                    // three fine columns need a height call.
+                    let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
+                    let mut low = hs[i + k * n].0.floor() as i32;
+                    for (a, b) in [(0, 0), (1, 0), (0, 1)] {
+                        let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                        low = low.min(hf.floor() as i32);
+                    }
+                    cols[col].low = low;
+                }
+            }
+        } else if cell > 2 {
+            for k in 1..=CS {
+                for i in 1..=CS {
+                    let mut low = i32::MAX;
+                    for b in k - 1..=k + 1 {
+                        for a in i - 1..=i + 1 {
+                            low = low.min(hs[a + b * n].0.floor() as i32);
+                        }
+                    }
+                    cols[(i - 1) + (k - 1) * CS].low = low;
+                }
+            }
+        }
         let cols = Arc::new(cols);
         let mut map = self.columns.lock().unwrap();
         if map.len() > COLUMN_CACHE_SETS {
@@ -92,7 +140,7 @@ impl Generator {
         let plan = &self.terrain.plan;
         let cols = self.columns(pos.lod, pos.x, pos.z);
         let (lo, hi) = cols.iter().fold((i32::MAX, i32::MIN), |(a, b), c| {
-            (a.min(c.height), b.max(c.height))
+            (a.min(c.low), b.max(c.height))
         });
         let near: Vec<&Landmark> = plan
             .landmarks
@@ -127,12 +175,10 @@ impl Generator {
                 };
                 for j in 0..CS {
                     let y = oy + j as i32 * cell;
-                    d[idx(i, j, k)] = if y > c.height {
-                        if y <= SEA {
-                            B::Water
-                        } else {
-                            B::Air
-                        }
+                    d[idx(i, j, k)] = if y <= SEA && y + cell - 1 > c.low {
+                        B::Water
+                    } else if y > c.height {
+                        B::Air
                     } else if y + cell > c.height {
                         c.top
                     } else if y + 4 * cell > c.height {
@@ -144,18 +190,28 @@ impl Generator {
             }
         }
         for lm in &near {
+            let spawn = lm.kind == Kind::SpawnPlaza;
+            // A cell of the spawn plaza can hold part of a shape that reaches past its centre, so
+            // its cull allows one cell more.
+            let reach = lm.radius + 2.0 + if spawn { cell as f32 } else { 0.0 };
             for k in 0..CS {
                 for i in 0..CS {
-                    let (dx, dz) = (
-                        ox + i as i32 * cell + cell / 2 - lm.x,
-                        oz + k as i32 * cell + cell / 2 - lm.z,
-                    );
-                    if (dx * dx + dz * dz) as f32 > (lm.radius + 2.0).powi(2) {
+                    let (x0, z0) = (ox + i as i32 * cell - lm.x, oz + k as i32 * cell - lm.z);
+                    let (dx, dz) = (x0 + cell / 2, z0 + cell / 2);
+                    if (dx * dx + dz * dz) as f32 > reach * reach {
                         continue;
                     }
                     for j in 0..CS {
-                        let dy = oy + j as i32 * cell + cell / 2 - lm.ground as i32;
-                        if let Some(b) = landmark_block(lm.kind, dx, dy, dz, plan.seed) {
+                        let y0 = oy + j as i32 * cell - lm.ground as i32;
+                        let b = if spawn {
+                            if y0 > crate::village::HEIGHT || y0 + cell <= 0 {
+                                continue;
+                            }
+                            landmark_cell(lm.kind, x0, y0, z0, cell, plan.seed)
+                        } else {
+                            landmark_block(lm.kind, dx, y0 + cell / 2, dz, plan.seed)
+                        };
+                        if let Some(b) = b {
                             d[idx(i, j, k)] = b as u8;
                         }
                     }
@@ -171,6 +227,13 @@ impl Generator {
     }
     /// The exact ground under a tree candidate, cached. Trees are only planted at levels 0 to 2, so
     /// their base height matches block for block across those levels.
+    /// True when every fine column under the cell that holds (x, z) is above the water. Cells are
+    /// aligned to the level's grid, so each level asks the same question about the same ground.
+    fn cell_is_dry(&self, x: i32, z: i32, cell: i32) -> bool {
+        let (x0, z0) = (x.div_euclid(cell) * cell, z.div_euclid(cell) * cell);
+        (0..cell).all(|a| (0..cell).all(|b| self.tree_column(x0 + a, z0 + b).height >= SEA))
+    }
+
     fn tree_column(&self, x: i32, z: i32) -> Column {
         if let Some(c) = self.tree_cols.lock().unwrap().get(&(x, z)) {
             return *c;
@@ -194,6 +257,9 @@ impl Generator {
             for i in 0..CS {
                 let c = &cols[i + k * CS];
                 let (x, z) = (ox + i as i32 * cell, oz + k as i32 * cell);
+                if c.biome == Biome::Beach && !self.cell_is_dry(x, z, cell) {
+                    continue;
+                }
                 if c.height <= SEA
                     || rand(seed ^ 0x7EE, x, z) >= c.tree_density * 0.7
                     || self
@@ -244,7 +310,8 @@ impl Generator {
                 }
                 let c = self.tree_column(tx, tz);
                 if r >= c.tree_density
-                    || c.height <= SEA + 2
+                    || (c.biome != Biome::Beach && c.height <= SEA + 2)
+                    || (c.biome == Biome::Beach && c.height < SEA)
                     || c.height + MAX_HEIGHT < oy
                     || c.height > oy + span
                 {
@@ -258,8 +325,13 @@ impl Generator {
                 {
                     continue;
                 }
+                let species = tree::choose(c.biome, c.height, rand(seed ^ 0x55, gx, gz));
+                // A palm stands on dry sand. Its fronds that would reach over the water are dropped below.
+                if species == tree::Species::Palm && c.height < SEA {
+                    continue;
+                }
                 let tree = Tree {
-                    species: tree::choose(c.biome, c.height, rand(seed ^ 0x55, gx, gz)),
+                    species,
                     x: tx,
                     base: c.height,
                     z: tz,
@@ -268,6 +340,10 @@ impl Generator {
                     seed: seed ^ 0x7EE5,
                 };
                 tree::grow(&tree, &mut |x: i32, y: i32, z: i32, b: B| {
+                    // A palm block whose cell reaches the water is dropped, so no palm touches the sea.
+                    if tree.species == tree::Species::Palm && !self.cell_is_dry(x, z, cell) {
+                        return;
+                    }
                     if cell == 1 {
                         let (i, j, k) = (x - ox, y - oy, z - oz);
                         if i >= 0
@@ -306,6 +382,23 @@ impl Generator {
             }
         }
     }
+}
+
+/// The block a cell of `cell` blocks takes from a landmark: the topmost block found anywhere in the
+/// cell's cube, from the corner at offset (`x0`, `y0`, `z0`). One sample per cell would miss anything
+/// thinner than the cell, such as a one-block wall or the paving at most heights, so a coarse level
+/// would lose the village. At level 0 the cell is one block and this is a single sample.
+fn landmark_cell(kind: Kind, x0: i32, y0: i32, z0: i32, cell: i32, seed: u64) -> Option<B> {
+    for dy in (y0..y0 + cell).rev() {
+        for dz in z0..z0 + cell {
+            for dx in x0..x0 + cell {
+                if let Some(b) = landmark_block(kind, dx, dy, dz, seed) {
+                    return Some(b);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// The shape of each landmark as a function: given an offset from its centre at ground level,

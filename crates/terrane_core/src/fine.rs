@@ -96,6 +96,104 @@ pub fn mesh(voxels: &[Voxel], grid: u8) -> Vec<Vert> {
     out
 }
 
+/// The same faces as `mesh`, greedy-merged: each run of coplanar faces that share a colour and a direction
+/// becomes one rectangle. Six vertices per rectangle, same corner order and winding as `mesh`, so it draws
+/// the same picture with far fewer vertices. The unit faces the rectangles cover are exactly the faces `mesh`
+/// emits (a test checks this cell by cell).
+pub fn mesh_greedy(voxels: &[Voxel], grid: u8) -> Vec<Vert> {
+    let g = grid as usize;
+    let mut cells: Vec<Option<[u8; 3]>> = vec![None; g * g * g];
+    for v in voxels {
+        let (x, y, z) = (v.x as usize, v.y as usize, v.z as usize);
+        if x < g && y < g && z < g {
+            cells[x + z * g + y * g * g] = Some(v.rgb);
+        }
+    }
+    let filled = |p: [i32; 3]| -> Option<[u8; 3]> {
+        let s = g as i32;
+        if p.iter().any(|&c| c < 0 || c >= s) {
+            return None;
+        }
+        cells[p[0] as usize + p[2] as usize * g + p[1] as usize * g * g]
+    };
+    let unit = 1.0 / grid as f32;
+    let mut out = Vec::new();
+    for a in 0..3 {
+        let (u, w) = ((a + 1) % 3, (a + 2) % 3);
+        // A plane `p` along axis `a` separates cell p-1 (behind) from cell p (in front). Only one of the two
+        // can be filled, or the plane has no face. The mask holds the face's colour and whether it points -a.
+        for plane in 0..=g {
+            let mut mask: Vec<Option<([u8; 3], bool)>> = vec![None; g * g];
+            for j in 0..g {
+                for i in 0..g {
+                    let mut behind = [0i32; 3];
+                    let mut front = [0i32; 3];
+                    behind[u] = i as i32;
+                    front[u] = i as i32;
+                    behind[w] = j as i32;
+                    front[w] = j as i32;
+                    behind[a] = plane as i32 - 1;
+                    front[a] = plane as i32;
+                    mask[j * g + i] = match (filled(behind), filled(front)) {
+                        (Some(c), None) => Some((c, false)),
+                        (None, Some(c)) => Some((c, true)),
+                        _ => None,
+                    };
+                }
+            }
+            let mut used = vec![false; g * g];
+            for j in 0..g {
+                for i in 0..g {
+                    let Some(key) = mask[j * g + i] else {
+                        continue;
+                    };
+                    if used[j * g + i] {
+                        continue;
+                    }
+                    // Widen along u while the cells match, then grow along w while whole rows match.
+                    let mut wl = 1;
+                    while i + wl < g && !used[j * g + i + wl] && mask[j * g + i + wl] == Some(key) {
+                        wl += 1;
+                    }
+                    let mut hl = 1;
+                    'grow: while j + hl < g {
+                        for k in 0..wl {
+                            let id = (j + hl) * g + i + k;
+                            if used[id] || mask[id] != Some(key) {
+                                break 'grow;
+                            }
+                        }
+                        hl += 1;
+                    }
+                    for dj in 0..hl {
+                        for di in 0..wl {
+                            used[(j + dj) * g + i + di] = true;
+                        }
+                    }
+                    let (rgb, neg) = key;
+                    let face = (a * 2 + neg as usize) as u8;
+                    let corner = |du: usize, dw: usize| -> [f32; 3] {
+                        let mut p = [0.0f32; 3];
+                        p[a] = plane as f32;
+                        p[u] = (i + du) as f32;
+                        p[w] = (j + dw) as f32;
+                        [p[0] * unit, p[1] * unit, p[2] * unit]
+                    };
+                    let q = [corner(0, 0), corner(wl, 0), corner(wl, hl), corner(0, hl)];
+                    for k in [0usize, 1, 2, 0, 2, 3] {
+                        out.push(Vert {
+                            pos: q[k],
+                            rgb,
+                            face,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// The same prop with half as many cells per edge. Each filled cell lands in the coarse cell that holds it,
 /// so a distant prop keeps every part that a near one shows. The colour is the last cell written there.
 pub fn coarse(voxels: &[Voxel]) -> Vec<Voxel> {
@@ -118,10 +216,61 @@ pub fn coarse(voxels: &[Voxel]) -> Vec<Voxel> {
     out
 }
 
+/// Positions are stored in units of 1/QUANT of a block. 60 is divisible by 5, 10, 20 and the other grids the
+/// engine uses, so a cell corner lands exactly on a stored value. Other grids round to 1/120 of a block.
+pub const QUANT: f32 = 60.0;
+
+/// One vertex in 8 bytes: position in 1/QUANT block units and the face direction, then the colour (alpha 255).
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Packed {
+    pub pos: [u8; 4],
+    pub rgb: [u8; 4],
+}
+
+/// A mesh as indexed quads: four vertices per rectangle and six indices (two triangles) into them. Indices
+/// are relative to the mesh, so a mesh can be drawn with a base vertex.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Quads {
+    pub verts: Vec<Packed>,
+    pub indices: Vec<u16>,
+}
+
+impl Quads {
+    /// Bytes this mesh takes on the GPU: 8 per vertex and 2 per index.
+    pub fn bytes(&self) -> usize {
+        self.verts.len() * 8 + self.indices.len() * 2
+    }
+}
+
+fn quant(p: f32) -> u8 {
+    (p * QUANT).round().clamp(0.0, 255.0) as u8
+}
+
+/// Packs a mesh from `mesh` or `mesh_greedy` (six vertices per quad, in the order 0 1 2 0 2 3) into indexed
+/// quads. Panics if a mesh would need more than 16,384 quads, which a fine-voxel prop never does.
+pub fn pack(verts: &[Vert]) -> Quads {
+    let mut out = Quads::default();
+    for q in verts.chunks_exact(6) {
+        let base = out.verts.len();
+        assert!(base + 4 <= 1 << 16, "a mesh needs more than 16384 quads");
+        for c in [q[0], q[1], q[2], q[5]] {
+            out.verts.push(Packed {
+                pos: [quant(c.pos[0]), quant(c.pos[1]), quant(c.pos[2]), c.face],
+                rgb: [c.rgb[0], c.rgb[1], c.rgb[2], 255],
+            });
+        }
+        let b = base as u16;
+        out.indices
+            .extend_from_slice(&[b, b + 1, b + 2, b, b + 2, b + 3]);
+    }
+    out
+}
+
 /// Props by id. Each prop has two meshes: full detail and half detail. Mesh indices run 2 * prop and 2 * prop + 1.
 #[derive(Default)]
 pub struct Library {
-    meshes: Vec<Vec<Vert>>,
+    meshes: Vec<Quads>,
 }
 
 impl Library {
@@ -131,14 +280,15 @@ impl Library {
     /// Adds a prop on a `grid` box. Returns its id.
     pub fn add(&mut self, voxels: &[Voxel], grid: u8) -> u32 {
         let id = (self.meshes.len() / 2) as u32;
-        self.meshes.push(mesh(voxels, grid));
-        self.meshes.push(mesh(&coarse(voxels), grid.div_ceil(2)));
+        self.meshes.push(pack(&mesh_greedy(voxels, grid)));
+        self.meshes
+            .push(pack(&mesh_greedy(&coarse(voxels), grid.div_ceil(2))));
         id
     }
     pub fn mesh_count(&self) -> usize {
         self.meshes.len()
     }
-    pub fn mesh(&self, index: usize) -> &[Vert] {
+    pub fn mesh(&self, index: usize) -> &Quads {
         &self.meshes[index]
     }
     pub fn prop_count(&self) -> usize {

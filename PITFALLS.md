@@ -68,6 +68,10 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **UI mockups still say FARCAIRN.** The game is Orvale; Farcairn is only the visual direction.
   Retitle when the UI is built for real.
 
+- **Per-voxel brightness jitter stops greedy merging.** `Canvas::done` gives most voxels their own brightness, so
+  neighbouring faces rarely share a colour and `mesh_greedy` saves only about 7% on sprites. If merging matters more
+  than the jitter, change the jitter (per face or per region) rather than expecting the mesher to fix it.
+
 ## Worldgen and landmarks
 
 - **The spawn ground is forced to at least SEA + 6.** On coastal seeds the land around sits 10 to 19 blocks lower,
@@ -79,4 +83,21 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   cell centres, so the spawn plaza's ground layer (`dy` 0) was missing at levels 2 and up, and the column top showed
   through (sand or dirt). Set the paving on the column (`terrain::column_with`, via `village::surface`) instead.
   Check with a probe at each level before changing a landmark's ground.
+- **A square cut into a ramp reads as a pit.** The paving stopped at a square of 48 blocks, but the ground only
+  flattens out to 40 blocks, so the corners sat on the blend ramp and the plaza looked sunk with dirt rims (seeds 2
+  and 2026 had 922 and 271 columns off the plaza height inside the square). Make the flat area and the paving use the
+  same circle (`Kind::blend_flat`, `terrain::village_top`).
+- **One sample per coarse cell loses anything thinner than the cell.** A one-block wall or roof misses the sample
+  point at levels 1 to 3. Give a coarse cell the topmost landmark block found in its cube (`gen::landmark_cell`).
 
+
+## Found in the 30 Nov 2026 audit
+
+- **A stale `origin/main` hides merged work.** The audit read docs that were 36 commits behind the remote.
+  Run `git fetch origin main` before you read `docs/` or the code, and check `git log origin/main -1`.
+- **The view is 14 by 6 by 14 chunks, not 13 by 5 by 13.** `lod::select` uses inclusive loops, so each level
+  draws one chunk more on the + side and one more up. Comments that say 13 by 13 are wrong. Fix the loop or the
+  comment on purpose (`docs/AUDIT_2026-11.md` finding 4). Do not "fix" one side only.
+- **Edits may not show past the finest ring (from code reading, not yet seen in the game).** Levels 1 and up never
+  read the save files, so a dug hole may revert once you walk out of the six-chunk ring. Check it in the game before
+  fixing; the fix belongs to the saves thread, not the renderer.

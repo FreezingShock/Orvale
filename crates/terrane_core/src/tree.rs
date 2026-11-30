@@ -3,11 +3,7 @@
 //! own cell, so a tree that crosses a chunk edge comes out the same from both chunks.
 //! Generic on purpose: no landmark, UI or story names here. The look (which species sit where, and
 //! their colors) is the theme described in `docs/game/TREES.md`.
-use crate::{
-    block::Block as B,
-    noise::rand,
-    terrain::{grass_for, Biome},
-};
+use crate::{block::Block as B, noise::rand, terrain::Biome};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Species {
@@ -23,15 +19,18 @@ pub enum Species {
     Acacia,
     /// Dome of leaves with strands hanging to the ground. Lowland by water.
     Willow,
+    /// Trunk that leans one way, under a crown of drooping fronds. Sandy shores.
+    Palm,
 }
 
-pub const SPECIES: [Species; 6] = [
+pub const SPECIES: [Species; 7] = [
     Species::Spruce,
     Species::Oak,
     Species::Birch,
     Species::Maple,
     Species::Acacia,
     Species::Willow,
+    Species::Palm,
 ];
 
 impl Species {
@@ -47,10 +46,11 @@ impl Species {
     /// Spruce keeps its own dark needle color everywhere.
     pub fn leaves(self, biome: Biome) -> [B; 2] {
         match (self, biome) {
-            (Species::Spruce, _) => [B::PineGrass, B::PineLight],
-            (_, Biome::Forest) => [grass_for(biome), B::ForestLight],
-            (_, Biome::Autumn) => [grass_for(biome), B::OliveLight],
-            _ => [grass_for(biome), B::LightLeaf],
+            (Species::Spruce, _) => [B::LeafPine, B::LeafPineLight],
+            (Species::Palm, _) => [B::Palm, B::Palm],
+            (_, Biome::Forest) => [B::LeafForest, B::LeafForestLight],
+            (_, Biome::Autumn) => [B::LeafOlive, B::LeafOliveLight],
+            _ => [B::LeafMeadow, B::LightLeaf],
         }
     }
     /// Block used for the far-level silhouette of this species in a biome (the main leaf).
@@ -63,6 +63,7 @@ impl Species {
 pub fn choose(biome: Biome, ground: i32, roll: f32) -> Species {
     match biome {
         Biome::PineForest | Biome::Snow => Species::Spruce,
+        Biome::Beach => Species::Palm,
         Biome::Autumn => {
             if roll < 0.7 {
                 Species::Maple
@@ -283,6 +284,44 @@ pub fn grow(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B)) {
                     }
                 }
             }
+        }
+        Species::Palm => {
+            let th = r.range(5, 7);
+            // The trunk leans one way and steps sideways at heights 3 and 5, as the style lab's palm does.
+            let (ex, ez) = [(1, 0), (-1, 0), (0, 1), (0, -1)][r.range(0, 3) as usize];
+            let off = |y: i32| (if y >= 3 { ex } else { 0 }, if y >= 5 { ez } else { 0 });
+            for y in 1..=th {
+                let (dx, dz) = off(y);
+                wood.push((dx, y, dz));
+            }
+            let (cx, cz) = off(th);
+            // Eight fronds from the top: the straight ones reach three blocks, the diagonals two, and each droops.
+            for (dx, dz) in [
+                (1, 0),
+                (-1, 0),
+                (0, 1),
+                (0, -1),
+                (1, 1),
+                (-1, -1),
+                (1, -1),
+                (-1, 1),
+            ] {
+                let diagonal = dx != 0 && dz != 0;
+                for k in 1..=3 {
+                    if diagonal && k > 2 {
+                        continue;
+                    }
+                    let dy = if k < 2 {
+                        1
+                    } else if k < 3 {
+                        0
+                    } else {
+                        -1
+                    };
+                    leaves.push((cx + dx * k, th + dy, cz + dz * k, lead));
+                }
+            }
+            leaves.push((cx, th + 1, cz, lead));
         }
         Species::Willow => {
             let th = r.range(4, 6);

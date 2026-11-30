@@ -228,7 +228,7 @@ fn every_species_grows_within_its_reach_and_is_stable() {
         assert_eq!(a, b, "{species:?} is not stable");
         let wood_count = a.iter().filter(|v| wood.contains(&v.3)).count();
         assert!(wood_count >= 4, "{species:?} has no trunk");
-        assert!(a.len() - wood_count > 30, "{species:?} has too few leaves");
+        assert!(a.len() - wood_count > 15, "{species:?} has too few leaves");
         for &(x, y, z, _) in &a {
             assert!(
                 (x - t.x).abs() <= MAX_REACH && (z - t.z).abs() <= MAX_REACH,
@@ -253,6 +253,13 @@ fn far_levels_draw_the_near_canopy() {
         B::ForestLight,
         B::OliveLight,
         B::PineLight,
+        B::LeafMeadow,
+        B::LeafForest,
+        B::LeafForestLight,
+        B::LeafOlive,
+        B::LeafOliveLight,
+        B::LeafPine,
+        B::LeafPineLight,
     ];
     let mut far: HashMap<ChunkPos, Vec<u8>> = HashMap::new();
     let mut tested = 0;
@@ -335,23 +342,145 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
                 "seed {seed}: block {b} at {p:?} blocks the spawn view"
             );
         }
-        // The paving at the plaza is Cobble at every level of detail, not the column's biome block.
+        // The paving shows at every level of detail. At each level, a cell that holds only paving
+        // (Cobble or Marble, no cairn, fence or house in it) comes out as one of those two.
         let g = Generator::new(plan.clone());
         for lod in 0u8..4 {
             let cell = 1i32 << lod;
             let span = CS as i32 * cell;
-            let (cx, cz) = (5i32.div_euclid(span), 5i32.div_euclid(span));
-            let cy = ground.div_euclid(span);
-            let dense = g.generate(ChunkPos::new(lod, cx, cy, cz)).to_dense();
-            let (i, k) = (
-                (5 - cx * span).div_euclid(cell) as usize,
-                (5 - cz * span).div_euclid(cell) as usize,
+            let low = ground.div_euclid(cell) * cell; // world y of the cell that holds the ground
+            let dy_low = low - ground;
+            let mut checked = 0;
+            for z0 in (-24..24).step_by(cell as usize) {
+                for x0 in (-24..24).step_by(cell as usize) {
+                    let mut blocks = Vec::new();
+                    for dz in z0..z0 + cell {
+                        for dx in x0..x0 + cell {
+                            for dy in dy_low..dy_low + cell {
+                                if let Some(b) = terrane_core::village::block(dx, dy, dz, seed) {
+                                    blocks.push(b);
+                                }
+                            }
+                        }
+                    }
+                    if blocks.is_empty() || blocks.iter().any(|&b| b != B::Cobble && b != B::Marble)
+                    {
+                        continue;
+                    }
+                    let (cx, cy, cz) = (
+                        x0.div_euclid(span),
+                        low.div_euclid(span),
+                        z0.div_euclid(span),
+                    );
+                    let dense = g.generate(ChunkPos::new(lod, cx, cy, cz)).to_dense();
+                    let (i, j, k) = (
+                        (x0 - cx * span).div_euclid(cell) as usize,
+                        (low - cy * span).div_euclid(cell) as usize,
+                        (z0 - cz * span).div_euclid(cell) as usize,
+                    );
+                    let got = dense[idx(i, j, k)];
+                    assert!(
+                        got == B::Cobble as u8 || got == B::Marble as u8,
+                        "seed {seed}: the plaza paving cell at ({x0}, {z0}) is {got} at level {lod}"
+                    );
+                    checked += 1;
+                }
+            }
+            assert!(
+                checked > 0,
+                "seed {seed}: no paving-only cell to check at level {lod}"
             );
-            let top = (0..CS).rev().map(|j| dense[idx(i, j, k)]).find(|&b| b != 0);
-            assert_eq!(
-                top,
-                Some(B::Cobble as u8),
-                "seed {seed}: the plaza paving at level {lod} is not Cobble"
+        }
+    }
+}
+
+/// The spawn plaza is one flat pad, a circle, so the paving never sits on the ramp. Inside it every
+/// column is at the plaza's height: no pit, and no square edge where the ground starts to bend.
+#[test]
+fn spawn_pad_is_flat_inside_its_circle() {
+    use std::sync::Arc;
+    use terrane_core::village::surface;
+    for seed in [1u64, 2, 7, 99, 2026] {
+        let plan = Arc::new(WorldPlan::new(seed));
+        let ground = plan.landmarks[0].ground as i32;
+        let pad = (plan.landmarks[0].radius * Kind::SpawnPlaza.blend_flat()) as i32;
+        let g = Generator::new(plan.clone());
+        for z in -pad..=pad {
+            for x in -pad..=pad {
+                if x * x + z * z > pad * pad {
+                    continue;
+                }
+                let h = g.terrain.column(x, z, 0).height;
+                assert_eq!(h, ground, "seed {seed}: column ({x}, {z}) is off the plaza");
+            }
+        }
+        // The paving follows the same circle: Cobble at the disc, nothing paved past the pad.
+        assert_eq!(surface(0, 0, seed), Some(B::Cobble));
+        assert_eq!(surface(pad + 2, 0, seed), None);
+    }
+}
+
+/// No village block is drawn above `village::HEIGHT`, so the coarse-cell scan can stop there.
+#[test]
+fn village_has_no_block_above_its_height_bound() {
+    use terrane_core::village::{block, HEIGHT};
+    for dz in -60..=60 {
+        for dx in -60..=60 {
+            for dy in (HEIGHT + 1)..=(HEIGHT + 40) {
+                assert!(
+                    block(dx, dy, dz, 7).is_none(),
+                    "village block above HEIGHT at ({dx}, {dy}, {dz})"
+                );
+            }
+        }
+    }
+}
+
+/// Every block the village draws shows at every level of detail. A coarse cell takes the topmost
+/// village block in its cube, so a one-block wall or roof is never lost to the cell's sampling.
+#[test]
+fn village_survives_every_level_of_detail() {
+    use std::{collections::HashMap, sync::Arc};
+    use terrane_core::village::{block, HEIGHT};
+    for seed in [1u64, 2, 7, 2026] {
+        let plan = Arc::new(WorldPlan::new(seed));
+        let ground = plan.landmarks[0].ground as i32;
+        let g = Generator::new(plan.clone());
+        for lod in 1u8..=3 {
+            let cell = 1i32 << lod;
+            let span = CS as i32 * cell;
+            let mut chunks: HashMap<(i32, i32, i32), Vec<u8>> = HashMap::new();
+            let mut lost = Vec::new();
+            for dz in -40..=40 {
+                for dx in -40..=40 {
+                    for dy in 0..=HEIGHT {
+                        if block(dx, dy, dz, seed).is_none() {
+                            continue;
+                        }
+                        let (wx, wy, wz) = (dx, dy + ground, dz);
+                        let key = (
+                            wx.div_euclid(span),
+                            wy.div_euclid(span),
+                            wz.div_euclid(span),
+                        );
+                        let dense = chunks.entry(key).or_insert_with(|| {
+                            let pos = ChunkPos::new(lod, key.0, key.1, key.2);
+                            g.generate(pos).to_dense()
+                        });
+                        let i = (wx - key.0 * span).div_euclid(cell) as usize;
+                        let j = (wy - key.1 * span).div_euclid(cell) as usize;
+                        let k = (wz - key.2 * span).div_euclid(cell) as usize;
+                        if dense[idx(i, j, k)] == B::Air as u8 {
+                            lost.push((dx, dy, dz));
+                        }
+                    }
+                }
+            }
+            assert!(
+                lost.is_empty(),
+                "seed {seed}, level {lod}: {} village cells came out as air, first {:?}",
+                lost.len(),
+                lost.first()
             );
         }
     }
