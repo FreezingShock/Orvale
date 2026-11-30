@@ -1,0 +1,9 @@
+//! Orvale's shared pieces: the version, the settings file, and the Farcairn theme tokens.
+//! The launcher (`orvale_launcher`) and the game (`terrane_app`) both use this crate.
+//! It has no graphics code and no dependencies, so any renderer can use its values.
+pub mod history;
+pub mod settings;
+pub mod sprites;
+pub mod theme;
+pub mod update;
+pub mod version;

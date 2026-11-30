@@ -4,10 +4,10 @@ use crate::{
     block::AIR,
     chunk::{idx, Chunk},
     gen::Generator,
-    mesh::{mesh_padded, pidx, Mesh, P},
+    mesh::{mesh_padded_depth, pidx, Mesh, P},
     plan::WorldPlan,
     region::RegionStore,
-    ChunkPos, CS,
+    seabed, ChunkPos, CS,
 };
 use std::{collections::HashMap, sync::Arc};
 struct Slot {
@@ -201,7 +201,8 @@ impl World {
     /// Mesh with the given faces walled. All faces closed is the plain mesh.
     pub fn mesh_seams(&mut self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
         let p = self.padded(pos, open);
-        mesh_padded(&p)
+        let depth = seabed::water_depths(&self.gen, pos);
+        mesh_padded_depth(&p, &depth)
     }
     pub fn mesh(&mut self, pos: ChunkPos) -> Mesh {
         self.mesh_seams(pos, [false; 6])

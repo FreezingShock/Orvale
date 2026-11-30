@@ -81,3 +81,11 @@ Repository → **Settings** (needs the owner account):
     gh pr merge --auto --squash
 
 After the merge GitHub deletes the branch. `git switch main && git pull` brings the local checkout back in line.
+
+## Memory log conflicts
+
+The old shared logs, `memory/SESSION_LOG.md` and `memory/DECISIONS.md`, were append-only and edited by every
+thread, so they were the usual cause of a PR going "dirty". They are now frozen history. Each session gets its
+own file in `memory/sessions/`, and each decision its own file in `memory/decisions/`. Nothing shared is
+appended to, so nothing conflicts. `.gitattributes` still sets `merge=union` on the old logs. That helped local
+merges only: PRs #16, #17 and #22 still went dirty on github.com, which is why the switch was made.

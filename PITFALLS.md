@@ -16,6 +16,13 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   `--release` for tests and runs anyway.
 - **CI cannot see the screen.** Green CI means it compiles and `terrane_core` tests pass, nothing more.
   Say "not seen running" unless someone actually looked.
+- **The launcher has no console on Windows.** Its errors do not print. It shows them in its own window, and
+  the build's output is in `build_log.txt`. Run `update_and_run.bat` from a terminal to see the messages.
+- **Linux test container needs two packages to see a window**: `libxkbcommon-x11-0` (or the launcher panics on
+  start) and `mesa-vulkan-drivers` (or the game fails at surface creation). Run under `xvfb-run` and take the
+  shot with `import -window root`. Software Vulkan is not the PC's GPU, so judge looks only roughly.
+- **`Cargo.lock` lists wgpu 30 next to wgpu 24.** Optional dependencies get locked even when nothing builds them.
+  Check what is built with `cargo tree -p terrane_app -i wgpu` (must show 24.0.5 only), not with the lock.
 
 ## Code
 
@@ -54,7 +61,22 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 ## Look
 
+- **Sky, fog and shadow code exists twice.** `shader.wgsl` and `water.wgsl` each have a copy of `sky`, the fog and `shadow`, because WGSL has no include. Change both or the water will not match the world.
+
 - **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
 - **No textures, ever.** Variation comes from per-block color jitter and lighting.
 - **UI mockups still say FARCAIRN.** The game is Orvale; Farcairn is only the visual direction.
   Retitle when the UI is built for real.
+
+## Worldgen and landmarks
+
+- **The spawn ground is forced to at least SEA + 6.** On coastal seeds the land around sits 10 to 19 blocks lower,
+  so the plaza stands on a plateau with a cliff edge (seeds 2, 8, 21, 29 in a scan). Blend the land over a long ramp
+  (`Kind::blend_outer`) and scan seeds (1 to 40) for the step at 55 blocks before changing a blend.
+- **Landmark props do not reach far levels.** Leaves placed by a landmark are missing from levels 1 and up, which fails
+  `far_levels_draw_the_near_canopy`. Keep canopies out of landmark props until far levels draw them.
+- **Coarse levels never sample a layer that sits at an odd height.** Landmark blocks are sampled at each level's
+  cell centres, so the spawn plaza's ground layer (`dy` 0) was missing at levels 2 and up, and the column top showed
+  through (sand or dirt). Set the paving on the column (`terrain::column_with`, via `village::surface`) instead.
+  Check with a probe at each level before changing a landmark's ground.
+

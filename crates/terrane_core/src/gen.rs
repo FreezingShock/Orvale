@@ -5,7 +5,7 @@ use crate::{
     chunk::{idx, Chunk},
     noise::rand,
     plan::{Kind, Landmark, WorldPlan},
-    terrain::{Biome, Column, Terrain},
+    terrain::{Biome, Column, Terrain, MAX_TREE_DENSITY},
     tree::{self, Tree, MAX_HEIGHT, MAX_REACH},
     ChunkPos, CS, CS3, SEA,
 };
@@ -224,9 +224,15 @@ impl Generator {
         for k in 0..CS {
             for i in 0..CS {
                 let c = &cols[i + k * CS];
+                let (x, z) = (ox + i as i32 * cell, oz + k as i32 * cell);
                 if c.height <= SEA
-                    || rand(seed ^ 0x7EE, ox + i as i32 * cell, oz + k as i32 * cell)
-                        >= c.tree_density * 0.7
+                    || rand(seed ^ 0x7EE, x, z) >= c.tree_density * 0.7
+                    || self
+                        .terrain
+                        .plan
+                        .landmarks
+                        .iter()
+                        .any(|l| !l.tree_allowed(x, z, rand(seed ^ 0x56, x, z)))
                 {
                     continue;
                 }
@@ -262,9 +268,9 @@ impl Generator {
                     gx * G + (rand(seed ^ 0x51, gx, gz) * G as f32) as i32,
                     gz * G + (rand(seed ^ 0x52, gx, gz) * G as f32) as i32,
                 );
-                // The densest biome is 0.85, so a higher roll can never plant. Skip it before looking up the column.
+                // No column is denser than MAX_TREE_DENSITY, so a higher roll can never plant. Skip it before looking up the column.
                 let r = rand(seed ^ 0x53, gx, gz);
-                if r >= 0.85 {
+                if r >= MAX_TREE_DENSITY {
                     continue;
                 }
                 let c = self.tree_column(tx, tz);
@@ -275,9 +281,12 @@ impl Generator {
                 {
                     continue;
                 }
-                if plan.landmarks.iter().any(|l| {
-                    ((tx - l.x).pow(2) + (tz - l.z).pow(2)) as f32 <= (l.radius * 1.15).powi(2)
-                }) {
+                let keep_roll = rand(seed ^ 0x56, gx, gz);
+                if plan
+                    .landmarks
+                    .iter()
+                    .any(|l| !l.tree_allowed(tx, tz, keep_roll))
+                {
                     continue;
                 }
                 let tree = Tree {
@@ -341,52 +350,7 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
         a - a.floor()
     };
     match kind {
-        Kind::SpawnPlaza => {
-            if dy == 0 && r < 30.0 {
-                return Some(
-                    if (r > 12.0 && r < 14.0) || (slot(8.0) < 0.06 && r > 14.0) {
-                        B::Marble
-                    } else {
-                        B::Cobble
-                    },
-                );
-            }
-            if (1..=3).contains(&dy) && r < 4.5 {
-                return Some(B::Marble);
-            }
-            if (4..=9).contains(&dy) && r < 4.5 - (y - 3.0) * 0.6 {
-                return Some(B::Stone);
-            } // the cairn at the centre
-            if dy == 10 && r < 1.0 {
-                return Some(B::Lantern);
-            }
-            for q in 0..8 {
-                let a = q as f32 * std::f32::consts::FRAC_PI_4 + 0.39;
-                if dx == (a.cos() * 22.0).round() as i32 && dz == (a.sin() * 22.0).round() as i32 {
-                    if (1..=4).contains(&dy) {
-                        return Some(B::Plank);
-                    }
-                    if dy == 5 {
-                        return Some(B::Lantern);
-                    }
-                }
-            }
-            for (hx, hz) in [(34, 0), (-34, 0), (0, 34), (0, -34)] {
-                let (lx, lz) = ((dx - hx).abs(), (dz - hz).abs());
-                let m = lx.max(lz);
-                if m <= 4
-                    && (1..=4).contains(&dy)
-                    && m == 4
-                    && !(dy <= 3 && lx.min(lz) == 0 && ((dx - hx) * hx + (dz - hz) * hz) < 0)
-                {
-                    return Some(B::Plank);
-                }
-                if (5..=8).contains(&dy) && m <= 5 - (dy - 5) * 3 / 2 {
-                    return Some(B::DarkStone);
-                }
-            }
-            None
-        }
+        Kind::SpawnPlaza => crate::village::block(dx, dy, dz, seed),
         Kind::WatchTower => {
             if (1..=3).contains(&dy) && r <= 8.0 {
                 return Some(B::Cobble);

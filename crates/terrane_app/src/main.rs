@@ -6,6 +6,7 @@
 mod pacing;
 
 use glam::{Mat4, Vec3};
+use orvale::settings::Settings;
 use std::collections::{HashMap, HashSet};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -13,6 +14,8 @@ use terrane_core::{
     block::COLORS, lod, mesh::Mesh, plan::WorldPlan, region::RegionStore, world::World, ChunkPos,
     CS,
 };
+mod capture;
+use capture::{Capture, Shot};
 use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
@@ -20,8 +23,9 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
-const VIEW_RADIUS: i32 = 6; // chunks per level of detail, must be even
-const VIEW_LEVELS: u8 = 5; // 5 levels reach about 3,500 blocks
+mod ground_color;
+mod water;
+
 const WATER: u8 = 17;
 const SHADOW_SIZE: u32 = 4096; // shadow map resolution
 const SHADOW_REACH: f32 = 300.0; // blocks from the camera that receive shadows
@@ -54,21 +58,29 @@ struct Globals {
 
 enum Cmd {
     Camera([i32; 3]),
-    Dig { eye: [f32; 3], dir: [f32; 3] },
+    Dig {
+        eye: [f32; 3],
+        dir: [f32; 3],
+    },
+    /// Capture mode: answer with `Msg::Synced(id)` once every chunk asked for so far is sent.
+    Sync(u64),
     Quit,
 }
 enum Msg {
-    Mesh(ChunkPos, Vec<Vertex>),
+    Mesh(ChunkPos, Vec<Vertex>, water::Extra),
     Drop(ChunkPos),
+    Synced(u64),
 }
 
 /// Unpack the mesher's rectangles into triangles in world space.
-fn expand(pos: ChunkPos, mesh: &Mesh) -> Vec<Vertex> {
+fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
-    let mut out = Vec::with_capacity(mesh.quads.len() * 6);
-    for &q in &mesh.quads {
+    let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len()) * 6);
+    let mut ground = ground_color::GroundColor::new(gen, pos);
+    // Cutout (leaf) faces share the solid shader until the cutout pass lands (roadmap S4).
+    for &q in mesh.quads.iter().chain(&mesh.cutout) {
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,
@@ -83,11 +95,13 @@ fn expand(pos: ChunkPos, mesh: &Mesh) -> Vec<Vertex> {
             base[d] += 1.0;
         }
         let rgb = COLORS[block.min(COLORS.len() - 1)];
-        let color = [rgb[0], rgb[1], rgb[2], face as u8];
-        let corner = |a: f32, b: f32| {
+        let grass = ground_color::is_blended(block);
+        let mut corner = |a: f32, b: f32| {
             let mut p = base;
             p[u] += w * a;
             p[v] += h * b;
+            let rgb = if grass { ground.corner_rgb(p) } else { rgb };
+            let color = [rgb[0], rgb[1], rgb[2], face as u8];
             Vertex {
                 pos: [
                     origin[0] + p[0] * cell,
@@ -110,7 +124,8 @@ fn expand(pos: ChunkPos, mesh: &Mesh) -> Vec<Vertex> {
 }
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
-fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
+/// `view` is (chunks each way per level, detail levels) from the settings file.
+fn worker(seed: u64, view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
     let store = RegionStore::open(format!("saves/seed_{seed}")).ok();
     let mut world = World::new(seed, 768 << 20, store);
     let mut cam = [0i32, 64, 0];
@@ -122,6 +137,7 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
     let mut last_save = Instant::now();
+    let mut sync: Option<u64> = None;
     loop {
         let first = if queue.is_empty() && !dirty {
             match rx.recv_timeout(Duration::from_millis(100)) {
@@ -140,6 +156,7 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
                     cam = p;
                     dirty = true;
                 }
+                Cmd::Sync(id) => sync = Some(id),
                 Cmd::Quit => {
                     let _ = world.flush();
                     return;
@@ -196,7 +213,7 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
         }
         if dirty {
             dirty = false;
-            let selection = lod::select((cam[0], cam[1], cam[2]), VIEW_RADIUS, VIEW_LEVELS);
+            let selection = lod::select((cam[0], cam[1], cam[2]), view.0, view.1);
             wanted = selection.iter().copied().collect();
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
@@ -250,7 +267,14 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
             let mesh = world.mesh_seams(p, open);
             sent.insert(p);
             masks.insert(p, open);
-            if tx.send(Msg::Mesh(p, expand(p, &mesh))).is_err() {
+            let extra = water::Extra {
+                water: water::water_vertices(p, &mesh.water),
+                props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
+            };
+            if tx
+                .send(Msg::Mesh(p, expand(p, &mesh, &world.gen), extra))
+                .is_err()
+            {
                 return;
             }
         }
@@ -268,6 +292,12 @@ fn worker(seed: u64, rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<Msg>) {
             for s in dropped {
                 masks.remove(&s);
                 let _ = tx.send(Msg::Drop(s));
+            }
+        }
+        if let Some(id) = sync {
+            if queue.is_empty() && stale.is_empty() && !dirty {
+                let _ = tx.send(Msg::Synced(id));
+                sync = None;
             }
         }
     }
@@ -452,6 +482,8 @@ struct Gpu {
     shadow_pipeline: wgpu::RenderPipeline,
     chunks: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
     present_modes: Vec<wgpu::PresentMode>,
+    /// Translucent water surface and seabed props, drawn after the solid world.
+    water: water::Renderer,
     /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
     shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
@@ -521,7 +553,7 @@ fn make_pipeline(
 }
 
 impl Gpu {
-    async fn new(window: Arc<Window>) -> Gpu {
+    async fn new(window: Arc<Window>, capture: bool) -> Gpu {
         let size = window.inner_size();
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let surface = instance
@@ -544,6 +576,14 @@ impl Gpu {
             .expect("surface not supported");
         // Colors are authored as final screen values, so pick a format that does not re-encode them.
         let caps = surface.get_capabilities(&adapter);
+        if capture {
+            // Capture mode copies each frame out of the surface, so the surface must allow that.
+            assert!(
+                caps.usages.contains(wgpu::TextureUsages::COPY_SRC),
+                "this surface cannot be read back for capture"
+            );
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
         if let Some(f) = caps.formats.iter().copied().find(|f| !f.is_srgb()) {
             config.format = f;
         }
@@ -712,6 +752,7 @@ impl Gpu {
             false,
             wgpu::CompareFunction::Always,
         );
+        let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
         let depth = make_depth(&device, &config);
         Gpu {
             window,
@@ -729,6 +770,7 @@ impl Gpu {
             shadow_pipeline,
             chunks: HashMap::new(),
             present_modes: caps.present_modes,
+            water,
             shadow_key: None,
             shadow_dirty: true,
         }
@@ -752,7 +794,15 @@ impl Gpu {
     }
     /// `key` and `light` come from `shadow_matrix`. The sun's depth map is drawn only when the
     /// snapped box moved or a shadow caster changed; otherwise last frame's map is still valid.
-    fn draw(&mut self, g: &Globals, key: [i32; 3], light: Mat4) -> u32 {
+    /// Returns the triangle count, or None when no frame could be acquired. With `shot`, the frame
+    /// is also copied to the shot's buffer for capture mode.
+    fn draw(
+        &mut self,
+        g: &Globals,
+        key: [i32; 3],
+        light: Mat4,
+        shot: Option<&Shot>,
+    ) -> Option<u32> {
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
         let frame = match self.surface.get_current_texture() {
@@ -760,7 +810,7 @@ impl Gpu {
             Err(_) => {
                 self.surface.configure(&self.device, &self.config);
                 self.shadow_key = None; // this frame's shadow pass never ran: draw it next time
-                return 0;
+                return None;
             }
         };
         let redraw_shadow = self.shadow_dirty || self.shadow_key != Some(key);
@@ -832,15 +882,20 @@ impl Gpu {
                 pass.draw(0..*count, 0..1);
                 triangles += count / 3;
             }
+            self.water.draw(&self.queue, &mut pass);
+        }
+        if let Some(shot) = shot {
+            shot.record(&mut encoder, &frame.texture);
         }
         self.queue.submit(Some(encoder.finish()));
         frame.present();
-        triangles
+        Some(triangles)
     }
 }
 
 struct App {
     seed: u64,
+    settings: Settings,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -858,6 +913,8 @@ struct App {
     frames: u32,
     fps_at: Instant,
     triangles: u32,
+    /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
+    capture: Option<Capture>,
 }
 impl App {
     fn forward(&self) -> Vec3 {
@@ -882,6 +939,26 @@ impl App {
         self.grabbed = on;
     }
     fn frame(&mut self) {
+        // Capture mode: put the camera on the next pose and ask the world to say when it has caught up.
+        if let Some(c) = self.capture.as_mut() {
+            if !c.done && !c.posed {
+                let p = c.current().clone();
+                c.posed = true;
+                c.synced = false;
+                c.waited = 0;
+                c.sync_id += 1;
+                let id = c.sync_id;
+                self.pos = p.pos;
+                self.yaw = p.yaw;
+                self.pitch = p.pitch;
+                let _ = self.to_world.send(Cmd::Camera([
+                    p.pos.x as i32,
+                    p.pos.y as i32,
+                    p.pos.z as i32,
+                ]));
+                let _ = self.to_world.send(Cmd::Sync(id));
+            }
+        }
         let now = Instant::now();
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
@@ -934,10 +1011,11 @@ impl App {
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
         for _ in 0..48 {
             match self.from_world.try_recv() {
-                Ok(Msg::Mesh(p, verts)) => {
+                Ok(Msg::Mesh(p, verts, extra)) => {
                     if p.lod <= 1 {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
                     }
+                    gpu.water.upload(&gpu.device, p, &extra);
                     if verts.is_empty() {
                         gpu.chunks.remove(&p);
                         continue;
@@ -956,12 +1034,20 @@ impl App {
                         gpu.shadow_dirty = true;
                     }
                     gpu.chunks.remove(&p);
+                    gpu.water.remove(p);
+                }
+                Ok(Msg::Synced(id)) => {
+                    if let Some(c) = self.capture.as_mut() {
+                        if id == c.sync_id {
+                            c.synced = true;
+                        }
+                    }
                 }
                 Err(_) => break,
             }
         }
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
-        let fov = 1.05f32;
+        let fov = self.settings.fov_rad();
         let tan = (fov / 2.0).tan();
         let view_proj = Mat4::perspective_rh(fov, aspect, 0.3, 9000.0)
             * Mat4::look_to_rh(self.pos, fwd, Vec3::Y);
@@ -969,19 +1055,58 @@ impl App {
         let (light_vp, key) = shadow_matrix(self.pos, sun);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
-            cam: [self.pos.x, self.pos.y, self.pos.z, 0.0],
+            cam: [
+                self.pos.x,
+                self.pos.y,
+                self.pos.z,
+                // 1.0 when the eye is under the water surface (SEA + 1 less the surface drop).
+                if self.pos.y < terrane_core::SEA as f32 + 0.88 {
+                    1.0
+                } else {
+                    0.0
+                },
+            ],
             right: [right.x, right.y, right.z, tan * aspect],
             up: [up.x, up.y, up.z, tan],
             fwd: [fwd.x, fwd.y, fwd.z, 0.0],
             sun: [sun.x, sun.y, sun.z, 0.0],
             light_vp: light_vp.to_cols_array_2d(),
         };
-        self.triangles = gpu.draw(&g, key, light_vp);
+        // Capture mode: once the world has answered for this pose, let the frame be read back.
+        let shooting = match self.capture.as_mut() {
+            Some(c) if !c.done && c.posed => {
+                if c.synced {
+                    c.waited += 1;
+                }
+                c.waited >= 3
+            }
+            _ => false,
+        };
+        let bgra = matches!(
+            gpu.config.format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        );
+        let shot =
+            shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
+        let Some(triangles) = gpu.draw(&g, key, light_vp, shot.as_ref()) else {
+            return;
+        };
+        self.triangles = triangles;
+        if let (Some(shot), Some(c)) = (shot.as_ref(), self.capture.as_mut()) {
+            let rgba = shot.read(&gpu.device);
+            match c.save(&rgba, shot.width, shot.height) {
+                Ok(path) => eprintln!("saved {}", path.display()),
+                Err(e) => {
+                    eprintln!("capture failed: {e}");
+                    c.done = true;
+                }
+            }
+        }
         self.frames += 1;
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
             let sync = if self.vsync { "on" } else { "off" };
-            gpu.window.set_title(&format!("Terrane  seed {}  |  {:.0} fps  |  {} chunks  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", self.seed, fps, gpu.chunks.len(), self.triangles as f32 / 1e6, self.pos.x, self.pos.y, self.pos.z, sync, self.hz));
+            gpu.window.set_title(&format!("Orvale {}  |  seed {}  |  {:.0} fps  |  {} chunks  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", orvale::version::label(), self.seed, fps, gpu.chunks.len(), self.triangles as f32 / 1e6, self.pos.x, self.pos.y, self.pos.z, sync, self.hz));
             self.frames = 0;
             self.fps_at = now;
         }
@@ -992,13 +1117,24 @@ impl ApplicationHandler for App {
         if self.gpu.is_some() {
             return;
         }
+        let fullscreen = self
+            .settings
+            .fullscreen
+            .then(|| winit::window::Fullscreen::Borderless(None));
+        // Capture mode never shows the window: it draws offscreen-style and exits.
         let attrs = Window::default_attributes()
-            .with_title("Terrane")
-            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0));
+            .with_title(format!("Orvale {}", orvale::version::label()))
+            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+            .with_fullscreen(fullscreen)
+            .with_visible(self.capture.is_none());
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         self.hz = pacing::monitor_hz(&window);
         self.pacer.set_hz(self.hz);
-        self.gpu = Some(pollster::block_on(Gpu::new(window)));
+        self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
+        // The saved V-sync setting replaces the default of on.
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_vsync(self.vsync);
+        }
     }
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match event {
@@ -1065,12 +1201,22 @@ impl ApplicationHandler for App {
     fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = event {
             if self.grabbed {
-                self.yaw += delta.0 as f32 * 0.0022;
-                self.pitch = (self.pitch - delta.1 as f32 * 0.0022).clamp(-1.5, 1.5);
+                let look = 0.0022 * self.settings.mouse_sensitivity;
+                self.yaw += delta.0 as f32 * look;
+                self.pitch = (self.pitch - delta.1 as f32 * look).clamp(-1.5, 1.5);
             }
         }
     }
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.capture.as_ref().is_some_and(|c| c.done) {
+            event_loop.exit();
+            return;
+        }
+        if self.capture.is_some() {
+            // A hidden window gets no paint events, so capture mode draws from here and keeps polling.
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
+            self.frame();
+        }
         if let Some(gpu) = &self.gpu {
             gpu.window.request_redraw();
         }
@@ -1083,34 +1229,53 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(7);
     let ground = WorldPlan::new(seed).landmarks[0].ground;
+    let settings = Settings::load();
+    let view = (settings.view_distance, settings.detail_levels);
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
     let world_thread = std::thread::Builder::new()
         .name("world".into())
-        .spawn(move || worker(seed, world_rx, world_tx))
+        .spawn(move || worker(seed, view, world_rx, world_tx))
         .expect("start world thread");
-    let pos = Vec3::new(-52.0, ground + 16.0, -52.0); // above the plaza's edge, looking back at the cairn
+    // Start on the plaza, looking at the cairn (see `village::spawn_view`).
+    let (eye, start_yaw, start_pitch) = terrane_core::village::spawn_view(ground);
+    let pos = Vec3::new(eye[0], eye[1], eye[2]);
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
+    let capture = match Capture::from_env(ground) {
+        Some(Ok(c)) => Some(c),
+        Some(Err(e)) => {
+            eprintln!("TERRANE_CAPTURE: {e}");
+            std::process::exit(2);
+        }
+        None => None,
+    };
     let mut app = App {
         seed,
+        vsync: settings.vsync,
+        settings,
         gpu: None,
         to_world,
         from_world,
         world_thread: Some(world_thread),
         pos,
-        yaw: std::f32::consts::FRAC_PI_4,
-        pitch: -0.22,
+        yaw: start_yaw,
+        pitch: start_pitch,
         keys: HashSet::new(),
         grabbed: false,
         last: Instant::now(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
-        vsync: true,
         hz: pacing::FALLBACK_HZ,
         last_cell: [i32::MAX; 3],
         frames: 0,
         fps_at: Instant::now(),
         triangles: 0,
+        capture,
     };
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");
+    // Capture mode leaves without a close event, so stop the world thread here (a no-op otherwise).
+    if let Some(t) = app.world_thread.take() {
+        let _ = app.to_world.send(Cmd::Quit);
+        let _ = t.join();
+    }
 }

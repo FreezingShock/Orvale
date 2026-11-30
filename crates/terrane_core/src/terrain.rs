@@ -1,14 +1,31 @@
 //! Height, climate and biome for any column in the world, with landmarks and trails blended in.
-use crate::{block::Block, noise::*, plan::WorldPlan, SEA};
+use crate::{
+    block::{Block, COLORS},
+    noise::*,
+    plan::WorldPlan,
+    SEA,
+};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+/// Entries kept in the shore height memo before it starts again. Each is about 24 bytes.
+const SHORE_MEMO_MAX: usize = 1 << 18;
+
+thread_local! {
+    /// Heights at whole-block points for the shore search, keyed by (x, z, seed).
+    static SHORE_HEIGHTS: RefCell<HashMap<(i32, i32, u64), f32>> = RefCell::new(HashMap::new());
+}
 
 /// The ground block of a biome. Trees take their leaf color from the same block, so a forest's
 /// leaves match the grass beside them.
 pub fn grass_for(biome: Biome) -> Block {
     match biome {
-        Biome::Ocean | Biome::Beach | Biome::Desert => Block::Sand,
+        Biome::Ocean | Biome::Beach => Block::Sand,
         Biome::Snow => Block::Snow,
         Biome::Forest => Block::ForestGrass,
         Biome::Autumn => Block::OliveGrass,
+        // Dry inland ground is straw, not sand. Sand belongs to the shore only.
+        Biome::Desert => Block::Wheat,
         Biome::PineForest => Block::PineGrass,
         Biome::Meadow => Block::Grass,
     }
@@ -49,6 +66,9 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> (f32, f32) {
         + (fbm(seed ^ 3, x * 0.035, z * 0.035, 2) - 0.5) * 5.0 * (0.25 + mountains);
     (h, hills)
 }
+/// The densest a column's tree density can be. A tree candidate above this roll never plants.
+pub const MAX_TREE_DENSITY: f32 = 0.95;
+
 #[derive(Clone, Copy)]
 pub struct Column {
     pub height: i32,
@@ -58,18 +78,66 @@ pub struct Column {
     pub top: Block,
     pub biome: Biome,
     pub tree_density: f32,
+    /// Grass color of this column, blended softly between biomes. Renderers use it for grass tops.
+    pub grass: [u8; 3],
 }
 
 pub struct Terrain {
     pub plan: std::sync::Arc<WorldPlan>,
 }
+/// Underwater ground by place and depth: Perlin patches of sand, gravel and clay. Shallows are mostly
+/// sand in fine patches; deeper water has broader patches with more gravel, and clay pools in the deep.
+/// Depends only on the seed and the column, so it is the same whatever order chunks load in.
+fn seabed_material(seed: u64, x: f32, z: f32, depth: i32) -> Block {
+    let deep = smoothstep(2.0, 9.0, depth as f32);
+    let freq = 0.09 - 0.05 * deep;
+    let patch = perlin(seed ^ 50, x * freq, z * freq);
+    let clay = perlin(seed ^ 51, x * 0.05, z * 0.05);
+    if deep > 0.3 && clay > 0.72 {
+        Block::Clay
+    } else if patch > 0.66 - 0.14 * deep {
+        Block::Gravel
+    } else {
+        Block::Sand
+    }
+}
+
+/// Gentle beach slope. Heights at or below the sea are unchanged, so the coastline stays where it is.
+/// Land above the sea is pulled down to half its height over the first 6 blocks, which spreads the
+/// sand into a wide band. Output is never below the sea when the input is not.
+pub fn shore_profile(h: f32) -> f32 {
+    let a = h - SEA as f32;
+    if a <= 0.0 {
+        return h;
+    }
+    let w = 1.0 - smoothstep(0.0, 6.0, a);
+    SEA as f32 + a + (0.5 * a - a) * w
+}
+
 impl Terrain {
     pub fn height(&self, x: f32, z: f32) -> (f32, bool) {
+        self.shape(x, z, true)
+    }
+    /// The ground height. `trails` is false for the shore search, which only needs to know where
+    /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
+    fn shape(&self, x: f32, z: f32, trails: bool) -> (f32, bool) {
         let seed = self.plan.seed;
         let (base, hills) = base_parts(seed, x, z);
         let mut h = base;
+        // Sea floor relief: rises and dips up to 5 blocks, so the seabed is not one smooth bowl.
+        // It fades out toward the shore, so the coastline and everything above the sea stay put.
+        // Max change keeps h below SEA, so relief never turns a dip into dry land.
+        let sea_w = 1.0 - smoothstep(SEA as f32 - 8.0, SEA as f32 - 1.0, h);
+        h += (fbm(seed ^ 20, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
+        // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
+        // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
+        h = shore_profile(h);
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
-        let td = self.plan.trail_distance(x, z);
+        let td = if trails {
+            self.plan.trail_distance(x, z)
+        } else {
+            f32::MAX
+        };
         let on_trail = td < 2.5 && h > SEA as f32 + 0.5;
         if td < 12.0 {
             let smooth = h - (hills - fbm(seed ^ 1, x * 0.008, z * 0.008, 1)) * 24.0;
@@ -78,21 +146,77 @@ impl Terrain {
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
         for lm in &self.plan.landmarks {
             let (dx, dz) = (x - lm.x as f32, z - lm.z as f32);
-            let reach = lm.radius * 2.4;
+            let outer = lm.kind.blend_outer();
+            let reach = lm.radius * outer;
             if dx.abs() > reach || dz.abs() > reach {
                 continue;
             }
             let d = (dx * dx + dz * dz).sqrt() / lm.radius;
-            let w = 1.0 - smoothstep(1.0, 2.4, d);
+            let w = 1.0 - smoothstep(1.0, outer, d);
             h += (lm.ground - h) * w;
         }
         (h, on_trail)
+    }
+    /// The top block of a column in the spawn plaza's flat ground, or the block it already had.
+    fn village_top(&self, x: i32, z: i32, height: i32, top: Block) -> Block {
+        let spawn = self.plan.landmarks[0].ground as i32;
+        if (height - spawn).abs() > 2 || x.abs() > 48 || z.abs() > 48 {
+            return top;
+        }
+        crate::village::surface(x, z, self.plan.seed).unwrap_or(top)
     }
     pub fn column(&self, x: i32, z: i32, slope: i32) -> Column {
         let (h, t) = self.height(x as f32, z as f32);
         self.column_with(x, z, h, t, slope)
     }
     /// `slope` is the steepest height difference to a neighbouring column, in blocks per block.
+    /// True when there is water within `reach` blocks of (x, z). Looks out in 4 directions, one
+    /// block per step, and stops at `reach`, so a column far from water costs only a few samples.
+    /// Depends only on the seed and the position.
+    fn water_within(&self, x: i32, z: i32, reach: f32) -> bool {
+        const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+        for r in 1..=(reach.ceil() as i32) {
+            if r as f32 > reach {
+                break;
+            }
+            for (dx, dz) in DIRS {
+                if self.shore_height(x + dx * r, z + dz * r) < SEA as f32 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    /// Ground height at a whole-block point for the shore search, memoized. The search asks for
+    /// the same points from many neighbouring columns, so the memo cuts most of the work. The value
+    /// is a pure function of the seed and the point, so the memo changes speed, never results.
+    fn shore_height(&self, x: i32, z: i32) -> f32 {
+        let key = (x, z, self.plan.seed);
+        if let Some(h) = SHORE_HEIGHTS.with(|m| m.borrow().get(&key).copied()) {
+            return h;
+        }
+        let (h, _) = self.shape(x as f32, z as f32, false);
+        SHORE_HEIGHTS.with(|m| {
+            let mut m = m.borrow_mut();
+            if m.len() >= SHORE_MEMO_MAX {
+                m.clear();
+            }
+            m.insert(key, h);
+        });
+        h
+    }
+    /// How far sand reaches from the water, in blocks. Gentle ground holds sand; a steep bank holds none.
+    /// Patches of noise make the band wider here and narrower there, and a dither breaks the edge so
+    /// sand fades into grass instead of stopping on a line. Wide spits come from a low-frequency
+    /// exposure field.
+    fn sand_reach(&self, x: f32, z: f32, slope: i32) -> f32 {
+        let seed = self.plan.seed;
+        let gentle = (1.0 - slope as f32 * 0.4).max(0.0);
+        let patch = fbm(seed ^ 30, x * 0.045, z * 0.045, 2);
+        let exposed = smoothstep(0.62, 0.80, fbm(seed ^ 31, x * 0.007, z * 0.007, 2));
+        let dither = (rand(seed ^ 32, x as i32, z as i32) - 0.5) * 1.5;
+        (2.0 + 1.5 * patch + 2.5 * exposed) * gentle + dither
+    }
     pub fn column_with(&self, x: i32, z: i32, h: f32, on_trail: bool, slope: i32) -> Column {
         let seed = self.plan.seed;
         let (xf, zf) = (x as f32, z as f32);
@@ -100,7 +224,8 @@ impl Terrain {
         let above = height - SEA;
         let temp = fbm(seed ^ 10, xf * 0.0014, zf * 0.0014, 3) - above.max(0) as f32 / 400.0;
         let moist = fbm(seed ^ 11, xf * 0.0017, zf * 0.0017, 3);
-        let autumn = fbm(seed ^ 12, xf * 0.003, zf * 0.003, 2) > 0.63;
+        let autumn_f = fbm(seed ^ 12, xf * 0.003, zf * 0.003, 2);
+        let autumn = autumn_f > 0.63;
         let biome = if above < 0 {
             Biome::Ocean
         } else if above <= 2 {
@@ -120,34 +245,145 @@ impl Terrain {
         } else {
             Biome::Meadow
         };
+        // Shore sand lies only where real shores put it: near the water, on gentle ground.
+        let sand_here = if above < 0 {
+            false
+        } else if above <= 6 && slope < 3 {
+            let reach = self.sand_reach(xf, zf, slope);
+            reach > 0.0 && self.water_within(x, z, reach)
+        } else {
+            false
+        };
         let top = if on_trail {
             Block::Path
-        } else if slope >= 3 && above > 2 {
+        } else if slope >= 3 {
+            // A steep bank is stone at the shore, and stone or dark stone further up.
             if above > 90 {
                 Block::DarkStone
             } else {
                 Block::Stone
             }
+        } else if sand_here {
+            Block::Sand
+        } else if above < 0 {
+            // Underwater ground: patches of sand, gravel and clay.
+            seabed_material(seed, xf, zf, -above)
         } else {
-            grass_for(biome)
+            match biome {
+                Biome::Snow => Block::Snow,
+                // Beach ground that the sand rule left out is grass, not sand.
+                Biome::Beach => Block::Grass,
+                // Dry ground is straw, with olive patches so it reads as grass, not as a flat floor.
+                Biome::Desert => {
+                    if fbm(seed ^ 33, xf * 0.06, zf * 0.06, 2) > 0.56 {
+                        Block::OliveLight
+                    } else {
+                        Block::Wheat
+                    }
+                }
+                _ => grass_for(biome),
+            }
         };
+        // The spawn plaza's paving and paths, set on the column itself so every level of detail shows them.
+        let top = self.village_top(x, z, height, top);
         let tree_density = if on_trail || slope >= 3 {
             0.0
         } else {
+            // Two slow noise fields decide the stands: `wood` makes thick woods and `grove` makes
+            // scattered groves in open meadow. Both are functions of (x, z) only, so every chunk agrees.
+            let wood = smoothstep(0.42, 0.60, fbm(seed ^ 0x90D, xf * 0.0045, zf * 0.0045, 3));
+            let grove = smoothstep(0.50, 0.62, fbm(seed ^ 0x90E, xf * 0.009, zf * 0.009, 2));
             match biome {
-                Biome::Forest | Biome::Autumn => 0.75,
-                Biome::PineForest => 0.85,
-                Biome::Meadow => 0.10,
-                Biome::Snow => 0.18,
+                Biome::Forest => 0.60 + 0.35 * wood,
+                // Autumn is patchier: open glades between thick woods.
+                Biome::Autumn => 0.20 + 0.65 * wood,
+                Biome::PineForest => 0.80 + 0.15 * wood,
+                Biome::Meadow => 0.12 + 0.40 * grove,
+                Biome::Snow => 0.20,
                 _ => 0.0,
             }
         };
+        // Soft weights from the same fields that pick the biome, so the grass color changes gradually.
+        let wet = smoothstep(0.42, 0.48, moist);
+        let pine = 1.0 - smoothstep(0.36, 0.44, temp);
+        let aut = smoothstep(0.58, 0.68, autumn_f);
+        let weights = [
+            (Biome::Meadow, 1.0 - wet),
+            (Biome::PineForest, wet * pine),
+            (Biome::Autumn, wet * (1.0 - pine) * aut),
+            (Biome::Forest, wet * (1.0 - pine) * (1.0 - aut)),
+        ];
+        let mut mix = [0f32; 3];
+        for (b, w) in weights {
+            let c = COLORS[grass_for(b) as usize];
+            for (m, &v) in mix.iter_mut().zip(c.iter()) {
+                *m += w * v as f32;
+            }
+        }
         Column {
             height,
             low: height,
             top,
             biome,
             tree_density,
+            grass: mix.map(|v| v.round() as u8),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sand_above_the_sea_is_always_near_water() {
+        use crate::world::World;
+        let w = World::new(7, 1 << 28, None);
+        let t = &w.gen.terrain;
+        let (mut sand, mut land) = (0, 0);
+        for z in (-1500..1500).step_by(7) {
+            for x in (-1500..1500).step_by(7) {
+                let (h, _) = t.height(x as f32, z as f32);
+                let c = t.column_with(x, z, h, false, 0);
+                if c.height < SEA {
+                    continue;
+                }
+                land += 1;
+                if c.top == Block::Sand {
+                    sand += 1;
+                    assert!(
+                        t.water_within(x, z, 6.75),
+                        "sand at {x},{z} is too far from water"
+                    );
+                }
+            }
+        }
+        assert!(sand > 0, "no sand found in the sample");
+        // Sand is a band, not the whole shore country.
+        assert!(sand * 4 < land, "sand covers {sand} of {land} land samples");
+    }
+
+    #[test]
+    fn shore_keeps_the_sea_and_slopes_the_beach() {
+        let sea = SEA as f32;
+        for i in -40..=80 {
+            let h = sea + i as f32 * 0.25;
+            let out = shore_profile(h);
+            if h <= sea {
+                assert_eq!(out, h, "below the sea must not change");
+            } else {
+                assert!(out >= sea, "land must stay at or above the sea");
+                assert!(out <= h, "the shore never rises");
+            }
+        }
+        // The first 3 blocks above the water rise to about 2.25 blocks, a slope near 1 in 2.
+        assert!(shore_profile(sea + 3.0) - sea < 2.5);
+        // Going inland the land never dips, so the beach has no hollow.
+        let mut prev = shore_profile(sea);
+        for i in 1..=120 {
+            let out = shore_profile(sea + i as f32 * 0.1);
+            assert!(out >= prev - 1e-4, "shore dips at step {i}");
+            prev = out;
         }
     }
 }

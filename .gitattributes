@@ -1,8 +1,13 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+*.vbs text eol=crlf
 *.sh text eol=lf
 *.png binary
 *.jpg binary
 *.zip binary
 *.trn binary
+
+# Append-only memory logs: keep both sides when two threads add entries at once.
+memory/SESSION_LOG.md merge=union
+memory/DECISIONS.md merge=union

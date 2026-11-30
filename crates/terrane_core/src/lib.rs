@@ -2,14 +2,18 @@
 //! The renderer (wgpu, later) only consumes the packed quads that `mesh` produces.
 pub mod block;
 pub mod chunk;
+pub mod fine;
+pub mod foliage;
 pub mod gen;
 pub mod lod;
 pub mod mesh;
 pub mod noise;
 pub mod plan;
 pub mod region;
+pub mod seabed;
 pub mod terrain;
 pub mod tree;
+pub mod village;
 pub mod world;
 
 /// Blocks per chunk edge. Every level of detail uses 32^3 cells; coarser levels use bigger cells.

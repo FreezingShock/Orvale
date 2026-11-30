@@ -1,0 +1,67 @@
+# The spawn village
+
+The plaza at the origin is where the game starts. It is the one landmark you can walk into from
+the first frame, so it has to look like somewhere people live.
+
+Code: `crates/terrane_core/src/village.rs` (the content), `plan.rs` (`Kind::blend_outer`,
+`Kind::clear_radius`, `Landmark::tree_allowed`), `terrain.rs` (the ground blend, one loop), `gen.rs`
+(`landmark_block` hands `SpawnPlaza` to the village; tree candidates ask `tree_allowed`).
+Offline pictures: `cargo run --release -p terrane_core --bin villagesheet -- <seed> <folder> [half-width]`
+writes an oblique view and a top-down map from the generator's own blocks.
+
+## Layout (blocks from spawn, x east, z south)
+
+| Piece | Where | Notes |
+| --- | --- | --- |
+| Stone disc | radius 13 | Marble ring at 11.6 to 13 |
+| Cairn | centre | Marble plinth, stacked stone, lantern at dy 10 (the landmark marker) |
+| Well | (-7, 6) | Water pool, stone ring, posts and a plank roof |
+| Tavern | (-22, -8), two storeys | Plank walls, tile gable, lit windows, stone path |
+| Smithy | (8, -24) | Stone walls, open front, hearth and chimney, dark slate gable, stone path |
+| Chapel | (24, -14) | Marble walls, dark hip roof, bell tower outside the back corner, stone path |
+| Plaster cottage | (16, 16) | Birch walls, thatch gable, lit windows, dirt path |
+| Timber cottage | (-14, 20) | Plank walls, tile hip, lit windows, dirt path |
+| Small cottage | (-30, 12) | Birch walls, tile gable, dark windows, dirt path |
+| Barn | (27, 14) | Tall plank walls, thatch gable, dirt path |
+
+Every door faces the plaza. Each house has a dirt or stone path from the disc's edge to its door.
+Dirt paths have a band of trodden grass beside them (`WornGrass`).
+
+Props: lantern posts (8, a trunk of three with a lantern on top), barrels, a bench, a cart,
+a hay stack, two flower beds (roses and wheat), and low fences (birch posts, plank rails).
+
+## Ground
+
+- Inside radius 40 the ground is flat at the spawn height.
+- The ground eases back to the land over a ramp that ends at 3.5 times the radius (140 blocks), so
+  there is no cliff at the plaza's edge. The steepest step at 55 blocks out is now 0.3 blocks per block
+  on the seeds scanned (1 to 40), down from 0.9 before.
+- Trees are cleared to 56 blocks from spawn. Between 56 and 86 blocks the tree chance rises
+  smoothly, so the forest edge is soft.
+
+## Spawn view
+
+The player starts at `village::spawn_view`: 27 blocks south-west of the cairn and 14 above the plaza, looking at it.
+It is inside the flat plaza, and a test walks the sight line to make sure no block is in the way on five seeds.
+
+## Paving at every level
+
+The plaza's paving is set on the column top (`terrain::column_with` calls `village::surface`), not only in the
+landmark pass. The landmark pass samples at each level's cell centres and never reaches the ground layer on some
+levels, which showed sand or dirt from far away. A test checks that the paving is Cobble at levels 0 to 3.
+
+## Rules that shaped it
+
+- Generation is a function of the offset from spawn and the seed. Nothing reads a neighbouring chunk.
+- Everything sits within 40 blocks of spawn, which is the radius the landmark pass already covers.
+- Blocks only. Props are block-sized until the engine has a fine-voxel layer. Their lists (`LANTERNS`,
+  `FENCES`, ...) are data, so they can move to that layer later.
+- The engine's far levels (3+) draw tree canopies only. Village trees and hedges were tried and removed:
+  their leaves are not drawn at far levels, which fails `far_levels_draw_the_near_canopy`. Add them back
+  when landmarks get a far-level rule.
+
+## Open
+
+- Village trees and hedges need a far-level rule before they come back.
+- The village has no lights in the engine yet: lanterns are only blocks of the lantern colour.
+- Moves to `crates/orvale` when that crate exists (it reads the engine's landmark hook).
