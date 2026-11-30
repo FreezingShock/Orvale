@@ -1,6 +1,19 @@
 //! Height, climate and biome for any column in the world, with landmarks and trails blended in.
 use crate::{block::Block, noise::*, plan::WorldPlan, SEA};
 
+/// The ground block of a biome. Trees take their leaf color from the same block, so a forest's
+/// leaves match the grass beside them.
+pub fn grass_for(biome: Biome) -> Block {
+    match biome {
+        Biome::Ocean | Biome::Beach | Biome::Desert => Block::Sand,
+        Biome::Snow => Block::Snow,
+        Biome::Forest => Block::ForestGrass,
+        Biome::Autumn => Block::OliveGrass,
+        Biome::PineForest => Block::PineGrass,
+        Biome::Meadow => Block::Grass,
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Biome {
     Ocean,
@@ -113,11 +126,7 @@ impl Terrain {
                 Block::Stone
             }
         } else {
-            match biome {
-                Biome::Ocean | Biome::Beach | Biome::Desert => Block::Sand,
-                Biome::Snow => Block::Snow,
-                _ => Block::Grass,
-            }
+            grass_for(biome)
         };
         let tree_density = if on_trail || slope >= 3 {
             0.0

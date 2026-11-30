@@ -318,10 +318,12 @@ Next
 ## 2026-11-30 (leaves take the biome grass color, thread `trees-species`, PR for branch `leaves-biome-grass`)
 
 Made
-- Broadleaf leaves use a per-biome palette: forest (new ForestLeaf, ForestLight), autumn (new OliveLeaf, OliveLight),
-  meadow (Leaf, LightLeaf). Spruce keeps PineLeaf. Four new blocks appended to the table, existing ids unchanged.
+- Each biome has one grass block (`terrain::grass_for`): forest ForestGrass, autumn OliveGrass, pine forest PineGrass,
+  meadow Grass. The ground top uses it, and broadleaf leaves use the same block. Shade blocks ForestLight, OliveLight,
+  PineLight (new). Blocks appended to the table; existing ids unchanged.
 - `Tree` carries its `biome`; `Species::leaves(biome)` and `far_leaf(biome)` replace the fixed palette.
-  Maple and birch now take the autumn olive; AutumnLeaf and GoldLeaf are no longer used by trees (kept for block ids).
+  Maple and birch take the autumn olive; AutumnLeaf and GoldLeaf are no longer used by trees (kept for block ids).
+- `worldmap` map colors follow the same grass block per biome.
 - `treesheet` shows each species in its home biome, plus birch in autumn.
 - `docs/game/TREES.md` palette section rewritten.
 
@@ -331,8 +333,8 @@ Verified
 - Renders: `treesheet_species.png` shows the biome tints (forest green, autumn olive, meadow green, pine, snow).
 
 Not verified
-- Not seen running in the game. The ground grass is one color in every biome, so forest and autumn leaves do not match the
-  ground beside them yet. Matching the ground is a terrain change, not made here.
+- Not seen running in the game. The per-biome ground colors and leaves are checked only in the offline renders.
+- Worldgen: the ground color change alters terrain colors in every biome with grass; saves keep old block ids.
 
 Next
-1. Nathan decides whether the ground grass should vary by biome too (terrain change).
+1. Check forest and autumn greens at sunset in the game; retune the values if they clash with the sky.
