@@ -17,17 +17,19 @@
 - Frustum estimate at the default 60 degree vertical fov, pitch -0.2, same view as `bench` (seed 7, scratch example,
   sphere test, so an upper bound on what the box test keeps): quads in view 33.1% at spawn, 31.6% at 150 blocks up,
   32.2% at (400, 64, -300). Non-empty chunks in view: 373 of 1,106 at spawn, 289 of 902, 322 of 1,048.
-- Captures under Xvfb with software Vulkan (mesa), preset list plaza, far_view, ring_water, underwater, shore_band,
-  desert_far, seed 7, built from this branch and from origin/main. See the note under Not verified for the pixel
-  comparison result.
+- Captures under Xvfb with software Vulkan (mesa), presets plaza, far_view, ring_water, underwater, shore_band,
+  seed 7, from this branch and from origin/main. Result under Not verified.
 
 ## Not verified
 - Frame time on the GPU: not measured. Needs the PC (capture presets or a timed run).
 - Software Vulkan is not the PC's GPU, so the look is judged only roughly.
-- Pixel comparison: the water glare uses a clock (`water.rs` `start.elapsed()`), so two runs of the same build are not
-  expected to match exactly. A second baseline run was started to measure that noise floor.
+- Pixel comparison: the water glare reads a clock (`water.rs`, `start.elapsed()`), so runs of the same build differ.
+  Two baseline runs differ from each other as much as the new build differs from the baseline: plaza 2,341 vs 3,065
+  to 4,363 pixels, far_view 19,967 vs 18,924 to 20,015, ring_water 56,675 vs 55,232 to 55,921, shore_band 46,793 vs
+  48,587 to 49,748, underwater 169,429 vs 59,535 to 151,451 (fuzz 2%, ImageMagick AE). No culling error shows, but
+  this is not a pixel-exact proof.
 
 ## Next
-- If the noise floor is at the level of the diffs, compare with the water pass off or with a fixed clock.
+- For an exact comparison, freeze the water clock in capture mode, then compare again.
 - Back-face culling of the opaque list (needs a winding check in `expand`).
 - Empty chunks are already not stored (`verts.is_empty()` removes them), so no change needed there.
