@@ -106,12 +106,34 @@ impl Generator {
                 }
             }
         } else if cell > 2 {
+            // Levels 2 and up: the 3x3 centre window misses dips inside the cell (up to 5 blocks at
+            // level 4), so a cell could show solid ground where a fine column under it is under water.
+            // Near the sea line the lowest fine ground is found exactly, as level 1 does. Far from the
+            // sea the window already decides, and the exact search would only cost time.
+            const NEAR_SEA: i32 = 12;
             for k in 1..=CS {
                 for i in 1..=CS {
                     let mut low = i32::MAX;
                     for b in k - 1..=k + 1 {
                         for a in i - 1..=i + 1 {
                             low = low.min(hs[a + b * n].0.floor() as i32);
+                        }
+                    }
+                    if (SEA - NEAR_SEA..=SEA + NEAR_SEA).contains(&low) {
+                        // Only this cell's own fine columns count: the window also holds the centres of the
+                        // neighbouring cells, which would call dry ground here water. The scan stops at the
+                        // first fine column under the sea line, which already makes the cell water; only
+                        // the depth of the fill below the water depends on the rest of the cell.
+                        let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
+                        low = i32::MAX;
+                        'scan: for b in 0..cell {
+                            for a in 0..cell {
+                                let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
+                                low = low.min(hf.floor() as i32);
+                                if low < SEA {
+                                    break 'scan;
+                                }
+                            }
                         }
                     }
                     cols[(i - 1) + (k - 1) * CS].low = low;
