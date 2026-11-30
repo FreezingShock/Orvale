@@ -68,6 +68,19 @@ impl World {
     pub fn memory(&self) -> usize {
         self.bytes
     }
+    /// Puts the column set under a cached chunk in the generator's memory, so the water, ground colour and
+    /// seabed props of that chunk do not recompute it. A set that is not cached is left to be computed.
+    fn preload_columns(&mut self, pos: ChunkPos) {
+        if self.gen.has_columns(pos.lod, pos.x, pos.z) {
+            return;
+        }
+        let Some(gc) = self.gcache.as_mut() else {
+            return;
+        };
+        if let Some(cols) = gc.get_columns(pos.lod, pos.x, pos.z) {
+            self.gen.insert_columns(pos.lod, pos.x, pos.z, cols);
+        }
+    }
     fn ensure(&mut self, pos: ChunkPos) {
         self.tick += 1;
         if let Some(s) = self.slots.get_mut(&pos) {
@@ -88,6 +101,7 @@ impl World {
             None => match self.gcache.as_mut().and_then(|c| c.get(pos)) {
                 Some(c) => {
                     self.stats.cached += 1;
+                    self.preload_columns(pos);
                     c
                 }
                 None => {
@@ -95,6 +109,8 @@ impl World {
                     let c = self.gen.generate(pos);
                     if let Some(gc) = self.gcache.as_mut() {
                         gc.put(pos, &c);
+                        let cols = self.gen.columns(pos.lod, pos.x, pos.z);
+                        gc.put_columns(pos.lod, pos.x, pos.z, &cols);
                     }
                     c
                 }

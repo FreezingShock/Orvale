@@ -92,6 +92,12 @@ fn a_world_with_the_cache_meshes_exactly_like_one_without() {
     }
     assert_eq!(warm.stats.generated, 0, "warm world generated chunks");
     assert!(warm.stats.cached > 0);
+    for &p in &positions {
+        assert!(
+            warm.gen.has_columns(p.lod, p.x, p.z),
+            "{p:?} columns not preloaded"
+        );
+    }
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -175,6 +181,27 @@ fn folders_from_other_generator_versions_are_removed() {
 }
 
 #[test]
+fn column_sets_come_back_exactly() {
+    let dir = test_dir("columns");
+    let seed = 7;
+    let gen = Generator::new(std::sync::Arc::new(WorldPlan::new(seed)));
+    let sets = [(0u8, 3, -2), (1, -1, 4), (0, 0, 0)];
+    {
+        let mut cache = GenCache::open(&dir, seed).unwrap();
+        for &(lod, x, z) in &sets {
+            cache.put_columns(lod, x, z, &gen.columns(lod, x, z));
+        }
+    }
+    let mut cache = GenCache::open(&dir, seed).unwrap();
+    for &(lod, x, z) in &sets {
+        let back = cache.get_columns(lod, x, z).expect("column set missing");
+        assert_eq!(back, *gen.columns(lod, x, z), "{lod} {x} {z} differs");
+    }
+    assert!(cache.get_columns(0, 99, 99).is_none());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_folder_stays_under_its_cap() {
     let dir = test_dir("cap");
     let seed = 7;
@@ -187,7 +214,7 @@ fn the_folder_stays_under_its_cap() {
             let p = ChunkPos::new(0, x * 3, 1, z * 3);
             cache.put(p, &gen.generate(p));
         }
-        cache.flush().unwrap();
+        cache.sync().unwrap();
     }
     assert!(cache.stats.evicted > 0, "nothing was deleted");
     assert!(cache.disk_bytes() <= cap, "{} > {cap}", cache.disk_bytes());
