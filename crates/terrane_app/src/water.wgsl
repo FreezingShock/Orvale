@@ -20,6 +20,22 @@ const AMBIENT_SKY = vec3<f32>(0.50, 0.50, 0.68);
 const AMBIENT_GROUND = vec3<f32>(0.36, 0.33, 0.42);
 const FOG_DENSITY = 0.00075;
 
+// Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
+const SEA_F = 47.0;
+const UNDER_DENSITY = 0.03;
+const UNDER_FOG = vec3<f32>(0.10, 0.34, 0.42);
+const UNDER_DEEP = vec3<f32>(0.06, 0.22, 0.38);
+const UNDER_TINT = vec3<f32>(0.55, 0.85, 1.0);
+
+fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let dist = length(world - g.cam.xyz);
+    // Thicker the deeper the fragment is; the colour also darkens toward blue with depth (never black).
+    let below = max(0.0, SEA_F - world.y);
+    let fog = 1.0 - exp(-UNDER_DENSITY * (1.0 + 0.03 * below) * dist);
+    let col = mix(UNDER_FOG, UNDER_DEEP, clamp(below / 60.0, 0.0, 1.0));
+    return mix(lit * UNDER_TINT, col, fog);
+}
+
 // Water. Shallow water is teal and deep water is blue; the blend is set by the depth in blocks.
 const SHALLOW = vec3<f32>(0.36, 0.86, 0.84);
 const DEEP = vec3<f32>(0.07, 0.33, 0.62);
@@ -37,6 +53,7 @@ fn sky(d: vec3<f32>) -> vec3<f32> {
 }
 
 fn fog_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    if (g.cam.w > 0.5) { return under_mix(lit, world); }
     let v = world - g.cam.xyz;
     let dist = length(v);
     var dir = v / dist;
