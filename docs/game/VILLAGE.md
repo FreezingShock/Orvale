@@ -48,7 +48,23 @@ It is inside the flat plaza, and a test walks the sight line to make sure no blo
 
 The plaza's paving is set on the column top (`terrain::column_with` calls `village::surface`), not only in the
 landmark pass. The landmark pass samples at each level's cell centres and never reaches the ground layer on some
-levels, which showed sand or dirt from far away. A test checks that the paving is Cobble at levels 0 to 3.
+levels, which showed sand or dirt from far away.
+
+The coarse levels also cannot sample one point per cell and keep the village. A one-block wall or roof sits between
+the sample points, so it vanished at levels 1 to 3 and left floating roof fragments and dark blobs. The spawn plaza
+therefore takes, for each cell, the topmost village block found anywhere in the cell's cube (`gen::landmark_cell`).
+Level 0 is one block per cell, as before. Other landmarks still sample the cell centre.
+
+The flat ground is a circle, not a square. `Kind::blend_flat` makes the spawn plaza exactly its own height out to
+1.4 radii (56 blocks), and the paving (`terrain::village_top`) covers that same circle. Past it the ground bends
+back to the land over the long ramp. Before this, the paving stopped at a square of 48 blocks, and its corners sat on
+the ramp. A probe found 922 columns off the plaza height inside that square on seed 2 and 271 on seed 2026. That
+makes the plaza read as sunk, with dirt rims, where the land rises outside it. The seed in the user's screenshot
+is not known, so this is the measured cause, not a confirmed match.
+
+Tests: `spawn_pad_is_flat_inside_its_circle`, `village_survives_every_level_of_detail` and
+`village_has_no_block_above_its_height_bound` in `tests/core.rs`, plus the paving check in
+`spawn_view_is_clear_and_the_paving_shows_at_every_level`.
 
 ## Rules that shaped it
 

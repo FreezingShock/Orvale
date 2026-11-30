@@ -79,4 +79,10 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   cell centres, so the spawn plaza's ground layer (`dy` 0) was missing at levels 2 and up, and the column top showed
   through (sand or dirt). Set the paving on the column (`terrain::column_with`, via `village::surface`) instead.
   Check with a probe at each level before changing a landmark's ground.
+- **A square cut into a ramp reads as a pit.** The paving stopped at a square of 48 blocks, but the ground only
+  flattens out to 40 blocks, so the corners sat on the blend ramp and the plaza looked sunk with dirt rims (seeds 2
+  and 2026 had 922 and 271 columns off the plaza height inside the square). Make the flat area and the paving use the
+  same circle (`Kind::blend_flat`, `terrain::village_top`).
+- **One sample per coarse cell loses anything thinner than the cell.** A one-block wall or roof misses the sample
+  point at levels 1 to 3. Give a coarse cell the topmost landmark block found in its cube (`gen::landmark_cell`).
 

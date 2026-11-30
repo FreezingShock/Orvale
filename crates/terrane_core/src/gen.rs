@@ -144,18 +144,28 @@ impl Generator {
             }
         }
         for lm in &near {
+            let spawn = lm.kind == Kind::SpawnPlaza;
+            // A cell of the spawn plaza can hold part of a shape that reaches past its centre, so
+            // its cull allows one cell more.
+            let reach = lm.radius + 2.0 + if spawn { cell as f32 } else { 0.0 };
             for k in 0..CS {
                 for i in 0..CS {
-                    let (dx, dz) = (
-                        ox + i as i32 * cell + cell / 2 - lm.x,
-                        oz + k as i32 * cell + cell / 2 - lm.z,
-                    );
-                    if (dx * dx + dz * dz) as f32 > (lm.radius + 2.0).powi(2) {
+                    let (x0, z0) = (ox + i as i32 * cell - lm.x, oz + k as i32 * cell - lm.z);
+                    let (dx, dz) = (x0 + cell / 2, z0 + cell / 2);
+                    if (dx * dx + dz * dz) as f32 > reach * reach {
                         continue;
                     }
                     for j in 0..CS {
-                        let dy = oy + j as i32 * cell + cell / 2 - lm.ground as i32;
-                        if let Some(b) = landmark_block(lm.kind, dx, dy, dz, plan.seed) {
+                        let y0 = oy + j as i32 * cell - lm.ground as i32;
+                        let b = if spawn {
+                            if y0 > crate::village::HEIGHT || y0 + cell <= 0 {
+                                continue;
+                            }
+                            landmark_cell(lm.kind, x0, y0, z0, cell, plan.seed)
+                        } else {
+                            landmark_block(lm.kind, dx, y0 + cell / 2, dz, plan.seed)
+                        };
+                        if let Some(b) = b {
                             d[idx(i, j, k)] = b as u8;
                         }
                     }
@@ -306,6 +316,23 @@ impl Generator {
             }
         }
     }
+}
+
+/// The block a cell of `cell` blocks takes from a landmark: the topmost block found anywhere in the
+/// cell's cube, from the corner at offset (`x0`, `y0`, `z0`). One sample per cell would miss anything
+/// thinner than the cell, such as a one-block wall or the paving at most heights, so a coarse level
+/// would lose the village. At level 0 the cell is one block and this is a single sample.
+fn landmark_cell(kind: Kind, x0: i32, y0: i32, z0: i32, cell: i32, seed: u64) -> Option<B> {
+    for dy in (y0..y0 + cell).rev() {
+        for dz in z0..z0 + cell {
+            for dx in x0..x0 + cell {
+                if let Some(b) = landmark_block(kind, dx, dy, dz, seed) {
+                    return Some(b);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// The shape of each landmark as a function: given an offset from its centre at ground level,
