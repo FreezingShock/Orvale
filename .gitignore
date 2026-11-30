@@ -1,5 +1,6 @@
 /target
 /saves
+/captures/
 *.tmp
 build_log.txt
 

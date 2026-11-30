@@ -1,0 +1,263 @@
+//! Headless capture: draws chosen camera poses and saves each one as a PNG. The window stays hidden
+//! and no OS input is sent, so a capture can run behind a focused desktop without touching it.
+//!
+//! Turn it on with the environment variable TERRANE_CAPTURE:
+//!   TERRANE_CAPTURE=preset:spawn,far_view,shadow_close,ring_water   built-in shots, into ./captures
+//!   TERRANE_CAPTURE=shots.txt                                       a script file, see below
+//!
+//! Script lines ('#' starts a comment). Yaw and pitch are radians, as the app uses them:
+//!   out <folder>                                   where the PNGs go (default ./captures)
+//!   shot <name> <x> <y> <z> <yaw> <pitch>          one frame, saved as <folder>/<name>.png
+//!   path <name> <steps> <x0> <y0> <z0> <yaw0> <pitch0> <x1> <y1> <z1> <yaw1> <pitch1>
+//!                                                  <steps> frames, interpolated, named <name>_000 ...
+use glam::Vec3;
+use std::{
+    f32::consts::FRAC_PI_4,
+    fs::File,
+    io::BufWriter,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone)]
+pub struct Pose {
+    pub name: String,
+    pub pos: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+}
+
+/// The poses still to draw, and where the app is in drawing them.
+pub struct Capture {
+    poses: Vec<Pose>,
+    out: PathBuf,
+    /// Index of the pose being drawn.
+    pub next: usize,
+    /// The pose is on the camera and its chunks have been asked for.
+    pub posed: bool,
+    /// The id of the sync request sent for this pose. The world answers it once its queue is empty.
+    pub sync_id: u64,
+    /// The world has answered `sync_id`, so every chunk for this pose has been sent.
+    pub synced: bool,
+    /// Frames drawn since the world answered. The shot waits a few frames so the uploads land first.
+    pub waited: u32,
+    /// Every pose has been saved.
+    pub done: bool,
+}
+
+impl Capture {
+    /// None when TERRANE_CAPTURE is not set. `ground` is the height of the spawn plaza.
+    pub fn from_env(ground: f32) -> Option<Result<Capture, String>> {
+        let spec = std::env::var("TERRANE_CAPTURE").ok()?;
+        Some(match spec.strip_prefix("preset:") {
+            Some(list) => presets(list, ground).map(|p| Capture::new(p, PathBuf::from("captures"))),
+            None => script(&spec).map(|(p, out)| Capture::new(p, out)),
+        })
+    }
+
+    fn new(poses: Vec<Pose>, out: PathBuf) -> Capture {
+        Capture {
+            done: poses.is_empty(),
+            poses,
+            out,
+            next: 0,
+            posed: false,
+            sync_id: 0,
+            synced: false,
+            waited: 0,
+        }
+    }
+
+    pub fn current(&self) -> &Pose {
+        &self.poses[self.next]
+    }
+
+    /// Save the frame just drawn for the current pose and move to the next one.
+    pub fn save(&mut self, rgba: &[u8], width: u32, height: u32) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(&self.out)?;
+        let path = self.out.join(format!("{}.png", self.current().name));
+        write_png(&path, rgba, width, height)?;
+        self.next += 1;
+        self.posed = false;
+        self.synced = false;
+        self.waited = 0;
+        self.done = self.next >= self.poses.len();
+        Ok(path)
+    }
+}
+
+/// A staging buffer that reads the frame back from the GPU. Only made in capture mode.
+pub struct Shot {
+    pub width: u32,
+    pub height: u32,
+    row: u32,
+    buffer: wgpu::Buffer,
+    bgra: bool,
+}
+
+impl Shot {
+    pub fn new(device: &wgpu::Device, width: u32, height: u32, bgra: bool) -> Shot {
+        let row = (width * 4).next_multiple_of(256); // GPU copies need rows padded to 256 bytes
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("capture"),
+            size: row as u64 * height as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        Shot {
+            width,
+            height,
+            row,
+            buffer,
+            bgra,
+        }
+    }
+
+    /// Record a copy of the frame texture into the staging buffer. Call before submitting.
+    pub fn record(&self, encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture) {
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &self.buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(self.row),
+                    rows_per_image: Some(self.height),
+                },
+            },
+            wgpu::Extent3d {
+                width: self.width,
+                height: self.height,
+                depth_or_array_layers: 1,
+            },
+        );
+    }
+
+    /// Wait for the copy and return tightly packed RGBA rows. Call after submitting.
+    pub fn read(&self, device: &wgpu::Device) -> Vec<u8> {
+        let slice = self.buffer.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let _ = device.poll(wgpu::Maintain::Wait);
+        rx.recv()
+            .expect("map callback")
+            .expect("map capture buffer");
+        let data = slice.get_mapped_range();
+        let line = (self.width * 4) as usize;
+        let mut out = Vec::with_capacity(line * self.height as usize);
+        for y in 0..self.height as usize {
+            let src = &data[y * self.row as usize..][..line];
+            for px in src.chunks_exact(4) {
+                let (r, g, b) = if self.bgra {
+                    (px[2], px[1], px[0])
+                } else {
+                    (px[0], px[1], px[2])
+                };
+                out.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+        drop(data);
+        self.buffer.unmap();
+        out
+    }
+}
+
+fn write_png(path: &Path, rgba: &[u8], width: u32, height: u32) -> std::io::Result<()> {
+    let mut enc = png::Encoder::new(BufWriter::new(File::create(path)?), width, height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    let mut writer = enc.write_header().map_err(std::io::Error::other)?;
+    writer.write_image_data(rgba).map_err(std::io::Error::other)
+}
+
+/// The built-in shots. Positions are for the spawn plaza at the origin, as the app starts.
+fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
+    let mut out = Vec::new();
+    for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let (pos, yaw, pitch) = match name {
+            // The start view: above the plaza's edge, looking back at the cairn.
+            "spawn" => (Vec3::new(-52.0, ground + 16.0, -52.0), FRAC_PI_4, -0.22),
+            // High above the plaza, looking out over the rings of detail.
+            "far_view" => (Vec3::new(-52.0, ground + 140.0, -52.0), FRAC_PI_4, -0.25),
+            // Close to the cairn, low, so the sun's shadows show on the plaza.
+            "shadow_close" => (Vec3::new(-18.0, ground + 7.0, -18.0), FRAC_PI_4, -0.35),
+            // Inland, looking east over the sea (seed 7): the near and far rings meet over the water.
+            "ring_water" => (Vec3::new(150.0, 100.0, 96.0), 0.0, -0.25),
+            other => return Err(format!("unknown preset '{other}'")),
+        };
+        out.push(Pose {
+            name: name.to_string(),
+            pos,
+            yaw,
+            pitch,
+        });
+    }
+    Ok(out)
+}
+
+/// Read a script file into poses and the output folder.
+fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
+    let mut poses = Vec::new();
+    let mut out = PathBuf::from("captures");
+    for (n, raw) in text.lines().enumerate() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let at = |msg: &str| format!("{path}:{}: {msg}", n + 1);
+        let mut t = line.split_whitespace();
+        match t.next() {
+            Some("out") => out = PathBuf::from(t.next().ok_or_else(|| at("out needs a folder"))?),
+            Some("shot") => {
+                let name = t.next().ok_or_else(|| at("shot needs a name"))?.to_string();
+                let v = nums(&mut t, 5).map_err(|e| at(&e))?;
+                poses.push(Pose {
+                    name,
+                    pos: Vec3::new(v[0], v[1], v[2]),
+                    yaw: v[3],
+                    pitch: v[4],
+                });
+            }
+            Some("path") => {
+                let name = t.next().ok_or_else(|| at("path needs a name"))?.to_string();
+                let steps = nums(&mut t, 1).map_err(|e| at(&e))?[0] as usize;
+                let (a, b) = (
+                    nums(&mut t, 5).map_err(|e| at(&e))?,
+                    nums(&mut t, 5).map_err(|e| at(&e))?,
+                );
+                if steps == 0 {
+                    return Err(at("path needs at least one step"));
+                }
+                for i in 0..steps {
+                    let f = if steps == 1 {
+                        0.0
+                    } else {
+                        i as f32 / (steps - 1) as f32
+                    };
+                    let lerp = |k: usize| a[k] + (b[k] - a[k]) * f;
+                    poses.push(Pose {
+                        name: format!("{name}_{i:03}"),
+                        pos: Vec3::new(lerp(0), lerp(1), lerp(2)),
+                        yaw: lerp(3),
+                        pitch: lerp(4),
+                    });
+                }
+            }
+            Some(other) => return Err(at(&format!("unknown command '{other}'"))),
+            None => {}
+        }
+    }
+    Ok((poses, out))
+}
+
+fn nums<'a>(t: &mut impl Iterator<Item = &'a str>, count: usize) -> Result<Vec<f32>, String> {
+    (0..count)
+        .map(|_| {
+            let tok = t.next().ok_or("missing number")?;
+            tok.parse::<f32>()
+                .map_err(|_| format!("'{tok}' is not a number"))
+        })
+        .collect()
+}
