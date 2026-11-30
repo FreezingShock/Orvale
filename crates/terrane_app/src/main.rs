@@ -4,6 +4,7 @@
 //! Controls: click to capture the mouse, WASD to fly, Space up, C down, Shift fast,
 //! left click to dig, V to toggle vsync. Esc opens the pause menu (Esc again closes it).
 //! F6 starts a new world with a random seed. F7 opens the seed prompt in the pause menu.
+mod frame_stats;
 mod menu;
 mod pacing;
 mod seed;
@@ -1103,6 +1104,8 @@ struct App {
     last_cell: [i32; 3],
     frames: u32,
     fps_at: Instant,
+    /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
+    frame_stats: Option<frame_stats::FrameStats>,
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
@@ -1420,6 +1423,9 @@ impl App {
             }
         }
         self.frames += 1;
+        if let Some(fs) = self.frame_stats.as_mut() {
+            fs.tick(now, gpu.chunks.len(), self.triangles);
+        }
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
             let sync = if self.vsync { "on" } else { "off" };
@@ -1608,6 +1614,7 @@ fn main() {
         last_cell: [i32::MAX; 3],
         frames: 0,
         fps_at: Instant::now(),
+        frame_stats: frame_stats::FrameStats::from_env(),
         triangles: 0,
         capture,
         // The title screen opens first, except in capture mode, where the preset picks the screen.

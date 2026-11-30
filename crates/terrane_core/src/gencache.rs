@@ -120,7 +120,7 @@ const BLOCKS: [Block; 42] = [
 ];
 
 /// Biomes in declaration order, so `biome as u8` indexes this table.
-const BIOMES: [Biome; 8] = [
+const BIOMES: [Biome; 11] = [
     Biome::Ocean,
     Biome::Beach,
     Biome::Meadow,
@@ -129,6 +129,9 @@ const BIOMES: [Biome; 8] = [
     Biome::Autumn,
     Biome::Desert,
     Biome::Snow,
+    Biome::Highland,
+    Biome::Marsh,
+    Biome::Steppe,
 ];
 
 /// 64-bit FNV-1a over the format number and every listed source. Changing any listed file changes it.
@@ -726,6 +729,31 @@ mod tests {
             assert_eq!(*b as u8 as usize, i, "BLOCKS[{i}] is out of order");
         }
         assert_eq!(BLOCKS.len(), crate::block::COLORS.len());
+    }
+
+    #[test]
+    fn biome_table_lists_every_biome() {
+        // Exhaustive on purpose: a new biome stops this test from compiling until it is added here and
+        // to BIOMES, which keeps cached column sets decodable.
+        fn index(b: Biome) -> usize {
+            match b {
+                Biome::Ocean => 0,
+                Biome::Beach => 1,
+                Biome::Meadow => 2,
+                Biome::Forest => 3,
+                Biome::PineForest => 4,
+                Biome::Autumn => 5,
+                Biome::Desert => 6,
+                Biome::Snow => 7,
+                Biome::Highland => 8,
+                Biome::Marsh => 9,
+                Biome::Steppe => 10,
+            }
+        }
+        for (i, b) in BIOMES.iter().enumerate() {
+            assert_eq!(index(*b), i, "BIOMES[{i}] is out of order");
+        }
+        assert_eq!(BIOMES.len(), 11);
     }
 
     #[test]
