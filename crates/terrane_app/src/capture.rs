@@ -184,6 +184,16 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "shadow_close" => (Vec3::new(-18.0, ground + 7.0, -18.0), FRAC_PI_4, -0.35),
             // Inland, looking east over the sea (seed 7): the near and far rings meet over the water.
             "ring_water" => (Vec3::new(150.0, 100.0, 96.0), 0.0, -0.25),
+            // Close to the shore, looking out over the beach band and the foam line (seed 7).
+            "shore_band" => (Vec3::new(248.0, 56.0, 96.0), 0.0, -0.40),
+            // Lower and closer, for the waterline itself (seed 7).
+            "waterline" => (Vec3::new(262.0, 50.0, 60.0), 0.3, -0.30),
+            // The origin plaza from above the pavilions (seed 7).
+            "plaza" => (
+                Vec3::new(0.0, 150.0, -110.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.55,
+            ),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
