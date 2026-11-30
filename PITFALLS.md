@@ -68,6 +68,10 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **UI mockups still say FARCAIRN.** The game is Orvale; Farcairn is only the visual direction.
   Retitle when the UI is built for real.
 
+- **Per-voxel brightness jitter stops greedy merging.** `Canvas::done` gives most voxels their own brightness, so
+  neighbouring faces rarely share a colour and `mesh_greedy` saves only about 7% on sprites. If merging matters more
+  than the jitter, change the jitter (per face or per region) rather than expecting the mesher to fix it.
+
 ## Worldgen and landmarks
 
 - **The spawn ground is forced to at least SEA + 6.** On coastal seeds the land around sits 10 to 19 blocks lower,
