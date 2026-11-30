@@ -318,10 +318,12 @@ Next
 ## 2026-11-30 (leaves take the biome grass color, thread `trees-species`, PR for branch `leaves-biome-grass`)
 
 Made
-- Broadleaf leaves use a per-biome palette: forest (new ForestLeaf, ForestLight), autumn (new OliveLeaf, OliveLight),
-  meadow (Leaf, LightLeaf). Spruce keeps PineLeaf. Four new blocks appended to the table, existing ids unchanged.
+- Each biome has one grass block (`terrain::grass_for`): forest ForestGrass, autumn OliveGrass, pine forest PineGrass,
+  meadow Grass. The ground top uses it, and broadleaf leaves use the same block. Shade blocks ForestLight, OliveLight,
+  PineLight (new). Blocks appended to the table; existing ids unchanged.
 - `Tree` carries its `biome`; `Species::leaves(biome)` and `far_leaf(biome)` replace the fixed palette.
-  Maple and birch now take the autumn olive; AutumnLeaf and GoldLeaf are no longer used by trees (kept for block ids).
+  Maple and birch take the autumn olive; AutumnLeaf and GoldLeaf are no longer used by trees (kept for block ids).
+- `worldmap` map colors follow the same grass block per biome.
 - `treesheet` shows each species in its home biome, plus birch in autumn.
 - `docs/game/TREES.md` palette section rewritten.
 
@@ -331,8 +333,8 @@ Verified
 - Renders: `treesheet_species.png` shows the biome tints (forest green, autumn olive, meadow green, pine, snow).
 
 Not verified
-- Not seen running in the game. The ground grass is one color in every biome, so forest and autumn leaves do not match the
-  ground beside them yet. Matching the ground is a terrain change, not made here.
+- Not seen running in the game. The per-biome ground colors and leaves are checked only in the offline renders.
+- Worldgen: the ground color change alters terrain colors in every biome with grass; saves keep old block ids.
 
 Next
 1. Nathan decides whether the ground grass should vary by biome too (terrain change).
@@ -376,3 +378,36 @@ Next
 2. Fine-voxel layer (foliage thread): move fences, lanterns and flower beds to it.
 3. Far rule for landmark props, then bring back village trees and hedges.
 
+1. Check forest and autumn greens at sunset in the game; retune the values if they clash with the sky.
+
+## 2026-11-30 (CI speed and auto-merge, thread `ci-speed`)
+
+Made
+- `.github/workflows/ci.yml`: new `changes` job lists the PR's files through the REST API. Docs-only PRs (`docs/`,
+  `memory/`, `brand/`, top-level `*.md`) skip `app-windows` and `app-macos`; their check names still report.
+  Any other change, a push to `main`, or a merge-queue run builds everything. `cache-on-failure: true` on every
+  Rust cache. `merge_group` trigger added (inert until a queue is turned on). Job names unchanged.
+- `.github/dependabot.yml`: action updates grouped into one monthly PR.
+- `docs/GITHUB_SETUP.md`: docs-only rule, speed notes, merge-queue trade-off. `PITFALLS.md`: no workflow-level
+  `paths-ignore`. `memory/DECISIONS.md`: one row.
+
+Verified
+- Baseline from the Actions API, last 30 runs: warm PR and main runs 55 to 82 s wall clock, `app-windows` the slowest job.
+  Cold Windows cache 140 to 180 s.
+- Locally, Linux 4 cores, cold: `cargo test --release -p terrane_core` 7 s; `cargo build -p terrane_app` 41 s; `--release` 74 s;
+  warm release rebuild after a one-line edit 4 s. Debug build not adopted (see `docs/GITHUB_SETUP.md`).
+- YAML parses; the job names and required-check names match the ruleset (`core-tests`, `app-windows`, `app-macos`).
+- The file-filter logic was run against real PRs 12 and 14 (both code, `build app jobs: true`) and against sample paths.
+
+Merged
+- PR #15 (squash, `a66c8ba`) ran on GitHub with the new workflow: `changes`, `core-tests`, `lint`, `app-windows` and `app-macos`
+  all green. Its run built the apps because the PR changed `.github/`.
+- The ruleset was read through the API and is unchanged. Nathan changes nothing for this PR.
+
+Not verified
+- The skip-counts-as-passing behaviour for a docs-only PR. The docs-only check PR below is the test.
+- Windows and macOS timings after this change. Measured only on Linux here, and the new run times on GitHub are not compared yet.
+
+Next
+1. Docs-only check PR (changes this log only): confirm `app-windows` and `app-macos` show as skipped and that it merges on its own.
+2. Nathan decides whether to turn on a merge queue. Recommendation: wait until `main` breaks from parallel merges.
