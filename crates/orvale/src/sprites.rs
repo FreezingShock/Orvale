@@ -180,69 +180,64 @@ fn tuft(blades: &[(i32, i32, i32, (i32, i32))], dark: Rgb, light: Rgb) -> Vec<Vo
     c.done()
 }
 
+/// Blades scattered over the whole 10 x 10 face of the block, so a patch reads as ground cover and not a
+/// single tuft in the middle. `dens` is the chance per cell (0 to 100), heights run `h0..=h1` and are taller
+/// toward a few random clumps. Deterministic from `seed`.
+fn meadow(seed: u32, dens: u32, h0: i32, h1: i32, dark: Rgb, light: Rgb) -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    let leans = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (0, 0)];
+    for z in 0..10i32 {
+        for x in 0..10i32 {
+            let h = hash(x as u32 + seed * 13, z as u32 + seed * 101);
+            if h % 100 >= dens {
+                continue;
+            }
+            // taller in clumps: a cheap two-point bump field
+            let bump = |cx: f32, cz: f32| {
+                let (dx, dz) = (x as f32 - cx, z as f32 - cz);
+                (1.0 - (dx * dx + dz * dz).sqrt() / 5.0).max(0.0)
+            };
+            let k = bump((seed % 7) as f32 + 1.0, (seed % 5) as f32 * 2.0 + 1.0)
+                .max(bump(8.0 - (seed % 3) as f32, 8.0 - (seed % 4) as f32));
+            let span = (h1 - h0) as f32;
+            let ht = h0 + (span * (0.25 * ((h >> 8) % 4) as f32 / 3.0 + 0.75 * k)).round() as i32;
+            let lean = leans[((h >> 12) % 7) as usize];
+            blade(&mut c, x, z, ht.clamp(h0, h1), lean, dark, light);
+        }
+    }
+    c.done()
+}
+
 fn grass_tall() -> Vec<Voxel> {
-    tuft(
-        &[
-            (4, 4, 9, (0, -1)),
-            (3, 5, 8, (-1, 0)),
-            (5, 3, 8, (1, 0)),
-            (5, 6, 7, (1, 1)),
-            (2, 3, 6, (-1, -1)),
-            (6, 4, 6, (1, 0)),
-            (4, 6, 5, (0, 1)),
-            (3, 2, 5, (0, -1)),
-        ],
-        LEAF_D,
-        LEAF_L,
-    )
+    meadow(1, 42, 4, 9, LEAF_D, LEAF_L)
 }
 
 fn grass_short() -> Vec<Voxel> {
-    tuft(
-        &[
-            (4, 4, 4, (1, 0)),
-            (3, 5, 3, (-1, 0)),
-            (5, 5, 3, (0, 1)),
-            (5, 3, 2, (1, 0)),
-            (3, 3, 2, (0, -1)),
-        ],
-        LEAF_D,
-        LEAF,
-    )
+    meadow(2, 55, 2, 4, LEAF_D, LEAF)
 }
 
 fn grass_dry() -> Vec<Voxel> {
-    tuft(
-        &[
-            (4, 4, 8, (1, 0)),
-            (3, 5, 7, (-1, 0)),
-            (5, 3, 7, (0, -1)),
-            (5, 6, 6, (1, 1)),
-            (2, 4, 5, (-1, 0)),
-            (6, 5, 4, (1, 0)),
-            (4, 2, 4, (0, -1)),
-        ],
-        DRY_D,
-        DRY_L,
-    )
+    meadow(3, 40, 3, 8, DRY_D, DRY_L)
 }
 
 fn wheat() -> Vec<Voxel> {
     let mut c = Canvas::new();
-    for &(x, z, h) in &[
-        (4, 4, 8),
-        (3, 5, 7),
-        (5, 5, 8),
-        (5, 3, 7),
-        (3, 3, 6),
-        (6, 4, 7),
-    ] {
-        for y in 0..h {
-            c.set(x, y, z, mix(DRY_D, DRY, y as f32 / h as f32));
+    for z in 0..10i32 {
+        for x in 0..10i32 {
+            let h = hash(x as u32 + 9, z as u32 + 211);
+            if h % 100 >= 34 {
+                continue;
+            }
+            let ht = 6 + ((h >> 8) % 3) as i32;
+            for y in 0..ht {
+                c.set(x, y, z, mix(DRY_D, DRY, y as f32 / ht as f32));
+            }
+            // the ear: gold cells with a thin awn on top
+            c.set(x, ht, z, GOLD);
+            if h % 2 == 0 {
+                c.set(x, ht + 1, z, DRY_L);
+            }
         }
-        // the ear: two gold cells with a thin awn on top
-        c.set(x, h, z, GOLD);
-        c.set(x, h + 1, z, DRY_L);
     }
     c.done()
 }
