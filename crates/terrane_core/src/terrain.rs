@@ -1,5 +1,10 @@
 //! Height, climate and biome for any column in the world, with landmarks and trails blended in.
-use crate::{block::Block, noise::*, plan::WorldPlan, SEA};
+use crate::{
+    block::{Block, COLORS},
+    noise::*,
+    plan::WorldPlan,
+    SEA,
+};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -70,6 +75,8 @@ pub struct Column {
     pub top: Block,
     pub biome: Biome,
     pub tree_density: f32,
+    /// Grass color of this column, blended softly between biomes. Renderers use it for grass tops.
+    pub grass: [u8; 3],
 }
 
 pub struct Terrain {
@@ -214,7 +221,8 @@ impl Terrain {
         let above = height - SEA;
         let temp = fbm(seed ^ 10, xf * 0.0014, zf * 0.0014, 3) - above.max(0) as f32 / 400.0;
         let moist = fbm(seed ^ 11, xf * 0.0017, zf * 0.0017, 3);
-        let autumn = fbm(seed ^ 12, xf * 0.003, zf * 0.003, 2) > 0.63;
+        let autumn_f = fbm(seed ^ 12, xf * 0.003, zf * 0.003, 2);
+        let autumn = autumn_f > 0.63;
         let biome = if above < 0 {
             Biome::Ocean
         } else if above <= 2 {
@@ -292,11 +300,29 @@ impl Terrain {
                 _ => 0.0,
             }
         };
+        // Soft weights from the same fields that pick the biome, so the grass color changes gradually.
+        let wet = smoothstep(0.42, 0.48, moist);
+        let pine = 1.0 - smoothstep(0.36, 0.44, temp);
+        let aut = smoothstep(0.58, 0.68, autumn_f);
+        let weights = [
+            (Biome::Meadow, 1.0 - wet),
+            (Biome::PineForest, wet * pine),
+            (Biome::Autumn, wet * (1.0 - pine) * aut),
+            (Biome::Forest, wet * (1.0 - pine) * (1.0 - aut)),
+        ];
+        let mut mix = [0f32; 3];
+        for (b, w) in weights {
+            let c = COLORS[grass_for(b) as usize];
+            for (m, &v) in mix.iter_mut().zip(c.iter()) {
+                *m += w * v as f32;
+            }
+        }
         Column {
             height,
             top,
             biome,
             tree_density,
+            grass: mix.map(|v| v.round() as u8),
         }
     }
 }

@@ -23,6 +23,7 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
+mod ground_color;
 mod water;
 
 const WATER: u8 = 17;
@@ -72,11 +73,12 @@ enum Msg {
 }
 
 /// Unpack the mesher's rectangles into triangles in world space.
-fn expand(pos: ChunkPos, mesh: &Mesh) -> Vec<Vertex> {
+fn expand(pos: ChunkPos, mesh: &Mesh, gen: &terrane_core::gen::Generator) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len()) * 6);
+    let mut ground = ground_color::GroundColor::new(gen, pos);
     // Cutout (leaf) faces share the solid shader until the cutout pass lands (roadmap S4).
     for &q in mesh.quads.iter().chain(&mesh.cutout) {
         let mut base = [
@@ -93,11 +95,13 @@ fn expand(pos: ChunkPos, mesh: &Mesh) -> Vec<Vertex> {
             base[d] += 1.0;
         }
         let rgb = COLORS[block.min(COLORS.len() - 1)];
-        let color = [rgb[0], rgb[1], rgb[2], face as u8];
-        let corner = |a: f32, b: f32| {
+        let grass = ground_color::is_blended(block);
+        let mut corner = |a: f32, b: f32| {
             let mut p = base;
             p[u] += w * a;
             p[v] += h * b;
+            let rgb = if grass { ground.corner_rgb(p) } else { rgb };
+            let color = [rgb[0], rgb[1], rgb[2], face as u8];
             Vertex {
                 pos: [
                     origin[0] + p[0] * cell,
@@ -267,7 +271,10 @@ fn worker(seed: u64, view: (i32, u8), rx: mpsc::Receiver<Cmd>, tx: mpsc::Sender<
                 water: water::water_vertices(p, &mesh.water),
                 props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
             };
-            if tx.send(Msg::Mesh(p, expand(p, &mesh), extra)).is_err() {
+            if tx
+                .send(Msg::Mesh(p, expand(p, &mesh, &world.gen), extra))
+                .is_err()
+            {
                 return;
             }
         }

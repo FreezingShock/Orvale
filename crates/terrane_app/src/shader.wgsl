@@ -63,24 +63,25 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) @interpolate(flat) color: vec4<f32> };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32 };
 
 @vertex
 fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
     out.clip = g.view_proj * vec4<f32>(pos, 1.0);
     out.world = pos;
-    out.color = color;
+    out.color = color.rgb;
+    out.face = color.a;
     return out;
 }
 
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
-    let face = min(u32(in.color.a * 255.0 + 0.5), 5u);
+    let face = min(u32(in.face * 255.0 + 0.5), 5u);
     let n = normals[face];
     // A few percent of per-block brightness jitter so big flat areas do not look like plastic.
-    let albedo = in.color.rgb * (0.955 + 0.09 * hash3(floor(in.world - n * 0.5)));
+    let albedo = in.color * (0.955 + 0.09 * hash3(floor(in.world - n * 0.5)));
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
     // Halving that falloff keeps the three-tone faces but lets the step edges read as light turning.
     let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z));
