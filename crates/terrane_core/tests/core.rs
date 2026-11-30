@@ -49,3 +49,11 @@ use terrane_core::{block::Block as B, chunk::{idx, Chunk}, lod, mesh::{mesh_padd
     assert_eq!(w2.get_block(3, g + 20, 4), B::Marble as u8); assert_eq!(w2.get_block(-70, g + 30, 80), B::Lantern as u8); assert_eq!(w2.stats.loaded, 2);
     let _ = std::fs::remove_dir_all(&dir); let _ = idx(0, 0, 0);
 }
+#[test] fn cheap_exits_never_change_a_chunk() {
+    use terrane_core::{gen::Generator, plan::WorldPlan}; use std::sync::Arc;
+    for seed in [1u64, 7, 99] {
+        let g = Generator::new(Arc::new(WorldPlan::new(seed)));
+        for lod in 0..2u8 { for x in -8..8 { for z in -8..8 { for y in 0..6 { let p = ChunkPos::new(lod, x, y, z);
+            assert_eq!(g.generate(p), g.generate_exact(p), "seed {seed} chunk {p:?}"); } } } }
+    }
+}

@@ -3,6 +3,8 @@
 use crate::{block::Block as B, chunk::{idx, Chunk}, noise::rand, plan::{Kind, Landmark, WorldPlan}, terrain::{Biome, Column, Terrain}, ChunkPos, CS, CS3, SEA};
 use std::{collections::HashMap, sync::{Arc, Mutex}};
 
+/// The view needs about 845 column sets (13x13 per level, 5 levels). 2048 holds it with room to move, about 24 MB at the cap.
+const COLUMN_CACHE_SETS: usize = 2048;
 pub struct Generator { pub terrain: Terrain, columns: Mutex<HashMap<(u8, i32, i32), Arc<Vec<Column>>>> }
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self { Self { terrain: Terrain { plan }, columns: Mutex::new(HashMap::new()) } }
@@ -18,14 +20,17 @@ impl Generator {
             let slope = (d(i - 1 + k * n).max(d(i + 1 + k * n)).max(d(i + (k - 1) * n)).max(d(i + (k + 1) * n)) / cell as f32).round() as i32;
             cols.push(self.terrain.column_with(ox + (i as i32 - 1) * cell + cell / 2, oz + (k as i32 - 1) * cell + cell / 2, h, trail, slope));
         } }
-        let cols = Arc::new(cols); let mut map = self.columns.lock().unwrap(); if map.len() > 512 { map.clear(); } map.insert((lod, cx, cz), cols.clone()); cols
+        let cols = Arc::new(cols); let mut map = self.columns.lock().unwrap(); if map.len() > COLUMN_CACHE_SETS { map.clear(); } map.insert((lod, cx, cz), cols.clone()); cols
     }
-    pub fn generate(&self, pos: ChunkPos) -> Chunk {
+    pub fn generate(&self, pos: ChunkPos) -> Chunk { self.build(pos, true) }
+    /// The same chunk as `generate`, but never takes the cheap exits. Tests use it to prove the exits change nothing.
+    pub fn generate_exact(&self, pos: ChunkPos) -> Chunk { self.build(pos, false) }
+    fn build(&self, pos: ChunkPos, exits: bool) -> Chunk {
         let cell = pos.cell(); let (ox, oy, oz) = pos.origin(); let span = CS as i32 * cell; let plan = &self.terrain.plan;
         let cols = self.columns(pos.lod, pos.x, pos.z);
         let (lo, hi) = cols.iter().fold((i32::MAX, i32::MIN), |(a, b), c| (a.min(c.height), b.max(c.height)));
         let near: Vec<&Landmark> = plan.landmarks.iter().filter(|l| { let r = l.radius as i32 + 2; l.x + r >= ox && l.x - r < ox + span && l.z + r >= oz && l.z - r < oz + span && oy < l.ground as i32 + 80 && oy + span > l.ground as i32 - 2 }).collect();
-        if near.is_empty() {                                          // cheap exits: all sky, or all deep rock
+        if exits && near.is_empty() {                                 // cheap exits: all sky, or all deep rock
             if oy > hi.max(SEA) + 16 { return Chunk::uniform(B::Air as u8); }
             if oy + span < lo - 4 * cell { return Chunk::uniform(B::Stone as u8); }
         }
