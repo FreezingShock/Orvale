@@ -22,6 +22,7 @@
 | 2026-11-30 | Trees are data: a species is a silhouette plus block types (`terrane_core/src/tree.rs`). Six species, placed from the seed. Theme and placement rules in `docs/game/TREES.md` | Decided |
 | 2026-11-30 | Each biome has one grass block (`terrain::grass_for`); the ground top and broadleaf leaves use it. Leaves match the ground beside them | Decided |
 | 2026-11-30 | Far levels 0 to 2 draw the same trees at coarse resolution; levels 3 and up use a leaf carpet, because planting every far tree cost about 6 times the generation time | Decided |
+| 2026-11-30 | Docs-only PRs skip the two app builds; required check names unchanged; app builds stay `--release`; merge queue off for now (`docs/GITHUB_SETUP.md`) | Decided |
 
 ## Open
 - Which landmarks the game actually wants. The seven in code are stand-ins.
