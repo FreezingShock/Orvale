@@ -62,7 +62,8 @@ impl Kind {
     /// Trees are never planted closer than this to the landmark's centre.
     pub fn clear_radius(self) -> f32 {
         match self {
-            Kind::SpawnPlaza => 56.0,
+            // Canopies reach 6 blocks (tree::MAX_REACH), so a tree from 48 out cannot cross the spawn sight line.
+            Kind::SpawnPlaza => 48.0,
             _ => self.radius() * 1.15,
         }
     }

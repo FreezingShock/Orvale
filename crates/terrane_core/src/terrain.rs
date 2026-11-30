@@ -2,7 +2,7 @@
 use crate::{
     block::{Block, COLORS},
     noise::*,
-    plan::WorldPlan,
+    plan::{Kind, WorldPlan},
     SEA,
 };
 use std::cell::RefCell;
@@ -66,6 +66,20 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> (f32, f32) {
         + (fbm(seed ^ 3, x * 0.035, z * 0.035, 2) - 0.5) * 5.0 * (0.25 + mountains);
     (h, hills)
 }
+/// Rolling relief around the spawn plaza. The plaza itself stays exactly flat (zero here), the ground past
+/// its edge rises into hills over about 25 blocks, and the relief fades out at the far end of the blend so
+/// the land rejoins the natural world. Hills are about 40 blocks across with a few blocks of rise; micro-relief
+/// adds a block of bumpiness on top. A pure function of (x, z), so load order cannot change it.
+fn spawn_ring_relief(seed: u64, x: f32, z: f32, d: f32, outer: f32) -> f32 {
+    let w = smoothstep(1.0, 1.6, d) * (1.0 - smoothstep(outer - 0.6, outer, d));
+    if w <= 0.0 {
+        return 0.0;
+    }
+    let hills = (fbm(seed ^ 0xA5, x * 0.012, z * 0.012, 3) - 0.5) * 20.0;
+    let micro = (value(seed ^ 0xA6, x * 0.22, z * 0.22) - 0.5) * 1.6;
+    (hills + micro) * w
+}
+
 /// The densest a column's tree density can be. A tree candidate above this roll never plants.
 pub const MAX_TREE_DENSITY: f32 = 0.95;
 
@@ -151,6 +165,10 @@ impl Terrain {
             let d = (dx * dx + dz * dz).sqrt() / lm.radius;
             let w = 1.0 - smoothstep(1.0, outer, d);
             h += (lm.ground - h) * w;
+            if lm.kind == Kind::SpawnPlaza {
+                h += spawn_ring_relief(seed, x, z, d, outer)
+                    * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h);
+            }
         }
         (h, on_trail)
     }
@@ -295,7 +313,7 @@ impl Terrain {
                 // Autumn is patchier: open glades between thick woods.
                 Biome::Autumn => 0.20 + 0.65 * wood,
                 Biome::PineForest => 0.80 + 0.15 * wood,
-                Biome::Meadow => 0.12 + 0.40 * grove,
+                Biome::Meadow => 0.18 + 0.42 * grove,
                 Biome::Snow => 0.20,
                 _ => 0.0,
             }
