@@ -24,93 +24,6 @@ pub struct PropVertex {
     pub sway: f32,
 }
 
-/// One corner of a light-shaft strip. `top` is where the shaft meets the surface. `p` is: across the strip
-/// (-1 or 1), along it (0 at the surface, 1 at the bottom), its length in blocks, and a 0..1 seed.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct ShaftVertex {
-    pub top: [f32; 3],
-    pub p: [f32; 4],
-}
-
-/// Most shafts one chunk may hold.
-const MAX_SHAFTS: usize = 64;
-/// One surface cell in this many starts a shaft.
-const SHAFT_ONE_IN: u32 = 18;
-/// Water this shallow gets no shafts; they would be stubs.
-const SHAFT_MIN_DEPTH: u8 = 3;
-/// Longest a shaft is drawn, in blocks. Past this the murk has swallowed it anyway.
-const SHAFT_MAX_LEN: f32 = 22.0;
-/// The surface sits this far below the top of its block (`WATER_DROP` in water.wgsl).
-const WATER_DROP: f32 = 0.12;
-
-fn hash2(x: i32, z: i32) -> u32 {
-    let mut h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77);
-    h ^= h >> 15;
-    h = h.wrapping_mul(0x2C1B_3C6D);
-    h ^= h >> 12;
-    h = h.wrapping_mul(0x297A_2D39);
-    h ^ (h >> 15)
-}
-
-/// Light shafts for a chunk, read off its surface quads. A cell starts one when its own coordinates hash
-/// into the 1-in-N window, so the result depends on the world position only: no neighbours, no load order.
-/// Only full-detail chunks get shafts; a far chunk's cells are too coarse to read as a beam.
-pub fn shaft_vertices(pos: ChunkPos, water: &[Vertex]) -> Vec<ShaftVertex> {
-    let mut out = Vec::new();
-    if pos.cell() != 1 {
-        return out;
-    }
-    'quads: for quad in water.chunks_exact(6) {
-        let c = quad[0].color;
-        // Face 2 is the upward face, the surface seen from below.
-        if c[3] != 2 || c[0] < SHAFT_MIN_DEPTH {
-            continue;
-        }
-        let (mut x0, mut x1, mut z0, mut z1) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
-        for v in quad {
-            x0 = x0.min(v.pos[0]);
-            x1 = x1.max(v.pos[0]);
-            z0 = z0.min(v.pos[2]);
-            z1 = z1.max(v.pos[2]);
-        }
-        let y = quad[0].pos[1] - WATER_DROP;
-        let len = (c[0] as f32).min(SHAFT_MAX_LEN);
-        for ix in x0.round() as i32..x1.round() as i32 {
-            for iz in z0.round() as i32..z1.round() as i32 {
-                let h = hash2(ix, iz);
-                if h % SHAFT_ONE_IN != 0 {
-                    continue;
-                }
-                if out.len() >= MAX_SHAFTS * 6 {
-                    break 'quads;
-                }
-                let r = |shift: u32| ((h >> shift) & 255) as f32 / 255.0;
-                let top = [
-                    ix as f32 + 0.15 + 0.7 * r(8),
-                    y,
-                    iz as f32 + 0.15 + 0.7 * r(16),
-                ];
-                let seed = r(24);
-                let l = len * (0.6 + 0.4 * r(4));
-                let corner = |side: f32, along: f32| ShaftVertex {
-                    top,
-                    p: [side, along, l, seed],
-                };
-                out.extend_from_slice(&[
-                    corner(-1.0, 0.0),
-                    corner(1.0, 0.0),
-                    corner(1.0, 1.0),
-                    corner(-1.0, 0.0),
-                    corner(1.0, 1.0),
-                    corner(-1.0, 1.0),
-                ]);
-            }
-        }
-    }
-    out
-}
-
 /// What a chunk sends besides its solid faces.
 #[derive(Default)]
 pub struct Extra {
@@ -252,13 +165,11 @@ fn emit(cells: &HashMap<(i32, i32, i32), Cell>, base: [f32; 3], out: &mut Vec<Pr
 pub struct Renderer {
     surface: wgpu::RenderPipeline,
     props: wgpu::RenderPipeline,
-    shafts: wgpu::RenderPipeline,
     clock: wgpu::Buffer,
     clock_bind: wgpu::BindGroup,
     start: Instant,
     water_chunks: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
     prop_chunks: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
-    shaft_chunks: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
 }
 
 impl Renderer {
@@ -355,50 +266,14 @@ impl Renderer {
             wgpu::CompareFunction::Less,
         );
 
-        let shaft_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
-        let shaft_layout = wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<ShaftVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &shaft_attrs,
-        };
-        // Additive: the light adds to whatever is behind it. Depth is tested (the seabed cuts a shaft off)
-        // but not written.
-        let additive = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let shaft_targets = [Some(wgpu::ColorTargetState {
-            format,
-            blend: Some(wgpu::BlendState {
-                color: additive,
-                alpha: additive,
-            }),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
-        let shafts = make_pipeline(
-            device,
-            &layout,
-            &shader,
-            &shaft_targets,
-            "light shafts",
-            "vs_shaft",
-            "fs_shaft",
-            &[shaft_layout],
-            false,
-            wgpu::CompareFunction::Less,
-        );
-
         Self {
             surface,
             props,
-            shafts,
             clock,
             clock_bind,
             start: Instant::now(),
             water_chunks: HashMap::new(),
             prop_chunks: HashMap::new(),
-            shaft_chunks: HashMap::new(),
         }
     }
 
@@ -406,18 +281,11 @@ impl Renderer {
     pub fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, extra: &Extra) {
         put(device, &mut self.water_chunks, pos, &extra.water);
         put(device, &mut self.prop_chunks, pos, &extra.props);
-        put(
-            device,
-            &mut self.shaft_chunks,
-            pos,
-            &shaft_vertices(pos, &extra.water),
-        );
     }
 
     pub fn remove(&mut self, pos: ChunkPos) {
         self.water_chunks.remove(&pos);
         self.prop_chunks.remove(&pos);
-        self.shaft_chunks.remove(&pos);
     }
 
     /// Draw props, then the surface. The caller has bound groups 0 (globals) and 1 (shadow).
@@ -432,12 +300,6 @@ impl Renderer {
         }
         pass.set_pipeline(&self.surface);
         for (buffer, count) in self.water_chunks.values() {
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..*count, 0..1);
-        }
-        // Light shafts last. The vertex shader drops them all unless the eye is underwater.
-        pass.set_pipeline(&self.shafts);
-        for (buffer, count) in self.shaft_chunks.values() {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
         }
@@ -477,40 +339,6 @@ mod tests {
         )
         .validate(&module)
         .expect("water.wgsl does not validate");
-    }
-
-    #[test]
-    fn shafts_are_deterministic_bounded_and_whole() {
-        let pos = ChunkPos::new(0, 0, 0, 0);
-        // A 32 x 32 sheet of deep water, one quad per cell, top face (2) with depth 10 in red.
-        let mut water = Vec::new();
-        for x in 0..32 {
-            for z in 0..32 {
-                let c = [10, 0, 0, 2];
-                for (a, b) in [(0, 0), (1, 0), (1, 1), (0, 0), (1, 1), (0, 1)] {
-                    water.push(Vertex {
-                        pos: [(x + a) as f32, 48.0, (z + b) as f32],
-                        color: c,
-                    });
-                }
-            }
-        }
-        let a = shaft_vertices(pos, &water);
-        let b = shaft_vertices(pos, &water);
-        assert!(!a.is_empty());
-        assert_eq!(a.len() % 6, 0);
-        assert!(a.len() <= MAX_SHAFTS * 6);
-        assert_eq!(a.len(), b.len());
-        assert!(a.iter().zip(&b).all(|(p, q)| p.top == q.top && p.p == q.p));
-        // Shallow water gets none.
-        let shallow: Vec<Vertex> = water
-            .iter()
-            .map(|v| Vertex {
-                color: [1, 0, 0, 2],
-                ..*v
-            })
-            .collect();
-        assert!(shaft_vertices(pos, &shallow).is_empty());
     }
 
     #[test]
