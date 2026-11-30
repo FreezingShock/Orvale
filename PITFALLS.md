@@ -107,6 +107,14 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   read the save files, so a dug hole may revert once you walk out of the six-chunk ring. Check it in the game before
   fixing; the fix belongs to the saves thread, not the renderer.
 
+- **A coarse cell's `low` must come from its own fine columns.** Levels 2 and up took the lowest of the 3x3 centre
+  window, which includes the neighbours' centres and misses dips inside the cell. At level 4 that hid fine water
+  under solid grass (seed 7, 7 cells). Near the sea line the exact in-cell minimum is now used (`gen.rs` `columns`).
+  `tests/coarse_water.rs` checks it. Keep the search near sea only: it costs one height call per fine column.
+- **An open side face must pad its water, not air.** Where a neighbour is drawn at another level, padding that
+  face with air walls off water that runs on past the seam, so vertical streaks show at the shore. `World::padded`
+  now reads the neighbour's columns for water. `tests/water_seams.rs` checks it. Top and bottom faces stay open.
+
 ## Culling and hidden geometry
 
 - **There are no caves, so cave (connectivity) culling hides nothing.** The generator makes a heightfield: stone under

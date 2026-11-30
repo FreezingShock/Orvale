@@ -206,8 +206,30 @@ impl World {
             .into_iter()
             .enumerate()
         {
-            if open[f] {
+            // An open side face still reads its neighbour for water. A neighbour drawn at another level
+            // is not in the mesh, so an air pad here walls off water that carries on past the seam, and
+            // those walls show as vertical streaks. Top and bottom faces stay open, so a surface is never
+            // hidden by a pad. Air and solid pads are unchanged.
+            let open_side = open[f] && d != 1;
+            if open[f] && !open_side {
                 continue;
+            }
+            if open_side {
+                // Only water on this chunk's own edge can be walled, so the neighbour is read only then.
+                let edge = if s < 0 { 0 } else { CS - 1 };
+                let has_water = (0..CS).any(|a| {
+                    (0..CS).any(|b| {
+                        let i = match d {
+                            0 => idx(edge, a, b),
+                            1 => idx(a, edge, b),
+                            _ => idx(a, b, edge),
+                        };
+                        dense[i] == crate::mesh::WATER
+                    })
+                });
+                if !has_water {
+                    continue;
+                }
             }
             let mut np = pos;
             match d {
@@ -216,6 +238,9 @@ impl World {
                 _ => np.z += s,
             }
             if np.y < 0 {
+                if open_side {
+                    continue;
+                }
                 // below the world counts as solid
                 for a in 0..CS {
                     for b in 0..CS {
@@ -224,8 +249,34 @@ impl World {
                 }
                 continue;
             }
-            let n = self.chunk(np);
             let (from, to) = if s < 0 { (CS - 1, 0) } else { (0, CS + 1) };
+            if open_side {
+                // Water on the neighbour's edge follows from its columns: a cell is water when it is at or
+                // under the sea line and its column's low ground is under it (see `gen::build`). Reading the
+                // columns avoids generating the neighbour chunk, which the open face would not draw.
+                let cols = self.gen.columns(pos.lod, np.x, np.z);
+                let cell = pos.cell();
+                let oy = pos.origin().1;
+                let is_water = |col: usize, j: usize| {
+                    let y = oy + j as i32 * cell;
+                    y <= crate::SEA && y + cell - 1 > cols[col].low
+                };
+                for a in 0..CS {
+                    for b in 0..CS {
+                        let (col, j, dst) = match d {
+                            0 => (from + b * CS, a, pidx(to, a + 1, b + 1)),
+                            _ => (a + from * CS, b, pidx(a + 1, b + 1, to)),
+                        };
+                        p[dst] = if is_water(col, j) {
+                            crate::mesh::WATER
+                        } else {
+                            0
+                        };
+                    }
+                }
+                continue;
+            }
+            let n = self.chunk(np);
             for a in 0..CS {
                 for b in 0..CS {
                     let (src, dst) = match d {
@@ -233,7 +284,12 @@ impl World {
                         1 => (idx(a, from, b), pidx(a + 1, to, b + 1)),
                         _ => (idx(a, b, from), pidx(a + 1, b + 1, to)),
                     };
-                    p[dst] = n.get(src);
+                    let v = n.get(src);
+                    p[dst] = if open[f] && v != crate::mesh::WATER {
+                        0
+                    } else {
+                        v
+                    };
                 }
             }
         }
