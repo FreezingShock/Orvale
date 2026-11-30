@@ -40,7 +40,7 @@ shade; about a third of the leaves use the shade, so each species varies subtly 
 | Snow | Snow | PineLight | Spruce, snow-capped on top tiers |
 
 Beach and ocean keep sand. Desert ground is straw (Wheat) with olive patches; sand is shore-only. Birch bark is `Birch` 236, 231, 216, close to First light #FDFCC1.
-The sunset mood of the Farcairn palette (`BRAND_DIRECTIONS.md`) is carried by the lighting and fog, not these greens.
+The sunset mood of the Orvale look palette (`BRAND_DIRECTIONS.md`) is carried by the lighting and fog, not these greens.
 
 Open: the forest and autumn greens are the most saturated colors in the world so far; check them at
 sunset in the game before settling the exact values.

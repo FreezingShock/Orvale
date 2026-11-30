@@ -6,7 +6,7 @@ Status: Decided
 - In-game text, buttons and fields are drawn with egui 0.31.1 (egui-winit 0.31.1, egui-wgpu 0.31.1), in the new engine crate `crates/terrane_ui`. The crate holds no game text or names. It wraps egui, the winit input and the wgpu render pass. The app builds its own windows (`crates/terrane_app/src/menu.rs` for the pause menu) (Decided)
 - Versions checked on the crates.io index: egui-wgpu 0.31.1 depends on `wgpu ^24.0.0` and egui-winit 0.31.1 on `winit ^0.30.7`. The egui 0.37 used by the launcher depends on wgpu 30, so the game cannot use it while pinned to wgpu 24. `cargo tree -p terrane_app -i wgpu` shows wgpu 24.0.5 only (Decided)
 - The UI runs after the world, in its own render pass that loads the frame and has no depth buffer. It is drawn before the capture copy, so screenshots show the menu (Decided)
-- Fonts are the bundled Marcellus (display: titles, buttons) and Spectral Regular and SemiBold (body), from `orvale::theme`. Colours are the Farcairn tokens in `orvale::theme` (Decided)
+- Fonts are the bundled Marcellus (display: titles, buttons) and Spectral Regular and SemiBold (body), from `orvale::theme`. Colours are the Orvale look tokens in `orvale::theme` (Decided)
 - The wordless stopgap (rectangles and window-title labels) is dropped. The pause menu has real labels (Decided)
 
 ## Why not the others
