@@ -3,11 +3,10 @@
 A world awaits...
 
 Orvale is Nathan's voxel project: **Terrane**, a custom voxel engine in Rust, and the game on top of it,
-which takes the **Farcairn** visual direction. You spawn in a landmark plaza; terrain is endless in every
+which takes the **Orvale look** visual direction. You spawn in a landmark plaza; terrain is endless in every
 direction, with other one-of-a-kind landmarks placed around it.
 
-Names: Orvale is the repository and project. Terrane is the engine (and the crate prefix). Farcairn is the
-game's look and working title. See `memory/DECISIONS.md`.
+Names: Orvale is the repository and project. Terrane is the engine (and the crate prefix). The Orvale look is the visual direction (formerly Farcairn). See `memory/DECISIONS.md`.
 
 [![CI](https://github.com/FreezingShock/Orvale/actions/workflows/ci.yml/badge.svg)](https://github.com/FreezingShock/Orvale/actions/workflows/ci.yml)
 
@@ -36,7 +35,7 @@ Esc opens the pause menu (Esc again closes it: Resume, Settings, Change seed, Sa
 | `docs/` | Engine notes, reference dissection, brand directions, GitHub and CI setup. |
 | `memory/` | Decisions, session log, handoff and project instructions, so a new Claude session can pick up where the last one stopped. |
 | `reference/` | Palettes and the browser style lab. The @cezoram_ frames and contact sheets are kept locally only (see below). |
-| `brand/` | The three brand boards and `ui-mockups/`, the Farcairn UI first pass (title, HUD, map and journal, settings). |
+| `brand/` | The three brand boards and `ui-mockups/`, the Orvale look UI first pass (title, HUD, map and journal, settings). |
 | `maps/` | Generated world maps. |
 | `backups/app_v1/` | The first renderer, kept as a fallback. |
 | `.github/` | CI workflow and Dependabot for actions. |

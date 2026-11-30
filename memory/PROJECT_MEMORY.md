@@ -1,7 +1,7 @@
 # Project memory
 
 **What this is.** Orvale, Nathan's voxel game, on Terrane, his custom voxel engine in Rust. The game's
-look is the Farcairn direction. Repo: GitHub `FreezingShock/Orvale` (public), local `C:\dev\Terrane`.
+look is the Orvale look. Repo: GitHub `FreezingShock/Orvale` (public), local `C:\dev\Terrane`.
 
 **Grand reference.** TikTok clips by @cezoram_, kept locally in `reference/` (frames not in git).
 Flat-colored cubes, no textures; the look is lighting, fog and palette.
@@ -11,7 +11,7 @@ trails), then biomes from climate noise, then height bent toward landmarks and t
 filled independently.
 
 **Where things live online.** In Nathan's Claude account: Voxel Style Lab, Voxel Engine Blueprint, the
-brand canvas, and the Farcairn UI mockups canvas (https://claude.ai/artifact/R8GCnFbw9AtmAX51skpFPs).
+brand canvas, and the Orvale look UI mockups canvas (https://claude.ai/artifact/R8GCnFbw9AtmAX51skpFPs).
 Copies are in `reference/style-lab/`, `brand/` and `brand/ui-mockups/`.
 
 **How work runs.** A coordinator plus parallel worker threads, one part each, per `docs/WORKFLOW.md`.

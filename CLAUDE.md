@@ -23,10 +23,10 @@ read them, do not append to them. Appending made every thread's PR conflict with
 | --- | --- | --- |
 | Code | `crates/terrane_core` (world, no deps), `crates/terrane_app` (window, renderer) | Today inside `terrane_app`; new game-only code goes in a future `crates/orvale` that depends on the engine |
 | Docs | `docs/engine/` | `docs/game/`, `brand/` |
-| Knows about | Blocks, chunks, meshes, LOD, saves, rendering | Landmarks as story, journal, HUD, menus, Farcairn look, critters' behaviour |
+| Knows about | Blocks, chunks, meshes, LOD, saves, rendering | Landmarks as story, journal, HUD, menus, Orvale look, critters' behaviour |
 | Rule | Never imports game code or game names | Uses the engine through its public API only |
 
-Engine code stays generic: no Orvale or Farcairn names, UI text or story in `terrane_*` crates.
+Engine code stays generic: no Orvale names, UI text or story in `terrane_*` crates.
 
 ## Fixed points (Nathan changes these, nobody else)
 
@@ -37,7 +37,7 @@ Engine code stays generic: no Orvale or Farcairn names, UI text or story in `ter
 - Blocks for terrain, fine voxels (about 1/10 block) for props and critters. Editing is block scale.
 - Generation is deterministic from the seed and independent of chunk load order.
 - Spawn in a landmark plaza at the origin. Terrain is endless. Other landmarks each exist once.
-- Orvale's look follows the Farcairn direction: sunset palette, blue-purple shade (never black),
+- Orvale's look is the "Orvale look" (formerly called Farcairn): sunset palette, blue-purple shade (never black),
   Marcellus and Spectral type, cairn mark.
 - The @cezoram_ reference clips are for technique and mood. Do not copy that game's characters or
   assets, and never commit the frames (public repo).

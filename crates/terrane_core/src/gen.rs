@@ -304,6 +304,8 @@ impl Generator {
         let span = CS as i32 * cell;
         let plan = &self.terrain.plan;
         let seed = plan.seed;
+        // Coarse cells of this chunk, filled by trees. Merged into the air of `d` at the end.
+        let mut over = vec![B::Air; CS3];
         for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
             for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
                 let (tx, tz) = (
@@ -366,7 +368,8 @@ impl Generator {
                             }
                         }
                     } else {
-                        // Coarse cell under this block; only air takes a block, so ground is never carved.
+                        // Coarse cell under this block. A leaf takes a cell over the wood in it, so a trunk
+                        // stays hidden inside its canopy at every level; wood shows only where no leaf reaches.
                         let (i, j, k) = (
                             (x - ox).div_euclid(cell),
                             (y - oy).div_euclid(cell),
@@ -380,12 +383,20 @@ impl Generator {
                             && (k as usize) < CS
                         {
                             let a = idx(i as usize, j as usize, k as usize);
-                            if d[a] == 0 {
-                                d[a] = b as u8;
+                            if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
+                                over[a] = b;
                             }
                         }
                     }
                 });
+            }
+        }
+        // Tree cells only fill air: ground, paving and landmark blocks are never carved or covered.
+        if cell > 1 {
+            for (a, &b) in over.iter().enumerate() {
+                if d[a] == 0 {
+                    d[a] = b as u8;
+                }
             }
         }
     }
