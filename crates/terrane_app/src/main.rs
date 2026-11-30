@@ -1494,7 +1494,7 @@ impl App {
         }
         self.frames += 1;
         if let Some(fs) = self.frame_stats.as_mut() {
-            fs.tick(now, gpu.chunks.len(), self.triangles);
+            fs.tick(now, gpu.pool.chunks.len(), self.triangles);
         }
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
