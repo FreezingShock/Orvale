@@ -127,10 +127,30 @@ impl Canvas {
             }
         }
     }
+    /// Finishing pass: a small deterministic per-voxel brightness jitter so flat areas are not dead flat, and a
+    /// soft pull toward the blue-purple shade for voxels with another voxel directly above them (crevices and
+    /// undersides). Glowing colours are left alone.
     fn done(self) -> Vec<Voxel> {
-        self.cells
-            .into_iter()
-            .map(|((x, y, z), rgb)| Voxel { x, y, z, rgb })
+        let cells = self.cells;
+        cells
+            .iter()
+            .map(|(&(x, y, z), &rgb)| {
+                let lum = rgb.iter().map(|&c| c as u32).sum::<u32>();
+                let mut out = rgb;
+                if lum < 700 {
+                    let j =
+                        (hash(x as u32 * 31 + y as u32, z as u32 * 17 + 5) % 9) as f32 / 8.0 - 0.5;
+                    out = if j > 0.0 {
+                        mix(out, WHITE, j * 0.12)
+                    } else {
+                        mix(out, DUSK, -j * 0.16)
+                    };
+                    if cells.contains_key(&(x, y + 1, z)) {
+                        out = mix(out, DUSK, 0.14);
+                    }
+                }
+                Voxel { x, y, z, rgb: out }
+            })
             .collect()
     }
 }
@@ -575,18 +595,30 @@ fn hay_bale() -> Vec<Voxel> {
 
 fn lantern_post() -> Vec<Voxel> {
     let mut c = Canvas::new();
-    c.column(4, 4, 0, 6, WOOD_D);
-    c.set(4, 0, 4, BARK);
-    c.fill((3, 5), (0, 0), (3, 5), STONE);
-    c.fill((3, 5), (6, 6), (3, 5), SLATE);
-    c.fill((3, 5), (7, 8), (3, 5), mix(GLOW, EMBER, 0.2));
-    c.set(4, 7, 4, GLOW);
-    c.set(4, 8, 4, GLOW);
-    for &(x, z) in &[(3, 3), (5, 3), (3, 5), (5, 5)] {
-        c.set(x, 7, z, SLATE);
-        c.set(x, 8, z, SLATE);
+    // stone footing, a tapered wooden post, an iron bracket and a hanging lantern with a lit core
+    c.fill((3, 6), (0, 1), (3, 6), STONE);
+    c.fill((3, 6), (1, 1), (3, 6), STONE_L);
+    c.fill((4, 5), (2, 2), (4, 5), STONE);
+    c.fill((4, 5), (3, 6), (4, 5), WOOD_D);
+    c.fill((4, 5), (4, 5), (4, 5), WOOD);
+    c.fill((3, 6), (7, 7), (3, 6), SLATE);
+    for &(x, z) in &[(3, 3), (6, 3), (3, 6), (6, 6)] {
+        c.column(x, z, 8, 8, SLATE);
     }
-    c.fill((3, 5), (9, 9), (3, 5), SLATE);
+    c.fill((4, 5), (8, 8), (4, 5), GLOW);
+    c.fill((4, 5), (9, 9), (4, 5), SLATE);
+    for &(x, z) in &[
+        (4, 3),
+        (5, 3),
+        (4, 6),
+        (5, 6),
+        (3, 4),
+        (3, 5),
+        (6, 4),
+        (6, 5),
+    ] {
+        c.set(x, 8, z, mix(GLOW, EMBER, 0.45));
+    }
     c.done()
 }
 
@@ -754,25 +786,34 @@ fn rabbit() -> Vec<Voxel> {
 
 fn robin() -> Vec<Voxel> {
     let mut c = Canvas::new();
-    c.ellipsoid([4.0, 3.0, 4.5], [3.0, 2.2, 2.0], |x, y, _| {
-        if x >= 4 && y <= 3 {
+    // plump body, orange breast toward +x, brown back, tail up behind, legs and a small gold beak
+    c.ellipsoid([4.0, 3.5, 4.5], [3.3, 2.6, 2.4], |x, y, _| {
+        if x >= 4 && y <= 4 {
             ORANGE
-        } else {
+        } else if y >= 5 {
             ROBIN_BACK
+        } else {
+            mix(ROBIN_BACK, CREAM, 0.4)
         }
     });
-    c.fill((6, 7), (4, 5), (4, 5), ROBIN_BACK);
-    c.fill((7, 7), (3, 4), (4, 5), ORANGE);
-    c.set(7, 5, 4, NIGHT);
-    c.set(7, 5, 5, NIGHT);
-    c.set(8, 4, 4, GOLD);
-    c.fill((0, 1), (3, 3), (4, 5), SLATE);
-    c.set(0, 4, 4, SLATE);
-    c.set(0, 4, 5, SLATE);
-    c.set(4, 1, 4, SPINE);
-    c.set(4, 1, 5, SPINE);
-    c.set(4, 0, 4, GOLD);
-    c.set(4, 0, 5, GOLD);
+    c.fill((5, 7), (5, 7), (4, 5), ROBIN_BACK);
+    c.fill((7, 7), (4, 5), (4, 5), ORANGE);
+    c.set(7, 6, 3, NIGHT);
+    c.set(7, 6, 6, NIGHT);
+    c.set(8, 6, 4, GOLD);
+    c.set(8, 6, 5, GOLD);
+    c.set(8, 5, 4, mix(GOLD, ORANGE, 0.5));
+    // wing and tail
+    c.fill((2, 4), (3, 4), (2, 2), SLATE);
+    c.fill((2, 4), (3, 4), (7, 7), SLATE);
+    c.fill((0, 1), (3, 4), (4, 5), SLATE);
+    c.set(0, 5, 4, SLATE);
+    c.set(0, 5, 5, SLATE);
+    for &z in &[4, 5] {
+        c.set(4, 1, z, SPINE);
+        c.set(4, 0, z, GOLD);
+        c.set(5, 0, z, GOLD);
+    }
     c.done()
 }
 

@@ -29,3 +29,9 @@
 1. Wiring in `main.rs` after the split (`PropLayer::new`, `set_chunk`, `draw`), then capture the plaza.
 2. Biome tint for grass-like sprites, placement rules for the village props, and critter animation.
 3. Larger props (well, cart, bench) need several cells or a bigger grid.
+
+## Polish pass (same PR)
+- `Canvas::done` now adds a deterministic per-voxel brightness jitter and pulls voxels that have one above them
+  toward the blue-purple shade, so flat faces and crevices read. Glowing colours are skipped.
+- Redrew the lantern post (footing, tapered post, lit core) and the robin (wing, tail, legs, beak). Re-rendered sheets.
+- Still rough: butterfly, half-detail critters. Tests still pass (12).
