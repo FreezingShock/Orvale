@@ -204,14 +204,16 @@ fn water_quads(p: &[u8], depth: &[u8]) -> Vec<u64> {
                     continue;
                 }
                 let dq = depth.get(x + z * CS).copied().unwrap_or(0) as u64;
-                // Shore edges: land touches this water cell from a side, at this level or the one
-                // below. Bits 48 to 51 say which sides (+x, -x, +z, -z). Only those edges get a foam line.
+                // Shore edges: dry land touches this water cell from a side. Dry land is solid at the
+                // water's own level; the seabed under the water is not, since the water covers it. Testing
+                // the level below too would flag every step of the seabed as a shore, and the steps make
+                // a grid of lines. Bits 48 to 51 say which sides (+x, -x, +z, -z).
                 let (xp, yp, zp) = (x + 1, y + 1, z + 1);
                 let land = |b: u8| b != 0 && b != WATER;
                 let mut edges = 0u64;
                 for (bit, (dx, dz)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().enumerate() {
                     let (nx, nz) = ((xp as i32 + dx) as usize, (zp as i32 + dz) as usize);
-                    if land(p[pidx(nx, yp, nz)]) || land(p[pidx(nx, yp - 1, nz)]) {
+                    if land(p[pidx(nx, yp, nz)]) {
                         edges |= 1 << bit;
                     }
                 }
@@ -250,6 +252,35 @@ mod tests {
         }
         p
     }
+    #[test]
+    fn a_seabed_step_under_open_water_is_not_shore() {
+        // Water over the whole chunk. Seabed stone at y = 1 and 2 for x up to 5, and at y = 1 only beyond.
+        let mut p = vec![0u8; P * P * P];
+        for z in 1..=CS {
+            for x in 1..=CS {
+                p[pidx(x, 3, z)] = WATER;
+                p[pidx(x, 1, z)] = Block::Stone as u8;
+                if x <= 6 {
+                    p[pidx(x, 2, z)] = Block::Stone as u8;
+                }
+            }
+        }
+        let depth = vec![1u8; CS * CS];
+        let qs = water_quads(&p, &depth);
+        // Chunk cell (6, 2, 5) has the seabed step on its -x side, and only water beside it.
+        let want = (6u64 & 63) | (2u64 & 63) << 6 | (5u64 & 63) << 12;
+        let cell: Vec<u64> = qs
+            .iter()
+            .copied()
+            .filter(|&q| (q & 0x3FFFF) == want)
+            .collect();
+        assert!(!cell.is_empty());
+        assert!(
+            cell.iter().all(|&q| (q >> 48) & 0xF == 0),
+            "a seabed step is not a shore"
+        );
+    }
+
     #[test]
     fn only_water_beside_land_is_flagged_as_shore() {
         // Water over the whole chunk, with one stone block standing in it at (10, 1, 10).
