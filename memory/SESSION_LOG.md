@@ -510,3 +510,19 @@ Not verified
 
 Not done, and why
 - A per-column-set height grid in `gen.rs`. The shore search already shares heights through its memo, so a grid would evaluate the same points and save little. The remaining cost is the terrain height evaluation itself.
+
+## 2026-11-30 (water look and inland sand, thread `claude/project-thread-xh97us`)
+
+Made
+- Inland sand was the desert biome: `column_with` painted every desert column sand, which made the sand patches and terraced slopes Nate saw. Desert ground is now `OliveGrass` (dry golden grass, the same block as autumn). Sand comes only from the shore rule.
+- The sand test no longer skips desert, so every sand column in the sample has water within reach. It passes.
+- Water (`water.wgsl`): the shallow gradient is slower (`DEPTH_FADE` 0.2). Caustics are down to 0.12. Glitter is a wide lobe (pow 48, 0.35) instead of a tight one that striped. Foam is a thin line on depth-1 water only, broken up, at 0.7 strength, instead of a broad white band. A faint shimmer drifts over the shallows.
+- `docs/game/TREES.md`: desert is no longer listed as sand.
+
+Verified
+- `cargo test --release -p terrane_core` and `-p terrane_app`: pass.
+
+Not verified
+- Not seen running. Nate's PC check is the test: the stripes and white band should be gone, and the terraces should read as grass.
+- Dark outlines along grass steps are the voxel side faces in `shader.wgsl`. Not changed here.
+- Shore preset in capture mode waits for PR #21.

@@ -23,7 +23,8 @@ const FOG_DENSITY = 0.00075;
 // Water. Shallow water is teal and deep water is blue; the blend is set by the depth in blocks.
 const SHALLOW = vec3<f32>(0.36, 0.86, 0.84);
 const DEEP = vec3<f32>(0.07, 0.33, 0.62);
-const DEPTH_FADE = 0.42;
+// Slow fade, so the teal-to-blue gradient spans the sand's 6 to 10 blocks of depth.
+const DEPTH_FADE = 0.2;
 // The water surface sits this far below the top of its block. Sand tops at the sea line would
 // otherwise be exactly level with the water and flicker. Every level of detail shifts by the same
 // amount, so the level seams stay closed.
@@ -115,20 +116,24 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     var c = mix(SHALLOW, DEEP, k);
     let sh = mix(1.0, shadow(in.world, vec3<f32>(0.0, 1.0, 0.0)), 0.32);
     let light = dot(AMBIENT_SKY, vec3<f32>(0.45)) + dot(SUN_COLOR, vec3<f32>(0.33)) * max(g.sun.y, 0.15);
-    // Caustics: light patterns on the water, quantized to quarter blocks so they read as blocks.
+    // Shimmer: a soft, slow brightness drift over the shallows. It is kept low so it reads as light
+    // moving, not as stripes.
+    let drift = sin(in.world.x * 0.9 + t * 0.7) * sin(in.world.z * 0.8 - t * 0.5);
+    c *= 1.0 + 0.035 * drift * (1.0 - k);
+    // Caustics: faint light patterns, quantized to quarter blocks so they read as blocks.
     let cell = floor(in.world.xz * 4.0) / 4.0;
     let ca = sin(cell.x * 2.1 + sin(cell.y * 1.3 + t)) * sin(cell.y * 2.3 + sin(cell.x * 1.7 - t * 0.8));
-    c += vec3<f32>(0.5, 0.6, 0.5) * pow(max(ca, 0.0), 3.0) * (1.0 - k) * 0.5;
+    c += vec3<f32>(0.5, 0.6, 0.5) * pow(max(ca, 0.0), 3.0) * (1.0 - k) * 0.12;
     c *= light * sh;
-    // Sun glitter from the wave normal.
+    // Sun glitter from the wave normal. A wide lobe at low strength: a tight one aliases into stripes.
     let n = normalize(in.normal);
     let vd = normalize(g.cam.xyz - in.world);
-    let spec = pow(max(dot(reflect(-g.sun.xyz, n), vd), 0.0), 160.0);
-    c += SUN_COLOR * spec * 1.6 * sh;
-    // Foam: the first ring of water along a shore (depth 1) is white and wobbles.
-    let wobble = 0.75 + 0.25 * sin(t * 2.0 + in.world.x * 1.3 + in.world.z * 0.9);
-    let foam = clamp((1.0 - smoothstep(1.2, 2.2, in.depth)) * wobble, 0.0, 1.0);
-    c = mix(c, vec3<f32>(1.0), foam * 0.92);
+    let spec = pow(max(dot(reflect(-g.sun.xyz, n), vd), 0.0), 48.0);
+    c += SUN_COLOR * spec * 0.35 * sh;
+    // Foam: a thin line on the first ring of water (depth 1), broken up so it is not a solid band.
+    let breakup = 0.55 + 0.45 * sin(in.world.x * 2.3 + t * 1.6) * sin(in.world.z * 1.9 - t * 1.1);
+    let foam = clamp((1.0 - smoothstep(1.0, 1.9, in.depth)) * breakup * 0.7, 0.0, 1.0);
+    c = mix(c, vec3<f32>(0.92, 0.97, 0.96), foam);
     let alpha = max(mix(0.5, 0.93, k), foam);
     return vec4<f32>(fog_mix(c, in.world), alpha);
 }

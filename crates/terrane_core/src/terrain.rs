@@ -15,10 +15,11 @@ thread_local! {
 /// leaves match the grass beside them.
 pub fn grass_for(biome: Biome) -> Block {
     match biome {
-        Biome::Ocean | Biome::Beach | Biome::Desert => Block::Sand,
+        Biome::Ocean | Biome::Beach => Block::Sand,
         Biome::Snow => Block::Snow,
         Biome::Forest => Block::ForestGrass,
-        Biome::Autumn => Block::OliveGrass,
+        // Dry inland ground is golden grass, not sand. Sand belongs to the shore only.
+        Biome::Autumn | Biome::Desert => Block::OliveGrass,
         Biome::PineForest => Block::PineGrass,
         Biome::Meadow => Block::Grass,
     }
@@ -232,7 +233,6 @@ impl Terrain {
             Block::Stone
         } else {
             match biome {
-                Biome::Desert => Block::Sand,
                 Biome::Snow => Block::Snow,
                 // Beach ground that the sand rule left out is grass, not sand.
                 Biome::Beach => Block::Grass,
@@ -277,8 +277,7 @@ mod tests {
                     continue;
                 }
                 land += 1;
-                // Inland desert is sand by biome; the shore rule only covers the rest.
-                if c.top == Block::Sand && c.biome != Biome::Desert {
+                if c.top == Block::Sand {
                     sand += 1;
                     assert!(
                         t.water_within(x, z, 6.75),
