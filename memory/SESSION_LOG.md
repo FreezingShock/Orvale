@@ -370,3 +370,19 @@ Not verified
 Next
 1. Docs-only check PR (changes this log only): confirm `app-windows` and `app-macos` show as skipped and that it merges on its own.
 2. Nathan decides whether to turn on a merge queue. Recommendation: wait until `main` breaks from parallel merges.
+
+## 2026-11-30 (water lines at ring boundaries, thread `claude/water-ring-lines`)
+
+Made
+- A level-1 cell was solid sand at the water line where the fine column under it was water. Its side wall showed as a dark line across the water at every ring edge. Measured on seed 7 (`tests/water_levels.rs`): 8,542 level-1 columns were coarse-solid over fine-water before the change, and none after.
+- Cause: each coarse cell took its height from one sample, so it could say land where the fine column was under water. Fix: a coarse cell is water if any fine column under it is under water. `Column` now has `low` (lowest fine ground under the column); the water test uses it.
+- Level 1 uses the exact four fine columns. Levels 2 and up take the lowest of the 3x3 centre heights already computed, which is approximate and cheap.
+
+Verified
+- `cargo test --release -p terrane_core`: 12 pass, including the new `coarse_cells_are_water_wherever_fine_water_is`.
+- Bench, seed 7, same machine, main vs this branch: generate 0.69 s vs 0.98 s; mesh 2.15 s vs 2.41 s; quads 887,471 vs 886,102. Generation is about 40% slower. The first version (exact 4x4 footprint on every level) was 5x slower and was dropped.
+
+Not verified
+- Not seen running. The water lines are expected gone at level 1 boundaries, but the coordinator's `ring_water` preset on the PC is the check. Levels 2 and up are approximate; a line there would point to the 3x3 estimate.
+- 490 level-1 columns now show a blue water top over a sand column with the same top height. That is a colour edge at the shore, not a step.
+- Sand and slope steps (solid top heights that differ between levels) are not changed here. That's the crossfade or geomorph follow-up.

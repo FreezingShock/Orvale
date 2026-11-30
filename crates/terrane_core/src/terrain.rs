@@ -52,6 +52,9 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> (f32, f32) {
 #[derive(Clone, Copy)]
 pub struct Column {
     pub height: i32,
+    /// Lowest fine ground under this column. Equal to `height` at level 0. A coarse cell is water
+    /// if any fine column under it is under water, so the water test uses this value.
+    pub low: i32,
     pub top: Block,
     pub biome: Biome,
     pub tree_density: f32,
@@ -141,6 +144,7 @@ impl Terrain {
         };
         Column {
             height,
+            low: height,
             top,
             biome,
             tree_density,
