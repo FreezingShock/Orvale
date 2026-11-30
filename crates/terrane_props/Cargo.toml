@@ -1,0 +1,15 @@
+[package]
+name = "terrane_props"
+version = "0.1.0"
+edition = "2021"
+description = "Terrane fine-voxel props: draws templates from terrane_core::fine, instanced per chunk, with distance bands and culling. Generic engine code, no game names."
+
+[dependencies]
+terrane_core = { path = "../terrane_core" }
+# Same wgpu as terrane_app, on purpose; see the note there.
+wgpu = "24.0"
+bytemuck = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# Parses and validates the shader with the same naga that wgpu 24 uses, so the test runs without a GPU.
+naga = { version = "24.0", features = ["wgsl-in"] }
