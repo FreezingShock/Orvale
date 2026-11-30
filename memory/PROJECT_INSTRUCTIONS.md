@@ -5,11 +5,11 @@ brand/, and later crates/orvale). Engine code never contains game names, UI text
 Code: GitHub FreezingShock/Orvale (public). Local checkout C:\dev\Terrane on the Windows PC
 (i7-13700, RTX 3060 Ti, 16 GB); a laptop also works on it. Both Windows and Mac must build.
 
-Every thread, before changing anything, reads CLAUDE.md, PITFALLS.md, memory/DECISIONS.md, the last entry
-of memory/SESSION_LOG.md, and the docs for its part. Then it follows docs/WORKFLOW.md: branch from a fresh
+Every thread, before changing anything, reads CLAUDE.md, PITFALLS.md, every file in memory/decisions/, the
+newest file in memory/sessions/, and the docs for its part. Then it follows docs/WORKFLOW.md: branch from a fresh
 main, build, test (cargo test for terrane_core, build terrane_app, and where there is a screen run the game
 with TERRANE_NOPAUSE=1 and take a screenshot), open a PR with auto-merge (squash), log the session in
-memory/SESSION_LOG.md in the same PR, and once merged tell the coordinator so the test machine runs
+a new file in memory/sessions/ in the same PR, and once merged tell the coordinator so the test machine runs
 update_and_run.bat and Nathan tries it. Threads each own one part's files; two threads never edit the same file.
 Never push or force-push main; never commit secrets, saves or the reference frames.
 

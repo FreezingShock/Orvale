@@ -13,8 +13,8 @@ effort), each on one part of the game or engine, each connected to his PC or his
 
 ## Every thread, every time
 
-1. **Read first**: `CLAUDE.md`, `PITFALLS.md`, `memory/DECISIONS.md`, the last entry of
-   `memory/SESSION_LOG.md`, and the docs for its part (`docs/engine/` or `docs/game/`, plus
+1. **Read first**: `CLAUDE.md`, `PITFALLS.md`, every file in `memory/decisions/`, the newest file in
+   `memory/sessions/`, and the docs for its part (`docs/engine/` or `docs/game/`, plus
    `docs/engine/REFERENCE_DISSECTION.md` and `docs/game/BRAND_DIRECTIONS.md` for anything visual).
 2. **Branch from a fresh main**: `git switch main && git pull && git switch -c <part>-<short-name>`.
 3. **Build it.** Engine code in `terrane_*`, game code kept out of the engine (see `CLAUDE.md`).
@@ -29,8 +29,11 @@ effort), each on one part of the game or engine, each connected to his PC or his
    and `app-macos`, squash only. Auto-merge enabled now merges by itself once those pass, so there is no
    need to wait and watch. It does not merge before they pass. Docs-only PRs skip the two app builds,
    which counts as passing (see `docs/GITHUB_SETUP.md`). If CI fails, fix it on the same branch.
-6. **Log**: add a dated entry to `memory/SESSION_LOG.md` in the same PR (what changed, what was
-   verified and how, what was not). Edit `memory/DECISIONS.md` if a decision changed.
+6. **Log**: add a new file `memory/sessions/<YYYY-MM-DD>-<slug>.md` in the same PR, with the sections
+   Made / Verified / Not verified / Next (what changed, how it was verified, what was not). If a decision
+   changed, add a file to `memory/decisions/<YYYY-MM-DD>-<slug>.md` with a status line (Decided, Temporary,
+   Planned or Superseded). Never append to `memory/SESSION_LOG.md` or `memory/DECISIONS.md`: they are frozen
+   history, and every append conflicts with another thread's append.
 7. **Hand back**: once merged, message the coordinator (or the thread on the machine Nathan will test
    on) with the PR link and one line on what to look at. That machine runs `update_and_run.bat`,
    which pulls `main` and starts the game, and Nathan tries it.
