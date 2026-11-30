@@ -139,6 +139,23 @@ impl Terrain {
         // Max change keeps h below SEA, so relief never turns a dip into dry land.
         let sea_w = 1.0 - smoothstep(SEA as f32 - 8.0, SEA as f32 - 1.0, h);
         h += (fbm(seed ^ salt::SEA_FLOOR, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
+        // Deep ocean: basins sink up to 12 blocks, leaving shelves between them, and a few islands rise
+        // from the deepest water. `deep` is 0 at the shore and 1 well out to sea, so the coastline stays put.
+        let deep = 1.0 - smoothstep(SEA as f32 - 10.0, SEA as f32 - 4.0, h);
+        if deep > 0.0 {
+            let basin = smoothstep(
+                0.45,
+                0.72,
+                fbm(seed ^ salt::OCEAN_BASIN, x * 0.003, z * 0.003, 3),
+            );
+            h -= 12.0 * deep * basin;
+            let isle = smoothstep(
+                0.66,
+                0.72,
+                fbm(seed ^ salt::ISLAND, x * 0.011, z * 0.011, 3),
+            );
+            h += (SEA as f32 + 2.0 - h) * isle * deep;
+        }
         // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
         h = shore_profile(h);

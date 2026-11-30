@@ -68,8 +68,8 @@ PR 1 changes no output. It was checked by:
    mountains show as snow or grass with no rock.
 2. **Mountains are only height.** Ridged noise raises land up to 120 blocks, but the surface does not change with
    it beyond "above 90 is dark stone" on steep slopes.
-3. **Oceans are flat.** Sea-floor relief is about ±5 blocks and only fades out near the shore. Depth changes the
-   seabed material, not the shape. There are no shelves, drop-offs or deliberate islands.
+3. **Oceans were flat.** (Done in PR 3: basins sink up to 12 blocks with shelves between, and a few islands rise from
+   the deep water. Coast unchanged.)
 4. **Landmarks ignore terrain features.** Each slot is a fixed ring sector, the choice is by ground height only,
    and no landmark is placed near a ridge. Watch towers and obelisks want high ground but score it only up to 120.
 5. **Far generation is the cost.** `shape()` loops over every landmark and `trail_distance` over every route on
@@ -96,7 +96,8 @@ scale or a rule that keeps clay near the water would read better.
 
 1. **Audit, seed registry, dead code** (this PR). Output identical.
 2. **Biomes** (done in PR 2): highland, marsh and steppe, with shared salts fixed.
-3. **Terrain**: ridges and valleys in the mountain noise, and an ocean with shelves and islands. Changes the world.
+3. **Terrain** (PR 3, partly): ocean basins, shelves and islands are in. Valleys were tried and dropped: carving them from
+   value-noise contours made closed rings across the ranges. Valleys need a flow-based method (erosion-style), a later decision.
 4. **Landmarks**: place by terrain (watch towers and obelisks near ridges, lighthouse at a cape, ring in a valley),
    with a random choice among several sites per slot. Each stays unique. Changes the world.
 5. **Seed scheme**: decide with Nathan whether to move to hashed per-feature sub-seeds (the collisions are fixed in PR 2).
