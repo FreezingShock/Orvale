@@ -72,3 +72,24 @@ Next
 1. Timing harness in `terrane_core` so the ranking can be checked.
 2. Fix the stale-chunk check (O(stale × queue) per loop).
 3. Flush dirty edits to disk on a timer, not only on quit (edits are lost on a crash today).
+
+## 2026-11-30 (timing harness)
+
+Made
+- `crates/terrane_core/src/bin/bench.rs`: times generation (no cache) and meshing (through `World`, as
+  the app runs it) for the same view the app uses (radius 6, 5 levels). Std only, no new dependency.
+
+Verified
+- `cargo test --release -p terrane_core`: 6 passed.
+- `cargo run --release -p terrane_core --bin bench -- 7` on the build machine (Windows, release):
+  generation 5,402 chunks/s (2,744 chunks, 0.51 s). Meshing through `World` 827 chunks/s (3.3 s).
+  755,368 quads in view, about 275 per chunk.
+
+Not verified
+- Only one seed and one machine. Not run on the Mac.
+- Single thread. The numbers are a baseline for the worker-pool and quad-expansion work in
+  `docs/engine/PERFORMANCE.md`.
+
+Next
+1. Fix the stale-chunk check (hash set) as its own PR.
+2. Timer-based `World::flush` (edits reach disk before quit).
