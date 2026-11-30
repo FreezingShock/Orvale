@@ -356,3 +356,36 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
         }
     }
 }
+#[test]
+fn grass_color_changes_gently_across_biome_borders() {
+    use std::{collections::HashSet, sync::Arc};
+    let g = Generator::new(Arc::new(WorldPlan::new(7)));
+    let mut colors = HashSet::new();
+    let mut worst = 0i32;
+    for cz in -6..6 {
+        for cx in -6..6 {
+            let cols = g.columns(0, cx, cz);
+            for k in 0..CS {
+                for i in 0..CS {
+                    let c = cols[i + k * CS].grass;
+                    colors.insert(c);
+                    if i + 1 < CS {
+                        let d = cols[i + 1 + k * CS].grass;
+                        for ch in 0..3 {
+                            worst = worst.max((c[ch] as i32 - d[ch] as i32).abs());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        worst <= 12,
+        "grass color jumps by {worst} between neighbouring blocks"
+    );
+    assert!(
+        colors.len() > 200,
+        "only {} grass colors: the biomes do not blend",
+        colors.len()
+    );
+}
