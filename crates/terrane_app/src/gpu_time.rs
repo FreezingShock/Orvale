@@ -1,24 +1,26 @@
-//! GPU timing for the chunk passes. Off unless `TERRANE_GPU_TIME` is set, and only on adapters that
-//! support timestamp queries. Enable it on the PC with `set TERRANE_GPU_TIME=1` before `terrane_app`.
+//! GPU timing for the chunk passes, and a check for slow frame phases. Both are off unless `TERRANE_GPU_TIME`
+//! is set. Enable them on the PC with `set TERRANE_GPU_TIME=1` before `terrane_app`.
 //!
-//! Each timed pass writes a timestamp when it starts and when it ends. At the end of the frame the values
-//! are copied into a small ring of staging buffers. They are read back a frame or two later, once the GPU
-//! has finished them, so nothing waits for the GPU and the numbers do not slow the frame. Every 60 samples
-//! the medians go to stderr, in milliseconds of GPU time.
+//! GPU timing needs the TIMESTAMP_QUERY feature. Each timed pass writes a timestamp when it starts and when
+//! it ends. At the end of the frame the values are copied into a small ring of staging buffers. They are read
+//! back a frame or two later, once the GPU has finished them, so nothing waits for the GPU and the numbers do
+//! not slow the frame. Every 60 samples the medians go to stderr, in milliseconds of GPU time.
+//!
+//! `slow` prints any frame phase (surface acquire, submit, present, the timer) that takes over 50 ms. It
+//! exists to find a stall on a machine where the frame hangs for about a second.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
 
-/// Index of the culling pass A (start and end at 0 and 1 of the query set).
+/// The culling pass (start and end at 0 and 1 of the query set).
 pub const CULL_A: u32 = 0;
-/// The opaque and leaf draws of pass 1.
+/// The opaque and leaf draws.
 pub const MAIN: u32 = 1;
-/// The depth pyramid build and culling pass B. Only runs with occlusion on.
-pub const HIZ_CULL_B: u32 = 2;
-/// The opaque and leaf draws of pass B, and the water.
-pub const PASS_2: u32 = 3;
-const PASSES: usize = 4;
-const NAMES: [&str; PASSES] = ["cull A", "main", "hi-z + cull B", "pass 2"];
+/// The water pass.
+pub const WATER: u32 = 2;
+const PASSES: usize = 3;
+const NAMES: [&str; PASSES] = ["cull", "main", "water"];
 /// Two timestamps per pass.
 const QUERIES: u32 = 2 * PASSES as u32;
 const BYTES: u64 = QUERIES as u64 * 8;
@@ -26,11 +28,18 @@ const BYTES: u64 = QUERIES as u64 * 8;
 const RING: usize = 3;
 /// Samples per printed median.
 const WINDOW: usize = 60;
+/// Phases slower than this are printed by `slow`.
+const SLOW_MS: f64 = 50.0;
+
+fn requested() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("TERRANE_GPU_TIME").is_some())
+}
 
 /// True when the timer should run: the environment asks for it and the adapter has timestamp queries.
 /// Prints a note when the environment asks for it but the adapter cannot.
 pub fn enabled(adapter_has_timestamps: bool) -> bool {
-    if std::env::var_os("TERRANE_GPU_TIME").is_none() {
+    if !requested() {
         return false;
     }
     if !adapter_has_timestamps {
@@ -40,14 +49,23 @@ pub fn enabled(adapter_has_timestamps: bool) -> bool {
     true
 }
 
+/// Prints `phase` when it took longer than 50 ms. Does nothing unless `TERRANE_GPU_TIME` is set.
+pub fn slow(phase: &str, since: Instant) {
+    if !requested() {
+        return;
+    }
+    let ms = since.elapsed().as_secs_f64() * 1e3;
+    if ms > SLOW_MS {
+        eprintln!("frame phase '{phase}' took {ms:.0} ms");
+    }
+}
+
 struct Slot {
     buf: wgpu::Buffer,
     /// Set by the map callback once the values are readable.
     ready: Arc<AtomicBool>,
     /// True from the frame the slot is resolved into until its values are read back.
     busy: bool,
-    /// Whether the hi-z pass ran in the frame held by this slot.
-    hiz: bool,
 }
 
 /// Start and end timestamps for the chunk passes, read back without stalling the frame.
@@ -59,7 +77,7 @@ pub struct GpuTimer {
     period_ns: f64,
     /// The slot resolved this frame, waiting for `after_submit` to start its mapping.
     pending: Option<usize>,
-    /// Milliseconds per pass, and the whole frame (cull A start to pass 2 end) last.
+    /// Milliseconds per pass, and the whole frame (cull start to water end) last.
     samples: [Vec<f64>; PASSES + 1],
     /// Frames whose timestamps could not be taken because every staging slot was still in use.
     skipped: u32,
@@ -88,7 +106,6 @@ impl GpuTimer {
                 }),
                 ready: Arc::new(AtomicBool::new(false)),
                 busy: false,
-                hiz: false,
             })
             .collect();
         GpuTimer {
@@ -121,8 +138,8 @@ impl GpuTimer {
     }
 
     /// Copies this frame's timestamps into a free staging slot. Call once, after the last timed pass and
-    /// before the frame's encoder is finished. `hiz` says whether the hi-z pass ran this frame.
-    pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder, hiz: bool) {
+    /// before the frame's encoder is finished.
+    pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder) {
         let Some(i) = self.slots.iter().position(|s| !s.busy) else {
             self.skipped += 1;
             self.pending = None;
@@ -131,7 +148,6 @@ impl GpuTimer {
         encoder.resolve_query_set(&self.set, 0..QUERIES, &self.resolve, 0);
         encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.slots[i].buf, 0, BYTES);
         self.slots[i].busy = true;
-        self.slots[i].hiz = hiz;
         self.pending = Some(i);
     }
 
@@ -172,14 +188,9 @@ impl GpuTimer {
             slot.buf.unmap();
             slot.busy = false;
             slot.ready.store(false, Ordering::SeqCst);
-            for p in 0..PASSES {
-                // The hi-z pass is not written in frames without occlusion, so its value is not a sample.
-                if p == HIZ_CULL_B as usize && !slot.hiz {
-                    continue;
-                }
-                self.samples[p].push(ms[p]);
+            for (p, &m) in ms.iter().enumerate() {
+                self.samples[p].push(m);
             }
-            self.samples[PASSES].push(ms[PASSES]);
             due |= self.samples[PASSES].len() >= WINDOW;
         }
         if due {
@@ -191,11 +202,7 @@ impl GpuTimer {
         let mut line = String::from("gpu ms (median of 60):");
         for (p, name) in NAMES.iter().enumerate() {
             let m = median(&mut self.samples[p]);
-            if m.is_nan() {
-                line.push_str(&format!(" {name} n/a |"));
-            } else {
-                line.push_str(&format!(" {name} {m:.3} |"));
-            }
+            line.push_str(&format!(" {name} {m:.3} |"));
         }
         let total = median(&mut self.samples[PASSES]);
         line.push_str(&format!(" total {total:.3}"));
@@ -237,7 +244,7 @@ mod tests {
 
     #[test]
     fn pass_indices_fit_the_query_set() {
-        assert_eq!(2 * PASS_2 + 1, QUERIES - 1);
-        assert_eq!(2 * HIZ_CULL_B + 1, 5);
+        assert_eq!(2 * WATER + 1, QUERIES - 1);
+        assert_eq!(2 * MAIN + 1, 3);
     }
 }

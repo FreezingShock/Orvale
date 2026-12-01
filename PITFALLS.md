@@ -114,7 +114,7 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   kept 100.0% of quads. Underground stone already meshes to zero quads. What hides geometry is the view: use the
   frustum (`terrane_app/src/cull.rs`). Revisit cave culling only after the generator makes enclosed air.
 
-- **`xvfb-run` can drop the app's stderr when called directly.** Wrap it: `xvfb-run -a sh -c "app 7 2>file"`. Otherwise `TERRANE_CULL_STATS` and `TERRANE_GPU_TIME` print nothing, and the run looks silent rather than broken.
+- **`xvfb-run` can drop the app's stderr when called directly.** Wrap it: `xvfb-run -a sh -c "app 7 2>file"`. Otherwise `TERRANE_GPU_TIME` prints nothing, and the run looks silent rather than broken.
 
 ## Biomes
 
