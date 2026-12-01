@@ -30,6 +30,7 @@ use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
 mod gpu_cull;
+mod gpu_time;
 mod ground_color;
 mod pool;
 use pool::{Ranges, LEAVES, OPAQUE};
@@ -612,6 +613,8 @@ struct Gpu {
     stat_frame: u32,
     /// Draw calls issued for the last frame.
     calls: u32,
+    /// GPU pass timings, from TERRANE_GPU_TIME. None when off or unsupported.
+    timer: Option<gpu_time::GpuTimer>,
     present_modes: Vec<wgpu::PresentMode>,
     /// Translucent water surface and seabed props, drawn after the solid world.
     water: water::Renderer,
@@ -714,14 +717,20 @@ impl Gpu {
                 .contains(wgpu::Features::MULTI_DRAW_INDIRECT),
             adapter.get_info().backend,
         );
+        let timing =
+            gpu_time::enabled(adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY));
+        let mut features = if gpu_cull {
+            wgpu::Features::MULTI_DRAW_INDIRECT
+        } else {
+            wgpu::Features::empty()
+        };
+        if timing {
+            features |= wgpu::Features::TIMESTAMP_QUERY;
+        }
         let (device, queue) = adapter
             .request_device(
                 &wgpu::DeviceDescriptor {
-                    required_features: if gpu_cull {
-                        wgpu::Features::MULTI_DRAW_INDIRECT
-                    } else {
-                        wgpu::Features::empty()
-                    },
+                    required_features: features,
                     ..Default::default()
                 },
                 None,
@@ -931,6 +940,7 @@ impl Gpu {
                 config.height,
             )
         });
+        let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
         let glass = Glass::new(&device, config.format);
         Gpu {
@@ -954,6 +964,7 @@ impl Gpu {
             cull_stats: std::env::var_os("TERRANE_CULL_STATS").is_some(),
             stat_frame: 0,
             calls: 0,
+            timer,
             present_modes: caps.present_modes,
             water,
             ui,
@@ -1056,9 +1067,11 @@ impl Gpu {
         let mut calls = 0;
         if let Some(c) = self.culler.as_mut() {
             c.write_params(&self.queue, vp, frustum);
-            c.cull(&self.device, &mut encoder, &self.pool, 0);
+            let timing = self.timer.as_ref().map(|t| t.compute(gpu_time::CULL_A));
+            c.cull(&self.device, &mut encoder, &self.pool, 0, timing);
         }
         {
+            let timing = self.timer.as_ref().map(|t| t.render(gpu_time::MAIN));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1077,7 +1090,7 @@ impl Gpu {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timing,
                 occlusion_query_set: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);
@@ -1100,13 +1113,15 @@ impl Gpu {
         // chunks it hid that are visible now. Water comes last so it blends over all the opaque world.
         let occluded = match self.culler.as_mut() {
             Some(c) if c.occlusion => {
-                c.build_hiz(&self.device, &mut encoder, &self.depth);
-                c.cull(&self.device, &mut encoder, &self.pool, 1);
+                let hiz = self.timer.as_ref().map(|t| t.compute(gpu_time::HIZ_CULL_B));
+                c.build_hiz(&self.device, &mut encoder, &self.depth, hiz);
+                c.cull(&self.device, &mut encoder, &self.pool, 1, None);
                 true
             }
             _ => false,
         };
         {
+            let timing = self.timer.as_ref().map(|t| t.render(gpu_time::PASS_2));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main 2"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1125,7 +1140,7 @@ impl Gpu {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: timing,
                 occlusion_query_set: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);
@@ -1138,12 +1153,12 @@ impl Gpu {
             }
             self.water.draw(&self.queue, &mut pass);
         }
-        // This frame's depth becomes next frame's pyramid.
+        // Next frame's pass A tests against the pyramid built in pass B (see gpu_cull.rs).
         if let Some(c) = self.culler.as_mut() {
-            if occluded {
-                c.build_hiz(&self.device, &mut encoder, &self.depth);
-            }
             c.finish(vp);
+        }
+        if let Some(t) = self.timer.as_mut() {
+            t.resolve(&mut encoder, occluded);
         }
         self.calls = calls;
         let triangles = self
@@ -1167,7 +1182,6 @@ impl Gpu {
             );
         }
         // The pause menu, drawn over the world (and over any glass). Nothing happens when it is closed.
-        // The pause menu, drawn over the world. Nothing happens when the menu is closed.
         let ui_cmds = self.ui.paint(
             &self.device,
             &self.queue,
@@ -1180,6 +1194,10 @@ impl Gpu {
         }
         self.queue
             .submit(ui_cmds.into_iter().chain(Some(encoder.finish())));
+        if let Some(t) = self.timer.as_mut() {
+            t.after_submit();
+            t.collect(&self.device);
+        }
         frame.present();
         if self.cull_stats {
             self.stat_frame += 1;
