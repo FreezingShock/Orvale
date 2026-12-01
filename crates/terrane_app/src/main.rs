@@ -23,14 +23,16 @@ mod capture;
 mod cull;
 use capture::{Capture, Shot};
 use terrane_ui::glass::{Glass, Panel};
-use wgpu::util::DeviceExt;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{CursorGrabMode, Window, WindowId};
 
+mod gpu_cull;
 mod ground_color;
+mod pool;
+use pool::{Ranges, LEAVES, OPAQUE};
 mod water;
 
 const WATER: u8 = 17;
@@ -50,6 +52,7 @@ struct Vertex {
     pos: [f32; 3],
     color: [u8; 4],
 } // color.a carries the face direction 0..5
+const _: () = assert!(std::mem::size_of::<Vertex>() as u64 == pool::VERTEX_BYTES);
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -95,16 +98,6 @@ const SHELL_OUT: f32 = 0.3;
 const SHELL_GROW: f32 = 0.3;
 const SHELL2_OUT: f32 = 0.6;
 const SHELL2_GROW: f32 = 0.2;
-
-/// Where each kind of triangle starts in a chunk's vertex buffer, counted in vertices:
-/// `[0, solid)` opaque, `[solid, shadow)` outer leaves, `[shadow, total)` inner leaves, then shells.
-/// The shadow pass draws `[0, shadow)`: inner leaves and shells never cast, so the sun map stays cheap.
-#[derive(Clone, Copy)]
-struct Ranges {
-    solid: u32,
-    shadow: u32,
-    total: u32,
-}
 
 /// Whether a leaf face gets the second, sparser shell: not under the canopy, and about every other face,
 /// picked from the face's own position so it is the same every time the chunk is meshed.
@@ -609,7 +602,16 @@ struct Gpu {
     shadow_view: wgpu::TextureView,
     shadow_bind: wgpu::BindGroup,
     shadow_pipeline: wgpu::RenderPipeline,
-    chunks: HashMap<ChunkPos, (wgpu::Buffer, Ranges)>,
+    /// Chunk geometry in shared pages. The chunks on screen are `pool.chunks`.
+    pool: pool::Pool,
+    /// GPU culling (frustum and Hi-Z), when the device supports it. None means the CPU path.
+    culler: Option<gpu_cull::Culler>,
+    cull_mode: gpu_cull::Mode,
+    /// Debug output of the culling counts, from TERRANE_CULL_STATS.
+    cull_stats: bool,
+    stat_frame: u32,
+    /// Draw calls issued for the last frame.
+    calls: u32,
     present_modes: Vec<wgpu::PresentMode>,
     /// Translucent water surface and seabed props, drawn after the solid world.
     water: water::Renderer,
@@ -639,7 +641,8 @@ fn make_depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgp
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            // TEXTURE_BINDING: the depth pyramid for occlusion culling reads it.
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
@@ -702,8 +705,27 @@ impl Gpu {
             })
             .await
             .expect("no graphics adapter found");
+        // Multi-draw is an optional feature. Ask for it only where the culler will use it.
+        let cull_mode = gpu_cull::Mode::from_env();
+        let gpu_cull = gpu_cull::use_gpu(
+            cull_mode,
+            adapter
+                .features()
+                .contains(wgpu::Features::MULTI_DRAW_INDIRECT),
+            adapter.get_info().backend,
+        );
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    required_features: if gpu_cull {
+                        wgpu::Features::MULTI_DRAW_INDIRECT
+                    } else {
+                        wgpu::Features::empty()
+                    },
+                    ..Default::default()
+                },
+                None,
+            )
             .await
             .expect("request device");
         let mut config = surface
@@ -901,6 +923,14 @@ impl Gpu {
         );
         let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
         let depth = make_depth(&device, &config);
+        let culler = gpu_cull.then(|| {
+            gpu_cull::Culler::new(
+                &device,
+                cull_mode == gpu_cull::Mode::Full,
+                config.width,
+                config.height,
+            )
+        });
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
         let glass = Glass::new(&device, config.format);
         Gpu {
@@ -918,7 +948,12 @@ impl Gpu {
             shadow_view,
             shadow_bind,
             shadow_pipeline,
-            chunks: HashMap::new(),
+            pool: pool::Pool::new(),
+            culler,
+            cull_mode,
+            cull_stats: std::env::var_os("TERRANE_CULL_STATS").is_some(),
+            stat_frame: 0,
+            calls: 0,
             present_modes: caps.present_modes,
             water,
             ui,
@@ -930,7 +965,7 @@ impl Gpu {
     }
     /// Forget every chunk on screen, used when the seed changes.
     fn reset_world(&mut self) {
-        self.chunks.clear();
+        self.pool.clear();
         self.water.clear();
         self.shadow_dirty = true;
     }
@@ -950,6 +985,9 @@ impl Gpu {
         self.config.height = h;
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, &self.config);
+        if let Some(c) = self.culler.as_mut() {
+            c.resize(&self.device, w, h);
+        }
     }
     /// `key` and `light` come from `shadow_matrix`. The sun's depth map is drawn only when the
     /// snapped box moved or a shadow caster changed; otherwise last frame's map is still valid.
@@ -981,7 +1019,6 @@ impl Gpu {
         let mut encoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
-        let mut triangles = 0;
         if redraw_shadow {
             self.shadow_key = Some(key);
             self.shadow_dirty = false;
@@ -1003,13 +1040,23 @@ impl Gpu {
             });
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_bind_group(0, &self.bind, &[]);
-            for (pos, (buffer, r)) in self.chunks.iter() {
+            for (pos, e) in self.pool.chunks.iter() {
                 if pos.lod > 1 || !chunk_in_light(&light, pos) {
                     continue;
                 }
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..r.shadow, 0..1);
+                pass.set_vertex_buffer(0, self.pool.pages[e.page].vertices.slice(..));
+                pass.draw(e.first..e.first + e.ranges.shadow, 0..1);
             }
+        }
+        // Pass A. On the GPU path the culler decides from last frame's depth and this camera; on the
+        // CPU path the frustum test runs here. Culling off draws every chunk.
+        let vp = Mat4::from_cols_array_2d(&g.view_proj);
+        let cpu_frustum =
+            (self.culler.is_none() && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
+        let mut calls = 0;
+        if let Some(c) = self.culler.as_mut() {
+            c.write_params(&self.queue, vp, frustum);
+            c.cull(&self.device, &mut encoder, &self.pool, 0);
         }
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1038,25 +1085,74 @@ impl Gpu {
             pass.set_pipeline(&self.sky_pipeline);
             pass.draw(0..3, 0..1);
             pass.set_pipeline(&self.world_pipeline);
-            // Only chunks inside the view are drawn; the rest cost nothing on the GPU.
-            for (pos, (buffer, r)) in self.chunks.iter() {
-                if !frustum.contains_chunk(pos) {
-                    continue;
-                }
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..r.solid, 0..1);
-                triangles += r.total / 3;
-            }
+            calls += match self.culler {
+                Some(_) => self.pool.draw_indirect(&mut pass, 0, OPAQUE),
+                None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE),
+            };
             // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
             pass.set_pipeline(&self.leaf_pipeline);
-            for (pos, (buffer, r)) in self.chunks.iter() {
-                if r.total > r.solid && frustum.contains_chunk(pos) {
-                    pass.set_vertex_buffer(0, buffer.slice(..));
-                    pass.draw(r.solid..r.total, 0..1);
-                }
+            calls += match self.culler {
+                Some(_) => self.pool.draw_indirect(&mut pass, 0, LEAVES),
+                None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES),
+            };
+        }
+        // Pass B (GPU, occlusion on): rebuild the depth pyramid from what pass A drew, then draw the
+        // chunks it hid that are visible now. Water comes last so it blends over all the opaque world.
+        let occluded = match self.culler.as_mut() {
+            Some(c) if c.occlusion => {
+                c.build_hiz(&self.device, &mut encoder, &self.depth);
+                c.cull(&self.device, &mut encoder, &self.pool, 1);
+                true
+            }
+            _ => false,
+        };
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("main 2"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            if occluded {
+                pass.set_pipeline(&self.world_pipeline);
+                calls += self.pool.draw_indirect(&mut pass, 1, OPAQUE);
+                pass.set_pipeline(&self.leaf_pipeline);
+                calls += self.pool.draw_indirect(&mut pass, 1, LEAVES);
             }
             self.water.draw(&self.queue, &mut pass);
         }
+        // This frame's depth becomes next frame's pyramid.
+        if let Some(c) = self.culler.as_mut() {
+            if occluded {
+                c.build_hiz(&self.device, &mut encoder, &self.depth);
+            }
+            c.finish(vp);
+        }
+        self.calls = calls;
+        let triangles = self
+            .pool
+            .triangles(if self.cull_mode == gpu_cull::Mode::Off {
+                None
+            } else {
+                Some(&frustum)
+            });
         if self.glass_ok && !panels.is_empty() {
             // Liquid glass: blur the finished world, then draw the glass panels over it.
             let size = [self.config.width, self.config.height];
@@ -1071,6 +1167,7 @@ impl Gpu {
             );
         }
         // The pause menu, drawn over the world (and over any glass). Nothing happens when it is closed.
+        // The pause menu, drawn over the world. Nothing happens when the menu is closed.
         let ui_cmds = self.ui.paint(
             &self.device,
             &self.queue,
@@ -1084,6 +1181,18 @@ impl Gpu {
         self.queue
             .submit(ui_cmds.into_iter().chain(Some(encoder.finish())));
         frame.present();
+        if self.cull_stats {
+            self.stat_frame += 1;
+            if self.stat_frame % 60 == 0 {
+                if let Some(c) = self.culler.as_ref() {
+                    let st = c.read_stats(&self.device, &self.queue, &self.pool);
+                    eprintln!(
+                        "cull: {} chunks, pass A drew {}, Hi-Z held back {}, pass B drew {}, draw calls {}",
+                        st.chunks, st.drawn_a, st.held_back, st.drawn_b, self.calls
+                    );
+                }
+            }
+        }
         Some(triangles)
     }
 }
@@ -1359,24 +1468,19 @@ impl App {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
                     }
                     gpu.water.upload(&gpu.device, p, &extra);
-                    if verts.is_empty() {
-                        gpu.chunks.remove(&p);
-                        continue;
-                    }
-                    let buffer = gpu
-                        .device
-                        .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                            label: None,
-                            contents: bytemuck::cast_slice(&verts),
-                            usage: wgpu::BufferUsages::VERTEX,
-                        });
-                    gpu.chunks.insert(p, (buffer, ranges));
+                    gpu.pool.insert(
+                        &gpu.device,
+                        &gpu.queue,
+                        p,
+                        bytemuck::cast_slice(&verts),
+                        ranges,
+                    );
                 }
                 Ok(Msg::Drop(p)) => {
                     if p.lod <= 1 {
                         gpu.shadow_dirty = true;
                     }
-                    gpu.chunks.remove(&p);
+                    gpu.pool.remove(&gpu.queue, p);
                     gpu.water.remove(p);
                 }
                 Ok(Msg::Synced(id)) => {
@@ -1459,12 +1563,12 @@ impl App {
         }
         self.frames += 1;
         if let Some(fs) = self.frame_stats.as_mut() {
-            fs.tick(now, gpu.chunks.len(), self.triangles);
+            fs.tick(now, gpu.pool.chunks.len(), self.triangles);
         }
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
             let sync = if self.vsync { "on" } else { "off" };
-            gpu.window.set_title(&format!("Orvale {}  |  seed {}  |  {:.0} fps  |  {} chunks  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", orvale::version::label(), self.seed, fps, gpu.chunks.len(), self.triangles as f32 / 1e6, self.pos.x, self.pos.y, self.pos.z, sync, self.hz));
+            gpu.window.set_title(&format!("Orvale {}  |  seed {}  |  {:.0} fps  |  {} chunks  |  {} draws  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", orvale::version::label(), self.seed, fps, gpu.pool.chunks.len(), gpu.calls, self.triangles as f32 / 1e6, self.pos.x, self.pos.y, self.pos.z, sync, self.hz));
             self.frames = 0;
             self.fps_at = now;
         }
