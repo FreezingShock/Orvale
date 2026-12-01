@@ -605,12 +605,9 @@ struct Gpu {
     shadow_pipeline: wgpu::RenderPipeline,
     /// Chunk geometry in shared pages. The chunks on screen are `pool.chunks`.
     pool: pool::Pool,
-    /// GPU culling (frustum and Hi-Z), when the device supports it. None means the CPU path.
+    /// GPU culling (frustum), when the device supports it. None means the CPU path.
     culler: Option<gpu_cull::Culler>,
     cull_mode: gpu_cull::Mode,
-    /// Debug output of the culling counts, from TERRANE_CULL_STATS.
-    cull_stats: bool,
-    stat_frame: u32,
     /// Draw calls issued for the last frame.
     calls: u32,
     /// GPU pass timings, from TERRANE_GPU_TIME. None when off or unsupported.
@@ -644,8 +641,7 @@ fn make_depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgp
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: DEPTH_FORMAT,
-            // TEXTURE_BINDING: the depth pyramid for occlusion culling reads it.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
         })
         .create_view(&wgpu::TextureViewDescriptor::default())
@@ -932,14 +928,7 @@ impl Gpu {
         );
         let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
         let depth = make_depth(&device, &config);
-        let culler = gpu_cull.then(|| {
-            gpu_cull::Culler::new(
-                &device,
-                cull_mode == gpu_cull::Mode::Full,
-                config.width,
-                config.height,
-            )
-        });
+        let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
         let glass = Glass::new(&device, config.format);
@@ -961,8 +950,6 @@ impl Gpu {
             pool: pool::Pool::new(),
             culler,
             cull_mode,
-            cull_stats: std::env::var_os("TERRANE_CULL_STATS").is_some(),
-            stat_frame: 0,
             calls: 0,
             timer,
             present_modes: caps.present_modes,
@@ -996,9 +983,6 @@ impl Gpu {
         self.config.height = h;
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, &self.config);
-        if let Some(c) = self.culler.as_mut() {
-            c.resize(&self.device, w, h);
-        }
     }
     /// `key` and `light` come from `shadow_matrix`. The sun's depth map is drawn only when the
     /// snapped box moved or a shadow caster changed; otherwise last frame's map is still valid.
@@ -1015,6 +999,7 @@ impl Gpu {
     ) -> Option<u32> {
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
+        let t_acquire = Instant::now();
         let frame = match self.surface.get_current_texture() {
             Ok(f) => f,
             Err(_) => {
@@ -1023,6 +1008,7 @@ impl Gpu {
                 return None;
             }
         };
+        gpu_time::slow("acquire", t_acquire);
         let redraw_shadow = self.shadow_dirty || self.shadow_key != Some(key);
         let view = frame
             .texture
@@ -1059,16 +1045,15 @@ impl Gpu {
                 pass.draw(e.first..e.first + e.ranges.shadow, 0..1);
             }
         }
-        // Pass A. On the GPU path the culler decides from last frame's depth and this camera; on the
-        // CPU path the frustum test runs here. Culling off draws every chunk.
-        let vp = Mat4::from_cols_array_2d(&g.view_proj);
+        // The GPU culler sets each chunk's draw from the frustum. On the CPU path the frustum test runs
+        // in the draw. Culling off draws every chunk.
         let cpu_frustum =
             (self.culler.is_none() && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
         let mut calls = 0;
         if let Some(c) = self.culler.as_mut() {
-            c.write_params(&self.queue, vp, frustum);
+            c.write_params(&self.queue, frustum);
             let timing = self.timer.as_ref().map(|t| t.compute(gpu_time::CULL_A));
-            c.cull(&self.device, &mut encoder, &self.pool, 0, timing);
+            c.cull(&self.device, &mut encoder, &self.pool, timing);
         }
         {
             let timing = self.timer.as_ref().map(|t| t.render(gpu_time::MAIN));
@@ -1099,29 +1084,19 @@ impl Gpu {
             pass.draw(0..3, 0..1);
             pass.set_pipeline(&self.world_pipeline);
             calls += match self.culler {
-                Some(_) => self.pool.draw_indirect(&mut pass, 0, OPAQUE),
+                Some(_) => self.pool.draw_indirect(&mut pass, OPAQUE),
                 None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE),
             };
             // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
             pass.set_pipeline(&self.leaf_pipeline);
             calls += match self.culler {
-                Some(_) => self.pool.draw_indirect(&mut pass, 0, LEAVES),
+                Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
                 None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES),
             };
         }
-        // Pass B (GPU, occlusion on): rebuild the depth pyramid from what pass A drew, then draw the
-        // chunks it hid that are visible now. Water comes last so it blends over all the opaque world.
-        let occluded = match self.culler.as_mut() {
-            Some(c) if c.occlusion => {
-                let hiz = self.timer.as_ref().map(|t| t.compute(gpu_time::HIZ_CULL_B));
-                c.build_hiz(&self.device, &mut encoder, &self.depth, hiz);
-                c.cull(&self.device, &mut encoder, &self.pool, 1, None);
-                true
-            }
-            _ => false,
-        };
+        // Water comes last so it blends over all the opaque world.
         {
-            let timing = self.timer.as_ref().map(|t| t.render(gpu_time::PASS_2));
+            let timing = self.timer.as_ref().map(|t| t.render(gpu_time::WATER));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("main 2"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1145,20 +1120,10 @@ impl Gpu {
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
-            if occluded {
-                pass.set_pipeline(&self.world_pipeline);
-                calls += self.pool.draw_indirect(&mut pass, 1, OPAQUE);
-                pass.set_pipeline(&self.leaf_pipeline);
-                calls += self.pool.draw_indirect(&mut pass, 1, LEAVES);
-            }
             self.water.draw(&self.queue, &mut pass);
         }
-        // Next frame's pass A tests against the pyramid built in pass B (see gpu_cull.rs).
-        if let Some(c) = self.culler.as_mut() {
-            c.finish(vp);
-        }
         if let Some(t) = self.timer.as_mut() {
-            t.resolve(&mut encoder, occluded);
+            t.resolve(&mut encoder);
         }
         self.calls = calls;
         let triangles = self
@@ -1192,25 +1157,19 @@ impl Gpu {
         if let Some(shot) = shot {
             shot.record(&mut encoder, &frame.texture);
         }
+        let t_submit = Instant::now();
         self.queue
             .submit(ui_cmds.into_iter().chain(Some(encoder.finish())));
+        gpu_time::slow("submit", t_submit);
+        let t_timer = Instant::now();
         if let Some(t) = self.timer.as_mut() {
             t.after_submit();
             t.collect(&self.device);
         }
+        gpu_time::slow("timer", t_timer);
+        let t_present = Instant::now();
         frame.present();
-        if self.cull_stats {
-            self.stat_frame += 1;
-            if self.stat_frame % 60 == 0 {
-                if let Some(c) = self.culler.as_ref() {
-                    let st = c.read_stats(&self.device, &self.queue, &self.pool);
-                    eprintln!(
-                        "cull: {} chunks, pass A drew {}, Hi-Z held back {}, pass B drew {}, draw calls {}",
-                        st.chunks, st.drawn_a, st.held_back, st.drawn_b, self.calls
-                    );
-                }
-            }
-        }
+        gpu_time::slow("present", t_present);
         Some(triangles)
     }
 }

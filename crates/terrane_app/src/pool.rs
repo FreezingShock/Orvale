@@ -147,10 +147,8 @@ pub struct Page {
     pub vertices: wgpu::Buffer,
     /// Records for both kinds: opaque at `0..PAGE_SLOTS`, leaves at `PAGE_SLOTS..2 * PAGE_SLOTS`.
     pub records: wgpu::Buffer,
-    /// DrawIndirect entries, same indexing as `records`, one array per culling pass (0 = A, 1 = B).
-    pub args: [wgpu::Buffer; 2],
-    /// 1 for a record that pass A hid with last frame's depth. Pass B tests those again.
-    pub cand: wgpu::Buffer,
+    /// DrawIndirect entries, same indexing as `records`, written by the culling pass.
+    pub args: wgpu::Buffer,
     ranges: RangeAlloc,
     slots: [SlotAlloc; 2],
 }
@@ -177,17 +175,7 @@ impl Page {
                 wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             ),
             records: buffer("chunk records", records * RECORD_BYTES, storage),
-            args: [
-                buffer("chunk args A", records * 16, indirect),
-                buffer("chunk args B", records * 16, indirect),
-            ],
-            cand: buffer(
-                "chunk hidden",
-                records * 4,
-                wgpu::BufferUsages::STORAGE
-                    | wgpu::BufferUsages::COPY_SRC
-                    | wgpu::BufferUsages::COPY_DST,
-            ),
+            args: buffer("chunk args", records * 16, indirect),
             ranges: RangeAlloc::new(vertices),
             slots: [SlotAlloc::new(PAGE_SLOTS), SlotAlloc::new(PAGE_SLOTS)],
         }
@@ -393,9 +381,9 @@ impl Pool {
         calls
     }
 
-    /// GPU path: one multi-draw per page for `kind`, reading the arguments the culler wrote in pass `which`.
+    /// GPU path: one multi-draw per page for `kind`, reading the arguments the culler wrote.
     /// Returns the number of draw calls.
-    pub fn draw_indirect(&self, pass: &mut wgpu::RenderPass<'_>, which: usize, kind: usize) -> u32 {
+    pub fn draw_indirect(&self, pass: &mut wgpu::RenderPass<'_>, kind: usize) -> u32 {
         let mut calls = 0;
         for page in &self.pages {
             let n = page.high_water(kind);
@@ -403,7 +391,7 @@ impl Pool {
                 continue;
             }
             pass.set_vertex_buffer(0, page.vertices.slice(..));
-            pass.multi_draw_indirect(&page.args[which], kind as u64 * PAGE_SLOTS as u64 * 16, n);
+            pass.multi_draw_indirect(&page.args, kind as u64 * PAGE_SLOTS as u64 * 16, n);
             calls += 1;
         }
         calls
