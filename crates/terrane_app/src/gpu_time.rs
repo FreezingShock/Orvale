@@ -24,8 +24,9 @@ const NAMES: [&str; PASSES] = ["cull", "main", "water"];
 /// Two timestamps per pass.
 const QUERIES: u32 = 2 * PASSES as u32;
 const BYTES: u64 = QUERIES as u64 * 8;
-/// Staging buffers in flight. Three frames of latency is plenty for the readback to be ready.
-const RING: usize = 3;
+/// Staging buffers in flight. At 600 fps the readback takes several frames, and three slots left about
+/// two frames in three untimed on the PC. Eight covers that without a stall.
+const RING: usize = 8;
 /// Samples per printed median.
 const WINDOW: usize = 60;
 /// Phases slower than this are printed by `slow`.
