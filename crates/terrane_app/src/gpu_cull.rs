@@ -1,6 +1,6 @@
 //! GPU culling for chunk draws.
 //!
-//! Each frame a compute shader (`cull.wgsl`) reads every chunk's box from the pool and writes one
+//! Each frame a compute shader (`gpu_cull.wgsl`) reads every chunk's box from the pool and writes one
 //! DrawIndirect entry per slot: the vertex count when the chunk is drawn, 0 when it is not. The world
 //! then takes one multi-draw per page, so the CPU does not test chunks one by one.
 //!
@@ -10,6 +10,8 @@
 //!   A. before drawing, test against last frame's pyramid and last frame's camera. Draw what passes.
 //!   B. after pass A is drawn, rebuild the pyramid from this frame's depth and re-test the chunks A hid
 //!      with this camera. Draw what is now visible. Nothing is held back for a frame.
+//! The pyramid is built once per frame, after the first draws. Pass A of the next frame reads it. It is
+//! missing the chunks pass B revealed, which only means less culling, never a chunk wrongly hidden.
 //!
 //! Metal and older GPUs without multi-draw use the CPU path: a frustum test per chunk, then one direct
 //! draw for each visible chunk, from the same pooled buffers. No occlusion there.
@@ -19,8 +21,10 @@ use crate::pool::{Pool, PAGE_SLOTS};
 use glam::Mat4;
 
 /// Which culling runs. From the environment variable `TERRANE_CULL`, for tests on any machine:
-/// `off` draws every chunk, `cpu` culls on the CPU, `frustum` culls on the GPU without occlusion,
-/// anything else (the default) culls on the GPU with occlusion.
+/// `off` draws every chunk, `cpu` culls on the CPU, `full` culls on the GPU with Hi-Z occlusion,
+/// anything else (the default, `frustum`) culls on the GPU by view frustum only.
+/// The default is `frustum` because occlusion held back 5 of 386 chunks at the spawn view and adds a
+/// pyramid build and a second cull pass every frame. Set `TERRANE_CULL=full` to test occlusion again.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
     Off,
@@ -34,8 +38,8 @@ impl Mode {
         match std::env::var("TERRANE_CULL").as_deref() {
             Ok("off") => Mode::Off,
             Ok("cpu") => Mode::Cpu,
-            Ok("frustum") => Mode::Frustum,
-            _ => Mode::Full,
+            Ok("full") => Mode::Full,
+            _ => Mode::Frustum,
         }
     }
 }
@@ -155,6 +159,47 @@ pub struct Culler {
     reduce_layout: wgpu::BindGroupLayout,
     params: [wgpu::Buffer; 2],
     hiz: Hiz,
+    /// Cull bind groups for each page, `[pass A, pass B]`, made on first use. Pages are never freed or
+    /// replaced, so an entry stays valid until the pyramid is replaced by a resize.
+    cull_groups: Vec<[wgpu::BindGroup; 2]>,
+}
+
+/// The cull bind group for one page and one pass.
+fn cull_group(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    params: &wgpu::Buffer,
+    page: &crate::pool::Page,
+    which: usize,
+    pyramid: &wgpu::TextureView,
+) -> wgpu::BindGroup {
+    let (args, cand) = (&page.args[which], &page.cand);
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("cull"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: params.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: page.records.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: args.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: cand.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(pyramid),
+            },
+        ],
+    })
 }
 
 fn compute_pipeline(
@@ -305,6 +350,7 @@ impl Culler {
             reduce_layout,
             params,
             hiz,
+            cull_groups: Vec::new(),
         }
     }
 
@@ -312,6 +358,8 @@ impl Culler {
     pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
         self.hiz = Hiz::new(device, &self.reduce_layout, width, height);
         self.hiz_ready = false;
+        // The cached bind groups point at the old pyramid.
+        self.cull_groups.clear();
     }
 
     /// Writes both passes' uniforms for this frame. Call before the frame's encoder is submitted.
@@ -338,64 +386,51 @@ impl Culler {
 
     /// Runs culling pass `which` (0 = A, 1 = B) over every page that holds chunks.
     pub fn cull(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         pool: &Pool,
         which: usize,
+        timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
-        let bind_groups: Vec<wgpu::BindGroup> = pool
-            .pages
-            .iter()
-            .filter(|p| p.high_water(0) + p.high_water(1) > 0)
-            .map(|p| {
-                device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("cull"),
-                    layout: &self.cull_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry {
-                            binding: 0,
-                            resource: self.params[which].as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 1,
-                            resource: p.records.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 2,
-                            resource: p.args[which].as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 3,
-                            resource: p.cand.as_entire_binding(),
-                        },
-                        wgpu::BindGroupEntry {
-                            binding: 4,
-                            resource: wgpu::BindingResource::TextureView(&self.hiz.all),
-                        },
-                    ],
-                })
-            })
-            .collect();
+        // Make the bind groups for pages added since the last call. Both passes are made together.
+        for page in &pool.pages[self.cull_groups.len()..] {
+            let pair = [0, 1].map(|w| {
+                cull_group(
+                    device,
+                    &self.cull_layout,
+                    &self.params[w],
+                    page,
+                    w,
+                    &self.hiz.all,
+                )
+            });
+            self.cull_groups.push(pair);
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("cull"),
-            timestamp_writes: None,
+            timestamp_writes: timing,
         });
         pass.set_pipeline(&self.cull_pipe);
-        for bg in &bind_groups {
-            pass.set_bind_group(0, bg, &[]);
+        for (page, groups) in pool.pages.iter().zip(&self.cull_groups) {
+            if page.high_water(0) + page.high_water(1) == 0 {
+                continue;
+            }
+            pass.set_bind_group(0, &groups[which], &[]);
             // One thread per slot, 64 to a workgroup. Slots past the high-water mark are never drawn.
             pass.dispatch_workgroups(2 * PAGE_SLOTS / 64, 1, 1);
         }
     }
 
-    /// Rebuilds the depth pyramid from `depth`. Pass 1 rebuilds it mid-frame for pass B; the end of the
-    /// frame rebuilds it for the next frame's pass A.
+    /// Rebuilds the depth pyramid from `depth`: copy the depth into level 0, then take the farthest depth
+    /// of each 2x2 block, level by level. All of it is one compute pass; each dispatch waits for the one
+    /// before it, which wgpu handles for storage and sampled textures in the same pass.
     pub fn build_hiz(
         &self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         depth: &wgpu::TextureView,
+        timing: Option<wgpu::ComputePassTimestampWrites<'_>>,
     ) {
         let copy = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("hi-z copy"),
@@ -412,29 +447,24 @@ impl Culler {
             ],
         });
         let [bw, bh] = self.hiz.base;
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("hi-z copy"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&self.copy_pipe);
-            pass.set_bind_group(0, &copy, &[]);
-            pass.dispatch_workgroups(groups(bw), groups(bh), 1);
-        }
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("hi-z"),
+            timestamp_writes: timing,
+        });
+        pass.set_pipeline(&self.copy_pipe);
+        pass.set_bind_group(0, &copy, &[]);
+        pass.dispatch_workgroups(groups(bw), groups(bh), 1);
+        pass.set_pipeline(&self.reduce_pipe);
         for (k, bg) in self.hiz.reduce.iter().enumerate() {
             let level = k as u32 + 1;
             let (w, h) = ((bw >> level).max(1), (bh >> level).max(1));
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("hi-z reduce"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&self.reduce_pipe);
             pass.set_bind_group(0, bg, &[]);
             pass.dispatch_workgroups(groups(w), groups(h), 1);
         }
     }
 
-    /// Called at the end of a frame drawn from `vp`: its depth becomes next frame's pyramid.
+    /// Called at the end of a frame drawn from `vp`. The pyramid built this frame came from this frame's
+    /// depth and camera, so it is what next frame's pass A tests against.
     pub fn finish(&mut self, vp: Mat4) {
         self.prev_vp = vp;
         self.hiz_ready = self.occlusion;
