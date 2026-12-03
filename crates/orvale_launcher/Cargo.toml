@@ -8,3 +8,8 @@ description = "Orvale launcher: a small themed window with the version, a few se
 orvale = { path = "../orvale" }
 # Glow (OpenGL) backend: much lighter than wgpu for a window that only shows buttons.
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+# Decodes the built-in screenshots for the carousel (already in the lock file through eframe).
+png = "0.18"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1.12"

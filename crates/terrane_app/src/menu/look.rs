@@ -1,8 +1,9 @@
 //! The game's menu look: Orvale look colours and type, the sunset backdrop, and the cairn mark.
 //! Colours come from `orvale::theme`. This is game look, so it lives here and not in the engine crate.
+use super::liquid;
 use egui::{
-    Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Mesh, Painter, Pos2, Rect,
-    RichText, Shape, Vec2,
+    Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Margin, Mesh, Painter, Pos2,
+    Rect, RichText, Shape, Stroke, Vec2,
 };
 use orvale::theme::{self, Rgb};
 use std::sync::Arc;
@@ -217,4 +218,160 @@ pub fn cairn(painter: &Painter, rect: Rect) {
 pub fn rule(ui: &mut egui::Ui, c: Rgb) {
     let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 1.0), egui::Sense::hover());
     ui.painter().rect_filled(r, 0.0, color(c));
+}
+
+/// THE HORIZONTAL LOCKUP: the mark beside the wordmark "ORVALE" in cream display type. `rect` is the row it sits
+/// in, and `centred` puts the pair in the middle of it (else it sits on the left). The wordmark is live Marcellus
+/// text, so it matches the outlined brand wordmark closely but is not pixel-identical.
+pub fn lockup_horizontal(painter: &Painter, rect: Rect, mark: f32, word_size: f32, centred: bool) {
+    let galley = painter.layout_no_wrap(
+        "ORVALE".to_owned(),
+        display_font(word_size),
+        color(theme::CREAM),
+    );
+    let gap = mark * 0.22;
+    let width = mark + gap + galley.size().x;
+    let left = if centred {
+        rect.center().x - width / 2.0
+    } else {
+        rect.left()
+    };
+    let mid = rect.center().y;
+    logo_mark(
+        painter,
+        Rect::from_min_size(Pos2::new(left, mid - mark / 2.0), Vec2::splat(mark)),
+    );
+    let pos = Pos2::new(left + mark + gap, mid - galley.size().y / 2.0);
+    painter.galley(pos, galley, color(theme::CREAM));
+}
+
+/// THE LOGO SLOT. Every menu screen draws its logo mark through this one function, so a new logo changes
+/// one place. The logo thread replaces the body; callers keep the square they pass. Today it is the cairn.
+/// The wordmark is drawn by each screen next to it (`wordmark`).
+pub fn logo_mark(painter: &Painter, rect: Rect) {
+    cairn(painter, rect);
+}
+
+/// The corners of a rectangle cut at 45 degrees, filled to the band `band` px down from the top. Used for
+/// the lit top of a raised face, so the light follows the chamfer.
+fn chamfer_band(r: Rect, c: f32, band: f32) -> Vec<Pos2> {
+    vec![
+        Pos2::new(r.left() + c, r.top()),
+        Pos2::new(r.right() - c, r.top()),
+        Pos2::new(r.right(), r.top() + c),
+        Pos2::new(r.right(), r.top() + band),
+        Pos2::new(r.left(), r.top() + band),
+        Pos2::new(r.left(), r.top() + c),
+    ]
+}
+
+/// The shapes of a raised stone panel over a known rectangle: a hard `SHADE` shadow stepped down by
+/// `PANEL_SHADOW`, a `PANEL` face with a lit `PANEL_HI` band along its top, an outer `STROKE` line, and an
+/// inner `RULE` line `PANEL_FRAME_INSET` in. Corners are cut by `PANEL_CHAMFER`. Nothing is blurred.
+pub fn panel_shapes(r: Rect) -> Vec<Shape> {
+    let c = theme::PANEL_CHAMFER;
+    let inner = r.shrink(theme::PANEL_FRAME_INSET);
+    vec![
+        Shape::convex_polygon(
+            chamfer_points(r.translate(Vec2::new(0.0, theme::PANEL_SHADOW)), c),
+            color(theme::SHADE),
+            Stroke::NONE,
+        ),
+        Shape::convex_polygon(chamfer_points(r, c), color(theme::PANEL), Stroke::NONE),
+        Shape::convex_polygon(
+            chamfer_band(r, c, 10.0),
+            color(theme::PANEL_HI),
+            Stroke::NONE,
+        ),
+        Shape::closed_line(
+            chamfer_points(r, c),
+            Stroke::new(1.0_f32, color(theme::STROKE)),
+        ),
+        Shape::closed_line(
+            chamfer_points(inner, (c - theme::PANEL_FRAME_INSET).max(1.0)),
+            Stroke::new(1.0_f32, color(theme::RULE)),
+        ),
+    ]
+}
+
+/// A raised face's depth: a lit line along its top and a shaded band along its foot, both on the chamfer.
+/// Paint it over the face fill. `edge` is the outline colour.
+pub fn bevel(painter: &Painter, face: Rect, chamfer: f32, edge: Color32, lit: f32) {
+    painter.line_segment(
+        [
+            face.left_top() + Vec2::new(chamfer + 2.0, theme::TOP_LIGHT_H * 0.5),
+            face.right_top() + Vec2::new(-(chamfer + 2.0), theme::TOP_LIGHT_H * 0.5),
+        ],
+        Stroke::new(theme::TOP_LIGHT_H, alpha(theme::CREAM, lit)),
+    );
+    let foot = Rect::from_min_max(
+        Pos2::new(face.left() + chamfer, face.bottom() - theme::UNDER_SHADE_H),
+        Pos2::new(face.right() - chamfer, face.bottom()),
+    );
+    painter.rect_filled(foot, 0.0, alpha(theme::SHADE, 0.7));
+    chamfer_line(painter, face, chamfer, Stroke::new(1.0_f32, edge));
+}
+
+/// The text with a hard, stepped shadow under it: the same words in `SHADE`, `drop` px lower.
+pub fn shadowed_text(
+    painter: &Painter,
+    pos: Pos2,
+    anchor: egui::Align2,
+    text: &str,
+    font: FontId,
+    c: Rgb,
+    drop: f32,
+) {
+    painter.text(
+        pos + Vec2::new(0.0, drop),
+        anchor,
+        text,
+        font.clone(),
+        color(theme::SHADE),
+    );
+    painter.text(pos, anchor, text, font, color(c));
+}
+
+/// A raised stone panel around `add`, whose size is only known once its content is drawn. The shadow, face
+/// and double frame are painted behind the content. In liquid glass the panel is a glass sheet instead.
+pub fn panel_frame(ui: &mut egui::Ui, width: f32, pad: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let ctx = ui.ctx().clone();
+    // The frame is painted after its content, so the background goes into a slot reserved before it.
+    let slot = ui.painter().add(Shape::Noop);
+    // Glass takes its place in the draw order now, so it sits behind the content drawn next.
+    let glass = liquid::on(&ctx).then(|| liquid::reserve(&ctx));
+    let framed = egui::Frame::NONE
+        .inner_margin(Margin::same(pad as i8))
+        .show(ui, |ui| {
+            ui.set_width(width - 2.0 * pad);
+            add(ui);
+        });
+    let r = framed.response.rect;
+    let shape = match glass {
+        Some(index) => {
+            liquid::sheet_at(&ctx, index, r);
+            Shape::rect_stroke(
+                r,
+                liquid::PANEL_RADIUS,
+                Stroke::new(1.0_f32, alpha(theme::STROKE, 0.55)),
+                egui::StrokeKind::Outside,
+            )
+        }
+        None => Shape::Vec(panel_shapes(r)),
+    };
+    ui.painter().set(slot, shape);
+}
+
+/// A raised stone panel of a known `size`, with its content laid out inside `pad` of its edge. Unlike
+/// `panel_frame` the shadow and face are drawn first, so they sit behind the content without a reserved slot.
+/// In liquid glass the panel is a glass sheet instead.
+pub fn panel_box(ui: &mut egui::Ui, size: egui::Vec2, pad: f32, add: impl FnOnce(&mut egui::Ui)) {
+    let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let ctx = ui.ctx().clone();
+    if liquid::on(&ctx) {
+        liquid::sheet(&ctx, r);
+    } else {
+        ui.painter().extend(panel_shapes(r));
+    }
+    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(r.shrink(pad)), |ui| add(ui));
 }

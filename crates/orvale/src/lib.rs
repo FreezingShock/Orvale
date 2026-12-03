@@ -5,6 +5,7 @@ pub mod character;
 pub mod commands;
 pub mod gameplay;
 pub mod history;
+pub mod icon;
 pub mod mode;
 pub mod settings;
 pub mod sprites;

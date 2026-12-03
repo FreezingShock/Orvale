@@ -1,7 +1,8 @@
-//! Orvale launcher: the first thing the player sees. A borderless themed window with the cairn mark, one round
-//! button (Play, or Update when origin/main is ahead), the latest update, and two side sheets: Settings and the
-//! update feed. Play starts the game (`terrane_app`, next to this file) and closes the window. Update pulls
-//! origin/main and rebuilds the game; then the window rebuilds itself and opens again.
+//! Orvale launcher: the first thing the player sees. A borderless themed window: a slideshow of real screenshots
+//! fills it, a column on the left holds the lockup, an icon row, the latest update and the controls, and the round
+//! Play (or Update) button sits bottom right. Settings and the update feed open as side sheets. Play starts the game
+//! (`terrane_app`, next to this file) and closes the window. Update pulls origin/main and rebuilds the game; then the
+//! window rebuilds itself and opens again.
 //! On Windows it is built without a console, so double-clicking it shows only this window.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
@@ -25,14 +26,70 @@ use std::time::{Duration, Instant};
 
 /// The game's program name without its extension.
 const GAME: &str = "terrane_app";
-const WIDTH: f32 = 440.0;
-const HEIGHT: f32 = 680.0;
+/// The window: wide enough for a screenshot and a column beside it.
+const WIDTH: f32 = 960.0;
+const HEIGHT: f32 = 620.0;
+/// The GitHub link in the icon row.
+const REPO: &str = "https://github.com/FreezingShock/Orvale";
 /// Commits added to the update feed each time the user scrolls near its end.
 const PAGE: usize = 20;
 const SHEET_WIDTH: f32 = 380.0;
 const SHEET_TIME: f32 = 0.28;
-/// Diameter of the round Play / Update button.
-const HERO: f32 = 170.0;
+/// The left column: where it starts and how wide it is. It sits below the top strip.
+const COLUMN_X: f32 = 26.0;
+const COLUMN_W: f32 = 320.0;
+/// The top strip with the lockup and the window buttons.
+const TOP: f32 = 52.0;
+/// The Play / Update button, bottom right: a stone rectangle this size.
+const PLAY_SIZE: Vec2 = Vec2::new(220.0, 90.0);
+/// Seconds each screenshot stays up, and how long its crossfade takes.
+const SLIDE_SECS: f32 = 6.0;
+const FADE_SECS: f32 = 1.0;
+/// How far the current screenshot zooms in while it is up: 5 per cent over the slide.
+const ZOOM: f32 = 0.05;
+/// The shape of the screenshots in `assets/shots`: the asset step cropped them to 880 by 600.
+const SHOT_W: f32 = 880.0;
+const SHOT_H: f32 = 600.0;
+
+/// One carousel slide: the PNG built into the program, and its caption.
+struct Shot {
+    bytes: &'static [u8],
+    caption: &'static str,
+}
+
+/// The carousel, in order. The frames are captures of the game's own capture presets.
+const SHOTS: [Shot; 5] = [
+    Shot {
+        bytes: include_bytes!("../assets/shots/plaza.png"),
+        caption: "Village plaza",
+    },
+    Shot {
+        bytes: include_bytes!("../assets/shots/far_view.png"),
+        caption: "Far view over the coast",
+    },
+    Shot {
+        bytes: include_bytes!("../assets/shots/ring_water.png"),
+        caption: "The bay at dusk",
+    },
+    Shot {
+        bytes: include_bytes!("../assets/shots/leaves_close.png"),
+        caption: "Leaves up close",
+    },
+    Shot {
+        bytes: include_bytes!("../assets/shots/shore_band.png"),
+        caption: "The shore",
+    },
+];
+
+/// The how-to-play card: each key, then what it does.
+const CONTROLS: [(&str, &str); 6] = [
+    ("WASD", "Walk"),
+    ("Shift", "Run"),
+    ("Space / C", "Up and down"),
+    ("R", "Change camera view"),
+    ("Left click", "Dig"),
+    ("Esc", "Free the mouse"),
+];
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -40,7 +97,12 @@ fn main() -> eframe::Result {
             .with_title("Orvale")
             .with_inner_size([WIDTH, HEIGHT])
             .with_resizable(false)
-            .with_decorations(false),
+            .with_decorations(false)
+            .with_icon(std::sync::Arc::new(egui::IconData {
+                rgba: orvale::icon::RGBA.to_vec(),
+                width: orvale::icon::SIZE,
+                height: orvale::icon::SIZE,
+            })),
         ..Default::default()
     };
     eframe::run_native(
@@ -48,7 +110,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             apply_theme(&cc.egui_ctx);
-            Ok(Box::new(Launcher::new()))
+            Ok(Box::new(Launcher::new(&cc.egui_ctx)))
         }),
     )
 }
@@ -68,6 +130,111 @@ struct Running {
     started: Instant,
 }
 
+/// The slideshow behind the main screen: the decoded screenshots, the one up now, and the one fading out.
+struct Carousel {
+    slides: Vec<(egui::TextureHandle, &'static str)>,
+    current: usize,
+    previous: usize,
+    /// When the current slide came up, on egui's clock in seconds.
+    since: f64,
+}
+
+impl Carousel {
+    fn new(ctx: &egui::Context) -> Self {
+        let slides = SHOTS
+            .iter()
+            .filter_map(|shot| {
+                let image = decode_shot(shot.bytes)?;
+                let texture = ctx.load_texture(shot.caption, image, egui::TextureOptions::LINEAR);
+                Some((texture, shot.caption))
+            })
+            .collect();
+        Carousel {
+            slides,
+            current: 0,
+            previous: 0,
+            since: ctx.input(|i| i.time),
+        }
+    }
+
+    /// Move on to the next slide once the current one has been up for `SLIDE_SECS`.
+    fn advance(&mut self, now: f64) {
+        if self.slides.len() > 1 && (now - self.since) as f32 >= SLIDE_SECS {
+            let next = (self.current + 1) % self.slides.len();
+            self.go_to(next, now);
+        }
+    }
+
+    fn go_to(&mut self, index: usize, now: f64) {
+        if index < self.slides.len() && index != self.current {
+            self.previous = self.current;
+            self.current = index;
+            self.since = now;
+        }
+    }
+
+    fn caption(&self) -> &'static str {
+        self.slides.get(self.current).map_or("", |slide| slide.1)
+    }
+
+    /// Paint the slides across `rect`. The current one zooms in slowly, and the last one fades out under it.
+    fn paint(&self, painter: &egui::Painter, rect: Rect, now: f64) {
+        let (Some(current), Some(previous)) = (
+            self.slides.get(self.current),
+            self.slides.get(self.previous),
+        ) else {
+            return;
+        };
+        let age = (now - self.since) as f32;
+        let fade = (age / FADE_SECS).clamp(0.0, 1.0);
+        if fade < 1.0 && self.previous != self.current {
+            show_shot(painter, previous.0.id(), rect, 1.0 + ZOOM, 1.0);
+        }
+        let drift = smooth((age / SLIDE_SECS).clamp(0.0, 1.0));
+        show_shot(painter, current.0.id(), rect, 1.0 + ZOOM * drift, fade);
+    }
+}
+
+/// Ease in and out, so the zoom starts and stops gently.
+fn smooth(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Draw one screenshot over `rect`. It is cropped from the middle to fill the window without stretching, then
+/// magnified by `zoom`, and `alpha` fades it in or out.
+fn show_shot(painter: &egui::Painter, texture: egui::TextureId, rect: Rect, zoom: f32, alpha: f32) {
+    let shot = SHOT_W / SHOT_H;
+    let window = rect.width() / rect.height();
+    let size = Vec2::new((window / shot).min(1.0), (shot / window).min(1.0)) / zoom;
+    let uv = Rect::from_center_size(Pos2::new(0.5, 0.5), size);
+    let tint = Color32::from_white_alpha((alpha.clamp(0.0, 1.0) * 255.0).round() as u8);
+    painter.image(texture, rect, uv, tint);
+}
+
+/// Decode one built-in PNG into an egui image. The shots are 8-bit RGB; anything else is skipped, and the
+/// launcher falls back to the flat sunset.
+fn decode_shot(bytes: &[u8]) -> Option<egui::ColorImage> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+        .read_info()
+        .ok()?;
+    let mut buf = vec![0u8; reader.output_buffer_size()?];
+    let frame = reader.next_frame(&mut buf).ok()?;
+    if frame.bit_depth != png::BitDepth::Eight {
+        return None;
+    }
+    let size = [frame.width as usize, frame.height as usize];
+    let count = size[0] * size[1];
+    let rgba: Vec<u8> = match frame.color_type {
+        png::ColorType::Rgb => buf[..count * 3]
+            .chunks_exact(3)
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        png::ColorType::Rgba => buf[..count * 4].to_vec(),
+        _ => return None,
+    };
+    Some(egui::ColorImage::from_rgba_unmultiplied(size, &rgba))
+}
+
 struct Launcher {
     settings: Settings,
     /// A settings save error, shown in the Settings sheet.
@@ -79,19 +246,22 @@ struct Launcher {
     running: Option<Running>,
     /// Set when an update succeeded: the confirmation animation runs from here, then the window restarts.
     confirmed_at: Option<Instant>,
-    /// Failure text from the last update, shown under the button.
+    /// Failure text from the last update, shown under the status line.
     update_error: Option<String>,
     /// Update feed, newest first: the cache at start, replaced when origin answers.
     feed: Vec<Commit>,
     /// How many feed entries are shown. Grows by `PAGE` as the user scrolls down.
     feed_shown: usize,
     sheet: Option<Sheet>,
+    carousel: Carousel,
+    /// The app icon, drawn as the brand mark in the top strip.
+    brand: egui::TextureHandle,
     tx: Sender<Event>,
     rx: Receiver<Event>,
 }
 
 impl Launcher {
-    fn new() -> Self {
+    fn new(ctx: &egui::Context) -> Self {
         let settings = Settings::load();
         let root = std::env::current_exe()
             .ok()
@@ -108,6 +278,15 @@ impl Launcher {
             feed: history::load_cache(),
             feed_shown: PAGE,
             sheet: None,
+            carousel: Carousel::new(ctx),
+            brand: ctx.load_texture(
+                "brand",
+                egui::ColorImage::from_rgba_unmultiplied(
+                    [orvale::icon::SIZE as usize, orvale::icon::SIZE as usize],
+                    orvale::icon::RGBA,
+                ),
+                egui::TextureOptions::LINEAR,
+            ),
             tx,
             rx,
         };
@@ -222,192 +401,660 @@ impl Launcher {
         }
     }
 
-    /// The whole main screen: title strip, header, the round button, and the latest update.
-    fn main_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    /// The whole main screen: the slideshow, the top strip, the left column, the carousel controls and the status
+    /// line. The round Play button is drawn after this, in its own layer (see `play_slot`).
+    fn main_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, screen: Rect) {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color(theme::NIGHT)))
             .show(ui, |ui| {
+                let now = ctx.input(|i| i.time);
+                self.background(ui.painter(), screen, now);
                 self.title_strip(ui, ctx);
-                egui::Frame::new()
-                    .inner_margin(egui::Margin {
-                        left: 22,
-                        right: 22,
-                        top: 0,
-                        bottom: 18,
-                    })
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        header(ui);
-                        ui.add_space(14.0);
-                        self.hero(ui, ctx);
-                        ui.add_space(14.0);
-                        self.latest(ui);
-                    });
+                let column = Rect::from_min_max(
+                    Pos2::new(COLUMN_X, screen.top() + TOP + 14.0),
+                    Pos2::new(COLUMN_X + COLUMN_W, screen.bottom() - 18.0),
+                );
+                ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
+                    self.column(ui, ctx);
+                });
+                self.carousel_controls(ui, screen, now);
+                self.status_block(ui, screen);
             });
     }
 
-    /// A thin strip with the window controls. Dragging it moves the borderless window.
+    /// The slideshow across the window (or the flat sunset, if no screenshot decoded), then the flat dark bands
+    /// that keep the top strip, the column and the bottom edge readable. The bands step; there are no gradients.
+    fn background(&self, painter: &egui::Painter, screen: Rect, now: f64) {
+        if self.carousel.slides.is_empty() {
+            ui::sunset(painter, screen, 0.74);
+        } else {
+            self.carousel.paint(painter, screen, now);
+        }
+        let top = Rect::from_min_size(screen.min, Vec2::new(screen.width(), TOP));
+        painter.rect_filled(top, 0.0, ui::with_alpha(theme::NIGHT, 0.55));
+        let column = Rect::from_min_max(
+            Pos2::new(screen.left(), screen.top()),
+            Pos2::new(COLUMN_X + COLUMN_W + 36.0, screen.bottom()),
+        );
+        painter.rect_filled(column, 0.0, ui::with_alpha(theme::NIGHT, 0.82));
+        let low = Rect::from_min_max(
+            Pos2::new(screen.left(), screen.bottom() - 150.0),
+            screen.max,
+        );
+        painter.rect_filled(low, 0.0, ui::with_alpha(theme::NIGHT, 0.42));
+        let lower =
+            Rect::from_min_max(Pos2::new(screen.left(), screen.bottom() - 70.0), screen.max);
+        painter.rect_filled(lower, 0.0, ui::with_alpha(theme::NIGHT, 0.34));
+    }
+
+    /// The top strip: the lockup and the version on the left, the window buttons on the right. Dragging it moves
+    /// the borderless window.
     fn title_strip(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let (rect, drag) =
-            ui.allocate_exact_size(Vec2::new(ui.available_width(), 38.0), Sense::drag());
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), TOP), Sense::drag());
         if drag.drag_started() {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
-        let y = rect.center().y;
-        let button =
-            |x: f32| Rect::from_center_size(Pos2::new(rect.right() - x, y), Vec2::splat(26.0));
+        let painter = ui.painter();
+        // The app icon, then the wordmark in the display face.
+        let icon = Rect::from_min_size(
+            Pos2::new(COLUMN_X, rect.center().y - 22.0),
+            Vec2::splat(44.0),
+        );
+        painter.image(
+            self.brand.id(),
+            icon,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
+        );
+        painter.text(
+            Pos2::new(icon.right() + 12.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            "ORVALE",
+            ui::display(28.0),
+            color(theme::CREAM),
+        );
+        // The version in the serif display face, on a dark stone plate so it reads over the sky.
+        let version = version::label();
+        let galley = painter.layout_no_wrap(version, ui::display(16.0), color(theme::EMBER));
+        let plate = Rect::from_min_size(
+            Pos2::new(
+                rect.right() - 132.0 - galley.size().x,
+                rect.center().y - 15.0,
+            ),
+            Vec2::new(galley.size().x + 24.0, 30.0),
+        );
+        painter.rect_filled(
+            plate.translate(Vec2::new(0.0, 2.0)),
+            3.0,
+            color(theme::SHADE),
+        );
+        painter.rect_filled(plate, 3.0, ui::with_alpha(theme::NIGHT, 0.92));
+        painter.rect_stroke(
+            plate,
+            3.0,
+            Stroke::new(1.0, color(theme::STROKE)),
+            egui::StrokeKind::Inside,
+        );
+        let text_pos = plate.left_top() + Vec2::new(12.0, (plate.height() - galley.size().y) / 2.0);
+        painter.galley(text_pos, galley, color(theme::EMBER));
+        let button = |x: f32| {
+            Rect::from_center_size(
+                Pos2::new(rect.right() - x, rect.center().y),
+                Vec2::splat(26.0),
+            )
+        };
         // Added after the strip, so these clicks win over the drag.
-        if ui::icon_button(ui, button(22.0), Id::unique("win_close"), ui::cross).clicked() {
+        if ui::icon_button(ui, button(28.0), Id::unique("win_close"), ui::cross).clicked() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
-        if ui::icon_button(ui, button(56.0), Id::unique("win_min"), ui::bar).clicked() {
+        if ui::icon_button(ui, button(72.0), Id::unique("win_min"), ui::bar).clicked() {
             ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
-        }
-        if ui::icon_button(ui, button(90.0), Id::unique("win_gear"), ui::gear).clicked() {
-            self.sheet = match self.sheet {
-                Some(Sheet::Settings) => None,
-                _ => Some(Sheet::Settings),
-            };
         }
     }
 
-    /// The round button and the line under it. What it does depends on the state.
-    fn hero(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        if let Some(at) = self.confirmed_at {
-            let (rect, _) = ui
-                .allocate_exact_size(Vec2::new(ui.available_width(), HERO + 30.0), Sense::hover());
-            ui::confirmation(
-                ui.painter(),
-                rect.center(),
-                62.0,
-                at.elapsed().as_secs_f32(),
-            );
-            centered(ui, label("Updated. Reopening...", 20.0, theme::CREAM));
-        } else if let Some(run) = &self.running {
-            let (rect, _) = ui
-                .allocate_exact_size(Vec2::new(ui.available_width(), HERO + 30.0), Sense::hover());
-            ui::progress_ring(ui.painter(), rect.center(), 84.0, run.progress);
-            centered(ui, label(run.label, 20.0, theme::EMBER));
-            for line in run.lines.iter().rev().take(2).rev() {
-                let text = RichText::new(line).size(11.5).color(color(theme::MUTED));
-                ui.vertical_centered(|ui| ui.label(text));
+    /// The left column: the tagline, the icon row, the latest update, and how to play.
+    fn column(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.label(
+            RichText::new(theme::TAGLINE)
+                .size(14.0)
+                .color(color(theme::FAINT)),
+        );
+        ui.add_space(12.0);
+        self.icon_row(ui, ctx);
+        ui.add_space(14.0);
+        self.latest(ui);
+        ui.add_space(14.0);
+        controls_card(ui);
+    }
+
+    /// Four raised icon buttons: Settings, the update history, the repository, and a check against origin.
+    fn icon_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            if ui::square_button(ui, Id::unique("row_settings"), ui::gear)
+                .on_hover_text("Settings")
+                .clicked()
+            {
+                self.sheet = match self.sheet {
+                    Some(Sheet::Settings) => None,
+                    _ => Some(Sheet::Settings),
+                };
             }
-            let elapsed = format!("{}s elapsed", run.started.elapsed().as_secs());
-            centered(
-                ui,
-                RichText::new(elapsed).size(12.0).color(color(theme::FAINT)),
-            );
-        } else if let Status::Behind(n) = self.update {
-            let clicked = ui
-                .vertical_centered(|ui| {
-                    ui::round_button(
+            if ui::square_button(ui, Id::unique("row_updates"), ui::list)
+                .on_hover_text("Update history")
+                .clicked()
+            {
+                self.sheet = Some(Sheet::Updates);
+            }
+            if ui::square_button(ui, Id::unique("row_repo"), ui::link)
+                .on_hover_text("Open the repository on GitHub")
+                .clicked()
+            {
+                ctx.open_url(egui::OpenUrl::new_tab(REPO));
+            }
+            let busy = matches!(self.update, Status::Checking);
+            if ui::square_button(ui, Id::unique("row_check"), ui::refresh)
+                .on_hover_text("Check origin again")
+                .clicked()
+                && !busy
+            {
+                self.start_check();
+            }
+        });
+    }
+
+    /// The round Play or Update button, bottom right, in its own layer over the screen. While an update runs it
+    /// shows the progress ring; when the update finishes, the confirmation tick.
+    fn play_slot(&mut self, ctx: &egui::Context, screen: Rect) {
+        let slot = PLAY_SIZE;
+        let pos = Pos2::new(
+            screen.right() - slot.x - 22.0,
+            screen.bottom() - slot.y - 16.0,
+        );
+        egui::Area::new(Id::unique("play_slot"))
+            .fixed_pos(pos)
+            .order(Order::Foreground)
+            .show(ctx, |ui| {
+                if let Some(at) = self.confirmed_at {
+                    let (rect, _) = ui.allocate_exact_size(slot, Sense::hover());
+                    ui::confirmation(
+                        ui.painter(),
+                        rect.center(),
+                        slot.y / 2.0 - 10.0,
+                        at.elapsed().as_secs_f32(),
+                    );
+                } else if let Some(run) = &self.running {
+                    let (rect, _) = ui.allocate_exact_size(slot, Sense::hover());
+                    ui::progress_bar(ui.painter(), rect.shrink(4.0), run.progress);
+                } else if matches!(self.update, Status::Behind(_)) {
+                    let clicked = ui::block_button(
                         ui,
-                        Id::unique("hero"),
+                        Id::unique("play_button"),
                         "UPDATE",
-                        HERO,
-                        true,
-                        theme::EMBER,
+                        slot,
+                        ui::UPDATE_GREEN,
                         true,
                     )
-                    .clicked()
-                })
-                .inner;
-            if clicked {
-                self.begin_update();
-            }
-            let text = format!(
-                "origin/main has {n} new commit{}. Update to play.",
-                if n == 1 { "" } else { "s" }
-            );
-            centered(
-                ui,
-                RichText::new(text).size(13.0).color(color(theme::EMBER)),
-            );
-        } else {
-            let clicked = ui
-                .vertical_centered(|ui| {
-                    ui::round_button(
+                    .clicked();
+                    if clicked {
+                        self.begin_update();
+                    }
+                } else {
+                    let clicked = ui::block_button(
                         ui,
-                        Id::unique("hero"),
+                        Id::unique("play_button"),
                         "PLAY",
-                        HERO,
-                        true,
+                        slot,
                         theme::EMBER,
                         false,
                     )
-                    .clicked()
-                })
-                .inner;
-            if clicked {
-                self.play(ctx);
-            }
-            let (text, tone) = status_line(&self.update);
-            centered(ui, RichText::new(text).size(13.0).color(color(tone)));
-        }
-
-        if let Some(error) = &self.update_error {
-            let short: Vec<&str> = error.lines().take(3).collect();
-            let text = RichText::new(short.join("\n"))
-                .size(12.0)
-                .color(color(theme::ROSE));
-            ui.vertical_centered(|ui| ui.label(text));
-        }
-    }
-
-    /// The most recent update, with a button to the full feed.
-    fn latest(&mut self, ui: &mut egui::Ui) {
-        let latest = self.feed.first().cloned();
-        egui::Frame::new()
-            .fill(color(theme::PANEL))
-            .stroke(Stroke::new(1.0, color(theme::RULE)))
-            .corner_radius(8.0)
-            .inner_margin(egui::Margin::same(16))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(
-                    RichText::new("LATEST UPDATE")
-                        .size(11.0)
-                        .color(color(theme::FAINT)),
-                );
-                match &latest {
-                    Some(commit) => {
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(&commit.title)
-                                .family(FontFamily::Name("text-bold".into()))
-                                .size(15.0)
-                                .color(color(theme::CREAM)),
-                        );
-                        ui.label(
-                            RichText::new(meta_line(commit))
-                                .size(12.0)
-                                .color(color(theme::FAINT)),
-                        );
+                    .clicked();
+                    if clicked {
+                        self.play(ctx);
                     }
-                    None => {
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(
-                                "No update history yet. It appears once origin has been reached.",
-                            )
-                            .size(13.0)
-                            .color(color(theme::FAINT)),
-                        );
-                    }
-                }
-                ui.add_space(10.0);
-                let button = egui::Button::new(
-                    RichText::new("All updates")
-                        .family(FontFamily::Name("display".into()))
-                        .size(16.0)
-                        .color(color(theme::EMBER)),
-                )
-                .fill(color(theme::DUSK))
-                .min_size(Vec2::new(ui.available_width(), 34.0));
-                if ui.add(button).clicked() {
-                    self.sheet = Some(Sheet::Updates);
                 }
             });
+    }
+
+    /// The status above the Play button, right aligned: the stage and output while updating, the update line
+    /// otherwise, and any error. It is anchored to the bottom, so it grows upward.
+    fn status_block(&self, ui: &mut egui::Ui, screen: Rect) {
+        let right = screen.right() - 24.0;
+        let bottom = screen.bottom() - PLAY_SIZE.y - 16.0 - 14.0;
+        let rect = Rect::from_min_max(
+            Pos2::new(right - 440.0, bottom - 150.0),
+            Pos2::new(right, bottom),
+        );
+        // The lines in reading order, top to bottom. The flag marks a line that needs attention, which gets the icon.
+        let mut lines: Vec<(RichText, bool)> = Vec::new();
+        if self.confirmed_at.is_some() {
+            lines.push((label("Updated. Reopening...", 20.0, theme::CREAM), false));
+        } else if let Some(run) = &self.running {
+            lines.push((label(run.label, 20.0, theme::EMBER), false));
+            for line in run.lines.iter().rev().take(2).rev() {
+                lines.push((
+                    RichText::new(line).size(16.0).color(color(theme::MUTED)),
+                    false,
+                ));
+            }
+            let elapsed = format!("{}s elapsed", run.started.elapsed().as_secs());
+            lines.push((
+                RichText::new(elapsed).size(16.0).color(color(theme::FAINT)),
+                false,
+            ));
+        } else {
+            let (text, tone) = status_line(&self.update);
+            let attention = matches!(self.update, Status::Behind(_));
+            lines.push((RichText::new(text).size(16.0).color(color(tone)), attention));
+        }
+        if let Some(error) = &self.update_error {
+            for line in error.lines().take(3) {
+                lines.push((
+                    RichText::new(line).size(16.0).color(color(theme::ROSE)),
+                    false,
+                ));
+            }
+        }
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
+                // A dark stone card behind the text, so it reads over a bright sky or sand.
+                ui::raised_frame(4, 12).show(ui, |ui| {
+                    for (line, attention) in lines.into_iter().rev() {
+                        if attention {
+                            ui.horizontal(|ui| {
+                                let (icon, _) =
+                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                                ui::alert(ui.painter(), icon.center(), 8.0, theme::EMBER);
+                                ui.label(line);
+                            });
+                        } else {
+                            ui.label(line);
+                        }
+                    }
+                });
+            });
+        });
+    }
+
+    /// The carousel controls, bottom left of the screen: the caption, previous and next, and a dot per slide.
+    fn carousel_controls(&mut self, ui: &mut egui::Ui, screen: Rect, now: f64) {
+        let count = self.carousel.slides.len();
+        if count == 0 {
+            return;
+        }
+        let x = COLUMN_X + COLUMN_W + 40.0;
+        let caption = self.carousel.caption();
+        let painter = ui.painter();
+        // The caption, in capitals on a dark stone plate with an ember tab, so it reads over any screenshot.
+        let galley = painter.layout_no_wrap(
+            caption.to_uppercase(),
+            ui::display(20.0),
+            color(theme::CREAM),
+        );
+        let plate = Rect::from_min_size(
+            Pos2::new(x, screen.bottom() - 112.0),
+            Vec2::new(galley.size().x + 36.0, 36.0),
+        );
+        painter.rect_filled(
+            plate.translate(Vec2::new(0.0, 3.0)),
+            3.0,
+            color(theme::SHADE),
+        );
+        painter.rect_filled(plate, 3.0, ui::with_alpha(theme::PANEL, 0.92));
+        painter.rect_stroke(
+            plate,
+            3.0,
+            Stroke::new(1.0, color(theme::STROKE)),
+            egui::StrokeKind::Inside,
+        );
+        painter.rect_filled(
+            Rect::from_min_size(plate.min, Vec2::new(5.0, plate.height())),
+            0.0,
+            color(theme::EMBER),
+        );
+        let text_pos = plate.left_top() + Vec2::new(18.0, (plate.height() - galley.size().y) / 2.0);
+        painter.galley(text_pos, galley, color(theme::CREAM));
+        let row = Rect::from_min_size(Pos2::new(x, screen.bottom() - 62.0), Vec2::new(320.0, 43.0));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                let current = self.carousel.current;
+                // The arrows sit on either side of the dots, in the same flat ember and cream as the dots.
+                if pager_arrow(ui, Id::unique("shot_prev"), true).clicked() {
+                    self.carousel.go_to((current + count - 1) % count, now);
+                }
+                for i in 0..count {
+                    // Each dot has a 26 by 43 pixel target, so it is easy to press.
+                    let (rect, resp) =
+                        ui.allocate_exact_size(Vec2::new(26.0, 43.0), Sense::click());
+                    let on = i == self.carousel.current;
+                    if resp.hovered() && !on {
+                        ui.painter().rect_filled(
+                            Rect::from_center_size(rect.center(), Vec2::new(20.0, 20.0)),
+                            8.0,
+                            ui::with_alpha(theme::HAZE, 0.8),
+                        );
+                    }
+                    let tint = if on {
+                        theme::EMBER
+                    } else if resp.hovered() {
+                        theme::CREAM
+                    } else {
+                        theme::MUTED
+                    };
+                    let width = if on { 22.0 } else { 9.0 };
+                    let dot = Rect::from_center_size(rect.center(), Vec2::new(width, 9.0));
+                    ui.painter().rect_filled(dot, 4.5, color(tint));
+                    if resp.clicked() {
+                        self.carousel.go_to(i, now);
+                    }
+                }
+                if pager_arrow(ui, Id::unique("shot_next"), false).clicked() {
+                    self.carousel.go_to((current + 1) % count, now);
+                }
+            });
+        });
+    }
+}
+
+/// A flat arrow for the carousel: a chevron in a 34 by 43 pixel target, warming to ember with a soft tint on hover.
+fn pager_arrow(ui: &mut egui::Ui, id: Id, left: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(34.0, 43.0), Sense::click());
+    let hot = ui.ctx().animate_bool_with_time(id, resp.hovered(), 0.12);
+    let pill = Rect::from_center_size(rect.center(), Vec2::new(26.0, 26.0));
+    if hot > 0.0 {
+        ui.painter()
+            .rect_filled(pill, 8.0, ui::with_alpha(theme::HAZE, hot));
+    }
+    let tint = if resp.hovered() {
+        theme::EMBER
+    } else {
+        theme::MUTED
+    };
+    ui::chevron(ui.painter(), rect.center(), 8.0, tint, left);
+    resp
+}
+
+impl eframe::App for Launcher {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.drain_events();
+        let ctx = ui.ctx().clone();
+        self.finish_confirmation(&ctx);
+        let now = ctx.input(|i| i.time);
+        self.carousel.advance(now);
+        // The slideshow always moves, so the window redraws about 30 times a second. That also picks up
+        // background results that arrive on the channel.
+        ctx.request_repaint_after(Duration::from_millis(33));
+        let screen = ui.max_rect();
+        self.main_screen(ui, &ctx, screen);
+        self.play_slot(&ctx, screen);
+        self.sheets(&ctx, screen);
+    }
+}
+
+/// The how-to-play card: each key in a stone chip, and what it does.
+fn controls_card(ui: &mut egui::Ui) {
+    let framed = ui::raised_frame(5, 16).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(
+            RichText::new("HOW TO PLAY")
+                .size(14.0)
+                .color(color(theme::FAINT)),
+        );
+        ui.add_space(6.0);
+        for (key, action) in CONTROLS {
+            key_row(ui, key, action);
+        }
+    });
+    ui::inner_frame(ui.painter(), framed.response.rect);
+}
+
+/// One line of the how-to-play card: a stone key chip with a shadow, then the action.
+fn key_row(ui: &mut egui::Ui, key: &str, action: &str) {
+    ui.horizontal(|ui| {
+        let (chip, _) = ui.allocate_exact_size(Vec2::new(92.0, 24.0), Sense::hover());
+        let face = Rect::from_min_size(chip.min, Vec2::new(chip.width(), 22.0));
+        let painter = ui.painter();
+        painter.rect_filled(
+            face.translate(Vec2::new(0.0, 2.0)),
+            3.0,
+            color(theme::SHADE),
+        );
+        painter.rect_filled(face, 3.0, color(theme::DUSK));
+        painter.rect_stroke(
+            face,
+            3.0,
+            Stroke::new(1.0, color(theme::STROKE)),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            face.center(),
+            egui::Align2::CENTER_CENTER,
+            key,
+            egui::FontId::new(14.0, FontFamily::Name("text-bold".into())),
+            color(theme::CREAM),
+        );
+        ui.label(RichText::new(action).size(15.0).color(color(theme::MUTED)));
+    });
+}
+
+fn label(text: &str, size: f32, c: theme::Rgb) -> RichText {
+    RichText::new(text)
+        .family(FontFamily::Name("display".into()))
+        .size(size)
+        .color(color(c))
+}
+
+fn meta_line(commit: &Commit) -> String {
+    match commit.pr {
+        Some(pr) => format!("{}  ·  PR #{pr}  ·  {}", commit.date, commit.hash),
+        None => format!("{}  ·  {}", commit.date, commit.hash),
+    }
+}
+
+/// The text under the button when Play is available, and its tone.
+fn status_line(status: &Status) -> (String, theme::Rgb) {
+    match status {
+        Status::Checking => ("Checking origin for updates...".into(), theme::FAINT),
+        Status::UpToDate => ("Up to date with origin/main.".into(), theme::FAINT),
+        Status::Behind(n) => (
+            format!(
+                "origin/main has {n} new commit{}. Update to play.",
+                if *n == 1 { "" } else { "s" }
+            ),
+            theme::EMBER,
+        ),
+        Status::Offline(reason) => (
+            format!("Can't reach origin ({reason}). Playing this build."),
+            theme::FAINT,
+        ),
+        Status::Skipped => (
+            "Update checks are off. Playing this build.".into(),
+            theme::FAINT,
+        ),
+        Status::NoRepo => (
+            "Not a git checkout, so updates are off here.".into(),
+            theme::FAINT,
+        ),
+    }
+}
+
+fn game_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    Some(
+        exe.parent()?
+            .join(format!("{GAME}{}", std::env::consts::EXE_SUFFIX)),
+    )
+}
+
+fn color(c: theme::Rgb) -> Color32 {
+    Color32::from_rgb(c[0], c[1], c[2])
+}
+
+/// Fonts and colours from the Orvale look. Called once, when the window is created.
+fn apply_theme(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert(
+        "marcellus".into(),
+        Arc::new(FontData::from_static(theme::FONT_DISPLAY)),
+    );
+    fonts.font_data.insert(
+        "spectral".into(),
+        Arc::new(FontData::from_static(theme::FONT_TEXT)),
+    );
+    fonts.font_data.insert(
+        "spectral-bold".into(),
+        Arc::new(FontData::from_static(theme::FONT_TEXT_BOLD)),
+    );
+    fonts
+        .families
+        .insert(FontFamily::Name("display".into()), vec!["marcellus".into()]);
+    fonts.families.insert(
+        FontFamily::Name("text-bold".into()),
+        vec!["spectral-bold".into()],
+    );
+    let text = fonts.families.entry(FontFamily::Proportional).or_default();
+    text.insert(0, "spectral".into());
+    ctx.set_fonts(fonts);
+
+    let mut visuals = egui::Visuals::dark();
+    visuals.panel_fill = color(theme::NIGHT);
+    visuals.window_fill = color(theme::PANEL);
+    visuals.override_text_color = Some(color(theme::CREAM));
+    visuals.selection.bg_fill = color(theme::EMBER);
+    visuals.selection.stroke.color = color(theme::NIGHT);
+    visuals.widgets.noninteractive.bg_stroke.color = color(theme::RULE);
+    visuals.widgets.inactive.bg_fill = color(theme::DUSK);
+    visuals.widgets.inactive.weak_bg_fill = color(theme::DUSK);
+    visuals.widgets.hovered.bg_fill = color(theme::HAZE);
+    visuals.widgets.hovered.weak_bg_fill = color(theme::HAZE);
+    visuals.widgets.active.bg_fill = color(theme::EMBER_SOFT);
+    visuals.widgets.active.weak_bg_fill = color(theme::EMBER_SOFT);
+    visuals.widgets.inactive.fg_stroke.color = color(theme::MUTED);
+    // Controls are outlined in STROKE (3:1 on the panel), not the divider RULE.
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, color(theme::STROKE));
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, color(theme::FAINT));
+    ctx.set_visuals(visuals);
+}
+
+/// A slide-in panel from the right edge. `body` gets the height it may scroll to. Returns true when its
+/// close button was pressed.
+fn sheet_panel(
+    ctx: &egui::Context,
+    id: Id,
+    screen: Rect,
+    width: f32,
+    t: f32,
+    title: &str,
+    body: impl FnOnce(&mut egui::Ui, f32),
+) -> bool {
+    let mut close = false;
+    let pos = Pos2::new(screen.right() - width * t, screen.top());
+    let inner_h = screen.height() - 36.0;
+    egui::Area::new(id)
+        .fixed_pos(pos)
+        .order(Order::Foreground)
+        .show(ctx, |ui| {
+            let framed = ui::raised_frame(8, 0)
+                .inner_margin(egui::Margin {
+                    left: 20,
+                    right: 20,
+                    top: 18,
+                    bottom: 18,
+                })
+                .show(ui, |ui| {
+                    ui.set_width(width - 40.0);
+                    ui.set_min_height(inner_h);
+                    ui.horizontal(|ui| {
+                        ui.label(label(title, 24.0, theme::CREAM));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
+                            if ui::icon_button(ui, rect, id.with("close"), ui::cross).clicked() {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(10.0);
+                    body(ui, inner_h - 60.0);
+                });
+            ui::inner_frame(ui.painter(), framed.response.rect);
+        });
+    close
+}
+
+/// A titled panel with the settings inside.
+fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
+    let mut changed = false;
+    egui::Frame::new()
+        .fill(color(theme::SHADE))
+        .stroke(Stroke::new(1.0, color(theme::STROKE)))
+        .corner_radius(theme::CONTROL_RADIUS)
+        .inner_margin(egui::Margin::same(14))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().slider_width = (ui.available_width() - 190.0).max(120.0);
+            ui.label(label(title, 18.0, theme::EMBER));
+            ui.add_space(6.0);
+            changed = add(ui);
+        });
+    ui.add_space(10.0);
+    changed
+}
+
+impl Launcher {
+    /// The latest-update card, with a button to the full feed.
+    fn latest(&mut self, ui: &mut egui::Ui) {
+        let latest = self.feed.first().cloned();
+        let framed = ui::raised_frame(5, 16).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new("LATEST UPDATE")
+                    .size(14.0)
+                    .color(color(theme::FAINT)),
+            );
+            match &latest {
+                Some(commit) => {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(&commit.title)
+                            .family(FontFamily::Name("text-bold".into()))
+                            .size(15.0)
+                            .color(color(theme::CREAM)),
+                    );
+                    ui.label(
+                        RichText::new(meta_line(commit))
+                            .size(14.0)
+                            .color(color(theme::FAINT)),
+                    );
+                }
+                None => {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(
+                            "No update history yet. It appears once origin has been reached.",
+                        )
+                        .size(14.0)
+                        .color(color(theme::FAINT)),
+                    );
+                }
+            }
+            ui.add_space(10.0);
+            let button = egui::Button::new(
+                RichText::new("All updates")
+                    .family(FontFamily::Name("display".into()))
+                    .size(16.0)
+                    .color(color(theme::EMBER)),
+            )
+            .fill(color(theme::DUSK))
+            .stroke(Stroke::new(1.0, color(theme::STROKE)))
+            .min_size(Vec2::new(ui.available_width(), 34.0));
+            if ui.add(button).clicked() {
+                self.sheet = Some(Sheet::Updates);
+            }
+        });
+        ui::inner_frame(ui.painter(), framed.response.rect);
     }
 
     /// The side sheets: a dimmed backdrop, then whichever sheet is open sliding in from the right.
@@ -486,212 +1133,6 @@ impl Launcher {
     }
 }
 
-impl eframe::App for Launcher {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.drain_events();
-        let ctx = ui.ctx().clone();
-        self.finish_confirmation(&ctx);
-        // Background results arrive on a channel, so keep polling while something is in flight.
-        let waiting = self.running.is_some()
-            || self.confirmed_at.is_some()
-            || matches!(self.update, Status::Checking);
-        if waiting {
-            ctx.request_repaint_after(Duration::from_millis(150));
-        }
-        let screen = ui.max_rect();
-        self.main_screen(ui, &ctx);
-        self.sheets(&ctx, screen);
-    }
-}
-
-fn header(ui: &mut egui::Ui) {
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(60.0), Sense::hover());
-        ui::draw_cairn(ui.painter(), rect);
-        ui.add_space(12.0);
-        ui.vertical(|ui| {
-            ui.label(
-                RichText::new("ORVALE")
-                    .family(FontFamily::Name("display".into()))
-                    .size(36.0)
-                    .color(color(theme::CREAM)),
-            );
-            ui.label(
-                RichText::new(theme::TAGLINE)
-                    .size(12.5)
-                    .color(color(theme::FAINT)),
-            );
-            ui.label(
-                RichText::new(version::label())
-                    .size(12.5)
-                    .color(color(theme::EMBER)),
-            );
-        });
-    });
-}
-
-fn label(text: &str, size: f32, c: theme::Rgb) -> RichText {
-    RichText::new(text)
-        .family(FontFamily::Name("display".into()))
-        .size(size)
-        .color(color(c))
-}
-
-fn centered(ui: &mut egui::Ui, text: RichText) {
-    ui.vertical_centered(|ui| {
-        ui.label(text);
-    });
-}
-
-fn meta_line(commit: &Commit) -> String {
-    match commit.pr {
-        Some(pr) => format!("{}  ·  PR #{pr}  ·  {}", commit.date, commit.hash),
-        None => format!("{}  ·  {}", commit.date, commit.hash),
-    }
-}
-
-/// The text under the button when Play is available, and its tone.
-fn status_line(status: &Status) -> (String, theme::Rgb) {
-    match status {
-        Status::Checking => ("Checking origin for updates...".into(), theme::FAINT),
-        Status::UpToDate => ("Up to date with origin/main.".into(), theme::FAINT),
-        Status::Behind(n) => (format!("origin/main has {n} new commits."), theme::EMBER),
-        Status::Offline(reason) => (
-            format!("Can't reach origin ({reason}). Playing this build."),
-            theme::FAINT,
-        ),
-        Status::Skipped => (
-            "Update checks are off. Playing this build.".into(),
-            theme::FAINT,
-        ),
-        Status::NoRepo => (
-            "Not a git checkout, so updates are off here.".into(),
-            theme::FAINT,
-        ),
-    }
-}
-
-fn game_path() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    Some(
-        exe.parent()?
-            .join(format!("{GAME}{}", std::env::consts::EXE_SUFFIX)),
-    )
-}
-
-fn color(c: theme::Rgb) -> Color32 {
-    Color32::from_rgb(c[0], c[1], c[2])
-}
-
-/// Fonts and colours from the Orvale look. Called once, when the window is created.
-fn apply_theme(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert(
-        "marcellus".into(),
-        Arc::new(FontData::from_static(theme::FONT_DISPLAY)),
-    );
-    fonts.font_data.insert(
-        "spectral".into(),
-        Arc::new(FontData::from_static(theme::FONT_TEXT)),
-    );
-    fonts.font_data.insert(
-        "spectral-bold".into(),
-        Arc::new(FontData::from_static(theme::FONT_TEXT_BOLD)),
-    );
-    fonts
-        .families
-        .insert(FontFamily::Name("display".into()), vec!["marcellus".into()]);
-    fonts.families.insert(
-        FontFamily::Name("text-bold".into()),
-        vec!["spectral-bold".into()],
-    );
-    let text = fonts.families.entry(FontFamily::Proportional).or_default();
-    text.insert(0, "spectral".into());
-    ctx.set_fonts(fonts);
-
-    let mut visuals = egui::Visuals::dark();
-    visuals.panel_fill = color(theme::NIGHT);
-    visuals.window_fill = color(theme::PANEL);
-    visuals.override_text_color = Some(color(theme::CREAM));
-    visuals.selection.bg_fill = color(theme::EMBER);
-    visuals.selection.stroke.color = color(theme::NIGHT);
-    visuals.widgets.noninteractive.bg_stroke.color = color(theme::RULE);
-    visuals.widgets.inactive.bg_fill = color(theme::DUSK);
-    visuals.widgets.inactive.weak_bg_fill = color(theme::DUSK);
-    visuals.widgets.hovered.bg_fill = color(theme::HAZE);
-    visuals.widgets.hovered.weak_bg_fill = color(theme::HAZE);
-    visuals.widgets.active.bg_fill = color(theme::EMBER_SOFT);
-    visuals.widgets.active.weak_bg_fill = color(theme::EMBER_SOFT);
-    visuals.widgets.inactive.fg_stroke.color = color(theme::MUTED);
-    ctx.set_visuals(visuals);
-}
-
-/// A slide-in panel from the right edge. `body` gets the height it may scroll to. Returns true when its
-/// close button was pressed.
-fn sheet_panel(
-    ctx: &egui::Context,
-    id: Id,
-    screen: Rect,
-    width: f32,
-    t: f32,
-    title: &str,
-    body: impl FnOnce(&mut egui::Ui, f32),
-) -> bool {
-    let mut close = false;
-    let pos = Pos2::new(screen.right() - width * t, screen.top());
-    let inner_h = screen.height() - 36.0;
-    egui::Area::new(id)
-        .fixed_pos(pos)
-        .order(Order::Foreground)
-        .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(color(theme::PANEL))
-                .stroke(Stroke::new(1.0, color(theme::RULE)))
-                .inner_margin(egui::Margin {
-                    left: 20,
-                    right: 20,
-                    top: 18,
-                    bottom: 18,
-                })
-                .show(ui, |ui| {
-                    ui.set_width(width - 40.0);
-                    ui.set_min_height(inner_h);
-                    ui.horizontal(|ui| {
-                        ui.label(label(title, 24.0, theme::CREAM));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let (rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(28.0), Sense::hover());
-                            if ui::icon_button(ui, rect, id.with("close"), ui::cross).clicked() {
-                                close = true;
-                            }
-                        });
-                    });
-                    ui.add_space(10.0);
-                    body(ui, inner_h - 60.0);
-                });
-        });
-    close
-}
-
-/// A titled panel with the settings inside.
-fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
-    let mut changed = false;
-    egui::Frame::new()
-        .fill(color(theme::NIGHT))
-        .stroke(Stroke::new(1.0, color(theme::RULE)))
-        .corner_radius(6.0)
-        .inner_margin(egui::Margin::same(14))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().slider_width = (ui.available_width() - 190.0).max(120.0);
-            ui.label(label(title, 18.0, theme::EMBER));
-            ui.add_space(6.0);
-            changed = add(ui);
-        });
-    ui.add_space(10.0);
-    changed
-}
-
 /// The Settings sheet. Returns true when a setting changed, so it can be saved.
 fn settings_body(ui: &mut egui::Ui, s: &mut Settings, height: f32) -> bool {
     let mut changed = false;
@@ -700,60 +1141,76 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, height: f32) -> bool {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             changed |= card(ui, "Display", |ui| {
-                let mut c = ui.checkbox(&mut s.fullscreen, "Fullscreen").changed();
-                c |= ui.checkbox(&mut s.vsync, "V-sync").changed();
-                c |= ui
-                    .add(
-                        egui::Slider::new(&mut s.fov_deg, 40.0..=90.0)
-                            .text("Field of view")
-                            .suffix("°")
-                            .fixed_decimals(0),
-                    )
-                    .changed();
+                let mut c = ui::stone_toggle(ui, "Fullscreen", &mut s.fullscreen);
+                c |= ui::stone_toggle(ui, "V-sync", &mut s.vsync);
+                if let Some(v) = ui::stone_slider(
+                    ui,
+                    "Field of view",
+                    s.fov_deg as f64,
+                    (40.0, 90.0),
+                    Some(1.0),
+                    &format!("{:.0}°", s.fov_deg),
+                ) {
+                    s.fov_deg = v as f32;
+                    c = true;
+                }
                 c
             });
             changed |= card(ui, "World", |ui| {
-                let mut c = ui
-                    .add(
-                        egui::Slider::new(&mut s.view_distance, 2..=12)
-                            .step_by(2.0)
-                            .text("View distance")
-                            .suffix(" chunks"),
-                    )
-                    .changed();
-                c |= ui
-                    .add(egui::Slider::new(&mut s.detail_levels, 3..=6).text("Detail levels"))
-                    .changed();
+                let mut c = false;
+                if let Some(v) = ui::stone_slider(
+                    ui,
+                    "View distance",
+                    s.view_distance as f64,
+                    (2.0, 12.0),
+                    Some(2.0),
+                    &format!("{} chunks", s.view_distance),
+                ) {
+                    s.view_distance = v.round() as i32;
+                    c = true;
+                }
+                if let Some(v) = ui::stone_slider(
+                    ui,
+                    "Detail levels",
+                    s.detail_levels as f64,
+                    (3.0, 6.0),
+                    Some(1.0),
+                    &format!("{}", s.detail_levels),
+                ) {
+                    s.detail_levels = v.round() as u8;
+                    c = true;
+                }
                 c
             });
             changed |= card(ui, "Controls", |ui| {
-                let c = ui
-                    .add(
-                        egui::Slider::new(&mut s.mouse_sensitivity, 0.25..=3.0)
-                            .text("Mouse sensitivity")
-                            .fixed_decimals(2),
-                    )
-                    .changed();
+                let mut c = false;
+                if let Some(v) = ui::stone_slider(
+                    ui,
+                    "Mouse sensitivity",
+                    s.mouse_sensitivity as f64,
+                    (0.25, 3.0),
+                    None,
+                    &format!("{:.2}", s.mouse_sensitivity),
+                ) {
+                    s.mouse_sensitivity = v as f32;
+                    c = true;
+                }
                 ui.label(
                     RichText::new(
                         "Click to look around. WASD to walk, Space up, C down, Shift to run, \
                          left click to dig, Esc to free the mouse.",
                     )
-                    .size(12.0)
+                    .size(14.0)
                     .color(color(theme::FAINT)),
                 );
                 c
             });
             changed |= card(ui, "Updates", |ui| {
-                ui.checkbox(
-                    &mut s.check_updates,
-                    "Check origin/main when the launcher opens",
-                )
-                .changed()
+                ui::stone_toggle(ui, "Check origin/main on open", &mut s.check_updates)
             });
             ui.label(
                 RichText::new("Changes save as you make them.")
-                    .size(12.0)
+                    .size(14.0)
                     .color(color(theme::FAINT)),
             );
         });
@@ -768,7 +1225,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
         RichText::new(
             "Newest first, from origin/main. Kept on this PC, so it still shows offline.",
         )
-        .size(12.0)
+        .size(14.0)
         .color(color(theme::FAINT)),
     );
     ui.add_space(8.0);
@@ -781,7 +1238,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
             for commit in feed.iter().take(visible) {
                 ui.label(
                     RichText::new(format!("{}  ·  {}", commit.date, commit.hash))
-                        .size(11.5)
+                        .size(14.0)
                         .color(color(theme::FAINT)),
                 );
                 ui.label(
@@ -793,7 +1250,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
                 if let Some(pr) = commit.pr {
                     ui.label(
                         RichText::new(format!("Pull request #{pr}"))
-                            .size(11.5)
+                            .size(14.0)
                             .color(color(theme::EMBER)),
                     );
                 }
@@ -806,14 +1263,14 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
                     RichText::new(
                         "No update history yet. Open the launcher while online to load it.",
                     )
-                    .size(13.0)
+                    .size(14.0)
                     .color(color(theme::FAINT)),
                 );
             } else if visible < total {
                 ui.vertical_centered(|ui| {
                     ui.label(
                         RichText::new("Loading older updates...")
-                            .size(12.0)
+                            .size(14.0)
                             .color(color(theme::FAINT)),
                     );
                 });
@@ -821,7 +1278,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
                 ui.vertical_centered(|ui| {
                     ui.label(
                         RichText::new(format!("All {total} updates in the cache."))
-                            .size(12.0)
+                            .size(14.0)
                             .color(color(theme::FAINT)),
                     );
                 });

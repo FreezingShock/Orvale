@@ -278,6 +278,14 @@ impl ApplicationHandler for App {
         // Capture mode never shows the window: it draws offscreen-style and exits.
         let attrs = Window::default_attributes()
             .with_title(format!("Orvale {}", orvale::version::label()))
+            .with_window_icon(
+                winit::window::Icon::from_rgba(
+                    orvale::icon::RGBA.to_vec(),
+                    orvale::icon::SIZE,
+                    orvale::icon::SIZE,
+                )
+                .ok(),
+            )
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
             .with_fullscreen(fullscreen)
             .with_visible(self.capture.is_none());
