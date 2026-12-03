@@ -23,6 +23,11 @@ impl App {
         if event.state != ElementState::Pressed {
             return false;
         }
+        // A capture run is a fixed shot. Keys pressed at the machine during it (the window can take focus
+        // while hidden) must not reach the box or the game, or the shot changes. Take them and do nothing.
+        if self.capture.is_some() {
+            return true;
+        }
         if !self.chat.open {
             // T starts an empty line; / starts one with the slash already in it. Not while the menus are open,
             // and not on the held-key repeat.
