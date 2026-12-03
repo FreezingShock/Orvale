@@ -28,6 +28,10 @@ pub(crate) struct Character {
     pub(crate) frame: Frame,
     /// Seconds the stamina bar has been full (the bar fades out after a moment).
     full_for: f32,
+    /// The sprint bar as drawn: its fill (eased), the drain trail behind it, and its opacity.
+    bar_fill: f32,
+    bar_ghost: f32,
+    bar_alpha: f32,
     time: f32,
     /// A small counter for spreading particles without a random source (keeps captures repeatable).
     spin: u32,
@@ -46,6 +50,9 @@ impl Character {
             particles: Particles::default(),
             frame: Frame::default(),
             full_for: 0.0,
+            bar_fill: 1.0,
+            bar_ghost: 1.0,
+            bar_alpha: 0.0,
             time: 0.0,
             spin: 0,
             speed: 1.0,
@@ -188,6 +195,17 @@ impl App {
         } else {
             ch.full_for = 0.0;
         }
+        // The bar: the fill follows stamina closely, a trail lags behind it while draining, and the bar eases in
+        // when stamina is used and out a moment after it is full again.
+        let ease = |a: f32, b: f32, rate: f32| a + (b - a) * (1.0 - (-rate * dt).exp());
+        ch.bar_fill = ease(ch.bar_fill, b.stamina, 18.0);
+        ch.bar_ghost = if ch.bar_ghost < ch.bar_fill {
+            ch.bar_fill
+        } else {
+            ease(ch.bar_ghost, ch.bar_fill, 2.5)
+        };
+        let show = if ch.full_for < 1.0 { 1.0 } else { 0.0 };
+        ch.bar_alpha = ease(ch.bar_alpha, show, if show > 0.5 { 10.0 } else { 3.0 });
     }
 
     /// Build this frame's figure, shadow, particles and HUD triangles, and hand them to the GPU.
@@ -246,15 +264,18 @@ impl App {
         let menu_open = self.menu.open;
         // The HUD shows in play, and in capture only on the dwarf showcases.
         if !menu_open && (self.capture.is_none() || showcase.is_some()) {
-            let fade = if showcase.is_some() {
-                1.0
+            let ch = &self.character;
+            let (fade, fill, ghost) = if showcase.is_some() {
+                (1.0, stamina, stamina + 0.12)
             } else {
-                1.0 - ((self.character.full_for - 1.0) / 0.5).clamp(0.0, 1.0)
+                let _ = stamina;
+                (ch.bar_alpha, ch.bar_fill, ch.bar_ghost)
             };
             sprint_bar(
                 &mut frame,
                 screen,
-                stamina,
+                fill,
+                ghost,
                 exhausted,
                 fade,
                 self.character.time,
@@ -280,11 +301,12 @@ fn sprint_bar(
     f: &mut Frame,
     screen: [f32; 2],
     stamina: f32,
+    ghost: f32,
     exhausted: bool,
     fade: f32,
     time: f32,
 ) {
-    if fade <= 0.0 {
+    if fade <= 0.01 {
         return;
     }
     let scale = (screen[1] / 1080.0).clamp(0.7, 2.0);
@@ -312,8 +334,18 @@ fn sprint_bar(
         [x0 + w, y0 + h],
         rgba(theme::NIGHT, 0.92 * fade),
     );
-    // The fill, with a lighter top line for depth.
+    // The drain trail: what was just spent, fading behind the fill.
     let fill = w * stamina.clamp(0.0, 1.0);
+    let trail = w * ghost.clamp(0.0, 1.0);
+    if trail > fill + 0.5 {
+        f.rect(
+            screen,
+            [x0 + fill, y0],
+            [x0 + trail, y0 + h],
+            rgba(theme::EMBER_PRESSED, 0.55 * fade),
+        );
+    }
+    // The fill, with a lighter top line for depth.
     let (main, top) = if exhausted {
         let pulse = 0.75 + 0.25 * (time * 7.0).sin();
         (
@@ -522,6 +554,45 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                     })
                     .collect(),
             )
+        }
+        _ if name.starts_with("dwarf_walk_") || name.starts_with("dwarf_run_") => {
+            // One full stride cycle in eight frames: settle for a second, then step to frame i's moment.
+            let i: f32 = name.rsplit('_').next()?.parse().ok()?;
+            let running = name.starts_with("dwarf_run_");
+            let speed = if running {
+                run
+            } else {
+                terrane_core::player::WALK_SPEED
+            };
+            let across = (yaw + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU);
+            let motion = Motion {
+                vel: vel(across, speed),
+                on_ground: true,
+                sprinting: running,
+                look_yaw: across,
+                run_speed: run,
+                ..Motion::default()
+            };
+            let mut a = Animator::new(across);
+            for _ in 0..60 {
+                a.update(&motion, 1.0 / 60.0);
+            }
+            // Advance to the start of a cycle, then by i eighths of it, in small steps.
+            let start = a.phase;
+            let to = (start / std::f32::consts::TAU).ceil() * std::f32::consts::TAU
+                + i / 8.0 * std::f32::consts::TAU;
+            let mut pose = a.update(&motion, 1.0 / 600.0);
+            let mut guard = 0;
+            while a.phase < to && guard < 20_000 {
+                pose = a.update(&motion, 1.0 / 600.0);
+                guard += 1;
+            }
+            Some(vec![Shown {
+                kind: Kind::Delver,
+                at: eye + fwd * 3.4 - Vec3::Y * 2.0,
+                lift: 0.0,
+                pose,
+            }])
         }
         "dwarf_third_person" => {
             // The play view: one dwarf mid-sprint, seen from the orbit camera's spot behind and over the shoulder.

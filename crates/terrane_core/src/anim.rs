@@ -78,6 +78,8 @@ pub struct Joint {
     pub swing: f32,
     pub spread: f32,
     pub twist: f32,
+    /// Lift the part along its own up axis, in model units (a leg drawing its foot up as it steps through).
+    pub raise: f32,
 }
 
 /// One frame's pose.
@@ -134,11 +136,16 @@ pub struct Motion {
     pub look_yaw: f32,
     /// The speed a full run means, for scaling the gait (blocks per second).
     pub run_speed: f32,
+    /// Hip to sole in blocks; 0 means the default. The leg swing is worked out from it so a planted foot keeps
+    /// pace with the ground instead of sliding.
+    pub leg: f32,
 }
 
 /// Length of one step in blocks at a walk, and at a run.
-const STRIDE_WALK: f32 = 0.85;
-const STRIDE_RUN: f32 = 1.35;
+const STRIDE_WALK: f32 = 0.62;
+const STRIDE_RUN: f32 = 0.8;
+/// Hip to sole, in blocks, for a figure that does not give its own (`Motion::leg`).
+const LEG_DEFAULT: f32 = 0.4;
 /// How fast the figure turns to face where it moves, radians per second at most.
 const TURN_RATE: f32 = 13.0;
 /// Seconds an air-jump flip takes.
@@ -179,6 +186,11 @@ pub struct Animator {
     squash_v: f32,
     flip: f32,
     flipping: bool,
+    roll: f32,
+    prev_speed: f32,
+    accel: f32,
+    mantle_w: f32,
+    mantle_t: f32,
 }
 
 impl Animator {
@@ -241,13 +253,25 @@ impl Animator {
         self.slide = ease(self.slide, if m.sliding { 1.0 } else { 0.0 }, 16.0, dt);
         self.swim = ease(self.swim, if m.in_water { 1.0 } else { 0.0 }, 5.0, dt);
 
-        // Stride: the phase advances with distance, so feet do not skate whatever the speed.
-        let stride = STRIDE_WALK + (STRIDE_RUN - STRIDE_WALK) * (speed / run).clamp(0.0, 1.0);
+        // Stride: the phase advances with distance, so planted feet keep pace with the ground. The swing angle
+        // comes from the stride and the leg length (a foot travels 2 * leg * sin(swing) per step).
+        let leg_len = if m.leg > 0.0 { m.leg } else { LEG_DEFAULT };
+        let k = (speed / run).clamp(0.0, 1.0);
+        let stride = STRIDE_WALK + (STRIDE_RUN - STRIDE_WALK) * k;
         let before = self.phase;
         if grounded && !m.sliding {
             self.phase += speed * dt / stride * PI;
         }
         let footstep = speed > 0.5 && (before / PI).floor() != (self.phase / PI).floor();
+
+        // Acceleration, eased: lean forward when speeding up, back when stopping.
+        let a_now = if dt > 0.0 {
+            (speed - self.prev_speed) / dt
+        } else {
+            0.0
+        };
+        self.prev_speed = speed;
+        self.accel = ease(self.accel, a_now.clamp(-40.0, 40.0), 8.0, dt);
 
         // Squash and stretch: a landing squashes by how hard it was; a take-off stretches.
         if let Some(fall) = m.landed {
@@ -259,55 +283,98 @@ impl Animator {
         self.squash =
             spring(self.squash, &mut self.squash_v, 1.0, 180.0, 11.0, dt).clamp(0.6, 1.35);
 
-        // Air jump: a forward flip.
+        // Air jump: a forward flip. Landing early does not snap it: the roll eases on to the next full turn.
         if m.air_jump {
             self.flipping = true;
             self.flip = 0.0;
+            self.roll = self.roll.rem_euclid(TAU);
+            if self.roll > PI {
+                self.roll -= TAU;
+            }
         }
-        let mut roll = 0.0;
         if self.flipping {
             self.flip += dt / FLIP_TIME;
             if self.flip >= 1.0 || m.on_ground {
                 self.flipping = false;
             } else {
                 let t = self.flip;
-                roll = TAU * (t * t * (3.0 - 2.0 * t));
+                // Quick out of the take-off, slow into the end (ease-in-out, weighted late).
+                let e = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+                self.roll = TAU * e;
+            }
+        }
+        if !self.flipping {
+            // Past a third of a turn, finish the flip forward; otherwise settle back.
+            let rest = (self.roll / TAU + 0.2).round() * TAU;
+            self.roll = ease(self.roll, rest, 12.0, dt);
+            if (self.roll - rest).abs() < 1e-3 {
+                self.roll = 0.0;
             }
         }
 
         // Lean into speed and acceleration, bank into turns.
-        let lean_target = 0.05 * self.gait
-            + if m.sprinting { 0.12 } else { 0.0 }
+        let lean_target = 0.04 * self.gait
+            + if m.sprinting { 0.1 } else { 0.0 }
+            + (self.accel * 0.012).clamp(-0.22, 0.22) * (1.0 - self.air)
             + self.swim * 1.1 * (speed / 2.0).min(1.0);
-        self.lean = ease(self.lean, lean_target, 8.0, dt);
+        self.lean = ease(self.lean, lean_target, 7.0, dt);
         let bank_target = (-self.turn_vel * speed * 0.02).clamp(-0.35, 0.35);
-        self.bank = ease(self.bank, bank_target, 8.0, dt);
+        self.bank = ease(self.bank, bank_target, 7.0, dt);
 
         let mut j = [Joint::default(); JOINTS];
-        let s = self.phase.sin();
-        let c = self.phase.cos();
-        let g = self.gait.min(1.0);
-        let runny = ((self.gait - 0.6) / 0.6).clamp(0.0, 1.0);
+        let p = self.phase;
+        let s = p.sin();
+        let c = p.cos();
+        // How much of the gait shows: full from a slow walk (1.5 blocks per second) up.
+        let g = (self.gait * run / 1.5).min(1.0);
+        let runny = ((self.gait - 0.55) / 0.5).clamp(0.0, 1.0);
 
-        // Idle: breathing and a slight sway.
+        // Idle: breathing, a slow weight shift, arms hanging a touch out.
         let breathe = (self.time * 2.2).sin();
-        j[TORSO].swing = 0.02 * breathe * (1.0 - g);
-        j[HEAD].swing = -0.03 * breathe * (1.0 - g);
-        j[ARM_L].spread = 0.06 + 0.02 * breathe * (1.0 - g);
-        j[ARM_R].spread = 0.06 + 0.02 * breathe * (1.0 - g);
+        let idle = 1.0 - g;
+        j[TORSO].swing = 0.025 * breathe * idle;
+        j[HEAD].swing = -0.03 * breathe * idle;
+        j[HEAD].twist = 0.08 * (self.time * 0.45).sin() * idle;
+        j[ARM_L].spread = 0.07 + 0.025 * breathe * idle;
+        j[ARM_R].spread = 0.07 + 0.025 * breathe * idle;
 
-        // Walk and run: legs swing opposite, arms opposite the legs, knees lift more at a run.
-        let leg = (0.55 + 0.4 * runny) * g;
-        j[LEG_L].swing += s * leg;
-        j[LEG_R].swing -= s * leg;
-        j[ARM_L].swing -= s * leg * 0.85;
-        j[ARM_R].swing += s * leg * 0.85;
-        j[ARM_L].spread += 0.08 * runny;
-        j[ARM_R].spread += 0.08 * runny;
-        j[TORSO].twist += s * 0.12 * g;
-        j[HEAD].twist -= s * 0.1 * g;
-        let bob = c.abs() * 0.07 * g;
-        let mut lift = bob - 0.035 * g;
+        // Walk and run. Legs swing opposite; the swing is set by the stride so the planted foot does not slide.
+        // A leg drawing forward lifts its foot (it has no knee, so the whole leg rises into the hips).
+        // The foot's fore-and-aft position follows a softened triangle wave, so it moves at a steady speed while
+        // planted (a sine would race through mid-stance and slide), and turns round smoothly at each end.
+        let reach = (stride / (2.0 * leg_len)).clamp(0.0, 0.95) * g;
+        let tri = (0.985 * s).asin() / 0.985f32.asin();
+        let foot = (tri * reach).asin();
+        j[LEG_L].swing += foot;
+        j[LEG_R].swing -= foot;
+        let amp = reach.asin();
+        let raise = (0.9 + 1.2 * runny) * g;
+        j[LEG_L].raise = c.max(0.0).powf(1.5) * raise;
+        j[LEG_R].raise = (-c).max(0.0).powf(1.5) * raise;
+        // Arms counter the legs and trail them slightly, so they follow through rather than tick.
+        let lag = p - 0.35;
+        let arm = amp * (0.75 + 0.25 * runny);
+        j[ARM_L].swing -= lag.sin() * arm;
+        j[ARM_R].swing += lag.sin() * arm;
+        j[ARM_L].spread += 0.05 * runny + 0.03 * g * (2.0 * lag).cos().max(0.0);
+        j[ARM_R].spread += 0.05 * runny + 0.03 * g * (2.0 * lag).cos().max(0.0);
+        // At a run the forearm-less arms bend forward a little overall.
+        j[ARM_L].swing += 0.25 * runny;
+        j[ARM_R].swing += 0.25 * runny;
+        // Hips roll over the standing leg; the shoulders twist against the hips; the head stays level.
+        j[HIPS].twist = -s * 0.1 * g;
+        j[TORSO].twist = s * 0.16 * g;
+        j[HEAD].twist -= s * 0.12 * g;
+        let sway = s * 0.04 * g * (1.0 - 0.5 * runny);
+        // Bob: lowest when the legs are spread, highest as one passes under the body. Twice per cycle.
+        let drop = leg_len * (1.0 - amp.cos()) * 0.6;
+        let mut lift = -(s * s) * drop
+            + if runny > 0.0 {
+                c.abs().powi(4) * 0.05 * runny
+            } else {
+                0.0
+            };
+        j[HEAD].swing += -0.5 * self.lean * (1.0 - self.swim) + 0.03 * c.abs() * g;
 
         // In the air: legs tucked, arms out and up by how fast the body rises or falls.
         let vy = m.vel[1];
@@ -315,6 +382,8 @@ impl Animator {
         let a = self.air;
         j[LEG_L].swing = mix(j[LEG_L].swing, 0.75, a);
         j[LEG_R].swing = mix(j[LEG_R].swing, -0.35, a);
+        j[LEG_L].raise = mix(j[LEG_L].raise, 1.2, a);
+        j[LEG_R].raise = mix(j[LEG_R].raise, 0.3, a);
         j[ARM_L].swing = mix(j[ARM_L].swing, -0.5 + 1.4 * rising, a);
         j[ARM_R].swing = mix(j[ARM_R].swing, 0.4 + 1.2 * rising, a);
         j[ARM_L].spread = mix(j[ARM_L].spread, 0.6 - 0.3 * rising, a);
@@ -325,10 +394,13 @@ impl Animator {
         let sl = self.slide;
         j[LEG_L].swing = mix(j[LEG_L].swing, 1.35, sl);
         j[LEG_R].swing = mix(j[LEG_R].swing, 0.35, sl);
+        j[LEG_L].raise = mix(j[LEG_L].raise, 0.0, sl);
+        j[LEG_R].raise = mix(j[LEG_R].raise, 0.8, sl);
         j[ARM_L].swing = mix(j[ARM_L].swing, -0.9, sl);
         j[ARM_R].swing = mix(j[ARM_R].swing, 0.8, sl);
         j[ARM_L].spread = mix(j[ARM_L].spread, 0.9, sl);
         j[HEAD].swing = mix(j[HEAD].swing, 0.35, sl);
+        j[TORSO].twist = mix(j[TORSO].twist, 0.25, sl);
         let mut lean = mix(self.lean, -0.85, sl);
         lift = mix(lift, -0.12, sl);
 
@@ -344,16 +416,31 @@ impl Animator {
         j[ARM_R].spread = mix(j[ARM_R].spread, 0.5 + 0.5 * stroke, w);
         j[HEAD].swing = mix(j[HEAD].swing, -0.8, w * (speed / 2.0).min(1.0));
 
-        // Mantle: both arms reach up and over, then push down; the legs scramble.
+        // Mantle: both arms reach up and over, then push down; the legs scramble. Blended in and out, so starting
+        // or finishing a mantle never pops.
         if let Some(t) = m.mantle {
+            self.mantle_t = t;
+        }
+        self.mantle_w = ease(
+            self.mantle_w,
+            if m.mantle.is_some() { 1.0 } else { 0.0 },
+            22.0,
+            dt,
+        );
+        let mw = self.mantle_w;
+        if mw > 1e-3 {
+            let t = self.mantle_t;
             let reach = 1.0 - ((t - 0.15) / 0.6).clamp(0.0, 1.0);
-            j[ARM_L].swing = 2.9 * reach + 0.3;
-            j[ARM_R].swing = 2.9 * reach + 0.3;
-            j[ARM_L].spread = 0.15;
-            j[ARM_R].spread = 0.15;
-            j[LEG_L].swing = 0.9 * (1.0 - t) + 0.3 * (t * 20.0).sin();
-            j[LEG_R].swing = 0.2 * (1.0 - t) - 0.3 * (t * 20.0).sin();
-            lean = 0.45 * (1.0 - (2.0 * t - 1.0).abs()) + 0.1;
+            let reach = reach * reach * (3.0 - 2.0 * reach);
+            let scramble = (t * 20.0).sin();
+            j[ARM_L].swing = mix(j[ARM_L].swing, 2.9 * reach + 0.3, mw);
+            j[ARM_R].swing = mix(j[ARM_R].swing, 2.9 * reach + 0.3, mw);
+            j[ARM_L].spread = mix(j[ARM_L].spread, 0.15, mw);
+            j[ARM_R].spread = mix(j[ARM_R].spread, 0.15, mw);
+            j[LEG_L].swing = mix(j[LEG_L].swing, 0.9 * (1.0 - t) + 0.3 * scramble, mw);
+            j[LEG_R].swing = mix(j[LEG_R].swing, 0.2 * (1.0 - t) - 0.3 * scramble, mw);
+            j[LEG_L].raise = mix(j[LEG_L].raise, 1.2 * (1.0 - t), mw);
+            lean = mix(lean, 0.45 * (1.0 - (2.0 * t - 1.0).abs()) + 0.1, mw);
         }
 
         Pose {
@@ -361,8 +448,8 @@ impl Animator {
             facing: self.facing,
             lift,
             lean,
-            bank: self.bank,
-            roll,
+            bank: self.bank + sway,
+            roll: self.roll,
             squash: self.squash,
             footstep,
         }
@@ -456,5 +543,66 @@ mod tests {
         }
         assert!(most > PI, "flip reached {most}");
         assert_eq!(a.update(&air, 1.0 / 60.0).roll, 0.0);
+    }
+
+    #[test]
+    fn the_planted_foot_keeps_pace_with_the_ground() {
+        // A foot at the end of a leg of length L moves at L * d(sin swing)/dt relative to the hips. Its fastest
+        // backward speed (mid-stance) should match the body's speed, or the foot slides.
+        for speed in [4.6f32, 7.0] {
+            let mut a = Animator::new(0.0);
+            let dt = 1.0 / 240.0;
+            let m = moving(speed);
+            let mut last = None;
+            let mut fastest: f32 = 0.0;
+            for i in 0..960 {
+                let p = a.update(&m, dt);
+                let x = LEG_DEFAULT * p.joints[LEG_L].swing.sin();
+                if let Some(l) = last {
+                    if i > 480 {
+                        fastest = fastest.max((l - x) / dt);
+                    }
+                }
+                last = Some(x);
+            }
+            let want = speed;
+            assert!(
+                (fastest - want).abs() / want < 0.25,
+                "at {speed}: foot {fastest} vs ground {want}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_flip_cut_short_by_landing_eases_upright_without_a_snap() {
+        let mut a = Animator::new(0.0);
+        let air = Motion {
+            on_ground: false,
+            ..moving(3.0)
+        };
+        a.update(
+            &Motion {
+                air_jump: true,
+                ..air
+            },
+            1.0 / 60.0,
+        );
+        for _ in 0..10 {
+            a.update(&air, 1.0 / 60.0);
+        }
+        let mid = a.update(&air, 1.0 / 60.0).roll;
+        let after = a.update(&moving(3.0), 1.0 / 60.0).roll;
+        assert!(
+            (after - mid).abs() < 0.7,
+            "roll jumped from {mid} to {after}"
+        );
+        let mut last = after;
+        for _ in 0..60 {
+            last = a.update(&moving(3.0), 1.0 / 60.0).roll;
+        }
+        assert_eq!(
+            last.rem_euclid(TAU).min(TAU - last.rem_euclid(TAU)) < 0.01,
+            true
+        );
     }
 }
