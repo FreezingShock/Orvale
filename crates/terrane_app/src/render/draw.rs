@@ -1,0 +1,202 @@
+//! Recording one frame: the sun's depth pass, then the main pass (sky, opaque world, leaves), the water
+//! pass, the glass menu and the pause menu on top. The GPU culler, when present, runs first.
+use super::shadow::chunk_in_light;
+use super::{Globals, Gpu};
+use crate::capture::Shot;
+use crate::cull;
+use crate::pool::{LEAVES, OPAQUE};
+use crate::{gpu_cull, gpu_time};
+use glam::Mat4;
+use std::time::Instant;
+use terrane_ui::glass::Panel;
+
+impl Gpu {
+    /// `key` and `light` come from `shadow_matrix`. The sun's depth map is drawn only when the
+    /// snapped box moved or a shadow caster changed; otherwise last frame's map is still valid.
+    /// Returns the triangle count, or None when no frame could be acquired. With `shot`, the frame
+    /// is also copied to the shot's buffer for capture mode.
+    pub(crate) fn draw(
+        &mut self,
+        g: &Globals,
+        key: [i32; 3],
+        light: Mat4,
+        frustum: &cull::Frustum,
+        shot: Option<&Shot>,
+        panels: &[Panel],
+    ) -> Option<u32> {
+        self.queue
+            .write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
+        let t_acquire = Instant::now();
+        let frame = match self.surface.get_current_texture() {
+            Ok(f) => f,
+            Err(_) => {
+                self.surface.configure(&self.device, &self.config);
+                self.shadow_key = None; // this frame's shadow pass never ran: draw it next time
+                return None;
+            }
+        };
+        gpu_time::slow("acquire", t_acquire);
+        let redraw_shadow = self.shadow_dirty || self.shadow_key != Some(key);
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        if redraw_shadow {
+            self.shadow_key = Some(key);
+            self.shadow_dirty = false;
+            // Pass 1: depth from the sun. Only the two finest levels cast shadows, and only those
+            // inside the sun's box are drawn.
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("shadow"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.shadow_view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&self.shadow_pipeline);
+            pass.set_bind_group(0, &self.bind, &[]);
+            for (pos, e) in self.pool.chunks.iter() {
+                if pos.lod > 1 || !chunk_in_light(&light, pos) {
+                    continue;
+                }
+                pass.set_vertex_buffer(0, self.pool.pages[e.page].vertices.slice(..));
+                pass.draw(e.first..e.first + e.ranges.shadow, 0..1);
+            }
+        }
+        // The GPU culler sets each chunk's draw from the frustum. On the CPU path the frustum test runs
+        // in the draw. Culling off draws every chunk.
+        let cpu_frustum =
+            (self.culler.is_none() && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
+        let mut calls = 0;
+        if let Some(c) = self.culler.as_mut() {
+            c.write_params(&self.queue, frustum);
+            let timing = self.timer.as_ref().map(|t| t.compute(gpu_time::CULL_A));
+            c.cull(&self.device, &mut encoder, &self.pool, timing);
+        }
+        {
+            let timing = self.timer.as_ref().map(|t| t.render(gpu_time::MAIN));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("main"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: timing,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            pass.set_pipeline(&self.sky_pipeline);
+            pass.draw(0..3, 0..1);
+            pass.set_pipeline(&self.world_pipeline);
+            calls += match self.culler {
+                Some(_) => self.pool.draw_indirect(&mut pass, OPAQUE),
+                None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE),
+            };
+            // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
+            pass.set_pipeline(&self.leaf_pipeline);
+            calls += match self.culler {
+                Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
+                None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES),
+            };
+        }
+        // Water comes last so it blends over all the opaque world.
+        {
+            let timing = self.timer.as_ref().map(|t| t.render(gpu_time::WATER));
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("main 2"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: timing,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            self.water.draw(&self.queue, &mut pass);
+        }
+        if let Some(t) = self.timer.as_mut() {
+            t.resolve(&mut encoder);
+        }
+        self.calls = calls;
+        let triangles = self
+            .pool
+            .triangles(if self.cull_mode == gpu_cull::Mode::Off {
+                None
+            } else {
+                Some(&frustum)
+            });
+        if self.glass_ok && !panels.is_empty() {
+            // Liquid glass: blur the finished world, then draw the glass panels over it.
+            let size = [self.config.width, self.config.height];
+            self.glass.draw(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &frame.texture,
+                &view,
+                size,
+                panels,
+            );
+        }
+        // The pause menu, drawn over the world (and over any glass). Nothing happens when it is closed.
+        let ui_cmds = self.ui.paint(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            &view,
+            [self.config.width, self.config.height],
+        );
+        if let Some(shot) = shot {
+            shot.record(&mut encoder, &frame.texture);
+        }
+        let t_submit = Instant::now();
+        self.queue
+            .submit(ui_cmds.into_iter().chain(Some(encoder.finish())));
+        gpu_time::slow("submit", t_submit);
+        let t_timer = Instant::now();
+        if let Some(t) = self.timer.as_mut() {
+            t.after_submit();
+            t.collect(&self.device);
+        }
+        gpu_time::slow("timer", t_timer);
+        let t_present = Instant::now();
+        frame.present();
+        gpu_time::slow("present", t_present);
+        Some(triangles)
+    }
+}

@@ -8,7 +8,7 @@ use crate::cull::Frustum;
 use std::collections::HashMap;
 use terrane_core::{ChunkPos, CS};
 
-/// Bytes per vertex: `Vertex` in main.rs (`Float32x3` then `Unorm8x4`).
+/// Bytes per vertex: `Vertex` in mesh.rs (`Float32x3` then `Unorm8x4`).
 pub const VERTEX_BYTES: u64 = 16;
 /// Bytes per record on the GPU (see `Record` in gpu_cull.wgsl).
 pub const RECORD_BYTES: u64 = 32;

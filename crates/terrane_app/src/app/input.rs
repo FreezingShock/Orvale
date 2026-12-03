@@ -1,0 +1,130 @@
+//! Keys, the mouse and the cursor grab. Everything the player's hands do arrives here, and each
+//! control has one place to change: `on_key` for buttons, `on_click` for the mouse buttons, `on_look` for
+//! mouse motion, `Input::wish` for the movement keys. A new control goes in one of these.
+use super::App;
+use crate::menu;
+use crate::player::{SPRINT_SPEED, WALK_SPEED};
+use crate::seed;
+use crate::worker::Cmd;
+use glam::Vec3;
+use std::collections::HashSet;
+use winit::keyboard::KeyCode;
+use winit::window::CursorGrabMode;
+
+/// The keys held down right now, and whether the mouse is captured for looking around.
+#[derive(Default)]
+pub(crate) struct Input {
+    pub(crate) keys: HashSet<KeyCode>,
+    pub(crate) grabbed: bool,
+}
+
+impl Input {
+    pub(crate) fn held(&self, k: KeyCode) -> bool {
+        self.keys.contains(&k)
+    }
+
+    /// The direction the movement keys ask for, before the pause menu and the speed are applied.
+    /// W and S move along `fwd`, D and A along `right`, Space and C up and down. Keys may cancel out.
+    pub(crate) fn wish(&self, fwd: Vec3, right: Vec3) -> Vec3 {
+        let mut mv = Vec3::ZERO;
+        if self.held(KeyCode::KeyW) {
+            mv += fwd;
+        }
+        if self.held(KeyCode::KeyS) {
+            mv -= fwd;
+        }
+        if self.held(KeyCode::KeyD) {
+            mv += right;
+        }
+        if self.held(KeyCode::KeyA) {
+            mv -= right;
+        }
+        if self.held(KeyCode::Space) {
+            mv += Vec3::Y;
+        }
+        if self.held(KeyCode::KeyC) {
+            mv -= Vec3::Y;
+        }
+        mv
+    }
+
+    /// Blocks per second for the movement keys: sprint while Shift is held.
+    pub(crate) fn speed(&self) -> f32 {
+        if self.held(KeyCode::ShiftLeft) {
+            SPRINT_SPEED
+        } else {
+            WALK_SPEED
+        }
+    }
+}
+
+impl App {
+    pub(super) fn grab(&mut self, on: bool) {
+        let Some(gpu) = &self.gpu else { return };
+        if on {
+            let _ = gpu
+                .window
+                .set_cursor_grab(CursorGrabMode::Confined)
+                .or_else(|_| gpu.window.set_cursor_grab(CursorGrabMode::Locked));
+        } else {
+            let _ = gpu.window.set_cursor_grab(CursorGrabMode::None);
+        }
+        gpu.window.set_cursor_visible(!on);
+        self.input.grabbed = on;
+    }
+
+    /// A key went down (`pressed`) or up. `repeat` is the OS auto-repeat of a held key.
+    pub(super) fn on_key(&mut self, code: KeyCode, pressed: bool, repeat: bool) {
+        if !pressed {
+            self.input.keys.remove(&code);
+            return;
+        }
+        self.input.keys.insert(code);
+        if code == KeyCode::Escape && !repeat {
+            if self.menu.open {
+                if self.menu.escape() {
+                    self.resume();
+                }
+            } else {
+                self.menu.open(menu::Page::Pause);
+                self.grab(false);
+            }
+        }
+        if code == KeyCode::F7 && !repeat {
+            self.menu.open(menu::Page::Seed);
+            self.grab(false);
+        }
+        if code == KeyCode::F6 && !repeat {
+            self.set_seed(seed::random());
+        }
+        if code == KeyCode::KeyV && !repeat && !self.menu.open {
+            let before = self.settings.clone();
+            self.settings.vsync = !self.settings.vsync;
+            self.apply_settings(&before);
+        }
+    }
+
+    /// The left mouse button went down. Outside the menu it captures the mouse when free, and digs when captured.
+    pub(super) fn on_click(&mut self) {
+        // The menu takes the click; egui has already handled it.
+        if self.menu.open {
+            return;
+        }
+        if !self.input.grabbed {
+            self.grab(true);
+            return;
+        }
+        let f = self.player.forward();
+        let _ = self.to_world.send(Cmd::Dig {
+            eye: [self.player.pos.x, self.player.pos.y, self.player.pos.z],
+            dir: [f.x, f.y, f.z],
+        });
+    }
+
+    /// Raw mouse motion (`dx`, `dy` in counts). It turns the view only while the mouse is captured.
+    pub(super) fn on_look(&mut self, dx: f64, dy: f64) {
+        if self.input.grabbed {
+            self.player.look(dx, dy, self.settings.mouse_sensitivity);
+        }
+    }
+}

@@ -1,0 +1,136 @@
+//! Turns the mesher's quads into the vertices the GPU draws. The world worker calls `expand`
+//! for every chunk it meshes; the renderer reads the `Vertex` layout that `pool` expects.
+use crate::ground_color;
+use crate::pool::{self, Ranges};
+use terrane_core::{block::COLORS, mesh::Mesh, ChunkPos};
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct Vertex {
+    pub(crate) pos: [f32; 3],
+    pub(crate) color: [u8; 4],
+} // color.a carries the face direction 0..5
+const _: () = assert!(std::mem::size_of::<Vertex>() as u64 == pool::VERTEX_BYTES);
+
+/// How the leaf pass treats a face. Carried in the vertex alpha above the face number (bits 3 and up),
+/// read again by `fs_leaf` in shader.wgsl: 0 solid, 1 holes in the face, 2 holes in an inner face,
+/// 3 a bushy shell standing off the face, 4 a second, sparser shell farther out.
+const LEAF_HOLES: u8 = 1;
+const LEAF_INNER: u8 = 2;
+const LEAF_SHELL: u8 = 3;
+const LEAF_SHELL2: u8 = 4;
+/// How far a bushy shell stands out from its leaf face, and how far it reaches past the face's edges (blocks).
+const SHELL_OUT: f32 = 0.3;
+const SHELL_GROW: f32 = 0.3;
+const SHELL2_OUT: f32 = 0.6;
+const SHELL2_GROW: f32 = 0.2;
+
+/// Whether a leaf face gets the second, sparser shell: not under the canopy, and about every other face,
+/// picked from the face's own position so it is the same every time the chunk is meshed.
+fn shell2_wanted(q: u64) -> bool {
+    (q >> 28) & 7 != 3 && ((q ^ (q >> 7) ^ (q >> 13)) & 1) == 0
+}
+
+/// Unpack the mesher's rectangles into triangles in world space. Opaque first, then the leaf pass:
+/// outer leaves, inner leaves, bushy shells (the finest ring only, see `world::mesh_seams`).
+pub(crate) fn expand(
+    pos: ChunkPos,
+    mesh: &Mesh,
+    gen: &terrane_core::gen::Generator,
+    leaf: u8,
+) -> (Vec<Vertex>, Ranges) {
+    let cell = pos.cell() as f32;
+    let (ox, oy, oz) = pos.origin();
+    let origin = [ox as f32, oy as f32, oz as f32];
+    // Holes apply at every level; inner faces and shells are the finest ring only (they cost quads).
+    // `leaf` is the leaf quality: 0 solid, 1 holes, 2 holes + shell, 3 adds the second shell and inner faces.
+    let bushy = pos.lod == 0 && leaf >= 2;
+    let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
+    let mut ground = ground_color::GroundColor::new(gen, pos);
+    // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and
+    // `grow` widens it on all sides (both in blocks, for bushy shells). The colour is taken at the face's
+    // own corners, so shells match the leaf blocks and the biome blend exactly.
+    let mut emit = |out: &mut Vec<Vertex>, q: u64, mode: u8, out_by: f32, grow: f32| {
+        let mut base = [
+            (q & 63) as f32,
+            ((q >> 6) & 63) as f32,
+            ((q >> 12) & 63) as f32,
+        ];
+        let (w, h) = ((((q >> 18) & 31) + 1) as f32, (((q >> 23) & 31) + 1) as f32);
+        let face = ((q >> 28) & 7) as usize;
+        let block = ((q >> 32) & 255) as usize;
+        let d = face / 2;
+        let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+        let sign = if face % 2 == 0 { 1.0 } else { -1.0 };
+        if face % 2 == 0 {
+            base[d] += 1.0;
+        }
+        let rgb = COLORS[block.min(COLORS.len() - 1)];
+        let grass = ground_color::is_blended(block);
+        let mut corner = |a: f32, b: f32| {
+            let mut p = base;
+            p[u] += w * a;
+            p[v] += h * b;
+            let rgb = if grass { ground.corner_rgb(p) } else { rgb };
+            p[u] += grow * (2.0 * a - 1.0);
+            p[v] += grow * (2.0 * b - 1.0);
+            p[d] += sign * out_by;
+            let color = [rgb[0], rgb[1], rgb[2], face as u8 | (mode << 3)];
+            Vertex {
+                pos: [
+                    origin[0] + p[0] * cell,
+                    origin[1] + p[1] * cell,
+                    origin[2] + p[2] * cell,
+                ],
+                color,
+            }
+        };
+        out.extend_from_slice(&[
+            corner(0.0, 0.0),
+            corner(1.0, 0.0),
+            corner(1.0, 1.0),
+            corner(0.0, 0.0),
+            corner(1.0, 1.0),
+            corner(0.0, 1.0),
+        ]);
+    };
+    for &q in &mesh.quads {
+        emit(&mut out, q, 0, 0.0, 0.0);
+    }
+    let solid = out.len() as u32;
+    for &q in &mesh.cutout {
+        emit(
+            &mut out,
+            q,
+            if leaf >= 1 { LEAF_HOLES } else { 0 },
+            0.0,
+            0.0,
+        );
+    }
+    let shadow = out.len() as u32;
+    for &q in &mesh.inner {
+        emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
+    }
+    if bushy {
+        // Never under the canopy: nobody sees a shell hanging below a face that looks down.
+        for &q in mesh.cutout.iter().filter(|&&q| (q >> 28) & 7 != 3) {
+            emit(&mut out, q, LEAF_SHELL, SHELL_OUT, SHELL_GROW);
+        }
+        // The sparser outer shell goes on the sun-facing and side faces only (not under the canopy), and only
+        // the finest ring: it is the most expensive layer and the least seen.
+        if leaf >= 3 {
+            for &q in mesh.cutout.iter().filter(|&&q| shell2_wanted(q)) {
+                emit(&mut out, q, LEAF_SHELL2, SHELL2_OUT, SHELL2_GROW);
+            }
+        }
+    }
+    let total = out.len() as u32;
+    (
+        out,
+        Ranges {
+            solid,
+            shadow,
+            total,
+        },
+    )
+}

@@ -43,7 +43,7 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **The repo is public.** Never commit the @cezoram_ frames, contact sheets, saves, `.env` files, keys or
   tokens. `.gitignore` covers the known ones; check `git status` before every commit.
 - **Two threads editing the same file collide.** Each thread owns the files of its part. If you must
-  touch a shared file (`main.rs`, `lib.rs`, `block.rs`, `Cargo.toml`), keep the change small and say so
+  touch a shared file (`app/mod.rs`, `render/mod.rs`, `worker.rs`, `lib.rs`, `block.rs`, `Cargo.toml`), keep the change small and say so
   in the PR.
 - **Branches are deleted after merge.** Start every task from a fresh `main`
   (`git switch main && git pull`), never from an old branch.

@@ -1,0 +1,339 @@
+//! The app: owns the window, the GPU, the world thread and the player, and runs the event loop.
+//! `frame.rs` is one frame; `input.rs` is keys, the mouse and the cursor grab. The map and the per-frame
+//! order are in docs/engine/APP_STRUCTURE.md.
+mod frame;
+mod input;
+
+use crate::capture::Capture;
+use crate::player::Player;
+use crate::render::Gpu;
+use crate::worker::{self, Cmd, Msg};
+use crate::{frame_stats, menu, pacing, seed};
+use glam::Vec3;
+use input::Input;
+use orvale::settings::Settings;
+use std::sync::{mpsc, Arc};
+use std::time::Instant;
+use terrane_core::plan::WorldPlan;
+use winit::application::ApplicationHandler;
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::keyboard::PhysicalKey;
+use winit::window::{Window, WindowId};
+
+struct App {
+    seed: u64,
+    /// The ground height function for `seed`, used to keep the camera above the ground.
+    terrain: terrane_core::terrain::Terrain,
+    settings: Settings,
+    gpu: Option<Gpu>,
+    to_world: mpsc::Sender<Cmd>,
+    from_world: mpsc::Receiver<Msg>,
+    world_thread: Option<std::thread::JoinHandle<()>>,
+    /// Worker threads of worlds that were replaced by a seed change. Each one saves its chunks in the
+    /// background; they are joined when the app closes.
+    retired: Vec<std::thread::JoinHandle<()>>,
+    /// Where the eye is and which way it looks.
+    player: Player,
+    /// The keys held down and whether the mouse is captured.
+    input: Input,
+    last: Instant,
+    pacer: pacing::Pacer,
+    vsync: bool,
+    hz: f32,
+    last_cell: [i32; 3],
+    frames: u32,
+    fps_at: Instant,
+    /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
+    frame_stats: Option<frame_stats::FrameStats>,
+    triangles: u32,
+    /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
+    capture: Option<Capture>,
+    menu: menu::Menu,
+    /// Set by "Save and quit" in the menu; the loop closes the window on the next turn.
+    want_quit: bool,
+}
+
+/// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
+pub fn run(seed: u64) {
+    let ground = WorldPlan::new(seed).landmarks[0].ground;
+    let settings = Settings::load();
+    let view = (settings.view_distance, settings.detail_levels);
+    let (to_world, from_world, world_thread) =
+        worker::start_world(seed, view, settings.leaf_quality);
+    // Start on the plaza, looking at the cairn (see `village::spawn_view`).
+    let (eye, start_yaw, start_pitch) = terrane_core::village::spawn_view(ground);
+    let pos = Vec3::new(eye[0], eye[1], eye[2]);
+    let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
+    let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
+    let capture = match Capture::from_env(ground) {
+        Some(Ok(c)) => Some(c),
+        Some(Err(e)) => {
+            eprintln!("TERRANE_CAPTURE: {e}");
+            std::process::exit(2);
+        }
+        None => None,
+    };
+    let mut app = App {
+        seed,
+        terrain: terrane_core::terrain::Terrain {
+            plan: Arc::new(WorldPlan::new(seed)),
+        },
+        vsync: settings.vsync,
+        settings,
+        gpu: None,
+        to_world,
+        from_world,
+        world_thread: Some(world_thread),
+        retired: Vec::new(),
+        player: Player::new(pos, start_yaw, start_pitch),
+        input: Input::default(),
+        last: Instant::now(),
+        pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
+        hz: pacing::FALLBACK_HZ,
+        last_cell: [i32::MAX; 3],
+        frames: 0,
+        fps_at: Instant::now(),
+        frame_stats: frame_stats::FrameStats::from_env(),
+        triangles: 0,
+        capture,
+        // The title screen opens first, except in capture mode, where the preset picks the screen.
+        menu: if capture_on {
+            menu::Menu::default()
+        } else {
+            menu::Menu::title()
+        },
+        want_quit: false,
+    };
+    // TERRANE_MENU_THEME=glass draws the menus as liquid glass. Stone is the default.
+    app.menu.glass = menu::wanted_by_env();
+    let event_loop = EventLoop::new().expect("create event loop");
+    event_loop.run_app(&mut app).expect("run");
+    // Capture mode leaves without a close event, so stop the world thread here (a no-op otherwise).
+    if let Some(t) = app.world_thread.take() {
+        let _ = app.to_world.send(Cmd::Quit);
+        let _ = t.join();
+    }
+    for t in app.retired.drain(..) {
+        let _ = t.join();
+    }
+}
+
+impl App {
+    /// Leave the pause menu and take the mouse back, as a click does.
+    fn resume(&mut self) {
+        self.menu.close();
+        self.grab(true);
+    }
+
+    /// Stop the world thread. It saves every changed chunk before it returns.
+    fn shutdown(&mut self) {
+        let _ = self.to_world.send(Cmd::Quit);
+        if let Some(t) = self.world_thread.take() {
+            let _ = t.join();
+        }
+        for t in self.retired.drain(..) {
+            let _ = t.join();
+        }
+    }
+
+    /// Let the current world's thread finish its save in the background, without waiting for it here.
+    /// Waiting on the UI thread stalled every seed change by 20 to 40 ms or more.
+    fn retire_world(&mut self) {
+        let _ = self.to_world.send(Cmd::Quit);
+        if let Some(t) = self.world_thread.take() {
+            self.retired.push(t);
+        }
+    }
+
+    /// Start a new world for `seed` at the plaza. The old world is saved first, in the background.
+    fn set_seed(&mut self, seed: u64) {
+        self.retire_world();
+        self.seed = seed;
+        self.terrain = terrane_core::terrain::Terrain {
+            plan: Arc::new(WorldPlan::new(seed)),
+        };
+        let ground = WorldPlan::new(seed).landmarks[0].ground;
+        let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+        self.player.pos = Vec3::new(eye[0], eye[1], eye[2]);
+        self.player.yaw = yaw;
+        self.player.pitch = pitch;
+        let view = (self.settings.view_distance, self.settings.detail_levels);
+        let (to_world, from_world, thread) =
+            worker::start_world(seed, view, self.settings.leaf_quality);
+        let _ = to_world.send(Cmd::Camera([
+            self.player.pos.x as i32,
+            self.player.pos.y as i32,
+            self.player.pos.z as i32,
+        ]));
+        self.to_world = to_world;
+        self.from_world = from_world;
+        self.world_thread = Some(thread);
+        self.last_cell = [i32::MAX; 3];
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.reset_world();
+        }
+    }
+
+    /// Save the settings file and apply the changes the menu made.
+    fn apply_settings(&mut self, before: &Settings) {
+        let now = self.settings.clone();
+        if now.view_distance != before.view_distance || now.detail_levels != before.detail_levels {
+            let _ = self
+                .to_world
+                .send(Cmd::View((now.view_distance, now.detail_levels)));
+        }
+        if now.leaf_quality != before.leaf_quality {
+            let _ = self.to_world.send(Cmd::Leaf(now.leaf_quality));
+        }
+        if now.vsync != before.vsync {
+            self.vsync = now.vsync;
+            if let Some(gpu) = self.gpu.as_mut() {
+                gpu.set_vsync(now.vsync);
+            }
+        }
+        if now.fullscreen != before.fullscreen {
+            if let Some(gpu) = self.gpu.as_ref() {
+                let mode = now
+                    .fullscreen
+                    .then(|| winit::window::Fullscreen::Borderless(None));
+                gpu.window.set_fullscreen(mode);
+            }
+        }
+        if let Err(e) = now.save() {
+            eprintln!("settings not saved: {e}");
+        }
+    }
+
+    /// Run the pause menu for this frame and act on what the player chose.
+    fn menu_frame(&mut self) {
+        if !self.menu.open {
+            return;
+        }
+        let before = self.settings.clone();
+        let seed = self.seed;
+        let Some(gpu) = self.gpu.as_mut() else { return };
+        if !gpu.glass_ok {
+            self.menu.glass = false;
+        }
+        let acts = gpu.ui.run(&gpu.window, |ctx| {
+            menu::show(ctx, &mut self.menu, &mut self.settings, seed)
+        });
+        for act in acts {
+            match act {
+                menu::Act::Resume => self.resume(),
+                menu::Act::UseSeed(text) => {
+                    self.set_seed(seed::from_text(&text));
+                    self.resume();
+                }
+                menu::Act::RandomSeed => {
+                    self.set_seed(seed::random());
+                    self.resume();
+                }
+                menu::Act::Quit => self.want_quit = true,
+            }
+        }
+        if self.settings != before {
+            self.apply_settings(&before);
+        }
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.gpu.is_some() {
+            return;
+        }
+        let fullscreen = self
+            .settings
+            .fullscreen
+            .then(|| winit::window::Fullscreen::Borderless(None));
+        // Capture mode never shows the window: it draws offscreen-style and exits.
+        let attrs = Window::default_attributes()
+            .with_title(format!("Orvale {}", orvale::version::label()))
+            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+            .with_fullscreen(fullscreen)
+            .with_visible(self.capture.is_none());
+        let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
+        self.hz = pacing::monitor_hz(&window);
+        self.pacer.set_hz(self.hz);
+        self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
+        if let Some(gpu) = self.gpu.as_ref() {
+            menu::apply_look(gpu.ui.ctx());
+        }
+        // The saved V-sync setting replaces the default of on. Capture runs turn it off, so their frame
+        // times show the work done, not the monitor's refresh. TERRANE_CAPTURE_VSYNC=1 keeps it on.
+        let capture_vsync_off =
+            self.capture.is_some() && std::env::var_os("TERRANE_CAPTURE_VSYNC").is_none();
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.set_vsync(self.vsync && !capture_vsync_off);
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        // egui sees every event first. While the pause menu is open it takes the pointer and keys.
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.ui.on_event(&gpu.window, &event);
+        }
+        match event {
+            WindowEvent::CloseRequested => {
+                self.shutdown(); // waits for edits to be saved
+                event_loop.exit();
+            }
+            WindowEvent::Resized(size) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.resize(size.width, size.height);
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    self.on_key(code, event.state == ElementState::Pressed, event.repeat);
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => self.on_click(),
+            WindowEvent::Focused(false) => self.grab(false),
+            WindowEvent::Moved(_) => {
+                // Another monitor may have another refresh rate.
+                if let Some(gpu) = self.gpu.as_ref() {
+                    let hz = pacing::monitor_hz(&gpu.window);
+                    if hz != self.hz {
+                        self.hz = hz;
+                        self.pacer.set_hz(hz);
+                    }
+                }
+            }
+            WindowEvent::RedrawRequested => self.frame(),
+            _ => {}
+        }
+    }
+
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _id: DeviceId, event: DeviceEvent) {
+        if let DeviceEvent::MouseMotion { delta } = event {
+            self.on_look(delta.0, delta.1);
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.capture.as_ref().is_some_and(|c| c.done) {
+            event_loop.exit();
+            return;
+        }
+        if self.want_quit {
+            self.shutdown();
+            event_loop.exit();
+            return;
+        }
+        if self.capture.is_some() {
+            // A hidden window gets no paint events, so capture mode draws from here and keeps polling.
+            event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
+            self.frame();
+        }
+        if let Some(gpu) = &self.gpu {
+            gpu.window.request_redraw();
+        }
+    }
+}
