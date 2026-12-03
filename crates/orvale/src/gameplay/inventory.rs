@@ -1,0 +1,290 @@
+//! The bag and the hotbar. The bag holds material stacks and gear. The hotbar points at bag slots, so the
+//! player can select a stack with a number key.
+
+use super::data;
+use super::item::{Cost, Gear};
+
+/// Most of one material in one stack.
+pub const STACK_LIMIT: u32 = 99;
+/// Bag size for a new profile.
+pub const DEFAULT_SLOTS: usize = 24;
+/// Number of hotbar keys.
+pub const HOTBAR_SIZE: usize = 9;
+
+/// What one bag slot holds.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stack {
+    Material { key: &'static str, count: u32 },
+    Gear(Gear),
+}
+
+/// Why a bag operation was refused. Refused operations change nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InvError {
+    /// Not enough free room in the bag.
+    Full,
+    /// Not enough of this material (or of a recipe ingredient).
+    NotEnough(&'static str),
+    /// No material or item has this key.
+    UnknownKey(&'static str),
+}
+
+/// The bag: a fixed number of slots, each empty or holding one stack.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Inventory {
+    slots: Vec<Option<Stack>>,
+}
+
+impl Inventory {
+    pub fn new(slots: usize) -> Self {
+        Self {
+            slots: vec![None; slots],
+        }
+    }
+
+    pub fn slots(&self) -> &[Option<Stack>] {
+        &self.slots
+    }
+
+    pub fn get(&self, slot: usize) -> Option<&Stack> {
+        self.slots.get(slot).and_then(|s| s.as_ref())
+    }
+
+    /// Replaces a slot's contents. Out-of-range slots are ignored.
+    pub fn set_slot(&mut self, slot: usize, stack: Option<Stack>) {
+        if let Some(target) = self.slots.get_mut(slot) {
+            *target = stack;
+        }
+    }
+
+    pub fn free_slots(&self) -> usize {
+        self.slots.iter().filter(|s| s.is_none()).count()
+    }
+
+    /// Total of material `key` across all stacks.
+    pub fn count(&self, key: &str) -> u32 {
+        self.slots
+            .iter()
+            .flatten()
+            .map(|stack| match stack {
+                Stack::Material { key: k, count } if *k == key => *count,
+                _ => 0,
+            })
+            .sum()
+    }
+
+    /// Room left for material `key`: the gap in partial stacks plus every empty slot.
+    fn room_for(&self, key: &str) -> u32 {
+        let partial: u32 = self
+            .slots
+            .iter()
+            .flatten()
+            .map(|stack| match stack {
+                Stack::Material { key: k, count } if *k == key => {
+                    STACK_LIMIT.saturating_sub(*count)
+                }
+                _ => 0,
+            })
+            .sum();
+        partial + self.free_slots() as u32 * STACK_LIMIT
+    }
+
+    /// Adds `count` of material `key`, topping up partial stacks first. All or nothing.
+    pub fn add_material(&mut self, key: &'static str, count: u32) -> Result<(), InvError> {
+        if data::material(key).is_none() {
+            return Err(InvError::UnknownKey(key));
+        }
+        if count > self.room_for(key) {
+            return Err(InvError::Full);
+        }
+        let mut left = count;
+        for stack in self.slots.iter_mut().flatten() {
+            if let Stack::Material { key: k, count: c } = stack {
+                if *k == key && *c < STACK_LIMIT {
+                    let add = (STACK_LIMIT - *c).min(left);
+                    *c += add;
+                    left -= add;
+                }
+            }
+        }
+        for slot in self.slots.iter_mut() {
+            if left == 0 {
+                break;
+            }
+            if slot.is_none() {
+                let add = left.min(STACK_LIMIT);
+                *slot = Some(Stack::Material { key, count: add });
+                left -= add;
+            }
+        }
+        Ok(())
+    }
+
+    /// Removes `count` of material `key`. Refused, and nothing removed, if there is not enough.
+    pub fn take_material(&mut self, key: &'static str, count: u32) -> Result<(), InvError> {
+        if self.count(key) < count {
+            return Err(InvError::NotEnough(key));
+        }
+        let mut left = count;
+        for slot in self.slots.iter_mut() {
+            if left == 0 {
+                break;
+            }
+            let emptied = match slot {
+                Some(Stack::Material { key: k, count: c }) if *k == key => {
+                    let take = (*c).min(left);
+                    *c -= take;
+                    left -= take;
+                    *c == 0
+                }
+                _ => false,
+            };
+            if emptied {
+                *slot = None;
+            }
+        }
+        Ok(())
+    }
+
+    /// True when every cost is covered.
+    pub fn has_all(&self, costs: &[Cost]) -> bool {
+        costs.iter().all(|&(key, n)| self.count(key) >= n)
+    }
+
+    /// Takes every cost, or nothing: a short recipe leaves the bag exactly as it was.
+    pub fn take_all(&mut self, costs: &[Cost]) -> Result<(), InvError> {
+        for &(key, n) in costs {
+            if self.count(key) < n {
+                return Err(InvError::NotEnough(key));
+            }
+        }
+        for &(key, n) in costs {
+            self.take_material(key, n)?;
+        }
+        Ok(())
+    }
+
+    /// Puts gear in the first free slot and returns that slot.
+    pub fn add_gear(&mut self, gear: Gear) -> Result<usize, InvError> {
+        if data::item(gear.item).is_none() {
+            return Err(InvError::UnknownKey(gear.item));
+        }
+        let slot = self
+            .slots
+            .iter()
+            .position(|s| s.is_none())
+            .ok_or(InvError::Full)?;
+        self.slots[slot] = Some(Stack::Gear(gear));
+        Ok(slot)
+    }
+}
+
+/// Nine quick keys. Each points at a bag slot, so a stack can be in the bag and selected at once.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Hotbar {
+    bindings: [Option<usize>; HOTBAR_SIZE],
+    selected: usize,
+}
+
+impl Hotbar {
+    /// Points hotbar key `key` (0 to 8) at bag slot `slot`. False if `key` is out of range.
+    pub fn bind(&mut self, key: usize, slot: usize) -> bool {
+        match self.bindings.get_mut(key) {
+            Some(binding) => {
+                *binding = Some(slot);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Selects hotbar key `key`. False if it is out of range.
+    pub fn select(&mut self, key: usize) -> bool {
+        if key < HOTBAR_SIZE {
+            self.selected = key;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn selected(&self) -> usize {
+        self.selected
+    }
+
+    /// The stack the selected key points at, if the bag still holds one there.
+    pub fn selected_stack<'a>(&self, bag: &'a Inventory) -> Option<&'a Stack> {
+        self.bindings[self.selected].and_then(|slot| bag.get(slot))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn materials_stack_up_to_the_limit_then_spill() {
+        let mut bag = Inventory::new(3);
+        bag.add_material("oak_log", 150).unwrap();
+        assert_eq!(bag.count("oak_log"), 150);
+        assert_eq!(bag.free_slots(), 1);
+        bag.add_material("oak_log", 10).unwrap();
+        assert_eq!(bag.count("oak_log"), 160);
+    }
+
+    #[test]
+    fn full_bag_refuses_all_of_it() {
+        let mut bag = Inventory::new(1);
+        bag.add_material("oak_log", 99).unwrap();
+        assert_eq!(bag.add_material("sap", 1), Err(InvError::Full));
+        assert_eq!(bag.count("sap"), 0, "a refused add must add nothing");
+    }
+
+    #[test]
+    fn take_removes_across_stacks_and_frees_empty_slots() {
+        let mut bag = Inventory::new(3);
+        bag.add_material("oak_log", 150).unwrap();
+        bag.take_material("oak_log", 120).unwrap();
+        assert_eq!(bag.count("oak_log"), 30);
+        assert_eq!(bag.free_slots(), 2);
+    }
+
+    #[test]
+    fn take_refuses_when_short() {
+        let mut bag = Inventory::new(2);
+        bag.add_material("sap", 3).unwrap();
+        assert_eq!(bag.take_material("sap", 4), Err(InvError::NotEnough("sap")));
+        assert_eq!(bag.count("sap"), 3);
+    }
+
+    #[test]
+    fn unknown_material_is_refused() {
+        let mut bag = Inventory::new(2);
+        assert_eq!(
+            bag.add_material("moon_rock", 1),
+            Err(InvError::UnknownKey("moon_rock"))
+        );
+    }
+
+    #[test]
+    fn take_all_is_all_or_nothing() {
+        let mut bag = Inventory::new(2);
+        bag.add_material("oak_log", 3).unwrap();
+        let costs: &[Cost] = &[("oak_log", 3), ("gem_dust", 1)];
+        assert!(!bag.has_all(costs));
+        assert_eq!(bag.take_all(costs), Err(InvError::NotEnough("gem_dust")));
+        assert_eq!(bag.count("oak_log"), 3);
+    }
+
+    #[test]
+    fn hotbar_selects_a_bag_slot() {
+        let mut bag = Inventory::new(4);
+        bag.add_material("sap", 1).unwrap();
+        let mut hotbar = Hotbar::default();
+        assert!(hotbar.bind(2, 0));
+        assert!(hotbar.select(2));
+        assert_eq!(hotbar.selected_stack(&bag), bag.get(0));
+        assert!(!hotbar.select(9));
+        assert!(!hotbar.bind(9, 0));
+    }
+}
