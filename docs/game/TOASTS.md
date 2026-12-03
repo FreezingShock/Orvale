@@ -5,7 +5,7 @@ change. It says one line. A longer breakdown goes to the chat, and the toast say
 
 Code: `crates/terrane_core/src/toast.rs` (the rules, no graphics), `crates/orvale/src/notice.rs` (the kinds),
 `crates/terrane_app/src/app/notify.rs` (the call and the presets), `crates/terrane_app/src/toast.rs` (drawing).
-The look is the mode toast from `switcher.rs` (Mode toast, #130), and it is in `PLATE_STYLE.md`.
+The look is the mode toast from #130, which is now drawn by this stack (see `PLATE_STYLE.md`).
 
 ## Calling it
 
@@ -17,8 +17,8 @@ self.notify(Kind::LevelUp, "Level 4 reached", Some("Level 4: you have 2 stat poi
 self.notify(Kind::Announcement, "Night is coming to Orvale", None);
 ```
 
-`App::notify(kind, text, detail)` is `pub(crate)` in `app/notify.rs`. It is marked `#[allow(dead_code)]`
-until the character thread makes its first call. Remove that attribute when the first caller lands.
+`App::notify(kind, text, detail)` is `pub(crate)` in `app/notify.rs`. A real mode change calls it (the G
+switcher and `/gamemode`, in `switcher.rs`), so `ModeChange` is the first kind in use.
 
 ## Kinds
 
@@ -63,14 +63,12 @@ The core tests check these rules: `at_most_three_are_visible_and_the_newest_stay
 
 - `toast_stack`: four notices in a row, with the oldest leaving as the newest arrives.
 - `toast_burst`: twelve at once, so the cap of three shows.
-- `mode_toast`: the reference mode toast from `switcher.rs`, to compare the spacing against.
+- `mode_toast`: a real mode change shown through this stack, to compare the spacing against the #130 look.
 
 Run: `TERRANE_CAPTURE=preset:mode_toast,toast_stack,toast_burst xvfb-run -a -s "-screen 0 1280x800x24" ./target/release/terrane_app`.
 Output goes to `./captures/`.
 
 ## Not yet
 
-- The G switcher still draws its own mode toast (`Force::Toast` in `switcher.rs`). A real mode change will
-  show two toasts in the same spot if the character thread also calls `notify` with `ModeChange`. Move the
-  switcher's toast onto this stack, or make the mode change call only one of them.
-- Nothing calls `notify` in the game yet. The character thread is the first caller.
+- Only mode changes call `notify` so far. Level-ups, milestones and announcements wait for the character
+  thread and the story code to call it.
