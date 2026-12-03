@@ -184,7 +184,7 @@ impl Stack {
                 }
             })
             .collect();
-        out.sort_by(|a, b| a.toast.id.cmp(&b.toast.id));
+        out.sort_by_key(|v| v.toast.id);
         out
     }
 
@@ -284,7 +284,7 @@ mod tests {
         s.push("NOTE", "d", Tone::Plain, false, 0.0);
         let pushed_out = s.toasts.iter().find(|t| t.id == first).unwrap();
         assert_eq!(pushed_out.leave, Some((0.0, EXIT_FAST)));
-        assert!(EXIT_FAST < EXIT);
+        const _: () = assert!(EXIT_FAST < EXIT);
     }
 
     #[test]
@@ -338,9 +338,7 @@ mod tests {
         let mut t = 0.0f32;
         let mut max_live = 0;
         for frame in 0..3600 {
-            if frame % 1 == 0 {
-                s.push("NOTE", "stream", Tone::Plain, frame % 5 == 0, t);
-            }
+            s.push("NOTE", "stream", Tone::Plain, frame % 5 == 0, t);
             s.update(t);
             max_live = max_live.max(s.live());
             assert!(s.visible() <= MAX_VISIBLE);
