@@ -521,8 +521,10 @@ impl Launcher {
                 let dot = painter.layout_no_wrap("·".to_owned(), font.clone(), color(VERSION_DOT));
                 pieces.push((dot, VERSION_DOT));
             }
-            let ink = painter.layout_no_wrap(part.to_owned(), font.clone(), color(VERSION_INK));
-            pieces.push((ink, VERSION_INK));
+            // The version number is gold; the commit id after the dot is dark gray.
+            let ink_colour = if i == 0 { VERSION_NUMBER } else { VERSION_ID };
+            let ink = painter.layout_no_wrap(part.to_owned(), font.clone(), color(ink_colour));
+            pieces.push((ink, ink_colour));
         }
         let width: f32 = pieces.iter().map(|(g, _)| g.size().x).sum();
         let height = pieces.iter().map(|(g, _)| g.size().y).fold(0.0, f32::max);
@@ -946,8 +948,10 @@ impl eframe::App for Launcher {
 
 /// The version plate in the top strip: a light stone with dark gray digits and a gray separator dot.
 const VERSION_PLATE: theme::Rgb = theme::PANEL;
-const VERSION_INK: theme::Rgb = theme::STONE_LIGHT;
-const VERSION_DOT: theme::Rgb = [0x9A, 0x96, 0xA6];
+const VERSION_NUMBER: theme::Rgb = theme::EMBER;
+// Lifted from a darker gray so it still reads on the navy plate (about 4.9 to 1 contrast).
+const VERSION_ID: theme::Rgb = [0x9A, 0xA0, 0xB6];
+const VERSION_DOT: theme::Rgb = [0x80, 0x84, 0x9A];
 
 /// The how-to-play card: each key in a stone chip, and what it does.
 fn controls_card(ui: &mut egui::Ui) {
