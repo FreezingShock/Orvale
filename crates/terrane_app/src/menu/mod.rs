@@ -3,9 +3,10 @@
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod gallery;
 mod liquid;
-mod look;
+pub(crate) mod look;
 mod options;
 mod pause;
+pub(crate) mod plate;
 mod title;
 mod widgets;
 

@@ -161,3 +161,5 @@ seen in capture mode on Linux (lavapipe), not yet on the PC GPU.
 - **Launcher text is 14 px at least** (`MIN_TEXT`). The launcher's controls are outlined in `STROKE`.
 - **Logo slot.** Every menu draws its logo mark through `look::logo_mark` (menus) or `ui::logo_mark` (launcher). The logo
   thread (PR #106, `brand/logo/`) replaces that one function. The wordmark is drawn beside the mark on each screen.
+
+The second menu style, the plate, is documented in `PLATE_STYLE.md`.

@@ -1,0 +1,201 @@
+//! The plate style: the game's second menu style, next to the Options glass. Sharp bevelled corners, serif
+//! type (Marcellus for names and tags, Spectral for text), a lined border inside each panel, and a gold bar
+//! on the chosen row. The chat and its command list are built from these pieces; other UI adopts them the
+//! same way. The rules and an example are in `docs/game/PLATE_STYLE.md`.
+//!
+//! Every draw function takes `fade` from 0 (invisible) to 1 (full), so a piece that is leaving can fade
+//! with the rest of its group. Text is laid out in white and tinted when it is drawn, so a fade does not
+//! lay the text out again: egui's galley cache keys on the colour, and a fade would miss it every frame.
+use super::look::{body_font, display_font};
+use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
+use orvale::theme::{self, Rgb};
+
+/// Bevel of a small piece: the command box and the key badge, in points.
+pub const BEVEL_SMALL: f32 = 4.0;
+/// Bevel of a panel: a list or a menu, in points.
+pub const BEVEL: f32 = 6.0;
+/// Height of one row in a list, in points.
+pub const ROW: f32 = 40.0;
+/// Height of the hint footer under a list, in points.
+pub const FOOTER: f32 = 32.0;
+/// Gap from a row's edge to its text, in points.
+pub const INSET: f32 = 16.0;
+/// Width of the gold bar on the chosen row, in points.
+pub const BAR: f32 = 3.0;
+/// How far the lined border sits inside a panel's edge, in points.
+pub const LINE_INSET: f32 = 4.0;
+/// The most rows a list shows at once. Longer lists scroll to keep the chosen row in view.
+pub const MAX_ROWS: usize = 6;
+
+/// One row of a list: the label on the left, a short hint on the right.
+#[derive(Clone, Copy, Debug)]
+pub struct Item<'a> {
+    pub label: &'a str,
+    pub hint: &'a str,
+}
+
+/// An Orvale colour at `fade` (0 to 1).
+pub fn col(c: Rgb, fade: f32) -> Color32 {
+    let a = (fade.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], a)
+}
+
+/// The corners of a rectangle cut at 45 degrees.
+pub fn bevel_points(rect: Rect, cut: f32) -> Vec<Pos2> {
+    let c = cut.min(rect.width() / 2.0).min(rect.height() / 2.0);
+    vec![
+        Pos2::new(rect.left() + c, rect.top()),
+        Pos2::new(rect.right() - c, rect.top()),
+        Pos2::new(rect.right(), rect.top() + c),
+        Pos2::new(rect.right(), rect.bottom() - c),
+        Pos2::new(rect.right() - c, rect.bottom()),
+        Pos2::new(rect.left() + c, rect.bottom()),
+        Pos2::new(rect.left(), rect.bottom() - c),
+        Pos2::new(rect.left(), rect.top() + c),
+    ]
+}
+
+/// A bevelled rectangle, filled.
+pub fn fill_bevel(painter: &Painter, rect: Rect, cut: f32, fill: Color32) {
+    painter.add(Shape::convex_polygon(
+        bevel_points(rect, cut),
+        fill,
+        Stroke::NONE,
+    ));
+}
+
+/// The outline of a bevelled rectangle, one point wide.
+pub fn stroke_bevel(painter: &Painter, rect: Rect, cut: f32, color: Color32) {
+    painter.add(Shape::closed_line(
+        bevel_points(rect, cut),
+        Stroke::new(1.0_f32, color),
+    ));
+}
+
+/// A panel: a filled bevelled plate, its outline, and the lined border inside it.
+pub fn panel(painter: &Painter, rect: Rect, fade: f32) {
+    fill_bevel(painter, rect, BEVEL, col(theme::PANEL, fade));
+    stroke_bevel(painter, rect, BEVEL, col(theme::STROKE, fade));
+    painter.rect_stroke(
+        rect.shrink(LINE_INSET),
+        0.0,
+        Stroke::new(1.0_f32, col(theme::RULE, fade)),
+        egui::StrokeKind::Inside,
+    );
+}
+
+/// A well: a sunk field such as the command box. Carved shade with an outline, and no lined border.
+pub fn well(painter: &Painter, rect: Rect, fade: f32) {
+    fill_bevel(painter, rect, BEVEL_SMALL, col(theme::SHADE, fade * 0.96));
+    stroke_bevel(painter, rect, BEVEL_SMALL, col(theme::STROKE, fade));
+}
+
+/// The first row a list shows, so that row `selected` is in view. Lists longer than `MAX_ROWS` scroll.
+pub fn window_start(selected: usize, len: usize) -> usize {
+    let rows = len.min(MAX_ROWS);
+    if rows == 0 || selected < rows {
+        0
+    } else {
+        (selected + 1 - rows).min(len - rows)
+    }
+}
+
+/// The rows of a list, from the top of `rect`. The chosen row (`selected`, an index into `items`) is
+/// filled in Haze and marked with the gold bar. Pass the window `window_start` gives for a long list.
+pub fn rows(painter: &Painter, rect: Rect, items: &[Item], selected: usize, fade: f32) {
+    for (i, item) in items.iter().take(MAX_ROWS).enumerate() {
+        let row = Rect::from_min_size(
+            Pos2::new(rect.left(), rect.top() + i as f32 * ROW),
+            Vec2::new(rect.width(), ROW),
+        );
+        let chosen = selected == i;
+        if chosen {
+            painter.rect_filled(row, 0.0, col(theme::HAZE, fade));
+            painter.rect_filled(
+                Rect::from_min_size(row.min, Vec2::new(BAR, ROW)),
+                0.0,
+                col(theme::EMBER, fade),
+            );
+        }
+        let label_color = if chosen { theme::CREAM } else { theme::MUTED };
+        text(
+            painter,
+            Pos2::new(row.left() + INSET, row.center().y),
+            Align2::LEFT_CENTER,
+            item.label,
+            body_font(18.0),
+            label_color,
+            fade,
+        );
+        text(
+            painter,
+            Pos2::new(row.right() - INSET, row.center().y),
+            Align2::RIGHT_CENTER,
+            item.hint,
+            body_font(15.0),
+            theme::FAINT,
+            fade,
+        );
+    }
+}
+
+/// The footer under a list: a rule across the top of `rect`, then the key hints.
+pub fn footer(painter: &Painter, rect: Rect, hints: &str, fade: f32) {
+    painter.line_segment(
+        [
+            Pos2::new(rect.left() + 12.0, rect.top()),
+            Pos2::new(rect.right() - 12.0, rect.top()),
+        ],
+        Stroke::new(1.0_f32, col(theme::RULE, fade)),
+    );
+    text(
+        painter,
+        Pos2::new(rect.left() + INSET, rect.center().y),
+        Align2::LEFT_CENTER,
+        hints,
+        body_font(14.0),
+        theme::FAINT,
+        fade,
+    );
+}
+
+/// The small key badge, such as TAB: a bevelled outline with a label in Marcellus.
+pub fn key_badge(painter: &Painter, center: Pos2, label: &str, fade: f32) {
+    let rect = Rect::from_center_size(center, Vec2::new(44.0, 24.0));
+    stroke_bevel(painter, rect, BEVEL_SMALL, col(theme::STROKE, fade));
+    text(
+        painter,
+        rect.center(),
+        Align2::CENTER_CENTER,
+        label,
+        display_font(14.0),
+        theme::CREAM,
+        fade,
+    );
+}
+
+/// The text caret: a two by twenty point Ember bar. It does not blink, so it never flashes.
+pub fn caret(painter: &Painter, at: Pos2, fade: f32) {
+    painter.rect_filled(
+        Rect::from_min_size(Pos2::new(at.x, at.y - 10.0), Vec2::new(2.0, 20.0)),
+        0.0,
+        col(theme::EMBER, fade),
+    );
+}
+
+/// One line of text in a colour at a fade, anchored at `at`. Laid out in white and tinted on draw, so the
+/// galley is reused while the colour changes. Returns the rectangle the text covers.
+pub fn text(
+    painter: &Painter,
+    at: Pos2,
+    anchor: Align2,
+    text: &str,
+    font: FontId,
+    color: Rgb,
+    fade: f32,
+) -> Rect {
+    let galley = painter.layout_no_wrap(text.to_owned(), font, Color32::WHITE);
+    let rect = anchor.anchor_size(at, galley.size());
+    painter.galley_with_override_text_color(rect.min, galley, col(color, fade));
+    rect
+}
