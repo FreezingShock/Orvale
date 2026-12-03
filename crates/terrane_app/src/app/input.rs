@@ -112,6 +112,15 @@ impl App {
             return;
         }
         self.input.keys.insert(code);
+        // Escape closes the time panel first, then the mode switcher, without opening the pause menu.
+        if code == KeyCode::Escape && !repeat && self.sky.panel && !self.menu.open {
+            self.toggle_time_panel();
+            return;
+        }
+        if code == KeyCode::KeyY && !repeat && !self.menu.open && !self.chat.open {
+            self.toggle_time_panel();
+            return;
+        }
         // Escape closes the mode switcher first, without opening the pause menu.
         if code == KeyCode::Escape && !repeat && self.switcher.open {
             self.switcher.cancel();
@@ -196,7 +205,7 @@ impl App {
     /// block under the aim when captured.
     pub(super) fn on_click(&mut self) {
         // The menu takes the click; egui has already handled it. So does the chat box.
-        if self.menu.open || self.chat.open {
+        if self.menu.open || self.chat.open || self.sky.panel {
             return;
         }
         if !self.input.grabbed {

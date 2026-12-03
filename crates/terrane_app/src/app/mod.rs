@@ -5,6 +5,7 @@ mod character;
 mod chat_keys;
 mod frame;
 mod input;
+mod sky;
 mod switcher;
 
 use crate::capture::Capture;
@@ -77,6 +78,8 @@ struct App {
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
     chat: crate::chat::Chat,
+    /// The world clock, the seasons and the time panel (see `sky.rs`).
+    sky: sky::Sky,
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
@@ -144,6 +147,7 @@ pub fn run(seed: u64) {
         switcher: switcher::Switcher::default(),
         last_space: None,
         chat: Default::default(),
+        sky: Default::default(),
     };
     // The menus are liquid glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
     app.menu.glass = menu::wanted_by_env();

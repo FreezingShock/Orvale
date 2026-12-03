@@ -19,6 +19,21 @@ pub(crate) struct Globals {
     pub(crate) fwd: [f32; 4],
     pub(crate) sun: [f32; 4],
     pub(crate) light_vp: [[f32; 4]; 4],
+    /// The sky's values: the true sun, the clock, the season weights, the moon and the place's tint.
+    /// See atmosphere.wgsl for the meaning of each.
+    pub(crate) sky_sun: [f32; 4],
+    pub(crate) sky_time: [f32; 4],
+    pub(crate) season: [f32; 4],
+    pub(crate) moon: [f32; 4],
+    pub(crate) tint: [f32; 4],
+}
+
+/// The shared atmosphere (globals, sky, light, fog) goes in front of every world shader: WGSL has no include.
+#[macro_export]
+macro_rules! with_atmosphere {
+    ($($file:expr),+) => {
+        concat!(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/atmosphere.wgsl")), $(include_str!($file)),+)
+    };
 }
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -95,6 +110,8 @@ pub(crate) struct Gpu {
     /// Leaves: the same vertices, with holes cut by `fs_leaf`. Drawn after the opaque world.
     pub(crate) leaf_pipeline: wgpu::RenderPipeline,
     pub(crate) sky_pipeline: wgpu::RenderPipeline,
+    /// Falling snow over the world in winter, alpha blended after the water.
+    pub(crate) snow_pipeline: wgpu::RenderPipeline,
     pub(crate) globals: wgpu::Buffer,
     pub(crate) bind: wgpu::BindGroup,
     pub(crate) shadow_view: wgpu::TextureView,

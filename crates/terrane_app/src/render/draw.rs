@@ -107,8 +107,6 @@ impl Gpu {
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
-            pass.set_pipeline(&self.sky_pipeline);
-            pass.draw(0..3, 0..1);
             pass.set_pipeline(&self.world_pipeline);
             calls += match self.culler {
                 Some(_) => self.pool.draw_indirect(&mut pass, OPAQUE),
@@ -120,6 +118,9 @@ impl Gpu {
                 Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
                 None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES),
             };
+            // The sky last, behind everything: its depth test keeps it to the pixels the world left empty.
+            pass.set_pipeline(&self.sky_pipeline);
+            pass.draw(0..3, 0..1);
         }
         // Water comes last so it blends over all the opaque world.
         {
@@ -148,8 +149,12 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             self.water.draw(&self.queue, &mut pass, self.clock);
-            // Figures and particles after the water, then the HUD's flat shapes on top.
+            // Figures and particles after the water, then falling snow, then the HUD's flat shapes on top.
             self.actors.draw(&mut pass);
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            pass.set_pipeline(&self.snow_pipeline);
+            pass.draw(0..3, 0..1);
             if self.outline_count > 0 {
                 pass.set_pipeline(&self.outline);
                 pass.set_vertex_buffer(0, self.outline_buf.slice(..));

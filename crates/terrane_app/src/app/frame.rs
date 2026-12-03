@@ -4,7 +4,7 @@ use super::App;
 use crate::capture::Shot;
 use crate::cull;
 use crate::menu;
-use crate::render::shadow::{shadow_matrix, SUN};
+use crate::render::shadow::shadow_matrix;
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
 use glam::{Mat4, Vec3};
@@ -54,6 +54,7 @@ impl App {
         let dt = self.pacer.step((now - self.last).as_secs_f32());
         self.last = now;
         self.update_player(dt);
+        self.sky_step(dt);
         self.update_aim();
         let crack = self.update_mining(dt);
         let (fwd, right, up) = self.player.view_basis();
@@ -108,7 +109,12 @@ impl App {
         let tan = (fov / 2.0).tan();
         let view_proj = Mat4::perspective_rh(fov, aspect, NEAR, 9000.0)
             * Mat4::look_to_rh(self.player.pos, fwd, Vec3::Y);
-        let sun = Vec3::from_array(SUN).normalize();
+        // The light comes from the sun by day and the moon by night (see app/sky.rs).
+        let sky = self.sky.uniforms(self.settings.cloud_quality, self.seed);
+        let sun = sky.light;
+        if sky.light_moved {
+            gpu.shadow_dirty = true;
+        }
         let (light_vp, key) = shadow_matrix(self.player.pos, sun);
         let frustum = cull::Frustum::new(view_proj);
         let g = Globals {
@@ -126,9 +132,15 @@ impl App {
             ],
             right: [right.x, right.y, right.z, tan * aspect],
             up: [up.x, up.y, up.z, tan],
-            fwd: [fwd.x, fwd.y, fwd.z, 0.0],
-            sun: [sun.x, sun.y, sun.z, 0.0],
+            // fwd.w is the viewport height in pixels, so the sky keeps stars and flakes a fixed size.
+            fwd: [fwd.x, fwd.y, fwd.z, gpu.config.height as f32],
+            sun: [sun.x, sun.y, sun.z, sky.light_strength],
             light_vp: light_vp.to_cols_array_2d(),
+            sky_sun: sky.sky_sun,
+            sky_time: sky.sky_time,
+            season: sky.season,
+            moon: sky.moon,
+            tint: sky.tint,
         };
         // Capture mode: once the world has answered for this pose, let the frame be read back.
         let shooting = match self.capture.as_mut() {
@@ -231,6 +243,7 @@ impl App {
                     None => self.menu.close(),
                 }
                 self.chat_preset(p.name.as_str());
+                self.sky_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([
                     p.pos.x as i32,
                     p.pos.y as i32,

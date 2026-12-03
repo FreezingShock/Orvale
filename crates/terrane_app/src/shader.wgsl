@@ -1,20 +1,12 @@
 // Terrane look, first pass: flat palette colors, three-tone faces, fog that takes the sky's color.
 // Shadows are looked up at a world position snapped to a sub-block grid, which makes their edges square.
-struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32> };
-@group(0) @binding(0) var<uniform> g: Globals;
+// The globals, the sky, the light colours and the fog come from atmosphere.wgsl, which is put in front of this file.
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
 
 // Shadow edges are squares this fraction of a block wide: 4.0 means quarter-block squares.
 const SHADOW_GRID = 4.0;
 
-// Farcairn golden hour.
-const ZENITH = vec3<f32>(0.33, 0.40, 0.70);
-const HORIZON = vec3<f32>(1.00, 0.80, 0.52);
-const SUN_COLOR = vec3<f32>(1.00, 0.70, 0.40);
-const AMBIENT_SKY = vec3<f32>(0.50, 0.50, 0.68);
-const AMBIENT_GROUND = vec3<f32>(0.42, 0.38, 0.50);
-const FOG_DENSITY = 0.00075;
 
 // Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
 const SEA_F = 47.0;
@@ -32,11 +24,6 @@ fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     return mix(lit * UNDER_TINT, col, fog);
 }
 
-fn sky(d: vec3<f32>) -> vec3<f32> {
-    let t = clamp(d.y, 0.0, 1.0);
-    let s = max(dot(d, g.sun.xyz), 0.0);
-    return mix(HORIZON, ZENITH, pow(t, 0.55)) + SUN_COLOR * pow(s, 5.0) * 0.8;
-}
 fn hash3(p: vec3<f32>) -> f32 {
     var q = fract(p * 0.3183099 + vec3<f32>(0.1, 0.1, 0.1));
     q = q * 17.0;
@@ -76,28 +63,31 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
 }
 
 // Lighting, shadow and fog for one fragment of a face. `brighten` tints the colour per channel (leaf speckle).
-fn shade(in: VOut, face: u32, brighten: vec3<f32>) -> vec4<f32> {
+// `seasonal` is 1 for blocks that follow the seasons (green grass, oak and birch leaves), 2 for blocks that only
+// take snow in winter (the autumn wood); `leaf` is 1 for foliage.
+fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> vec4<f32> {
     var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
     let n = normals[min(face, 5u)];
+    let cell = hash3(floor(in.world - n * 0.5));
+    var base = in.color;
+    if (seasonal == 1u) { base = season_albedo(base, max(n.y, 0.0), leaf, cell); }
+    if (seasonal == 2u) { base = winter_albedo(base, max(n.y, 0.0), leaf, cell); }
     // A few percent of per-block brightness jitter so big flat areas do not look like plastic.
-    let albedo = in.color * brighten * (0.955 + 0.09 * hash3(floor(in.world - n * 0.5)));
+    let albedo = base * brighten * (0.955 + 0.09 * cell);
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
     // Halving that falloff keeps the three-tone faces but lets the step edges read as light turning.
-    let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z));
-    let lit = albedo * (ambient + SUN_COLOR * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n));
+    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z));
+    let lit = albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n));
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
-    let v = in.world - g.cam.xyz;
-    let dist = length(v);
-    var dir = v / dist;
-    dir.y = max(dir.y, 0.02) * 0.35;
-    let fog = 1.0 - exp(-pow(dist * FOG_DENSITY, 1.35));
-    return vec4<f32>(mix(lit, sky(normalize(dir)), fog), 1.0);
+    return vec4<f32>(sky_fog(lit, in.world), 1.0);
 }
 
+// The vertex alpha byte: face in bits 0-2, leaf kind in bits 3-5, and the season mode in bits 6-7.
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
-    return shade(in, u32(in.face * 255.0 + 0.5), vec3<f32>(1.0));
+    let code = u32(in.face * 255.0 + 0.5);
+    return shade(in, code & 7u, vec3<f32>(1.0), (code >> 6u) & 3u, 0.0);
 }
 
 // Leaves, the way Minecraft's fancy leaves and bushy-leaf packs do them: no texture, a procedural mask and
@@ -123,7 +113,8 @@ fn leaf_texels(dist: f32) -> f32 {
 fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     let code = u32(in.face * 255.0 + 0.5);
     let face = code & 7u;
-    let kind = code >> 3u;
+    let kind = (code >> 3u) & 7u;
+    let seasonal = (code >> 6u) & 3u;
     var tint = vec3<f32>(1.0);
     if (kind != 0u) {
         let dist = length(in.world - g.cam.xyz);
@@ -149,6 +140,8 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         if (kind == 4u) { share = HOLES_SHELL2; }
         // Far canopies keep their holes but fewer, so a distant forest still reads as a mass.
         share = share - 0.12 * smoothstep(120.0, 400.0, dist);
+        // Oak and birch thin out in winter: bare branches show through.
+        if (seasonal == 1u) { share = share + winter_thin(); }
         if (h < share) { discard; }
         // Three or four shades around the biome colour, with rare dark and light speckles. Light shades lean
         // warm and dark ones cool, so the leaf never goes grey or black.
@@ -161,7 +154,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         if (kind == 2u) { tint = tint * 0.84; }
         if (kind >= 3u) { tint = tint * 1.05; }
     }
-    return shade(in, face, tint);
+    return shade(in, face, tint, seasonal, 1.0);
 }
 
 struct SkyOut { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
@@ -175,12 +168,30 @@ fn vs_sky(@builtin(vertex_index) i: u32) -> SkyOut {
     return out;
 }
 
+// Pixels per radian of view, for keeping stars and flakes a fixed size on screen.
+fn px_per_rad() -> f32 { return 1.0 / max(g.up.w, 0.01) * g.fwd.w * 0.5; }
+
+// The sky pass runs after the opaque world with a depth test, so only pixels that show sky pay for it.
 @fragment
 fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
     if (g.cam.w > 0.5) { return vec4<f32>(mix(UNDER_FOG, UNDER_FOG * 1.5 + vec3<f32>(0.04), clamp(d.y, 0.0, 1.0)), 1.0); }
-    let disc = smoothstep(0.9988, 0.9993, dot(d, g.sun.xyz));
-    return vec4<f32>(sky(d) + SUN_COLOR * disc * 2.0, 1.0);
+    let jitter = fract(sin(dot(in.clip.xy, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+    return vec4<f32>(sky_full(d, px_per_rad(), jitter), 1.0);
+}
+
+// Weather overlay: falling snow in winter, drawn over the world with alpha blending. g.tint.w carries no snow;
+// the amount comes from the season and the day's overcast.
+@fragment
+fn fs_snow(in: SkyOut) -> @location(0) vec4<f32> {
+    if (g.cam.w > 0.5) { discard; }
+    let d = normalize(g.fwd.xyz + in.ndc.x * g.right.w * g.right.xyz + in.ndc.y * g.up.w * g.up.xyz);
+    let w = weather();
+    let amount = smoothstep(0.35, 0.85, g.season.w) * clamp(w.w * 1.6 + w.x * 0.5, 0.0, 1.0);
+    let a = snowfall(d, amount, px_per_rad());
+    if (a <= 0.003) { discard; }
+    let c = mix(vec3<f32>(0.62, 0.64, 0.82), vec3<f32>(0.96, 0.97, 1.0), daylight());
+    return vec4<f32>(c, a * 0.85);
 }
 
 // Target outline: one flat colour (the Orvale cream), drawn as lines over the world. No lighting, no fog.

@@ -53,6 +53,9 @@ pub struct Settings {
     /// Leaf quality: 0 solid cubes, 1 holes only, 2 holes and bushy edge (default), 3 fancy (adds inner leaves
     /// and a second bushy layer). Lower is faster on weak GPUs.
     pub leaf_quality: u8,
+    /// Cloud quality: 0 off, 1 low (the default on macOS), 2 high. The volumetric clouds are the most
+    /// expensive part of the sky.
+    pub cloud_quality: u8,
     // The launcher's own settings. The game reads the first three from the environment when it starts.
     /// Memory the game may use, in megabytes, 1024 to 32768. Passed to the game as ORVALE_MEMORY_MB.
     pub memory_mb: u32,
@@ -89,6 +92,7 @@ impl Default for Settings {
             keys: std::array::from_fn(|i| DEFAULT_KEYS[i].to_string()),
             check_updates: true,
             leaf_quality: 2,
+            cloud_quality: if cfg!(target_os = "macos") { 1 } else { 2 },
             memory_mb: 4096,
             worker_threads: 0,
             launch_args: String::new(),
@@ -128,6 +132,7 @@ impl Settings {
                 "view_distance" => s.view_distance = value.parse().unwrap_or(s.view_distance),
                 "detail_levels" => s.detail_levels = value.parse().unwrap_or(s.detail_levels),
                 "leaf_quality" => s.leaf_quality = value.parse().unwrap_or(s.leaf_quality),
+                "cloud_quality" => s.cloud_quality = value.parse().unwrap_or(s.cloud_quality),
                 "check_updates" => s.check_updates = parse_bool(value).unwrap_or(s.check_updates),
                 "mouse_sensitivity" => {
                     s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
@@ -168,6 +173,7 @@ impl Settings {
              effects_volume = {}\n\
              check_updates = {}\n\
              leaf_quality = {}\n\
+             cloud_quality = {}\n\
              memory_mb = {}\n\
              worker_threads = {}\n\
              launch_args = {}\n\
@@ -189,6 +195,7 @@ impl Settings {
             self.effects_volume,
             self.check_updates,
             self.leaf_quality,
+            self.cloud_quality,
             self.memory_mb,
             self.worker_threads,
             self.launch_args,
@@ -215,6 +222,7 @@ impl Settings {
         self.music_volume = self.music_volume.min(100);
         self.effects_volume = self.effects_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
+        self.cloud_quality = self.cloud_quality.min(2);
         self.memory_mb = self.memory_mb.clamp(1024, 32768);
         self.worker_threads = self.worker_threads.min(64);
         self.launch_args = self.launch_args.replace(['\n', '\r'], " ");

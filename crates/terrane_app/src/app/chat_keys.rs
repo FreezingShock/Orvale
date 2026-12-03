@@ -190,6 +190,26 @@ impl App {
                     self.say(now, line);
                 }
             }
+            Action::ShowTime => {
+                let r = self.time_reading();
+                self.say(now, format!("It is {r}."));
+            }
+            Action::SkipToHour(hour) => {
+                self.sky.time.skip_to_hour(hour);
+                let r = self.time_reading();
+                self.say(now, format!("Time set: {r}."));
+            }
+            Action::SkipDay => {
+                self.sky.time.days += 1.0;
+                let r = self.time_reading();
+                self.say(now, format!("A day passes: {r}."));
+            }
+            Action::Season { season, day } => {
+                let cal = self.sky.cal;
+                self.sky.time.set_season_day(&cal, season, day);
+                let r = self.time_reading();
+                self.say(now, format!("Season set: {r}."));
+            }
         }
     }
 
@@ -212,9 +232,12 @@ impl App {
         let scale = self.settings.gui_scale;
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
+        let sky = &mut self.sky;
         gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
-            crate::chat::show(ctx, chat, now, instant)
+            crate::chat::show(ctx, chat, now, instant);
+            // The date and time label and the time panel share the chat's egui pass (one pass per frame).
+            App::sky_ui(ctx, sky);
         });
     }
 
