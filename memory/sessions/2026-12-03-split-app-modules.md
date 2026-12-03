@@ -19,10 +19,18 @@
 - `cargo build --release -p terrane_app --locked`: builds, no new warnings in `terrane_app`.
 - `cargo test --release -p terrane_app --locked`: 29 passed (same count as before the split).
 - `cargo fmt --all -- --check`: clean.
-- Capture presets (lavapipe, xvfb): the split build ran the seven seed-7 presets and wrote PNGs.
+- Capture presets (lavapipe, xvfb): seven seed-7 presets ran on both builds.
+- `shadow_close` is byte-identical across every run of both builds.
+- `spawn`, `ring_water`, `underwater` are NOT deterministic on origin/main itself: two baseline runs differ
+  by the same amount as baseline against split (about 1,500 px on spawn, 95k to 100k on ring_water,
+  about 200k to 270k on underwater). Raising the shot wait from 3 to 400 frames (scratch build only, not
+  committed) did not remove it. So a PNG comparison cannot prove equality for these presets on lavapipe.
 
 ## Not verified
-- Byte-identical captures. The first comparison against the origin/main build differed (see the note below).
+- Byte-identical captures for `spawn`, `ring_water`, `underwater` (the baseline is itself not repeatable; see Verified).
+- The cause of the run-to-run noise is not known. Likely the world thread and the frame loop racing (the shot is
+  taken after a fixed frame count, and `Msg`s drain 48 per frame). Worth a look: a capture that depends on timing
+  cannot be a proof.
 - Anything on the PC GPU, Windows or macOS builds (CI runs those).
 - Docs outside the new file still say `main.rs` in places: `PERFORMANCE.md`, `RENDERING_ROADMAP.md`, `FINE_VOXELS.md`, `FOLIAGE.md`. The roadmap thread should update them.
 

@@ -142,7 +142,6 @@ impl App {
     /// Capture mode: put the camera on the next pose of the script and ask the world to say when it has
     /// caught up. A `seed` line in the script starts a new world before its pose.
     fn capture_pose(&mut self) {
-        // Capture mode: a `seed` line starts a new world before its pose.
         let seed_change = self.capture.as_ref().and_then(|c| {
             if !c.done && !c.posed {
                 c.current().seed
