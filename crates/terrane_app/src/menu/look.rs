@@ -166,6 +166,26 @@ pub fn chamfer_fill(painter: &Painter, r: Rect, c: f32, fill: Color32) {
     ));
 }
 
+/// The part of a convex polygon with x at most `x_max`, as a new polygon. Used to cut an accent stripe so it
+/// follows the chamfered edge of the shape it sits on.
+pub fn clip_left(poly: &[Pos2], x_max: f32) -> Vec<Pos2> {
+    let mut out = Vec::with_capacity(poly.len() + 2);
+    for i in 0..poly.len() {
+        let a = poly[i];
+        let b = poly[(i + 1) % poly.len()];
+        let a_in = a.x <= x_max;
+        let b_in = b.x <= x_max;
+        if a_in {
+            out.push(a);
+        }
+        if a_in != b_in {
+            let t = (x_max - a.x) / (b.x - a.x);
+            out.push(Pos2::new(x_max, a.y + (b.y - a.y) * t));
+        }
+    }
+    out
+}
+
 /// The outline of a chamfered rectangle, in `stroke`.
 pub fn chamfer_line(painter: &Painter, r: Rect, c: f32, stroke: egui::Stroke) {
     painter.add(Shape::closed_line(chamfer_points(r, c), stroke));
