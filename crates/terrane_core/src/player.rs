@@ -7,7 +7,7 @@
 //!
 //! Fly mode is the old free camera: no gravity and no collision, kept for debugging.
 
-use crate::block::{AIR, Block};
+use crate::block::{Block, AIR};
 use crate::world::World;
 
 /// Half the body's width. The body is 0.6 blocks wide.
