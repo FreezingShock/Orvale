@@ -82,11 +82,13 @@ impl Gear {
 /// leaves the bag as it was.
 pub fn craft(key: &'static str, inventory: &mut Inventory) -> Result<usize, InvError> {
     let def = data::item(key).ok_or(InvError::UnknownKey(key))?;
-    if inventory.free_slots() == 0 {
-        return Err(InvError::Full);
-    }
-    inventory.take_all(def.recipe)?;
-    inventory.add_gear(Gear::new(key))
+    // Work on a copy, so the recipe's materials can free a slot for the gear, and a failure
+    // part-way leaves the real bag untouched.
+    let mut trial = inventory.clone();
+    trial.take_all(def.recipe)?;
+    let slot = trial.add_gear(Gear::new(key))?;
+    *inventory = trial;
+    Ok(slot)
 }
 
 #[cfg(test)]
@@ -119,14 +121,26 @@ mod tests {
     }
 
     #[test]
-    fn craft_needs_a_free_slot_for_the_gear() {
-        // Two slots, both taken by the recipe's materials. The craft is refused, so the materials stay put.
+    fn craft_needs_a_slot_the_recipe_does_not_free() {
+        // Both slots hold recipe materials that do not empty them (99 logs, 5 sap), so no room for the axe.
         let mut bag = Inventory::new(2);
-        bag.add_material("oak_log", 8).unwrap();
-        bag.add_material("sap", 2).unwrap();
+        bag.add_material("oak_log", 99).unwrap();
+        bag.add_material("sap", 5).unwrap();
         assert_eq!(craft("oak_axe", &mut bag), Err(InvError::Full));
-        assert_eq!(bag.count("oak_log"), 8);
-        assert_eq!(bag.count("sap"), 2);
+        assert_eq!(bag.count("oak_log"), 99);
+        assert_eq!(bag.count("sap"), 5);
+    }
+
+    #[test]
+    fn craft_may_reuse_a_slot_its_recipe_empties() {
+        // The bag is full, but the recipe uses up all 2 sap, which frees slot 1 for the axe.
+        let mut bag = Inventory::new(2);
+        bag.add_material("oak_log", 99).unwrap();
+        bag.add_material("sap", 2).unwrap();
+        let slot = craft("oak_axe", &mut bag).unwrap();
+        assert_eq!(slot, 1);
+        assert_eq!(bag.count("sap"), 0);
+        assert_eq!(bag.count("oak_log"), 91);
     }
 
     #[test]

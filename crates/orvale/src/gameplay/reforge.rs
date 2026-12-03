@@ -174,6 +174,20 @@ mod tests {
     }
 
     #[test]
+    fn rolls_land_on_prefixes_in_proportion_to_weight() {
+        // Swift has weight 14 of 26 on the tool wheel, so about 54% of rolls should be Swift.
+        let layer = Layer::Tool(Action::Chop);
+        let total = total_weight(layer);
+        let mut rng = Rng::new(1234);
+        let trials = 20_000;
+        let swift = (0..trials)
+            .filter(|_| pick_prefix(layer, rng.below(total)).map(|p| p.key) == Some("swift"))
+            .count();
+        let share = swift as f64 / f64::from(trials);
+        assert!((0.51..0.57).contains(&share), "Swift share was {share}");
+    }
+
+    #[test]
     fn random_reforge_replays_from_its_seed() {
         let mut first = Gear::new("oak_axe");
         let mut second = Gear::new("oak_axe");

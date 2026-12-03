@@ -309,8 +309,9 @@ mod tests {
         let (axe, _) = fell_tree(&mut p, OAK_TREE_HP, &mut rng);
         assert_eq!(axe, 6);
 
-        // 3. Reforge with roll 0, which lands on Swift. Swift is +15% action speed (the prefix table);
-        //    it does not change power, so the press count stays at 6 and each press takes less time.
+        // 3. Reforge with roll 0, which lands on Swift. Swift is +15% action speed (the prefix table).
+        //    It leaves power alone, so the press count stays at 6. No press-time model exists yet, so this
+        //    checks the speed value that a time model will read.
         let gear = p.equipment.tools[chop].as_mut().unwrap();
         let prefix = reforge_with_roll(gear, &mut p.inventory, 0).unwrap();
         assert_eq!(prefix, "swift");
@@ -318,9 +319,11 @@ mod tests {
         let d = p.derived();
         assert!(near(f64::from(d.action_speed[chop]), 1.15));
         assert!(near(f64::from(d.press_power[chop]), 4.4));
-        let seconds_per_tree_before = f64::from(axe) / 1.0;
-        let seconds_per_tree_after = f64::from(axe) / f64::from(d.action_speed[chop]);
-        assert!(seconds_per_tree_after < seconds_per_tree_before);
+        let (swift_presses, _) = fell_tree(&mut p, OAK_TREE_HP, &mut rng);
+        assert_eq!(
+            swift_presses, axe,
+            "speed does not change how many presses a tree takes"
+        );
     }
 
     #[test]

@@ -74,19 +74,19 @@ impl Inventory {
     }
 
     /// Room left for material `key`: the gap in partial stacks plus every empty slot.
-    fn room_for(&self, key: &str) -> u32 {
-        let partial: u32 = self
+    fn room_for(&self, key: &str) -> u64 {
+        let partial: u64 = self
             .slots
             .iter()
             .flatten()
             .map(|stack| match stack {
                 Stack::Material { key: k, count } if *k == key => {
-                    STACK_LIMIT.saturating_sub(*count)
+                    u64::from(STACK_LIMIT.saturating_sub(*count))
                 }
                 _ => 0,
             })
             .sum();
-        partial + self.free_slots() as u32 * STACK_LIMIT
+        partial + self.free_slots() as u64 * u64::from(STACK_LIMIT)
     }
 
     /// Adds `count` of material `key`, topping up partial stacks first. All or nothing.
@@ -94,7 +94,7 @@ impl Inventory {
         if data::material(key).is_none() {
             return Err(InvError::UnknownKey(key));
         }
-        if count > self.room_for(key) {
+        if u64::from(count) > self.room_for(key) {
             return Err(InvError::Full);
         }
         let mut left = count;
@@ -153,8 +153,14 @@ impl Inventory {
 
     /// Takes every cost, or nothing: a short recipe leaves the bag exactly as it was.
     pub fn take_all(&mut self, costs: &[Cost]) -> Result<(), InvError> {
-        for &(key, n) in costs {
-            if self.count(key) < n {
+        // A key listed twice must be checked against its total, or the first line can take what the second needs.
+        for &(key, _) in costs {
+            let needed: u32 = costs
+                .iter()
+                .filter(|&&(k, _)| k == key)
+                .map(|&(_, n)| n)
+                .sum();
+            if self.count(key) < needed {
                 return Err(InvError::NotEnough(key));
             }
         }
@@ -274,6 +280,62 @@ mod tests {
         assert!(!bag.has_all(costs));
         assert_eq!(bag.take_all(costs), Err(InvError::NotEnough("gem_dust")));
         assert_eq!(bag.count("oak_log"), 3);
+    }
+
+    #[test]
+    fn take_all_checks_a_repeated_key_as_one_total() {
+        // Each line passes on its own (4 logs, 3 needed twice), but together they need 6.
+        let mut bag = Inventory::new(2);
+        bag.add_material("oak_log", 4).unwrap();
+        let costs: &[Cost] = &[("oak_log", 3), ("oak_log", 3)];
+        assert_eq!(bag.take_all(costs), Err(InvError::NotEnough("oak_log")));
+        assert_eq!(
+            bag.count("oak_log"),
+            4,
+            "a refused take must remove nothing"
+        );
+    }
+
+    #[test]
+    fn adds_top_up_partial_stacks_before_opening_a_new_slot() {
+        let mut bag = Inventory::new(3);
+        bag.add_material("oak_log", 50).unwrap();
+        bag.add_material("sap", 1).unwrap();
+        bag.add_material("oak_log", 60).unwrap();
+        // 50 + 49 fill slot 0 to 99; the other 11 open the first empty slot, which is slot 2.
+        assert_eq!(
+            bag.get(0),
+            Some(&Stack::Material {
+                key: "oak_log",
+                count: 99
+            })
+        );
+        assert_eq!(
+            bag.get(1),
+            Some(&Stack::Material {
+                key: "sap",
+                count: 1
+            })
+        );
+        assert_eq!(
+            bag.get(2),
+            Some(&Stack::Material {
+                key: "oak_log",
+                count: 11
+            })
+        );
+    }
+
+    #[test]
+    fn hotbar_points_at_nothing_once_its_slot_is_emptied() {
+        let mut bag = Inventory::new(2);
+        bag.add_material("sap", 1).unwrap();
+        let mut hotbar = Hotbar::default();
+        hotbar.bind(0, 0);
+        hotbar.select(0);
+        assert!(hotbar.selected_stack(&bag).is_some());
+        bag.take_material("sap", 1).unwrap();
+        assert_eq!(hotbar.selected_stack(&bag), None);
     }
 
     #[test]

@@ -49,7 +49,7 @@ pub fn stat_levels(profile: &Profile) -> Vec<u32> {
             } = effect
             {
                 if let Some(i) = data::stat_index(stat) {
-                    levels[i] += extra;
+                    levels[i] = levels[i].saturating_add(extra);
                 }
             }
         }
