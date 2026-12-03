@@ -1,0 +1,651 @@
+//! The player's figure on screen: the dwarf model, its movement effects (dust, sparks, camera kicks), the sprint
+//! bar, and the capture showcases that stand dwarves on the plaza for mockup shots.
+//!
+//! Movement itself is `terrane_core::player`; the pose is `terrane_core::anim`; the camera is
+//! `terrane_core::camera`. This file turns their events into effects and builds the frame's figure triangles.
+use super::App;
+use crate::actor::{Frame, Model, Particle, Particles};
+use glam::Vec3;
+use orvale::character::{dwarf, Kind};
+use orvale::theme;
+use terrane_core::anim::{Animator, Motion, Pose};
+use terrane_core::player::{
+    EV_AIR_JUMP, EV_EXHAUSTED, EV_HARD_LAND, EV_JUMP, EV_LAND, EV_MANTLE, EV_SLIDE_START,
+    SPRINT_SPEED,
+};
+
+/// Dust kicked up from the ground: warm grey-tan, lit like the world.
+const DUST: [u8; 3] = [0xC9, 0xB8, 0x9A];
+const DUST_DARK: [u8; 3] = [0xA8, 0x96, 0x7E];
+/// Colours drawn without shading (the Delver's lamp).
+const GLOWS: [[u8; 3]; 2] = [[0xFB, 0xD5, 0x8A], [0xFD, 0xFC, 0xC1]];
+
+/// The figure, its effects and the sprint bar's state.
+pub(crate) struct Character {
+    pub(crate) kind: Kind,
+    models: Vec<(Kind, Model)>,
+    pub(crate) particles: Particles,
+    pub(crate) frame: Frame,
+    /// Seconds the stamina bar has been full (the bar fades out after a moment).
+    full_for: f32,
+    /// The sprint bar as drawn: its fill (eased), the drain trail behind it, and its opacity.
+    bar_fill: f32,
+    bar_ghost: f32,
+    bar_alpha: f32,
+    time: f32,
+    /// A small counter for spreading particles without a random source (keeps captures repeatable).
+    spin: u32,
+    /// Multiplies the body's ground speeds. The stats hook: `orvale::gameplay` action speed feeds this later.
+    pub(crate) speed: f32,
+}
+
+impl Character {
+    pub(crate) fn new() -> Character {
+        Character {
+            kind: Kind::Delver,
+            models: Kind::ALL
+                .iter()
+                .map(|&k| (k, Model::new(&dwarf(k), &GLOWS)))
+                .collect(),
+            particles: Particles::default(),
+            frame: Frame::default(),
+            full_for: 0.0,
+            bar_fill: 1.0,
+            bar_ghost: 1.0,
+            bar_alpha: 0.0,
+            time: 0.0,
+            spin: 0,
+            speed: 1.0,
+        }
+    }
+
+    fn model(&self, kind: Kind) -> &Model {
+        &self
+            .models
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .expect("every kind is built")
+            .1
+    }
+
+    /// A spread of `n` directions around the up axis, turned a little each call.
+    fn ring(&mut self, n: usize) -> Vec<Vec3> {
+        self.spin = self.spin.wrapping_add(1);
+        let turn = self.spin as f32 * 0.618;
+        (0..n)
+            .map(|i| {
+                let a = turn + i as f32 / n as f32 * std::f32::consts::TAU;
+                Vec3::new(a.cos(), 0.0, a.sin())
+            })
+            .collect()
+    }
+
+    fn dust(&mut self, at: Vec3, n: usize, speed: f32, up: f32, size: f32) {
+        for (i, d) in self.ring(n).into_iter().enumerate() {
+            let jitter = 0.7 + 0.3 * ((i * 7 % 5) as f32 / 4.0);
+            self.particles.add(Particle {
+                pos: at + d * 0.25 + Vec3::Y * 0.05,
+                vel: d * speed * jitter + Vec3::Y * up * jitter,
+                life: 0.55 * jitter,
+                max: 0.55 * jitter,
+                size,
+                rgb: if i % 2 == 0 { DUST } else { DUST_DARK },
+                gravity: -0.6,
+                drag: 4.0,
+                glow: false,
+            });
+        }
+    }
+
+    fn sparks(&mut self, at: Vec3, n: usize) {
+        for (i, d) in self.ring(n).into_iter().enumerate() {
+            self.particles.add(Particle {
+                pos: at,
+                vel: d * 4.2 + Vec3::Y * (0.6 + (i % 3) as f32 * 0.5),
+                life: 0.45,
+                max: 0.45,
+                size: 0.09,
+                rgb: if i % 2 == 0 {
+                    theme::EMBER
+                } else {
+                    theme::GLOW
+                },
+                gravity: 6.0,
+                drag: 3.0,
+                glow: true,
+            });
+        }
+    }
+}
+
+impl App {
+    /// Effects for what the body did this frame, then step the particles.
+    pub(super) fn movement_effects(&mut self, dt: f32) {
+        let b = self.player.body;
+        let ev = b.events;
+        let feet = Vec3::from_array(b.feet);
+        let ch = &mut self.character;
+        ch.time += dt;
+        if ev & EV_JUMP != 0 {
+            ch.dust(feet, 6, 1.6, 0.4, 0.12);
+        }
+        if ev & EV_AIR_JUMP != 0 {
+            ch.sparks(feet + Vec3::Y * 0.2, 18);
+            self.player.orbit.kick(0.25);
+        }
+        if ev & EV_LAND != 0 {
+            let n = ((b.land_speed * 1.2) as usize).clamp(4, 26);
+            ch.dust(feet, n, 1.0 + b.land_speed * 0.12, 0.6, 0.14);
+            if ev & EV_HARD_LAND != 0 {
+                self.player.orbit.kick((b.land_speed / 30.0).min(1.0));
+            }
+        }
+        if ev & EV_SLIDE_START != 0 {
+            ch.dust(feet, 10, 2.2, 0.5, 0.13);
+            self.player.orbit.kick(0.12);
+        }
+        if ev & EV_MANTLE != 0 {
+            if let Some(m) = b.mantle {
+                ch.dust(Vec3::from_array(m.to), 8, 1.4, 0.8, 0.1);
+            }
+        }
+        if ev & EV_EXHAUSTED != 0 {
+            let head = feet + Vec3::Y * 1.3;
+            for (i, d) in ch.ring(5).into_iter().enumerate() {
+                ch.particles.add(Particle {
+                    pos: head + d * 0.2,
+                    vel: d * 0.5 + Vec3::Y * 0.6,
+                    life: 0.8,
+                    max: 0.8,
+                    size: 0.12 + 0.02 * i as f32,
+                    rgb: theme::CREAM,
+                    gravity: -0.4,
+                    drag: 2.0,
+                    glow: false,
+                });
+            }
+        }
+        // A dust trail behind a slide, and puffs from a sprinting footstep.
+        if b.sliding && b.on_ground {
+            let v = Vec3::new(b.vel[0], 0.0, b.vel[2]);
+            let back = -v.normalize_or_zero();
+            for k in 0..2 {
+                ch.spin = ch.spin.wrapping_add(1);
+                let side = ((ch.spin % 7) as f32 / 3.0 - 1.0) * 0.6;
+                let across = Vec3::new(-back.z, 0.0, back.x) * side;
+                ch.particles.add(Particle {
+                    pos: feet + across * 0.3 + Vec3::Y * 0.05,
+                    vel: back * (1.0 + k as f32) + across + Vec3::Y * 0.8,
+                    life: 0.5,
+                    max: 0.5,
+                    size: 0.13,
+                    rgb: if k == 0 { DUST } else { DUST_DARK },
+                    gravity: -0.3,
+                    drag: 3.5,
+                    glow: false,
+                });
+            }
+        }
+        if self.player.pose.footstep && b.sprinting && b.on_ground {
+            ch.dust(feet, 3, 0.8, 0.5, 0.1);
+        }
+        ch.particles.step(dt);
+        if b.stamina >= 1.0 {
+            ch.full_for += dt;
+        } else {
+            ch.full_for = 0.0;
+        }
+        // The bar: the fill follows stamina closely, a trail lags behind it while draining, and the bar eases in
+        // when stamina is used and out a moment after it is full again.
+        let ease = |a: f32, b: f32, rate: f32| a + (b - a) * (1.0 - (-rate * dt).exp());
+        ch.bar_fill = ease(ch.bar_fill, b.stamina, 18.0);
+        ch.bar_ghost = if ch.bar_ghost < ch.bar_fill {
+            ch.bar_fill
+        } else {
+            ease(ch.bar_ghost, ch.bar_fill, 2.5)
+        };
+        let show = if ch.full_for < 1.0 { 1.0 } else { 0.0 };
+        ch.bar_alpha = ease(ch.bar_alpha, show, if show > 0.5 { 10.0 } else { 3.0 });
+    }
+
+    /// Build this frame's figure, shadow, particles and HUD triangles, and hand them to the GPU.
+    pub(super) fn build_character_frame(&mut self) {
+        let Some(screen) = self
+            .gpu
+            .as_ref()
+            .map(|g| [g.config.width as f32, g.config.height.max(1) as f32])
+        else {
+            return;
+        };
+        let showcase = self
+            .capture
+            .as_ref()
+            .filter(|c| !c.done)
+            .and_then(|c| showcase(&c.current().name, self.player.pos, self.player.yaw));
+        let mut frame = std::mem::take(&mut self.character.frame);
+        frame.clear();
+        let (stamina, exhausted) = match &showcase {
+            Some(list) => {
+                for s in list {
+                    let ground = self
+                        .collision
+                        .ground_under([s.at.x, s.at.y + 6.0, s.at.z])
+                        .unwrap_or(s.at.y);
+                    let feet = Vec3::new(s.at.x, ground + s.lift, s.at.z);
+                    frame.figure(self.character.model(s.kind), &s.pose, feet);
+                    frame.blob(Vec3::new(feet.x, ground, feet.z), 0.55, 0.45);
+                }
+                (0.62, false)
+            }
+            None => {
+                let body = &self.player.body;
+                // Capture shots are free-camera views: the player's own figure is never in them.
+                let visible = self.player.figure_visible() && self.capture.is_none();
+                if visible {
+                    let feet = Vec3::from_array(body.feet);
+                    frame.figure(
+                        self.character.model(self.character.kind),
+                        &self.player.pose,
+                        feet,
+                    );
+                    if let Some(g) = self.collision.ground_under(body.feet) {
+                        let h = (feet.y - g).max(0.0);
+                        frame.blob(
+                            Vec3::new(feet.x, g, feet.z),
+                            0.55 - 0.03 * h.min(6.0),
+                            0.45 / (1.0 + 0.4 * h),
+                        );
+                    }
+                }
+                frame.particles(&self.character.particles);
+                (body.stamina, body.exhausted)
+            }
+        };
+        let menu_open = self.menu.open;
+        // The HUD shows in play, and in capture only on the dwarf showcases.
+        if !menu_open && (self.capture.is_none() || showcase.is_some()) {
+            let ch = &self.character;
+            let (fade, fill, ghost) = if showcase.is_some() {
+                (1.0, stamina, stamina + 0.12)
+            } else {
+                let _ = stamina;
+                (ch.bar_alpha, ch.bar_fill, ch.bar_ghost)
+            };
+            sprint_bar(
+                &mut frame,
+                screen,
+                fill,
+                ghost,
+                exhausted,
+                fade,
+                self.character.time,
+            );
+            if self.player.third() && !self.player.body.fly && self.input.grabbed {
+                crosshair(&mut frame, screen);
+            }
+        }
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.actors.upload(&gpu.device, &gpu.queue, &frame);
+        }
+        self.character.frame = frame;
+    }
+}
+
+fn rgba(c: [u8; 3], a: f32) -> [u8; 4] {
+    [c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8]
+}
+
+/// The sprint bar: a slim ember bar low in the middle of the screen, in a dusk frame. It fades out once full,
+/// and turns rose and pulses while the dwarf is out of breath.
+fn sprint_bar(
+    f: &mut Frame,
+    screen: [f32; 2],
+    stamina: f32,
+    ghost: f32,
+    exhausted: bool,
+    fade: f32,
+    time: f32,
+) {
+    if fade <= 0.01 {
+        return;
+    }
+    let scale = (screen[1] / 1080.0).clamp(0.7, 2.0);
+    let w = 260.0 * scale;
+    let h = 10.0 * scale;
+    let x0 = (screen[0] - w) * 0.5;
+    let y0 = screen[1] - 84.0 * scale;
+    let border = 2.0 * scale;
+    // Drop shadow, outline, trough.
+    f.rect(
+        screen,
+        [x0 - border, y0 - border + 3.0 * scale],
+        [x0 + w + border, y0 + h + border + 3.0 * scale],
+        rgba(theme::NIGHT, 0.45 * fade),
+    );
+    f.rect(
+        screen,
+        [x0 - border, y0 - border],
+        [x0 + w + border, y0 + h + border],
+        rgba(theme::STROKE, 0.9 * fade),
+    );
+    f.rect(
+        screen,
+        [x0, y0],
+        [x0 + w, y0 + h],
+        rgba(theme::NIGHT, 0.92 * fade),
+    );
+    // The drain trail: what was just spent, fading behind the fill.
+    let fill = w * stamina.clamp(0.0, 1.0);
+    let trail = w * ghost.clamp(0.0, 1.0);
+    if trail > fill + 0.5 {
+        f.rect(
+            screen,
+            [x0 + fill, y0],
+            [x0 + trail, y0 + h],
+            rgba(theme::EMBER_PRESSED, 0.55 * fade),
+        );
+    }
+    // The fill, with a lighter top line for depth.
+    let (main, top) = if exhausted {
+        let pulse = 0.75 + 0.25 * (time * 7.0).sin();
+        (
+            theme::ROSE,
+            [
+                (theme::ROSE[0] as f32 * 1.25).min(255.0) as u8,
+                theme::ROSE[1],
+                theme::ROSE[2],
+            ]
+            .map(|c| (c as f32 * pulse) as u8),
+        )
+    } else {
+        (theme::EMBER, theme::GLOW)
+    };
+    if fill > 0.5 {
+        f.rect(screen, [x0, y0], [x0 + fill, y0 + h], rgba(main, fade));
+        f.rect(
+            screen,
+            [x0, y0],
+            [x0 + fill, y0 + h * 0.35],
+            rgba(top, fade),
+        );
+        // A bright tip at the end of the fill.
+        f.rect(
+            screen,
+            [x0 + fill - 2.0 * scale, y0],
+            [x0 + fill, y0 + h],
+            rgba(theme::FIRST_LIGHT, 0.9 * fade),
+        );
+    }
+    // Ticks at quarters, and the recover line while exhausted.
+    for q in [0.25, 0.5, 0.75] {
+        let x = x0 + w * q;
+        f.rect(
+            screen,
+            [x - 0.5 * scale, y0],
+            [x + 0.5 * scale, y0 + h],
+            rgba(theme::DUSK, 0.8 * fade),
+        );
+    }
+    if exhausted {
+        let x = x0 + w * terrane_core::player::EXHAUST_RECOVER;
+        f.rect(
+            screen,
+            [x - scale, y0 - 3.0 * scale],
+            [x + scale, y0 + h + 3.0 * scale],
+            rgba(theme::CREAM, 0.9 * fade),
+        );
+    }
+    // A small cairn mark at the left end: three stacked stones.
+    let cx = x0 - 16.0 * scale;
+    let cy = y0 + h * 0.5;
+    for (i, (sw, sh)) in [(10.0, 4.0), (8.0, 3.5), (5.0, 3.0)].iter().enumerate() {
+        let yb = cy + 6.0 * scale - i as f32 * 4.5 * scale;
+        f.rect(
+            screen,
+            [cx - sw * 0.5 * scale, yb - sh * scale],
+            [cx + sw * 0.5 * scale, yb],
+            rgba(
+                if i == 2 {
+                    theme::EMBER
+                } else {
+                    theme::STONE_LIGHT
+                },
+                fade,
+            ),
+        );
+    }
+}
+
+/// A small dot with four ticks in the middle of the screen, for aiming in third person.
+fn crosshair(f: &mut Frame, screen: [f32; 2]) {
+    let s = (screen[1] / 1080.0).clamp(0.7, 2.0);
+    let (cx, cy) = (screen[0] * 0.5, screen[1] * 0.5);
+    let c = rgba(theme::CREAM, 0.85);
+    let shade = rgba(theme::NIGHT, 0.5);
+    f.rect(
+        screen,
+        [cx - 2.0 * s, cy - 2.0 * s],
+        [cx + 2.0 * s, cy + 2.0 * s],
+        shade,
+    );
+    f.rect(
+        screen,
+        [cx - 1.0 * s, cy - 1.0 * s],
+        [cx + 1.0 * s, cy + 1.0 * s],
+        c,
+    );
+    for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0f32)] {
+        let a = [cx + dx * 5.0 * s, cy + dy * 5.0 * s];
+        let b = [cx + dx * 9.0 * s, cy + dy * 9.0 * s];
+        let min = [a[0].min(b[0]) - 0.75 * s, a[1].min(b[1]) - 0.75 * s];
+        let max = [a[0].max(b[0]) + 0.75 * s, a[1].max(b[1]) + 0.75 * s];
+        f.rect(screen, min, max, c);
+    }
+}
+
+/// One dwarf placed for a capture showcase.
+pub(crate) struct Shown {
+    kind: Kind,
+    at: Vec3,
+    lift: f32,
+    pose: Pose,
+}
+
+/// Run the animator on a made-up motion for `frames` frames, so a showcase pose is the same on every run.
+fn posed(facing: f32, frames: usize, mut m: impl FnMut(usize) -> Motion) -> Pose {
+    let mut a = Animator::new(facing);
+    let mut p = Pose::default();
+    for i in 0..frames {
+        p = a.update(&m(i), 1.0 / 60.0);
+    }
+    p
+}
+
+/// Dwarves to stand in front of the camera for capture presets named `dwarf_*`. The camera is `eye`, looking along
+/// `yaw`; the dwarves stand ahead of it facing back toward it.
+pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
+    let fwd = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+    let right = Vec3::new(-fwd.z, 0.0, fwd.x);
+    let toward = (yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU);
+    let row = |dist: f32, n: usize, gap: f32| -> Vec<Vec3> {
+        (0..n)
+            .map(|i| {
+                let off = (i as f32 - (n as f32 - 1.0) * 0.5) * gap;
+                eye + fwd * dist + right * off - Vec3::Y * 2.0
+            })
+            .collect()
+    };
+    let run = SPRINT_SPEED;
+    let still = |facing: f32| {
+        posed(facing, 40, |_| Motion {
+            on_ground: true,
+            look_yaw: facing,
+            run_speed: run,
+            ..Motion::default()
+        })
+    };
+    let vel = |facing: f32, s: f32| [facing.cos() * s, 0.0, facing.sin() * s];
+    match name {
+        "dwarf_lineup" | "dwarf_lineup_far" => {
+            let dist = if name == "dwarf_lineup" { 3.6 } else { 6.0 };
+            Some(
+                row(dist, 4, 1.35)
+                    .into_iter()
+                    .zip(Kind::ALL)
+                    .map(|(at, kind)| Shown {
+                        kind,
+                        at,
+                        lift: 0.0,
+                        pose: still(toward),
+                    })
+                    .collect(),
+            )
+        }
+        "dwarf_action" => {
+            // Seen from the side: each one moves across the view.
+            let across = (yaw + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU);
+            let spots = row(5.2, 4, 1.9);
+            let running = posed(across, 37, |_| Motion {
+                vel: vel(across, run),
+                on_ground: true,
+                sprinting: true,
+                look_yaw: across,
+                run_speed: run,
+                ..Motion::default()
+            });
+            let sliding = posed(across, 24, |_| Motion {
+                vel: vel(across, 9.5),
+                on_ground: true,
+                sliding: true,
+                look_yaw: across,
+                run_speed: run,
+                ..Motion::default()
+            });
+            let flipping = posed(across, 14, |i| Motion {
+                vel: [vel(across, 5.0)[0], 6.0, vel(across, 5.0)[2]],
+                on_ground: false,
+                air_jump: i == 0,
+                look_yaw: across,
+                run_speed: run,
+                ..Motion::default()
+            });
+            let mantling = posed(across, 4, |_| Motion {
+                on_ground: false,
+                mantle: Some(0.2),
+                look_yaw: across,
+                run_speed: run,
+                ..Motion::default()
+            });
+            let list = [
+                (Kind::Delver, running, 0.0),
+                (Kind::Forgewright, sliding, 0.0),
+                (Kind::Warden, flipping, 0.7),
+                (Kind::Elder, mantling, 0.3),
+            ];
+            Some(
+                spots
+                    .into_iter()
+                    .zip(list)
+                    .map(|(at, (kind, pose, lift))| Shown {
+                        kind,
+                        at,
+                        lift,
+                        pose,
+                    })
+                    .collect(),
+            )
+        }
+        _ if name.starts_with("dwarf_walk_") || name.starts_with("dwarf_run_") => {
+            // One full stride cycle in eight frames: settle for a second, then step to frame i's moment.
+            let i: f32 = name.rsplit('_').next()?.parse().ok()?;
+            let running = name.starts_with("dwarf_run_");
+            let speed = if running {
+                run
+            } else {
+                terrane_core::player::WALK_SPEED
+            };
+            let across = (yaw + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU);
+            let motion = Motion {
+                vel: vel(across, speed),
+                on_ground: true,
+                sprinting: running,
+                look_yaw: across,
+                run_speed: run,
+                ..Motion::default()
+            };
+            let mut a = Animator::new(across);
+            for _ in 0..60 {
+                a.update(&motion, 1.0 / 60.0);
+            }
+            // Advance to the start of a cycle, then by i eighths of it, in small steps.
+            let start = a.phase;
+            let to = (start / std::f32::consts::TAU).ceil() * std::f32::consts::TAU
+                + i / 8.0 * std::f32::consts::TAU;
+            let mut pose = a.update(&motion, 1.0 / 600.0);
+            let mut guard = 0;
+            while a.phase < to && guard < 20_000 {
+                pose = a.update(&motion, 1.0 / 600.0);
+                guard += 1;
+            }
+            Some(vec![Shown {
+                kind: Kind::Delver,
+                at: eye + fwd * 3.4 - Vec3::Y * 2.0,
+                lift: 0.0,
+                pose,
+            }])
+        }
+        "dwarf_third_person" => {
+            // The play view: one dwarf mid-sprint, seen from the orbit camera's spot behind and over the shoulder.
+            let at = eye + fwd * terrane_core::camera::DISTANCE
+                - right * terrane_core::camera::SHOULDER
+                - Vec3::Y * 2.0;
+            let pose = posed(yaw, 41, |_| Motion {
+                vel: vel(yaw, run),
+                on_ground: true,
+                sprinting: true,
+                look_yaw: yaw,
+                run_speed: run,
+                ..Motion::default()
+            });
+            Some(vec![Shown {
+                kind: Kind::Delver,
+                at,
+                lift: 0.0,
+                pose,
+            }])
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn showcases_place_dwarves_ahead_of_the_camera() {
+        let eye = Vec3::new(0.0, 60.0, 12.0);
+        let yaw = -std::f32::consts::FRAC_PI_2; // looking toward -z
+        for name in ["dwarf_lineup", "dwarf_action", "dwarf_third_person"] {
+            let list = showcase(name, eye, yaw).expect(name);
+            assert!(!list.is_empty());
+            for s in list {
+                assert!(
+                    s.at.z < eye.z - 2.0,
+                    "{name}: a dwarf is not in front: {:?}",
+                    s.at
+                );
+            }
+        }
+        assert!(showcase("spawn", eye, yaw).is_none());
+    }
+
+    #[test]
+    fn every_dwarf_meshes() {
+        let c = Character::new();
+        for k in Kind::ALL {
+            let t = c.model(k).triangles();
+            assert!(t > 500 && t < 20_000, "{k:?}: {t} triangles");
+        }
+    }
+}

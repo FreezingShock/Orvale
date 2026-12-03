@@ -191,6 +191,35 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
     for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         // A name is a pose, then optional '+' parts for the menu: far_view+pause+glass.
         let base = name.split('+').next().unwrap_or(name);
+        // A short fly-through high over the plaza toward the horizon, to check distant surfaces for depth
+        // flicker (the near plane is 0.1 blocks). Four frames, near_far_0 to near_far_3 (seed 7).
+        // Eight frames of one dwarf walking or running in place, seen from the side, one full stride cycle
+        // (dwarf_walk_0..7, dwarf_run_0..7), to judge the gait frame by frame (seed 7).
+        if base == "dwarf_walk" || base == "dwarf_run" {
+            for i in 0..8 {
+                out.push(Pose {
+                    name: format!("{base}_{i}"),
+                    pos: Vec3::new(0.0, ground + 2.4, 12.0),
+                    yaw: -std::f32::consts::FRAC_PI_2,
+                    pitch: -0.32,
+                    seed: None,
+                });
+            }
+            continue;
+        }
+        if base == "near_far" {
+            for i in 0..4 {
+                let t = i as f32 / 3.0;
+                out.push(Pose {
+                    name: format!("near_far_{i}"),
+                    pos: Vec3::new(-52.0 + 120.0 * t, ground + 90.0, -52.0 + 120.0 * t),
+                    yaw: FRAC_PI_4,
+                    pitch: -0.12,
+                    seed: None,
+                });
+            }
+            continue;
+        }
         let (pos, yaw, pitch) = match base {
             // The start view, the same one the app opens on (village::spawn_view).
             "spawn" | "pause_menu" | "pause" | "title" | "options" | "options_controls"
@@ -221,11 +250,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),
             // Right up at one canopy, holes and tufts at full size (seed 7).
             "leaves_close" => (Vec3::new(-214.0, 76.0, 82.0), 0.0, -0.05),
-            // Standing over the origin plaza, looking down at the paving about 5 blocks ahead: the target outline.
-            "edit_target" => (
-                Vec3::new(0.0, ground + 7.0, -3.0),
-                std::f32::consts::FRAC_PI_2,
-                -0.6,
+            // On the plaza at eye height, looking steeply down at the paving about 3 blocks ahead, inside reach: the
+            // target outline.
+            // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera
+            // is in place (run them in order: edit_target,edit_break,edit_place).
+            "edit_target" | "edit_break" | "edit_place" => (
+                Vec3::new(0.0, ground + 4.0, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.9,
             ),
             // Standing on the plaza at body height, facing the village. Put here by hand, so this checks the eye
             // height and the look, not the fall (seed 7).
@@ -233,6 +265,18 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.05,
+            ),
+            // The four dwarves standing on the plaza facing the camera, close and a little further (seed 7).
+            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" => (
+                Vec3::new(0.0, ground + 1.9, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
+            // The play view: a sprinting dwarf from the third-person camera's spot, with the sprint bar (seed 7).
+            "dwarf_third_person" => (
+                Vec3::new(0.0, ground + crate::player::PIVOT_HEIGHT + 0.3, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
             ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (

@@ -13,6 +13,9 @@ use terrane_ui::glass::Panel;
 
 /// The wave clock during capture: fixed, so the water looks the same on every run.
 const CAPTURE_WAVE_TIME: f32 = 12.0;
+/// The near clip plane, in blocks. Smaller than the body's half width (0.3), so an eye pressed against a wall does
+/// not see into the block in front of it.
+const NEAR: f32 = 0.1;
 
 impl App {
     /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
@@ -26,7 +29,8 @@ impl App {
         self.last = now;
         self.update_player(dt);
         self.update_aim();
-        let (fwd, right, up) = self.player.basis();
+        let (fwd, right, up) = self.player.view_basis();
+        self.build_character_frame();
         let clock = self.wave_clock();
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
@@ -69,9 +73,9 @@ impl App {
             }
         }
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
-        let fov = self.settings.fov_rad();
+        let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
-        let view_proj = Mat4::perspective_rh(fov, aspect, 0.3, 9000.0)
+        let view_proj = Mat4::perspective_rh(fov, aspect, NEAR, 9000.0)
             * Mat4::look_to_rh(self.player.pos, fwd, Vec3::Y);
         let sun = Vec3::from_array(SUN).normalize();
         let (light_vp, key) = shadow_matrix(self.player.pos, sun);
@@ -185,6 +189,7 @@ impl App {
                 self.spawn_settle = false; // a capture pose is put exactly where the script says
                 self.player.yaw = p.yaw;
                 self.player.pitch = p.pitch;
+                self.player.look = self.player.forward();
                 // Menu presets show a screen over the start view; every other preset has no menu.
                 match menu::preset_page(p.name.as_str()) {
                     Some(preset) => {
@@ -199,6 +204,17 @@ impl App {
                     p.pos.y as i32,
                     p.pos.z as i32,
                 ]));
+                // The edit poses act on the aimed block once the camera is in place, so the shot shows the result.
+                let (eye, dir) = self.aim();
+                match p.name.split('+').next().unwrap_or("") {
+                    "edit_break" => {
+                        let _ = self.to_world.send(Cmd::Break { eye, dir });
+                    }
+                    "edit_place" => {
+                        let _ = self.to_world.send(Cmd::Place { eye, dir });
+                    }
+                    _ => {}
+                }
                 let _ = self.to_world.send(Cmd::Sync(id));
             }
         }
@@ -211,9 +227,7 @@ impl App {
         let aim = if self.menu.open || (!self.input.grabbed && self.capture.is_none()) {
             None
         } else {
-            let f = self.player.forward();
-            let p = self.player.pos;
-            Some(([p.x, p.y, p.z], [f.x, f.y, f.z]))
+            Some(self.aim())
         };
         let _ = self.to_world.send(Cmd::Aim(aim));
     }
@@ -222,7 +236,8 @@ impl App {
     /// world is told when the eye enters a new 16-block cell so it loads the chunks around it.
     fn update_player(&mut self, dt: f32) {
         let (fwd, right, _) = self.player.basis();
-        let input = self.input.body(fwd, right, self.player.flying());
+        let mut input = self.input.body(fwd, right, self.player.flying());
+        input.speed = self.character.speed;
         // At the spawn the body starts above the plaza. Once the ground under its footprint has arrived, it is set
         // down on that ground, with no fall.
         if self.spawn_settle && self.capture.is_none() {
@@ -239,6 +254,7 @@ impl App {
             || !self.collision.loaded(self.player.body.feet);
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
+            self.movement_effects(dt);
         }
         let cell = [
             (self.player.pos.x / 16.0).floor() as i32,

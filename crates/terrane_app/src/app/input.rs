@@ -24,7 +24,8 @@ impl Input {
     }
 
     /// The body's input for this frame. Walking moves along the level part of the view and flying along all of
-    /// it. W, S, D and A move; Space jumps (or rises when flying); C sneaks (or sinks when flying); Shift sprints.
+    /// it. W, S, D and A move; Space jumps (again in the air for a double jump, held into a ledge to mantle) or
+    /// rises when flying; C or left Ctrl slides at a run (and dives in water, sinks when flying); Shift sprints.
     /// Keys may cancel out.
     pub(crate) fn body(&self, fwd: Vec3, right: Vec3, fly: bool) -> BodyInput {
         let along = if fly {
@@ -58,6 +59,8 @@ impl Input {
             jump: self.held(KeyCode::Space),
             sneak: self.held(KeyCode::KeyC),
             sprint: self.held(KeyCode::ShiftLeft),
+            crouch: self.held(KeyCode::KeyC) || self.held(KeyCode::ControlLeft),
+            speed: 1.0,
         }
     }
 }
@@ -104,6 +107,9 @@ impl App {
         if code == KeyCode::KeyF && !repeat && !self.menu.open {
             self.player.toggle_fly();
         }
+        if code == KeyCode::KeyR && !repeat && !self.menu.open {
+            self.player.cycle_view();
+        }
         if code == KeyCode::KeyV && !repeat && !self.menu.open {
             let before = self.settings.clone();
             self.settings.vsync = !self.settings.vsync;
@@ -135,11 +141,12 @@ impl App {
         let _ = self.to_world.send(Cmd::Place { eye, dir });
     }
 
-    /// Where the eye is and which way it looks, as the world thread wants it.
-    fn aim(&self) -> ([f32; 3], [f32; 3]) {
+    /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the
+    /// player's own eye, not the camera: in the third-person views the camera is pulled back from it.
+    pub(super) fn aim(&self) -> ([f32; 3], [f32; 3]) {
         let f = self.player.forward();
-        let p = self.player.pos;
-        ([p.x, p.y, p.z], [f.x, f.y, f.z])
+        let e = self.player.body.eye();
+        (e, [f.x, f.y, f.z])
     }
 
     /// Raw mouse motion (`dx`, `dy` in counts). It turns the view only while the mouse is captured.

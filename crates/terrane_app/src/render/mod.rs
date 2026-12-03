@@ -112,6 +112,8 @@ pub(crate) struct Gpu {
     pub(crate) present_modes: Vec<wgpu::PresentMode>,
     /// Translucent water surface and seabed props, drawn after the solid world.
     pub(crate) water: water::Renderer,
+    /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
+    pub(crate) actors: crate::actor::Renderer,
     /// The egui layer for the pause menu, drawn over the world.
     pub(crate) ui: terrane_ui::Ui,
     /// Liquid glass menus: blurs the world and draws the panels (see `terrane_ui::glass`).
