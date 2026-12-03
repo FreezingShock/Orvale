@@ -191,7 +191,10 @@ fn worker(
             // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
             if p.lod == 0
                 && tx
-                    .send(Msg::Solid(p, crate::player::Bits::from_chunk(world.chunk(p))))
+                    .send(Msg::Solid(
+                        p,
+                        crate::player::Bits::from_chunk(world.chunk(p)),
+                    ))
                     .is_err()
             {
                 return;
