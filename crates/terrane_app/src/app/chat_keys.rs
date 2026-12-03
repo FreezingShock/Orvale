@@ -177,9 +177,11 @@ impl App {
         }
         // Capture runs show the settled box, with no open motion.
         let instant = self.capture.is_some();
+        let scale = self.settings.gui_scale;
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         gpu.ui.run(&gpu.window, |ctx| {
+            ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant)
         });
     }

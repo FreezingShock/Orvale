@@ -5,6 +5,25 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
+/// The actions that have a rebindable key, in the order of `Settings::keys`. The file names them `key_<action>`.
+pub const KEY_ACTIONS: [&str; 9] = [
+    "forward", "left", "back", "right", "up", "down", "sprint", "view", "fly",
+];
+
+/// The key each action starts with: W A S D to walk, Space to jump and rise, C to crouch and sink, Shift to
+/// sprint, R to change the camera view and F to fly. These are winit key names (see the game's `keys` module).
+pub const DEFAULT_KEYS: [&str; 9] = [
+    "KeyW",
+    "KeyA",
+    "KeyS",
+    "KeyD",
+    "Space",
+    "KeyC",
+    "ShiftLeft",
+    "KeyR",
+    "KeyF",
+];
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     /// Wait for the screen before showing each frame. Stored now; the renderer reads it once it supports it.
@@ -19,6 +38,16 @@ pub struct Settings {
     pub detail_levels: u8,
     /// Scale on mouse look speed, 0.25 to 3.0.
     pub mouse_sensitivity: f32,
+    /// Flip the vertical look: moving the mouse up looks down.
+    pub invert_y: bool,
+    /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
+    pub gui_scale: f32,
+    /// Sound levels, 0 to 100 percent. The game has no sound yet, so these are kept for when it does.
+    pub master_volume: u8,
+    pub music_volume: u8,
+    pub effects_volume: u8,
+    /// The key for each action in `KEY_ACTIONS`, as a winit key name such as "KeyW" or "Space".
+    pub keys: [String; 9],
     /// Check origin/main when the launcher starts.
     pub check_updates: bool,
     /// Leaf quality: 0 solid cubes, 1 holes only, 2 holes and bushy edge (default), 3 fancy (adds inner leaves
@@ -52,6 +81,12 @@ impl Default for Settings {
             view_distance: 6,
             detail_levels: 5,
             mouse_sensitivity: 1.0,
+            invert_y: false,
+            gui_scale: 1.0,
+            master_volume: 80,
+            music_volume: 60,
+            effects_volume: 80,
+            keys: std::array::from_fn(|i| DEFAULT_KEYS[i].to_string()),
             check_updates: true,
             leaf_quality: 2,
             memory_mb: 4096,
@@ -79,7 +114,14 @@ impl Settings {
                 continue;
             };
             let value = value.trim();
-            match key.trim() {
+            let key = key.trim();
+            if let Some(action) = key.strip_prefix("key_") {
+                if let Some(i) = KEY_ACTIONS.iter().position(|a| *a == action) {
+                    s.keys[i] = value.to_string();
+                }
+                continue;
+            }
+            match key {
                 "vsync" => s.vsync = parse_bool(value).unwrap_or(s.vsync),
                 "fullscreen" => s.fullscreen = parse_bool(value).unwrap_or(s.fullscreen),
                 "fov_deg" => s.fov_deg = value.parse().unwrap_or(s.fov_deg),
@@ -90,6 +132,11 @@ impl Settings {
                 "mouse_sensitivity" => {
                     s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
                 }
+                "invert_y" => s.invert_y = parse_bool(value).unwrap_or(s.invert_y),
+                "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
+                "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
+                "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
+                "effects_volume" => s.effects_volume = value.parse().unwrap_or(s.effects_volume),
                 "memory_mb" => s.memory_mb = value.parse().unwrap_or(s.memory_mb),
                 "worker_threads" => s.worker_threads = value.parse().unwrap_or(s.worker_threads),
                 "launch_args" => s.launch_args = value.to_string(),
@@ -106,7 +153,7 @@ impl Settings {
 
     /// The file's text. Written by `save`, read back by `from_text`.
     pub fn to_text(&self) -> String {
-        format!(
+        let mut text = format!(
             "# Orvale settings. The launcher and the in-game menu write this file.\n\
              vsync = {}\n\
              fullscreen = {}\n\
@@ -114,6 +161,11 @@ impl Settings {
              view_distance = {}\n\
              detail_levels = {}\n\
              mouse_sensitivity = {}\n\
+             invert_y = {}\n\
+             gui_scale = {}\n\
+             master_volume = {}\n\
+             music_volume = {}\n\
+             effects_volume = {}\n\
              check_updates = {}\n\
              leaf_quality = {}\n\
              memory_mb = {}\n\
@@ -130,6 +182,11 @@ impl Settings {
             self.view_distance,
             self.detail_levels,
             self.mouse_sensitivity,
+            self.invert_y,
+            self.gui_scale,
+            self.master_volume,
+            self.music_volume,
+            self.effects_volume,
             self.check_updates,
             self.leaf_quality,
             self.memory_mb,
@@ -140,7 +197,11 @@ impl Settings {
             self.auto_update,
             self.game_folder,
             self.close_on_play,
-        )
+        );
+        for (action, key) in KEY_ACTIONS.iter().zip(&self.keys) {
+            text.push_str(&format!("key_{action} = {key}\n"));
+        }
+        text
     }
 
     /// The same settings with every value pulled into its range.
@@ -149,6 +210,10 @@ impl Settings {
         self.view_distance = self.view_distance.clamp(2, 12) & !1; // even: 2, 4, ... 12
         self.detail_levels = self.detail_levels.clamp(3, 6);
         self.mouse_sensitivity = finite_or(self.mouse_sensitivity, 1.0).clamp(0.25, 3.0);
+        self.gui_scale = finite_or(self.gui_scale, 1.0).clamp(0.75, 1.5);
+        self.master_volume = self.master_volume.min(100);
+        self.music_volume = self.music_volume.min(100);
+        self.effects_volume = self.effects_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
         self.memory_mb = self.memory_mb.clamp(1024, 32768);
         self.worker_threads = self.worker_threads.min(64);
@@ -156,6 +221,16 @@ impl Settings {
         if self.update_channel != "stable" {
             self.update_channel = "main".into();
         }
+        // A key name is letters and digits only. Anything else falls back to that action's default.
+        self.keys = std::array::from_fn(|i| {
+            let k = &self.keys[i];
+            let plausible = !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric());
+            if plausible {
+                k.clone()
+            } else {
+                DEFAULT_KEYS[i].to_string()
+            }
+        });
         self
     }
 
@@ -243,6 +318,23 @@ mod tests {
             view_distance: 10,
             detail_levels: 4,
             mouse_sensitivity: 1.5,
+            invert_y: true,
+            gui_scale: 1.25,
+            master_volume: 30,
+            music_volume: 0,
+            effects_volume: 100,
+            keys: [
+                "KeyI",
+                "KeyJ",
+                "KeyK",
+                "KeyL",
+                "Digit1",
+                "KeyN",
+                "ControlLeft",
+                "KeyT",
+                "KeyG",
+            ]
+            .map(String::from),
             check_updates: false,
             leaf_quality: 3,
             ..Settings::default()
@@ -253,12 +345,15 @@ mod tests {
     #[test]
     fn values_are_clamped_and_view_distance_is_even() {
         let s = Settings::from_text(
-            "fov_deg = 300\nview_distance = 7\ndetail_levels = 9\nmouse_sensitivity = -2",
+            "fov_deg = 300\nview_distance = 7\ndetail_levels = 9\nmouse_sensitivity = -2\n\
+             gui_scale = 4\nmaster_volume = 250",
         );
         assert_eq!(s.fov_deg, 90.0);
         assert_eq!(s.view_distance, 6);
         assert_eq!(s.detail_levels, 6);
         assert_eq!(s.mouse_sensitivity, 0.25);
+        assert_eq!(s.gui_scale, 1.5);
+        assert_eq!(s.master_volume, 100);
         assert_eq!(Settings::from_text("view_distance = 1").view_distance, 2);
         assert_eq!(Settings::from_text("view_distance = 99").view_distance, 12);
     }
@@ -273,5 +368,20 @@ mod tests {
     fn booleans_accept_common_words() {
         assert!(Settings::from_text("fullscreen = ON").fullscreen);
         assert!(!Settings::from_text("vsync = 0").vsync);
+        assert!(Settings::from_text("invert_y = yes").invert_y);
+    }
+
+    #[test]
+    fn key_bindings_are_read_per_action_and_bad_names_fall_back() {
+        let s = Settings::from_text("key_forward = ArrowUp\nkey_fly = Key-!\nkey_bogus = KeyZ");
+        assert_eq!(s.keys[0], "ArrowUp");
+        assert_eq!(
+            s.keys[8], "KeyF",
+            "a name with a symbol falls back to the default"
+        );
+        assert_eq!(
+            s.keys[1], "KeyA",
+            "actions not in the file keep their default"
+        );
     }
 }

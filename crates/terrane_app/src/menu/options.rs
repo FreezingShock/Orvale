@@ -1,19 +1,23 @@
-//! The options page: a rail of tabs (Graphics, Controls) and the settings on the right. Opened from the
-//! title screen or the pause menu; Back or Esc returns to where it was opened from.
+//! The options page: a column of tabs (Graphics, Sound, Controls, Interface) down the left, and the settings
+//! of the chosen tab on the right. Opened from the title screen or the pause menu; Back or Esc returns to
+//! where it was opened from.
 use super::liquid;
 use super::look::{self, color, display};
 use super::widgets::{self, Tone};
 use super::{Menu, Tab};
+use crate::keys::{self, Action};
 use egui::{Align, Context, Layout, RichText, Ui};
 use orvale::settings::Settings;
 use orvale::theme;
 
-/// Width of the tab rail.
+/// Width of the tab column.
 const RAIL: f32 = 200.0;
 /// The page is at most this wide, centred.
 const PAGE_WIDTH: f32 = 820.0;
 /// The space between the page frame and its content.
 const PAGE_PAD: f32 = 28.0;
+/// Width of the key buttons on the Controls tab.
+const KEY_WIDTH: f32 = 170.0;
 
 pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
     egui::CentralPanel::default()
@@ -48,11 +52,14 @@ pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
                         });
                         ui.add_space(28.0);
                         ui.vertical(|ui| {
+                            let tab = menu.tab;
                             egui::ScrollArea::vertical()
                                 .auto_shrink([false, false])
-                                .show(ui, |ui| match menu.tab {
+                                .show(ui, |ui| match tab {
                                     Tab::Graphics => graphics(ui, s),
-                                    Tab::Controls => controls(ui, s),
+                                    Tab::Sound => sound(ui, s),
+                                    Tab::Controls => controls(ui, s, menu),
+                                    Tab::Interface => interface(ui, s),
                                 });
                         });
                     });
@@ -71,18 +78,26 @@ fn header(ui: &mut Ui) {
     look::rule(ui, theme::RULE);
 }
 
+/// The tabs, stacked one under another down the left, with Back at the bottom.
 fn rail(ui: &mut Ui, menu: &mut Menu) {
-    if widgets::tab(ui, "Graphics", menu.tab == Tab::Graphics, None) {
-        menu.tab = Tab::Graphics;
-    }
-    ui.add_space(4.0);
-    if widgets::tab(ui, "Controls", menu.tab == Tab::Controls, None) {
-        menu.tab = Tab::Controls;
-    }
-    ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-        if widgets::button(ui, "Back", Tone::Stone, RAIL, true, None).clicked() {
-            menu.escape();
+    ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+        ui.set_width(RAIL);
+        for (label, tab) in [
+            ("Graphics", Tab::Graphics),
+            ("Sound", Tab::Sound),
+            ("Controls", Tab::Controls),
+            ("Interface", Tab::Interface),
+        ] {
+            if widgets::tab(ui, label, menu.tab == tab, None) {
+                menu.tab = tab;
+            }
+            ui.add_space(4.0);
         }
+        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+            if widgets::button(ui, "Back", Tone::Stone, RAIL, true, None).clicked() {
+                menu.escape();
+            }
+        });
     });
 }
 
@@ -140,7 +155,38 @@ fn graphics(ui: &mut Ui, s: &mut Settings) {
     widgets::toggle(ui, "Fullscreen", &mut s.fullscreen, None);
 }
 
-fn controls(ui: &mut Ui, s: &mut Settings) {
+fn sound(ui: &mut Ui, s: &mut Settings) {
+    widgets::heading(ui, "Sound");
+    // The game has no sound yet. The levels save now, so they apply the day sound arrives.
+    ui.label(
+        RichText::new(
+            "Sound is not in the game yet. These levels are saved and apply once it is added.",
+        )
+        .size(theme::SIZE_CAPTION)
+        .color(color(theme::FAINT)),
+    );
+    ui.add_space(14.0);
+    for (label, value) in [
+        ("Master volume", &mut s.master_volume),
+        ("Music volume", &mut s.music_volume),
+        ("Effects volume", &mut s.effects_volume),
+    ] {
+        if let Some(v) = widgets::slider(
+            ui,
+            label,
+            *value as f64,
+            (0.0, 100.0),
+            Some(5.0),
+            &format!("{}%", *value),
+            None,
+        ) {
+            *value = v.round() as u8;
+        }
+        ui.add_space(10.0);
+    }
+}
+
+fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu) {
     widgets::heading(ui, "Controls");
     if let Some(v) = widgets::slider(
         ui,
@@ -153,31 +199,65 @@ fn controls(ui: &mut Ui, s: &mut Settings) {
     ) {
         s.mouse_sensitivity = v as f32;
     }
+    ui.add_space(10.0);
+    widgets::toggle(ui, "Invert vertical look", &mut s.invert_y, None);
     ui.add_space(18.0);
     widgets::heading(ui, "Keys");
-    for (action, keys) in [
-        ("Walk", "W A S D"),
-        ("Fly up", "Space"),
-        ("Fly down", "C"),
-        ("Run", "Shift"),
-        ("Dig", "Left click"),
-        ("Look around", "Mouse, after a click"),
-        ("Free the mouse, open the menu", "Esc"),
-    ] {
-        key_row(ui, action, keys);
+    ui.label(
+        RichText::new("Press a key button, then the key you want. Esc cancels.")
+            .size(theme::SIZE_CAPTION)
+            .color(color(theme::FAINT)),
+    );
+    ui.add_space(10.0);
+    for action in Action::ALL {
+        let i = action.index();
+        let listening = menu.listening == Some(i);
+        let text = if listening {
+            "Press a key…".to_string()
+        } else {
+            keys::label(&s.keys[i])
+        };
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), theme::BUTTON_HEIGHT),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.label(
+                    RichText::new(action.label())
+                        .size(theme::SIZE_BODY)
+                        .color(color(theme::MUTED)),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let tone = if listening {
+                        Tone::Primary
+                    } else {
+                        Tone::Stone
+                    };
+                    if widgets::button(ui, &text, tone, KEY_WIDTH, true, None).clicked() {
+                        menu.listening = Some(i);
+                    }
+                });
+            },
+        );
+        ui.add_space(6.0);
+    }
+    ui.add_space(12.0);
+    if widgets::button(ui, "Reset keys", Tone::Stone, KEY_WIDTH, true, None).clicked() {
+        s.keys = Settings::default().keys;
+        menu.listening = None;
     }
 }
 
-fn key_row(ui: &mut Ui, action: &str, keys: &str) {
-    ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(action)
-                .size(theme::SIZE_BODY)
-                .color(color(theme::MUTED)),
-        );
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(display(keys, theme::SIZE_BODY, theme::CREAM));
-        });
-    });
-    ui.add_space(6.0);
+fn interface(ui: &mut Ui, s: &mut Settings) {
+    widgets::heading(ui, "Interface");
+    if let Some(v) = widgets::slider(
+        ui,
+        "Menu and HUD size",
+        s.gui_scale as f64,
+        (0.75, 1.5),
+        Some(0.25),
+        &format!("{:.0}%", s.gui_scale * 100.0),
+        None,
+    ) {
+        s.gui_scale = v as f32;
+    }
 }
