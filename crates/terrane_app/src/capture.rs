@@ -191,6 +191,21 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
     for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         // A name is a pose, then optional '+' parts for the menu: far_view+pause+glass.
         let base = name.split('+').next().unwrap_or(name);
+        // A short fly-through high over the plaza toward the horizon, to check distant surfaces for depth
+        // flicker (the near plane is 0.1 blocks). Four frames, near_far_0 to near_far_3 (seed 7).
+        if base == "near_far" {
+            for i in 0..4 {
+                let t = i as f32 / 3.0;
+                out.push(Pose {
+                    name: format!("near_far_{i}"),
+                    pos: Vec3::new(-52.0 + 120.0 * t, ground + 90.0, -52.0 + 120.0 * t),
+                    yaw: FRAC_PI_4,
+                    pitch: -0.12,
+                    seed: None,
+                });
+            }
+            continue;
+        }
         let (pos, yaw, pitch) = match base {
             // The start view, the same one the app opens on (village::spawn_view).
             "spawn" | "pause_menu" | "pause" | "title" | "options" | "options_controls"

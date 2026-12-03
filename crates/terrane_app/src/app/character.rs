@@ -221,7 +221,8 @@ impl App {
             }
             None => {
                 let body = &self.player.body;
-                let visible = self.player.figure_visible();
+                // Capture shots are free-camera views: the player's own figure is never in them.
+                let visible = self.player.figure_visible() && self.capture.is_none();
                 if visible {
                     let feet = Vec3::from_array(body.feet);
                     frame.figure(
@@ -243,7 +244,8 @@ impl App {
             }
         };
         let menu_open = self.menu.open;
-        if !menu_open {
+        // The HUD shows in play, and in capture only on the dwarf showcases.
+        if !menu_open && (self.capture.is_none() || showcase.is_some()) {
             let fade = if showcase.is_some() {
                 1.0
             } else {
