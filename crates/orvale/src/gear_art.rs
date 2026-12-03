@@ -2,7 +2,7 @@
 //!
 //! A piece of gear is a shape times a material palette, with a grade on top:
 //! - The **shape** is one hand-drawn template per kind of gear (axe, cloak, locket). Shapes are fine voxels on
-//!   the sprite system's 10-cell grid (one cell is a tenth of a block), so they share its `Canvas`, its colour
+//!   the sprite system's fine-voxel grid (one cell is a tenth of a block; gear uses 12 cells, the dwarf about 15), so they share its `Canvas`, its colour
 //!   jitter and its blue-purple shade.
 //! - The **palette** is one per stat family (Oak, Iron, Honey, Pearl, Elements, Clay, Gems, Wool). Each item's
 //!   material is its family, so a new tier of an existing shape is a new family and no new drawing.
@@ -23,7 +23,7 @@ use std::f32::consts::PI;
 use terrane_core::fine::{Library, Voxel};
 
 /// Cells per block edge, as the sprite templates use.
-pub const GRID: u8 = 10;
+pub const GRID: u8 = 12;
 /// Side of the inventory icon, in cells (one pixel each).
 pub const ICON_SIZE: usize = 32;
 
@@ -238,187 +238,249 @@ pub fn mat(family: Family) -> Mat {
 
 // ---- drawing helpers ----
 
-/// A straight run of cells from `a` to `b`, in cell coordinates. Both ends are included.
-fn line(c: &mut Canvas, a: [f32; 3], b: [f32; 3], col: Rgb) {
-    let span = (0..3).map(|i| (b[i] - a[i]).abs()).fold(0.0f32, f32::max);
-    let steps = (span * 2.0).ceil().max(1.0) as i32;
-    for i in 0..=steps {
-        let t = i as f32 / steps as f32;
-        let p = [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * t);
-        c.set(
-            p[0].round() as i32,
-            p[1].round() as i32,
-            p[2].round() as i32,
-            col,
-        );
-    }
-}
+/// The centre of the grid, in cell units. Cell `i` spans `i..i+1`, so cells 5 and 6 mirror about 6.0.
+const MID: f32 = GRID as f32 / 2.0;
 
-/// Runs of `line`s through each point in turn.
-fn polyline(c: &mut Canvas, pts: &[[f32; 3]], col: Rgb) {
-    for w in pts.windows(2) {
-        line(c, w[0], w[1], col);
-    }
-}
-
-/// A closed ring in the plane z = `z`, centred on (`cx`, `cy`).
-fn ring_xy(c: &mut Canvas, cx: f32, cy: f32, r: f32, z: f32, col: Rgb) {
-    let pts: Vec<[f32; 3]> = (0..=48)
-        .map(|i| {
-            let a = 2.0 * PI * i as f32 / 48.0;
-            [cx + r * a.cos(), cy + r * a.sin(), z]
-        })
-        .collect();
-    polyline(c, &pts, col);
-}
-
-// ---- shapes: each draws one piece, standing on the floor, facing +x ----
-
-fn axe(c: &mut Canvas, m: &Mat) {
-    line(c, [4.0, 0.0, 4.0], [4.0, 7.0, 4.0], HANDLE);
-    c.fill((3, 6), (6, 8), (4, 4), m.mid); // head
-    c.fill((7, 7), (5, 8), (4, 4), m.light); // cutting edge
-    c.set(2, 7, 4, m.dark); // poll
-}
-
-fn pickaxe(c: &mut Canvas, m: &Mat) {
-    line(c, [4.0, 0.0, 4.0], [4.0, 7.0, 4.0], HANDLE);
-    c.fill((2, 7), (7, 8), (4, 4), m.mid); // bar across the top
-    for p in [(1, 7, 4), (8, 7, 4), (0, 6, 4), (9, 6, 4)] {
-        c.set(p.0, p.1, p.2, m.light); // two pointed tips
-    }
-}
-
-fn sickle(c: &mut Canvas, m: &Mat) {
-    line(c, [1.0, 0.0, 4.0], [3.5, 6.0, 4.0], HANDLE_L);
-    // A hooked blade: an arc from the handle's top, over and down to the right.
-    let pts: Vec<[f32; 3]> = (0..=24)
-        .map(|i| {
-            let t = i as f32 / 24.0;
-            let a = PI - 1.25 * PI * t;
-            [6.0 + 2.5 * a.cos(), 6.5 + 2.5 * a.sin(), 4.0]
-        })
-        .collect();
-    polyline(c, &pts, m.mid);
-}
-
-fn rod(c: &mut Canvas, m: &Mat) {
-    line(c, [1.0, 0.0, 4.0], [8.0, 8.0, 4.0], m.mid); // the rod
-    line(c, [1.0, 0.0, 4.0], [2.0, 2.0, 4.0], HANDLE); // grip
-    line(c, [8.0, 8.0, 4.0], [8.0, 2.0, 4.0], m.light); // line down from the tip
-    c.set(8, 1, 4, m.trim); // lure
-}
-
-fn blade(c: &mut Canvas, m: &Mat) {
-    c.fill((4, 4), (0, 2), (4, 4), HANDLE); // grip
-    c.fill((2, 6), (3, 3), (4, 4), HANDLE_L); // guard
-    c.fill((4, 5), (4, 8), (4, 4), m.mid); // blade
-    c.set(4, 9, 4, m.light);
-    c.set(5, 9, 4, m.light);
-}
-
-fn paddle(c: &mut Canvas, m: &Mat) {
-    line(c, [4.0, 0.0, 4.0], [4.0, 4.0, 4.0], HANDLE);
-    c.ellipsoid([4.5, 6.5, 4.5], [2.6, 2.0, 0.9], |_, _, _| m.mid);
-}
-
-fn cloak(c: &mut Canvas, m: &Mat) {
-    // A cloak that flares toward the hem.
-    for y in 0..=6 {
-        let half = 1.6 + (6 - y) as f32 * 0.35;
-        for x in 0..GRID as i32 {
-            if (x as f32 - 4.5).abs() <= half {
-                for z in 3..=5 {
-                    c.set(x, y, z, m.mid);
+/// Fills every cell whose centre passes `inside`. Later calls paint over earlier ones.
+fn solid(c: &mut Canvas, col: Rgb, inside: impl Fn(f32, f32, f32) -> bool) {
+    for z in 0..GRID as i32 {
+        for y in 0..GRID as i32 {
+            for x in 0..GRID as i32 {
+                if inside(x as f32 + 0.5, y as f32 + 0.5, z as f32 + 0.5) {
+                    c.set(x, y, z, col);
                 }
             }
         }
     }
-    c.ellipsoid([4.5, 8.0, 4.5], [1.9, 1.6, 1.9], |_, _, _| m.mid); // hood
-    for x in 1..=8 {
-        c.set(x, 0, 4, m.dark); // dark hem, so the bottom edge reads as cloth
-    }
-    for y in 1..=5 {
-        c.set(4, y, 5, m.dark); // front fold
-    }
-    c.set(4, 5, 5, m.trim); // clasp
-    c.set(5, 5, 5, m.trim);
+}
+
+/// A round shaft or handle standing on the floor at the centre, from `y0` to `y1`, `r` across.
+fn post(c: &mut Canvas, col: Rgb, r: f32, y0: f32, y1: f32) {
+    solid(c, col, |x, y, z| {
+        (x - MID).hypot(z - MID) <= r && y >= y0 && y < y1
+    });
+}
+
+/// A straight haft: two cells square, standing on the floor.
+fn haft(c: &mut Canvas, y0: f32, y1: f32) {
+    solid(c, HANDLE, |x, y, z| {
+        (x - MID).abs() <= 1.0 && (z - MID).abs() <= 1.0 && y >= y0 && y < y1
+    });
+}
+
+// ---- shapes: each is symmetric about the centre line x = MID and about z = MID; the dwarf is 15 cells tall,
+// and a tool stands about 11 cells, so it fits the hand.
+
+fn axe(c: &mut Canvas, m: &Mat) {
+    haft(c, 0.0, 9.0);
+    // A double-bit head: each bit flares out and narrows toward the eye.
+    let head = |x: f32, y: f32, z: f32| {
+        let d = (x - MID).abs();
+        d <= 5.0
+            && (z - MID).abs() <= 1.5
+            && y >= 7.0 + 0.4 * (d - 3.0).max(0.0)
+            && y <= 10.5 - 0.5 * (d - 2.0).max(0.0)
+    };
+    solid(c, m.mid, head);
+    solid(c, m.light, |x, y, z| {
+        head(x, y, z) && (x - MID).abs() >= 3.5
+    });
+}
+
+fn pickaxe(c: &mut Canvas, m: &Mat) {
+    haft(c, 0.0, 9.0);
+    // A curved head: the lower half of a ring, so both tips point down.
+    let arc = |x: f32, y: f32, z: f32| {
+        let r = (x - MID).hypot(y - 8.0);
+        r >= 3.0 && r <= 4.3 && y <= 8.5 && (z - MID).abs() <= 1.0
+    };
+    solid(c, m.mid, arc);
+    solid(c, m.light, |x, y, z| arc(x, y, z) && y <= 6.5);
+}
+
+fn sickle(c: &mut Canvas, m: &Mat) {
+    solid(c, HANDLE_L, |x, y, z| {
+        (x - MID).abs() <= 1.0 && (z - MID).abs() <= 1.0 && y < 5.0
+    });
+    // A crescent: a ring of radius 4.2 minus the same ring shifted up, so both horns point up and out.
+    let moon = |x: f32, y: f32, z: f32| {
+        (x - MID).hypot(y - 7.5) <= 4.2 && (x - MID).hypot(y - 9.0) > 4.2 && (z - MID).abs() <= 1.0
+    };
+    solid(c, m.mid, moon);
+    solid(c, m.light, |x, y, z| moon(x, y, z) && y >= 7.5);
+}
+
+fn rod(c: &mut Canvas, m: &Mat) {
+    post(c, HANDLE, 1.6, 0.0, 2.5); // grip
+    post(c, m.mid, 0.75, 0.0, 11.0); // shaft, pearl
+                                     // A reel: a drum across the shaft.
+    solid(c, HANDLE_L, |x, y, z| {
+        (x - MID).hypot(z - MID) <= 1.5 && (y - 3.5).abs() <= 1.0
+    });
+    // Two guide rings up the shaft.
+    solid(c, m.light, |x, y, z| {
+        ((y - 6.5).abs() < 0.5 || (y - 9.5).abs() < 0.5)
+            && (1.0..1.8).contains(&(x - MID).hypot(z - MID))
+    });
+    post(c, m.trim, 0.75, 11.0, 12.0); // tip
+}
+
+fn blade(c: &mut Canvas, m: &Mat) {
+    solid(c, HANDLE, |x, y, z| {
+        (x - MID).abs() <= 1.0 && (z - MID).abs() <= 1.0 && y < 2.5
+    });
+    solid(c, HANDLE_L, |x, y, z| {
+        (x - MID).abs() <= 3.5 && (z - MID).abs() <= 1.5 && (2.5..4.0).contains(&y)
+    });
+    solid(c, m.mid, |x, y, z| {
+        (x - MID).abs() <= 1.0 && (z - MID).abs() <= 1.0 && (4.0..10.0).contains(&y)
+    });
+    // A point on top.
+    solid(c, m.light, |x, y, z| {
+        (x - MID).abs() <= 1.0 && (z - MID).abs() <= 1.0 && (10.0..11.0).contains(&y)
+    });
+}
+
+fn paddle(c: &mut Canvas, m: &Mat) {
+    haft(c, 0.0, 6.0);
+    // A flat, oval paddle head, thick enough to read from the side.
+    let oval = |x: f32, y: f32, z: f32| {
+        ((x - MID) / 3.0).powi(2) + ((y - 8.0) / 2.2).powi(2) + ((z - MID) / 1.1).powi(2) <= 1.0
+    };
+    solid(c, m.mid, oval);
+    solid(c, m.light, |x, y, z| {
+        oval(x, y, z) && ((x - MID) / 3.0).powi(2) + ((y - 8.0) / 2.2).powi(2) > 0.5
+    });
+}
+
+fn cloak(c: &mut Canvas, m: &Mat) {
+    // A cloak that flares toward the hem. It is as wide as a dwarf's shoulders, and 6 cells deep.
+    let body = |x: f32, y: f32, z: f32| {
+        let w = 4.3 + 0.08 * (9.0 - y);
+        (x - MID).abs() <= w && y < 9.0 && (z - MID).abs() <= 2.5
+    };
+    solid(c, m.mid, body);
+    // The hood sits over the shoulders.
+    solid(c, m.mid, |x, y, z| {
+        ((x - MID) / 2.4).powi(2) + ((y - 9.6) / 1.6).powi(2) + ((z - MID) / 2.4).powi(2) <= 1.0
+    });
+    // A dark hem, and two folds on the front, mirrored.
+    solid(c, m.dark, |x, y, z| body(x, y, z) && y < 1.0);
+    solid(c, m.dark, |x, y, z| {
+        body(x, y, z) && z > MID + 1.5 && (1.0..1.8).contains(&(x - MID).abs()) && y > 1.0
+    });
+    // A clasp at the throat, in pairs.
+    solid(c, m.trim, |x, y, z| {
+        (x - MID).abs() == 0.5 && (y - 7.5).abs() < 0.5 && z > MID + 1.5
+    });
 }
 
 fn vest(c: &mut Canvas, m: &Mat) {
-    for y in 1..=7 {
-        for x in 2..=7 {
-            // Armholes: the top corners are open.
-            if (x == 2 || x == 7) && y >= 6 {
-                continue;
-            }
-            // The neck: the middle of the top is open.
-            if (4..=5).contains(&x) && y == 7 {
-                continue;
-            }
-            for z in 3..=5 {
-                c.set(x, y, z, m.mid);
-            }
-        }
-    }
-    // A V of shirt showing at the front, with buttons down it.
-    for y in 2..=7 {
-        for x in 4..=5 {
-            c.set(x, y, 5, m.light);
-        }
-    }
-    for y in [3, 5] {
-        c.set(4, y, 6, m.trim);
-    }
+    // The torso: 8 cells wide, 6 tall, 6 deep, the same as a dwarf's tunic.
+    let torso = |x: f32, y: f32, z: f32| {
+        (x - MID).abs() <= 4.0 && (2.0..8.0).contains(&y) && (z - MID).abs() <= 2.5
+    };
+    // Armholes at the top corners.
+    let body = |x: f32, y: f32, z: f32| torso(x, y, z) && !((x - MID).abs() >= 3.0 && y >= 5.0);
+    solid(c, m.mid, body);
+    // A V of shirt at the front, with a belt trim along the bottom.
+    solid(c, m.light, |x, y, z| {
+        body(x, y, z) && z > MID && y >= 5.0 && (x - MID).abs() < (y - 4.0) * 0.9
+    });
+    solid(c, m.trim, |x, y, z| body(x, y, z) && y < 3.0);
 }
 
 fn boots(c: &mut Canvas, m: &Mat) {
-    // Two boots side by side along z, joined by a lantern bar.
-    for z0 in [1, 6] {
-        c.fill((2, 6), (0, 1), (z0, z0 + 2), m.mid); // sole and toe
-        c.fill((2, 4), (2, 6), (z0, z0 + 2), m.mid); // shaft
+    // Two boots, mirrored across the centre line, with a glowing lantern hung between them.
+    for zc in [MID - 2.5, MID + 2.5] {
+        let near = move |z: f32| (z - zc).abs() <= 1.0;
+        // The foot, with the toe pointing to +x.
+        solid(c, m.mid, |x, y, z| {
+            near(z) && (x - MID).abs() <= 2.5 && (0.0..2.0).contains(&y)
+        });
+        solid(c, m.mid, |x, y, z| {
+            near(z) && (x - MID) >= -2.5 && (x - MID) <= 0.5 && (2.0..5.0).contains(&y)
+        });
     }
-    c.fill((2, 4), (7, 7), (4, 5), m.light);
-    c.set(3, 6, 4, GLOW);
-    c.set(3, 6, 5, GLOW);
+    // The bar that joins the boot tops.
+    solid(c, m.light, |x, y, z| {
+        (x - MID).abs() <= 2.5 && (z - MID).abs() <= 3.0 && (5.0..6.0).contains(&y)
+    });
+    solid(c, GLOW, |x, y, z| {
+        (x - MID).abs() <= 0.5 && (z - MID).abs() <= 0.5 && (2.0..5.0).contains(&y)
+    });
 }
 
 fn charm(c: &mut Canvas, m: &Mat) {
-    c.ellipsoid([4.5, 4.5, 4.5], [3.2, 3.2, 0.9], |_, _, _| m.mid); // seed disc
-    line(c, [4.0, 2.0, 5.0], [4.0, 4.0, 5.0], HANDLE); // stem
-    c.fill((3, 5), (5, 6), (5, 5), m.trim); // leaves
-    c.set(4, 8, 4, HANDLE);
-    c.set(4, 9, 4, HANDLE);
+    // A round seed disc with a loop on top.
+    let disc = |x: f32, y: f32, z: f32| {
+        ((x - MID) / 3.4).powi(2) + ((y - 6.0) / 3.4).powi(2) + ((z - MID) / 1.2).powi(2) <= 1.0
+    };
+    solid(c, m.mid, disc);
+    solid(c, HANDLE, |x, y, z| {
+        (x - MID).abs() <= 0.5 && (z - MID).abs() <= 1.0 && (3.5..6.5).contains(&y)
+    });
+    solid(c, HANDLE, |x, y, z| {
+        (x - MID).abs() <= 0.5 && (z - MID).abs() <= 0.5 && (9.5..11.5).contains(&y)
+    });
+    // Two leaves on the sprout, mirrored.
+    for sx in [MID - 1.4, MID + 1.4] {
+        solid(c, m.trim, |x, y, z| {
+            ((x - sx) / 1.1).powi(2) + ((y - 6.6) / 0.9).powi(2) + ((z - MID) / 0.9).powi(2) <= 1.0
+        });
+    }
 }
 
 fn ring(c: &mut Canvas, m: &Mat) {
-    ring_xy(c, 4.5, 4.0, 3.0, 4.0, m.mid);
-    ring_xy(c, 4.5, 4.0, 3.0, 5.0, m.mid);
-    c.ellipsoid([4.5, 7.4, 4.5], [1.3, 1.3, 1.3], |_, _, _| m.light); // pearl on top
+    // A true torus: a tube of radius 1 round a ring of radius 3.4, standing in the x-y plane.
+    let cy = 5.5;
+    let tube =
+        |x: f32, y: f32, z: f32| ((x - MID).hypot(y - cy) - 3.4).powi(2) + (z - MID).powi(2) <= 1.0;
+    solid(c, m.mid, tube);
+    // A pearl set on top, which is the ring's one light point.
+    solid(c, m.light, |x, y, z| {
+        ((x - MID) / 1.4).powi(2) + ((y - (cy + 3.4)) / 1.4).powi(2) + ((z - MID) / 1.4).powi(2)
+            <= 1.0
+    });
 }
 
 fn locket(c: &mut Canvas, m: &Mat) {
-    c.ellipsoid([4.5, 4.0, 4.5], [3.3, 3.3, 1.0], |_, _, _| m.dark); // frame
-    c.ellipsoid([4.5, 4.0, 4.5], [2.0, 2.0, 1.4], |_, _, _| m.mid); // gem
-    c.set(3, 5, 5, m.light); // facet
-    line(c, [4.0, 7.0, 4.0], [4.0, 9.0, 4.0], m.light); // bail
+    let cy = 5.5;
+    // A frame, a gem, a highlight on the gem, and a bail on top.
+    solid(c, m.dark, |x, y, z| {
+        ((x - MID) / 3.6).powi(2) + ((y - cy) / 3.6).powi(2) + ((z - MID) / 1.3).powi(2) <= 1.0
+    });
+    solid(c, m.mid, |x, y, z| {
+        ((x - MID) / 2.3).powi(2) + ((y - cy) / 2.3).powi(2) + ((z - MID) / 1.6).powi(2) <= 1.0
+    });
+    solid(c, m.light, |x, y, z| {
+        ((x - (MID - 1.0)) / 0.6).powi(2)
+            + ((y - (cy + 1.1)) / 0.6).powi(2)
+            + ((z - (MID + 1.2)) / 0.6).powi(2)
+            <= 1.0
+    });
+    solid(c, m.light, |x, y, z| {
+        (((x - MID).hypot(y - 10.0) - 1.2).powi(2)) + (z - MID).powi(2) <= 0.25
+    });
 }
 
 fn lantern(c: &mut Canvas, m: &Mat) {
     // A cage: four corner posts, a lid and a base. The sides are open, so the glow shows.
-    for x in [2, 7] {
-        for z in [2, 7] {
-            line(
-                c,
-                [x as f32, 1.0, z as f32],
-                [x as f32, 7.0, z as f32],
-                m.mid,
-            );
+    for x in [MID - 2.5, MID + 2.5] {
+        for z in [MID - 2.5, MID + 2.5] {
+            solid(c, m.mid, |px, py, pz| {
+                (px - x).hypot(pz - z) <= 0.95 && (0.0..9.0).contains(&py)
+            });
         }
     }
-    c.fill((2, 7), (8, 8), (2, 7), m.dark);
-    c.fill((2, 7), (0, 0), (2, 7), m.dark);
-    c.fill((4, 5), (2, 6), (4, 5), GLOW); // the flame
+    solid(c, m.dark, |x, y, z| {
+        (x - MID).abs() <= 3.5
+            && (z - MID).abs() <= 3.5
+            && ((0.0..1.0).contains(&y) || (9.0..10.0).contains(&y))
+    });
+    solid(c, GLOW, |x, y, z| {
+        (x - MID).abs() <= 1.8 && (z - MID).abs() <= 1.8 && (2.0..8.0).contains(&y)
+    });
 }
 
 /// Draws one shape into `c` with palette `m`.
