@@ -11,6 +11,7 @@ pub mod lod;
 pub mod mesh;
 pub mod noise;
 pub mod plan;
+pub mod player;
 pub mod ray;
 pub mod region;
 pub mod salt;
