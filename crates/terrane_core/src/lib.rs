@@ -22,6 +22,7 @@ pub mod region;
 pub mod salt;
 pub mod seabed;
 pub mod terrain;
+pub mod toast;
 pub mod tree;
 pub mod village;
 pub mod world;

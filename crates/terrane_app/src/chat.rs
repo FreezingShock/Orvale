@@ -1,29 +1,16 @@
 //! The chat: the lines in the bottom-left corner and the command box under them, drawn with egui over
 //! the world. The rules are in `terrane_core::chat` and `terrane_core::command`; the keys and the
-//! commands are in `app/chat_keys.rs`. This file only draws what they hold.
+//! commands are in `app/chat_keys.rs`. This file only lays the chat out. The pieces (bevelled plates,
+//! rows, the footer, the caret) are the plate style in `menu/plate.rs`, documented in `docs/game/`.
 //!
 //! Layout follows the mockup the team picked (A, Hearth Log): lines stack above the box, the box sits
 //! on the bottom edge, and the suggestion list rises above the box.
-use egui::{
-    Align2, Color32, Context, FontFamily, FontId, Galley, Id, LayerId, Order, Pos2, Rect, Shape,
-    Stroke, Vec2,
-};
+use crate::menu::look::{body_font, display_font};
+use crate::menu::plate::{self, col, Item};
+use egui::{Align2, Color32, Context, Id, LayerId, Order, Pos2, Rect, Vec2};
 use orvale::theme::{self, Rgb};
 use terrane_core::chat::{alpha, Kind, Line, Log, Typing};
 use terrane_core::command::{self, Suggestion};
-
-/// Marcellus at `size`: the display face of the look. The same family the menus use.
-fn display_font(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name("display".into()))
-}
-
-/// Spectral at `size`: the body face of the look.
-fn body_font(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Proportional)
-}
-
-/// The carved shade behind text fields in the stat-loop design. Not in `theme.rs` yet, so it lives here.
-const SHADE: Rgb = [0x16, 0x1A, 0x2C];
 
 /// The chat's state, held by the app.
 #[derive(Default)]
@@ -43,21 +30,17 @@ const TAG_GAP: f32 = 7.0;
 const CAP_RATIO: f32 = 0.66;
 /// Padding above the cap band and below the baseline, in points.
 const PAD_Y: f32 = 5.0;
+/// Opacity of a line's plate over the world, as a fade (0 to 1).
+const PLATE_FADE: f32 = 0.72;
 
 /// Lines shown at most, newest at the bottom.
 const MAX_LINES: usize = 8;
-/// Height of one suggestion row, in points.
-const ROW: f32 = 40.0;
-/// Height of the key hints under the suggestions.
-const FOOTER: f32 = 32.0;
 /// Height of the command box.
 const BOX_H: f32 = 44.0;
 /// Gap from the screen edge to the box and the lines.
 const EDGE: f32 = 24.0;
 /// Gap between stacked pieces.
 const GAP: f32 = 8.0;
-/// The most suggestion rows at once. The list scrolls to keep the highlighted row in view.
-const MAX_ROWS: usize = 6;
 
 /// Draw the chat for this frame. `now` is the app's clock, the same one the lines were written on.
 /// `instant` skips the open and close motion, so a capture shows the settled state.
@@ -91,11 +74,10 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
     };
     let mut above = rest.top() - GAP;
     if !suggestions.is_empty() && e > 0.0 {
-        let rows = suggestions.len().min(MAX_ROWS);
-        let h = rows as f32 * ROW + FOOTER;
+        let rows = suggestions.len().min(plate::MAX_ROWS);
+        let h = rows as f32 * plate::ROW + plate::FOOTER;
         let panel = Rect::from_min_size(Pos2::new(EDGE, above - h), Vec2::new(width, h));
-        let selected = chat.typing.selected.min(suggestions.len() - 1);
-        draw_suggestions(&painter, panel, &suggestions, selected, e);
+        draw_suggestions(&painter, panel, &suggestions, chat.typing.selected, e);
         above = panel.top() - GAP;
     }
 
@@ -114,13 +96,13 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
         let tag = painter.layout_no_wrap(
             tag_text(line.kind).to_string(),
             display_font(TAG_SIZE),
-            rgba(tag_color(line.kind), 255.0 * a),
+            Color32::WHITE,
         );
         let text_w = (max_w - tag.size().x - TAG_GAP).max(120.0);
         let text = painter.layout(
             line.text.clone(),
             body_font(BODY_SIZE),
-            rgba(theme::CREAM, 255.0 * a),
+            Color32::WHITE,
             text_w,
         );
         // The plate is centred on the cap band of the message, not on the line box, so the padding above and
@@ -131,33 +113,38 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
         let top_rel = first - cap - PAD_Y;
         let bottom_rel = last + PAD_Y;
         let plate_h = bottom_rel - top_rel;
-        let plate = Rect::from_min_size(
+        let plate_rect = Rect::from_min_size(
             Pos2::new(EDGE, y - plate_h),
             Vec2::new(
                 10.0 + tag.size().x + TAG_GAP + text.size().x + 10.0,
                 plate_h,
             ),
         );
-        if plate.top() < screen.top() + EDGE {
+        if plate_rect.top() < screen.top() + EDGE {
             break;
         }
-        fill_chamfer(&painter, plate, 4.0, rgba(theme::NIGHT, 184.0 * a));
+        plate::fill_bevel(
+            &painter,
+            plate_rect,
+            plate::BEVEL_SMALL,
+            col(theme::NIGHT, PLATE_FADE * a),
+        );
         if line.kind == Kind::Error {
             painter.rect_filled(
-                Rect::from_min_size(plate.min, Vec2::new(3.0, plate.height())),
+                Rect::from_min_size(plate_rect.min, Vec2::new(plate::BAR, plate_rect.height())),
                 0.0,
-                rgba(theme::ROSE, 255.0 * a),
+                col(theme::ROSE, a),
             );
         }
         let text_pos = Pos2::new(
-            plate.left() + 10.0 + tag.size().x + TAG_GAP,
-            plate.top() - top_rel,
+            plate_rect.left() + 10.0 + tag.size().x + TAG_GAP,
+            plate_rect.top() - top_rel,
         );
         let baseline_y = text_pos.y + first;
-        let tag_pos = Pos2::new(plate.left() + 10.0, baseline_y - baseline(&tag));
-        painter.galley(tag_pos, tag, Color32::WHITE);
-        painter.galley(text_pos, text, Color32::WHITE);
-        y = plate.top() - 4.0;
+        let tag_pos = Pos2::new(plate_rect.left() + 10.0, baseline_y - baseline(&tag));
+        painter.galley_with_override_text_color(tag_pos, tag, col(tag_color(line.kind), a));
+        painter.galley_with_override_text_color(text_pos, text, col(theme::CREAM, a));
+        y = plate_rect.top() - 4.0;
     }
 
     if e > 0.0 {
@@ -186,7 +173,7 @@ fn tag_color(kind: Kind) -> Rgb {
 
 /// Height from the top of a galley to the baseline of its first line, in points. egui places each glyph
 /// on its baseline, so this is exact for the font it was laid out in.
-fn baseline(g: &Galley) -> f32 {
+fn baseline(g: &egui::Galley) -> f32 {
     g.rows
         .first()
         .and_then(|r| r.glyphs.first())
@@ -194,7 +181,7 @@ fn baseline(g: &Galley) -> f32 {
 }
 
 /// Height from the top of a galley to the baseline of its last line.
-fn last_baseline(g: &Galley) -> f32 {
+fn last_baseline(g: &egui::Galley) -> f32 {
     g.rows
         .last()
         .and_then(|r| r.glyphs.first())
@@ -209,32 +196,35 @@ fn draw_box(
     suggestions: &[Suggestion],
     e: f32,
 ) {
-    fill_chamfer(painter, rect, 4.0, rgba(SHADE, 245.0 * e));
-    stroke_chamfer(painter, rect, 4.0, rgba(theme::STROKE, 255.0 * e));
+    plate::well(painter, rect, e);
 
-    let font = body_font(18.0);
     let mid_y = rect.center().y;
     let x0 = rect.left() + 14.0;
+    let font = body_font(18.0);
     if typing.text.is_empty() {
-        painter.text(
+        plate::text(
+            painter,
             Pos2::new(x0, mid_y),
             Align2::LEFT_CENTER,
             "Say something, or type / for commands",
             font,
-            rgba(theme::FAINT, 255.0 * e),
+            theme::FAINT,
+            e,
         );
-        caret(painter, Pos2::new(x0, mid_y), e);
+        plate::caret(painter, Pos2::new(x0, mid_y), e);
         return;
     }
-    let typed = painter.text(
+    let typed = plate::text(
+        painter,
         Pos2::new(x0, mid_y),
         Align2::LEFT_CENTER,
         &typing.text,
         font.clone(),
-        rgba(theme::CREAM, 255.0 * e),
+        theme::CREAM,
+        e,
     );
     let caret_x = typed.right() + 2.0;
-    caret(painter, Pos2::new(caret_x, mid_y), e);
+    plate::caret(painter, Pos2::new(caret_x, mid_y), e);
 
     // Autofill: the selected suggestion, past what is typed, in faint text. Tab takes it.
     if let Some(sel) = suggestions.get(typing.selected.min(suggestions.len().saturating_sub(1))) {
@@ -245,40 +235,24 @@ fn draw_box(
             .is_some_and(|p| p.eq_ignore_ascii_case(&typing.text));
         if starts {
             if let Some(rest) = sel.insert.get(typed_len..).filter(|r| !r.is_empty()) {
-                painter.text(
+                plate::text(
+                    painter,
                     Pos2::new(caret_x + 2.0, mid_y),
                     Align2::LEFT_CENTER,
                     rest,
                     font,
-                    rgba(theme::STONE, 255.0 * e),
+                    theme::STONE,
+                    e,
                 );
             }
         }
         // The Tab key badge, on the right, while a suggestion is there to take.
-        let badge =
-            Rect::from_center_size(Pos2::new(rect.right() - 36.0, mid_y), Vec2::new(44.0, 24.0));
-        stroke_chamfer(painter, badge, 2.0, rgba(theme::STROKE, 255.0 * e));
-        painter.text(
-            badge.center(),
-            Align2::CENTER_CENTER,
-            "TAB",
-            display_font(14.0),
-            rgba(theme::CREAM, 255.0 * e),
-        );
+        plate::key_badge(painter, Pos2::new(rect.right() - 36.0, mid_y), "TAB", e);
     }
 }
 
-/// The blinking-free caret: a 2 by 20 point Ember bar. It does not blink, so it never flashes.
-fn caret(painter: &egui::Painter, at: Pos2, e: f32) {
-    painter.rect_filled(
-        Rect::from_min_size(Pos2::new(at.x, at.y - 10.0), Vec2::new(2.0, 20.0)),
-        0.0,
-        rgba(theme::EMBER, 255.0 * e),
-    );
-}
-
-/// The suggestion list above the box: one row per suggestion, the highlighted row in Haze with an
-/// Ember mark, then the key hints. Long lists scroll to keep the highlight in view.
+/// The suggestion list above the box: one row per suggestion, the chosen row in Haze with the gold bar,
+/// then the key hints. Long lists scroll to keep the chosen row in view.
 fn draw_suggestions(
     painter: &egui::Painter,
     rect: Rect,
@@ -286,104 +260,95 @@ fn draw_suggestions(
     selected: usize,
     e: f32,
 ) {
-    fill_chamfer(painter, rect, 6.0, rgba(theme::PANEL, 255.0 * e));
-    stroke_chamfer(painter, rect, 6.0, rgba(theme::STROKE, 255.0 * e));
-    painter.rect_stroke(
-        rect.shrink(4.0),
-        0.0,
-        Stroke::new(1.0_f32, rgba(theme::RULE, 255.0 * e)),
-        egui::StrokeKind::Inside,
-    );
+    let selected = selected.min(suggestions.len() - 1);
+    let start = plate::window_start(selected, suggestions.len());
+    let shown = suggestions.len().min(plate::MAX_ROWS);
+    let items: Vec<Item> = suggestions[start..start + shown]
+        .iter()
+        .map(|s| Item {
+            label: &s.label,
+            hint: &s.hint,
+        })
+        .collect();
 
-    let rows = suggestions.len().min(MAX_ROWS);
-    let start = if selected >= rows {
-        selected + 1 - rows
-    } else {
-        0
-    };
-    for (i, sug) in suggestions[start..start + rows].iter().enumerate() {
-        let row = Rect::from_min_size(
-            Pos2::new(rect.left(), rect.top() + i as f32 * ROW),
-            Vec2::new(rect.width(), ROW),
-        );
-        let is_selected = start + i == selected;
-        if is_selected {
-            painter.rect_filled(row, 0.0, rgba(theme::HAZE, 255.0 * e));
-            painter.rect_filled(
-                Rect::from_min_size(row.min, Vec2::new(3.0, ROW)),
-                0.0,
-                rgba(theme::EMBER, 255.0 * e),
+    plate::panel(painter, rect, e);
+    plate::rows(painter, rect, &items, selected - start, e);
+    let footer = Rect::from_min_size(
+        Pos2::new(rect.left(), rect.top() + shown as f32 * plate::ROW),
+        Vec2::new(rect.width(), plate::FOOTER),
+    );
+    plate::footer(
+        painter,
+        footer,
+        "Tab complete · ↑ ↓ choose · Enter run · Esc close",
+        e,
+    );
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    use egui::{Pos2 as P, RawInput, Vec2 as V};
+    use std::time::Instant;
+
+    /// Headless draw cost of the chat: each frame runs through egui and is tessellated, as the window does.
+    /// The clock moves on every frame so lines fade as they do in play. Prints the average per frame.
+    /// Run: `cargo test --release -p terrane_app chat_draw_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn chat_draw_cost() {
+        let ctx = Context::default();
+        crate::menu::look::apply(&ctx);
+        let mut chat = Chat::default();
+        let lines = [
+            (
+                Kind::System,
+                "Welcome to the world. T chats, / starts a command.",
+            ),
+            (Kind::Command, "/seed 2026"),
+            (Kind::System, "Seed set to 2026. Nearby chunks reload."),
+            (Kind::System, "Teleported to 0 47 0."),
+            (
+                Kind::Error,
+                "Unknown command /gamemod. Did you mean /gamemode?",
+            ),
+            (Kind::System, "Game mode set to Survival."),
+            (Kind::Player, "anyone up for a walk to the mill?"),
+            (Kind::System, "Game mode set to Creative."),
+        ];
+        for (i, (kind, text)) in lines.iter().enumerate() {
+            chat.log.push(*kind, *text, i as f32);
+        }
+        let scenes: [(&str, bool, &str); 2] = [
+            ("lines fading", false, ""),
+            ("box open with suggestions", true, "/tp ~"),
+        ];
+        for (name, open, typed) in scenes {
+            chat.open = open;
+            chat.typing.open(typed);
+            let frames = 300;
+            let (mut run, mut tess) = (0.0f64, 0.0f64);
+            for f in 0..frames + 10 {
+                let now = 6.0 + f as f32 * (1.0 / 60.0);
+                let input = RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(P::ZERO, V::new(1280.0, 720.0))),
+                    ..Default::default()
+                };
+                let t0 = Instant::now();
+                let out = ctx.run(input, |ctx| show(ctx, &chat, now, true));
+                let t1 = Instant::now();
+                let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
+                let t2 = Instant::now();
+                if f >= 10 {
+                    run += (t1 - t0).as_secs_f64();
+                    tess += (t2 - t1).as_secs_f64();
+                }
+            }
+            println!(
+                "chat_draw_cost {name}: run {:.3} ms, tessellate {:.3} ms per frame",
+                run * 1000.0 / frames as f64,
+                tess * 1000.0 / frames as f64
             );
         }
-        let label_color = if is_selected {
-            theme::CREAM
-        } else {
-            theme::MUTED
-        };
-        painter.text(
-            Pos2::new(row.left() + 16.0, row.center().y),
-            Align2::LEFT_CENTER,
-            &sug.label,
-            body_font(18.0),
-            rgba(label_color, 255.0 * e),
-        );
-        painter.text(
-            Pos2::new(row.right() - 14.0, row.center().y),
-            Align2::RIGHT_CENTER,
-            &sug.hint,
-            body_font(15.0),
-            rgba(theme::FAINT, 255.0 * e),
-        );
     }
-
-    let footer_top = rect.top() + rows as f32 * ROW;
-    painter.line_segment(
-        [
-            Pos2::new(rect.left() + 12.0, footer_top),
-            Pos2::new(rect.right() - 12.0, footer_top),
-        ],
-        Stroke::new(1.0_f32, rgba(theme::RULE, 255.0 * e)),
-    );
-    painter.text(
-        Pos2::new(rect.left() + 16.0, footer_top + FOOTER / 2.0),
-        Align2::LEFT_CENTER,
-        "Tab complete · ↑ ↓ choose · Enter run · Esc close",
-        body_font(14.0),
-        rgba(theme::FAINT, 255.0 * e),
-    );
-}
-
-/// The corners of a rectangle cut at 45 degrees, as the Orvale look's buttons and panels are.
-fn chamfer_points(rect: Rect, cut: f32) -> Vec<Pos2> {
-    let c = cut.min(rect.width() / 2.0).min(rect.height() / 2.0);
-    vec![
-        Pos2::new(rect.left() + c, rect.top()),
-        Pos2::new(rect.right() - c, rect.top()),
-        Pos2::new(rect.right(), rect.top() + c),
-        Pos2::new(rect.right(), rect.bottom() - c),
-        Pos2::new(rect.right() - c, rect.bottom()),
-        Pos2::new(rect.left() + c, rect.bottom()),
-        Pos2::new(rect.left(), rect.bottom() - c),
-        Pos2::new(rect.left(), rect.top() + c),
-    ]
-}
-
-fn fill_chamfer(painter: &egui::Painter, rect: Rect, cut: f32, fill: Color32) {
-    painter.add(Shape::convex_polygon(
-        chamfer_points(rect, cut),
-        fill,
-        Stroke::NONE,
-    ));
-}
-
-fn stroke_chamfer(painter: &egui::Painter, rect: Rect, cut: f32, color: Color32) {
-    painter.add(Shape::closed_line(
-        chamfer_points(rect, cut),
-        Stroke::new(1.0_f32, color),
-    ));
-}
-
-/// An Orvale colour at `alpha` (0 to 255).
-fn rgba(c: Rgb, alpha: f32) -> Color32 {
-    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], alpha.clamp(0.0, 255.0) as u8)
 }

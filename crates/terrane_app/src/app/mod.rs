@@ -5,6 +5,7 @@ mod character;
 mod chat_keys;
 mod frame;
 mod input;
+mod notify;
 mod switcher;
 
 use crate::capture::Capture;
@@ -82,6 +83,8 @@ struct App {
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
     chat: crate::chat::Chat,
+    /// The toasts on screen (see `toast.rs` and `notify.rs`).
+    toasts: terrane_core::toast::Stack,
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
@@ -150,6 +153,7 @@ pub fn run(seed: u64) {
         hud_panels: Vec::new(),
         last_space: None,
         chat: Default::default(),
+        toasts: Default::default(),
     };
     // The menus are liquid glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
     app.menu.glass = menu::wanted_by_env();

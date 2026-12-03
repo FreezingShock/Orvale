@@ -215,9 +215,12 @@ impl App {
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
+        // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
+        let toasts = &self.toasts;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);
+            crate::toast::show(ctx, toasts, now);
             super::switcher::show(ctx, &switcher, glass)
         });
     }

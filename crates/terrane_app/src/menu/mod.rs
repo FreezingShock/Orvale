@@ -6,6 +6,7 @@ pub(crate) mod liquid;
 pub(crate) mod look;
 mod options;
 mod pause;
+pub(crate) mod plate;
 mod title;
 mod widgets;
 

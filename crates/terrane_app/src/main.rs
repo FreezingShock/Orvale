@@ -24,6 +24,7 @@ mod player;
 mod pool;
 mod render;
 mod seed;
+mod toast;
 mod water;
 mod worker;
 
