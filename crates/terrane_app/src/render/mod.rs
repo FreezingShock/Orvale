@@ -122,6 +122,8 @@ pub(crate) struct Gpu {
     pub(crate) shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
     pub(crate) shadow_dirty: bool,
+    /// The wave clock for the water and props, in seconds. Set by the app each frame before `draw`.
+    pub(crate) clock: f32,
 }
 
 impl Gpu {

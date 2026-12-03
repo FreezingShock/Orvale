@@ -278,6 +278,7 @@ impl Gpu {
             glass_ok: can_copy,
             shadow_key: None,
             shadow_dirty: true,
+            clock: 0.0,
         }
     }
 }

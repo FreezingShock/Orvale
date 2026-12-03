@@ -5,7 +5,7 @@
 //! The range and slot bookkeeping is plain Rust with no GPU types, so it is tested by `cargo test`.
 
 use crate::cull::Frustum;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use terrane_core::{ChunkPos, CS};
 
 /// Bytes per vertex: `Vertex` in mesh.rs (`Float32x3` then `Unorm8x4`).
@@ -214,7 +214,7 @@ pub struct Entry {
 #[derive(Default)]
 pub struct Pool {
     pub pages: Vec<Page>,
-    pub chunks: HashMap<ChunkPos, Entry>,
+    pub chunks: BTreeMap<ChunkPos, Entry>,
 }
 
 impl Pool {

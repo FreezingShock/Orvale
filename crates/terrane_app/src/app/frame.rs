@@ -11,6 +11,9 @@ use glam::{Mat4, Vec3};
 use std::time::Instant;
 use terrane_ui::glass::Panel;
 
+/// The wave clock during capture: fixed, so the water looks the same on every run.
+const CAPTURE_WAVE_TIME: f32 = 12.0;
+
 impl App {
     /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
     /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
@@ -23,7 +26,9 @@ impl App {
         self.last = now;
         self.update_player(dt);
         let (fwd, right, up) = self.player.basis();
+        let clock = self.wave_clock();
         let Some(gpu) = self.gpu.as_mut() else { return };
+        gpu.clock = clock;
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
         for _ in 0..48 {
             match self.from_world.try_recv() {
@@ -139,6 +144,16 @@ impl App {
             gpu.window.set_title(&format!("Orvale {}  |  seed {}  |  {:.0} fps  |  {} chunks  |  {} draws  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", orvale::version::label(), self.seed, fps, gpu.pool.chunks.len(), gpu.calls, self.triangles as f32 / 1e6, self.player.pos.x, self.player.pos.y, self.player.pos.z, sync, self.hz));
             self.frames = 0;
             self.fps_at = now;
+        }
+    }
+
+    /// Seconds for the water and prop animation. Capture mode uses a fixed time, so a shot is the same
+    /// picture on every run; the game uses real time.
+    fn wave_clock(&self) -> f32 {
+        if self.capture.is_some() {
+            CAPTURE_WAVE_TIME
+        } else {
+            self.started.elapsed().as_secs_f32()
         }
     }
 
