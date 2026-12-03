@@ -1,0 +1,533 @@
+//! Typed commands: a table of names and arguments, parsing, and the suggestions the chat box shows
+//! while the player types. Generic engine code: the game supplies the table (see `orvale::commands`).
+//! Plain text in, plain text out. No window, no dependencies, tested by `cargo test`.
+
+/// One value a choice argument takes, with a short line for the suggestion list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub value: &'static str,
+    pub blurb: &'static str,
+}
+
+/// What an argument holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arg {
+    /// One of a fixed list. The list is also what the box suggests.
+    Choice(&'static [Choice]),
+    /// A whole number from 0 to 2^64 - 1.
+    Whole,
+    /// A finite decimal number, for coordinates.
+    Number,
+    /// The name of another command, for `/help`. The box suggests command names.
+    Command,
+}
+
+/// One argument of a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArgSpec {
+    pub name: &'static str,
+    pub kind: Arg,
+    /// An optional argument may be left out. Optional arguments come last.
+    pub optional: bool,
+}
+
+/// One command: the name after the slash, a one-line summary and its arguments.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spec {
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub args: &'static [ArgSpec],
+}
+
+/// A value read from the typed line, already checked against its argument.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    /// The canonical spelling of a choice from its list.
+    Choice(&'static str),
+    Whole(u64),
+    Number(f64),
+    /// A command name, as written in the table.
+    Command(&'static str),
+}
+
+/// A line that parsed: the command's name from the table, and its values in argument order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Parsed {
+    pub name: &'static str,
+    pub values: Vec<Value>,
+}
+
+/// Why a line did not parse. `message` is the line the chat shows for it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Error {
+    /// Nothing after the slash, or nothing at all. Not an error to show: the box just closes.
+    Empty,
+    Unknown {
+        name: String,
+        closest: Option<&'static str>,
+    },
+    Missing {
+        command: &'static str,
+        arg: &'static str,
+    },
+    Bad {
+        arg: &'static str,
+        text: String,
+        want: String,
+    },
+    Extra {
+        command: &'static str,
+        max: usize,
+    },
+}
+
+impl Error {
+    pub fn message(&self) -> String {
+        match self {
+            Error::Empty => String::new(),
+            Error::Unknown {
+                name,
+                closest: Some(c),
+            } => format!("Unknown command /{name}. Did you mean /{c}?"),
+            Error::Unknown {
+                name,
+                closest: None,
+            } => format!("Unknown command /{name}. Type / to see the list."),
+            Error::Missing { command, arg } => format!("/{command} needs <{arg}>."),
+            Error::Bad { arg, text, want } => format!("<{arg}> must be {want}, not '{text}'."),
+            Error::Extra { command, max: 0 } => format!("/{command} takes no values."),
+            Error::Extra { command, max } => {
+                format!("/{command} takes at most {max} value(s).")
+            }
+        }
+    }
+}
+
+/// Parse a typed line against `specs`. A leading slash is optional. Names match without regard to case.
+pub fn parse(line: &str, specs: &'static [Spec]) -> Result<Parsed, Error> {
+    let body = line.trim();
+    let body = body.strip_prefix('/').unwrap_or(body);
+    let mut words = body.split_whitespace();
+    let name = words.next().ok_or(Error::Empty)?;
+    let spec = find(name, specs).ok_or_else(|| Error::Unknown {
+        name: name.to_string(),
+        closest: closest(name, specs),
+    })?;
+    let rest: Vec<&str> = words.collect();
+    let mut values = Vec::with_capacity(spec.args.len());
+    for (i, arg) in spec.args.iter().enumerate() {
+        match rest.get(i) {
+            Some(word) => values.push(convert(arg, word, specs)?),
+            None if arg.optional => break,
+            None => {
+                return Err(Error::Missing {
+                    command: spec.name,
+                    arg: arg.name,
+                })
+            }
+        }
+    }
+    if rest.len() > spec.args.len() {
+        return Err(Error::Extra {
+            command: spec.name,
+            max: spec.args.len(),
+        });
+    }
+    Ok(Parsed {
+        name: spec.name,
+        values,
+    })
+}
+
+/// One line the box offers. `insert` is the whole line it turns into when taken.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Suggestion {
+    pub insert: String,
+    /// What the row shows on the left, such as `/gamemode creative`.
+    pub label: String,
+    /// What the row shows on the right, such as the choice's blurb or the command's summary.
+    pub hint: String,
+}
+
+/// The suggestions for a line that is still being typed. Empty unless the line starts with a slash.
+/// Command names are offered until a space is typed; after that, the arguments of the command
+/// are offered in turn. An argument with no list shows its usage as one row.
+pub fn suggest(line: &str, specs: &'static [Spec]) -> Vec<Suggestion> {
+    let Some(body) = line.strip_prefix('/') else {
+        return Vec::new();
+    };
+    if !body.contains(' ') {
+        return specs
+            .iter()
+            .filter(|s| starts_with_ci(s.name, body))
+            .map(|s| Suggestion {
+                insert: format!("/{}{}", s.name, if s.args.is_empty() { "" } else { " " }),
+                label: format!("/{}", s.name),
+                hint: s.summary.to_string(),
+            })
+            .collect();
+    }
+    let words: Vec<&str> = body.split(' ').collect();
+    let Some(spec) = find(words[0], specs) else {
+        return Vec::new();
+    };
+    // `words` has at least two pieces here. The last piece is the one being typed.
+    let index = words.len() - 2;
+    let Some(arg) = spec.args.get(index) else {
+        return Vec::new();
+    };
+    let partial = words[words.len() - 1];
+    // Everything before the argument being typed, kept as it was typed, with its slash.
+    let before = format!("/{}", words[..words.len() - 1].join(" "));
+    let next_sep = if index + 1 < spec.args.len() { " " } else { "" };
+    let mut out = Vec::new();
+    match arg.kind {
+        Arg::Choice(list) => {
+            for c in list.iter().filter(|c| starts_with_ci(c.value, partial)) {
+                out.push(Suggestion {
+                    insert: format!("{before} {}{next_sep}", c.value),
+                    label: format!("/{} {}", spec.name, c.value),
+                    hint: c.blurb.to_string(),
+                });
+            }
+        }
+        Arg::Command => {
+            for s in specs.iter().filter(|s| starts_with_ci(s.name, partial)) {
+                out.push(Suggestion {
+                    insert: format!("{before} {}", s.name),
+                    label: format!("/{} {}", spec.name, s.name),
+                    hint: s.summary.to_string(),
+                });
+            }
+        }
+        Arg::Whole | Arg::Number => {}
+    }
+    // A number argument has no list, so the row shows the command's usage: the shape of the command.
+    if out.is_empty() && matches!(arg.kind, Arg::Whole | Arg::Number) && partial.is_empty() {
+        out.push(Suggestion {
+            insert: line.to_string(),
+            label: usage(spec),
+            hint: spec.summary.to_string(),
+        });
+    }
+    out
+}
+
+/// The usage of a command as one line: `/tp <x> <y> <z>`, optional arguments in brackets.
+pub fn usage(spec: &Spec) -> String {
+    let mut s = format!("/{}", spec.name);
+    for a in spec.args {
+        if a.optional {
+            s.push_str(&format!(" [{}]", a.name));
+        } else {
+            s.push_str(&format!(" <{}>", a.name));
+        }
+    }
+    s
+}
+
+fn convert(arg: &ArgSpec, word: &str, specs: &'static [Spec]) -> Result<Value, Error> {
+    let bad = |want: String| Error::Bad {
+        arg: arg.name,
+        text: word.to_string(),
+        want,
+    };
+    match arg.kind {
+        Arg::Choice(list) => list
+            .iter()
+            .find(|c| c.value.eq_ignore_ascii_case(word))
+            .map(|c| Value::Choice(c.value))
+            .ok_or_else(|| {
+                let names: Vec<&str> = list.iter().map(|c| c.value).collect();
+                bad(format!("one of {}", names.join(", ")))
+            }),
+        Arg::Whole => word
+            .parse::<u64>()
+            .map(Value::Whole)
+            .map_err(|_| bad("a whole number".to_string())),
+        Arg::Number => word
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .map(Value::Number)
+            .ok_or_else(|| bad("a number".to_string())),
+        Arg::Command => match find(word, specs) {
+            Some(s) => Ok(Value::Command(s.name)),
+            None => Err(Error::Unknown {
+                name: word.to_string(),
+                closest: closest(word, specs),
+            }),
+        },
+    }
+}
+
+fn find(name: &str, specs: &'static [Spec]) -> Option<&'static Spec> {
+    specs.iter().find(|s| s.name.eq_ignore_ascii_case(name))
+}
+
+fn starts_with_ci(full: &str, partial: &str) -> bool {
+    full.len() >= partial.len()
+        && full.as_bytes()[..partial.len()].eq_ignore_ascii_case(partial.as_bytes())
+}
+
+/// The command name closest to `name`, if one is within two edits.
+fn closest(name: &str, specs: &'static [Spec]) -> Option<&'static str> {
+    specs
+        .iter()
+        .map(|s| {
+            (
+                edit_distance(&s.name.to_ascii_lowercase(), &name.to_ascii_lowercase()),
+                s.name,
+            )
+        })
+        .filter(|(d, _)| *d <= 2)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, n)| n)
+}
+
+/// Levenshtein distance between two strings, counted in bytes (command names are ASCII).
+fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<u8> = b.bytes().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.bytes().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = if ca == *cb {
+                prev
+            } else {
+                1 + prev.min(row[j]).min(row[j + 1])
+            };
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MODES: &[Choice] = &[
+        Choice {
+            value: "creative",
+            blurb: "Fly, build freely",
+        },
+        Choice {
+            value: "survival",
+            blurb: "Gather and craft",
+        },
+        Choice {
+            value: "adventure",
+            blurb: "Play, no breaking",
+        },
+    ];
+    const TP_ARGS: &[ArgSpec] = &[
+        ArgSpec {
+            name: "x",
+            kind: Arg::Number,
+            optional: false,
+        },
+        ArgSpec {
+            name: "y",
+            kind: Arg::Number,
+            optional: false,
+        },
+        ArgSpec {
+            name: "z",
+            kind: Arg::Number,
+            optional: false,
+        },
+    ];
+    const GAMEMODE_ARGS: &[ArgSpec] = &[ArgSpec {
+        name: "mode",
+        kind: Arg::Choice(MODES),
+        optional: false,
+    }];
+    const SEED_ARGS: &[ArgSpec] = &[ArgSpec {
+        name: "seed",
+        kind: Arg::Whole,
+        optional: true,
+    }];
+    const HELP_ARGS: &[ArgSpec] = &[ArgSpec {
+        name: "command",
+        kind: Arg::Command,
+        optional: true,
+    }];
+    const SPECS: &[Spec] = &[
+        Spec {
+            name: "gamemode",
+            summary: "Change how you play",
+            args: GAMEMODE_ARGS,
+        },
+        Spec {
+            name: "tp",
+            summary: "Move to coordinates",
+            args: TP_ARGS,
+        },
+        Spec {
+            name: "seed",
+            summary: "Show or set the seed",
+            args: SEED_ARGS,
+        },
+        Spec {
+            name: "help",
+            summary: "List commands or explain one",
+            args: HELP_ARGS,
+        },
+    ];
+
+    #[test]
+    fn parses_a_choice_in_any_case() {
+        let p = parse("/GameMode Creative", SPECS).unwrap();
+        assert_eq!(p.name, "gamemode");
+        assert_eq!(p.values, vec![Value::Choice("creative")]);
+    }
+
+    #[test]
+    fn slash_is_optional() {
+        assert_eq!(
+            parse("seed 7", SPECS).unwrap().values,
+            vec![Value::Whole(7)]
+        );
+    }
+
+    #[test]
+    fn optional_argument_may_be_left_out() {
+        assert_eq!(parse("/seed", SPECS).unwrap().values, vec![]);
+    }
+
+    #[test]
+    fn numbers_are_checked() {
+        let p = parse("/tp 1.5 -2 0", SPECS).unwrap();
+        assert_eq!(
+            p.values,
+            vec![Value::Number(1.5), Value::Number(-2.0), Value::Number(0.0)]
+        );
+        assert!(matches!(
+            parse("/tp 1 two 3", SPECS),
+            Err(Error::Bad { arg: "y", .. })
+        ));
+        assert!(matches!(
+            parse("/tp 1 nan 3", SPECS),
+            Err(Error::Bad { .. })
+        ));
+    }
+
+    #[test]
+    fn missing_and_extra_values_are_errors() {
+        assert_eq!(
+            parse("/tp 1 2", SPECS),
+            Err(Error::Missing {
+                command: "tp",
+                arg: "z"
+            })
+        );
+        assert_eq!(
+            parse("/seed 1 2", SPECS),
+            Err(Error::Extra {
+                command: "seed",
+                max: 1
+            })
+        );
+    }
+
+    #[test]
+    fn unknown_command_suggests_the_closest_name() {
+        let e = parse("/gamemod", SPECS).unwrap_err();
+        assert_eq!(
+            e.message(),
+            "Unknown command /gamemod. Did you mean /gamemode?"
+        );
+        let e = parse("/zzzz", SPECS).unwrap_err();
+        assert_eq!(
+            e.message(),
+            "Unknown command /zzzz. Type / to see the list."
+        );
+    }
+
+    #[test]
+    fn a_bare_slash_is_empty() {
+        assert_eq!(parse("/", SPECS), Err(Error::Empty));
+        assert_eq!(parse("   ", SPECS), Err(Error::Empty));
+    }
+
+    #[test]
+    fn help_takes_a_command_name() {
+        assert_eq!(
+            parse("/help tp", SPECS).unwrap().values,
+            vec![Value::Command("tp")]
+        );
+        assert!(matches!(
+            parse("/help nope", SPECS),
+            Err(Error::Unknown { .. })
+        ));
+    }
+
+    #[test]
+    fn bare_slash_lists_every_command() {
+        let s = suggest("/", SPECS);
+        let labels: Vec<&str> = s.iter().map(|s| s.label.as_str()).collect();
+        assert_eq!(labels, vec!["/gamemode", "/tp", "/seed", "/help"]);
+        assert_eq!(s[0].insert, "/gamemode ");
+    }
+
+    #[test]
+    fn partial_name_filters_and_ignores_case() {
+        let s = suggest("/GA", SPECS);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].insert, "/gamemode ");
+        assert_eq!(s[0].hint, "Change how you play");
+    }
+
+    #[test]
+    fn choices_are_suggested_after_the_name() {
+        let s = suggest("/gamemode ", SPECS);
+        let inserts: Vec<&str> = s.iter().map(|s| s.insert.as_str()).collect();
+        assert_eq!(
+            inserts,
+            vec![
+                "/gamemode creative",
+                "/gamemode survival",
+                "/gamemode adventure"
+            ]
+        );
+        assert_eq!(s[0].hint, "Fly, build freely");
+    }
+
+    #[test]
+    fn a_partial_choice_narrows_the_list() {
+        let s = suggest("/gamemode s", SPECS);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].insert, "/gamemode survival");
+    }
+
+    #[test]
+    fn a_number_argument_shows_its_usage() {
+        let s = suggest("/tp ", SPECS);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].label, "/tp <x> <y> <z>");
+        assert_eq!(s[0].insert, "/tp ");
+    }
+
+    #[test]
+    fn no_suggestions_without_a_slash_or_past_the_arguments() {
+        assert!(suggest("hello", SPECS).is_empty());
+        assert!(suggest("/seed 5 ", SPECS).is_empty());
+        assert!(suggest("/nope ", SPECS).is_empty());
+    }
+
+    #[test]
+    fn a_command_argument_suggests_command_names() {
+        let s = suggest("/help t", SPECS);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].insert, "/help tp");
+    }
+
+    #[test]
+    fn usage_marks_optional_arguments() {
+        assert_eq!(usage(&SPECS[2]), "/seed [seed]");
+        assert_eq!(usage(&SPECS[1]), "/tp <x> <y> <z>");
+    }
+}

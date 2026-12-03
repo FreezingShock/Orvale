@@ -134,8 +134,8 @@ impl App {
     /// The left mouse button went down. Outside the menu it captures the mouse when free, and breaks the
     /// block under the aim when captured.
     pub(super) fn on_click(&mut self) {
-        // The menu takes the click; egui has already handled it.
-        if self.menu.open {
+        // The menu takes the click; egui has already handled it. So does the chat box.
+        if self.menu.open || self.chat.open {
             return;
         }
         if !self.input.grabbed {
@@ -148,7 +148,7 @@ impl App {
 
     /// The right mouse button went down. While the mouse is captured it places a block on the aimed face.
     pub(super) fn on_place(&mut self) {
-        if self.menu.open || !self.input.grabbed {
+        if self.menu.open || self.chat.open || !self.input.grabbed {
             return;
         }
         let (eye, dir) = self.aim();

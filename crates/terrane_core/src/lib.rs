@@ -3,7 +3,9 @@
 pub mod anim;
 pub mod block;
 pub mod camera;
+pub mod chat;
 pub mod chunk;
+pub mod command;
 pub mod edit;
 pub mod fine;
 pub mod foliage;

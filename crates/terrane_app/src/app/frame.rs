@@ -23,6 +23,7 @@ impl App {
     pub(super) fn frame(&mut self) {
         self.capture_pose();
         self.menu_frame();
+        self.chat_frame();
         let now = Instant::now();
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
@@ -155,7 +156,7 @@ impl App {
 
     /// Seconds for the water and prop animation. Capture mode uses a fixed time, so a shot is the same
     /// picture on every run; the game uses real time.
-    fn wave_clock(&self) -> f32 {
+    pub(super) fn wave_clock(&self) -> f32 {
         if self.capture.is_some() {
             CAPTURE_WAVE_TIME
         } else {
@@ -199,6 +200,7 @@ impl App {
                     }
                     None => self.menu.close(),
                 }
+                self.chat_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([
                     p.pos.x as i32,
                     p.pos.y as i32,

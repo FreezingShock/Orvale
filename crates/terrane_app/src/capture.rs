@@ -223,7 +223,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         let (pos, yaw, pitch) = match base {
             // The start view, the same one the app opens on (village::spawn_view).
             "spawn" | "mode_switcher" | "pause_menu" | "pause" | "title" | "options"
-            | "options_controls" | "seed" | "gallery" | "gallery_sliders" => {
+            | "options_controls" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
+            | "chat_box" => {
                 let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
