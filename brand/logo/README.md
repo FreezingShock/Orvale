@@ -17,8 +17,8 @@ Needs `fonttools`, `cairosvg` and `Pillow`.
 | `orvale-mark.svg` | The cairn mark on a 16 by 16 grid. Use from 48 px up. |
 | `orvale-mark-small.svg` | The simple mark on an 8 by 8 grid. Use under 48 px (matches `theme::CAIRN`). |
 | `orvale-wordmark.svg` | "ORVALE" in Marcellus, outlined. Cream on transparent. |
-| `orvale-lockup-stacked.svg` | Option A: mark over wordmark. Title and splash screens. |
-| `orvale-lockup-horizontal.svg` | Option B: mark beside wordmark. Headers, the launcher bar. |
+| `orvale-lockup-stacked.svg` | Stacked lockup (mark over wordmark). **Title screen.** |
+| `orvale-lockup-horizontal.svg` | Horizontal lockup (mark beside wordmark). **Pause menu and launcher.** |
 | `png/` | PNG exports: mark 64 to 1024, small mark 32 and 64, lockups at 1600 px wide, wordmark at 1200 px wide. |
 | `logo-options.png` | Review sheet: before and after, both lockups, the icon at sizes. |
 | `../icon/orvale-icon.svg` | The app icon (1024 px source). |
