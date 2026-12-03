@@ -9,6 +9,7 @@
 mod actor;
 mod app;
 mod capture;
+mod chat;
 mod cull;
 mod frame_stats;
 mod gpu_cull;

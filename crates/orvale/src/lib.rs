@@ -2,6 +2,7 @@
 //! The launcher (`orvale_launcher`) and the game (`terrane_app`) both use this crate.
 //! It has no graphics code and no dependencies, so any renderer can use its values.
 pub mod character;
+pub mod commands;
 pub mod gameplay;
 pub mod history;
 pub mod settings;
