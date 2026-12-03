@@ -147,7 +147,7 @@ impl App {
         let panels: &[Panel] = if self.menu.open {
             &self.menu.panels
         } else {
-            &[]
+            &self.hud_panels
         };
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
