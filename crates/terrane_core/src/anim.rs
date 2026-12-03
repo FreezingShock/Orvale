@@ -124,6 +124,8 @@ pub struct Motion {
     pub in_water: bool,
     pub sprinting: bool,
     pub sliding: bool,
+    /// Crouch-walking: low and hunched.
+    pub crouching: bool,
     /// Mantle progress 0..1 while pulling up onto a ledge.
     pub mantle: Option<f32>,
     /// An air jump started this frame.
@@ -191,6 +193,7 @@ pub struct Animator {
     accel: f32,
     mantle_w: f32,
     mantle_t: f32,
+    crouch: f32,
 }
 
 impl Animator {
@@ -403,6 +406,17 @@ impl Animator {
         j[TORSO].twist = mix(j[TORSO].twist, 0.25, sl);
         let mut lean = mix(self.lean, -0.85, sl);
         lift = mix(lift, -0.12, sl);
+
+        // Crouch: hunched forward and low, arms drawn in.
+        self.crouch = ease(self.crouch, if m.crouching { 1.0 } else { 0.0 }, 12.0, dt);
+        let cr = self.crouch;
+        lean = mix(lean, 0.35, cr);
+        lift = mix(lift, lift - 0.12, cr);
+        j[HEAD].swing = mix(j[HEAD].swing, -0.3, cr);
+        j[ARM_L].swing = mix(j[ARM_L].swing, j[ARM_L].swing * 0.5 + 0.4, cr);
+        j[ARM_R].swing = mix(j[ARM_R].swing, j[ARM_R].swing * 0.5 + 0.4, cr);
+        j[LEG_L].raise = mix(j[LEG_L].raise, j[LEG_L].raise + 0.6, cr);
+        j[LEG_R].raise = mix(j[LEG_R].raise, j[LEG_R].raise + 0.6, cr);
 
         // Swim: a flutter kick and slow breast strokes.
         let w = self.swim;

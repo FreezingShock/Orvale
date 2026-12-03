@@ -293,6 +293,7 @@ impl Player {
             in_water: b.in_water,
             sprinting: b.sprinting,
             sliding: b.sliding,
+            crouching: b.crouching,
             mantle: b.mantle_progress(),
             air_jump: ev & EV_AIR_JUMP != 0,
             jump: ev & EV_JUMP != 0,

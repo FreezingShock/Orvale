@@ -87,6 +87,11 @@ impl App {
             return;
         }
         self.input.keys.insert(code);
+        // Escape closes the mode switcher first, without opening the pause menu.
+        if code == KeyCode::Escape && !repeat && self.switcher.open {
+            self.switcher.cancel();
+            return;
+        }
         if code == KeyCode::Escape && !repeat {
             if self.menu.open {
                 if self.menu.escape() {
@@ -104,8 +109,16 @@ impl App {
         if code == KeyCode::F6 && !repeat {
             self.set_seed(seed::random());
         }
-        if code == KeyCode::KeyF && !repeat && !self.menu.open {
+        // F flies, in Creative only (landing is always allowed).
+        if code == KeyCode::KeyF
+            && !repeat
+            && !self.menu.open
+            && (self.mode.mode().can_fly() || self.player.flying())
+        {
             self.player.toggle_fly();
+        }
+        if code == KeyCode::KeyG && !repeat && !self.menu.open {
+            self.switcher.press(self.mode.mode());
         }
         if code == KeyCode::KeyR && !repeat && !self.menu.open {
             self.player.cycle_view();

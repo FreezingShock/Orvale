@@ -4,6 +4,7 @@
 pub mod character;
 pub mod gameplay;
 pub mod history;
+pub mod mode;
 pub mod settings;
 pub mod sprites;
 pub mod theme;

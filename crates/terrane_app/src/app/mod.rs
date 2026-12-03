@@ -4,6 +4,7 @@
 mod character;
 mod frame;
 mod input;
+mod switcher;
 
 use crate::capture::Capture;
 use crate::player::Player;
@@ -61,6 +62,10 @@ struct App {
     want_quit: bool,
     /// The player's dwarf: its models, movement effects and sprint bar (see `character.rs`).
     character: character::Character,
+    /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
+    mode: orvale::mode::ModeLog,
+    /// The G quick switcher.
+    switcher: switcher::Switcher,
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
@@ -117,6 +122,8 @@ pub fn run(seed: u64) {
         },
         want_quit: false,
         character: character::Character::new(),
+        mode: orvale::mode::ModeLog::default(),
+        switcher: switcher::Switcher::default(),
     };
     // TERRANE_MENU_THEME=glass draws the menus as liquid glass. Stone is the default.
     app.menu.glass = menu::wanted_by_env();
