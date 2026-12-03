@@ -2,7 +2,8 @@
 //! The surface is a translucent sheet; the props are rocks and seagrass built from fine voxels, a tenth
 //! of a block each. Shaders live in water.wgsl. The mesher's water quads and the core's prop placements
 //! come in through `water_vertices` and `prop_vertices`; the chunk's solid faces stay in `Vertex` as before.
-use crate::{make_pipeline, Vertex};
+use crate::mesh::Vertex;
+use crate::render::make_pipeline;
 use std::collections::HashMap;
 use std::time::Instant;
 use terrane_core::{

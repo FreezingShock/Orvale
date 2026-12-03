@@ -1,0 +1,153 @@
+//! The renderer: the GPU device, the surface and every pipeline, and the per-window state. `setup.rs` builds
+//! the device and pipelines, `draw.rs` records one frame, `shadow.rs` holds the sun's matrix.
+mod draw;
+mod setup;
+pub(crate) mod shadow;
+
+use crate::{gpu_cull, gpu_time, pacing, pool, water};
+use std::sync::Arc;
+use terrane_ui::glass::Glass;
+use winit::window::Window;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct Globals {
+    pub(crate) view_proj: [[f32; 4]; 4],
+    pub(crate) cam: [f32; 4],
+    pub(crate) right: [f32; 4],
+    pub(crate) up: [f32; 4],
+    pub(crate) fwd: [f32; 4],
+    pub(crate) sun: [f32; 4],
+    pub(crate) light_vp: [[f32; 4]; 4],
+}
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+
+fn make_depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::TextureView {
+    device
+        .create_texture(&wgpu::TextureDescriptor {
+            label: Some("depth"),
+            size: wgpu::Extent3d {
+                width: config.width.max(1),
+                height: config.height.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: DEPTH_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        })
+        .create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn make_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    targets: &[Option<wgpu::ColorTargetState>],
+    label: &str,
+    vs: &str,
+    fs: &str,
+    buffers: &[wgpu::VertexBufferLayout<'_>],
+    depth_write: bool,
+    compare: wgpu::CompareFunction,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some(vs),
+            buffers,
+            compilation_options: Default::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some(fs),
+            targets,
+            compilation_options: Default::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: depth_write,
+            depth_compare: compare,
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview: None,
+        cache: None,
+    })
+}
+
+pub(crate) struct Gpu {
+    pub(crate) window: Arc<Window>,
+    pub(crate) surface: wgpu::Surface<'static>,
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
+    pub(crate) config: wgpu::SurfaceConfiguration,
+    pub(crate) depth: wgpu::TextureView,
+    pub(crate) world_pipeline: wgpu::RenderPipeline,
+    /// Leaves: the same vertices, with holes cut by `fs_leaf`. Drawn after the opaque world.
+    pub(crate) leaf_pipeline: wgpu::RenderPipeline,
+    pub(crate) sky_pipeline: wgpu::RenderPipeline,
+    pub(crate) globals: wgpu::Buffer,
+    pub(crate) bind: wgpu::BindGroup,
+    pub(crate) shadow_view: wgpu::TextureView,
+    pub(crate) shadow_bind: wgpu::BindGroup,
+    pub(crate) shadow_pipeline: wgpu::RenderPipeline,
+    /// Chunk geometry in shared pages. The chunks on screen are `pool.chunks`.
+    pub(crate) pool: pool::Pool,
+    /// GPU culling (frustum), when the device supports it. None means the CPU path.
+    pub(crate) culler: Option<gpu_cull::Culler>,
+    pub(crate) cull_mode: gpu_cull::Mode,
+    /// Draw calls issued for the last frame.
+    pub(crate) calls: u32,
+    /// GPU pass timings, from TERRANE_GPU_TIME. None when off or unsupported.
+    pub(crate) timer: Option<gpu_time::GpuTimer>,
+    pub(crate) present_modes: Vec<wgpu::PresentMode>,
+    /// Translucent water surface and seabed props, drawn after the solid world.
+    pub(crate) water: water::Renderer,
+    /// The egui layer for the pause menu, drawn over the world.
+    pub(crate) ui: terrane_ui::Ui,
+    /// Liquid glass menus: blurs the world and draws the panels (see `terrane_ui::glass`).
+    pub(crate) glass: Glass,
+    /// The surface can be copied, so the glass menu can blur the frame. False falls back to stone.
+    pub(crate) glass_ok: bool,
+    /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
+    pub(crate) shadow_key: Option<[i32; 3]>,
+    /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
+    pub(crate) shadow_dirty: bool,
+}
+
+impl Gpu {
+    /// Forget every chunk on screen, used when the seed changes.
+    pub(crate) fn reset_world(&mut self) {
+        self.pool.clear();
+        self.water.clear();
+        self.shadow_dirty = true;
+    }
+
+    /// Turn vsync on or off. Reconfigures the surface only when the mode actually changes.
+    pub(crate) fn set_vsync(&mut self, on: bool) {
+        let mode = pacing::present_mode(on, &self.present_modes);
+        if mode != self.config.present_mode {
+            self.config.present_mode = mode;
+            self.surface.configure(&self.device, &self.config);
+        }
+    }
+
+    pub(crate) fn resize(&mut self, w: u32, h: u32) {
+        if w == 0 || h == 0 {
+            return;
+        }
+        self.config.width = w;
+        self.config.height = h;
+        self.surface.configure(&self.device, &self.config);
+        self.depth = make_depth(&self.device, &self.config);
+    }
+}
