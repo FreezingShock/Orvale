@@ -6,7 +6,8 @@ use super::{Act, Menu, Page};
 use egui::{Align2, Context, Id, Margin, Order, RichText, Stroke, Ui, Vec2};
 use orvale::theme;
 
-const PANEL_WIDTH: f32 = 380.0;
+/// Wide enough that the tagline sits on one line at caption size.
+const PANEL_WIDTH: f32 = 420.0;
 
 /// The dimmed world behind the panel.
 fn backdrop(ctx: &Context) {
