@@ -1,6 +1,7 @@
-//! Memory-aware budgets. A Mac with 8 GB or less keeps a smaller chunk budget in memory, so the
-//! game leaves more room for the system and for other apps. Other machines keep the full budget.
-//! The only source is the total physical memory, read from the OS. Nothing else is detected.
+//! Memory-aware budgets. The launcher's Memory setting (ORVALE_MEMORY_MB) bounds how much chunk data the world
+//! keeps in memory. With no setting (a run from a terminal), a Mac with 8 GB or less keeps a smaller chunk budget,
+//! so the game leaves more room for the system and for other apps. Other machines keep the full budget.
+//! Without the setting, the only source is the total physical memory, read from the OS. Nothing else is detected.
 
 /// The full budget for chunks held in memory (bytes), as the world thread has always used.
 const FULL_WORLD_BYTES: usize = 768 << 20;
@@ -9,6 +10,11 @@ const LOW_WORLD_BYTES: usize = 192 << 20;
 /// Machines at or under this much memory (bytes) get the low budget. Slightly over 8 GiB so an
 /// 8 GB Mac counts as low even if the OS reports a little less than 8 GiB.
 const LOW_MEMORY_LIMIT: u64 = 9 << 30;
+/// The part of the Memory setting kept for everything other than chunk data (MiB): the renderer, meshes, UI and
+/// runtime. The chunk budget is the setting minus this. Idle resident memory is 657 MiB on the Linux container
+/// (`orvale::memory::MEASURED_IDLE_MB`), and the chunks in view are about 16 MB (`bench 7` reports 15.6 MB for
+/// the seed 7 view), so the rest is about 640 MiB.
+const OTHER_MB: u32 = 640;
 
 pub struct Budget {
     /// Bytes of chunk data the world keeps in memory before it drops the chunks used longest ago.
@@ -17,15 +23,37 @@ pub struct Budget {
     pub low_memory: bool,
 }
 
-/// The budget for this machine. Reads the total memory once per call, which is only called at start-up.
+/// The chunk budget (bytes) for a Memory setting of `memory_mb` MiB, on a machine whose own budget is `machine`.
+/// The setting only bounds that budget: chunks get the setting minus `OTHER_MB`, and never more than `machine`.
+/// So the launcher's default setting leaves every machine as it was, and a lower setting shrinks the budget.
+pub fn world_bytes_for_setting(machine: usize, memory_mb: u32) -> usize {
+    let chunk_mb = memory_mb.saturating_sub(OTHER_MB) as usize;
+    machine.min(chunk_mb << 20)
+}
+
+/// The Memory setting from the environment, kept inside the range the settings file allows. None when the
+/// variable is absent or is not a number, so the machine's own budget applies.
+pub fn memory_mb_from_env() -> Option<u32> {
+    let value = std::env::var("ORVALE_MEMORY_MB").ok()?;
+    let mb: u32 = value.trim().parse().ok()?;
+    Some(mb.clamp(orvale::memory::MIN_MB, orvale::memory::SETTING_MAX_MB))
+}
+
+/// The budget for this machine. With ORVALE_MEMORY_MB set, the setting bounds the machine's budget; without it,
+/// the machine's budget is used alone. Reads the total memory once per call, which is only called at start-up.
 pub fn budget() -> Budget {
     let low = total_ram_bytes().is_some_and(|b| b <= LOW_MEMORY_LIMIT);
+    let machine = if low {
+        LOW_WORLD_BYTES
+    } else {
+        FULL_WORLD_BYTES
+    };
+    let world_bytes = match memory_mb_from_env() {
+        Some(mb) => world_bytes_for_setting(machine, mb),
+        None => machine,
+    };
     Budget {
-        world_bytes: if low {
-            LOW_WORLD_BYTES
-        } else {
-            FULL_WORLD_BYTES
-        },
+        world_bytes,
         low_memory: low,
     }
 }
@@ -73,5 +101,51 @@ mod tests {
     fn low_budget_is_smaller_than_full() {
         assert!(LOW_WORLD_BYTES < FULL_WORLD_BYTES);
         assert!(LOW_MEMORY_LIMIT >= 8 << 30);
+    }
+
+    #[test]
+    fn the_default_setting_keeps_both_machine_budgets() {
+        // The launcher's default is 4096 MiB, which leaves 3456 MiB for chunks: more than either budget.
+        assert_eq!(
+            world_bytes_for_setting(FULL_WORLD_BYTES, 4096),
+            FULL_WORLD_BYTES
+        );
+        assert_eq!(
+            world_bytes_for_setting(LOW_WORLD_BYTES, 4096),
+            LOW_WORLD_BYTES
+        );
+    }
+
+    #[test]
+    fn a_lower_setting_bounds_the_chunk_budget() {
+        // 1280 MiB less OTHER_MB (640) leaves 640 MiB for chunks, below the full budget, so the setting bounds it.
+        assert_eq!(world_bytes_for_setting(FULL_WORLD_BYTES, 1280), 640 << 20);
+        // The smallest setting leaves 384 MiB for chunks.
+        assert_eq!(world_bytes_for_setting(FULL_WORLD_BYTES, 1024), 384 << 20);
+        // A value under OTHER_MB leaves nothing for chunks: the budget is zero and never wraps around.
+        assert_eq!(world_bytes_for_setting(FULL_WORLD_BYTES, 600), 0);
+    }
+
+    #[test]
+    fn the_recommended_setting_keeps_the_full_chunk_budget() {
+        use orvale::memory::{recommended_mb, MEASURED_IDLE_MB, MEASURED_PEAK_MB};
+        // The recommendation from the measured numbers (1536 MiB on a 16 GB machine) leaves 896 MiB for chunks.
+        let rec = recommended_mb(16 * 1024, MEASURED_IDLE_MB, MEASURED_PEAK_MB);
+        assert_eq!(
+            world_bytes_for_setting(FULL_WORLD_BYTES, rec),
+            FULL_WORLD_BYTES
+        );
+    }
+
+    #[test]
+    fn a_higher_setting_never_exceeds_the_machine_budget() {
+        assert_eq!(
+            world_bytes_for_setting(LOW_WORLD_BYTES, 32768),
+            LOW_WORLD_BYTES
+        );
+        assert_eq!(
+            world_bytes_for_setting(FULL_WORLD_BYTES, 32768),
+            FULL_WORLD_BYTES
+        );
     }
 }

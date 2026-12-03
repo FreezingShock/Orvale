@@ -7,6 +7,7 @@ pub mod commands;
 pub mod gameplay;
 pub mod history;
 pub mod icon;
+pub mod memory;
 pub mod mode;
 pub mod notice;
 pub mod settings;

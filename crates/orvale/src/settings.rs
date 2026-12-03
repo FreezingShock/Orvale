@@ -215,7 +215,9 @@ impl Settings {
         self.music_volume = self.music_volume.min(100);
         self.effects_volume = self.effects_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
-        self.memory_mb = self.memory_mb.clamp(1024, 32768);
+        self.memory_mb = self
+            .memory_mb
+            .clamp(crate::memory::MIN_MB, crate::memory::SETTING_MAX_MB);
         self.worker_threads = self.worker_threads.min(64);
         self.launch_args = self.launch_args.replace(['\n', '\r'], " ");
         if self.update_channel != "stable" {

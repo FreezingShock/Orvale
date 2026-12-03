@@ -174,8 +174,23 @@ pub fn stone_slider(
     step: Option<f64>,
     shown: &str,
 ) -> Option<f64> {
+    stone_slider_marked(ui, label, value, range, step, shown, None)
+}
+
+/// `stone_slider` with an optional recommended mark: a short tick under the groove and the word "Recommended"
+/// beneath it, at `mark` on the range. The row is taller when there is a mark.
+pub fn stone_slider_marked(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: f64,
+    range: (f64, f64),
+    step: Option<f64>,
+    shown: &str,
+    mark: Option<f64>,
+) -> Option<f64> {
+    let height = if mark.is_some() { 76.0 } else { 58.0 };
     let (row, resp) = ui.allocate_exact_size(
-        Vec2::new(ui.available_width(), 58.0),
+        Vec2::new(ui.available_width(), height),
         Sense::click_and_drag(),
     );
     let (lo, hi) = range;
@@ -253,6 +268,30 @@ pub fn stone_slider(
                 Pos2::new(x, track.top() - 3.0),
             ],
             Stroke::new(1.0, color(theme::RULE)),
+        );
+    }
+    // The recommended mark: a tick under the groove, and its word beneath. Kept inside the row at either end.
+    if let Some(m) = mark {
+        let mt = ((m - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
+        let x = track.left() + track.width() * mt;
+        let y = track.bottom();
+        painter.line_segment(
+            [Pos2::new(x, y + 4.0), Pos2::new(x, y + 10.0)],
+            Stroke::new(2.0, color(theme::EMBER)),
+        );
+        let (anchor, at) = if x - row.left() < 60.0 {
+            (Align2::LEFT_TOP, Pos2::new(x - 4.0, y + 12.0))
+        } else if row.right() - x < 60.0 {
+            (Align2::RIGHT_TOP, Pos2::new(x + 4.0, y + 12.0))
+        } else {
+            (Align2::CENTER_TOP, Pos2::new(x, y + 12.0))
+        };
+        painter.text(
+            at,
+            anchor,
+            "Recommended",
+            FontId::proportional(13.0),
+            color(theme::EMBER),
         );
     }
     // The groove: a stepped shade shadow under its lip, the dark bed, a STROKE edge, then the ember fill.
