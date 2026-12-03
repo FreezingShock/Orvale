@@ -33,7 +33,7 @@ pub const WORLD_CHUNKS_Y: i32 = 10;
 
 /// Which chunk, at which level of detail. At `lod` L one cell is 2^L blocks wide,
 /// so the chunk covers 32 * 2^L blocks per edge. x, y, z count chunks of that size.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub struct ChunkPos {
     pub lod: u8,
     pub x: i32,

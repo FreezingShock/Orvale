@@ -42,6 +42,8 @@ struct App {
     /// True until the body is set down on the ground under the spawn (see `App::update_player`).
     spawn_settle: bool,
     last: Instant,
+    /// When the app started; the wave clock counts from here (see `wave_clock`).
+    started: Instant,
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
@@ -95,6 +97,7 @@ pub fn run(seed: u64) {
         collision: Default::default(),
         spawn_settle: true,
         last: Instant::now(),
+        started: Instant::now(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
         last_cell: [i32::MAX; 3],

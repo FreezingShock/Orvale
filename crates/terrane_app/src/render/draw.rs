@@ -147,7 +147,7 @@ impl Gpu {
             });
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
-            self.water.draw(&self.queue, &mut pass);
+            self.water.draw(&self.queue, &mut pass, self.clock);
         }
         if let Some(t) = self.timer.as_mut() {
             t.resolve(&mut encoder);
