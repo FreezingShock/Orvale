@@ -193,6 +193,20 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         let base = name.split('+').next().unwrap_or(name);
         // A short fly-through high over the plaza toward the horizon, to check distant surfaces for depth
         // flicker (the near plane is 0.1 blocks). Four frames, near_far_0 to near_far_3 (seed 7).
+        // Eight frames of one dwarf walking or running in place, seen from the side, one full stride cycle
+        // (dwarf_walk_0..7, dwarf_run_0..7), to judge the gait frame by frame (seed 7).
+        if base == "dwarf_walk" || base == "dwarf_run" {
+            for i in 0..8 {
+                out.push(Pose {
+                    name: format!("{base}_{i}"),
+                    pos: Vec3::new(0.0, ground + 2.4, 12.0),
+                    yaw: -std::f32::consts::FRAC_PI_2,
+                    pitch: -0.32,
+                    seed: None,
+                });
+            }
+            continue;
+        }
         if base == "near_far" {
             for i in 0..4 {
                 let t = i as f32 / 3.0;

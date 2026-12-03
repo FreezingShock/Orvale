@@ -126,7 +126,10 @@ impl Model {
                 * Mat4::from_rotation_z(jt.spread * side)
                 * Mat4::from_rotation_x(-jt.swing);
             let p = self.pivots[j];
-            out[j] = parent * Mat4::from_translation(p) * r * Mat4::from_translation(-p);
+            out[j] = parent
+                * Mat4::from_translation(p)
+                * r
+                * Mat4::from_translation(Vec3::Y * jt.raise - p);
         }
         out
     }

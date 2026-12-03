@@ -157,6 +157,8 @@ pub struct Player {
     pub view: Perspective,
     pub from_view: Perspective,
     pub blend: f32,
+    /// Where an interrupted change started from: offset from the head, yaw, pitch and view width.
+    from_here: Option<(Vec3, f32, f32, f32)>,
     /// The camera's look direction this frame (it differs from `forward` in the front view).
     pub look: Vec3,
     /// The camera rigs behind and in front of the figure, and the field-of-view factor asked for this frame.
@@ -211,6 +213,7 @@ impl Player {
             view: Perspective::Behind,
             from_view: Perspective::Behind,
             blend: 1.0,
+            from_here: None,
             look: Vec3::X,
             orbit: Orbit::default(),
             orbit_front: Orbit::default(),
@@ -236,6 +239,18 @@ impl Player {
 
     /// Move to the next perspective, easing from wherever the camera is now.
     pub fn cycle_view(&mut self) {
+        // Pressed again mid-change: start the new change from where the camera is now, not from a view spot,
+        // so the camera never jumps. Kept relative to the head so it still follows a moving body.
+        self.from_here = (self.blend < 1.0).then(|| {
+            let f = self.body.feet;
+            let pivot = Vec3::new(f[0], f[1] + PIVOT_HEIGHT, f[2]);
+            (
+                self.pos - pivot,
+                self.look.z.atan2(self.look.x),
+                self.look.y.clamp(-1.0, 1.0).asin(),
+                self.fov,
+            )
+        });
         self.from_view = self.view;
         self.view = self.view.next();
         self.blend = 0.0;
@@ -284,6 +299,8 @@ impl Player {
             landed: (ev & EV_LAND != 0).then_some(b.land_speed),
             look_yaw: self.anim.facing,
             run_speed: SPRINT_SPEED * speed_mult.max(0.1),
+            // The dwarf's hips are 0.4 blocks up (orvale::character::PIVOTS).
+            leg: 0.4,
         };
         self.pose = self.anim.update(&motion, dt);
     }
@@ -291,6 +308,9 @@ impl Player {
     /// Put the camera for this frame: each perspective's spot, eased between the old and new one after R.
     pub fn place_camera(&mut self, blocks: &mut Collision, dt: f32, speed_mult: f32) {
         self.blend = (self.blend + dt / VIEW_BLEND_TIME).min(1.0);
+        if self.blend >= 1.0 {
+            self.from_here = None;
+        }
         let (fwd, right, _) = self.basis();
         let f = self.body.feet;
         let run = SPRINT_SPEED * speed_mult.max(0.1);
@@ -348,8 +368,13 @@ impl Player {
         let (eye, yaw, pitch, fov) = if self.blend >= 1.0 || self.body.fly {
             (to_eye, to_yaw, to_pitch, to_fov)
         } else {
-            let (a_eye, a_yaw, a_pitch, a_fov) = spot(self.from_view);
-            let t = self.blend * self.blend * (3.0 - 2.0 * self.blend);
+            let (a_eye, a_yaw, a_pitch, a_fov) = match self.from_here {
+                Some((off, y, p, fv)) => (Vec3::from_array(pivot) + off, y, p, fv),
+                None => spot(self.from_view),
+            };
+            // Smootherstep: no jolt at the start or the end of the change.
+            let b = self.blend;
+            let t = b * b * b * (b * (b * 6.0 - 15.0) + 10.0);
             let dyaw = (to_yaw - a_yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
                 - std::f32::consts::PI;
             (
