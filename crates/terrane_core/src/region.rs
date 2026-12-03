@@ -1,19 +1,28 @@
-//! Saves. Only chunks a player has changed are ever written; everything else regrows from the seed.
-//! One file holds a 16x16x16 block of chunks. Each chunk is its palette plus run-length-packed indices.
-use crate::{chunk::Chunk, ChunkPos};
+//! Saves. Only chunks a player has changed are ever written, and each is stored as a delta over the seed: the
+//! blocks the player put in it (`edit::Overrides`). Everything else regrows from the seed.
+//! One file holds a 16x16x16 block of chunks, named `d.<x>.<y>.<z>.trn`. Files from the older whole-chunk saves
+//! (`r.*.trn`) are left on disk and are not read.
+//!
+//! Also holds the whole-chunk codec (`encode` / `decode`) that the generated-chunk cache uses for its records.
+use crate::{chunk::Chunk, edit::Overrides, ChunkPos};
 use std::{
     collections::{HashMap, HashSet},
     fs, io,
     path::PathBuf,
 };
+
 type RKey = (i32, i32, i32);
-/// The chunks of one region, keyed by their position inside it.
+/// The chunks of one region, keyed by their position inside it, each as its encoded delta.
 type RegionChunks = HashMap<(u8, u8, u8), Vec<u8>>;
+
+const MAGIC: &[u8; 4] = b"TRN2";
+
 pub struct RegionStore {
     dir: PathBuf,
     regions: HashMap<RKey, RegionChunks>,
     dirty: HashSet<RKey>,
 }
+
 fn split(p: ChunkPos) -> (RKey, (u8, u8, u8)) {
     (
         (p.x.div_euclid(16), p.y.div_euclid(16), p.z.div_euclid(16)),
@@ -24,6 +33,8 @@ fn split(p: ChunkPos) -> (RKey, (u8, u8, u8)) {
         ),
     )
 }
+
+/// Encodes one whole chunk: its bits, palette, and run-length-packed indices.
 pub fn encode(c: &Chunk) -> Vec<u8> {
     let mut o = vec![c.bits];
     o.extend((c.palette.len() as u16).to_le_bytes());
@@ -42,6 +53,8 @@ pub fn encode(c: &Chunk) -> Vec<u8> {
     }
     o
 }
+
+/// Reads what `encode` wrote. None when the bytes are cut short or damaged.
 pub fn decode(b: &[u8]) -> Option<Chunk> {
     let bits = *b.first()?;
     let np = u16::from_le_bytes(b.get(1..3)?.try_into().ok()?) as usize;
@@ -62,6 +75,35 @@ pub fn decode(b: &[u8]) -> Option<Chunk> {
         data,
     })
 }
+
+/// Reads a region file. A damaged or unknown file gives an empty region rather than an error, so the world
+/// still loads from the seed.
+fn parse(bytes: &[u8]) -> RegionChunks {
+    let mut map = HashMap::new();
+    if bytes.get(0..4) != Some(MAGIC) {
+        return map;
+    }
+    let Some(count) = bytes.get(4..8) else {
+        return map;
+    };
+    let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]);
+    let mut at = 8;
+    for _ in 0..count {
+        let Some(head) = bytes.get(at..at + 7) else {
+            break;
+        };
+        let key = (head[0], head[1], head[2]);
+        let len = u32::from_le_bytes([head[3], head[4], head[5], head[6]]) as usize;
+        at += 7;
+        let Some(body) = bytes.get(at..at + len) else {
+            break;
+        };
+        map.insert(key, body.to_vec());
+        at += len;
+    }
+    map
+}
+
 impl RegionStore {
     pub fn open(dir: impl Into<PathBuf>) -> io::Result<Self> {
         let dir = dir.into();
@@ -72,53 +114,55 @@ impl RegionStore {
             dirty: HashSet::new(),
         })
     }
+
     fn path(&self, r: RKey) -> PathBuf {
-        self.dir.join(format!("r.{}.{}.{}.trn", r.0, r.1, r.2))
+        self.dir.join(format!("d.{}.{}.{}.trn", r.0, r.1, r.2))
     }
+
     fn region(&mut self, r: RKey) -> &mut RegionChunks {
         if !self.regions.contains_key(&r) {
-            let mut map = HashMap::new();
-            if let Ok(bytes) = fs::read(self.path(r)) {
-                if bytes.starts_with(b"TRN1") {
-                    let mut at = 8;
-                    let count = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-                    for _ in 0..count {
-                        if at + 7 > bytes.len() {
-                            break;
-                        }
-                        let key = (bytes[at], bytes[at + 1], bytes[at + 2]);
-                        let len =
-                            u32::from_le_bytes(bytes[at + 3..at + 7].try_into().unwrap()) as usize;
-                        at += 7;
-                        if at + len > bytes.len() {
-                            break;
-                        }
-                        map.insert(key, bytes[at..at + len].to_vec());
-                        at += len;
-                    }
-                }
-            }
+            let map = fs::read(self.path(r))
+                .map(|b| parse(&b))
+                .unwrap_or_default();
             self.regions.insert(r, map);
         }
         self.regions.get_mut(&r).unwrap()
     }
-    pub fn save(&mut self, pos: ChunkPos, chunk: &Chunk) {
+
+    /// Store the edits of one chunk. An empty delta removes the chunk from the save.
+    pub fn save_edits(&mut self, pos: ChunkPos, edits: &Overrides) {
         let (r, l) = split(pos);
-        self.region(r).insert(l, encode(chunk));
-        self.dirty.insert(r);
+        let map = self.region(r);
+        let changed = if edits.is_empty() {
+            map.remove(&l).is_some()
+        } else {
+            map.insert(l, edits.encode());
+            true
+        };
+        if changed {
+            self.dirty.insert(r);
+        }
     }
-    pub fn load(&mut self, pos: ChunkPos) -> Option<Chunk> {
+
+    /// The saved edits of one chunk, or None when the player never changed it.
+    pub fn load_edits(&mut self, pos: ChunkPos) -> Option<Overrides> {
         let (r, l) = split(pos);
-        self.region(r).get(&l).and_then(|b| decode(b))
+        self.region(r).get(&l).and_then(|b| Overrides::decode(b))
     }
-    /// Write every changed region file. Returns bytes written.
+
+    /// Write every changed region file. Returns bytes written. A region that fails to write stays dirty, so the
+    /// next flush tries again.
     pub fn flush(&mut self) -> io::Result<usize> {
         let mut total = 0;
-        for r in self.dirty.drain().collect::<Vec<_>>() {
+        let changed: Vec<RKey> = self.dirty.iter().copied().collect();
+        for r in changed {
             let map = &self.regions[&r];
-            let mut o = b"TRN1".to_vec();
+            let mut o = MAGIC.to_vec();
             o.extend((map.len() as u32).to_le_bytes());
-            for (k, v) in map {
+            let mut keys: Vec<_> = map.keys().copied().collect();
+            keys.sort_unstable();
+            for k in keys {
+                let v = &map[&k];
                 o.extend([k.0, k.1, k.2]);
                 o.extend((v.len() as u32).to_le_bytes());
                 o.extend(v);
@@ -127,6 +171,7 @@ impl RegionStore {
             let tmp = self.path(r).with_extension("tmp");
             fs::write(&tmp, &o)?;
             fs::rename(tmp, self.path(r))?;
+            self.dirty.remove(&r);
         } // write then rename, so a crash never leaves half a file
         Ok(total)
     }

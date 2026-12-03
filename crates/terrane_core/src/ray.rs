@@ -1,0 +1,128 @@
+//! Picking: the first solid block a ray meets. The walk visits the voxel grid one cell at a time (Amanatides and
+//! Woo, "A Fast Voxel Traversal Algorithm", 1987), so no block is skipped. Air and water are not targets: the ray
+//! passes through them, so a player can break a block under the water and place a block into it.
+use crate::{block::AIR, mesh::WATER, world::World, CS, WORLD_CHUNKS_Y};
+
+/// Longest ray the walk takes, in blocks. Keeps a ray that runs parallel to the ground from walking forever.
+pub const MAX_RAY: f64 = 256.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    /// World position of the block that was hit.
+    pub block: [i32; 3],
+    /// Its block id.
+    pub id: u8,
+    /// The outward direction of the face the ray entered through: a unit step on one axis. Zero when the ray
+    /// started inside the block, because then no face was entered.
+    pub normal: [i32; 3],
+    /// Distance from the origin to the face, in blocks.
+    pub distance: f32,
+}
+
+impl Hit {
+    /// The empty cell in front of the hit face: where a block placed on that face goes. None when the ray
+    /// started inside a block.
+    pub fn cell_in_front(&self) -> Option<[i32; 3]> {
+        if self.normal == [0; 3] {
+            return None;
+        }
+        Some([
+            self.block[0] + self.normal[0],
+            self.block[1] + self.normal[1],
+            self.block[2] + self.normal[2],
+        ])
+    }
+}
+
+/// Targets: anything but air and water.
+fn solid(b: u8) -> bool {
+    b != AIR && b != WATER
+}
+
+/// The first solid block along the ray from `origin` in direction `dir`, no further than `max_dist` blocks.
+/// `dir` need not be normalized. Returns None for a zero or non-finite direction, when nothing solid is in reach,
+/// or when the ray runs below the bottom of the world. Above the top of the world the cells count as air.
+pub fn cast(world: &mut World, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -> Option<Hit> {
+    let o = origin.map(f64::from);
+    if !o.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let raw = dir.map(f64::from);
+    let len = (raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2]).sqrt();
+    if !(len.is_finite() && len > 0.0) {
+        return None;
+    }
+    let d = raw.map(|v| v / len);
+    let max = if max_dist.is_finite() {
+        f64::from(max_dist).clamp(0.0, MAX_RAY)
+    } else {
+        MAX_RAY
+    };
+    let top = WORLD_CHUNKS_Y * CS as i32;
+
+    // Block at a cell, or None below the world. Above the world the cells are air.
+    let at = |w: &mut World, v: [i32; 3]| -> Option<u8> {
+        if v[1] < 0 {
+            None
+        } else if v[1] >= top {
+            Some(AIR)
+        } else {
+            Some(w.get_block(v[0], v[1], v[2]))
+        }
+    };
+
+    let mut v = o.map(|c| c.floor() as i32);
+    let start = at(world, v)?;
+    if solid(start) {
+        return Some(Hit {
+            block: v,
+            id: start,
+            normal: [0; 3],
+            distance: 0.0,
+        });
+    }
+
+    // Distance along the ray to the next cell boundary on each axis (t_max), and between boundaries (t_delta).
+    let mut step = [0i32; 3];
+    let mut t_max = [f64::INFINITY; 3];
+    let mut t_delta = [f64::INFINITY; 3];
+    for a in 0..3 {
+        if d[a] > 0.0 {
+            step[a] = 1;
+            t_max[a] = (v[a] as f64 + 1.0 - o[a]) / d[a];
+            t_delta[a] = 1.0 / d[a];
+        } else if d[a] < 0.0 {
+            step[a] = -1;
+            t_max[a] = (o[a] - v[a] as f64) / -d[a];
+            t_delta[a] = -1.0 / d[a];
+        }
+    }
+
+    loop {
+        // Cross the nearest cell boundary.
+        let a = if t_max[0] <= t_max[1] && t_max[0] <= t_max[2] {
+            0
+        } else if t_max[1] <= t_max[2] {
+            1
+        } else {
+            2
+        };
+        let t = t_max[a];
+        if t > max {
+            return None;
+        }
+        v[a] += step[a];
+        t_max[a] += t_delta[a];
+        let mut normal = [0i32; 3];
+        normal[a] = -step[a];
+        let b = at(world, v)?;
+        if solid(b) {
+            return Some(Hit {
+                block: v,
+                id: b,
+                normal,
+                distance: t as f32,
+            });
+        }
+    }
+}
