@@ -38,6 +38,8 @@ struct App {
     /// The keys held down and whether the mouse is captured.
     input: Input,
     last: Instant,
+    /// When the app started; the wave clock counts from here (see `wave_clock`).
+    started: Instant,
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
@@ -89,6 +91,7 @@ pub fn run(seed: u64) {
         player: Player::new(pos, start_yaw, start_pitch),
         input: Input::default(),
         last: Instant::now(),
+        started: Instant::now(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
         last_cell: [i32::MAX; 3],

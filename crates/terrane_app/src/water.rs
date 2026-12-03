@@ -4,8 +4,7 @@
 //! come in through `water_vertices` and `prop_vertices`; the chunk's solid faces stay in `Vertex` as before.
 use crate::mesh::Vertex;
 use crate::render::make_pipeline;
-use std::collections::HashMap;
-use std::time::Instant;
+use std::collections::BTreeMap;
 use terrane_core::{
     block::COLORS,
     seabed::{self, Prop},
@@ -102,7 +101,7 @@ struct Cell {
 pub fn prop_vertices(props: &[Prop]) -> Vec<PropVertex> {
     let mut out = Vec::new();
     for p in props {
-        let cells: HashMap<(i32, i32, i32), Cell> = seabed::shape(p.kind, p.seed)
+        let cells: BTreeMap<(i32, i32, i32), Cell> = seabed::shape(p.kind, p.seed)
             .into_iter()
             .map(|v| {
                 let c = COLORS[v.block as usize];
@@ -131,7 +130,7 @@ fn shade(c: u8, s: f32) -> u8 {
 
 /// Two triangles for every face of a voxel that has no voxel beside it. Positions are base plus
 /// the voxel corner times FINE. Faces inside the model are skipped, so a rock costs its surface only.
-fn emit(cells: &HashMap<(i32, i32, i32), Cell>, base: [f32; 3], out: &mut Vec<PropVertex>) {
+fn emit(cells: &BTreeMap<(i32, i32, i32), Cell>, base: [f32; 3], out: &mut Vec<PropVertex>) {
     for (&(i, j, k), cell) in cells {
         for face in 0..6usize {
             let d = face / 2;
@@ -179,9 +178,8 @@ pub struct Renderer {
     props: wgpu::RenderPipeline,
     clock: wgpu::Buffer,
     clock_bind: wgpu::BindGroup,
-    start: Instant,
-    water_chunks: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
-    prop_chunks: HashMap<ChunkPos, (wgpu::Buffer, u32)>,
+    water_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
+    prop_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
 }
 
 impl Renderer {
@@ -283,9 +281,8 @@ impl Renderer {
             props,
             clock,
             clock_bind,
-            start: Instant::now(),
-            water_chunks: HashMap::new(),
-            prop_chunks: HashMap::new(),
+            water_chunks: BTreeMap::new(),
+            prop_chunks: BTreeMap::new(),
         }
     }
 
@@ -307,9 +304,13 @@ impl Renderer {
     }
 
     /// Draw props, then the surface. The caller has bound groups 0 (globals) and 1 (shadow).
-    pub fn draw(&self, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>) {
-        let t = self.start.elapsed().as_secs_f32();
-        queue.write_buffer(&self.clock, 0, bytemuck::bytes_of(&[t, 0.0, 0.0, 0.0f32]));
+    /// Draw the props and the water. `time` is the wave clock in seconds (see `App::wave_clock`).
+    pub fn draw(&self, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, time: f32) {
+        queue.write_buffer(
+            &self.clock,
+            0,
+            bytemuck::bytes_of(&[time, 0.0, 0.0, 0.0f32]),
+        );
         pass.set_bind_group(2, &self.clock_bind, &[]);
         pass.set_pipeline(&self.props);
         for (buffer, count) in self.prop_chunks.values() {
@@ -326,7 +327,7 @@ impl Renderer {
 
 fn put<T: bytemuck::Pod>(
     device: &wgpu::Device,
-    map: &mut HashMap<ChunkPos, (wgpu::Buffer, u32)>,
+    map: &mut BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
     pos: ChunkPos,
     verts: &[T],
 ) {
