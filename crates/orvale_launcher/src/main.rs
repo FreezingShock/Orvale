@@ -699,40 +699,60 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, height: f32) -> bool {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             changed |= card(ui, "Display", |ui| {
-                let mut c = ui.checkbox(&mut s.fullscreen, "Fullscreen").changed();
-                c |= ui.checkbox(&mut s.vsync, "V-sync").changed();
-                c |= ui
-                    .add(
-                        egui::Slider::new(&mut s.fov_deg, 40.0..=90.0)
-                            .text("Field of view")
-                            .suffix("°")
-                            .fixed_decimals(0),
-                    )
-                    .changed();
+                let mut c = ui::stone_toggle(ui, "Fullscreen", &mut s.fullscreen);
+                c |= ui::stone_toggle(ui, "V-sync", &mut s.vsync);
+                if let Some(v) = ui::stone_slider(
+                    ui,
+                    "Field of view",
+                    s.fov_deg as f64,
+                    (40.0, 90.0),
+                    Some(1.0),
+                    &format!("{:.0}°", s.fov_deg),
+                ) {
+                    s.fov_deg = v as f32;
+                    c = true;
+                }
                 c
             });
             changed |= card(ui, "World", |ui| {
-                let mut c = ui
-                    .add(
-                        egui::Slider::new(&mut s.view_distance, 2..=12)
-                            .step_by(2.0)
-                            .text("View distance")
-                            .suffix(" chunks"),
-                    )
-                    .changed();
-                c |= ui
-                    .add(egui::Slider::new(&mut s.detail_levels, 3..=6).text("Detail levels"))
-                    .changed();
+                let mut c = false;
+                if let Some(v) = ui::stone_slider(
+                    ui,
+                    "View distance",
+                    s.view_distance as f64,
+                    (2.0, 12.0),
+                    Some(2.0),
+                    &format!("{} chunks", s.view_distance),
+                ) {
+                    s.view_distance = v.round() as i32;
+                    c = true;
+                }
+                if let Some(v) = ui::stone_slider(
+                    ui,
+                    "Detail levels",
+                    s.detail_levels as f64,
+                    (3.0, 6.0),
+                    Some(1.0),
+                    &format!("{}", s.detail_levels),
+                ) {
+                    s.detail_levels = v.round() as u8;
+                    c = true;
+                }
                 c
             });
             changed |= card(ui, "Controls", |ui| {
-                let c = ui
-                    .add(
-                        egui::Slider::new(&mut s.mouse_sensitivity, 0.25..=3.0)
-                            .text("Mouse sensitivity")
-                            .fixed_decimals(2),
-                    )
-                    .changed();
+                let mut c = false;
+                if let Some(v) = ui::stone_slider(
+                    ui,
+                    "Mouse sensitivity",
+                    s.mouse_sensitivity as f64,
+                    (0.25, 3.0),
+                    None,
+                    &format!("{:.2}", s.mouse_sensitivity),
+                ) {
+                    s.mouse_sensitivity = v as f32;
+                    c = true;
+                }
                 ui.label(
                     RichText::new(
                         "Click to look around. WASD to walk, Space up, C down, Shift to run, \
@@ -744,11 +764,7 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, height: f32) -> bool {
                 c
             });
             changed |= card(ui, "Updates", |ui| {
-                ui.checkbox(
-                    &mut s.check_updates,
-                    "Check origin/main when the launcher opens",
-                )
-                .changed()
+                ui::stone_toggle(ui, "Check origin/main on open", &mut s.check_updates)
             });
             ui.label(
                 RichText::new("Changes save as you make them.")

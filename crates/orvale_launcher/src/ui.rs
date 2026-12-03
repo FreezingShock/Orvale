@@ -198,6 +198,214 @@ pub fn inner_frame(painter: &egui::Painter, rect: Rect) {
     );
 }
 
+/// Blend two colours by `t` (0 gives `a`, 1 gives `b`), for the animated switch and slider.
+fn mix(a: theme::Rgb, b: theme::Rgb, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let f = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+    Color32::from_rgb(f(0), f(1), f(2))
+}
+
+/// A stone slider, drawn the way the game draws its own: a carved groove with an ember fill, a stepped shade
+/// shadow under it, and a cream stone knob. Clicking or dragging anywhere on the row moves it, and the arrow keys
+/// step it once focused. Returns the new value when the player moves it.
+pub fn stone_slider(
+    ui: &mut egui::Ui,
+    label: &str,
+    value: f64,
+    range: (f64, f64),
+    step: Option<f64>,
+    shown: &str,
+) -> Option<f64> {
+    let (row, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), 58.0),
+        Sense::click_and_drag(),
+    );
+    let (lo, hi) = range;
+    let track = Rect::from_min_max(
+        Pos2::new(row.left() + 6.0, row.top() + 36.0),
+        Pos2::new(row.right() - 6.0, row.top() + 36.0 + theme::SLIDER_TRACK_H),
+    );
+    if resp.clicked() {
+        resp.request_focus();
+    }
+    let mut out = None;
+    if resp.dragged() || resp.clicked() {
+        if let Some(pos) = resp.interact_pointer_pos() {
+            let frac = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0) as f64;
+            let mut v = lo + frac * (hi - lo);
+            if let Some(s) = step {
+                v = lo + ((v - lo) / s).round() * s;
+            }
+            let v = v.clamp(lo, hi);
+            if (v - value).abs() > 1e-9 {
+                out = Some(v);
+            }
+        }
+    }
+    if resp.has_focus() {
+        let s = step.unwrap_or((hi - lo) / 50.0);
+        let (down, up) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown),
+                i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp),
+            )
+        });
+        let delta = if up {
+            s
+        } else if down {
+            -s
+        } else {
+            0.0
+        };
+        if delta != 0.0 {
+            let v = (value + delta).clamp(lo, hi);
+            if (v - value).abs() > 1e-9 {
+                out = Some(v);
+            }
+        }
+    }
+    let shown_value = out.unwrap_or(value);
+    let t = ((shown_value - lo) / (hi - lo)).clamp(0.0, 1.0) as f32;
+    let hot = resp.hovered() || resp.dragged() || resp.has_focus();
+    let hot_t = ui
+        .ctx()
+        .animate_bool_with_time(resp.id.with("hot"), hot, 0.12);
+
+    let painter = ui.painter();
+    painter.text(
+        Pos2::new(row.left() + 6.0, row.top() + 6.0),
+        Align2::LEFT_TOP,
+        label,
+        FontId::proportional(16.0),
+        color(theme::CREAM),
+    );
+    painter.text(
+        Pos2::new(row.right() - 6.0, row.top() + 4.0),
+        Align2::RIGHT_TOP,
+        shown,
+        display(16.0),
+        color(theme::EMBER),
+    );
+    // Ticks every tenth of the range, above the groove.
+    for i in 0..=10 {
+        let x = track.left() + track.width() * (i as f32 / 10.0);
+        painter.line_segment(
+            [
+                Pos2::new(x, track.top() - 8.0),
+                Pos2::new(x, track.top() - 3.0),
+            ],
+            Stroke::new(1.0, color(theme::RULE)),
+        );
+    }
+    // The groove: a stepped shade shadow under its lip, the dark bed, a STROKE edge, then the ember fill.
+    painter.rect_filled(
+        track.translate(Vec2::new(0.0, 2.0)),
+        2.0,
+        color(theme::SHADE),
+    );
+    painter.rect_filled(track, 2.0, color(theme::SHADE));
+    painter.rect_stroke(
+        track,
+        2.0,
+        Stroke::new(1.0, color(theme::STROKE)),
+        egui::StrokeKind::Inside,
+    );
+    let knob_x = track.left() + track.width() * t;
+    let filled = Rect::from_min_max(track.min, Pos2::new(knob_x, track.max.y));
+    painter.rect_filled(filled, 2.0, color(theme::EMBER));
+    painter.line_segment(
+        [filled.left_top(), Pos2::new(knob_x, track.top())],
+        Stroke::new(1.0, with_alpha(theme::FIRST_LIGHT, 0.45)),
+    );
+    // The knob: a cream stone with a stepped shade shadow, growing a little while the pointer or focus is on it.
+    let size = 22.0 + 4.0 * hot_t;
+    let knob = Rect::from_center_size(
+        Pos2::new(knob_x, track.center().y),
+        Vec2::new(size * 0.62, size),
+    );
+    painter.rect_filled(
+        knob.translate(Vec2::new(0.0, 3.0)),
+        3.0,
+        color(theme::SHADE),
+    );
+    painter.rect_filled(knob, 3.0, color(theme::CREAM));
+    painter.rect_filled(
+        Rect::from_min_max(
+            Pos2::new(knob.left(), knob.bottom() - 4.0),
+            knob.right_bottom(),
+        ),
+        0.0,
+        color(theme::EMBER_SOFT),
+    );
+    painter.rect_stroke(
+        knob,
+        3.0,
+        Stroke::new(1.0, color(theme::NIGHT)),
+        egui::StrokeKind::Inside,
+    );
+    if resp.has_focus() {
+        painter.rect_stroke(
+            track.expand(4.0),
+            4.0,
+            Stroke::new(2.0, color(theme::FIRST_LIGHT)),
+            egui::StrokeKind::Middle,
+        );
+    }
+    out
+}
+
+/// A stone on/off switch across the available width, drawn like the game's switches. Clicking the row flips
+/// `value`. Returns true when it changed.
+pub fn stone_toggle(ui: &mut egui::Ui, label: &str, value: &mut bool) -> bool {
+    let (row, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click());
+    let mut changed = false;
+    if resp.clicked() {
+        *value = !*value;
+        changed = true;
+    }
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(resp.id.with("switch"), *value, 0.16);
+    let hot_t = ui
+        .ctx()
+        .animate_bool_with_time(resp.id.with("hot"), resp.hovered(), 0.12);
+    let painter = ui.painter();
+    painter.text(
+        Pos2::new(row.left() + 6.0, row.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(16.0),
+        color(theme::CREAM),
+    );
+    let track = Rect::from_min_size(
+        Pos2::new(row.right() - 58.0, row.center().y - 13.0),
+        Vec2::new(54.0, 26.0),
+    );
+    // A stepped shade shadow under the track, then the track itself: dusk when off, ember when on.
+    painter.rect_filled(
+        track.translate(Vec2::new(0.0, 2.0)),
+        13.0,
+        color(theme::SHADE),
+    );
+    painter.rect_filled(track, 13.0, mix(theme::SHADE, theme::EMBER, t));
+    painter.rect_filled(
+        track.shrink(2.0),
+        11.0,
+        mix(theme::DUSK, theme::EMBER_SOFT, t),
+    );
+    painter.rect_stroke(
+        track,
+        13.0,
+        Stroke::new(1.0, mix(theme::STROKE, theme::EMBER_SOFT, hot_t)),
+        egui::StrokeKind::Inside,
+    );
+    let knob_x = egui::lerp((track.left() + 13.0)..=(track.right() - 13.0), t);
+    let knob = Pos2::new(knob_x, track.center().y);
+    painter.circle_filled(knob + Vec2::new(0.0, 2.5), 10.0, color(theme::SHADE));
+    painter.circle_filled(knob, 10.0, mix(theme::MUTED, theme::NIGHT, t));
+    changed
+}
+
 /// Points along a circle from `start` (radians) sweeping `sweep` radians.
 fn arc(center: Pos2, radius: f32, start: f32, sweep: f32) -> Vec<Pos2> {
     let steps = ((sweep.abs() / TAU) * 96.0).ceil().max(2.0) as usize;
