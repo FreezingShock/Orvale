@@ -201,13 +201,18 @@ impl App {
             self.grab(true);
             return;
         }
+        // Adventure mode leaves the world as it is: no break.
+        if !self.mode.mode().can_break() {
+            return;
+        }
         let (eye, dir) = self.aim();
         let _ = self.to_world.send(Cmd::Break { eye, dir });
     }
 
     /// The right mouse button went down. While the mouse is captured it places a block on the aimed face.
     pub(super) fn on_place(&mut self) {
-        if self.menu.open || self.chat.open || !self.input.grabbed {
+        if self.menu.open || self.chat.open || !self.input.grabbed || !self.mode.mode().can_place()
+        {
             return;
         }
         let (eye, dir) = self.aim();
