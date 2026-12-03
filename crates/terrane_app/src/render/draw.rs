@@ -155,6 +155,11 @@ impl Gpu {
                 pass.set_vertex_buffer(0, self.outline_buf.slice(..));
                 pass.draw(0..self.outline_count, 0..1);
             }
+            if self.crack_count > 0 {
+                pass.set_pipeline(&self.crack);
+                pass.set_vertex_buffer(0, self.crack_buf.slice(..));
+                pass.draw(0..self.crack_count, 0..1);
+            }
         }
         if let Some(t) = self.timer.as_mut() {
             t.resolve(&mut encoder);

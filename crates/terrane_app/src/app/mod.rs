@@ -65,6 +65,12 @@ struct App {
     character: character::Character,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
     mode: orvale::mode::ModeLog,
+    /// The block the aim meets, as the world thread last reported it.
+    aimed: Option<crate::worker::Aimed>,
+    /// A break in progress: the block being broken and how long the button has been held on it.
+    mining: Option<([i32; 3], f32)>,
+    /// Capture only: a crack stage to show on the aimed block, without breaking it.
+    crack_preview: Option<u8>,
     /// The G quick switcher.
     switcher: switcher::Switcher,
     /// When Space was last pressed, for the double tap that toggles flight.
@@ -132,11 +138,14 @@ pub fn run(seed: u64) {
         want_quit: false,
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
+        aimed: None,
+        mining: None,
+        crack_preview: None,
         switcher: switcher::Switcher::default(),
         last_space: None,
         chat: Default::default(),
     };
-    // TERRANE_MENU_THEME=glass draws the menus as liquid glass. Stone is the default.
+    // The menus are liquid glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
     app.menu.glass = menu::wanted_by_env();
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");
@@ -345,11 +354,20 @@ impl ApplicationHandler for App {
                 ..
             } => self.on_click(),
             WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => self.input.mouse_left = false,
+            WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 button: MouseButton::Right,
                 ..
             } => self.on_place(),
-            WindowEvent::Focused(false) => self.grab(false),
+            WindowEvent::Focused(false) => {
+                // A release outside the window never arrives, so the held button is let go here.
+                self.input.mouse_left = false;
+                self.grab(false);
+            }
             WindowEvent::Moved(_) => {
                 // Another monitor may have another refresh rate.
                 if let Some(gpu) = self.gpu.as_ref() {

@@ -15,6 +15,9 @@ use std::time::Instant;
 const TITLE_TURN_RATE: f32 = 0.105;
 use terrane_ui::glass::Panel;
 
+/// The break power of the player's hands: bare hands for now. Tools will raise it.
+const BREAK_POWER: f32 = 0.0;
+
 /// Whether the aim and the target outline are live in this mode: only when a block can be broken or placed.
 pub(crate) fn aim_live(mode: GameMode) -> bool {
     mode.can_break() || mode.can_place()
@@ -55,11 +58,13 @@ impl App {
         self.last = now;
         self.update_player(dt);
         self.update_aim();
+        let crack = self.update_mining(dt);
         let (fwd, right, up) = self.frame_view();
         self.build_character_frame();
         let clock = self.wave_clock();
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
+        gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
         for _ in 0..48 {
             match self.from_world.try_recv() {
@@ -94,7 +99,10 @@ impl App {
                         }
                     }
                 }
-                Ok(Msg::Target(block)) => gpu.set_outline(block),
+                Ok(Msg::Target(target)) => {
+                    self.aimed = target;
+                    gpu.set_outline(target.map(|a| a.block));
+                }
                 Err(_) => break,
             }
         }
@@ -248,6 +256,10 @@ impl App {
                 ]));
                 // The edit poses act on the aimed block once the camera is in place, so the shot shows the result.
                 let base = p.name.split('+').next().unwrap_or("");
+                self.crack_preview = base
+                    .strip_prefix("crack_")
+                    .and_then(|s| s.parse::<u8>().ok())
+                    .map(|s| s.min(9));
                 if base == "edit_adventure" {
                     self.mode.set(GameMode::Adventure);
                 }
@@ -280,6 +292,42 @@ impl App {
             Some(self.aim())
         };
         let _ = self.to_world.send(Cmd::Aim(aim));
+    }
+
+    /// Holding the left button breaks the aimed block over its hardness in seconds. Creative breaks on the press
+    /// (see `on_click`) and Adventure never breaks. Returns the crack stage to show on the aimed block, or None
+    /// when no break is in progress. A capture preset can show a stage without breaking anything.
+    fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8)> {
+        let mode = self.mode.mode();
+        let holding =
+            self.input.mouse_left && self.input.grabbed && !self.menu.open && !self.chat.open;
+        let previewing = self.crack_preview.is_some();
+        let breaking = self
+            .aimed
+            .filter(|_| (holding || previewing) && !mode.instant_break())
+            .and_then(|a| {
+                orvale::breaking::break_seconds(a.id, mode, BREAK_POWER).map(|total| (a, total))
+            });
+        let Some((a, total)) = breaking else {
+            self.mining = None;
+            return None;
+        };
+        if let Some(stage) = self.crack_preview {
+            return Some((a.block, stage));
+        }
+        let held = match self.mining {
+            Some((block, t)) if block == a.block => t + dt,
+            _ => dt,
+        };
+        if held >= total {
+            self.mining = None;
+            // One break per press: the next block needs a new press, so a held button does not dig on by itself.
+            self.input.mouse_left = false;
+            self.break_aimed();
+            return None;
+        }
+        self.mining = Some((a.block, held));
+        Some((a.block, orvale::breaking::crack_stage(held, total)))
     }
 
     /// The held keys give the body's input, and the body steps against the blocks the world has sent. The
