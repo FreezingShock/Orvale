@@ -288,26 +288,36 @@ fn axe(c: &mut Canvas, m: &Mat) {
 }
 
 fn pickaxe(c: &mut Canvas, m: &Mat) {
-    haft(c, 0.0, 9.0);
-    // A curved head: the lower half of a ring, so both tips point down.
-    let arc = |x: f32, y: f32, z: f32| {
-        let r = (x - MID).hypot(y - 8.0);
-        r >= 3.0 && r <= 4.3 && y <= 8.5 && (z - MID).abs() <= 1.0
+    haft(c, 0.0, 8.0);
+    // A pick head: a flat bar across the top of the haft, with both ends curving down.
+    let bar = |x: f32, y: f32, z: f32| {
+        (x - MID).abs() <= 4.5 && (z - MID).abs() <= 1.0 && (8.0..9.0).contains(&y)
     };
-    solid(c, m.mid, arc);
-    solid(c, m.light, |x, y, z| arc(x, y, z) && y <= 6.5);
+    let tip = |x: f32, y: f32, z: f32| {
+        let d = (x - MID).abs();
+        (z - MID).abs() <= 1.0 && (3.0..=4.5).contains(&d) && y >= 5.5 && y < 8.0 - (d - 3.0) * 0.8
+    };
+    solid(c, m.mid, bar);
+    solid(c, m.mid, tip);
+    // The points and the bar's ends are the sharp part, in the light colour.
+    solid(c, m.light, |x, y, z| {
+        (tip(x, y, z) && y < 6.5) || (bar(x, y, z) && (x - MID).abs() >= 4.0)
+    });
 }
 
 fn sickle(c: &mut Canvas, m: &Mat) {
     solid(c, HANDLE_L, |x, y, z| {
         (x - MID).abs() <= 1.0 && (z - MID).abs() <= 1.0 && y < 5.0
     });
-    // A crescent: a ring of radius 4.2 minus the same ring shifted up, so both horns point up and out.
+    // A crescent blade: a ring of radius 4.2 minus the same ring shifted up.
     let moon = |x: f32, y: f32, z: f32| {
-        (x - MID).hypot(y - 7.5) <= 4.2 && (x - MID).hypot(y - 9.0) > 4.2 && (z - MID).abs() <= 1.0
+        (x - MID).hypot(y - 7.0) <= 4.2 && (x - MID).hypot(y - 9.4) > 4.2 && (z - MID).abs() <= 1.0
     };
     solid(c, m.mid, moon);
-    solid(c, m.light, |x, y, z| moon(x, y, z) && y >= 7.5);
+    // The cutting edge is the outer rim, in the light colour.
+    solid(c, m.light, |x, y, z| {
+        moon(x, y, z) && (x - MID).hypot(y - 7.0) > 3.4
+    });
 }
 
 fn rod(c: &mut Canvas, m: &Mat) {
@@ -354,38 +364,53 @@ fn paddle(c: &mut Canvas, m: &Mat) {
 }
 
 fn cloak(c: &mut Canvas, m: &Mat) {
-    // A cloak that flares toward the hem. It is as wide as a dwarf's shoulders, and 6 cells deep.
-    let body = |x: f32, y: f32, z: f32| {
-        let w = 4.3 + 0.08 * (9.0 - y);
-        (x - MID).abs() <= w && y < 9.0 && (z - MID).abs() <= 2.5
-    };
+    // A cloth that is narrow at the shoulders and flares to the hem. Three cells deep, not a block.
+    let w = |y: f32| 3.2 + 0.25 * (9.0 - y);
+    let body =
+        |x: f32, y: f32, z: f32| (x - MID).abs() <= w(y) && y < 9.0 && (z - MID).abs() <= 1.5;
     solid(c, m.mid, body);
-    // The hood sits over the shoulders.
+    // The hood, over the shoulders, with its opening dark.
     solid(c, m.mid, |x, y, z| {
-        ((x - MID) / 2.4).powi(2) + ((y - 9.6) / 1.6).powi(2) + ((z - MID) / 2.4).powi(2) <= 1.0
+        ((x - MID) / 2.4).powi(2) + ((y - 9.2) / 1.6).powi(2) + ((z - MID) / 2.0).powi(2) <= 1.0
     });
-    // A dark hem, and two folds on the front, mirrored.
-    solid(c, m.dark, |x, y, z| body(x, y, z) && y < 1.0);
     solid(c, m.dark, |x, y, z| {
-        body(x, y, z) && z > MID + 1.5 && (1.0..1.8).contains(&(x - MID).abs()) && y > 1.0
+        ((x - MID) / 1.5).powi(2) + ((y - 9.0) / 1.0).powi(2) + ((z - (MID + 1.5)) / 1.0).powi(2)
+            <= 1.0
     });
-    // A clasp at the throat, in pairs.
+    // The front opens down the middle, showing the dark lining.
+    solid(c, m.dark, |x, y, z| {
+        body(x, y, z) && z > MID + 0.5 && (x - MID).abs() <= 0.5
+    });
+    // A scalloped hem: only every other cell on the bottom row is cloth.
+    solid(c, m.dark, |x, y, z| {
+        body(x, y, z) && y < 1.0 && ((x - 0.5).round() as i32) % 2 == 1
+    });
+    // A clasp at the throat, in mirrored pairs.
     solid(c, m.trim, |x, y, z| {
-        (x - MID).abs() == 0.5 && (y - 7.5).abs() < 0.5 && z > MID + 1.5
+        (x - MID).abs() == 0.5 && (y - 7.0).abs() < 0.5 && z > MID + 1.5
     });
 }
 
 fn vest(c: &mut Canvas, m: &Mat) {
-    // The torso: 8 cells wide, 6 tall, 6 deep, the same as a dwarf's tunic.
+    // A sleeveless vest: it tapers from chest to waist, is three cells deep, and has curved armholes.
+    let w = |y: f32| 3.0 + 0.3 * (y - 2.0).max(0.0);
     let torso = |x: f32, y: f32, z: f32| {
-        (x - MID).abs() <= 4.0 && (2.0..8.0).contains(&y) && (z - MID).abs() <= 2.5
+        (2.0..8.0).contains(&y) && (x - MID).abs() <= w(y) && (z - MID).abs() <= 1.5
     };
-    // Armholes at the top corners.
-    let body = |x: f32, y: f32, z: f32| torso(x, y, z) && !((x - MID).abs() >= 3.0 && y >= 5.0);
+    let body = |x: f32, y: f32, z: f32| {
+        torso(x, y, z) && !((x - MID).abs().hypot(y - 7.2) < 2.1 && (x - MID).abs() > 2.0)
+    };
     solid(c, m.mid, body);
     // A V of shirt at the front, with a belt trim along the bottom.
     solid(c, m.light, |x, y, z| {
-        body(x, y, z) && z > MID && y >= 5.0 && (x - MID).abs() < (y - 4.0) * 0.9
+        body(x, y, z) && z > MID && y >= 5.0 && (x - MID).abs() < (y - 4.0) * 0.8
+    });
+    // Buttons down each side of the V, in mirrored pairs.
+    solid(c, m.trim, |x, y, z| {
+        body(x, y, z)
+            && z > MID
+            && (x - MID).abs() == 1.5
+            && ((y - 3.5).abs() < 0.5 || (y - 5.5).abs() < 0.5)
     });
     solid(c, m.trim, |x, y, z| body(x, y, z) && y < 3.0);
 }
@@ -412,23 +437,31 @@ fn boots(c: &mut Canvas, m: &Mat) {
 }
 
 fn charm(c: &mut Canvas, m: &Mat) {
-    // A round seed disc with a loop on top.
-    let disc = |x: f32, y: f32, z: f32| {
-        ((x - MID) / 3.4).powi(2) + ((y - 6.0) / 3.4).powi(2) + ((z - MID) / 1.2).powi(2) <= 1.0
+    // A round pendant with a dark rim, a sprout with two leaves on its face, and a loop on top.
+    let outer = |x: f32, y: f32, z: f32| {
+        ((x - MID) / 3.2).powi(2) + ((y - 6.0) / 3.2).powi(2) + ((z - MID) / 1.0).powi(2) <= 1.0
     };
-    solid(c, m.mid, disc);
+    let face = |x: f32, y: f32, z: f32| {
+        ((x - MID) / 2.6).powi(2) + ((y - 6.0) / 2.6).powi(2) + ((z - MID) / 1.2).powi(2) <= 1.0
+    };
+    solid(c, m.dark, outer);
+    solid(c, m.mid, face);
+    // The stem.
     solid(c, HANDLE, |x, y, z| {
         (x - MID).abs() <= 0.5 && (z - MID).abs() <= 1.0 && (3.5..6.5).contains(&y)
     });
-    solid(c, HANDLE, |x, y, z| {
-        (x - MID).abs() <= 0.5 && (z - MID).abs() <= 0.5 && (9.5..11.5).contains(&y)
-    });
-    // Two leaves on the sprout, mirrored.
-    for sx in [MID - 1.4, MID + 1.4] {
+    // Two leaves, mirrored, in the gold trim.
+    for sx in [MID - 1.3, MID + 1.3] {
         solid(c, m.trim, |x, y, z| {
-            ((x - sx) / 1.1).powi(2) + ((y - 6.6) / 0.9).powi(2) + ((z - MID) / 0.9).powi(2) <= 1.0
+            ((x - sx) / 1.2).powi(2) + ((y - 7.0) / 0.8).powi(2) + ((z - MID) / 0.9).powi(2) <= 1.0
         });
     }
+    // A loop on top.
+    solid(c, HANDLE, |x, y, z| {
+        (x - MID).hypot(y - 10.3) >= 0.8
+            && (x - MID).hypot(y - 10.3) <= 1.6
+            && (z - MID).abs() <= 0.5
+    });
 }
 
 fn ring(c: &mut Canvas, m: &Mat) {
