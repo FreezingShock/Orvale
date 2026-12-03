@@ -4,10 +4,9 @@
 //!
 //! Layout follows the mockup the team picked (A, Hearth Log): lines stack above the box, the box sits
 //! on the bottom edge, and the suggestion list rises above the box.
-use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Pos2, Rect, Shape, Stroke,
-    Vec2,
+    Align2, Color32, Context, FontFamily, FontId, Galley, Id, LayerId, Order, Pos2, Rect, Shape,
+    Stroke, Vec2,
 };
 use orvale::theme::{self, Rgb};
 use terrane_core::chat::{alpha, Kind, Line, Log, Typing};
@@ -34,6 +33,16 @@ pub struct Chat {
     pub log: Log,
     pub typing: Typing,
 }
+
+/// Sizes of the tag and the message, in points.
+const TAG_SIZE: f32 = 14.0;
+const BODY_SIZE: f32 = 16.0;
+/// Gap between the tag and the message.
+const TAG_GAP: f32 = 7.0;
+/// Cap height of the body face as a share of its size. Used to centre the plate on the letters.
+const CAP_RATIO: f32 = 0.66;
+/// Padding above the cap band and below the baseline, in points.
+const PAD_Y: f32 = 5.0;
 
 /// Lines shown at most, newest at the bottom.
 const MAX_LINES: usize = 8;
@@ -100,25 +109,55 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
             continue;
         }
         let max_w = (width - 24.0).min(560.0);
-        let galley = painter.layout_job(line_job(line, max_w, a));
-        let size = galley.size();
-        let rect = Rect::from_min_size(
-            Pos2::new(EDGE, y - size.y - 8.0),
-            Vec2::new(size.x + 20.0, size.y + 8.0),
+        // The tag and the message are two galleys, so each keeps its own font size. Both are placed by
+        // their first baseline, so the small caps tag and the message sit on one line.
+        let tag = painter.layout_no_wrap(
+            tag_text(line.kind).to_string(),
+            display_font(TAG_SIZE),
+            rgba(tag_color(line.kind), 255.0 * a),
         );
-        if rect.top() < screen.top() + EDGE {
+        let text_w = (max_w - tag.size().x - TAG_GAP).max(120.0);
+        let text = painter.layout(
+            line.text.clone(),
+            body_font(BODY_SIZE),
+            rgba(theme::CREAM, 255.0 * a),
+            text_w,
+        );
+        // The plate is centred on the cap band of the message, not on the line box, so the padding above and
+        // below the letters is the same. Descenders hang into the bottom padding.
+        let cap = CAP_RATIO * BODY_SIZE;
+        let first = baseline(&text);
+        let last = last_baseline(&text);
+        let top_rel = first - cap - PAD_Y;
+        let bottom_rel = last + PAD_Y;
+        let plate_h = bottom_rel - top_rel;
+        let plate = Rect::from_min_size(
+            Pos2::new(EDGE, y - plate_h),
+            Vec2::new(
+                10.0 + tag.size().x + TAG_GAP + text.size().x + 10.0,
+                plate_h,
+            ),
+        );
+        if plate.top() < screen.top() + EDGE {
             break;
         }
-        fill_chamfer(&painter, rect, 4.0, rgba(theme::NIGHT, 184.0 * a));
+        fill_chamfer(&painter, plate, 4.0, rgba(theme::NIGHT, 184.0 * a));
         if line.kind == Kind::Error {
             painter.rect_filled(
-                Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
+                Rect::from_min_size(plate.min, Vec2::new(3.0, plate.height())),
                 0.0,
                 rgba(theme::ROSE, 255.0 * a),
             );
         }
-        painter.galley(rect.min + Vec2::new(10.0, 4.0), galley, Color32::WHITE);
-        y = rect.top() - 4.0;
+        let text_pos = Pos2::new(
+            plate.left() + 10.0 + tag.size().x + TAG_GAP,
+            plate.top() - top_rel,
+        );
+        let baseline_y = text_pos.y + first;
+        let tag_pos = Pos2::new(plate.left() + 10.0, baseline_y - baseline(&tag));
+        painter.galley(tag_pos, tag, Color32::WHITE);
+        painter.galley(text_pos, text, Color32::WHITE);
+        y = plate.top() - 4.0;
     }
 
     if e > 0.0 {
@@ -126,35 +165,40 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
     }
 }
 
-/// One line as text: its tag in Marcellus capitals, then the words in Spectral.
-fn line_job(line: &Line, max_w: f32, a: f32) -> LayoutJob {
-    let (tag, tag_color) = match line.kind {
-        Kind::System => ("SYSTEM ", theme::GLOW),
-        Kind::Command => ("COMMAND ", theme::FAINT),
-        Kind::Error => ("ERROR ", theme::CREAM),
-        Kind::Player => ("YOU ", theme::MUTED),
-    };
-    let mut job = LayoutJob::default();
-    job.wrap.max_width = max_w;
-    job.append(
-        tag,
-        0.0,
-        TextFormat {
-            font_id: display_font(14.0),
-            color: rgba(tag_color, 255.0 * a),
-            ..Default::default()
-        },
-    );
-    job.append(
-        &line.text,
-        0.0,
-        TextFormat {
-            font_id: body_font(16.0),
-            color: rgba(theme::CREAM, 255.0 * a),
-            ..Default::default()
-        },
-    );
-    job
+/// The tag shown before a line, in Marcellus capitals.
+fn tag_text(kind: Kind) -> &'static str {
+    match kind {
+        Kind::System => "SYSTEM",
+        Kind::Command => "COMMAND",
+        Kind::Error => "ERROR",
+        Kind::Player => "YOU",
+    }
+}
+
+fn tag_color(kind: Kind) -> Rgb {
+    match kind {
+        Kind::System => theme::GLOW,
+        Kind::Command => theme::FAINT,
+        Kind::Error => theme::CREAM,
+        Kind::Player => theme::MUTED,
+    }
+}
+
+/// Height from the top of a galley to the baseline of its first line, in points. egui places each glyph
+/// on its baseline, so this is exact for the font it was laid out in.
+fn baseline(g: &Galley) -> f32 {
+    g.rows
+        .first()
+        .and_then(|r| r.glyphs.first())
+        .map_or(g.size().y, |gl| gl.pos.y)
+}
+
+/// Height from the top of a galley to the baseline of its last line.
+fn last_baseline(g: &Galley) -> f32 {
+    g.rows
+        .last()
+        .and_then(|r| r.glyphs.first())
+        .map_or(g.size().y, |gl| gl.pos.y)
 }
 
 /// The command box: the typed text, a caret, the autofill in faint text after it, and the Tab key badge.
