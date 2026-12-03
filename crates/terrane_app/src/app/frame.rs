@@ -17,17 +17,32 @@ const CAPTURE_WAVE_TIME: f32 = 12.0;
 /// not see into the block in front of it.
 const NEAR: f32 = 0.1;
 
+/// `spot` with its height set to the ground under it: the top of the highest solid block in its cell, so an item
+/// or a figure set down there stands on the terrain and not inside a block. Keeps the height it had while the
+/// chunk under it has not arrived.
+pub(super) fn floor_of(collision: &crate::player::Collision, spot: Vec3) -> Vec3 {
+    let cell = [spot.x.floor() + 0.5, spot.y + 6.0, spot.z.floor() + 0.5];
+    let y = collision.ground_under(cell).unwrap_or(spot.y);
+    Vec3::new(spot.x, y, spot.z)
+}
+
 impl App {
     /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
     /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
     pub(super) fn frame(&mut self) {
         self.capture_pose();
         self.menu_frame();
+        self.hud_frame();
         let now = Instant::now();
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
         self.last = now;
         self.update_player(dt);
+        {
+            let now = self.started.elapsed().as_secs_f32();
+            let feet = Vec3::from_array(self.player.body.feet);
+            self.hud.pick_up(&mut self.profile, feet, now);
+        }
         self.update_aim();
         let (fwd, right, up) = self.player.view_basis();
         self.build_character_frame();
@@ -69,7 +84,20 @@ impl App {
                     }
                 }
                 Ok(Msg::Target(block)) => gpu.set_outline(block),
+                Ok(Msg::Broke(block, cell)) => {
+                    let now = self.started.elapsed().as_secs_f32();
+                    self.hud.broke(block, cell, now);
+                }
                 Err(_) => break,
+            }
+        }
+        // A capture's sample drops go down once the terrain under them has arrived: the capture waits for `synced`.
+        if self.capture.as_ref().is_none_or(|c| c.synced) {
+            if let Some((eye, forward)) = self.hud.demo_drops.take() {
+                let collision = &self.collision;
+                crate::hud::spawn_demo(&mut self.hud, eye, forward, |spot| {
+                    floor_of(collision, spot)
+                });
             }
         }
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
@@ -191,6 +219,21 @@ impl App {
                 self.player.pitch = p.pitch;
                 self.player.look = self.player.forward();
                 // Menu presets show a screen over the start view; every other preset has no menu.
+                // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
+                self.hud.hidden = !p.name.starts_with("hud_");
+                if p.name.starts_with("hud_") {
+                    self.hud = Default::default();
+                    self.profile = crate::hud::fresh_profile();
+                    let (forward, _, _) = self.player.view_basis();
+                    crate::hud::demo(
+                        &mut self.hud,
+                        &mut self.profile,
+                        self.player.pos,
+                        forward,
+                        p.name.starts_with("hud_drops"),
+                    );
+                    self.hud.pack_open = p.name.starts_with("hud_pack");
+                }
                 match menu::preset_page(p.name.as_str()) {
                     Some(preset) => {
                         self.menu.open(preset.page);
@@ -274,5 +317,39 @@ impl App {
                 self.player.pos.z as i32,
             ]));
         }
+    }
+
+    /// The HUD's egui pass while the menus are closed: the hotbar, or the Pack when it is open.
+    fn hud_frame(&mut self) {
+        if self.menu.open || self.hud.hidden {
+            return;
+        }
+        let Some(gpu) = self.gpu.as_mut() else { return };
+        let (hud, profile) = (&mut self.hud, &mut self.profile);
+        gpu.ui
+            .run(&gpu.window, |ctx| crate::hud::show(ctx, hud, profile));
+    }
+
+    /// The HUD's world parts for this frame: the drops, and while the Pack is open, the dwarf preview to the
+    /// right of the panel, standing a little ahead of the camera and turning to the pointer.
+    pub(super) fn hud_draw(&mut self, frame: &mut crate::actor::Frame) {
+        if self.hud.hidden {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f32();
+        self.hud.draw_drops(frame, now);
+        if !self.hud.pack_open {
+            return;
+        }
+        let (fwd, right, _) = self.player.view_basis();
+        let fwd_h = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
+        let right_h = Vec3::new(right.x, 0.0, right.z).normalize_or_zero();
+        let feet = Vec3::from_array(self.player.body.feet);
+        // Five blocks ahead and about 2.6 to the right: clear of the Pack panel, at a size the eye reads as a figure.
+        let anchor = floor_of(&self.collision, feet + fwd_h * 5.0 + right_h * 2.6);
+        // The dwarf faces the camera.
+        let facing = (-fwd_h.z).atan2(-fwd_h.x);
+        let pose = self.hud.preview.step(self.hud.look_at, facing, now);
+        frame.figure(self.character.model(self.character.kind), &pose, anchor);
     }
 }

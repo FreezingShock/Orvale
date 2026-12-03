@@ -1,0 +1,63 @@
+# Hotbar, Pack and item drops
+
+## Made
+- `crates/orvale/src/gameplay/`: `inventory.rs` gains `take_one`, `add_stack` and `Hotbar::step` and `binding`;
+  `rarity.rs` (rarity and its name and colour); `loot.rs` (what a broken block gives: a trunk gives a log, one leaf
+  cell in four gives a sapling).
+- `crates/orvale/src/theme.rs`: the five `RARITY_*` colours.
+- `crates/terrane_app/src/hud/`: `mod.rs` (state, drops, pickup, `show`, the hotbar, `demo` and `spawn_demo`),
+  `pack.rs` (the Pack: gear column of four, bag, hotbar row, craft list on the right), `preview.rs` (head-follow pose),
+  `model.rs` (drop voxel models), with unit tests.
+- Wiring, small edits to shared files: `worker.rs` (`break_block` returns the block and cell; `Msg::Broke`);
+  `app/mod.rs` (fields, init, wheel event); `app/frame.rs` (drain, pickup, HUD pass, `hud_draw`, `floor_of`, capture
+  demo); `app/input.rs` (E, Q, 1 to 9, Esc in the Pack, scroll, click guards); `app/character.rs` (one line,
+  `hud_draw`, before the actor upload); `menu/mod.rs` (`look` made `pub(crate)`); `main.rs` (`mod hud`).
+- Capture presets `hud_hotbar`, `hud_pack`, `hud_drops` in `capture.rs`.
+- Decision: `memory/decisions/2026-12-03-hud-pack-drops.md`.
+
+## Bugs found while capturing, and fixed
+- Drops and the Pack preview were set down at the player's feet height. Where the terrain is a block higher, they sat
+  inside the block and did not draw. Found by probing: a cube at the drop's spot was hidden, and one a block higher
+  showed. Fix: `app::frame::floor_of` sets the height to the top of the solid block under the spot, using the collision.
+- Sample drops were spawned at the start of a capture pose, before the chunks under them had arrived, so the ground
+  was not known yet. Fix: `Hud::demo_drops` holds them, and `App::frame` spawns them once the capture has synced.
+- The Pack preview stood 2.2 blocks from the camera, so the frame cropped it. Moved to 5 blocks ahead and 2.6 right.
+
+## Verified (this machine, Xvfb with software Vulkan, release build)
+- `cargo fmt --all`: clean. `cargo test -p orvale`: 94 passed. `cargo test -p terrane_app`: 57 passed, including the
+  HUD tests (trunk drops a log, stone drops nothing, pickup range and delay, a full bag keeps the drop, dropping takes
+  one unit, the preview eases). `cargo test -p terrane_core`: 62 passed.
+- `cargo clippy -p terrane_app -p orvale --all-targets`: no warnings in the files this change adds. Warnings that remain
+  were already on main (`sprites.rs`, the theme asserts, `actor.rs`, `terrane_ui`).
+- Captures viewed: `hud_hotbar` (hotbar with demo items and the selected key raised), `hud_pack` (Pack with bag, gear
+  column, hotbar row and craft list; the dwarf preview stands to the right of the panel, facing the camera, standing on
+  the ground), `hud_drops` (three drops hovering with ground shadows and their sparkle rings).
+- `dwarf_lineup` capture: the actor pass draws figures in this environment, so the earlier "nothing draws" was the
+  placement bug above, not the renderer.
+- `spawn` capture: the village looks the same. Two runs of `spawn` produced identical bytes, but the PNG is 3 bytes
+  smaller than the one from an earlier build of this branch, and I did not check where that came from. Pixel-identical
+  is not proven.
+
+## Not verified
+- Not played. Keys 1 to 9, the wheel, E, Q and pickup were checked by unit tests and by reading the code, not by
+  pressing keys. Nothing was sent to Nate's PC.
+- The head-follow: captures run with no pointer, so the head sits at rest. The turn direction for a pointer on each
+  side is by reading the code and is not seen.
+- Drop size and glow are seen in the capture only. Whether the sparkles read well in play is not checked.
+- A thin outline at the bottom centre of the HUD captures is the quick switcher's idle bar (`app/switcher.rs`). It is
+  not from this change and was not changed.
+- Windows and Mac builds: CI decides.
+- Items are not saved; the bag resets on restart.
+
+## Decisions taken without asking
+- Gear column shows four slots (three armour, the first accessory). Nate asked for "only 4", which may have meant the
+  whole gear stack, so confirm.
+- Craft list sits on the right of the Pack, as Nate asked.
+- Stone and other blocks drop nothing, because the data has no materials for them yet.
+
+## Next
+- Play-test the movement of the head follow and the drop glow on Nate's PC, using `hud_*` capture presets.
+- Stone and other blocks need materials before they drop anything.
+- The second accessory slot, a tool row, and the Stats tab are not built.
+- The preview is a world-space figure. It can be hidden by buildings and moves with the camera; a screen-space render
+  would need an offscreen target, which is a larger change.

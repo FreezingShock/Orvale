@@ -66,6 +66,10 @@ struct App {
     mode: orvale::mode::ModeLog,
     /// The G quick switcher.
     switcher: switcher::Switcher,
+    /// Dropped items and the Pack's open state (see `hud`).
+    hud: crate::hud::Hud,
+    /// The bag, hotbar and equipment the HUD and the Pack use.
+    profile: orvale::gameplay::profile::Profile,
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
@@ -124,6 +128,8 @@ pub fn run(seed: u64) {
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
         switcher: switcher::Switcher::default(),
+        hud: Default::default(),
+        profile: crate::hud::fresh_profile(),
     };
     // TERRANE_MENU_THEME=glass draws the menus as liquid glass. Stone is the default.
     app.menu.glass = menu::wanted_by_env();
@@ -323,6 +329,7 @@ impl ApplicationHandler for App {
                 button: MouseButton::Right,
                 ..
             } => self.on_place(),
+            WindowEvent::MouseWheel { delta, .. } => self.on_scroll(delta),
             WindowEvent::Focused(false) => self.grab(false),
             WindowEvent::Moved(_) => {
                 // Another monitor may have another refresh rate.

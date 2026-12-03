@@ -8,6 +8,7 @@ use crate::worker::Cmd;
 use glam::Vec3;
 use std::collections::HashSet;
 use terrane_core::player::Input as BodyInput;
+use winit::event::MouseScrollDelta;
 use winit::keyboard::KeyCode;
 use winit::window::CursorGrabMode;
 
@@ -92,6 +93,21 @@ impl App {
             self.switcher.cancel();
             return;
         }
+        if self.hud.pack_open && code == KeyCode::Escape && !repeat {
+            self.close_pack();
+            return;
+        }
+        if !repeat && !self.menu.open && !self.switcher.open {
+            if let Some(key) = digit_key(code) {
+                self.profile.hotbar.select(key);
+            }
+            if code == KeyCode::KeyE {
+                self.toggle_pack();
+            }
+            if code == KeyCode::KeyQ {
+                self.drop_selected();
+            }
+        }
         if code == KeyCode::Escape && !repeat {
             if self.menu.open {
                 if self.menu.escape() {
@@ -134,7 +150,7 @@ impl App {
     /// block under the aim when captured.
     pub(super) fn on_click(&mut self) {
         // The menu takes the click; egui has already handled it.
-        if self.menu.open {
+        if self.menu.open || self.hud.pack_open {
             return;
         }
         if !self.input.grabbed {
@@ -147,7 +163,7 @@ impl App {
 
     /// The right mouse button went down. While the mouse is captured it places a block on the aimed face.
     pub(super) fn on_place(&mut self) {
-        if self.menu.open || !self.input.grabbed {
+        if self.menu.open || self.hud.pack_open || !self.input.grabbed {
             return;
         }
         let (eye, dir) = self.aim();
@@ -166,6 +182,73 @@ impl App {
     pub(super) fn on_look(&mut self, dx: f64, dy: f64) {
         if self.input.grabbed {
             self.player.look(dx, dy, self.settings.mouse_sensitivity);
+        }
+    }
+}
+
+/// The hotbar key a number key picks: 1 to 9 give 0 to 8.
+fn digit_key(code: KeyCode) -> Option<usize> {
+    Some(match code {
+        KeyCode::Digit1 => 0,
+        KeyCode::Digit2 => 1,
+        KeyCode::Digit3 => 2,
+        KeyCode::Digit4 => 3,
+        KeyCode::Digit5 => 4,
+        KeyCode::Digit6 => 5,
+        KeyCode::Digit7 => 6,
+        KeyCode::Digit8 => 7,
+        KeyCode::Digit9 => 8,
+        _ => return None,
+    })
+}
+
+impl App {
+    /// Opens or closes the Pack (E). Open, the mouse is free and clicks go to the Pack.
+    pub(super) fn toggle_pack(&mut self) {
+        if self.hud.pack_open {
+            self.close_pack();
+        } else {
+            self.hud.pack_open = true;
+            self.grab(false);
+        }
+    }
+
+    /// Closes the Pack and takes the mouse back for looking around.
+    pub(super) fn close_pack(&mut self) {
+        self.hud.pack_open = false;
+        self.grab(true);
+    }
+
+    /// Q drops one unit of what is selected: the Pack's selected bag slot when it is open, otherwise the bag
+    /// slot the selected hotbar key points at.
+    fn drop_selected(&mut self) {
+        let slot = if self.hud.pack_open {
+            Some(self.hud.selected)
+        } else {
+            self.profile.hotbar.binding(self.profile.hotbar.selected())
+        };
+        let Some(slot) = slot else { return };
+        let feet = Vec3::from_array(self.player.body.feet);
+        let forward = self.player.forward();
+        let now = self.started.elapsed().as_secs_f32();
+        let collision = &self.collision;
+        self.hud
+            .drop_slot(&mut self.profile, slot, feet, forward, now, |spot| {
+                super::frame::floor_of(collision, spot)
+            });
+    }
+
+    /// The scroll wheel moves the hotbar selection one key a notch, in play only.
+    pub(super) fn on_scroll(&mut self, delta: MouseScrollDelta) {
+        if self.menu.open || self.hud.pack_open {
+            return;
+        }
+        let y = match delta {
+            MouseScrollDelta::LineDelta(_, y) => y,
+            MouseScrollDelta::PixelDelta(p) => p.y as f32,
+        };
+        if y != 0.0 {
+            self.profile.hotbar.step(if y > 0.0 { -1 } else { 1 });
         }
     }
 }

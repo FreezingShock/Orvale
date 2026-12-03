@@ -146,6 +146,30 @@ impl Inventory {
         Ok(())
     }
 
+    /// Takes one unit of the stack in `slot` (a single gear piece counts as one). The slot empties when its
+    /// last unit goes. Returns what was taken, or `None` if the slot is empty or out of range.
+    pub fn take_one(&mut self, slot: usize) -> Option<Stack> {
+        let entry = self.slots.get_mut(slot)?;
+        match entry.take()? {
+            Stack::Material { key, count } if count > 1 => {
+                *entry = Some(Stack::Material {
+                    key,
+                    count: count - 1,
+                });
+                Some(Stack::Material { key, count: 1 })
+            }
+            other => Some(other),
+        }
+    }
+
+    /// Puts a whole stack back in the bag (a pickup). All or nothing, like `add_material` and `add_gear`.
+    pub fn add_stack(&mut self, stack: Stack) -> Result<(), InvError> {
+        match stack {
+            Stack::Material { key, count } => self.add_material(key, count),
+            Stack::Gear(gear) => self.add_gear(gear).map(|_| ()),
+        }
+    }
+
     /// True when every cost is covered.
     pub fn has_all(&self, costs: &[Cost]) -> bool {
         costs.iter().all(|&(key, n)| self.count(key) >= n)
@@ -212,6 +236,17 @@ impl Hotbar {
         } else {
             false
         }
+    }
+
+    /// Moves the selection by `steps` (scroll wheel), wrapping from the last key to the first.
+    pub fn step(&mut self, steps: i32) {
+        self.selected =
+            (self.selected as i64 + i64::from(steps)).rem_euclid(HOTBAR_SIZE as i64) as usize;
+    }
+
+    /// The bag slot hotbar key `key` points at, if any.
+    pub fn binding(&self, key: usize) -> Option<usize> {
+        self.bindings.get(key).copied().flatten()
     }
 
     pub fn selected(&self) -> usize {

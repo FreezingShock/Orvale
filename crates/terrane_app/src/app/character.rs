@@ -294,6 +294,8 @@ impl App {
             self.switcher
                 .draw(&mut frame, screen, self.mode.mode(), force);
         }
+        // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
+        self.hud_draw(&mut frame);
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.actors.upload(&gpu.device, &gpu.queue, &frame);
         }

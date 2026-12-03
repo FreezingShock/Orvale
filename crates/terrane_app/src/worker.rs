@@ -50,6 +50,8 @@ pub(crate) enum Msg {
     Synced(u64),
     /// The block the aim meets, within reach. Sent only when it changes.
     Target(Option<[i32; 3]>),
+    /// A block was broken: its id and cell. The HUD turns it into a drop.
+    Broke(u8, [i32; 3]),
 }
 
 /// Start the world thread for `seed`. Returns its channels and handle.
@@ -141,9 +143,10 @@ fn worker(
                     return;
                 }
                 Cmd::Break { eye, dir } => {
-                    if break_block(&mut world, &mut sent, eye, dir) {
+                    if let Some((block, cell)) = break_block(&mut world, &mut sent, eye, dir) {
                         dirty = true;
                         aim_moved = true;
+                        let _ = tx.send(Msg::Broke(block, cell));
                     }
                 }
                 Cmd::Place { eye, dir } => {
@@ -276,20 +279,20 @@ fn edit_hit(world: &mut World, eye: [f32; 3], dir: [f32; 3]) -> Option<Hit> {
     ray::cast(world, eye, dir, REACH).filter(|h| h.block[1] >= 1 && h.normal != [0; 3])
 }
 
-/// Break the block under the aim: that one block becomes air. Returns true when a block changed.
+/// Break the block under the aim: that one block becomes air. Returns the block that was there and its cell,
+/// or `None` when there was nothing to break.
 fn break_block(
     world: &mut World,
     sent: &mut HashSet<ChunkPos>,
     eye: [f32; 3],
     dir: [f32; 3],
-) -> bool {
-    let Some(hit) = edit_hit(world, eye, dir) else {
-        return false;
-    };
+) -> Option<(u8, [i32; 3])> {
+    let hit = edit_hit(world, eye, dir)?;
     let [x, y, z] = hit.block;
+    let was = world.get_block(x, y, z);
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
-    true
+    Some((was, hit.block))
 }
 
 /// Place a block on the face the aim meets. Refused when the aim began inside a block, when the cell is
@@ -428,7 +431,7 @@ mod edit_tests {
         let chunk = ChunkPos::new(0, 0, 7, 0);
         sent.insert(chunk);
         let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]));
+        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]).is_some());
         assert_eq!(world.get_block(x, 250, z), AIR, "the aimed block is gone");
         assert_eq!(
             world.get_block(x, 249, z),
@@ -478,12 +481,7 @@ mod edit_tests {
         // Eye at 250.5 is inside the marble: no face is entered, so nothing is aimed at and nothing breaks.
         let eye = [x as f32 + 0.5, 250.5, z as f32 + 0.5];
         assert!(edit_hit(&mut world, eye, [0.0, 1.0, 0.0]).is_none());
-        assert!(!break_block(
-            &mut world,
-            &mut HashSet::new(),
-            eye,
-            [0.0, 1.0, 0.0]
-        ));
+        assert!(break_block(&mut world, &mut HashSet::new(), eye, [0.0, 1.0, 0.0]).is_none());
         assert_eq!(world.get_block(x, 250, z), Block::Marble as u8);
     }
 
@@ -518,7 +516,7 @@ mod edit_tests {
             world.set_block(cx, 250, z, AIR);
         }
         let eye = [27.5, 250.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0]));
+        assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0]).is_some());
         assert!(!sent.contains(&neighbour));
     }
 }

@@ -14,6 +14,7 @@ mod frame_stats;
 mod gpu_cull;
 mod gpu_time;
 mod ground_color;
+mod hud;
 mod memory;
 mod menu;
 mod mesh;
