@@ -126,6 +126,8 @@ pub(crate) struct Gpu {
     pub(crate) outline: wgpu::RenderPipeline,
     pub(crate) outline_buf: wgpu::Buffer,
     pub(crate) outline_count: u32,
+    /// The wave clock for the water and props, in seconds. Set by the app each frame before `draw`.
+    pub(crate) clock: f32,
 }
 
 impl Gpu {

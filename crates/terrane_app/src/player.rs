@@ -1,28 +1,204 @@
-//! The player's eye: where it is and which way it looks, plus the unit vectors the move keys and the
-//! renderer use. Anything that moves the player (walking physics, swimming, falling, knockback) changes
-//! `pos` here; `App::update_player` calls `step` once per frame with the wished-for direction.
+//! The player: the eye the camera sits on, the body that walks, swims and falls, and the look (yaw and pitch).
+//!
+//! The body's physics is `terrane_core::player`. It needs the blocks around it, and those live on the world
+//! thread. So the world thread sends the solid and water bits of every finest-level chunk it meshes
+//! (`Msg::Solid`), and the body steps against those bits here. That keeps the physics off the world thread and
+//! adds no round trip per frame. A chunk the body has not received yet counts as solid, and the body waits
+//! until the chunk under its feet has arrived (see `App::update_player`).
 use glam::Vec3;
+use std::collections::HashMap;
+use terrane_core::{
+    block::{Block, AIR},
+    chunk::{idx, Chunk},
+    player::{is_solid, Blocks, Input as BodyInput, EYE_HEIGHT, HALF_WIDTH},
+    ChunkPos, CS, CS3,
+};
 
-/// Blocks per second with no modifier.
-pub const WALK_SPEED: f32 = 34.0;
-/// Blocks per second with Shift held.
-pub const SPRINT_SPEED: f32 = 220.0;
+/// The gap kept from the body's edges when working out which cells its footprint covers.
+const EPS: f32 = 1e-4;
+
 /// Radians of turn per mouse count at a sensitivity of 1.0 (see `Settings::mouse_sensitivity`).
 const LOOK_PER_COUNT: f32 = 0.0022;
 /// Pitch limit in radians, just short of straight up and down.
 const PITCH_LIMIT: f32 = 1.5;
 
-/// The eye's position, yaw (around the Y axis) and pitch (up and down), in blocks and radians.
+/// `u64` words in one chunk's bit array: one bit per cell.
+const WORDS: usize = CS3 / 64;
+const STONE: u8 = Block::Stone as u8;
+const WATER: u8 = Block::Water as u8;
+
+/// Which cells of one finest-level chunk are solid and which are water, one bit per cell in `idx` order.
+pub(crate) struct Bits {
+    solid: [u64; WORDS],
+    water: [u64; WORDS],
+}
+
+impl Bits {
+    /// Read a chunk's cells into bits. Runs on the world thread, once per chunk it meshes.
+    pub(crate) fn from_chunk(chunk: &Chunk) -> Box<Bits> {
+        let mut bits = Box::new(Bits {
+            solid: [0; WORDS],
+            water: [0; WORDS],
+        });
+        for i in 0..CS3 {
+            let id = chunk.get(i);
+            if is_solid(id) {
+                bits.solid[i / 64] |= 1 << (i % 64);
+            } else if id == WATER {
+                bits.water[i / 64] |= 1 << (i % 64);
+            }
+        }
+        bits
+    }
+
+    fn bit(words: &[u64; WORDS], i: usize) -> bool {
+        words[i / 64] & (1 << (i % 64)) != 0
+    }
+}
+
+/// The blocks the body can see: the bits of every finest-level chunk the world has sent so far.
+#[derive(Default)]
+pub(crate) struct Collision {
+    chunks: HashMap<ChunkPos, Box<Bits>>,
+}
+
+impl Collision {
+    pub(crate) fn insert(&mut self, pos: ChunkPos, bits: Box<Bits>) {
+        self.chunks.insert(pos, bits);
+    }
+
+    pub(crate) fn remove(&mut self, pos: ChunkPos) {
+        self.chunks.remove(&pos);
+    }
+
+    /// Has the finest-level chunk that holds `feet` arrived? The body does not move until it has.
+    pub(crate) fn loaded(&self, feet: [f32; 3]) -> bool {
+        let (pos, _) = locate(
+            feet[0].floor() as i32,
+            feet[1].floor() as i32,
+            feet[2].floor() as i32,
+        );
+        self.chunks.contains_key(&pos)
+    }
+
+    /// The height the feet would stand at if the body were set down with its feet at `feet`: the top of the
+    /// highest solid block under any cell its footprint covers, from the feet's height down to y = 0. None while
+    /// a chunk on the way has not arrived, so the answer is not known yet.
+    pub(crate) fn ground_under(&self, feet: [f32; 3]) -> Option<f32> {
+        let from = feet[1].floor() as i32;
+        let lo = |v: f32| (v - HALF_WIDTH + EPS).floor() as i32;
+        let hi = |v: f32| (v + HALF_WIDTH - EPS).floor() as i32;
+        let mut top: Option<i32> = None;
+        for x in lo(feet[0])..=hi(feet[0]) {
+            for z in lo(feet[2])..=hi(feet[2]) {
+                let column = self.column_top(x, from, z)?;
+                top = Some(top.map_or(column, |t| t.max(column)));
+            }
+        }
+        // A column with no solid block down to y = 0 has the world floor under it, at y = 0.
+        Some(top.unwrap_or(-1) as f32 + 1.0)
+    }
+
+    /// The highest solid cell in column (x, z) at or below `from`, or -1 when there is none down to y = 0. None when
+    /// a chunk on the way has not arrived.
+    fn column_top(&self, x: i32, from: i32, z: i32) -> Option<i32> {
+        for y in (0..=from).rev() {
+            let (pos, i) = locate(x, y, z);
+            let bits = self.chunks.get(&pos)?;
+            if Bits::bit(&bits.solid, i) {
+                return Some(y);
+            }
+        }
+        Some(-1)
+    }
+}
+
+/// The finest-level chunk holding block (x, y, z), and the cell's index inside it.
+fn locate(x: i32, y: i32, z: i32) -> (ChunkPos, usize) {
+    let c = CS as i32;
+    (
+        ChunkPos::new(0, x.div_euclid(c), y.div_euclid(c), z.div_euclid(c)),
+        idx(
+            x.rem_euclid(c) as usize,
+            y.rem_euclid(c) as usize,
+            z.rem_euclid(c) as usize,
+        ),
+    )
+}
+
+impl Blocks for Collision {
+    /// The core only asks whether a block is solid, water or neither, so the answer is one stone or water
+    /// block id, or air. A chunk that has not arrived is stone: the body does not fall into unloaded ground.
+    fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        let (pos, i) = locate(x, y, z);
+        match self.chunks.get(&pos) {
+            None => STONE,
+            Some(bits) if Bits::bit(&bits.solid, i) => STONE,
+            Some(bits) if Bits::bit(&bits.water, i) => WATER,
+            Some(_) => AIR,
+        }
+    }
+}
+
+/// The eye's position, yaw (around the Y axis) and pitch (up and down), in blocks and radians, plus the body.
 pub struct Player {
+    /// The eye, where the camera is. It equals `body.eye()` after each step.
     pub pos: Vec3,
     pub yaw: f32,
     pub pitch: f32,
+    /// The body the eye rides on. `fly` on it switches between walking and free flight.
+    pub body: terrane_core::player::Player,
+}
+
+/// The body's feet for an eye at `eye`.
+fn feet_of(eye: Vec3) -> [f32; 3] {
+    [eye.x, eye.y - EYE_HEIGHT, eye.z]
 }
 
 impl Player {
-    /// A player at `pos` looking along `yaw` and `pitch`.
-    pub fn new(pos: Vec3, yaw: f32, pitch: f32) -> Player {
-        Player { pos, yaw, pitch }
+    /// A player with its eye at `eye` looking along `yaw` and `pitch`, standing (not flying).
+    pub fn new(eye: Vec3, yaw: f32, pitch: f32) -> Player {
+        Player {
+            pos: eye,
+            yaw,
+            pitch,
+            body: terrane_core::player::Player::new(feet_of(eye)),
+        }
+    }
+
+    /// Put the eye at `eye` and stop the body there: no velocity, not on the ground. Used when the seed
+    /// changes and when a capture run puts the camera on a pose. The fly setting is kept.
+    pub fn set_eye(&mut self, eye: Vec3) {
+        self.pos = eye;
+        self.body.feet = feet_of(eye);
+        self.body.vel = [0.0; 3];
+        self.body.on_ground = false;
+        self.body.in_water = false;
+    }
+
+    /// Stand the body with its feet at `feet_y`, not moving: used once the ground under the spawn has arrived.
+    pub fn place_on_ground(&mut self, feet_y: f32) {
+        self.body.feet[1] = feet_y;
+        self.body.vel = [0.0; 3];
+        self.body.on_ground = true;
+        self.body.in_water = false;
+        self.pos = Vec3::from_array(self.body.eye());
+    }
+
+    /// Advance the body by `dt` seconds against the loaded blocks, then move the eye to where the body is.
+    pub fn step(&mut self, blocks: &mut Collision, input: BodyInput, dt: f32) {
+        self.body.step(blocks, input, dt);
+        self.pos = Vec3::from_array(self.body.eye());
+    }
+
+    /// Switch between walking and flying.
+    pub fn toggle_fly(&mut self) {
+        self.body.toggle_fly();
+    }
+
+    /// Is the body flying (no gravity, no collision)?
+    pub fn flying(&self) -> bool {
+        self.body.fly
     }
 
     /// The unit direction the eye looks in.
@@ -48,5 +224,110 @@ impl Player {
         let look = LOOK_PER_COUNT * sensitivity;
         self.yaw += dx as f32 * look;
         self.pitch = (self.pitch - dy as f32 * look).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collision_reads_solid_and_water_bits_by_cell() {
+        let mut chunk = Chunk::uniform(AIR);
+        chunk.set(idx(1, 2, 3), STONE);
+        chunk.set(idx(4, 5, 6), WATER);
+        let mut c = Collision::default();
+        c.insert(ChunkPos::new(0, 0, 0, 0), Bits::from_chunk(&chunk));
+        assert_eq!(c.block(1, 2, 3), STONE);
+        assert_eq!(c.block(4, 5, 6), WATER);
+        assert_eq!(c.block(0, 0, 0), AIR);
+        // The next chunk over has not arrived: it reads as stone, so the body does not fall into it.
+        assert_eq!(c.block(40, 0, 0), STONE);
+    }
+
+    #[test]
+    fn a_chunk_at_negative_coordinates_maps_to_the_right_cell() {
+        let mut chunk = Chunk::uniform(AIR);
+        // Block (-1, -1, -1) is the last cell of chunk (-1, -1, -1).
+        chunk.set(idx(31, 31, 31), STONE);
+        let mut c = Collision::default();
+        c.insert(ChunkPos::new(0, -1, -1, -1), Bits::from_chunk(&chunk));
+        assert_eq!(c.block(-1, -1, -1), STONE);
+        assert_eq!(c.block(-2, -1, -1), AIR); // same chunk, the neighbouring cell
+        assert_eq!(c.block(-33, -1, -1), STONE); // chunk (-2, -1, -1) has not arrived
+        assert!(c.loaded([-0.5, -0.5, -0.5]));
+        assert!(!c.loaded([-40.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn the_body_falls_onto_the_real_ground_at_spawn() {
+        // Real terrain for seed 7: load the finest chunks in the column under the spawn view, feed their bits to
+        // the body the way the world thread does, and let the body fall from the spawn eye.
+        let seed = 7;
+        let ground = terrane_core::plan::WorldPlan::new(seed).landmarks[0].ground;
+        let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+        let mut world = terrane_core::world::World::new(seed, 256 << 20, None);
+        let mut collision = Collision::default();
+        let g = ground as i32;
+        let (cy_lo, cy_hi) = ((g - 40).max(0).div_euclid(32), (g + 20).div_euclid(32));
+        for cy in cy_lo..=cy_hi {
+            let p = ChunkPos::new(0, -1, cy, -1);
+            let bits = Bits::from_chunk(world.chunk(p));
+            collision.insert(p, bits);
+        }
+        let mut p = Player::new(Vec3::from_array(eye), yaw, pitch);
+        let start = p.body.feet[1];
+        let settle = collision
+            .ground_under(p.body.feet)
+            .expect("spawn column is loaded");
+        let input = BodyInput::default();
+        for _ in 0..(4.0 * 60.0) as usize {
+            p.step(&mut collision, input, 1.0 / 60.0);
+        }
+        assert!(
+            p.body.on_ground,
+            "the body did not land: feet at {}",
+            p.body.feet[1]
+        );
+        assert!(
+            start - p.body.feet[1] > 2.0,
+            "the body barely fell: {start} to {}",
+            p.body.feet[1]
+        );
+        // The height `ground_under` gives for the spawn is where the fall really ends, so the set-down agrees.
+        assert!(
+            (p.body.feet[1] - settle).abs() < 0.01,
+            "the fall ends at {} but ground_under says {settle}",
+            p.body.feet[1]
+        );
+        // The cell under the feet is in a loaded chunk, so the landing is on real terrain, not on the
+        // placeholder that unloaded chunks read as.
+        let below = p.body.feet[1].floor() as i32 - 1;
+        assert!(collision.loaded([p.body.feet[0], below as f32 + 0.5, p.body.feet[2]]));
+    }
+
+    #[test]
+    fn ground_under_is_the_top_of_the_highest_solid_cell_in_the_footprint() {
+        // Stone at (2, 5, 2) and a taller one at (3, 9, 2). A body at x 2.9 has its footprint (x 2.6 to 3.2) over
+        // cells 2 and 3, so the taller block sets the ground: its top, at 10.
+        let mut chunk = Chunk::uniform(AIR);
+        chunk.set(idx(2, 5, 2), STONE);
+        chunk.set(idx(3, 9, 2), STONE);
+        let mut c = Collision::default();
+        c.insert(ChunkPos::new(0, 0, 0, 0), Bits::from_chunk(&chunk));
+        assert_eq!(c.ground_under([2.9, 20.0, 2.5]), Some(10.0));
+        // At x 2.1 the footprint (1.8 to 2.4) covers cells 1 and 2 only, so the lower stone sets the ground: 6.
+        assert_eq!(c.ground_under([2.1, 20.0, 2.5]), Some(6.0));
+        // A chunk on the way is missing: not known yet.
+        assert_eq!(c.ground_under([40.5, 20.0, 2.5]), None);
+    }
+
+    #[test]
+    fn set_eye_puts_the_body_one_eye_height_below_it() {
+        let mut p = Player::new(Vec3::new(1.0, 20.0, 2.0), 0.0, 0.0);
+        assert_eq!(p.body.feet, [1.0, 20.0 - EYE_HEIGHT, 2.0]);
+        p.set_eye(Vec3::new(5.0, 10.0, 6.0));
+        assert_eq!(p.pos, Vec3::new(5.0, 10.0, 6.0));
+        assert_eq!(p.body.feet, [5.0, 10.0 - EYE_HEIGHT, 6.0]);
     }
 }

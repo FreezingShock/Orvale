@@ -323,6 +323,7 @@ impl Gpu {
             outline,
             outline_buf,
             outline_count: 0,
+            clock: 0.0,
         }
     }
 }

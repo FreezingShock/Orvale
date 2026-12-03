@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use terrane_core::block::{Block, AIR};
+use terrane_core::player::{EYE_HEIGHT, HALF_WIDTH, HEIGHT};
 use terrane_core::ray::{self, Hit};
 use terrane_core::{edit, gencache::GenCache, lod, region::RegionStore, world::World, ChunkPos};
 
@@ -44,6 +45,8 @@ pub(crate) enum Cmd {
 pub(crate) enum Msg {
     Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra),
     Drop(ChunkPos),
+    /// The solid and water bits of a finest-level chunk, for the player's collision. Sent before its `Mesh`.
+    Solid(ChunkPos, Box<crate::player::Bits>),
     Synced(u64),
     /// The block the aim meets, within reach. Sent only when it changes.
     Target(Option<[i32; 3]>),
@@ -226,6 +229,17 @@ fn worker(
                 props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
             };
             let (verts, ranges) = expand(p, &mesh, &world.gen, leaf);
+            // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
+            if p.lod == 0
+                && tx
+                    .send(Msg::Solid(
+                        p,
+                        crate::player::Bits::from_chunk(world.chunk(p)),
+                    ))
+                    .is_err()
+            {
+                return;
+            }
             if tx.send(Msg::Mesh(p, verts, ranges, extra)).is_err() {
                 return;
             }
@@ -300,17 +314,15 @@ fn place_block(
     true
 }
 
-/// Whether the cell overlaps the player's body. The body is 0.6 wide, from 1.5 below the eye to 0.2 above it.
-/// The player thread owns the real body; keep these numbers in step with it.
+/// Whether the cell overlaps the player's body: a `HALF_WIDTH` square from the feet up to `HEIGHT`, with the eye
+/// `EYE_HEIGHT` above the feet. The sizes come from the player module, so they stay in step with the body.
 fn overlaps_player(cell: [i32; 3], eye: [f32; 3]) -> bool {
-    const HALF_WIDTH: f32 = 0.3;
-    const FEET_BELOW_EYE: f32 = 1.5;
-    const HEAD_ABOVE_EYE: f32 = 0.2;
+    let feet = [eye[0], eye[1] - EYE_HEIGHT, eye[2]];
     let c = cell.map(|v| v as f32);
     let overlap = |lo: f32, hi: f32, at: f32| at < hi && at + 1.0 > lo;
-    overlap(eye[0] - HALF_WIDTH, eye[0] + HALF_WIDTH, c[0])
-        && overlap(eye[1] - FEET_BELOW_EYE, eye[1] + HEAD_ABOVE_EYE, c[1])
-        && overlap(eye[2] - HALF_WIDTH, eye[2] + HALF_WIDTH, c[2])
+    overlap(feet[0] - HALF_WIDTH, feet[0] + HALF_WIDTH, c[0])
+        && overlap(feet[1], feet[1] + HEIGHT, c[1])
+        && overlap(feet[2] - HALF_WIDTH, feet[2] + HALF_WIDTH, c[2])
 }
 
 /// Take the chunks a change at `block` can affect out of `sent`, so the next pass meshes them again.
