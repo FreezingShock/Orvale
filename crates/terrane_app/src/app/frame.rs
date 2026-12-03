@@ -8,8 +8,30 @@ use crate::render::shadow::{shadow_matrix, SUN};
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
 use glam::{Mat4, Vec3};
+use orvale::mode::GameMode;
 use std::time::Instant;
 use terrane_ui::glass::Panel;
+
+/// Whether the aim and the target outline are live in this mode: only when a block can be broken or placed.
+pub(crate) fn aim_live(mode: GameMode) -> bool {
+    mode.can_break() || mode.can_place()
+}
+
+#[cfg(test)]
+mod aim_tests {
+    use super::*;
+
+    #[test]
+    fn adventure_has_no_aim() {
+        assert!(!aim_live(GameMode::Adventure));
+    }
+
+    #[test]
+    fn survival_and_creative_aim() {
+        assert!(aim_live(GameMode::Survival));
+        assert!(aim_live(GameMode::Creative));
+    }
+}
 
 /// The wave clock during capture: fixed, so the water looks the same on every run.
 const CAPTURE_WAVE_TIME: f32 = 12.0;
@@ -207,12 +229,17 @@ impl App {
                     p.pos.z as i32,
                 ]));
                 // The edit poses act on the aimed block once the camera is in place, so the shot shows the result.
+                let base = p.name.split('+').next().unwrap_or("");
+                if base == "edit_adventure" {
+                    self.mode.set(GameMode::Adventure);
+                }
                 let (eye, dir) = self.aim();
-                match p.name.split('+').next().unwrap_or("") {
-                    "edit_break" => {
+                let mode = self.mode.mode();
+                match base {
+                    "edit_break" if mode.can_break() => {
                         let _ = self.to_world.send(Cmd::Break { eye, dir });
                     }
-                    "edit_place" => {
+                    "edit_place" if mode.can_place() => {
                         let _ = self.to_world.send(Cmd::Place { eye, dir });
                     }
                     _ => {}
@@ -226,7 +253,10 @@ impl App {
     /// Nothing is aimed while the pause menu is open, or while the mouse is free outside capture mode.
     fn update_aim(&mut self) {
         // A capture pose has no mouse grab, so it aims too (unless its menu is open).
-        let aim = if self.menu.open || (!self.input.grabbed && self.capture.is_none()) {
+        let aim = if self.menu.open
+            || (!self.input.grabbed && self.capture.is_none())
+            || !aim_live(self.mode.mode())
+        {
             None
         } else {
             Some(self.aim())
