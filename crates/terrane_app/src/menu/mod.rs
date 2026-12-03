@@ -72,6 +72,11 @@ pub struct Menu {
     /// The Controls row waiting for a new key (its index in `Settings::keys`), or None. The next key pressed
     /// becomes that action's key; Esc cancels.
     pub listening: Option<usize>,
+    /// Seconds since the title screen came up. It drives the title's opening animation; the app sets it
+    /// each frame (real time in the game, a fixed time in captures).
+    pub intro: f32,
+    /// When the title came up, for the intro clock.
+    intro_since: Option<std::time::Instant>,
 }
 
 impl Menu {
@@ -89,6 +94,14 @@ impl Menu {
         self.open = true;
         self.back = Page::Pause;
         self.go(page);
+    }
+
+    /// Advance the title's intro clock to `now`. A capture passes a fixed time, so a shot is the same every run.
+    pub fn tick_intro(&mut self, now: std::time::Instant, fixed: Option<f32>) {
+        if self.open && self.page == Page::Title {
+            let since = *self.intro_since.get_or_insert(now);
+            self.intro = fixed.unwrap_or_else(|| now.duration_since(since).as_secs_f32());
+        }
     }
 
     pub fn close(&mut self) {
