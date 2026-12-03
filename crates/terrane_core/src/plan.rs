@@ -34,6 +34,9 @@ pub struct Landmark {
     /** height the ground is pulled to */
     pub ground: f32,
 }
+/// Furthest, in blocks, that the trail wander can move a point. Its noise is 0..=1 per axis, scaled by 60
+/// and centred, so each axis moves at most 30 and the diagonal at most 30 * sqrt(2), about 42.4.
+const WANDER_REACH: f32 = 44.0;
 pub struct WorldPlan {
     pub seed: u64,
     pub landmarks: Vec<Landmark>,
@@ -141,7 +144,7 @@ impl WorldPlan {
                 let (x, z) = ((angle.cos() * dist) as i32, (angle.sin() * dist) as i32);
                 let ground = site_ground(seed, x, z, kind.radius());
                 let s = kind.score(ground);
-                if best.as_ref().map_or(true, |b| s > b.0) {
+                if best.as_ref().is_none_or(|b| s > b.0) {
                     best = Some((
                         s,
                         Landmark {
@@ -177,6 +180,25 @@ impl WorldPlan {
             seed,
             landmarks,
             routes,
+        }
+    }
+    /// `trail_distance`, answered only where it can matter: the exact value when it is under `limit`,
+    /// and `f32::MAX` otherwise. The wander moves a point by at most `WANDER_REACH` blocks, so a point
+    /// farther than `limit + WANDER_REACH` from every trail is skipped before the wander noise is sampled.
+    /// The terrain asks with `limit` = 12, where every answer it uses is a comparison against a value under 12.
+    pub fn trail_distance_within(&self, x: f32, z: f32, limit: f32) -> f32 {
+        let reach = limit + WANDER_REACH;
+        let near = self.routes.iter().any(|&(a, b)| {
+            let (a, b) = (&self.landmarks[a], &self.landmarks[b]);
+            let (ax, az, bx, bz) = (a.x as f32, a.z as f32, b.x as f32, b.z as f32);
+            let (dx, dz) = (bx - ax, bz - az);
+            let t = (((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
+            ((x - ax - dx * t).powi(2) + (z - az - dz * t).powi(2)).sqrt() <= reach
+        });
+        if near {
+            self.trail_distance(x, z)
+        } else {
+            f32::MAX
         }
     }
     /// Distance in blocks from (x, z) to the nearest trail centre line, with a gentle wander.

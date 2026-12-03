@@ -62,6 +62,12 @@ pub fn decode(b: &[u8]) -> Option<Chunk> {
     let mut at = 3 + np;
     let words = u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?) as usize;
     at += 4;
+    // Each run is 10 bytes and holds at most 65535 words, so a header that promises more words than the
+    // bytes left can hold is corrupt. Refuse it before allocating, or a bad length would abort the process.
+    let runs_left = b.len().saturating_sub(at) / 10;
+    if words > runs_left.saturating_mul(65535) {
+        return None;
+    }
     let mut data = Vec::with_capacity(words);
     while data.len() < words {
         let n = u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?) as usize;
