@@ -7,9 +7,12 @@ use crate::menu;
 use crate::render::shadow::{shadow_matrix, SUN};
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use orvale::mode::GameMode;
 use std::time::Instant;
+
+/// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
+const TITLE_TURN_RATE: f32 = 0.105;
 use terrane_ui::glass::Panel;
 
 /// Whether the aim and the target outline are live in this mode: only when a block can be broken or placed.
@@ -52,7 +55,7 @@ impl App {
         self.last = now;
         self.update_player(dt);
         self.update_aim();
-        let (fwd, right, up) = self.player.view_basis();
+        let (fwd, right, up) = self.frame_view();
         self.build_character_frame();
         let clock = self.wave_clock();
         let Some(gpu) = self.gpu.as_mut() else { return };
@@ -174,6 +177,21 @@ impl App {
             self.frames = 0;
             self.fps_at = now;
         }
+    }
+
+    /// The view for this frame. On the title screen the camera turns slowly in place over the spawn, so the
+    /// panorama behind the menu is alive; in the game and the pause menu it is the player's own view.
+    /// Only the view turns: the player does not move, and captures use the fixed capture clock.
+    pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
+        let (fwd, _, _) = self.player.view_basis();
+        if !(self.menu.open && self.menu.page == menu::Page::Title) {
+            return self.player.view_basis();
+        }
+        let turn = Quat::from_rotation_y(self.wave_clock() * TITLE_TURN_RATE);
+        let fwd = (turn * fwd).normalize_or_zero();
+        let right = fwd.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(fwd);
+        (fwd, right, up)
     }
 
     /// Seconds for the water and prop animation. Capture mode uses a fixed time, so a shot is the same
