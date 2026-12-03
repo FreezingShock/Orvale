@@ -228,6 +228,18 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.05,
             ),
+            // The four dwarves standing on the plaza facing the camera, close and a little further (seed 7).
+            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" => (
+                Vec3::new(0.0, ground + 1.9, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
+            // The play view: a sprinting dwarf from the third-person camera's spot, with the sprint bar (seed 7).
+            "dwarf_third_person" => (
+                Vec3::new(0.0, ground + crate::player::PIVOT_HEIGHT + 0.3, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),

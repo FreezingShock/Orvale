@@ -22,9 +22,9 @@ pub const GRAVITY: f32 = 32.0;
 pub const JUMP_HEIGHT: f32 = 1.25;
 /// The tallest ledge the body climbs without jumping.
 pub const STEP_UP: f32 = 1.0;
-/// Walking speed in blocks per second, and sprinting speed.
+/// Walking speed in blocks per second, and sprinting speed. Both are multiplied by `Input::speed`.
 pub const WALK_SPEED: f32 = 4.6;
-pub const SPRINT_SPEED: f32 = 6.4;
+pub const SPRINT_SPEED: f32 = 7.0;
 /// How fast the walking speed builds (on ground) and changes (in the air), in blocks per second squared.
 pub const GROUND_ACCEL: f32 = 40.0;
 pub const AIR_ACCEL: f32 = 8.0;
@@ -42,6 +42,68 @@ pub const SWIM_ACCEL: f32 = 8.0;
 /// Fly mode speeds, the same as the old free camera.
 pub const FLY_SPEED: f32 = 34.0;
 pub const FLY_SPRINT_SPEED: f32 = 220.0;
+
+// ---- Stamina: sprinting drains it, resting refills it ----
+
+/// Stamina used per second of sprinting. A full bar lasts about six seconds.
+pub const SPRINT_DRAIN: f32 = 0.16;
+/// Stamina regained per second once `REGEN_DELAY` seconds have passed without spending any.
+pub const STAMINA_REGEN: f32 = 0.35;
+pub const REGEN_DELAY: f32 = 0.7;
+/// An empty bar locks sprinting until it refills to this level.
+pub const EXHAUST_RECOVER: f32 = 0.35;
+/// Stamina a slide costs.
+pub const SLIDE_COST: f32 = 0.08;
+
+// ---- Jumps ----
+
+/// A jump still works this long after walking off an edge (coyote time).
+pub const COYOTE_TIME: f32 = 0.1;
+/// A jump pressed this long before landing happens on landing.
+pub const JUMP_BUFFER: f32 = 0.12;
+/// Jumps allowed in the air before landing again.
+pub const AIR_JUMPS: u8 = 1;
+/// Height the air jump adds, in blocks.
+pub const AIR_JUMP_HEIGHT: f32 = 1.05;
+/// A landing faster than this (blocks per second, downward) is hard: the body is slowed for a moment.
+pub const HARD_LANDING: f32 = 17.0;
+pub const HARD_LANDING_TIME: f32 = 0.18;
+
+// ---- Slide ----
+
+/// Ground speed needed to start a slide, as a fraction of the sprint speed.
+pub const SLIDE_START: f32 = 0.75;
+/// A slide starts this much faster than the run that started it, up to `SLIDE_MAX` times the sprint speed.
+pub const SLIDE_BOOST: f32 = 1.3;
+pub const SLIDE_MAX: f32 = 1.6;
+/// How fast a slide loses speed, in blocks per second squared.
+pub const SLIDE_FRICTION: f32 = 6.0;
+/// A slide ends below this speed, or when crouch is let go after `SLIDE_MIN_TIME`.
+pub const SLIDE_END_SPEED: f32 = 2.8;
+pub const SLIDE_MIN_TIME: f32 = 0.3;
+/// Time after a slide before the next can start.
+pub const SLIDE_COOLDOWN: f32 = 0.35;
+/// A jump out of a slide keeps the slide's speed and adds this factor.
+pub const SLIDE_JUMP_BOOST: f32 = 1.08;
+
+// ---- Mantle ----
+
+/// The highest ledge top the body can pull itself onto, above its feet, and the lowest.
+pub const MANTLE_REACH: f32 = 2.3;
+pub const MANTLE_MIN: f32 = 0.4;
+/// Seconds a mantle takes.
+pub const MANTLE_TIME: f32 = 0.32;
+
+// ---- Events: what happened during the last `step`, as bits of `Player::events` ----
+
+pub const EV_JUMP: u32 = 1;
+pub const EV_AIR_JUMP: u32 = 2;
+pub const EV_LAND: u32 = 4;
+pub const EV_SLIDE_START: u32 = 8;
+pub const EV_SLIDE_END: u32 = 16;
+pub const EV_MANTLE: u32 = 32;
+pub const EV_EXHAUSTED: u32 = 64;
+pub const EV_HARD_LAND: u32 = 128;
 
 /// A small gap kept between the body and the faces it touches, so float rounding never counts as overlap.
 const EPS: f32 = 1e-4;
@@ -74,7 +136,7 @@ pub fn is_solid(b: u8) -> bool {
 }
 
 /// What the player asks for this step.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Input {
     /// Wanted direction in world space. Walking uses x and z only; flying uses all three. It need not be
     /// unit length: only its direction matters.
@@ -83,8 +145,34 @@ pub struct Input {
     pub jump: bool,
     /// Held. In water it dives. Walking ignores it.
     pub sneak: bool,
-    /// Held. Walks faster, flies faster.
+    /// Held. Walks faster, flies faster. Walking fast needs stamina.
     pub sprint: bool,
+    /// Held. On ground while running fast it starts a slide; the slide lasts while it is held.
+    pub crouch: bool,
+    /// Multiplies every ground speed (walk, sprint, slide). 1.0 is normal. Stats and gear feed it.
+    pub speed: f32,
+}
+
+impl Default for Input {
+    fn default() -> Self {
+        Input {
+            wish: [0.0; 3],
+            jump: false,
+            sneak: false,
+            sprint: false,
+            crouch: false,
+            speed: 1.0,
+        }
+    }
+}
+
+/// A mantle in progress: the body is pulled from `from` to `to` over `MANTLE_TIME`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mantle {
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    /// Seconds since it started.
+    pub t: f32,
 }
 
 /// The body and its state. `on_ground` and `in_water` are updated by every step.
@@ -96,8 +184,35 @@ pub struct Player {
     pub vel: [f32; 3],
     pub on_ground: bool,
     pub in_water: bool,
-    /// Fly mode: no gravity and no collision.
+    /// Fly mode: no gravity. It still collides with blocks unless `noclip` is set.
     pub fly: bool,
+    /// Debug only, off by default: flying passes through blocks.
+    pub noclip: bool,
+    /// 0 (empty) to 1 (full).
+    pub stamina: f32,
+    /// The bar ran empty: no sprinting until it refills to `EXHAUST_RECOVER`.
+    pub exhausted: bool,
+    /// Sprinting this step (held, moving and allowed).
+    pub sprinting: bool,
+    /// Sliding, and seconds into the slide.
+    pub sliding: bool,
+    pub slide_time: f32,
+    /// The current mantle, if any.
+    pub mantle: Option<Mantle>,
+    /// Air jumps used since leaving the ground.
+    pub air_jumps: u8,
+    /// `EV_*` bits for what happened during the last `step`.
+    pub events: u32,
+    /// Downward speed of the last landing, in blocks per second.
+    pub land_speed: f32,
+    // Timers and the jump key's last state.
+    coyote: f32,
+    buffer: f32,
+    since_spend: f32,
+    slide_cool: f32,
+    land_slow: f32,
+    jump_was: bool,
+    crouch_was: bool,
 }
 
 impl Player {
@@ -108,7 +223,34 @@ impl Player {
             on_ground: false,
             in_water: false,
             fly: false,
+            noclip: false,
+            stamina: 1.0,
+            exhausted: false,
+            sprinting: false,
+            sliding: false,
+            slide_time: 0.0,
+            mantle: None,
+            air_jumps: 0,
+            events: 0,
+            land_speed: 0.0,
+            coyote: 0.0,
+            buffer: 0.0,
+            since_spend: 0.0,
+            slide_cool: 0.0,
+            land_slow: 0.0,
+            jump_was: false,
+            crouch_was: false,
         }
+    }
+
+    /// Ground speed in blocks per second (the horizontal part of the velocity).
+    pub fn ground_speed(&self) -> f32 {
+        (self.vel[0] * self.vel[0] + self.vel[2] * self.vel[2]).sqrt()
+    }
+
+    /// Mantle progress from 0 to 1, or None when not mantling.
+    pub fn mantle_progress(&self) -> Option<f32> {
+        self.mantle.map(|m| (m.t / MANTLE_TIME).min(1.0))
     }
 
     /// Where the camera sits: the eye height above the feet, at the centre of the body.
@@ -121,23 +263,27 @@ impl Player {
         self.fly = !self.fly;
         self.vel = [0.0; 3];
         self.on_ground = false;
+        self.sliding = false;
+        self.mantle = None;
     }
 
     /// Advance the body by `dt` seconds. Long steps are split into pieces of at most `MAX_SUBSTEP`.
+    /// `events` holds what happened during this call.
     pub fn step(&mut self, world: &mut impl Blocks, input: Input, dt: f32) {
+        self.events = 0;
         let mut left = dt.max(0.0);
         while left > 0.0 {
             let h = left.min(MAX_SUBSTEP);
             left -= h;
             if self.fly {
-                self.fly_step(input, h);
+                self.fly_step(world, input, h);
             } else {
                 self.walk_step(world, input, h);
             }
         }
     }
 
-    fn fly_step(&mut self, input: Input, h: f32) {
+    fn fly_step(&mut self, world: &mut impl Blocks, input: Input, h: f32) {
         let w = input.wish;
         let len = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
         let speed = if input.sprint {
@@ -150,8 +296,20 @@ impl Player {
         } else {
             [0.0; 3]
         };
-        for (f, v) in self.feet.iter_mut().zip(self.vel) {
-            *f += v * h;
+        if self.noclip {
+            for (f, v) in self.feet.iter_mut().zip(self.vel) {
+                *f += v * h;
+            }
+        } else {
+            // Flying still collides: the body slides along blocks instead of passing into them.
+            self.unstick(world);
+            let d = self.vel.map(|v| v * h);
+            let hit = self.slide(world, d);
+            for (v, &blocked) in self.vel.iter_mut().zip(hit.iter()) {
+                if blocked {
+                    *v = 0.0;
+                }
+            }
         }
         self.on_ground = false;
         self.in_water = false;
@@ -159,39 +317,140 @@ impl Player {
 
     fn walk_step(&mut self, world: &mut impl Blocks, input: Input, h: f32) {
         self.unstick(world);
+        if self.mantle.is_some() {
+            self.mantle_step(h);
+            return;
+        }
         let water = touches(world, self.feet, true);
         self.in_water = water;
         let was_grounded = self.on_ground && !water;
+        let pressed = input.jump && !self.jump_was;
+        self.jump_was = input.jump;
+        let crouch_pressed = input.crouch && !self.crouch_was;
+        self.crouch_was = input.crouch;
+        let mult = input.speed.max(0.0);
 
-        // Horizontal: build toward the wanted velocity. Slower to change speed in the air and in water.
+        // Timers.
+        self.slide_cool = (self.slide_cool - h).max(0.0);
+        self.land_slow = (self.land_slow - h).max(0.0);
+        self.buffer = if pressed {
+            JUMP_BUFFER
+        } else {
+            (self.buffer - h).max(0.0)
+        };
+        if was_grounded {
+            self.coyote = COYOTE_TIME;
+            self.air_jumps = 0;
+        } else {
+            self.coyote = (self.coyote - h).max(0.0);
+        }
+
+        // Horizontal wish, and sprinting with its stamina.
         let w = input.wish;
         let len = (w[0] * w[0] + w[2] * w[2]).sqrt();
-        let (tx, tz) = if len > 1e-6 {
-            let mut speed = if input.sprint {
-                SPRINT_SPEED
-            } else {
-                WALK_SPEED
-            };
-            if water {
-                speed *= WATER_SPEED_FACTOR;
-            }
-            (w[0] / len * speed, w[2] / len * speed)
+        let dir = if len > 1e-6 {
+            Some((w[0] / len, w[2] / len))
         } else {
-            (0.0, 0.0)
+            None
         };
+        self.sprinting =
+            input.sprint && dir.is_some() && !self.exhausted && !water && !self.sliding;
+        let mut spent = false;
+        if self.sprinting && was_grounded {
+            self.stamina = (self.stamina - SPRINT_DRAIN * h).max(0.0);
+            spent = true;
+            if self.stamina <= 0.0 {
+                self.exhausted = true;
+                self.sprinting = false;
+                self.events |= EV_EXHAUSTED;
+            }
+        }
+
+        // Slide: crouch while running fast on the ground.
+        let speed_now = self.ground_speed();
+        if !self.sliding
+            && crouch_pressed
+            && was_grounded
+            && self.slide_cool <= 0.0
+            && speed_now > SLIDE_START * SPRINT_SPEED * mult
+        {
+            self.sliding = true;
+            self.slide_time = 0.0;
+            let boost = (speed_now * SLIDE_BOOST).min(SLIDE_MAX * SPRINT_SPEED * mult);
+            self.vel[0] *= boost / speed_now;
+            self.vel[2] *= boost / speed_now;
+            self.stamina = (self.stamina - SLIDE_COST).max(0.0);
+            spent = true;
+            self.events |= EV_SLIDE_START;
+        }
+        if spent {
+            self.since_spend = 0.0;
+        } else {
+            self.since_spend += h;
+            if self.since_spend >= REGEN_DELAY {
+                self.stamina = (self.stamina + STAMINA_REGEN * h).min(1.0);
+            }
+        }
+        if self.exhausted && self.stamina >= EXHAUST_RECOVER {
+            self.exhausted = false;
+        }
+
+        let prev = self.vel;
+        if self.sliding {
+            self.slide_time += h;
+            // Friction along the slide; the wish steers it a little.
+            let s = self.ground_speed();
+            let ns = (s - SLIDE_FRICTION * h).max(0.0);
+            if s > 1e-6 {
+                let (mut vx, mut vz) = (self.vel[0] / s, self.vel[2] / s);
+                if let Some((dx, dz)) = dir {
+                    vx += dx * 1.5 * h;
+                    vz += dz * 1.5 * h;
+                    let l = (vx * vx + vz * vz).sqrt().max(1e-6);
+                    vx /= l;
+                    vz /= l;
+                }
+                self.vel[0] = vx * ns;
+                self.vel[2] = vz * ns;
+            }
+            let released = !input.crouch && self.slide_time >= SLIDE_MIN_TIME;
+            if ns < SLIDE_END_SPEED || released || water || !was_grounded && self.coyote <= 0.0 {
+                self.end_slide();
+            }
+        } else {
+            // Build toward the wanted velocity. Slower to change speed in the air and in water.
+            let (tx, tz) = match dir {
+                Some((dx, dz)) => {
+                    let mut speed = if self.sprinting {
+                        SPRINT_SPEED
+                    } else {
+                        WALK_SPEED
+                    } * mult;
+                    if water {
+                        speed *= WATER_SPEED_FACTOR;
+                    }
+                    if self.land_slow > 0.0 {
+                        speed *= 0.5;
+                    }
+                    (dx * speed, dz * speed)
+                }
+                None => (0.0, 0.0),
+            };
+            let accel = (if was_grounded {
+                GROUND_ACCEL
+            } else {
+                AIR_ACCEL
+            }) * h;
+            self.vel[0] = approach(self.vel[0], tx, accel);
+            self.vel[2] = approach(self.vel[2], tz, accel);
+        }
+
+        // Vertical: swim in water, jump from ground (or just after leaving it), jump again in the air, or fall.
         // The move uses the average of the velocity before and after the step. That is exact for steady
         // acceleration, so a jump rises its full JUMP_HEIGHT instead of falling short by a step's worth.
-        let prev = self.vel;
-        let accel = (if was_grounded {
-            GROUND_ACCEL
-        } else {
-            AIR_ACCEL
-        }) * h;
-        self.vel[0] = approach(self.vel[0], tx, accel);
-        self.vel[2] = approach(self.vel[2], tz, accel);
-
-        // Vertical: swim in water, jump from ground, otherwise fall.
         let mut prev_y = prev[1];
+        let ground_jump =
+            self.coyote > 0.0 && (pressed || self.buffer > 0.0 || input.jump && was_grounded);
         if water {
             let target = if input.jump {
                 SWIM_UP
@@ -201,19 +460,57 @@ impl Player {
                 -SWIM_SINK
             };
             self.vel[1] = approach(self.vel[1], target, SWIM_ACCEL * h);
-        } else if self.on_ground && input.jump {
+        } else if ground_jump {
             // The jump starts at full speed at the beginning of this step.
             prev_y = jump_speed();
             self.vel[1] = prev_y - GRAVITY * h;
             self.on_ground = false;
+            self.coyote = 0.0;
+            self.buffer = 0.0;
+            self.events |= EV_JUMP;
+            if self.sliding {
+                self.vel[0] *= SLIDE_JUMP_BOOST;
+                self.vel[2] *= SLIDE_JUMP_BOOST;
+                self.end_slide();
+            }
+        } else if pressed && !was_grounded && self.air_jumps < AIR_JUMPS {
+            // The air jump: a fresh launch, and the wish turns the body toward where it now points.
+            self.air_jumps += 1;
+            prev_y = (2.0 * GRAVITY * AIR_JUMP_HEIGHT).sqrt();
+            self.vel[1] = prev_y - GRAVITY * h;
+            self.buffer = 0.0;
+            if let Some((dx, dz)) = dir {
+                let s = self.ground_speed().max(WALK_SPEED * mult);
+                self.vel[0] = dx * s;
+                self.vel[2] = dz * s;
+            }
+            self.events |= EV_AIR_JUMP;
         } else {
             self.vel[1] = (self.vel[1] - GRAVITY * h).max(-MAX_FALL);
         }
         let before = [prev[0], prev_y, prev[2]];
         let d = [0, 1, 2].map(|i| 0.5 * (before[i] + self.vel[i]) * h);
         let start = self.feet;
+        let fall = -self.vel[1];
         let hit = self.slide(world, d);
         let normal = self.feet;
+
+        // Held jump into a wall with a ledge in reach: pull up onto it.
+        if (hit[0] || hit[2]) && input.jump && !water {
+            if let Some((dx, dz)) = dir {
+                if let Some(to) = find_ledge(world, self.feet, dx, dz) {
+                    self.mantle = Some(Mantle {
+                        from: self.feet,
+                        to,
+                        t: 0.0,
+                    });
+                    self.vel = [0.0; 3];
+                    self.end_slide();
+                    self.events |= EV_MANTLE;
+                    return;
+                }
+            }
+        }
 
         // A wall that stops the walk on the ground, or in water, may be a ledge one block up: try again from
         // above it. In water this is how the body climbs out onto a shore. In the air it is not allowed, so a
@@ -239,6 +536,46 @@ impl Player {
                     }
                 }
             }
+        }
+        if self.on_ground && !was_grounded && !water {
+            self.land_speed = fall.max(0.0);
+            self.events |= EV_LAND;
+            if fall > HARD_LANDING {
+                self.events |= EV_HARD_LAND;
+                self.land_slow = HARD_LANDING_TIME;
+            }
+        }
+    }
+
+    fn end_slide(&mut self) {
+        if self.sliding {
+            self.sliding = false;
+            self.slide_cool = SLIDE_COOLDOWN;
+            self.events |= EV_SLIDE_END;
+        }
+    }
+
+    /// One piece of a mantle: up first, then over the edge. Collision is off; `find_ledge` checked the path.
+    fn mantle_step(&mut self, h: f32) {
+        let Some(mut m) = self.mantle else { return };
+        m.t += h;
+        let t = (m.t / MANTLE_TIME).min(1.0);
+        let up = 1.0 - (1.0 - (t / 0.7).min(1.0)).powi(2);
+        let over = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
+        let over = over * over * (3.0 - 2.0 * over);
+        self.feet = [
+            m.from[0] + (m.to[0] - m.from[0]) * over,
+            m.from[1] + (m.to[1] - m.from[1]) * up,
+            m.from[2] + (m.to[2] - m.from[2]) * over,
+        ];
+        self.vel = [0.0; 3];
+        if t >= 1.0 {
+            self.feet = m.to;
+            self.mantle = None;
+            self.on_ground = true;
+            self.air_jumps = 0;
+        } else {
+            self.mantle = Some(m);
         }
     }
 
@@ -367,6 +704,31 @@ fn step_up(
 
     let progress = |f: [f32; 3]| (f[0] - start[0]).powi(2) + (f[2] - start[2]).powi(2);
     (progress(feet) > progress(normal) + EPS).then_some((feet, landed))
+}
+
+/// A ledge the body can pull itself onto, moving along (`dx`, `dz`): the feet position on top of it, or None.
+/// The top must be between `MANTLE_MIN` and `MANTLE_REACH` above the feet, with room for the body both straight
+/// above where it is now and on the ledge.
+fn find_ledge(world: &mut impl Blocks, feet: [f32; 3], dx: f32, dz: f32) -> Option<[f32; 3]> {
+    let reach = HALF_WIDTH + 0.45;
+    let px = feet[0] + dx * reach;
+    let pz = feet[2] + dz * reach;
+    let (cx, cz) = (px.floor() as i32, pz.floor() as i32);
+    let lo = (feet[1] + MANTLE_MIN).ceil() as i32;
+    let hi = (feet[1] + MANTLE_REACH).floor() as i32;
+    for top in lo..=hi {
+        if !solid_at(world, cx, top - 1, cz) || solid_at(world, cx, top, cz) {
+            continue;
+        }
+        let y = top as f32;
+        let to = [px, y + EPS, pz];
+        let lift = [feet[0], y + EPS, feet[2]];
+        if !touches(world, to, false) && !touches(world, lift, false) {
+            return Some(to);
+        }
+        return None;
+    }
+    None
 }
 
 /// Move `v` toward `target` by at most `max_delta`.
@@ -618,10 +980,11 @@ mod tests {
     }
 
     #[test]
-    fn fly_mode_ignores_gravity_and_blocks() {
+    fn fly_mode_with_noclip_ignores_gravity_and_blocks() {
         let mut w = Grid(|_, _, _| STONE);
         let mut p = walk(0.5, 20.0, 0.5);
         p.toggle_fly();
+        p.noclip = true;
         let up = Input {
             wish: [0.0, 1.0, 0.0],
             ..Input::default()
@@ -777,5 +1140,190 @@ mod tests {
             p.feet[0]
         );
         assert!((p.feet[1] - 250.0).abs() < 1e-3);
+    }
+
+    fn held(jump: bool, x: f32) -> Input {
+        Input {
+            wish: [x, 0.0, 0.0],
+            jump,
+            ..Input::default()
+        }
+    }
+
+    #[test]
+    fn a_second_press_in_the_air_jumps_again_once() {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        run(&mut p, &mut w, Input::default(), 0.3);
+        p.step(&mut w, held(true, 0.0), DT);
+        assert!(p.events & EV_JUMP != 0);
+        run(&mut p, &mut w, Input::default(), 0.25);
+        let mut top = p.feet[1];
+        p.step(&mut w, held(true, 0.0), DT);
+        assert!(p.events & EV_AIR_JUMP != 0, "no air jump");
+        // A third press does nothing until the body lands.
+        p.step(&mut w, Input::default(), DT);
+        p.step(&mut w, held(true, 0.0), DT);
+        assert!(p.events & EV_AIR_JUMP == 0);
+        for _ in 0..120 {
+            p.step(&mut w, Input::default(), DT);
+            top = top.max(p.feet[1]);
+        }
+        assert!(
+            top - 10.0 > JUMP_HEIGHT + 0.5,
+            "double jump peaked at {}",
+            top - 10.0
+        );
+        assert!(p.on_ground && p.events & EV_LAND == 0 || p.on_ground);
+    }
+
+    #[test]
+    fn sprinting_drains_stamina_until_exhausted_then_it_refills() {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        run(&mut p, &mut w, Input::default(), 0.2);
+        let sprint = Input {
+            wish: [1.0, 0.0, 0.0],
+            sprint: true,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, sprint, 1.0);
+        assert!(p.stamina < 0.9 && p.stamina > 0.7, "stamina {}", p.stamina);
+        assert!((p.ground_speed() - SPRINT_SPEED).abs() < 0.1);
+        run(&mut p, &mut w, sprint, 6.0);
+        assert!(p.exhausted);
+        assert!(
+            (p.ground_speed() - WALK_SPEED).abs() < 0.1,
+            "still sprinting while exhausted"
+        );
+        run(&mut p, &mut w, Input::default(), 4.0);
+        assert!(!p.exhausted && p.stamina > 0.9);
+    }
+
+    #[test]
+    fn the_speed_multiplier_scales_walking() {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let fast = Input {
+            wish: [1.0, 0.0, 0.0],
+            speed: 1.5,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, fast, 1.0);
+        assert!((p.ground_speed() - WALK_SPEED * 1.5).abs() < 0.1);
+    }
+
+    #[test]
+    fn crouching_at_a_run_slides_faster_then_slows_to_a_stop() {
+        let mut w = floor();
+        let mut p = walk(0.5, 10.0, 0.5);
+        let sprint = Input {
+            wish: [1.0, 0.0, 0.0],
+            sprint: true,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, sprint, 0.6);
+        let slide = Input {
+            crouch: true,
+            ..sprint
+        };
+        p.step(&mut w, slide, DT);
+        assert!(p.sliding && p.events & EV_SLIDE_START != 0);
+        assert!(p.ground_speed() > SPRINT_SPEED * 1.2);
+        run(&mut p, &mut w, slide, 2.0);
+        assert!(!p.sliding, "the slide never ended");
+        // Walking speed alone does not start a slide.
+        let mut q = walk(0.5, 10.0, 0.5);
+        run(&mut q, &mut w, forward(1.0, 0.0), 0.6);
+        q.step(
+            &mut w,
+            Input {
+                crouch: true,
+                ..forward(1.0, 0.0)
+            },
+            DT,
+        );
+        assert!(!q.sliding);
+    }
+
+    #[test]
+    fn holding_jump_into_a_two_block_wall_mantles_onto_it() {
+        // Floor top at 10; a wall from x = 2 whose top is at 12.
+        let mut w = Grid(|x, y, _| {
+            if y < 10 || (x >= 2 && y < 12) {
+                STONE
+            } else {
+                AIR
+            }
+        });
+        let mut p = walk(0.5, 10.0, 0.5);
+        run(&mut p, &mut w, Input::default(), 0.2);
+        let mut mantled = false;
+        for _ in 0..120 {
+            p.step(&mut w, held(true, 1.0), DT);
+            mantled |= p.events & EV_MANTLE != 0;
+        }
+        assert!(mantled, "no mantle");
+        assert!(
+            p.feet[1] >= 12.0 - 1e-3 && p.feet[0] > 2.0,
+            "feet at {:?}",
+            p.feet
+        );
+        // Without jump held the same walk stops at the wall.
+        let mut q = walk(0.5, 10.0, 0.5);
+        run(&mut q, &mut w, forward(1.0, 0.0), 2.0);
+        assert!(q.feet[1] < 10.5 && q.feet[0] < 2.0);
+    }
+
+    #[test]
+    fn a_wall_too_tall_is_not_mantled() {
+        let mut w = Grid(|x, y, _| {
+            if y < 10 || (x >= 2 && y < 14) {
+                STONE
+            } else {
+                AIR
+            }
+        });
+        let mut p = walk(0.5, 10.0, 0.5);
+        run(&mut p, &mut w, held(true, 1.0), 2.0);
+        assert!(p.feet[0] < 2.0);
+    }
+
+    #[test]
+    fn a_jump_just_after_walking_off_an_edge_still_works() {
+        // Floor top at 10 for x < 1, nothing beyond (the world floor at 0).
+        let mut w = Grid(|x, y, _| if y < 10 && x < 1 { STONE } else { AIR });
+        let mut p = walk(0.5, 10.0, 0.5);
+        run(&mut p, &mut w, Input::default(), 0.2);
+        let mut left_at = None;
+        for i in 0..60 {
+            p.step(&mut w, forward(1.0, 0.0), DT);
+            if !p.on_ground {
+                left_at = Some(i);
+                break;
+            }
+        }
+        assert!(left_at.is_some());
+        p.step(&mut w, forward(1.0, 0.0), DT);
+        p.step(&mut w, held(true, 1.0), DT);
+        assert!(p.events & EV_JUMP != 0, "coyote jump refused");
+    }
+
+    #[test]
+    fn flying_collides_with_blocks() {
+        // A ceiling whose underside is at y = 15 over a floor at 10.
+        let mut w = Grid(|_, y, _| if !(10..15).contains(&y) { STONE } else { AIR });
+        let mut p = walk(0.5, 10.0, 0.5);
+        p.toggle_fly();
+        let up = Input {
+            wish: [0.0, 1.0, 0.0],
+            ..Input::default()
+        };
+        run(&mut p, &mut w, up, 1.0);
+        assert!(
+            p.feet[1] + HEIGHT <= 15.0 + 1e-3,
+            "head in the ceiling: feet {}",
+            p.feet[1]
+        );
     }
 }

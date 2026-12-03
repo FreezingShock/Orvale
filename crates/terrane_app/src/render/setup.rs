@@ -249,9 +249,12 @@ impl Gpu {
         let depth = make_depth(&device, &config);
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
+        let actors =
+            crate::actor::Renderer::new(&device, config.format, &pipeline_layout, DEPTH_FORMAT);
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
         let glass = Glass::new(&device, config.format);
         Gpu {
+            actors,
             window,
             surface,
             device,

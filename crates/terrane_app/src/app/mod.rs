@@ -1,6 +1,7 @@
 //! The app: owns the window, the GPU, the world thread and the player, and runs the event loop.
 //! `frame.rs` is one frame; `input.rs` is keys, the mouse and the cursor grab. The map and the per-frame
 //! order are in docs/engine/APP_STRUCTURE.md.
+mod character;
 mod frame;
 mod input;
 
@@ -58,6 +59,8 @@ struct App {
     menu: menu::Menu,
     /// Set by "Save and quit" in the menu; the loop closes the window on the next turn.
     want_quit: bool,
+    /// The player's dwarf: its models, movement effects and sprint bar (see `character.rs`).
+    character: character::Character,
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
@@ -113,6 +116,7 @@ pub fn run(seed: u64) {
             menu::Menu::title()
         },
         want_quit: false,
+        character: character::Character::new(),
     };
     // TERRANE_MENU_THEME=glass draws the menus as liquid glass. Stone is the default.
     app.menu.glass = menu::wanted_by_env();
