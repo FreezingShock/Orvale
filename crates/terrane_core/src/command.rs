@@ -2,6 +2,17 @@
 //! while the player types. Generic engine code: the game supplies the table (see `orvale::commands`).
 //! Plain text in, plain text out. No window, no dependencies, tested by `cargo test`.
 
+use crate::coord::{self, Coord};
+
+/// Examples the box offers at the first coordinate of a command, each with what it means. Each example has
+/// one word per coordinate, so it fills every coordinate argument of the command at once.
+const COORD_EXAMPLES: &[(&str, &str)] = &[
+    ("~ ~ ~", "Right where you are"),
+    ("~ ~10 ~", "Ten blocks up"),
+    ("^ ^ ^", "At your eyes, along your view"),
+    ("^ ^ ^5", "Five blocks ahead of you"),
+];
+
 /// One value a choice argument takes, with a short line for the suggestion list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Choice {
@@ -16,8 +27,11 @@ pub enum Arg {
     Choice(&'static [Choice]),
     /// A whole number from 0 to 2^64 - 1.
     Whole,
-    /// A finite decimal number, for coordinates.
+    /// A finite decimal number.
     Number,
+    /// One coordinate: a number, `~` with an offset from the position, or `^` with an offset along the view.
+    /// A command's coordinates may not mix `^` with the others (see [`crate::coord`]).
+    Coord,
     /// The name of another command, for `/help`. The box suggests command names.
     Command,
 }
@@ -46,6 +60,7 @@ pub enum Value {
     Choice(&'static str),
     Whole(u64),
     Number(f64),
+    Coord(Coord),
     /// A command name, as written in the table.
     Command(&'static str),
 }
@@ -79,6 +94,10 @@ pub enum Error {
         command: &'static str,
         max: usize,
     },
+    /// Coordinates that mix `^` with `~` or plain numbers.
+    Mixed {
+        command: &'static str,
+    },
 }
 
 impl Error {
@@ -98,6 +117,9 @@ impl Error {
             Error::Extra { command, max: 0 } => format!("/{command} takes no values."),
             Error::Extra { command, max } => {
                 format!("/{command} takes at most {max} value(s).")
+            }
+            Error::Mixed { command } => {
+                format!("/{command} mixes ^ with ~ or plain numbers. Use ^ on all three, or none.")
             }
         }
     }
@@ -132,6 +154,16 @@ pub fn parse(line: &str, specs: &'static [Spec]) -> Result<Parsed, Error> {
             command: spec.name,
             max: spec.args.len(),
         });
+    }
+    let coords: Vec<Coord> = values
+        .iter()
+        .filter_map(|v| match v {
+            Value::Coord(c) => Some(*c),
+            _ => None,
+        })
+        .collect();
+    if coord::mixes_local(&coords) {
+        return Err(Error::Mixed { command: spec.name });
     }
     Ok(Parsed {
         name: spec.name,
@@ -191,6 +223,20 @@ pub fn suggest(line: &str, specs: &'static [Spec]) -> Vec<Suggestion> {
                 });
             }
         }
+        Arg::Coord if starts_coords(spec, index) => {
+            // The first coordinate offers whole examples. Each fills every coordinate of the run.
+            let run = coord_run(spec, index);
+            for (example, blurb) in COORD_EXAMPLES
+                .iter()
+                .filter(|(e, _)| e.split(' ').count() == run && starts_with_ci(e, partial))
+            {
+                out.push(Suggestion {
+                    insert: format!("{before} {example}"),
+                    label: format!("/{} {example}", spec.name),
+                    hint: blurb.to_string(),
+                });
+            }
+        }
         Arg::Command => {
             for s in specs.iter().filter(|s| starts_with_ci(s.name, partial)) {
                 out.push(Suggestion {
@@ -200,10 +246,13 @@ pub fn suggest(line: &str, specs: &'static [Spec]) -> Vec<Suggestion> {
                 });
             }
         }
-        Arg::Whole | Arg::Number => {}
+        Arg::Whole | Arg::Number | Arg::Coord => {}
     }
     // A number argument has no list, so the row shows the command's usage: the shape of the command.
-    if out.is_empty() && matches!(arg.kind, Arg::Whole | Arg::Number) && partial.is_empty() {
+    if out.is_empty()
+        && matches!(arg.kind, Arg::Whole | Arg::Number | Arg::Coord)
+        && partial.is_empty()
+    {
         out.push(Suggestion {
             insert: line.to_string(),
             label: usage(spec),
@@ -251,6 +300,9 @@ fn convert(arg: &ArgSpec, word: &str, specs: &'static [Spec]) -> Result<Value, E
             .filter(|n| n.is_finite())
             .map(Value::Number)
             .ok_or_else(|| bad("a number".to_string())),
+        Arg::Coord => Coord::parse(word)
+            .map(Value::Coord)
+            .ok_or_else(|| bad("a number, or ~ or ^ with a number".to_string())),
         Arg::Command => match find(word, specs) {
             Some(s) => Ok(Value::Command(s.name)),
             None => Err(Error::Unknown {
@@ -259,6 +311,19 @@ fn convert(arg: &ArgSpec, word: &str, specs: &'static [Spec]) -> Result<Value, E
             }),
         },
     }
+}
+
+/// Is the argument at `index` the first of a run of coordinates? Examples are offered only there.
+fn starts_coords(spec: &Spec, index: usize) -> bool {
+    index == 0 || !matches!(spec.args[index - 1].kind, Arg::Coord)
+}
+
+/// How many coordinate arguments run from `index` on.
+fn coord_run(spec: &Spec, index: usize) -> usize {
+    spec.args[index..]
+        .iter()
+        .take_while(|a| matches!(a.kind, Arg::Coord))
+        .count()
 }
 
 fn find(name: &str, specs: &'static [Spec]) -> Option<&'static Spec> {
@@ -326,17 +391,17 @@ mod tests {
     const TP_ARGS: &[ArgSpec] = &[
         ArgSpec {
             name: "x",
-            kind: Arg::Number,
+            kind: Arg::Coord,
             optional: false,
         },
         ArgSpec {
             name: "y",
-            kind: Arg::Number,
+            kind: Arg::Coord,
             optional: false,
         },
         ArgSpec {
             name: "z",
-            kind: Arg::Number,
+            kind: Arg::Coord,
             optional: false,
         },
     ];
@@ -400,10 +465,15 @@ mod tests {
 
     #[test]
     fn numbers_are_checked() {
+        use crate::coord::Coord::*;
         let p = parse("/tp 1.5 -2 0", SPECS).unwrap();
         assert_eq!(
             p.values,
-            vec![Value::Number(1.5), Value::Number(-2.0), Value::Number(0.0)]
+            vec![
+                Value::Coord(Absolute(1.5)),
+                Value::Coord(Absolute(-2.0)),
+                Value::Coord(Absolute(0.0))
+            ]
         );
         assert!(matches!(
             parse("/tp 1 two 3", SPECS),
@@ -413,6 +483,53 @@ mod tests {
             parse("/tp 1 nan 3", SPECS),
             Err(Error::Bad { .. })
         ));
+    }
+
+    #[test]
+    fn tilde_and_caret_coordinates_parse() {
+        use crate::coord::Coord::*;
+        assert_eq!(
+            parse("/tp ~ ~10 ~-2", SPECS).unwrap().values,
+            vec![
+                Value::Coord(Relative(0.0)),
+                Value::Coord(Relative(10.0)),
+                Value::Coord(Relative(-2.0))
+            ]
+        );
+        assert_eq!(
+            parse("/tp ^ ^ ^5", SPECS).unwrap().values,
+            vec![
+                Value::Coord(Local(0.0)),
+                Value::Coord(Local(0.0)),
+                Value::Coord(Local(5.0))
+            ]
+        );
+    }
+
+    #[test]
+    fn caret_cannot_mix_with_other_coordinates() {
+        assert_eq!(
+            parse("/tp ^ 5 ^", SPECS),
+            Err(Error::Mixed { command: "tp" })
+        );
+        assert_eq!(
+            parse("/tp ~ ^1 ~", SPECS),
+            Err(Error::Mixed { command: "tp" })
+        );
+        assert_eq!(parse("/tp ^ ^ ^", SPECS).unwrap().values.len(), 3);
+        assert_eq!(
+            parse("/tp ^ 5 ^", SPECS).unwrap_err().message(),
+            "/tp mixes ^ with ~ or plain numbers. Use ^ on all three, or none."
+        );
+    }
+
+    #[test]
+    fn coordinate_refusal_names_all_three_forms() {
+        let e = parse("/tp 1 ~~ 3", SPECS).unwrap_err();
+        assert_eq!(
+            e.message(),
+            "<y> must be a number, or ~ or ^ with a number, not '~~'."
+        );
     }
 
     #[test]
@@ -504,11 +621,33 @@ mod tests {
     }
 
     #[test]
-    fn a_number_argument_shows_its_usage() {
+    fn the_first_coordinate_offers_whole_examples() {
         let s = suggest("/tp ", SPECS);
+        let inserts: Vec<&str> = s.iter().map(|s| s.insert.as_str()).collect();
+        assert_eq!(
+            inserts,
+            vec!["/tp ~ ~ ~", "/tp ~ ~10 ~", "/tp ^ ^ ^", "/tp ^ ^ ^5"]
+        );
+        assert_eq!(s[1].label, "/tp ~ ~10 ~");
+        assert_eq!(s[1].hint, "Ten blocks up");
+    }
+
+    #[test]
+    fn a_typed_tilde_or_caret_narrows_the_examples() {
+        let s = suggest("/tp ~", SPECS);
+        let inserts: Vec<&str> = s.iter().map(|s| s.insert.as_str()).collect();
+        assert_eq!(inserts, vec!["/tp ~ ~ ~", "/tp ~ ~10 ~"]);
+        let s = suggest("/tp ^", SPECS);
+        assert_eq!(s.len(), 2);
+        assert!(suggest("/tp 5", SPECS).is_empty());
+    }
+
+    #[test]
+    fn later_coordinates_show_the_usage() {
+        let s = suggest("/tp 5 ", SPECS);
         assert_eq!(s.len(), 1);
         assert_eq!(s[0].label, "/tp <x> <y> <z>");
-        assert_eq!(s[0].insert, "/tp ");
+        assert_eq!(s[0].insert, "/tp 5 ");
     }
 
     #[test]

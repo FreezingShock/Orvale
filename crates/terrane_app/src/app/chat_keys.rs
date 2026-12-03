@@ -6,8 +6,14 @@ use glam::Vec3;
 use orvale::commands::{self, Action};
 use terrane_core::chat::Kind;
 use terrane_core::command::{self, Suggestion};
+use terrane_core::coord;
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
+
+/// A glam vector as the plain numbers `terrane_core::coord` works in.
+fn plain(v: Vec3) -> [f64; 3] {
+    [v.x as f64, v.y as f64, v.z as f64]
+}
 
 impl App {
     /// The chat gets each key press before the game does. Returns true when the chat took it, so the game
@@ -131,7 +137,16 @@ impl App {
                     self.set_mode(mode);
                 }
             }
-            Action::Teleport([x, y, z]) => {
+            Action::Teleport(coords) => {
+                // `~` counts from the eye, the point the camera sits on. `^` reads along the view.
+                let (forward, right, up) = self.player.basis();
+                let [x, y, z] = coord::resolve(
+                    coords,
+                    plain(self.player.pos),
+                    plain(forward),
+                    plain(right),
+                    plain(up),
+                );
                 self.player.set_eye(Vec3::new(x as f32, y as f32, z as f32));
                 self.spawn_settle = false;
                 self.last_cell = [i32::MAX; 3];
@@ -140,7 +155,15 @@ impl App {
                     y.floor() as i32,
                     z.floor() as i32,
                 ]));
-                self.say(now, format!("Teleported to {x} {y} {z}."));
+                self.say(
+                    now,
+                    format!(
+                        "Teleported to {} {} {}.",
+                        coord::tidy(x),
+                        coord::tidy(y),
+                        coord::tidy(z)
+                    ),
+                );
             }
             Action::ShowSeed => {
                 let seed = self.seed;
@@ -185,10 +208,11 @@ impl App {
     }
 
     /// Capture presets for the chat. `chat_lines` shows the log alone; `chat_box` opens the box on the
-    /// command list. Both put a few lines in the log first, written a couple of seconds before the shot.
+    /// command list; `chat_tp` opens it on `/tp ` to show the coordinate examples. All put a few lines in
+    /// the log first, written a couple of seconds before the shot.
     pub(super) fn chat_preset(&mut self, name: &str) {
         let base = name.split('+').next().unwrap_or(name);
-        if base != "chat_lines" && base != "chat_box" {
+        if base != "chat_lines" && base != "chat_box" && base != "chat_tp" {
             return;
         }
         let now = self.wave_clock();
@@ -214,6 +238,8 @@ impl App {
         );
         if base == "chat_box" {
             self.open_chat("/gamemode ");
+        } else if base == "chat_tp" {
+            self.open_chat("/tp ");
         } else {
             self.chat.open = false;
             self.chat.typing.text.clear();
