@@ -2,7 +2,7 @@
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod gallery;
-mod liquid;
+pub(crate) mod liquid;
 pub(crate) mod look;
 mod options;
 mod pause;

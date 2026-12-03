@@ -210,11 +210,15 @@ impl App {
         // Capture runs show the settled box, with no open motion.
         let instant = self.capture.is_some();
         let scale = self.settings.gui_scale;
+        // The G mode switcher draws in the same egui frame (see `switcher::show`).
+        let switcher = self.switcher.view(self.mode.mode(), self.switcher_force());
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
-        gpu.ui.run(&gpu.window, |ctx| {
+        let glass = gpu.glass_ok;
+        self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
-            crate::chat::show(ctx, chat, now, instant)
+            crate::chat::show(ctx, chat, now, instant);
+            super::switcher::show(ctx, &switcher, glass)
         });
     }
 

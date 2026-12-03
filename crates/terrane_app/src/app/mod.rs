@@ -73,6 +73,8 @@ struct App {
     crack_preview: Option<u8>,
     /// The G quick switcher.
     switcher: switcher::Switcher,
+    /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
+    hud_panels: Vec<terrane_ui::glass::Panel>,
     /// When Space was last pressed, for the double tap that toggles flight.
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
@@ -142,6 +144,7 @@ pub fn run(seed: u64) {
         mining: None,
         crack_preview: None,
         switcher: switcher::Switcher::default(),
+        hud_panels: Vec::new(),
         last_space: None,
         chat: Default::default(),
     };
