@@ -19,6 +19,8 @@ use winit::window::CursorGrabMode;
 pub(crate) struct Input {
     pub(crate) keys: HashSet<KeyCode>,
     pub(crate) grabbed: bool,
+    /// The left mouse button is held down. A held button breaks the aimed block over the block's hardness.
+    pub(crate) mouse_left: bool,
     pub(crate) map: Map,
 }
 
@@ -201,7 +203,16 @@ impl App {
             self.grab(true);
             return;
         }
-        // Adventure mode leaves the world as it is: no break.
+        self.input.mouse_left = true;
+        // Creative breaks at once, on the press. The other modes break over time while the button is held (see
+        // `update_mining`), and Adventure never breaks.
+        if self.mode.mode().instant_break() {
+            self.break_aimed();
+        }
+    }
+
+    /// Send a break for the block under the aim. Adventure never breaks, so nothing is sent there.
+    pub(super) fn break_aimed(&mut self) {
         if !self.mode.mode().can_break() {
             return;
         }

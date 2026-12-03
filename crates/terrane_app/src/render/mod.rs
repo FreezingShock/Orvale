@@ -128,6 +128,10 @@ pub(crate) struct Gpu {
     pub(crate) outline: wgpu::RenderPipeline,
     pub(crate) outline_buf: wgpu::Buffer,
     pub(crate) outline_count: u32,
+    /// The crack lines on a block being broken: a line list in a dark shade, drawn after the outline.
+    pub(crate) crack: wgpu::RenderPipeline,
+    pub(crate) crack_buf: wgpu::Buffer,
+    pub(crate) crack_count: u32,
     /// The wave clock for the water and props, in seconds. Set by the app each frame before `draw`.
     pub(crate) clock: f32,
 }
@@ -173,6 +177,61 @@ impl Gpu {
         self.queue
             .write_buffer(&self.outline_buf, 0, bytemuck::cast_slice(&points));
         self.outline_count = points.len() as u32;
+    }
+
+    /// Draw the cracks of a break in progress on every face of `block`: `stage` 0 to 9 shows more of them. Each
+    /// crack is a fixed set of lines in the face's own square, so the same stage always looks the same.
+    pub(crate) fn set_cracks(&mut self, crack: Option<([i32; 3], u8)>) {
+        let Some((b, stage)) = crack else {
+            self.crack_count = 0;
+            return;
+        };
+        // The lines of one face, as (u0, v0, u1, v1) in [0, 1] of the face's square. Stage s shows the first
+        // (s + 1) * 16 / 10 of them, so the cracks branch out as the break goes on.
+        const SEGMENTS: [[f32; 4]; 16] = [
+            [0.50, 0.50, 0.62, 0.42],
+            [0.62, 0.42, 0.80, 0.46],
+            [0.80, 0.46, 0.92, 0.30],
+            [0.62, 0.42, 0.66, 0.22],
+            [0.50, 0.50, 0.38, 0.60],
+            [0.38, 0.60, 0.20, 0.66],
+            [0.20, 0.66, 0.08, 0.52],
+            [0.38, 0.60, 0.42, 0.86],
+            [0.50, 0.50, 0.54, 0.72],
+            [0.54, 0.72, 0.70, 0.84],
+            [0.50, 0.50, 0.34, 0.36],
+            [0.34, 0.36, 0.14, 0.30],
+            [0.50, 0.50, 0.72, 0.62],
+            [0.72, 0.62, 0.90, 0.66],
+            [0.72, 0.62, 0.66, 0.92],
+            [0.50, 0.50, 0.22, 0.46],
+        ];
+        const GROW: f32 = 0.005;
+        let shown = ((stage.min(9) as usize + 1) * SEGMENTS.len()) / 10;
+        let mut points: Vec<[f32; 3]> = Vec::with_capacity(6 * shown * 2);
+        for axis in 0..3 {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+            for side in [0.0f32, 1.0] {
+                // The face sits a hair outside the block on the side it faces.
+                let plane = if side == 0.0 {
+                    b[axis] as f32 - GROW
+                } else {
+                    b[axis] as f32 + 1.0 + GROW
+                };
+                for seg in &SEGMENTS[..shown] {
+                    for k in [0usize, 2] {
+                        let mut p = [0.0f32; 3];
+                        p[axis] = plane;
+                        p[u] = b[u] as f32 + seg[k];
+                        p[v] = b[v] as f32 + seg[k + 1];
+                        points.push(p);
+                    }
+                }
+            }
+        }
+        self.queue
+            .write_buffer(&self.crack_buf, 0, bytemuck::cast_slice(&points));
+        self.crack_count = points.len() as u32;
     }
 
     pub(crate) fn resize(&mut self, w: u32, h: u32) {
