@@ -1,6 +1,8 @@
 //! Terrane world core. Everything here is plain data and math: no window, no GPU.
 //! The renderer (wgpu, later) only consumes the packed quads that `mesh` produces.
+pub mod anim;
 pub mod block;
+pub mod camera;
 pub mod chunk;
 pub mod edit;
 pub mod fine;

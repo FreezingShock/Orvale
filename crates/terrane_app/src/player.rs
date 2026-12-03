@@ -8,9 +8,14 @@
 use glam::Vec3;
 use std::collections::HashMap;
 use terrane_core::{
+    anim::{Animator, Motion, Pose},
     block::{Block, AIR},
+    camera::{Follow, Orbit},
     chunk::{idx, Chunk},
-    player::{is_solid, Blocks, Input as BodyInput, EYE_HEIGHT, HALF_WIDTH},
+    player::{
+        is_solid, Blocks, Input as BodyInput, EV_AIR_JUMP, EV_JUMP, EV_LAND, EYE_HEIGHT,
+        HALF_WIDTH, SPRINT_SPEED,
+    },
     ChunkPos, CS, CS3,
 };
 
@@ -148,7 +153,49 @@ pub struct Player {
     pub pitch: f32,
     /// The body the eye rides on. `fly` on it switches between walking and free flight.
     pub body: terrane_core::player::Player,
+    /// Which perspective the camera is in, the one it is leaving, and how far the change has got (0..1).
+    pub view: Perspective,
+    pub from_view: Perspective,
+    pub blend: f32,
+    /// Where an interrupted change started from: offset from the head, yaw, pitch and view width.
+    from_here: Option<(Vec3, f32, f32, f32)>,
+    /// The camera's look direction this frame (it differs from `forward` in the front view).
+    pub look: Vec3,
+    /// The camera rigs behind and in front of the figure, and the field-of-view factor asked for this frame.
+    pub orbit: Orbit,
+    pub orbit_front: Orbit,
+    pub fov: f32,
+    /// The figure's procedural animation and this frame's pose.
+    pub anim: Animator,
+    pub pose: Pose,
 }
+
+/// The three camera perspectives, cycled with R.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Perspective {
+    /// Behind and over the shoulder (the default).
+    Behind,
+    /// From the body's eye.
+    First,
+    /// In front, looking back at the figure.
+    Front,
+}
+
+impl Perspective {
+    pub fn next(self) -> Perspective {
+        match self {
+            Perspective::Behind => Perspective::First,
+            Perspective::First => Perspective::Front,
+            Perspective::Front => Perspective::Behind,
+        }
+    }
+}
+
+/// Seconds a change of perspective takes.
+const VIEW_BLEND_TIME: f32 = 0.35;
+
+/// The camera orbits this far above the feet: just over the figure's head.
+pub const PIVOT_HEIGHT: f32 = 1.55;
 
 /// The body's feet for an eye at `eye`.
 fn feet_of(eye: Vec3) -> [f32; 3] {
@@ -163,6 +210,16 @@ impl Player {
             yaw,
             pitch,
             body: terrane_core::player::Player::new(feet_of(eye)),
+            view: Perspective::Behind,
+            from_view: Perspective::Behind,
+            blend: 1.0,
+            from_here: None,
+            look: Vec3::X,
+            orbit: Orbit::default(),
+            orbit_front: Orbit::default(),
+            fov: 1.0,
+            anim: Animator::new(yaw),
+            pose: Pose::default(),
         }
     }
 
@@ -174,6 +231,39 @@ impl Player {
         self.body.vel = [0.0; 3];
         self.body.on_ground = false;
         self.body.in_water = false;
+        self.orbit.reset();
+        self.orbit_front.reset();
+        self.blend = 1.0;
+        self.look = self.forward();
+    }
+
+    /// Move to the next perspective, easing from wherever the camera is now.
+    pub fn cycle_view(&mut self) {
+        // Pressed again mid-change: start the new change from where the camera is now, not from a view spot,
+        // so the camera never jumps. Kept relative to the head so it still follows a moving body.
+        self.from_here = (self.blend < 1.0).then(|| {
+            let f = self.body.feet;
+            let pivot = Vec3::new(f[0], f[1] + PIVOT_HEIGHT, f[2]);
+            (
+                self.pos - pivot,
+                self.look.z.atan2(self.look.x),
+                self.look.y.clamp(-1.0, 1.0).asin(),
+                self.fov,
+            )
+        });
+        self.from_view = self.view;
+        self.view = self.view.next();
+        self.blend = 0.0;
+    }
+
+    /// Is the figure drawn? Not in first person, once the change into it is mostly done, and not while flying.
+    pub fn figure_visible(&self) -> bool {
+        !self.body.fly && !(self.view == Perspective::First && self.blend > 0.7)
+    }
+
+    /// Is the camera behind or in front of the figure (not at the eye)?
+    pub fn third(&self) -> bool {
+        self.view != Perspective::First
     }
 
     /// Stand the body with its feet at `feet_y`, not moving: used once the ground under the spawn has arrived.
@@ -183,12 +273,134 @@ impl Player {
         self.body.on_ground = true;
         self.body.in_water = false;
         self.pos = Vec3::from_array(self.body.eye());
+        self.look = self.forward();
     }
 
-    /// Advance the body by `dt` seconds against the loaded blocks, then move the eye to where the body is.
+    /// Advance the body by `dt` seconds against the loaded blocks, then animate the figure and place the camera.
     pub fn step(&mut self, blocks: &mut Collision, input: BodyInput, dt: f32) {
         self.body.step(blocks, input, dt);
-        self.pos = Vec3::from_array(self.body.eye());
+        self.animate(dt, input.speed);
+        self.place_camera(blocks, dt, input.speed);
+    }
+
+    /// Feed this frame's movement to the animator.
+    pub fn animate(&mut self, dt: f32, speed_mult: f32) {
+        let b = &self.body;
+        let ev = b.events;
+        let motion = Motion {
+            vel: b.vel,
+            on_ground: b.on_ground,
+            in_water: b.in_water,
+            sprinting: b.sprinting,
+            sliding: b.sliding,
+            crouching: b.crouching,
+            mantle: b.mantle_progress(),
+            air_jump: ev & EV_AIR_JUMP != 0,
+            jump: ev & EV_JUMP != 0,
+            landed: (ev & EV_LAND != 0).then_some(b.land_speed),
+            look_yaw: self.anim.facing,
+            run_speed: SPRINT_SPEED * speed_mult.max(0.1),
+            // The dwarf's hips are 0.4 blocks up (orvale::character::PIVOTS).
+            leg: 0.4,
+        };
+        self.pose = self.anim.update(&motion, dt);
+    }
+
+    /// Put the camera for this frame: each perspective's spot, eased between the old and new one after R.
+    pub fn place_camera(&mut self, blocks: &mut Collision, dt: f32, speed_mult: f32) {
+        self.blend = (self.blend + dt / VIEW_BLEND_TIME).min(1.0);
+        if self.blend >= 1.0 {
+            self.from_here = None;
+        }
+        let (fwd, right, _) = self.basis();
+        let f = self.body.feet;
+        let run = SPRINT_SPEED * speed_mult.max(0.1);
+        let mut speed = self.body.ground_speed() / run;
+        if self.body.sliding {
+            speed += 0.3;
+        }
+        let pivot = [f[0], f[1] + PIVOT_HEIGHT, f[2]];
+        // Both rigs run every frame, so a change starts from a camera that is already settled.
+        let behind = self.orbit.update(
+            blocks,
+            Follow {
+                pivot,
+                fwd: fwd.to_array(),
+                right: right.to_array(),
+                speed,
+            },
+            dt,
+        );
+        let front = self.orbit_front.update(
+            blocks,
+            Follow {
+                pivot,
+                fwd: (-fwd).to_array(),
+                right: (-right).to_array(),
+                speed: speed * 0.5,
+            },
+            dt,
+        );
+        let spot = |v: Perspective| -> (Vec3, f32, f32, f32) {
+            match v {
+                Perspective::First => {
+                    (Vec3::from_array(self.body.eye()), self.yaw, self.pitch, 1.0)
+                }
+                Perspective::Behind => (
+                    Vec3::from_array(behind.eye),
+                    self.yaw,
+                    self.pitch,
+                    behind.fov,
+                ),
+                Perspective::Front => (
+                    Vec3::from_array(front.eye),
+                    self.yaw + std::f32::consts::PI,
+                    -self.pitch,
+                    front.fov,
+                ),
+            }
+        };
+        let view = if self.body.fly {
+            Perspective::First
+        } else {
+            self.view
+        };
+        let (to_eye, to_yaw, to_pitch, to_fov) = spot(view);
+        let (eye, yaw, pitch, fov) = if self.blend >= 1.0 || self.body.fly {
+            (to_eye, to_yaw, to_pitch, to_fov)
+        } else {
+            let (a_eye, a_yaw, a_pitch, a_fov) = match self.from_here {
+                Some((off, y, p, fv)) => (Vec3::from_array(pivot) + off, y, p, fv),
+                None => spot(self.from_view),
+            };
+            // Smootherstep: no jolt at the start or the end of the change.
+            let b = self.blend;
+            let t = b * b * b * (b * (b * 6.0 - 15.0) + 10.0);
+            let dyaw = (to_yaw - a_yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+                - std::f32::consts::PI;
+            (
+                a_eye.lerp(to_eye, t),
+                a_yaw + dyaw * t,
+                a_pitch + (to_pitch - a_pitch) * t,
+                a_fov + (to_fov - a_fov) * t,
+            )
+        };
+        self.pos = eye;
+        self.look = Vec3::new(
+            yaw.cos() * pitch.cos(),
+            pitch.sin(),
+            yaw.sin() * pitch.cos(),
+        )
+        .normalize();
+        self.fov = fov;
+    }
+
+    /// The camera's forward, right and up (the look direction, which the front view turns around).
+    pub fn view_basis(&self) -> (Vec3, Vec3, Vec3) {
+        let fwd = self.look;
+        let right = fwd.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(fwd);
+        (fwd, right, up)
     }
 
     /// Switch between walking and flying.

@@ -112,6 +112,8 @@ pub(crate) struct Gpu {
     pub(crate) present_modes: Vec<wgpu::PresentMode>,
     /// Translucent water surface and seabed props, drawn after the solid world.
     pub(crate) water: water::Renderer,
+    /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
+    pub(crate) actors: crate::actor::Renderer,
     /// The egui layer for the pause menu, drawn over the world.
     pub(crate) ui: terrane_ui::Ui,
     /// Liquid glass menus: blurs the world and draws the panels (see `terrane_ui::glass`).
@@ -122,6 +124,10 @@ pub(crate) struct Gpu {
     pub(crate) shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
     pub(crate) shadow_dirty: bool,
+    /// The target outline: a line list, drawn after the water. `outline_count` is 0 when there is none.
+    pub(crate) outline: wgpu::RenderPipeline,
+    pub(crate) outline_buf: wgpu::Buffer,
+    pub(crate) outline_count: u32,
     /// The wave clock for the water and props, in seconds. Set by the app each frame before `draw`.
     pub(crate) clock: f32,
 }
@@ -141,6 +147,32 @@ impl Gpu {
             self.config.present_mode = mode;
             self.surface.configure(&self.device, &self.config);
         }
+    }
+
+    /// Show the outline of `block`, or hide it with `None`. The edges sit a hair outside the block, so they
+    /// do not fight its faces for depth.
+    pub(crate) fn set_outline(&mut self, block: Option<[i32; 3]>) {
+        let Some(b) = block else {
+            self.outline_count = 0;
+            return;
+        };
+        const GROW: f32 = 0.004;
+        let lo = b.map(|v| v as f32 - GROW);
+        let hi = b.map(|v| v as f32 + 1.0 + GROW);
+        let corner = |i: usize| [0, 1, 2].map(|a| if (i >> a) & 1 == 1 { hi[a] } else { lo[a] });
+        // Each of the 12 edges joins two corners that differ in one axis.
+        let mut points: Vec<[f32; 3]> = Vec::with_capacity(24);
+        for i in 0..8usize {
+            for a in 0..3 {
+                if (i >> a) & 1 == 0 {
+                    points.push(corner(i));
+                    points.push(corner(i | 1 << a));
+                }
+            }
+        }
+        self.queue
+            .write_buffer(&self.outline_buf, 0, bytemuck::cast_slice(&points));
+        self.outline_count = points.len() as u32;
     }
 
     pub(crate) fn resize(&mut self, w: u32, h: u32) {

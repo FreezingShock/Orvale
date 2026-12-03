@@ -24,7 +24,8 @@ impl Input {
     }
 
     /// The body's input for this frame. Walking moves along the level part of the view and flying along all of
-    /// it. W, S, D and A move; Space jumps (or rises when flying); C sneaks (or sinks when flying); Shift sprints.
+    /// it. W, S, D and A move; Space jumps (again in the air for a double jump, held into a ledge to mantle) or
+    /// rises when flying; C or left Ctrl slides at a run (and dives in water, sinks when flying); Shift sprints.
     /// Keys may cancel out.
     pub(crate) fn body(&self, fwd: Vec3, right: Vec3, fly: bool) -> BodyInput {
         let along = if fly {
@@ -58,6 +59,8 @@ impl Input {
             jump: self.held(KeyCode::Space),
             sneak: self.held(KeyCode::KeyC),
             sprint: self.held(KeyCode::ShiftLeft),
+            crouch: self.held(KeyCode::KeyC) || self.held(KeyCode::ControlLeft),
+            speed: 1.0,
         }
     }
 }
@@ -84,6 +87,11 @@ impl App {
             return;
         }
         self.input.keys.insert(code);
+        // Escape closes the mode switcher first, without opening the pause menu.
+        if code == KeyCode::Escape && !repeat && self.switcher.open {
+            self.switcher.cancel();
+            return;
+        }
         if code == KeyCode::Escape && !repeat {
             if self.menu.open {
                 if self.menu.escape() {
@@ -101,8 +109,19 @@ impl App {
         if code == KeyCode::F6 && !repeat {
             self.set_seed(seed::random());
         }
-        if code == KeyCode::KeyF && !repeat && !self.menu.open {
+        // F flies, in Creative only (landing is always allowed).
+        if code == KeyCode::KeyF
+            && !repeat
+            && !self.menu.open
+            && (self.mode.mode().can_fly() || self.player.flying())
+        {
             self.player.toggle_fly();
+        }
+        if code == KeyCode::KeyG && !repeat && !self.menu.open {
+            self.switcher.press(self.mode.mode());
+        }
+        if code == KeyCode::KeyR && !repeat && !self.menu.open {
+            self.player.cycle_view();
         }
         if code == KeyCode::KeyV && !repeat && !self.menu.open {
             let before = self.settings.clone();
@@ -111,7 +130,8 @@ impl App {
         }
     }
 
-    /// The left mouse button went down. Outside the menu it captures the mouse when free, and digs when captured.
+    /// The left mouse button went down. Outside the menu it captures the mouse when free, and breaks the
+    /// block under the aim when captured.
     pub(super) fn on_click(&mut self) {
         // The menu takes the click; egui has already handled it.
         if self.menu.open {
@@ -121,11 +141,25 @@ impl App {
             self.grab(true);
             return;
         }
+        let (eye, dir) = self.aim();
+        let _ = self.to_world.send(Cmd::Break { eye, dir });
+    }
+
+    /// The right mouse button went down. While the mouse is captured it places a block on the aimed face.
+    pub(super) fn on_place(&mut self) {
+        if self.menu.open || !self.input.grabbed {
+            return;
+        }
+        let (eye, dir) = self.aim();
+        let _ = self.to_world.send(Cmd::Place { eye, dir });
+    }
+
+    /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the
+    /// player's own eye, not the camera: in the third-person views the camera is pulled back from it.
+    pub(super) fn aim(&self) -> ([f32; 3], [f32; 3]) {
         let f = self.player.forward();
-        let _ = self.to_world.send(Cmd::Dig {
-            eye: [self.player.pos.x, self.player.pos.y, self.player.pos.z],
-            dir: [f.x, f.y, f.z],
-        });
+        let e = self.player.body.eye();
+        (e, [f.x, f.y, f.z])
     }
 
     /// Raw mouse motion (`dx`, `dy` in counts). It turns the view only while the mouse is captured.

@@ -148,6 +148,13 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             self.water.draw(&self.queue, &mut pass, self.clock);
+            // Figures and particles after the water, then the HUD's flat shapes on top.
+            self.actors.draw(&mut pass);
+            if self.outline_count > 0 {
+                pass.set_pipeline(&self.outline);
+                pass.set_vertex_buffer(0, self.outline_buf.slice(..));
+                pass.draw(0..self.outline_count, 0..1);
+            }
         }
         if let Some(t) = self.timer.as_mut() {
             t.resolve(&mut encoder);
