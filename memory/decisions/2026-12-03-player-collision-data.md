@@ -14,4 +14,5 @@ Status: Decided.
 - Controls: W, S, A, D move; Space jumps (or rises when flying); C sneaks (or sinks when flying); Shift sprints.
   F toggles fly mode, which has no gravity and no collision, as before.
 - The body is frozen while the pause menu is open and during a capture run, which puts the camera on its poses.
-- Spawn: the spawn view is 14 blocks above the plaza, so the body falls to the ground there when the chunks arrive.
+- Spawn: the spawn view is 14 blocks above the plaza. The body is held still until the ground under its footprint has
+  arrived, then set down on that ground with no fall (`Collision::ground_under`, `App::spawn_settle`). Capture poses skip it.

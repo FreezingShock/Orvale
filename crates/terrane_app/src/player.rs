@@ -10,9 +10,12 @@ use std::collections::HashMap;
 use terrane_core::{
     block::{Block, AIR},
     chunk::{idx, Chunk},
-    player::{is_solid, Blocks, Input as BodyInput, EYE_HEIGHT},
+    player::{is_solid, Blocks, Input as BodyInput, EYE_HEIGHT, HALF_WIDTH},
     ChunkPos, CS, CS3,
 };
+
+/// The gap kept from the body's edges when working out which cells its footprint covers.
+const EPS: f32 = 1e-4;
 
 /// Radians of turn per mouse count at a sensitivity of 1.0 (see `Settings::mouse_sensitivity`).
 const LOOK_PER_COUNT: f32 = 0.0022;
@@ -77,6 +80,37 @@ impl Collision {
         );
         self.chunks.contains_key(&pos)
     }
+
+    /// The height the feet would stand at if the body were set down with its feet at `feet`: the top of the
+    /// highest solid block under any cell its footprint covers, from the feet's height down to y = 0. None while
+    /// a chunk on the way has not arrived, so the answer is not known yet.
+    pub(crate) fn ground_under(&self, feet: [f32; 3]) -> Option<f32> {
+        let from = feet[1].floor() as i32;
+        let lo = |v: f32| (v - HALF_WIDTH + EPS).floor() as i32;
+        let hi = |v: f32| (v + HALF_WIDTH - EPS).floor() as i32;
+        let mut top: Option<i32> = None;
+        for x in lo(feet[0])..=hi(feet[0]) {
+            for z in lo(feet[2])..=hi(feet[2]) {
+                let column = self.column_top(x, from, z)?;
+                top = Some(top.map_or(column, |t| t.max(column)));
+            }
+        }
+        // A column with no solid block down to y = 0 has the world floor under it, at y = 0.
+        Some(top.unwrap_or(-1) as f32 + 1.0)
+    }
+
+    /// The highest solid cell in column (x, z) at or below `from`, or -1 when there is none down to y = 0. None when
+    /// a chunk on the way has not arrived.
+    fn column_top(&self, x: i32, from: i32, z: i32) -> Option<i32> {
+        for y in (0..=from).rev() {
+            let (pos, i) = locate(x, y, z);
+            let bits = self.chunks.get(&pos)?;
+            if Bits::bit(&bits.solid, i) {
+                return Some(y);
+            }
+        }
+        Some(-1)
+    }
 }
 
 /// The finest-level chunk holding block (x, y, z), and the cell's index inside it.
@@ -140,6 +174,15 @@ impl Player {
         self.body.vel = [0.0; 3];
         self.body.on_ground = false;
         self.body.in_water = false;
+    }
+
+    /// Stand the body with its feet at `feet_y`, not moving: used once the ground under the spawn has arrived.
+    pub fn place_on_ground(&mut self, feet_y: f32) {
+        self.body.feet[1] = feet_y;
+        self.body.vel = [0.0; 3];
+        self.body.on_ground = true;
+        self.body.in_water = false;
+        self.pos = Vec3::from_array(self.body.eye());
     }
 
     /// Advance the body by `dt` seconds against the loaded blocks, then move the eye to where the body is.
@@ -234,6 +277,9 @@ mod tests {
         }
         let mut p = Player::new(Vec3::from_array(eye), yaw, pitch);
         let start = p.body.feet[1];
+        let settle = collision
+            .ground_under(p.body.feet)
+            .expect("spawn column is loaded");
         let input = BodyInput::default();
         for _ in 0..(4.0 * 60.0) as usize {
             p.step(&mut collision, input, 1.0 / 60.0);
@@ -248,10 +294,32 @@ mod tests {
             "the body barely fell: {start} to {}",
             p.body.feet[1]
         );
+        // The height `ground_under` gives for the spawn is where the fall really ends, so the set-down agrees.
+        assert!(
+            (p.body.feet[1] - settle).abs() < 0.01,
+            "the fall ends at {} but ground_under says {settle}",
+            p.body.feet[1]
+        );
         // The cell under the feet is in a loaded chunk, so the landing is on real terrain, not on the
         // placeholder that unloaded chunks read as.
         let below = p.body.feet[1].floor() as i32 - 1;
         assert!(collision.loaded([p.body.feet[0], below as f32 + 0.5, p.body.feet[2]]));
+    }
+
+    #[test]
+    fn ground_under_is_the_top_of_the_highest_solid_cell_in_the_footprint() {
+        // Stone at (2, 5, 2) and a taller one at (3, 9, 2). A body at x 2.9 has its footprint (x 2.6 to 3.2) over
+        // cells 2 and 3, so the taller block sets the ground: its top, at 10.
+        let mut chunk = Chunk::uniform(AIR);
+        chunk.set(idx(2, 5, 2), STONE);
+        chunk.set(idx(3, 9, 2), STONE);
+        let mut c = Collision::default();
+        c.insert(ChunkPos::new(0, 0, 0, 0), Bits::from_chunk(&chunk));
+        assert_eq!(c.ground_under([2.9, 20.0, 2.5]), Some(10.0));
+        // At x 2.1 the footprint (1.8 to 2.4) covers cells 1 and 2 only, so the lower stone sets the ground: 6.
+        assert_eq!(c.ground_under([2.1, 20.0, 2.5]), Some(6.0));
+        // A chunk on the way is missing: not known yet.
+        assert_eq!(c.ground_under([40.5, 20.0, 2.5]), None);
     }
 
     #[test]

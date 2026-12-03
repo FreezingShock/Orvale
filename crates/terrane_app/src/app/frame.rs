@@ -165,6 +165,7 @@ impl App {
                 c.sync_id += 1;
                 let id = c.sync_id;
                 self.player.set_eye(p.pos);
+                self.spawn_settle = false; // a capture pose is put exactly where the script says
                 self.player.yaw = p.yaw;
                 self.player.pitch = p.pitch;
                 // Menu presets show a screen over the start view; every other preset has no menu.
@@ -192,10 +193,19 @@ impl App {
     fn update_player(&mut self, dt: f32) {
         let (fwd, right, _) = self.player.basis();
         let input = self.input.body(fwd, right, self.player.flying());
+        // At the spawn the body starts above the plaza. Once the ground under its footprint has arrived, it is set
+        // down on that ground, with no fall.
+        if self.spawn_settle && self.capture.is_none() {
+            if let Some(feet_y) = self.collision.ground_under(self.player.body.feet) {
+                self.player.place_on_ground(feet_y);
+                self.spawn_settle = false;
+            }
+        }
         // The body holds still while the pause menu is open, during a capture run (which puts the camera on its
-        // own poses), and until the chunk under its feet has arrived from the world thread.
+        // own poses), until it is set down on the spawn ground, and until the chunk under its feet has arrived.
         let frozen = self.menu.open
             || self.capture.is_some()
+            || self.spawn_settle
             || !self.collision.loaded(self.player.body.feet);
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
