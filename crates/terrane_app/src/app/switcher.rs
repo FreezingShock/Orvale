@@ -10,6 +10,8 @@ use terrane_ui::glass::Panel;
 
 /// Seconds without a press before the choice applies.
 const APPLY_AFTER: f32 = 1.1;
+/// The current mode's card is tinted this green.
+const CURRENT_GREEN: [u8; 3] = [0x6F, 0xB0, 0x5A];
 /// Seconds the confirmation toast stays.
 const TOAST_TIME: f32 = 1.8;
 
@@ -155,8 +157,10 @@ fn toast(p: &egui::Painter, screen: Rect, m: GameMode, t: f32) {
         look::display_font(theme::SIZE_HEADING),
         look::alpha(theme::CREAM, a),
     );
-    let gap = 14.0;
-    let w = label.size().x + gap + name.size().x + 52.0;
+    // Even spacing: the same gap either side of the diamond, and wider padding at the ends.
+    let gap = 26.0;
+    let pad = 30.0;
+    let w = label.size().x + gap + name.size().x + pad * 2.0;
     let h = 46.0;
     let top = 58.0 - (1.0 - a) * 10.0;
     let r = Rect::from_min_size(Pos2::new(screen.center().x - w * 0.5, top), Vec2::new(w, h));
@@ -180,27 +184,29 @@ fn toast(p: &egui::Painter, screen: Rect, m: GameMode, t: f32) {
         c * 0.6,
         Stroke::new(1.0_f32, look::alpha(theme::EMBER, 0.45 * a)),
     );
-    let x = r.left() + 26.0;
+    let x = r.left() + pad;
     let cy = r.center().y;
-    p.galley(
-        Pos2::new(x, cy - label.size().y * 0.5),
-        label.clone(),
-        Color32::WHITE,
-    );
+    // The small label sits on the name's baseline rather than its centre.
+    let name_top = cy - name.size().y * 0.5;
+    let base = name_top + name.size().y * 0.78;
+    let label_top = base - label.size().y * 0.78;
+    p.galley(Pos2::new(x, label_top), label.clone(), Color32::WHITE);
     // A small gold diamond between the label and the name.
     let dx = x + label.size().x + gap * 0.5;
+    // Level with the middle of the label's capitals.
+    let dy = label_top + label.size().y * 0.45;
     p.add(Shape::convex_polygon(
         vec![
-            Pos2::new(dx, cy - 3.5),
-            Pos2::new(dx + 3.5, cy),
-            Pos2::new(dx, cy + 3.5),
-            Pos2::new(dx - 3.5, cy),
+            Pos2::new(dx, dy - 3.5),
+            Pos2::new(dx + 3.5, dy),
+            Pos2::new(dx, dy + 3.5),
+            Pos2::new(dx - 3.5, dy),
         ],
         look::alpha(theme::EMBER, a),
         Stroke::NONE,
     ));
     p.galley(
-        Pos2::new(x + label.size().x + gap, cy - name.size().y * 0.5),
+        Pos2::new(x + label.size().x + gap, name_top),
         name,
         Color32::WHITE,
     );
@@ -216,7 +222,7 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
     let n = GameMode::ALL.len() as f32;
     let (card_w, card_h, gap, pad) = (150.0, 150.0, 16.0, 26.0);
     let w = n * card_w + (n - 1.0) * gap + pad * 2.0;
-    let h = card_h + 156.0;
+    let h = card_h + 170.0;
     let grow = 0.94 + 0.06 * t;
     let centre = screen.center() + Vec2::new(0.0, (1.0 - t) * 30.0);
     let sheet = Rect::from_center_size(centre, Vec2::new(w * grow, h * grow));
@@ -234,7 +240,7 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
     p.text(
         Pos2::new(sheet.center().x, top + 30.0),
         Align2::CENTER_CENTER,
-        "Game Mode",
+        "Gamemode Switcher",
         look::display_font(theme::SIZE_HEADING),
         look::alpha(theme::CREAM, a),
     );
@@ -263,6 +269,16 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
         } else {
             p.rect_filled(r, 8.0, look::alpha(theme::DUSK, 0.6 * a));
         }
+        // The mode you are in now is a green card.
+        if *m == v.current {
+            p.rect_filled(r, 8.0, look::alpha(CURRENT_GREEN, 0.38 * a));
+            p.rect_stroke(
+                r,
+                8.0,
+                Stroke::new(1.0_f32, look::alpha(CURRENT_GREEN, 0.9 * a)),
+                egui::StrokeKind::Inside,
+            );
+        }
         icon(
             p,
             *m,
@@ -279,15 +295,6 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
             look::display_font(theme::SIZE_BUTTON),
             col.gamma_multiply(a),
         );
-        if *m == v.current {
-            p.text(
-                Pos2::new(r.center().x, r.bottom() - 12.0),
-                Align2::CENTER_CENTER,
-                "current",
-                look::body_font(theme::SIZE_LABEL),
-                look::alpha(theme::FAINT, a),
-            );
-        }
     }
     // The gold ring glides between cards.
     let ring = card(v.glide).translate(Vec2::new(0.0, -4.0)).expand(3.0);
@@ -317,13 +324,33 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
         look::body_font(theme::SIZE_BODY),
         look::alpha(theme::CREAM, a),
     );
-    p.text(
-        Pos2::new(sheet.center().x, top + h - 22.0),
-        Align2::CENTER_CENTER,
-        "G  next      Esc  cancel",
-        look::body_font(theme::SIZE_CAPTION),
-        look::alpha(theme::FAINT, a),
-    );
+    // The keys as two small glass tabs.
+    let keys = [("G", "Next"), ("Esc", "Cancel")];
+    let (tab_w, tab_h, tab_gap) = (118.0, 30.0, 12.0);
+    let y = top + h - 24.0;
+    for (i, (key, what)) in keys.iter().enumerate() {
+        let x = sheet.center().x + (i as f32 - 0.5) * (tab_w + tab_gap);
+        let r = Rect::from_center_size(Pos2::new(x, y), Vec2::new(tab_w, tab_h));
+        if glass {
+            liquid::tab(ctx, r);
+        } else {
+            p.rect_filled(r, 8.0, look::alpha(theme::DUSK, 0.6 * a));
+        }
+        p.text(
+            Pos2::new(r.left() + 14.0, r.center().y),
+            Align2::LEFT_CENTER,
+            *key,
+            look::display_font(theme::SIZE_CAPTION),
+            look::alpha(theme::EMBER, a),
+        );
+        p.text(
+            Pos2::new(r.right() - 14.0, r.center().y),
+            Align2::RIGHT_CENTER,
+            *what,
+            look::body_font(theme::SIZE_CAPTION),
+            look::alpha(theme::CREAM, a),
+        );
+    }
 }
 
 /// "ADVENTURE" as "Adventure".
@@ -357,7 +384,7 @@ fn icon(p: &egui::Painter, m: GameMode, c: Pos2, r: f32, a: f32) {
     let (top, left, right) = match m {
         GameMode::Survival => ([0x7C, 0xA0, 0x4A], [0x8A, 0x60, 0x3E], [0x6E, 0x4C, 0x32]),
         GameMode::Creative => (theme::GLOW, theme::EMBER, theme::EMBER_PRESSED),
-        GameMode::Adventure => (theme::STONE_LIGHT, theme::STONE, theme::SLATE),
+        GameMode::Adventure => ([0xE0, 0x6A, 0x5A], [0xB8, 0x45, 0x3C], [0x8E, 0x33, 0x2E]),
     };
     let poly = |pts: Vec<Pos2>, col: [u8; 3]| {
         Shape::convex_polygon(pts, look::alpha(col, a), Stroke::NONE)

@@ -26,9 +26,9 @@ impl GameMode {
     /// A one-line note for the switcher.
     pub fn blurb(self) -> &'static str {
         match self {
-            GameMode::Survival => "Gather, craft and endure",
-            GameMode::Creative => "Build freely and fly",
-            GameMode::Adventure => "Explore, but leave the world as it is",
+            GameMode::Survival => "Stay alive.",
+            GameMode::Creative => "Create.",
+            GameMode::Adventure => "No touching.",
         }
     }
 
