@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use terrane_core::fine::{Library, Voxel};
 
 pub const GRID: u8 = 10;
-type Rgb = [u8; 3];
+pub(crate) type Rgb = [u8; 3];
 
 // ---- palette (sunset autumn; see docs/game/BRAND_DIRECTIONS.md) ----
 const LEAF_D: Rgb = [0x4C, 0x6B, 0x35];
@@ -68,9 +68,9 @@ fn hash(a: u32, b: u32) -> u32 {
 
 /// A sprite under construction. Later writes replace earlier ones. Out-of-grid writes panic, so a mistake
 /// shows in the tests instead of being clipped.
-struct Canvas {
-    grid: i32,
-    cells: BTreeMap<(u8, u8, u8), Rgb>,
+pub(crate) struct Canvas {
+    pub(crate) grid: i32,
+    pub(crate) cells: BTreeMap<(u8, u8, u8), Rgb>,
 }
 
 impl Canvas {
@@ -78,13 +78,13 @@ impl Canvas {
         Self::with_grid(GRID as i32)
     }
     /// A canvas on a `grid` cube. Flying animals use 20 (a twentieth of a block per cell).
-    fn with_grid(grid: i32) -> Self {
+    pub(crate) fn with_grid(grid: i32) -> Self {
         Self {
             grid,
             cells: BTreeMap::new(),
         }
     }
-    fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
+    pub(crate) fn set(&mut self, x: i32, y: i32, z: i32, c: Rgb) {
         for v in [x, y, z] {
             assert!(
                 (0..self.grid).contains(&v),
@@ -94,7 +94,7 @@ impl Canvas {
         self.cells.insert((x as u8, y as u8, z as u8), c);
     }
     /// Inclusive box.
-    fn fill(&mut self, x: (i32, i32), y: (i32, i32), z: (i32, i32), c: Rgb) {
+    pub(crate) fn fill(&mut self, x: (i32, i32), y: (i32, i32), z: (i32, i32), c: Rgb) {
         for yy in y.0..=y.1 {
             for zz in z.0..=z.1 {
                 for xx in x.0..=x.1 {
@@ -121,7 +121,12 @@ impl Canvas {
             }
         }
     }
-    fn ellipsoid(&mut self, c: [f32; 3], r: [f32; 3], col: impl Fn(i32, i32, i32) -> Rgb) {
+    pub(crate) fn ellipsoid(
+        &mut self,
+        c: [f32; 3],
+        r: [f32; 3],
+        col: impl Fn(i32, i32, i32) -> Rgb,
+    ) {
         for y in 0..self.grid {
             for z in 0..self.grid {
                 for x in 0..self.grid {
@@ -146,7 +151,7 @@ impl Canvas {
             .collect()
     }
 
-    fn done(self) -> Vec<Voxel> {
+    pub(crate) fn done(self) -> Vec<Voxel> {
         let cells = self.cells;
         cells
             .iter()

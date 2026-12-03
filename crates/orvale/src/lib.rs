@@ -4,6 +4,7 @@
 pub mod character;
 pub mod commands;
 pub mod gameplay;
+pub mod gear_art;
 pub mod history;
 pub mod icon;
 pub mod mode;

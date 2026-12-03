@@ -131,3 +131,5 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **A high-ground rule must not override the moisture rule.** Highland was "above 70", which turned forested hills
   into bare grey stone (about 10% of seed 7). It now needs dry ground too. Check a rule's share with `worldmap`
   before merging.
+
+- **`Canvas::done` only leaves colours with channel sum 700 or more alone.** `sprites::GLOW` (#FDFCC1) sums to 698, so glowing voxels get the shade jitter. Use a brighter glow (#FFFEE8 sums to 739) for anything that must stay bright, as `gear_art` does.
