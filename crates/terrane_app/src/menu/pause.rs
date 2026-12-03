@@ -3,7 +3,7 @@ use super::liquid;
 use super::look::{self, alpha, body_font, color};
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
-use egui::{Align2, Context, Id, Margin, Order, RichText, Stroke, Ui, Vec2};
+use egui::{Align2, Context, Id, Margin, Order, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use orvale::theme;
 
 /// Wide enough that the tagline sits on one line at caption size.
@@ -61,19 +61,94 @@ fn section_break(ui: &mut Ui) {
     ui.add_space(theme::SPACE_SECTION);
 }
 
+/// The time of day and the season on the pause chips. The sky does not expose its clock yet, so these are fixed
+/// until it does: the village is always in autumn, and the sunset palette is always on.
+const STUB_TIME: &str = "Dusk";
+const STUB_SEASON: &str = "Autumn";
+/// The height of a chip, and its side padding.
+const CHIP_H: f32 = 26.0;
+const CHIP_PAD: f32 = 14.0;
+
+/// The seed, the time and the season as chips in one row, centred. In glass each is a glass sheet; in stone each
+/// is a chamfered stone tile.
+fn chips(ui: &mut Ui, labels: &[String]) {
+    let font = body_font(theme::SIZE_CAPTION);
+    let galleys: Vec<_> = labels
+        .iter()
+        .map(|text| ui.fonts(|f| f.layout_no_wrap(text.clone(), font.clone(), color(theme::CREAM))))
+        .collect();
+    let widths: Vec<f32> = galleys
+        .iter()
+        .map(|g| g.size().x + 2.0 * CHIP_PAD)
+        .collect();
+    let gap = theme::SPACE_S;
+    let total: f32 = widths.iter().sum::<f32>() + gap * (widths.len().max(1) - 1) as f32;
+    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), CHIP_H), Sense::hover());
+    let ctx = ui.ctx().clone();
+    let mut x = row.center().x - total / 2.0;
+    for (galley, w) in galleys.into_iter().zip(widths) {
+        let chip = Rect::from_min_size(Pos2::new(x, row.top()), Vec2::new(w, CHIP_H));
+        if liquid::on(&ctx) {
+            liquid::sheet(&ctx, chip);
+        } else {
+            let painter = ui.painter();
+            look::chamfer_fill(painter, chip, 4.0, color(theme::SHADE));
+            look::chamfer_line(
+                painter,
+                chip,
+                4.0,
+                Stroke::new(1.0_f32, color(theme::STROKE)),
+            );
+        }
+        let size = galley.size();
+        ui.painter().galley(
+            Pos2::new(
+                chip.center().x - size.x / 2.0,
+                chip.center().y - size.y / 2.0,
+            ),
+            galley,
+            color(theme::CREAM),
+        );
+        x += w + gap;
+    }
+}
+
+/// The divider under the chips: a glass edge catching the light, with a warm ember bar under it. It sits close to
+/// the chips, with `SPACE_SECTION` below it, so there is no empty band above the buttons.
+fn divider(ui: &mut Ui) {
+    ui.add_space(theme::SPACE_S);
+    let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 3.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(
+        Rect::from_min_size(line.left_top(), Vec2::new(line.width(), 1.0)),
+        0.0,
+        alpha(theme::CREAM, 0.45),
+    );
+    p.rect_filled(
+        Rect::from_min_size(
+            line.left_top() + Vec2::new(0.0, 1.0),
+            Vec2::new(line.width(), 2.0),
+        ),
+        0.0,
+        alpha(theme::EMBER, 0.7),
+    );
+    ui.add_space(theme::SPACE_SECTION);
+}
+
 pub fn show(ctx: &Context, menu: &mut Menu, seed: u64, acts: &mut Vec<Act>) {
     backdrop(ctx);
     panel(ctx, "pause_panel", |ui| {
         header(ui);
         ui.add_space(theme::SPACE_M);
-        ui.vertical_centered(|ui| {
-            ui.label(
-                RichText::new(format!("Seed {seed}"))
-                    .size(theme::SIZE_CAPTION)
-                    .color(color(theme::FAINT)),
-            );
-        });
-        section_break(ui);
+        chips(
+            ui,
+            &[
+                format!("Seed {seed}"),
+                STUB_TIME.to_owned(),
+                STUB_SEASON.to_owned(),
+            ],
+        );
+        divider(ui);
         let w = ui.available_width();
         if widgets::button(ui, "Resume", Tone::Primary, w, true, None).clicked() {
             acts.push(Act::Resume);
