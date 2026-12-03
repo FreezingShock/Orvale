@@ -120,6 +120,7 @@ fn main() -> eframe::Result {
 enum Sheet {
     Settings,
     Updates,
+    Latest,
 }
 
 /// An update in progress: the stage label, the ring, and the last few lines of output.
@@ -254,6 +255,12 @@ struct Launcher {
     feed_shown: usize,
     sheet: Option<Sheet>,
     carousel: Carousel,
+    /// How far each icon-row pill is open, 0 closed to 1 open, eased frame by frame.
+    icon_open: [f32; 4],
+    /// Set once the launcher has started an update by itself, so a failed update is not retried on a loop.
+    auto_started: bool,
+    /// Set after Play starts the game with the launcher left open.
+    game_started: bool,
     /// The app icon, drawn as the brand mark in the top strip.
     brand: egui::TextureHandle,
     tx: Sender<Event>,
@@ -279,6 +286,9 @@ impl Launcher {
             feed_shown: PAGE,
             sheet: None,
             carousel: Carousel::new(ctx),
+            icon_open: [0.0; 4],
+            auto_started: false,
+            game_started: false,
             brand: ctx.load_texture(
                 "brand",
                 egui::ColorImage::from_rgba_unmultiplied(
@@ -314,21 +324,28 @@ impl Launcher {
         };
     }
 
-    /// Start the game beside this program, then close the launcher.
+    /// Start the game, then close the launcher if the settings say so. The game gets the launcher's memory, thread
+    /// and cheat settings as environment variables, and the launch arguments on its command line.
     fn play(&mut self, ctx: &egui::Context) {
-        let Some(exe) = game_path() else {
+        let Some(exe) = game_path(&self.settings.game_folder) else {
             self.update_error = Some("Could not find the game folder.".into());
             return;
         };
         if !exe.exists() {
-            self.update_error = Some(format!(
-                "Could not find {} next to the launcher.",
-                exe.display()
-            ));
+            self.update_error = Some(format!("Could not find {}.", exe.display()));
             return;
         }
-        match process::quiet(&mut Command::new(&exe)).spawn() {
-            Ok(_) => ctx.send_viewport_cmd(ViewportCommand::Close),
+        let mut cmd = Command::new(&exe);
+        cmd.args(self.settings.launch_args.split_whitespace())
+            .env("ORVALE_MEMORY_MB", self.settings.memory_mb.to_string())
+            .env("ORVALE_THREADS", self.settings.worker_threads.to_string())
+            .env(
+                "ORVALE_CHEATS",
+                if self.settings.cheats { "1" } else { "0" },
+            );
+        match process::quiet(&mut cmd).spawn() {
+            Ok(_) if self.settings.close_on_play => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Ok(_) => self.game_started = true,
             Err(e) => self.update_error = Some(format!("Could not start the game: {e}")),
         }
     }
@@ -351,7 +368,19 @@ impl Launcher {
     fn drain_events(&mut self) {
         while let Ok(event) = self.rx.try_recv() {
             match event {
-                Event::Checked(status) => self.update = status,
+                Event::Checked(status) => {
+                    let behind = matches!(status, Status::Behind(_));
+                    self.update = status;
+                    // Auto-update starts once per launch, so a failed update does not retry in a loop.
+                    if behind
+                        && self.settings.auto_update
+                        && !self.auto_started
+                        && self.running.is_none()
+                    {
+                        self.auto_started = true;
+                        self.begin_update();
+                    }
+                }
                 Event::History(commits) => self.feed = commits,
                 Event::Stage { label, progress } => {
                     if let Some(run) = self.running.as_mut() {
@@ -437,14 +466,20 @@ impl Launcher {
             Pos2::new(COLUMN_X + COLUMN_W + 36.0, screen.bottom()),
         );
         painter.rect_filled(column, 0.0, ui::with_alpha(theme::NIGHT, 0.82));
-        let low = Rect::from_min_max(
-            Pos2::new(screen.left(), screen.bottom() - 150.0),
-            screen.max,
-        );
-        painter.rect_filled(low, 0.0, ui::with_alpha(theme::NIGHT, 0.42));
-        let lower =
-            Rect::from_min_max(Pos2::new(screen.left(), screen.bottom() - 70.0), screen.max);
-        painter.rect_filled(lower, 0.0, ui::with_alpha(theme::NIGHT, 0.34));
+        // The bottom edge: a vignette that fades from clear to near-black. A mesh gives a smooth gradient.
+        let top = screen.bottom() - 230.0;
+        let [nr, ng, nb] = theme::NIGHT;
+        let [sr, sg, sb] = theme::SHADE;
+        let clear = Color32::from_rgba_unmultiplied(nr, ng, nb, 0);
+        let dark = Color32::from_rgba_unmultiplied(sr, sg, sb, 240);
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(Pos2::new(screen.left(), top), clear);
+        mesh.colored_vertex(Pos2::new(screen.right(), top), clear);
+        mesh.colored_vertex(Pos2::new(screen.right(), screen.bottom()), dark);
+        mesh.colored_vertex(Pos2::new(screen.left(), screen.bottom()), dark);
+        mesh.add_triangle(0, 1, 2);
+        mesh.add_triangle(0, 2, 3);
+        painter.add(egui::Shape::mesh(mesh));
     }
 
     /// The top strip: the lockup and the version on the left, the window buttons on the right. Dragging it moves
@@ -474,30 +509,43 @@ impl Launcher {
             ui::display(28.0),
             color(theme::CREAM),
         );
-        // The version in the serif display face, on a dark stone plate so it reads over the sky.
+        // The version in the serif display face, on a light stone plate: dark gray digits, a gray separator dot.
         let version = version::label();
-        let galley = painter.layout_no_wrap(version, ui::display(16.0), color(theme::EMBER));
+        let font = ui::display(16.0);
+        let mut pieces = Vec::new();
+        for (i, part) in version.split('·').enumerate() {
+            if i > 0 {
+                let dot = painter.layout_no_wrap("·".to_owned(), font.clone(), color(VERSION_DOT));
+                pieces.push((dot, VERSION_DOT));
+            }
+            let ink = painter.layout_no_wrap(part.to_owned(), font.clone(), color(VERSION_INK));
+            pieces.push((ink, VERSION_INK));
+        }
+        let width: f32 = pieces.iter().map(|(g, _)| g.size().x).sum();
+        let height = pieces.iter().map(|(g, _)| g.size().y).fold(0.0, f32::max);
         let plate = Rect::from_min_size(
-            Pos2::new(
-                rect.right() - 132.0 - galley.size().x,
-                rect.center().y - 15.0,
-            ),
-            Vec2::new(galley.size().x + 24.0, 30.0),
+            Pos2::new(rect.right() - 132.0 - width, rect.center().y - 15.0),
+            Vec2::new(width + 24.0, 30.0),
         );
         painter.rect_filled(
             plate.translate(Vec2::new(0.0, 2.0)),
             3.0,
             color(theme::SHADE),
         );
-        painter.rect_filled(plate, 3.0, ui::with_alpha(theme::NIGHT, 0.92));
+        painter.rect_filled(plate, 3.0, color(VERSION_PLATE));
         painter.rect_stroke(
             plate,
             3.0,
             Stroke::new(1.0, color(theme::STROKE)),
             egui::StrokeKind::Inside,
         );
-        let text_pos = plate.left_top() + Vec2::new(12.0, (plate.height() - galley.size().y) / 2.0);
-        painter.galley(text_pos, galley, color(theme::EMBER));
+        let mut x = plate.left() + 12.0;
+        let y = plate.center().y - height / 2.0;
+        for (galley, colour) in pieces {
+            let w = galley.size().x;
+            painter.galley(Pos2::new(x, y), galley, color(colour));
+            x += w;
+        }
         let button = |x: f32| {
             Rect::from_center_size(
                 Pos2::new(rect.right() - x, rect.center().y),
@@ -528,40 +576,119 @@ impl Launcher {
         controls_card(ui);
     }
 
-    /// Four raised icon buttons: Settings, the update history, the repository, and a check against origin.
+    /// The icon row: four buttons in one fixed row, no wrap. Hovering one eases it open into a pill with its label
+    /// beside the icon. The pill is drawn over its neighbours, so no button moves.
     fn icon_row(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            if ui::square_button(ui, Id::unique("row_settings"), ui::gear)
-                .on_hover_text("Settings")
-                .clicked()
-            {
-                self.sheet = match self.sheet {
-                    Some(Sheet::Settings) => None,
-                    _ => Some(Sheet::Settings),
-                };
-            }
-            if ui::square_button(ui, Id::unique("row_updates"), ui::list)
-                .on_hover_text("Update history")
-                .clicked()
-            {
-                self.sheet = Some(Sheet::Updates);
-            }
-            if ui::square_button(ui, Id::unique("row_repo"), ui::link)
-                .on_hover_text("Open the repository on GitHub")
-                .clicked()
-            {
-                ctx.open_url(egui::OpenUrl::new_tab(REPO));
-            }
-            let busy = matches!(self.update, Status::Checking);
-            if ui::square_button(ui, Id::unique("row_check"), ui::refresh)
-                .on_hover_text("Check origin again")
-                .clicked()
-                && !busy
-            {
-                self.start_check();
-            }
+        const LABELS: [&str; 4] = ["Settings", "Update history", "GitHub", "Check origin"];
+        let icons: [fn(&egui::Painter, Pos2, f32, theme::Rgb); 4] =
+            [ui::gear, ui::list, ui::link, ui::refresh];
+        const SIZE: f32 = 40.0;
+        const GAP: f32 = 8.0;
+        let (row, _) =
+            ui.allocate_exact_size(Vec2::new(4.0 * SIZE + 3.0 * GAP, SIZE), Sense::hover());
+        let base: [Rect; 4] = std::array::from_fn(|i| {
+            Rect::from_min_size(
+                Pos2::new(row.left() + i as f32 * (SIZE + GAP), row.top()),
+                Vec2::splat(SIZE),
+            )
         });
+        let font = egui::FontId::new(14.0, FontFamily::Name("text-bold".into()));
+        // The pill's full width: the icon, then the label with room to breathe.
+        let open_w: [f32; 4] = std::array::from_fn(|i| {
+            let text = ui.painter().layout_no_wrap(
+                LABELS[i].to_owned(),
+                font.clone(),
+                color(theme::CREAM),
+            );
+            SIZE + 8.0 + text.size().x + 12.0
+        });
+        let reach = |i: usize, t: f32| {
+            Rect::from_min_size(base[i].min, Vec2::new(SIZE + (open_w[i] - SIZE) * t, SIZE))
+        };
+        // The first button, in order, whose current reach holds the pointer. It is the one drawn on top.
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let hovered =
+            pointer.and_then(|p| (0..4).find(|&i| reach(i, self.icon_open[i]).contains(p)));
+        let dt = ctx.input(|i| i.stable_dt).min(0.1);
+        let mut animating = false;
+        for i in 0..4 {
+            let target = if hovered == Some(i) { 1.0 } else { 0.0 };
+            self.icon_open[i] += (target - self.icon_open[i]) * (1.0 - (-dt * 16.0).exp());
+            if (target - self.icon_open[i]).abs() > 0.005 {
+                animating = true;
+            } else {
+                self.icon_open[i] = target;
+            }
+        }
+        if animating {
+            ctx.request_repaint();
+        }
+        // Hit areas: each icon's square first, then any open pill on top of them.
+        let mut clicked = [false; 4];
+        for (i, rect) in base.iter().enumerate() {
+            clicked[i] |= ui
+                .interact(*rect, Id::unique(("icon", i)), Sense::click())
+                .clicked();
+        }
+        for i in 0..4 {
+            if self.icon_open[i] > 0.02 {
+                let hit = reach(i, self.icon_open[i]);
+                clicked[i] |= ui
+                    .interact(hit, Id::unique(("icon_pill", i)), Sense::click())
+                    .clicked();
+            }
+        }
+        // Closed buttons first, the hovered pill last so it sits over its neighbours.
+        let mut order: Vec<usize> = (0..4).filter(|&i| hovered != Some(i)).collect();
+        order.extend(hovered);
+        for i in order {
+            let t = self.icon_open[i];
+            let pill = reach(i, t);
+            let painter = ui.painter();
+            painter.rect_filled(
+                pill.translate(Vec2::new(0.0, 3.0)),
+                6.0,
+                color(theme::SHADE),
+            );
+            painter.rect_filled(pill, 6.0, blend(theme::PANEL, theme::HAZE, t));
+            painter.rect_stroke(
+                pill,
+                6.0,
+                Stroke::new(1.0, blend(theme::STROKE, theme::EMBER, t)),
+                egui::StrokeKind::Inside,
+            );
+            let tint = if hovered == Some(i) {
+                theme::EMBER
+            } else {
+                theme::MUTED
+            };
+            icons[i](painter, base[i].center(), 9.0, tint);
+            if t > 0.02 {
+                let [r, g, b] = theme::CREAM;
+                painter.text(
+                    Pos2::new(base[i].left() + SIZE + 4.0, base[i].center().y),
+                    egui::Align2::LEFT_CENTER,
+                    LABELS[i],
+                    font.clone(),
+                    Color32::from_rgba_unmultiplied(r, g, b, (t * 255.0) as u8),
+                );
+            }
+        }
+        if clicked[0] {
+            self.sheet = match self.sheet {
+                Some(Sheet::Settings) => None,
+                _ => Some(Sheet::Settings),
+            };
+        }
+        if clicked[1] {
+            self.sheet = Some(Sheet::Updates);
+        }
+        if clicked[2] {
+            ctx.open_url(egui::OpenUrl::new_tab(REPO));
+        }
+        if clicked[3] && !matches!(self.update, Status::Checking) {
+            self.start_check();
+        }
     }
 
     /// The round Play or Update button, bottom right, in its own layer over the screen. While an update runs it
@@ -643,6 +770,8 @@ impl Launcher {
                 RichText::new(elapsed).size(16.0).color(color(theme::FAINT)),
                 false,
             ));
+        } else if self.game_started {
+            lines.push((label("Game is running.", 20.0, theme::CREAM), false));
         } else {
             let (text, tone) = status_line(&self.update);
             let attention = matches!(self.update, Status::Behind(_));
@@ -662,12 +791,17 @@ impl Launcher {
                 ui::raised_frame(4, 12).show(ui, |ui| {
                     for (line, attention) in lines.into_iter().rev() {
                         if attention {
-                            ui.horizontal(|ui| {
-                                let (icon, _) =
-                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                                ui::alert(ui.painter(), icon.center(), 8.0, theme::EMBER);
-                                ui.label(line);
-                            });
+                            // A row exactly one line tall, with the icon centred on the text.
+                            ui.allocate_ui_with_layout(
+                                Vec2::new(ui.available_width(), 24.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    let (icon, _) =
+                                        ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                                    ui::alert(ui.painter(), icon.center(), 8.0, theme::EMBER);
+                                    ui.label(line);
+                                },
+                            );
                         } else {
                             ui.label(line);
                         }
@@ -683,7 +817,7 @@ impl Launcher {
         if count == 0 {
             return;
         }
-        let x = COLUMN_X + COLUMN_W + 40.0;
+        let x = COLUMN_X + COLUMN_W + 56.0;
         let caption = self.carousel.caption();
         let painter = ui.painter();
         // The caption, in capitals on a dark stone plate with an ember tab, so it reads over any screenshot.
@@ -793,6 +927,11 @@ impl eframe::App for Launcher {
     }
 }
 
+/// The version plate in the top strip: a light stone with dark gray digits and a gray separator dot.
+const VERSION_PLATE: theme::Rgb = [0xF1, 0xEF, 0xE8];
+const VERSION_INK: theme::Rgb = [0x2E, 0x31, 0x44];
+const VERSION_DOT: theme::Rgb = [0x9A, 0x96, 0xA6];
+
 /// The how-to-play card: each key in a stone chip, and what it does.
 fn controls_card(ui: &mut egui::Ui) {
     let framed = ui::raised_frame(5, 16).show(ui, |ui| {
@@ -880,12 +1019,21 @@ fn status_line(status: &Status) -> (String, theme::Rgb) {
     }
 }
 
-fn game_path() -> Option<PathBuf> {
+/// Where the game program is: in the folder the settings name, or beside the launcher when that is empty.
+fn game_path(folder: &str) -> Option<PathBuf> {
+    let file = format!("{GAME}{}", std::env::consts::EXE_SUFFIX);
+    if !folder.trim().is_empty() {
+        return Some(PathBuf::from(folder.trim()).join(file));
+    }
     let exe = std::env::current_exe().ok()?;
-    Some(
-        exe.parent()?
-            .join(format!("{GAME}{}", std::env::consts::EXE_SUFFIX)),
-    )
+    Some(exe.parent()?.join(file))
+}
+
+/// A colour part way from `a` (t = 0) to `b` (t = 1).
+fn blend(a: theme::Rgb, b: theme::Rgb, t: f32) -> Color32 {
+    let t = t.clamp(0.0, 1.0);
+    let f = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+    Color32::from_rgb(f(0), f(1), f(2))
 }
 
 fn color(c: theme::Rgb) -> Color32 {
@@ -1007,12 +1155,13 @@ impl Launcher {
     /// The latest-update card, with a button to the full feed.
     fn latest(&mut self, ui: &mut egui::Ui) {
         let latest = self.feed.first().cloned();
+        let mut button_rect = Rect::NOTHING;
         let framed = ui::raised_frame(5, 16).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
                 RichText::new("LATEST UPDATE")
                     .size(14.0)
-                    .color(color(theme::FAINT)),
+                    .color(color(ui::UPDATE_GREEN)),
             );
             match &latest {
                 Some(commit) => {
@@ -1045,16 +1194,34 @@ impl Launcher {
                 RichText::new("All updates")
                     .family(FontFamily::Name("display".into()))
                     .size(16.0)
-                    .color(color(theme::EMBER)),
+                    .color(color(theme::NIGHT)),
             )
-            .fill(color(theme::DUSK))
+            .fill(color(ui::UPDATE_GREEN))
             .stroke(Stroke::new(1.0, color(theme::STROKE)))
             .min_size(Vec2::new(ui.available_width(), 34.0));
-            if ui.add(button).clicked() {
+            let response = ui.add(button);
+            button_rect = response.rect;
+            if response.clicked() {
                 self.sheet = Some(Sheet::Updates);
             }
         });
-        ui::inner_frame(ui.painter(), framed.response.rect);
+        // The whole card opens the detail view, except the button, which has its own action.
+        let card = framed.response.rect;
+        let pointer = ui.input(|i| i.pointer.hover_pos());
+        let over_card = pointer.is_some_and(|p| card.contains(p) && !button_rect.contains(p));
+        if over_card {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            ui.painter().rect_stroke(
+                card.shrink(1.0),
+                6.0,
+                Stroke::new(1.5, color(ui::UPDATE_GREEN)),
+                egui::StrokeKind::Inside,
+            );
+            if ui.input(|i| i.pointer.primary_clicked()) {
+                self.sheet = Some(Sheet::Latest);
+            }
+        }
+        ui::inner_frame(ui.painter(), card);
     }
 
     /// The side sheets: a dimmed backdrop, then whichever sheet is open sliding in from the right.
@@ -1069,7 +1236,12 @@ impl Launcher {
             self.sheet == Some(Sheet::Updates),
             SHEET_TIME,
         );
-        let t = t_settings.max(t_updates);
+        let t_latest = ctx.animate_bool_with_time(
+            Id::unique("sheet_latest"),
+            self.sheet == Some(Sheet::Latest),
+            SHEET_TIME,
+        );
+        let t = t_settings.max(t_updates).max(t_latest);
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.sheet = None;
         }
@@ -1127,94 +1299,168 @@ impl Launcher {
                 close = true;
             }
         }
+        if t_latest > 0.0 {
+            let feed = &self.feed;
+            if sheet_panel(
+                ctx,
+                Id::unique("latest_sheet"),
+                screen,
+                width,
+                t_latest,
+                "Latest update",
+                |ui, h| latest_body(ui, feed, h),
+            ) {
+                close = true;
+            }
+        }
         if close {
             self.sheet = None;
         }
     }
 }
 
-/// The Settings sheet. Returns true when a setting changed, so it can be saved.
+/// The Settings sheet: the launcher's own settings. The game's graphics and controls are in the game's Options menu.
+/// Returns true when a setting changed, so it can be saved.
 fn settings_body(ui: &mut egui::Ui, s: &mut Settings, height: f32) -> bool {
     let mut changed = false;
     egui::ScrollArea::vertical()
         .max_height(height)
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            changed |= card(ui, "Display", |ui| {
-                let mut c = ui::stone_toggle(ui, "Fullscreen", &mut s.fullscreen);
-                c |= ui::stone_toggle(ui, "V-sync", &mut s.vsync);
-                if let Some(v) = ui::stone_slider(
+            changed |= card(ui, "Game", |ui| {
+                let mut c = ui::stone_toggle(
                     ui,
-                    "Field of view",
-                    s.fov_deg as f64,
-                    (40.0, 90.0),
-                    Some(1.0),
-                    &format!("{:.0}°", s.fov_deg),
-                ) {
-                    s.fov_deg = v as f32;
-                    c = true;
-                }
-                c
-            });
-            changed |= card(ui, "World", |ui| {
-                let mut c = false;
-                if let Some(v) = ui::stone_slider(
+                    "Close launcher on play",
+                    &mut s.close_on_play,
+                );
+                c |= ui::stone_text(
                     ui,
-                    "View distance",
-                    s.view_distance as f64,
-                    (2.0, 12.0),
-                    Some(2.0),
-                    &format!("{} chunks", s.view_distance),
-                ) {
-                    s.view_distance = v.round() as i32;
-                    c = true;
-                }
-                if let Some(v) = ui::stone_slider(
-                    ui,
-                    "Detail levels",
-                    s.detail_levels as f64,
-                    (3.0, 6.0),
-                    Some(1.0),
-                    &format!("{}", s.detail_levels),
-                ) {
-                    s.detail_levels = v.round() as u8;
-                    c = true;
-                }
-                c
-            });
-            changed |= card(ui, "Controls", |ui| {
-                let mut c = false;
-                if let Some(v) = ui::stone_slider(
-                    ui,
-                    "Mouse sensitivity",
-                    s.mouse_sensitivity as f64,
-                    (0.25, 3.0),
-                    None,
-                    &format!("{:.2}", s.mouse_sensitivity),
-                ) {
-                    s.mouse_sensitivity = v as f32;
-                    c = true;
-                }
-                ui.label(
-                    RichText::new(
-                        "Click to look around. WASD to walk, Space up, C down, Shift to run, \
-                         left click to dig, Esc to free the mouse.",
-                    )
-                    .size(14.0)
-                    .color(color(theme::FAINT)),
+                    "Game folder",
+                    &mut s.game_folder,
+                    "Next to the launcher",
                 );
                 c
             });
+            changed |= card(ui, "Launch", |ui| {
+                let mut c = ui::stone_text(
+                    ui,
+                    "Launch arguments",
+                    &mut s.launch_args,
+                    "Extra command-line arguments",
+                );
+                c |= ui::stone_toggle(ui, "Allow cheats", &mut s.cheats);
+                c
+            });
+            changed |= card(ui, "Performance", |ui| {
+                let mut c = false;
+                if let Some(v) = ui::stone_slider(
+                    ui,
+                    "Memory",
+                    s.memory_mb as f64,
+                    (1024.0, 32768.0),
+                    Some(512.0),
+                    &format!("{} MB", s.memory_mb),
+                ) {
+                    s.memory_mb = v.round() as u32;
+                    c = true;
+                }
+                let threads = if s.worker_threads == 0 {
+                    "Auto".to_owned()
+                } else {
+                    s.worker_threads.to_string()
+                };
+                if let Some(v) = ui::stone_slider(
+                    ui,
+                    "Worker threads",
+                    s.worker_threads as f64,
+                    (0.0, 16.0),
+                    Some(1.0),
+                    &threads,
+                ) {
+                    s.worker_threads = v.round() as u8;
+                    c = true;
+                }
+                c
+            });
             changed |= card(ui, "Updates", |ui| {
-                ui::stone_toggle(ui, "Check origin/main on open", &mut s.check_updates)
+                let mut c = ui::stone_toggle(ui, "Check origin/main on open", &mut s.check_updates);
+                let mut stable = s.update_channel == "stable";
+                if ui::stone_toggle(ui, "Stable channel (main until tags exist)", &mut stable) {
+                    s.update_channel = if stable { "stable" } else { "main" }.to_owned();
+                    c = true;
+                }
+                c |= ui::stone_toggle(ui, "Update by itself when behind", &mut s.auto_update);
+                c
             });
             ui.label(
-                RichText::new("Changes save as you make them.")
+                RichText::new("Changes save as you make them. Graphics and controls are in the game's Options.")
                     .size(14.0)
                     .color(color(theme::FAINT)),
             );
         });
     changed
+}
+
+/// The Latest update sheet: the newest update in full, then the changelog, one line per commit on origin/main,
+/// with the PR number where the subject has one. The titles are commit subjects, which on this repository are PR titles.
+fn latest_body(ui: &mut egui::Ui, feed: &[Commit], height: f32) {
+    let Some(current) = feed.first() else {
+        ui.label(
+            RichText::new("No update history yet. Open the launcher while online to load it.")
+                .size(14.0)
+                .color(color(theme::FAINT)),
+        );
+        return;
+    };
+    ui.label(
+        RichText::new(meta_line(current))
+            .size(14.0)
+            .color(color(theme::FAINT)),
+    );
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(&current.title)
+            .family(FontFamily::Name("text-bold".into()))
+            .size(18.0)
+            .color(color(theme::CREAM)),
+    );
+    if let Some(pr) = current.pr {
+        ui.label(
+            RichText::new(format!("Pull request #{pr}"))
+                .size(14.0)
+                .color(color(ui::UPDATE_GREEN)),
+        );
+    }
+    ui.add_space(14.0);
+    ui.label(
+        RichText::new("CHANGELOG")
+            .size(14.0)
+            .color(color(ui::UPDATE_GREEN)),
+    );
+    ui.add_space(4.0);
+    egui::ScrollArea::vertical()
+        .max_height(height - 110.0)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.set_max_width(ui.available_width() - 12.0);
+            for commit in feed.iter().take(40) {
+                ui.label(
+                    RichText::new(format!("•  {}", commit.title))
+                        .size(15.0)
+                        .color(color(theme::CREAM)),
+                );
+                let pr = commit
+                    .pr
+                    .map(|n| format!("  ·  PR #{n}"))
+                    .unwrap_or_default();
+                ui.label(
+                    RichText::new(format!("{}  ·  {}{pr}", commit.date, commit.hash))
+                        .size(14.0)
+                        .color(color(theme::FAINT)),
+                );
+                ui.add_space(6.0);
+            }
+        });
 }
 
 /// The Updates sheet: the cached feed, newest first. More entries load as the user nears the bottom.

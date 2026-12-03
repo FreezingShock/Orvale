@@ -24,6 +24,23 @@ pub struct Settings {
     /// Leaf quality: 0 solid cubes, 1 holes only, 2 holes and bushy edge (default), 3 fancy (adds inner leaves
     /// and a second bushy layer). Lower is faster on weak GPUs.
     pub leaf_quality: u8,
+    // The launcher's own settings. The game reads the first three from the environment when it starts.
+    /// Memory the game may use, in megabytes, 1024 to 32768. Passed to the game as ORVALE_MEMORY_MB.
+    pub memory_mb: u32,
+    /// Worker threads for world generation. 0 means automatic. Passed to the game as ORVALE_THREADS.
+    pub worker_threads: u8,
+    /// Extra command-line arguments for the game, split on spaces.
+    pub launch_args: String,
+    /// Allow cheat commands in the game. Passed to the game as ORVALE_CHEATS=1 or 0.
+    pub cheats: bool,
+    /// Which branch updates follow: "main" (the latest) or "stable". Stable follows main until there are stable tags.
+    pub update_channel: String,
+    /// Start the update by itself when origin/main is ahead, instead of waiting for the button.
+    pub auto_update: bool,
+    /// The folder holding the game program. Empty means the folder the launcher is in.
+    pub game_folder: String,
+    /// Close the launcher when the game starts.
+    pub close_on_play: bool,
 }
 
 impl Default for Settings {
@@ -37,6 +54,14 @@ impl Default for Settings {
             mouse_sensitivity: 1.0,
             check_updates: true,
             leaf_quality: 2,
+            memory_mb: 4096,
+            worker_threads: 0,
+            launch_args: String::new(),
+            cheats: false,
+            update_channel: "main".into(),
+            auto_update: false,
+            game_folder: String::new(),
+            close_on_play: true,
         }
     }
 }
@@ -65,6 +90,14 @@ impl Settings {
                 "mouse_sensitivity" => {
                     s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
                 }
+                "memory_mb" => s.memory_mb = value.parse().unwrap_or(s.memory_mb),
+                "worker_threads" => s.worker_threads = value.parse().unwrap_or(s.worker_threads),
+                "launch_args" => s.launch_args = value.to_string(),
+                "cheats" => s.cheats = parse_bool(value).unwrap_or(s.cheats),
+                "update_channel" => s.update_channel = value.to_string(),
+                "auto_update" => s.auto_update = parse_bool(value).unwrap_or(s.auto_update),
+                "game_folder" => s.game_folder = value.to_string(),
+                "close_on_play" => s.close_on_play = parse_bool(value).unwrap_or(s.close_on_play),
                 _ => {}
             }
         }
@@ -82,7 +115,15 @@ impl Settings {
              detail_levels = {}\n\
              mouse_sensitivity = {}\n\
              check_updates = {}\n\
-             leaf_quality = {}\n",
+             leaf_quality = {}\n\
+             memory_mb = {}\n\
+             worker_threads = {}\n\
+             launch_args = {}\n\
+             cheats = {}\n\
+             update_channel = {}\n\
+             auto_update = {}\n\
+             game_folder = {}\n\
+             close_on_play = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
@@ -91,6 +132,14 @@ impl Settings {
             self.mouse_sensitivity,
             self.check_updates,
             self.leaf_quality,
+            self.memory_mb,
+            self.worker_threads,
+            self.launch_args,
+            self.cheats,
+            self.update_channel,
+            self.auto_update,
+            self.game_folder,
+            self.close_on_play,
         )
     }
 
@@ -101,6 +150,12 @@ impl Settings {
         self.detail_levels = self.detail_levels.clamp(3, 6);
         self.mouse_sensitivity = finite_or(self.mouse_sensitivity, 1.0).clamp(0.25, 3.0);
         self.leaf_quality = self.leaf_quality.min(3);
+        self.memory_mb = self.memory_mb.clamp(1024, 32768);
+        self.worker_threads = self.worker_threads.min(64);
+        self.launch_args = self.launch_args.replace(['\n', '\r'], " ");
+        if self.update_channel != "stable" {
+            self.update_channel = "main".into();
+        }
         self
     }
 
@@ -190,6 +245,7 @@ mod tests {
             mouse_sensitivity: 1.5,
             check_updates: false,
             leaf_quality: 3,
+            ..Settings::default()
         };
         assert_eq!(Settings::from_text(&s.to_text()), s);
     }

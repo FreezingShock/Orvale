@@ -566,52 +566,6 @@ pub fn icon_button(
     response
 }
 
-/// A raised square button with a drawn icon, for the icon row. It lifts 2 px on hover and warms to ember, sinks
-/// 2 px while pressed, and always sits on a 3 px stepped `SHADE` shadow.
-pub fn square_button(
-    ui: &mut egui::Ui,
-    id: egui::Id,
-    draw: impl FnOnce(&egui::Painter, Pos2, f32, theme::Rgb),
-) -> Response {
-    const FACE: f32 = 40.0;
-    const DEPTH: f32 = 3.0;
-    let (slot, response) = ui.allocate_exact_size(Vec2::splat(FACE + DEPTH), Sense::click());
-    let hover_t = ui
-        .ctx()
-        .animate_bool_with_time(id, response.hovered(), 0.14);
-    let pressed = response.is_pointer_button_down_on();
-    let lift = if pressed { 0.0 } else { 2.0 * hover_t };
-    let sink = if pressed { 2.0 } else { 0.0 };
-    let face = Rect::from_min_size(slot.min + Vec2::new(0.0, sink - lift), Vec2::splat(FACE));
-    let painter = ui.painter();
-    // The shadow stays put under the face, so a lift opens a gap and the face reads as raised.
-    painter.rect_filled(
-        Rect::from_min_size(slot.min + Vec2::new(0.0, DEPTH), Vec2::splat(FACE)),
-        4.0,
-        color(theme::SHADE),
-    );
-    painter.rect_filled(face, 4.0, mix(theme::PANEL, theme::HAZE, hover_t));
-    painter.rect_stroke(
-        face,
-        4.0,
-        Stroke::new(1.0, mix(theme::STROKE, theme::EMBER, hover_t)),
-        egui::StrokeKind::Inside,
-    );
-    // A lit line along the top inside edge, so the face has a bevel.
-    painter.rect_filled(
-        Rect::from_min_size(face.min + Vec2::new(4.0, 1.0), Vec2::new(FACE - 8.0, 1.0)),
-        0.0,
-        with_alpha(theme::CREAM, 0.18),
-    );
-    let tint = if response.hovered() {
-        theme::EMBER
-    } else {
-        theme::MUTED
-    };
-    draw(painter, face.center(), 9.0, tint);
-    response
-}
-
 /// Three rules: the list icon, for the update history.
 pub fn list(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb) {
     for dy in [-0.6_f32, 0.0, 0.6] {
@@ -686,4 +640,33 @@ pub fn alert(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb) 
         radius * 0.13,
         color(c),
     );
+}
+
+/// A carved text field in the stone style: its label above, then a shaded well with a STROKE edge. `hint` shows
+/// while it is empty. Returns true when the text changed.
+pub fn stone_text(ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str) -> bool {
+    let mut changed = false;
+    ui.vertical(|ui| {
+        ui.label(
+            egui::RichText::new(label)
+                .size(16.0)
+                .color(color(theme::CREAM)),
+        );
+        egui::Frame::new()
+            .fill(color(theme::SHADE))
+            .stroke(Stroke::new(1.0, color(theme::STROKE)))
+            .corner_radius(3.0)
+            .inner_margin(egui::Margin::symmetric(10, 7))
+            .show(ui, |ui| {
+                let edit = egui::TextEdit::singleline(value)
+                    .hint_text(egui::RichText::new(hint).color(color(theme::FAINT)))
+                    .font(egui::FontId::proportional(16.0))
+                    .text_color(color(theme::CREAM))
+                    .frame(egui::Frame::NONE)
+                    .desired_width(ui.available_width());
+                changed = ui.add(edit).changed();
+            });
+    });
+    ui.add_space(6.0);
+    changed
 }
