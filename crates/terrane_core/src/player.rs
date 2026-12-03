@@ -42,6 +42,8 @@ pub const SWIM_ACCEL: f32 = 8.0;
 /// Fly mode speeds, the same as the old free camera.
 pub const FLY_SPEED: f32 = 34.0;
 pub const FLY_SPRINT_SPEED: f32 = 220.0;
+/// Holding boost (Tab) while flying multiplies the flying speed by up to this.
+pub const FLY_BOOST: f32 = 6.0;
 
 // ---- Stamina: sprinting drains it, resting refills it ----
 
@@ -152,6 +154,8 @@ pub struct Input {
     pub sprint: bool,
     /// Held. On ground while running fast it starts a slide; the slide lasts while it is held.
     pub crouch: bool,
+    /// Held. Flying much faster (`FLY_BOOST`).
+    pub boost: bool,
     /// Multiplies every ground speed (walk, sprint, slide). 1.0 is normal. Stats and gear feed it.
     pub speed: f32,
 }
@@ -164,6 +168,7 @@ impl Default for Input {
             sneak: false,
             sprint: false,
             crouch: false,
+            boost: false,
             speed: 1.0,
         }
     }
@@ -191,6 +196,8 @@ pub struct Player {
     pub fly: bool,
     /// Debug only, off by default: flying passes through blocks.
     pub noclip: bool,
+    /// How much of the flying boost is in effect, eased 0..1.
+    pub fly_boost: f32,
     /// 0 (empty) to 1 (full).
     pub stamina: f32,
     /// The bar ran empty: no sprinting until it refills to `EXHAUST_RECOVER`.
@@ -229,6 +236,7 @@ impl Player {
             in_water: false,
             fly: false,
             noclip: false,
+            fly_boost: 0.0,
             stamina: 1.0,
             exhausted: false,
             sprinting: false,
@@ -292,11 +300,14 @@ impl Player {
     fn fly_step(&mut self, world: &mut impl Blocks, input: Input, h: f32) {
         let w = input.wish;
         let len = (w[0] * w[0] + w[1] * w[1] + w[2] * w[2]).sqrt();
+        // The boost (Tab) eases in and out, so the speed-up is a surge rather than a jump.
+        let k = 1.0 - (-(if input.boost { 3.0 } else { 6.0 }) * h).exp();
+        self.fly_boost += ((if input.boost { 1.0 } else { 0.0 }) - self.fly_boost) * k;
         let speed = if input.sprint {
             FLY_SPRINT_SPEED
         } else {
             FLY_SPEED
-        };
+        } * (1.0 + (FLY_BOOST - 1.0) * self.fly_boost);
         self.vel = if len > 1e-6 {
             w.map(|c| c / len * speed)
         } else {
@@ -789,6 +800,23 @@ mod tests {
             wish: [x, 0.0, z],
             ..Input::default()
         }
+    }
+
+    #[test]
+    fn boost_makes_flight_much_faster() {
+        let mut w = Grid(|_, _, _| AIR);
+        let mut a = walk(0.5, 100.0, 0.5);
+        a.toggle_fly();
+        let mut b = walk(0.5, 100.0, 0.5);
+        b.toggle_fly();
+        run(&mut a, &mut w, forward(1.0, 0.0), 2.0);
+        let boost = Input {
+            boost: true,
+            ..forward(1.0, 0.0)
+        };
+        run(&mut b, &mut w, boost, 2.0);
+        let (da, db) = (a.feet[0] - 0.5, b.feet[0] - 0.5);
+        assert!(db > da * 4.0, "plain {da}, boosted {db}");
     }
 
     #[test]

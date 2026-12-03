@@ -60,6 +60,7 @@ impl Input {
             sneak: self.held(KeyCode::KeyC),
             sprint: self.held(KeyCode::ShiftLeft),
             crouch: self.held(KeyCode::KeyC) || self.held(KeyCode::ControlLeft),
+            boost: self.held(KeyCode::Tab),
             speed: 1.0,
         }
     }
