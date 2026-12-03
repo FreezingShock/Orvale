@@ -66,6 +66,11 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 ## Look
 
+- **A panel drawn into a reserved paint slot can vanish.** The title screen's button panel (`look::panel_frame`,
+  which sets a slot after its content) never appeared in the capture, while the pause panel in an `Area` did. Use
+  `look::panel_box` (a known size, shapes painted first) for a panel whose size you can compute, and keep the slot
+  version for panels whose size is only known after their content.
+
 - **Sky, fog and shadow code exists twice.** `shader.wgsl` and `water.wgsl` each have a copy of `sky`, the fog and `shadow`, because WGSL has no include. Change both or the water will not match the world.
 
 - **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.

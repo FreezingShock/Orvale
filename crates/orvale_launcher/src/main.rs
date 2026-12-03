@@ -33,6 +33,8 @@ const SHEET_WIDTH: f32 = 380.0;
 const SHEET_TIME: f32 = 0.28;
 /// Diameter of the round Play / Update button.
 const HERO: f32 = 170.0;
+/// The height of the sunset behind the top of the main screen.
+const SUNSET_H: f32 = 300.0;
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
@@ -227,6 +229,9 @@ impl Launcher {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color(theme::NIGHT)))
             .show(ui, |ui| {
+                let top = ui.max_rect();
+                let sky = Rect::from_min_size(top.min, Vec2::new(top.width(), SUNSET_H));
+                ui::sunset(ui.painter(), sky, 0.74);
                 self.title_strip(ui, ctx);
                 egui::Frame::new()
                     .inner_margin(egui::Margin {
@@ -289,13 +294,13 @@ impl Launcher {
             ui::progress_ring(ui.painter(), rect.center(), 84.0, run.progress);
             centered(ui, label(run.label, 20.0, theme::EMBER));
             for line in run.lines.iter().rev().take(2).rev() {
-                let text = RichText::new(line).size(11.5).color(color(theme::MUTED));
+                let text = RichText::new(line).size(14.0).color(color(theme::MUTED));
                 ui.vertical_centered(|ui| ui.label(text));
             }
             let elapsed = format!("{}s elapsed", run.started.elapsed().as_secs());
             centered(
                 ui,
-                RichText::new(elapsed).size(12.0).color(color(theme::FAINT)),
+                RichText::new(elapsed).size(14.0).color(color(theme::FAINT)),
             );
         } else if let Status::Behind(n) = self.update {
             let clicked = ui
@@ -321,7 +326,7 @@ impl Launcher {
             );
             centered(
                 ui,
-                RichText::new(text).size(13.0).color(color(theme::EMBER)),
+                RichText::new(text).size(14.0).color(color(theme::EMBER)),
             );
         } else {
             let clicked = ui
@@ -342,13 +347,13 @@ impl Launcher {
                 self.play(ctx);
             }
             let (text, tone) = status_line(&self.update);
-            centered(ui, RichText::new(text).size(13.0).color(color(tone)));
+            centered(ui, RichText::new(text).size(14.0).color(color(tone)));
         }
 
         if let Some(error) = &self.update_error {
             let short: Vec<&str> = error.lines().take(3).collect();
             let text = RichText::new(short.join("\n"))
-                .size(12.0)
+                .size(14.0)
                 .color(color(theme::ROSE));
             ui.vertical_centered(|ui| ui.label(text));
         }
@@ -357,57 +362,54 @@ impl Launcher {
     /// The most recent update, with a button to the full feed.
     fn latest(&mut self, ui: &mut egui::Ui) {
         let latest = self.feed.first().cloned();
-        egui::Frame::new()
-            .fill(color(theme::PANEL))
-            .stroke(Stroke::new(1.0, color(theme::RULE)))
-            .corner_radius(8.0)
-            .inner_margin(egui::Margin::same(16))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(
-                    RichText::new("LATEST UPDATE")
-                        .size(11.0)
-                        .color(color(theme::FAINT)),
-                );
-                match &latest {
-                    Some(commit) => {
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(&commit.title)
-                                .family(FontFamily::Name("text-bold".into()))
-                                .size(15.0)
-                                .color(color(theme::CREAM)),
-                        );
-                        ui.label(
-                            RichText::new(meta_line(commit))
-                                .size(12.0)
-                                .color(color(theme::FAINT)),
-                        );
-                    }
-                    None => {
-                        ui.add_space(4.0);
-                        ui.label(
-                            RichText::new(
-                                "No update history yet. It appears once origin has been reached.",
-                            )
-                            .size(13.0)
+        let framed = ui::raised_frame(5, 16).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new("LATEST UPDATE")
+                    .size(14.0)
+                    .color(color(theme::FAINT)),
+            );
+            match &latest {
+                Some(commit) => {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(&commit.title)
+                            .family(FontFamily::Name("text-bold".into()))
+                            .size(15.0)
+                            .color(color(theme::CREAM)),
+                    );
+                    ui.label(
+                        RichText::new(meta_line(commit))
+                            .size(14.0)
                             .color(color(theme::FAINT)),
-                        );
-                    }
+                    );
                 }
-                ui.add_space(10.0);
-                let button = egui::Button::new(
-                    RichText::new("All updates")
-                        .family(FontFamily::Name("display".into()))
-                        .size(16.0)
-                        .color(color(theme::EMBER)),
-                )
-                .fill(color(theme::DUSK))
-                .min_size(Vec2::new(ui.available_width(), 34.0));
-                if ui.add(button).clicked() {
-                    self.sheet = Some(Sheet::Updates);
+                None => {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(
+                            "No update history yet. It appears once origin has been reached.",
+                        )
+                        .size(14.0)
+                        .color(color(theme::FAINT)),
+                    );
                 }
-            });
+            }
+            ui.add_space(10.0);
+            let button = egui::Button::new(
+                RichText::new("All updates")
+                    .family(FontFamily::Name("display".into()))
+                    .size(16.0)
+                    .color(color(theme::EMBER)),
+            )
+            .fill(color(theme::DUSK))
+            .stroke(Stroke::new(1.0, color(theme::STROKE)))
+            .min_size(Vec2::new(ui.available_width(), 34.0));
+            if ui.add(button).clicked() {
+                self.sheet = Some(Sheet::Updates);
+            }
+        });
+        ui::inner_frame(ui.painter(), framed.response.rect);
     }
 
     /// The side sheets: a dimmed backdrop, then whichever sheet is open sliding in from the right.
@@ -505,29 +507,19 @@ impl eframe::App for Launcher {
 }
 
 fn header(ui: &mut egui::Ui) {
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(Vec2::splat(60.0), Sense::hover());
-        ui::draw_cairn(ui.painter(), rect);
-        ui.add_space(12.0);
-        ui.vertical(|ui| {
-            ui.label(
-                RichText::new("ORVALE")
-                    .family(FontFamily::Name("display".into()))
-                    .size(36.0)
-                    .color(color(theme::CREAM)),
-            );
-            ui.label(
-                RichText::new(theme::TAGLINE)
-                    .size(12.5)
-                    .color(color(theme::FAINT)),
-            );
-            ui.label(
-                RichText::new(version::label())
-                    .size(12.5)
-                    .color(color(theme::EMBER)),
-            );
-        });
-    });
+    // The horizontal lockup on the left, then the tagline and the version under it.
+    let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 64.0), Sense::hover());
+    ui::lockup_horizontal(ui.painter(), row, 60.0, 36.0, false);
+    ui.label(
+        RichText::new(theme::TAGLINE)
+            .size(14.0)
+            .color(color(theme::FAINT)),
+    );
+    ui.label(
+        RichText::new(version::label())
+            .size(14.0)
+            .color(color(theme::EMBER)),
+    );
 }
 
 fn label(text: &str, size: f32, c: theme::Rgb) -> RichText {
@@ -623,6 +615,9 @@ fn apply_theme(ctx: &egui::Context) {
     visuals.widgets.active.bg_fill = color(theme::EMBER_SOFT);
     visuals.widgets.active.weak_bg_fill = color(theme::EMBER_SOFT);
     visuals.widgets.inactive.fg_stroke.color = color(theme::MUTED);
+    // Controls are outlined in STROKE (3:1 on the panel), not the divider RULE.
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0, color(theme::STROKE));
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0, color(theme::FAINT));
     ctx.set_visuals(visuals);
 }
 
@@ -644,9 +639,7 @@ fn sheet_panel(
         .fixed_pos(pos)
         .order(Order::Foreground)
         .show(ctx, |ui| {
-            egui::Frame::new()
-                .fill(color(theme::PANEL))
-                .stroke(Stroke::new(1.0, color(theme::RULE)))
+            let framed = ui::raised_frame(8, 0)
                 .inner_margin(egui::Margin {
                     left: 20,
                     right: 20,
@@ -669,6 +662,7 @@ fn sheet_panel(
                     ui.add_space(10.0);
                     body(ui, inner_h - 60.0);
                 });
+            ui::inner_frame(ui.painter(), framed.response.rect);
         });
     close
 }
@@ -677,9 +671,9 @@ fn sheet_panel(
 fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
     let mut changed = false;
     egui::Frame::new()
-        .fill(color(theme::NIGHT))
-        .stroke(Stroke::new(1.0, color(theme::RULE)))
-        .corner_radius(6.0)
+        .fill(color(theme::SHADE))
+        .stroke(Stroke::new(1.0, color(theme::STROKE)))
+        .corner_radius(theme::CONTROL_RADIUS)
         .inner_margin(egui::Margin::same(14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -739,7 +733,7 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, height: f32) -> bool {
                         "Click to look around. WASD to walk, Space up, C down, Shift to run, \
                          left click to dig, Esc to free the mouse.",
                     )
-                    .size(12.0)
+                    .size(14.0)
                     .color(color(theme::FAINT)),
                 );
                 c
@@ -753,7 +747,7 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, height: f32) -> bool {
             });
             ui.label(
                 RichText::new("Changes save as you make them.")
-                    .size(12.0)
+                    .size(14.0)
                     .color(color(theme::FAINT)),
             );
         });
@@ -768,7 +762,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
         RichText::new(
             "Newest first, from origin/main. Kept on this PC, so it still shows offline.",
         )
-        .size(12.0)
+        .size(14.0)
         .color(color(theme::FAINT)),
     );
     ui.add_space(8.0);
@@ -781,7 +775,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
             for commit in feed.iter().take(visible) {
                 ui.label(
                     RichText::new(format!("{}  ·  {}", commit.date, commit.hash))
-                        .size(11.5)
+                        .size(14.0)
                         .color(color(theme::FAINT)),
                 );
                 ui.label(
@@ -793,7 +787,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
                 if let Some(pr) = commit.pr {
                     ui.label(
                         RichText::new(format!("Pull request #{pr}"))
-                            .size(11.5)
+                            .size(14.0)
                             .color(color(theme::EMBER)),
                     );
                 }
@@ -806,14 +800,14 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
                     RichText::new(
                         "No update history yet. Open the launcher while online to load it.",
                     )
-                    .size(13.0)
+                    .size(14.0)
                     .color(color(theme::FAINT)),
                 );
             } else if visible < total {
                 ui.vertical_centered(|ui| {
                     ui.label(
                         RichText::new("Loading older updates...")
-                            .size(12.0)
+                            .size(14.0)
                             .color(color(theme::FAINT)),
                     );
                 });
@@ -821,7 +815,7 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
                 ui.vertical_centered(|ui| {
                     ui.label(
                         RichText::new(format!("All {total} updates in the cache."))
-                            .size(12.0)
+                            .size(14.0)
                             .color(color(theme::FAINT)),
                     );
                 });

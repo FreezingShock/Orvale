@@ -12,6 +12,8 @@ use orvale::theme;
 const RAIL: f32 = 200.0;
 /// The page is at most this wide, centred.
 const PAGE_WIDTH: f32 = 820.0;
+/// The space between the page frame and its content.
+const PAGE_PAD: f32 = 28.0;
 
 pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
     egui::CentralPanel::default()
@@ -31,32 +33,38 @@ pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
             if liquid::on(ui.ctx()) {
                 // The settings sit on one glass sheet, so the text stays readable over the blur.
                 liquid::sheet(ui.ctx(), page);
+            } else {
+                // A raised stone page: stepped shadow, face and double frame, under the content.
+                ui.painter().extend(look::panel_shapes(page));
             }
-            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(page), |ui| {
-                header(ui);
-                ui.add_space(16.0);
-                ui.horizontal_top(|ui| {
-                    ui.allocate_ui(egui::vec2(RAIL, page.height() - 90.0), |ui| {
-                        rail(ui, menu);
+            ui.allocate_new_ui(
+                egui::UiBuilder::new().max_rect(page.shrink(PAGE_PAD)),
+                |ui| {
+                    header(ui);
+                    ui.add_space(16.0);
+                    ui.horizontal_top(|ui| {
+                        ui.allocate_ui(egui::vec2(RAIL, page.height() - 90.0), |ui| {
+                            rail(ui, menu);
+                        });
+                        ui.add_space(28.0);
+                        ui.vertical(|ui| {
+                            egui::ScrollArea::vertical()
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| match menu.tab {
+                                    Tab::Graphics => graphics(ui, s),
+                                    Tab::Controls => controls(ui, s),
+                                });
+                        });
                     });
-                    ui.add_space(28.0);
-                    ui.vertical(|ui| {
-                        egui::ScrollArea::vertical()
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| match menu.tab {
-                                Tab::Graphics => graphics(ui, s),
-                                Tab::Controls => controls(ui, s),
-                            });
-                    });
-                });
-            });
+                },
+            );
         });
 }
 
 fn header(ui: &mut Ui) {
     ui.horizontal(|ui| {
         let (mark, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
-        look::cairn(ui.painter(), mark);
+        look::logo_mark(ui.painter(), mark);
         ui.add_space(8.0);
         ui.label(display("OPTIONS", theme::SIZE_HEADING, theme::CREAM));
     });

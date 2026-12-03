@@ -1,9 +1,9 @@
 //! The pause menu (Esc) and the seed prompt: a stone panel over the dimmed world.
 use super::liquid;
-use super::look::{self, alpha, body_font, chamfer_points, color, display};
+use super::look::{self, alpha, body_font, color, display};
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
-use egui::{Align2, Context, Id, Margin, Order, RichText, Shape, Stroke, Ui, Vec2};
+use egui::{Align2, Context, Id, Margin, Order, RichText, Stroke, Ui, Vec2};
 use orvale::theme;
 
 const PANEL_WIDTH: f32 = 380.0;
@@ -27,53 +27,19 @@ fn panel(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui)) {
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
         .order(Order::Foreground)
         .show(ctx, |ui| {
-            // The frame is painted after its content, so the background goes into a slot reserved
-            // before the content. Then it sits behind the controls.
-            let slot = ui.painter().add(Shape::Noop);
-            // Glass takes its place in the draw order now, so it sits behind the content drawn next.
-            let glass = liquid::on(ui.ctx()).then(|| liquid::reserve(ui.ctx()));
-            let framed = egui::Frame::NONE
-                .inner_margin(Margin::same(24))
-                .show(ui, |ui| {
-                    ui.set_width(PANEL_WIDTH - 48.0);
-                    add(ui);
-                });
-            let r = framed.response.rect;
-            let c = theme::PANEL_CHAMFER;
-            let inner = r.shrink(theme::PANEL_FRAME_INSET);
-            let shape = if let Some(index) = glass {
-                // Glass: the sheet is drawn behind, with a rounded outline to match its corners.
-                liquid::sheet_at(ui.ctx(), index, r);
-                Shape::rect_stroke(
-                    r,
-                    liquid::PANEL_RADIUS,
-                    Stroke::new(1.0_f32, alpha(theme::STROKE, 0.55)),
-                    egui::StrokeKind::Outside,
-                )
-            } else {
-                Shape::Vec(vec![
-                    Shape::convex_polygon(chamfer_points(r, c), color(theme::PANEL), Stroke::NONE),
-                    Shape::closed_line(
-                        chamfer_points(r, c),
-                        Stroke::new(1.0_f32, color(theme::STROKE)),
-                    ),
-                    Shape::closed_line(
-                        chamfer_points(inner, (c - theme::PANEL_FRAME_INSET).max(1.0)),
-                        Stroke::new(1.0_f32, color(theme::RULE)),
-                    ),
-                ])
-            };
-            ui.painter().set(slot, shape);
+            // The shadow, face and double frame go behind the content (see `look::panel_frame`).
+            look::panel_frame(ui, PANEL_WIDTH, 24.0, add);
         });
 }
 
 /// The mark, the name over an ember ornament rule, and the tagline. It sits at the top of the panel.
 fn header(ui: &mut Ui) {
+    // The horizontal lockup, then the ember ornament rule and the tagline.
+    let (row, _) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), egui::Sense::hover());
+    look::lockup_horizontal(ui.painter(), row, 48.0, 32.0, true);
+    ui.add_space(theme::SPACE_XS);
     ui.vertical_centered(|ui| {
-        let (mark, _) = ui.allocate_exact_size(Vec2::splat(52.0), egui::Sense::hover());
-        look::cairn(ui.painter(), mark);
-        ui.add_space(theme::SPACE_XS);
-        ui.label(display("ORVALE", theme::SIZE_HEADING, theme::EMBER));
         let (ornament, _) =
             ui.allocate_exact_size(Vec2::new(theme::ORNAMENT_RULE_W, 2.0), egui::Sense::hover());
         ui.painter()
@@ -137,11 +103,12 @@ pub fn seed(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>) {
                 .color(color(theme::MUTED)),
         );
         ui.add_space(theme::SPACE_GROUP);
+        // A carved field: the shade colour sunk into the panel, so it reads as a hole to type in.
         let field = egui::Frame::NONE
             .fill(if liquid::on(ui.ctx()) {
                 alpha(theme::DUSK, 0.35)
             } else {
-                color(theme::DUSK)
+                color(theme::SHADE)
             })
             .stroke(Stroke::new(1.0_f32, color(theme::STROKE)))
             .corner_radius(theme::CONTROL_RADIUS)

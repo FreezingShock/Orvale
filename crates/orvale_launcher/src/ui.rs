@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Pos2, Rect, Response, Sense, Stroke, Vec2,
 };
 use orvale::theme;
-use std::f32::consts::{FRAC_PI_2, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::time::Duration;
 
 pub fn color(c: theme::Rgb) -> Color32 {
@@ -18,6 +18,172 @@ pub fn with_alpha(c: theme::Rgb, alpha: f32) -> Color32 {
 
 pub fn display(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("display".into()))
+}
+
+/// THE LOGO SLOT. The launcher draws its logo mark through this one function. The logo thread replaces the
+/// body (and the wordmark drawn beside it in `main.rs`); callers keep the square they pass. Today: the cairn.
+pub fn logo_mark(painter: &egui::Painter, rect: Rect) {
+    draw_cairn(painter, rect);
+}
+
+/// THE HORIZONTAL LOCKUP: the mark beside the cream wordmark "ORVALE", in the row `rect`. `centred` puts the pair in
+/// the middle of the row, else it sits on the left. The wordmark is live Marcellus text, close to the outlined one.
+pub fn lockup_horizontal(
+    painter: &egui::Painter,
+    rect: Rect,
+    mark: f32,
+    word_size: f32,
+    centred: bool,
+) {
+    let galley =
+        painter.layout_no_wrap("ORVALE".to_owned(), display(word_size), color(theme::CREAM));
+    let gap = mark * 0.22;
+    let width = mark + gap + galley.size().x;
+    let left = if centred {
+        rect.center().x - width / 2.0
+    } else {
+        rect.left()
+    };
+    let mid = rect.center().y;
+    logo_mark(
+        painter,
+        Rect::from_min_size(Pos2::new(left, mid - mark / 2.0), Vec2::splat(mark)),
+    );
+    let pos = Pos2::new(left + mark + gap, mid - galley.size().y / 2.0);
+    painter.galley(pos, galley, color(theme::CREAM));
+}
+
+/// A horizontal band of flat colour: `y0` to `y1`, filled with `c`.
+fn band(painter: &egui::Painter, rect: Rect, y0: f32, y1: f32, c: theme::Rgb) {
+    painter.rect_filled(
+        Rect::from_min_max(
+            Pos2::new(rect.left(), rect.top() + rect.height() * y0),
+            Pos2::new(rect.right(), rect.top() + rect.height() * y1),
+        ),
+        0.0,
+        color(c),
+    );
+}
+
+/// The sunset behind the Play button, in flat bands (no gradients, per the Orvale look). The sky runs from
+/// night at the top to ember at the horizon, which sits `horizon` (0 to 1) down `rect`. Dusk ground sits below.
+/// Two ridges of stepped hills stand on the horizon, the far one dimmer, so the scene has depth.
+pub fn sunset(painter: &egui::Painter, rect: Rect, horizon: f32) {
+    let sky_bottom = horizon;
+    band(painter, rect, 0.0, sky_bottom * 0.45, theme::NIGHT);
+    band(
+        painter,
+        rect,
+        sky_bottom * 0.45,
+        sky_bottom * 0.75,
+        theme::HAZE,
+    );
+    band(
+        painter,
+        rect,
+        sky_bottom * 0.75,
+        sky_bottom * 0.90,
+        theme::SLATE,
+    );
+    band(
+        painter,
+        rect,
+        sky_bottom * 0.90,
+        sky_bottom * 0.97,
+        theme::ROSE,
+    );
+    band(painter, rect, sky_bottom * 0.97, horizon, theme::EMBER_SOFT);
+    band(
+        painter,
+        rect,
+        horizon,
+        horizon + (1.0 - horizon) * 0.55,
+        theme::DUSK,
+    );
+    band(
+        painter,
+        rect,
+        horizon + (1.0 - horizon) * 0.55,
+        1.0,
+        theme::NIGHT,
+    );
+
+    // The sun rests on the horizon, clipped to the sky so the ground stays flat.
+    let h = rect.top() + rect.height() * horizon;
+    let sky = painter.with_clip_rect(Rect::from_min_max(rect.min, Pos2::new(rect.right(), h)));
+    let centre = Pos2::new(rect.center().x, h);
+    let r = rect.height().min(rect.width()) * 0.11;
+    sky.circle_filled(centre, r * 2.1, with_alpha(theme::EMBER, 0.10));
+    sky.circle_filled(centre, r * 1.45, with_alpha(theme::EMBER, 0.20));
+    sky.circle_filled(centre, r, with_alpha(theme::FIRST_LIGHT, 0.95));
+
+    // Two ridges of stepped hills. Each is a flat polygon; the far one is the dimmer.
+    ridge(
+        painter,
+        rect,
+        h,
+        -0.10,
+        &[0.0, 0.18, 0.34, 0.46, 0.60, 0.80, 1.0],
+        &[0.10, 0.06, 0.12, 0.04, 0.09, 0.05, 0.11],
+        with_alpha(theme::SLATE, 0.70),
+    );
+    ridge(
+        painter,
+        rect,
+        h,
+        0.02,
+        &[0.0, 0.12, 0.28, 0.52, 0.70, 0.88, 1.0],
+        &[0.04, 0.09, 0.03, 0.07, 0.02, 0.08, 0.03],
+        color(theme::PANEL),
+    );
+}
+
+/// A ridge of hills standing on `base` (a y in points, plus `drop`, a fraction of the rect height). `xs` are
+/// fractions across the rect, `hs` the heights of the peaks as fractions of the rect height.
+fn ridge(
+    painter: &egui::Painter,
+    rect: Rect,
+    base: f32,
+    drop: f32,
+    xs: &[f32],
+    hs: &[f32],
+    fill: Color32,
+) {
+    let y = base + rect.height() * drop;
+    let mut points: Vec<Pos2> = xs
+        .iter()
+        .zip(hs)
+        .map(|(x, h)| Pos2::new(rect.left() + rect.width() * x, y - rect.height() * h))
+        .collect();
+    points.push(Pos2::new(rect.right(), rect.bottom()));
+    points.push(Pos2::new(rect.left(), rect.bottom()));
+    painter.add(egui::Shape::convex_polygon(points, fill, Stroke::NONE));
+}
+
+/// The shadow and face of a raised stone panel: a `PANEL` fill, a hard `SHADE` shadow stepped down `drop`
+/// px (blur 0, so it is sharp), and a 1 px `STROKE` edge. Add `inner_frame` after the content for the double line.
+pub fn raised_frame(drop: i8, margin: i8) -> egui::Frame {
+    egui::Frame::new()
+        .fill(color(theme::PANEL))
+        .stroke(Stroke::new(1.0, color(theme::STROKE)))
+        .corner_radius(theme::CONTROL_RADIUS)
+        .shadow(egui::Shadow {
+            offset: [0, drop],
+            blur: 0,
+            spread: 0,
+            color: color(theme::SHADE),
+        })
+        .inner_margin(margin)
+}
+
+/// The inner `RULE` line of a double frame, 4 px inside the panel's edge. Call after the content is drawn.
+pub fn inner_frame(painter: &egui::Painter, rect: Rect) {
+    painter.rect_stroke(
+        rect.shrink(4.0),
+        0.0,
+        Stroke::new(1.0, color(theme::RULE)),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// Points along a circle from `start` (radians) sweeping `sweep` radians.
@@ -80,8 +246,15 @@ pub fn round_button(
         .ctx()
         .animate_bool_with_time(id, response.hovered() && enabled, 0.16);
     let pressed = enabled && response.is_pointer_button_down_on();
-    let center = rect.center();
-    let scale = if pressed { 0.95 } else { 1.0 + 0.04 * hover_t };
+    // Hover lifts the button 2 px off its shadow; a press sinks it 2 px onto the shadow.
+    let lift = if enabled && !pressed {
+        2.0 * hover_t
+    } else {
+        0.0
+    };
+    let sink = if pressed { 2.0 } else { 0.0 };
+    let center = rect.center() + Vec2::new(0.0, sink - lift);
+    let scale = if pressed { 0.96 } else { 1.0 + 0.03 * hover_t };
     let radius = diameter / 2.0 * scale;
     let painter = ui.painter();
     if enabled && hover_t > 0.0 {
@@ -91,6 +264,14 @@ pub fn round_button(
             Stroke::new(2.0, with_alpha(accent, 0.35 * hover_t)),
         );
     }
+    // The hard, stepped shadow, and under the face a darker rim that reads as its thickness.
+    painter.circle_filled(center + Vec2::new(0.0, 7.0), radius, color(theme::SHADE));
+    let rim = if enabled {
+        theme::EMBER_PRESSED
+    } else {
+        theme::STONE
+    };
+    painter.circle_filled(center + Vec2::new(0.0, 3.0), radius, color(rim));
     if pulse && enabled {
         let t = ui.ctx().input(|i| i.time) as f32;
         let phase = (t * 2.2).sin() * 0.5 + 0.5;
@@ -108,10 +289,15 @@ pub fn round_button(
         color(theme::DUSK)
     };
     painter.circle_filled(center, radius, fill);
+    // A lit arc over the top of the face, and a fine shaded ring inside it.
+    painter.add(egui::Shape::line(
+        arc(center, radius - 5.0, PI, PI),
+        Stroke::new(1.5, with_alpha(theme::CREAM, 0.30)),
+    ));
     painter.circle_stroke(
         center,
-        radius - 5.0,
-        Stroke::new(1.0, with_alpha(theme::CREAM, 0.25)),
+        radius - 9.0,
+        Stroke::new(1.0, with_alpha(theme::SHADE, 0.35)),
     );
     let text = if enabled { theme::NIGHT } else { theme::FAINT };
     painter.text(

@@ -3,7 +3,9 @@
 //! `docs/game/ORVALE_LOOK.md`). `force` shows a control in a given state without pointer input;
 //! the gallery uses it to capture every state headless.
 use super::liquid;
-use super::look::{alpha, chamfer_fill, chamfer_line, color, display, display_font, mix, rule};
+use super::look::{
+    alpha, bevel, chamfer_fill, chamfer_line, color, display, display_font, mix, rule,
+};
 use egui::{Align2, Key, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2};
 use orvale::theme;
 
@@ -74,7 +76,9 @@ pub fn button(
     } else {
         Sense::hover()
     };
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, theme::BUTTON_HEIGHT), sense);
+    // The slot holds the face, its lift and its shadow, so a hover never pushes the layout.
+    let slot_h = theme::LIFT + theme::BUTTON_HEIGHT + theme::SHADOW_STEP;
+    let (slot, resp) = ui.allocate_exact_size(Vec2::new(width, slot_h), sense);
     let state = state_of(&resp, enabled, force);
     let forced = force.is_some();
     let hot = hot_amount(
@@ -94,15 +98,23 @@ pub fn button(
     let chamfer = theme::BUTTON_CHAMFER;
     // A primary button stands on a darker step: the face is shorter by that step, and the step shows below it.
     let primary = tone == Tone::Primary;
-    let face = if primary {
-        Rect::from_min_max(rect.min, rect.max - Vec2::new(0.0, theme::BUTTON_STEP))
-    } else {
-        rect
-    };
+    // The resting face sits `LIFT` below the top of the slot, so a hover can rise without leaving it.
+    let base = Rect::from_min_size(
+        slot.min + Vec2::new(0.0, theme::LIFT),
+        Vec2::new(width, theme::BUTTON_HEIGHT),
+    );
+    // Only a hover lifts; a press sinks. Each is its own animation, so the two never cancel out.
+    let lift = hot_amount(
+        ui,
+        resp.id.with("lift"),
+        state == State::Hover,
+        forced,
+        theme::MOTION_HOVER_MS,
+    );
     let (rest, over, pressed, word) = match tone {
         Tone::Primary => (
             theme::EMBER,
-            theme::FIRST_LIGHT,
+            theme::GLOW,
             theme::EMBER_PRESSED,
             theme::NIGHT,
         ),
@@ -125,7 +137,10 @@ pub fn button(
             mix(theme::STROKE, theme::EMBER_SOFT, hot),
         ),
     };
-    let body = face.translate(Vec2::new(0.0, sink * theme::BUTTON_PRESS_DROP));
+    let body = base.translate(Vec2::new(
+        0.0,
+        sink * theme::BUTTON_PRESS_DROP - lift * theme::LIFT,
+    ));
     if liquid::on(ui.ctx()) {
         // Liquid glass: the face is glass, and the label, ember tick and focus ring are drawn as on stone.
         liquid::button(ui, body, tone, state, hot);
@@ -152,19 +167,30 @@ pub fn button(
         return resp;
     }
     let painter = ui.painter();
+    // The hard shadow, stepped below the resting face. A disabled control casts a shorter one.
+    let drop = if state == State::Disabled {
+        theme::SHADOW_STEP * 0.4
+    } else {
+        theme::SHADOW_STEP
+    };
+    chamfer_fill(
+        painter,
+        base.translate(Vec2::new(0.0, drop)),
+        chamfer,
+        alpha(theme::SHADE, 1.0),
+    );
     if primary && state != State::Disabled {
-        chamfer_fill(painter, rect, chamfer, alpha(theme::EMBER_PRESSED, 1.0));
+        // The darker step under Play, which the face sits on and sinks onto when pressed.
+        chamfer_fill(
+            painter,
+            body.translate(Vec2::new(0.0, theme::BUTTON_STEP)),
+            chamfer,
+            alpha(theme::EMBER_PRESSED, 1.0),
+        );
     }
     chamfer_fill(painter, body, chamfer, fill);
-    // A dark lip along the bottom edge, so the face reads as raised.
-    painter.line_segment(
-        [
-            body.left_bottom() + Vec2::new(chamfer, -1.0),
-            body.right_bottom() + Vec2::new(-chamfer, -1.0),
-        ],
-        Stroke::new(1.0_f32, alpha(theme::NIGHT, 0.35)),
-    );
-    chamfer_line(painter, body, chamfer, Stroke::new(1.0_f32, edge));
+    // A lit top edge and a shaded foot, so the face reads as a raised block.
+    bevel(painter, body, chamfer, edge, 0.20 + 0.10 * hot);
     // A fine inner line, which brightens on hover, so the face reads as cut stone.
     chamfer_line(
         painter,
@@ -187,14 +213,6 @@ pub fn button(
     ] {
         painter.circle_filled(p, 1.8, rivet);
     }
-    // Light along the top edge, as on a stone face.
-    painter.line_segment(
-        [
-            body.left_top() + Vec2::new(chamfer + 2.0, 1.0),
-            body.right_top() + Vec2::new(-(chamfer + 2.0), 1.0),
-        ],
-        Stroke::new(1.0_f32, alpha(theme::CREAM, 0.18)),
-    );
     if !primary && hot > 0.0 {
         // An ember tick on the left edge, growing in on hover.
         let h = body.height() * 0.55 * hot;
@@ -265,7 +283,18 @@ pub fn toggle(ui: &mut Ui, label: &str, value: &mut bool, force: Option<State>) 
     if liquid::on(ui.ctx()) {
         liquid::bar(ui.ctx(), track, liquid::track_tint(t));
     } else {
-        painter.rect_filled(track, 13.0, mix(theme::DUSK, theme::EMBER, t));
+        // The track is cut into the panel: a lit lip above the hole, a stepped shadow under the rim.
+        painter.rect_filled(
+            track.translate(Vec2::new(0.0, 2.0)),
+            13.0,
+            alpha(theme::SHADE, 1.0),
+        );
+        painter.rect_filled(track, 13.0, mix(theme::SHADE, theme::EMBER, t));
+        painter.rect_filled(
+            track.shrink(2.0),
+            11.0,
+            mix(theme::DUSK, theme::EMBER_SOFT, t),
+        );
         painter.rect_stroke(
             track,
             13.0,
@@ -277,6 +306,9 @@ pub fn toggle(ui: &mut Ui, label: &str, value: &mut bool, force: Option<State>) 
     let knob = Pos2::new(knob_x, track.center().y);
     if hot > 0.0 {
         painter.circle_filled(knob, 17.0, alpha(theme::EMBER, 0.20 * hot));
+    }
+    if !liquid::on(ui.ctx()) {
+        painter.circle_filled(knob + Vec2::new(0.0, 2.5), 10.0, alpha(theme::SHADE, 1.0));
     }
     painter.circle_filled(knob, 10.0, mix(theme::MUTED, theme::NIGHT, t));
     if resp.has_focus() {
@@ -403,7 +435,13 @@ pub fn slider(
         liquid::bar(ui.ctx(), track, liquid::track_tint(0.0));
         liquid::bar(ui.ctx(), filled, (theme::EMBER, 0.78));
     } else {
-        painter.rect_filled(track, 2.0, alpha(theme::DUSK, 1.0));
+        // The rail is a groove cut into the panel: a stepped shadow under its lip, then the dark bed.
+        painter.rect_filled(
+            track.translate(Vec2::new(0.0, 2.0)),
+            2.0,
+            alpha(theme::SHADE, 1.0),
+        );
+        painter.rect_filled(track, 2.0, alpha(theme::SHADE, 1.0));
         painter.rect_stroke(
             track,
             2.0,
@@ -411,6 +449,11 @@ pub fn slider(
             egui::StrokeKind::Inside,
         );
         painter.rect_filled(filled, 2.0, alpha(theme::EMBER, 1.0));
+        // A lit lip along the top of the filled part.
+        painter.line_segment(
+            [filled.left_top(), Pos2::new(knob_x, track.top())],
+            Stroke::new(1.0_f32, alpha(theme::FIRST_LIGHT, 0.45)),
+        );
     }
     // The knob is a small stone: cream face, ember underside. It grows while the pointer is on it.
     let size = theme::SLIDER_KNOB + (theme::SLIDER_KNOB_ACTIVE - theme::SLIDER_KNOB) * hot;
@@ -420,6 +463,14 @@ pub fn slider(
     );
     if hot > 0.0 {
         painter.circle_filled(knob.center(), size * 0.6, alpha(theme::EMBER, 0.18 * hot));
+    }
+    if !liquid::on(ui.ctx()) {
+        chamfer_fill(
+            painter,
+            knob.translate(Vec2::new(0.0, 3.0)),
+            3.0,
+            alpha(theme::SHADE, 1.0),
+        );
     }
     if liquid::on(ui.ctx()) {
         liquid::bar(ui.ctx(), knob, (theme::CREAM, 0.80));
@@ -454,11 +505,21 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bo
     );
     let hovered = force == Some(State::Hover) || resp.hovered();
     let painter = ui.painter();
+    if hovered && !selected && !liquid::on(ui.ctx()) {
+        chamfer_fill(painter, rect, 4.0, alpha(theme::HAZE, 0.45));
+    }
     if selected {
         if liquid::on(ui.ctx()) {
             liquid::tab(ui.ctx(), rect);
         } else {
-            painter.rect_filled(rect, 4.0, alpha(theme::DUSK, 0.7));
+            // A raised tab: a stepped shadow under it, a lit top edge, and the dusk face.
+            painter.rect_filled(
+                rect.translate(Vec2::new(0.0, 3.0)),
+                4.0,
+                alpha(theme::SHADE, 1.0),
+            );
+            chamfer_fill(painter, rect, 4.0, alpha(theme::DUSK, 1.0));
+            bevel(painter, rect, 4.0, alpha(theme::STROKE, 1.0), 0.20);
         }
         painter.rect_filled(
             Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),

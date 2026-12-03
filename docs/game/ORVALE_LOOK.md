@@ -141,3 +141,23 @@ specs are here. Nothing in this pass has been seen running.
 - Not seen running: the new colours have not been looked at in the game or on the PC. The swatch PNG is a
   browser render of the same values. Check the title screen and the pause menu in capture mode before calling the
   look final.
+
+## Depth and menus (3 Dec 2026)
+
+The menus and the launcher now follow the stat-loop artifact's "Game UI: the HUD rules" (design doc, PR #95). Decided;
+seen in capture mode on Linux (lavapipe), not yet on the PC GPU.
+
+- **Shadows are hard and stepped, never blurred.** A raised face sits on a `SHADE` shape moved down `SHADOW_STEP` (5 px);
+  panels drop `PANEL_SHADOW` (8 px). The launcher uses egui's shadow with blur 0 for the same look.
+- **Hover lifts, press sinks.** A hovered button rises `LIFT` (2 px) off its shadow; a pressed one sinks
+  `BUTTON_PRESS_DROP` (2 px) onto it. The two are separate animations, so they never cancel out.
+- **Light and shade on faces.** A raised face has a 1 px lit line along its top and a 2 px `SHADE` band at its foot
+  (`TOP_LIGHT_H`, `UNDER_SHADE_H`). Panels have a `PANEL_HI` band along the top.
+- **Carved for input.** Text fields, slider rails and the rail of a toggle sit in `SHADE`, so they read as holes.
+- **Panels are double-framed:** an outer `STROKE` line and an inner `RULE` line, both on the chamfer.
+- **Primary hover is `GLOW`,** not `FIRST_LIGHT`, so the one warm button stays warm without going white.
+- **Tokens added:** `SHADE` (the shadow colour, darker than `NIGHT`, a test checks it), `HAZE_HI`, `PANEL_HI`. A test
+  checks every new shade is blue-purple.
+- **Launcher text is 14 px at least** (`MIN_TEXT`). The launcher's controls are outlined in `STROKE`.
+- **Logo slot.** Every menu draws its logo mark through `look::logo_mark` (menus) or `ui::logo_mark` (launcher). The logo
+  thread (PR #106, `brand/logo/`) replaces that one function. The wordmark is drawn beside the mark on each screen.
