@@ -113,7 +113,6 @@ fn main() {
             shell: if p.lod == 0 { shell1 + shell2 } else { 0 },
             glass: m.glass.len(),
             water: m.water.len(),
-            ..Counts::default()
         };
         sum.add(&c);
         per_chunk.push((p, c));

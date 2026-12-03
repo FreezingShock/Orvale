@@ -35,9 +35,8 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Water is stored as an ordinary block.** The renderer must draw it in its own translucent pass.
 - **rustfmt is clean on main; keep it that way.** Run `cargo fmt --all` before every PR. Do not mix a
   whole-repo reformat into a feature PR; do it as its own PR.
-- **Clippy has 23 warnings left, all in `gen.rs` (20, manual range checks), `plan.rs` (1) and `lod.rs` (1).**
-  They sit in worldgen and LOD files owned by other threads. None found to be real bugs. Clear them in
-  those threads, not in a drive-by PR.
+- **Clippy on `terrane_core` is clean (0 warnings, 3 Dec 2026).** The old count of 23 is gone. Keep it at zero;
+  check with `cargo clippy --release -p terrane_core --all-targets`. Lint fixes still belong in a small PR of their own.
 
 ## Repo and parallel threads
 
