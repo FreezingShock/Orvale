@@ -143,7 +143,7 @@ pub fn button(
     ));
     if liquid::on(ui.ctx()) {
         // Liquid glass: the face is glass, and the label, ember tick and focus ring are drawn as on stone.
-        liquid::button(ui, body, tone, state, hot);
+        liquid::button(ui, body.intersect(ui.clip_rect()), tone, state, hot);
         let painter = ui.painter();
         if !primary && hot > 0.0 {
             let h = body.height() * 0.55 * hot;
@@ -281,7 +281,11 @@ pub fn toggle(ui: &mut Ui, label: &str, value: &mut bool, force: Option<State>) 
     );
     let edge = mix(theme::STROKE, theme::EMBER_SOFT, hot);
     if liquid::on(ui.ctx()) {
-        liquid::bar(ui.ctx(), track, liquid::track_tint(t));
+        liquid::bar(
+            ui.ctx(),
+            track.intersect(ui.clip_rect()),
+            liquid::track_tint(t),
+        );
     } else {
         // The track is cut into the panel: a lit lip above the hole, a stepped shadow under the rim.
         painter.rect_filled(
@@ -432,8 +436,16 @@ pub fn slider(
     // Rail: dusk, filled up to the knob in ember.
     let filled = Rect::from_min_max(track.min, Pos2::new(knob_x, track.max.y));
     if liquid::on(ui.ctx()) {
-        liquid::bar(ui.ctx(), track, liquid::track_tint(0.0));
-        liquid::bar(ui.ctx(), filled, (theme::EMBER, 0.78));
+        liquid::bar(
+            ui.ctx(),
+            track.intersect(ui.clip_rect()),
+            liquid::track_tint(0.0),
+        );
+        liquid::bar(
+            ui.ctx(),
+            filled.intersect(ui.clip_rect()),
+            (theme::EMBER, 0.78),
+        );
     } else {
         // The rail is a groove cut into the panel: a stepped shadow under its lip, then the dark bed.
         painter.rect_filled(
@@ -473,7 +485,11 @@ pub fn slider(
         );
     }
     if liquid::on(ui.ctx()) {
-        liquid::bar(ui.ctx(), knob, (theme::CREAM, 0.80));
+        liquid::bar(
+            ui.ctx(),
+            knob.intersect(ui.clip_rect()),
+            (theme::CREAM, 0.80),
+        );
     } else {
         chamfer_fill(painter, knob, 3.0, alpha(theme::CREAM, 1.0));
     }
@@ -510,7 +526,7 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bo
     }
     if selected {
         if liquid::on(ui.ctx()) {
-            liquid::tab(ui.ctx(), rect);
+            liquid::tab(ui.ctx(), rect.intersect(ui.clip_rect()));
         } else {
             // A raised tab: a stepped shadow under it, a lit top edge, and the dusk face.
             painter.rect_filled(
@@ -521,11 +537,14 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bo
             chamfer_fill(painter, rect, 4.0, alpha(theme::DUSK, 1.0));
             bevel(painter, rect, 4.0, alpha(theme::STROKE, 1.0), 0.20);
         }
-        painter.rect_filled(
-            Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
-            1.5,
+        // The gold stripe is the tab's own outline cut to 3 px, so it bends round the chamfered corners.
+        let stripe =
+            super::look::clip_left(&super::look::chamfer_points(rect, 4.0), rect.left() + 3.0);
+        painter.add(egui::Shape::convex_polygon(
+            stripe,
             alpha(theme::EMBER, 1.0),
-        );
+            egui::Stroke::NONE,
+        ));
     }
     let text = if selected {
         theme::EMBER

@@ -71,6 +71,10 @@ fn push(ctx: &Context, panel: Panel) {
 
 /// A glass panel over `rect` (in points). `refract` and `rim` are in points and 0 to 1.
 fn panel(ctx: &Context, rect: Rect, radius: f32, refract: f32, rim: f32, top: Tint, bottom: Tint) {
+    // A rect clipped away to nothing has no glass to draw; a negative size would also break the radius clamp.
+    if !rect.is_positive() {
+        return;
+    }
     let ppp = ctx.pixels_per_point();
     push(
         ctx,

@@ -16,6 +16,8 @@ const RAIL: f32 = 200.0;
 const PAGE_WIDTH: f32 = 820.0;
 /// The space between the page frame and its content.
 const PAGE_PAD: f32 = 28.0;
+/// The header row (the mark and its rule) and the gap under it.
+const HEADER_HEIGHT: f32 = 56.0 + 1.0 + 16.0 + 4.0;
 /// Width of the key buttons on the Controls tab.
 const KEY_WIDTH: f32 = 170.0;
 
@@ -44,16 +46,22 @@ pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
             ui.allocate_new_ui(
                 egui::UiBuilder::new().max_rect(page.shrink(PAGE_PAD)),
                 |ui| {
+                    // Nothing on this page may draw outside the panel, so the page is clipped to it.
+                    ui.set_clip_rect(page);
+                    // Everything below the header stays inside the panel: the rail and the scrolling settings are capped to it.
+                    let body_h = page.shrink(PAGE_PAD).height() - HEADER_HEIGHT;
                     header(ui);
                     ui.add_space(16.0);
                     ui.horizontal_top(|ui| {
-                        ui.allocate_ui(egui::vec2(RAIL, page.height() - 90.0), |ui| {
+                        // The rail ends at the panel's inner edge: the page padding on each side and the header are taken off.
+                        ui.allocate_ui(egui::vec2(RAIL, body_h), |ui| {
                             rail(ui, menu);
                         });
                         ui.add_space(28.0);
                         ui.vertical(|ui| {
                             let tab = menu.tab;
                             egui::ScrollArea::vertical()
+                                .max_height(body_h)
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| match tab {
                                     Tab::Graphics => graphics(ui, s),
@@ -70,7 +78,8 @@ pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
 
 fn header(ui: &mut Ui) {
     ui.horizontal(|ui| {
-        let (mark, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+        // 56 px is the size where the cairn draws its detailed form, the same mark as the title screen.
+        let (mark, _) = ui.allocate_exact_size(egui::vec2(56.0, 56.0), egui::Sense::hover());
         look::logo_mark(ui.painter(), mark);
         ui.add_space(8.0);
         ui.label(display("OPTIONS", theme::SIZE_HEADING, theme::CREAM));
@@ -139,16 +148,13 @@ fn graphics(ui: &mut Ui, s: &mut Settings) {
         s.fov_deg = v as f32;
     }
     ui.add_space(10.0);
-    if let Some(v) = widgets::slider(
+    if let Some(i) = choice(
         ui,
         "Leaf quality",
-        s.leaf_quality as f64,
-        (0.0, 3.0),
-        Some(1.0),
-        ["Solid", "Fast", "Balanced", "Fancy"][s.leaf_quality.min(3) as usize],
-        None,
+        &["Solid", "Fast", "Balanced", "Fancy"],
+        s.leaf_quality.min(3) as usize,
     ) {
-        s.leaf_quality = v.round() as u8;
+        s.leaf_quality = i as u8;
     }
     ui.add_space(18.0);
     widgets::toggle(ui, "V-sync", &mut s.vsync, None);
@@ -260,4 +266,87 @@ fn interface(ui: &mut Ui, s: &mut Settings) {
     ) {
         s.gui_scale = v as f32;
     }
+}
+
+/// A row of choices as text, for a setting with a few named values. The chosen one is gold. The one under the
+/// pointer turns a lighter gold, and the chosen one a darker gold while another is under the pointer. The
+/// others sit in gray. The row never wraps: when the labels are too wide the text gets smaller instead.
+/// Returns the index clicked this frame.
+fn choice(ui: &mut Ui, label: &str, options: &[&str], selected: usize) -> Option<usize> {
+    ui.label(
+        RichText::new(label)
+            .size(theme::SIZE_BODY)
+            .color(color(theme::CREAM)),
+    );
+    ui.add_space(6.0);
+    let gap = 14.0;
+    let pad = 12.0;
+    let n = options.len() as f32;
+    let width = ui.available_width();
+    // Find the largest text size, down to 12 pt, that keeps the whole row on one line.
+    let mut size = theme::SIZE_BODY;
+    let galleys = loop {
+        let font = look::body_font(size);
+        let galleys: Vec<_> = options
+            .iter()
+            .map(|o| {
+                ui.painter()
+                    .layout_no_wrap((*o).to_owned(), font.clone(), color(theme::STONE))
+            })
+            .collect();
+        let need: f32 =
+            galleys.iter().map(|g| g.size().x).sum::<f32>() + n * 2.0 * pad + (n - 1.0) * gap;
+        if need <= width || size <= 12.0 {
+            break galleys;
+        }
+        size -= 0.5;
+    };
+    let height = 36.0;
+    ui.spacing_mut().item_spacing.x = gap;
+    let mut cells = Vec::with_capacity(options.len());
+    ui.horizontal(|ui| {
+        for g in &galleys {
+            let w = g.size().x + 2.0 * pad;
+            cells.push(ui.allocate_exact_size(egui::vec2(w, height), egui::Sense::click()));
+        }
+    });
+    let hovered = cells.iter().position(|(_, r)| r.hovered());
+    let mut clicked = None;
+    let lift = |a: theme::Rgb, b: theme::Rgb, t: f32| {
+        let f = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+        egui::Color32::from_rgb(f(0), f(1), f(2))
+    };
+    let font = look::body_font(size);
+    for (i, (rect, resp)) in cells.iter().enumerate() {
+        if resp.clicked() {
+            clicked = Some(i);
+        }
+        let is_selected = i == selected;
+        let is_hovered = hovered == Some(i);
+        let ink = if is_selected && hovered.is_some() && !is_hovered {
+            lift(theme::EMBER, theme::EMBER_PRESSED, 1.0) // the chosen one darkens while another is pointed at
+        } else if is_selected {
+            color(theme::EMBER)
+        } else if is_hovered {
+            lift(theme::EMBER, theme::CREAM, 0.45) // a lighter gold for the one under the pointer
+        } else {
+            color(theme::STONE)
+        };
+        let painter = ui.painter();
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            options[i],
+            font.clone(),
+            ink,
+        );
+        if is_selected {
+            let rule = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + pad, rect.bottom() - 3.0),
+                egui::pos2(rect.right() - pad, rect.bottom() - 1.0),
+            );
+            painter.rect_filled(rule, 0.0, color(theme::EMBER));
+        }
+    }
+    clicked
 }
