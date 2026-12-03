@@ -182,3 +182,16 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
     let disc = smoothstep(0.9988, 0.9993, dot(d, g.sun.xyz));
     return vec4<f32>(sky(d) + SUN_COLOR * disc * 2.0, 1.0);
 }
+
+// Target outline: one flat colour (the Orvale cream), drawn as lines over the world. No lighting, no fog.
+const OUTLINE = vec3<f32>(0.957, 0.922, 0.816);
+
+@vertex
+fn vs_outline(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
+    return g.view_proj * vec4<f32>(pos, 1.0);
+}
+
+@fragment
+fn fs_outline() -> @location(0) vec4<f32> {
+    return vec4<f32>(OUTLINE, 1.0);
+}
