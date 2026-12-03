@@ -280,7 +280,7 @@ impl App {
                 fade,
                 self.character.time,
             );
-            if self.player.third() && !self.player.body.fly && self.input.grabbed {
+            if self.player.third() && self.input.grabbed {
                 crosshair(&mut frame, screen);
             }
         }
@@ -565,6 +565,38 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                     .collect(),
             )
         }
+        "dwarf_flight" => {
+            // Flying, seen from the side: hovering, cruising, diving fast and climbing.
+            let across = (yaw + std::f32::consts::FRAC_PI_2).rem_euclid(std::f32::consts::TAU);
+            let spots = row(5.2, 4, 1.9);
+            let fly = |speed: f32, up: f32| {
+                posed(across, 60, move |_| Motion {
+                    vel: [vel(across, speed)[0], up, vel(across, speed)[2]],
+                    flying: true,
+                    look_yaw: across,
+                    run_speed: run,
+                    ..Motion::default()
+                })
+            };
+            let list = [
+                (Kind::Delver, fly(0.0, 0.0)),
+                (Kind::Forgewright, fly(7.0, 0.0)),
+                (Kind::Warden, fly(30.0, 0.0)),
+                (Kind::Elder, fly(3.0, 8.0)),
+            ];
+            Some(
+                spots
+                    .into_iter()
+                    .zip(list)
+                    .map(|(at, (kind, pose))| Shown {
+                        kind,
+                        at,
+                        lift: 0.8,
+                        pose,
+                    })
+                    .collect(),
+            )
+        }
         _ if name.starts_with("dwarf_walk_") || name.starts_with("dwarf_run_") => {
             // One full stride cycle in eight frames: settle for a second, then step to frame i's moment.
             let i: f32 = name.rsplit('_').next()?.parse().ok()?;
@@ -636,7 +668,12 @@ mod tests {
     fn showcases_place_dwarves_ahead_of_the_camera() {
         let eye = Vec3::new(0.0, 60.0, 12.0);
         let yaw = -std::f32::consts::FRAC_PI_2; // looking toward -z
-        for name in ["dwarf_lineup", "dwarf_action", "dwarf_third_person"] {
+        for name in [
+            "dwarf_lineup",
+            "dwarf_action",
+            "dwarf_flight",
+            "dwarf_third_person",
+        ] {
             let list = showcase(name, eye, yaw).expect(name);
             assert!(!list.is_empty());
             for s in list {

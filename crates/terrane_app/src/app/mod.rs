@@ -67,6 +67,8 @@ struct App {
     mode: orvale::mode::ModeLog,
     /// The G quick switcher.
     switcher: switcher::Switcher,
+    /// When Space was last pressed, for the double tap that toggles flight.
+    last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
     chat: crate::chat::Chat,
 }
@@ -127,6 +129,7 @@ pub fn run(seed: u64) {
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
         switcher: switcher::Switcher::default(),
+        last_space: None,
         chat: Default::default(),
     };
     // TERRANE_MENU_THEME=glass draws the menus as liquid glass. Stone is the default.

@@ -268,7 +268,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.05,
             ),
             // The four dwarves standing on the plaza facing the camera, close and a little further (seed 7).
-            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" => (
+            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" => (
                 Vec3::new(0.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,

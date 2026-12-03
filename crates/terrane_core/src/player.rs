@@ -44,6 +44,8 @@ pub const FLY_SPEED: f32 = 34.0;
 pub const FLY_SPRINT_SPEED: f32 = 220.0;
 /// Holding boost (Tab) while flying multiplies the flying speed by up to this.
 pub const FLY_BOOST: f32 = 6.0;
+/// Extra flight speed from full momentum (holding a direction about 2.5 s).
+pub const FLY_MOMENTUM: f32 = 0.6;
 
 // ---- Stamina: sprinting drains it, resting refills it ----
 
@@ -198,6 +200,8 @@ pub struct Player {
     pub noclip: bool,
     /// How much of the flying boost is in effect, eased 0..1.
     pub fly_boost: f32,
+    /// Flight momentum, 0..1: builds while a direction is held and adds up to `FLY_MOMENTUM` extra speed.
+    pub fly_ramp: f32,
     /// 0 (empty) to 1 (full).
     pub stamina: f32,
     /// The bar ran empty: no sprinting until it refills to `EXHAUST_RECOVER`.
@@ -237,6 +241,7 @@ impl Player {
             fly: false,
             noclip: false,
             fly_boost: 0.0,
+            fly_ramp: 0.0,
             stamina: 1.0,
             exhausted: false,
             sprinting: false,
@@ -308,11 +313,24 @@ impl Player {
         } else {
             FLY_SPEED
         } * (1.0 + (FLY_BOOST - 1.0) * self.fly_boost);
-        self.vel = if len > 1e-6 {
+        // Momentum: holding a direction builds speed over a couple of seconds; letting go drains it.
+        self.fly_ramp = if len > 1e-6 {
+            (self.fly_ramp + h / 2.5).min(1.0)
+        } else {
+            (self.fly_ramp - h * 1.5).max(0.0)
+        };
+        let speed = speed * (1.0 + FLY_MOMENTUM * self.fly_ramp);
+        let target = if len > 1e-6 {
             w.map(|c| c / len * speed)
         } else {
             [0.0; 3]
         };
+        // The velocity eases toward the target: quick to pick up, slower to coast to a stop.
+        let rate = if len > 1e-6 { 5.0 } else { 2.5 };
+        let e = 1.0 - (-rate * h).exp();
+        for (v, t) in self.vel.iter_mut().zip(target) {
+            *v += (t - *v) * e;
+        }
         if self.noclip {
             for (f, v) in self.feet.iter_mut().zip(self.vel) {
                 *f += v * h;
@@ -820,6 +838,23 @@ mod tests {
     }
 
     #[test]
+    fn flight_builds_momentum_and_coasts_to_a_stop() {
+        let mut w = Grid(|_, _, _| AIR);
+        let mut p = walk(0.5, 100.0, 0.5);
+        p.toggle_fly();
+        run(&mut p, &mut w, forward(1.0, 0.0), 0.5);
+        let early = p.vel[0];
+        run(&mut p, &mut w, forward(1.0, 0.0), 3.0);
+        let late = p.vel[0];
+        assert!(late > early * 1.3, "early {early}, late {late}");
+        // Let go: it keeps moving a moment, then stops.
+        run(&mut p, &mut w, Input::default(), 0.1);
+        assert!(p.vel[0] > late * 0.5, "coast {}", p.vel[0]);
+        run(&mut p, &mut w, Input::default(), 4.0);
+        assert!(p.vel[0].abs() < 0.05, "still {}", p.vel[0]);
+    }
+
+    #[test]
     fn falls_and_lands_on_the_floor() {
         let mut w = floor();
         let mut p = walk(0.5, 20.0, 0.5);
@@ -1031,10 +1066,11 @@ mod tests {
             ..Input::default()
         };
         run(&mut p, &mut w, up, 1.0);
+        // Speed eases in and builds with momentum, so a second covers roughly one to 1.4 seconds' cruise.
+        let rose = p.feet[1] - 20.0;
         assert!(
-            (p.feet[1] - (20.0 + FLY_SPEED)).abs() < 0.5,
-            "feet at {}",
-            p.feet[1]
+            rose > FLY_SPEED * 0.6 && rose < FLY_SPEED * 1.6,
+            "rose {rose}"
         );
         p.toggle_fly();
         assert!(!p.fly);
