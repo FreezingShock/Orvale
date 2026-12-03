@@ -340,6 +340,7 @@ impl Player {
                 fwd: fwd.to_array(),
                 right: right.to_array(),
                 speed,
+                smooth_y: !self.body.fly,
             },
             dt,
         );
@@ -350,6 +351,7 @@ impl Player {
                 fwd: (-fwd).to_array(),
                 right: (-right).to_array(),
                 speed: speed * 0.5,
+                smooth_y: !self.body.fly,
             },
             dt,
         );
