@@ -21,7 +21,11 @@ pub struct Budget {
 pub fn budget() -> Budget {
     let low = total_ram_bytes().is_some_and(|b| b <= LOW_MEMORY_LIMIT);
     Budget {
-        world_bytes: if low { LOW_WORLD_BYTES } else { FULL_WORLD_BYTES },
+        world_bytes: if low {
+            LOW_WORLD_BYTES
+        } else {
+            FULL_WORLD_BYTES
+        },
         low_memory: low,
     }
 }

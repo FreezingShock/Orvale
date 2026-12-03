@@ -241,9 +241,13 @@ fn worker(
     let store = RegionStore::open(format!("saves/seed_{seed}")).ok();
     let budget = memory::budget();
     if budget.low_memory {
-        eprintln!("8 GB or less of memory: keeping {} MB of chunks in memory", budget.world_bytes >> 20);
+        eprintln!(
+            "8 GB or less of memory: keeping {} MB of chunks in memory",
+            budget.world_bytes >> 20
+        );
     }
-    let mut world = World::new(seed, budget.world_bytes, store).with_gen_cache(GenCache::open_default(seed));
+    let mut world =
+        World::new(seed, budget.world_bytes, store).with_gen_cache(GenCache::open_default(seed));
     world.inner_leaves = leaf >= 3;
     let mut cam = [0i32, 64, 0];
     let mut sent: HashSet<ChunkPos> = HashSet::new();
