@@ -19,6 +19,13 @@ const PLACE_BLOCK: u8 = Block::Cobble as u8;
 
 pub(crate) type Aim = ([f32; 3], [f32; 3]);
 
+/// The block the aim meets: where it is, and its id, which the game's hardness rules read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Aimed {
+    pub(crate) block: [i32; 3],
+    pub(crate) id: u8,
+}
+
 pub(crate) enum Cmd {
     Camera([i32; 3]),
     /// Leaf quality 0 to 3 (see `Settings::leaf_quality`).
@@ -49,7 +56,7 @@ pub(crate) enum Msg {
     Solid(ChunkPos, Box<crate::player::Bits>),
     Synced(u64),
     /// The block the aim meets, within reach. Sent only when it changes.
-    Target(Option<[i32; 3]>),
+    Target(Option<Aimed>),
 }
 
 /// Start the world thread for `seed`. Returns its channels and handle.
@@ -103,7 +110,7 @@ fn worker(
     let mut last_save = Instant::now();
     let mut sync: Option<u64> = None;
     let mut aim: Option<Aim> = None;
-    let mut target: Option<[i32; 3]> = None; // the block last reported to the UI
+    let mut target: Option<Aimed> = None; // the block last reported to the UI
     let mut aim_moved = false; // the aim or the world changed, so the target must be found again
     loop {
         let first = if queue.is_empty() && !dirty {
@@ -160,7 +167,12 @@ fn worker(
         }
         if aim_moved {
             aim_moved = false;
-            let now = aim.and_then(|(eye, dir)| edit_hit(&mut world, eye, dir).map(|h| h.block));
+            let now = aim.and_then(|(eye, dir)| {
+                edit_hit(&mut world, eye, dir).map(|h| Aimed {
+                    block: h.block,
+                    id: h.id,
+                })
+            });
             if now != target {
                 target = now;
                 if tx.send(Msg::Target(now)).is_err() {
@@ -291,6 +303,10 @@ fn break_block(
     let Some(hit) = edit_hit(world, eye, dir) else {
         return false;
     };
+    // The game's rules decide what cannot be broken (landmark stonework); the engine only knows the blocks.
+    if !orvale::breaking::breakable(hit.id) {
+        return false;
+    }
     let [x, y, z] = hit.block;
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
@@ -427,8 +443,8 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (5, 5);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Marble as u8);
-        world.set_block(x, 249, z, Block::Marble as u8);
+        world.set_block(x, 250, z, Block::Stone as u8);
+        world.set_block(x, 249, z, Block::Stone as u8);
         let mut sent: HashSet<ChunkPos> = HashSet::new();
         let chunk = ChunkPos::new(0, 0, 7, 0);
         sent.insert(chunk);
@@ -437,7 +453,7 @@ mod edit_tests {
         assert_eq!(world.get_block(x, 250, z), AIR, "the aimed block is gone");
         assert_eq!(
             world.get_block(x, 249, z),
-            Block::Marble as u8,
+            Block::Stone as u8,
             "only one block"
         );
         assert!(!sent.contains(&chunk), "its chunk is meshed again");
@@ -448,7 +464,7 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (7, 7);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Marble as u8);
+        world.set_block(x, 250, z, Block::Stone as u8);
         let mut sent = HashSet::new();
         // Eye 5.5 blocks above the marble's top (y = 251), so the body (feet at 255.0) is clear of the cell at 251.
         let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
@@ -456,7 +472,7 @@ mod edit_tests {
         assert_eq!(world.get_block(x, 251, z), PLACE_BLOCK);
         assert_eq!(
             world.get_block(x, 250, z),
-            Block::Marble as u8,
+            Block::Stone as u8,
             "the aimed block stays"
         );
     }
@@ -466,7 +482,7 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (9, 9);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Marble as u8);
+        world.set_block(x, 250, z, Block::Stone as u8);
         let mut sent = HashSet::new();
         // Eye at 252: the feet (1.5 below) reach 250.5, inside the cell at 251, so the placement is refused.
         let eye = [x as f32 + 0.5, 252.0, z as f32 + 0.5];
@@ -479,7 +495,7 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (13, 13);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Marble as u8);
+        world.set_block(x, 250, z, Block::Stone as u8);
         // Eye at 250.5 is inside the marble: no face is entered, so nothing is aimed at and nothing breaks.
         let eye = [x as f32 + 0.5, 250.5, z as f32 + 0.5];
         assert!(edit_hit(&mut world, eye, [0.0, 1.0, 0.0]).is_none());
@@ -489,7 +505,7 @@ mod edit_tests {
             eye,
             [0.0, 1.0, 0.0]
         ));
-        assert_eq!(world.get_block(x, 250, z), Block::Marble as u8);
+        assert_eq!(world.get_block(x, 250, z), Block::Stone as u8);
     }
 
     #[test]
@@ -497,7 +513,7 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (11, 11);
         clear(&mut world, x, z);
-        world.set_block(x, 250, z, Block::Marble as u8);
+        world.set_block(x, 250, z, Block::Stone as u8);
         let down = [0.0, -1.0, 0.0];
         // Top of the marble is y = 251. Eye at 256.5 is 5.5 away, in reach; eye at 258.0 is 7 away, not.
         assert_eq!(
@@ -514,7 +530,7 @@ mod edit_tests {
         let (x, z) = (31, 4);
         clear(&mut world, x, z);
         clear(&mut world, x + 1, z);
-        world.set_block(x, 250, z, Block::Marble as u8);
+        world.set_block(x, 250, z, Block::Stone as u8);
         let mut sent: HashSet<ChunkPos> = HashSet::new();
         let neighbour = ChunkPos::new(0, 1, 7, 0);
         sent.insert(neighbour);
@@ -525,5 +541,22 @@ mod edit_tests {
         let eye = [27.5, 250.5, z as f32 + 0.5];
         assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0]));
         assert!(!sent.contains(&neighbour));
+    }
+
+    #[test]
+    fn unbreakable_marble_is_not_broken() {
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (5, 5);
+        clear(&mut world, x, z);
+        world.set_block(x, 250, z, Block::Marble as u8);
+        let mut sent: HashSet<ChunkPos> = HashSet::new();
+        let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
+        assert!(!break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]));
+        assert_eq!(
+            world.get_block(x, 250, z),
+            Block::Marble as u8,
+            "marble stays"
+        );
+        assert!(sent.is_empty(), "nothing changed, so nothing is remeshed");
     }
 }

@@ -322,7 +322,7 @@ impl Animator {
         // Lean into speed and acceleration, bank into turns.
         let lean_target = 0.04 * self.gait
             + if m.sprinting { 0.1 } else { 0.0 }
-            + (self.accel * 0.012).clamp(-0.22, 0.22) * (1.0 - self.air)
+            + (self.accel * 0.012).clamp(-0.22, 0.22) * (1.0 - self.air) * (1.0 - self.fly)
             + self.swim * 1.1 * (speed / 2.0).min(1.0);
         self.lean = ease(self.lean, lean_target, 7.0, dt);
         let bank_target = (-self.turn_vel * speed * 0.02).clamp(-0.35, 0.35);

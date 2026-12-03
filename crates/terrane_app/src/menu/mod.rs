@@ -2,8 +2,8 @@
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod gallery;
-mod liquid;
-mod look;
+pub(crate) mod liquid;
+pub(crate) mod look;
 mod options;
 mod pause;
 mod title;
@@ -31,12 +31,14 @@ pub enum Page {
     GallerySliders,
 }
 
-/// The tabs on the options page.
+/// The tabs on the options page, stacked down its left side.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Graphics,
+    Sound,
     Controls,
+    Interface,
 }
 
 /// What the player asked for this frame. Setting changes are not here: `show` writes them into the
@@ -67,6 +69,14 @@ pub struct Menu {
     pub glass: bool,
     /// The glass panels of the last frame, in draw order. Empty when the menus are closed or stone.
     pub panels: Vec<Panel>,
+    /// The Controls row waiting for a new key (its index in `Settings::keys`), or None. The next key pressed
+    /// becomes that action's key; Esc cancels.
+    pub listening: Option<usize>,
+    /// Seconds since the title screen came up. It drives the title's opening animation; the app sets it
+    /// each frame (real time in the game, a fixed time in captures).
+    pub intro: f32,
+    /// When the title came up, for the intro clock.
+    intro_since: Option<std::time::Instant>,
 }
 
 impl Menu {
@@ -84,6 +94,14 @@ impl Menu {
         self.open = true;
         self.back = Page::Pause;
         self.go(page);
+    }
+
+    /// Advance the title's intro clock to `now`. A capture passes a fixed time, so a shot is the same every run.
+    pub fn tick_intro(&mut self, now: std::time::Instant, fixed: Option<f32>) {
+        if self.open && self.page == Page::Title {
+            let since = *self.intro_since.get_or_insert(now);
+            self.intro = fixed.unwrap_or_else(|| now.duration_since(since).as_secs_f32());
+        }
     }
 
     pub fn close(&mut self) {
@@ -114,6 +132,7 @@ impl Menu {
 
     fn go(&mut self, page: Page) {
         self.page = page;
+        self.listening = None;
         if page == Page::Seed {
             self.seed_text.clear();
             self.focus_seed = true;
@@ -142,7 +161,8 @@ pub fn preset_page(name: &str) -> Option<Preset> {
     let mut parts = name.split('+');
     let first = parts.next().unwrap_or("");
     let rest: Vec<&str> = parts.collect();
-    let glass = rest.contains(&"glass") || liquid::wanted_by_env();
+    // Glass unless the name says `stone` or the environment turned it off.
+    let glass = !rest.contains(&"stone") && liquid::wanted_by_env();
     let (page, tab) = std::iter::once(first)
         .chain(rest.iter().copied())
         .find_map(screen_named)?;
@@ -155,7 +175,9 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "pause" | "pause_menu" => Some((Page::Pause, Tab::Graphics)),
         "seed" => Some((Page::Seed, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
-        "options_controls" => Some((Page::Options, Tab::Controls)),
+        "options_sound" => Some((Page::Options, Tab::Sound)),
+        "options_controls" | "options_keys" => Some((Page::Options, Tab::Controls)),
+        "options_interface" => Some((Page::Options, Tab::Interface)),
         "gallery" => Some((Page::Gallery, Tab::Graphics)),
         "gallery_sliders" => Some((Page::GallerySliders, Tab::Graphics)),
         _ => None,

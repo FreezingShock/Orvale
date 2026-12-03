@@ -6,6 +6,7 @@ pub mod camera;
 pub mod chat;
 pub mod chunk;
 pub mod command;
+pub mod coord;
 pub mod edit;
 pub mod fine;
 pub mod foliage;

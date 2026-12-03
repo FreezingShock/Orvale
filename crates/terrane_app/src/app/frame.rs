@@ -7,9 +7,37 @@ use crate::menu;
 use crate::render::shadow::{shadow_matrix, SUN};
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
+use orvale::mode::GameMode;
 use std::time::Instant;
+
+/// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
+const TITLE_TURN_RATE: f32 = 0.105;
 use terrane_ui::glass::Panel;
+
+/// The break power of the player's hands: bare hands for now. Tools will raise it.
+const BREAK_POWER: f32 = 0.0;
+
+/// Whether the aim and the target outline are live in this mode: only when a block can be broken or placed.
+pub(crate) fn aim_live(mode: GameMode) -> bool {
+    mode.can_break() || mode.can_place()
+}
+
+#[cfg(test)]
+mod aim_tests {
+    use super::*;
+
+    #[test]
+    fn adventure_has_no_aim() {
+        assert!(!aim_live(GameMode::Adventure));
+    }
+
+    #[test]
+    fn survival_and_creative_aim() {
+        assert!(aim_live(GameMode::Survival));
+        assert!(aim_live(GameMode::Creative));
+    }
+}
 
 /// The wave clock during capture: fixed, so the water looks the same on every run.
 const CAPTURE_WAVE_TIME: f32 = 12.0;
@@ -30,11 +58,13 @@ impl App {
         self.last = now;
         self.update_player(dt);
         self.update_aim();
-        let (fwd, right, up) = self.player.view_basis();
+        let crack = self.update_mining(dt);
+        let (fwd, right, up) = self.frame_view();
         self.build_character_frame();
         let clock = self.wave_clock();
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
+        gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
         for _ in 0..48 {
             match self.from_world.try_recv() {
@@ -69,7 +99,10 @@ impl App {
                         }
                     }
                 }
-                Ok(Msg::Target(block)) => gpu.set_outline(block),
+                Ok(Msg::Target(target)) => {
+                    self.aimed = target;
+                    gpu.set_outline(target.map(|a| a.block));
+                }
                 Err(_) => break,
             }
         }
@@ -131,7 +164,7 @@ impl App {
         let panels: &[Panel] = if self.menu.open {
             &self.menu.panels
         } else {
-            &[]
+            &self.hud_panels
         };
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
@@ -158,6 +191,21 @@ impl App {
             self.frames = 0;
             self.fps_at = now;
         }
+    }
+
+    /// The view for this frame. On the title screen the camera turns slowly in place over the spawn, so the
+    /// panorama behind the menu is alive; in the game and the pause menu it is the player's own view.
+    /// Only the view turns: the player does not move, and captures use the fixed capture clock.
+    pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
+        let (fwd, _, _) = self.player.view_basis();
+        if !(self.menu.open && self.menu.page == menu::Page::Title) {
+            return self.player.view_basis();
+        }
+        let turn = Quat::from_rotation_y(self.wave_clock() * TITLE_TURN_RATE);
+        let fwd = (turn * fwd).normalize_or_zero();
+        let right = fwd.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(fwd);
+        (fwd, right, up)
     }
 
     /// Seconds for the water and prop animation. Capture mode uses a fixed time, so a shot is the same
@@ -213,12 +261,21 @@ impl App {
                     p.pos.z as i32,
                 ]));
                 // The edit poses act on the aimed block once the camera is in place, so the shot shows the result.
+                let base = p.name.split('+').next().unwrap_or("");
+                self.crack_preview = base
+                    .strip_prefix("crack_")
+                    .and_then(|s| s.parse::<u8>().ok())
+                    .map(|s| s.min(9));
+                if base == "edit_adventure" {
+                    self.mode.set(GameMode::Adventure);
+                }
                 let (eye, dir) = self.aim();
-                match p.name.split('+').next().unwrap_or("") {
-                    "edit_break" => {
+                let mode = self.mode.mode();
+                match base {
+                    "edit_break" if mode.can_break() => {
                         let _ = self.to_world.send(Cmd::Break { eye, dir });
                     }
-                    "edit_place" => {
+                    "edit_place" if mode.can_place() => {
                         let _ = self.to_world.send(Cmd::Place { eye, dir });
                     }
                     _ => {}
@@ -232,12 +289,51 @@ impl App {
     /// Nothing is aimed while the pause menu is open, or while the mouse is free outside capture mode.
     fn update_aim(&mut self) {
         // A capture pose has no mouse grab, so it aims too (unless its menu is open).
-        let aim = if self.menu.open || (!self.input.grabbed && self.capture.is_none()) {
+        let aim = if self.menu.open
+            || (!self.input.grabbed && self.capture.is_none())
+            || !aim_live(self.mode.mode())
+        {
             None
         } else {
             Some(self.aim())
         };
         let _ = self.to_world.send(Cmd::Aim(aim));
+    }
+
+    /// Holding the left button breaks the aimed block over its hardness in seconds. Creative breaks on the press
+    /// (see `on_click`) and Adventure never breaks. Returns the crack stage to show on the aimed block, or None
+    /// when no break is in progress. A capture preset can show a stage without breaking anything.
+    fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8)> {
+        let mode = self.mode.mode();
+        let holding =
+            self.input.mouse_left && self.input.grabbed && !self.menu.open && !self.chat.open;
+        let previewing = self.crack_preview.is_some();
+        let breaking = self
+            .aimed
+            .filter(|_| (holding || previewing) && !mode.instant_break())
+            .and_then(|a| {
+                orvale::breaking::break_seconds(a.id, mode, BREAK_POWER).map(|total| (a, total))
+            });
+        let Some((a, total)) = breaking else {
+            self.mining = None;
+            return None;
+        };
+        if let Some(stage) = self.crack_preview {
+            return Some((a.block, stage));
+        }
+        let held = match self.mining {
+            Some((block, t)) if block == a.block => t + dt,
+            _ => dt,
+        };
+        if held >= total {
+            self.mining = None;
+            // One break per press: the next block needs a new press, so a held button does not dig on by itself.
+            self.input.mouse_left = false;
+            self.break_aimed();
+            return None;
+        }
+        self.mining = Some((a.block, held));
+        Some((a.block, orvale::breaking::crack_stage(held, total)))
     }
 
     /// The held keys give the body's input, and the body steps against the blocks the world has sent. The

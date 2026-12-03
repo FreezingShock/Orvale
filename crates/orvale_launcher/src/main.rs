@@ -491,6 +491,8 @@ impl Launcher {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
         let painter = ui.painter();
+        // A dark band behind the whole strip, so no screenshot text sits behind the version plate.
+        painter.rect_filled(rect, 0.0, ui::with_alpha(theme::NIGHT, 0.92));
         // The app icon, then the wordmark in the display face.
         let icon = Rect::from_min_size(
             Pos2::new(COLUMN_X, rect.center().y - 22.0),
@@ -509,17 +511,20 @@ impl Launcher {
             ui::display(28.0),
             color(theme::CREAM),
         );
-        // The version in the serif display face, on a light stone plate: dark gray digits, a gray separator dot.
+        // The version in Spectral with lining figures (so 0 reads as zero and 1 as one), on the navy plate: light
+        // gray digits, a gray separator dot.
         let version = version::label();
-        let font = ui::display(16.0);
+        let font = egui::FontId::new(15.0, FontFamily::Name("text-bold".into()));
         let mut pieces = Vec::new();
         for (i, part) in version.split('·').enumerate() {
             if i > 0 {
                 let dot = painter.layout_no_wrap("·".to_owned(), font.clone(), color(VERSION_DOT));
                 pieces.push((dot, VERSION_DOT));
             }
-            let ink = painter.layout_no_wrap(part.to_owned(), font.clone(), color(VERSION_INK));
-            pieces.push((ink, VERSION_INK));
+            // The version number is gold; the commit id after the dot is dark gray.
+            let ink_colour = if i == 0 { VERSION_NUMBER } else { VERSION_ID };
+            let ink = painter.layout_no_wrap(part.to_owned(), font.clone(), color(ink_colour));
+            pieces.push((ink, ink_colour));
         }
         let width: f32 = pieces.iter().map(|(g, _)| g.size().x).sum();
         let height = pieces.iter().map(|(g, _)| g.size().y).fold(0.0, f32::max);
@@ -584,14 +589,6 @@ impl Launcher {
             [ui::gear, ui::list, ui::link, ui::refresh];
         const SIZE: f32 = 40.0;
         const GAP: f32 = 8.0;
-        let (row, _) =
-            ui.allocate_exact_size(Vec2::new(4.0 * SIZE + 3.0 * GAP, SIZE), Sense::hover());
-        let base: [Rect; 4] = std::array::from_fn(|i| {
-            Rect::from_min_size(
-                Pos2::new(row.left() + i as f32 * (SIZE + GAP), row.top()),
-                Vec2::splat(SIZE),
-            )
-        });
         let font = egui::FontId::new(14.0, FontFamily::Name("text-bold".into()));
         // The pill's full width: the icon, then the label with room to breathe.
         let open_w: [f32; 4] = std::array::from_fn(|i| {
@@ -602,13 +599,30 @@ impl Launcher {
             );
             SIZE + 8.0 + text.size().x + 12.0
         });
-        let reach = |i: usize, t: f32| {
-            Rect::from_min_size(base[i].min, Vec2::new(SIZE + (open_w[i] - SIZE) * t, SIZE))
+        // The row is as wide as three closed icons plus the widest open pill, so it never wraps.
+        let max_w = open_w.iter().copied().fold(0.0, f32::max);
+        let (row, _) =
+            ui.allocate_exact_size(Vec2::new(3.0 * (SIZE + GAP) + max_w, SIZE), Sense::hover());
+        // Each icon's left edge is set by the pills before it, so an open pill pushes its neighbours right.
+        let layout = |open: &[f32; 4]| -> [f32; 4] {
+            let mut x = row.left();
+            std::array::from_fn(|i| {
+                let at = x;
+                x += SIZE + GAP + (open_w[i] - SIZE) * open[i];
+                at
+            })
+        };
+        let reach = |i: usize, left: f32, t: f32| {
+            Rect::from_min_size(
+                Pos2::new(left, row.top()),
+                Vec2::new(SIZE + (open_w[i] - SIZE) * t, SIZE),
+            )
         };
         // The first button, in order, whose current reach holds the pointer. It is the one drawn on top.
         let pointer = ui.input(|i| i.pointer.hover_pos());
-        let hovered =
-            pointer.and_then(|p| (0..4).find(|&i| reach(i, self.icon_open[i]).contains(p)));
+        let lefts_now = layout(&self.icon_open);
+        let hovered = pointer
+            .and_then(|p| (0..4).find(|&i| reach(i, lefts_now[i], self.icon_open[i]).contains(p)));
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         let mut animating = false;
         for i in 0..4 {
@@ -623,6 +637,11 @@ impl Launcher {
         if animating {
             ctx.request_repaint();
         }
+        // This frame's positions, after easing. The closed squares sit at these left edges.
+        let lefts = layout(&self.icon_open);
+        let base: [Rect; 4] = std::array::from_fn(|i| {
+            Rect::from_min_size(Pos2::new(lefts[i], row.top()), Vec2::splat(SIZE))
+        });
         // Hit areas: each icon's square first, then any open pill on top of them.
         let mut clicked = [false; 4];
         for (i, rect) in base.iter().enumerate() {
@@ -632,7 +651,7 @@ impl Launcher {
         }
         for i in 0..4 {
             if self.icon_open[i] > 0.02 {
-                let hit = reach(i, self.icon_open[i]);
+                let hit = reach(i, lefts[i], self.icon_open[i]);
                 clicked[i] |= ui
                     .interact(hit, Id::unique(("icon_pill", i)), Sense::click())
                     .clicked();
@@ -643,7 +662,7 @@ impl Launcher {
         order.extend(hovered);
         for i in order {
             let t = self.icon_open[i];
-            let pill = reach(i, t);
+            let pill = reach(i, lefts[i], t);
             let painter = ui.painter();
             painter.rect_filled(
                 pill.translate(Vec2::new(0.0, 3.0)),
@@ -928,9 +947,11 @@ impl eframe::App for Launcher {
 }
 
 /// The version plate in the top strip: a light stone with dark gray digits and a gray separator dot.
-const VERSION_PLATE: theme::Rgb = [0xF1, 0xEF, 0xE8];
-const VERSION_INK: theme::Rgb = [0x2E, 0x31, 0x44];
-const VERSION_DOT: theme::Rgb = [0x9A, 0x96, 0xA6];
+const VERSION_PLATE: theme::Rgb = theme::PANEL;
+const VERSION_NUMBER: theme::Rgb = theme::EMBER;
+// Lifted from a darker gray so it still reads on the navy plate (about 4.9 to 1 contrast).
+const VERSION_ID: theme::Rgb = [0x9A, 0xA0, 0xB6];
+const VERSION_DOT: theme::Rgb = [0x80, 0x84, 0x9A];
 
 /// The how-to-play card: each key in a stone chip, and what it does.
 fn controls_card(ui: &mut egui::Ui) {

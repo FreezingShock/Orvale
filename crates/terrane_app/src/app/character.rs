@@ -231,9 +231,14 @@ impl App {
                         .collision
                         .ground_under([s.at.x, s.at.y + 6.0, s.at.z])
                         .unwrap_or(s.at.y);
-                    let feet = Vec3::new(s.at.x, ground + s.lift, s.at.z);
+                    // Far above the ground (a flight shot) the figure stays where it was put, with no shadow.
+                    let high = s.at.y - ground > 3.0;
+                    let feet_y = if high { s.at.y } else { ground + s.lift };
+                    let feet = Vec3::new(s.at.x, feet_y, s.at.z);
                     frame.figure(self.character.model(s.kind), &s.pose, feet);
-                    frame.blob(Vec3::new(feet.x, ground, feet.z), 0.55, 0.45);
+                    if !high {
+                        frame.blob(Vec3::new(feet.x, ground, feet.z), 0.55, 0.45);
+                    }
                 }
                 (0.62, false)
             }
@@ -283,16 +288,6 @@ impl App {
             if self.player.third() && self.input.grabbed {
                 crosshair(&mut frame, screen);
             }
-        }
-        // The mode switcher and its toast, over everything but the menu.
-        let force = self
-            .capture
-            .as_ref()
-            .filter(|c| !c.done && c.current().name == "mode_switcher")
-            .map(|_| 1);
-        if !menu_open {
-            self.switcher
-                .draw(&mut frame, screen, self.mode.mode(), force);
         }
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.actors.upload(&gpu.device, &gpu.queue, &frame);
@@ -656,6 +651,25 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 pose,
             }])
         }
+        "dwarf_fly_chase" => {
+            // Fast flight from the play camera: one dwarf stretched into a dive, seen from behind and above.
+            let at = eye + fwd * terrane_core::camera::DISTANCE_FAST
+                - right * terrane_core::camera::SHOULDER
+                - Vec3::Y * 1.6;
+            let pose = posed(yaw, 90, |_| Motion {
+                vel: vel(yaw, 400.0),
+                flying: true,
+                look_yaw: yaw,
+                run_speed: run,
+                ..Motion::default()
+            });
+            Some(vec![Shown {
+                kind: Kind::Warden,
+                at,
+                lift: 0.0,
+                pose,
+            }])
+        }
         _ => None,
     }
 }
@@ -672,6 +686,7 @@ mod tests {
             "dwarf_lineup",
             "dwarf_action",
             "dwarf_flight",
+            "dwarf_fly_chase",
             "dwarf_third_person",
         ] {
             let list = showcase(name, eye, yaw).expect(name);

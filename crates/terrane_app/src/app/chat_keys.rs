@@ -6,8 +6,15 @@ use glam::Vec3;
 use orvale::commands::{self, Action};
 use terrane_core::chat::Kind;
 use terrane_core::command::{self, Suggestion};
+use terrane_core::coord;
+use terrane_core::player::EYE_HEIGHT;
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
+
+/// A glam vector as the plain numbers `terrane_core::coord` works in.
+fn plain(v: Vec3) -> [f64; 3] {
+    [v.x as f64, v.y as f64, v.z as f64]
+}
 
 impl App {
     /// The chat gets each key press before the game does. Returns true when the chat took it, so the game
@@ -15,6 +22,11 @@ impl App {
     pub(super) fn chat_key(&mut self, event: &KeyEvent) -> bool {
         if event.state != ElementState::Pressed {
             return false;
+        }
+        // A capture run is a fixed shot. Keys pressed at the machine during it (the window can take focus
+        // while hidden) must not reach the box or the game, or the shot changes. Take them and do nothing.
+        if self.capture.is_some() {
+            return true;
         }
         if !self.chat.open {
             // T starts an empty line; / starts one with the slash already in it. Not while the menus are open,
@@ -131,16 +143,36 @@ impl App {
                     self.set_mode(mode);
                 }
             }
-            Action::Teleport([x, y, z]) => {
-                self.player.set_eye(Vec3::new(x as f32, y as f32, z as f32));
+            Action::Teleport(coords) => {
+                // Minecraft's rule: the target is where the feet go. Plain numbers and `~` count from the
+                // feet, and `^` reads along the view from the feet too (Minecraft's default anchor).
+                let (forward, right, up) = self.player.basis();
+                let feet = self.player.body.feet;
+                let [x, y, z] = coord::resolve(
+                    coords,
+                    [feet[0] as f64, feet[1] as f64, feet[2] as f64],
+                    plain(forward),
+                    plain(right),
+                    plain(up),
+                );
+                let eye = Vec3::new(x as f32, y as f32 + EYE_HEIGHT, z as f32);
+                self.player.set_eye(eye);
                 self.spawn_settle = false;
                 self.last_cell = [i32::MAX; 3];
                 let _ = self.to_world.send(crate::worker::Cmd::Camera([
-                    x.floor() as i32,
-                    y.floor() as i32,
-                    z.floor() as i32,
+                    eye.x.floor() as i32,
+                    eye.y.floor() as i32,
+                    eye.z.floor() as i32,
                 ]));
-                self.say(now, format!("Teleported to {x} {y} {z}."));
+                self.say(
+                    now,
+                    format!(
+                        "Teleported to {} {} {}.",
+                        coord::tidy(x),
+                        coord::tidy(y),
+                        coord::tidy(z)
+                    ),
+                );
             }
             Action::ShowSeed => {
                 let seed = self.seed;
@@ -177,18 +209,25 @@ impl App {
         }
         // Capture runs show the settled box, with no open motion.
         let instant = self.capture.is_some();
+        let scale = self.settings.gui_scale;
+        // The G mode switcher draws in the same egui frame (see `switcher::show`).
+        let switcher = self.switcher.view(self.mode.mode(), self.switcher_force());
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
-        gpu.ui.run(&gpu.window, |ctx| {
-            crate::chat::show(ctx, chat, now, instant)
+        let glass = gpu.glass_ok;
+        self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
+            ctx.set_zoom_factor(scale);
+            crate::chat::show(ctx, chat, now, instant);
+            super::switcher::show(ctx, &switcher, glass)
         });
     }
 
     /// Capture presets for the chat. `chat_lines` shows the log alone; `chat_box` opens the box on the
-    /// command list. Both put a few lines in the log first, written a couple of seconds before the shot.
+    /// command list; `chat_tp` opens it on `/tp ` to show the coordinate examples. All put a few lines in
+    /// the log first, written a couple of seconds before the shot.
     pub(super) fn chat_preset(&mut self, name: &str) {
         let base = name.split('+').next().unwrap_or(name);
-        if base != "chat_lines" && base != "chat_box" {
+        if base != "chat_lines" && base != "chat_box" && base != "chat_tp" {
             return;
         }
         let now = self.wave_clock();
@@ -214,6 +253,8 @@ impl App {
         );
         if base == "chat_box" {
             self.open_chat("/gamemode ");
+        } else if base == "chat_tp" {
+            self.open_chat("/tp ");
         } else {
             self.chat.open = false;
             self.chat.typing.text.clear();

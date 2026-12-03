@@ -234,9 +234,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         }
         let (pos, yaw, pitch) = match base {
             // The start view, the same one the app opens on (village::spawn_view).
-            "spawn" | "mode_switcher" | "pause_menu" | "pause" | "title" | "options"
-            | "options_controls" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
-            | "chat_box" => {
+            "spawn" | "mode_switcher" | "mode_toast" | "pause_menu" | "pause" | "title"
+            | "options" | "options_controls" | "options_keys" | "options_sound"
+            | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
+            | "chat_box" | "chat_tp" => {
                 let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -278,7 +279,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // target outline.
             // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera
             // is in place (run them in order: edit_target,edit_break,edit_place).
-            "edit_target" | "edit_break" | "edit_place" => (
+            "edit_target" | "edit_break" | "edit_place" | "edit_adventure" | "crack_2"
+            | "crack_5" | "crack_8" => (
                 Vec3::new(0.0, ground + 4.0, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.9,
@@ -301,6 +303,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 Vec3::new(0.0, ground + crate::player::PIVOT_HEIGHT + 0.3, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
+            ),
+            // Fast flight seen from the chase camera, high over the village (seed 7).
+            "dwarf_fly_chase" => (
+                Vec3::new(0.0, ground + 40.0, 60.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.3,
             ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
