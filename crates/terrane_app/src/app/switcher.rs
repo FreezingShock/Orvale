@@ -1,17 +1,17 @@
 //! The game mode quick switcher: G opens it on the next mode, each further G moves along, and it applies the
 //! choice after a short pause (Escape cancels). The panel rises and fades in, the highlight glides between cards,
-//! and a thin bar under the chosen card counts down to the change. A toast confirms the new mode.
+//! and a thin bar under the chosen card counts down to the change. The change shows as a notice (`App::notify`).
 use super::App;
 use crate::menu::{liquid, look};
-use egui::{Align2, Color32, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
+use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
 use orvale::mode::GameMode;
 use orvale::theme;
 use terrane_ui::glass::Panel;
 
 /// Seconds without a press before the choice applies.
 const APPLY_AFTER: f32 = 1.1;
-/// Seconds the confirmation toast stays.
-const TOAST_TIME: f32 = 1.8;
+/// The current mode's card is tinted this green.
+const CURRENT_GREEN: [u8; 3] = [0x6F, 0xB0, 0x5A];
 
 #[derive(Default)]
 pub(crate) struct Switcher {
@@ -23,8 +23,6 @@ pub(crate) struct Switcher {
     /// Eased: how open the panel is (0..1) and where the highlight is (card index, fractional).
     shown: f32,
     glide: f32,
-    /// The toast: its mode and seconds left.
-    toast: Option<(GameMode, f32)>,
 }
 
 fn index(m: GameMode) -> usize {
@@ -59,19 +57,11 @@ impl Switcher {
             if self.open { 14.0 } else { 10.0 },
         );
         self.glide = ease(self.glide, self.sel as f32, 16.0);
-        if let Some((_, t)) = self.toast.as_mut() {
-            *t -= dt;
-        }
-        if matches!(self.toast, Some((_, t)) if t <= 0.0) {
-            self.toast = None;
-        }
         if self.open {
             self.idle += dt;
             if self.idle >= APPLY_AFTER {
                 self.open = false;
-                let m = GameMode::ALL[self.sel];
-                self.toast = Some((m, TOAST_TIME));
-                return Some(m);
+                return Some(GameMode::ALL[self.sel]);
             }
         }
         None
@@ -85,14 +75,12 @@ pub(crate) struct View {
     sel: usize,
     idle: f32,
     current: GameMode,
-    toast: Option<(GameMode, f32)>,
 }
 
-/// A capture's fixed state: the picker open on a card, or the toast mid-way.
+/// A capture's fixed state: the picker open on a card.
 #[derive(Clone, Copy)]
 pub(crate) enum Force {
     Open(usize),
-    Toast(GameMode),
 }
 
 impl Switcher {
@@ -104,15 +92,6 @@ impl Switcher {
                 sel: s,
                 idle: 0.45,
                 current,
-                toast: None,
-            },
-            Some(Force::Toast(m)) => View {
-                shown: 0.0,
-                glide: 0.0,
-                sel: 0,
-                idle: 0.0,
-                current,
-                toast: Some((m, TOAST_TIME * 0.5)),
             },
             None => View {
                 shown: self.shown,
@@ -120,90 +99,21 @@ impl Switcher {
                 sel: self.sel,
                 idle: self.idle,
                 current,
-                toast: self.toast,
             },
         }
     }
 }
 
-/// Draw the switcher with egui: the picker as Options glass (rounded glass sheets, Marcellus, gold), the toast
-/// in the stone style (cut corners, a lined border, serif type). Returns the glass panels to draw behind the
-/// text; with `glass` false the sheets are painted solid instead.
+/// Draw the switcher with egui: the picker as Options glass (rounded glass sheets, Marcellus, gold). Returns
+/// the glass panels to draw behind the text; with `glass` false the sheets are painted solid instead.
 pub(crate) fn show(ctx: &Context, v: &View, glass: bool) -> Vec<Panel> {
     liquid::begin(ctx, glass);
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("mode_switcher")));
     let screen = ctx.screen_rect();
-    if let Some((m, t)) = v.toast {
-        toast(&painter, screen, m, t);
-    }
     if v.shown >= 0.01 {
         picker(ctx, &painter, screen, v, glass);
     }
     liquid::end(ctx)
-}
-
-/// "Game mode: Adventure" at the top: a dark stone plate with cut corners, a thin stroke and an inner gold line.
-fn toast(p: &egui::Painter, screen: Rect, m: GameMode, t: f32) {
-    let a = (t / 0.4).min(1.0) * ((TOAST_TIME - t) / 0.2).min(1.0);
-    let label = p.layout_no_wrap(
-        "GAME MODE".into(),
-        look::display_font(theme::SIZE_LABEL),
-        look::alpha(theme::EMBER, a),
-    );
-    let name = p.layout_no_wrap(
-        title_case(m.name()),
-        look::display_font(theme::SIZE_HEADING),
-        look::alpha(theme::CREAM, a),
-    );
-    let gap = 14.0;
-    let w = label.size().x + gap + name.size().x + 52.0;
-    let h = 46.0;
-    let top = 58.0 - (1.0 - a) * 10.0;
-    let r = Rect::from_min_size(Pos2::new(screen.center().x - w * 0.5, top), Vec2::new(w, h));
-    let c = theme::PANEL_CHAMFER;
-    look::chamfer_fill(
-        p,
-        r.translate(Vec2::new(0.0, 4.0)),
-        c,
-        look::alpha(theme::SHADE, 0.5 * a),
-    );
-    look::chamfer_fill(p, r, c, look::alpha(theme::NIGHT, 0.92 * a));
-    look::chamfer_line(
-        p,
-        r,
-        c,
-        Stroke::new(1.0_f32, look::alpha(theme::STROKE, 0.8 * a)),
-    );
-    look::chamfer_line(
-        p,
-        r.shrink(theme::PANEL_FRAME_INSET),
-        c * 0.6,
-        Stroke::new(1.0_f32, look::alpha(theme::EMBER, 0.45 * a)),
-    );
-    let x = r.left() + 26.0;
-    let cy = r.center().y;
-    p.galley(
-        Pos2::new(x, cy - label.size().y * 0.5),
-        label.clone(),
-        Color32::WHITE,
-    );
-    // A small gold diamond between the label and the name.
-    let dx = x + label.size().x + gap * 0.5;
-    p.add(Shape::convex_polygon(
-        vec![
-            Pos2::new(dx, cy - 3.5),
-            Pos2::new(dx + 3.5, cy),
-            Pos2::new(dx, cy + 3.5),
-            Pos2::new(dx - 3.5, cy),
-        ],
-        look::alpha(theme::EMBER, a),
-        Stroke::NONE,
-    ));
-    p.galley(
-        Pos2::new(x + label.size().x + gap, cy - name.size().y * 0.5),
-        name,
-        Color32::WHITE,
-    );
 }
 
 /// The picker: one glass sheet with a row of glass cards, a gold ring gliding to the chosen card, its blurb,
@@ -216,7 +126,7 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
     let n = GameMode::ALL.len() as f32;
     let (card_w, card_h, gap, pad) = (150.0, 150.0, 16.0, 26.0);
     let w = n * card_w + (n - 1.0) * gap + pad * 2.0;
-    let h = card_h + 156.0;
+    let h = card_h + 170.0;
     let grow = 0.94 + 0.06 * t;
     let centre = screen.center() + Vec2::new(0.0, (1.0 - t) * 30.0);
     let sheet = Rect::from_center_size(centre, Vec2::new(w * grow, h * grow));
@@ -234,7 +144,7 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
     p.text(
         Pos2::new(sheet.center().x, top + 30.0),
         Align2::CENTER_CENTER,
-        "Game Mode",
+        "Gamemode Switcher",
         look::display_font(theme::SIZE_HEADING),
         look::alpha(theme::CREAM, a),
     );
@@ -263,6 +173,16 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
         } else {
             p.rect_filled(r, 8.0, look::alpha(theme::DUSK, 0.6 * a));
         }
+        // The mode you are in now is a green card.
+        if *m == v.current {
+            p.rect_filled(r, 8.0, look::alpha(CURRENT_GREEN, 0.38 * a));
+            p.rect_stroke(
+                r,
+                8.0,
+                Stroke::new(1.0_f32, look::alpha(CURRENT_GREEN, 0.9 * a)),
+                egui::StrokeKind::Inside,
+            );
+        }
         icon(
             p,
             *m,
@@ -279,15 +199,6 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
             look::display_font(theme::SIZE_BUTTON),
             col.gamma_multiply(a),
         );
-        if *m == v.current {
-            p.text(
-                Pos2::new(r.center().x, r.bottom() - 12.0),
-                Align2::CENTER_CENTER,
-                "current",
-                look::body_font(theme::SIZE_LABEL),
-                look::alpha(theme::FAINT, a),
-            );
-        }
     }
     // The gold ring glides between cards.
     let ring = card(v.glide).translate(Vec2::new(0.0, -4.0)).expand(3.0);
@@ -317,13 +228,33 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
         look::body_font(theme::SIZE_BODY),
         look::alpha(theme::CREAM, a),
     );
-    p.text(
-        Pos2::new(sheet.center().x, top + h - 22.0),
-        Align2::CENTER_CENTER,
-        "G  next      Esc  cancel",
-        look::body_font(theme::SIZE_CAPTION),
-        look::alpha(theme::FAINT, a),
-    );
+    // The keys as two small glass tabs.
+    let keys = [("G", "Next"), ("Esc", "Cancel")];
+    let (tab_w, tab_h, tab_gap) = (118.0, 30.0, 12.0);
+    let y = top + h - 24.0;
+    for (i, (key, what)) in keys.iter().enumerate() {
+        let x = sheet.center().x + (i as f32 - 0.5) * (tab_w + tab_gap);
+        let r = Rect::from_center_size(Pos2::new(x, y), Vec2::new(tab_w, tab_h));
+        if glass {
+            liquid::tab(ctx, r);
+        } else {
+            p.rect_filled(r, 8.0, look::alpha(theme::DUSK, 0.6 * a));
+        }
+        p.text(
+            Pos2::new(r.left() + 14.0, r.center().y),
+            Align2::LEFT_CENTER,
+            *key,
+            look::display_font(theme::SIZE_CAPTION),
+            look::alpha(theme::EMBER, a),
+        );
+        p.text(
+            Pos2::new(r.right() - 14.0, r.center().y),
+            Align2::RIGHT_CENTER,
+            *what,
+            look::body_font(theme::SIZE_CAPTION),
+            look::alpha(theme::CREAM, a),
+        );
+    }
 }
 
 /// "ADVENTURE" as "Adventure".
@@ -357,7 +288,7 @@ fn icon(p: &egui::Painter, m: GameMode, c: Pos2, r: f32, a: f32) {
     let (top, left, right) = match m {
         GameMode::Survival => ([0x7C, 0xA0, 0x4A], [0x8A, 0x60, 0x3E], [0x6E, 0x4C, 0x32]),
         GameMode::Creative => (theme::GLOW, theme::EMBER, theme::EMBER_PRESSED),
-        GameMode::Adventure => (theme::STONE_LIGHT, theme::STONE, theme::SLATE),
+        GameMode::Adventure => ([0xE0, 0x6A, 0x5A], [0xB8, 0x45, 0x3C], [0x8E, 0x33, 0x2E]),
     };
     let poly = |pts: Vec<Pos2>, col: [u8; 3]| {
         Shape::convex_polygon(pts, look::alpha(col, a), Stroke::NONE)
@@ -403,14 +334,17 @@ fn icon(p: &egui::Painter, m: GameMode, c: Pos2, r: f32, a: f32) {
     }
 }
 
+/// The notice text for a mode change: the plate's tag already says GAME MODE, so just the mode's name.
+fn mode_notice(m: GameMode) -> String {
+    m.name().to_string()
+}
+
 impl App {
-    /// A capture's fixed switcher state: `mode_switcher` shows the picker open on Creative, `mode_toast` the
-    /// toast for Adventure.
+    /// A capture's fixed switcher state: `mode_switcher` shows the picker open on Creative.
     pub(super) fn switcher_force(&self) -> Option<Force> {
         let c = self.capture.as_ref().filter(|c| !c.done)?;
         match c.current().name.split('+').next()? {
             "mode_switcher" => Some(Force::Open(1)),
-            "mode_toast" => Some(Force::Toast(GameMode::Adventure)),
             _ => None,
         }
     }
@@ -431,8 +365,27 @@ impl App {
 
     /// Change the game mode: flight stops outside Creative, and the change is logged for the chat.
     pub(crate) fn set_mode(&mut self, m: GameMode) {
-        if self.mode.set(m) && !m.can_fly() && self.player.flying() {
-            self.player.toggle_fly();
+        if self.mode.set(m) {
+            if !m.can_fly() && self.player.flying() {
+                self.player.toggle_fly();
+            }
+            // The one on-screen notice for a mode change (the chat line comes from the mode log).
+            self.notify(orvale::notice::Kind::ModeChange, &mode_notice(m), None);
+        }
+    }
+
+    /// The `mode_toast` capture: the mode-change notice, as a real switch makes it.
+    pub(super) fn mode_toast_preset(&mut self, name: &str) {
+        if name.split('+').next() == Some("mode_toast") {
+            // The notice alone: a real change here would also land the free capture camera.
+            // Placed half a second back, so the shot shows it settled rather than mid-way in.
+            let now = self.wave_clock();
+            self.notify_at(
+                orvale::notice::Kind::ModeChange,
+                &mode_notice(GameMode::Adventure),
+                None,
+                now - 0.5,
+            );
         }
     }
 }

@@ -317,14 +317,21 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
             (eye[0].powi(2) + eye[2].powi(2)).sqrt() < 40.0,
             "seed {seed}: the spawn eye must stand on the flat plaza"
         );
-        // Walk the sight line to just short of the cairn: every sample must be open air.
+        // Walk the sight line to just short of the cairn (3 blocks before its middle): every sample must be
+        // open air. The eye stands a few blocks from the cairn, so the walk is measured to it.
+        let target = [0.0f32, ground as f32 + 4.0, 0.0];
+        let to_cairn = ((target[0] - eye[0]).powi(2)
+            + (target[1] - eye[1]).powi(2)
+            + (target[2] - eye[2]).powi(2))
+        .sqrt();
         let dir = [
             yaw.cos() * pitch.cos(),
             pitch.sin(),
             yaw.sin() * pitch.cos(),
         ];
         let mut w = World::new(seed, 1 << 28, None);
-        for s in 0..=70 {
+        let steps = ((to_cairn - 3.0) * 2.0).floor() as i32;
+        for s in 0..=steps {
             let t = s as f32 * 0.5;
             let p = [
                 eye[0] + dir[0] * t,

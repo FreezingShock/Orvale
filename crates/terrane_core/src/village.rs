@@ -213,10 +213,10 @@ pub fn surface(dx: i32, dz: i32, seed: u64) -> Option<B> {
     ground(dx, 0, dz, seed)
 }
 
-/// Where the spawn camera starts: on the flat plaza, south-west of the cairn and looking at it.
-/// Returns the eye position, and the yaw and pitch (radians) that look at the cairn.
+/// Where the spawn camera starts: in the middle of the village, a few blocks south-west of the cairn on the
+/// flat plaza, looking at the cairn. Returns the eye position, and the yaw and pitch (radians) that look at it.
 pub fn spawn_view(ground: f32) -> ([f32; 3], f32, f32) {
-    let eye = [-27.0f32, ground + 14.0, -27.0];
+    let eye = [-4.0f32, ground + 14.0, -4.0];
     let target = [0.0f32, ground + 4.0, 0.0];
     let (dx, dy, dz) = (target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
     let yaw = dz.atan2(dx);

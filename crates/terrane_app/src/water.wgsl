@@ -111,7 +111,9 @@ struct SurfIn { @location(0) pos: vec3<f32>, @location(1) color: vec4<f32> };
 struct SurfOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
-    @location(1) @interpolate(flat) depth: f32,
+    // The seabed depth at this point, in blocks. It is smooth across the cell, interpolated from the depth at
+    // the four grid corners, so two levels of detail that meet show the same depth on their shared edge.
+    @location(1) depth: f32,
     @location(2) normal: vec3<f32>,
     // Cell size in blocks: 1 at the finest level, doubling with each level of detail.
     @location(3) @interpolate(flat) cell: f32,
@@ -122,20 +124,25 @@ struct SurfOut {
     // Each grid corner carries its count and the GPU interpolates it, so the value is smooth across the cell.
     @location(5) land_n: f32,
     @location(6) deep_n: f32,
+    // 1 on the outer ring of the shallows: the cell's own seabed is one block down. Flat, so it marks whole cells.
+    @location(7) @interpolate(flat) ring: f32,
 };
 
-// The colour's red channel carries the seabed depth in blocks (0..255). Each surface cell is one quad,
-// so the depth is the same across it. Waves are damped to nothing at the shore, so the edge stays put.
-// Green and blue carry the corner counts (count times 63); alpha carries face + 8 * level of detail.
+// The colour's red channel carries the seabed depth in blocks (0..255) at this grid corner. Waves are
+// damped to nothing at the shore, so the edge stays put.
+// Green and blue carry the corner counts (count times 63); alpha carries face + 8 * level of detail + 64 * ring.
 @vertex
 fn vs_surface(v: SurfIn) -> SurfOut {
-    let depth = round(v.color.r * 255.0);
+    let depth = v.color.r * 255.0;
     let damp = smoothstep(0.5, 2.0, depth);
     let w = wave(v.pos.xz, clock.t.x);
     let p = vec3<f32>(v.pos.x, v.pos.y - WATER_DROP + w.x * damp, v.pos.z);
-    let af = round(v.color.a * 255.0);
+    let af_all = round(v.color.a * 255.0);
+    let ring_flag = floor(af_all / 64.0);
+    let af = af_all - ring_flag * 64.0;
     let lod = floor(af / 8.0);
     var out: SurfOut;
+    out.ring = ring_flag;
     out.clip = g.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
     out.depth = depth;
@@ -196,7 +203,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let band2 = 0.14 + 2.0 * fwidth(s_deep);
     let line = 1.0 - smoothstep(band * 0.5, band, abs(s_land + wob - LINE_S));
     // The offshore line sits only on the outer ring of the shallows (depth 1), at nearly full strength.
-    let ring = select(0.0, 1.0, in.depth == 1.0);
+    let ring = in.ring;
     let line2 = (1.0 - smoothstep(band2 * 0.5, band2, abs(s_deep + wob2 - LINE_S))) * ring * 0.9;
     // Only the top surface gets foam. The side walls would otherwise draw a grid of lines.
     let top = select(0.0, 1.0, in.face == 2.0);

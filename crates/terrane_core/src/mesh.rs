@@ -29,12 +29,16 @@ pub struct Mesh {
     pub glass: Vec<u64>,
     /** faces before merging, for comparison */
     pub faces: u32,
-    /// Water faces, one per cell. Drawn translucent, with the depth in bits 40-47.
+    /// Water faces, one per cell. Drawn translucent. Bits 40-47 hold the depth at the cell's low corner.
     pub water: Vec<u64>,
     /// One u32 per water quad, same order as `water`: for each of the cell's four corners (index
     /// dx + 2 dz), bits 4c..4c+3 count the land cells around that corner and bits 16+4c..16+4c+3 count
     /// the deeper-water cells. See `corner_counts`.
     pub water_corners: Vec<u32>,
+    /// One u32 per water quad, same order as `water`: the depth in blocks at each of the four corners, a byte
+    /// per corner (corner c in bits 8c..8c+7, with c = dx + 2 dz). The corners are grid points, so each level
+    /// reads the same depth where two levels meet.
+    pub water_depths: Vec<u32>,
 }
 /// Bits: x 0-5, y 6-11, z 12-17, width-1 18-22, height-1 23-27, face 28-30, block 32-39.
 /// Water quads also use bits 40-47 for the depth of the seabed under them, in blocks.
@@ -56,8 +60,8 @@ pub fn pidx(x: usize, y: usize, z: usize) -> usize {
 pub fn mesh_padded(p: &[u8]) -> Mesh {
     mesh_padded_depth(p, &[])
 }
-/// `depth` holds one byte per column of the chunk, indexed x + z * CS, in blocks of water above the
-/// seabed. Missing entries count as depth 0.
+/// `depth` holds one byte per grid corner of the chunk, indexed x + z * (CS + 1), in blocks of water above
+/// the seabed (see `seabed::water_depths`). Missing entries count as depth 0.
 pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
     mesh_padded_opts(p, depth, false)
 }
@@ -183,7 +187,7 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
             }
         }
     }
-    let (water, water_corners) = water_quads(p, depth);
+    let (water, water_corners, water_depths) = water_quads(p, depth);
     Mesh {
         quads,
         cutout,
@@ -192,6 +196,7 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
         faces,
         water,
         water_corners,
+        water_depths,
     }
 }
 /// Merge one layer of a slice into rectangles. `axes` is [d, u, v]; `i` the slice along d; `side` 0 (+d) or 1 (-d).
@@ -267,25 +272,31 @@ fn corner_counts(p: &[u8], gx: usize, yp: usize, gz: usize) -> (u32, u32) {
     (land, deeper)
 }
 
-/// One quad per water face that touches air. Each carries the depth of its column in bits 40-47.
-/// The second vector holds the packed corner counts for each cell (see `Mesh::water_corners`).
-fn water_quads(p: &[u8], depth: &[u8]) -> (Vec<u64>, Vec<u32>) {
+/// One quad per water face that touches air. Bits 40-47 carry the depth at the cell's low corner. The second
+/// vector holds the packed corner counts for each cell (see `Mesh::water_corners`), and the third the depth
+/// at each of its four corners (see `Mesh::water_depths`).
+fn water_quads(p: &[u8], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
     let mut out = Vec::new();
     let mut corners = Vec::new();
+    let mut depths = Vec::new();
+    let n = CS + 1;
+    let depth_at = |gx: usize, gz: usize| depth.get(gx + gz * n).copied().unwrap_or(0) as u32;
     for y in 0..CS {
         for z in 0..CS {
             for x in 0..CS {
                 if p[pidx(x + 1, y + 1, z + 1)] != WATER {
                     continue;
                 }
-                let dq = depth.get(x + z * CS).copied().unwrap_or(0) as u64;
+                let dq = depth_at(x, z) as u64;
                 // Corner c = dx + 2 dz is the grid point (x + dx, z + dz) in chunk coordinates.
                 let yp = y + 1;
                 let mut packed = 0u32;
+                let mut at_corner = 0u32;
                 for c in 0..4usize {
                     let (dx, dz) = (c & 1, c >> 1);
                     let (land, deeper) = corner_counts(p, x + dx, yp, z + dz);
                     packed |= (land << (4 * c)) | (deeper << (16 + 4 * c));
+                    at_corner |= depth_at(x + dx, z + dz) << (8 * c);
                 }
                 for face in 0..6 {
                     let d = face / 2;
@@ -300,11 +311,12 @@ fn water_quads(p: &[u8], depth: &[u8]) -> (Vec<u64>, Vec<u32>) {
                     }
                     out.push(pack(x, y, z, 1, 1, face, WATER) | dq << 40);
                     corners.push(packed);
+                    depths.push(at_corner);
                 }
             }
         }
     }
-    (out, corners)
+    (out, corners, depths)
 }
 
 #[cfg(test)]
@@ -323,7 +335,7 @@ mod tests {
         p
     }
     /// Corner counts of the water quads at one cell (position bits only; the face is ignored).
-    fn corners_at(m: &(Vec<u64>, Vec<u32>), x: u64, y: u64, z: u64) -> Vec<u32> {
+    fn corners_at(m: &(Vec<u64>, Vec<u32>, Vec<u32>), x: u64, y: u64, z: u64) -> Vec<u32> {
         let at = (x & 63) | (y & 63) << 6 | (z & 63) << 12;
         m.0.iter()
             .zip(m.1.iter())
@@ -351,7 +363,7 @@ mod tests {
                 }
             }
         }
-        let depth = vec![1u8; CS * CS];
+        let depth = vec![1u8; (CS + 1) * (CS + 1)];
         let m = water_quads(&p, &depth);
         // Chunk cell (6, 2, 5) has the seabed step on its -x side, and only water beside it.
         let cell = corners_at(&m, 6, 2, 5);
@@ -378,7 +390,7 @@ mod tests {
                 }
             }
         }
-        let depth = vec![1u8; CS * CS];
+        let depth = vec![1u8; (CS + 1) * (CS + 1)];
         let m = water_quads(&p, &depth);
         // Chunk cell (5, 2, 5) is the last depth-1 column. Its +x corners (c = 1 and 3) touch two
         // deeper cells each; its -x corners touch none.
@@ -406,7 +418,7 @@ mod tests {
             }
         }
         p[pidx(11, 2, 11)] = Block::Stone as u8;
-        let depth = vec![1u8; CS * CS];
+        let depth = vec![1u8; (CS + 1) * (CS + 1)];
         let m = water_quads(&p, &depth);
         // Chunk cell (9, 1, 10) has the stone on its +x side: the two corners on that side see one land
         // cell each, and the two on the -x side see none.
@@ -433,7 +445,7 @@ mod tests {
 
     #[test]
     fn water_is_meshed_apart_and_the_seabed_shows_through() {
-        let depth = vec![3u8; CS * CS];
+        let depth = vec![3u8; (CS + 1) * (CS + 1)];
         let m = mesh_padded_depth(&floor_and_water(), &depth);
         // Solid: the stone top is drawn under the water, one full square.
         let stone_top: u64 = m
@@ -456,6 +468,42 @@ mod tests {
     fn plain_mesh_has_depth_zero() {
         let m = mesh_padded(&floor_and_water());
         assert!(m.water.iter().all(|&q| (q >> 40) & 255 == 0));
+        assert!(m.water_depths.iter().all(|&d| d == 0));
+    }
+
+    #[test]
+    fn each_water_quad_carries_the_depth_at_its_four_corners() {
+        // Depth rises with x, so the four corners of a cell differ: corner c is at grid point (x + dx, z + dz).
+        let n = CS + 1;
+        let depth: Vec<u8> = (0..n * n).map(|i| (i % n) as u8 + 1).collect();
+        let m = mesh_padded_depth(&floor_and_water(), &depth);
+        let at = |x: u64, y: u64, z: u64| {
+            let key = (x & 63) | (y & 63) << 6 | (z & 63) << 12;
+            m.water
+                .iter()
+                .zip(m.water_depths.iter())
+                .filter(|(&q, _)| (q & 0x3FFFF) == key)
+                .map(|(_, &d)| d)
+                .collect::<Vec<u32>>()
+        };
+        let quads = at(5, 1, 7);
+        assert!(
+            !quads.is_empty(),
+            "the water top of cell (5, 1, 7) is meshed"
+        );
+        for d in quads {
+            for c in 0..4u32 {
+                let dx = c & 1;
+                assert_eq!((d >> (8 * c)) & 255, 6 + dx, "corner {c}");
+            }
+        }
+        // The same grid point gives the same depth whichever cell asks for it.
+        let a = at(5, 1, 7)[0];
+        let b = at(4, 1, 7)[0];
+        // Cell 5's corner 0 (5, 7) is cell 4's corner 1.
+        assert_eq!(a & 255, (b >> 8) & 255);
+        // Cell 5's corner 2 (5, 8) is cell 4's corner 3.
+        assert_eq!((a >> 16) & 255, (b >> 24) & 255);
     }
 
     fn total(v: &[u64]) -> u64 {

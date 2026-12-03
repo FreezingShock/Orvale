@@ -9,6 +9,9 @@ mod notify;
 mod switcher;
 
 use crate::capture::Capture;
+
+/// The title intro's time in a capture when TERRANE_INTRO_AT is not set: the finished intro.
+const CAPTURE_INTRO_TIME: f32 = 9.0;
 use crate::player::Player;
 use crate::render::Gpu;
 use crate::worker::{self, Cmd, Msg};
@@ -261,6 +264,15 @@ impl App {
         if !self.menu.open {
             return;
         }
+        // The title's intro runs on real time in the game. A capture uses a fixed time: TERRANE_INTRO_AT (seconds)
+        // picks a point in the intro, and the default is the finished intro.
+        let intro = self.capture.is_some().then(|| {
+            std::env::var("TERRANE_INTRO_AT")
+                .ok()
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .unwrap_or(CAPTURE_INTRO_TIME)
+        });
+        self.menu.tick_intro(std::time::Instant::now(), intro);
         let before = self.settings.clone();
         let seed = self.seed;
         let scale = self.settings.gui_scale;

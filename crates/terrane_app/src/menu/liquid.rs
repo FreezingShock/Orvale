@@ -33,10 +33,6 @@ const SHEET_BOTTOM: Tint = ([0x1E, 0x22, 0x33], 0.78);
 pub const DIM_TOP: Tint = ([0x1E, 0x22, 0x33], 0.38);
 pub const DIM_BOTTOM: Tint = ([0x3B, 0x35, 0x50], 0.50);
 
-/// The title screen: the sunset tint, night at the top and ember at the foot.
-pub const SUNSET_TOP: Tint = ([0x1E, 0x22, 0x33], 0.20);
-pub const SUNSET_BOTTOM: Tint = (theme::EMBER_SOFT, 0.42);
-
 /// Whether the menus are glass. Glass is the default: `TERRANE_MENU_THEME=stone` turns it off for the whole run.
 pub fn wanted_by_env() -> bool {
     !std::env::var("TERRANE_MENU_THEME").is_ok_and(|v| v.trim().eq_ignore_ascii_case("stone"))
