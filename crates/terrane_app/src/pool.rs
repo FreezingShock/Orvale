@@ -11,7 +11,7 @@ use terrane_core::{ChunkPos, CS};
 /// Bytes per vertex: `Vertex` in mesh.rs (`Float32x3` then `Unorm8x4`).
 pub const VERTEX_BYTES: u64 = 16;
 /// Bytes per record on the GPU (see `Record` in gpu_cull.wgsl).
-pub const RECORD_BYTES: u64 = 32;
+pub const RECORD_BYTES: u64 = 48;
 /// Vertices in a page: 2^21 vertices is 32 MiB.
 pub const PAGE_VERTICES: u32 = 1 << 21;
 /// Slots per kind per page. The view holds about 2,800 chunks, so 4,096 is enough.
@@ -22,7 +22,8 @@ pub const PAGE_SLOTS: u32 = 4096;
 pub const OPAQUE: usize = 0;
 pub const LEAVES: usize = 1;
 
-/// One record on the GPU: box min, first vertex, box max, vertex count. 32 bytes, the WGSL `Record` layout.
+/// One record on the GPU: box min, first vertex, box max, vertex count, level of detail. 48 bytes, the WGSL
+/// `Record` layout.
 #[repr(C)]
 #[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Record {
@@ -31,6 +32,9 @@ pub struct Record {
     pub max: [f32; 3],
     /// Vertex count. 0 means the slot is empty.
     pub count: u32,
+    /// Level of detail. The culler passes it as the draw's instance, which the shaders read for the crossfade.
+    pub lod: u32,
+    pub _pad: [u32; 3],
 }
 
 /// Where a chunk's vertices split, as the mesher reports them: `[0, solid)` opaque, `[solid, total)` leaves.
@@ -266,6 +270,8 @@ impl Pool {
                 first: part_first,
                 max,
                 count,
+                lod: pos.lod as u32,
+                _pad: [0; 3],
             };
             let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
             queue.write_buffer(
@@ -375,7 +381,9 @@ impl Pool {
                 continue;
             }
             pass.set_vertex_buffer(0, self.pages[e.page].vertices.slice(..));
-            pass.draw(first..first + count, 0..1);
+            // The instance is the level of detail, so the shaders know which ring drew the fragment.
+            let lod = e.pos.lod as u32;
+            pass.draw(first..first + count, lod..lod + 1);
             calls += 1;
         }
         calls

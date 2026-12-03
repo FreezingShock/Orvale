@@ -6,6 +6,7 @@ struct Record {
     first: u32,
     mx: vec3<f32>,
     count: u32,
+    lod: u32,
 }
 
 struct Params {
@@ -41,5 +42,6 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let r = recs[i];
     let show = r.count > 0u && in_frustum(r.mn, r.mx);
-    args[i] = vec4<u32>(select(0u, r.count, show), 1u, r.first, 0u);
+    // The fourth value is the draw's first instance: the level of detail, read by the crossfade in the shaders.
+    args[i] = vec4<u32>(select(0u, r.count, show), 1u, r.first, r.lod);
 }

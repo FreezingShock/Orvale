@@ -24,11 +24,54 @@ fn snapped(cam: (i32, i32, i32), levels: u8) -> Vec<[i32; 3]> {
         .collect()
 }
 
+/// Vertical half-height of every ring, in chunks of its own level.
+const RING_HALF_HEIGHT: i32 = 2;
+
+/// A ring's footprint in blocks: the box `lo..hi` it covers, and the chunk size `size` of its level.
+/// `keep` reads these to crossfade neighbouring rings.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Bounds {
+    pub lo: [f32; 3],
+    pub hi: [f32; 3],
+    pub size: f32,
+}
+
+/// The footprint of each ring for the given centres (see `snapped`), one entry per level.
+pub fn bounds(centers: &[[i32; 3]], radius: i32) -> Vec<Bounds> {
+    centers
+        .iter()
+        .enumerate()
+        .map(|(lod, c)| {
+            let size = (CS as i32) << lod;
+            let lo = [
+                (c[0] - radius) * size,
+                (c[1] - RING_HALF_HEIGHT) * size,
+                (c[2] - radius) * size,
+            ];
+            let hi = [
+                (c[0] + radius + 1) * size,
+                (c[1] + RING_HALF_HEIGHT + 1) * size,
+                (c[2] + radius + 1) * size,
+            ];
+            Bounds {
+                lo: lo.map(|v| v as f32),
+                hi: hi.map(|v| v as f32),
+                size: size as f32,
+            }
+        })
+        .collect()
+}
+
 /// Ring membership for the given centres (see `snapped`). Shared by `select` and `Hold`.
+///
+/// A ring's chunks are skipped only where the finer ring covers the ground and sits at least one of
+/// its own chunks inside that ring's edge (horizontally). The band between is drawn by both rings, and
+/// `keep` decides which copy shows each fragment, so the two trade places across the band.
 fn rings(centers: &[[i32; 3]], radius: i32, levels: u8) -> Vec<ChunkPos> {
     let mut out = Vec::new();
-    let mut finer: Option<[(i32, i32); 3]> = None;
-    let ry = 2;
+    let mut finer: Option<Bounds> = None;
+    let ry = RING_HALF_HEIGHT;
+    let all = bounds(centers, radius);
     for lod in 0..levels {
         let size = (CS as i32) << lod;
         let c = centers[lod as usize];
@@ -41,10 +84,17 @@ fn rings(centers: &[[i32; 3]], radius: i32, levels: u8) -> Vec<ChunkPos> {
         for y in range[1].0.max(0)..=range[1].1.min(top) {
             for z in range[2].0..=range[2].1 {
                 for x in range[0].0..=range[0].1 {
-                    // Skip a chunk when the finer level already draws all of it.
                     if let Some(f) = finer {
-                        let inside = |v: i32, r: (i32, i32)| 2 * v >= r.0 && 2 * v < r.1;
-                        if inside(x, f[0]) && inside(y, f[1]) && inside(z, f[2]) {
+                        // Chunk extent in blocks; skipped when it lies in the finer box shrunk by one chunk
+                        // in x and z, and inside the finer box in y.
+                        let lo = [x * size, y * size, z * size];
+                        let hi = [lo[0] + size, lo[1] + size, lo[2] + size];
+                        let s = size as f32;
+                        let deep = (0..3).all(|a| {
+                            let inset = if a == 1 { 0.0 } else { s };
+                            lo[a] as f32 >= f.lo[a] + inset && hi[a] as f32 <= f.hi[a] - inset
+                        });
+                        if deep {
                             continue;
                         }
                     }
@@ -52,9 +102,52 @@ fn rings(centers: &[[i32; 3]], radius: i32, levels: u8) -> Vec<ChunkPos> {
                 }
             }
         }
-        finer = Some(range);
+        finer = Some(all[lod as usize]);
     }
     out
+}
+
+/// The ring footprints of a `Hold`, after its last `select`. Pass the same `radius`.
+impl Hold {
+    pub fn bounds(&self, radius: i32) -> Vec<Bounds> {
+        bounds(&self.centers, radius)
+    }
+}
+
+/// Horizontal distance from `p` to the nearest edge of `b`, inside positive. Negative outside.
+fn inset(b: &Bounds, p: [f32; 3]) -> f32 {
+    (p[0] - b.lo[0])
+        .min(b.hi[0] - p[0])
+        .min(p[2] - b.lo[2])
+        .min(b.hi[2] - p[2])
+}
+
+/// Whether `p` lies inside the box `b`.
+fn inside(b: &Bounds, p: [f32; 3]) -> bool {
+    (0..3).all(|a| p[a] >= b.lo[a] && p[a] < b.hi[a])
+}
+
+/// Whether ring `lod` draws the fragment at world position `p`, given the threshold `t` in [0, 1) for
+/// that fragment (an ordered dither value, the same for both rings at one pixel).
+///
+/// Across the band where a finer ring meets a coarser one, the fine copy is kept while `t` is below
+/// `inset / coarse size`, and the coarse copy is kept from there on. The two copies therefore share each
+/// fragment exactly once, and the fade is one coarse chunk wide. `wgsl` mirrors this function.
+pub fn keep(bounds: &[Bounds], lod: usize, p: [f32; 3], t: f32) -> bool {
+    // This ring is the coarse one: it yields to the finer ring inside that ring's band.
+    if lod > 0 {
+        let f = &bounds[lod - 1];
+        if inside(f, p) && t < inset(f, p) / bounds[lod].size {
+            return false;
+        }
+    }
+    // This ring is the fine one: it yields to the coarser ring's copy, once `t` passes the fade.
+    if let Some(c) = bounds.get(lod + 1) {
+        if inside(c, p) && t >= inset(&bounds[lod], p) / c.size {
+            return false;
+        }
+    }
+    true
 }
 
 /// Ring selection with hysteresis. `select` moves a ring the moment the camera crosses an even chunk
@@ -157,15 +250,22 @@ pub fn open_faces(selected: &HashSet<ChunkPos>, pos: ChunkPos) -> [bool; 6] {
 mod tests {
     use super::*;
 
-    /// How many selected chunks contain the block at `p`. Nesting means exactly one.
-    fn covered_once(sel: &[ChunkPos], p: (i32, i32, i32)) -> usize {
-        sel.iter()
-            .filter(|c| {
-                let (ox, oy, oz) = c.origin();
-                let s = CS as i32 * c.cell();
-                p.0 >= ox && p.0 < ox + s && p.1 >= oy && p.1 < oy + s && p.2 >= oz && p.2 < oz + s
-            })
-            .count()
+    /// The fragments drawn at block `p` with threshold `t`: how many selected chunks contain `p` and
+    /// `keep` their level for it. Exactly one must be drawn, and at least one chunk must cover `p`.
+    fn drawn_at(sel: &[ChunkPos], bounds: &[Bounds], p: (i32, i32, i32), t: f32) -> (usize, usize) {
+        let p3 = [p.0 as f32, p.1 as f32, p.2 as f32];
+        let (mut covering, mut drawn) = (0, 0);
+        for c in sel {
+            let (ox, oy, oz) = c.origin();
+            let s = CS as i32 * c.cell();
+            if p.0 >= ox && p.0 < ox + s && p.1 >= oy && p.1 < oy + s && p.2 >= oz && p.2 < oz + s {
+                covering += 1;
+                if keep(bounds, c.lod as usize, p3, t) {
+                    drawn += 1;
+                }
+            }
+        }
+        (covering, drawn)
     }
 
     #[test]
@@ -217,6 +317,7 @@ mod tests {
             cam.2 += rnd(2 * span as u64 + 1) as i32 - span;
             cam.1 = (cam.1 + rnd(9) as i32 - 4).clamp(40, 200);
             let sel = hold.select(cam, 6, 4);
+            let bounds = hold.bounds(6);
             // Sample inside the finest ring, where the view is guaranteed to reach for any hold lag.
             for _ in 0..12 {
                 let p = (
@@ -224,8 +325,35 @@ mod tests {
                     cam.1 + rnd(33) as i32 - 16,
                     cam.2 + rnd(257) as i32 - 128,
                 );
-                assert_eq!(covered_once(&sel, p), 1, "point {p:?} with camera {cam:?}");
+                let t = rnd(1000) as f32 / 1000.0;
+                let (covering, drawn) = drawn_at(&sel, &bounds, p, t);
+                assert!(covering >= 1, "no ring covers {p:?} with camera {cam:?}");
+                assert_eq!(drawn, 1, "point {p:?} t {t} with camera {cam:?}");
             }
         }
+    }
+
+    #[test]
+    fn crossfade_draws_each_fragment_once_across_the_band() {
+        // Walk the camera across a ring edge and check every block in a strip over the band, for
+        // many thresholds: the fine and coarse copies must share each fragment exactly once.
+        let cam = (0, 64, 0);
+        let sel = select(cam, 6, 4);
+        let bounds = bounds(&snapped(cam, 4), 6);
+        // The finest ring's east edge sits at 6 chunks of 32 blocks from the snapped centre.
+        let edge = bounds[0].hi[0] as i32;
+        for x in (edge - 80)..(edge + 80) {
+            for t in [0.02f32, 0.3, 0.5, 0.77, 0.98] {
+                let (covering, drawn) = drawn_at(&sel, &bounds, (x, 64, 0), t);
+                assert!(covering >= 1, "x {x} is not covered");
+                assert_eq!(drawn, 1, "x {x} t {t}");
+            }
+        }
+        // And the band is real: the coarse ring has chunks inside the fine ring's footprint there.
+        let inside_fine = sel
+            .iter()
+            .filter(|c| c.lod == 1)
+            .any(|c| (c.origin().0) < edge && c.origin().0 + 64 > edge - 64);
+        assert!(inside_fine, "no coarse chunk in the band at the fine edge");
     }
 }
