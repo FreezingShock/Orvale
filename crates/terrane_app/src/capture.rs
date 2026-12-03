@@ -221,6 +221,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),
             // Right up at one canopy, holes and tufts at full size (seed 7).
             "leaves_close" => (Vec3::new(-214.0, 76.0, 82.0), 0.0, -0.05),
+            // Standing on the plaza at body height, facing the village. Put here by hand, so this checks the eye
+            // height and the look, not the fall (seed 7).
+            "stand_plaza" => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.05,
+            ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),

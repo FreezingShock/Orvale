@@ -9,7 +9,6 @@ use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
 use glam::{Mat4, Vec3};
 use std::time::Instant;
-use terrane_core::CS;
 use terrane_ui::glass::Panel;
 
 impl App {
@@ -47,7 +46,11 @@ impl App {
                     }
                     gpu.pool.remove(&gpu.queue, p);
                     gpu.water.remove(p);
+                    if p.lod == 0 {
+                        self.collision.remove(p);
+                    }
                 }
+                Ok(Msg::Solid(p, bits)) => self.collision.insert(p, bits),
                 Ok(Msg::Synced(id)) => {
                     if let Some(c) = self.capture.as_mut() {
                         if id == c.sync_id {
@@ -161,7 +164,7 @@ impl App {
                 c.waited = 0;
                 c.sync_id += 1;
                 let id = c.sync_id;
-                self.player.pos = p.pos;
+                self.player.set_eye(p.pos);
                 self.player.yaw = p.yaw;
                 self.player.pitch = p.pitch;
                 // Menu presets show a screen over the start view; every other preset has no menu.
@@ -184,20 +187,19 @@ impl App {
     }
 
     /// The player's step for this frame, and the hook where walking, physics and other movement belong.
-    /// The held keys give the wished-for direction, the ground holds the eye above the terrain, and the world
-    /// is told when the eye enters a new 16-block cell so it loads the chunks around it.
+    /// The held keys give the body's input, and the body steps against the blocks the world has sent. The
+    /// world is told when the eye enters a new 16-block cell so it loads the chunks around it.
     fn update_player(&mut self, dt: f32) {
         let (fwd, right, _) = self.player.basis();
-        let wish = self.input.wish(fwd, right);
-        // The pause menu freezes the world: no movement while it is open.
-        if wish.length_squared() > 0.0 && !self.menu.open {
-            self.player.pos += wish.normalize() * self.input.speed() * dt;
+        let input = self.input.body(fwd, right, self.player.flying());
+        // The body holds still while the pause menu is open, during a capture run (which puts the camera on its
+        // own poses), and until the chunk under its feet has arrived from the world thread.
+        let frozen = self.menu.open
+            || self.capture.is_some()
+            || !self.collision.loaded(self.player.body.feet);
+        if !frozen {
+            self.player.step(&mut self.collision, input, dt);
         }
-        // The camera stays above the ground under it (so it cannot sink into rock or fall out of the
-        // world) and below the top chunk. Water and the sea floor are ground too, so swimming works.
-        let (ground_here, _) = self.terrain.height(self.player.pos.x, self.player.pos.z);
-        let top = (terrane_core::WORLD_CHUNKS_Y * CS as i32 - 2) as f32;
-        self.player.pos.y = self.player.pos.y.max(ground_here.floor() + 1.5).min(top);
         let cell = [
             (self.player.pos.x / 16.0).floor() as i32,
             (self.player.pos.y / 16.0).floor() as i32,

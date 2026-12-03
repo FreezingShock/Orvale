@@ -30,6 +30,8 @@ pub(crate) enum Cmd {
 pub(crate) enum Msg {
     Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra),
     Drop(ChunkPos),
+    /// The solid and water bits of a finest-level chunk, for the player's collision. Sent before its `Mesh`.
+    Solid(ChunkPos, Box<crate::player::Bits>),
     Synced(u64),
 }
 
@@ -186,6 +188,14 @@ fn worker(
                 props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
             };
             let (verts, ranges) = expand(p, &mesh, &world.gen, leaf);
+            // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
+            if p.lod == 0
+                && tx
+                    .send(Msg::Solid(p, crate::player::Bits::from_chunk(world.chunk(p))))
+                    .is_err()
+            {
+                return;
+            }
             if tx.send(Msg::Mesh(p, verts, ranges, extra)).is_err() {
                 return;
             }
