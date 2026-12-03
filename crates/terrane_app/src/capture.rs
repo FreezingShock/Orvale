@@ -279,6 +279,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
             ),
+            // Fast flight seen from the chase camera, high over the village (seed 7).
+            "dwarf_fly_chase" => (
+                Vec3::new(0.0, ground + 40.0, 60.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.3,
+            ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),

@@ -41,7 +41,7 @@ pub const SWIM_SINK: f32 = 0.8;
 pub const SWIM_ACCEL: f32 = 8.0;
 /// Fly mode speeds, the same as the old free camera.
 pub const FLY_SPEED: f32 = 34.0;
-pub const FLY_SPRINT_SPEED: f32 = 220.0;
+pub const FLY_SPRINT_SPEED: f32 = 90.0;
 /// Holding boost (Tab) while flying multiplies the flying speed by up to this.
 pub const FLY_BOOST: f32 = 6.0;
 /// Extra flight speed from full momentum (holding a direction about 2.5 s).
@@ -852,6 +852,41 @@ mod tests {
         assert!(p.vel[0] > late * 0.5, "coast {}", p.vel[0]);
         run(&mut p, &mut w, Input::default(), 4.0);
         assert!(p.vel[0].abs() < 0.05, "still {}", p.vel[0]);
+    }
+
+    #[test]
+    fn top_speed_flight_is_level_and_steady_over_hills() {
+        // Hills up to y = 60; fly level at y = 100 with sprint, boost and full momentum, on a ragged frame time,
+        // across many chunks. Height must not drift or wobble, and forward progress must never stall or reverse.
+        let mut w = Grid(|x, y, z| {
+            let h = 40 + ((x as f32 * 0.05).sin() * 10.0 + (z as f32 * 0.07).cos() * 10.0) as i32;
+            if y < h {
+                STONE
+            } else {
+                AIR
+            }
+        });
+        let mut p = walk(0.5, 100.0, 0.5);
+        p.toggle_fly();
+        let input = Input {
+            wish: [1.0, 0.0, 0.3],
+            sprint: true,
+            boost: true,
+            ..Input::default()
+        };
+        let mut last_x = p.feet[0];
+        for i in 0..1200 {
+            let dt = [1.0 / 30.0, 1.0 / 144.0, 1.0 / 60.0, 0.1][i % 4];
+            p.step(&mut w, input, dt);
+            assert!(
+                (p.feet[1] - 100.0).abs() < 1e-4,
+                "height {} at {i}",
+                p.feet[1]
+            );
+            assert!(p.feet[0] > last_x, "stalled at {i}");
+            last_x = p.feet[0];
+        }
+        assert!(p.feet[0] > 10_000.0, "only reached {}", p.feet[0]);
     }
 
     #[test]
