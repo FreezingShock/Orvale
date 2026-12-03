@@ -25,7 +25,8 @@ impl Input {
 
     /// The body's input for this frame. Walking moves along the level part of the view and flying along all of
     /// it. W, S, D and A move; Space jumps (again in the air for a double jump, held into a ledge to mantle) or
-    /// rises when flying; C or left Ctrl slides at a run (and dives in water, sinks when flying); Shift sprints.
+    /// rises when flying (a double tap toggles flight in Creative); C or left Ctrl slides at a run and dives in
+    /// water; Shift sprints on foot. Flying: Shift or C sinks, left Ctrl is the sprint-fly, Tab boosts.
     /// Keys may cancel out.
     pub(crate) fn body(&self, fwd: Vec3, right: Vec3, fly: bool) -> BodyInput {
         let along = if fly {
@@ -50,7 +51,7 @@ impl Input {
             if self.held(KeyCode::Space) {
                 wish += Vec3::Y;
             }
-            if self.held(KeyCode::KeyC) {
+            if self.held(KeyCode::ShiftLeft) || self.held(KeyCode::KeyC) {
                 wish -= Vec3::Y;
             }
         }
@@ -58,7 +59,12 @@ impl Input {
             wish: wish.to_array(),
             jump: self.held(KeyCode::Space),
             sneak: self.held(KeyCode::KeyC),
-            sprint: self.held(KeyCode::ShiftLeft),
+            // Shift sprints on foot; while flying it descends and Ctrl is the sprint-fly.
+            sprint: if fly {
+                self.held(KeyCode::ControlLeft)
+            } else {
+                self.held(KeyCode::ShiftLeft)
+            },
             crouch: self.held(KeyCode::KeyC) || self.held(KeyCode::ControlLeft),
             boost: self.held(KeyCode::Tab),
             speed: 1.0,
@@ -117,6 +123,19 @@ impl App {
             && (self.mode.mode().can_fly() || self.player.flying())
         {
             self.player.toggle_fly();
+        }
+        // A double tap of Space toggles flight too, in Creative (Minecraft style).
+        if code == KeyCode::Space && !repeat && !self.menu.open {
+            let now = std::time::Instant::now();
+            let double = self
+                .last_space
+                .is_some_and(|t| now.duration_since(t).as_secs_f32() < 0.3);
+            if double && (self.mode.mode().can_fly() || self.player.flying()) {
+                self.player.toggle_fly();
+                self.last_space = None;
+            } else {
+                self.last_space = Some(now);
+            }
         }
         if code == KeyCode::KeyG && !repeat && !self.menu.open {
             self.switcher.press(self.mode.mode());

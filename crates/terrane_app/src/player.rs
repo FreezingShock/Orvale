@@ -267,9 +267,9 @@ impl Player {
         self.blend = 0.0;
     }
 
-    /// Is the figure drawn? Not in first person, once the change into it is mostly done, and not while flying.
+    /// Is the figure drawn? Not in first person, once the change into it is mostly done. Flying keeps the figure.
     pub fn figure_visible(&self) -> bool {
-        !self.body.fly && !(self.view == Perspective::First && self.blend > 0.7)
+        !(self.view == Perspective::First && self.blend > 0.7)
     }
 
     /// Is the camera behind or in front of the figure (not at the eye)?
@@ -305,6 +305,7 @@ impl Player {
             sprinting: b.sprinting,
             sliding: b.sliding,
             crouching: b.crouching,
+            flying: b.fly,
             mantle: b.mantle_progress(),
             air_jump: ev & EV_AIR_JUMP != 0,
             jump: ev & EV_JUMP != 0,
@@ -371,13 +372,9 @@ impl Player {
                 ),
             }
         };
-        let view = if self.body.fly {
-            Perspective::First
-        } else {
-            self.view
-        };
+        let view = self.view;
         let (to_eye, to_yaw, to_pitch, to_fov) = spot(view);
-        let (eye, yaw, pitch, fov) = if self.blend >= 1.0 || self.body.fly {
+        let (eye, yaw, pitch, fov) = if self.blend >= 1.0 {
             (to_eye, to_yaw, to_pitch, to_fov)
         } else {
             let (a_eye, a_yaw, a_pitch, a_fov) = match self.from_here {
