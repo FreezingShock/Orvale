@@ -636,3 +636,107 @@ pub fn icon_button(
     draw(ui.painter(), rect.center(), rect.width() * 0.3, tint);
     response
 }
+
+/// A raised square button with a drawn icon, for the icon row. It lifts 2 px on hover and warms to ember, sinks
+/// 2 px while pressed, and always sits on a 3 px stepped `SHADE` shadow.
+pub fn square_button(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    draw: impl FnOnce(&egui::Painter, Pos2, f32, theme::Rgb),
+) -> Response {
+    const FACE: f32 = 40.0;
+    const DEPTH: f32 = 3.0;
+    let (slot, response) = ui.allocate_exact_size(Vec2::splat(FACE + DEPTH), Sense::click());
+    let hover_t = ui
+        .ctx()
+        .animate_bool_with_time(id, response.hovered(), 0.14);
+    let pressed = response.is_pointer_button_down_on();
+    let lift = if pressed { 0.0 } else { 2.0 * hover_t };
+    let sink = if pressed { 2.0 } else { 0.0 };
+    let face = Rect::from_min_size(slot.min + Vec2::new(0.0, sink - lift), Vec2::splat(FACE));
+    let painter = ui.painter();
+    // The shadow stays put under the face, so a lift opens a gap and the face reads as raised.
+    painter.rect_filled(
+        Rect::from_min_size(slot.min + Vec2::new(0.0, DEPTH), Vec2::splat(FACE)),
+        4.0,
+        color(theme::SHADE),
+    );
+    painter.rect_filled(face, 4.0, mix(theme::PANEL, theme::HAZE, hover_t));
+    painter.rect_stroke(
+        face,
+        4.0,
+        Stroke::new(1.0, mix(theme::STROKE, theme::EMBER, hover_t)),
+        egui::StrokeKind::Inside,
+    );
+    // A lit line along the top inside edge, so the face has a bevel.
+    painter.rect_filled(
+        Rect::from_min_size(face.min + Vec2::new(4.0, 1.0), Vec2::new(FACE - 8.0, 1.0)),
+        0.0,
+        with_alpha(theme::CREAM, 0.18),
+    );
+    let tint = if response.hovered() {
+        theme::EMBER
+    } else {
+        theme::MUTED
+    };
+    draw(painter, face.center(), 9.0, tint);
+    response
+}
+
+/// Three rules: the list icon, for the update history.
+pub fn list(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb) {
+    for dy in [-0.6_f32, 0.0, 0.6] {
+        painter.line_segment(
+            [
+                center + Vec2::new(-radius, dy * radius),
+                center + Vec2::new(radius, dy * radius),
+            ],
+            Stroke::new(1.8, color(c)),
+        );
+    }
+}
+
+/// An open box with an arrow leaving it: opens a page outside the launcher.
+pub fn link(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb) {
+    let s = Stroke::new(1.8, color(c));
+    let p = |x: f32, y: f32| center + Vec2::new(x * radius, y * radius);
+    painter.line_segment([p(-0.7, -0.1), p(-0.7, 0.8)], s);
+    painter.line_segment([p(-0.7, 0.8), p(0.6, 0.8)], s);
+    painter.line_segment([p(0.6, 0.8), p(0.6, 0.3)], s);
+    painter.line_segment([p(-0.1, 0.3), p(0.8, -0.6)], s);
+    painter.line_segment([p(0.8, -0.6), p(0.3, -0.6)], s);
+    painter.line_segment([p(0.8, -0.6), p(0.8, -0.1)], s);
+}
+
+/// A circular arrow: check again with origin.
+pub fn refresh(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb) {
+    let s = Stroke::new(1.8, color(c));
+    let r = radius * 0.78;
+    let start = -FRAC_PI_2 + 0.5;
+    let sweep = TAU * 0.8;
+    painter.add(egui::Shape::line(arc(center, r, start, sweep), s));
+    // The arrowhead sits at the end of the arc and points along it.
+    let end = start + sweep;
+    let normal = Vec2::new(end.cos(), end.sin());
+    let tangent = Vec2::new(-end.sin(), end.cos());
+    let tip = center + normal * r;
+    let k = radius * 0.42;
+    let back = tip - tangent * k;
+    painter.line_segment([tip, back + normal * k], s);
+    painter.line_segment([tip, back - normal * k], s);
+}
+
+/// A chevron pointing left or right: the carousel's previous and next.
+pub fn chevron(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb, left: bool) {
+    let d = if left { -1.0 } else { 1.0 };
+    let s = Stroke::new(2.0, color(c));
+    let tip = center + Vec2::new(d * radius * 0.45, 0.0);
+    painter.line_segment(
+        [tip, center + Vec2::new(-d * radius * 0.45, -radius * 0.7)],
+        s,
+    );
+    painter.line_segment(
+        [tip, center + Vec2::new(-d * radius * 0.45, radius * 0.7)],
+        s,
+    );
+}
