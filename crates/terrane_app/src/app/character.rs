@@ -289,16 +289,6 @@ impl App {
                 crosshair(&mut frame, screen);
             }
         }
-        // The mode switcher and its toast, over everything but the menu.
-        let force = self
-            .capture
-            .as_ref()
-            .filter(|c| !c.done && c.current().name == "mode_switcher")
-            .map(|_| 1);
-        if !menu_open {
-            self.switcher
-                .draw(&mut frame, screen, self.mode.mode(), force);
-        }
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.actors.upload(&gpu.device, &gpu.queue, &frame);
         }
