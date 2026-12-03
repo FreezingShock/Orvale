@@ -23,6 +23,7 @@ impl App {
         let dt = self.pacer.step((now - self.last).as_secs_f32());
         self.last = now;
         self.update_player(dt);
+        self.update_aim();
         let (fwd, right, up) = self.player.basis();
         let Some(gpu) = self.gpu.as_mut() else { return };
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
@@ -55,6 +56,7 @@ impl App {
                         }
                     }
                 }
+                Ok(Msg::Target(block)) => gpu.set_outline(block),
                 Err(_) => break,
             }
         }
@@ -186,6 +188,20 @@ impl App {
     /// The player's step for this frame, and the hook where walking, physics and other movement belong.
     /// The held keys give the wished-for direction, the ground holds the eye above the terrain, and the world
     /// is told when the eye enters a new 16-block cell so it loads the chunks around it.
+    /// Tell the world thread where the eye aims, every frame, so it can name the block under the crosshair.
+    /// Nothing is aimed while the pause menu is open, or while the mouse is free outside capture mode.
+    fn update_aim(&mut self) {
+        // A capture pose has no mouse grab, so it aims too (unless its menu is open).
+        let aim = if self.menu.open || (!self.input.grabbed && self.capture.is_none()) {
+            None
+        } else {
+            let f = self.player.forward();
+            let p = self.player.pos;
+            Some(([p.x, p.y, p.z], [f.x, f.y, f.z]))
+        };
+        let _ = self.to_world.send(Cmd::Aim(aim));
+    }
+
     fn update_player(&mut self, dt: f32) {
         let (fwd, right, _) = self.player.basis();
         let wish = self.input.wish(fwd, right);

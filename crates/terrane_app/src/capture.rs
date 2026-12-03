@@ -221,6 +221,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),
             // Right up at one canopy, holes and tufts at full size (seed 7).
             "leaves_close" => (Vec3::new(-214.0, 76.0, 82.0), 0.0, -0.05),
+            // Standing over the origin plaza, looking down at the paving about 5 blocks ahead: the target outline.
+            "edit_target" => (
+                Vec3::new(0.0, ground + 7.0, -3.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.6,
+            ),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
