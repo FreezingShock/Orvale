@@ -2,6 +2,7 @@
 //! `frame.rs` is one frame; `input.rs` is keys, the mouse and the cursor grab. The map and the per-frame
 //! order are in docs/engine/APP_STRUCTURE.md.
 mod character;
+mod chat_keys;
 mod frame;
 mod input;
 mod switcher;
@@ -66,6 +67,8 @@ struct App {
     mode: orvale::mode::ModeLog,
     /// The G quick switcher.
     switcher: switcher::Switcher,
+    /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
+    chat: crate::chat::Chat,
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
@@ -124,6 +127,7 @@ pub fn run(seed: u64) {
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
         switcher: switcher::Switcher::default(),
+        chat: Default::default(),
     };
     // TERRANE_MENU_THEME=glass draws the menus as liquid glass. Stone is the default.
     app.menu.glass = menu::wanted_by_env();
@@ -309,6 +313,10 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                // The chat takes the presses it needs (T, /, and the keys in the box). The rest go to the game.
+                if event.state == ElementState::Pressed && self.chat_key(&event) {
+                    return;
+                }
                 if let PhysicalKey::Code(code) = event.physical_key {
                     self.on_key(code, event.state == ElementState::Pressed, event.repeat);
                 }
