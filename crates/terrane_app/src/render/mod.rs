@@ -19,6 +19,21 @@ pub(crate) struct Globals {
     pub(crate) fwd: [f32; 4],
     pub(crate) sun: [f32; 4],
     pub(crate) light_vp: [[f32; 4]; 4],
+    /// Each ring's footprint, two vec4 per level: `[lo.xyz, size]` then `[hi.xyz, 0]`. See `pack_rings`.
+    pub(crate) rings: [[f32; 4]; RING_SLOTS * 2],
+}
+
+/// Rings the shaders can crossfade. Levels past the ones in use are zero boxes, which contain nothing.
+pub(crate) const RING_SLOTS: usize = 5;
+
+/// Packs the ring footprints for `Globals::rings`, in the layout the shaders read.
+pub(crate) fn pack_rings(bounds: &[terrane_core::lod::Bounds]) -> [[f32; 4]; RING_SLOTS * 2] {
+    let mut out = [[0.0; 4]; RING_SLOTS * 2];
+    for (l, b) in bounds.iter().take(RING_SLOTS).enumerate() {
+        out[2 * l] = [b.lo[0], b.lo[1], b.lo[2], b.size];
+        out[2 * l + 1] = [b.hi[0], b.hi[1], b.hi[2], 0.0];
+    }
+    out
 }
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -124,6 +139,8 @@ pub(crate) struct Gpu {
     pub(crate) shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
     pub(crate) shadow_dirty: bool,
+    /// The ring footprints for the crossfade, from the last `Msg::Rings`. See `pack_rings`.
+    pub(crate) rings: [[f32; 4]; RING_SLOTS * 2],
     /// The target outline: a line list, drawn after the water. `outline_count` is 0 when there is none.
     pub(crate) outline: wgpu::RenderPipeline,
     pub(crate) outline_buf: wgpu::Buffer,
