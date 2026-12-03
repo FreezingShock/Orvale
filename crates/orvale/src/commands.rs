@@ -6,6 +6,7 @@
 //! with the inventory.
 use crate::mode::GameMode;
 use terrane_core::command::{parse, Arg, ArgSpec, Choice, Error, Parsed, Spec, Value};
+use terrane_core::coord::Coord;
 
 /// Play styles. The game modes change lands with the character update.
 pub const MODES: &[Choice] = &[
@@ -31,17 +32,17 @@ const GAMEMODE_ARGS: &[ArgSpec] = &[ArgSpec {
 const TP_ARGS: &[ArgSpec] = &[
     ArgSpec {
         name: "x",
-        kind: Arg::Number,
+        kind: Arg::Coord,
         optional: false,
     },
     ArgSpec {
         name: "y",
-        kind: Arg::Number,
+        kind: Arg::Coord,
         optional: false,
     },
     ArgSpec {
         name: "z",
-        kind: Arg::Number,
+        kind: Arg::Coord,
         optional: false,
     },
 ];
@@ -85,8 +86,9 @@ pub const SPECS: &[Spec] = &[
 pub enum Action {
     /// Change to this game mode (the app applies it and writes the system line).
     GameMode(GameMode),
-    /// Move the eye to these coordinates (blocks).
-    Teleport([f64; 3]),
+    /// Move the eye to these coordinates: plain numbers, `~` from the player, or `^` along the view.
+    /// The app works out the place (see `terrane_core::coord::resolve`).
+    Teleport([Coord; 3]),
     /// Show the seed in use.
     ShowSeed,
     /// Start a new world with this seed.
@@ -112,7 +114,7 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
                 })
             }
         },
-        ("tp", [Value::Number(x), Value::Number(y), Value::Number(z)]) => {
+        ("tp", [Value::Coord(x), Value::Coord(y), Value::Coord(z)]) => {
             Action::Teleport([*x, *y, *z])
         }
         ("seed", []) => Action::ShowSeed,
@@ -159,7 +161,35 @@ mod tests {
     fn teleport_takes_three_numbers() {
         assert_eq!(
             parse_line("/tp 10 47.5 -3"),
-            Ok(Action::Teleport([10.0, 47.5, -3.0]))
+            Ok(Action::Teleport([
+                Coord::Absolute(10.0),
+                Coord::Absolute(47.5),
+                Coord::Absolute(-3.0)
+            ]))
+        );
+    }
+
+    #[test]
+    fn teleport_takes_minecraft_offsets() {
+        assert_eq!(
+            parse_line("/tp ~ ~10 ^"),
+            Err(terrane_core::command::Error::Mixed { command: "tp" })
+        );
+        assert_eq!(
+            parse_line("/tp ~ ~10 ~-2"),
+            Ok(Action::Teleport([
+                Coord::Relative(0.0),
+                Coord::Relative(10.0),
+                Coord::Relative(-2.0)
+            ]))
+        );
+        assert_eq!(
+            parse_line("/tp ^ ^ ^5"),
+            Ok(Action::Teleport([
+                Coord::Local(0.0),
+                Coord::Local(0.0),
+                Coord::Local(5.0)
+            ]))
         );
     }
 
