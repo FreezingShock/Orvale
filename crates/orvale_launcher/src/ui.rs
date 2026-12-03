@@ -4,6 +4,9 @@ use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Pos2, Rect, Response, Sense, Stroke, Vec2,
 };
 use orvale::theme;
+
+/// The Update button's green: a muted leaf green. The shared palette has no green, so it lives here, next to its use.
+pub const UPDATE_GREEN: theme::Rgb = [0x7F, 0xB0, 0x69];
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::time::Duration;
 

@@ -593,7 +593,7 @@ impl Launcher {
                         Id::unique("play_button"),
                         "UPDATE",
                         slot,
-                        theme::ROSE,
+                        ui::UPDATE_GREEN,
                         true,
                     )
                     .clicked();
