@@ -11,6 +11,11 @@ use crate::{
 pub const P: usize = CS + 2; // padded edge: the chunk plus one cell of each neighbour
 /// Block id of water. Kept as a constant so the hot loops compare bytes.
 pub const WATER: u8 = Block::Water as u8;
+/// Layers of a mesh cell (see `mesh_padded_opts`). Each layer holds two bytes: +d, then -d.
+const LAYER_SOLID: usize = 0;
+const LAYER_LEAF: usize = 2;
+const LAYER_INNER: usize = 4;
+const LAYER_GLASS: usize = 6;
 pub struct Mesh {
     /// Opaque solid faces, greedy-merged. Drawn opaque.
     pub quads: Vec<u64>,
@@ -64,120 +69,116 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
     let mut inner = Vec::new();
     let mut glass = Vec::new();
     let mut faces = 0u32;
-    // masks[0]: faces toward +d (even face index); masks[1]: toward -d (odd face index).
-    // Both sides come from one read of each voxel and its two neighbours along the axis.
-    // `lm` is the same for leaf faces, which go to the cutout list.
-    let mut masks = [[0u8; CS * CS]; 2];
-    let mut lm = [[0u8; CS * CS]; 2];
-    let mut li = [[0u8; CS * CS]; 2];
-    let mut gm = [[0u8; CS * CS]; 2];
+    // A padded index is x + z * P + y * P * P (see `pidx`), so one step along axis j is `stride[j]`.
+    let stride = [1, P * P, P];
+    // One cell per face position in a slice. Byte `layer + side` holds the block id of a face kept there,
+    // 0 for none; side 0 faces +d and side 1 faces -d. Each voxel writes its whole cell with one store.
+    let mut cells = [[0u8; 8]; CS * CS];
     for d in 0..3 {
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+        let (sd, su, sv) = (stride[d], stride[u], stride[v]);
         for i in 0..CS {
-            let mut any = [false; 2];
-            let mut any_leaf = [false; 2];
-            let mut any_inner = [false; 2];
-            let mut any_glass = [false; 2];
+            // Whether any face in this slice uses a layer. Greedy runs only for those layers.
+            let mut any = [false; 8];
             for b in 0..CS {
                 for a in 0..CS {
-                    let mut c = [0usize; 3];
-                    c[d] = i + 1;
-                    c[u] = a + 1;
-                    c[v] = b + 1;
                     let k = a + b * CS;
-                    let m = p[pidx(c[0], c[1], c[2])];
-                    // Water is meshed on its own; solid faces are drawn wherever air or water is beside them.
-                    if m == 0 || m == WATER {
-                        masks[0][k] = 0;
-                        masks[1][k] = 0;
-                        lm[0][k] = 0;
-                        lm[1][k] = 0;
-                        li[0][k] = 0;
-                        li[1][k] = 0;
-                        gm[0][k] = 0;
-                        gm[1][k] = 0;
-                        continue;
+                    // The voxel sits one cell in from the padding on every axis.
+                    let ci = (i + 1) * sd + (a + 1) * su + (b + 1) * sv;
+                    let m = p[ci];
+                    let mut cell = [0u8; 8];
+                    // Water is meshed on its own, so air and water hold no solid, leaf or glass faces.
+                    if m != 0 && m != WATER {
+                        let nu = p[ci + sd];
+                        let nd = p[ci - sd];
+                        if m == GLASS {
+                            // A glass face shows against air, water and any block that is not glass. Glass to
+                            // glass is hidden. Against water the glass face is kept and the water pass draws
+                            // after it, so the water is seen through the glass.
+                            let open_up = nu != GLASS;
+                            let open_dn = nd != GLASS;
+                            cell[LAYER_GLASS] = if open_up { m } else { 0 };
+                            cell[LAYER_GLASS + 1] = if open_dn { m } else { 0 };
+                            any[LAYER_GLASS] |= open_up;
+                            any[LAYER_GLASS + 1] |= open_dn;
+                            faces += open_up as u32 + open_dn as u32;
+                        } else if is_leaf(m) {
+                            // A leaf face shows against air, water and any non-leaf block. Leaf to leaf is hidden.
+                            let open_up = is_open(nu) || !is_leaf(nu);
+                            let open_dn = is_open(nd) || !is_leaf(nd);
+                            cell[LAYER_LEAF] = if open_up { m } else { 0 };
+                            cell[LAYER_LEAF + 1] = if open_dn { m } else { 0 };
+                            any[LAYER_LEAF] |= open_up;
+                            any[LAYER_LEAF + 1] |= open_dn;
+                            // Toward another leaf: kept in its own list when see-through canopies are on.
+                            // Only the first two layers of a canopy: deeper leaves are never seen through the holes.
+                            // `i + 3 < P` is the padded-edge check for the leaf two cells out along d.
+                            let in_up = inner_leaves
+                                && !open_up
+                                && is_leaf(nu)
+                                && !(i + 3 < P && is_leaf(p[ci + 2 * sd]));
+                            let in_dn = inner_leaves
+                                && !open_dn
+                                && is_leaf(nd)
+                                && !(i >= 1 && is_leaf(p[ci - 2 * sd]));
+                            cell[LAYER_INNER] = if in_up { m } else { 0 };
+                            cell[LAYER_INNER + 1] = if in_dn { m } else { 0 };
+                            any[LAYER_INNER] |= in_up;
+                            any[LAYER_INNER + 1] |= in_dn;
+                            faces += open_up as u32 + open_dn as u32;
+                        } else {
+                            let open_up = is_open(nu);
+                            let open_dn = is_open(nd);
+                            cell[LAYER_SOLID] = if open_up { m } else { 0 };
+                            cell[LAYER_SOLID + 1] = if open_dn { m } else { 0 };
+                            any[LAYER_SOLID] |= open_up;
+                            any[LAYER_SOLID + 1] |= open_dn;
+                            faces += open_up as u32 + open_dn as u32;
+                        }
                     }
-                    let (mut up, mut dn) = (c, c);
-                    up[d] += 1;
-                    dn[d] -= 1;
-                    let nu = p[pidx(up[0], up[1], up[2])];
-                    let nd = p[pidx(dn[0], dn[1], dn[2])];
-                    if m == GLASS {
-                        // A glass face shows against air, water and any block that is not glass. Glass to
-                        // glass is hidden. Against water the glass face is kept and the water pass draws
-                        // after it, so the water is seen through the glass.
-                        let open_up = nu != GLASS;
-                        let open_dn = nd != GLASS;
-                        masks[0][k] = 0;
-                        masks[1][k] = 0;
-                        lm[0][k] = 0;
-                        lm[1][k] = 0;
-                        li[0][k] = 0;
-                        li[1][k] = 0;
-                        gm[0][k] = if open_up { m } else { 0 };
-                        gm[1][k] = if open_dn { m } else { 0 };
-                        any_glass[0] |= open_up;
-                        any_glass[1] |= open_dn;
-                        faces += open_up as u32 + open_dn as u32;
-                    } else if is_leaf(m) {
-                        // A leaf face shows against air, water and any non-leaf block. Leaf to leaf is hidden.
-                        let open_up = is_open(nu) || !is_leaf(nu);
-                        let open_dn = is_open(nd) || !is_leaf(nd);
-                        masks[0][k] = 0;
-                        masks[1][k] = 0;
-                        lm[0][k] = if open_up { m } else { 0 };
-                        lm[1][k] = if open_dn { m } else { 0 };
-                        // Toward another leaf: kept in its own list when see-through canopies are on.
-                        // Only the first two layers of a canopy: deeper leaves are never seen through the holes.
-                        let deep = |mut c: [usize; 3], step: isize| {
-                            let n = c[d] as isize + step;
-                            if n < 0 || n >= P as isize {
-                                return false;
-                            }
-                            c[d] = n as usize;
-                            is_leaf(p[pidx(c[0], c[1], c[2])])
-                        };
-                        let in_up = inner_leaves && !open_up && is_leaf(nu) && !deep(up, 1);
-                        let in_dn = inner_leaves && !open_dn && is_leaf(nd) && !deep(dn, -1);
-                        li[0][k] = if in_up { m } else { 0 };
-                        li[1][k] = if in_dn { m } else { 0 };
-                        any_inner[0] |= in_up;
-                        any_inner[1] |= in_dn;
-                        gm[0][k] = 0;
-                        gm[1][k] = 0;
-                        any_leaf[0] |= open_up;
-                        any_leaf[1] |= open_dn;
-                        faces += open_up as u32 + open_dn as u32;
-                    } else {
-                        let open_up = is_open(nu);
-                        let open_dn = is_open(nd);
-                        masks[0][k] = if open_up { m } else { 0 };
-                        masks[1][k] = if open_dn { m } else { 0 };
-                        lm[0][k] = 0;
-                        lm[1][k] = 0;
-                        li[0][k] = 0;
-                        li[1][k] = 0;
-                        gm[0][k] = 0;
-                        gm[1][k] = 0;
-                        any[0] |= open_up;
-                        any[1] |= open_dn;
-                        faces += open_up as u32 + open_dn as u32;
-                    }
+                    cells[k] = cell;
                 }
             }
             for side in 0..2 {
-                if any[side] {
-                    greedy(&mut masks[side], [d, u, v], i, side, &mut quads);
+                if any[LAYER_SOLID + side] {
+                    greedy(
+                        &mut cells,
+                        LAYER_SOLID + side,
+                        [d, u, v],
+                        i,
+                        side,
+                        &mut quads,
+                    );
                 }
-                if any_leaf[side] {
-                    greedy(&mut lm[side], [d, u, v], i, side, &mut cutout);
+                if any[LAYER_LEAF + side] {
+                    greedy(
+                        &mut cells,
+                        LAYER_LEAF + side,
+                        [d, u, v],
+                        i,
+                        side,
+                        &mut cutout,
+                    );
                 }
-                if any_inner[side] {
-                    greedy(&mut li[side], [d, u, v], i, side, &mut inner);
+                if any[LAYER_INNER + side] {
+                    greedy(
+                        &mut cells,
+                        LAYER_INNER + side,
+                        [d, u, v],
+                        i,
+                        side,
+                        &mut inner,
+                    );
                 }
-                if any_glass[side] {
-                    greedy(&mut gm[side], [d, u, v], i, side, &mut glass);
+                if any[LAYER_GLASS + side] {
+                    greedy(
+                        &mut cells,
+                        LAYER_GLASS + side,
+                        [d, u, v],
+                        i,
+                        side,
+                        &mut glass,
+                    );
                 }
             }
         }
@@ -193,25 +194,33 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
         water_corners,
     }
 }
-/// Merge one slice mask into rectangles. `axes` is [d, u, v]; `i` the slice along d; `side` 0 (+d) or 1 (-d).
-fn greedy(mask: &mut [u8; CS * CS], axes: [usize; 3], i: usize, side: usize, out: &mut Vec<u64>) {
+/// Merge one layer of a slice into rectangles. `axes` is [d, u, v]; `i` the slice along d; `side` 0 (+d) or 1 (-d).
+/// `layer` is the byte of `cells` to read, which already includes `side`. Consumed cells are cleared.
+fn greedy(
+    cells: &mut [[u8; 8]; CS * CS],
+    layer: usize,
+    axes: [usize; 3],
+    i: usize,
+    side: usize,
+    out: &mut Vec<u64>,
+) {
     let [d, u, v] = axes;
     for b in 0..CS {
         let mut a = 0;
         while a < CS {
-            let m = mask[a + b * CS];
+            let m = cells[a + b * CS][layer];
             if m == 0 {
                 a += 1;
                 continue;
             }
             let mut w = 1;
-            while a + w < CS && mask[a + w + b * CS] == m {
+            while a + w < CS && cells[a + w + b * CS][layer] == m {
                 w += 1;
             }
             let mut h = 1;
             'grow: while b + h < CS {
                 for k in 0..w {
-                    if mask[a + k + (b + h) * CS] != m {
+                    if cells[a + k + (b + h) * CS][layer] != m {
                         break 'grow;
                     }
                 }
@@ -219,7 +228,7 @@ fn greedy(mask: &mut [u8; CS * CS], axes: [usize; 3], i: usize, side: usize, out
             }
             for l in 0..h {
                 for k in 0..w {
-                    mask[a + k + (b + l) * CS] = 0;
+                    cells[a + k + (b + l) * CS][layer] = 0;
                 }
             }
             let mut o = [0usize; 3];
