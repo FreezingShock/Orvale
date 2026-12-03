@@ -273,35 +273,26 @@ fn haft(c: &mut Canvas, y0: f32, y1: f32) {
 
 fn axe(c: &mut Canvas, m: &Mat) {
     haft(c, 0.0, 9.0);
-    // A double-bit head: each bit flares out and narrows toward the eye.
-    let head = |x: f32, y: f32, z: f32| {
-        let d = (x - MID).abs();
-        d <= 5.0
-            && (z - MID).abs() <= 1.5
-            && y >= 7.0 + 0.4 * (d - 3.0).max(0.0)
-            && y <= 10.5 - 0.5 * (d - 2.0).max(0.0)
+    // A single bit on the +x side: a flat back against the haft, and a curved cutting edge that sweeps out and
+    // back in toward the top. The edge is the light colour, so the sharp side reads.
+    let edge = |y: f32| MID + 4.5 - 0.12 * (y - 7.5).powi(2);
+    let bit = |x: f32, y: f32, z: f32| {
+        x >= MID - 1.0 && x <= edge(y) && (7.0..=10.5).contains(&y) && (z - MID).abs() <= 1.5
     };
-    solid(c, m.mid, head);
-    solid(c, m.light, |x, y, z| {
-        head(x, y, z) && (x - MID).abs() >= 3.5
-    });
+    solid(c, m.mid, bit);
+    solid(c, m.light, |x, y, z| bit(x, y, z) && x > edge(y) - 1.0);
 }
 
 fn pickaxe(c: &mut Canvas, m: &Mat) {
     haft(c, 0.0, 8.0);
-    // A pick head: a flat bar across the top of the haft, with both ends curving down.
-    let bar = |x: f32, y: f32, z: f32| {
-        (x - MID).abs() <= 4.5 && (z - MID).abs() <= 1.0 && (8.0..9.0).contains(&y)
+    // A curved pick: a thick arch over the haft, with the two ends pointed.
+    let arch = |x: f32, y: f32, z: f32| {
+        let r = (x - MID).hypot(y - 2.0);
+        r >= 4.6 && r <= 6.0 && y >= 6.0 && (z - MID).abs() <= 1.0
     };
-    let tip = |x: f32, y: f32, z: f32| {
-        let d = (x - MID).abs();
-        (z - MID).abs() <= 1.0 && (3.0..=4.5).contains(&d) && y >= 5.5 && y < 8.0 - (d - 3.0) * 0.8
-    };
-    solid(c, m.mid, bar);
-    solid(c, m.mid, tip);
-    // The points and the bar's ends are the sharp part, in the light colour.
+    solid(c, m.mid, arch);
     solid(c, m.light, |x, y, z| {
-        (tip(x, y, z) && y < 6.5) || (bar(x, y, z) && (x - MID).abs() >= 4.0)
+        arch(x, y, z) && (x - MID).abs() >= 3.5
     });
 }
 
@@ -309,12 +300,14 @@ fn sickle(c: &mut Canvas, m: &Mat) {
     solid(c, HANDLE_L, |x, y, z| {
         (x - MID).abs() <= 1.0 && (z - MID).abs() <= 1.0 && y < 5.0
     });
-    // A crescent blade: a ring of radius 4.2 minus the same ring shifted up.
+    // A crescent: the back is the inner ring (dark), the cutting edge the outer ring (light).
     let moon = |x: f32, y: f32, z: f32| {
         (x - MID).hypot(y - 7.0) <= 4.2 && (x - MID).hypot(y - 9.4) > 4.2 && (z - MID).abs() <= 1.0
     };
     solid(c, m.mid, moon);
-    // The cutting edge is the outer rim, in the light colour.
+    solid(c, m.dark, |x, y, z| {
+        moon(x, y, z) && (x - MID).hypot(y - 9.4) < 4.8
+    });
     solid(c, m.light, |x, y, z| {
         moon(x, y, z) && (x - MID).hypot(y - 7.0) > 3.4
     });
@@ -339,37 +332,55 @@ fn blade(c: &mut Canvas, m: &Mat) {
     solid(c, HANDLE, |x, y, z| {
         (x - MID).abs() <= 1.0 && (z - MID).abs() <= 1.0 && y < 2.5
     });
+    // A round pommel.
+    solid(c, m.trim, |x, y, z| {
+        ((x - MID) / 1.1).powi(2) + ((y - 1.0) / 1.1).powi(2) + ((z - MID) / 1.1).powi(2) <= 1.0
+    });
+    // A curved guard that sweeps down at its ends.
     solid(c, HANDLE_L, |x, y, z| {
-        (x - MID).abs() <= 3.5 && (z - MID).abs() <= 1.5 && (2.5..4.0).contains(&y)
+        ((x - MID) / 3.8).powi(2) + ((y - 3.6) / 1.4).powi(2) <= 1.0
+            && y >= 2.5
+            && (z - MID).abs() <= 1.5
     });
-    solid(c, m.mid, |x, y, z| {
-        (x - MID).abs() <= 1.0 && (z - MID).abs() <= 1.0 && (4.0..10.0).contains(&y)
-    });
-    // A point on top.
+    // A flat blade three cells wide: the middle column is the flat face, the two outer columns the sharp edges.
+    let blade = |x: f32, y: f32, z: f32| {
+        (x - MID).abs() <= 1.5 && (z - MID).abs() <= 1.0 && (4.0..9.0).contains(&y)
+    };
+    solid(c, m.mid, blade);
     solid(c, m.light, |x, y, z| {
-        (x - MID).abs() <= 1.0 && (z - MID).abs() <= 1.0 && (10.0..11.0).contains(&y)
+        blade(x, y, z) && (x - MID).abs() >= 1.0
+    });
+    // A tapered point.
+    solid(c, m.light, |x, y, z| {
+        (x - MID).abs() <= 1.5 - 0.6 * (y - 9.0)
+            && (z - MID).abs() <= 1.0
+            && (9.0..11.0).contains(&y)
     });
 }
 
 fn paddle(c: &mut Canvas, m: &Mat) {
     haft(c, 0.0, 6.0);
-    // A flat, oval paddle head, thick enough to read from the side.
+    // A flat oval paddle: a flat back (the dark colour) and a curved, rounded front (the middle colour).
     let oval = |x: f32, y: f32, z: f32| {
         ((x - MID) / 3.0).powi(2) + ((y - 8.0) / 2.2).powi(2) + ((z - MID) / 1.1).powi(2) <= 1.0
     };
     solid(c, m.mid, oval);
+    solid(c, m.dark, |x, y, z| oval(x, y, z) && z < MID);
     solid(c, m.light, |x, y, z| {
         oval(x, y, z) && ((x - MID) / 3.0).powi(2) + ((y - 8.0) / 2.2).powi(2) > 0.5
     });
 }
 
 fn cloak(c: &mut Canvas, m: &Mat) {
-    // A cloth that is narrow at the shoulders and flares to the hem. Three cells deep, not a block.
+    // A cloth that is narrow at the shoulders and flares to the hem, with rounded shoulders.
     let w = |y: f32| 3.2 + 0.25 * (9.0 - y);
-    let body =
-        |x: f32, y: f32, z: f32| (x - MID).abs() <= w(y) && y < 9.0 && (z - MID).abs() <= 1.5;
+    let body = |x: f32, y: f32, z: f32| {
+        let d = (x - MID).abs();
+        let rounded = y > 6.5 && d > w(y) - 1.2 && (y - 6.5) > (d - (w(y) - 1.2)) * 1.5;
+        d <= w(y) && y < 9.0 && (z - MID).abs() <= 1.5 && !rounded
+    };
     solid(c, m.mid, body);
-    // The hood, over the shoulders, with its opening dark.
+    // The hood, a dome over the shoulders, with a dark opening.
     solid(c, m.mid, |x, y, z| {
         ((x - MID) / 2.4).powi(2) + ((y - 9.2) / 1.6).powi(2) + ((z - MID) / 2.0).powi(2) <= 1.0
     });
@@ -392,10 +403,11 @@ fn cloak(c: &mut Canvas, m: &Mat) {
 }
 
 fn vest(c: &mut Canvas, m: &Mat) {
-    // A sleeveless vest: it tapers from chest to waist, is three cells deep, and has curved armholes.
+    // A sleeveless vest: it tapers to the waist, bulges over the chest, and has curved armholes.
     let w = |y: f32| 3.0 + 0.3 * (y - 2.0).max(0.0);
+    let depth = |y: f32| 1.2 + 0.7 * (std::f32::consts::PI * (y - 2.0) / 6.0).sin();
     let torso = |x: f32, y: f32, z: f32| {
-        (2.0..8.0).contains(&y) && (x - MID).abs() <= w(y) && (z - MID).abs() <= 1.5
+        (2.0..8.0).contains(&y) && (x - MID).abs() <= w(y) && (z - MID).abs() <= depth(y)
     };
     let body = |x: f32, y: f32, z: f32| {
         torso(x, y, z) && !((x - MID).abs().hypot(y - 7.2) < 2.1 && (x - MID).abs() > 2.0)
@@ -419,12 +431,16 @@ fn boots(c: &mut Canvas, m: &Mat) {
     // Two boots, mirrored across the centre line, with a glowing lantern hung between them.
     for zc in [MID - 2.5, MID + 2.5] {
         let near = move |z: f32| (z - zc).abs() <= 1.0;
-        // The foot, with the toe pointing to +x.
+        // A rounded toe: an oval sole, toe to +x.
         solid(c, m.mid, |x, y, z| {
-            near(z) && (x - MID).abs() <= 2.5 && (0.0..2.0).contains(&y)
+            near(z) && ((x - (MID + 0.5)) / 3.0).powi(2) + ((y - 1.0) / 1.2).powi(2) <= 1.0
         });
+        // A rounded shaft.
         solid(c, m.mid, |x, y, z| {
-            near(z) && (x - MID) >= -2.5 && (x - MID) <= 0.5 && (2.0..5.0).contains(&y)
+            near(z)
+                && (x - (MID - 1.0)).hypot(0.0) <= 1.6
+                && (2.0..5.0).contains(&y)
+                && ((x - (MID - 1.0)).abs() <= 1.5)
         });
     }
     // The bar that joins the boot tops.
@@ -498,7 +514,7 @@ fn locket(c: &mut Canvas, m: &Mat) {
 }
 
 fn lantern(c: &mut Canvas, m: &Mat) {
-    // A cage: four corner posts, a lid and a base. The sides are open, so the glow shows.
+    // A round cage: four corner posts, a domed lid and a flat base. The sides are open, so the glow shows.
     for x in [MID - 2.5, MID + 2.5] {
         for z in [MID - 2.5, MID + 2.5] {
             solid(c, m.mid, |px, py, pz| {
@@ -506,10 +522,13 @@ fn lantern(c: &mut Canvas, m: &Mat) {
             });
         }
     }
+    // The base is flat; the lid is a dome.
     solid(c, m.dark, |x, y, z| {
-        (x - MID).abs() <= 3.5
-            && (z - MID).abs() <= 3.5
-            && ((0.0..1.0).contains(&y) || (9.0..10.0).contains(&y))
+        (x - MID).abs() <= 3.5 && (z - MID).abs() <= 3.5 && (0.0..1.0).contains(&y)
+    });
+    solid(c, m.dark, |x, y, z| {
+        ((x - MID) / 3.6).powi(2) + ((y - 9.0) / 1.8).powi(2) + ((z - MID) / 3.6).powi(2) <= 1.0
+            && y >= 8.5
     });
     solid(c, GLOW, |x, y, z| {
         (x - MID).abs() <= 1.8 && (z - MID).abs() <= 1.8 && (2.0..8.0).contains(&y)
