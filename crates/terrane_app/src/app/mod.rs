@@ -93,6 +93,7 @@ pub fn run(seed: u64) {
         }
         None => None,
     };
+    let keymap = crate::keys::Map::from_settings(&settings);
     let mut app = App {
         seed,
         terrain: terrane_core::terrain::Terrain {
@@ -106,7 +107,10 @@ pub fn run(seed: u64) {
         world_thread: Some(world_thread),
         retired: Vec::new(),
         player: Player::new(pos, start_yaw, start_pitch),
-        input: Input::default(),
+        input: Input {
+            map: keymap,
+            ..Default::default()
+        },
         collision: Default::default(),
         spawn_settle: true,
         last: Instant::now(),
@@ -208,6 +212,7 @@ impl App {
     /// Save the settings file and apply the changes the menu made.
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
+        self.input.map = crate::keys::Map::from_settings(&now);
         if now.view_distance != before.view_distance || now.detail_levels != before.detail_levels {
             let _ = self
                 .to_world
@@ -242,11 +247,13 @@ impl App {
         }
         let before = self.settings.clone();
         let seed = self.seed;
+        let scale = self.settings.gui_scale;
         let Some(gpu) = self.gpu.as_mut() else { return };
         if !gpu.glass_ok {
             self.menu.glass = false;
         }
         let acts = gpu.ui.run(&gpu.window, |ctx| {
+            ctx.set_zoom_factor(scale);
             menu::show(ctx, &mut self.menu, &mut self.settings, seed)
         });
         for act in acts {
