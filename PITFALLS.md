@@ -75,6 +75,7 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 - **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
 - **No textures, ever.** Variation comes from per-block color jitter and lighting.
+- **A hard shadow edge on the spawn centre line is not a shader fault.** The house east of the plaza throws its eave shadow onto x = 0 at the low sun angle. Check which casters cover the spot (disable shadow, then drop a chunk's quads) before changing `shadow()`. See `memory/sessions/2026-12-03-plaza-seam.md`.
 - **UI mockups said FARCAIRN** until the Orvale look rename (30 Nov 2026). Retitled; check any new mockup for the old name.
 
 - **Per-voxel brightness jitter stops greedy merging.** `Canvas::done` gives most voxels their own brightness, so
