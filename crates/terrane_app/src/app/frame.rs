@@ -257,6 +257,7 @@ impl App {
                 }
                 self.chat_preset(p.name.as_str());
                 self.toast_preset(p.name.as_str());
+                self.mode_toast_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([
                     p.pos.x as i32,
                     p.pos.y as i32,
