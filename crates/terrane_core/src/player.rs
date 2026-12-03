@@ -71,8 +71,11 @@ pub const HARD_LANDING_TIME: f32 = 0.18;
 
 // ---- Slide ----
 
-/// Ground speed needed to start a slide, as a fraction of the sprint speed.
-pub const SLIDE_START: f32 = 0.75;
+/// Ground speed needed to start a slide, as a fraction of the sprint speed. Below the walking speed, so a
+/// slide starts from a walk as well as a run.
+pub const SLIDE_START: f32 = 0.6;
+/// Crouching (crouch held, not sliding) walks at this fraction of the walking speed.
+pub const CROUCH_FACTOR: f32 = 0.4;
 /// A slide starts this much faster than the run that started it, up to `SLIDE_MAX` times the sprint speed.
 pub const SLIDE_BOOST: f32 = 1.3;
 pub const SLIDE_MAX: f32 = 1.6;
@@ -194,6 +197,8 @@ pub struct Player {
     pub exhausted: bool,
     /// Sprinting this step (held, moving and allowed).
     pub sprinting: bool,
+    /// Crouch held on the ground without a slide: a slow, low walk.
+    pub crouching: bool,
     /// Sliding, and seconds into the slide.
     pub sliding: bool,
     pub slide_time: f32,
@@ -227,6 +232,7 @@ impl Player {
             stamina: 1.0,
             exhausted: false,
             sprinting: false,
+            crouching: false,
             sliding: false,
             slide_time: 0.0,
             mantle: None,
@@ -395,6 +401,10 @@ impl Player {
             self.exhausted = false;
         }
 
+        self.crouching = input.crouch && !self.sliding && was_grounded;
+        if self.crouching {
+            self.sprinting = false;
+        }
         let prev = self.vel;
         if self.sliding {
             self.slide_time += h;
@@ -431,6 +441,9 @@ impl Player {
                     }
                     if self.land_slow > 0.0 {
                         speed *= 0.5;
+                    }
+                    if self.crouching {
+                        speed = WALK_SPEED * mult * CROUCH_FACTOR;
                     }
                     (dx * speed, dz * speed)
                 }
@@ -1232,7 +1245,7 @@ mod tests {
         assert!(p.ground_speed() > SPRINT_SPEED * 1.2);
         run(&mut p, &mut w, slide, 2.0);
         assert!(!p.sliding, "the slide never ended");
-        // Walking speed alone does not start a slide.
+        // A walk starts one too.
         let mut q = walk(0.5, 10.0, 0.5);
         run(&mut q, &mut w, forward(1.0, 0.0), 0.6);
         q.step(
@@ -1243,7 +1256,22 @@ mod tests {
             },
             DT,
         );
-        assert!(!q.sliding);
+        assert!(q.sliding);
+        // Standing still, crouch is a slow low walk instead.
+        let mut r = walk(0.5, 10.0, 0.5);
+        run(&mut r, &mut w, Input::default(), 0.3);
+        let crouch = Input {
+            crouch: true,
+            ..Input::default()
+        };
+        r.step(&mut w, crouch, DT);
+        assert!(!r.sliding && r.crouching);
+        let creep = Input {
+            crouch: true,
+            ..forward(1.0, 0.0)
+        };
+        run(&mut r, &mut w, creep, 1.0);
+        assert!((r.ground_speed() - WALK_SPEED * CROUCH_FACTOR).abs() < 0.1);
     }
 
     #[test]

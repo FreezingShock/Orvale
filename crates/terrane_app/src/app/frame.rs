@@ -238,6 +238,11 @@ impl App {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
         input.speed = self.character.speed;
+        self.switcher_step(dt);
+        if !self.mode.mode().uses_stamina() {
+            self.player.body.stamina = 1.0;
+            self.player.body.exhausted = false;
+        }
         // At the spawn the body starts above the plaza. Once the ground under its footprint has arrived, it is set
         // down on that ground, with no fall.
         if self.spawn_settle && self.capture.is_none() {
