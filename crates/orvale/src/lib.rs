@@ -3,6 +3,7 @@
 //! It has no graphics code and no dependencies, so any renderer can use its values.
 pub mod gameplay;
 pub mod history;
+pub mod icon;
 pub mod settings;
 pub mod sprites;
 pub mod theme;

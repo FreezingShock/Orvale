@@ -42,7 +42,12 @@ fn main() -> eframe::Result {
             .with_title("Orvale")
             .with_inner_size([WIDTH, HEIGHT])
             .with_resizable(false)
-            .with_decorations(false),
+            .with_decorations(false)
+            .with_icon(std::sync::Arc::new(egui::IconData {
+                rgba: orvale::icon::RGBA.to_vec(),
+                width: orvale::icon::SIZE,
+                height: orvale::icon::SIZE,
+            })),
         ..Default::default()
     };
     eframe::run_native(

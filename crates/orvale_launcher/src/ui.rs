@@ -23,7 +23,19 @@ pub fn display(size: f32) -> FontId {
 /// THE LOGO SLOT. The launcher draws its logo mark through this one function. The logo thread replaces the
 /// body (and the wordmark drawn beside it in `main.rs`); callers keep the square they pass. Today: the cairn.
 pub fn logo_mark(painter: &egui::Painter, rect: Rect) {
-    draw_cairn(painter, rect);
+    // From 48 px up, the detailed 16-grid mark; below that, the plain 8-grid one (as the menus do).
+    if rect.width() < 48.0 {
+        draw_cairn(painter, rect);
+        return;
+    }
+    let u = rect.width() / f32::from(theme::CAIRN_DETAILED_GRID);
+    for (x, y, w, h, c) in theme::CAIRN_DETAILED.iter().copied() {
+        let block = Rect::from_min_size(
+            rect.min + Vec2::new(x as f32 * u, y as f32 * u),
+            Vec2::new(w as f32 * u, h as f32 * u),
+        );
+        painter.rect_filled(block, 0.0, color(c));
+    }
 }
 
 /// THE HORIZONTAL LOCKUP: the mark beside the cream wordmark "ORVALE", in the row `rect`. `centred` puts the pair in

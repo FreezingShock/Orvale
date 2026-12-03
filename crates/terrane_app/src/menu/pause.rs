@@ -1,6 +1,6 @@
 //! The pause menu (Esc) and the seed prompt: a stone panel over the dimmed world.
 use super::liquid;
-use super::look::{self, alpha, body_font, color, display};
+use super::look::{self, alpha, body_font, color};
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::{Align2, Context, Id, Margin, Order, RichText, Stroke, Ui, Vec2};

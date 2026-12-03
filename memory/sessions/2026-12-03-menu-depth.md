@@ -19,16 +19,23 @@
 - Logo (Nate's placement, relayed 3 Dec): `theme::CAIRN_DETAILED` now uses the MARK16 geometry from PR #106. The pause
   menu and launcher header use the horizontal lockup; the title keeps the stacked lockup.
 
+- Icons: `orvale::icon` (raw 256 px RGBA made from `brand/icon/png/orvale-icon-256.png`) is the window icon of the
+  launcher and the game. `build.rs` in both crates embeds `brand/icon/orvale.ico` on Windows through `winres` 0.1.12
+  (a `cfg(windows)` build dependency; Cargo.lock updated). The launcher header uses the detailed 16-grid mark.
+
 ## Verified
 - `cargo test --release -p orvale` (85 passed), `cargo test --release -p terrane_core` (45 passed).
 - `cargo build --release -p terrane_app -p orvale_launcher` builds. `cargo fmt --all` clean.
 - Capture presets run under Xvfb with lavapipe: `title`, `pause_menu`, `seed`, `options`, `options_controls`,
   `gallery`, `gallery_sliders`. Each was viewed. The title panel bug was found and fixed by this check.
 - Launcher main screen and Settings sheet captured under Xvfb (xdotool opened the sheet).
+- Window icon: `_NET_WM_ICON` is set on the launcher window (xprop under Xvfb). Not seen in a taskbar.
+- Windows exe icon: not built here (no Windows target). It needs `rc.exe`, which the Windows CI runner has.
 
 ## Not verified
 - On the PC GPU, Windows or macOS. CI builds both; nothing here was seen on those.
 - The launcher is not a capture preset (it is a separate window). The screenshots came from Xvfb.
+- The Windows exe icon has not been built on Windows; CI's app-windows job is the first real check.
 - Whether the sunset and the depth read well on a real display and at the PC's scaling.
 
 ## Next
