@@ -258,7 +258,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // reaches 300 blocks from the camera, so these frames show where the shadow box and the rings end.
             // The three sun presets differ only in the sun: the game's low sun, a high noon sun, and a low sun
             // from behind the camera.
-            "sea_high" | "sea_high_noon" | "sea_high_back" => (Vec3::new(330.0, 150.0, 110.0), 0.0, -0.6),
+            "sea_high" | "sea_high_noon" | "sea_high_back" => {
+                (Vec3::new(330.0, 150.0, 110.0), 0.0, -0.6)
+            }
             // The same open sea from lower down, inside the nearest rings (seed 7), at the game's sun.
             "sea_low" => (Vec3::new(300.0, 60.0, 110.0), 0.0, -0.3),
             // High over the shallow shelf off the beach, where the seabed shows through the water (seed 7).

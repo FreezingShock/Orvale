@@ -487,7 +487,10 @@ mod tests {
                 .collect::<Vec<u32>>()
         };
         let quads = at(5, 1, 7);
-        assert!(!quads.is_empty(), "the water top of cell (5, 1, 7) is meshed");
+        assert!(
+            !quads.is_empty(),
+            "the water top of cell (5, 1, 7) is meshed"
+        );
         for d in quads {
             for c in 0..4u32 {
                 let dx = c & 1;

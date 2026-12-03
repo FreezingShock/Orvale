@@ -61,10 +61,9 @@ pub fn water_depths(gen: &Generator, pos: ChunkPos) -> Vec<u8> {
             let h = match &cols {
                 Some(c) if x < CS && z < CS => c[x + z * CS].height,
                 _ => {
-                    let (h, _) = gen.terrain.height(
-                        (ox + x as i32 * cell) as f32,
-                        (oz + z as i32 * cell) as f32,
-                    );
+                    let (h, _) = gen
+                        .terrain
+                        .height((ox + x as i32 * cell) as f32, (oz + z as i32 * cell) as f32);
                     h.floor() as i32
                 }
             };
