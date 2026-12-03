@@ -215,8 +215,10 @@ impl Player {
         let hit = self.slide(world, d);
         let normal = self.feet;
 
-        // A wall that stops the walk on the ground may be a ledge one block up: try again from above it.
-        let stepped = if was_grounded && (hit[0] || hit[2]) {
+        // A wall that stops the walk on the ground, or in water, may be a ledge one block up: try again from
+        // above it. In water this is how the body climbs out onto a shore. In the air it is not allowed, so a
+        // jump into a wall does not pop the body onto a ledge.
+        let stepped = if (was_grounded || water) && (hit[0] || hit[2]) {
             step_up(world, start, d, normal)
         } else {
             None
@@ -678,5 +680,102 @@ mod tests {
     fn eye_sits_above_the_feet() {
         let p = walk(1.0, 10.0, 2.0);
         assert_eq!(p.eye(), [1.0, 10.0 + EYE_HEIGHT, 2.0]);
+    }
+
+    #[test]
+    fn walks_out_of_the_water_up_onto_a_shore_one_block_high() {
+        // Sea floor at y = 9 (top 10). Water in cells y = 10 for x < 5. Shore land at x >= 5 with its top at 11,
+        // so the water surface is at 11 too and the shore is flush with it. The body starts in the water.
+        let mut w = Grid(|x, y, _| {
+            if y <= 9 || (x >= 5 && y <= 10) {
+                STONE
+            } else if y == 10 {
+                WATER
+            } else {
+                AIR
+            }
+        });
+        let mut p = walk(3.5, 10.0, 0.5);
+        run(&mut p, &mut w, forward(1.0, 0.0), 3.0);
+        assert!(
+            p.feet[0] - HALF_WIDTH > 5.0,
+            "stuck at the water's edge: x = {}",
+            p.feet[0]
+        );
+        assert!(
+            (p.feet[1] - 11.0).abs() < 1e-3,
+            "not on the shore: feet at {}",
+            p.feet[1]
+        );
+        assert!(!p.in_water);
+    }
+
+    #[test]
+    fn a_thin_floor_stops_a_fall_at_full_speed() {
+        // One block of floor (y = 9 only), nothing under it. From 60 blocks up the body reaches MAX_FALL
+        // (about 0.9 blocks per substep). It must still stop on the top face, not pass through.
+        let mut w = Grid(|_, y, _| if y == 9 { STONE } else { AIR });
+        let mut p = walk(0.5, 60.0, 0.5);
+        run(&mut p, &mut w, Input::default(), 3.0);
+        assert!(
+            (p.feet[1] - 10.0).abs() < 1e-3,
+            "fell through the thin floor: feet at {}",
+            p.feet[1]
+        );
+        assert!(p.on_ground);
+    }
+
+    #[test]
+    fn a_body_over_an_edge_stays_up_until_it_is_clear_of_the_block() {
+        // Platform top at 10 for x < 5, nothing past it.
+        let mut w = Grid(|x, y, _| if y < 10 && x < 5 { STONE } else { AIR });
+        // Centre at 4.8: the body's left part still covers block x = 4, so it holds.
+        let mut on_edge = walk(4.8, 10.0, 0.5);
+        run(&mut on_edge, &mut w, Input::default(), 0.5);
+        assert!(
+            (on_edge.feet[1] - 10.0).abs() < 1e-3,
+            "fell off while still over the block"
+        );
+        assert!(on_edge.on_ground);
+        // Centre at 5.4: the body's left face is at 5.1, past the block, so it falls.
+        let mut past = walk(5.4, 10.0, 0.5);
+        run(&mut past, &mut w, Input::default(), 0.5);
+        assert!(
+            past.feet[1] < 9.5,
+            "stood on nothing: feet at {}",
+            past.feet[1]
+        );
+    }
+
+    #[test]
+    fn a_wall_on_a_chunk_border_stops_the_body_on_both_sides() {
+        // Real World, chunks are 32 blocks wide, so x = 32 is a chunk border. Build a floor and a wall there,
+        // high up (y = 249) where the generated terrain is out of the way.
+        let mut world = crate::world::World::new(7, 256 << 20, None);
+        for x in 20..=44 {
+            for z in -2..=2 {
+                world.set_block(x, 249, z, STONE);
+                for y in 250..=254 {
+                    world.set_block(x, y, z, AIR);
+                }
+            }
+        }
+        for y in 250..=251 {
+            world.set_block(32, y, 0, STONE);
+            world.set_block(32, y, -1, STONE);
+        }
+        let mut p = walk(30.5, 250.0, -0.5);
+        run(&mut p, &mut world, forward(1.0, 0.0), 2.0);
+        assert!(
+            p.feet[0] + HALF_WIDTH <= 32.0 + 1e-3,
+            "went through the chunk-border wall: x = {}",
+            p.feet[0]
+        );
+        assert!(
+            p.feet[0] + HALF_WIDTH > 31.9,
+            "stopped short: x = {}",
+            p.feet[0]
+        );
+        assert!((p.feet[1] - 250.0).abs() < 1e-3);
     }
 }
