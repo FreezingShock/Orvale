@@ -8,15 +8,13 @@ use terrane_core::chat::Kind as ChatKind;
 impl App {
     /// Show a notice: a short toast at the top of the screen. `detail` is the longer breakdown. When there is
     /// one, it also goes to the chat, and the toast says so.
-    // The character thread's game-mode toast is the first caller. Until it lands, only the presets call this.
-    #[allow(dead_code)]
     pub(crate) fn notify(&mut self, kind: Kind, text: &str, detail: Option<&str>) {
         let now = self.wave_clock();
         self.notify_at(kind, text, detail, now);
     }
 
     /// `notify` at a given time on the app's clock. Presets use it to place toasts in the past.
-    fn notify_at(&mut self, kind: Kind, text: &str, detail: Option<&str>, now: f32) {
+    pub(super) fn notify_at(&mut self, kind: Kind, text: &str, detail: Option<&str>, now: f32) {
         self.toasts
             .push(kind.tag(), text, kind.tone(), detail.is_some(), now);
         if let Some(detail) = detail {
