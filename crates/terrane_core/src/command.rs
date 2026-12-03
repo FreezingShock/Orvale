@@ -9,7 +9,7 @@ use crate::coord::{self, Coord};
 const COORD_EXAMPLES: &[(&str, &str)] = &[
     ("~ ~ ~", "Right where you are"),
     ("~ ~10 ~", "Ten blocks up"),
-    ("^ ^ ^", "At your eyes, along your view"),
+    ("^ ^ ^", "At your feet, along your view"),
     ("^ ^ ^5", "Five blocks ahead of you"),
 ];
 

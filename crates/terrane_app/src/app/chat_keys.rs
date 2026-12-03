@@ -7,6 +7,7 @@ use orvale::commands::{self, Action};
 use terrane_core::chat::Kind;
 use terrane_core::command::{self, Suggestion};
 use terrane_core::coord;
+use terrane_core::player::EYE_HEIGHT;
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
@@ -138,22 +139,25 @@ impl App {
                 }
             }
             Action::Teleport(coords) => {
-                // `~` counts from the eye, the point the camera sits on. `^` reads along the view.
+                // Minecraft's rule: the target is where the feet go. Plain numbers and `~` count from the
+                // feet, and `^` reads along the view from the feet too (Minecraft's default anchor).
                 let (forward, right, up) = self.player.basis();
+                let feet = self.player.body.feet;
                 let [x, y, z] = coord::resolve(
                     coords,
-                    plain(self.player.pos),
+                    [feet[0] as f64, feet[1] as f64, feet[2] as f64],
                     plain(forward),
                     plain(right),
                     plain(up),
                 );
-                self.player.set_eye(Vec3::new(x as f32, y as f32, z as f32));
+                let eye = Vec3::new(x as f32, y as f32 + EYE_HEIGHT, z as f32);
+                self.player.set_eye(eye);
                 self.spawn_settle = false;
                 self.last_cell = [i32::MAX; 3];
                 let _ = self.to_world.send(crate::worker::Cmd::Camera([
-                    x.floor() as i32,
-                    y.floor() as i32,
-                    z.floor() as i32,
+                    eye.x.floor() as i32,
+                    eye.y.floor() as i32,
+                    eye.z.floor() as i32,
                 ]));
                 self.say(
                     now,
