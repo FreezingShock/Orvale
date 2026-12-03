@@ -148,7 +148,8 @@ pub fn preset_page(name: &str) -> Option<Preset> {
     let mut parts = name.split('+');
     let first = parts.next().unwrap_or("");
     let rest: Vec<&str> = parts.collect();
-    let glass = rest.contains(&"glass") || liquid::wanted_by_env();
+    // Glass unless the name says `stone` or the environment turned it off.
+    let glass = !rest.contains(&"stone") && liquid::wanted_by_env();
     let (page, tab) = std::iter::once(first)
         .chain(rest.iter().copied())
         .find_map(screen_named)?;

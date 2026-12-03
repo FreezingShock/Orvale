@@ -136,7 +136,7 @@ pub fn run(seed: u64) {
         last_space: None,
         chat: Default::default(),
     };
-    // TERRANE_MENU_THEME=glass draws the menus as liquid glass. Stone is the default.
+    // The menus are liquid glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
     app.menu.glass = menu::wanted_by_env();
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");
