@@ -19,6 +19,9 @@ use terrane_core::{
     ChunkPos, CS, CS3,
 };
 
+/// The top of the generated world, in blocks. Everything above is sky.
+const TOP: i32 = terrane_core::WORLD_CHUNKS_Y * CS as i32;
+
 /// The gap kept from the body's edges when working out which cells its footprint covers.
 const EPS: f32 = 1e-4;
 
@@ -65,6 +68,8 @@ impl Bits {
 #[derive(Default)]
 pub(crate) struct Collision {
     chunks: HashMap<ChunkPos, Box<Bits>>,
+    /// While flying, a chunk that has not arrived reads as air, so flight is never stopped by the loading edge.
+    pub(crate) unloaded_air: bool,
 }
 
 impl Collision {
@@ -78,6 +83,9 @@ impl Collision {
 
     /// Has the finest-level chunk that holds `feet` arrived? The body does not move until it has.
     pub(crate) fn loaded(&self, feet: [f32; 3]) -> bool {
+        if feet[1] >= TOP as f32 || self.unloaded_air {
+            return true;
+        }
         let (pos, _) = locate(
             feet[0].floor() as i32,
             feet[1].floor() as i32,
@@ -137,6 +145,9 @@ impl Blocks for Collision {
     fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
         let (pos, i) = locate(x, y, z);
         match self.chunks.get(&pos) {
+            // Above the world's top nothing is ever generated: open sky, so flight has no ceiling.
+            None if y >= TOP => AIR,
+            None if self.unloaded_air => AIR,
             None => STONE,
             Some(bits) if Bits::bit(&bits.solid, i) => STONE,
             Some(bits) if Bits::bit(&bits.water, i) => WATER,
@@ -392,7 +403,7 @@ impl Player {
             yaw.sin() * pitch.cos(),
         )
         .normalize();
-        self.fov = fov;
+        self.fov = fov * (1.0 + 0.3 * self.body.fly_boost);
     }
 
     /// The camera's forward, right and up (the look direction, which the front view turns around).
