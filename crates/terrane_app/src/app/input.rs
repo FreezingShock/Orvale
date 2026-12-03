@@ -226,6 +226,7 @@ impl App {
     pub(super) fn close_pack(&mut self) {
         self.hud.pack_open = false;
         self.hud.craft_open = false;
+        self.hud.craft_t = 0.0;
         self.grab(true);
     }
 

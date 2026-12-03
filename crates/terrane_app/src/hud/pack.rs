@@ -51,13 +51,6 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 0.0,
                 colour(theme::EMBER),
             );
-            p.text(
-                o + vec2(W - CRAFT_BUTTON - 36.0, 30.0),
-                Align2::RIGHT_TOP,
-                "E closes · Q drops",
-                body(15.0),
-                colour(theme::FAINT),
-            );
 
             // The crafting button: opens or closes the crafting window beside the Pack.
             let craft_r = Rect::from_min_size(
@@ -173,9 +166,8 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             );
         });
 
-    if hud.craft_open {
-        craft::show(ctx, hud, profile, screen.center().x - W * 0.5);
-    }
+    // The crafting window is always asked: it slides in when open, and sits still while the Pack is open.
+    craft::show(ctx, hud, profile, screen.center().x + W * 0.5);
     if let Some(slot) = hovered_bag {
         if let Some(stack) = profile.inventory.get(slot) {
             tooltip(ctx, stack);

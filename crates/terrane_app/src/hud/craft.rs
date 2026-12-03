@@ -13,9 +13,15 @@ use orvale::gameplay::item::{self, ItemDef};
 use orvale::gameplay::profile::Profile;
 use orvale::theme;
 
-const W: f32 = 320.0;
+const W: f32 = 300.0;
 const H: f32 = 380.0;
 const ROW: f32 = 60.0;
+/// The gap between the Pack's right edge and the window.
+const GAP: f32 = 24.0;
+/// How far the window starts to the right of its resting place, in pixels, before it slides in.
+const SLIDE_PX: f32 = 56.0;
+/// How fast the slide eases in, per second (an exponential ease).
+const SLIDE_RATE: f32 = 13.0;
 
 /// The recipes whose name, or one of whose ingredients' names, contains `query` (any case). An empty query lists
 /// them all.
@@ -35,10 +41,23 @@ pub fn matching(query: &str) -> Vec<&'static ItemDef> {
         .collect()
 }
 
-/// Draws the window beside the Pack, whose left edge is at `pack_left`. Clicking a recipe crafts it.
-pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack_left: f32) {
+/// Draws the window to the right of the Pack, whose right edge is at `pack_right`, sliding it in from the right
+/// when it opens. Clicking a recipe crafts it. Does nothing while the window is closed.
+pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack_right: f32) {
+    // The slide: `craft_t` eases from 0 to 1 while the window is open. Closed, it rests at 0, so the next open slides in.
+    if !hud.craft_open {
+        hud.craft_t = 0.0;
+        return;
+    }
+    let dt = ctx.input(|i| i.stable_dt).min(0.1);
+    hud.craft_t =
+        (hud.craft_t + (1.0 - hud.craft_t) * (1.0 - (-SLIDE_RATE * dt).exp())).clamp(0.0, 1.0);
+    if hud.craft_t < 1.0 {
+        ctx.request_repaint();
+    }
     let screen = ctx.screen_rect();
-    let x = (pack_left - 24.0 - W).max(12.0);
+    let away = (1.0 - hud.craft_t).powi(3) * SLIDE_PX;
+    let x = (pack_right + GAP + away).min(screen.right() - W - 12.0);
     let o = pos2(x, screen.center().y - H * 0.5);
     let mut craft: Option<&'static str> = None;
 

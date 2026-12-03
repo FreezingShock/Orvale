@@ -62,6 +62,8 @@ pub struct Hud {
     pub demo_drops: Option<(Vec3, Vec3)>,
     /// The crafting window is open (from the Pack's crafting button).
     pub craft_open: bool,
+    /// How far the crafting window has slid in, from 0 (just opened) to 1 (in place).
+    pub craft_t: f32,
     /// What the crafting search bar holds.
     pub craft_search: String,
     /// The last craft failed, so the window says why.

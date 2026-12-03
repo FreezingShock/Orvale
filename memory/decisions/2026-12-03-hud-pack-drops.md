@@ -7,9 +7,10 @@ Status: Decided, 3 Dec 2026 (Nate chose "do A" on the mockups, then asked for th
   the panel is 600 by 540, centred on the screen, so it sits around the hotbar's centre line. Gear is one row of four
   above the bag (three armour, the first accessory; the second accessory is not shown yet). The bag is 27 slots, three
   rows of nine (`DEFAULT_SLOTS` is now 27). The hotbar row is at the bottom of the panel. The craft list is gone: a
-  crafting button at the top right opens a separate crafting window, left of the Pack, with a search bar over the
-  recipes (by recipe name or ingredient) and a click to craft from the bag. While that window is open the game takes
-  no keys, so typing does not walk the dwarf or close the Pack. The dwarf preview stands clear of the panel's right edge.
+  crafting button at the top right opens a separate crafting window, right of the Pack, with a search bar over the
+  recipes (by recipe name or ingredient) and a click to craft from the bag. It slides in from the right when it opens. While that window is open the game takes
+  no keys, so typing does not walk the dwarf or close the Pack. The dwarf preview moved to the left of the Pack, so the crafting window has the right side. The Pack's header no longer
+  carries the key hint.
 - **Hotbar:** keys 1 to 9 select, the scroll wheel steps the selection. A fresh bag binds key N to bag slot N.
   Clicking a bag slot in the Pack binds it to the selected key.
 - **E** opens the Pack (the mouse is freed), **Esc** or **E** closes it, **Q** drops one unit of the selected stack.
