@@ -51,6 +51,7 @@ impl App {
     pub(super) fn frame(&mut self) {
         self.capture_pose();
         self.menu_frame();
+        self.toast_frame();
         self.chat_frame();
         let now = Instant::now();
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
@@ -249,6 +250,7 @@ impl App {
                     None => self.menu.close(),
                 }
                 self.chat_preset(p.name.as_str());
+                self.toast_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([
                     p.pos.x as i32,
                     p.pos.y as i32,

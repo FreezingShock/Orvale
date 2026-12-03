@@ -78,6 +78,12 @@ calling it fine there.
 4. Check the contrast table above before adding a new text colour.
 5. Capture the screen with a preset and check it at the PC's window size, not only the capture size.
 
+## Toasts
+
+Short notices (announcements, level-ups, milestones, mode changes) use the mode toast's look from
+`switcher.rs`: a dark plate with cut corners and a shadow, a gold inner line, a gold diamond between the
+tag and the text, and Marcellus type. The rules and the `notify` call are in `TOASTS.md`.
+
 ## Not yet
 
 - Other menus still use the Options glass. Moving them is a separate decision for Nate.

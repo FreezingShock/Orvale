@@ -159,6 +159,14 @@ pub fn footer(painter: &Painter, rect: Rect, hints: &str, fade: f32) {
     );
 }
 
+/// The width of one line of text in `font`, so a piece can be sized to its words before it is drawn.
+pub fn measure(painter: &Painter, text: &str, font: FontId) -> f32 {
+    painter
+        .layout_no_wrap(text.to_owned(), font, Color32::WHITE)
+        .size()
+        .x
+}
+
 /// The small key badge, such as TAB: a bevelled outline with a label in Marcellus.
 pub fn key_badge(painter: &Painter, center: Pos2, label: &str, fade: f32) {
     let rect = Rect::from_center_size(center, Vec2::new(44.0, 24.0));
