@@ -26,6 +26,8 @@ pub struct Pose {
     pub pitch: f32,
     /// A `seed <n>` line before this pose starts a new world with that seed first.
     pub seed: Option<u64>,
+    /// The sun direction for this pose, when it is not the game's sun (a `sun x y z` line, or a sun preset).
+    pub sun: Option<[f32; 3]>,
 }
 
 /// The poses still to draw, and where the app is in drawing them.
@@ -74,6 +76,14 @@ impl Capture {
 
     pub fn current(&self) -> &Pose {
         &self.poses[self.next]
+    }
+
+    /// The sun override of the pose being drawn, or None to keep the game's sun.
+    pub fn sun(&self) -> Option<[f32; 3]> {
+        if self.done {
+            return None;
+        }
+        self.poses.get(self.next)?.sun
     }
 
     /// Save the frame just drawn for the current pose and move to the next one.
@@ -203,6 +213,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                     yaw: -std::f32::consts::FRAC_PI_2,
                     pitch: -0.32,
                     seed: None,
+                    sun: None,
                 });
             }
             continue;
@@ -216,18 +227,19 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                     yaw: FRAC_PI_4,
                     pitch: -0.12,
                     seed: None,
+                    sun: None,
                 });
             }
             continue;
         }
         let (pos, yaw, pitch) = match base {
             // The start view, the same one the app opens on (village::spawn_view).
-            "spawn" | "mode_switcher" | "pause_menu" | "pause" | "title" | "options"
-            | "options_controls" | "options_keys" | "options_sound" | "options_interface"
-            | "seed" | "gallery" | "gallery_sliders" | "chat_lines" | "chat_box" | "chat_tp"
-            | "time_panel" | "season_spring" | "season_summer" | "season_autumn"
-            | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
-            | "sky_night" => {
+            "spawn" | "mode_switcher" | "mode_toast" | "pause_menu" | "pause" | "title"
+            | "options" | "options_controls" | "options_keys" | "options_sound"
+            | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
+            | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "time_panel"
+            | "season_spring" | "season_summer" | "season_autumn" | "season_winter"
+            | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk" | "sky_night" => {
                 let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -245,6 +257,17 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "shore_band" => (Vec3::new(248.0, 56.0, 96.0), 0.0, -0.40),
             // Along the beach, looking out at the foam line and the waves (seed 7).
             "waterline" => (Vec3::new(262.0, 58.0, 110.0), -0.5, -0.35),
+            // Over the open sea, high up, looking out at the water (seed 7). The box that casts the sun's shadows
+            // reaches 300 blocks from the camera, so these frames show where the shadow box and the rings end.
+            // The three sun presets differ only in the sun: the game's low sun, a high noon sun, and a low sun
+            // from behind the camera.
+            "sea_high" | "sea_high_noon" | "sea_high_back" => {
+                (Vec3::new(330.0, 150.0, 110.0), 0.0, -0.6)
+            }
+            // The same open sea from lower down, inside the nearest rings (seed 7), at the game's sun.
+            "sea_low" => (Vec3::new(300.0, 60.0, 110.0), 0.0, -0.3),
+            // High over the shallow shelf off the beach, where the seabed shows through the water (seed 7).
+            "shelf_high" => (Vec3::new(262.0, 100.0, 104.0), 0.0, -0.7),
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
             "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
@@ -309,9 +332,19 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             yaw,
             pitch,
             seed: None,
+            sun: sea_sun(base),
         });
     }
     Ok(out)
+}
+
+/// The sun for a named sea preset, or None for the game's own sun. Directions are not normalized here.
+fn sea_sun(base: &str) -> Option<[f32; 3]> {
+    match base {
+        "sea_high_noon" => Some([0.3, 0.9, 0.3]),
+        "sea_high_back" => Some([-0.74, 0.34, -0.42]),
+        _ => None,
+    }
 }
 
 /// Read a script file into poses and the output folder.
@@ -320,6 +353,8 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
     let mut poses = Vec::new();
     let mut out = PathBuf::from("captures");
     let mut pending_seed: Option<u64> = None;
+    // Set by a `sun` line; every shot after it uses that sun until the next `sun` line.
+    let mut cur_sun: Option<[f32; 3]> = None;
     for (n, raw) in text.lines().enumerate() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -329,6 +364,17 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
         let mut t = line.split_whitespace();
         match t.next() {
             Some("out") => out = PathBuf::from(t.next().ok_or_else(|| at("out needs a folder"))?),
+            Some("sun") => {
+                cur_sun = match t.next() {
+                    Some("default") => None,
+                    Some(tok) => {
+                        let mut all = std::iter::once(tok).chain(t.by_ref());
+                        let v = nums(&mut all, 3).map_err(|e| at(&e))?;
+                        Some([v[0], v[1], v[2]])
+                    }
+                    None => return Err(at("sun needs x y z, or 'default'")),
+                };
+            }
             Some("seed") => {
                 let tok = t.next().ok_or_else(|| at("seed needs a number"))?;
                 pending_seed = Some(
@@ -345,6 +391,7 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
                     yaw: v[3],
                     pitch: v[4],
                     seed: pending_seed.take(),
+                    sun: cur_sun,
                 });
             }
             Some("path") => {
@@ -370,6 +417,7 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
                         yaw: lerp(3),
                         pitch: lerp(4),
                         seed: if i == 0 { pending_seed.take() } else { None },
+                        sun: cur_sun,
                     });
                 }
             }

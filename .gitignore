@@ -4,6 +4,10 @@
 /captures/
 *.tmp
 build_log.txt
+launcher_log.txt
+
+# Local git worktrees made by Claude sessions live here; they are not part of the repo.
+/.claude/
 
 # Reference frames are cut from another creator's clips. They stay on Nathan's machines only,
 # never in this public repo. palettes.json and palette_swatches.png (colors only) are kept.

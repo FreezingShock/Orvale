@@ -20,11 +20,11 @@ mod memory;
 mod menu;
 mod mesh;
 mod pacing;
-mod pixel_font;
 mod player;
 mod pool;
 mod render;
 mod seed;
+mod toast;
 mod water;
 mod worker;
 

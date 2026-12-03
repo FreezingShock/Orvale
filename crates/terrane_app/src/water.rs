@@ -31,17 +31,23 @@ pub struct Extra {
     pub props: Vec<PropVertex>,
 }
 
-/// Unpack the water quads of a chunk. `corners` has one packed u32 per quad, from the mesher.
-/// Each vertex takes the counts for its own grid corner, so the GPU interpolates them smoothly over
-/// the cell. Colour: red is the seabed depth in blocks; green is the land count at the corner and blue
+/// Unpack the water quads of a chunk. `corners` has one packed u32 per quad, from the mesher, and
+/// `depths` one u32 per quad with the seabed depth at each corner (a byte per corner). Each vertex takes
+/// the counts and the depth for its own grid corner, so the GPU interpolates them smoothly over the cell.
+/// Colour: red is the seabed depth in blocks at that corner; green is the land count at the corner and blue
 /// the deeper-water count, each times 63 (so 0 to 4 becomes 0 to 252); alpha is the face (0 to 5) plus
 /// eight times the level of detail.
-pub fn water_vertices(pos: ChunkPos, quads: &[u64], corners: &[u32]) -> Vec<Vertex> {
+pub fn water_vertices(
+    pos: ChunkPos,
+    quads: &[u64],
+    corners: &[u32],
+    depths: &[u32],
+) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
     let mut out = Vec::with_capacity(quads.len() * 6);
-    for (&q, &packed) in quads.iter().zip(corners) {
+    for ((&q, &packed), &corner_depth) in quads.iter().zip(corners).zip(depths) {
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,
@@ -51,13 +57,16 @@ pub fn water_vertices(pos: ChunkPos, quads: &[u64], corners: &[u32]) -> Vec<Vert
         let (cell_x, cell_z) = (base[0], base[2]);
         let (w, h) = ((((q >> 18) & 31) + 1) as f32, (((q >> 23) & 31) + 1) as f32);
         let face = ((q >> 28) & 7) as usize;
-        let depth = ((q >> 40) & 255) as u8;
         let d = face / 2;
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
         if face % 2 == 0 {
             base[d] += 1.0;
         }
-        let alpha = face as u8 + 8 * pos.lod;
+        // Alpha: the face (0 to 5), plus eight times the level of detail, plus 64 when the cell's own seabed is
+        // one block down. That flag marks the outer ring of the shallows for the offshore foam, which must stay
+        // on whole cells, so it is not interpolated (see water.wgsl).
+        let ring = if (q >> 40) & 255 == 1 { 64 } else { 0 };
+        let alpha = face as u8 + 8 * pos.lod + ring;
         let corner = |a: f32, b: f32| {
             let mut p = base;
             p[u] += w * a;
@@ -68,6 +77,7 @@ pub fn water_vertices(pos: ChunkPos, quads: &[u64], corners: &[u32]) -> Vec<Vert
             let c = (dx.min(1) + 2 * dz.min(1)) as u32;
             let land = (packed >> (4 * c)) & 15;
             let deeper = (packed >> (16 + 4 * c)) & 15;
+            let depth = ((corner_depth >> (8 * c)) & 255) as u8;
             let color = [depth, (land * 63) as u8, (deeper * 63) as u8, alpha];
             Vertex {
                 pos: [

@@ -5,10 +5,14 @@ mod character;
 mod chat_keys;
 mod frame;
 mod input;
+mod notify;
 mod sky;
 mod switcher;
 
 use crate::capture::Capture;
+
+/// The title intro's time in a capture when TERRANE_INTRO_AT is not set: the finished intro.
+const CAPTURE_INTRO_TIME: f32 = 9.0;
 use crate::player::Player;
 use crate::render::Gpu;
 use crate::worker::{self, Cmd, Msg};
@@ -74,12 +78,16 @@ struct App {
     crack_preview: Option<u8>,
     /// The G quick switcher.
     switcher: switcher::Switcher,
+    /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
+    hud_panels: Vec<terrane_ui::glass::Panel>,
     /// When Space was last pressed, for the double tap that toggles flight.
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
     chat: crate::chat::Chat,
     /// The world clock, the seasons and the time panel (see `sky.rs`).
     sky: sky::Sky,
+    /// The toasts on screen (see `toast.rs` and `notify.rs`).
+    toasts: terrane_core::toast::Stack,
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
@@ -145,9 +153,11 @@ pub fn run(seed: u64) {
         mining: None,
         crack_preview: None,
         switcher: switcher::Switcher::default(),
+        hud_panels: Vec::new(),
         last_space: None,
         chat: Default::default(),
         sky: Default::default(),
+        toasts: Default::default(),
     };
     // The menus are liquid glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
     app.menu.glass = menu::wanted_by_env();
@@ -258,6 +268,15 @@ impl App {
         if !self.menu.open {
             return;
         }
+        // The title's intro runs on real time in the game. A capture uses a fixed time: TERRANE_INTRO_AT (seconds)
+        // picks a point in the intro, and the default is the finished intro.
+        let intro = self.capture.is_some().then(|| {
+            std::env::var("TERRANE_INTRO_AT")
+                .ok()
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .unwrap_or(CAPTURE_INTRO_TIME)
+        });
+        self.menu.tick_intro(std::time::Instant::now(), intro);
         let before = self.settings.clone();
         let seed = self.seed;
         let scale = self.settings.gui_scale;

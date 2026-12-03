@@ -43,14 +43,34 @@ pub struct Prop {
     pub seed: u32,
 }
 
-/// Blocks of water above the seabed for each column of a chunk, indexed x + z * CS.
-/// Water is drawn from the top of the water down to the seabed, so this is also its depth.
-/// Zero means no water over that column.
+/// Blocks of water above the seabed at each grid corner of a chunk, indexed x + z * (CS + 1) for corners
+/// x and z in 0..=CS. A corner is a point on the chunk's own grid, and the sea floor is read at that exact
+/// world point whatever the level. So where two levels meet, both read the same depth at their shared
+/// corners, and the water colour (which follows the depth) has no seam at a ring boundary. Zero means no
+/// water over that corner.
 pub fn water_depths(gen: &Generator, pos: ChunkPos) -> Vec<u8> {
-    gen.columns(pos.lod, pos.x, pos.z)
-        .iter()
-        .map(|c| (SEA - c.height).clamp(0, 255) as u8)
-        .collect()
+    let cell = pos.cell();
+    let (ox, _, oz) = pos.origin();
+    let n = CS + 1;
+    // Level 0's columns sit on the same points as its corners, so their heights are reused. The last row and
+    // column of corners lie outside the chunk's columns and are sampled directly.
+    let cols = (pos.lod == 0).then(|| gen.columns(0, pos.x, pos.z));
+    let mut out = Vec::with_capacity(n * n);
+    for z in 0..n {
+        for x in 0..n {
+            let h = match &cols {
+                Some(c) if x < CS && z < CS => c[x + z * CS].height,
+                _ => {
+                    let (h, _) = gen
+                        .terrain
+                        .height((ox + x as i32 * cell) as f32, (oz + z as i32 * cell) as f32);
+                    h.floor() as i32
+                }
+            };
+            out.push((SEA - h).clamp(0, 255) as u8);
+        }
+    }
+    out
 }
 
 /// The props that stand on this chunk's columns. Only the finest level has props: at coarser
@@ -371,10 +391,30 @@ mod tests {
         let w = World::new(7, 1 << 28, None);
         let pos = ChunkPos::new(0, 0, 0, 0);
         let d = water_depths(&w.gen, pos);
-        assert_eq!(d.len(), CS * CS);
+        let n = CS + 1;
+        assert_eq!(d.len(), n * n);
         let cols = w.gen.columns(0, 0, 0);
-        for (i, c) in cols.iter().enumerate() {
-            assert_eq!(d[i] as i32, (SEA - c.height).clamp(0, 255));
+        // Level 0's corner (x, z) is the low corner of column (x, z), the same point its height samples.
+        for z in 0..CS {
+            for x in 0..CS {
+                let c = &cols[x + z * CS];
+                assert_eq!(d[x + z * n] as i32, (SEA - c.height).clamp(0, 255));
+            }
+        }
+    }
+
+    #[test]
+    fn coarse_and_fine_levels_agree_at_shared_corners() {
+        // Level 1's corner (x, z) is the world point of level 0's corner (2x, 2z). Both read the same sea floor
+        // there, so the water colour matches across the ring boundary.
+        let w = World::new(7, 1 << 28, None);
+        let fine = water_depths(&w.gen, ChunkPos::new(0, 0, 0, 0));
+        let coarse = water_depths(&w.gen, ChunkPos::new(0, 0, 0, 1));
+        let n = CS + 1;
+        for z in 0..=CS / 2 {
+            for x in 0..=CS / 2 {
+                assert_eq!(coarse[x + z * n], fine[2 * x + 2 * z * n]);
+            }
         }
     }
 }

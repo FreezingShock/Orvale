@@ -7,9 +7,12 @@ use crate::menu;
 use crate::render::shadow::shadow_matrix;
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Quat, Vec3};
 use orvale::mode::GameMode;
 use std::time::Instant;
+
+/// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
+const TITLE_TURN_RATE: f32 = 0.105;
 use terrane_ui::glass::Panel;
 
 /// The break power of the player's hands: bare hands for now. Tools will raise it.
@@ -48,6 +51,7 @@ impl App {
     pub(super) fn frame(&mut self) {
         self.capture_pose();
         self.menu_frame();
+        self.toast_frame();
         self.chat_frame();
         let now = Instant::now();
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
@@ -57,7 +61,7 @@ impl App {
         self.sky_step(dt);
         self.update_aim();
         let crack = self.update_mining(dt);
-        let (fwd, right, up) = self.player.view_basis();
+        let (fwd, right, up) = self.frame_view();
         self.build_character_frame();
         let clock = self.wave_clock();
         let Some(gpu) = self.gpu.as_mut() else { return };
@@ -109,12 +113,14 @@ impl App {
         let tan = (fov / 2.0).tan();
         let view_proj = Mat4::perspective_rh(fov, aspect, NEAR, 9000.0)
             * Mat4::look_to_rh(self.player.pos, fwd, Vec3::Y);
-        // The light comes from the sun by day and the moon by night (see app/sky.rs).
+        // The light comes from the sun by day and the moon by night (see app/sky.rs). A capture pose may
+        // carry its own sun (the sea presets); it then redraws the depth map every frame.
         let sky = self.sky.uniforms(self.settings.cloud_quality, self.seed);
-        let sun = sky.light;
-        if sky.light_moved {
+        let sun_override = self.capture.as_ref().and_then(|c| c.sun());
+        if sky.light_moved || sun_override.is_some() {
             gpu.shadow_dirty = true;
         }
+        let sun = sun_override.map_or(sky.light, |s| Vec3::from_array(s).normalize());
         let (light_vp, key) = shadow_matrix(self.player.pos, sun);
         let frustum = cull::Frustum::new(view_proj);
         let g = Globals {
@@ -167,7 +173,7 @@ impl App {
         let panels: &[Panel] = if self.menu.open {
             &self.menu.panels
         } else {
-            &[]
+            &self.hud_panels
         };
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
@@ -194,6 +200,21 @@ impl App {
             self.frames = 0;
             self.fps_at = now;
         }
+    }
+
+    /// The view for this frame. On the title screen the camera turns slowly in place over the spawn, so the
+    /// panorama behind the menu is alive; in the game and the pause menu it is the player's own view.
+    /// Only the view turns: the player does not move, and captures use the fixed capture clock.
+    pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
+        let (fwd, _, _) = self.player.view_basis();
+        if !(self.menu.open && self.menu.page == menu::Page::Title) {
+            return self.player.view_basis();
+        }
+        let turn = Quat::from_rotation_y(self.wave_clock() * TITLE_TURN_RATE);
+        let fwd = (turn * fwd).normalize_or_zero();
+        let right = fwd.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(fwd);
+        (fwd, right, up)
     }
 
     /// Seconds for the water and prop animation. Capture mode uses a fixed time, so a shot is the same
@@ -243,6 +264,7 @@ impl App {
                     None => self.menu.close(),
                 }
                 self.chat_preset(p.name.as_str());
+                self.toast_preset(p.name.as_str());
                 self.sky_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([
                     p.pos.x as i32,

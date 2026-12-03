@@ -8,6 +8,7 @@ pub mod gameplay;
 pub mod history;
 pub mod icon;
 pub mod mode;
+pub mod notice;
 pub mod seasons;
 pub mod settings;
 pub mod sky_look;
