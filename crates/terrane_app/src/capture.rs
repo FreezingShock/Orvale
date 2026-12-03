@@ -250,6 +250,15 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),
             // Right up at one canopy, holes and tufts at full size (seed 7).
             "leaves_close" => (Vec3::new(-214.0, 76.0, 82.0), 0.0, -0.05),
+            // On the plaza at eye height, looking steeply down at the paving about 3 blocks ahead, inside reach: the
+            // target outline.
+            // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera
+            // is in place (run them in order: edit_target,edit_break,edit_place).
+            "edit_target" | "edit_break" | "edit_place" => (
+                Vec3::new(0.0, ground + 4.0, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.9,
+            ),
             // Standing on the plaza at body height, facing the village. Put here by hand, so this checks the eye
             // height and the look, not the fall (seed 7).
             "stand_plaza" => (

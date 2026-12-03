@@ -131,7 +131,8 @@ impl App {
         }
     }
 
-    /// The left mouse button went down. Outside the menu it captures the mouse when free, and digs when captured.
+    /// The left mouse button went down. Outside the menu it captures the mouse when free, and breaks the
+    /// block under the aim when captured.
     pub(super) fn on_click(&mut self) {
         // The menu takes the click; egui has already handled it.
         if self.menu.open {
@@ -141,11 +142,25 @@ impl App {
             self.grab(true);
             return;
         }
+        let (eye, dir) = self.aim();
+        let _ = self.to_world.send(Cmd::Break { eye, dir });
+    }
+
+    /// The right mouse button went down. While the mouse is captured it places a block on the aimed face.
+    pub(super) fn on_place(&mut self) {
+        if self.menu.open || !self.input.grabbed {
+            return;
+        }
+        let (eye, dir) = self.aim();
+        let _ = self.to_world.send(Cmd::Place { eye, dir });
+    }
+
+    /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the
+    /// player's own eye, not the camera: in the third-person views the camera is pulled back from it.
+    pub(super) fn aim(&self) -> ([f32; 3], [f32; 3]) {
         let f = self.player.forward();
-        let _ = self.to_world.send(Cmd::Dig {
-            eye: [self.player.pos.x, self.player.pos.y, self.player.pos.z],
-            dir: [f.x, f.y, f.z],
-        });
+        let e = self.player.body.eye();
+        (e, [f.x, f.y, f.z])
     }
 
     /// Raw mouse motion (`dx`, `dy` in counts). It turns the view only while the mouse is captured.

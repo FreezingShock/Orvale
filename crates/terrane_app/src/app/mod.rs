@@ -318,6 +318,11 @@ impl ApplicationHandler for App {
                 button: MouseButton::Left,
                 ..
             } => self.on_click(),
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => self.on_place(),
             WindowEvent::Focused(false) => self.grab(false),
             WindowEvent::Moved(_) => {
                 // Another monitor may have another refresh rate.
