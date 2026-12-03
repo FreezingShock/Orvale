@@ -18,7 +18,7 @@ use terrane_core::player::{
 const DUST: [u8; 3] = [0xC9, 0xB8, 0x9A];
 const DUST_DARK: [u8; 3] = [0xA8, 0x96, 0x7E];
 /// Colours drawn without shading (the Delver's lamp).
-const GLOWS: [[u8; 3]; 2] = [[0xFB, 0xD5, 0x8A], [0xFD, 0xFC, 0xC1]];
+pub(crate) const GLOWS: [[u8; 3]; 2] = [[0xFB, 0xD5, 0x8A], [0xFD, 0xFC, 0xC1]];
 
 /// The figure, its effects and the sprint bar's state.
 pub(crate) struct Character {
@@ -59,7 +59,7 @@ impl Character {
         }
     }
 
-    fn model(&self, kind: Kind) -> &Model {
+    pub(crate) fn model(&self, kind: Kind) -> &Model {
         &self
             .models
             .iter()
