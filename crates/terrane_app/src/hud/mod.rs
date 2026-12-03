@@ -68,6 +68,8 @@ pub struct Hud {
     pub craft_search: String,
     /// The last craft failed, so the window says why.
     pub craft_failed: bool,
+    /// The 2 by 2 crafting grid: the material kind placed in each cell, `None` when empty.
+    pub grid: [Option<&'static str>; 4],
 }
 
 /// A fresh profile for a new game: hotbar keys 1 to 9 point at bag slots 1 to 9.
@@ -93,6 +95,13 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     let _ = profile.inventory.add_gear(Gear::new("hearth_cloak"));
     let _ = profile.inventory.add_gear(Gear::new("seedling_charm"));
     // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and charm are worn.
+    // Three logs and some sap in the 2 by 2 grid, so the output shows the axe the bag can make.
+    hud.grid = [
+        Some("oak_log"),
+        Some("oak_log"),
+        Some("oak_log"),
+        Some("sap"),
+    ];
     profile.hotbar.bind(2, 4);
     profile.hotbar.select(2);
     hud.selected = 4;

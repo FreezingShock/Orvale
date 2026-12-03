@@ -1,31 +1,40 @@
-//! The Pack (E): one panel centred on the screen. The gear row sits above the bag (three rows of nine), the
-//! hotbar row along the bottom, and a crafting button at the top right opens the crafting window (`craft.rs`).
-//! Clicks select a bag slot and bind it to the selected hotbar key; a right click equips gear. The dwarf preview
-//! stands to the right of the panel, clear of it.
+//! The Pack (E): one panel centred on the screen. The gear row and the 2 by 2 crafting grid sit at the top; below
+//! them the bag and the hotbar are one grid of nine columns: three bag rows, then the hotbar row, with no labels.
+//! The crafting button at the top right opens the crafting window (`craft.rs`). Clicks select a bag slot and bind
+//! it to the selected hotbar key; a right click equips gear; a click on a hotbar cell selects that key.
 
-use super::{body, colour, display, paint_slot, Hud};
+use super::craft;
+use super::{colour, display, paint_slot, Hud};
 use egui::{
     pos2, vec2, Align2, Context, Id, LayerId, Order, Painter, Rect, Sense, Shape, Stroke,
     StrokeKind,
 };
 use orvale::gameplay::data;
 use orvale::gameplay::inventory::{Stack, DEFAULT_SLOTS, HOTBAR_SIZE};
-use orvale::gameplay::item::{Gear, Layer};
+use orvale::gameplay::item::{self, Gear, Layer};
 use orvale::gameplay::profile::Profile;
 use orvale::gameplay::rarity;
 use orvale::theme;
 
-use super::craft;
+use super::body;
 
 const W: f32 = 600.0;
-const H: f32 = 540.0;
+const H: f32 = 508.0;
 const SLOT: f32 = 56.0;
 const GAP: f32 = 6.0;
-/// The bag is three rows of nine.
+/// The bag is three rows of nine; the hotbar is a fourth row of nine below it.
 const BAG_COLS: usize = 9;
 const BAG_ROWS: usize = 3;
 /// The crafting button's square, at the top right of the panel.
 const CRAFT_BUTTON: f32 = 44.0;
+/// Where the grid starts: the gear row is at the top left, the 2 by 2 crafting grid sits beside it.
+const GRID_X: f32 = 372.0;
+const GRID_Y: f32 = 96.0;
+/// The crafting output, to the right of the 2 by 2 grid.
+const OUT_X: f32 = 520.0;
+const OUT_Y: f32 = 127.0;
+/// The top of the bag and hotbar grid.
+const BAG_Y: f32 = 236.0;
 
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     let screen = ctx.screen_rect();
@@ -64,8 +73,8 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             craft::paint_button(&p, craft_r, resp.hovered(), hud.craft_open);
             resp.on_hover_text("Crafting");
 
-            // Gear: one row of four above the bag. Three armour pieces and the first accessory; the second
-            // accessory is not shown yet.
+            // Gear: one row of four. Three armour pieces and the first accessory; the second accessory is not
+            // shown yet.
             p.text(
                 o + vec2(24.0, 76.0),
                 Align2::LEFT_TOP,
@@ -81,7 +90,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             ];
             for (i, piece) in gear.into_iter().enumerate() {
                 let r = Rect::from_min_size(
-                    o + vec2(24.0 + i as f32 * (SLOT + GAP), 96.0),
+                    o + vec2(24.0 + i as f32 * (SLOT + GAP), GRID_Y),
                     vec2(SLOT, SLOT),
                 );
                 let resp = ui.interact(r, Id::new(("gear", i)), Sense::hover());
@@ -89,81 +98,110 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 paint_slot(&p, r, stack.as_ref(), false, None, resp.hovered());
             }
 
-            // The bag: three rows of nine, the slots the inventory keeps.
-            p.text(
-                o + vec2(24.0, 176.0),
-                Align2::LEFT_TOP,
-                format!("Bag · {DEFAULT_SLOTS} slots"),
-                display(14.0),
-                colour(theme::FAINT),
-            );
-            for i in 0..BAG_COLS * BAG_ROWS {
-                let (col, row) = (i % BAG_COLS, i / BAG_COLS);
+            // The 2 by 2 crafting grid. Pick a bag material, then click a cell to place its kind there; a right
+            // click clears the cell. The output shows the recipe the cells make from the bag, and a click crafts it.
+            for i in 0..4 {
+                let (col, row) = (i % 2, i / 2);
                 let r = Rect::from_min_size(
                     o + vec2(
-                        24.0 + col as f32 * (SLOT + GAP),
-                        196.0 + row as f32 * (SLOT + GAP),
+                        GRID_X + col as f32 * (SLOT + GAP),
+                        GRID_Y + row as f32 * (SLOT + GAP),
                     ),
                     vec2(SLOT, SLOT),
                 );
-                let resp = ui.interact(r, Id::new(("bag", i)), Sense::click());
+                let resp = ui.interact(r, Id::new(("craft_cell", i)), Sense::click());
                 if resp.clicked() {
-                    hud.selected = i;
-                    profile.hotbar.bind(profile.hotbar.selected(), i);
+                    if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
+                        hud.grid[i] = Some(*key);
+                    }
                 }
                 if resp.secondary_clicked() {
-                    let _ = profile.equip(i);
+                    hud.grid[i] = None;
                 }
-                if resp.hovered() {
-                    hovered_bag = Some(i);
+                let stack = hud.grid[i].map(|key| Stack::Material { key, count: 1 });
+                paint_slot(&p, r, stack.as_ref(), false, None, resp.hovered());
+            }
+            let cells: Vec<&str> = hud.grid.iter().flatten().copied().collect();
+            let made = craft::match_grid(&cells, &profile.inventory);
+            // An arrow from the grid to the output.
+            let arrow = |dy: f32| o + vec2(488.0, dy);
+            p.add(Shape::convex_polygon(
+                vec![
+                    arrow(OUT_Y + 22.0),
+                    arrow(OUT_Y + 34.0),
+                    o + vec2(506.0, OUT_Y + 28.0),
+                ],
+                colour(theme::FAINT),
+                Stroke::NONE,
+            ));
+            let out = Rect::from_min_size(o + vec2(OUT_X, OUT_Y), vec2(SLOT, SLOT));
+            let out_resp = ui.interact(out, Id::new("craft_out"), Sense::click());
+            let out_stack = made.map(|d| Stack::Gear(Gear::new(d.key)));
+            paint_slot(
+                &p,
+                out,
+                out_stack.as_ref(),
+                made.is_some(),
+                None,
+                out_resp.hovered(),
+            );
+            if out_resp.clicked() {
+                if let Some(def) = made {
+                    hud.craft_failed = item::craft(def.key, &mut profile.inventory).is_err();
                 }
-                paint_slot(
-                    &p,
-                    r,
-                    profile.inventory.get(i),
-                    i == hud.selected,
-                    None,
-                    resp.hovered(),
-                );
             }
 
-            // The hotbar row: nine keys bound to bag slots.
-            p.text(
-                o + vec2(24.0, 396.0),
-                Align2::LEFT_TOP,
-                "Hotbar",
-                display(14.0),
-                colour(theme::FAINT),
-            );
-            for k in 0..HOTBAR_SIZE {
-                let r = Rect::from_min_size(
-                    o + vec2(24.0 + k as f32 * (SLOT + GAP), 416.0),
-                    vec2(SLOT, SLOT),
-                );
-                let resp = ui.interact(r, Id::new(("hot", k)), Sense::click());
-                if resp.clicked() {
-                    profile.hotbar.select(k);
+            // The bag and the hotbar as one grid: three bag rows, then the hotbar row with its key numbers.
+            for row in 0..BAG_ROWS + 1 {
+                for col in 0..BAG_COLS {
+                    let r = Rect::from_min_size(
+                        o + vec2(
+                            24.0 + col as f32 * (SLOT + GAP),
+                            BAG_Y + row as f32 * (SLOT + GAP),
+                        ),
+                        vec2(SLOT, SLOT),
+                    );
+                    if row < BAG_ROWS {
+                        let i = row * BAG_COLS + col;
+                        let resp = ui.interact(r, Id::new(("bag", i)), Sense::click());
+                        if resp.clicked() {
+                            hud.selected = i;
+                            profile.hotbar.bind(profile.hotbar.selected(), i);
+                        }
+                        if resp.secondary_clicked() {
+                            let _ = profile.equip(i);
+                        }
+                        if resp.hovered() {
+                            hovered_bag = Some(i);
+                        }
+                        paint_slot(
+                            &p,
+                            r,
+                            profile.inventory.get(i),
+                            i == hud.selected,
+                            None,
+                            resp.hovered(),
+                        );
+                    } else if col < HOTBAR_SIZE {
+                        let resp = ui.interact(r, Id::new(("hot", col)), Sense::click());
+                        if resp.clicked() {
+                            profile.hotbar.select(col);
+                        }
+                        let stack = profile
+                            .hotbar
+                            .binding(col)
+                            .and_then(|s| profile.inventory.get(s));
+                        paint_slot(
+                            &p,
+                            r,
+                            stack,
+                            col == profile.hotbar.selected(),
+                            Some(col + 1),
+                            resp.hovered(),
+                        );
+                    }
                 }
-                let stack = profile
-                    .hotbar
-                    .binding(k)
-                    .and_then(|s| profile.inventory.get(s));
-                paint_slot(
-                    &p,
-                    r,
-                    stack,
-                    k == profile.hotbar.selected(),
-                    Some(k + 1),
-                    resp.hovered(),
-                );
             }
-            p.text(
-                o + vec2(24.0, H - 36.0),
-                Align2::LEFT_TOP,
-                "Click a bag slot to bind it to the selected key. Right click equips gear.",
-                body(14.0),
-                colour(theme::FAINT),
-            );
         });
 
     // The crafting window is always asked: it slides in when open, and sits still while the Pack is open.
@@ -282,5 +320,10 @@ mod tests {
     #[test]
     fn the_bag_is_three_rows_of_nine_and_matches_the_inventory() {
         assert_eq!(BAG_COLS * BAG_ROWS, DEFAULT_SLOTS);
+    }
+
+    #[test]
+    fn the_hotbar_row_is_as_wide_as_the_bag_rows() {
+        assert_eq!(HOTBAR_SIZE, BAG_COLS);
     }
 }

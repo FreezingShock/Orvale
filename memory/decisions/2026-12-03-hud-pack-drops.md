@@ -4,9 +4,9 @@ Status: Decided, 3 Dec 2026 (Nate chose "do A" on the mockups, then asked for th
 
 ## Decisions
 - **Layout: the Pack (mockup A), not the Ledger (B).** Nate said "do A". Revised on Nate's pin on the first capture:
-  the panel is 600 by 540, centred on the screen, so it sits around the hotbar's centre line. Gear is one row of four
+  the panel is 600 by 508, centred on the screen, so it sits around the hotbar's centre line. Gear is one row of four
   above the bag (three armour, the first accessory; the second accessory is not shown yet). The bag is 27 slots, three
-  rows of nine (`DEFAULT_SLOTS` is now 27). The hotbar row is at the bottom of the panel. The craft list is gone: a
+  rows of nine (`DEFAULT_SLOTS` is now 27). The bag and the hotbar are one grid of nine columns: three bag rows, then the hotbar row with its key numbers, with no labels. A 2 by 2 crafting grid sits beside the gear row: pick a bag material, click a cell to place its kind, and the output shows the recipe the cells make from the bag (a click crafts it). The bag's and the hotbar's labels are gone; the gear label stays. The craft list is gone: a
   crafting button at the top right opens a separate crafting window, right of the Pack, with a search bar over the
   recipes (by recipe name or ingredient) and a click to craft from the bag. It slides in from the right when it opens. While that window is open the game takes
   no keys, so typing does not walk the dwarf or close the Pack. The dwarf preview moved to the left of the Pack, so the crafting window has the right side. The Pack's header no longer

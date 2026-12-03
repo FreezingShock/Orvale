@@ -9,6 +9,7 @@ use egui::{
     pos2, vec2, Align2, Context, Id, Order, Painter, Rect, Sense, Stroke, StrokeKind, TextEdit,
 };
 use orvale::gameplay::data;
+use orvale::gameplay::inventory::Inventory;
 use orvale::gameplay::item::{self, ItemDef};
 use orvale::gameplay::profile::Profile;
 use orvale::theme;
@@ -39,6 +40,25 @@ pub fn matching(query: &str) -> Vec<&'static ItemDef> {
                 })
         })
         .collect()
+}
+
+/// The recipe the 2 by 2 cells make. The cells must hold exactly the recipe's kinds (order does not matter), and the
+/// bag must hold each count. `None` when no recipe matches.
+pub fn match_grid(cells: &[&str], bag: &Inventory) -> Option<&'static ItemDef> {
+    let mut kinds: Vec<&str> = cells.to_vec();
+    kinds.sort_unstable();
+    kinds.dedup();
+    if kinds.is_empty() {
+        return None;
+    }
+    data::ITEMS
+        .iter()
+        .filter(|d| !d.recipe.is_empty())
+        .find(|d| {
+            let mut want: Vec<&str> = d.recipe.iter().map(|(k, _)| *k).collect();
+            want.sort_unstable();
+            want == kinds && d.recipe.iter().all(|(k, n)| bag.count(k) >= *n)
+        })
 }
 
 /// Draws the window to the right of the Pack, whose right edge is at `pack_right`, sliding it in from the right
@@ -201,6 +221,21 @@ mod tests {
         let all = data::ITEMS.iter().filter(|d| !d.recipe.is_empty()).count();
         assert_eq!(matching("").len(), all);
         assert_eq!(matching("   ").len(), all);
+    }
+
+    #[test]
+    fn the_grid_makes_the_axe_from_its_two_kinds_in_any_order() {
+        let mut bag = Inventory::new(orvale::gameplay::inventory::DEFAULT_SLOTS);
+        bag.add_material("oak_log", 8).unwrap();
+        bag.add_material("sap", 2).unwrap();
+        let made = match_grid(&["sap", "oak_log", "oak_log", "oak_log"], &bag).map(|d| d.key);
+        assert_eq!(made, Some("oak_axe"));
+        // One log is not enough for the axe's eight, so the grid makes nothing.
+        let mut short = Inventory::new(orvale::gameplay::inventory::DEFAULT_SLOTS);
+        short.add_material("oak_log", 1).unwrap();
+        short.add_material("sap", 2).unwrap();
+        assert!(match_grid(&["oak_log", "sap"], &short).is_none());
+        assert!(match_grid(&[], &bag).is_none());
     }
 
     #[test]
