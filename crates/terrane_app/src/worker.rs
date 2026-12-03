@@ -225,7 +225,12 @@ fn worker(
             sent.insert(p);
             masks.insert(p, open);
             let extra = water::Extra {
-                water: water::water_vertices(p, &mesh.water, &mesh.water_corners),
+                water: water::water_vertices(
+                    p,
+                    &mesh.water,
+                    &mesh.water_corners,
+                    &mesh.water_depths,
+                ),
                 props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
             };
             let (verts, ranges) = expand(p, &mesh, &world.gen, leaf);

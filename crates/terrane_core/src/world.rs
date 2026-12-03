@@ -6,7 +6,7 @@ use crate::{
     edit::Overrides,
     gen::Generator,
     gencache::GenCache,
-    mesh::{mesh_padded_opts, pidx, Mesh, P},
+    mesh::{mesh_padded_opts, pidx, Mesh, P, WATER},
     plan::WorldPlan,
     region::RegionStore,
     seabed, ChunkPos, CS,
@@ -279,7 +279,12 @@ impl World {
     /// Mesh with the given faces walled. All faces closed is the plain mesh.
     pub fn mesh_seams(&mut self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
         let p = self.padded(pos, open);
-        let depth = seabed::water_depths(&self.gen, pos);
+        // Only water quads read the seabed depth, so a chunk with no water skips the sampling.
+        let depth = if p.contains(&WATER) {
+            seabed::water_depths(&self.gen, pos)
+        } else {
+            Vec::new()
+        };
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
         mesh_padded_opts(&p, &depth, pos.lod == 0 && self.inner_leaves)
     }
