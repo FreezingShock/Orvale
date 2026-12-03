@@ -2736,6 +2736,7 @@ dependencies = [
  "bytemuck",
  "egui 0.31.1",
  "glam",
+ "naga 24.0.0",
  "orvale",
  "png",
  "pollster",

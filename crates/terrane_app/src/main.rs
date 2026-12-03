@@ -6,6 +6,7 @@
 //! F6 starts a new world with a random seed. F7 opens the seed prompt in the pause menu.
 //!
 //! The module map and the per-frame order are in docs/engine/APP_STRUCTURE.md.
+mod actor;
 mod app;
 mod capture;
 mod cull;
