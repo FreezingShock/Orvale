@@ -54,7 +54,8 @@ pub struct Settings {
     /// and a second bushy layer). Lower is faster on weak GPUs.
     pub leaf_quality: u8,
     // The launcher's own settings. The game reads the first three from the environment when it starts.
-    /// Memory the game may use, in megabytes, 1024 to 32768. Passed to the game as ORVALE_MEMORY_MB.
+    /// Memory the game may use, in megabytes, 1024 to 32768. 0 means the Recommended value for this machine (see
+    /// `memory::setting_for`). Passed to the game as ORVALE_MEMORY_MB.
     pub memory_mb: u32,
     /// Worker threads for world generation. 0 means automatic. Passed to the game as ORVALE_THREADS.
     pub worker_threads: u8,
@@ -89,7 +90,7 @@ impl Default for Settings {
             keys: std::array::from_fn(|i| DEFAULT_KEYS[i].to_string()),
             check_updates: true,
             leaf_quality: 2,
-            memory_mb: 4096,
+            memory_mb: 0,
             worker_threads: 0,
             launch_args: String::new(),
             cheats: false,
@@ -215,9 +216,11 @@ impl Settings {
         self.music_volume = self.music_volume.min(100);
         self.effects_volume = self.effects_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
-        self.memory_mb = self
-            .memory_mb
-            .clamp(crate::memory::MIN_MB, crate::memory::SETTING_MAX_MB);
+        if self.memory_mb != 0 {
+            self.memory_mb = self
+                .memory_mb
+                .clamp(crate::memory::MIN_MB, crate::memory::SETTING_MAX_MB);
+        }
         self.worker_threads = self.worker_threads.min(64);
         self.launch_args = self.launch_args.replace(['\n', '\r'], " ");
         if self.update_channel != "stable" {

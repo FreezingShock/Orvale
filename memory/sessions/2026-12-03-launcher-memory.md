@@ -43,3 +43,10 @@
 ## Next
 - Nathan: check Recommended on the PC. Decide whether the default (4096) should become the Recommended value.
 - If a PC run shows higher peak RSS, change `MEASURED_PEAK_MB` and `MEASURED_IDLE_MB` in `orvale::memory` only.
+
+## Follow-up: default is Recommended
+- `memory_mb` defaults to 0, which means the Recommended value for the machine (`orvale::memory::setting_for`).
+  The launcher resolves it for the slider and for the game's `ORVALE_MEMORY_MB`. Any other value is kept within the
+  machine's most. The test `zero_setting_means_the_recommended_value_for_the_machine` covers it.
+- Not done: bounding the pool pages, the generation cache and the column cache by the setting. Measuring idle and peak
+  on the PC through the capture station is also still to do.

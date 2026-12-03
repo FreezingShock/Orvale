@@ -362,10 +362,11 @@ impl Launcher {
             return;
         }
         // The game gets the setting, but never more than this machine's most (see `sizing::max_mb`).
-        let memory = match self.ram {
-            Some(r) => self.settings.memory_mb.min(sizing::max_mb(r.total_mb)),
-            None => self.settings.memory_mb,
-        };
+        let memory = sizing::setting_for(
+            self.settings.memory_mb,
+            self.ram
+                .map_or(u64::from(sizing::SETTING_MAX_MB), |r| r.total_mb),
+        );
         let mut cmd = Command::new(&exe);
         cmd.args(self.settings.launch_args.split_whitespace())
             .env("ORVALE_MEMORY_MB", memory.to_string())
@@ -1441,8 +1442,8 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: 
                     .color(color(theme::FAINT)),
                 );
                 ui.add_space(4.0);
-                // A saved value above this machine's most is shown and used at that most.
-                let memory = s.memory_mb.min(max);
+                // Recommended (0) shows as the recommended value; a saved value above this machine's most is shown at that most.
+                let memory = sizing::setting_for(s.memory_mb, total_mb);
                 if let Some(v) = ui::stone_slider_marked(
                     ui,
                     "Memory",

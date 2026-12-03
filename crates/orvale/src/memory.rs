@@ -29,6 +29,17 @@ pub fn max_mb(total_mb: u64) -> u32 {
     stepped.clamp(MIN_MB, SETTING_MAX_MB)
 }
 
+/// The Memory value the launcher uses on a machine with `total_mb` of RAM. A setting of 0 means Recommended, from the
+/// measured idle and peak use. Any other setting is kept within the machine's most.
+pub fn setting_for(setting: u32, total_mb: u64) -> u32 {
+    let max = max_mb(total_mb);
+    if setting == 0 {
+        recommended_mb(total_mb, MEASURED_IDLE_MB, MEASURED_PEAK_MB).min(max)
+    } else {
+        setting.min(max)
+    }
+}
+
 /// The recommended Memory setting from measured use: the larger of peak plus a quarter, and twice idle, rounded up
 /// to a whole step, then kept between `MIN_MB` and the machine's `max_mb`. The idle floor covers a peak that a
 /// single run may have missed.
@@ -122,5 +133,16 @@ mod tests {
         assert_eq!(gb_text(16100), "15.7 GB");
         assert_eq!(gb_text(16384), "16.0 GB");
         assert_eq!(gb_text(0), "0.0 GB");
+    }
+
+    #[test]
+    fn zero_setting_means_the_recommended_value_for_the_machine() {
+        assert_eq!(
+            setting_for(0, GB16),
+            recommended_mb(GB16, MEASURED_IDLE_MB, MEASURED_PEAK_MB)
+        );
+        // A set value is kept, but never above the machine's most.
+        assert_eq!(setting_for(2048, GB16), 2048);
+        assert_eq!(setting_for(30000, GB8), max_mb(GB8));
     }
 }
