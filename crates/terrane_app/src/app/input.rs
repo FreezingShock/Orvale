@@ -1,13 +1,13 @@
 //! Keys, the mouse and the cursor grab. Everything the player's hands do arrives here, and each
 //! control has one place to change: `on_key` for buttons, `on_click` for the mouse buttons, `on_look` for
-//! mouse motion, `Input::wish` for the movement keys. A new control goes in one of these.
+//! mouse motion, `Input::body` for the movement keys. A new control goes in one of these.
 use super::App;
 use crate::menu;
-use crate::player::{SPRINT_SPEED, WALK_SPEED};
 use crate::seed;
 use crate::worker::Cmd;
 use glam::Vec3;
 use std::collections::HashSet;
+use terrane_core::player::Input as BodyInput;
 use winit::keyboard::KeyCode;
 use winit::window::CursorGrabMode;
 
@@ -23,37 +23,41 @@ impl Input {
         self.keys.contains(&k)
     }
 
-    /// The direction the movement keys ask for, before the pause menu and the speed are applied.
-    /// W and S move along `fwd`, D and A along `right`, Space and C up and down. Keys may cancel out.
-    pub(crate) fn wish(&self, fwd: Vec3, right: Vec3) -> Vec3 {
-        let mut mv = Vec3::ZERO;
+    /// The body's input for this frame. Walking moves along the level part of the view and flying along all of
+    /// it. W, S, D and A move; Space jumps (or rises when flying); C sneaks (or sinks when flying); Shift sprints.
+    /// Keys may cancel out.
+    pub(crate) fn body(&self, fwd: Vec3, right: Vec3, fly: bool) -> BodyInput {
+        let along = if fly {
+            fwd
+        } else {
+            Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero()
+        };
+        let mut wish = Vec3::ZERO;
         if self.held(KeyCode::KeyW) {
-            mv += fwd;
+            wish += along;
         }
         if self.held(KeyCode::KeyS) {
-            mv -= fwd;
+            wish -= along;
         }
         if self.held(KeyCode::KeyD) {
-            mv += right;
+            wish += right;
         }
         if self.held(KeyCode::KeyA) {
-            mv -= right;
+            wish -= right;
         }
-        if self.held(KeyCode::Space) {
-            mv += Vec3::Y;
+        if fly {
+            if self.held(KeyCode::Space) {
+                wish += Vec3::Y;
+            }
+            if self.held(KeyCode::KeyC) {
+                wish -= Vec3::Y;
+            }
         }
-        if self.held(KeyCode::KeyC) {
-            mv -= Vec3::Y;
-        }
-        mv
-    }
-
-    /// Blocks per second for the movement keys: sprint while Shift is held.
-    pub(crate) fn speed(&self) -> f32 {
-        if self.held(KeyCode::ShiftLeft) {
-            SPRINT_SPEED
-        } else {
-            WALK_SPEED
+        BodyInput {
+            wish: wish.to_array(),
+            jump: self.held(KeyCode::Space),
+            sneak: self.held(KeyCode::KeyC),
+            sprint: self.held(KeyCode::ShiftLeft),
         }
     }
 }
@@ -96,6 +100,9 @@ impl App {
         }
         if code == KeyCode::F6 && !repeat {
             self.set_seed(seed::random());
+        }
+        if code == KeyCode::KeyF && !repeat && !self.menu.open {
+            self.player.toggle_fly();
         }
         if code == KeyCode::KeyV && !repeat && !self.menu.open {
             let before = self.settings.clone();

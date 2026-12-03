@@ -37,6 +37,10 @@ struct App {
     player: Player,
     /// The keys held down and whether the mouse is captured.
     input: Input,
+    /// The solid and water bits of the chunks near the player, sent by the world thread (see `player.rs`).
+    collision: crate::player::Collision,
+    /// True until the body is set down on the ground under the spawn (see `App::update_player`).
+    spawn_settle: bool,
     last: Instant,
     pacer: pacing::Pacer,
     vsync: bool,
@@ -88,6 +92,8 @@ pub fn run(seed: u64) {
         retired: Vec::new(),
         player: Player::new(pos, start_yaw, start_pitch),
         input: Input::default(),
+        collision: Default::default(),
+        spawn_settle: true,
         last: Instant::now(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
@@ -155,9 +161,12 @@ impl App {
         };
         let ground = WorldPlan::new(seed).landmarks[0].ground;
         let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
-        self.player.pos = Vec3::new(eye[0], eye[1], eye[2]);
+        self.player.set_eye(Vec3::new(eye[0], eye[1], eye[2]));
         self.player.yaw = yaw;
         self.player.pitch = pitch;
+        // The new world's chunks are not here yet; the body waits for the chunk under its feet.
+        self.collision = Default::default();
+        self.spawn_settle = true;
         let view = (self.settings.view_distance, self.settings.detail_levels);
         let (to_world, from_world, thread) =
             worker::start_world(seed, view, self.settings.leaf_quality);
