@@ -1,0 +1,285 @@
+//! The starter content, as data: materials, stats, items, reforge prefixes and yields.
+//!
+//! Numbers are placeholders for the balance pass (`docs/game/STAT_GEAR_LOOP.md`). Adding content is
+//! adding a row. Each table below is a `const` slice, so it lives in the binary and needs no loading.
+
+use super::action::Action;
+use super::effect::{Effect, Target};
+use super::item::{Armour, ItemDef, Layer, MaterialDef};
+use super::reforge::{Prefix, PrefixKind};
+use super::stat::{Family, StatDef, TrainedBy};
+
+/// Materials. The family is the stat line the material belongs to.
+pub const MATERIALS: &[MaterialDef] = &[
+    MaterialDef {
+        key: "oak_log",
+        name: "Oak Log",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "sap",
+        name: "Sap",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "sapling",
+        name: "Sapling",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "gem_dust",
+        name: "Gem Dust",
+        family: Family::Gems,
+    },
+];
+
+/// Starter stats: the Oak chain's Grain and Knot, one Iron stat, and two Gems. The design doc lists 50.
+/// A stat with no effects, or with `TrainedBy::Pending`, is data only until its trigger exists.
+pub const STATS: &[StatDef] = &[
+    StatDef {
+        key: "grain",
+        name: "Grain",
+        family: Family::Oak,
+        trained_by: TrainedBy::Press(Action::Chop),
+        text: "+1% chop power per level. The base that other chop bonuses multiply.",
+        effects: &[Effect::ScalePerLevel {
+            target: Target::Power(Action::Chop),
+            per_level: 0.01,
+            cap: None,
+        }],
+    },
+    StatDef {
+        key: "knot",
+        name: "Knot",
+        family: Family::Oak,
+        trained_by: TrainedBy::Press(Action::Chop),
+        text: "+0.5% chance per level that a Good press becomes Perfect.",
+        effects: &[Effect::ScalePerLevel {
+            target: Target::PerfectChance,
+            per_level: 0.005,
+            cap: None,
+        }],
+    },
+    StatDef {
+        key: "hardness",
+        name: "Hardness",
+        family: Family::Iron,
+        trained_by: TrainedBy::Press(Action::Mine),
+        text: "+1% mining power per level.",
+        effects: &[Effect::ScalePerLevel {
+            target: Target::Power(Action::Mine),
+            per_level: 0.01,
+            cap: None,
+        }],
+    },
+    StatDef {
+        key: "padding",
+        name: "Padding",
+        family: Family::Wool,
+        trained_by: TrainedBy::Pending("being hurt"),
+        text: "Adds Chill buffer per level. Chill is not built yet, so only gear levels count.",
+        effects: &[],
+    },
+    StatDef {
+        key: "ruby",
+        name: "Ruby",
+        family: Family::Gems,
+        trained_by: TrainedBy::AnyPress,
+        text: "Perfect presses yield 2% more per level, on top of their double.",
+        effects: &[Effect::ScalePerLevel {
+            target: Target::PerfectYield,
+            per_level: 0.02,
+            cap: None,
+        }],
+    },
+    StatDef {
+        key: "sapphire",
+        name: "Sapphire",
+        family: Family::Gems,
+        trained_by: TrainedBy::AnyPress,
+        text: "+0.5% XP to every stat per level, capped at +25%.",
+        effects: &[Effect::ScalePerLevel {
+            target: Target::XpAll,
+            per_level: 0.005,
+            cap: Some(0.25),
+        }],
+    },
+];
+
+/// Items: tools (one per action), armour and accessories.
+pub const ITEMS: &[ItemDef] = &[
+    ItemDef {
+        key: "oak_axe",
+        name: "Oak Axe",
+        layer: Layer::Tool(Action::Chop),
+        tier: 1,
+        power: 4.0,
+        recipe: &[("oak_log", 8), ("sap", 2)],
+        reforge_cost: &[("gem_dust", 1), ("oak_log", 3)],
+        effects: &[],
+    },
+    ItemDef {
+        key: "hearth_cloak",
+        name: "Hearth Cloak",
+        layer: Layer::Armour(Armour::Cloak),
+        tier: 1,
+        power: 0.0,
+        recipe: &[("oak_log", 4), ("sap", 4)],
+        reforge_cost: &[("gem_dust", 1), ("sap", 3)],
+        // The design gives +4% Warmth; Warmth is not built, so the cloak adds two Padding levels for now.
+        effects: &[Effect::StatLevels {
+            stat: "padding",
+            levels: 2,
+        }],
+    },
+    ItemDef {
+        key: "seedling_charm",
+        name: "Seedling Charm",
+        layer: Layer::Accessory,
+        tier: 1,
+        power: 0.0,
+        recipe: &[("oak_log", 2), ("gem_dust", 1)],
+        reforge_cost: &[("gem_dust", 1), ("oak_log", 3)],
+        effects: &[Effect::EveryNthPress {
+            action: Action::Chop,
+            n: 10,
+            drop: "sapling",
+        }],
+    },
+];
+
+/// Reforge prefixes. Two of the nine in the design doc, the two the Oak chain needs.
+pub const PREFIXES: &[Prefix] = &[
+    Prefix {
+        key: "swift",
+        name: "Swift",
+        weight: 14,
+        kind: PrefixKind::ToolSpeed,
+        tier1: 0.15,
+        tier3: 0.30,
+    },
+    Prefix {
+        key: "keen",
+        name: "Keen",
+        weight: 12,
+        kind: PrefixKind::PerfectChance,
+        tier1: 0.04,
+        tier3: 0.08,
+    },
+];
+
+/// What each action yields per press, before the judge's multiplier. Actions not listed yield nothing yet.
+pub const YIELDS: &[(Action, &str)] = &[(Action::Chop, "oak_log")];
+
+pub fn material(key: &str) -> Option<&'static MaterialDef> {
+    MATERIALS.iter().find(|m| m.key == key)
+}
+
+pub fn stat_index(key: &str) -> Option<usize> {
+    STATS.iter().position(|s| s.key == key)
+}
+
+pub fn item(key: &str) -> Option<&'static ItemDef> {
+    ITEMS.iter().find(|i| i.key == key)
+}
+
+pub fn prefix(key: &str) -> Option<&'static Prefix> {
+    PREFIXES.iter().find(|p| p.key == key)
+}
+
+pub fn yield_for(action: Action) -> Option<&'static str> {
+    YIELDS
+        .iter()
+        .find(|(a, _)| *a == action)
+        .map(|(_, key)| *key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gameplay::item::Gear;
+    use std::collections::HashSet;
+
+    fn unique<'a>(keys: impl Iterator<Item = &'a str>) -> bool {
+        let mut seen = HashSet::new();
+        keys.into_iter().all(|k| seen.insert(k))
+    }
+
+    #[test]
+    fn keys_are_unique_within_each_table() {
+        assert!(unique(MATERIALS.iter().map(|m| m.key)));
+        assert!(unique(STATS.iter().map(|s| s.key)));
+        assert!(unique(ITEMS.iter().map(|i| i.key)));
+        assert!(unique(PREFIXES.iter().map(|p| p.key)));
+    }
+
+    #[test]
+    fn every_recipe_and_yield_names_a_real_material() {
+        let costs = ITEMS
+            .iter()
+            .flat_map(|i| i.recipe.iter().chain(i.reforge_cost.iter()));
+        for &(key, _) in costs {
+            assert!(material(key).is_some(), "unknown material {key}");
+        }
+        for &(_, key) in YIELDS {
+            assert!(material(key).is_some(), "unknown yield {key}");
+        }
+        for stat in STATS {
+            for effect in stat.effects {
+                if let Effect::EveryNthPress { drop, .. } = effect {
+                    assert!(material(drop).is_some(), "unknown drop {drop}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_item_effect_names_a_real_stat_or_material() {
+        for item in ITEMS {
+            for effect in item.effects {
+                match effect {
+                    Effect::StatLevels { stat, .. } => {
+                        assert!(stat_index(stat).is_some(), "unknown stat {stat}")
+                    }
+                    Effect::EveryNthPress { drop, .. } => {
+                        assert!(material(drop).is_some(), "unknown drop {drop}")
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tiers_are_one_to_three_and_tools_have_power() {
+        for item in ITEMS {
+            assert!(
+                (1..=3).contains(&item.tier),
+                "{} has tier {}",
+                item.key,
+                item.tier
+            );
+            if let Layer::Tool(_) = item.layer {
+                assert!(item.power > 0.0, "{} is a tool with no power", item.key);
+            }
+        }
+    }
+
+    #[test]
+    fn every_stat_and_material_has_a_family_and_a_theme() {
+        for family in Family::ALL {
+            assert!(!family.name().is_empty());
+            assert!(!family.theme().is_empty());
+        }
+        for stat in STATS {
+            assert!(!stat.text.is_empty(), "{} has no text", stat.key);
+        }
+    }
+
+    #[test]
+    fn the_oak_axe_is_a_chop_tool() {
+        let axe = item("oak_axe").unwrap();
+        assert_eq!(axe.layer, Layer::Tool(Action::Chop));
+        assert_eq!(Gear::new("oak_axe").def(), Some(axe));
+    }
+}

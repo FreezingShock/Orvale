@@ -1,0 +1,23 @@
+//! The gameplay core: what a press does, how stats level up, how gear and reforges change them, and how
+//! the bag and hotbar hold it all.
+//!
+//! Pure logic: no graphics, no clock. Randomness comes only from a seeded `rng::Rng` passed in, so every
+//! roll replays from its seed.
+//!
+//! Content is data in `data.rs` (stats, materials, items, prefixes, yields). Adding a row there is enough
+//! for a new stat, item or prefix that uses an effect that already exists. A new kind of effect needs a
+//! variant in `effect::Effect` and a line in `Modifiers::apply` or the pipeline.
+//!
+//! This is the starter set. `docs/game/STAT_GEAR_LOOP.md` lists 50 stats and 9 prefixes; this carries the
+//! Oak chain and the pieces it needs. The rest are rows to add later.
+
+pub mod action;
+pub mod data;
+pub mod effect;
+pub mod inventory;
+pub mod item;
+pub mod pipeline;
+pub mod profile;
+pub mod reforge;
+pub mod rng;
+pub mod stat;
