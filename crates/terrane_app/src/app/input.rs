@@ -87,10 +87,19 @@ impl App {
             self.input.keys.remove(&code);
             return;
         }
+        // While the crafting search has the keyboard, keys are typed into it and do not play: only Escape acts.
+        if self.hud.craft_open && code != KeyCode::Escape {
+            self.input.keys.remove(&code);
+            return;
+        }
         self.input.keys.insert(code);
         // Escape closes the mode switcher first, without opening the pause menu.
         if code == KeyCode::Escape && !repeat && self.switcher.open {
             self.switcher.cancel();
+            return;
+        }
+        if code == KeyCode::Escape && !repeat && self.hud.craft_open {
+            self.hud.craft_open = false;
             return;
         }
         if self.hud.pack_open && code == KeyCode::Escape && !repeat {
@@ -216,6 +225,7 @@ impl App {
     /// Closes the Pack and takes the mouse back for looking around.
     pub(super) fn close_pack(&mut self) {
         self.hud.pack_open = false;
+        self.hud.craft_open = false;
         self.grab(true);
     }
 

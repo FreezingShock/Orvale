@@ -3,10 +3,13 @@
 Status: Decided, 3 Dec 2026 (Nate chose "do A" on the mockups, then asked for the gear column and the craft list).
 
 ## Decisions
-- **Layout: the Pack (mockup A), not the Ledger (B).** Nate said "do A". The panel is 720 by 520, left of centre,
-  so the dwarf preview has the right of the screen. Gear column: four slots (three armour, the first accessory).
-  The second accessory is not shown yet. Bag: 24 slots, six by four. Craft: a list of the data's recipes on the right,
-  each taken from the bag when clicked.
+- **Layout: the Pack (mockup A), not the Ledger (B).** Nate said "do A". Revised on Nate's pin on the first capture:
+  the panel is 600 by 540, centred on the screen, so it sits around the hotbar's centre line. Gear is one row of four
+  above the bag (three armour, the first accessory; the second accessory is not shown yet). The bag is 27 slots, three
+  rows of nine (`DEFAULT_SLOTS` is now 27). The hotbar row is at the bottom of the panel. The craft list is gone: a
+  crafting button at the top right opens a separate crafting window, left of the Pack, with a search bar over the
+  recipes (by recipe name or ingredient) and a click to craft from the bag. While that window is open the game takes
+  no keys, so typing does not walk the dwarf or close the Pack. The dwarf preview stands clear of the panel's right edge.
 - **Hotbar:** keys 1 to 9 select, the scroll wheel steps the selection. A fresh bag binds key N to bag slot N.
   Clicking a bag slot in the Pack binds it to the selected key.
 - **E** opens the Pack (the mouse is freed), **Esc** or **E** closes it, **Q** drops one unit of the selected stack.

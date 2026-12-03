@@ -232,7 +232,8 @@ impl App {
                         forward,
                         p.name.starts_with("hud_drops"),
                     );
-                    self.hud.pack_open = p.name.starts_with("hud_pack");
+                    self.hud.pack_open = p.name == "hud_pack" || p.name == "hud_craft";
+                    self.hud.craft_open = p.name == "hud_craft";
                 }
                 match menu::preset_page(p.name.as_str()) {
                     Some(preset) => {
@@ -345,8 +346,9 @@ impl App {
         let fwd_h = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
         let right_h = Vec3::new(right.x, 0.0, right.z).normalize_or_zero();
         let feet = Vec3::from_array(self.player.body.feet);
-        // Five blocks ahead and about 2.6 to the right: clear of the Pack panel, at a size the eye reads as a figure.
-        let anchor = floor_of(&self.collision, feet + fwd_h * 5.0 + right_h * 2.6);
+        // Five and a half blocks ahead and 3.3 to the right: clear of the centred Pack panel, at a size the eye reads
+        // as a figure.
+        let anchor = floor_of(&self.collision, feet + fwd_h * 5.5 + right_h * 3.3);
         // The dwarf faces the camera.
         let facing = (-fwd_h.z).atan2(-fwd_h.x);
         let pose = self.hud.preview.step(self.hud.look_at, facing, now);

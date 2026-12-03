@@ -5,6 +5,7 @@
 //! figures and cubes (`draw_drops`, `draw_preview`). Nothing here touches the world directly: a block that
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
+mod craft;
 mod model;
 mod pack;
 mod preview;
@@ -59,6 +60,12 @@ pub struct Hud {
     pub hidden: bool,
     /// Sample drops a capture asked for, as (eye, forward), waiting until the terrain under them has arrived.
     pub demo_drops: Option<(Vec3, Vec3)>,
+    /// The crafting window is open (from the Pack's crafting button).
+    pub craft_open: bool,
+    /// What the crafting search bar holds.
+    pub craft_search: String,
+    /// The last craft failed, so the window says why.
+    pub craft_failed: bool,
 }
 
 /// A fresh profile for a new game: hotbar keys 1 to 9 point at bag slots 1 to 9.

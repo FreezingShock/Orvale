@@ -6,7 +6,7 @@
   cell in four gives a sapling).
 - `crates/orvale/src/theme.rs`: the five `RARITY_*` colours.
 - `crates/terrane_app/src/hud/`: `mod.rs` (state, drops, pickup, `show`, the hotbar, `demo` and `spawn_demo`),
-  `pack.rs` (the Pack: gear column of four, bag, hotbar row, craft list on the right), `preview.rs` (head-follow pose),
+  `pack.rs` (the Pack: gear row of four above a 3 by 9 bag, hotbar row, crafting button), `craft.rs` (the crafting window: search bar, recipes, craft), `preview.rs` (head-follow pose),
   `model.rs` (drop voxel models), with unit tests.
 - Wiring, small edits to shared files: `worker.rs` (`break_block` returns the block and cell; `Msg::Broke`);
   `app/mod.rs` (fields, init, wheel event); `app/frame.rs` (drain, pickup, HUD pass, `hud_draw`, `floor_of`, capture
@@ -50,9 +50,10 @@
 - Items are not saved; the bag resets on restart.
 
 ## Decisions taken without asking
-- Gear column shows four slots (three armour, the first accessory). Nate asked for "only 4", which may have meant the
+- Gear row shows four slots (three armour, the first accessory). Nate asked for "only 4", which may have meant the
   whole gear stack, so confirm.
-- Craft list sits on the right of the Pack, as Nate asked.
+- Craft list: first built on the right of the Pack. Nate's pin on the capture (21:52 UTC) moved it to a crafting window
+  opened by a button, with a search bar, and centred the Pack; the bag is 3 by 9 and the gear row sits above it.
 - Stone and other blocks drop nothing, because the data has no materials for them yet.
 
 ## Next

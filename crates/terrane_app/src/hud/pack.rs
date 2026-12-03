@@ -1,7 +1,7 @@
-//! The Pack (E): one panel with the gear column on the left, the bag in the middle, the craft list on the right,
-//! and the hotbar row along the bottom. Clicks select a bag slot and bind it to the selected hotbar key; a right
-//! click equips gear; a click on a recipe crafts it from the bag. The panel sits left of centre, so the dwarf
-//! preview has the right side of the screen.
+//! The Pack (E): one panel centred on the screen. The gear row sits above the bag (three rows of nine), the
+//! hotbar row along the bottom, and a crafting button at the top right opens the crafting window (`craft.rs`).
+//! Clicks select a bag slot and bind it to the selected hotbar key; a right click equips gear. The dwarf preview
+//! stands to the right of the panel, clear of it.
 
 use super::{body, colour, display, paint_slot, Hud};
 use egui::{
@@ -9,24 +9,28 @@ use egui::{
     StrokeKind,
 };
 use orvale::gameplay::data;
-use orvale::gameplay::inventory::{Stack, HOTBAR_SIZE};
-use orvale::gameplay::item::ItemDef;
-use orvale::gameplay::item::{self, Gear, Layer};
+use orvale::gameplay::inventory::{Stack, DEFAULT_SLOTS, HOTBAR_SIZE};
+use orvale::gameplay::item::{Gear, Layer};
 use orvale::gameplay::profile::Profile;
 use orvale::gameplay::rarity;
 use orvale::theme;
 
-const W: f32 = 720.0;
-const H: f32 = 520.0;
+use super::craft;
+
+const W: f32 = 600.0;
+const H: f32 = 540.0;
 const SLOT: f32 = 56.0;
 const GAP: f32 = 6.0;
-const BAG_COLS: usize = 6;
+/// The bag is three rows of nine.
+const BAG_COLS: usize = 9;
+const BAG_ROWS: usize = 3;
+/// The crafting button's square, at the top right of the panel.
+const CRAFT_BUTTON: f32 = 44.0;
 
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     let screen = ctx.screen_rect();
-    let o = pos2(screen.center().x - 470.0, screen.center().y - H * 0.5);
+    let o = pos2(screen.center().x - W * 0.5, screen.center().y - H * 0.5);
     let mut hovered_bag: Option<usize> = None;
-    let mut craft: Option<&'static str> = None;
 
     egui::Area::new(Id::new("hud_pack"))
         .fixed_pos(o)
@@ -48,23 +52,34 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 colour(theme::EMBER),
             );
             p.text(
-                o + vec2(W - 24.0, 22.0),
+                o + vec2(W - CRAFT_BUTTON - 36.0, 30.0),
                 Align2::RIGHT_TOP,
                 "E closes · Q drops",
                 body(15.0),
                 colour(theme::FAINT),
             );
-            for (x, label) in [(24.0, "Gear"), (104.0, "Bag · 24 slots"), (500.0, "Craft")] {
-                p.text(
-                    o + vec2(x, 84.0),
-                    Align2::LEFT_TOP,
-                    label,
-                    display(14.0),
-                    colour(theme::FAINT),
-                );
-            }
 
-            // Gear: three armour pieces and the first accessory. The second accessory is not shown yet.
+            // The crafting button: opens or closes the crafting window beside the Pack.
+            let craft_r = Rect::from_min_size(
+                o + vec2(W - CRAFT_BUTTON - 24.0, 16.0),
+                vec2(CRAFT_BUTTON, CRAFT_BUTTON),
+            );
+            let resp = ui.interact(craft_r, Id::new("pack_craft"), Sense::click());
+            if resp.clicked() {
+                hud.craft_open = !hud.craft_open;
+            }
+            craft::paint_button(&p, craft_r, resp.hovered(), hud.craft_open);
+            resp.on_hover_text("Crafting");
+
+            // Gear: one row of four above the bag. Three armour pieces and the first accessory; the second
+            // accessory is not shown yet.
+            p.text(
+                o + vec2(24.0, 76.0),
+                Align2::LEFT_TOP,
+                "Gear",
+                display(14.0),
+                colour(theme::FAINT),
+            );
             let gear: [Option<Gear>; 4] = [
                 profile.equipment.armour[0].clone(),
                 profile.equipment.armour[1].clone(),
@@ -73,7 +88,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             ];
             for (i, piece) in gear.into_iter().enumerate() {
                 let r = Rect::from_min_size(
-                    o + vec2(24.0, 108.0 + i as f32 * (SLOT + 6.0)),
+                    o + vec2(24.0 + i as f32 * (SLOT + GAP), 96.0),
                     vec2(SLOT, SLOT),
                 );
                 let resp = ui.interact(r, Id::new(("gear", i)), Sense::hover());
@@ -81,13 +96,20 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 paint_slot(&p, r, stack.as_ref(), false, None, resp.hovered());
             }
 
-            // The bag: 24 slots, six across and four down.
-            for i in 0..orvale::gameplay::inventory::DEFAULT_SLOTS {
+            // The bag: three rows of nine, the slots the inventory keeps.
+            p.text(
+                o + vec2(24.0, 176.0),
+                Align2::LEFT_TOP,
+                format!("Bag · {DEFAULT_SLOTS} slots"),
+                display(14.0),
+                colour(theme::FAINT),
+            );
+            for i in 0..BAG_COLS * BAG_ROWS {
                 let (col, row) = (i % BAG_COLS, i / BAG_COLS);
                 let r = Rect::from_min_size(
                     o + vec2(
-                        104.0 + col as f32 * (SLOT + GAP),
-                        108.0 + row as f32 * (SLOT + GAP),
+                        24.0 + col as f32 * (SLOT + GAP),
+                        196.0 + row as f32 * (SLOT + GAP),
                     ),
                     vec2(SLOT, SLOT),
                 );
@@ -114,7 +136,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 
             // The hotbar row: nine keys bound to bag slots.
             p.text(
-                o + vec2(24.0, 368.0),
+                o + vec2(24.0, 396.0),
                 Align2::LEFT_TOP,
                 "Hotbar",
                 display(14.0),
@@ -122,7 +144,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             );
             for k in 0..HOTBAR_SIZE {
                 let r = Rect::from_min_size(
-                    o + vec2(24.0 + k as f32 * (SLOT + GAP), 392.0),
+                    o + vec2(24.0 + k as f32 * (SLOT + GAP), 416.0),
                     vec2(SLOT, SLOT),
                 );
                 let resp = ui.interact(r, Id::new(("hot", k)), Sense::click());
@@ -142,65 +164,8 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                     resp.hovered(),
                 );
             }
-
-            // Craft: each recipe in the data, taken from the bag when clicked.
-            let recipes: Vec<&'static ItemDef> = data::ITEMS
-                .iter()
-                .filter(|d| !d.recipe.is_empty())
-                .collect();
-            for (n, def) in recipes.iter().enumerate() {
-                let r = Rect::from_min_size(
-                    o + vec2(500.0, 108.0 + n as f32 * 64.0),
-                    vec2(196.0, 56.0),
-                );
-                let resp = ui.interact(r, Id::new(("craft", n)), Sense::click());
-                let fill = if resp.hovered() {
-                    theme::HAZE
-                } else {
-                    theme::DUSK
-                };
-                p.rect_filled(r, 0.0, colour(fill));
-                p.rect_stroke(
-                    r,
-                    0.0,
-                    Stroke::new(1.0_f32, colour(theme::STROKE)),
-                    StrokeKind::Inside,
-                );
-                p.text(
-                    r.left_top() + vec2(10.0, 6.0),
-                    Align2::LEFT_TOP,
-                    def.name,
-                    display(16.0),
-                    colour(theme::CREAM),
-                );
-                let cost: Vec<String> = def
-                    .recipe
-                    .iter()
-                    .map(|(key, n)| {
-                        let name = data::material(key).map_or(*key, |m| m.name);
-                        format!("{n} {name}")
-                    })
-                    .collect();
-                p.text(
-                    r.left_top() + vec2(10.0, 30.0),
-                    Align2::LEFT_TOP,
-                    cost.join(" · "),
-                    body(14.0),
-                    colour(theme::MUTED),
-                );
-                if resp.clicked() {
-                    craft = Some(def.key);
-                }
-            }
             p.text(
-                o + vec2(500.0, 108.0 + 3.0 * 64.0 + 4.0),
-                Align2::LEFT_TOP,
-                "Click a recipe to craft it from the bag.",
-                body(14.0),
-                colour(theme::FAINT),
-            );
-            p.text(
-                o + vec2(24.0, 486.0),
+                o + vec2(24.0, H - 36.0),
                 Align2::LEFT_TOP,
                 "Click a bag slot to bind it to the selected key. Right click equips gear.",
                 body(14.0),
@@ -208,8 +173,8 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             );
         });
 
-    if let Some(key) = craft {
-        let _ = item::craft(key, &mut profile.inventory);
+    if hud.craft_open {
+        craft::show(ctx, hud, profile, screen.center().x - W * 0.5);
     }
     if let Some(slot) = hovered_bag {
         if let Some(stack) = profile.inventory.get(slot) {
@@ -219,7 +184,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 }
 
 /// The panel: a chamfered fill in the panel colour, a stroke outline, a hard shadow underneath, and an inner rule.
-fn panel(p: &Painter, o: egui::Pos2, w: f32, h: f32) {
+pub(super) fn panel(p: &Painter, o: egui::Pos2, w: f32, h: f32) {
     let c = 6.0;
     let outline = |dy: f32| {
         vec![
@@ -315,5 +280,15 @@ fn tooltip(ctx: &Context, stack: &Stack) {
             body(15.0),
             colour(theme::MUTED),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bag_is_three_rows_of_nine_and_matches_the_inventory() {
+        assert_eq!(BAG_COLS * BAG_ROWS, DEFAULT_SLOTS);
     }
 }

@@ -6,8 +6,8 @@ use super::item::{Cost, Gear};
 
 /// Most of one material in one stack.
 pub const STACK_LIMIT: u32 = 99;
-/// Bag size for a new profile.
-pub const DEFAULT_SLOTS: usize = 24;
+/// Bag size for a new profile: three rows of nine, as the Pack shows it.
+pub const DEFAULT_SLOTS: usize = 27;
 /// Number of hotbar keys.
 pub const HOTBAR_SIZE: usize = 9;
 
