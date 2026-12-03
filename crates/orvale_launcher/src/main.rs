@@ -40,8 +40,8 @@ const COLUMN_X: f32 = 26.0;
 const COLUMN_W: f32 = 320.0;
 /// The top strip with the lockup and the window buttons.
 const TOP: f32 = 52.0;
-/// Diameter of the round Play / Update button, bottom right. Its square is 1.2 times this, for the halo.
-const HERO: f32 = 150.0;
+/// The Play / Update button, bottom right: a stone rectangle this size.
+const PLAY_SIZE: Vec2 = Vec2::new(220.0, 90.0);
 /// Seconds each screenshot stays up, and how long its crossfade takes.
 const SLIDE_SECS: f32 = 6.0;
 const FADE_SECS: f32 = 1.0;
@@ -254,6 +254,8 @@ struct Launcher {
     feed_shown: usize,
     sheet: Option<Sheet>,
     carousel: Carousel,
+    /// The app icon, drawn as the brand mark in the top strip.
+    brand: egui::TextureHandle,
     tx: Sender<Event>,
     rx: Receiver<Event>,
 }
@@ -277,6 +279,14 @@ impl Launcher {
             feed_shown: PAGE,
             sheet: None,
             carousel: Carousel::new(ctx),
+            brand: ctx.load_texture(
+                "brand",
+                egui::ColorImage::from_rgba_unmultiplied(
+                    [orvale::icon::SIZE as usize, orvale::icon::SIZE as usize],
+                    orvale::icon::RGBA,
+                ),
+                egui::TextureOptions::LINEAR,
+            ),
             tx,
             rx,
         };
@@ -446,20 +456,48 @@ impl Launcher {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
         let painter = ui.painter();
-        ui::lockup_horizontal(
-            painter,
-            Rect::from_min_size(Pos2::new(COLUMN_X, rect.top()), Vec2::new(COLUMN_W, TOP)),
-            36.0,
-            26.0,
-            false,
+        // The app icon, then the wordmark in the display face.
+        let icon = Rect::from_min_size(
+            Pos2::new(COLUMN_X, rect.center().y - 22.0),
+            Vec2::splat(44.0),
+        );
+        painter.image(
+            self.brand.id(),
+            icon,
+            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+            Color32::WHITE,
         );
         painter.text(
-            Pos2::new(rect.right() - 96.0, rect.center().y),
-            egui::Align2::RIGHT_CENTER,
-            version::label(),
-            egui::FontId::proportional(14.0),
-            color(theme::EMBER),
+            Pos2::new(icon.right() + 12.0, rect.center().y),
+            egui::Align2::LEFT_CENTER,
+            "ORVALE",
+            ui::display(28.0),
+            color(theme::CREAM),
         );
+        // The version in the serif display face, on a dark stone plate so it reads over the sky.
+        let version = version::label();
+        let galley = painter.layout_no_wrap(version, ui::display(16.0), color(theme::EMBER));
+        let plate = Rect::from_min_size(
+            Pos2::new(
+                rect.right() - 132.0 - galley.size().x,
+                rect.center().y - 15.0,
+            ),
+            Vec2::new(galley.size().x + 24.0, 30.0),
+        );
+        painter.rect_filled(
+            plate.translate(Vec2::new(0.0, 2.0)),
+            3.0,
+            color(theme::SHADE),
+        );
+        painter.rect_filled(plate, 3.0, ui::with_alpha(theme::NIGHT, 0.92));
+        painter.rect_stroke(
+            plate,
+            3.0,
+            Stroke::new(1.0, color(theme::STROKE)),
+            egui::StrokeKind::Inside,
+        );
+        let text_pos = plate.left_top() + Vec2::new(12.0, (plate.height() - galley.size().y) / 2.0);
+        painter.galley(text_pos, galley, color(theme::EMBER));
         let button = |x: f32| {
             Rect::from_center_size(
                 Pos2::new(rect.right() - x, rect.center().y),
@@ -467,10 +505,10 @@ impl Launcher {
             )
         };
         // Added after the strip, so these clicks win over the drag.
-        if ui::icon_button(ui, button(22.0), Id::unique("win_close"), ui::cross).clicked() {
+        if ui::icon_button(ui, button(28.0), Id::unique("win_close"), ui::cross).clicked() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
-        if ui::icon_button(ui, button(56.0), Id::unique("win_min"), ui::bar).clicked() {
+        if ui::icon_button(ui, button(72.0), Id::unique("win_min"), ui::bar).clicked() {
             ctx.send_viewport_cmd(ViewportCommand::Minimized(true));
         }
     }
@@ -529,10 +567,10 @@ impl Launcher {
     /// The round Play or Update button, bottom right, in its own layer over the screen. While an update runs it
     /// shows the progress ring; when the update finishes, the confirmation tick.
     fn play_slot(&mut self, ctx: &egui::Context, screen: Rect) {
-        let slot = Vec2::splat(HERO * 1.2);
+        let slot = PLAY_SIZE;
         let pos = Pos2::new(
-            screen.right() - slot.x - 18.0,
-            screen.bottom() - slot.y - 12.0,
+            screen.right() - slot.x - 22.0,
+            screen.bottom() - slot.y - 16.0,
         );
         egui::Area::new(Id::unique("play_slot"))
             .fixed_pos(pos)
@@ -543,20 +581,19 @@ impl Launcher {
                     ui::confirmation(
                         ui.painter(),
                         rect.center(),
-                        HERO / 2.0 - 6.0,
+                        slot.y / 2.0 - 10.0,
                         at.elapsed().as_secs_f32(),
                     );
                 } else if let Some(run) = &self.running {
                     let (rect, _) = ui.allocate_exact_size(slot, Sense::hover());
-                    ui::progress_ring(ui.painter(), rect.center(), HERO / 2.0 - 4.0, run.progress);
+                    ui::progress_bar(ui.painter(), rect.shrink(4.0), run.progress);
                 } else if matches!(self.update, Status::Behind(_)) {
-                    let clicked = ui::round_button(
+                    let clicked = ui::block_button(
                         ui,
                         Id::unique("play_button"),
                         "UPDATE",
-                        HERO,
-                        true,
-                        theme::EMBER,
+                        slot,
+                        theme::ROSE,
                         true,
                     )
                     .clicked();
@@ -564,12 +601,11 @@ impl Launcher {
                         self.begin_update();
                     }
                 } else {
-                    let clicked = ui::round_button(
+                    let clicked = ui::block_button(
                         ui,
                         Id::unique("play_button"),
                         "PLAY",
-                        HERO,
-                        true,
+                        slot,
                         theme::EMBER,
                         false,
                     )
@@ -585,37 +621,56 @@ impl Launcher {
     /// otherwise, and any error. It is anchored to the bottom, so it grows upward.
     fn status_block(&self, ui: &mut egui::Ui, screen: Rect) {
         let right = screen.right() - 24.0;
-        let bottom = screen.bottom() - HERO * 1.2 - 22.0;
+        let bottom = screen.bottom() - PLAY_SIZE.y - 16.0 - 14.0;
         let rect = Rect::from_min_max(
             Pos2::new(right - 440.0, bottom - 150.0),
             Pos2::new(right, bottom),
         );
-        // The lines in reading order, top to bottom.
-        let mut lines: Vec<RichText> = Vec::new();
+        // The lines in reading order, top to bottom. The flag marks a line that needs attention, which gets the icon.
+        let mut lines: Vec<(RichText, bool)> = Vec::new();
         if self.confirmed_at.is_some() {
-            lines.push(label("Updated. Reopening...", 20.0, theme::CREAM));
+            lines.push((label("Updated. Reopening...", 20.0, theme::CREAM), false));
         } else if let Some(run) = &self.running {
-            lines.push(label(run.label, 20.0, theme::EMBER));
+            lines.push((label(run.label, 20.0, theme::EMBER), false));
             for line in run.lines.iter().rev().take(2).rev() {
-                lines.push(RichText::new(line).size(14.0).color(color(theme::MUTED)));
+                lines.push((
+                    RichText::new(line).size(16.0).color(color(theme::MUTED)),
+                    false,
+                ));
             }
             let elapsed = format!("{}s elapsed", run.started.elapsed().as_secs());
-            lines.push(RichText::new(elapsed).size(14.0).color(color(theme::FAINT)));
+            lines.push((
+                RichText::new(elapsed).size(16.0).color(color(theme::FAINT)),
+                false,
+            ));
         } else {
             let (text, tone) = status_line(&self.update);
-            lines.push(RichText::new(text).size(14.0).color(color(tone)));
+            let attention = matches!(self.update, Status::Behind(_));
+            lines.push((RichText::new(text).size(16.0).color(color(tone)), attention));
         }
         if let Some(error) = &self.update_error {
             for line in error.lines().take(3) {
-                lines.push(RichText::new(line).size(14.0).color(color(theme::ROSE)));
+                lines.push((
+                    RichText::new(line).size(16.0).color(color(theme::ROSE)),
+                    false,
+                ));
             }
         }
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
                 // A dark stone card behind the text, so it reads over a bright sky or sand.
-                ui::raised_frame(3, 12).show(ui, |ui| {
-                    for line in lines.into_iter().rev() {
-                        ui.label(line);
+                ui::raised_frame(4, 12).show(ui, |ui| {
+                    for (line, attention) in lines.into_iter().rev() {
+                        if attention {
+                            ui.horizontal(|ui| {
+                                let (icon, _) =
+                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                                ui::alert(ui.painter(), icon.center(), 8.0, theme::EMBER);
+                                ui.label(line);
+                            });
+                        } else {
+                            ui.label(line);
+                        }
                     }
                 });
             });
@@ -631,45 +686,56 @@ impl Launcher {
         let x = COLUMN_X + COLUMN_W + 40.0;
         let caption = self.carousel.caption();
         let painter = ui.painter();
-        let base = Pos2::new(x, screen.bottom() - 96.0);
-        painter.text(
-            base + Vec2::new(0.0, 2.0),
-            egui::Align2::LEFT_CENTER,
-            caption,
-            ui::display(22.0),
-            color(theme::SHADE),
-        );
-        painter.text(
-            base,
-            egui::Align2::LEFT_CENTER,
-            caption,
-            ui::display(22.0),
+        // The caption, in capitals on a dark stone plate with an ember tab, so it reads over any screenshot.
+        let galley = painter.layout_no_wrap(
+            caption.to_uppercase(),
+            ui::display(20.0),
             color(theme::CREAM),
         );
+        let plate = Rect::from_min_size(
+            Pos2::new(x, screen.bottom() - 112.0),
+            Vec2::new(galley.size().x + 36.0, 36.0),
+        );
+        painter.rect_filled(
+            plate.translate(Vec2::new(0.0, 3.0)),
+            3.0,
+            color(theme::SHADE),
+        );
+        painter.rect_filled(plate, 3.0, ui::with_alpha(theme::PANEL, 0.92));
+        painter.rect_stroke(
+            plate,
+            3.0,
+            Stroke::new(1.0, color(theme::STROKE)),
+            egui::StrokeKind::Inside,
+        );
+        painter.rect_filled(
+            Rect::from_min_size(plate.min, Vec2::new(5.0, plate.height())),
+            0.0,
+            color(theme::EMBER),
+        );
+        let text_pos = plate.left_top() + Vec2::new(18.0, (plate.height() - galley.size().y) / 2.0);
+        painter.galley(text_pos, galley, color(theme::CREAM));
         let row = Rect::from_min_size(Pos2::new(x, screen.bottom() - 62.0), Vec2::new(320.0, 43.0));
         ui.scope_builder(egui::UiBuilder::new().max_rect(row), |ui| {
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
+                ui.spacing_mut().item_spacing.x = 2.0;
                 let current = self.carousel.current;
-                if ui::square_button(ui, Id::unique("shot_prev"), |p, c, r, col| {
-                    ui::chevron(p, c, r, col, true)
-                })
-                .clicked()
-                {
+                // The arrows sit on either side of the dots, in the same flat ember and cream as the dots.
+                if pager_arrow(ui, Id::unique("shot_prev"), true).clicked() {
                     self.carousel.go_to((current + count - 1) % count, now);
                 }
-                if ui::square_button(ui, Id::unique("shot_next"), |p, c, r, col| {
-                    ui::chevron(p, c, r, col, false)
-                })
-                .clicked()
-                {
-                    self.carousel.go_to((current + 1) % count, now);
-                }
-                ui.add_space(12.0);
                 for i in 0..count {
+                    // Each dot has a 26 by 43 pixel target, so it is easy to press.
                     let (rect, resp) =
-                        ui.allocate_exact_size(Vec2::new(24.0, 43.0), Sense::click());
+                        ui.allocate_exact_size(Vec2::new(26.0, 43.0), Sense::click());
                     let on = i == self.carousel.current;
+                    if resp.hovered() && !on {
+                        ui.painter().rect_filled(
+                            Rect::from_center_size(rect.center(), Vec2::new(20.0, 20.0)),
+                            8.0,
+                            ui::with_alpha(theme::HAZE, 0.8),
+                        );
+                    }
                     let tint = if on {
                         theme::EMBER
                     } else if resp.hovered() {
@@ -684,9 +750,30 @@ impl Launcher {
                         self.carousel.go_to(i, now);
                     }
                 }
+                if pager_arrow(ui, Id::unique("shot_next"), false).clicked() {
+                    self.carousel.go_to((current + 1) % count, now);
+                }
             });
         });
     }
+}
+
+/// A flat arrow for the carousel: a chevron in a 34 by 43 pixel target, warming to ember with a soft tint on hover.
+fn pager_arrow(ui: &mut egui::Ui, id: Id, left: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(34.0, 43.0), Sense::click());
+    let hot = ui.ctx().animate_bool_with_time(id, resp.hovered(), 0.12);
+    let pill = Rect::from_center_size(rect.center(), Vec2::new(26.0, 26.0));
+    if hot > 0.0 {
+        ui.painter()
+            .rect_filled(pill, 8.0, ui::with_alpha(theme::HAZE, hot));
+    }
+    let tint = if resp.hovered() {
+        theme::EMBER
+    } else {
+        theme::MUTED
+    };
+    ui::chevron(ui.painter(), rect.center(), 8.0, tint, left);
+    resp
 }
 
 impl eframe::App for Launcher {

@@ -4,7 +4,7 @@ use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Pos2, Rect, Response, Sense, Stroke, Vec2,
 };
 use orvale::theme;
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, TAU};
 use std::time::Duration;
 
 pub fn color(c: theme::Rgb) -> Color32 {
@@ -18,51 +18,6 @@ pub fn with_alpha(c: theme::Rgb, alpha: f32) -> Color32 {
 
 pub fn display(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("display".into()))
-}
-
-/// THE LOGO SLOT. The launcher draws its logo mark through this one function. The logo thread replaces the
-/// body (and the wordmark drawn beside it in `main.rs`); callers keep the square they pass. Today: the cairn.
-pub fn logo_mark(painter: &egui::Painter, rect: Rect) {
-    // From 48 px up, the detailed 16-grid mark; below that, the plain 8-grid one (as the menus do).
-    if rect.width() < 48.0 {
-        draw_cairn(painter, rect);
-        return;
-    }
-    let u = rect.width() / f32::from(theme::CAIRN_DETAILED_GRID);
-    for (x, y, w, h, c) in theme::CAIRN_DETAILED.iter().copied() {
-        let block = Rect::from_min_size(
-            rect.min + Vec2::new(x as f32 * u, y as f32 * u),
-            Vec2::new(w as f32 * u, h as f32 * u),
-        );
-        painter.rect_filled(block, 0.0, color(c));
-    }
-}
-
-/// THE HORIZONTAL LOCKUP: the mark beside the cream wordmark "ORVALE", in the row `rect`. `centred` puts the pair in
-/// the middle of the row, else it sits on the left. The wordmark is live Marcellus text, close to the outlined one.
-pub fn lockup_horizontal(
-    painter: &egui::Painter,
-    rect: Rect,
-    mark: f32,
-    word_size: f32,
-    centred: bool,
-) {
-    let galley =
-        painter.layout_no_wrap("ORVALE".to_owned(), display(word_size), color(theme::CREAM));
-    let gap = mark * 0.22;
-    let width = mark + gap + galley.size().x;
-    let left = if centred {
-        rect.center().x - width / 2.0
-    } else {
-        rect.left()
-    };
-    let mid = rect.center().y;
-    logo_mark(
-        painter,
-        Rect::from_min_size(Pos2::new(left, mid - mark / 2.0), Vec2::splat(mark)),
-    );
-    let pos = Pos2::new(left + mark + gap, mid - galley.size().y / 2.0);
-    painter.galley(pos, galley, color(theme::CREAM));
 }
 
 /// A horizontal band of flat colour: `y0` to `y1`, filled with `c`.
@@ -417,136 +372,107 @@ fn arc(center: Pos2, radius: f32, start: f32, sweep: f32) -> Vec<Pos2> {
         .collect()
 }
 
-/// The cairn mark: four rounded stone blocks stacked narrow to wide, with a square sun and a soft halo.
-/// Drawn on the 8 by 8 grid in `theme::CAIRN`.
-pub fn draw_cairn(painter: &egui::Painter, rect: Rect) {
-    let u = rect.width() / 8.0;
-    let sun = theme::CAIRN[4];
-    let sun_center = rect.min
-        + Vec2::new(
-            (sun.0 as f32 + sun.2 as f32 / 2.0) * u,
-            (sun.1 as f32 + sun.3 as f32 / 2.0) * u,
-        );
-    painter.circle_filled(sun_center, 2.7 * u, with_alpha(theme::EMBER, 0.10));
-    painter.circle_filled(sun_center, 1.9 * u, with_alpha(theme::EMBER, 0.18));
-    for (x, y, w, h, c) in theme::CAIRN {
-        let block = Rect::from_min_size(
-            rect.min + Vec2::new(x as f32 * u, y as f32 * u),
-            Vec2::new(w as f32 * u, h as f32 * u),
-        )
-        .shrink(0.06 * u);
-        let radius = if c == theme::EMBER {
-            0.35 * u
-        } else {
-            0.22 * u
-        };
-        painter.rect_filled(block, radius, color(c));
-        if c != theme::EMBER {
-            // A thin light edge along the top of each stone, so it reads as a stone and not a flat block.
-            let edge = Rect::from_min_size(block.min, Vec2::new(block.width(), 0.1 * u));
-            painter.rect_filled(edge, 0.05 * u, with_alpha(theme::CREAM, 0.22));
-        }
-    }
-}
-
-/// The round action button: Play, Update, or a disabled state. It grows and gains a halo on hover, shrinks
-/// on press, and fades its colour in and out. `pulse` adds a slow ring to draw the eye (used for Update).
-pub fn round_button(
+/// The big action button: Play, Update. A stepped stone rectangle, the same shape as the game's menu buttons: a hard
+/// `SHADE` shadow under it, an ember rim as its thickness, and a lit top edge. It lifts 2 px on hover with a soft
+/// halo, sinks 3 px while pressed, and `pulse` adds a slow ring to draw the eye (used for Update).
+pub fn block_button(
     ui: &mut egui::Ui,
     id: egui::Id,
     label: &str,
-    diameter: f32,
-    enabled: bool,
+    size: Vec2,
     accent: theme::Rgb,
     pulse: bool,
 ) -> Response {
-    let space = diameter * 0.2;
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(diameter + space), Sense::click());
+    const DEPTH: f32 = 6.0;
+    let (slot, response) =
+        ui.allocate_exact_size(Vec2::new(size.x, size.y + DEPTH), Sense::click());
     let hover_t = ui
         .ctx()
-        .animate_bool_with_time(id, response.hovered() && enabled, 0.16);
-    let pressed = enabled && response.is_pointer_button_down_on();
-    // Hover lifts the button 2 px off its shadow; a press sinks it 2 px onto the shadow.
-    let lift = if enabled && !pressed {
-        2.0 * hover_t
-    } else {
-        0.0
-    };
-    let sink = if pressed { 2.0 } else { 0.0 };
-    let center = rect.center() + Vec2::new(0.0, sink - lift);
-    let scale = if pressed { 0.96 } else { 1.0 + 0.03 * hover_t };
-    let radius = diameter / 2.0 * scale;
+        .animate_bool_with_time(id, response.hovered(), 0.16);
+    let pressed = response.is_pointer_button_down_on();
+    let lift = if pressed { 0.0 } else { 2.0 * hover_t };
+    let sink = if pressed { 3.0 } else { 0.0 };
+    let face = Rect::from_min_size(slot.min + Vec2::new(0.0, sink - lift), size);
     let painter = ui.painter();
-    if enabled && hover_t > 0.0 {
-        painter.circle_stroke(
-            center,
-            radius + 7.0,
+    if hover_t > 0.0 {
+        painter.rect_stroke(
+            face.expand(4.0),
+            6.0,
             Stroke::new(2.0, with_alpha(accent, 0.35 * hover_t)),
+            egui::StrokeKind::Outside,
         );
     }
-    // The hard, stepped shadow, and under the face a darker rim that reads as its thickness.
-    painter.circle_filled(center + Vec2::new(0.0, 7.0), radius, color(theme::SHADE));
-    let rim = if enabled {
-        theme::EMBER_PRESSED
-    } else {
-        theme::STONE
-    };
-    painter.circle_filled(center + Vec2::new(0.0, 3.0), radius, color(rim));
-    if pulse && enabled {
+    if pulse {
         let t = ui.ctx().input(|i| i.time) as f32;
         let phase = (t * 2.2).sin() * 0.5 + 0.5;
-        painter.circle_stroke(
-            center,
-            radius + 4.0 + 10.0 * phase,
+        painter.rect_stroke(
+            face.expand(4.0 + 8.0 * phase),
+            6.0,
             Stroke::new(1.5, with_alpha(accent, 0.35 * (1.0 - phase))),
+            egui::StrokeKind::Outside,
         );
-        // About 30 frames a second is plenty for a slow pulse, and keeps the idle window cheap.
+        // About 30 frames a second is plenty for a slow pulse.
         ui.ctx().request_repaint_after(Duration::from_millis(33));
     }
-    let fill = if enabled {
-        color(accent)
-    } else {
-        color(theme::DUSK)
-    };
-    painter.circle_filled(center, radius, fill);
-    // A lit arc over the top of the face, and a fine shaded ring inside it.
-    painter.add(egui::Shape::line(
-        arc(center, radius - 5.0, PI, PI),
-        Stroke::new(1.5, with_alpha(theme::CREAM, 0.30)),
-    ));
-    painter.circle_stroke(
-        center,
-        radius - 9.0,
-        Stroke::new(1.0, with_alpha(theme::SHADE, 0.35)),
+    // The hard shadow stays put under the button, then the ember rim, then the face.
+    painter.rect_filled(
+        Rect::from_min_size(slot.min + Vec2::new(0.0, DEPTH), size),
+        6.0,
+        color(theme::SHADE),
     );
-    let text = if enabled { theme::NIGHT } else { theme::FAINT };
+    painter.rect_filled(
+        face.translate(Vec2::new(0.0, 4.0)),
+        6.0,
+        mix(accent, theme::NIGHT, 0.35),
+    );
+    painter.rect_filled(face, 6.0, color(accent));
+    // A lit line along the top edge, and a fine inner frame in the RULE colour.
+    painter.rect_filled(
+        Rect::from_min_size(
+            face.min + Vec2::new(6.0, 2.0),
+            Vec2::new(size.x - 12.0, 2.0),
+        ),
+        0.0,
+        with_alpha(theme::CREAM, 0.35),
+    );
+    painter.rect_stroke(
+        face.shrink(5.0),
+        3.0,
+        Stroke::new(1.0, with_alpha(theme::SHADE, 0.35)),
+        egui::StrokeKind::Inside,
+    );
     painter.text(
-        center,
+        face.center(),
         Align2::CENTER_CENTER,
         label,
-        display(diameter * 0.16),
-        color(text),
+        display(26.0),
+        color(theme::NIGHT),
     );
     response
 }
 
-/// A ring that fills clockwise as `progress` goes from 0 to 1, with the percentage in the middle.
-pub fn progress_ring(painter: &egui::Painter, center: Pos2, radius: f32, progress: f32) {
-    painter.circle_stroke(center, radius, Stroke::new(7.0, color(theme::DUSK)));
+/// A stone progress bar with the percentage in the middle: the update's progress, in the Play button's place.
+pub fn progress_bar(painter: &egui::Painter, rect: Rect, progress: f32) {
     let p = progress.clamp(0.0, 1.0);
-    if p > 0.0 {
-        let points = arc(center, radius, -FRAC_PI_2, TAU * p);
-        painter.add(egui::Shape::line(
-            points,
-            Stroke::new(7.0, color(theme::EMBER)),
-        ));
-    }
-    let percent = format!("{}%", (p * 100.0).round() as u32);
+    painter.rect_filled(
+        rect.translate(Vec2::new(0.0, 6.0)),
+        6.0,
+        color(theme::SHADE),
+    );
+    painter.rect_filled(rect, 6.0, color(theme::PANEL));
+    let fill = Rect::from_min_size(rect.min, Vec2::new(rect.width() * p, rect.height()));
+    painter.rect_filled(fill.shrink(5.0), 3.0, color(theme::EMBER));
+    painter.rect_stroke(
+        rect,
+        6.0,
+        Stroke::new(1.0, color(theme::STROKE)),
+        egui::StrokeKind::Inside,
+    );
     painter.text(
-        center,
+        rect.center(),
         Align2::CENTER_CENTER,
-        percent,
-        display(radius * 0.42),
+        format!("{}%", (p * 100.0).round() as u32),
+        display(26.0),
         color(theme::CREAM),
     );
 }
@@ -738,5 +664,23 @@ pub fn chevron(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb
     painter.line_segment(
         [tip, center + Vec2::new(-d * radius * 0.45, radius * 0.7)],
         s,
+    );
+}
+
+/// An exclamation mark in a ring: the attention icon beside the status card.
+pub fn alert(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb) {
+    let stroke = Stroke::new(1.8, color(c));
+    painter.circle_stroke(center, radius, stroke);
+    painter.line_segment(
+        [
+            center + Vec2::new(0.0, -radius * 0.5),
+            center + Vec2::new(0.0, radius * 0.15),
+        ],
+        Stroke::new(2.2, color(c)),
+    );
+    painter.circle_filled(
+        center + Vec2::new(0.0, radius * 0.5),
+        radius * 0.13,
+        color(c),
     );
 }
