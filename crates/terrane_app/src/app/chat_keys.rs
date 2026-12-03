@@ -123,11 +123,13 @@ impl App {
     fn run_action(&mut self, action: Action, now: f32) {
         match action {
             Action::GameMode(mode) => {
-                // Game modes are not on main yet (PR #111). Until they are, say so instead of pretending.
-                self.say(
-                    now,
-                    format!("Game mode {mode} is not in this build yet. Nothing changed."),
-                );
+                // The change is written to the chat by `chat_frame`, which reads the mode's change log, so
+                // the switcher's changes and this command's share one line format.
+                if self.mode.mode() == mode {
+                    self.say(now, format!("Already in {} mode.", mode.name()));
+                } else {
+                    self.set_mode(mode);
+                }
             }
             Action::Teleport([x, y, z]) => {
                 self.player.set_eye(Vec3::new(x as f32, y as f32, z as f32));
@@ -165,10 +167,14 @@ impl App {
 
     /// The chat's frame: draw it over the world when the menus are closed. The menus draw their own frame.
     pub(super) fn chat_frame(&mut self) {
+        let now = self.wave_clock();
+        // Mode changes from any source (/gamemode, the G switcher) become system lines, in order.
+        for change in self.take_mode_events() {
+            self.say(now, change.message());
+        }
         if self.menu.open {
             return;
         }
-        let now = self.wave_clock();
         // Capture runs show the settled box, with no open motion.
         let instant = self.capture.is_some();
         let Some(gpu) = self.gpu.as_mut() else { return };

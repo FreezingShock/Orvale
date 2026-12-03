@@ -2,9 +2,9 @@
 //! generic parts (parsing, suggestions, the error text) live in `terrane_core::command`. The app
 //! acts on the `Action` this returns.
 //!
-//! Commands in the table are the ones the game can carry out today. `/gamemode` is listed because
-//! the game modes land in their own change; until then the app tells the player so.
-//! `/give` is not listed: items come with the inventory.
+//! Commands in the table are the ones the game can carry out today. `/give` is not listed: items come
+//! with the inventory.
+use crate::mode::GameMode;
 use terrane_core::command::{parse, Arg, ArgSpec, Choice, Error, Parsed, Spec, Value};
 
 /// Play styles. The game modes change lands with the character update.
@@ -83,7 +83,8 @@ pub const SPECS: &[Spec] = &[
 /// What a command asks the app to do. The app owns the world, the player and the seed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    GameMode(&'static str),
+    /// Change to this game mode (the app applies it and writes the system line).
+    GameMode(GameMode),
     /// Move the eye to these coordinates (blocks).
     Teleport([f64; 3]),
     /// Show the seed in use.
@@ -102,7 +103,15 @@ pub fn parse_line(line: &str) -> Result<Action, Error> {
 
 fn action_for(p: Parsed) -> Result<Action, Error> {
     Ok(match (p.name, p.values.as_slice()) {
-        ("gamemode", [Value::Choice(mode)]) => Action::GameMode(*mode),
+        ("gamemode", [Value::Choice(mode)]) => match GameMode::from_key(mode) {
+            Some(m) => Action::GameMode(m),
+            None => {
+                return Err(Error::Unknown {
+                    name: mode.to_string(),
+                    closest: None,
+                })
+            }
+        },
         ("tp", [Value::Number(x), Value::Number(y), Value::Number(z)]) => {
             Action::Teleport([*x, *y, *z])
         }
@@ -142,7 +151,7 @@ mod tests {
     fn game_mode_names_are_canonical() {
         assert_eq!(
             parse_line("/gamemode Survival"),
-            Ok(Action::GameMode("survival"))
+            Ok(Action::GameMode(GameMode::Survival))
         );
     }
 

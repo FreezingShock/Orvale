@@ -6,7 +6,8 @@
 - `terrane_core::command`: command table types, `parse`, `suggest`, `usage`, typed errors with the chat text.
 - `terrane_core::chat`: `Log` (100 lines), `alpha` (fade in 0.2 s, hold 8 s, fade out 1 s), `Typing` (line,
   history, selection, Tab accept).
-- `orvale::commands`: /gamemode (modes creative, survival, adventure), /tp x y z, /seed [n], /help [command].
+- `orvale::commands`: /gamemode (modes creative, survival, adventure; calls `set_mode`), /tp x y z, /seed [n],
+  /help [command]. Mode-change lines from `take_mode_events` also cover the G switcher.
 - `terrane_app`: chat drawing, key handling (T, /, typing, Tab, arrows, Backspace, Enter, Esc), commands run against
   the player and the seed. Hooks: window key handling, frame order (chat drawn when the menus are closed), clicks
   ignored while the box is open, capture presets `chat_lines` and `chat_box`.
@@ -27,10 +28,10 @@
 - Not run on the PC (Windows GPU) or on a Mac. Not seen with real key presses: only the capture presets were drawn.
 - Keyboard: text comes from winit's key text, so IME input (some Asian and dead-key layouts) is not handled.
 - /tp into solid ground: the body is placed as given, not checked for ground. Not tested in play.
-- /gamemode does not change any mode yet (waits for PR #111).
+- /gamemode and the mode-change lines: unit-tested for parsing only. Not played with real keys.
 
 ## Next
-- When PR #111 merges: /gamemode calls the mode API and says the new mode (`ModeChanged::message()`).
+- Rebased onto main with game modes (#111) and flight (#112); the capture presets were run again after the rebase.
 - Hotbar and inventory: the chat sits above the hotbar line; that thread decides the exact spacing.
 - /give when the inventory lands.
 - A PC capture of `chat_box` and `chat_lines` before merging the look is final.
