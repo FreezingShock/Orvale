@@ -112,7 +112,13 @@ impl App {
         let tan = (fov / 2.0).tan();
         let view_proj = Mat4::perspective_rh(fov, aspect, NEAR, 9000.0)
             * Mat4::look_to_rh(self.player.pos, fwd, Vec3::Y);
-        let sun = Vec3::from_array(SUN).normalize();
+        // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
+        // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
+        let sun_override = self.capture.as_ref().and_then(|c| c.sun());
+        if sun_override.is_some() {
+            gpu.shadow_dirty = true;
+        }
+        let sun = Vec3::from_array(sun_override.unwrap_or(SUN)).normalize();
         let (light_vp, key) = shadow_matrix(self.player.pos, sun);
         let frustum = cull::Frustum::new(view_proj);
         let g = Globals {
