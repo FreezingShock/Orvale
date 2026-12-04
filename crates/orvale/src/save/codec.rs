@@ -144,6 +144,10 @@ pub fn encode_body(s: &Snapshot) -> String {
     for (i, cell) in s.grid.iter().enumerate() {
         let _ = writeln!(o, "grid {i} {}", cell.unwrap_or(NONE));
     }
+    // Button lines: `button stat.grain=4`. Older versions skip the unknown first word, so no version bump.
+    for line in crate::buttons::save::to_text(&s.buttons).lines() {
+        let _ = writeln!(o, "button {line}");
+    }
     o.push_str("end\n");
     o
 }
@@ -256,6 +260,8 @@ struct Reader {
     /// Known lines whose values would not parse.
     bad_lines: usize,
     unknown_mode: Option<String>,
+    /// The `button` lines, joined, for `buttons::save::from_text`.
+    buttons: String,
 }
 
 fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
@@ -290,6 +296,7 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
         dropped: BTreeSet::new(),
         bad_lines: 0,
         unknown_mode: None,
+        buttons: String::new(),
     };
     for line in lines {
         if !r.line(&tokens(line), bag) {
@@ -336,6 +343,7 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
             pose,
             profile: r.profile,
             grid: r.grid,
+            buttons: crate::buttons::save::from_text(&r.buttons),
         },
         saved_at: r.saved_at.unwrap_or(0),
         notes,
@@ -422,6 +430,11 @@ impl Reader {
                 (None, _) => true,
                 _ => false,
             },
+            ["button", kv] => {
+                self.buttons.push_str(kv);
+                self.buttons.push('\n');
+                true
+            }
             ["streak", n] => self.set(n.parse().ok(), |r, n| r.streak = n),
             ["grid", cell, key] => match cell.parse::<usize>() {
                 Ok(i) if i < self.grid.len() => {
@@ -580,6 +593,11 @@ pub(crate) mod tests {
             }),
             profile,
             grid: [Some("oak_log"), None, None, None],
+            buttons: crate::buttons::Ledger {
+                stats: [40, 3, 1, 0, 0, 0],
+                skill_xp: [90, 12, 3, 0, 0, 0],
+                presses: [90, 6, 1, 0, 0, 0],
+            },
         }
     }
 

@@ -879,8 +879,6 @@ const LINE_DRAW: f32 = 160.0;
 const LINE_PANEL: f32 = 18.0;
 /// Seconds a floating "+1 Grain" stays up.
 const POPUP_LIFE: f32 = 1.1;
-/// Seconds between saves while presses keep coming.
-const SAVE_EVERY: f64 = 3.0;
 
 /// A floating line of text over a button after a press.
 pub(crate) struct Popup {
@@ -891,7 +889,7 @@ pub(crate) struct Popup {
 }
 
 /// The button line's state on the window side: the ledger and the one press clock, the click latch, and the
-/// press effects. The ledger is saved per world seed.
+/// press effects. The ledger is saved in the player save.
 #[derive(Default)]
 pub(crate) struct ButtonLine {
     pub ledger: btn::Ledger,
@@ -908,8 +906,6 @@ pub(crate) struct ButtonLine {
     /// Which plate the feet are on, for the held-down plate.
     standing: Option<usize>,
     pub popups: Vec<Popup>,
-    dirty: bool,
-    saved_at: f64,
     /// The world-to-clip matrix of the last frame, for placing popups on screen.
     pub view_proj: glam::Mat4,
     /// Distance from the eye to the pad's middle, for the panel.
@@ -919,16 +915,6 @@ pub(crate) struct ButtonLine {
 impl ButtonLine {
     fn origin(&self) -> Vec3 {
         Vec3::new(0.0, self.ground, 0.0)
-    }
-
-    /// Write the ledger now if it changed. Called on a timer, on a seed change and on quit.
-    pub fn flush(&mut self) {
-        if let (true, Some(seed)) = (self.dirty, self.seed) {
-            if let Err(e) = btn::save::save(seed, &self.ledger) {
-                eprintln!("button save: {e}");
-            }
-            self.dirty = false;
-        }
     }
 }
 
@@ -943,22 +929,13 @@ impl App {
         if self.buttons.seed == Some(self.seed) {
             return;
         }
-        self.buttons.flush();
+        // The ledger itself comes from the player save (`load_player`); only the world's place changes here.
         let ground = terrane_core::plan::WorldPlan::new(self.seed).landmarks[0].ground;
-        // Captures never read or write the player's files.
-        let ledger = if self.capture.is_some() {
-            btn::Ledger::default()
-        } else {
-            btn::save::load(self.seed)
-        };
-        let view_proj = self.buttons.view_proj;
-        self.buttons = ButtonLine {
-            ledger,
-            seed: Some(self.seed),
-            ground,
-            view_proj,
-            ..Default::default()
-        };
+        let line = &mut self.buttons;
+        line.seed = Some(self.seed);
+        line.ground = ground;
+        line.last_press = [None; 6];
+        line.popups.clear();
     }
 
     /// The button the aim points at, within reach, unless a block is closer.
@@ -1055,10 +1032,6 @@ impl App {
         let t = self.started.elapsed().as_secs_f32();
         let line = &mut self.buttons;
         line.popups.retain(|p| t - p.born < POPUP_LIFE);
-        if line.dirty && now - line.saved_at > SAVE_EVERY {
-            line.saved_at = now;
-            line.flush();
-        }
         let Some(out) = inputs.press(now, &mut line.presser, &mut line.ledger) else {
             return;
         };
@@ -1070,7 +1043,6 @@ impl App {
             } => {
                 let i = skill.index();
                 line.last_press[i] = Some(now);
-                line.dirty = true;
                 let c = layout::model_centre(i);
                 let at = o + Vec3::new(c[0], c[1] + 2.4, c[2]);
                 let mut text = format!("+{gained} {}", skill.stat().name());

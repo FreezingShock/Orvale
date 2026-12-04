@@ -27,6 +27,8 @@ Saves are never committed (`/saves` is in `.gitignore`).
 - Equipment: one tool per action, three armour pieces, two accessories.
 - Progress: XP per stat, presses per action, and the Perfect streak.
 - The 2 by 2 crafting grid.
+- The button line's stats, skill XP and press counts, as `button stat.grain=4` lines (no version bump: older
+  versions skip the unknown first word).
 
 Not saved: items lying on the ground (they are lost on quit, a known gap), the hub's open page, and camera
 settings (those are in `settings.txt` in the config folder).

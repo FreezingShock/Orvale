@@ -46,8 +46,9 @@ skill level on the right of the screen.
 
 ## Saving
 
-`<config>/buttons/<seed>.txt`, one file per world, `key=value` lines. Written at most every 3 s while presses
-come in, on a seed change and on quit, through a temporary file. Captures never read or write it.
+In the world's player save (`saves/seed_<n>/player.sav`) as `button` lines, written with the rest of the player
+(every 30 s, on Back to Title, on quit and before a seed change). See `docs/game/SAVES.md`. A ledger from the old
+per-seed file (`<config>/buttons/<seed>.txt`, used only by #285) is read once when the save has no button lines.
 
 ## Not done yet
 

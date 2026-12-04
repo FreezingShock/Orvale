@@ -35,7 +35,10 @@ impl SpawnContent for Spawn {
     }
     fn source(&self) -> &'static str {
         // The button pad's paving and plinths are generated here too, so its layout is part of the hash.
-        concat!(include_str!("village.rs"), include_str!("buttons/layout.rs"))
+        concat!(
+            include_str!("village.rs"),
+            include_str!("buttons/layout.rs")
+        )
     }
 }
 

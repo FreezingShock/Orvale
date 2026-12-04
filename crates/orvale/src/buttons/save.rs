@@ -1,10 +1,13 @@
-//! The button ledger on disk: one small text file per world seed, `buttons/<seed>.txt` in the config folder.
-//! Lines are `key=value`. Unknown lines are skipped and missing ones stay zero, so old and new files both load.
+//! The button ledger as text: `key=value` lines. The player save writes each as a `button` line (see
+//! `save::codec`). Unknown lines are skipped and missing ones stay zero, so old and new saves both load.
+//!
+//! Before the ledger moved into the player save it had its own file, `buttons/<seed>.txt` in the config folder.
+//! `load` still reads that file once, so stats pressed then are kept.
 
 use super::{Ledger, Skill, Stat};
-use std::{fs, io, path::PathBuf};
+use std::{fs, path::PathBuf};
 
-/// Where world `seed`'s ledger lives.
+/// Where world `seed`'s old ledger file lived.
 pub fn path(seed: u64) -> Option<PathBuf> {
     crate::settings::config_dir().map(|d| d.join("buttons").join(format!("{seed}.txt")))
 }
@@ -52,23 +55,12 @@ pub fn from_text(text: &str) -> Ledger {
     l
 }
 
-/// Read world `seed`'s ledger. A missing or broken file gives a fresh ledger.
+/// Read world `seed`'s old ledger file. A missing or broken file gives a fresh ledger.
 pub fn load(seed: u64) -> Ledger {
     path(seed)
         .and_then(|p| fs::read_to_string(p).ok())
         .map(|t| from_text(&t))
         .unwrap_or_default()
-}
-
-/// Write world `seed`'s ledger, through a temporary file so a crash mid-write keeps the old one.
-pub fn save(seed: u64, l: &Ledger) -> io::Result<()> {
-    let p = path(seed).ok_or_else(|| io::Error::other("no user config folder found"))?;
-    if let Some(dir) = p.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let tmp = p.with_extension("tmp");
-    fs::write(&tmp, to_text(l))?;
-    fs::rename(tmp, p)
 }
 
 #[cfg(test)]
