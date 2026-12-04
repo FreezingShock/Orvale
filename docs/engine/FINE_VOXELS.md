@@ -52,3 +52,18 @@ When the main.rs split lands, `terrane_app` depends on it and calls it. See "Wir
 - No sway, no animation.
 - Not seen running. Shader parses and validates with naga 24 (test in `terrane_props`), and the crate builds
   for wgpu 24 on Linux. No GPU here, so nothing has been drawn.
+
+## Wired in the game (4 Dec 2026)
+
+Ground plants are drawn through `PropLayer`. The pieces:
+
+- `orvale::placement` (game rules, no GPU): `place` picks the plant for one world column from the seed, the biome and two
+  noise fields, `chunk_props` does one chunk column. Every biome with ground has grass and tall grass; flowers come in their
+  own patches in meadow, autumn, forest, steppe and highland; desert, snow and beach keep a thin scatter of dry tufts.
+  Grass, tall grass and ferns are tinted to the biome's ground colour (`orvale::sprites::world_entries`).
+- `mesher.rs` `build_one` (level 0 only): reads the level-0 columns, then drops any plant whose cell is no longer air or
+  whose ground block is gone, and returns the list in `Built::props`. The worker sends `Msg::Props` after `Msg::Solid`.
+- The app calls `set_chunk` on `Msg::Props` and `remove_chunk` on `Msg::Drop` (`app/frame.rs`), writes the first 208 bytes
+  of its globals each frame and calls `draw` after the leaves (`render/draw.rs`), with `PROP_LOD` (28 / 64 blocks).
+- Capture presets `plants_<biome>` (meadow, forest, autumn, pine, highland, steppe, desert, snow; the nearest marsh is under the village, so none), seed 7.
+- `cargo run --release -p orvale --bin placebench` times placement: about 6.5 microseconds per chunk.

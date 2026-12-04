@@ -171,16 +171,6 @@ impl Canvas {
     }
 }
 
-/// One grass-like blade: `h` tall from (x, z), leaning `lean` cells (dx, dz) over its upper half.
-fn blade(c: &mut Canvas, x: i32, z: i32, h: i32, lean: (i32, i32), dark: Rgb, light: Rgb) {
-    for i in 0..h {
-        let up = i >= h / 2;
-        let (bx, bz) = if up { (x + lean.0, z + lean.1) } else { (x, z) };
-        let t = i as f32 / (h - 1).max(1) as f32;
-        c.set(bx.clamp(0, 9), i, bz.clamp(0, 9), mix(dark, light, t));
-    }
-}
-
 /// One blade in three colour bands (dark foot, mid, light tip), so each band merges into one face.
 /// `lean` is the direction the upper part bends; `arch` adds a second step for the top third.
 fn banded_blade(
@@ -1166,6 +1156,71 @@ pub fn build_library() -> (Library, Vec<(&'static str, u32)>) {
         .map(|s| (s.name, lib.add(&s.voxels, s.grid)))
         .collect();
     (lib, ids)
+}
+
+/// One entry of the world's sprite library: a template, and the ground colour it is tinted to (None for
+/// the untinted original).
+pub struct Entry {
+    pub name: &'static str,
+    pub tint: Option<[u8; 3]>,
+    pub voxels: Vec<Voxel>,
+    pub grid: u8,
+}
+
+/// Recolours a plant: each voxel keeps its brightness relative to the template's mid green, and takes the hue
+/// of `ground`. Brightness steps stay (dark foot, mid, light tip), so faces still merge.
+fn tinted(voxels: &[Voxel], ground: Rgb) -> Vec<Voxel> {
+    let lum = |c: Rgb| (c[0] as f32 + c[1] as f32 + c[2] as f32) / 3.0;
+    let base = lum(LEAF);
+    voxels
+        .iter()
+        .map(|v| {
+            let k = (lum(v.rgb) / base * 1.15).clamp(0.8, 1.5);
+            let m = |i: usize| (ground[i] as f32 * k).round().clamp(0.0, 255.0) as u8;
+            Voxel {
+                rgb: [m(0), m(1), m(2)],
+                ..*v
+            }
+        })
+        .collect()
+}
+
+/// Everything the world draws, in library order: the templates, then the grassy ones again in each biome's
+/// ground colour (`placement::TINTED`, `placement::tints`). The index in this list is the prop id.
+pub fn world_entries() -> Vec<Entry> {
+    let base = all();
+    let mut out: Vec<Entry> = base
+        .iter()
+        .map(|s| Entry {
+            name: s.name,
+            tint: None,
+            voxels: s.voxels.clone(),
+            grid: s.grid,
+        })
+        .collect();
+    for t in crate::placement::tints() {
+        for s in base
+            .iter()
+            .filter(|s| crate::placement::TINTED.contains(&s.name))
+        {
+            out.push(Entry {
+                name: s.name,
+                tint: Some(t),
+                voxels: tinted(&s.voxels, t),
+                grid: s.grid,
+            });
+        }
+    }
+    out
+}
+
+/// The world's library: `world_entries` added in order, so entry `i` is prop id `i`.
+pub fn world_library() -> Library {
+    let mut lib = Library::new();
+    for e in world_entries() {
+        lib.add(&e.voxels, e.grid);
+    }
+    lib
 }
 
 #[cfg(test)]
