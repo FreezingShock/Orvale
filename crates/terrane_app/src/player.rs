@@ -74,7 +74,7 @@ impl Bits {
 
 /// The blocks the body can see: the bits of every finest-level chunk the world has sent so far.
 #[derive(Default)]
-pub(crate) struct Collision {
+pub struct Collision {
     chunks: HashMap<ChunkPos, Box<Bits>>,
     /// While flying, a chunk that has not arrived reads as air, so flight is never stopped by the loading edge.
     pub(crate) unloaded_air: bool,
@@ -98,16 +98,24 @@ impl Collision {
             .is_some_and(|bits| Bits::bit(&bits.occ, i))
     }
 
-    /// Has the finest-level chunk that holds `feet` arrived? The body does not move until it has.
-    pub(crate) fn loaded(&self, feet: [f32; 3]) -> bool {
-        if feet[1] >= TOP as f32 || self.unloaded_air {
+    /// Has the finest-level chunk that holds `feet` arrived, and the one `reach` blocks below it? The body does not
+    /// move until both have. `reach` is how far a fall can carry the feet in this frame. Without the second check a
+    /// fast fall steps into a chunk that has not arrived, which reads as stone, and lands on it at the chunk's top.
+    pub(crate) fn loaded(&self, feet: [f32; 3], reach: f32) -> bool {
+        if self.unloaded_air {
             return true;
         }
-        let (pos, _) = locate(
-            feet[0].floor() as i32,
-            feet[1].floor() as i32,
-            feet[2].floor() as i32,
-        );
+        self.arrived_at(feet, 0.0) && (reach <= 0.0 || self.arrived_at(feet, reach))
+    }
+
+    /// Has the finest-level chunk holding the cell `drop` blocks below `feet` arrived? Nothing is generated above
+    /// the world's top or below y = 0 (below is solid by rule), so those always count as arrived.
+    fn arrived_at(&self, feet: [f32; 3], drop: f32) -> bool {
+        let y = (feet[1] - drop).floor() as i32;
+        if !(0..TOP).contains(&y) {
+            return true;
+        }
+        let (pos, _) = locate(feet[0].floor() as i32, y, feet[2].floor() as i32);
         self.chunks.contains_key(&pos)
     }
 
@@ -304,6 +312,20 @@ impl Player {
         self.look = self.forward();
     }
 
+    /// Should the camera ease its height toward the body? Only on the ground, where a step up is the height change
+    /// worth smoothing. In the air the body's own motion is already smooth, and the ease trails a fall by
+    /// speed / 18 blocks: at about 54 blocks per second that passes the core's 3-block cutoff, so the pivot snapped
+    /// back every frame and the camera jolted through a fast fall.
+    pub fn eases_height(&self) -> bool {
+        !self.body.fly && self.body.on_ground
+    }
+
+    /// How far the feet can drop in a frame of `dt` seconds, plus one block for the cell they stand on. The chunks
+    /// covering that span must have arrived before the body moves (see `Collision::loaded`).
+    pub fn fall_reach(&self, dt: f32) -> f32 {
+        (-self.body.vel[1]).max(0.0) * dt + 1.0
+    }
+
     /// Advance the body by `dt` seconds against the loaded blocks, then animate the figure and place the camera.
     pub fn step(&mut self, blocks: &mut Collision, input: BodyInput, dt: f32) {
         self.body.step(blocks, input, dt);
@@ -357,7 +379,7 @@ impl Player {
                 fwd: fwd.to_array(),
                 right: right.to_array(),
                 speed,
-                smooth_y: !self.body.fly,
+                smooth_y: self.eases_height(),
             },
             dt,
         );
@@ -368,7 +390,7 @@ impl Player {
                 fwd: (-fwd).to_array(),
                 right: (-right).to_array(),
                 speed: speed * 0.5,
-                smooth_y: !self.body.fly,
+                smooth_y: self.eases_height(),
             },
             dt,
         );
@@ -484,6 +506,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_fall_waits_for_the_chunk_it_drops_into() {
+        // Only the chunk in row 1 (cells y CS..2·CS) has arrived. Feet 8 blocks above its floor stand in it, so an
+        // ordinary step may go. A fall that reaches 10 blocks down would enter row 0, which has not arrived: it must
+        // wait, or the unloaded stone would catch the body at the chunk's top.
+        let row = CS as f32;
+        let mut c = Collision::default();
+        c.insert(
+            ChunkPos::new(0, 0, 1, 0),
+            Bits::from_chunk(&Chunk::uniform(AIR)),
+        );
+        let feet = [0.5, row + 8.0, 0.5];
+        assert!(c.loaded(feet, 0.0));
+        assert!(c.loaded(feet, 1.0));
+        assert!(
+            !c.loaded(feet, 10.0),
+            "went on into a chunk that has not arrived"
+        );
+        // Nothing is generated below y = 0, so a reach down there never waits.
+        let low = [0.5, 0.5, 0.5];
+        assert!(!c.loaded(low, 0.0), "the feet's own chunk is missing");
+        let mut floor = Collision::default();
+        floor.insert(
+            ChunkPos::new(0, 0, 0, 0),
+            Bits::from_chunk(&Chunk::uniform(AIR)),
+        );
+        assert!(floor.loaded(low, 3.0));
+    }
+
+    #[test]
     fn collision_reads_solid_and_water_bits_by_cell() {
         let mut chunk = Chunk::uniform(AIR);
         chunk.set(idx(1, 2, 3), STONE);
@@ -507,8 +558,8 @@ mod tests {
         assert_eq!(c.block(-1, -1, -1), STONE);
         assert_eq!(c.block(-2, -1, -1), AIR); // same chunk, the neighbouring cell
         assert_eq!(c.block(-33, -1, -1), STONE); // chunk (-2, -1, -1) has not arrived
-        assert!(c.loaded([-0.5, -0.5, -0.5]));
-        assert!(!c.loaded([-40.0, 0.0, 0.0]));
+        assert!(c.loaded([-0.5, -0.5, -0.5], 0.0));
+        assert!(!c.loaded([-40.0, 0.0, 0.0], 0.0));
     }
 
     #[test]
@@ -562,7 +613,7 @@ mod tests {
         // The cell under the feet is in a loaded chunk, so the landing is on real terrain, not on the
         // placeholder that unloaded chunks read as.
         let below = p.body.feet[1].floor() as i32 - 1;
-        assert!(collision.loaded([p.body.feet[0], below as f32 + 0.5, p.body.feet[2]]));
+        assert!(collision.loaded([p.body.feet[0], below as f32 + 0.5, p.body.feet[2]], 0.0));
     }
 
     #[test]

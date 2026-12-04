@@ -6,7 +6,7 @@ use terrane_core::{mesh::Mesh, ChunkPos};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct Vertex {
+pub struct Vertex {
     pub(crate) pos: [f32; 3],
     pub(crate) color: [u8; 4],
 } // color.a: bits 0-2 the face direction 0..5, bits 3-5 the leaf mode, bits 6-7 the ambient occlusion level 0..3

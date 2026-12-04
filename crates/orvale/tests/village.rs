@@ -77,7 +77,7 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
                             for dy in dy_low..dy_low + cell {
                                 if let Some(b) = orvale::village::block(dx, dy, dz, seed) {
                                     blocks.push(b);
-                                    if dy == dy_low {
+                                    if dy == 0 {
                                         ground_layer = Some(b);
                                     }
                                 }
@@ -88,7 +88,8 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
                         continue;
                     }
                     let pure = blocks.iter().all(|&b| b == B::Cobble || b == B::Marble);
-                    // A cell with paving on its ground layer but other village blocks above it: the coarse
+                    // A cell with paving on the ground layer (dy 0, which the cell may start below) but other
+                    // village blocks above it: the coarse
                     // level must show one of the blocks that really are in the cell, never air.
                     let mixed_paving =
                         !pure && matches!(ground_layer, Some(B::Cobble) | Some(B::Marble));
