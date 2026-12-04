@@ -91,6 +91,10 @@ const HUB_ROWS: [usize; 3] = [6, 5, 3];
 /// Height of the big Level slot, and of the blank row above the bottom row.
 const BIG_H: f32 = 112.0;
 const BLANK_H: f32 = 44.0;
+/// A page's banner height, the space under it, and the gap between rows of slots on a page.
+const HERO_H: f32 = 92.0;
+const HERO_GAP: f32 = 20.0;
+const ROW_GAP: f32 = 20.0;
 const HUB_CONTENT_H: f32 = BIG_H + 3.0 * CELL + 3.0 * GAP + BLANK_H + DROP;
 
 /// Top-left corner of every hub cell under the Level slot, in `HUB` order: each row centred, a blank row before the last.
@@ -161,9 +165,10 @@ pub fn show(ctx: &Context, menu: &mut Menu, profile: &Profile) -> HubAct {
     let content_h = match menu.page {
         Page::Hub => HUB_CONTENT_H,
         Page::HubPage(tile) => {
-            let n = hub::page(tile, profile).slots.len();
-            let rows = n.div_ceil(COLS) as f32;
-            rows * CELL + (rows - 1.0) * GAP + DROP + 34.0
+            let v = hub::page(tile, profile);
+            let rows = v.slots.len().div_ceil(COLS).max(1) as f32;
+            let note = if v.note.is_some() { 34.0 } else { 0.0 };
+            HERO_H + HERO_GAP + rows * CELL + (rows - 1.0) * ROW_GAP + DROP + note
         }
         Page::HubTrack(_) => 2.0 * LV_H + LV_GAP + DROP + 34.0,
         _ => return act,
@@ -692,6 +697,75 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
     }
 }
 
+/// The back hint at the left of a page header: an Esc keycap and the page it returns to. Returns its rect and
+/// whether it was clicked.
+fn back_hint(ui: &mut Ui, left: Pos2, label: &str) -> (Rect, bool) {
+    let p = ui.painter().clone();
+    let lw = plate::measure(&p, label, body_font(theme::SIZE_LABEL));
+    let cw = (plate::measure(&p, "Esc", display_font(14.0)) + 16.0).max(26.0);
+    let hit = Rect::from_min_size(
+        Pos2::new(left.x, left.y - 13.0),
+        Vec2::new(cw + 7.0 + lw, 26.0),
+    );
+    let resp = ui.interact(hit, Id::new("hub_back"), Sense::click());
+    keycap(
+        &p,
+        hit,
+        cw,
+        "Esc",
+        label,
+        resp.hovered(),
+        resp.is_pointer_button_down_on(),
+    );
+    (hit, resp.clicked())
+}
+
+/// One key hint inside `hit`: a bevelled keycap `cw` wide showing `key`, then a muted label. It lights on hover
+/// and sinks when pressed.
+fn keycap(p: &Painter, hit: Rect, cw: f32, key: &str, label: &str, hot: bool, down: bool) {
+    let y = hit.center().y;
+    let sink = if down { 1.5 } else { 0.0 };
+    let cap = Rect::from_min_size(Pos2::new(hit.left(), y - 11.0 + sink), Vec2::new(cw, 22.0));
+    if !down {
+        plate::fill_bevel(
+            p,
+            cap.translate(Vec2::new(0.0, 2.0)),
+            4.0,
+            look::alpha(theme::SHADE, 0.6),
+        );
+    }
+    plate::fill_bevel(
+        p,
+        cap,
+        4.0,
+        look::alpha(theme::NIGHT, if hot { 0.95 } else { 0.8 }),
+    );
+    plate::stroke_bevel(
+        p,
+        cap,
+        4.0,
+        look::alpha(if hot { theme::EMBER } else { theme::STROKE }, 0.9),
+    );
+    plate::text(
+        p,
+        cap.center(),
+        Align2::CENTER_CENTER,
+        key,
+        display_font(14.0),
+        if hot { theme::GLOW } else { theme::CREAM },
+        1.0,
+    );
+    plate::text(
+        p,
+        Pos2::new(cap.right() + 7.0, y),
+        Align2::LEFT_CENTER,
+        label,
+        body_font(theme::SIZE_LABEL),
+        if hot { theme::CREAM } else { theme::FAINT },
+        1.0,
+    );
+}
+
 /// Key hints, right-aligned on `right`: each a bevelled keycap showing the current binding, then a muted label.
 /// A hint lights on hover, sinks when pressed, and returns its index when clicked.
 fn key_hints(ui: &mut Ui, right: Pos2, hints: &[(&str, &str)]) -> Option<usize> {
@@ -709,50 +783,14 @@ fn key_hints(ui: &mut Ui, right: Pos2, hints: &[(&str, &str)]) -> Option<usize> 
             Pos2::new(x, right.y + 13.0),
         );
         let resp = ui.interact(hit, Id::new(("hub_key_hint", i)), Sense::click());
-        let hot = resp.hovered();
-        let down = resp.is_pointer_button_down_on();
-        let sink = if down { 1.5 } else { 0.0 };
-        let cap = Rect::from_min_size(
-            Pos2::new(hit.left(), right.y - 11.0 + sink),
-            Vec2::new(cw, 22.0),
-        );
-        if !down {
-            plate::fill_bevel(
-                &p,
-                cap.translate(Vec2::new(0.0, 2.0)),
-                4.0,
-                look::alpha(theme::SHADE, 0.6),
-            );
-        }
-        plate::fill_bevel(
+        keycap(
             &p,
-            cap,
-            4.0,
-            look::alpha(theme::NIGHT, if hot { 0.95 } else { 0.8 }),
-        );
-        plate::stroke_bevel(
-            &p,
-            cap,
-            4.0,
-            look::alpha(if hot { theme::EMBER } else { theme::STROKE }, 0.9),
-        );
-        plate::text(
-            &p,
-            cap.center(),
-            Align2::CENTER_CENTER,
+            hit,
+            cw,
             key,
-            cap_font.clone(),
-            if hot { theme::GLOW } else { theme::CREAM },
-            1.0,
-        );
-        plate::text(
-            &p,
-            Pos2::new(cap.right() + 7.0, right.y),
-            Align2::LEFT_CENTER,
             label,
-            label_font.clone(),
-            if hot { theme::CREAM } else { theme::FAINT },
-            1.0,
+            resp.hovered(),
+            resp.is_pointer_button_down_on(),
         );
         if resp.clicked() {
             clicked = Some(i);
@@ -775,45 +813,8 @@ fn header(
 ) -> (Rect, bool) {
     let p = ui.painter().clone();
     let y = inner.top() + HEAD_H / 2.0;
-    let back = Rect::from_min_size(
-        Pos2::new(inner.left(), y - 15.0),
-        Vec2::new(
-            plate::measure(&p, back_label, display_font(14.0)) + 44.0,
-            30.0,
-        ),
-    );
-    let resp = ui.interact(back, Id::new("hub_back"), Sense::click());
-    let hot = ui
-        .ctx()
-        .animate_bool_with_time(resp.id, resp.hovered(), 0.12);
-    plate::fill_bevel(
-        &p,
-        back.translate(Vec2::new(0.0, 3.0)),
-        plate::BEVEL_SMALL,
-        col(theme::SHADE, 0.9),
-    );
-    plate::fill_bevel(
-        &p,
-        back,
-        plate::BEVEL_SMALL,
-        col(lerp(theme::STROKE, theme::EMBER, hot), 1.0),
-    );
-    plate::fill_bevel(
-        &p,
-        back.shrink(1.0),
-        plate::BEVEL_SMALL,
-        col(lerp(theme::PANEL_HI, theme::HAZE, hot), 1.0),
-    );
-    plate::text(
-        &p,
-        back.center(),
-        Align2::CENTER_CENTER,
-        &format!("‹  {back_label}"),
-        display_font(14.0),
-        theme::CREAM,
-        1.0,
-    );
-    if resp.clicked() {
+    let (back, clicked) = back_hint(ui, Pos2::new(inner.left(), y), back_label);
+    if clicked {
         menu.hub_go(back_to, -1.0);
     }
     // The page icon: a small raised slot.
@@ -928,9 +929,21 @@ fn page_view(
         t.hint = "You are on this page";
         *tips = Some((icon, HEAD_ICON, t));
     }
+    let banner = Rect::from_center_size(
+        Pos2::new(inner.center().x, inner.top() + HEAD_H + 22.0 + HERO_H / 2.0),
+        Vec2::new(COLS as f32 * CELL + (COLS as f32 - 1.0) * GAP, HERO_H),
+    );
+    hero_banner(ui.painter(), banner, tile, &hub::hero(tile, profile));
+    let top = banner.bottom() + HERO_GAP;
+    // The inventory thread draws Storage's body here; until it does, the page shows its slots like the others.
+    if tile == Tile::Storage {
+        let area = Rect::from_min_max(Pos2::new(inner.left(), top), inner.max);
+        if super::hub_storage::body(ui, area, menu, profile) {
+            return;
+        }
+    }
     let n = view.slots.len();
     let rows = n.div_ceil(COLS);
-    let top = inner.top() + HEAD_H + 22.0;
     for r in 0..rows {
         let in_row = (n - r * COLS).min(COLS);
         let row_w = in_row as f32 * CELL + (in_row as f32 - 1.0) * GAP;
@@ -939,7 +952,10 @@ fn page_view(
             let i = r * COLS + c;
             let s = &view.slots[i];
             let rect = Rect::from_min_size(
-                Pos2::new(x0 + c as f32 * (CELL + GAP), top + r as f32 * (CELL + GAP)),
+                Pos2::new(
+                    x0 + c as f32 * (CELL + GAP),
+                    top + r as f32 * (CELL + ROW_GAP),
+                ),
                 Vec2::splat(CELL),
             );
             let look_ = Look {
@@ -969,7 +985,7 @@ fn page_view(
         }
     }
     if let Some(note) = view.note {
-        let y = top + rows as f32 * (CELL + GAP) + DROP + 8.0;
+        let y = top + rows as f32 * (CELL + ROW_GAP) - ROW_GAP + DROP + 18.0;
         plate::text(
             ui.painter(),
             Pos2::new(inner.center().x, y),
@@ -980,6 +996,51 @@ fn page_view(
             1.0,
         );
     }
+}
+
+/// A page's banner: the page's sprite large on the left, the headline, the line under it, and a bar when the page
+/// tracks progress. Drawn flat inside a lined plate so it reads as a heading, not a button.
+fn hero_banner(p: &Painter, r: Rect, tile: Tile, h: &hub::Hero) {
+    plate::fill_bevel(p, r, CUT, col(theme::RULE, 0.9));
+    plate::fill_bevel(p, r.shrink(1.0), CUT, col(theme::SHADE, 0.55));
+    let px = 5.0;
+    let s = sprite_size(px);
+    sprite(
+        p,
+        tile.key(),
+        Pos2::new(r.left() + 24.0, r.center().y - s / 2.0),
+        px,
+        false,
+    );
+    let x = r.left() + 24.0 + s + 22.0;
+    let right = r.right() - 24.0;
+    let has_bar = h.progress.is_some();
+    let ty = r.center().y - if has_bar { 22.0 } else { 12.0 };
+    plate::text(
+        p,
+        Pos2::new(x, ty),
+        Align2::LEFT_CENTER,
+        &h.title,
+        display_font(22.0),
+        theme::CREAM,
+        1.0,
+    );
+    if let Some(f) = h.progress {
+        bar(
+            p,
+            Rect::from_min_size(Pos2::new(x, r.center().y - 4.0), Vec2::new(right - x, 10.0)),
+            f,
+        );
+    }
+    plate::text(
+        p,
+        Pos2::new(x, r.center().y + if has_bar { 22.0 } else { 14.0 }),
+        Align2::LEFT_CENTER,
+        &h.sub,
+        body_font(14.0),
+        theme::FAINT,
+        1.0,
+    );
 }
 
 fn slot_tip(s: &Slot) -> Tip {

@@ -1265,3 +1265,74 @@ mod tests {
         assert_eq!(collection_tier(64), (2, Some(200)));
     }
 }
+
+/// The banner at the top of a page: a headline, a line under it, and a progress bar when the page has one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hero {
+    pub title: String,
+    pub sub: String,
+    /// 0 to 1, when the page tracks progress toward something.
+    pub progress: Option<f32>,
+}
+
+/// The banner for a page. The headline is the page's main number; the line under it says what it means, or what
+/// to do first when nothing is open yet.
+pub fn hero(tile: Tile, p: &Profile) -> Hero {
+    let view = page(tile, p);
+    let open = view.slots.iter().filter(|s| !s.locked).count();
+    let total = view.slots.len().max(1);
+    let (title, progress) = match tile {
+        Tile::Level => {
+            let h = hearth_level(p);
+            (
+                format!("Hearth Level {}", h.level),
+                Some(h.into as f32 / HEARTH_XP_PER_LEVEL as f32),
+            )
+        }
+        Tile::Profile => (format!("Hearth Level {}", hearth_level(p).level), None),
+        Tile::Skills => {
+            let sum: u32 = Action::ALL.iter().map(|&a| skill_level(p, a)).sum();
+            let max = Action::ALL.len() as u32 * 99;
+            (format!("Total Level {sum}"), Some(sum as f32 / max as f32))
+        }
+        Tile::Collections | Tile::Talismans | Tile::Pets | Tile::Recipes => {
+            (badge(tile, p), Some(open as f32 / total as f32))
+        }
+        _ => (badge(tile, p), None),
+    };
+    let sub = if open == 0 {
+        match tile {
+            Tile::Pets => {
+                "No companions yet. Feed a wild critter its favourite food to befriend it.".into()
+            }
+            Tile::Talismans => "No talismans yet. Craft one at the Workbench to wear it.".into(),
+            Tile::Prestige => "Heirlooms open once a season ends. Seeds carry over.".into(),
+            _ => "Nothing open yet. Keep playing and this page fills in.".into(),
+        }
+    } else {
+        tile.blurb().into()
+    };
+    Hero {
+        title,
+        sub,
+        progress,
+    }
+}
+
+#[cfg(test)]
+mod hero_tests {
+    use super::*;
+
+    #[test]
+    fn every_page_has_a_hero_with_text_and_sane_progress() {
+        for p in [sample_profile(), Profile::default()] {
+            for t in Tile::ALL {
+                let h = hero(t, &p);
+                assert!(!h.title.is_empty() && !h.sub.is_empty(), "{t:?}");
+                if let Some(f) = h.progress {
+                    assert!((0.0..=1.0).contains(&f), "{t:?} {f}");
+                }
+            }
+        }
+    }
+}
