@@ -279,13 +279,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "sea_low" => (Vec3::new(300.0, 60.0, 110.0), 0.0, -0.3),
             // High over the shallow shelf off the beach, where the seabed shows through the water (seed 7).
             "shelf_high" => (Vec3::new(262.0, 100.0, 104.0), 0.0, -0.7),
-            // Over the sea where two levels of detail meet, the water seam of the ring edge (seed 7). The
-            // crossfade band runs through this view, so it shows whether the copies trade places cleanly.
-            "ring_band" => (Vec3::new(340.0, 120.0, 90.0), -0.6, -0.7),
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
             "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
+            // Under the sea in shallow water, looking up and a little ahead, where the light shafts reach down
+            // from the surface (seed 7). Shafts only draw underwater, so this view is the check for U2.
+            "underwater_shafts" => (Vec3::new(300.0, 44.5, 110.0), 0.0, 0.25),
             // Among broadleaf trees west of the village, a few blocks off the canopy, to judge see-through,
             // bushy leaves (seed 7).
             "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),

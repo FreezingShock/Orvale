@@ -2,45 +2,8 @@
 // Shadows are looked up at a world position snapped to a sub-block grid, which makes their edges square.
 // lamps: lantern lights, xyz the position and w 1 when the slot holds one. env: x the lantern light strength,
 // y the night (0 day, 1 night). water.wgsl declares the leading fields only, which is all it reads.
-struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32>, rings: array<vec4<f32>, 10>, lamps: array<vec4<f32>, 16>, env: vec4<f32> };
+struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32>, lamps: array<vec4<f32>, 16>, env: vec4<f32> };
 @group(0) @binding(0) var<uniform> g: Globals;
-
-// Ring crossfade, mirroring terrane_core::lod::keep. Ring l's box is rings[2l].xyz to rings[2l+1].xyz and its
-// chunk size is rings[2l].w. Levels that are not in use are zero boxes, which contain nothing.
-fn ring_lo(l: u32) -> vec3<f32> { return g.rings[2u * l].xyz; }
-fn ring_hi(l: u32) -> vec3<f32> { return g.rings[2u * l + 1u].xyz; }
-fn ring_size(l: u32) -> f32 { return g.rings[2u * l].w; }
-fn ring_inside(l: u32, p: vec3<f32>) -> bool {
-    return all(p >= ring_lo(l)) && all(p < ring_hi(l));
-}
-// Horizontal distance from p to the nearest edge of ring l, inside positive.
-fn ring_inset(l: u32, p: vec3<f32>) -> f32 {
-    let lo = ring_lo(l);
-    let hi = ring_hi(l);
-    return min(min(p.x - lo.x, hi.x - p.x), min(p.z - lo.z, hi.z - p.z));
-}
-// Whether ring `lod` draws the fragment at p, for the threshold t from dither_t. Across the band where a
-// finer ring meets this one, the fine copy keeps the fragment while t is below its fade, then this copy does.
-fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
-    if (lod > 0u) {
-        if (ring_inside(lod - 1u, p) && t < ring_inset(lod - 1u, p) / ring_size(lod)) {
-            return false;
-        }
-    }
-    if (lod + 1u < 5u) {
-        if (ring_inside(lod + 1u, p) && t >= ring_inset(lod, p) / ring_size(lod + 1u)) {
-            return false;
-        }
-    }
-    return true;
-}
-// Ordered 4x4 dither threshold in (0, 1) for this pixel, from the fragment position.
-fn dither_t(frag: vec4<f32>) -> f32 {
-    let x = u32(frag.x) & 3u;
-    let y = u32(frag.y) & 3u;
-    let m = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-    return (m[y * 4u + x] + 0.5) / 16.0;
-}
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
 
@@ -111,7 +74,7 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) @interpolate(flat) lod: f32, @location(4) ao: f32 };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32 };
 
 // The warm light of the lanterns at this point, facing the surface normal n. Summed over the slots in `lamps`.
 fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
@@ -131,7 +94,7 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 
 
 @vertex
-fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
+fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
     out.clip = g.view_proj * vec4<f32>(pos, 1.0);
     out.world = pos;
@@ -139,8 +102,6 @@ fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @loc
     out.face = color.a;
     // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
     out.ao = f32((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) / 3.0;
-    // The draw's instance is the chunk's level of detail (see Pool::draw_visible).
-    out.lod = f32(inst);
     return out;
 }
 
@@ -170,9 +131,6 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
-    if (!ring_keep(u32(in.lod + 0.5), in.world, dither_t(in.clip))) {
-        discard;
-    }
     // Bits 0-2 are the face; bits 6-7 the occlusion level, read in vs_main.
     return shade(in, u32(in.face * 255.0 + 0.5) & 7u, vec3<f32>(1.0));
 }
@@ -198,9 +156,6 @@ fn leaf_texels(dist: f32) -> f32 {
 
 @fragment
 fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
-    if (!ring_keep(u32(in.lod + 0.5), in.world, dither_t(in.clip))) {
-        discard;
-    }
     // Bits 0-5 only: the leaf face and kind. Bits 6-7 are the occlusion level.
     let code = u32(in.face * 255.0 + 0.5) & 63u;
     let face = code & 7u;

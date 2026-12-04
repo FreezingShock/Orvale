@@ -1,9 +1,9 @@
 //! The world thread. It owns the `World`, follows the camera, meshes the chunks in view and sends them to
 //! the render side. Commands come in on a channel (`Cmd`); finished chunks go back as `Msg`.
 //! Breaking and placing blocks happen here too, because the world is only ever changed on this thread.
-use crate::mesh::{expand, lamp_points, Vertex};
+use crate::mesh::Vertex;
 use crate::pool::Ranges;
-use crate::{memory, water};
+use crate::{memory, mesher, water};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -58,8 +58,6 @@ pub(crate) enum Msg {
     Synced(u64),
     /// The block the aim meets, within reach. Sent only when it changes.
     Target(Option<Aimed>),
-    /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
-    Rings(Vec<terrane_core::lod::Bounds>),
 }
 
 /// Start the world thread for `seed`. Returns its channels and handle.
@@ -101,6 +99,8 @@ fn worker(
     let mut world =
         World::new(seed, budget.world_bytes, store).with_gen_cache(GenCache::open_default(seed));
     world.inner_leaves = leaf >= 3;
+    // Chunks are meshed on this many threads per batch (see `mesher`).
+    let threads = mesher::threads();
     let mut cam = [0i32, 64, 0];
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
@@ -110,9 +110,6 @@ fn worker(
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
-                                         // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
-                                         // crossfade never switches while the old chunks it was drawn against are still the ones shown.
-    let mut rings_due: Option<Vec<lod::Bounds>> = None;
     let mut last_save = Instant::now();
     let mut sync: Option<u64> = None;
     let mut aim: Option<Aim> = None;
@@ -196,7 +193,6 @@ fn worker(
         if dirty {
             dirty = false;
             let selection = hold.select((cam[0], cam[1], cam[2]), view.0, view.1);
-            rings_due = Some(hold.bounds(view.0));
             wanted = selection.iter().copied().collect();
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
@@ -236,36 +232,32 @@ fn worker(
             queue.reverse();
             queued = queue.iter().copied().collect();
         }
-        for _ in 0..12 {
+        // One batch: the chunks are prepared and meshed on several threads, then sent in the order they were taken.
+        let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
+        while batch.len() < mesher::BATCH {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
-            let open = lod::open_faces(&wanted, p);
-            let mesh = world.mesh_seams(p, open);
-            sent.insert(p);
-            masks.insert(p, open);
-            let extra = water::Extra {
-                water: water::water_vertices(
-                    p,
-                    &mesh.water,
-                    &mesh.water_corners,
-                    &mesh.water_depths,
-                ),
-                props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
-            };
-            let (verts, ranges) = expand(p, &mesh, &world.gen, leaf);
-            let lamps = lamp_points(p, &mesh.lamps);
+            batch.push((p, lod::open_faces(&wanted, p)));
+        }
+        for built in mesher::build(&mut world, &batch, leaf, threads) {
+            sent.insert(built.pos);
+            masks.insert(built.pos, built.open);
             // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
-            if p.lod == 0
-                && tx
-                    .send(Msg::Solid(
-                        p,
-                        crate::player::Bits::from_chunk(world.chunk(p)),
-                    ))
-                    .is_err()
-            {
-                return;
+            if let Some(bits) = built.bits {
+                if tx.send(Msg::Solid(built.pos, bits)).is_err() {
+                    return;
+                }
             }
-            if tx.send(Msg::Mesh(p, verts, ranges, extra, lamps)).is_err() {
+            if tx
+                .send(Msg::Mesh(
+                    built.pos,
+                    built.verts,
+                    built.ranges,
+                    built.extra,
+                    built.lamps,
+                ))
+                .is_err()
+            {
                 return;
             }
         }
@@ -283,13 +275,6 @@ fn worker(
             for s in dropped {
                 masks.remove(&s);
                 let _ = tx.send(Msg::Drop(s));
-            }
-        }
-        if queue.is_empty() && stale.is_empty() {
-            if let Some(b) = rings_due.take() {
-                if tx.send(Msg::Rings(b)).is_err() {
-                    return;
-                }
             }
         }
         if let Some(id) = sync {

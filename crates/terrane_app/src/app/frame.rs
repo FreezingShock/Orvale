@@ -94,7 +94,6 @@ impl App {
                     }
                 }
                 Ok(Msg::Solid(p, bits)) => self.collision.insert(p, bits),
-                Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
                 Ok(Msg::Synced(id)) => {
                     if let Some(c) = self.capture.as_mut() {
                         if id == c.sync_id {
@@ -150,7 +149,6 @@ impl App {
             fwd: [fwd.x, fwd.y, fwd.z, 0.0],
             sun: [sun.x, sun.y, sun.z, 0.0],
             light_vp: light_vp.to_cols_array_2d(),
-            rings: gpu.rings,
             lamps: crate::render::pack_lamps(&gpu.pool, self.player.pos),
             env,
         };
@@ -283,9 +281,14 @@ impl App {
                     .strip_prefix("crack_")
                     .and_then(|s| s.parse::<u8>().ok())
                     .map(|s| s.min(9));
-                if base == "edit_adventure" {
-                    self.mode.set(GameMode::Adventure);
-                }
+                // Each pose starts from the default mode, so one preset's mode change cannot leak into the next.
+                // The change is quiet (no event), so a reset does not raise a notice in the shot.
+                let want = if base == "edit_adventure" {
+                    GameMode::Adventure
+                } else {
+                    GameMode::default()
+                };
+                self.mode.reset(want);
                 let (eye, dir) = self.aim();
                 let mode = self.mode.mode();
                 match base {
