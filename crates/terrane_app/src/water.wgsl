@@ -265,9 +265,9 @@ struct ShaftOut {
 };
 
 const SHAFT_LEN = 16.0;
-const SHAFT_HALF = 1.2;
-const SHAFT_LIGHT = vec3<f32>(0.62, 0.90, 0.86);
-const SHAFT_STRENGTH = 0.32;
+const SHAFT_HALF = 2.0;
+const SHAFT_LIGHT = vec3<f32>(0.78, 0.98, 0.93);
+const SHAFT_STRENGTH = 0.85;
 
 @vertex
 fn vs_shaft(v: ShaftIn) -> ShaftOut {
@@ -321,7 +321,7 @@ fn fs_glass(i: GlassOut) -> @location(0) vec4<f32> {
 fn fs_shaft(in: ShaftOut) -> @location(0) vec4<f32> {
     let side = 1.0 - abs(in.p.x);
     let across = side * side;
-    let along = smoothstep(0.0, 0.15, in.p.y) * (1.0 - smoothstep(0.55, 1.0, in.p.y));
+    let along = smoothstep(0.0, 0.15, in.p.y) * (1.0 - smoothstep(0.8, 1.0, in.p.y));
     let fade = exp(-0.025 * length(in.world - g.cam.xyz));
     return vec4<f32>(SHAFT_LIGHT * (SHAFT_STRENGTH * in.p.z * across * along * fade), 1.0);
 }
