@@ -27,6 +27,7 @@ Thread: "Fix silent save failures" (coordinator relay, 18:24Z: save items after 
 - The failure path has not run. No test makes the store fail (a full or read-only saves folder), so the toast, the
   quit refusal and the recovery message were checked by reading the code only.
 - Nothing was run on Windows or macOS, and no screenshot was taken. The toast uses the existing toast drawing.
+- The second-quit path (close without saving) has not run either.
 - The 10-second wait on Quit and on a seed change is untested under a slow disk.
 
 ## Next

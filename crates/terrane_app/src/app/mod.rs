@@ -86,6 +86,8 @@ struct App {
     want_quit: bool,
     /// The world's last save failed and the player has been told. Cleared by the next save that writes.
     world_save_failing: bool,
+    /// A quit was held back by a failed world save. The next quit closes without it.
+    quit_refused: bool,
     /// Save messages from the world thread, drained in the frame loop and said at the start of the next frame.
     save_news: Vec<Msg>,
     /// The player's dwarf: its models, movement effects and sprint bar (see `character.rs`).
@@ -195,6 +197,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         game,
         want_quit: false,
         world_save_failing: false,
+        quit_refused: false,
         save_news: Vec::new(),
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
@@ -241,11 +244,24 @@ impl App {
     fn shutdown(&mut self) -> bool {
         self.save_player();
         if let Err(e) = self.save_world_now() {
-            self.world_not_saved(
-                &e,
-                "Orvale stays open with your changes in memory. Quit again to retry.",
+            if !self.quit_refused {
+                // The first refusal. A second quit with the save still failing closes anyway, so a read-only or
+                // full disk cannot trap the player in the game.
+                self.quit_refused = true;
+                self.world_not_saved(
+                    &e,
+                    "Orvale stays open with your changes in memory. Quit again to close without saving them.",
+                );
+                return false;
+            }
+            self.notify(
+                Kind::Announcement,
+                "Closing without saving",
+                Some(&format!(
+                    "The world could not be saved ({e}), and you chose to quit again. Edits since the last good save \
+                     are lost."
+                )),
             );
-            return false;
         }
         let _ = self.to_world.send(Cmd::Quit);
         if let Some(t) = self.world_thread.take() {
