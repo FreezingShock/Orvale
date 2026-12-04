@@ -329,13 +329,35 @@ impl Frame {
         rgb: [u8; 3],
         alpha: u8,
     ) {
+        self.hull_faces(layer, m, boxes, None, grow, eye, rgb, alpha);
+    }
+
+    /// `hull`, drawing for box `i` only the faces whose bit is set in `faces[i]` (bit `f` for face `f`: +x, -x, +y,
+    /// -y, +z, -z). Faces shared with a neighbouring box are left out, so a grown shell made of many boxes has no inner
+    /// faces poking through its seams. `None` draws every face.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hull_faces(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: Option<&[u8]>,
+        grow: f32,
+        eye: Vec3,
+        rgb: [u8; 3],
+        alpha: u8,
+    ) {
         let normal = m.inverse().transpose();
         let out = match layer {
             Layer::World => &mut self.world,
             Layer::Hand => &mut self.hand,
         };
-        for b in boxes {
+        for (bi, b) in boxes.iter().enumerate() {
+            let mask = faces.and_then(|f| f.get(bi).copied()).unwrap_or(0x3F);
             for f in 0..6 {
+                if mask & (1 << f) == 0 {
+                    continue;
+                }
                 let (n, q) = box_face(b, f, grow);
                 let n = normal.transform_vector3(n).normalize_or_zero();
                 let centre = m.transform_point3((q[0] + q[2]) * 0.5);

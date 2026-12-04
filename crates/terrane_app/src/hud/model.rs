@@ -155,9 +155,9 @@ const COARSE: f32 = 0.2;
 
 /// The boxes the outline is grown from. A model of many small pieces (a plant's blades) is first merged into a coarse
 /// grid, one box per occupied cell, so the rim runs round the clump instead of caging every blade.
-pub fn outline_boxes(bx: &[Bx]) -> Vec<Bx> {
+pub fn outline_boxes(bx: &[Bx]) -> (Vec<Bx>, Option<Vec<u8>>) {
     if bx.len() <= 24 {
-        return bx.to_vec();
+        return (bx.to_vec(), None);
     }
     let cell = |v: f32| (v / COARSE).floor() as i32;
     let mut cells: Vec<[i32; 3]> = Vec::new();
@@ -182,30 +182,67 @@ pub fn outline_boxes(bx: &[Bx]) -> Vec<Bx> {
             }
         }
     }
-    // Each coarse cell is trimmed to the pieces inside it, so the rim hugs the model rather than the grid.
-    cells
+    // Each layer is filled to the rectangle round its cells, so the shell has no notches to see into: seen from the
+    // side, its clear copy hides every rim face but those past the clump's outer edge.
+    let ys: Vec<i32> = {
+        let mut v: Vec<i32> = cells.iter().map(|c| c[1]).collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    let mut filled = Vec::new();
+    for y in ys {
+        let layer: Vec<&[i32; 3]> = cells.iter().filter(|c| c[1] == y).collect();
+        let (x0, x1) = (
+            layer.iter().map(|c| c[0]).min().unwrap(),
+            layer.iter().map(|c| c[0]).max().unwrap(),
+        );
+        let (z0, z1) = (
+            layer.iter().map(|c| c[2]).min().unwrap(),
+            layer.iter().map(|c| c[2]).max().unwrap(),
+        );
+        for x in x0..=x1 {
+            for z in z0..=z1 {
+                filled.push([x, y, z]);
+            }
+        }
+    }
+    let cells = filled;
+    // Whole cells, and for each the faces on the outside of the clump (no filled neighbour that way).
+    let dirs = [
+        [1, 0, 0],
+        [-1, 0, 0],
+        [0, 1, 0],
+        [0, -1, 0],
+        [0, 0, 1],
+        [0, 0, -1],
+    ];
+    let masks = cells
         .iter()
-        .filter_map(|c| {
-            let lo = c.map(|v| v as f32 * COARSE);
-            let mut min = [f32::MAX; 3];
-            let mut max = [f32::MIN; 3];
-            for b in bx {
-                let inside = (0..3).all(|i| b.max[i] > lo[i] && b.min[i] < lo[i] + COARSE);
-                if inside {
-                    for i in 0..3 {
-                        min[i] = min[i].min(b.min[i].max(lo[i]));
-                        max[i] = max[i].max(b.max[i].min(lo[i] + COARSE));
-                    }
+        .map(|c| {
+            let mut m = 0u8;
+            for (f, d) in dirs.iter().enumerate() {
+                let n = [c[0] + d[0], c[1] + d[1], c[2] + d[2]];
+                if !cells.contains(&n) {
+                    m |= 1 << f;
                 }
             }
-            (min[0] < max[0]).then_some(Bx {
+            m
+        })
+        .collect();
+    let boxes = cells
+        .iter()
+        .map(|c| {
+            let min = c.map(|v| v as f32 * COARSE);
+            Bx {
                 min,
-                max,
+                max: min.map(|v| v + COARSE),
                 rgb: [0; 3],
                 glow: false,
-            })
+            }
         })
-        .collect()
+        .collect();
+    (boxes, Some(masks))
 }
 
 /// Draws one drop: its model at `at` turned by `spin`, its rarity rim and own-colour halo as seen from `eye`, and a
@@ -226,12 +263,40 @@ pub fn draw_drop(frame: &mut Frame, stack: &Stack, at: Vec3, spin: f32, eye: Vec
         * lay;
     frame.boxes(Layer::World, m, &bx, 255);
     let rar = rarity::of(stack).colour();
-    let shell = outline_boxes(&bx);
+    let (shell, faces) = outline_boxes(&bx);
     // The shell's own boxes, drawn clear: they write depth and no colour, so the rim behind a see-through model (the
     // gaps between grass blades) is hidden, and only the rim past the model's outer edge shows.
-    frame.boxes(Layer::World, m, &shell, 0);
-    frame.hull(Layer::World, m, &shell, RIM / size, eye, rar, 220);
-    frame.hull(Layer::World, m, &shell, HALO / size, eye, look.glow, 55);
+    // Each clear box is grown a little so neighbours overlap, closing the hairline seams the rim could show through.
+    let seal = RIM * 0.4 / size;
+    let clear: Vec<Bx> = shell
+        .iter()
+        .map(|b| Bx {
+            min: b.min.map(|v| v - seal),
+            max: b.max.map(|v| v + seal),
+            ..*b
+        })
+        .collect();
+    frame.boxes(Layer::World, m, &clear, 0);
+    frame.hull_faces(
+        Layer::World,
+        m,
+        &shell,
+        faces.as_deref(),
+        RIM / size,
+        eye,
+        rar,
+        220,
+    );
+    frame.hull_faces(
+        Layer::World,
+        m,
+        &shell,
+        faces.as_deref(),
+        HALO / size,
+        eye,
+        look.glow,
+        40,
+    );
     let lift = (at.y - ground.y).max(0.0);
     frame.pool(ground, 0.42, look.glow, 0.5 / (1.0 + 2.0 * lift));
 }
