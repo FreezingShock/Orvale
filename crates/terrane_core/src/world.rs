@@ -18,6 +18,109 @@ use std::{
     sync::Arc,
 };
 
+/// The finest chunk positions a coarser chunk covers, as `lo..hi` per axis. A level-`L` chunk covers `2^L` finest
+/// chunks along each axis.
+fn finest_box(pos: ChunkPos) -> ([i32; 3], [i32; 3]) {
+    let cell = pos.cell();
+    let lo = [pos.x * cell, pos.y * cell, pos.z * cell];
+    (lo, lo.map(|v| v + cell))
+}
+
+/// The edits in memory for finest chunks in `lo..hi`.
+fn live_edits_in(
+    edits: &HashMap<ChunkPos, Overrides>,
+    lo: [i32; 3],
+    hi: [i32; 3],
+) -> Vec<(ChunkPos, &Overrides)> {
+    edits
+        .iter()
+        .filter(|(p, _)| {
+            let c = [p.x, p.y, p.z];
+            (0..3).all(|a| c[a] >= lo[a] && c[a] < hi[a])
+        })
+        .map(|(p, o)| (*p, o))
+        .collect()
+}
+
+/// Writes the edits that sit on a coarse chunk's corners over it. A coarse cell stands for the finest block at its
+/// corner, the point the generator samples for that cell. So an edit shows at this level when it is on a corner, and
+/// an edit off the corners shows only at the finest level. A finest voxel maps to at most one corner, so the order of
+/// `sources` does not change the result. Returns true when any edit landed.
+fn coarse_overlay(pos: ChunkPos, chunk: &mut Chunk, sources: &[(ChunkPos, &Overrides)]) -> bool {
+    let cell = pos.cell();
+    let (ox, oy, oz) = pos.origin();
+    let cs = CS as i32;
+    let span = cs * cell;
+    let mut dense: Option<Vec<u8>> = None;
+    for (p, ov) in sources {
+        for (i, block) in ov.cells() {
+            // The voxel's place in its finest chunk: `chunk::idx` is x + z * CS + y * CS * CS.
+            let (lx, lz, ly) = (i % CS, (i / CS) % CS, i / (CS * CS));
+            let w = [
+                p.x * cs + lx as i32 - ox,
+                p.y * cs + ly as i32 - oy,
+                p.z * cs + lz as i32 - oz,
+            ];
+            // Inside this chunk, and on a corner of its grid.
+            if (0..3).any(|a| w[a] < 0 || w[a] >= span || w[a] % cell != 0) {
+                continue;
+            }
+            let c = w.map(|v| (v / cell) as usize);
+            let d = dense.get_or_insert_with(|| chunk.to_dense());
+            d[idx(c[0], c[1], c[2])] = block;
+        }
+    }
+    match dense {
+        Some(d) => {
+            *chunk = Chunk::from_dense(&d);
+            true
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod coarse_tests {
+    use super::*;
+
+    /// A level-1 chunk over stone, with one edit on a corner and one off it. Only the corner edit shows.
+    #[test]
+    fn only_corner_edits_show_at_coarse_levels() {
+        let pos = ChunkPos::new(1, 0, 0, 0); // covers finest chunk 0..2 on each axis: blocks 0..32
+        let mut ov = Overrides::default();
+        // Voxel (2, 4, 6) is on the corner grid of a level-1 chunk (even coordinates). It becomes air.
+        ov.set(idx(2, 4, 6), 0);
+        // Voxel (1, 4, 6) is off the grid. It must not show here.
+        ov.set(idx(1, 4, 6), 0);
+        let mut chunk = Chunk::uniform(3);
+        let sources = [(ChunkPos::new(0, 0, 0, 0), &ov)];
+        assert!(coarse_overlay(pos, &mut chunk, &sources));
+        let dense = chunk.to_dense();
+        assert_eq!(
+            dense[idx(1, 2, 3)],
+            0,
+            "the corner edit shows, at coarse voxel (1, 2, 3)"
+        );
+        assert_eq!(
+            dense.iter().filter(|&&b| b == 0).count(),
+            1,
+            "nothing else changed"
+        );
+    }
+
+    /// Edits from finest chunks outside the chunk's box are not used, and a chunk with none is unchanged.
+    #[test]
+    fn edits_outside_the_box_are_ignored() {
+        let pos = ChunkPos::new(1, 0, 0, 0);
+        let mut ov = Overrides::default();
+        ov.set(idx(2, 2, 2), 0);
+        let mut chunk = Chunk::uniform(3);
+        let outside = [(ChunkPos::new(0, 2, 0, 0), &ov)];
+        assert!(!coarse_overlay(pos, &mut chunk, &outside));
+        assert_eq!(chunk.to_dense(), vec![3u8; CS * CS * CS]);
+    }
+}
+
 struct Slot {
     chunk: Chunk,
     used: u64,
@@ -126,10 +229,11 @@ impl World {
         }
     }
 
-    /// Writes the player's edits of a level-0 chunk over it. Returns true when the chunk had any.
+    /// Writes the player's edits over a chunk. A level-0 chunk takes its own edits. A coarser chunk takes the edits
+    /// on its corners (see `coarse_overlay`). Returns true when the chunk had any.
     fn apply_edits(&mut self, pos: ChunkPos, chunk: &mut Chunk) -> bool {
         if pos.lod != 0 {
-            return false;
+            return self.apply_coarse_edits(pos, chunk);
         }
         self.load_edits_for(pos);
         match self.edits.get(&pos) {
@@ -139,6 +243,25 @@ impl World {
             }
             None => false,
         }
+    }
+
+    /// The edits on a coarser chunk's corners: the saved ones, read from the regions the chunk covers, and the ones in
+    /// memory. Where a chunk is in memory, its memory copy is the one that counts.
+    fn apply_coarse_edits(&mut self, pos: ChunkPos, chunk: &mut Chunk) -> bool {
+        let (lo, hi) = finest_box(pos);
+        let saved = self
+            .store
+            .as_mut()
+            .map(|s| s.load_edits_in(lo, hi))
+            .unwrap_or_default();
+        let mut sources = live_edits_in(&self.edits, lo, hi);
+        sources.extend(
+            saved
+                .iter()
+                .filter(|(p, _)| !self.edits.contains_key(p))
+                .map(|(p, o)| (*p, o)),
+        );
+        coarse_overlay(pos, chunk, &sources)
     }
 
     fn ensure(&mut self, pos: ChunkPos) {
@@ -431,6 +554,10 @@ impl<'a> Shared<'a> {
             if let Some(ov) = self.edits.get(&pos) {
                 ov.apply(&mut c);
             }
+        } else {
+            // Memory only, like the level-0 case above: the saved edits load with the chunk in `ensure`.
+            let (lo, hi) = finest_box(pos);
+            coarse_overlay(pos, &mut c, &live_edits_in(self.edits, lo, hi));
         }
         Cow::Owned(c)
     }

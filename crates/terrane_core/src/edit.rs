@@ -59,6 +59,11 @@ impl Overrides {
         self.cells.get(&(i as u16)).copied()
     }
 
+    /// The block entries as (voxel index, block), in index order. Removed plants are not included.
+    pub fn cells(&self) -> impl Iterator<Item = (usize, u8)> + '_ {
+        self.cells.iter().map(|(&i, &b)| (i as usize, b))
+    }
+
     /// Write the edits over an unedited chunk.
     pub fn apply(&self, chunk: &mut Chunk) {
         if self.cells.is_empty() {
