@@ -145,8 +145,19 @@ impl App {
                 }
                 Ok(Msg::Props(p, props)) => {
                     let cs = terrane_core::CS as f32;
-                    let min = [p.x as f32 * cs, p.y as f32 * cs, p.z as f32 * cs];
-                    let max = [min[0] + cs, min[1] + cs, min[2] + cs];
+                    // A seabed rock or seagrass can reach past its own cell (about two blocks across, and up to
+                    // 2.3 blocks tall), so the chunk's box is padded for culling. Plants never need it, but it costs them nothing.
+                    const PAD: f32 = 3.0;
+                    let min = [
+                        p.x as f32 * cs - PAD,
+                        p.y as f32 * cs - PAD,
+                        p.z as f32 * cs - PAD,
+                    ];
+                    let max = [
+                        min[0] + cs + 2.0 * PAD,
+                        min[1] + cs + 2.0 * PAD,
+                        min[2] + cs + 2.0 * PAD,
+                    ];
                     gpu.props.queue_chunk([p.x, p.y, p.z], min, max, props);
                 }
                 Ok(Msg::Solid(p, bits)) => {

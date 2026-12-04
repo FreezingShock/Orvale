@@ -101,7 +101,14 @@ pub fn mesh(voxels: &[Voxel], grid: u8) -> Vec<Vert> {
 /// the same picture with far fewer vertices. The unit faces the rectangles cover are exactly the faces `mesh`
 /// emits (a test checks this cell by cell).
 pub fn mesh_greedy(voxels: &[Voxel], grid: u8) -> Vec<Vert> {
-    let g = grid as usize;
+    mesh_greedy_box(voxels, grid, grid)
+}
+
+/// `mesh_greedy` for a prop that is wider than one block. Voxels live in a `side` x `side` x `side` box, and
+/// each cell is `1 / grid` of a block, so a box of 24 cells at `grid` 10 is 2.4 blocks across. Voxels outside the
+/// box are dropped. `side` equal to `grid` is the ordinary one-block prop.
+pub fn mesh_greedy_box(voxels: &[Voxel], side: u8, grid: u8) -> Vec<Vert> {
+    let g = side as usize;
     let mut cells: Vec<Option<[u8; 3]>> = vec![None; g * g * g];
     for v in voxels {
         let (x, y, z) = (v.x as usize, v.y as usize, v.z as usize);
@@ -279,10 +286,17 @@ impl Library {
     }
     /// Adds a prop on a `grid` box. Returns its id.
     pub fn add(&mut self, voxels: &[Voxel], grid: u8) -> u32 {
+        self.add_box(voxels, grid, grid)
+    }
+    /// Adds a prop whose voxels fill a `side` box at `grid` cells per block (see `mesh_greedy_box`). Returns its id.
+    pub fn add_box(&mut self, voxels: &[Voxel], side: u8, grid: u8) -> u32 {
         let id = (self.meshes.len() / 2) as u32;
-        self.meshes.push(pack(&mesh_greedy(voxels, grid)));
-        self.meshes
-            .push(pack(&mesh_greedy(&coarse(voxels), grid.div_ceil(2))));
+        self.meshes.push(pack(&mesh_greedy_box(voxels, side, grid)));
+        self.meshes.push(pack(&mesh_greedy_box(
+            &coarse(voxels),
+            side.div_ceil(2),
+            grid.div_ceil(2),
+        )));
         id
     }
     pub fn mesh_count(&self) -> usize {
