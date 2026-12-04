@@ -130,9 +130,14 @@ fn halfway(c: egui::Color32, to: theme::Rgb) -> egui::Color32 {
 }
 
 /// The face of a button, tinted from the top left corner. It starts clear there and reaches half the orange
-/// overlay at the bottom right (more on hover). Drawn over the face, under the label.
-fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32) {
-    let top = 0.22 + 0.28 * hot;
+/// overlay at the bottom right (more on hover). Drawn over the face, under the label. A secondary button uses a
+/// lighter tint: over dark glass the full amount turns the face muddy brown, so it keeps only a faint warm corner.
+fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32, primary: bool) {
+    let top = if primary {
+        0.22 + 0.28 * hot
+    } else {
+        0.10 + 0.22 * hot
+    };
     let col = |p: Pos2| {
         let a = (diagonal(body, p) * top * 255.0).round() as u8;
         egui::Color32::from_rgba_unmultiplied(theme::EMBER[0], theme::EMBER[1], theme::EMBER[2], a)
@@ -293,7 +298,7 @@ pub fn button_lead(
         liquid::button(ui, body.intersect(ui.clip_rect()), tone, state, hot);
         let painter = ui.painter();
         if state != State::Disabled {
-            face_gradient(painter, body, chamfer, hot);
+            face_gradient(painter, body, chamfer, hot, primary);
             edge_gradient(painter, body, chamfer, edge, hot);
         }
         let text = label.to_uppercase();
@@ -352,7 +357,7 @@ pub fn button_lead(
     }
     chamfer_fill(painter, body, chamfer, fill);
     if state != State::Disabled {
-        face_gradient(painter, body, chamfer, hot);
+        face_gradient(painter, body, chamfer, hot, primary);
         edge_gradient(painter, body, chamfer, edge, hot);
     }
     // A lit top edge and a shaded foot, so the face reads as a raised block.

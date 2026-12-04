@@ -86,7 +86,7 @@ impl Input {
 
 impl App {
     pub(super) fn grab(&mut self, on: bool) {
-        let Some(gpu) = &self.gpu else { return };
+        let Some(gpu) = self.gpu.as_mut() else { return };
         if on {
             let _ = gpu
                 .window
@@ -94,6 +94,8 @@ impl App {
                 .or_else(|_| gpu.window.set_cursor_grab(CursorGrabMode::Locked));
         } else {
             let _ = gpu.window.set_cursor_grab(CursorGrabMode::None);
+            // The pointer was hidden while grabbed, so egui's last position is stale. Forget it.
+            gpu.ui.forget_pointer();
         }
         gpu.window.set_cursor_visible(!on);
         self.input.grabbed = on;
