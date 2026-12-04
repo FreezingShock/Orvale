@@ -7,13 +7,35 @@
 //! where `dy` 0 is the top block of the ground. Blocks only: props are block-sized until the engine has
 //! a fine-voxel layer (see docs/engine/ENGINE_NOTES.md).
 //!
-//! This is Orvale content on the engine's landmark hook. It sits in `terrane_core` for now, the same way
-//! the tree species do; it moves to `crates/orvale` when that crate exists (docs/game/GAME.md).
-use crate::{
+//! This is Orvale content: the spawn plaza that the engine gives its ground. The engine receives it through
+//! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
+use terrane_core::{
     block::Block as B,
+    content::SpawnContent,
     noise::{fbm, rand},
     salt,
 };
+
+/// The spawn plaza's content, for `WorldPlan::with_spawn`.
+pub static SPAWN: Spawn = Spawn;
+
+/// The village as the spawn plaza's `SpawnContent`. It forwards to the free functions below.
+pub struct Spawn;
+
+impl SpawnContent for Spawn {
+    fn height(&self) -> i32 {
+        HEIGHT
+    }
+    fn block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+        block(dx, dy, dz, seed)
+    }
+    fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<B> {
+        surface(dx, dz, seed)
+    }
+    fn source(&self) -> &'static str {
+        include_str!("village.rs")
+    }
+}
 
 /// Radius of the stone disc around the cairn. Past it, paths and grass take over.
 const DISC: f32 = 13.0;

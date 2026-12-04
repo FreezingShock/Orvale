@@ -105,8 +105,18 @@ fn worker(
             budget.world_bytes >> 20
         );
     }
-    let mut world =
-        World::new(seed, budget.world_bytes, store).with_gen_cache(GenCache::open_default(seed));
+    let mut world = World::with_plan(
+        std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
+            seed,
+            &orvale::village::SPAWN,
+        )),
+        budget.world_bytes,
+        store,
+    )
+    .with_gen_cache(GenCache::open_default(
+        seed,
+        terrane_core::content::SpawnContent::source(&orvale::village::SPAWN),
+    ));
     world.inner_leaves = leaf >= 3;
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();

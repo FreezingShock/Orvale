@@ -26,9 +26,18 @@ use std::time::{Duration, Instant};
 
 /// The game's program name without its extension.
 const GAME: &str = "terrane_app";
-/// The window: wide enough for a screenshot and a column beside it.
+/// The window: wide enough for a screenshot and a column beside it. It opens at WIDTH by HEIGHT and can be
+/// dragged no smaller than MIN_WIDTH by MIN_HEIGHT. Below TIGHT_BELOW tall, the left column tightens its spacing
+/// so the how-to card still fits; at and above it the column keeps its full spacing.
 const WIDTH: f32 = 960.0;
 const HEIGHT: f32 = 700.0;
+const MIN_WIDTH: f32 = 960.0;
+const MIN_HEIGHT: f32 = 640.0;
+const TIGHT_BELOW: f32 = 700.0;
+/// The resize grips along the edges and corners. The window has no frame, so these stand in for the system's
+/// border: a grip of EDGE points along each side, and CORNER points square at each corner.
+const GRIP_EDGE: f32 = 6.0;
+const GRIP_CORNER: f32 = 14.0;
 /// The GitHub link in the icon row.
 const REPO: &str = "https://github.com/FreezingShock/Orvale";
 /// Commits added to the update feed each time the user scrolls near its end.
@@ -99,7 +108,8 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title("Orvale")
             .with_inner_size([WIDTH, HEIGHT])
-            .with_resizable(false)
+            .with_min_inner_size([MIN_WIDTH, MIN_HEIGHT])
+            .with_resizable(true)
             .with_decorations(false)
             .with_icon(std::sync::Arc::new(egui::IconData {
                 rgba: orvale::icon::RGBA.to_vec(),
@@ -446,8 +456,17 @@ impl Launcher {
                     Pos2::new(COLUMN_X, screen.top() + TOP + 14.0),
                     Pos2::new(COLUMN_X + COLUMN_W, screen.bottom() - 18.0),
                 );
+                let tight = screen.height() < TIGHT_BELOW;
                 ui.scope_builder(egui::UiBuilder::new().max_rect(column), |ui| {
-                    self.column(ui, ctx);
+                    // The column fits at every size the window allows. The scroll area is a safety net: if a
+                    // future change makes the column taller than its space, it scrolls instead of running off the
+                    // bottom of the window or into the carousel.
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.set_width(COLUMN_W);
+                            self.column(ui, ctx, tight);
+                        });
                 });
                 self.carousel_controls(ui, screen, now);
                 self.status_block(ui, screen);
@@ -569,19 +588,21 @@ impl Launcher {
         }
     }
 
-    /// The left column: the tagline, the icon row, the latest update, and how to play.
-    fn column(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+    /// The left column: the tagline, the icon row, the latest update, and how to play. `tight` shortens the gaps
+    /// and the how-to rows for a short window (see `TIGHT_BELOW`).
+    fn column(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tight: bool) {
+        let (gap, block_gap) = if tight { (8.0, 10.0) } else { (12.0, 14.0) };
         ui.label(
             RichText::new(theme::TAGLINE)
                 .size(14.0)
                 .color(color(theme::FAINT)),
         );
-        ui.add_space(12.0);
+        ui.add_space(gap);
         self.icon_row(ui, ctx);
-        ui.add_space(14.0);
-        self.latest(ui);
-        ui.add_space(14.0);
-        controls_card(ui);
+        ui.add_space(block_gap);
+        self.latest(ui, tight);
+        ui.add_space(block_gap);
+        controls_card(ui, tight);
     }
 
     /// The icon row: four buttons in one fixed row, no wrap. Hovering one eases it open into a pill with its label
@@ -946,7 +967,74 @@ impl eframe::App for Launcher {
         self.main_screen(ui, &ctx, screen);
         self.play_slot(&ctx, screen);
         self.sheets(&ctx, screen);
+        // Last, so the grips sit over everything they touch.
+        resize_grips(&ctx, screen);
     }
+}
+
+/// Resize grips along the window's edges and corners. The launcher is borderless, so the system gives it no resize
+/// border. Each grip shows its resize cursor on hover and starts a native resize in its direction on drag. The
+/// grips are thin, so the top strip's drag and the buttons in it still work.
+fn resize_grips(ctx: &egui::Context, screen: Rect) {
+    use egui::{CursorIcon, ResizeDirection};
+    let (e, c) = (GRIP_EDGE, GRIP_CORNER);
+    let (l, r, t, b) = (screen.left(), screen.right(), screen.top(), screen.bottom());
+    let grips = [
+        (
+            Rect::from_min_max(Pos2::new(l, t), Pos2::new(l + c, t + c)),
+            ResizeDirection::NorthWest,
+            CursorIcon::ResizeNorthWest,
+        ),
+        (
+            Rect::from_min_max(Pos2::new(r - c, t), Pos2::new(r, t + c)),
+            ResizeDirection::NorthEast,
+            CursorIcon::ResizeNorthEast,
+        ),
+        (
+            Rect::from_min_max(Pos2::new(l, b - c), Pos2::new(l + c, b)),
+            ResizeDirection::SouthWest,
+            CursorIcon::ResizeSouthWest,
+        ),
+        (
+            Rect::from_min_max(Pos2::new(r - c, b - c), Pos2::new(r, b)),
+            ResizeDirection::SouthEast,
+            CursorIcon::ResizeSouthEast,
+        ),
+        (
+            Rect::from_min_max(Pos2::new(l + c, t), Pos2::new(r - c, t + e)),
+            ResizeDirection::North,
+            CursorIcon::ResizeNorth,
+        ),
+        (
+            Rect::from_min_max(Pos2::new(l + c, b - e), Pos2::new(r - c, b)),
+            ResizeDirection::South,
+            CursorIcon::ResizeSouth,
+        ),
+        (
+            Rect::from_min_max(Pos2::new(l, t + c), Pos2::new(l + e, b - c)),
+            ResizeDirection::West,
+            CursorIcon::ResizeWest,
+        ),
+        (
+            Rect::from_min_max(Pos2::new(r - e, t + c), Pos2::new(r, b - c)),
+            ResizeDirection::East,
+            CursorIcon::ResizeEast,
+        ),
+    ];
+    egui::Area::new(Id::unique("resize_grips"))
+        .fixed_pos(screen.min)
+        .order(Order::Foreground)
+        .show(ctx, |ui| {
+            for (i, (rect, direction, cursor)) in grips.into_iter().enumerate() {
+                let resp = ui.interact(rect, Id::unique(("resize_grip", i)), Sense::drag());
+                if resp.hovered() || resp.dragged() {
+                    ctx.set_cursor_icon(cursor);
+                }
+                if resp.drag_started() {
+                    ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
+                }
+            }
+        });
 }
 
 /// The version plate in the top strip: a light stone with dark gray digits and a gray separator dot.
@@ -956,28 +1044,38 @@ const VERSION_NUMBER: theme::Rgb = theme::EMBER;
 const VERSION_ID: theme::Rgb = [0x9A, 0xA0, 0xB6];
 const VERSION_DOT: theme::Rgb = [0x80, 0x84, 0x9A];
 
-/// The how-to-play card: each key in a stone chip, and what it does.
-fn controls_card(ui: &mut egui::Ui) {
-    let framed = ui::raised_frame(5, 16).show(ui, |ui| {
+/// The how-to-play card: each key in a stone chip, and what it does. `tight` makes the rows and margins smaller.
+fn controls_card(ui: &mut egui::Ui, tight: bool) {
+    let (margin, heading_gap) = if tight { (12, 4.0) } else { (16, 6.0) };
+    let framed = ui::raised_frame(5, margin).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(
             RichText::new("HOW TO PLAY")
                 .size(14.0)
                 .color(color(theme::FAINT)),
         );
-        ui.add_space(6.0);
+        ui.add_space(heading_gap);
+        if tight {
+            ui.spacing_mut().item_spacing.y = 1.0;
+        }
         for (key, action) in CONTROLS {
-            key_row(ui, key, action);
+            key_row(ui, key, action, tight);
         }
     });
     ui::inner_frame(ui.painter(), framed.response.rect);
 }
 
-/// One line of the how-to-play card: a stone key chip with a shadow, then the action.
-fn key_row(ui: &mut egui::Ui, key: &str, action: &str) {
+/// One line of the how-to-play card: a stone key chip with a shadow, then the action. A tight row uses a 20 point
+/// chip and 14 point text, so nine rows fit a 640 point window.
+fn key_row(ui: &mut egui::Ui, key: &str, action: &str, tight: bool) {
+    let (chip_h, face_h, action_size) = if tight {
+        (20.0, 18.0, 14.0)
+    } else {
+        (24.0, 22.0, 15.0)
+    };
     ui.horizontal(|ui| {
-        let (chip, _) = ui.allocate_exact_size(Vec2::new(92.0, 24.0), Sense::hover());
-        let face = Rect::from_min_size(chip.min, Vec2::new(chip.width(), 22.0));
+        let (chip, _) = ui.allocate_exact_size(Vec2::new(92.0, chip_h), Sense::hover());
+        let face = Rect::from_min_size(chip.min, Vec2::new(chip.width(), face_h));
         let painter = ui.painter();
         painter.rect_filled(
             face.translate(Vec2::new(0.0, 2.0)),
@@ -998,7 +1096,11 @@ fn key_row(ui: &mut egui::Ui, key: &str, action: &str) {
             egui::FontId::new(14.0, FontFamily::Name("text-bold".into())),
             color(theme::CREAM),
         );
-        ui.label(RichText::new(action).size(15.0).color(color(theme::MUTED)));
+        ui.label(
+            RichText::new(action)
+                .size(action_size)
+                .color(color(theme::MUTED)),
+        );
     });
 }
 
@@ -1177,10 +1279,11 @@ fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui) -> bool)
 
 impl Launcher {
     /// The latest-update card, with a button to the full feed.
-    fn latest(&mut self, ui: &mut egui::Ui) {
+    fn latest(&mut self, ui: &mut egui::Ui, tight: bool) {
         let latest = self.feed.first().cloned();
         let mut button_rect = Rect::NOTHING;
-        let framed = ui::raised_frame(5, 16).show(ui, |ui| {
+        let (margin, gap) = if tight { (12, 6.0) } else { (16, 10.0) };
+        let framed = ui::raised_frame(5, margin).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
                 RichText::new("LATEST UPDATE")
@@ -1213,7 +1316,7 @@ impl Launcher {
                     );
                 }
             }
-            ui.add_space(10.0);
+            ui.add_space(gap);
             let button = egui::Button::new(
                 RichText::new("All updates")
                     .family(FontFamily::Name("display".into()))

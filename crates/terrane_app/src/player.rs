@@ -504,8 +504,15 @@ mod tests {
         // the body the way the world thread does, and let the body fall from the spawn eye.
         let seed = 7;
         let ground = terrane_core::plan::WorldPlan::new(seed).landmarks[0].ground;
-        let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
-        let mut world = terrane_core::world::World::new(seed, 256 << 20, None);
+        let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
+        let mut world = terrane_core::world::World::with_plan(
+            std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
+                seed,
+                &orvale::village::SPAWN,
+            )),
+            256 << 20,
+            None,
+        );
         let mut collision = Collision::default();
         let g = ground as i32;
         let (cy_lo, cy_hi) = ((g - 40).max(0).div_euclid(32), (g + 20).div_euclid(32));

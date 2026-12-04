@@ -107,7 +107,7 @@ pub fn run(seed: u64) {
     let (to_world, from_world, world_thread) =
         worker::start_world(seed, view, settings.leaf_quality);
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
-    let (eye, start_yaw, start_pitch) = terrane_core::village::spawn_view(ground);
+    let (eye, start_yaw, start_pitch) = orvale::village::spawn_view(ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
     let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
@@ -123,7 +123,7 @@ pub fn run(seed: u64) {
     let mut app = App {
         seed,
         terrain: terrane_core::terrain::Terrain {
-            plan: Arc::new(WorldPlan::new(seed)),
+            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
         },
         vsync: settings.vsync,
         settings,
@@ -218,10 +218,10 @@ impl App {
         self.retire_world();
         self.seed = seed;
         self.terrain = terrane_core::terrain::Terrain {
-            plan: Arc::new(WorldPlan::new(seed)),
+            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
         };
         let ground = WorldPlan::new(seed).landmarks[0].ground;
-        let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+        let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
         self.player.set_eye(Vec3::new(eye[0], eye[1], eye[2]));
         self.player.yaw = yaw;
         self.player.pitch = pitch;

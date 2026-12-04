@@ -417,6 +417,9 @@ impl App {
                 match menu::preset_page(p.name.as_str()) {
                     Some(preset) => {
                         self.menu.open(preset.page);
+                        // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
+                        self.menu.hover_button =
+                            p.name.split('+').any(|s| s == "hover").then_some("Options");
                         self.menu.tab = preset.tab;
                         self.menu.glass = preset.glass;
                         // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
