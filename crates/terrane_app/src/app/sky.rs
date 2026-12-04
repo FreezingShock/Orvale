@@ -37,6 +37,60 @@ pub(crate) struct Sky {
     light_step: Option<[i32; 3]>,
     /// Capture runs hold a fixed time and a fixed wind, so a shot is the same picture on every run.
     pub(crate) frozen: bool,
+    /// The seed whose saved time `time` belongs to, and real seconds since the time was last written.
+    saved_for: Option<u64>,
+    since_save: f32,
+}
+
+/// How often the world time is written to its save, in real seconds.
+const SAVE_EVERY: f32 = 10.0;
+
+/// The world time's save file, next to the world's region files.
+fn time_file(seed: u64) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!("saves/seed_{seed}/time.txt"))
+}
+
+impl Sky {
+    /// Writes the time for the seed it belongs to. Errors are printed, never fatal.
+    fn save_time(&mut self) {
+        let Some(seed) = self.saved_for else { return };
+        let path = time_file(seed);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = std::fs::write(&path, self.time.to_text()) {
+            eprintln!("world time not saved: {e}");
+        }
+        self.since_save = 0.0;
+    }
+    /// Follows the world's seed: saves the old world's time, then loads the new one's (a new world starts on
+    /// the calendar's first morning). Every `SAVE_EVERY` seconds the time is written again.
+    fn keep_saved(&mut self, seed: u64, dt: f32) {
+        if self.frozen {
+            return;
+        }
+        if self.saved_for != Some(seed) {
+            self.save_time();
+            self.saved_for = Some(seed);
+            self.time = std::fs::read_to_string(time_file(seed))
+                .ok()
+                .and_then(|t| WorldTime::from_text(&t))
+                .unwrap_or_else(seasons::start);
+            self.since_save = 0.0;
+        }
+        self.since_save += dt;
+        if self.since_save >= SAVE_EVERY {
+            self.save_time();
+        }
+    }
+}
+
+impl Drop for Sky {
+    fn drop(&mut self) {
+        if !self.frozen {
+            self.save_time();
+        }
+    }
 }
 
 impl Default for Sky {
@@ -52,6 +106,8 @@ impl Default for Sky {
             clock: 0.0,
             light_step: None,
             frozen: false,
+            saved_for: None,
+            since_save: 0.0,
         }
     }
 }
@@ -164,6 +220,10 @@ impl App {
     /// The world clock's frame step: the game time stands still while the menus are open.
     pub(super) fn sky_step(&mut self, dt: f32) {
         let running = !self.menu.open;
+        // Capture runs set `frozen` before the first frame, so they never read or write the save.
+        if self.capture.is_none() {
+            self.sky.keep_saved(self.seed, dt);
+        }
         self.sky.step(dt, running);
         let terrain = &self.terrain;
         let p = self.player.pos;
@@ -253,7 +313,7 @@ fn hud(ctx: &Context, sky: &Sky) {
     let w = 16.0 + 18.0 + 8.0 + name_g.size().x + 12.0 + rest_g.size().x + 16.0;
     let h = 34.0;
     let r = Rect::from_min_size(
-        Pos2::new(screen.right() - 16.0 - w, screen.top() + 16.0),
+        Pos2::new(screen.center().x - w * 0.5, screen.top() + 16.0),
         Vec2::new(w, h),
     );
     painter.rect(

@@ -123,6 +123,15 @@ impl WorldTime {
         let d = (season % SEASONS) * cal.season_days + day.min(cal.season_days - 1);
         self.days = year * cal.year_days() as f64 + d as f64 + hour / 24.0;
     }
+    /// The time as one line of text for a save file: the day count with its fraction.
+    pub fn to_text(&self) -> String {
+        format!("{:.6}\n", self.days)
+    }
+    /// Reads a line written by `to_text`. Anything else (empty, garbled, negative or not finite) is None.
+    pub fn from_text(text: &str) -> Option<Self> {
+        let days: f64 = text.trim().parse().ok()?;
+        (days.is_finite() && days >= 0.0).then_some(Self { days })
+    }
     /// Tilt of the sun's path today, radians. Highest in the middle of season 1, lowest in the middle
     /// of season 3, zero in the middle of seasons 0 and 2.
     pub fn declination(&self, cal: &Calendar) -> f64 {
@@ -268,6 +277,16 @@ mod tests {
         assert!((t.days - 4.0 - 7.0 / 24.0).abs() < 1e-9);
         t.skip_to_hour(12.0);
         assert!((t.days - 4.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn text_round_trips_and_rejects_garbage() {
+        let t = WorldTime { days: 52.354_25 };
+        let back = WorldTime::from_text(&t.to_text()).unwrap();
+        assert!((back.days - t.days).abs() < 1e-6);
+        for bad in ["", "abc", "-3", "NaN", "inf"] {
+            assert!(WorldTime::from_text(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]
