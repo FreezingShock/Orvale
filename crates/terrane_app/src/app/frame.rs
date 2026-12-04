@@ -111,6 +111,21 @@ impl App {
         let clock = self.wave_clock();
         let eye = self.camera_eye();
         lap.end(crate::frame_stats::CHARACTER);
+        // Save news from the world thread, which the loop below queues. Notices need the whole app, so they are
+        // said here, before the GPU is borrowed.
+        for news in std::mem::take(&mut self.save_news) {
+            match news {
+                Msg::SaveFailed(e) => {
+                    if !self.world_save_failing {
+                        self.world_not_saved(
+                            &e,
+                            "Orvale keeps the changes in memory and tries again every 30 seconds.",
+                        );
+                    }
+                }
+                _ => self.world_saved_again(),
+            }
+        }
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
         gpu.set_cracks(crack);
@@ -174,6 +189,7 @@ impl App {
                     self.light.mark_dirty();
                 }
                 Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
+                Ok(m @ (Msg::SaveFailed(_) | Msg::SaveRecovered)) => self.save_news.push(m),
                 Ok(Msg::Synced(id)) => {
                     if let Some(c) = self.capture.as_mut() {
                         if id == c.sync_id {
