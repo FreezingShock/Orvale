@@ -395,6 +395,16 @@ impl ApplicationHandler for App {
             .fullscreen
             .then(|| winit::window::Fullscreen::Borderless(None));
         // Capture mode never shows the window: it draws offscreen-style and exits.
+        // A capture draws at TERRANE_CAPTURE_SIZE when set (exact pixels), else at the usual 1280x720 window.
+        let size: winit::dpi::Size = match self
+            .capture
+            .is_some()
+            .then(crate::capture::size_from_env)
+            .flatten()
+        {
+            Some((w, h)) => winit::dpi::PhysicalSize::new(w, h).into(),
+            None => winit::dpi::LogicalSize::new(1280.0, 720.0).into(),
+        };
         let attrs = Window::default_attributes()
             .with_title(format!("Orvale {}", orvale::version::label()))
             .with_window_icon(
@@ -405,7 +415,7 @@ impl ApplicationHandler for App {
                 )
                 .ok(),
             )
-            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+            .with_inner_size(size)
             .with_fullscreen(fullscreen)
             .with_visible(self.capture.is_none());
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
