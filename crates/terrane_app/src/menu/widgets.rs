@@ -176,6 +176,9 @@ fn edge_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, edge: egui::
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// How far down and right the dark shadow under a label sits, in points. A label on the orange hover face needs it.
+const SHADOW_DROP: f32 = 1.5;
+
 /// Left room for an icon inside a button: the label rules stop short of it. Title buttons draw their icon in it.
 pub const ICON_LEAD: f32 = 50.0;
 
@@ -267,7 +270,7 @@ pub fn button_lead(
             if primary {
                 alpha(word, 1.0)
             } else {
-                mix(word, theme::EMBER, hot)
+                alpha(word, 1.0)
             },
             mix(theme::STROKE, theme::EMBER_SOFT, hot),
         ),
@@ -296,6 +299,13 @@ pub fn button_lead(
             hot,
             lead,
             if primary { word } else { theme::EMBER },
+        );
+        painter.text(
+            body.center() + Vec2::splat(SHADOW_DROP),
+            Align2::CENTER_CENTER,
+            &text,
+            display_font(theme::SIZE_BUTTON),
+            alpha(theme::SHADE, if primary { 0.0 } else { 0.85 }),
         );
         painter.text(
             body.center(),
@@ -372,6 +382,13 @@ pub fn button_lead(
         hot,
         lead,
         if primary { word } else { theme::EMBER },
+    );
+    painter.text(
+        body.center() + Vec2::splat(SHADOW_DROP),
+        Align2::CENTER_CENTER,
+        &text,
+        display_font(theme::SIZE_BUTTON),
+        alpha(theme::SHADE, if primary { 0.0 } else { 0.85 }),
     );
     painter.text(
         body.center(),
