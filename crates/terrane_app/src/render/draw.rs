@@ -120,10 +120,7 @@ impl Gpu {
                 None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES),
             };
             // Ground plants after the leaves. Their pipeline sets its own bind group, and this pass ends here.
-            self.props.write_globals(
-                &self.queue,
-                &bytemuck::bytes_of(g)[..terrane_props::GLOBALS_BYTES],
-            );
+            self.props.write_globals(&self.queue, bytemuck::bytes_of(g));
             self.props.draw(
                 &mut pass,
                 [g.cam[0], g.cam[1], g.cam[2]],
