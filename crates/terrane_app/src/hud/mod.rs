@@ -7,7 +7,7 @@
 
 mod craft;
 mod model;
-mod pack;
+pub(crate) mod pack;
 mod preview;
 
 use crate::actor::Frame;

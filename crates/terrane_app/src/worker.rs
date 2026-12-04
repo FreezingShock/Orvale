@@ -16,7 +16,7 @@ use terrane_core::{edit, gencache::GenCache, lod, region::RegionStore, world::Wo
 const REACH: f32 = 6.0;
 /// The block a placement puts down when the command names none (tests use it). The app sends the block it
 /// picked from the build palette (`orvale::palette`).
-const PLACE_BLOCK: u8 = Block::Cobble as u8;
+pub(crate) const PLACE_BLOCK: u8 = Block::Cobble as u8;
 
 pub(crate) type Aim = ([f32; 3], [f32; 3]);
 

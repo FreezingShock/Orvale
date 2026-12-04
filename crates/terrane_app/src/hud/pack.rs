@@ -151,65 +151,81 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 }
             }
 
-            // The bag and the hotbar as one grid: three bag rows, then the hotbar row with its key numbers.
-            for row in 0..BAG_ROWS + 1 {
-                for col in 0..BAG_COLS {
-                    let r = Rect::from_min_size(
-                        o + vec2(
-                            24.0 + col as f32 * (SLOT + GAP),
-                            BAG_Y + row as f32 * (SLOT + GAP),
-                        ),
-                        vec2(SLOT, SLOT),
-                    );
-                    if row < BAG_ROWS {
-                        let i = row * BAG_COLS + col;
-                        let resp = ui.interact(r, Id::new(("bag", i)), Sense::click());
-                        if resp.clicked() {
-                            hud.selected = i;
-                            profile.hotbar.bind(profile.hotbar.selected(), i);
-                        }
-                        if resp.secondary_clicked() {
-                            let _ = profile.equip(i);
-                        }
-                        if resp.hovered() {
-                            hovered_bag = Some(i);
-                        }
-                        paint_slot(
-                            &p,
-                            r,
-                            profile.inventory.get(i),
-                            i == hud.selected,
-                            None,
-                            resp.hovered(),
-                        );
-                    } else if col < HOTBAR_SIZE {
-                        let resp = ui.interact(r, Id::new(("hot", col)), Sense::click());
-                        if resp.clicked() {
-                            profile.hotbar.select(col);
-                        }
-                        let stack = profile
-                            .hotbar
-                            .binding(col)
-                            .and_then(|s| profile.inventory.get(s));
-                        paint_slot(
-                            &p,
-                            r,
-                            stack,
-                            col == profile.hotbar.selected(),
-                            Some(col + 1),
-                            resp.hovered(),
-                        );
-                    }
-                }
-            }
+            hovered_bag = bag_grid(ui, o + vec2(24.0, BAG_Y), hud, profile);
         });
 
     // The crafting window is always asked: it slides in when open, and sits still while the Pack is open.
     craft::show(ctx, hud, profile, screen.center().x + W * 0.5);
-    if let Some(slot) = hovered_bag {
-        if let Some(stack) = profile.inventory.get(slot) {
-            tooltip(ctx, stack);
+    bag_tooltip(ctx, profile, hovered_bag);
+}
+
+/// The bag and the hotbar as one grid, drawn from `origin` (its top left): three bag rows of nine, then the
+/// hotbar row with its key numbers. A click on a bag cell selects it and binds it to the selected hotbar key; a
+/// right click equips it; a click on a hotbar cell selects that key. Returns the bag slot under the pointer, so the
+/// caller can show its tooltip. The Pack panel and the Hearthbook's Storage page both draw the bag this way.
+pub fn bag_grid(
+    ui: &mut egui::Ui,
+    origin: egui::Pos2,
+    hud: &mut Hud,
+    profile: &mut Profile,
+) -> Option<usize> {
+    let p = ui.painter().clone();
+    let mut hovered_bag = None;
+    for row in 0..BAG_ROWS + 1 {
+        for col in 0..BAG_COLS {
+            let r = Rect::from_min_size(
+                origin + vec2(col as f32 * (SLOT + GAP), row as f32 * (SLOT + GAP)),
+                vec2(SLOT, SLOT),
+            );
+            if row < BAG_ROWS {
+                let i = row * BAG_COLS + col;
+                let resp = ui.interact(r, Id::new(("bag", i)), Sense::click());
+                if resp.clicked() {
+                    hud.selected = i;
+                    profile.hotbar.bind(profile.hotbar.selected(), i);
+                }
+                if resp.secondary_clicked() {
+                    let _ = profile.equip(i);
+                }
+                if resp.hovered() {
+                    hovered_bag = Some(i);
+                }
+                paint_slot(
+                    &p,
+                    r,
+                    profile.inventory.get(i),
+                    i == hud.selected,
+                    None,
+                    resp.hovered(),
+                );
+            } else if col < HOTBAR_SIZE {
+                let resp = ui.interact(r, Id::new(("hot", col)), Sense::click());
+                if resp.clicked() {
+                    profile.hotbar.select(col);
+                }
+                let stack = profile
+                    .hotbar
+                    .binding(col)
+                    .and_then(|s| profile.inventory.get(s));
+                paint_slot(
+                    &p,
+                    r,
+                    stack,
+                    col == profile.hotbar.selected(),
+                    Some(col + 1),
+                    resp.hovered(),
+                );
+            }
         }
+    }
+    hovered_bag
+}
+
+/// The bag's tooltip for the slot under the pointer, drawn where the pointer is. Public so a page that draws
+/// `bag_grid` can show the same tooltip.
+pub fn bag_tooltip(ctx: &Context, profile: &Profile, slot: Option<usize>) {
+    if let Some(stack) = slot.and_then(|s| profile.inventory.get(s)) {
+        tooltip(ctx, stack);
     }
 }
 

@@ -280,7 +280,7 @@ impl App {
     /// The block a placement puts down. The hotbar owns keys 1 to 9 now, so the old 1 cobble / 2 glass palette
     /// is gone; cobble stays the placed block until hotbar items carry blocks of their own.
     pub(super) fn build_block(&self) -> u8 {
-        terrane_core::block::Block::Cobble as u8
+        crate::worker::PLACE_BLOCK
     }
 
     /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the
