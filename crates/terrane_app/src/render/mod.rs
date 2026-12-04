@@ -21,6 +21,29 @@ pub(crate) struct Globals {
     pub(crate) light_vp: [[f32; 4]; 4],
     /// Each ring's footprint, two vec4 per level: `[lo.xyz, size]` then `[hi.xyz, 0]`. See `pack_rings`.
     pub(crate) rings: [[f32; 4]; RING_SLOTS * 2],
+    /// Lanterns nearest the camera, xyz and w 1 for a filled slot. See `pack_lamps`.
+    pub(crate) lamps: [[f32; 4]; LAMP_SLOTS],
+    /// x: lantern light strength, y: night (0 day to 1 night), z and w unused.
+    pub(crate) env: [f32; 4],
+}
+
+/// Lantern lights the shaders can sum: the nearest this many to the camera.
+pub(crate) const LAMP_SLOTS: usize = 16;
+
+/// The nearest lanterns to `from` among the finest chunks on screen, in the layout the shaders read.
+pub(crate) fn pack_lamps(pool: &crate::pool::Pool, from: glam::Vec3) -> [[f32; 4]; LAMP_SLOTS] {
+    let mut near: Vec<(f32, [f32; 3])> = pool
+        .chunks
+        .values()
+        .flat_map(|e| e.lamps.iter().copied())
+        .map(|p| ((glam::Vec3::from_array(p) - from).length_squared(), p))
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = [[0.0; 4]; LAMP_SLOTS];
+    for (slot, (_, p)) in out.iter_mut().zip(near) {
+        *slot = [p[0], p[1], p[2], 1.0];
+    }
+    out
 }
 
 /// Rings the shaders can crossfade. Levels past the ones in use are zero boxes, which contain nothing.

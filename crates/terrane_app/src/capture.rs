@@ -28,6 +28,8 @@ pub struct Pose {
     pub seed: Option<u64>,
     /// The sun direction for this pose, when it is not the game's sun (a `sun x y z` line, or a sun preset).
     pub sun: Option<[f32; 3]>,
+    /// Night for this pose, 0 (day) to 1 (night), when the night preset sets it. None keeps the game's own time.
+    pub night: Option<f32>,
 }
 
 /// The poses still to draw, and where the app is in drawing them.
@@ -76,6 +78,14 @@ impl Capture {
 
     pub fn current(&self) -> &Pose {
         &self.poses[self.next]
+    }
+
+    /// The night of the pose being drawn, or None to keep the game's own time of day.
+    pub fn night(&self) -> Option<f32> {
+        if self.done {
+            return None;
+        }
+        self.poses.get(self.next)?.night
     }
 
     /// The sun override of the pose being drawn, or None to keep the game's sun.
@@ -214,6 +224,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                     pitch: -0.32,
                     seed: None,
                     sun: None,
+                    night: None,
                 });
             }
             continue;
@@ -228,6 +239,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                     pitch: -0.12,
                     seed: None,
                     sun: None,
+                    night: None,
                 });
             }
             continue;
@@ -237,7 +249,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "spawn" | "mode_switcher" | "mode_toast" | "pause_menu" | "pause" | "title"
             | "options" | "options_controls" | "options_keys" | "options_sound"
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
-            | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" => {
+            | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
+            | "noon_village" => {
                 let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -328,15 +341,24 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             pitch,
             seed: None,
             sun: sea_sun(base),
+            night: night_of(base),
         });
     }
     Ok(out)
 }
 
+/// The night for a named preset: the village at full night, lanterns lit. None keeps the game's time of day.
+fn night_of(base: &str) -> Option<f32> {
+    match base {
+        "night_village" => Some(1.0),
+        _ => None,
+    }
+}
+
 /// The sun for a named sea preset, or None for the game's own sun. Directions are not normalized here.
 fn sea_sun(base: &str) -> Option<[f32; 3]> {
     match base {
-        "sea_high_noon" => Some([0.3, 0.9, 0.3]),
+        "sea_high_noon" | "noon_village" => Some([0.3, 0.9, 0.3]),
         "sea_high_back" => Some([-0.74, 0.34, -0.42]),
         _ => None,
     }
@@ -387,6 +409,7 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
                     pitch: v[4],
                     seed: pending_seed.take(),
                     sun: cur_sun,
+                    night: None,
                 });
             }
             Some("path") => {
@@ -413,6 +436,7 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
                         pitch: lerp(4),
                         seed: if i == 0 { pending_seed.take() } else { None },
                         sun: cur_sun,
+                        night: None,
                     });
                 }
             }

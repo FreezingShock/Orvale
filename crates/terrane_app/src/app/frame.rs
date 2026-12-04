@@ -69,7 +69,7 @@ impl App {
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
         for _ in 0..48 {
             match self.from_world.try_recv() {
-                Ok(Msg::Mesh(p, verts, ranges, extra)) => {
+                Ok(Msg::Mesh(p, verts, ranges, extra, lamps)) => {
                     if p.lod <= 1 {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
                     }
@@ -80,6 +80,7 @@ impl App {
                         p,
                         bytemuck::cast_slice(&verts),
                         ranges,
+                        lamps,
                     );
                 }
                 Ok(Msg::Drop(p)) => {
@@ -120,6 +121,15 @@ impl App {
             gpu.shadow_dirty = true;
         }
         let sun = Vec3::from_array(sun_override.unwrap_or(SUN)).normalize();
+        // Night is the game's own time of day unless a capture pose sets it. Lanterns glow faintly in
+        // daylight (0.2) and at full strength at night (1.0). The sky thread will drive night from the world clock.
+        let night = self.capture.as_ref().and_then(|c| c.night());
+        let env = [
+            if night.is_some() { 1.0 } else { 0.2 },
+            night.unwrap_or(0.0),
+            0.0,
+            0.0,
+        ];
         let (light_vp, key) = shadow_matrix(self.player.pos, sun);
         let frustum = cull::Frustum::new(view_proj);
         let g = Globals {
@@ -141,6 +151,8 @@ impl App {
             sun: [sun.x, sun.y, sun.z, 0.0],
             light_vp: light_vp.to_cols_array_2d(),
             rings: gpu.rings,
+            lamps: crate::render::pack_lamps(&gpu.pool, self.player.pos),
+            env,
         };
         // Capture mode: once the world has answered for this pose, let the frame be read back.
         let shooting = match self.capture.as_mut() {

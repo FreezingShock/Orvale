@@ -1,7 +1,7 @@
 //! The world thread. It owns the `World`, follows the camera, meshes the chunks in view and sends them to
 //! the render side. Commands come in on a channel (`Cmd`); finished chunks go back as `Msg`.
 //! Breaking and placing blocks happen here too, because the world is only ever changed on this thread.
-use crate::mesh::{expand, Vertex};
+use crate::mesh::{expand, lamp_points, Vertex};
 use crate::pool::Ranges;
 use crate::{memory, water};
 use std::collections::{HashMap, HashSet};
@@ -50,7 +50,8 @@ pub(crate) enum Cmd {
 }
 
 pub(crate) enum Msg {
-    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra),
+    /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
+    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
     Drop(ChunkPos),
     /// The solid and water bits of a finest-level chunk, for the player's collision. Sent before its `Mesh`.
     Solid(ChunkPos, Box<crate::player::Bits>),
@@ -252,6 +253,7 @@ fn worker(
                 props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
             };
             let (verts, ranges) = expand(p, &mesh, &world.gen, leaf);
+            let lamps = lamp_points(p, &mesh.lamps);
             // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
             if p.lod == 0
                 && tx
@@ -263,7 +265,7 @@ fn worker(
             {
                 return;
             }
-            if tx.send(Msg::Mesh(p, verts, ranges, extra)).is_err() {
+            if tx.send(Msg::Mesh(p, verts, ranges, extra, lamps)).is_err() {
                 return;
             }
         }
