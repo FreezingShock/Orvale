@@ -390,6 +390,20 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.3,
             ),
             // Looking up at the sky: the clouds by day, the aurora and the stars by night (seed 7).
+            // The spawn village from the air, north-west of it, looking down at the fields and the orchard (seed 7).
+            "village_aerial" => (Vec3::new(-40.0, ground + 58.0, -40.0), FRAC_PI_4, -0.75),
+            // Ground level on the south-east road at the wheat field's gate, looking across the rows (seed 7).
+            "village_fields" => (
+                Vec3::new(14.0, ground + terrane_core::player::EYE_HEIGHT, 21.0),
+                0.35,
+                -0.12,
+            ),
+            // Ground level on the north road at the orchard gate, looking into the orchard (seed 7).
+            "village_orchard" => (
+                Vec3::new(12.0, ground + terrane_core::player::EYE_HEIGHT, -22.0),
+                -0.72,
+                -0.12,
+            ),
             "sky_clouds" | "sky_aurora" => (Vec3::new(0.0, ground + 30.0, 0.0), 0.6, 0.55),
             // Straight up at the galaxy and aurora at night: checks the sky noise for seams and stripes.
             "night_sky_up" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.2, 1.1),
