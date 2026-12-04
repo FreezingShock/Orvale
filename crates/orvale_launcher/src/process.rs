@@ -223,8 +223,8 @@ fn run_streamed(
     }
 }
 
-/// Start the helper that rebuilds the launcher and opens it again. The window that started it stays open until the
-/// new launcher is up (see `single::is_up`), so the helper is not asked to wait. The helper is the same script as
+/// Start the helper that rebuilds the launcher and opens it again. The window that started it keeps the lock until
+/// the new launcher says it is ready (see `single::is_ready`), so the helper is not asked to wait. The helper is the same script as
 /// the first start (`Orvale.vbs` on Windows, `update_and_run.sh` elsewhere). The returned child lets the caller see
 /// when the script has ended.
 pub fn relaunch(root: &Path) -> Result<std::process::Child, String> {
