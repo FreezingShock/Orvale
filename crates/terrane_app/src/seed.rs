@@ -22,7 +22,10 @@ pub fn from_text(text: &str) -> u64 {
     })
 }
 
-/// A random seed: the clock, a counter, and a mix step so two picks in a row differ.
+/// The largest random seed. Random worlds are 0 to this, inclusive, so a player can type one back in.
+pub const RANDOM_MAX: u64 = 10_000;
+
+/// A random seed in 0 to `RANDOM_MAX`: the clock, a counter, and a mix step so two picks in a row differ.
 pub fn random() -> u64 {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
@@ -33,7 +36,7 @@ pub fn random() -> u64 {
     // splitmix64 finaliser
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-    z ^ (z >> 31)
+    (z ^ (z >> 31)) % (RANDOM_MAX + 1)
 }
 
 /// The file in the saves folder that names the world Orvale opens: the seed of the last world played.
@@ -107,8 +110,8 @@ mod tests {
     #[test]
     fn a_fresh_folder_gets_a_random_world() {
         let dir = scratch("fresh");
-        assert_ne!(launch_in(&dir), 7);
-        assert_ne!(launch_in(&dir), launch_in(&dir));
+        let seed = launch_in(&dir);
+        assert!(seed <= RANDOM_MAX);
     }
 
     #[test]
@@ -132,7 +135,9 @@ mod tests {
     }
 
     #[test]
-    fn random_picks_differ() {
-        assert_ne!(random(), random());
+    fn random_seeds_stay_in_range_and_vary() {
+        let picks: Vec<u64> = (0..500).map(|_| random()).collect();
+        assert!(picks.iter().all(|&s| s <= RANDOM_MAX));
+        assert!(picks.iter().any(|&s| s != picks[0]));
     }
 }
