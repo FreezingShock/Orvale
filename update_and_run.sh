@@ -56,7 +56,7 @@ if ! git pull --ff-only; then
 fi
 
 echo "Building Orvale. The first build downloads crates and takes a few minutes..."
-if ! cargo build --release -p orvale_launcher -p terrane_app > "$LOG" 2>&1; then
+if ! cargo build --release -p orvale_launcher -p orvale_game > "$LOG" 2>&1; then
   fail "BUILD FAILED. The errors are in build_log.txt in the Orvale folder."
 fi
 

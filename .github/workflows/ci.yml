@@ -90,7 +90,7 @@ jobs:
         with:
           cache-on-failure: true
       - name: Build terrane_app (release)
-        run: cargo build --release -p terrane_app -p orvale_launcher --locked
+        run: cargo build --release -p orvale_game -p orvale_launcher --locked
 
   app-macos:
     name: app-macos
@@ -105,7 +105,7 @@ jobs:
         with:
           cache-on-failure: true
       - name: Build terrane_app (release)
-        run: cargo build --release -p terrane_app -p orvale_launcher --locked
+        run: cargo build --release -p orvale_game -p orvale_launcher --locked
 
   lint:
     name: lint

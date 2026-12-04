@@ -127,7 +127,7 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             run_streamed(
                 &root,
                 "cargo",
-                &["build", "--release", "-p", "terrane_app"],
+                &["build", "--release", "-p", "orvale_game"],
                 &tx,
                 0.1,
                 0.8,

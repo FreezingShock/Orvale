@@ -1,0 +1,20 @@
+[package]
+name = "orvale_game"
+version = "0.1.0"
+edition = "2021"
+description = "The Orvale game on Terrane: its menus, and the binary that runs the game."
+
+[[bin]]
+name = "terrane_app"
+path = "src/main.rs"
+
+[dependencies]
+terrane_app = { path = "../terrane_app" }
+terrane_core = { path = "../terrane_core" }
+terrane_ui = { path = "../terrane_ui" }
+orvale = { path = "../orvale" }
+# Must match terrane_app: the menus pass egui contexts across the crate boundary.
+egui = "0.31.1"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1.12"

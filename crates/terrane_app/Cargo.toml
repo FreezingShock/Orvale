@@ -25,9 +25,6 @@ png = "0.18.1"
 default = ["audio"]
 audio = ["orvale/playback"]
 
-[target.'cfg(windows)'.build-dependencies]
-winres = "0.1.12"
-
 [dev-dependencies]
 # Parses and validates the figure shader with the same naga that wgpu 24 uses, so the test runs without a GPU.
 naga = { version = "24.0", features = ["wgsl-in"] }

@@ -13,8 +13,8 @@ Names: Orvale is the repository and project. Terrane is the engine (and the crat
 ## Run it
 
     cargo run --release -p orvale_launcher        # the launcher: version, settings, Play
-    cargo run --release -p terrane_app            # the game directly, seed 7
-    cargo run --release -p terrane_app -- 2026    # any other seed
+    cargo run --release -p orvale_game            # the game directly, seed 7
+    cargo run --release -p orvale_game -- 2026    # any other seed
     cargo test --release -p terrane_core          # world core tests
     cargo run --release -p terrane_core --bin worldmap -- 7 maps    # stats and a top-down map
 

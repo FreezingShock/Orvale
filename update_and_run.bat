@@ -53,7 +53,7 @@ del /f /q "%~dp0target\release\orvale_launcher.old.exe" "%~dp0target\release\ter
 call :park "%LAUNCHER%"
 call :park "%GAME%"
 echo Building Orvale. The first build downloads crates and takes a few minutes...
-cargo build --release -p orvale_launcher -p terrane_app > "%~dp0build_log.txt" 2>&1
+cargo build --release -p orvale_launcher -p orvale_game > "%~dp0build_log.txt" 2>&1
 if errorlevel 1 (
   call :restore "%LAUNCHER%"
   call :restore "%GAME%"
