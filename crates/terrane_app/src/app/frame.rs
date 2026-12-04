@@ -91,7 +91,15 @@ impl App {
                     gpu.water.remove(p);
                     if p.lod == 0 {
                         self.collision.remove(p);
+                        gpu.props.remove_chunk([p.x, p.y, p.z]);
                     }
+                }
+                Ok(Msg::Props(p, props)) => {
+                    let cs = terrane_core::CS as f32;
+                    let min = [p.x as f32 * cs, p.y as f32 * cs, p.z as f32 * cs];
+                    let max = [min[0] + cs, min[1] + cs, min[2] + cs];
+                    gpu.props
+                        .set_chunk(&gpu.device, [p.x, p.y, p.z], min, max, &props);
                 }
                 Ok(Msg::Solid(p, bits)) => self.collision.insert(p, bits),
                 Ok(Msg::Synced(id)) => {
@@ -260,6 +268,9 @@ impl App {
                         self.menu.open(preset.page);
                         self.menu.tab = preset.tab;
                         self.menu.glass = preset.glass;
+                        self.menu.hub_tip = menu::preset_hub_tip(p.name.as_str());
+                        self.menu.hub_profile = orvale::hub::sample_profile();
+                        self.menu.hub_since = None;
                     }
                     None => self.menu.close(),
                 }
