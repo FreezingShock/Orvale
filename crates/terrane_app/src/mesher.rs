@@ -15,12 +15,20 @@ use terrane_core::{
     ChunkPos, CS,
 };
 
-/// Chunks in one batch. The world thread handles its commands between batches, so a batch is the most a
-/// break or a camera move can wait for.
-pub(crate) const BATCH: usize = 32;
+/// Fewest chunks in one batch. The world thread handles its commands between batches, so a batch is the
+/// most a break or a camera move can wait for.
+const MIN_BATCH: usize = 32;
 
-/// Most threads the batch uses. The render thread and the system keep the rest of the cores.
-const MAX_THREADS: usize = 6;
+/// Chunks per thread in one batch. Keeps every thread busy when the thread count grows.
+const PER_THREAD: usize = 8;
+
+/// Most threads the batch uses, unless `TERRANE_MESH_THREADS` says otherwise.
+const MAX_THREADS: usize = 16;
+
+/// Chunks in one batch for `threads` threads: at least `MIN_BATCH`, and `PER_THREAD` for each thread.
+pub(crate) fn batch_size(threads: usize) -> usize {
+    (threads * PER_THREAD).max(MIN_BATCH)
+}
 
 /// One finished chunk, ready to send to the render side.
 pub(crate) struct Built {
@@ -36,8 +44,16 @@ pub(crate) struct Built {
     pub(crate) props: Option<Vec<Prop>>,
 }
 
-/// Threads for a batch: the logical cores less two, at least one and at most `MAX_THREADS`.
+/// Threads for a batch: the logical cores less two, between one and `MAX_THREADS`. The environment variable
+/// `TERRANE_MESH_THREADS` (a number of at least one) replaces that choice, for measuring.
 pub(crate) fn threads() -> usize {
+    if let Some(n) = std::env::var("TERRANE_MESH_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n >= 1)
+    {
+        return n;
+    }
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     cores.saturating_sub(2).clamp(1, MAX_THREADS)
 }
