@@ -62,6 +62,46 @@ mod tests {
     }
 
     #[test]
+    fn a_path_drops_a_path_and_never_wheat() {
+        assert_eq!(
+            material_for_block(Block::Path as u8, [1, 2, 3]),
+            Some("path")
+        );
+        assert_ne!(
+            material_for_block(Block::Path as u8, [1, 2, 3]),
+            material_for_block(Block::Wheat as u8, [1, 2, 3])
+        );
+    }
+
+    /// Every block in the table, checked against its family: a wood block gives its log, a leaf gives a sapling or
+    /// nothing, and every other block that can be put down drops itself. Air and water give nothing.
+    #[test]
+    fn every_block_drops_its_own_family_of_item() {
+        use terrane_core::registry::Material;
+        for id in 1..blocks::DEFS.len() as u8 {
+            let def = blocks::def(id).expect("the table has this id");
+            let drop = material_for_block(id, [0, 5, 0]);
+            if id == Block::Trunk as u8 {
+                assert_eq!(drop, Some("oak_log"), "{} gives its log", def.name);
+            } else if def.material == Material::Leaf {
+                assert!(
+                    matches!(drop, None | Some("sapling")),
+                    "{} gives a sapling or nothing, not {drop:?}",
+                    def.name
+                );
+            } else if item_block(def.name).is_some() {
+                assert_eq!(drop, Some(def.name), "{} drops itself", def.name);
+            } else {
+                assert_eq!(
+                    drop, None,
+                    "{} is not an item, so it gives nothing",
+                    def.name
+                );
+            }
+        }
+    }
+
+    #[test]
     fn air_and_water_give_nothing() {
         assert_eq!(material_for_block(Block::Air as u8, [1, 2, 3]), None);
         assert_eq!(material_for_block(Block::Water as u8, [1, 2, 3]), None);

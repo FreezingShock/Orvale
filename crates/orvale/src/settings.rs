@@ -58,9 +58,11 @@ pub struct Settings {
     /// expensive part of the sky.
     pub cloud_quality: u8,
     // The launcher's own settings. The game reads the first three from the environment when it starts.
-    /// Memory the game may use, in megabytes, 1024 to 32768. Passed to the game as ORVALE_MEMORY_MB.
+    /// Memory the game may use, in megabytes, 1024 to 32768. 0 means the Recommended value for this machine (see
+    /// `memory::setting_for`). Passed to the game as TERRANE_MEMORY_MB.
     pub memory_mb: u32,
-    /// Worker threads for world generation. 0 means automatic. Passed to the game as ORVALE_THREADS.
+    /// Worker threads for world generation. 0 means automatic. The launcher sets TERRANE_MESH_THREADS to a
+    /// non-zero value (the engine's mesh thread count); it also passes ORVALE_THREADS, which nothing reads yet.
     pub worker_threads: u8,
     /// Extra command-line arguments for the game, split on spaces.
     pub launch_args: String,
@@ -96,7 +98,7 @@ impl Default for Settings {
             check_updates: true,
             leaf_quality: 2,
             cloud_quality: if cfg!(target_os = "macos") { 1 } else { 2 },
-            memory_mb: 4096,
+            memory_mb: 0,
             worker_threads: 0,
             launch_args: String::new(),
             cheats: false,
@@ -236,7 +238,12 @@ impl Settings {
         self.effects_volume = self.effects_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
         self.cloud_quality = self.cloud_quality.min(2);
-        self.memory_mb = self.memory_mb.clamp(1024, 32768);
+        // 0 means the Recommended value for this machine (resolved by the launcher).
+        if self.memory_mb != 0 {
+            self.memory_mb = self
+                .memory_mb
+                .clamp(crate::memory::MIN_MB, crate::memory::SETTING_MAX_MB);
+        }
         self.worker_threads = self.worker_threads.min(64);
         self.launch_args = self.launch_args.replace(['\n', '\r'], " ");
         if self.update_channel != "stable" {

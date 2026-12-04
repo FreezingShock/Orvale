@@ -8,7 +8,7 @@
 mod craft;
 pub mod fps;
 pub mod item_title;
-mod model;
+pub mod model;
 pub mod pack;
 pub(crate) mod preview;
 
@@ -28,7 +28,6 @@ use orvale::gameplay::rarity::{self, Rarity};
 use orvale::gameplay::slots::{self, Slot};
 use orvale::gameplay::tip;
 use orvale::theme::{self, Rgb};
-use std::f32::consts::FRAC_PI_2;
 use terrane_core::spring;
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
@@ -54,6 +53,24 @@ const RETRY_DELAY: f32 = 1.0;
 const HOVER: f32 = 0.55;
 /// Most drops kept in the world at once. The oldest go first.
 const DROP_CAP: usize = 256;
+/// Drops of the same item lying closer than this (across the ground, in blocks) merge into one stack.
+pub const MERGE_RANGE: f32 = 1.0;
+/// How often resting drops look for a neighbour to merge with, in seconds.
+const MERGE_EVERY: f32 = 0.2;
+/// How long a merged drop takes to slide into the one it joined, in seconds.
+pub const MERGE_TIME: f32 = 0.22;
+/// How long the pulse lasts on the drop that took in another, in seconds.
+const MERGE_POP_TIME: f32 = 0.3;
+/// How long a broken block's drop takes to slide from the block's centre to where it rests, in seconds.
+const SCATTER_TIME: f32 = 0.35;
+/// Drops farther than this from the eye are not drawn, in blocks.
+pub const DRAW_RANGE: f32 = 40.0;
+/// Within this distance a drop gets its halo and ground pool, in blocks.
+const FULL_RANGE: f32 = 12.0;
+/// Within this distance a drop gets its rim, in blocks. Past it, a few glowing boxes stand in for it.
+const NEAR_RANGE: f32 = 22.0;
+/// Most drops drawn in one frame: the nearest are kept.
+pub const DRAW_CAP: usize = 96;
 /// The slot colour, the darkest tone under a slot. Blue-purple, never black.
 const SLOT: Rgb = [0x16, 0x1A, 0x2C];
 
@@ -70,6 +87,19 @@ pub struct Drop {
     flight: Option<Flight>,
     /// Until this time on the app clock, the drop may not start a flight (a full bag turned the last one away).
     retry_at: f32,
+    /// Where it started, for a drop that slides out to `ground` (a broken block's drop leaves the block's centre).
+    from: Vec3,
+    /// When it last took in a merged drop, for its pulse. Far in the past when it never has.
+    pop: f32,
+    /// Set on a drop that merged into another: it slides into that drop and is gone. It is only drawn, never taken.
+    ghost: Option<Ghost>,
+}
+
+/// A drop that has joined another: drawn sliding from where it lay into `to`, shrinking, then removed.
+#[derive(Clone, Copy, Debug)]
+struct Ghost {
+    to: Vec3,
+    start: f32,
 }
 
 /// An item on its way to the player: it leaves `from` along an arc and reaches `to` after `FLY_TIME`. `to` is
@@ -127,6 +157,8 @@ pub struct Hud {
     pub preview: preview::Preview,
     /// Hides the HUD. Set in capture mode for every preset that is not a `hud_*` one, so the scenery shots stay as they were.
     pub hidden: bool,
+    /// When resting drops next look for a neighbour to merge with (`merge_drops`), on the app clock.
+    merge_at: f32,
     /// Sample drops a capture asked for, as (eye, forward), waiting until the terrain under them has arrived.
     pub demo_drops: Option<(Vec3, Vec3)>,
     /// The crafting window is open (from the Pack's crafting button).
@@ -197,7 +229,23 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
 
     let _ = profile.equip(5);
     let _ = profile.equip(6);
+    // Blocks and a plant, so the hotbar and the Pack show block and plant icons beside the gear.
+    let _ = profile.inventory.add_material("grass_tuft", 12);
+    let _ = profile.inventory.add_material("cobble", 32);
+    let _ = profile.inventory.add_material("grass", 16);
     hud.demo_drops = drops.then_some((eye, forward));
+}
+
+/// Puts one item on hotbar key 1 and selects it, for the `hand_hold_*` captures: `grass` a grass tuft, `block` a
+/// cobble block, `axe` the oak axe.
+pub fn demo_hold(profile: &mut Profile, what: &str) {
+    let _ = match what {
+        "grass" => profile.inventory.add_material("grass_tuft", 8),
+        "block" => profile.inventory.add_material("cobble", 8),
+        _ => profile.inventory.add_gear(Gear::new("oak_axe")).map(|_| ()),
+    };
+    profile.hotbar.bind(0, 0);
+    profile.hotbar.select(0);
 }
 
 /// Puts the sample drops ahead of the eye, each on the ground `floor` gives under it. The app calls this once the
@@ -224,20 +272,112 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
         0.0,
     );
     hud.spawn(Stack::Gear(Gear::new("hearth_cloak")), at(2.8, 1.1), 0.0);
+    // A heap of cobble: three drops close together, which merge into one stack of three.
+    for k in 0..3 {
+        hud.spawn(
+            Stack::Material {
+                key: "cobble",
+                count: 1,
+            },
+            at(3.6 + 0.15 * k as f32, -1.6 + 0.2 * k as f32),
+            0.0,
+        );
+    }
+    hud.spawn(
+        Stack::Material {
+            key: "grass_tuft",
+            count: 1,
+        },
+        at(3.4, -0.5),
+        0.0,
+    );
+    hud.spawn(
+        Stack::Material {
+            key: "grass",
+            count: 1,
+        },
+        at(3.6, 0.8),
+        0.0,
+    );
 }
 
 impl Hud {
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
     pub fn broke(&mut self, block: u8, cell: [i32; 3], now: f32) {
         let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
+        // Each drop pops out of the block's centre and slides to a spot a little off it, picked from the cell so the
+        // same break always scatters the same way. A bonus drop (sap, gem dust) goes the other way.
+        let h = (cell[0].wrapping_mul(73_856_093)
+            ^ cell[1].wrapping_mul(19_349_663)
+            ^ cell[2].wrapping_mul(83_492_791)) as u32;
+        let angle = (h % 360) as f32 * std::f32::consts::PI / 180.0;
+        let off = Vec3::new(angle.cos(), 0.0, angle.sin()) * 0.22;
         if let Some(key) = loot::material_for_block(block, cell) {
-            self.spawn(Stack::Material { key, count: 1 }, ground, now);
+            self.spawn_from(Stack::Material { key, count: 1 }, ground, ground + off, now);
         }
-        // A bonus drop (sap, gem dust) lands a little apart, so the two do not sit on one spot.
         if let Some(key) = loot::bonus_for_block(block, cell) {
-            let apart = ground + Vec3::new(0.3, 0.0, 0.3);
-            self.spawn(Stack::Material { key, count: 1 }, apart, now);
+            self.spawn_from(
+                Stack::Material { key, count: 1 },
+                ground,
+                ground - off * 1.4,
+                now,
+            );
         }
+    }
+
+    /// Puts an item on the ground at `ground`, sliding out to it from `from` as it lands.
+    pub fn spawn_from(&mut self, stack: Stack, from: Vec3, ground: Vec3, now: f32) {
+        self.spawn(stack, ground, now);
+        if let Some(d) = self.drops.last_mut() {
+            d.from = from;
+        }
+    }
+
+    /// Merges resting drops of the same item that lie within `MERGE_RANGE` of each other into one stack, up to the
+    /// stack limit. The one that joins slides into the other (`Ghost`) and the other pulses. Gear never merges (each
+    /// piece is its own). Checked every `MERGE_EVERY` seconds, not every frame.
+    pub fn merge_drops(&mut self, now: f32) {
+        if now < self.merge_at {
+            return;
+        }
+        self.merge_at = now + MERGE_EVERY;
+        let resting = |d: &Drop| {
+            d.flight.is_none() && d.ghost.is_none() && now - d.born >= SCATTER_TIME + 0.2
+        };
+        let n = self.drops.len();
+        for i in 0..n {
+            if !resting(&self.drops[i]) {
+                continue;
+            }
+            let Stack::Material { key, count } = self.drops[i].stack else {
+                continue;
+            };
+            for j in (i + 1)..n {
+                if !resting(&self.drops[j]) {
+                    continue;
+                }
+                let Stack::Material { key: k2, count: c2 } = self.drops[j].stack else {
+                    continue;
+                };
+                let (a, b) = (self.drops[i].ground, self.drops[j].ground);
+                let flat = Vec3::new(a.x - b.x, 0.0, a.z - b.z).length();
+                if k2 != key || flat > MERGE_RANGE || (a.y - b.y).abs() > 0.6 {
+                    continue;
+                }
+                let total = count + c2;
+                if total > orvale::gameplay::inventory::STACK_LIMIT {
+                    continue;
+                }
+                // The older drop (lower index) keeps its place and takes the count.
+                self.drops[i].stack = Stack::Material { key, count: total };
+                self.drops[i].pop = now;
+                self.drops[i].retry_at = self.drops[i].retry_at.max(now + MERGE_TIME);
+                self.drops[j].ghost = Some(Ghost { to: a, start: now });
+                break;
+            }
+        }
+        self.drops
+            .retain(|d| d.ghost.is_none_or(|g| now - g.start < MERGE_TIME));
     }
 
     /// Puts an item on the ground at `ground`.
@@ -253,6 +393,9 @@ impl Hud {
             phase,
             flight: None,
             retry_at: 0.0,
+            from: ground,
+            pop: f32::NEG_INFINITY,
+            ghost: None,
         });
     }
 
@@ -277,7 +420,12 @@ impl Hud {
     /// along a curve and is taken when it arrives. A full bag turns it away, and it lands again.
     pub fn pick_up(&mut self, profile: &mut Profile, feet: Vec3, now: f32) {
         let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
+        self.merge_drops(now);
         self.drops.retain_mut(|d| {
+            // A merged drop is only an animation now; it goes once it has slid into the drop it joined.
+            if let Some(g) = d.ghost {
+                return now - g.start < MERGE_TIME;
+            }
             if now - d.born < PICKUP_DELAY {
                 return true;
             }
@@ -311,42 +459,80 @@ impl Hud {
         });
     }
 
-    /// Adds this frame's drops to the actor frame: each a small spinning model that hovers and bobs, a glow
-    /// ring in its rarity colour, and a soft shadow on the ground under it.
-    pub fn draw_drops(&self, frame: &mut Frame, now: f32) {
-        for d in &self.drops {
+    /// Adds this frame's drops to the actor frame: each the item's own model spinning, hovering and bobbing, with a
+    /// rim in its rarity colour and a halo and ground pool in its own colour, seen from `eye` looking along `fwd`.
+    ///
+    /// Culling: a drop farther than `DRAW_RANGE`, or behind the camera, is skipped, and only the `DRAW_CAP` nearest
+    /// are drawn. Detail falls with distance (`model::Detail`): the halo and pool go first, then the rim, and far off a
+    /// few glowing boxes stand in for the model. Each item's mesh is built once and kept (`model::drop_mesh`).
+    pub fn draw_drops(&self, frame: &mut Frame, now: f32, eye: Vec3, fwd: Vec3) {
+        let mut shown: Vec<(f32, usize)> = Vec::with_capacity(self.drops.len());
+        for (i, d) in self.drops.iter().enumerate() {
+            let to = d.ground - eye;
+            let dist = to.length();
+            if dist > DRAW_RANGE {
+                continue;
+            }
+            // Behind the camera: the view is about 70 degrees across, so anything more than about 60 degrees off the
+            // view line is off screen. Near drops are always kept, since their models reach into view.
+            if dist > 2.5 && to.dot(fwd) < 0.45 * dist {
+                continue;
+            }
+            shown.push((dist, i));
+        }
+        if shown.len() > DRAW_CAP {
+            shown.select_nth_unstable_by(DRAW_CAP, |a, b| a.0.total_cmp(&b.0));
+            shown.truncate(DRAW_CAP);
+        }
+        for (dist, i) in shown {
+            let d = &self.drops[i];
             let bob = (now * 2.4 + d.phase).sin();
             let hover = HOVER + 0.09 * bob;
             let spin = now * 1.8 + d.phase;
-            let (s, c) = spin.sin_cos();
-            // A drop in flight is drawn on its curve; the shadow stays where it lay.
-            // A new drop falls onto its hover and bounces there (`landing_height`); the shadow stays on the ground.
-            let base = match d.flight {
-                Some(f) => f.position(now),
-                None => d.ground + Vec3::Y * (hover + landing_height(now - d.born)),
+            let age = now - d.born;
+            // A new drop falls onto its hover and bounces there (`landing_height`), sliding out from where it came
+            // from; a flying drop follows its curve; a merged one slides into the drop it joined, shrinking.
+            let slide = smooth01(age / SCATTER_TIME);
+            let rest = d.from.lerp(d.ground, slide);
+            let (base, mut scale) = match (d.ghost, d.flight) {
+                (Some(g), _) => {
+                    let t = smooth01((now - g.start) / MERGE_TIME);
+                    let p = (d.ground + Vec3::Y * hover).lerp(g.to + Vec3::Y * hover, t);
+                    (p, 1.0 - 0.7 * t)
+                }
+                (None, Some(f)) => (f.position(now), 1.0),
+                (None, None) => (rest + Vec3::Y * (hover + landing_height(age)), 1.0),
             };
-            let rar = rarity::of(&d.stack);
-            let rgb = rar.colour();
-            frame.blob(d.ground, 0.22 - 0.03 * (hover - 0.5), 0.4);
-            for (off, colour) in model::voxels(&d.stack) {
-                let x = off[0] * c - off[2] * s;
-                let z = off[0] * s + off[2] * c;
-                frame.cube(
-                    base + Vec3::new(x, off[1], z),
-                    model::CUBE,
-                    colour,
-                    255,
-                    true,
-                );
+            // The drop that took in another swells and settles back.
+            let p = (now - d.pop) / MERGE_POP_TIME;
+            if (0.0..1.0).contains(&p) {
+                scale *= 1.0 + 0.28 * (p * std::f32::consts::PI).sin() * (1.0 - p);
             }
-            // Sparkles on a ring, turning the other way, in the rarity colour.
-            for i in 0..4 {
-                let a = -spin + i as f32 * FRAC_PI_2;
-                let p = base + Vec3::new(a.cos() * 0.3, 0.0, a.sin() * 0.3);
-                frame.cube(p, 0.06, rgb, 255, true);
+            let detail = if dist <= FULL_RANGE {
+                model::Detail::Full
+            } else if dist <= NEAR_RANGE {
+                model::Detail::Near
+            } else {
+                model::Detail::Far
+            };
+            if detail != model::Detail::Far {
+                frame.blob(rest, 0.22 - 0.03 * (hover - 0.5), 0.4);
             }
+            let copies = match d.stack {
+                Stack::Material { count, .. } if count >= 16 => 3,
+                Stack::Material { count, .. } if count >= 2 => 2,
+                _ => 1,
+            };
+            let mesh = model::drop_mesh(&d.stack);
+            model::draw_drop(frame, &mesh, base, spin, scale, copies, eye, rest, detail);
         }
     }
+}
+
+/// Smooth start and end for a 0..1 value (clamped).
+fn smooth01(x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    x * x * (3.0 - 2.0 * x)
 }
 
 /// The colour of a rarity, as egui wants it.
@@ -442,14 +628,7 @@ pub fn paint_slot_scaled(
 fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
     // The icon is centred in its cell, with a hard shadow and a dark outline.
     let icon = Rect::from_center_size(r.center() - vec2(0.0, 1.0), vec2(32.0, 32.0) * scale);
-    p.rect_filled(icon.translate(vec2(0.0, 3.0)), 0.0, colour(SLOT));
-    p.rect_filled(icon, 0.0, colour(model::colour(stack)));
-    p.rect_stroke(
-        icon,
-        0.0,
-        Stroke::new(1.0_f32, colour(theme::NIGHT)),
-        StrokeKind::Outside,
-    );
+    model::paint_icon(p, icon.expand(2.0 * scale), stack);
     if let Stack::Material { count, .. } = stack {
         if *count > 1 {
             p.text(
@@ -980,11 +1159,7 @@ fn paint_ghost(ctx: &Context, d: &Drag) {
         ));
     }
     let icon = 16.0 * scale;
-    p.add(Shape::convex_polygon(
-        square(centre, icon, d.tilt),
-        colour(model::colour(&d.stack)),
-        Stroke::new(1.0_f32, colour(theme::NIGHT)),
-    ));
+    model::paint_icon_turned(&p, centre, icon + 2.0 * scale, d.tilt, &d.stack);
     if let Stack::Material { count, .. } = d.stack {
         if count > 1 {
             p.text(
@@ -1168,7 +1343,126 @@ mod tests {
         hud.broke(terrane_core::block::Block::Trunk as u8, [4, 9, -2], 1.0);
         assert_eq!(hud.drops.len(), 1);
         assert_eq!(hud.drops[0].stack, oak_log(1));
-        assert_eq!(hud.drops[0].ground, Vec3::new(4.5, 9.0, -1.5));
+        // It pops out of the cell's centre and comes to rest a little off it, on the same floor.
+        assert_eq!(hud.drops[0].from, Vec3::new(4.5, 9.0, -1.5));
+        let off = hud.drops[0].ground - Vec3::new(4.5, 9.0, -1.5);
+        assert!(
+            off.y == 0.0 && off.length() > 0.1 && off.length() < 0.3,
+            "{off}"
+        );
+    }
+
+    #[test]
+    fn nearby_drops_of_one_item_merge_and_the_joiner_slides_in() {
+        let mut hud = Hud::default();
+        hud.spawn(oak_log(3), Vec3::new(0.0, 4.0, 0.0), 0.0);
+        hud.spawn(oak_log(2), Vec3::new(0.6, 4.0, 0.0), 0.0);
+        // Too far to merge, and a different item close by.
+        hud.spawn(oak_log(1), Vec3::new(5.0, 4.0, 0.0), 0.0);
+        hud.spawn(
+            Stack::Material {
+                key: "sap",
+                count: 1,
+            },
+            Vec3::new(0.3, 4.0, 0.3),
+            0.0,
+        );
+        hud.merge_drops(1.0);
+        assert_eq!(hud.drops[0].stack, oak_log(5));
+        assert!(hud.drops[1].ghost.is_some(), "the joiner slides in");
+        assert!(hud.drops[2].ghost.is_none() && hud.drops[3].ghost.is_none());
+        // Once its slide is over, the joiner is gone and the count stays on the first.
+        hud.merge_drops(1.0 + MERGE_TIME + 0.3);
+        assert_eq!(hud.drops.len(), 3);
+        assert_eq!(hud.drops[0].stack, oak_log(5));
+    }
+
+    #[test]
+    fn drops_do_not_merge_past_the_stack_limit_or_as_gear() {
+        let mut hud = Hud::default();
+        hud.spawn(oak_log(60), Vec3::ZERO, 0.0);
+        hud.spawn(oak_log(60), Vec3::new(0.2, 0.0, 0.0), 0.0);
+        hud.spawn(
+            Stack::Gear(Gear::new("oak_axe")),
+            Vec3::new(3.0, 0.0, 0.0),
+            0.0,
+        );
+        hud.spawn(
+            Stack::Gear(Gear::new("oak_axe")),
+            Vec3::new(3.2, 0.0, 0.0),
+            0.0,
+        );
+        hud.merge_drops(2.0);
+        assert!(hud.drops.iter().all(|d| d.ghost.is_none()));
+    }
+
+    #[test]
+    fn culling_skips_far_and_behind_and_caps_the_count() {
+        let mut hud = Hud::default();
+        let eye = Vec3::ZERO;
+        let fwd = Vec3::NEG_Z;
+        // 200 drops ahead in a line, one far away, one behind.
+        for i in 0..200 {
+            hud.spawn(
+                oak_log(1),
+                Vec3::new(0.0, -1.0, -3.0 - i as f32 * 0.15),
+                0.0,
+            );
+        }
+        hud.spawn(oak_log(1), Vec3::new(0.0, -1.0, -(DRAW_RANGE + 5.0)), 0.0);
+        hud.spawn(oak_log(1), Vec3::new(0.0, -1.0, 8.0), 0.0);
+        let mut frame = Frame::default();
+        hud.draw_drops(&mut frame, 5.0, eye, fwd);
+        let mesh = model::drop_mesh(&oak_log(1));
+        let per = mesh.triangles() * 3;
+        // At most DRAW_CAP drops' worth of model triangles (plus pools and shadows).
+        assert!(
+            frame.world.len() <= DRAW_CAP * (per + 12),
+            "{} verts",
+            frame.world.len()
+        );
+        assert!(!frame.world.is_empty());
+    }
+
+    /// Times the drop draw for 256 drops of mixed items, all in view. `cargo test --release -p terrane_app --lib
+    /// drop_draw_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn drop_draw_bench() {
+        let keys = [
+            "grass_tuft",
+            "cobble",
+            "oak_log",
+            "sap",
+            "grass",
+            "poppy",
+            "gem_dust",
+            "sapling",
+        ];
+        let mut hud = Hud::default();
+        for i in 0..DROP_CAP {
+            let a = i as f32 * 0.37;
+            let r = 2.0 + (i % 40) as f32 * 0.9;
+            let stack = Stack::Material {
+                key: keys[i % keys.len()],
+                count: 1 + (i % 20) as u32,
+            };
+            hud.spawn(stack, Vec3::new(a.sin() * r * 0.5, -1.0, -r), 0.0);
+        }
+        let mut frame = Frame::default();
+        hud.draw_drops(&mut frame, 5.0, Vec3::ZERO, Vec3::NEG_Z);
+        let runs = 200;
+        let start = std::time::Instant::now();
+        for i in 0..runs {
+            frame.clear();
+            hud.draw_drops(&mut frame, 5.0 + i as f32 * 0.016, Vec3::ZERO, Vec3::NEG_Z);
+        }
+        let per = start.elapsed().as_secs_f64() * 1000.0 / runs as f64;
+        println!(
+            "256 drops: {per:.3} ms a frame on the CPU, {} vertices ({} triangles)",
+            frame.world.len(),
+            frame.world.len() / 3
+        );
     }
 
     #[test]

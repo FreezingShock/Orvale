@@ -16,6 +16,7 @@ use eframe::egui::{
     ViewportCommand,
 };
 use orvale::history::{self, Commit};
+use orvale::memory as sizing;
 use orvale::settings::Settings;
 use orvale::update::{self, Status};
 use orvale::{theme, version};
@@ -288,10 +289,34 @@ fn decode_shot(bytes: &[u8]) -> Option<egui::ColorImage> {
     Some(egui::ColorImage::from_rgba_unmultiplied(size, &rgba))
 }
 
+/// This machine's RAM in MiB: the total, and what is free now.
+#[derive(Clone, Copy)]
+struct Ram {
+    total_mb: u64,
+    available_mb: u64,
+}
+
+/// Read the machine's RAM with sysinfo. None when the OS does not report it.
+fn read_ram() -> Option<Ram> {
+    let mut sys = sysinfo::System::new().ok()?;
+    sys.refresh_memory();
+    let total = sys.total_memory();
+    if total == 0 {
+        return None;
+    }
+    const MIB: u64 = 1024 * 1024;
+    Some(Ram {
+        total_mb: total / MIB,
+        available_mb: sys.available_memory() / MIB,
+    })
+}
+
 struct Launcher {
     settings: Settings,
     /// A settings save error, shown in the Settings sheet.
     status: String,
+    /// The machine's RAM, read at start and again each time the Settings sheet opens.
+    ram: Option<Ram>,
     /// What origin/main looks like from this checkout.
     update: Status,
     /// The checkout this program was built from, if any.
@@ -337,6 +362,7 @@ impl Launcher {
         let mut launcher = Launcher {
             settings,
             status: String::new(),
+            ram: read_ram(),
             update: Status::Checking,
             root,
             running: None,
@@ -399,18 +425,32 @@ impl Launcher {
             self.update_error = Some(format!("Could not find {}.", exe.display()));
             return;
         }
+        // The game gets the setting, but never more than this machine's most (see `sizing::max_mb`).
+        let memory = sizing::setting_for(
+            self.settings.memory_mb,
+            self.ram
+                .map_or(u64::from(sizing::SETTING_MAX_MB), |r| r.total_mb),
+        );
         let mut cmd = Command::new(&exe);
         if let Some(seed) = seed {
             // The game takes the world's seed as its first argument.
             cmd.arg(seed.to_string());
         }
         cmd.args(self.settings.launch_args.split_whitespace())
-            .env("ORVALE_MEMORY_MB", self.settings.memory_mb.to_string())
+            .env("TERRANE_MEMORY_MB", memory.to_string())
             .env("ORVALE_THREADS", self.settings.worker_threads.to_string())
             .env(
                 "ORVALE_CHEATS",
                 if self.settings.cheats { "1" } else { "0" },
             );
+        // The engine reads its mesh thread count from TERRANE_MESH_THREADS (a number of at least one). 0 means
+        // automatic, so the variable is only set for an explicit choice and the engine keeps its own default.
+        if self.settings.worker_threads > 0 {
+            cmd.env(
+                "TERRANE_MESH_THREADS",
+                self.settings.worker_threads.to_string(),
+            );
+        }
         match process::quiet(&mut cmd).spawn() {
             Ok(child) if self.settings.close_on_play => {
                 // The game is running. Set up a launcher to open again once it has closed, then close this window.
@@ -919,7 +959,11 @@ impl Launcher {
         if clicked[0] {
             self.sheet = match self.sheet {
                 Some(Sheet::Settings) => None,
-                _ => Some(Sheet::Settings),
+                _ => {
+                    // Free RAM changes, so read it again each time the sheet opens.
+                    self.ram = read_ram().or(self.ram);
+                    Some(Sheet::Settings)
+                }
             };
         }
         if clicked[1] {
@@ -1638,6 +1682,7 @@ impl Launcher {
 
         if t_settings > 0.0 {
             let mut changed = false;
+            let ram = self.ram;
             if sheet_panel(
                 ctx,
                 Id::unique("settings_sheet"),
@@ -1646,7 +1691,7 @@ impl Launcher {
                 t_settings,
                 "Settings",
                 |ui, h| {
-                    changed = settings_body(ui, &mut self.settings, h);
+                    changed = settings_body(ui, &mut self.settings, ram, h);
                 },
             ) {
                 close = true;
@@ -1707,7 +1752,7 @@ impl Launcher {
 
 /// The Settings sheet: the launcher's own settings. The game's graphics and controls are in the game's Options menu.
 /// Returns true when a setting changed, so it can be saved.
-fn settings_body(ui: &mut egui::Ui, s: &mut Settings, height: f32) -> bool {
+fn settings_body(ui: &mut egui::Ui, s: &mut Settings, ram: Option<Ram>, height: f32) -> bool {
     let mut changed = false;
     egui::ScrollArea::vertical()
         .max_height(height)
@@ -1739,13 +1784,47 @@ fn settings_body(ui: &mut egui::Ui, s: &mut Settings, height: f32) -> bool {
             });
             changed |= card(ui, "Performance", |ui| {
                 let mut c = false;
-                if let Some(v) = ui::stone_slider(
+                // Without a reading, size the slider as for the largest machine the setting allows.
+                let total_mb = ram.map_or(u64::from(sizing::SETTING_MAX_MB), |r| r.total_mb);
+                let max = sizing::max_mb(total_mb);
+                let recommended = sizing::recommended_mb(
+                    total_mb,
+                    sizing::MEASURED_IDLE_MB,
+                    sizing::MEASURED_PEAK_MB,
+                );
+                let context = match ram {
+                    Some(r) => format!(
+                        "This PC: {} of RAM, {} free now.",
+                        sizing::gb_text(r.total_mb),
+                        sizing::gb_text(r.available_mb)
+                    ),
+                    None => "Could not read this PC's memory.".to_owned(),
+                };
+                ui.label(
+                    RichText::new(context)
+                        .size(14.0)
+                        .color(color(theme::FAINT)),
+                );
+                ui.label(
+                    RichText::new(format!(
+                        "Recommended {}, from measured use. The most is {}, which leaves room for the system.",
+                        sizing::label_mb(recommended),
+                        sizing::label_mb(max),
+                    ))
+                    .size(14.0)
+                    .color(color(theme::FAINT)),
+                );
+                ui.add_space(4.0);
+                // Recommended (0) shows as the recommended value; a saved value above this machine's most is shown at that most.
+                let memory = sizing::setting_for(s.memory_mb, total_mb);
+                if let Some(v) = ui::stone_slider_marked(
                     ui,
                     "Memory",
-                    s.memory_mb as f64,
-                    (1024.0, 32768.0),
-                    Some(512.0),
-                    &format!("{} MB", s.memory_mb),
+                    memory as f64,
+                    (sizing::MIN_MB as f64, max.max(sizing::MIN_MB + sizing::STEP_MB) as f64),
+                    Some(sizing::STEP_MB as f64),
+                    &sizing::label_mb(memory),
+                    Some(recommended as f64),
                 ) {
                     s.memory_mb = v.round() as u32;
                     c = true;

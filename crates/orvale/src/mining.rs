@@ -75,7 +75,7 @@ impl Mining {
         let instabreak = matches!(aimed, Some((_, id)) if is_instabreak(id));
         let target = match (holding, aimed) {
             // An instabreak block has no mining time, and it ignores the rest: a sweep goes on at once.
-            (true, Some((cell, id))) if instabreak && mode.can_break() => Some((cell, 0.0)),
+            (true, Some((cell, _))) if instabreak && mode.can_break() => Some((cell, 0.0)),
             (true, Some((cell, id))) => break_seconds(id, mode, power).map(|total| (cell, total)),
             _ => None,
         };

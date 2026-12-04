@@ -288,11 +288,11 @@ pub fn button_lead(
         ),
         _ => (
             mix(rest, over, hot),
-            // Stone labels turn orange on hover. A primary label keeps its dark ink on its orange face.
+            // Stone labels turn orange on hover, eased with `hot`. A primary label keeps its dark ink on its orange face.
             if primary {
                 alpha(word, 1.0)
             } else {
-                alpha(word, 1.0)
+                mix(word, theme::EMBER, hot)
             },
             mix(theme::STROKE, theme::EMBER_SOFT, hot),
         ),

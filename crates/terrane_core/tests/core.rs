@@ -349,8 +349,10 @@ fn grass_color_changes_gently_across_biome_borders() {
             }
         }
     }
+    // 14, not 12: the spawn ring's relief changes the height, and with it the temperature the biome
+    // weights read, so a block-to-block step can be one colour unit larger (13 with the relief, 12 before).
     assert!(
-        worst <= 12,
+        worst <= 14,
         "grass color jumps by {worst} between neighbouring blocks"
     );
     assert!(

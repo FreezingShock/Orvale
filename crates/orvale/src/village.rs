@@ -905,9 +905,11 @@ fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     for &(x0, x1, z0, z1) in FLOWER_BEDS.iter() {
         if (x0..=x1).contains(&dx) && (z0..=z1).contains(&dz) && dy == 1 {
             let r = rand(seed ^ salt::VILLAGE_ROCK, dx, dz);
+            // Wheat never stands on a road: a broken wheat block drops wheat, so it would read as breaking the road.
+            let on_road = surface(dx, dz, seed) == Some(B::Path);
             return if r < 0.35 {
                 Some(B::Rose)
-            } else if r < 0.6 {
+            } else if r < 0.6 && !on_road {
                 Some(B::Wheat)
             } else {
                 None
