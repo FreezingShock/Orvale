@@ -238,6 +238,33 @@ impl Gpu {
                 panels,
             );
         }
+        // The Pack's dwarf: drawn after the glass, so a clear cutout in the blur shows the figure sharp, not blurred.
+        if self.actors.has_preview() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("preview"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            self.actors.draw_preview(&mut pass);
+        }
         // The pause menu, drawn over the world (and over any glass). Nothing happens when it is closed.
         let ui_cmds = self.ui.paint(
             &self.device,

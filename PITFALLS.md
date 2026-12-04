@@ -95,6 +95,9 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 ## Look
 
+- **egui fades an Area in over its first frames.** A capture taken straight after a panel opens shows it faded (the Pack looked faded on the PC). Set `.fade_in(false)` on a panel that opens and closes with a key, as the Pack and the crafting window do.
+- **Glass draws after the world, and egui draws after glass.** A figure inside a clear glass cutout is blurred if it is drawn in the world. Draw it with `Frame::preview_figure` (a pass after the glass) so it stays sharp.
+
 - **A panel drawn into a reserved paint slot can vanish.** The title screen's button panel (`look::panel_frame`,
   which sets a slot after its content) never appeared in the capture, while the pause panel in an `Area` did. Use
   `look::panel_box` (a known size, shapes painted first) for a panel whose size you can compute, and keep the slot

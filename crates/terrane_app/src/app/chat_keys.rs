@@ -250,10 +250,17 @@ impl App {
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
             crate::menu::hub_button(ctx, &hub_key);
+            // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
+            // starts its own record, and drawn first, so the switcher's panels still come last.
+            let mut panels = Vec::new();
             if hud_on {
+                crate::menu::liquid::begin(ctx, glass);
+                crate::menu::liquid::clear_layer(ctx);
                 crate::hud::show(ctx, hud, profile);
+                panels = crate::menu::liquid::end(ctx);
             }
-            super::switcher::show(ctx, &switcher, glass)
+            panels.extend(super::switcher::show(ctx, &switcher, glass));
+            panels
         });
     }
 
