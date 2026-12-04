@@ -454,6 +454,65 @@ pub fn block_button(
     response
 }
 
+/// A plain link-style button for opening a sheet: square corners, a lined border, and the label in `ink`. Hovering
+/// turns the label and border gold and slides an arrow in from the right, so it reads as clickable. `fill` is the
+/// face at rest (the How to play button uses DUSK; All updates uses its green). Pressing sinks it 1 px. Returns the
+/// response, so the caller can check `clicked()`.
+pub fn sheet_button(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    label: &str,
+    width: f32,
+    fill: theme::Rgb,
+    ink: theme::Rgb,
+) -> Response {
+    const HEIGHT: f32 = 34.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(id, response.hovered(), 0.16);
+    let pressed = response.is_pointer_button_down_on();
+    let face = rect.translate(Vec2::new(0.0, if pressed { 1.0 } else { 0.0 }));
+    let painter = ui.painter();
+    painter.rect_filled(face, 0.0, mix(fill, theme::HAZE, t));
+    // The outer border turns gold, and a fine inner line stays in the rule colour (the chat box's lined edge).
+    painter.rect_stroke(
+        face,
+        0.0,
+        Stroke::new(1.0, mix(theme::STROKE, theme::EMBER, t)),
+        egui::StrokeKind::Inside,
+    );
+    painter.rect_stroke(
+        face.shrink(3.0),
+        0.0,
+        Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        face.center(),
+        Align2::CENTER_CENTER,
+        label,
+        display(16.0),
+        mix(ink, theme::GLOW, t),
+    );
+    // The arrow: it fades from the fill colour to gold and slides 6 px in as the pointer arrives.
+    let arrow = mix(fill, theme::EMBER, t);
+    let tip_x = face.right() - 14.0 - 6.0 * (1.0 - t);
+    let y = face.center().y;
+    let stroke = Stroke::new(2.0, arrow);
+    painter.line_segment([Pos2::new(tip_x - 10.0, y), Pos2::new(tip_x, y)], stroke);
+    painter.line_segment(
+        [Pos2::new(tip_x - 4.0, y - 4.0), Pos2::new(tip_x, y)],
+        stroke,
+    );
+    painter.line_segment(
+        [Pos2::new(tip_x - 4.0, y + 4.0), Pos2::new(tip_x, y)],
+        stroke,
+    );
+    response
+}
+
 /// A stone progress bar with the percentage in the middle: the update's progress, in the Play button's place.
 pub fn progress_bar(painter: &egui::Painter, rect: Rect, progress: f32) {
     let p = progress.clamp(0.0, 1.0);
@@ -622,71 +681,6 @@ pub fn chevron(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb
         [tip, center + Vec2::new(-d * radius * 0.45, radius * 0.7)],
         s,
     );
-}
-
-/// A sharp link button: a flat face with cut corners and a thin rule. On hover its rule turns gold, an arrow slides
-/// in from the right, and, when `gold_label` is set, the label turns gold too. `fill` is the face and `ink` the label
-/// at rest. The face keeps its fill on hover, so a green button keeps its colour.
-pub fn link_button(
-    ui: &mut egui::Ui,
-    id: egui::Id,
-    label: &str,
-    width: f32,
-    fill: theme::Rgb,
-    ink: theme::Rgb,
-    gold_label: bool,
-) -> Response {
-    const H: f32 = 34.0;
-    const CUT: f32 = 7.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, H), Sense::click());
-    let hot = ui
-        .ctx()
-        .animate_bool_with_time(id, response.hovered(), 0.14);
-    let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom());
-    // The outline with the four corners cut away.
-    let outline = vec![
-        Pos2::new(l + CUT, t),
-        Pos2::new(r - CUT, t),
-        Pos2::new(r, t + CUT),
-        Pos2::new(r, b - CUT),
-        Pos2::new(r - CUT, b),
-        Pos2::new(l + CUT, b),
-        Pos2::new(l, b - CUT),
-        Pos2::new(l, t + CUT),
-    ];
-    let painter = ui.painter();
-    let rule = mix(theme::STROKE, theme::EMBER, hot);
-    painter.add(egui::Shape::convex_polygon(
-        outline,
-        color(fill),
-        Stroke::new(1.0, rule),
-    ));
-    let label_ink = if gold_label {
-        mix(ink, theme::EMBER, hot)
-    } else {
-        color(ink)
-    };
-    painter.text(
-        Pos2::new(l + 14.0, rect.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        display(16.0),
-        label_ink,
-    );
-    if hot > 0.02 {
-        // The arrow slides in from 10 points right of its place, and fades in with the hover.
-        let x = r - 18.0 + 10.0 * (1.0 - hot);
-        let center = Pos2::new(x, rect.center().y);
-        painter.line_segment(
-            [center + Vec2::new(-4.0, -5.0), center + Vec2::new(2.0, 0.0)],
-            Stroke::new(2.0, color(theme::EMBER)),
-        );
-        painter.line_segment(
-            [center + Vec2::new(-4.0, 5.0), center + Vec2::new(2.0, 0.0)],
-            Stroke::new(2.0, color(theme::EMBER)),
-        );
-    }
-    response
 }
 
 /// An exclamation mark in a ring: the attention icon beside the status card.

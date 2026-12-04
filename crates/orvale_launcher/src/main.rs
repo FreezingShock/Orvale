@@ -675,16 +675,20 @@ impl Launcher {
                 world_row(ui, world);
             }
             ui.add_space(8.0);
-            let button = egui::Button::new(
-                RichText::new("CONTINUE")
-                    .family(FontFamily::Name("display".into()))
-                    .size(16.0)
-                    .color(color(theme::NIGHT)),
-            )
-            .fill(color(theme::EMBER))
-            .stroke(Stroke::new(1.0, color(theme::STROKE)))
-            .min_size(Vec2::new(ui.available_width(), 34.0));
-            if ui.add_enabled(can_play, button).clicked() {
+            // The same sharp button as How to play, in ember. It does nothing while an update is behind.
+            let response = ui
+                .add_enabled_ui(can_play, |ui| {
+                    ui::sheet_button(
+                        ui,
+                        Id::unique("continue_button"),
+                        "CONTINUE",
+                        ui.available_width(),
+                        theme::EMBER,
+                        theme::NIGHT,
+                    )
+                })
+                .inner;
+            if response.clicked() && can_play {
                 continue_seed = Some(newest);
             }
         });
@@ -696,15 +700,14 @@ impl Launcher {
 
     /// The How to play button under the worlds card. It opens the controls as a side sheet.
     fn help_button(&mut self, ui: &mut egui::Ui) {
-        let width = ui.available_width();
-        let response = ui::link_button(
+        let id = Id::unique("help_button");
+        let response = ui::sheet_button(
             ui,
-            Id::unique("help_button"),
+            id,
             "How to play",
-            width,
+            ui.available_width(),
             theme::DUSK,
             theme::CREAM,
-            true,
         );
         if response.clicked() {
             self.sheet = Some(Sheet::Help);
@@ -1245,7 +1248,7 @@ fn status_line(status: &Status) -> (String, theme::Rgb) {
         Status::UpToDate => ("Up to date with origin/main.".into(), theme::FAINT),
         Status::Behind(n) => (
             format!(
-                "origin/main has {n} new commit{}. Update to play.",
+                "origin/main has {n} new commit{}.",
                 if *n == 1 { "" } else { "s" }
             ),
             theme::CREAM,
@@ -1458,14 +1461,13 @@ impl Launcher {
                 }
             }
             ui.add_space(gap);
-            let response = ui::link_button(
+            let response = ui::sheet_button(
                 ui,
                 Id::unique("all_updates"),
                 "All updates",
                 ui.available_width(),
                 ui::UPDATE_GREEN,
                 theme::NIGHT,
-                false,
             );
             button_rect = response.rect;
             if response.clicked() {
