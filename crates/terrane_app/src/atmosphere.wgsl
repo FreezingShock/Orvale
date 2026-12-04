@@ -1,0 +1,538 @@
+// Sky, light and fog, shared by every world shader (blocks, leaves, water, figures).
+// WGSL has no include, so the Rust side puts this file in front of each shader's source (see `atmosphere.rs`).
+// It declares the globals and their binding; the shaders after it read `g` and call these functions.
+//
+// Everything here is procedural: no textures. The sky is a gradient shaped by the sun, the night sky is hashed
+// stars, a galaxy band and aurora curtains, and the clouds are two raymarched slabs. Shade stays blue-purple:
+// no colour this file returns is ever black.
+//
+// Globals, beyond the camera:
+//   sun       the direction the shadows and the direct light come from (the sun by day, the moon by night);
+//             w is the strength of that light, 0 to 1
+//   sky_sun   the true sun direction (it may be below the horizon); w the cloud quality (0 off, 1 low, 2 high)
+//   sky_time  x hour 0-24, y days since the start (wrapped), z seconds of real time (wrapped), w seed offset
+//   season    the weight of each of the four seasons (sums to 1)
+//   moon      the moon direction; w its phase (0 new, 0.5 full)
+//   tint      xyz a per-place tint of the sky and haze around (1, 1, 1); w the haze density scale
+
+struct Globals {
+    view_proj: mat4x4<f32>,
+    cam: vec4<f32>,
+    right: vec4<f32>,
+    up: vec4<f32>,
+    fwd: vec4<f32>,
+    sun: vec4<f32>,
+    light_vp: mat4x4<f32>,
+    // Each ring's footprint, two vec4 per level: rings[2l] is `lo.xyz, size` and rings[2l+1] is `hi.xyz, 0`.
+    rings: array<vec4<f32>, 12>,
+    // Lantern lights (xyz, w 1 when filled) and env: x lantern strength, y night (0 day, 1 night).
+    lamps: array<vec4<f32>, 16>,
+    env: vec4<f32>,
+    sky_sun: vec4<f32>,
+    sky_time: vec4<f32>,
+    season: vec4<f32>,
+    moon: vec4<f32>,
+    tint: vec4<f32>,
+};
+@group(0) @binding(0) var<uniform> g: Globals;
+
+const FOG_DENSITY = 0.00075;
+const PI = 3.14159265;
+const TAU = 6.2831853;
+// The night floor and the shade: blue-purple, never black.
+const NIGHT_FLOOR = vec3<f32>(0.10, 0.11, 0.24);
+const SHADE = vec3<f32>(0.23, 0.24, 0.42);
+
+// ---------------------------------------------------------------- noise
+fn ah11(p: f32) -> f32 { return fract(sin(p * 127.1) * 43758.5453); }
+fn ah21(p0: vec2<f32>) -> f32 {
+    var p = fract(p0 * vec2<f32>(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+fn ah31(p0: vec3<f32>) -> f32 {
+    var p = fract(p0 * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+}
+fn avn(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    var f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(ah21(i), ah21(i + vec2<f32>(1.0, 0.0)), f.x), mix(ah21(i + vec2<f32>(0.0, 1.0)), ah21(i + 1.0), f.x), f.y);
+}
+fn afbm(p0: vec2<f32>) -> f32 {
+    var s = 0.0;
+    var a = 0.5;
+    var p = p0;
+    for (var i = 0; i < 5; i++) {
+        s += a * avn(p);
+        p = p * 2.03 + vec2<f32>(1.7, 9.2);
+        a *= 0.5;
+    }
+    return s;
+}
+fn avn3(p: vec3<f32>) -> f32 {
+    let i = floor(p);
+    var f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(mix(ah31(i), ah31(i + vec3<f32>(1.0, 0.0, 0.0)), f.x), mix(ah31(i + vec3<f32>(0.0, 1.0, 0.0)), ah31(i + vec3<f32>(1.0, 1.0, 0.0)), f.x), f.y),
+        mix(mix(ah31(i + vec3<f32>(0.0, 0.0, 1.0)), ah31(i + vec3<f32>(1.0, 0.0, 1.0)), f.x), mix(ah31(i + vec3<f32>(0.0, 1.0, 1.0)), ah31(i + 1.0), f.x), f.y),
+        f.z);
+}
+fn afbm3(p0: vec3<f32>, octaves: i32) -> f32 {
+    var s = 0.0;
+    var a = 0.5;
+    var p = p0;
+    for (var i = 0; i < octaves; i++) {
+        s += a * avn3(p);
+        p = p * 2.02 + vec3<f32>(1.7, 9.2, 3.1);
+        a *= 0.5;
+    }
+    return s;
+}
+
+// ---------------------------------------------------------------- light
+// How light the sky is: 0 deep night, 1 full day.
+fn daylight() -> f32 { return smoothstep(-0.10, 0.22, g.sky_sun.y); }
+fn night_amount() -> f32 { return 1.0 - smoothstep(-0.20, 0.02, g.sky_sun.y); }
+// How bright the moon is: full moon 1, new moon 0.3 (there is always some light at night).
+fn moon_bright() -> f32 { return 0.3 + 0.7 * (1.0 - abs(g.moon.w - 0.5) * 2.0); }
+
+// Colour of the direct light in `g.sun`: warm low sun, white high sun, cool moonlight. Summer sun is a
+// little brighter and winter's a little dimmer.
+fn light_color() -> vec3<f32> {
+    let s = g.sky_sun.y;
+    let sun = mix(vec3<f32>(1.00, 0.62, 0.36), vec3<f32>(1.00, 0.94, 0.84), smoothstep(0.04, 0.55, s))
+        * (1.0 + 0.12 * g.season.y - 0.08 * g.season.w);
+    let moon = vec3<f32>(0.42, 0.46, 0.78) * 0.45 * moon_bright();
+    return mix(moon, sun, smoothstep(-0.04, 0.06, s)) * g.sun.w;
+}
+// Ambient light from the sky dome and from the ground, by time of day. Night ambient is blue-purple.
+fn ambient_sky() -> vec3<f32> {
+    let day = daylight();
+    let golden = 1.0 - smoothstep(0.05, 0.45, g.sky_sun.y);
+    var a = mix(vec3<f32>(0.50, 0.52, 0.72), vec3<f32>(0.56, 0.50, 0.64), golden);
+    a = mix(SHADE * 1.15, a, day);
+    return a * g.tint.xyz;
+}
+fn ambient_ground() -> vec3<f32> {
+    return mix(SHADE * 0.95, vec3<f32>(0.42, 0.38, 0.50), daylight());
+}
+
+// ---------------------------------------------------------------- seasons
+// Recolours the blocks that follow the seasons (green grass, and oak and birch leaves). The baked colour is
+// the summer colour. `top` is 1 for an upward face. `leaf` is 1 for foliage, which turns harder in autumn and
+// thins in winter. `cell` is a per-block hash, so the change is speckled rather than one flat sheet.
+fn season_albedo(rgb: vec3<f32>, top: f32, leaf: f32, cell: f32) -> vec3<f32> {
+    let w = g.season;
+    let lum = dot(rgb, vec3<f32>(0.3, 0.55, 0.15));
+    // Spring: fresher, lighter, a touch yellow.
+    let spring = rgb * vec3<f32>(1.08, 1.10, 0.86) + vec3<f32>(0.03, 0.04, 0.0);
+    // Autumn: leaves go amber, orange and red by block; grass goes golden olive.
+    let pick = fract(cell * 7.13);
+    var fall = vec3<f32>(0.93, 0.50, 0.18);
+    if (pick < 0.33) { fall = vec3<f32>(0.86, 0.30, 0.16); } else if (pick > 0.72) { fall = vec3<f32>(0.95, 0.72, 0.26); }
+    let autumn = mix(mix(rgb, vec3<f32>(0.70, 0.62, 0.30) * (0.7 + lum), 0.6), fall * (0.75 + lum * 0.8), leaf);
+    // Winter: tops under snow, sides and leaves frosted and dulled.
+    let winter = winter_color(rgb, top, leaf, cell);
+    return spring * w.x + rgb * w.y + autumn * w.z + winter * w.w;
+}
+// Winter only: blocks that keep their own colour all year (the autumn wood) but still take snow in winter.
+fn winter_albedo(rgb: vec3<f32>, top: f32, leaf: f32, cell: f32) -> vec3<f32> {
+    return mix(rgb, winter_color(rgb, top, leaf, cell), g.season.w);
+}
+fn winter_color(rgb: vec3<f32>, top: f32, leaf: f32, cell: f32) -> vec3<f32> {
+    let lum = dot(rgb, vec3<f32>(0.3, 0.55, 0.15));
+    let dull = mix(vec3<f32>(lum), rgb, 0.35) * vec3<f32>(0.92, 0.92, 1.0) + vec3<f32>(0.05, 0.05, 0.09);
+    let snow = vec3<f32>(0.93, 0.95, 1.0) * (0.96 + 0.04 * cell);
+    return mix(dull, snow, max(top, leaf * 0.55));
+}
+// Extra holes in leaves in winter (bare branches): the share of leaf texels to drop.
+fn winter_thin() -> f32 { return 0.30 * g.season.w; }
+
+// ---------------------------------------------------------------- sky
+// The sky's colour along unit direction `d`, without stars, clouds or the sun disc. Cheap: the fog calls it for
+// every far fragment, so the fog always matches the sky behind it.
+fn sky_color(d: vec3<f32>) -> vec3<f32> {
+    let sun = g.sky_sun.xyz;
+    let w = g.season;
+    let el = sun.y;
+    let t = clamp(d.y, 0.0, 1.0);
+    let c = dot(d, sun);
+    let side = max(c, 0.0);
+    let day = daylight();
+    let dusk = 1.0 - smoothstep(0.0, 0.32, abs(el + 0.03));
+    let zen = vec3<f32>(0.33, 0.46, 0.78) * w.x + vec3<f32>(0.24, 0.42, 0.82) * w.y + vec3<f32>(0.36, 0.40, 0.70) * w.z + vec3<f32>(0.48, 0.55, 0.76) * w.w;
+    let hor = vec3<f32>(0.86, 0.88, 0.86) * w.x + vec3<f32>(0.80, 0.88, 0.94) * w.y + vec3<f32>(1.0, 0.80, 0.62) * w.z + vec3<f32>(0.90, 0.90, 0.94) * w.w;
+    let gold = vec3<f32>(1.0, 0.84, 0.54);
+    let band = vec3<f32>(0.98, 0.44, 0.32);
+    var base = mix(hor, zen, pow(t, 0.5));
+    base += zen * 0.08 * (1.0 + c * c) * (1.0 - t) * day;
+    // Golden hour: the low sky warms up as the sun gets low, and the top goes lavender.
+    let golden = 1.0 - smoothstep(0.05, 0.5, el);
+    base = mix(base, mix(vec3<f32>(1.0, 0.76, 0.62), gold, smoothstep(0.0, 0.3, t)), golden * (1.0 - smoothstep(0.2, 0.8, t)) * day);
+    base = mix(base, mix(base, vec3<f32>(0.55, 0.48, 0.78), 0.6), golden * smoothstep(0.3, 1.0, t) * day * 0.6);
+    // Dusk band on the sun's side, and the pink belt opposite it.
+    base = mix(base, band, clamp(dusk * pow(side, 2.5) * (1.0 - t) * 1.1, 0.0, 1.0) * 0.85);
+    let anti = max(-c, 0.0);
+    base = mix(base, vec3<f32>(0.86, 0.58, 0.70), dusk * anti * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.15, 0.4, t)) * 0.45);
+    // Mie halo around the sun.
+    base += gold * (pow(side, 8.0) * 0.35 + pow(side, 60.0) * 0.8) * (0.5 + 0.9 * dusk) * smoothstep(-0.12, 0.05, el);
+    // Night: a blue-purple floor, a little brighter near the horizon (airglow).
+    var night = mix(vec3<f32>(0.13, 0.15, 0.30), NIGHT_FLOOR * 0.85, pow(t, 0.6));
+    night += vec3<f32>(0.06, 0.04, 0.10) * (1.0 - t);
+    // Twilight: deep indigo with a last ember line on the sun's side.
+    let tw = smoothstep(-0.30, -0.05, el) * (1.0 - day);
+    let twc = mix(vec3<f32>(0.30, 0.24, 0.46), vec3<f32>(0.16, 0.16, 0.36), t) + vec3<f32>(0.55, 0.28, 0.30) * pow(side, 3.0) * (1.0 - t) * 1.2;
+    var col = mix(night, twc, tw);
+    col = mix(col, base, day);
+    return min(col * g.tint.xyz, vec3<f32>(1.0));
+}
+
+// Fog: the surface fades into the sky colour in its own direction, flattened toward the horizon so far hills
+// read as silhouettes. The haze is thicker in some places (tint.w).
+fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let v = world - g.cam.xyz;
+    let dist = length(v);
+    var dir = v / dist;
+    dir.y = max(dir.y, 0.02) * 0.35;
+    let fog = 1.0 - exp(-pow(dist * FOG_DENSITY * g.tint.w, 1.35));
+    return mix(lit, sky_color(normalize(dir)), fog);
+}
+
+// ---------------------------------------------------------------- night sky
+// Star coordinates: the star sphere turns about the pole with the hour and the year.
+fn sky_rot(d: vec3<f32>) -> vec3<f32> {
+    let a = g.sky_time.x / 24.0 * TAU + g.sky_time.y / 96.0 * TAU;
+    let ca = cos(a);
+    let sa = sin(a);
+    return vec3<f32>(d.x * ca - d.z * sa, d.y, d.x * sa + d.z * ca);
+}
+// One star per cell, jittered. Brightness follows a power law: many faint stars, a few bright ones.
+fn star_layer(p: vec3<f32>, sc: f32, dens: f32, gain: f32, px: f32) -> vec3<f32> {
+    let q = p * sc;
+    let id = floor(q) + g.sky_time.w;
+    let f = fract(q);
+    let r = ah31(id);
+    if (r > dens) { return vec3<f32>(0.0); }
+    let pos = vec3<f32>(ah31(id + 1.7), ah31(id + 3.1), ah31(id + 5.3)) * 0.8 + 0.1;
+    let dd = length(f - pos) / sc * px;
+    let mag = pow(ah31(id + 7.7), 9.0);
+    let b = (0.04 + 2.2 * mag) * gain;
+    let core = exp(-dd * dd * (1.6 - 1.1 * mag));
+    let tw = 1.0 + 0.35 * sin(g.sky_time.z * (1.5 + ah31(id + 2.0) * 5.0) + r * 60.0) * (0.4 + mag);
+    let t = ah31(id + 9.0);
+    var tint = vec3<f32>(0.95, 0.94, 1.0);
+    if (t < 0.15) { tint = vec3<f32>(0.70, 0.78, 1.0); } else if (t > 0.85) { tint = vec3<f32>(1.0, 0.80, 0.62); }
+    return tint * core * b * tw;
+}
+fn seg_dist(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>) -> f32 {
+    let pa = p - a;
+    let ba = b - a;
+    let h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+// Constellations: coarse cells, about one in six holds a figure of 4 to 7 bright stars joined by faint lines.
+fn constellations(p: vec3<f32>, px: f32) -> vec3<f32> {
+    var col = vec3<f32>(0.0);
+    let sc = 4.0;
+    let cid = floor(p * sc);
+    for (var ox = -1; ox <= 1; ox++) {
+        for (var oy = -1; oy <= 1; oy++) {
+            for (var oz = -1; oz <= 1; oz++) {
+                let id = cid + vec3<f32>(f32(ox), f32(oy), f32(oz)) + g.sky_time.w;
+                if (ah31(id + 40.0) > 0.16) { continue; }
+                var center = (id - g.sky_time.w + 0.5) / sc;
+                if (abs(length(center) - 1.0) > 0.35) { continue; }
+                center = normalize(center);
+                let u = normalize(cross(center, vec3<f32>(0.3, 1.0, 0.2)));
+                let v = cross(center, u);
+                var prev = vec3<f32>(0.0);
+                let count = 3.0 + floor(ah31(id + 50.0) * 4.0);
+                for (var k = 0; k < 7; k++) {
+                    let fk = f32(k);
+                    if (fk > count) { break; }
+                    let o = vec2<f32>(ah31(id + fk * 3.1 + 1.0), ah31(id + fk * 5.7 + 2.0)) * 2.0 - 1.0;
+                    let sp = normalize(center + (u * o.x + v * o.y) * 0.11);
+                    let dd = acos(clamp(dot(p, sp), -1.0, 1.0)) * px;
+                    let br = 0.7 + 0.6 * ah31(id + fk * 9.0);
+                    col += vec3<f32>(1.0, 0.97, 0.90) * exp(-dd * dd * 0.35) * br * 1.1 + vec3<f32>(0.7, 0.75, 1.0) * exp(-dd * 0.45) * br * 0.12;
+                    if (k > 0) {
+                        let l = seg_dist(p, prev, sp) * px;
+                        let near = min(dd, acos(clamp(dot(p, prev), -1.0, 1.0)) * px);
+                        col += vec3<f32>(0.75, 0.78, 1.0) * smoothstep(1.2, 0.2, l) * 0.10 * smoothstep(4.0, 7.0, near);
+                    }
+                    prev = sp;
+                }
+            }
+        }
+    }
+    return col;
+}
+// Stars, the galaxy band and constellations. `px` is pixels per radian on screen, so stars stay pin-points.
+fn stars(d: vec3<f32>, vis: f32, px: f32) -> vec3<f32> {
+    if (vis <= 0.001) { return vec3<f32>(0.0); }
+    let p = sky_rot(d);
+    let axis = normalize(vec3<f32>(0.35, 0.55, 0.76));
+    let b = dot(p, axis);
+    let ea = normalize(cross(axis, vec3<f32>(0.0, 1.0, 0.0)));
+    let eb = cross(axis, ea);
+    let lon = atan2(dot(p, ea), dot(p, eb));
+    let band = exp(-b * b * 22.0);
+    let core_g = exp(-b * b * 60.0) * exp(-pow(lon - 1.2, 2.0) * 0.8);
+    let n = afbm(vec2<f32>(lon * 3.0, b * 9.0) + 3.0);
+    let dust = smoothstep(0.42, 0.72, afbm(vec2<f32>(lon * 6.0, b * 26.0) + 11.0)) * exp(-b * b * 90.0);
+    var gal = mix(vec3<f32>(0.30, 0.26, 0.52), vec3<f32>(0.80, 0.66, 0.78), n) * band * (0.30 + 0.7 * n) + vec3<f32>(1.0, 0.85, 0.75) * core_g * 0.35;
+    gal *= 1.0 - dust * 0.8;
+    var col = gal * 1.1;
+    col += star_layer(p, 60.0, 0.35, 1.0, px);
+    col += star_layer(p, 140.0, 0.45 + band * 0.5, 0.6, px);
+    col += star_layer(p, 300.0, 0.40 + band * 0.5, 0.45, px);
+    col += constellations(p, px);
+    return col * vis * smoothstep(-0.01, 0.25, d.y);
+}
+// Aurora: curtains hanging in a high layer, rippling with time. Every night differs; stronger in winter.
+fn aurora(d: vec3<f32>, vis: f32, steps: i32) -> vec3<f32> {
+    if (vis <= 0.001 || d.y <= 0.0) { return vec3<f32>(0.0); }
+    let w = g.season;
+    let night_id = floor(g.sky_time.y + g.sky_time.x / 24.0 + 0.5) + g.sky_time.w;
+    var strength = 0.35 + 0.65 * ah11(night_id * 1.37);
+    strength *= 0.6 + 0.25 * w.w + 0.15 * w.z;
+    var col = vec3<f32>(0.0);
+    let n = f32(steps);
+    let clock = g.sky_time.z;
+    for (var i = 0; i < steps; i++) {
+        let fi = f32(i) * 24.0 / n;
+        let h = 1.0 + fi * 0.06;
+        var q = d.xz * (h / max(d.y, 0.03)) * 0.35;
+        q += vec2<f32>(clock * 0.01, 0.0);
+        let ripple = avn(q * vec2<f32>(0.6, 0.2) + vec2<f32>(0.0, clock * 0.05)) * 2.0;
+        var curtain = abs(sin(q.x * 1.1 + ripple + afbm(q * 0.5 + night_id) * 3.0));
+        curtain = pow(1.0 - curtain, 7.0);
+        let fold = smoothstep(0.25, 0.75, afbm(q * 0.8 + vec2<f32>(night_id, clock * 0.02)));
+        let a = curtain * fold * (1.0 - fi / 24.0);
+        var c = mix(vec3<f32>(0.25, 1.0, 0.62), vec3<f32>(0.35, 0.80, 1.0), smoothstep(6.0, 14.0, fi));
+        c = mix(c, vec3<f32>(0.95, 0.45, 0.85), smoothstep(14.0, 23.0, fi));
+        col += c * a * 0.09 * 24.0 / n;
+    }
+    return col * strength * vis * smoothstep(0.0, 0.2, d.y) * 4.5;
+}
+// The moon disc, lit by its phase, with blue earthshine on the dark side and a soft halo. `a` is its coverage.
+struct Moon { col: vec3<f32>, a: f32 };
+fn moon_disc(d: vec3<f32>) -> Moon {
+    var out: Moon;
+    let m = g.moon.xyz;
+    let c = dot(d, m);
+    let x = acos(clamp(c, -1.0, 1.0));
+    let r = 0.022;
+    out.col = vec3<f32>(0.0);
+    out.a = 0.0;
+    if (x < r) {
+        var up = vec3<f32>(0.0, 1.0, 0.0);
+        if (abs(m.y) > 0.99) { up = vec3<f32>(1.0, 0.0, 0.0); }
+        let u = normalize(cross(up, m));
+        let v = cross(m, u);
+        let q = vec2<f32>(dot(d, u), dot(d, v)) / sin(r);
+        let z = sqrt(max(1.0 - dot(q, q), 0.0));
+        let ph = g.moon.w;
+        let lit = dot(vec3<f32>(q, z), vec3<f32>(sin(ph * TAU), 0.0, -cos(ph * TAU)));
+        let l = smoothstep(-0.05, 0.08, lit);
+        let maria = 0.85 + 0.15 * afbm(q * 4.0 + 7.0);
+        out.col = mix(vec3<f32>(0.20, 0.20, 0.38), vec3<f32>(0.98, 0.95, 0.86) * maria, l);
+        out.a = smoothstep(r, r * 0.92, x);
+    }
+    let halo = exp(-x * x * 600.0) * 0.18 + exp(-x * x * 40.0) * 0.05;
+    out.col += vec3<f32>(0.6, 0.62, 0.85) * halo * moon_bright() * (1.0 - out.a);
+    return out;
+}
+
+// ---------------------------------------------------------------- clouds
+// Weather: a slow random walk over the days picks the cloud mix, so every day looks different.
+// x cumulus, y cirrus, z altocumulus, w overcast.
+fn weather() -> vec4<f32> {
+    let t = g.sky_time.y + g.sky_time.x / 24.0 + g.sky_time.w * 0.37;
+    let w = g.season;
+    let cum = avn(vec2<f32>(t * 0.45, 1.3));
+    let cir = avn(vec2<f32>(t * 0.38, 7.9));
+    let alt = avn(vec2<f32>(t * 0.52, 4.1));
+    let ovc = smoothstep(0.62, 0.9, avn(vec2<f32>(t * 0.3, 12.7))) * (0.5 + 0.6 * w.w + 0.2 * w.x);
+    return vec4<f32>(cum, cir, alt, ovc);
+}
+fn wind() -> vec3<f32> {
+    let c = g.sky_time.z;
+    return vec3<f32>(c * 0.02, 0.0, c * 0.008);
+}
+fn cloud_tones(lit: f32, day: f32) -> vec3<f32> {
+    let low = 1.0 - smoothstep(0.0, 0.35, g.sky_sun.y);
+    let lc = mix(vec3<f32>(1.0, 0.95, 0.86), vec3<f32>(1.0, 0.70, 0.52), low);
+    let sc = mix(vec3<f32>(0.64, 0.65, 0.82), vec3<f32>(0.56, 0.47, 0.68), low);
+    let cc = mix(sc, lc, lit);
+    return mix(vec3<f32>(0.20, 0.21, 0.38) + vec3<f32>(0.14, 0.14, 0.20) * lit, cc, day);
+}
+// Density of one slab at point p (sky units: the low slab starts 1.0 above the eye).
+fn slab_density(p: vec3<f32>, base: f32, top: f32, cover: f32, scale: f32, wd: vec3<f32>, detail: bool) -> f32 {
+    let h = (p.y - base) / (top - base);
+    if (h < 0.0 || h > 1.0) { return 0.0; }
+    let prof = smoothstep(0.0, 0.15, h) * smoothstep(1.0, 0.45, h);
+    let q = p * scale + wd;
+    let shape = avn3(q * 0.35) * 0.65 + avn3(q * 0.7) * 0.35;
+    var d = shape * prof - (1.0 - cover);
+    if (d <= 0.0) { return 0.0; }
+    if (detail) { d -= (afbm3(q * 2.2, 3) - 0.5) * 0.35; }
+    return clamp(d * 4.0, 0.0, 1.0);
+}
+fn clouds_at(p: vec3<f32>, w: vec4<f32>, wd: vec3<f32>, detail: bool) -> f32 {
+    let lo = slab_density(p, 1.0, 1.9, 0.16 + 0.30 * w.x + 0.15 * g.season.w, 1.6, wd, detail);
+    let mid = slab_density(p, 3.0, 3.35, 0.10 + 0.32 * w.z, 4.0, wd * 1.6 + 7.0, detail);
+    return max(lo, mid * 0.8);
+}
+// Raymarched clouds along d: rgb is premultiplied colour, a the coverage.
+fn vol_clouds(d: vec3<f32>, day: f32, w: vec4<f32>, steps: i32, light_steps: i32, jitter: f32) -> vec4<f32> {
+    if (d.y <= 0.015) { return vec4<f32>(0.0); }
+    let wd = wind();
+    let t0 = 1.0 / d.y;
+    let t1 = min(3.35 / d.y, 40.0);
+    let dt = (t1 - t0) / f32(steps);
+    var trans = 1.0;
+    var acc = vec3<f32>(0.0);
+    var l = g.sky_sun.xyz;
+    if (l.y < -0.05) { l = normalize(vec3<f32>(0.3, 0.8, 0.2)); }
+    let phase = 1.0 + 2.2 * pow(max(dot(d, l), 0.0), 8.0);
+    for (var i = 0; i < steps; i++) {
+        let t = t0 + (f32(i) + jitter) * dt;
+        let p = d * t;
+        let den = clouds_at(p, w, wd, true);
+        if (den > 0.01) {
+            var sh = 0.0;
+            for (var j = 1; j <= light_steps; j++) {
+                sh += clouds_at(p + l * 0.12 * f32(j), w, wd, false);
+            }
+            sh *= 3.0 / f32(max(light_steps, 1));
+            let light = exp(-sh * 1.3);
+            let hgt = clamp((p.y - 1.0) / 0.9, 0.0, 1.0);
+            let c = cloud_tones(clamp(light * phase * (0.55 + 0.45 * hgt), 0.0, 1.0), day);
+            let a = 1.0 - exp(-den * dt * 6.0);
+            acc += trans * a * c;
+            trans *= 1.0 - a;
+            if (trans < 0.03) { break; }
+        }
+    }
+    let fade = smoothstep(0.015, 0.2, d.y);
+    return vec4<f32>(acc * fade, (1.0 - trans) * fade);
+}
+// Flat cloud layers above and around the volumetric ones: high cirrus streaks and overcast sheets.
+fn flat_clouds(d: vec3<f32>, sky: vec3<f32>, day: f32, w: vec4<f32>) -> vec4<f32> {
+    if (d.y <= 0.01) { return vec4<f32>(sky, 0.0); }
+    let fade = smoothstep(0.01, 0.22, d.y);
+    let wd = wind().xz;
+    var col = sky;
+    var cov = 0.0;
+    let p = d.xz / d.y * 0.5 + wd * 0.25;
+    let n = afbm(vec2<f32>(p.x * 0.6, p.y * 4.0) + vec2<f32>(afbm(p * 1.5) * 1.5, 0.0));
+    let m = smoothstep(0.55, 0.85, n) * w.y * 0.55 * fade;
+    col = mix(col, cloud_tones(0.9, day) * 1.03, m);
+    cov = max(cov, m * 0.4);
+    let o = w.w * smoothstep(0.0, 0.15, d.y) * (0.75 + 0.25 * afbm(d.xz / d.y * 0.8 + wd));
+    col = mix(col, cloud_tones(0.45, day) * 0.92, o * 0.85);
+    cov = max(cov, o);
+    return vec4<f32>(col, cov);
+}
+// Cheap cloud cover along a direction, for the sun shafts: the same shapes, one sample per slab, no detail.
+fn cloud_occ(d: vec3<f32>, w: vec4<f32>) -> f32 {
+    if (d.y <= 0.015) { return 0.0; }
+    let wd = wind();
+    let lo = slab_density(d * (1.40 / d.y), 1.0, 1.9, 0.16 + 0.30 * w.x + 0.15 * g.season.w, 1.6, wd, false);
+    let mi = slab_density(d * (3.17 / d.y), 3.0, 3.35, 0.10 + 0.32 * w.z, 4.0, wd * 1.6 + 7.0, false);
+    return clamp(max(lo, mi * 0.8) * 2.5 + w.w * 0.8, 0.0, 1.0);
+}
+// Sun shafts: march from this direction toward the sun and count the open sky on the way. Shafts appear
+// only where that path is partly blocked, so they fan out of cloud edges and never shine through a cloud.
+fn sun_shafts(d: vec3<f32>, w: vec4<f32>) -> f32 {
+    let sun = g.sky_sun.xyz;
+    let c = dot(d, sun);
+    if (c < 0.55 || sun.y < -0.06) { return 0.0; }
+    var open = 0.0;
+    var wsum = 0.0;
+    for (var i = 0; i < 12; i++) {
+        let f = (f32(i) + 0.5) / 12.0;
+        let s = normalize(mix(d, sun, f));
+        let wt = 0.6 + 0.4 * f;
+        open += (1.0 - cloud_occ(s, w)) * wt;
+        wsum += wt;
+    }
+    open /= wsum;
+    let edge = open * (1.0 - open) * 4.0;
+    let sun_open = 1.0 - cloud_occ(sun, w);
+    return edge * mix(0.35, 1.0, sun_open) * pow((c - 0.55) / 0.45, 2.2) * (1.0 - smoothstep(0.25, 0.75, sun.y) * 0.6);
+}
+
+// The full sky along d, for the sky pass: gradient, stars, galaxy, aurora, moon, sun, clouds and shafts.
+// `px` is pixels per radian; `jitter` breaks up cloud banding (0..1, per pixel).
+fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
+    let day = daylight();
+    let night = night_amount();
+    let q = g.sky_sun.w;
+    var col = sky_color(d);
+    if (d.y < 0.0) {
+        // Below the horizon the world covers the sky; any gap shows the horizon colour, a little darker.
+        return sky_color(normalize(vec3<f32>(d.x, 0.0, d.z))) * mix(1.0, 0.9, smoothstep(0.0, -0.3, d.y));
+    }
+    col += stars(d, night, px);
+    var aurora_steps = 12;
+    if (q > 1.5) { aurora_steps = 24; }
+    col += aurora(d, night, aurora_steps) * g.tint.xyz;
+    let mo = moon_disc(d);
+    let moon_up = smoothstep(-0.02, 0.03, g.moon.y);
+    let lum = dot(mo.col, vec3<f32>(0.333));
+    col = mix(col, mo.col, mo.a * moon_up * mix(smoothstep(0.4, 0.8, lum), 1.0, night));
+    col += mo.col * (1.0 - mo.a) * moon_up * night;
+    let sun = g.sky_sun.xyz;
+    let sd = smoothstep(0.9990, 0.9993, dot(d, sun));
+    let sun_c = mix(vec3<f32>(1.0, 0.97, 0.86), vec3<f32>(1.0, 0.55, 0.30), 1.0 - smoothstep(0.0, 0.25, sun.y));
+    col = mix(col, sun_c * 1.15, sd * smoothstep(-0.03, 0.0, d.y));
+    let w = weather();
+    let fl = flat_clouds(d, col, day, w);
+    col = fl.xyz;
+    var cov = fl.w;
+    if (q > 0.5) {
+        var steps = 20;
+        var lsteps = 2;
+        if (q > 1.5) { steps = 40; lsteps = 3; }
+        let v = vol_clouds(d, day, w, steps, lsteps, jitter);
+        col = col * (1.0 - v.a) + v.xyz;
+        cov = max(cov, v.a);
+        let rays = sun_shafts(d, w);
+        let ray_c = mix(vec3<f32>(1.0, 0.92, 0.78), vec3<f32>(1.0, 0.74, 0.48), 1.0 - smoothstep(0.0, 0.35, sun.y));
+        col += ray_c * rays * 0.6 * (1.0 - cov);
+    }
+    // A gentle shoulder so bright cores do not clip, then a floor that keeps the darkest sky off black.
+    col = col / (1.0 + col * 0.18) * 1.1;
+    return max(col, vec3<f32>(0.05, 0.055, 0.12));
+}
+
+// Falling snow: three layers of flakes on cylinders around the eye, drifting down and sideways.
+// Returns the flake coverage (0..1) along d. `amount` 0 means none.
+fn snowfall(d: vec3<f32>, amount: f32, px: f32) -> f32 {
+    if (amount <= 0.001) { return 0.0; }
+    let ang = atan2(d.x, d.z);
+    let horiz = max(length(d.xz), 0.05);
+    var a = 0.0;
+    for (var k = 0; k < 3; k++) {
+        let fk = f32(k);
+        let r = 4.0 + fk * 7.0; // cylinder radius in blocks
+        let speed = 1.1;
+        let y = d.y / horiz * r + g.sky_time.z * speed;
+        let x = ang * r + sin(g.sky_time.z * 0.6 + y * 0.3 + fk) * 0.4;
+        let cell = vec2<f32>(x, y) * 1.6;
+        let id = floor(cell);
+        let f = fract(cell);
+        if (ah21(id + fk * 17.0) > 0.35 * amount + 0.05) { continue; }
+        let c = vec2<f32>(ah21(id + 3.1 + fk), ah21(id + 7.7 + fk)) * 0.7 + 0.15;
+        let dist = length(f - c) / 1.6 / r * px; // pixels
+        let size = 2.2 / (1.0 + fk * 0.8);
+        a = max(a, smoothstep(size, size * 0.4, dist) * (0.9 - fk * 0.2));
+    }
+    return a * amount;
+}

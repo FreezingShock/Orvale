@@ -57,6 +57,66 @@ const HELP_ARGS: &[ArgSpec] = &[ArgSpec {
     optional: true,
 }];
 
+/// The times `/time` jumps to. Each moves the clock forward, never back, so `/time morning` in the evening
+/// is the next morning.
+pub const TIMES: &[Choice] = &[
+    Choice {
+        value: "morning",
+        blurb: "6:30 AM",
+    },
+    Choice {
+        value: "noon",
+        blurb: "12:00 PM",
+    },
+    Choice {
+        value: "evening",
+        blurb: "5:45 PM, golden hour",
+    },
+    Choice {
+        value: "night",
+        blurb: "10:30 PM, stars and moon",
+    },
+    Choice {
+        value: "skip",
+        blurb: "The same time tomorrow",
+    },
+];
+pub const SEASONS: &[Choice] = &[
+    Choice {
+        value: "spring",
+        blurb: "Fresh green, blossom light",
+    },
+    Choice {
+        value: "summer",
+        blurb: "Deep green, the brightest sun",
+    },
+    Choice {
+        value: "autumn",
+        blurb: "Amber and red leaves",
+    },
+    Choice {
+        value: "winter",
+        blurb: "Snow, bare branches, aurora",
+    },
+];
+const TIME_ARGS: &[ArgSpec] = &[ArgSpec {
+    name: "when",
+    kind: Arg::Choice(TIMES),
+    optional: true,
+}];
+const SEASON_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "season",
+        kind: Arg::Choice(SEASONS),
+        optional: false,
+    },
+    ArgSpec {
+        name: "day",
+        kind: Arg::Whole,
+        optional: true,
+    },
+];
+
 /// Every command the chat knows, in the order the box lists them.
 pub const SPECS: &[Spec] = &[
     Spec {
@@ -73,6 +133,16 @@ pub const SPECS: &[Spec] = &[
         name: "seed",
         summary: "Show or set the world seed",
         args: SEED_ARGS,
+    },
+    Spec {
+        name: "time",
+        summary: "Show the time or jump to a time of day",
+        args: TIME_ARGS,
+    },
+    Spec {
+        name: "season",
+        summary: "Jump to a season (and a day in it, 1 to 24)",
+        args: SEASON_ARGS,
     },
     Spec {
         name: "help",
@@ -95,6 +165,14 @@ pub enum Action {
     SetSeed(u64),
     /// Lines for the chat to show.
     Say(Vec<String>),
+    /// Show the date and time.
+    ShowTime,
+    /// Move the clock forward to this hour (0-24).
+    SkipToHour(f64),
+    /// Move the clock forward one whole day.
+    SkipDay,
+    /// Jump to a season (0 Spring .. 3 Winter) and a day in it (0-based), keeping the hour.
+    Season { season: u32, day: u32 },
 }
 
 /// Parse a typed line into what it asks for. Errors carry the text the chat shows.
@@ -119,6 +197,21 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
         }
         ("seed", []) => Action::ShowSeed,
         ("seed", [Value::Whole(n)]) => Action::SetSeed(*n),
+        ("time", []) => Action::ShowTime,
+        ("time", [Value::Choice("skip")]) => Action::SkipDay,
+        ("time", [Value::Choice(when)]) => {
+            match crate::seasons::QUICK.iter().find(|q| q.0 == *when) {
+                Some(&(_, hour)) => Action::SkipToHour(hour),
+                None => {
+                    return Err(Error::Unknown {
+                        name: when.to_string(),
+                        closest: None,
+                    })
+                }
+            }
+        }
+        ("season", [Value::Choice(name)]) => season(name, 1)?,
+        ("season", [Value::Choice(name), Value::Whole(day)]) => season(name, *day)?,
         ("help", []) => Action::Say(help(None)),
         ("help", [Value::Command(name)]) => Action::Say(help(Some(*name))),
         // The table and this match agree; a mismatch is a bug in the table, not in what the player typed.
@@ -128,6 +221,20 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
                 closest: None,
             })
         }
+    })
+}
+
+fn season(name: &str, day: u64) -> Result<Action, Error> {
+    let Some(season) = crate::seasons::by_name(name) else {
+        return Err(Error::Unknown {
+            name: name.to_string(),
+            closest: None,
+        });
+    };
+    let days = crate::seasons::calendar().season_days as u64;
+    Ok(Action::Season {
+        season,
+        day: (day.clamp(1, days) - 1) as u32,
     })
 }
 
@@ -218,6 +325,22 @@ mod tests {
     }
 
     #[test]
+    fn time_and_season_commands() {
+        assert_eq!(parse_line("/time"), Ok(Action::ShowTime));
+        assert_eq!(parse_line("/time noon"), Ok(Action::SkipToHour(12.0)));
+        assert_eq!(parse_line("/time skip"), Ok(Action::SkipDay));
+        assert_eq!(
+            parse_line("/season Winter"),
+            Ok(Action::Season { season: 3, day: 0 })
+        );
+        // Days count from 1 and are kept inside the season.
+        assert_eq!(
+            parse_line("/season spring 99"),
+            Ok(Action::Season { season: 0, day: 23 })
+        );
+    }
+
+    #[test]
     fn errors_come_back_with_their_text() {
         let e = parse_line("/gamemod creative").unwrap_err();
         assert_eq!(
@@ -233,7 +356,17 @@ mod tests {
 
     #[test]
     fn every_command_in_the_table_maps_to_an_action() {
-        for line in ["/gamemode creative", "/tp 1 2 3", "/seed", "/help"] {
+        for line in [
+            "/gamemode creative",
+            "/tp 1 2 3",
+            "/seed",
+            "/help",
+            "/time",
+            "/time noon",
+            "/time skip",
+            "/season winter",
+            "/season spring 5",
+        ] {
             assert!(parse_line(line).is_ok(), "{line}");
         }
     }

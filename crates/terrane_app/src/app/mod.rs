@@ -7,6 +7,7 @@ mod frame;
 mod hand;
 mod input;
 mod notify;
+mod sky;
 mod switcher;
 
 use crate::capture::Capture;
@@ -86,6 +87,8 @@ struct App {
     last_space: Option<std::time::Instant>,
     /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
     chat: crate::chat::Chat,
+    /// The world clock, the seasons and the time panel (see `sky.rs`).
+    sky: sky::Sky,
     /// The toasts on screen (see `toast.rs` and `notify.rs`).
     toasts: terrane_core::toast::Stack,
 }
@@ -157,6 +160,7 @@ pub fn run(seed: u64) {
         hud_panels: Vec::new(),
         last_space: None,
         chat: Default::default(),
+        sky: Default::default(),
         toasts: Default::default(),
     };
     // The menus are liquid glass unless TERRANE_MENU_THEME=stone asks for the stone theme.

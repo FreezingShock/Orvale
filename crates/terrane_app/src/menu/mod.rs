@@ -5,10 +5,12 @@ mod gallery;
 mod hub;
 pub(crate) mod liquid;
 pub(crate) mod look;
+mod morph;
 mod options;
 mod pause;
 pub(crate) mod plate;
 mod title;
+mod versions;
 mod widgets;
 
 pub use liquid::wanted_by_env;
@@ -28,6 +30,12 @@ pub enum Page {
     Pause,
     Options,
     Seed,
+    /// The time-of-day picker and the season picker, opened from the pause chips.
+    Time,
+    Season,
+    /// One Versions card: the release at this index in `orvale::changelog` (0 is the newest). Opened from the
+    /// version plate on the title screen.
+    Release(usize),
     /// Every control in every state, in two captures. Reached only through capture presets.
     Gallery,
     GallerySliders,
@@ -101,6 +109,12 @@ pub struct Menu {
     pub hub_pose: Option<(f32, f32)>,
     /// The hub key's label ("M"), for the hint on the hub.
     pub hub_key: String,
+    /// The pause-family pages (Pause, Options, Seed, Time, Season) morph into each other; see `morph`.
+    pub morph: morph::Morph,
+    /// When the morph last advanced, for its real-time step.
+    morph_last: Option<std::time::Instant>,
+    /// Capture presets only: the morph is held at the frame a capture asked for, not advanced.
+    morph_frozen: bool,
 }
 
 impl Menu {
@@ -132,6 +146,9 @@ impl Menu {
         self.open = false;
         self.hub_closing = None;
         self.page = Page::Pause;
+        // The next open fades in from nothing, rather than resuming a page that was leaving.
+        self.morph = morph::Morph::default();
+        self.morph_last = None;
     }
 
     /// Esc inside the menus: step back a page, or close them from the pause page.
@@ -148,8 +165,12 @@ impl Menu {
                 self.go(self.back);
                 false
             }
-            Page::Seed => {
+            Page::Seed | Page::Time | Page::Season => {
                 self.go(Page::Pause);
+                false
+            }
+            Page::Release(_) => {
+                self.go(Page::Title);
                 false
             }
             Page::Hub => {
@@ -205,11 +226,69 @@ impl Menu {
         self.hub_dir = dir;
     }
 
+    /// Open the Versions cards from the title screen, newest first. Back returns to the title.
+    pub fn open_versions(&mut self) {
+        self.back = Page::Title;
+        self.go(Page::Release(0));
+    }
+
     /// Open the options page from `back`, which Back returns to.
     fn options(&mut self, back: Page) {
         self.back = back;
         self.go(Page::Options);
     }
+
+    /// Bring the page morph up to the current page and advance it by the real time since the last frame. A page
+    /// outside the pause family leaves the morph at once, so it fades back in when the family opens again.
+    fn step_morph(&mut self) {
+        if morphs(self.page) {
+            self.morph.go(self.page);
+        } else {
+            self.morph.leave_all();
+        }
+        let now = std::time::Instant::now();
+        // A long frame (a stall, a window drag) advances the morph by a quarter second at most.
+        let dt = self
+            .morph_last
+            .replace(now)
+            .map_or(0.0, |last| now.duration_since(last).as_secs_f32().min(0.25));
+        if !self.morph_frozen {
+            self.morph.step(dt);
+        }
+    }
+
+    /// Capture presets only: hold the morph still on `to`. With `secs`, show the change from `from` to `to`, that many
+    /// seconds into it (a mid-transition frame); without, show `to` at rest.
+    pub fn rehearse_morph(&mut self, from: Page, to: Page, secs: Option<f32>) {
+        let mut m = morph::Morph::default();
+        m.go(match secs {
+            Some(_) => from,
+            None => to,
+        });
+        for _ in 0..600 {
+            m.step(1.0 / 60.0);
+        }
+        if let Some(secs) = secs {
+            m.go(to);
+            m.step(secs);
+        }
+        self.morph = m;
+        self.morph_frozen = true;
+    }
+}
+
+/// The pages that morph into each other, the pause family.
+fn morphs(page: Page) -> bool {
+    matches!(
+        page,
+        Page::Title
+            | Page::Pause
+            | Page::Options
+            | Page::Seed
+            | Page::Time
+            | Page::Season
+            | Page::Release(_)
+    )
 }
 
 /// What a capture preset shows: the screen, the tab, and whether the menus are glass.
@@ -240,6 +319,9 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "title" => Some((Page::Title, Tab::Graphics)),
         "pause" | "pause_menu" => Some((Page::Pause, Tab::Graphics)),
         "seed" => Some((Page::Seed, Tab::Graphics)),
+        "time" => Some((Page::Time, Tab::Graphics)),
+        "versions" => Some((Page::Release(0), Tab::Graphics)),
+        "season" => Some((Page::Season, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
         "options_sound" => Some((Page::Options, Tab::Sound)),
         "options_controls" | "options_keys" => Some((Page::Options, Tab::Controls)),
@@ -272,12 +354,16 @@ pub fn preset_hub_tip(name: &str) -> Option<usize> {
 /// `settings` is changed in place by the sliders and switches; the app saves and applies it.
 pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) -> Vec<Act> {
     let mut acts = Vec::new();
+    menu.step_morph();
     liquid::begin(ctx, menu.glass);
     match menu.page {
-        Page::Title => title::show(ctx, menu, &mut acts),
-        Page::Pause => pause::show(ctx, menu, seed, &mut acts),
-        Page::Seed => pause::seed(ctx, menu, &mut acts),
-        Page::Options => options::show(ctx, menu, settings),
+        Page::Title
+        | Page::Pause
+        | Page::Options
+        | Page::Seed
+        | Page::Time
+        | Page::Season
+        | Page::Release(_) => pause::show(ctx, menu, settings, seed, &mut acts),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
         Page::Hub | Page::HubPage(_) | Page::HubTrack(_) => {
