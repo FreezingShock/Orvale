@@ -259,7 +259,7 @@ impl App {
             }
         }
         let first = self.player.view == Perspective::First && self.player.blend >= 0.7;
-        if !first || self.menu.open || !self.mode.mode().shows_body() {
+        if !first || self.game.menu_open() || !self.mode.mode().shows_body() {
             return;
         }
         let fov = self.settings.fov_rad() * self.player.fov;
@@ -337,7 +337,7 @@ impl App {
                 (stamina, exhausted)
             }
         };
-        let menu_open = self.menu.open;
+        let menu_open = self.game.menu_open();
         // Egui points to physical pixels: the window's scale factor times the game's menu and HUD size.
         let ppp = self
             .gpu

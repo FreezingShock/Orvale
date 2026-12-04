@@ -4,7 +4,6 @@
 //! action keys are rebindable (see `keys`); the rest are fixed.
 use super::App;
 use crate::keys::{self, Action, Map};
-use crate::menu;
 use crate::seed;
 use crate::worker::Cmd;
 use glam::Vec3;
@@ -108,7 +107,7 @@ impl App {
             return;
         }
         // The Controls tab is waiting for a key to bind: this press is that key, and Esc cancels.
-        if let Some(index) = self.menu.listening {
+        if let Some(index) = self.game.listening() {
             if !repeat {
                 self.rebind(index, code);
             }
@@ -121,11 +120,11 @@ impl App {
         }
         self.input.keys.insert(code);
         // Escape closes the time panel first, then the mode switcher, without opening the pause menu.
-        if code == KeyCode::Escape && !repeat && self.sky.panel && !self.menu.open {
+        if code == KeyCode::Escape && !repeat && self.sky.panel && !self.game.menu_open() {
             self.toggle_time_panel();
             return;
         }
-        if code == KeyCode::KeyY && !repeat && !self.menu.open && !self.chat.open {
+        if code == KeyCode::KeyY && !repeat && !self.game.menu_open() && !self.chat.open {
             self.toggle_time_panel();
             return;
         }
@@ -142,7 +141,7 @@ impl App {
             self.close_pack();
             return;
         }
-        if !repeat && !self.menu.open && !self.switcher.open {
+        if !repeat && !self.game.menu_open() && !self.switcher.open {
             if let Some(key) = digit_key(code) {
                 self.profile.hotbar.select(key);
             }
@@ -156,17 +155,17 @@ impl App {
             }
         }
         if code == KeyCode::Escape && !repeat {
-            if self.menu.open {
-                if self.menu.escape() {
+            if self.game.menu_open() {
+                if self.game.escape() {
                     self.resume();
                 }
             } else {
-                self.menu.open(menu::Page::Pause);
+                self.game.open_pause();
                 self.grab(false);
             }
         }
         if code == KeyCode::F7 && !repeat {
-            self.menu.open(menu::Page::Seed);
+            self.game.open_seed();
             self.grab(false);
         }
         if code == KeyCode::F6 && !repeat {
@@ -176,14 +175,14 @@ impl App {
         let mode = self.mode.mode();
         if code == self.input.map.get(Action::Fly)
             && !repeat
-            && !self.menu.open
+            && !self.game.menu_open()
             && !mode.flight_locked()
             && (mode.can_fly() || self.player.flying())
         {
             self.player.toggle_fly();
         }
         // A double tap of the jump key toggles flight too, in Creative (Minecraft style).
-        if code == self.input.map.get(Action::Up) && !repeat && !self.menu.open {
+        if code == self.input.map.get(Action::Up) && !repeat && !self.game.menu_open() {
             let now = std::time::Instant::now();
             let double = self
                 .last_space
@@ -197,31 +196,28 @@ impl App {
         }
         // M opens the Hearthbook, the central game menu; M again closes it.
         if code == self.input.map.get(Action::Hub) && !repeat {
-            if !self.menu.open {
+            if !self.game.menu_open() {
                 let key = crate::keys::label(&self.settings.keys[Action::Hub.index()]);
-                self.menu.open_hub(key);
+                self.game.open_hub(key);
                 self.grab(false);
                 return;
-            } else if matches!(
-                self.menu.page,
-                menu::Page::Hub | menu::Page::HubPage(_) | menu::Page::HubTrack(_)
-            ) {
-                self.menu.hub_close();
+            } else if self.game.hub_showing() {
+                self.game.hub_close();
                 return;
             }
         }
-        if code == KeyCode::KeyG && !repeat && !self.menu.open {
+        if code == KeyCode::KeyG && !repeat && !self.game.menu_open() {
             self.switcher.press(self.mode.mode());
         }
         // Spectator is first person only: there is no body for the other views to orbit.
         if code == self.input.map.get(Action::View)
             && !repeat
-            && !self.menu.open
+            && !self.game.menu_open()
             && !self.mode.mode().flight_locked()
         {
             self.player.cycle_view();
         }
-        if code == KeyCode::KeyV && !repeat && !self.menu.open {
+        if code == KeyCode::KeyV && !repeat && !self.game.menu_open() {
             let before = self.settings.clone();
             self.settings.vsync = !self.settings.vsync;
             self.apply_settings(&before);
@@ -233,7 +229,7 @@ impl App {
     /// Controls tab waiting for another press.
     fn rebind(&mut self, index: usize, code: KeyCode) {
         if code == KeyCode::Escape {
-            self.menu.listening = None;
+            self.game.set_listening(None);
             return;
         }
         let Some(name) = keys::name(code) else { return };
@@ -248,7 +244,7 @@ impl App {
         if let Some(j) = other {
             self.settings.keys[j] = old;
         }
-        self.menu.listening = None;
+        self.game.set_listening(None);
         self.apply_settings(&before);
     }
 
@@ -256,7 +252,7 @@ impl App {
     /// block under the aim when captured.
     pub(super) fn on_click(&mut self) {
         // The menu takes the click; egui has already handled it. So do the chat box, the Pack and the sky panel.
-        if self.menu.open || self.chat.open || self.hud.pack_open || self.sky.panel {
+        if self.game.menu_open() || self.chat.open || self.hud.pack_open || self.sky.panel {
             return;
         }
         if !self.input.grabbed {
@@ -281,7 +277,7 @@ impl App {
 
     /// The right mouse button went down. While the mouse is captured it places a block on the aimed face.
     pub(super) fn on_place(&mut self) {
-        if self.menu.open
+        if self.game.menu_open()
             || self.chat.open
             || self.hud.pack_open
             || !self.input.grabbed
@@ -376,7 +372,7 @@ impl App {
 
     /// The scroll wheel moves the hotbar selection one key a notch, in play only.
     pub(super) fn on_scroll(&mut self, delta: MouseScrollDelta) {
-        if self.menu.open || self.hud.pack_open {
+        if self.game.menu_open() || self.hud.pack_open {
             return;
         }
         let y = match delta {

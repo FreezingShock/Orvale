@@ -58,24 +58,8 @@ pub enum Tab {
     Interface,
 }
 
-/// What the player asked for this frame. Setting changes are not here: `show` writes them into the
-/// `Settings` it was given, and the app notices the difference.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Act {
-    /// Close the menus and take the mouse (Play on the title, Resume in the pause menu).
-    Resume,
-    /// Use the typed text as the seed (blank means random).
-    UseSeed(String),
-    RandomSeed,
-    /// Set the world clock to this hour of the day (the time picker).
-    SetTime(f64),
-    /// Set the season, by index 0 to 3 (Spring to Winter), keeping the day within it (the season picker).
-    SetSeason(u32),
-    /// Save the world now, and keep playing (Back to Title saves, then the menu goes to the title).
-    Save,
-    /// Leave the game. The world is saved on the way out.
-    Quit,
-}
+/// What the player asked for this frame. It is defined in the game seam (`crate::game`), not here.
+pub use crate::game::Act;
 
 #[derive(Default)]
 pub struct Menu {

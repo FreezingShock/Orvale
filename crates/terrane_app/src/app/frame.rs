@@ -3,7 +3,6 @@
 use super::App;
 use crate::capture::Shot;
 use crate::cull;
-use crate::menu;
 use crate::render::shadow::shadow_matrix;
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
@@ -69,7 +68,7 @@ impl App {
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
         self.capture_pose();
-        self.menu.hub_time = self.sky.time;
+        self.game.set_hub_time(self.sky.time);
         self.menu_frame();
         self.sync_world_view();
         self.toast_frame();
@@ -272,8 +271,8 @@ impl App {
         let shot =
             shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
         // The glass panels of this frame's menu, if the menu is open.
-        let panels: &[Panel] = if self.menu.open {
-            &self.menu.panels
+        let panels: &[Panel] = if self.game.menu_open() {
+            self.game.panels()
         } else {
             &self.hud_panels
         };
@@ -333,7 +332,7 @@ impl App {
 
     /// Whether the title screen is the open page this frame.
     fn title_showing(&self) -> bool {
-        self.menu.open && self.menu.page == menu::Page::Title
+        self.game.title_showing()
     }
 
     /// The view for this frame. On the title screen the camera stands on top of the spawn cairn and turns slowly
@@ -457,34 +456,7 @@ impl App {
                     // A capture shows the window settled, not partway through its slide.
                     self.hud.craft_t = if self.hud.craft_open { 1.0 } else { 0.0 };
                 }
-                match menu::preset_page(p.name.as_str()) {
-                    Some(preset) => {
-                        self.menu.open(preset.page);
-                        // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
-                        self.menu.hover_button =
-                            p.name.split('+').any(|s| s == "hover").then_some("Options");
-                        self.menu.tab = preset.tab;
-                        self.menu.glass = preset.glass;
-                        // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
-                        // from TERRANE_MORPH_FROM (`title` or `pause`, default pause).
-                        let secs = std::env::var("TERRANE_MORPH_AT")
-                            .ok()
-                            .and_then(|v| v.trim().parse::<f32>().ok());
-                        let from = match std::env::var("TERRANE_MORPH_FROM").ok().as_deref() {
-                            Some("title") => menu::Page::Title,
-                            _ => menu::Page::Pause,
-                        };
-                        self.menu.rehearse_morph(from, preset.page, secs);
-                        self.menu.hub_tip = menu::preset_hub_tip(p.name.as_str());
-                        self.menu.hub_profile = orvale::hub::sample_profile();
-                        self.menu.hub_since = None;
-                        self.menu.hub_opened = None;
-                        self.menu.hub_pose = menu::preset_hub_pose(p.name.as_str());
-                        self.menu.hub_dir = 1.0;
-                        self.menu.hub_key = "M".into();
-                    }
-                    None => self.menu.close(),
-                }
+                self.game.capture_menu(p.name.as_str());
                 self.chat_preset(p.name.as_str());
                 self.toast_preset(p.name.as_str());
                 self.sky_preset(p.name.as_str());
@@ -534,7 +506,7 @@ impl App {
     /// Nothing is aimed while the pause menu is open, or while the mouse is free outside capture mode.
     fn update_aim(&mut self) {
         // A capture pose has no mouse grab, so it aims too (unless its menu is open).
-        let aim = if self.menu.open
+        let aim = if self.game.menu_open()
             || (!self.input.grabbed && self.capture.is_none())
             || !aim_live(self.mode.mode())
         {
@@ -552,8 +524,10 @@ impl App {
     fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8)> {
         use orvale::mining::Step;
         let mode = self.mode.mode();
-        let holding =
-            self.input.mouse_left && self.input.grabbed && !self.menu.open && !self.chat.open;
+        let holding = self.input.mouse_left
+            && self.input.grabbed
+            && !self.game.menu_open()
+            && !self.chat.open;
         let aimed = self.aimed.map(|a| (a.block, a.id));
         if let Some(stage) = self.crack_preview {
             let breaking = aimed.filter(|&(_, id)| {
@@ -594,7 +568,7 @@ impl App {
         }
         // The body holds still while the pause menu is open, during a capture run (which puts the camera on its
         // own poses), until it is set down on the spawn ground, and until the chunk under its feet has arrived.
-        let frozen = self.menu.open
+        let frozen = self.game.menu_open()
             || self.capture.is_some()
             || self.spawn_settle
             || !self.collision.loaded(self.player.body.feet);
