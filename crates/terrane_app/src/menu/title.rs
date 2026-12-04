@@ -77,11 +77,31 @@ pub fn show(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>) {
                     Sense::hover(),
                 );
                 let slide = ease((intro - TAG_START) / TAG_TIME);
-                ui.painter().text(
-                    tag.center() + Vec2::new(0.0, (1.0 - slide) * 12.0),
+                let at = tag.center() + Vec2::new(0.0, (1.0 - slide) * 12.0);
+                let font = body_font(theme::SIZE_BODY);
+                // A dark halo around the words, so the pale text reads against the bright sky.
+                let p = ui.painter();
+                let halo = alpha(theme::SHADE, 0.9 * slide);
+                for d in [
+                    Vec2::new(-1.5, 0.0),
+                    Vec2::new(1.5, 0.0),
+                    Vec2::new(0.0, -1.5),
+                    Vec2::new(0.0, 1.5),
+                    Vec2::new(1.0, 1.0),
+                ] {
+                    p.text(
+                        at + d,
+                        Align2::CENTER_CENTER,
+                        theme::TAGLINE,
+                        font.clone(),
+                        halo,
+                    );
+                }
+                p.text(
+                    at,
                     Align2::CENTER_CENTER,
                     theme::TAGLINE,
-                    body_font(theme::SIZE_BODY),
+                    font,
                     alpha(theme::CREAM, slide),
                 );
                 if intro < TAG_START + TAG_TIME {
