@@ -1,6 +1,6 @@
 //! The game's ground plants, handed to the engine's mesher through `terrane_core::content::PlantContent`. The rules
 //! themselves are in `placement`; this module only holds the sprite index they share and the entry point.
-use crate::blocks::{self, DEFS};
+use crate::blocks::DEFS;
 use crate::placement::{self, SpriteIndex};
 use std::sync::OnceLock;
 use terrane_core::{
