@@ -6,13 +6,13 @@ use std::io;
 use std::path::PathBuf;
 
 /// The actions that have a rebindable key, in the order of `Settings::keys`. The file names them `key_<action>`.
-pub const KEY_ACTIONS: [&str; 9] = [
-    "forward", "left", "back", "right", "up", "down", "sprint", "view", "fly",
+pub const KEY_ACTIONS: [&str; 10] = [
+    "forward", "left", "back", "right", "up", "down", "sprint", "view", "fly", "hub",
 ];
 
 /// The key each action starts with: W A S D to walk, Space to jump and rise, C to crouch and sink, Shift to
-/// sprint, R to change the camera view and F to fly. These are winit key names (see the game's `keys` module).
-pub const DEFAULT_KEYS: [&str; 9] = [
+/// sprint, R to change the camera view, F to fly and M to open the Hearthbook. These are winit key names (see the game's `keys` module).
+pub const DEFAULT_KEYS: [&str; 10] = [
     "KeyW",
     "KeyA",
     "KeyS",
@@ -22,6 +22,7 @@ pub const DEFAULT_KEYS: [&str; 9] = [
     "ShiftLeft",
     "KeyR",
     "KeyF",
+    "KeyM",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -47,7 +48,7 @@ pub struct Settings {
     pub music_volume: u8,
     pub effects_volume: u8,
     /// The key for each action in `KEY_ACTIONS`, as a winit key name such as "KeyW" or "Space".
-    pub keys: [String; 9],
+    pub keys: [String; 10],
     /// Check origin/main when the launcher starts.
     pub check_updates: bool,
     /// Leaf quality: 0 solid cubes, 1 holes only, 2 holes and bushy edge (default), 3 fancy (adds inner leaves
@@ -333,6 +334,7 @@ mod tests {
                 "ControlLeft",
                 "KeyT",
                 "KeyG",
+                "KeyH",
             ]
             .map(String::from),
             check_updates: false,
