@@ -10,6 +10,7 @@ use crate::worker::Cmd;
 use glam::Vec3;
 use std::collections::HashSet;
 use terrane_core::player::Input as BodyInput;
+use winit::event::MouseScrollDelta;
 use winit::keyboard::KeyCode;
 use winit::window::CursorGrabMode;
 
@@ -111,6 +112,11 @@ impl App {
             }
             return;
         }
+        // While the crafting search has the keyboard, keys are typed into it and do not play: only Escape acts.
+        if self.hud.craft_open && code != KeyCode::Escape {
+            self.input.keys.remove(&code);
+            return;
+        }
         self.input.keys.insert(code);
         // Escape closes the time panel first, then the mode switcher, without opening the pause menu.
         if code == KeyCode::Escape && !repeat && self.sky.panel && !self.menu.open {
@@ -125,6 +131,25 @@ impl App {
         if code == KeyCode::Escape && !repeat && self.switcher.open {
             self.switcher.cancel();
             return;
+        }
+        if code == KeyCode::Escape && !repeat && self.hud.craft_open {
+            self.hud.craft_open = false;
+            return;
+        }
+        if self.hud.pack_open && code == KeyCode::Escape && !repeat {
+            self.close_pack();
+            return;
+        }
+        if !repeat && !self.menu.open && !self.switcher.open {
+            if let Some(key) = digit_key(code) {
+                self.profile.hotbar.select(key);
+            }
+            if code == KeyCode::KeyE {
+                self.toggle_pack();
+            }
+            if code == KeyCode::KeyQ {
+                self.drop_selected();
+            }
         }
         if code == KeyCode::Escape && !repeat {
             if self.menu.open {
@@ -190,17 +215,6 @@ impl App {
             self.settings.vsync = !self.settings.vsync;
             self.apply_settings(&before);
         }
-        // The number keys pick the build palette slot (1 cobble, 2 glass). Typing in chat is not a pick.
-        if !repeat && !self.menu.open && !self.chat.open {
-            let slot = match code {
-                KeyCode::Digit1 => Some(0),
-                KeyCode::Digit2 => Some(1),
-                _ => None,
-            };
-            if let Some(slot) = slot.filter(|&s| orvale::palette::block(s).is_some()) {
-                self.build_slot = slot;
-            }
-        }
     }
 
     /// Bind `code` to the action at `index` in `Settings::keys`. A key another action already uses moves to
@@ -230,8 +244,8 @@ impl App {
     /// The left mouse button went down. Outside the menu it captures the mouse when free, and breaks the
     /// block under the aim when captured.
     pub(super) fn on_click(&mut self) {
-        // The menu takes the click; egui has already handled it. So does the chat box.
-        if self.menu.open || self.chat.open || self.sky.panel {
+        // The menu takes the click; egui has already handled it. So do the chat box, the Pack and the sky panel.
+        if self.menu.open || self.chat.open || self.hud.pack_open || self.sky.panel {
             return;
         }
         if !self.input.grabbed {
@@ -258,7 +272,11 @@ impl App {
 
     /// The right mouse button went down. While the mouse is captured it places a block on the aimed face.
     pub(super) fn on_place(&mut self) {
-        if self.menu.open || self.chat.open || !self.input.grabbed || !self.mode.mode().can_place()
+        if self.menu.open
+            || self.chat.open
+            || self.hud.pack_open
+            || !self.input.grabbed
+            || !self.mode.mode().can_place()
         {
             return;
         }
@@ -268,9 +286,10 @@ impl App {
         let _ = self.to_world.send(Cmd::Place { eye, dir, block });
     }
 
-    /// The block the build palette puts down now: the slot the number keys picked (cobble until one is pressed).
+    /// The block a placement puts down. The hotbar owns keys 1 to 9 now, so the old 1 cobble / 2 glass palette
+    /// is gone; cobble stays the placed block until hotbar items carry blocks of their own.
     pub(super) fn build_block(&self) -> u8 {
-        orvale::palette::block(self.build_slot).unwrap_or(terrane_core::block::Block::Cobble) as u8
+        crate::worker::PLACE_BLOCK
     }
 
     /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the
@@ -287,6 +306,75 @@ impl App {
         if self.input.grabbed {
             let dy = if self.settings.invert_y { -dy } else { dy };
             self.player.look(dx, dy, self.settings.mouse_sensitivity);
+        }
+    }
+}
+
+/// The hotbar key a number key picks: 1 to 9 give 0 to 8.
+fn digit_key(code: KeyCode) -> Option<usize> {
+    Some(match code {
+        KeyCode::Digit1 => 0,
+        KeyCode::Digit2 => 1,
+        KeyCode::Digit3 => 2,
+        KeyCode::Digit4 => 3,
+        KeyCode::Digit5 => 4,
+        KeyCode::Digit6 => 5,
+        KeyCode::Digit7 => 6,
+        KeyCode::Digit8 => 7,
+        KeyCode::Digit9 => 8,
+        _ => return None,
+    })
+}
+
+impl App {
+    /// Opens or closes the Pack (E). Open, the mouse is free and clicks go to the Pack.
+    pub(super) fn toggle_pack(&mut self) {
+        if self.hud.pack_open {
+            self.close_pack();
+        } else {
+            self.hud.pack_open = true;
+            self.grab(false);
+        }
+    }
+
+    /// Closes the Pack and takes the mouse back for looking around.
+    pub(super) fn close_pack(&mut self) {
+        self.hud.pack_open = false;
+        self.hud.craft_open = false;
+        self.hud.craft_t = 0.0;
+        self.grab(true);
+    }
+
+    /// Q drops one unit of what is selected: the Pack's selected bag slot when it is open, otherwise the bag
+    /// slot the selected hotbar key points at.
+    fn drop_selected(&mut self) {
+        let slot = if self.hud.pack_open {
+            Some(self.hud.selected)
+        } else {
+            self.profile.hotbar.binding(self.profile.hotbar.selected())
+        };
+        let Some(slot) = slot else { return };
+        let feet = Vec3::from_array(self.player.body.feet);
+        let forward = self.player.forward();
+        let now = self.started.elapsed().as_secs_f32();
+        let collision = &self.collision;
+        self.hud
+            .drop_slot(&mut self.profile, slot, feet, forward, now, |spot| {
+                super::frame::floor_of(collision, spot)
+            });
+    }
+
+    /// The scroll wheel moves the hotbar selection one key a notch, in play only.
+    pub(super) fn on_scroll(&mut self, delta: MouseScrollDelta) {
+        if self.menu.open || self.hud.pack_open {
+            return;
+        }
+        let y = match delta {
+            MouseScrollDelta::LineDelta(_, y) => y,
+            MouseScrollDelta::PixelDelta(p) => p.y as f32,
+        };
+        if y != 0.0 {
+            self.profile.hotbar.step(if y > 0.0 { -1 } else { 1 });
         }
     }
 }

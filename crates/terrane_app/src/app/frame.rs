@@ -51,6 +51,15 @@ const CAPTURE_WAVE_TIME: f32 = 12.0;
 /// not see into the block in front of it.
 const NEAR: f32 = 0.1;
 
+/// `spot` with its height set to the ground under it: the top of the highest solid block in its cell, so an item
+/// or a figure set down there stands on the terrain and not inside a block. Keeps the height it had while the
+/// chunk under it has not arrived.
+pub(super) fn floor_of(collision: &crate::player::Collision, spot: Vec3) -> Vec3 {
+    let cell = [spot.x.floor() + 0.5, spot.y + 6.0, spot.z.floor() + 0.5];
+    let y = collision.ground_under(cell).unwrap_or(spot.y);
+    Vec3::new(spot.x, y, spot.z)
+}
+
 impl App {
     /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
     /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
@@ -65,6 +74,11 @@ impl App {
         let dt = self.pacer.step((now - self.last).as_secs_f32());
         self.last = now;
         self.update_player(dt);
+        {
+            let now = self.started.elapsed().as_secs_f32();
+            let feet = Vec3::from_array(self.player.body.feet);
+            self.hud.pick_up(&mut self.profile, feet, now);
+        }
         self.sky_step(dt);
         self.update_aim();
         let crack = self.update_mining(dt);
@@ -125,7 +139,20 @@ impl App {
                     self.aimed = target;
                     gpu.set_outline(target.map(|a| a.block));
                 }
+                Ok(Msg::Broke(block, cell)) => {
+                    let now = self.started.elapsed().as_secs_f32();
+                    self.hud.broke(block, cell, now);
+                }
                 Err(_) => break,
+            }
+        }
+        // A capture's sample drops go down once the terrain under them has arrived: the capture waits for `synced`.
+        if self.capture.as_ref().is_none_or(|c| c.synced) {
+            if let Some((eye, forward)) = self.hud.demo_drops.take() {
+                let collision = &self.collision;
+                crate::hud::spawn_demo(&mut self.hud, eye, forward, |spot| {
+                    floor_of(collision, spot)
+                });
             }
         }
         // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
@@ -348,6 +375,24 @@ impl App {
                 self.player.pitch = p.pitch;
                 self.player.look = self.player.forward();
                 // Menu presets show a screen over the start view; every other preset has no menu.
+                // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
+                self.hud.hidden = !p.name.starts_with("hud_");
+                if p.name.starts_with("hud_") {
+                    self.hud = Default::default();
+                    self.profile = crate::hud::fresh_profile();
+                    let (forward, _, _) = self.player.view_basis();
+                    crate::hud::demo(
+                        &mut self.hud,
+                        &mut self.profile,
+                        self.player.pos,
+                        forward,
+                        p.name.starts_with("hud_drops"),
+                    );
+                    self.hud.pack_open = p.name == "hud_pack" || p.name == "hud_craft";
+                    self.hud.craft_open = p.name == "hud_craft";
+                    // A capture shows the window settled, not partway through its slide.
+                    self.hud.craft_t = if self.hud.craft_open { 1.0 } else { 0.0 };
+                }
                 match menu::preset_page(p.name.as_str()) {
                     Some(preset) => {
                         self.menu.open(preset.page);
@@ -507,5 +552,29 @@ impl App {
                 self.player.pos.z as i32,
             ]));
         }
+    }
+
+    /// The HUD's world parts for this frame: the drops, and while the Pack is open, the dwarf preview to the
+    /// right of the panel, standing a little ahead of the camera and turning to the pointer.
+    pub(super) fn hud_draw(&mut self, frame: &mut crate::actor::Frame) {
+        if self.hud.hidden {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f32();
+        self.hud.draw_drops(frame, now);
+        if !self.hud.pack_open {
+            return;
+        }
+        let (fwd, right, _) = self.player.view_basis();
+        let fwd_h = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
+        let right_h = Vec3::new(right.x, 0.0, right.z).normalize_or_zero();
+        let feet = Vec3::from_array(self.player.body.feet);
+        // Five and a half blocks ahead and 3.3 to the left: clear of the centred Pack panel and of the crafting window,
+        // which takes the right side. At a size the eye reads as a figure.
+        let anchor = floor_of(&self.collision, feet + fwd_h * 5.5 - right_h * 3.3);
+        // The dwarf faces the camera.
+        let facing = (-fwd_h.z).atan2(-fwd_h.x);
+        let pose = self.hud.preview.step(self.hud.look_at, facing, now);
+        frame.figure(self.character.model(self.character.kind), &pose, anchor);
     }
 }
