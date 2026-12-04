@@ -184,12 +184,12 @@ impl App {
                 if c.synced {
                     c.waited += 1;
                 }
-                c.waited >= 3 && !c.noimage
+                c.waited >= 3 && !c.noimage && c.synced && c.hold_done()
             }
             _ => false,
         };
         if let Some(c) = self.capture.as_mut() {
-            if c.noimage && !c.done && c.synced && c.waited >= 33 {
+            if c.noimage && !c.done && c.synced && c.waited >= 33 && c.hold_done() {
                 c.skip();
             }
         }
