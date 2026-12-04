@@ -443,6 +443,14 @@ impl Launcher {
                 "ORVALE_CHEATS",
                 if self.settings.cheats { "1" } else { "0" },
             );
+        // The engine reads its mesh thread count from TERRANE_MESH_THREADS (a number of at least one). 0 means
+        // automatic, so the variable is only set for an explicit choice and the engine keeps its own default.
+        if self.settings.worker_threads > 0 {
+            cmd.env(
+                "TERRANE_MESH_THREADS",
+                self.settings.worker_threads.to_string(),
+            );
+        }
         match process::quiet(&mut cmd).spawn() {
             Ok(child) if self.settings.close_on_play => {
                 // The game is running. Set up a launcher to open again once it has closed, then close this window.
