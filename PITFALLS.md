@@ -52,6 +52,10 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Check fmt and clippy on the PR's own branch.** Run `cargo fmt --all -- --check` and the clippy command in this
   file on that branch before merging. A green run from an older commit says nothing about the new one.
 
+- **A recipe is only real if its ingredients drop in play (4 Dec 2026).** The oak axe, cloak and charm needed sap and gem
+  dust, and nothing in the world gave either, so the Pack could not craft them without the demo bag. Before adding a
+  recipe, check each ingredient has a source in `loot.rs` (or a press), and check it in a real run.
+
 - **wgpu is pinned to 24 on purpose.** The renderer was written against the 24 API without a compiler.
   Do not bump it in passing; it is its own task, tracked in `memory/DECISIONS.md`.
 - **`terrane_core` must have zero dependencies.** CI fails if one is added. Put anything needing a crate

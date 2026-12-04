@@ -105,6 +105,8 @@ pub struct Hud {
     pub craft_search: String,
     /// The last craft failed, so the window says why.
     pub craft_failed: bool,
+    /// How far the crafting window's recipe list is scrolled, in points from its top.
+    pub craft_scroll: f32,
     /// The 2 by 2 crafting grid: the material kind placed in each cell, `None` when empty.
     pub grid: [Option<&'static str>; 4],
     /// The screen this frame, in egui points. Set by `show`.
@@ -193,11 +195,16 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
 }
 
 impl Hud {
-    /// A block was broken at `cell`. The material it gives (if any) lands where it was.
+    /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
     pub fn broke(&mut self, block: u8, cell: [i32; 3], now: f32) {
+        let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
         if let Some(key) = loot::material_for_block(block, cell) {
-            let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
             self.spawn(Stack::Material { key, count: 1 }, ground, now);
+        }
+        // A bonus drop (sap, gem dust) lands a little apart, so the two do not sit on one spot.
+        if let Some(key) = loot::bonus_for_block(block, cell) {
+            let apart = ground + Vec3::new(0.3, 0.0, 0.3);
+            self.spawn(Stack::Material { key, count: 1 }, apart, now);
         }
     }
 

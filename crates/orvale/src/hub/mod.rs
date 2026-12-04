@@ -9,9 +9,10 @@ pub mod sprites;
 
 use crate::gameplay::action::Action;
 use crate::gameplay::data;
-use crate::gameplay::inventory::Stack;
+use crate::gameplay::inventory::{item_block, Stack};
 use crate::gameplay::item::Layer;
 use crate::gameplay::profile::Profile;
+use crate::gameplay::recipe::{self, Makes, Recipe};
 use crate::gameplay::stat::{self, Family, TrainedBy};
 
 /// One tile on the hub, and the page it opens.
@@ -376,9 +377,9 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
         }
         Tile::Recipes => format!(
             "{} ready",
-            data::ITEMS
+            recipe::all()
                 .iter()
-                .filter(|i| p.inventory.has_all(i.recipe))
+                .filter(|r| r.ready(&p.inventory))
                 .count()
         ),
         Tile::Quests => format!("{} open", quests(p).iter().filter(|q| !q.locked).count()),
@@ -423,7 +424,7 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
             ]
         }
         Tile::Collections => vec![v("Tiers", COLLECTION_TIERS.len().to_string())],
-        Tile::Recipes => vec![v("Known", data::ITEMS.len().to_string())],
+        Tile::Recipes => vec![v("Known", recipe::all().len().to_string())],
         Tile::Quests => vec![v("Open", badge(tile, p))],
         Tile::Calendar => {
             let t = now();
@@ -728,7 +729,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             )
         }
         Tile::Recipes => {
-            let mut s: Vec<Slot> = data::ITEMS.iter().map(|i| recipe_slot(i, p)).collect();
+            let mut s: Vec<Slot> = recipe::all().iter().map(|r| recipe_slot(r, p)).collect();
             for (sp, n, how) in [
                 ("pick", "Iron Pickaxe", "Iron collection Tier I"),
                 ("sickle", "Honey Sickle", "Honey collection Tier I"),
@@ -741,7 +742,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                         .locked(),
                 );
             }
-            (vec![("Known", data::ITEMS.len().to_string())], s)
+            (vec![("Known", recipe::all().len().to_string())], s)
         }
         Tile::Quests => {
             let s = quests(p);
@@ -900,7 +901,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                     .line("Costs", "Clay, Sap")
                     .locked(),
             ];
-            s.extend(data::ITEMS.iter().map(|i| recipe_slot(i, p)));
+            s.extend(recipe::gear().iter().map(|r| recipe_slot(r, p)));
             for px in data::PREFIXES {
                 s.push(
                     Slot::new(
@@ -1110,32 +1111,60 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
     PageView { chips, slots, note }
 }
 
-fn recipe_slot(i: &data_item::Def, p: &Profile) -> Slot {
-    let ready = p.inventory.has_all(i.recipe);
-    let sprite = match i.layer {
-        Layer::Tool(a) => action_sprite(a),
-        Layer::Armour(_) => "profile",
-        Layer::Accessory => "charm",
-    };
-    let mut s = Slot::new(
-        sprite,
-        i.name,
-        if ready { "Ready" } else { layer_name(i.layer) },
-        format!(
-            "Tier {} {}.",
-            roman(i.tier as u32),
-            layer_name(i.layer).to_lowercase()
+/// A recipe as a Hearthbook slot: its icon, what it makes, and what it takes from the bag with how much is held.
+fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
+    let ready = r.ready(&p.inventory);
+    let (sprite, tag, text): (&'static str, String, String) = match r.makes {
+        Makes::Gear(key) => match data::item(key) {
+            Some(i) => (
+                match i.layer {
+                    Layer::Tool(a) => action_sprite(a),
+                    Layer::Armour(_) => "profile",
+                    Layer::Accessory => "charm",
+                },
+                if ready {
+                    "Ready".into()
+                } else {
+                    layer_name(i.layer).into()
+                },
+                format!(
+                    "Tier {} {}.",
+                    roman(i.tier as u32),
+                    layer_name(i.layer).to_lowercase()
+                ),
+            ),
+            None => ("recipes", "Unknown".into(), String::new()),
+        },
+        Makes::Items { key, count } => (
+            item_sprite(key),
+            match (ready, item_block(key).is_some()) {
+                (true, _) => "Ready".into(),
+                (false, true) => "Block".into(),
+                (false, false) => "Material".into(),
+            },
+            format!("Makes {count} {}.", recipe::kind_name(key)),
         ),
-    );
-    for (k, n) in i.recipe {
-        let name = data::material(k).map_or(*k, |m| m.name);
-        s = s.line(name, format!("{} / {n}", p.inventory.count(k)));
+    };
+    let mut s = Slot::new(sprite, r.name, tag, text);
+    for &(k, n) in r.ingredients {
+        s = s.line(
+            recipe::kind_name(k),
+            format!("{} / {n}", p.inventory.count(k)),
+        );
     }
     s.lit(ready)
 }
 
-mod data_item {
-    pub use crate::gameplay::item::ItemDef as Def;
+/// The icon of a block or material recipe's output.
+fn item_sprite(key: &str) -> &'static str {
+    match key {
+        "plank" => "log",
+        "stick" => "sapling",
+        "glass" => "dust",
+        "brick" => "clay",
+        "lantern" => "charm",
+        _ => "recipes",
+    }
 }
 
 /// Where a level stands on a level track.

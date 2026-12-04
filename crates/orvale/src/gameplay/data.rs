@@ -6,6 +6,7 @@
 use super::action::Action;
 use super::effect::{Effect, Target};
 use super::item::{Armour, ItemDef, Layer, MaterialDef};
+use super::recipe::{Makes, Recipe};
 use super::reforge::{Prefix, PrefixKind};
 use super::stat::{Family, StatDef, TrainedBy};
 
@@ -24,6 +25,11 @@ pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
         key: "sapling",
         name: "Sapling",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "stick",
+        name: "Stick",
         family: Family::Oak,
     },
     MaterialDef {
@@ -165,6 +171,67 @@ pub const PREFIXES: &[Prefix] = &[
         kind: PrefixKind::PerfectChance,
         tier1: 0.04,
         tier3: 0.08,
+    },
+];
+
+/// Recipes that make blocks or materials (gear recipes are each item's `recipe`, see `recipe::all`). The first
+/// craft a player can make is the plank, from a log they chopped. Each recipe's ingredients are blocks or
+/// materials the player can get from the world: a block is in the bag when it breaks (`loot`), and a material
+/// comes from `loot::bonus_for_block` or a press.
+pub const BLOCK_RECIPES: &[Recipe] = &[
+    Recipe {
+        key: "plank",
+        name: "Plank",
+        makes: Makes::Items {
+            key: "plank",
+            count: 4,
+        },
+        ingredients: &[("oak_log", 1)],
+    },
+    Recipe {
+        key: "stick",
+        name: "Stick",
+        makes: Makes::Items {
+            key: "stick",
+            count: 4,
+        },
+        ingredients: &[("plank", 2)],
+    },
+    Recipe {
+        key: "glass",
+        name: "Glass",
+        makes: Makes::Items {
+            key: "glass",
+            count: 2,
+        },
+        ingredients: &[("sand", 2)],
+    },
+    Recipe {
+        key: "brick",
+        name: "Brick",
+        makes: Makes::Items {
+            key: "brick",
+            count: 4,
+        },
+        ingredients: &[("clay", 4)],
+    },
+    Recipe {
+        key: "chiselled_stone",
+        name: "Chiselled Stone",
+        makes: Makes::Items {
+            key: "chiselled_stone",
+            count: 2,
+        },
+        ingredients: &[("stone", 2)],
+    },
+    Recipe {
+        key: "lantern",
+        name: "Lantern",
+        makes: Makes::Items {
+            key: "lantern",
+            count: 1,
+        },
+        ingredients: &[("glass", 1), ("stick", 2)],
     },
 ];
 
