@@ -120,6 +120,16 @@ impl Gpu {
                 Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
                 None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES),
             };
+            // Ground plants after the leaves. Their pipeline sets its own bind group, and this pass ends here.
+            self.props.write_globals(
+                &self.queue,
+                &bytemuck::bytes_of(g)[..terrane_props::GLOBALS_BYTES],
+            );
+            self.props.draw(
+                &mut pass,
+                [g.cam[0], g.cam[1], g.cam[2]],
+                crate::render::PROP_LOD,
+            );
         }
         // Water comes last so it blends over all the opaque world.
         {
