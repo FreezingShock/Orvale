@@ -96,6 +96,8 @@ pub struct Menu {
     intro_since: Option<std::time::Instant>,
     /// The profile the Hearthbook shows. A fresh one until the game keeps a real profile; captures use a sample.
     pub hub_profile: orvale::gameplay::profile::Profile,
+    /// The world clock, copied in each frame, for the Calendar page.
+    pub hub_time: terrane_core::sky::WorldTime,
     /// Capture presets only: show this slot hovered with its tooltip fully open (its index in the
     /// page's grid; `hub::HEAD_ICON` is the page icon in the header).
     pub hub_tip: Option<usize>,
@@ -369,6 +371,7 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
         Page::Hub | Page::HubPage(_) | Page::HubTrack(_) => {
             let profile = std::mem::take(&mut menu.hub_profile);
+            orvale::hub::set_now(menu.hub_time);
             let act = hub::show(ctx, menu, &profile);
             menu.hub_profile = profile;
             match act {

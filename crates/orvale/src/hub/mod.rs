@@ -115,6 +115,29 @@ impl Tile {
     }
 }
 
+std::thread_local! {
+    static NOW: std::cell::Cell<Option<terrane_core::sky::WorldTime>> = const { std::cell::Cell::new(None) };
+}
+
+/// Set the world clock the Calendar reads. The menu calls it each frame before drawing the Hearthbook.
+pub fn set_now(t: terrane_core::sky::WorldTime) {
+    NOW.with(|n| n.set(Some(t)));
+}
+
+/// "In 1 day", "In 5 days".
+fn in_days(n: u32) -> String {
+    if n == 1 {
+        "In 1 day".into()
+    } else {
+        format!("In {n} days")
+    }
+}
+
+/// The world clock the Calendar reads: the last `set_now`, or a new world's first morning.
+pub fn now() -> terrane_core::sky::WorldTime {
+    NOW.with(|n| n.get()).unwrap_or_else(crate::seasons::start)
+}
+
 /// One icon slot on a page, and everything its tooltip shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Slot {
@@ -359,7 +382,7 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
                 .count()
         ),
         Tile::Quests => format!("{} open", quests(p).iter().filter(|q| !q.locked).count()),
-        Tile::Calendar => "Autumn".into(),
+        Tile::Calendar => crate::seasons::date(&now()),
         Tile::Warps => "1 awake".into(),
         Tile::Crafting => "Craft · Reforge".into(),
         Tile::Storage => {
@@ -402,7 +425,15 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
         Tile::Collections => vec![v("Tiers", COLLECTION_TIERS.len().to_string())],
         Tile::Recipes => vec![v("Known", data::ITEMS.len().to_string())],
         Tile::Quests => vec![v("Open", badge(tile, p))],
-        Tile::Calendar => vec![v("Season", "Autumn".into()), v("Time", "Dusk".into())],
+        Tile::Calendar => {
+            let t = now();
+            let (c, ampm) = crate::seasons::clock(t.hour());
+            vec![
+                v("Date", crate::seasons::date(&t)),
+                v("Time", format!("{c} {ampm}")),
+                v("Part of day", crate::seasons::period(t.hour()).into()),
+            ]
+        }
         Tile::Warps => vec![v("Awake", "1 of 11".into())],
         Tile::Crafting => vec![v("Gem Dust", p.inventory.count("gem_dust").to_string())],
         Tile::Storage => vec![v("Pack", badge(tile, p))],
@@ -723,49 +754,80 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             )
         }
         Tile::Calendar => {
+            let t = now();
+            let cal = crate::seasons::calendar();
+            let season = t.season(&cal) as usize;
+            let day = t.day_of_season(&cal);
+            let left = cal.season_days - day;
+            let (clock, ampm) = crate::seasons::clock(t.hour());
             let mut s: Vec<Slot> = [
-                ("sapling", "Spring", "Bloom regrows faster.", "Blossom Fair"),
-                ("comb", "Summer", "Long days, calm seas.", "Tide Regatta"),
-                ("log", "Autumn", "The village season.", "Harvest Festival"),
-                ("pearl", "Winter", "Frost on the ridges.", "Lantern Night"),
+                ("sapling", "Bloom regrows faster.", "Blossom Fair"),
+                ("comb", "Long days, calm seas.", "Tide Regatta"),
+                ("log", "The village season.", "Harvest Festival"),
+                ("pearl", "Frost on the ridges.", "Lantern Night"),
             ]
             .iter()
-            .map(|&(sp, n, t, fest)| {
-                Slot::new(sp, n, if n == "Autumn" { "Now" } else { "Season" }, t)
+            .enumerate()
+            .map(|(i, &(sp, blurb, fest))| {
+                let ahead = (i + 4 - season) % 4;
+                let tag = match ahead {
+                    0 => format!("Day {} of {}", day + 1, cal.season_days),
+                    _ => in_days(left + (ahead as u32 - 1) * cal.season_days),
+                };
+                Slot::new(sp, crate::seasons::NAMES[i], &tag, blurb)
                     .line("Ends with", fest)
-                    .lit(n == "Autumn")
+                    .lit(ahead == 0)
             })
             .collect();
+            let fest = [
+                "Blossom Fair",
+                "Tide Regatta",
+                "Harvest Festival",
+                "Lantern Night",
+            ][season];
             s.push(
                 Slot::new(
                     "level",
-                    "Harvest Festival",
-                    "In 28 days",
-                    "Stats settle to their floor; earn Heirloom Seeds.",
+                    fest,
+                    &if left <= 1 {
+                        "Today".to_string()
+                    } else {
+                        in_days(left - 1)
+                    },
+                    "The season's last day. Stats settle to their floor; earn Heirloom Seeds.",
                 )
-                .line("Day", "1 of 28"),
+                .line("Season day", format!("{} of {}", day + 1, cal.season_days))
+                .lit(left <= 1),
             );
+            let market = 7 - (t.day_count() % 7) as u32;
             s.push(
                 Slot::new(
                     "storage",
                     "Market Day",
-                    "Weekly",
+                    &if market == 7 {
+                        "Today".to_string()
+                    } else {
+                        in_days(market)
+                    },
                     "Traders visit the square with rare materials.",
                 )
-                .line("Next", "In 3 days"),
+                .line("Every", "7 days")
+                .lit(market == 7),
             );
             s.push(
                 Slot::new(
                     "lantern",
-                    "Lantern Night",
-                    "Winter",
-                    "Moths come out; Shade doubles while lanterns burn.",
+                    "Clock",
+                    &format!("{clock} {ampm}"),
+                    "A day lasts 24 minutes of play.",
                 )
-                .line("Opens", "Winter")
-                .locked(),
+                .line("Part of day", crate::seasons::period(t.hour())),
             );
             (
-                vec![("Season", "Autumn".into()), ("Time", "Dusk".into())],
+                vec![
+                    ("Season", crate::seasons::NAMES[season].into()),
+                    ("Time", crate::seasons::period(t.hour()).into()),
+                ],
                 s,
             )
         }
@@ -1298,6 +1360,14 @@ pub fn hero(tile: Tile, p: &Profile) -> Hero {
         Tile::Collections | Tile::Talismans | Tile::Pets | Tile::Recipes => {
             (badge(tile, p), Some(open as f32 / total as f32))
         }
+        Tile::Calendar => {
+            let cal = crate::seasons::calendar();
+            let t = now();
+            (
+                crate::seasons::date(&t),
+                Some((t.day_of_season(&cal) + 1) as f32 / cal.season_days as f32),
+            )
+        }
         _ => (badge(tile, p), None),
     };
     let sub = if open == 0 {
@@ -1334,5 +1404,23 @@ mod hero_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod calendar_tests {
+    use super::*;
+
+    #[test]
+    fn the_calendar_follows_the_world_clock() {
+        let cal = crate::seasons::calendar();
+        set_now(terrane_core::sky::WorldTime::at(&cal, 0, 4, 13.0));
+        assert_eq!(badge(Tile::Calendar, &sample_profile()), "Spring, Day 5");
+        let v = page(Tile::Calendar, &sample_profile());
+        assert!(v.slots[0].lit && v.slots[0].tag == "Day 5 of 24");
+        assert_eq!(v.slots[1].tag, "In 20 days");
+        assert_eq!(v.slots[4].name, "Blossom Fair");
+        set_now(crate::seasons::start());
+        assert_eq!(badge(Tile::Calendar, &sample_profile()), "Autumn, Day 1");
     }
 }
