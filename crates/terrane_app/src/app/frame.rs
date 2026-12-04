@@ -345,6 +345,13 @@ impl App {
                         self.menu.open(preset.page);
                         self.menu.tab = preset.tab;
                         self.menu.glass = preset.glass;
+                        // TERRANE_MORPH_AT (seconds) holds the change from the pause menu at that point in it.
+                        if let Some(secs) = std::env::var("TERRANE_MORPH_AT")
+                            .ok()
+                            .and_then(|v| v.trim().parse::<f32>().ok())
+                        {
+                            self.menu.rehearse_morph(preset.page, secs);
+                        }
                         self.menu.hub_tip = menu::preset_hub_tip(p.name.as_str());
                         self.menu.hub_profile = orvale::hub::sample_profile();
                         self.menu.hub_since = None;

@@ -58,7 +58,48 @@ pub fn end(ctx: &Context) -> Vec<Panel> {
         .unwrap_or_default()
 }
 
+const LAYER: &str = "liquid_layer";
+
+/// Draw the next panels as one page layer: `opacity` fades their tint, and `scale` shrinks or grows them about the
+/// centre of the screen, the same way the layer's egui content is scaled (see `pause::panel`). Outside a layer both
+/// are 1. The blur itself cannot be faded from the menu side, so a fading glass panel loses its tint and size but
+/// keeps a faint blur until it is gone.
+pub fn set_layer(ctx: &Context, opacity: f32, scale: f32) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(LAYER), (opacity, scale)));
+}
+
+/// Leave the page layer: panels draw as they always did.
+pub fn clear_layer(ctx: &Context) {
+    set_layer(ctx, 1.0, 1.0);
+}
+
+/// The page layer's (opacity, scale), set by `set_layer`.
+pub fn layer(ctx: &Context) -> (f32, f32) {
+    ctx.data(|d| d.get_temp::<(f32, f32)>(Id::new(LAYER)))
+        .unwrap_or((1.0, 1.0))
+}
+
+/// Fit a panel to the page layer it is drawn in. The scale is about the screen's centre, in pixels.
+fn in_layer(ctx: &Context, mut p: Panel) -> Panel {
+    let (opacity, scale) = layer(ctx);
+    p.tint_top[3] *= opacity;
+    p.tint_bottom[3] *= opacity;
+    if scale != 1.0 && !p.scrim {
+        let ppp = ctx.pixels_per_point();
+        let c = ctx.screen_rect().center();
+        let (cx, cy) = (c.x * ppp, c.y * ppp);
+        p.rect[0] = cx + (p.rect[0] - cx) * scale;
+        p.rect[1] = cy + (p.rect[1] - cy) * scale;
+        p.rect[2] *= scale;
+        p.rect[3] *= scale;
+        p.radius *= scale;
+        p.refract *= scale;
+    }
+    p
+}
+
 fn push(ctx: &Context, panel: Panel) {
+    let panel = in_layer(ctx, panel);
     ctx.data_mut(|d| {
         d.get_temp_mut_or_default::<Vec<Panel>>(Id::new(SINK))
             .push(panel)
@@ -146,25 +187,29 @@ pub fn reserve(ctx: &Context) -> usize {
 pub fn sheet_at(ctx: &Context, index: usize, rect: Rect) {
     let ppp = ctx.pixels_per_point();
     let (top, bottom) = (tint4(SHEET_TOP), tint4(SHEET_BOTTOM));
+    let fitted = in_layer(
+        ctx,
+        Panel {
+            rect: [
+                rect.min.x * ppp,
+                rect.min.y * ppp,
+                rect.width() * ppp,
+                rect.height() * ppp,
+            ],
+            radius: PANEL_RADIUS * ppp,
+            refract: PANEL_REFRACT * ppp,
+            rim: 1.0,
+            tint_top: top,
+            tint_bottom: bottom,
+            scrim: false,
+        },
+    );
     ctx.data_mut(|d| {
         if let Some(p) = d
             .get_temp_mut_or_default::<Vec<Panel>>(Id::new(SINK))
             .get_mut(index)
         {
-            *p = Panel {
-                rect: [
-                    rect.min.x * ppp,
-                    rect.min.y * ppp,
-                    rect.width() * ppp,
-                    rect.height() * ppp,
-                ],
-                radius: PANEL_RADIUS * ppp,
-                refract: PANEL_REFRACT * ppp,
-                rim: 1.0,
-                tint_top: top,
-                tint_bottom: bottom,
-                scrim: false,
-            };
+            *p = fitted;
         }
     });
 }

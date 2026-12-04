@@ -275,7 +275,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options" | "options_controls" | "options_keys" | "options_sound"
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
-            | "noon_village" => {
+            | "noon_village" | "time" | "season" => {
                 let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
