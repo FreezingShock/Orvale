@@ -231,6 +231,69 @@ pub const BASE: [ButtonDef; 6] = [
     },
 ];
 
+/// Button tiers: the base row is tier 1. Each tier up gives more per press and costs more, and opens at a skill
+/// level. Only tier 1 is built in the world so far; this is the table the later rows will read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tier {
+    pub tier: u8,
+    /// Multiplies the base gain and XP.
+    pub gain_x: u64,
+    /// Multiplies the base cost.
+    pub cost_x: u64,
+    /// Skill level of this button's skill that opens the tier.
+    pub opens_at: u32,
+}
+
+/// Placeholder tiers, for the balance pass.
+pub const TIERS: [Tier; 4] = [
+    Tier {
+        tier: 1,
+        gain_x: 1,
+        cost_x: 1,
+        opens_at: 0,
+    },
+    Tier {
+        tier: 2,
+        gain_x: 5,
+        cost_x: 4,
+        opens_at: 10,
+    },
+    Tier {
+        tier: 3,
+        gain_x: 25,
+        cost_x: 16,
+        opens_at: 25,
+    },
+    Tier {
+        tier: 4,
+        gain_x: 125,
+        cost_x: 64,
+        opens_at: 50,
+    },
+];
+
+/// The button for `skill` at `tier` (1-based), or None past the table.
+pub fn button(skill: Skill, tier: u8) -> Option<ButtonDef> {
+    let t = TIERS.iter().find(|t| t.tier == tier)?;
+    let b = BASE[skill.index()];
+    Some(ButtonDef {
+        skill,
+        gain: b.gain * t.gain_x,
+        cost: b.cost * t.cost_x,
+        xp: b.xp * t.gain_x,
+    })
+}
+
+impl Ledger {
+    /// Whether `skill`'s button at `tier` is open to this player.
+    pub fn tier_open(&self, skill: Skill, tier: u8) -> bool {
+        TIERS
+            .iter()
+            .find(|t| t.tier == tier)
+            .is_some_and(|t| self.skill_level(skill) >= t.opens_at)
+    }
+}
+
 /// What the player owns from buttons: a count per stat, XP per skill and presses per button.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ledger {
@@ -622,6 +685,28 @@ mod tests {
         assert!(pressed(s.press(100.0, &mut p, &mut l)));
         assert!(pressed(s.press(0.0, &mut p, &mut l)));
         assert!(!pressed(s.press(0.1, &mut p, &mut l)));
+    }
+
+    #[test]
+    fn tiers_scale_and_open_by_level() {
+        assert_eq!(button(Skill::Farming, 1), Some(BASE[1]));
+        let t2 = button(Skill::Farming, 2).unwrap();
+        assert_eq!((t2.gain, t2.cost, t2.xp), (5, 20, 10));
+        assert_eq!(
+            button(Skill::General, 2).unwrap().cost,
+            0,
+            "General stays free"
+        );
+        assert_eq!(button(Skill::Mining, 9), None);
+        let mut l = Ledger::default();
+        assert!(l.tier_open(Skill::Mining, 1));
+        assert!(!l.tier_open(Skill::Mining, 2));
+        l.skill_xp[Skill::Mining.index()] = xp_for(10);
+        assert!(l.tier_open(Skill::Mining, 2));
+        assert!(!l.tier_open(Skill::Mining, 9));
+        for w in TIERS.windows(2) {
+            assert!(w[1].gain_x > w[1].cost_x / 2 && w[1].opens_at > w[0].opens_at);
+        }
     }
 
     #[test]

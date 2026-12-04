@@ -19,7 +19,8 @@ Left to right as you stand on the plates (west to east):
 
 Each button spends the stat of the button before it. A press you cannot pay for is refused, changes nothing, and
 shows "Need 5 Grain (have 2)". Numbers are placeholders in `buttons::BASE`. Skill level n needs
-25 * n * (n + 1) / 2 XP.
+25 * n * (n + 1) / 2 XP, up to level 100. The Hearthbook Skills page shows the six button skills, and each
+skill level adds 10 Hearth XP.
 
 ## Stats and attributes
 
@@ -50,9 +51,19 @@ In the world's player save (`saves/seed_<n>/player.sav`) as `button` lines, writ
 (every 30 s, on Back to Title, on quit and before a seed change). See `docs/game/SAVES.md`. A ledger from the old
 per-seed file (`<config>/buttons/<seed>.txt`, used only by #285) is read once when the save has no button lines.
 
+## Tiers (groundwork)
+
+`buttons::TIERS` holds four tiers (placeholders): tier n multiplies gain and XP by 5^(n-1) and cost by 4^(n-1),
+and opens at skill level 0, 10, 25 and 50. `buttons::button(skill, tier)` builds a tier's button and
+`Ledger::tier_open` checks it. Only tier 1 stands in the world; the later rows need a layout and models.
+
+## Sound
+
+Each press plays `Sound::Press(i)`: a soft stone thunk under a chime, pitched up the line (A4 pentatonic). A
+refused press plays a dull knock (`Sound::Refused`). Both go through the voice limiter.
+
 ## Not done yet
 
-- Hearthbook Skills page and Hearth Level do not read button XP yet.
-- No upgrades or second-tier buttons.
-- No press sound.
+- Level tracks for the button skills (what each level gives).
+- Tier 2+ buttons in the world.
 - The stats do nothing in play yet (the existing gameplay `Profile` stats are separate).
