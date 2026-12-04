@@ -7,3 +7,8 @@
 
 ## Calendar on the world clock
 - Calendar page, its tile subtitle, chips and banner read the real `WorldTime` (#140): season, day of season, time, part of day, days until each season, the season's festival and Market Day (every 7 days). The menu copies `sky.time` into `Menu::hub_time` each frame; `orvale::hub::set_now` passes it to the data. Tested in `calendar_tests`; lavapipe capture checked.
+
+## Storage on the real bag, real profile in game
+- The app now lends its own `profile` and `hud` to the menu while it is open (not in captures), so the Hearthbook shows the player's real data; before this it showed an empty default profile in game.
+- Storage page draws `hud::pack::bag_grid` under the banner and `bag_tooltip` for the hovered slot (`menu/hub_storage.rs`). Lavapipe capture checked; in-game clicks not verified on the PC.
+- HUD button moved to the bottom right.
