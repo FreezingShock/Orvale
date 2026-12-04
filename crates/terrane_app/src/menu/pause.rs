@@ -268,6 +268,12 @@ fn chips(ui: &mut Ui, menu: &mut Menu, seed: u64) {
     });
 }
 
+/// Smooth step: 0 at `a`, 1 at `b`, eased in between.
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Draw the pause family: the dimmed world, then each page of the morph bottom to top. Pages fade and grow in and
 /// out, and a page that is leaving keeps drawing while it fades, so a change between them flows.
 pub fn show(
@@ -280,12 +286,40 @@ pub fn show(
     liquid::clear_layer(ctx);
     let layers: Vec<Layer> = menu.morph.layers().to_vec();
     backdrop(ctx, &layers);
+    // While one page replaces another, the morph runs from 0 (the old page) to 1 (the new one), by the two pages'
+    // weights. One sheet moves between their rects. The old page's content fades in the first half, the new page's
+    // content and its buttons come in after that, so the two never show at once.
+    let leaving: f32 = layers
+        .iter()
+        .filter(|l| l.target < 1.0)
+        .map(|l| l.value.clamp(0.0, 1.0))
+        .sum();
+    let morph = layers
+        .iter()
+        .find(|l| l.target >= 1.0)
+        .map(|l| l.value.clamp(0.0, 1.0))
+        .filter(|_| leaving > 0.002)
+        .map(|w| (w / (w + leaving)).clamp(0.0, 1.0));
     for layer in layers {
-        let opacity = layer.opacity();
+        // The content's opacity, the layer's tint, and which glass it may draw (sheets, small pieces).
+        let (opacity, tint, sheets, small) = match morph {
+            None => (layer.opacity(), layer.opacity(), true, true),
+            Some(p) if layer.target >= 1.0 => {
+                (layer.opacity() * smooth(0.6, 1.0, p), 1.0, true, p >= 0.6)
+            }
+            Some(p) => (
+                layer.opacity() * (1.0 - smooth(0.0, 0.5, p)),
+                layer.opacity(),
+                false,
+                false,
+            ),
+        };
         if opacity <= 0.002 {
             continue;
         }
-        liquid::set_layer(ctx, opacity, layer.scale());
+        liquid::set_layer(ctx, tint, layer.scale());
+        liquid::set_gate(ctx, sheets, small);
+        liquid::set_morph(ctx, morph);
         let active = layer.active();
         match layer.page {
             Page::Title => title::page(ctx, menu, acts, opacity, active),
