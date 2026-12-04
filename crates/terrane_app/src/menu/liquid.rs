@@ -26,8 +26,8 @@ const PANEL_REFRACT: f32 = 26.0;
 const BUTTON_REFRACT: f32 = 9.0;
 
 /// Panels: a dark blue-purple sheet, a little lighter at the top.
-const SHEET_TOP: Tint = ([0x2A, 0x2F, 0x43], 0.70);
-const SHEET_BOTTOM: Tint = ([0x1E, 0x22, 0x33], 0.78);
+pub const SHEET_TOP: Tint = ([0x2A, 0x2F, 0x43], 0.70);
+pub const SHEET_BOTTOM: Tint = ([0x1E, 0x22, 0x33], 0.78);
 
 /// The pause, seed and options screens: the world blurred and cooled.
 pub const DIM_TOP: Tint = ([0x1E, 0x22, 0x33], 0.38);

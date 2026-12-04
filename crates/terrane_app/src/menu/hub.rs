@@ -37,6 +37,8 @@ const CARD_H: f32 = 84.0;
 /// A row of cards with no progress bar.
 const CARD_H_SHORT: f32 = 62.0;
 const CARD_GAP: f32 = 12.0;
+/// Height of the band that fades the scrolling cards out at the bottom of a page.
+const FADE_H: f32 = 30.0;
 
 /// The hub page, and which tile to show as hovered with its tooltip fully open (capture presets only).
 pub fn show(ctx: &Context, menu: &mut Menu, profile: &Profile) {
@@ -79,9 +81,11 @@ fn sheet(ctx: &Context, screen: Rect, size: Vec2) -> Rect {
 
 /// A full-screen foreground layer for the sheet's content.
 fn area(ctx: &Context, id: &str, add: impl FnOnce(&mut Ui)) {
+    // No fade-in: an area that appears fades up from clear, so a shot taken then came out washed out.
     egui::Area::new(Id::new(id))
         .fixed_pos(Pos2::ZERO)
         .order(Order::Foreground)
+        .fade_in(false)
         .show(ctx, |ui| {
             ui.set_min_size(ctx.screen_rect().size());
             add(ui);
@@ -734,6 +738,20 @@ fn page(ui: &mut Ui, rect: Rect, menu: &mut Menu, view: &PageView) {
                 ui.add_space(6.0);
             }
         });
+    // A soft edge where the cards scroll under the footer: a card cut by the edge fades out, not mid-line.
+    let base = if liquid::on(ui.ctx()) {
+        liquid::SHEET_TOP.0
+    } else {
+        theme::PANEL
+    };
+    fade_down(
+        &p,
+        Rect::from_min_max(
+            Pos2::new(body.left(), body.bottom() - FADE_H),
+            body.right_bottom(),
+        ),
+        base,
+    );
     plate::text(
         &p,
         Pos2::new(inner.center().x, inner.bottom() - 4.0),
@@ -743,6 +761,18 @@ fn page(ui: &mut Ui, rect: Rect, menu: &mut Menu, view: &PageView) {
         theme::FAINT,
         1.0,
     );
+}
+
+/// Fade a band down to `to`: clear at its top edge, solid at its bottom edge.
+fn fade_down(p: &Painter, r: Rect, to: Rgb) {
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(r.left_top(), col(to, 0.0));
+    mesh.colored_vertex(r.right_top(), col(to, 0.0));
+    mesh.colored_vertex(r.right_bottom(), col(to, 1.0));
+    mesh.colored_vertex(r.left_bottom(), col(to, 1.0));
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    p.add(egui::Shape::mesh(mesh));
 }
 
 /// One card: a bevelled plate with its title, tag, text and bar. Locked cards are dim with a lock mark.

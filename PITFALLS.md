@@ -112,6 +112,11 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   read the save files, so a dug hole may revert once you walk out of the six-chunk ring. Check it in the game before
   fixing; the fix belongs to the saves thread, not the renderer.
 
+- **An egui area fades in on its first frames, so a capture of it can come out at half brightness.** The Hearthbook's
+  pages and the stone hub looked dimmed in some runs and not others. Cause: `Area` fades up from clear when first shown.
+  Set `.fade_in(false)` on menu areas (`menu/hub.rs` `area`). Before calling a look wrong, check its title brightness in
+  the capture; a page that is the first of its kind in a run is the one to suspect.
+
 ## Culling and hidden geometry
 
 - **There are no caves, so cave (connectivity) culling hides nothing.** The generator makes a heightfield: stone under
