@@ -2,6 +2,7 @@
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod gallery;
+mod hub;
 pub(crate) mod liquid;
 pub(crate) mod look;
 mod options;
@@ -30,6 +31,12 @@ pub enum Page {
     /// Every control in every state, in two captures. Reached only through capture presets.
     Gallery,
     GallerySliders,
+    /// The Hearthbook hub (M in the world).
+    Hub,
+    /// One Hearthbook page.
+    HubPage(orvale::hub::Tile),
+    /// One skill's level track, opened from the Skills page.
+    HubTrack(orvale::gameplay::action::Action),
 }
 
 /// The tabs on the options page, stacked down its left side.
@@ -78,6 +85,22 @@ pub struct Menu {
     pub intro: f32,
     /// When the title came up, for the intro clock.
     intro_since: Option<std::time::Instant>,
+    /// The profile the Hearthbook shows. A fresh one until the game keeps a real profile; captures use a sample.
+    pub hub_profile: orvale::gameplay::profile::Profile,
+    /// Capture presets only: show this slot hovered with its tooltip fully open (its index in the
+    /// page's grid; `hub::HEAD_ICON` is the page icon in the header).
+    pub hub_tip: Option<usize>,
+    /// When the shown Hearthbook page changed, for the slide between pages. None shows it at rest.
+    pub hub_since: Option<std::time::Instant>,
+    /// Which way the last page change went: 1 deeper, -1 back out.
+    pub hub_dir: f32,
+    /// When the hub opened and when it started closing, for its open and close animation.
+    pub hub_opened: Option<std::time::Instant>,
+    pub hub_closing: Option<std::time::Instant>,
+    /// Capture presets only: a fixed point in the open animation and in the page slide (0 to 1 each).
+    pub hub_pose: Option<(f32, f32)>,
+    /// The hub key's label ("M"), for the hint on the hub.
+    pub hub_key: String,
 }
 
 impl Menu {
@@ -107,6 +130,7 @@ impl Menu {
 
     pub fn close(&mut self) {
         self.open = false;
+        self.hub_closing = None;
         self.page = Page::Pause;
     }
 
@@ -128,6 +152,18 @@ impl Menu {
                 self.go(Page::Pause);
                 false
             }
+            Page::Hub => {
+                self.hub_close();
+                false
+            }
+            Page::HubPage(_) => {
+                self.hub_go(Page::Hub, -1.0);
+                false
+            }
+            Page::HubTrack(_) => {
+                self.hub_go(Page::HubPage(orvale::hub::Tile::Skills), -1.0);
+                false
+            }
         }
     }
 
@@ -138,6 +174,35 @@ impl Menu {
             self.seed_text.clear();
             self.focus_seed = true;
         }
+    }
+
+    /// Open one Hearthbook page.
+    pub fn open_hub_page(&mut self, tile: orvale::hub::Tile) {
+        self.hub_go(Page::HubPage(tile), 1.0);
+    }
+
+    /// Open the hub with its opening animation. `key` is the hub key's label for the hints.
+    pub fn open_hub(&mut self, key: String) {
+        self.hub_tip = None;
+        self.open(Page::Hub);
+        self.hub_key = key;
+        self.hub_since = None;
+        self.hub_closing = None;
+        self.hub_opened = Some(std::time::Instant::now());
+    }
+
+    /// Start closing the hub: it plays its closing animation, then the menus close and the game resumes.
+    pub fn hub_close(&mut self) {
+        if self.hub_closing.is_none() {
+            self.hub_closing = Some(std::time::Instant::now());
+        }
+    }
+
+    /// Move between Hearthbook pages with a slide: `dir` 1 goes deeper, -1 goes back.
+    pub fn hub_go(&mut self, page: Page, dir: f32) {
+        self.go(page);
+        self.hub_since = Some(std::time::Instant::now());
+        self.hub_dir = dir;
     }
 
     /// Open the options page from `back`, which Back returns to.
@@ -181,8 +246,26 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "options_interface" => Some((Page::Options, Tab::Interface)),
         "gallery" => Some((Page::Gallery, Tab::Graphics)),
         "gallery_sliders" => Some((Page::GallerySliders, Tab::Graphics)),
-        _ => None,
+        "hub" => Some((Page::Hub, Tab::Graphics)),
+        _ => {
+            let rest = name.strip_prefix("hub_")?;
+            if let Some(skill) = rest.strip_prefix("track_") {
+                return orvale::gameplay::action::Action::ALL
+                    .into_iter()
+                    .find(|a| a.name().eq_ignore_ascii_case(skill))
+                    .map(|a| (Page::HubTrack(a), Tab::Graphics));
+            }
+            orvale::hub::Tile::from_key(rest).map(|t| (Page::HubPage(t), Tab::Graphics))
+        }
     }
+}
+
+/// The slot a capture preset shows with its tooltip open: `+tip3` hovers slot 3, `+tiphead` the header icon.
+pub fn preset_hub_tip(name: &str) -> Option<usize> {
+    name.split('+').find_map(|p| match p.strip_prefix("tip")? {
+        "head" => Some(hub::HEAD_ICON),
+        n => n.parse().ok(),
+    })
 }
 
 /// Draw the menu for this frame and return what the player asked for.
@@ -197,9 +280,35 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         Page::Options => options::show(ctx, menu, settings),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
+        Page::Hub | Page::HubPage(_) | Page::HubTrack(_) => {
+            let profile = std::mem::take(&mut menu.hub_profile);
+            let act = hub::show(ctx, menu, &profile);
+            menu.hub_profile = profile;
+            match act {
+                hub::HubAct::Options => menu.options(Page::Hub),
+                hub::HubAct::Resume => acts.push(Act::Resume),
+                hub::HubAct::None => {}
+            }
+        }
     }
     menu.panels = liquid::end(ctx);
     // Keep every value inside the range the game can draw.
     *settings = settings.clone().clamped();
     acts
+}
+
+/// The hub button on the HUD: shows where the hub is and its key. Drawn while the menus are closed.
+pub fn hub_button(ctx: &Context, key: &str) {
+    hub::hud_button(ctx, key);
+}
+
+/// A fixed animation point from a capture preset: `+open40` shows the hub 40% open, `+slide30` a page 30% slid in.
+pub fn preset_hub_pose(name: &str) -> Option<(f32, f32)> {
+    let pct = |prefix: &str| {
+        name.split('+')
+            .find_map(|p| p.strip_prefix(prefix)?.parse::<f32>().ok())
+            .map(|v| (v / 100.0).clamp(0.0, 1.0))
+    };
+    let (open, slide) = (pct("open"), pct("slide"));
+    (open.is_some() || slide.is_some()).then(|| (open.unwrap_or(1.0), slide.unwrap_or(1.0)))
 }

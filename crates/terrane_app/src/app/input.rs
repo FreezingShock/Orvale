@@ -155,6 +155,21 @@ impl App {
                 self.last_space = Some(now);
             }
         }
+        // M opens the Hearthbook, the central game menu; M again closes it.
+        if code == self.input.map.get(Action::Hub) && !repeat {
+            if !self.menu.open {
+                let key = crate::keys::label(&self.settings.keys[Action::Hub.index()]);
+                self.menu.open_hub(key);
+                self.grab(false);
+                return;
+            } else if matches!(
+                self.menu.page,
+                menu::Page::Hub | menu::Page::HubPage(_) | menu::Page::HubTrack(_)
+            ) {
+                self.menu.hub_close();
+                return;
+            }
+        }
         if code == KeyCode::KeyG && !repeat && !self.menu.open {
             self.switcher.press(self.mode.mode());
         }
@@ -165,6 +180,17 @@ impl App {
             let before = self.settings.clone();
             self.settings.vsync = !self.settings.vsync;
             self.apply_settings(&before);
+        }
+        // The number keys pick the build palette slot (1 cobble, 2 glass). Typing in chat is not a pick.
+        if !repeat && !self.menu.open && !self.chat.open {
+            let slot = match code {
+                KeyCode::Digit1 => Some(0),
+                KeyCode::Digit2 => Some(1),
+                _ => None,
+            };
+            if let Some(slot) = slot.filter(|&s| orvale::palette::block(s).is_some()) {
+                self.build_slot = slot;
+            }
         }
     }
 
@@ -216,6 +242,7 @@ impl App {
         if !self.mode.mode().can_break() {
             return;
         }
+        self.character.hand.strike();
         let (eye, dir) = self.aim();
         let _ = self.to_world.send(Cmd::Break { eye, dir });
     }
@@ -226,8 +253,15 @@ impl App {
         {
             return;
         }
+        self.character.hand.strike();
         let (eye, dir) = self.aim();
-        let _ = self.to_world.send(Cmd::Place { eye, dir });
+        let block = self.build_block();
+        let _ = self.to_world.send(Cmd::Place { eye, dir, block });
+    }
+
+    /// The block the build palette puts down now: the slot the number keys picked (cobble until one is pressed).
+    pub(super) fn build_block(&self) -> u8 {
+        orvale::palette::block(self.build_slot).unwrap_or(terrane_core::block::Block::Cobble) as u8
     }
 
     /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the

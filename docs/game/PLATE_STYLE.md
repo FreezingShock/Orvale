@@ -4,7 +4,8 @@ The plate style is the game's second menu style, next to the Options glass (see 
 look of the chat: a sharp bevelled plate, serif type, a lined border inside each panel, and a gold bar on the
 chosen row. Nate picked it for the chat and asked for it to be the second style for the whole game.
 
-Code: `crates/terrane_app/src/menu/plate.rs`. The chat is built from it in `crates/terrane_app/src/chat.rs`.
+Code: `crates/terrane_app/src/menu/plate.rs`. The chat is built from it in `crates/terrane_app/src/chat.rs`. The
+toasts (`toast.rs`) and the contents of the Hearthbook (`menu/hub.rs`) use it too.
 
 ## The rules
 
@@ -86,5 +87,6 @@ tag and the text, and Marcellus type. The rules and the `notify` call are in `TO
 
 ## Not yet
 
-- Other menus still use the Options glass. Moving them is a separate decision for Nate.
+- The title, pause, options and G picker menus are liquid glass by default. Moving them to the plate is a separate
+  decision for Nate, not made.
 - No animation curves are shared yet. The chat uses ease-out cubic for its box.

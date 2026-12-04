@@ -9,7 +9,7 @@ use terrane_core::{block::COLORS, mesh::Mesh, ChunkPos};
 pub(crate) struct Vertex {
     pub(crate) pos: [f32; 3],
     pub(crate) color: [u8; 4],
-} // color.a carries the face direction 0..5
+} // color.a: bits 0-2 the face direction 0..5, bits 3-5 the leaf mode, bits 6-7 the ambient occlusion level 0..3
 const _: () = assert!(std::mem::size_of::<Vertex>() as u64 == pool::VERTEX_BYTES);
 
 /// How the leaf pass treats a face. Carried in the vertex alpha above the face number (bits 3 and up),
@@ -29,6 +29,26 @@ const SHELL2_GROW: f32 = 0.2;
 /// picked from the face's own position so it is the same every time the chunk is meshed.
 fn shell2_wanted(q: u64) -> bool {
     (q >> 28) & 7 != 3 && ((q ^ (q >> 7) ^ (q >> 13)) & 1) == 0
+}
+
+/// World positions of a chunk's lanterns, at the centre of each block. Only the finest level keeps them:
+/// coarser levels sample blocks at cell centres, so their lanterns are not where the blocks stand.
+pub(crate) fn lamp_points(pos: ChunkPos, lamps: &[[u8; 3]]) -> Vec<[f32; 3]> {
+    if pos.lod != 0 {
+        return Vec::new();
+    }
+    let (ox, oy, oz) = pos.origin();
+    let cell = pos.cell() as f32;
+    lamps
+        .iter()
+        .map(|l| {
+            [
+                ox as f32 + (l[0] as f32 + 0.5) * cell,
+                oy as f32 + (l[1] as f32 + 0.5) * cell,
+                oz as f32 + (l[2] as f32 + 0.5) * cell,
+            ]
+        })
+        .collect()
 }
 
 /// Unpack the mesher's rectangles into triangles in world space. Opaque first, then the leaf pass:
@@ -59,6 +79,8 @@ pub(crate) fn expand(
         let (w, h) = ((((q >> 18) & 31) + 1) as f32, (((q >> 23) & 31) + 1) as f32);
         let face = ((q >> 28) & 7) as usize;
         let block = ((q >> 32) & 255) as usize;
+        // Occlusion key from the mesher: two bits per corner, corner index ca + 2 cb (see mesh::ao in terrane_core).
+        let key = ((q >> 48) & 255) as u8;
         let d = face / 2;
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
         let sign = if face % 2 == 0 { 1.0 } else { -1.0 };
@@ -75,7 +97,13 @@ pub(crate) fn expand(
             p[u] += grow * (2.0 * a - 1.0);
             p[v] += grow * (2.0 * b - 1.0);
             p[d] += sign * out_by;
-            let color = [rgb[0], rgb[1], rgb[2], face as u8 | (mode << 3)];
+            let level = (key >> (2 * (usize::from(a > 0.5) + 2 * usize::from(b > 0.5)))) & 3;
+            let color = [
+                rgb[0],
+                rgb[1],
+                rgb[2],
+                face as u8 | (mode << 3) | (level << 6),
+            ];
             Vertex {
                 pos: [
                     origin[0] + p[0] * cell,
@@ -85,14 +113,28 @@ pub(crate) fn expand(
                 color,
             }
         };
-        out.extend_from_slice(&[
-            corner(0.0, 0.0),
-            corner(1.0, 0.0),
-            corner(1.0, 1.0),
-            corner(0.0, 0.0),
-            corner(1.0, 1.0),
-            corner(0.0, 1.0),
-        ]);
+        // Two triangles per rectangle. Split along the diagonal whose corners are darker in sum, so the
+        // occlusion gradient follows the crease rather than cutting across it. Both splits cover the same area.
+        let level = |a: usize, b: usize| (key >> (2 * (a + 2 * b))) & 3;
+        if level(0, 0) + level(1, 1) >= level(1, 0) + level(0, 1) {
+            out.extend_from_slice(&[
+                corner(0.0, 0.0),
+                corner(1.0, 0.0),
+                corner(1.0, 1.0),
+                corner(0.0, 0.0),
+                corner(1.0, 1.0),
+                corner(0.0, 1.0),
+            ]);
+        } else {
+            out.extend_from_slice(&[
+                corner(1.0, 0.0),
+                corner(1.0, 1.0),
+                corner(0.0, 1.0),
+                corner(1.0, 0.0),
+                corner(0.0, 1.0),
+                corner(0.0, 0.0),
+            ]);
+        }
     };
     for &q in &mesh.quads {
         emit(&mut out, q, 0, 0.0, 0.0);

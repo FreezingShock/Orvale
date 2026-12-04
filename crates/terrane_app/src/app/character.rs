@@ -3,8 +3,10 @@
 //!
 //! Movement itself is `terrane_core::player`; the pose is `terrane_core::anim`; the camera is
 //! `terrane_core::camera`. This file turns their events into effects and builds the frame's figure triangles.
+use super::hand::Hand;
 use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
+use crate::player::Perspective;
 use glam::Vec3;
 use orvale::character::{dwarf, Kind};
 use orvale::theme;
@@ -26,6 +28,8 @@ pub(crate) struct Character {
     models: Vec<(Kind, Model)>,
     pub(crate) particles: Particles,
     pub(crate) frame: Frame,
+    /// The first-person hand: its swing, bob and sway.
+    pub(crate) hand: Hand,
     /// Seconds the stamina bar has been full (the bar fades out after a moment).
     full_for: f32,
     /// The sprint bar as drawn: its fill (eased), the drain trail behind it, and its opacity.
@@ -49,6 +53,7 @@ impl Character {
                 .collect(),
             particles: Particles::default(),
             frame: Frame::default(),
+            hand: Hand::new(),
             full_for: 0.0,
             bar_fill: 1.0,
             bar_ghost: 1.0,
@@ -124,6 +129,10 @@ impl App {
         let b = self.player.body;
         let ev = b.events;
         let feet = Vec3::from_array(b.feet);
+        // The hand swings while a block is being broken (the mining hold), and keeps its bob and sway.
+        let digging = self.mining.is_some();
+        let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
+        self.character.hand.update(dt, digging, speed);
         let ch = &mut self.character;
         ch.time += dt;
         if ev & EV_JUMP != 0 {
@@ -208,6 +217,39 @@ impl App {
         ch.bar_alpha = ease(ch.bar_alpha, show, if show > 0.5 { 10.0 } else { 3.0 });
     }
 
+    /// The first-person hand, when the camera is in first person and the view has settled into it. A capture shows it
+    /// only for a `hand_` preset, which also pins the swing, so the frame is the same every run.
+    fn first_person_hand(&mut self, frame: &mut Frame) {
+        let shot = self
+            .capture
+            .as_ref()
+            .filter(|c| !c.done)
+            .map(|c| c.current().name.clone());
+        if let Some(name) = &shot {
+            if !name.starts_with("hand_") {
+                return;
+            }
+            if name.starts_with("hand_swing") {
+                self.character.hand.pin(0.45);
+            }
+        }
+        let first = self.player.view == Perspective::First && self.player.blend >= 0.7;
+        if !first || self.menu.open {
+            return;
+        }
+        let fov = self.settings.fov_rad() * self.player.fov;
+        let tan = (fov / 2.0).tan();
+        let model = self.character.model(self.character.kind);
+        self.character.hand.build(
+            frame,
+            model,
+            self.player.anim.phase,
+            self.player.pos,
+            self.player.view_basis(),
+            tan,
+        );
+    }
+
     /// Build this frame's figure, shadow, particles and HUD triangles, and hand them to the GPU.
     pub(super) fn build_character_frame(&mut self) {
         let Some(screen) = self
@@ -263,7 +305,9 @@ impl App {
                     }
                 }
                 frame.particles(&self.character.particles);
-                (body.stamina, body.exhausted)
+                let (stamina, exhausted) = (body.stamina, body.exhausted);
+                self.first_person_hand(&mut frame);
+                (stamina, exhausted)
             }
         };
         let menu_open = self.menu.open;

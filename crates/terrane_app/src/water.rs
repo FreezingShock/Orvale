@@ -96,6 +96,8 @@ pub struct PropVertex {
 pub struct Extra {
     pub water: Vec<Vertex>,
     pub props: Vec<PropVertex>,
+    /// Glass panes (roadmap S5), built from the mesher's glass quads. Drawn by `glass::Pass`.
+    pub glass: Vec<Vertex>,
 }
 
 /// Unpack the water quads of a chunk. `corners` has one packed u32 per quad, from the mesher, and
@@ -254,6 +256,7 @@ pub struct Renderer {
     surface: wgpu::RenderPipeline,
     props: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
+    glass: crate::glass::Pass,
     clock: wgpu::Buffer,
     clock_bind: wgpu::BindGroup,
     water_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
@@ -392,10 +395,13 @@ impl Renderer {
             wgpu::CompareFunction::Less,
         );
 
+        let glass = crate::glass::Pass::new(device, format, &layout, &shader);
+
         Self {
             surface,
             props,
             shafts,
+            glass,
             clock,
             clock_bind,
             water_chunks: BTreeMap::new(),
@@ -404,10 +410,11 @@ impl Renderer {
         }
     }
 
-    /// Replace a chunk's water, props and light shafts. An empty list removes that part.
+    /// Replace a chunk's water, props, glass and light shafts. An empty list removes that part.
     pub fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, extra: &Extra) {
         put(device, &mut self.water_chunks, pos, &extra.water);
         put(device, &mut self.prop_chunks, pos, &extra.props);
+        self.glass.upload(device, pos, &extra.glass);
         let shafts = shaft_vertices(pos, !extra.water.is_empty());
         put(device, &mut self.shaft_chunks, pos, &shafts);
     }
@@ -415,24 +422,28 @@ impl Renderer {
     pub fn remove(&mut self, pos: ChunkPos) {
         self.water_chunks.remove(&pos);
         self.prop_chunks.remove(&pos);
+        self.glass.remove(pos);
         self.shaft_chunks.remove(&pos);
     }
 
-    /// Forget every chunk's water, props and shafts (a new seed).
+    /// Forget every chunk's water, props, glass and shafts (a new seed).
     pub fn clear(&mut self) {
         self.water_chunks.clear();
         self.prop_chunks.clear();
+        self.glass.clear();
         self.shaft_chunks.clear();
     }
 
-    /// Draw props, then the surface, then (only when the camera is under water) the light shafts. The caller
-    /// has bound groups 0 (globals) and 1 (shadow). `time` is the wave clock in seconds (see `App::wave_clock`).
+    /// Draw props, then the surface, then glass back to front, then (only when the camera is under water) the
+    /// light shafts. The caller has bound groups 0 (globals) and 1 (shadow). `time` is the wave clock in seconds
+    /// (see `App::wave_clock`), and `cam` is the eye position, for sorting glass.
     pub fn draw(
         &self,
         queue: &wgpu::Queue,
         pass: &mut wgpu::RenderPass<'_>,
         time: f32,
         underwater: bool,
+        cam: [f32; 3],
     ) {
         queue.write_buffer(
             &self.clock,
@@ -450,6 +461,7 @@ impl Renderer {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..*count, 0..1);
         }
+        self.glass.draw(pass, cam);
         // Shafts cost nothing from above the surface: skip them entirely unless the eye is under water.
         if underwater {
             pass.set_pipeline(&self.shafts);

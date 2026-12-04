@@ -2743,6 +2743,7 @@ dependencies = [
  "png",
  "pollster",
  "terrane_core",
+ "terrane_props",
  "terrane_ui",
  "wgpu 24.0.5",
  "winit",

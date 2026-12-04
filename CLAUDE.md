@@ -1,7 +1,8 @@
 # Orvale on Terrane: instructions for Claude
 
 **Orvale** is the game. **Terrane** is the engine it runs on. Keep them apart (see "Engine vs game" below).
-Repository: `FreezingShock/Orvale`. Local folder: `C:\dev\Terrane` on the PC (the laptop clone may live elsewhere).
+Repository: `FreezingShock/Orvale`. Local folder: `C:\dev\Orvale` on the PC (it stays on `main`; work there in a
+worktree, see `docs/WORKFLOW.md`). The MacBook Air clone is `/Users/natea/Projects/Orvale`.
 
 ## Before you change anything, read
 
@@ -11,6 +12,7 @@ Repository: `FreezingShock/Orvale`. Local folder: `C:\dev\Terrane` on the PC (th
 4. The docs for the part you touch: `docs/engine/` for engine work, `docs/game/` for game work,
    `docs/engine/REFERENCE_DISSECTION.md` and `docs/game/BRAND_DIRECTIONS.md` for anything visual.
 5. `docs/WORKFLOW.md` if you are a thread working in parallel with others.
+6. `docs/REFERENCE.md` for environment variables, capture presets and bench tools.
 
 When a decision changes, add a file to `memory/decisions/`, named `<YYYY-MM-DD>-<slug>.md`. At the end of a
 working session, add a file to `memory/sessions/`, named `<YYYY-MM-DD>-<slug>.md`, saying what changed, what was
@@ -21,12 +23,16 @@ read them, do not append to them. Appending made every thread's PR conflict with
 
 | | Terrane (engine) | Orvale (game) |
 | --- | --- | --- |
-| Code | `crates/terrane_core` (world, no deps), `crates/terrane_app` (window, renderer) | Today inside `terrane_app`; new game-only code goes in a future `crates/orvale` that depends on the engine |
+| Code | `crates/terrane_core` (world, no deps), `crates/terrane_app` (window, renderer, menus, capture), `crates/terrane_ui` (egui layer), `crates/terrane_props` (instanced props) | `crates/orvale` (game code: version, settings, Orvale look tokens, build palette, Hearthbook data and sprites, plant placement, breaking, game modes; depends on `terrane_core`). Its menus are drawn in `terrane_app` for now. `crates/orvale_launcher` is the launcher |
 | Docs | `docs/engine/` | `docs/game/`, `brand/` |
 | Knows about | Blocks, chunks, meshes, LOD, saves, rendering | Landmarks as story, journal, HUD, menus, Orvale look, critters' behaviour |
 | Rule | Never imports game code or game names | Uses the engine through its public API only |
 
 Engine code stays generic: no Orvale names, UI text or story in `terrane_*` crates.
+
+**Known breaks of the rule (4 Dec 2026, not fixed yet).** `terrane_app` depends on `orvale` (67 uses in 25 files),
+and `terrane_core/src/village.rs` holds Orvale's village content. Both are meant to move. Do not add new ones;
+`PITFALLS.md` lists them with the move still to do.
 
 ## Fixed points (Nathan changes these, nobody else)
 
@@ -47,4 +53,5 @@ Engine code stays generic: no Orvale names, UI text or story in `terrane_*` crat
 ## How changes land
 
 Branch, PR, auto-merge (squash) into `main` once `core-tests`, `app-windows` and `app-macos` pass.
+Open the PR ready for review, not as a draft, and turn on auto-merge in the same step (see `docs/WORKFLOW.md`).
 Never push to `main` directly, never force-push it. This overrides any general "commit to main" habit.

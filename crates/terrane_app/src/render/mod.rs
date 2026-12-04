@@ -21,6 +21,10 @@ pub(crate) struct Globals {
     pub(crate) light_vp: [[f32; 4]; 4],
     /// Each ring's footprint, two vec4 per level: `[lo.xyz, size]` then `[hi.xyz, 0]`. See `pack_rings`.
     pub(crate) rings: [[f32; 4]; RING_SLOTS * 2],
+    /// Lanterns nearest the camera, xyz and w 1 for a filled slot. See `pack_lamps`.
+    pub(crate) lamps: [[f32; 4]; LAMP_SLOTS],
+    /// x: lantern light strength, y: night (0 day to 1 night), z and w unused.
+    pub(crate) env: [f32; 4],
 }
 
 /// Rings the shaders can crossfade. The menu offers up to 6 detail levels, so this is 6. Levels past the ones
@@ -41,6 +45,32 @@ pub(crate) fn pack_rings(bounds: &[terrane_core::lod::Bounds]) -> [[f32; 4]; RIN
     }
     out
 }
+
+/// Lantern lights the shaders can sum: the nearest this many to the camera.
+pub(crate) const LAMP_SLOTS: usize = 16;
+
+/// The nearest lanterns to `from` among the finest chunks on screen, in the layout the shaders read.
+pub(crate) fn pack_lamps(pool: &crate::pool::Pool, from: glam::Vec3) -> [[f32; 4]; LAMP_SLOTS] {
+    let mut near: Vec<(f32, [f32; 3])> = pool
+        .chunks
+        .values()
+        .flat_map(|e| e.lamps.iter().copied())
+        .map(|p| ((glam::Vec3::from_array(p) - from).length_squared(), p))
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = [[0.0; 4]; LAMP_SLOTS];
+    for (slot, (_, p)) in out.iter_mut().zip(near) {
+        *slot = [p[0], p[1], p[2], 1.0];
+    }
+    out
+}
+
+/// Detail distances for the ground plants, in blocks: full detail near, half detail and half the plants to `far`,
+/// nothing beyond. Tighter than the engine default (40 / 90) because a plant fills a whole block face.
+pub(crate) const PROP_LOD: terrane_core::fine::Lod = terrane_core::fine::Lod {
+    near: 28.0,
+    far: 64.0,
+};
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
@@ -130,7 +160,11 @@ pub(crate) struct Gpu {
     pub(crate) calls: u32,
     /// GPU pass timings, from TERRANE_GPU_TIME. None when off or unsupported.
     pub(crate) timer: Option<gpu_time::GpuTimer>,
+    /// Milliseconds of the last draw spent waiting for the display and submitting (acquire, submit, present).
+    pub(crate) waits: [f32; 3],
     pub(crate) present_modes: Vec<wgpu::PresentMode>,
+    /// Ground plants (grass, flowers, mushrooms), drawn after the solid world. See `orvale::placement`.
+    pub(crate) props: terrane_props::PropLayer,
     /// Translucent water surface and seabed props, drawn after the solid world.
     pub(crate) water: water::Renderer,
     /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
@@ -164,6 +198,7 @@ impl Gpu {
     pub(crate) fn reset_world(&mut self) {
         self.pool.clear();
         self.water.clear();
+        self.props.clear();
         self.shadow_dirty = true;
     }
 
@@ -277,7 +312,7 @@ mod tests {
     #[test]
     fn shaders_declare_the_ring_slots() {
         let count = format!("const RINGS: u32 = {}u;", RING_SLOTS);
-        let array = format!("rings: array<vec4<f32>, {}> }};", RING_SLOTS * 2);
+        let array = format!("rings: array<vec4<f32>, {}>", RING_SLOTS * 2);
         for src in [
             include_str!("../shader.wgsl"),
             include_str!("../water.wgsl"),

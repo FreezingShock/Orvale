@@ -15,6 +15,7 @@ pub mod gencache;
 pub mod lod;
 pub mod mesh;
 pub mod noise;
+pub mod par;
 pub mod plan;
 pub mod player;
 pub mod ray;
