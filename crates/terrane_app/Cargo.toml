@@ -18,6 +18,8 @@ pollster = "0.4"
 glam = "0.29"
 bytemuck = { version = "1", features = ["derive"] }
 png = "0.18.1"
+# Sound output only: the clips are made in code (src/audio/synth.rs), so no decoders are needed.
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1.12"

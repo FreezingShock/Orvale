@@ -35,6 +35,10 @@ struct App {
     /// The ground height function for `seed`, used to keep the camera above the ground.
     terrain: terrane_core::terrain::Terrain,
     settings: Settings,
+    /// Sound out. Silent when no output device could be opened.
+    audio: crate::audio::Audio,
+    /// Metres walked on the ground since the last footstep sound (in blocks).
+    walked: f32,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -131,6 +135,8 @@ pub fn run(seed: u64) {
             plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
         },
         vsync: settings.vsync,
+        audio: crate::audio::Audio::open(),
+        walked: 0.0,
         settings,
         gpu: None,
         to_world,

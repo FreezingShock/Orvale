@@ -8,6 +8,7 @@
 //! The module map and the per-frame order are in docs/engine/APP_STRUCTURE.md.
 mod actor;
 mod app;
+mod audio;
 mod capture;
 mod chat;
 mod cull;

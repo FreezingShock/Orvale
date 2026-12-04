@@ -31,9 +31,13 @@ not name the game, so the engine defines the shape of a definition and the game 
    wood, earth, three ore tiers, one glowing stone), break rules from the table.
 2. **Shapes.** Slabs, stairs, fences, walk-through plants: the mesher, collision and the tests of each shape.
 3. **Items.** Every block is an item, placeable, with an inventory icon and an in-hand model. Waits for the hotbar (#118).
-4. **Particles and sounds.** Break particles in the block colour; place, step and break sounds from `Material`.
-   No audio crate is in the repo yet; any choice needs a licence check (CC0 or synthesised only).
-5. **Interaction.** Doors, chests, crafting table; the block list gains an interaction field then.
+4. **Particles and sounds.** Sounds are done: `memory/decisions/2026-12-04-procedural-sound.md`. Break particles
+   in the block colour are still to do.
+5. **Interaction and multi-block structures.** Doors, chests, crafting table. Multi-block structures (2-tall doors,
+   banners and tall plants, 2-wide beds, general WxHxD footprints) are an engine mechanism: a root cell plus part cells.
+   Placement checks every cell is free and orients the structure by facing. Breaking any part removes the whole
+   structure. It drops one item, and saves store only the root. The game defines the specific blocks.
+   Instabreak (`instabreak`) is done: #221.
 
 **Applies to:** every thread that adds or changes a block. Add the block to `DEFS` only, and run
 `cargo test --release -p orvale blocks`.
