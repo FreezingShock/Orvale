@@ -178,8 +178,10 @@ fn worker(
     let mut aim: Option<Aim> = None;
     let mut target: Option<Aimed> = None; // the block last reported to the UI
     let mut aim_moved = false; // the aim or the world changed, so the target must be found again
+                               // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
+    let mut inflight: Option<mesher::Pending> = None;
     loop {
-        let first = if queue.is_empty() && !dirty {
+        let first = if queue.is_empty() && !dirty && inflight.is_none() {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(c) => Some(c),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
@@ -190,6 +192,14 @@ fn worker(
         };
         let mut cmds: Vec<Cmd> = first.into_iter().collect();
         cmds.extend(rx.try_iter());
+        // A command can change the world, and the batch in flight was prepared before it: send that batch first.
+        if !cmds.is_empty() {
+            if let Some(cur) = inflight.take() {
+                if !send_batch(cur, &mut sent, &mut masks, &tx) {
+                    return;
+                }
+            }
+        }
         for c in cmds {
             match c {
                 Cmd::Camera(p) => {
@@ -304,46 +314,45 @@ fn worker(
             queue.reverse();
             queued = queue.iter().copied().collect();
         }
-        // One batch: the chunks are prepared and meshed on several threads, then sent in the order they were taken.
+        // Batches are prepared on this thread and meshed on the pool. The next batch is prepared while the one in
+        // flight is meshed, then the one in flight is sent. Batches go out in the order they were taken.
         let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
         while batch.len() < mesher::batch_size(threads) {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
         }
-        for built in mesher::build(
-            &mut world,
-            &batch,
-            leaf,
-            threads,
-            &orvale::ground::PLANTS,
-            orvale::blocks::color,
-        ) {
-            sent.insert(built.pos);
-            masks.insert(built.pos, built.open);
-            // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
-            if let Some(bits) = built.bits {
-                if tx.send(Msg::Solid(built.pos, bits)).is_err() {
+        let start = |world: &mut World, jobs| {
+            mesher::start(
+                world,
+                jobs,
+                leaf,
+                threads,
+                &orvale::ground::PLANTS,
+                orvale::blocks::color,
+            )
+        };
+        let next = match (inflight.take(), batch.is_empty()) {
+            (Some(cur), false) => {
+                let nxt = start(&mut world, batch);
+                if !send_batch(cur, &mut sent, &mut masks, &tx) {
                     return;
                 }
+                Some(nxt)
             }
-            if let Some(props) = built.props {
-                if tx.send(Msg::Props(built.pos, props)).is_err() {
+            (Some(cur), true) => {
+                if !send_batch(cur, &mut sent, &mut masks, &tx) {
                     return;
                 }
+                None
             }
-            if tx
-                .send(Msg::Mesh(
-                    built.pos,
-                    built.verts,
-                    built.ranges,
-                    built.extra,
-                    built.lamps,
-                ))
-                .is_err()
-            {
-                return;
-            }
+            (None, false) => Some(start(&mut world, batch)),
+            (None, true) => None,
+        };
+        inflight = next;
+        if inflight.is_some() {
+            // The housekeeping below needs every chunk of this round sent, so it waits for the batch in flight.
+            continue;
         }
         if !stale.is_empty() {
             let top = queued.iter().map(|p| p.lod).max();
@@ -375,6 +384,44 @@ fn worker(
             }
         }
     }
+}
+
+/// Sends one finished batch to the render side, in order, and records what was sent. False when the render side
+/// has gone away, so the world thread should stop.
+fn send_batch(
+    batch: mesher::Pending,
+    sent: &mut HashSet<ChunkPos>,
+    masks: &mut HashMap<ChunkPos, [bool; 6]>,
+    tx: &mpsc::Sender<Msg>,
+) -> bool {
+    for built in batch.wait() {
+        sent.insert(built.pos);
+        masks.insert(built.pos, built.open);
+        // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
+        if let Some(bits) = built.bits {
+            if tx.send(Msg::Solid(built.pos, bits)).is_err() {
+                return false;
+            }
+        }
+        if let Some(props) = built.props {
+            if tx.send(Msg::Props(built.pos, props)).is_err() {
+                return false;
+            }
+        }
+        if tx
+            .send(Msg::Mesh(
+                built.pos,
+                built.verts,
+                built.ranges,
+                built.extra,
+                built.lamps,
+            ))
+            .is_err()
+        {
+            return false;
+        }
+    }
+    true
 }
 
 /// The block the eye's aim meets, within reach, at or above y = 1 (the bottom layer is not editable).
