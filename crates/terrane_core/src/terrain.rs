@@ -374,8 +374,9 @@ impl Terrain {
                 // Autumn is patchier: open glades between thick woods.
                 Biome::Autumn => (0.20 + 0.65 * wood()) * rim,
                 Biome::PineForest => (0.80 + 0.15 * wood()) * rim,
-                // Open meadow beside a wood keeps a few lone trees along the rim, fading out away from it.
-                Biome::Meadow => 0.12 + 0.40 * grove() + 0.10 * smoothstep(0.34, 0.45, moist),
+                // Open meadow: a scatter of bushes and lone trees everywhere (the base), thicker groves on the
+                // grove field, and a few more along the rim beside a wood, fading out away from it.
+                Biome::Meadow => 0.16 + 0.40 * grove() + 0.10 * smoothstep(0.34, 0.45, moist),
                 Biome::Snow => 0.20,
                 // Scattered spruce on high ground, thinning toward bare rock.
                 Biome::Highland => 0.05 + 0.15 * grove(),
@@ -444,7 +445,7 @@ impl Terrain {
         let patch = fbm(seed ^ salt::GRASS_SHADE, xf * 0.03, zf * 0.03, 3) - 0.5;
         let fine = fbm(seed ^ salt::GRASS_FINE, xf * 0.11, zf * 0.11, 2) - 0.5;
         let litter = 0.06 * tree_density.clamp(0.0, 1.0);
-        let shade = 1.0 + patch * 0.45 + fine * 0.12 - litter;
+        let shade = 1.0 + patch * 0.70 + fine * 0.12 - litter;
         Column {
             height,
             low: height,
