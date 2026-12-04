@@ -71,8 +71,6 @@ struct App {
     character: character::Character,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
     mode: orvale::mode::ModeLog,
-    /// The build palette slot a placement uses (`orvale::palette`). The number keys set it.
-    build_slot: usize,
     /// The block the aim meets, as the world thread last reported it.
     aimed: Option<crate::worker::Aimed>,
     /// A break in progress: the block being broken and how long the button has been held on it.
@@ -81,6 +79,10 @@ struct App {
     crack_preview: Option<u8>,
     /// The G quick switcher.
     switcher: switcher::Switcher,
+    /// Dropped items and the Pack's open state (see `hud`).
+    hud: crate::hud::Hud,
+    /// The bag, hotbar and equipment the HUD and the Pack use.
+    profile: orvale::gameplay::profile::Profile,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
     /// When Space was last pressed, for the double tap that toggles flight.
@@ -152,11 +154,12 @@ pub fn run(seed: u64) {
         want_quit: false,
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
-        build_slot: 0,
         aimed: None,
         mining: None,
         crack_preview: None,
         switcher: switcher::Switcher::default(),
+        hud: Default::default(),
+        profile: crate::hud::fresh_profile(),
         hud_panels: Vec::new(),
         last_space: None,
         chat: Default::default(),
@@ -390,6 +393,7 @@ impl ApplicationHandler for App {
                 button: MouseButton::Right,
                 ..
             } => self.on_place(),
+            WindowEvent::MouseWheel { delta, .. } => self.on_scroll(delta),
             WindowEvent::Focused(false) => {
                 // A release outside the window never arrives, so the held button is let go here.
                 self.input.mouse_left = false;
