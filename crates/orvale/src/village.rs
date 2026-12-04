@@ -7,13 +7,35 @@
 //! where `dy` 0 is the top block of the ground. Blocks only: props are block-sized until the engine has
 //! a fine-voxel layer (see docs/engine/ENGINE_NOTES.md).
 //!
-//! This is Orvale content on the engine's landmark hook. It sits in `terrane_core` for now, the same way
-//! the tree species do; it moves to `crates/orvale` when that crate exists (docs/game/GAME.md).
-use crate::{
+//! This is Orvale content: the spawn plaza that the engine gives its ground. The engine receives it through
+//! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
+use terrane_core::{
     block::Block as B,
+    content::SpawnContent,
     noise::{fbm, rand},
     salt,
 };
+
+/// The spawn plaza's content, for `WorldPlan::with_spawn`.
+pub static SPAWN: Spawn = Spawn;
+
+/// The village as the spawn plaza's `SpawnContent`. It forwards to the free functions below.
+pub struct Spawn;
+
+impl SpawnContent for Spawn {
+    fn height(&self) -> i32 {
+        HEIGHT
+    }
+    fn block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+        block(dx, dy, dz, seed)
+    }
+    fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<B> {
+        surface(dx, dz, seed)
+    }
+    fn source(&self) -> &'static str {
+        include_str!("village.rs")
+    }
+}
 
 /// Radius of the stone disc around the cairn. Past it, paths and grass take over.
 const DISC: f32 = 13.0;
@@ -265,14 +287,22 @@ impl House {
 }
 
 /// The stacked stone cairn at the centre. Its lantern on top is the landmark's marker.
+/// The cairn's six stepped tiers (layers 4 to 9), bottom to top: (half-width in blocks, largest |dx| + |dz|).
+/// The corner limit cuts the corners of the wide tiers, and leaves the top tiers as full squares: a cut top
+/// tier would stick out single-block arms, which read as spikes. See `cairn`.
+const CAIRN_TIERS: [(i32, i32); 6] = [(3, 5), (3, 5), (2, 3), (2, 3), (1, 2), (1, 2)];
+
 fn cairn(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let r = ((dx * dx + dz * dz) as f32).sqrt();
     if (1..=3).contains(&dy) && r < 4.5 {
         return Some(B::Marble);
     }
     if (4..=9).contains(&dy) {
-        let rr = 3.4 - (dy - 4) as f32 * 0.45;
-        if r < rr {
+        // Each pair of layers steps in by one block, so every step is a flat ledge. The wide tiers have their
+        // corners cut, so the diagonal sight lines into the plaza stay open. The old round tiers left
+        // single-block spikes at the rim.
+        let (half, corner) = CAIRN_TIERS[(dy - 4) as usize];
+        if dx.abs().max(dz.abs()) <= half && dx.abs() + dz.abs() <= corner {
             return Some(
                 if rand(seed ^ salt::VILLAGE_CAIRN, dx + dy * 7, dz - dy * 5) < 0.5 {
                     B::Stone

@@ -220,6 +220,9 @@ impl Gpu {
             &[vertex_layout.clone()],
             true,
             wgpu::CompareFunction::Less,
+            // Back faces are culled. Every solid face is wound to face out (see mesh.rs), so a back face is never
+            // a real surface; before this, back faces drew over the water as a flat grey ceiling.
+            Some(wgpu::Face::Back),
         );
         let leaf_pipeline = make_pipeline(
             &device,
@@ -232,6 +235,7 @@ impl Gpu {
             &[vertex_layout.clone()],
             true,
             wgpu::CompareFunction::Less,
+            None,
         );
         let sky_pipeline = make_pipeline(
             &device,
@@ -245,6 +249,7 @@ impl Gpu {
             false,
             // Drawn after the opaque world at the far plane, so only pixels that show sky pay for it.
             wgpu::CompareFunction::LessEqual,
+            None,
         );
         let blend_targets = [Some(wgpu::ColorTargetState {
             format: config.format,
@@ -262,6 +267,7 @@ impl Gpu {
             &[],
             false,
             wgpu::CompareFunction::Always,
+            None,
         );
         // Target outline and crack lines: line lists, one flat colour each. Position only, no vertex colour.
         let outline_attrs = wgpu::vertex_attr_array![0 => Float32x3];

@@ -119,6 +119,7 @@ pub(crate) fn expand(
         // Two triangles per rectangle. Split along the diagonal whose corners are darker in sum, so the
         // occlusion gradient follows the crease rather than cutting across it. Both splits cover the same area.
         let level = |a: usize, b: usize| (key >> (2 * (a + 2 * b))) & 3;
+        let first = out.len();
         if level(0, 0) + level(1, 1) >= level(1, 0) + level(0, 1) {
             out.extend_from_slice(&[
                 corner(0.0, 0.0),
@@ -137,6 +138,14 @@ pub(crate) fn expand(
                 corner(0.0, 1.0),
                 corner(0.0, 0.0),
             ]);
+        }
+        // The corners above wind counter-clockwise seen from the plus side. A minus face (odd `face`) has its
+        // normal the other way, so its triangles are reversed here. Otherwise its front side faces inward and
+        // back-face culling (see `render::make_pipeline`) would drop the faces a viewer on the minus side sees.
+        if face % 2 == 1 {
+            for tri in out[first..].chunks_exact_mut(3) {
+                tri.swap(1, 2);
+            }
         }
     };
     for &q in &mesh.quads {

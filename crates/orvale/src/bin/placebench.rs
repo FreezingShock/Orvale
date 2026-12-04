@@ -10,7 +10,7 @@ fn main() {
         .nth(1)
         .and_then(|s| s.parse().ok())
         .unwrap_or(7);
-    let plan = Arc::new(WorldPlan::new(seed));
+    let plan = Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN));
     let gen = Generator::new(plan.clone());
     let index = SpriteIndex::new();
     let t = Instant::now();

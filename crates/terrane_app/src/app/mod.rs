@@ -48,6 +48,8 @@ struct App {
     input: Input,
     /// The solid and water bits of the chunks near the player, sent by the world thread (see `player.rs`).
     collision: crate::player::Collision,
+    /// The blocks around the camera that stop lantern light, packed for the shaders. See `light_grid`.
+    light: crate::light_grid::LightGrid,
     /// True until the body is set down on the ground under the spawn (see `App::update_player`).
     spawn_settle: bool,
     last: Instant,
@@ -103,7 +105,7 @@ pub fn run(seed: u64) {
     let (to_world, from_world, world_thread) =
         worker::start_world(seed, view, settings.leaf_quality);
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
-    let (eye, start_yaw, start_pitch) = terrane_core::village::spawn_view(ground);
+    let (eye, start_yaw, start_pitch) = orvale::village::spawn_view(ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
     let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
@@ -119,7 +121,7 @@ pub fn run(seed: u64) {
     let mut app = App {
         seed,
         terrain: terrane_core::terrain::Terrain {
-            plan: Arc::new(WorldPlan::new(seed)),
+            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
         },
         vsync: settings.vsync,
         settings,
@@ -134,6 +136,7 @@ pub fn run(seed: u64) {
             ..Default::default()
         },
         collision: Default::default(),
+        light: Default::default(),
         spawn_settle: true,
         last: Instant::now(),
         started: Instant::now(),
@@ -212,15 +215,16 @@ impl App {
         self.retire_world();
         self.seed = seed;
         self.terrain = terrane_core::terrain::Terrain {
-            plan: Arc::new(WorldPlan::new(seed)),
+            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
         };
         let ground = WorldPlan::new(seed).landmarks[0].ground;
-        let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+        let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
         self.player.set_eye(Vec3::new(eye[0], eye[1], eye[2]));
         self.player.yaw = yaw;
         self.player.pitch = pitch;
         // The new world's chunks are not here yet; the body waits for the chunk under its feet.
         self.collision = Default::default();
+        self.light.mark_dirty();
         self.spawn_settle = true;
         let view = (self.settings.view_distance, self.settings.detail_levels);
         let (to_world, from_world, thread) =
@@ -291,10 +295,20 @@ impl App {
         if !gpu.glass_ok {
             self.menu.glass = false;
         }
+        // The Hearthbook shows the player's own profile and bag. Captures keep the sample profile their preset set.
+        let lend = self.capture.is_none();
+        if lend {
+            self.menu.hub_profile = std::mem::take(&mut self.profile);
+            self.menu.hub_hud = std::mem::take(&mut self.hud);
+        }
         let acts = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             menu::show(ctx, &mut self.menu, &mut self.settings, seed)
         });
+        if lend {
+            self.profile = std::mem::take(&mut self.menu.hub_profile);
+            self.hud = std::mem::take(&mut self.menu.hub_hud);
+        }
         for act in acts {
             match act {
                 menu::Act::Resume => self.resume(),
@@ -305,6 +319,9 @@ impl App {
                 menu::Act::RandomSeed => {
                     self.set_seed(seed::random());
                     self.resume();
+                }
+                menu::Act::Save => {
+                    let _ = self.to_world.send(Cmd::Save);
                 }
                 menu::Act::Quit => self.want_quit = true,
             }

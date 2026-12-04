@@ -66,6 +66,7 @@ impl App {
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
         self.capture_pose();
+        self.menu.hub_time = self.sky.time;
         self.menu_frame();
         self.toast_frame();
         self.chat_frame();
@@ -118,6 +119,7 @@ impl App {
                     gpu.water.remove(p);
                     if p.lod == 0 {
                         self.collision.remove(p);
+                        self.light.mark_dirty();
                         gpu.props.remove_chunk([p.x, p.y, p.z]);
                     }
                 }
@@ -127,7 +129,10 @@ impl App {
                     let max = [min[0] + cs, min[1] + cs, min[2] + cs];
                     gpu.props.queue_chunk([p.x, p.y, p.z], min, max, props);
                 }
-                Ok(Msg::Solid(p, bits)) => self.collision.insert(p, bits),
+                Ok(Msg::Solid(p, bits)) => {
+                    self.collision.insert(p, bits);
+                    self.light.mark_dirty();
+                }
                 Ok(Msg::Synced(id)) => {
                     if let Some(c) = self.capture.as_mut() {
                         if id == c.sync_id {
@@ -186,6 +191,7 @@ impl App {
         let env = [0.2 + 0.8 * night, night, 0.0, 0.0];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
+        self.light.update(&self.collision, eye);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
@@ -212,6 +218,8 @@ impl App {
             season: sky.season,
             moon: sky.moon,
             tint: sky.tint,
+            occ: *self.light.bits,
+            grid: self.light.origin(),
         };
         // Capture mode: once the world has answered for this pose, let the frame be read back.
         let shooting = match self.capture.as_mut() {
@@ -396,6 +404,9 @@ impl App {
                 match menu::preset_page(p.name.as_str()) {
                     Some(preset) => {
                         self.menu.open(preset.page);
+                        // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
+                        self.menu.hover_button =
+                            p.name.split('+').any(|s| s == "hover").then_some("Options");
                         self.menu.tab = preset.tab;
                         self.menu.glass = preset.glass;
                         // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change

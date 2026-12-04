@@ -96,6 +96,7 @@ impl Pass {
             &[vertex_layout],
             false,
             wgpu::CompareFunction::Less,
+            None,
         );
         Self {
             pipeline,

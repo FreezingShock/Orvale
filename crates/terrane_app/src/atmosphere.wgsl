@@ -31,6 +31,9 @@ struct Globals {
     season: vec4<f32>,
     moon: vec4<f32>,
     tint: vec4<f32>,
+    // Which blocks stop lantern light: one bit per block in a 32-block cube whose corner is grid.xyz (light_grid.rs).
+    occ: array<vec4<u32>, 256>,
+    grid: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 
@@ -43,15 +46,25 @@ const SHADE = vec3<f32>(0.23, 0.24, 0.42);
 
 // ---------------------------------------------------------------- noise
 fn ah11(p: f32) -> f32 { return fract(sin(p * 127.1) * 43758.5453); }
+// Integer hashes (PCG) on the exact bits of the input. The old float hashes multiplied the input up and took
+// fract, so a GPU that fused `(i + 1) * k` into one rounding gave a corner a different value from each side of
+// a cell edge: the noise came out as a patchwork of hard-edged panels. Bits in, bits out: no seams.
+fn apcg(v: u32) -> u32 {
+    let s = v * 747796405u + 2891336453u;
+    let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+fn aunit(h: u32) -> f32 { return f32(h >> 8u) / 16777216.0; }
+// -0.0 and 0.0 are the same corner; give them the same bits.
+fn abits2(p: vec2<f32>) -> vec2<u32> { let b = bitcast<vec2<u32>>(p); return select(b, vec2<u32>(0u), b == vec2<u32>(0x80000000u)); }
+fn abits3(p: vec3<f32>) -> vec3<u32> { let b = bitcast<vec3<u32>>(p); return select(b, vec3<u32>(0u), b == vec3<u32>(0x80000000u)); }
 fn ah21(p0: vec2<f32>) -> f32 {
-    var p = fract(p0 * vec2<f32>(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+    let b = abits2(p0);
+    return aunit(apcg(b.x ^ apcg(b.y + 0x9e3779b9u)));
 }
 fn ah31(p0: vec3<f32>) -> f32 {
-    var p = fract(p0 * 0.1031);
-    p += dot(p, p.yzx + 33.33);
-    return fract((p.x + p.y) * p.z);
+    let b = abits3(p0);
+    return aunit(apcg(b.x ^ apcg(b.y ^ apcg(b.z + 0x9e3779b9u))));
 }
 fn avn(p: vec2<f32>) -> f32 {
     let i = floor(p);
@@ -98,12 +111,13 @@ fn night_amount() -> f32 { return 1.0 - smoothstep(-0.20, 0.02, g.sky_sun.y); }
 // How bright the moon is: full moon 1, new moon 0.3 (there is always some light at night).
 fn moon_bright() -> f32 { return 0.3 + 0.7 * (1.0 - abs(g.moon.w - 0.5) * 2.0); }
 
-// Colour of the direct light in `g.sun`: warm low sun, white high sun, cool moonlight. Summer sun is a
-// little brighter and winter's a little dimmer.
+// Colour of the direct light in `g.sun`: warm low sun, a softer warm high sun, cool moonlight. A high sun
+// strikes top faces head on, so it is dimmer and warmer than a white sun would be: that keeps midday inside
+// the sunset palette instead of washing pale stone to white. Summer is a little brighter, winter dimmer.
 fn light_color() -> vec3<f32> {
     let s = g.sky_sun.y;
-    let sun = mix(vec3<f32>(1.00, 0.62, 0.36), vec3<f32>(1.00, 0.94, 0.84), smoothstep(0.04, 0.55, s))
-        * (1.0 + 0.12 * g.season.y - 0.08 * g.season.w);
+    let sun = mix(vec3<f32>(1.00, 0.62, 0.36), vec3<f32>(0.80, 0.66, 0.50), smoothstep(0.04, 0.70, s))
+        * (1.0 + 0.06 * g.season.y - 0.06 * g.season.w);
     let moon = vec3<f32>(0.42, 0.46, 0.78) * 0.45 * moon_bright();
     return mix(moon, sun, smoothstep(-0.04, 0.06, s)) * g.sun.w;
 }
@@ -111,7 +125,7 @@ fn light_color() -> vec3<f32> {
 fn ambient_sky() -> vec3<f32> {
     let day = daylight();
     let golden = 1.0 - smoothstep(0.05, 0.45, g.sky_sun.y);
-    var a = mix(vec3<f32>(0.50, 0.52, 0.72), vec3<f32>(0.56, 0.50, 0.64), golden);
+    var a = mix(vec3<f32>(0.46, 0.45, 0.64), vec3<f32>(0.56, 0.50, 0.64), golden);
     a = mix(SHADE * 1.15, a, day);
     return a * g.tint.xyz;
 }
@@ -292,7 +306,8 @@ fn stars(d: vec3<f32>, vis: f32, px: f32) -> vec3<f32> {
     return col * vis * smoothstep(-0.01, 0.25, d.y);
 }
 // Aurora: curtains hanging in a high layer, rippling with time. Every night differs; stronger in winter.
-fn aurora(d: vec3<f32>, vis: f32, steps: i32) -> vec3<f32> {
+// `jitter` (0..1 per pixel) shifts the slices so they blend instead of showing as stripes.
+fn aurora(d: vec3<f32>, vis: f32, steps: i32, jitter: f32) -> vec3<f32> {
     if (vis <= 0.001 || d.y <= 0.0) { return vec3<f32>(0.0); }
     let w = g.season;
     let night_id = floor(g.sky_time.y + g.sky_time.x / 24.0 + 0.5) + g.sky_time.w;
@@ -302,7 +317,7 @@ fn aurora(d: vec3<f32>, vis: f32, steps: i32) -> vec3<f32> {
     let n = f32(steps);
     let clock = g.sky_time.z;
     for (var i = 0; i < steps; i++) {
-        let fi = f32(i) * 24.0 / n;
+        let fi = (f32(i) + jitter) * 24.0 / n;
         let h = 1.0 + fi * 0.06;
         var q = d.xz * (h / max(d.y, 0.03)) * 0.35;
         q += vec2<f32>(clock * 0.01, 0.0);
@@ -341,7 +356,8 @@ fn moon_disc(d: vec3<f32>) -> Moon {
         out.col = mix(vec3<f32>(0.20, 0.20, 0.38), vec3<f32>(0.98, 0.95, 0.86) * maria, l);
         out.a = smoothstep(r, r * 0.92, x);
     }
-    let halo = exp(-x * x * 600.0) * 0.18 + exp(-x * x * 40.0) * 0.05;
+    // Glow in three layers: a bright rim hugging the disc, a soft corona, and a wide faint wash of moonlit sky.
+    let halo = exp(-x * x * 2400.0) * 0.60 + exp(-x * x * 250.0) * 0.40 + exp(-x * x * 14.0) * 0.16;
     out.col += vec3<f32>(0.6, 0.62, 0.85) * halo * moon_bright() * (1.0 - out.a);
     return out;
 }
@@ -480,7 +496,7 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
     col += stars(d, night, px);
     var aurora_steps = 12;
     if (q > 1.5) { aurora_steps = 24; }
-    col += aurora(d, night, aurora_steps) * g.tint.xyz;
+    col += aurora(d, night, aurora_steps, jitter) * g.tint.xyz;
     let mo = moon_disc(d);
     let moon_up = smoothstep(-0.02, 0.03, g.moon.y);
     let lum = dot(mo.col, vec3<f32>(0.333));
@@ -507,6 +523,8 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
     }
     // A gentle shoulder so bright cores do not clip, then a floor that keeps the darkest sky off black.
     col = col / (1.0 + col * 0.18) * 1.1;
+    // Half a step of 8-bit dither, so the long smooth gradients of the galaxy and aurora do not band.
+    col += vec3<f32>((jitter - 0.5) / 255.0);
     return max(col, vec3<f32>(0.05, 0.055, 0.12));
 }
 

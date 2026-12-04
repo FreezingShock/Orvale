@@ -108,11 +108,16 @@ impl Switcher {
 /// the glass panels to draw behind the text; with `glass` false the sheets are painted solid instead.
 pub(crate) fn show(ctx: &Context, v: &View, glass: bool) -> Vec<Panel> {
     liquid::begin(ctx, glass);
+    liquid::clear_layer(ctx);
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("mode_switcher")));
     let screen = ctx.screen_rect();
     if v.shown >= 0.01 {
+        // Keep drawing while the panel opens or closes, so the close finishes on time even when nothing else asks
+        // for a frame. Without this the empty panel could stay on screen until the next input.
+        ctx.request_repaint();
         picker(ctx, &painter, screen, v, glass);
     }
+    liquid::clear_layer(ctx);
     liquid::end(ctx)
 }
 
@@ -123,6 +128,12 @@ fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool)
     let s = v.shown;
     let t = s * s * s * (s * (s * 6.0 - 15.0) + 10.0);
     let a = t;
+    // The blur of glass cannot fade, so the glass goes once the panel is nearly gone. Until then its tint fades
+    // with the content (the layer's opacity), so the close leaves no empty panel behind.
+    let glass = glass && a >= 0.02;
+    if glass {
+        liquid::set_layer(ctx, a, 1.0);
+    }
     let n = GameMode::ALL.len() as f32;
     let (card_w, card_h, gap, pad) = (150.0, 150.0, 16.0, 26.0);
     let w = n * card_w + (n - 1.0) * gap + pad * 2.0;
@@ -410,6 +421,25 @@ mod tests {
         }
         assert_eq!(got, Some(GameMode::Adventure));
         assert!(!s.open);
+    }
+
+    #[test]
+    fn a_closed_switcher_is_gone_within_half_a_second() {
+        // The HUD draws the panel while `shown` is 0.01 or more, so a close must bring it under that quickly.
+        let mut s = Switcher::default();
+        s.press(GameMode::Creative);
+        for _ in 0..40 {
+            s.step(1.0 / 60.0);
+        }
+        assert!(s.shown > 0.99);
+        s.cancel();
+        let mut t = 0.0;
+        while s.shown >= 0.01 && t < 2.0 {
+            s.step(1.0 / 60.0);
+            t += 1.0 / 60.0;
+        }
+        assert!(s.shown < 0.01, "still drawn after {t:.2} s");
+        assert!(t <= 0.5, "took {t:.2} s to leave");
     }
 
     #[test]

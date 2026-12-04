@@ -44,14 +44,14 @@ fn stored_chunks_come_back_exactly_as_generated() {
     let gen = Generator::new(std::sync::Arc::new(WorldPlan::new(seed)));
     let positions = sample_positions();
     {
-        let mut cache = GenCache::open(&dir, seed).unwrap();
+        let mut cache = GenCache::open(&dir, seed, "").unwrap();
         for &p in &positions {
             assert!(cache.get(p).is_none(), "{p:?} cached before it was stored");
             cache.put(p, &gen.generate(p));
         }
         assert!(cache.flush().unwrap() > 0);
     }
-    let mut cache = GenCache::open(&dir, seed).unwrap();
+    let mut cache = GenCache::open(&dir, seed, "").unwrap();
     for &p in &positions {
         let back = cache.get(p).expect("stored chunk missing after reopen");
         assert_eq!(
@@ -70,8 +70,8 @@ fn a_world_with_the_cache_meshes_exactly_like_one_without() {
     let dir = test_dir("mesh_match");
     let seed = 1;
     let mut plain = World::new(seed, 1 << 28, None);
-    let mut cold =
-        World::new(seed, 1 << 28, None).with_gen_cache(Some(GenCache::open(&dir, seed).unwrap()));
+    let mut cold = World::new(seed, 1 << 28, None)
+        .with_gen_cache(Some(GenCache::open(&dir, seed, "").unwrap()));
     let positions = sample_positions();
     for &p in &positions {
         let a = plain.mesh(p);
@@ -81,8 +81,8 @@ fn a_world_with_the_cache_meshes_exactly_like_one_without() {
     }
     assert!(cold.flush().unwrap() > 0);
     drop(cold);
-    let mut warm =
-        World::new(seed, 1 << 28, None).with_gen_cache(Some(GenCache::open(&dir, seed).unwrap()));
+    let mut warm = World::new(seed, 1 << 28, None)
+        .with_gen_cache(Some(GenCache::open(&dir, seed, "").unwrap()));
     for &p in &positions {
         let a = plain.mesh(p);
         let b = warm.mesh(p);
@@ -109,18 +109,18 @@ fn a_player_edit_still_wins_over_the_cache() {
     let ground = WorldPlan::new(seed).landmarks[0].ground as i32;
     {
         let mut w = World::new(seed, 1 << 28, Some(RegionStore::open(&saves).unwrap()))
-            .with_gen_cache(Some(GenCache::open(dir.join("cache"), seed).unwrap()));
+            .with_gen_cache(Some(GenCache::open(dir.join("cache"), seed, "").unwrap()));
         w.set_block(3, ground + 20, 4, B::Marble as u8);
         assert!(w.flush().unwrap() > 0);
     }
     // With the saves: the edit is what the world shows.
     let mut w = World::new(seed, 1 << 28, Some(RegionStore::open(&saves).unwrap()))
-        .with_gen_cache(Some(GenCache::open(dir.join("cache"), seed).unwrap()));
+        .with_gen_cache(Some(GenCache::open(dir.join("cache"), seed, "").unwrap()));
     assert_eq!(w.get_block(3, ground + 20, 4), B::Marble as u8);
     drop(w);
     // Without the saves but with the cache: the cache holds the unedited terrain, never the edit.
     let mut w = World::new(seed, 1 << 28, None)
-        .with_gen_cache(Some(GenCache::open(dir.join("cache"), seed).unwrap()));
+        .with_gen_cache(Some(GenCache::open(dir.join("cache"), seed, "").unwrap()));
     assert_ne!(w.get_block(3, ground + 20, 4), B::Marble as u8);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -131,7 +131,7 @@ fn a_damaged_record_is_generated_again_without_panicking() {
     let seed = 7;
     let gen = Generator::new(std::sync::Arc::new(WorldPlan::new(seed)));
     let p = ChunkPos::new(0, 1, 1, 1);
-    let mut cache = GenCache::open(&dir, seed).unwrap();
+    let mut cache = GenCache::open(&dir, seed, "").unwrap();
     cache.put(p, &gen.generate(p));
     cache.flush().unwrap();
     let file = cache.dir().join("L0_0_0_0.gen");
@@ -141,7 +141,7 @@ fn a_damaged_record_is_generated_again_without_panicking() {
     // Truncated in the middle of a record: the magic and the header are still right.
     let bytes = fs::read(&file).unwrap();
     fs::write(&file, &bytes[..bytes.len() / 2]).unwrap();
-    let mut cache = GenCache::open(&dir, seed).unwrap();
+    let mut cache = GenCache::open(&dir, seed, "").unwrap();
     assert!(
         cache.get(p).is_none(),
         "a truncated region must not serve chunks"
@@ -150,13 +150,13 @@ fn a_damaged_record_is_generated_again_without_panicking() {
     drop(cache);
 
     fs::write(&file, b"not a cache file").unwrap();
-    let mut cache = GenCache::open(&dir, seed).unwrap();
+    let mut cache = GenCache::open(&dir, seed, "").unwrap();
     assert!(cache.get(p).is_none());
     // Storing the chunk again replaces the damaged file with a good one.
     cache.put(p, &gen.generate(p));
     cache.flush().unwrap();
     drop(cache);
-    let mut cache = GenCache::open(&dir, seed).unwrap();
+    let mut cache = GenCache::open(&dir, seed, "").unwrap();
     assert_eq!(cache.get(p).unwrap(), gen.generate(p));
     let _ = fs::remove_dir_all(&dir);
 }
@@ -170,7 +170,7 @@ fn folders_from_other_generator_versions_are_removed() {
     let unrelated = base.join("keep_me");
     fs::create_dir_all(&unrelated).unwrap();
 
-    let cache = GenCache::open(&base, 7).unwrap();
+    let cache = GenCache::open(&base, 7, "").unwrap();
     assert!(
         !base.join("v0000000000000001").exists(),
         "stale version kept"
@@ -187,12 +187,12 @@ fn column_sets_come_back_exactly() {
     let gen = Generator::new(std::sync::Arc::new(WorldPlan::new(seed)));
     let sets = [(0u8, 3, -2), (1, -1, 4), (0, 0, 0)];
     {
-        let mut cache = GenCache::open(&dir, seed).unwrap();
+        let mut cache = GenCache::open(&dir, seed, "").unwrap();
         for &(lod, x, z) in &sets {
             cache.put_columns(lod, x, z, &gen.columns(lod, x, z));
         }
     }
-    let mut cache = GenCache::open(&dir, seed).unwrap();
+    let mut cache = GenCache::open(&dir, seed, "").unwrap();
     for &(lod, x, z) in &sets {
         let back = cache.get_columns(lod, x, z).expect("column set missing");
         assert_eq!(back, *gen.columns(lod, x, z), "{lod} {x} {z} differs");
@@ -207,7 +207,7 @@ fn the_folder_stays_under_its_cap() {
     let seed = 7;
     let gen = Generator::new(std::sync::Arc::new(WorldPlan::new(seed)));
     let cap: u64 = 96 << 10;
-    let mut cache = GenCache::open(&dir, seed).unwrap();
+    let mut cache = GenCache::open(&dir, seed, "").unwrap();
     cache.set_disk_cap(cap);
     for x in 0..12 {
         for z in 0..12 {
