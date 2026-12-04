@@ -13,7 +13,7 @@ use super::plate::{self, col};
 use super::{liquid, Menu, Page};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use orvale::gameplay::action::Action;
-use orvale::gameplay::profile::Profile;
+pub use orvale::gameplay::profile::Profile;
 use orvale::hub::{self, sprites, LevelState, Slot, Tile};
 use orvale::theme::{self, Rgb};
 
@@ -132,7 +132,12 @@ pub enum HubAct {
     Resume,
 }
 
-pub fn show(ctx: &Context, menu: &mut Menu, profile: &Profile) -> HubAct {
+pub fn show(
+    ctx: &Context,
+    menu: &mut Menu,
+    profile: &mut Profile,
+    hud: &mut crate::hud::Hud,
+) -> HubAct {
     backdrop(ctx);
     // The slide between pages: 0 just changed, 1 at rest. Captures have no start time, so they are at rest.
     let t = menu.hub_pose.map(|p| p.1).unwrap_or_else(|| {
@@ -164,6 +169,7 @@ pub fn show(ctx: &Context, menu: &mut Menu, profile: &Profile) -> HubAct {
     }
     let content_h = match menu.page {
         Page::Hub => HUB_CONTENT_H,
+        Page::HubPage(Tile::Storage) => HERO_H + HERO_GAP + super::hub_storage::BAG_H + DROP,
         Page::HubPage(tile) => {
             let v = hub::page(tile, profile);
             let rows = v.slots.len().div_ceil(COLS).max(1) as f32;
@@ -192,13 +198,21 @@ pub fn show(ctx: &Context, menu: &mut Menu, profile: &Profile) -> HubAct {
             ui.set_opacity(e * g);
             let inner = rect.shrink(PAD).translate(shift);
             let mut tips: Option<(Rect, usize, Tip)> = None;
+            let mut bag_slot = None;
             match menu.page {
                 Page::Hub => hub_view(ui, inner, menu, profile, &mut tips, &mut act),
-                Page::HubPage(tile) => page_view(ui, inner, menu, profile, tile, &mut tips),
+                Page::HubPage(tile) => {
+                    if let Some(area) = page_view(ui, inner, menu, profile, tile, &mut tips) {
+                        bag_slot = super::hub_storage::body(ui, area, hud, profile);
+                    }
+                }
                 Page::HubTrack(a) => track_view(ui, inner, menu, profile, a, &mut tips),
                 _ => {}
             }
             tooltip(ui, menu, tips);
+            if bag_slot.is_some() {
+                super::hub_storage::tooltip(ui.ctx(), profile, bag_slot);
+            }
         });
     act
 }
@@ -912,7 +926,7 @@ fn page_view(
     profile: &Profile,
     tile: Tile,
     tips: &mut Option<(Rect, usize, Tip)>,
-) {
+) -> Option<Rect> {
     let view = hub::page(tile, profile);
     let (icon, on) = header(
         ui,
@@ -935,12 +949,9 @@ fn page_view(
     );
     hero_banner(ui.painter(), banner, tile, &hub::hero(tile, profile));
     let top = banner.bottom() + HERO_GAP;
-    // The inventory thread draws Storage's body here; until it does, the page shows its slots like the others.
+    // Storage's body is the player's real bag, which the caller draws in this area.
     if tile == Tile::Storage {
-        let area = Rect::from_min_max(Pos2::new(inner.left(), top), inner.max);
-        if super::hub_storage::body(ui, area, menu, profile) {
-            return;
-        }
+        return Some(Rect::from_min_max(Pos2::new(inner.left(), top), inner.max));
     }
     let n = view.slots.len();
     let rows = n.div_ceil(COLS);
@@ -996,6 +1007,7 @@ fn page_view(
             1.0,
         );
     }
+    None
 }
 
 /// A page's banner: the page's sprite large on the left, the headline, the line under it, and a bar when the page
@@ -1420,7 +1432,10 @@ pub fn hud_button(ctx: &Context, key: &str) {
     let screen = ctx.screen_rect();
     let size = 52.0;
     let rect = Rect::from_min_size(
-        Pos2::new(screen.right() - size - 20.0, screen.top() + 18.0),
+        Pos2::new(
+            screen.right() - size - 24.0,
+            screen.bottom() - size - DROP - 28.0 - 24.0,
+        ),
         Vec2::splat(size),
     );
     egui::Area::new(Id::new("hub_hud"))
@@ -1491,7 +1506,12 @@ mod tests {
                 }
             }
             let _ = ctx.run(input, |ctx| {
-                let a = show(ctx, menu, profile);
+                let a = show(
+                    ctx,
+                    menu,
+                    &mut profile.clone(),
+                    &mut crate::hud::Hud::default(),
+                );
                 if !matches!(a, HubAct::None) {
                     act = a;
                 }
