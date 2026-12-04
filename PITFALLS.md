@@ -47,6 +47,11 @@ Sections (every thread reads **Repo and parallel threads**; the rest by area):
 - **A timing without its machine is not a result.** Every number needs the core count, the seed and whether it
   was measured or read. The 4-core Linux box scales to 4 threads and nothing more: the cap of 16 mesh threads
   and the 22-thread numbers are waiting for the PC's `parbench` run. Say which is which.
+- **`par_map` starts threads for every call (`std::thread::scope`).** A spawn costs about 33 microseconds a thread on the
+  Linux VM, so a decode split over 22 threads in each batch loses its gain to spawns (2026-12-04 loading thread,
+  `memory/sessions/2026-12-04-loading-thread-scaling.md`). Measure with `parbench` before moving small work onto threads.
+- **The 4-core cloud box cannot measure thread counts above 4.** Its `parbench` rows at 8 to 22 threads show
+  oversubscription only. The 8 to 24 thread numbers come from Nathan's PC and Mac.
 - **A speed change that must not change the world needs a digest.** #162 (chunk decode, water faces, noise) was
   checked by an FNV digest over every chunk's blocks and mesh quads, on seeds 7, 2026 and 1. Do the same for any
   generation or meshing change, or it is not known to be bit-identical.
