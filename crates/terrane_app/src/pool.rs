@@ -147,15 +147,15 @@ impl SlotAlloc {
     }
 }
 
-/// Whether opaque chunks are drawn nearest first. On unless `TERRANE_SORT_OPAQUE` is `0` or `off`, so one
-/// machine can A/B it. The depth test does not depend on draw order for opaque and cut-out faces, so the picture
-/// should be the same either way; the gain is fewer fragments shaded behind nearer terrain.
+/// Whether opaque chunks are drawn nearest first. Off unless `TERRANE_SORT_OPAQUE` is `1` or `on`. Off by default
+/// because coplanar opaque faces then resolve by draw order, and the order changes as the camera moves, so those
+/// pixels can flicker. Turn it on to A/B the gain (see `memory/decisions/2026-12-04-nearest-first-opaque.md`).
 pub fn sort_opaque() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        !matches!(
+        matches!(
             std::env::var("TERRANE_SORT_OPAQUE").as_deref(),
-            Ok("0") | Ok("off")
+            Ok("1") | Ok("on")
         )
     })
 }
