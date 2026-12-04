@@ -692,16 +692,9 @@ impl Launcher {
 
     /// The How to play button under the worlds card. It opens the controls as a side sheet.
     fn help_button(&mut self, ui: &mut egui::Ui) {
-        let button = egui::Button::new(
-            RichText::new("How to play")
-                .family(FontFamily::Name("display".into()))
-                .size(16.0)
-                .color(color(theme::CREAM)),
-        )
-        .fill(color(theme::DUSK))
-        .stroke(Stroke::new(1.0, color(theme::STROKE)))
-        .min_size(Vec2::new(ui.available_width(), 34.0));
-        if ui.add(button).clicked() {
+        let id = Id::unique("help_button");
+        let response = ui::sheet_button(ui, id, "How to play", ui.available_width());
+        if response.clicked() {
             self.sheet = Some(Sheet::Help);
         }
     }
