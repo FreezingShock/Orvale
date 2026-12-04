@@ -7,12 +7,18 @@ use crate::menu;
 use crate::render::shadow::{shadow_matrix, SUN};
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 use orvale::mode::GameMode;
 use std::time::Instant;
 
 /// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
 const TITLE_TURN_RATE: f32 = 0.105;
+/// The title camera: the middle of the plaza, this many blocks above the ground. The cairn's lantern is 10 blocks up,
+/// so the eye sits about 5 blocks above the cairn top.
+const TITLE_EYE_HEIGHT: f32 = 15.0;
+const TITLE_EYE_XZ: f32 = 0.5;
+/// Looking a little down (radians), so the horizon and the treeline sit in the upper part of the frame.
+const TITLE_PITCH: f32 = -0.14;
 use terrane_ui::glass::Panel;
 
 /// The break power of the player's hands: bare hands for now. Tools will raise it.
@@ -63,6 +69,7 @@ impl App {
         let (fwd, right, up) = self.frame_view();
         self.build_character_frame();
         let clock = self.wave_clock();
+        let eye = self.camera_eye();
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
         gpu.set_cracks(crack);
@@ -121,8 +128,8 @@ impl App {
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
-        let view_proj = Mat4::perspective_rh(fov, aspect, NEAR, 9000.0)
-            * Mat4::look_to_rh(self.player.pos, fwd, Vec3::Y);
+        let view_proj =
+            Mat4::perspective_rh(fov, aspect, NEAR, 9000.0) * Mat4::look_to_rh(eye, fwd, Vec3::Y);
         // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
         let sun_override = self.capture.as_ref().and_then(|c| c.sun());
@@ -139,16 +146,16 @@ impl App {
             0.0,
             0.0,
         ];
-        let (light_vp, key) = shadow_matrix(self.player.pos, sun);
+        let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
-                self.player.pos.x,
-                self.player.pos.y,
-                self.player.pos.z,
+                eye.x,
+                eye.y,
+                eye.z,
                 // 1.0 when the eye is under the water surface (SEA + 1 less the surface drop).
-                if self.player.pos.y < terrane_core::SEA as f32 + 0.88 {
+                if eye.y < terrane_core::SEA as f32 + 0.88 {
                     1.0
                 } else {
                     0.0
@@ -216,19 +223,54 @@ impl App {
         }
     }
 
-    /// The view for this frame. On the title screen the camera turns slowly in place over the spawn, so the
-    /// panorama behind the menu is alive; in the game and the pause menu it is the player's own view.
-    /// Only the view turns: the player does not move, and captures use the fixed capture clock.
+    /// Whether the title screen is the open page this frame.
+    fn title_showing(&self) -> bool {
+        self.menu.open && self.menu.page == menu::Page::Title
+    }
+
+    /// The view for this frame. On the title screen the camera stands on top of the spawn cairn and turns slowly
+    /// round it, looking a little down, so the village and the treeline pass by behind the menu. In the game and the
+    /// pause menu it is the player's own view.
     pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
-        let (fwd, _, _) = self.player.view_basis();
-        if !(self.menu.open && self.menu.page == menu::Page::Title) {
-            return self.player.view_basis();
+        if self.title_showing() {
+            self.title_view()
+        } else {
+            self.player.view_basis()
         }
-        let turn = Quat::from_rotation_y(self.wave_clock() * TITLE_TURN_RATE);
-        let fwd = (turn * fwd).normalize_or_zero();
+    }
+
+    /// Where the eye is this frame. On the title screen it is above the cairn at the plaza's centre; in the game it
+    /// is the player's eye.
+    pub(super) fn camera_eye(&self) -> Vec3 {
+        if self.title_showing() {
+            let ground = self.terrain.plan.landmarks[0].ground as f32;
+            Vec3::new(TITLE_EYE_XZ, ground + TITLE_EYE_HEIGHT, TITLE_EYE_XZ)
+        } else {
+            self.player.pos
+        }
+    }
+
+    /// The title's view direction and its right and up vectors. The yaw turns with the wave clock, so a full turn
+    /// takes about a minute in the game. A capture can pin the yaw in degrees with TERRANE_TITLE_YAW.
+    fn title_view(&self) -> (Vec3, Vec3, Vec3) {
+        let (sy, cy) = self.title_yaw().sin_cos();
+        let (sp, cp) = TITLE_PITCH.sin_cos();
+        let fwd = Vec3::new(cy * cp, sp, sy * cp);
         let right = fwd.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(fwd);
         (fwd, right, up)
+    }
+
+    fn title_yaw(&self) -> f32 {
+        if self.capture.is_some() {
+            let pinned = std::env::var("TERRANE_TITLE_YAW")
+                .ok()
+                .and_then(|v| v.trim().parse::<f32>().ok());
+            if let Some(deg) = pinned {
+                return deg.to_radians();
+            }
+        }
+        self.wave_clock() * TITLE_TURN_RATE
     }
 
     /// Seconds for the water and prop animation. Capture mode uses a fixed time, so a shot is the same
