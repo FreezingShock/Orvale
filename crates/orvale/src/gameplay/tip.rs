@@ -5,6 +5,7 @@ use super::data;
 use super::inventory::Stack;
 use super::item::{Gear, Layer};
 use super::kind;
+use super::recipe;
 
 /// What a tooltip says about one stack: its name, its lines, its tags, and its footer.
 pub struct Content {
@@ -21,11 +22,15 @@ pub fn content(stack: &Stack) -> Option<Content> {
     let footer = kind::line(stack);
     match stack {
         Stack::Material { key, .. } => {
-            let m = data::material(key)?;
+            // A material has a family tag. A block item has none, but still needs a name.
+            let (name, tags) = match data::material(key) {
+                Some(m) => (m.name.to_string(), vec![m.family.name().to_uppercase()]),
+                None => (recipe::kind_name(key), Vec::new()),
+            };
             Some(Content {
-                name: m.name.to_string(),
+                name,
                 lines: Vec::new(),
-                tags: vec![m.family.name().to_uppercase()],
+                tags,
                 footer,
             })
         }

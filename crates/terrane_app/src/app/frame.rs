@@ -475,6 +475,11 @@ impl App {
                 self.hud.hidden = !p.name.starts_with("hud_");
                 self.fps.capture_on = p.name.starts_with("fps_");
                 self.item_title.pin(p.name.starts_with("hud_title"));
+                // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
+                if let Some(what) = p.name.strip_prefix("hand_hold_") {
+                    self.profile = crate::hud::fresh_profile();
+                    crate::hud::demo_hold(&mut self.profile, what);
+                }
                 if p.name.starts_with("hud_") {
                     self.hud = Default::default();
                     self.profile = crate::hud::fresh_profile();
@@ -493,12 +498,17 @@ impl App {
                         p.name.as_str(),
                         "hud_pack"
                             | "hud_craft"
+                            | "hud_grid"
                             | "hud_drag"
                             | "hud_tip"
                             | "hud_tip_gear"
                             | "hud_tools"
                             | "hud_tip_tool"
                     );
+                    // The grid preset holds a log in the first cell, so the output shows the plank recipe.
+                    if p.name == "hud_grid" {
+                        self.hud.grid = [Some("oak_log"), None, None, None];
+                    }
                     self.hud.craft_open = p.name == "hud_craft";
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
                     self.hud.demo = match p.name.as_str() {
@@ -545,6 +555,19 @@ impl App {
                             dir,
                             expect: None,
                         });
+                    }
+                    "edit_place_grass" if mode.can_place() => {
+                        // A grass block on the paving, then a grass tuft on its top: the same aim meets each in turn.
+                        for key in ["grass", "grass_tuft"] {
+                            if let Some(block) = orvale::blocks::REGISTRY.id_of(key) {
+                                let _ = self.to_world.send(Cmd::Place {
+                                    eye,
+                                    dir,
+                                    block,
+                                    slot: None,
+                                });
+                            }
+                        }
                     }
                     "edit_place" if mode.can_place() => {
                         // A capture puts cobble down without using a stack, so the shot does not depend on the hotbar.
@@ -666,7 +689,9 @@ impl App {
             return;
         }
         let now = self.started.elapsed().as_secs_f32();
-        self.hud.draw_drops(frame, now);
+        let eye = self.camera_eye();
+        let (fwd, _, _) = self.player.view_basis();
+        self.hud.draw_drops(frame, now, eye, fwd);
         let (Some(cut), Some(screen)) = (self.hud.preview_rect, self.hud.screen) else {
             return;
         };

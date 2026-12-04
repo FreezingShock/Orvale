@@ -291,9 +291,9 @@ impl Generator {
             for i in 0..CS {
                 let c = &cols[i + k * CS];
                 let (x, z) = (ox + i as i32 * cell, oz + k as i32 * cell);
-                if c.biome == Biome::Beach && !self.cell_is_dry(x, z, cell) {
-                    continue;
-                }
+                // The cheap tests come first. `cell_is_dry` samples cell * cell heights, so on a beach
+                // it is only asked for the few columns that could hold a tree at all. Every test is a
+                // pure function of (seed, x, z), so the order changes the time and never the answer.
                 if c.height <= SEA
                     || rand(seed ^ salt::FAR_TREE_ROLL, x, z) >= c.tree_density * 0.7
                     || self
@@ -303,6 +303,9 @@ impl Generator {
                         .iter()
                         .any(|l| !l.tree_allowed(x, z, rand(seed ^ salt::LANDMARK_TREE_ROLL, x, z)))
                 {
+                    continue;
+                }
+                if c.biome == Biome::Beach && !self.cell_is_dry(x, z, cell) {
                     continue;
                 }
                 let leaf = tree::choose(

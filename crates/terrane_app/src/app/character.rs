@@ -288,6 +288,16 @@ impl App {
             self.player.view_basis(),
             tan,
         );
+        if let Some(stack) = self.profile.hotbar.selected_stack(&self.profile.inventory) {
+            let (arm, unit) = self.character.hand.arm_matrix(
+                kind,
+                self.player.anim.phase,
+                self.player.pos,
+                self.player.view_basis(),
+                tan,
+            );
+            crate::hud::model::draw_held(frame, stack, arm, unit, Some(super::hand::view_to_arm()));
+        }
     }
 
     /// Build this frame's figure, shadow, particles and HUD triangles, and hand them to the GPU.
@@ -318,6 +328,11 @@ impl App {
                     let feet_y = if high { s.at.y } else { ground + s.lift };
                     let feet = Vec3::new(s.at.x, feet_y, s.at.z);
                     frame.figure(self.character.model(s.kind), &s.pose, feet);
+                    if let Some(stack) = s.holds.as_ref() {
+                        let model = self.character.model(s.kind);
+                        let arm = model.joints(&s.pose, feet)[terrane_core::anim::ARM_R];
+                        crate::hud::model::draw_held(&mut frame, stack, arm, model.unit(), None);
+                    }
                     if !high {
                         frame.blob(Vec3::new(feet.x, ground, feet.z), 0.55, 0.45);
                     }
@@ -337,6 +352,12 @@ impl App {
                         &self.player.pose,
                         feet,
                     );
+                    if let Some(stack) = self.profile.hotbar.selected_stack(&self.profile.inventory)
+                    {
+                        let model = self.character.model(self.character.kind);
+                        let arm = model.joints(&self.player.pose, feet)[terrane_core::anim::ARM_R];
+                        crate::hud::model::draw_held(&mut frame, stack, arm, model.unit(), None);
+                    }
                     if let Some(g) = self.collision.ground_under(body.feet) {
                         let h = (feet.y - g).max(0.0);
                         frame.blob(
@@ -559,6 +580,8 @@ pub(crate) struct Shown {
     at: Vec3,
     lift: f32,
     pose: Pose,
+    /// What the figure holds in its right hand (the `dwarf_hold` capture).
+    holds: Option<orvale::gameplay::inventory::Stack>,
 }
 
 /// Run the animator on a made-up motion for `frames` frames, so a showcase pose is the same on every run.
@@ -596,17 +619,41 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
     };
     let vel = |facing: f32, s: f32| [facing.cos() * s, 0.0, facing.sin() * s];
     match name {
-        "dwarf_lineup" | "dwarf_lineup_far" => {
-            let dist = if name == "dwarf_lineup" { 3.6 } else { 6.0 };
+        "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" => {
+            let dist = if name == "dwarf_lineup_far" { 6.0 } else { 3.6 };
+            // dwarf_hold gives each dwarf something to hold: grass, a block, the axe and a sapling.
+            let held = |i: usize| -> Option<orvale::gameplay::inventory::Stack> {
+                use orvale::gameplay::inventory::Stack;
+                if name != "dwarf_hold" {
+                    return None;
+                }
+                Some(match i {
+                    0 => Stack::Material {
+                        key: "grass_tuft",
+                        count: 1,
+                    },
+                    1 => Stack::Material {
+                        key: "cobble",
+                        count: 1,
+                    },
+                    2 => Stack::Gear(orvale::gameplay::item::Gear::new("oak_axe")),
+                    _ => Stack::Material {
+                        key: "sapling",
+                        count: 1,
+                    },
+                })
+            };
             Some(
                 row(dist, 4, 1.35)
                     .into_iter()
                     .zip(Kind::ALL)
-                    .map(|(at, kind)| Shown {
+                    .enumerate()
+                    .map(|(i, (at, kind))| Shown {
                         kind,
                         at,
                         lift: 0.0,
                         pose: still(toward),
+                        holds: held(i),
                     })
                     .collect(),
             )
@@ -661,6 +708,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         at,
                         lift,
                         pose,
+                        holds: None,
                     })
                     .collect(),
             )
@@ -693,6 +741,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         at,
                         lift: 0.8,
                         pose,
+                        holds: None,
                     })
                     .collect(),
             )
@@ -734,6 +783,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 at: eye + fwd * 3.4 - Vec3::Y * 2.0,
                 lift: 0.0,
                 pose,
+                holds: None,
             }])
         }
         "dwarf_third_person" => {
@@ -754,6 +804,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 at,
                 lift: 0.0,
                 pose,
+                holds: None,
             }])
         }
         "dwarf_fly_chase" => {
@@ -773,6 +824,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 at,
                 lift: 0.0,
                 pose,
+                holds: None,
             }])
         }
         _ => None,

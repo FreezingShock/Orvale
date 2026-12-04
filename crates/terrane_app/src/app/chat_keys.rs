@@ -130,6 +130,9 @@ impl App {
         }
         self.chat.log.push(Kind::Command, line, now);
         match parsed {
+            Ok(action) if action.needs_cheats() && !self.settings.cheats => {
+                self.chat.log.push(Kind::Error, commands::CHEATS_OFF, now);
+            }
             Ok(action) => self.run_action(action, now),
             Err(e) => self.chat.log.push(Kind::Error, e.message(), now),
         }

@@ -44,7 +44,6 @@ const KNOWN_BREAKS: &[&str] = &[
     "terrane_app/src/seed.rs",
     "terrane_app/src/toast.rs",
     "terrane_app/src/worker.rs",
-    "terrane_core/src/command.rs",
 ];
 
 /// This file names the game in its own text, so the scan skips it.
@@ -114,5 +113,82 @@ fn engine_crates_do_not_name_the_game_outside_known_breaks() {
     assert!(
         fixed.is_empty(),
         "these files no longer name the game, so remove them from KNOWN_BREAKS: {fixed:?}"
+    );
+}
+
+/// Game content names the engine may not use either, besides `GAME_WORD`: the spawn village, the landmarks and the
+/// character's names, and the look's font and mark. Lowercase, matched anywhere in a line, in any case.
+const GAME_WORDS: &[&str] = &[
+    "village",
+    "hearth",
+    "cairn",
+    "dwarf",
+    "talisman",
+    "marcellus",
+    "farcairn",
+];
+
+/// The S2 work list (`memory/decisions/2026-12-04-engine-game-split.md`): engine files outside `KNOWN_BREAKS` that use a
+/// game name from `GAME_WORDS`, as (file, word). They are tracked, not known breaks: a new pair fails the test, and a pair
+/// that no longer matches must come off this list. Each line goes when its move lands.
+const S2_TRACKED: &[(&str, &str)] = &[
+    ("terrane_app/src/actor.rs", "dwarf"),
+    ("terrane_app/src/app/input.rs", "hearth"),
+    ("terrane_app/src/hud/preview.rs", "dwarf"),
+    ("terrane_app/src/mesh.rs", "village"),
+    ("terrane_app/src/render/draw.rs", "dwarf"),
+    ("terrane_core/src/bin/lodsheet.rs", "village"),
+    ("terrane_core/src/gen.rs", "village"),
+    ("terrane_core/src/plan.rs", "village"),
+    ("terrane_core/src/salt.rs", "cairn"),
+    ("terrane_core/src/salt.rs", "village"),
+    ("terrane_core/src/terrain.rs", "village"),
+];
+
+#[test]
+fn game_names_outside_known_breaks_are_tracked_for_s2() {
+    let crates =
+        fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("..")).expect("crates folder");
+    let mut files = Vec::new();
+    for name in ENGINE_CRATES {
+        collect(&crates.join(name), &mut files);
+    }
+
+    // (file, word) for every game name found in an engine file that is not a known break.
+    let mut hits: Vec<(String, &str)> = Vec::new();
+    for path in &files {
+        let rel = path
+            .strip_prefix(&crates)
+            .expect("inside crates")
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel == SELF_PATH || KNOWN_BREAKS.contains(&rel.as_str()) {
+            continue;
+        }
+        let text = fs::read_to_string(path).unwrap_or_default().to_lowercase();
+        for word in GAME_WORDS {
+            if text.contains(word) {
+                hits.push((rel.clone(), word));
+            }
+        }
+    }
+
+    let untracked: Vec<&(String, &str)> = hits
+        .iter()
+        .filter(|(f, w)| !S2_TRACKED.iter().any(|(tf, tw)| tf == f && tw == w))
+        .collect();
+    assert!(
+        untracked.is_empty(),
+        "engine files that name a game word and are not tracked for S2: {untracked:?}. Move the game code out, \
+         or add the pair to S2_TRACKED with the split stage that moves it."
+    );
+
+    let stale: Vec<&(&str, &str)> = S2_TRACKED
+        .iter()
+        .filter(|(f, w)| !hits.iter().any(|(hf, hw)| hf == f && hw == w))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "these S2_TRACKED pairs no longer match, so remove them: {stale:?}"
     );
 }

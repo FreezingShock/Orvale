@@ -1,10 +1,23 @@
 # Pitfalls
 
 Things that already went wrong, or nearly did. Read before starting. Add to it when you hit a new one
-(one line on what happened, one on what to do instead).
+(one line on what happened, one on what to do instead). Add it in the section for your area.
+
+Sections (every thread reads **Repo and parallel threads**; the rest by area):
+
+- Build and run
+- Code: the engine boundary, generation, recipes, the wgpu pin
+- Repo and parallel threads
+- Look: rendering, menus, captures
+- Worldgen and landmarks (including the trees and the chunk cache)
+- Culling and hidden geometry
+- Biomes
+- Found in the 30 Nov 2026 audit (history; the rules in it still hold)
 
 ## Build and run
 
+- **`cargo build -p terrane_app` builds only the library, not the game.** The game exe `terrane_app.exe` is the binary of
+  `orvale_game`. Build `-p orvale_game -p orvale_launcher` (what CI and `update_and_run` run) to get it. Captures need it.
 - **`terrane_app` needs `libasound2-dev` on Linux with default features (sound, since #231 and the footstep PR).** The
   Linux containers and CI-like checks without ALSA fail in `alsa-sys`. Use `cargo check -p terrane_app --no-default-features`
   (or `cargo test --no-default-features`) there: the game then runs silent with no audio library.
@@ -42,18 +55,23 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 ## Code
 
-- **The engine already imports the game in two places (4 Dec 2026).** `terrane_app` depends on `orvale` (67 uses in
-  25 files: menus, Hearthbook drawing, the mesher's plant pass, the app's switcher). `terrane_core/src/village.rs` is
-  Orvale village content, and its own header says it moves to `crates/orvale`. Do not add a third. Move the menu and
-  game-mode code first, then the village, and check each move with `cargo test --release -p terrane_core`.
+- **The engine still names the game in 27 files (checked 4 Dec 2026).** `terrane_app` depends on `orvale` (see its
+  `Cargo.toml`), and the files in `KNOWN_BREAKS` (`crates/terrane_core/tests/boundaries.rs`) name the game. The spawn
+  village (S1) and the plant rules (S3) have moved to the game. The rest moves in the stages of
+  `memory/decisions/2026-12-04-engine-game-split.md`. Do not add a file to the list: the guard fails the PR. Make the file
+  generic instead. The live list is `KNOWN_BREAKS`, not this count.
 - **Plants and props come from the seed and the column, never from neighbours.** `placement.rs` decides each plant
   from its seed and column only, and the tests check the result does not change with load order. A plant pass
   that reads the next chunk breaks that. The edge cleanup for clumped grass was left out for this reason.
 - **Check fmt and clippy on the PR's own branch.** Run `cargo fmt --all -- --check` and the clippy command in this
   file on that branch before merging. A green run from an older commit says nothing about the new one.
 
+- **A recipe is only real if its ingredients drop in play (4 Dec 2026).** The oak axe, cloak and charm needed sap and gem
+  dust, and nothing in the world gave either, so the Pack could not craft them without the demo bag. Before adding a
+  recipe, check each ingredient has a source in `loot.rs` (or a press), and check it in a real run.
+
 - **wgpu is pinned to 24 on purpose.** The renderer was written against the 24 API without a compiler.
-  Do not bump it in passing; it is its own task, tracked in `memory/DECISIONS.md`.
+  Do not bump it in passing; it is its own task. Its history is in the frozen `memory/DECISIONS.md`, and the pin is in `Cargo.toml` (`wgpu = "24.0"`).
 - **`terrane_core` must have zero dependencies.** CI fails if one is added. Put anything needing a crate
   in `terrane_app` or a new crate.
 - **Generation must not depend on load order.** Never read a neighbouring chunk while generating; derive
@@ -81,8 +99,20 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Two threads editing the same file collide.** Each thread owns the files of its part. If you must
   touch a shared file (`app/mod.rs`, `render/mod.rs`, `worker.rs`, `lib.rs`, `block.rs`, `Cargo.toml`), keep the change small and say so
   in the PR.
-- **Branches are deleted after merge.** Start every task from a fresh `main`
-  (`git switch main && git pull`), never from an old branch.
+- **Branches are deleted after merge.** Start every task from a fresh `origin/main` (`git fetch origin main`), never from
+  an old branch.
+- **The boundary guard fails `core-tests` on a new game name in an engine file.** `boundaries.rs` lists the engine files
+  that still name the game. A new `use orvale::...`, or the word "Orvale" in a new engine file, fails the PR. Rename it
+  generically or move the code to the game crate. Adding a line to the list needs a decision file first.
+- **A fix pushed after its PR has merged lands nowhere.** The branch is already in `main`. Open a follow-up PR from a
+  fresh `origin/main` (`docs/WORKFLOW.md`, section 5).
+- **Parallel PRs collide in `lib.rs`, `main.rs` and `mod.rs` lists.** Two threads each add a `mod` or `pub use` line in
+  the same place. Rebase on `origin/main`, keep both lines, rebuild, then push. Do not resolve it by taking one side.
+- **A cloud session's branch delete can be refused by the proxy.** GitHub already deletes head branches on merge. Do not
+  retry the delete, and say so in the hand-back if it matters.
+- **`update_and_run.bat` runs `git switch main` in the folder it is in.** Run it only in `C:\dev\Orvale`, never in a
+  worktree, or the worktree leaves its branch. It skips the build only when its build stamp equals `HEAD` and the launcher
+  exe exists. `update_and_run.sh` has no stamp and always builds.
 - **`main` is protected.** Direct pushes and force pushes are refused. Use a PR with auto-merge.
 - **Open the PR ready, with auto-merge on, in the same step.** A draft left until it turns green sits there, and
   GitHub refuses auto-merge once a PR is already clean. Nathan then has to press merge by hand. Open it ready,
@@ -98,18 +128,6 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Never put `paths-ignore` on the whole CI workflow.** A skipped workflow reports no check, so the
   required checks sit at "waiting" and auto-merge never fires. Skip single jobs with `if:` instead
   (see `changes` in `ci.yml`).
-
-- **Trunks showed through canopies at levels 1 and 2.** Trees wrote wood first and kept the first block in each coarse cell, so a trunk held its cell and the leaves beside it were lost. Leaves now take a coarse cell over wood (`plant_trees`, the `over` layer). After a tree change, check `treesheet` at level 1 for dark trunk spots in the canopy.
-- **Full trees at far levels cost about 6x the generation time.** Each far chunk planted every tree at
-  full size. Far levels now draw one leaf stack per forest column (`far_carpet`). Measure with `bench`
-  before adding any per-tree work that runs in every chunk.
-- **Tree candidates must stay within `MAX_REACH` of the chunk.** A canopy wider than the planting margin is
-  cut at the chunk edge. Keep species within `tree::MAX_REACH` and check with the species test.
-
-- **Changing generation code now also clears the chunk cache.** `gencache::SOURCES` hashes the files that decide
-  the blocks of a chunk, so a new module that `gen.rs` reaches must be added there. `tests/gencache.rs` fails if one
-  is missing. Colour edits in `block.rs` also clear it (colours share the file); a cold load then costs about 2.5x
-  a warm one for that run.
 
 ## Look
 
@@ -139,7 +157,7 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   capture pins the yaw with `TERRANE_TITLE_YAW` (degrees) so two runs match.
 - **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
 - **No textures, ever.** Variation comes from per-block color jitter and lighting.
-- **A hard shadow edge on the spawn centre line is not a shader fault.** The house east of the plaza throws its eave shadow onto x = 0 at the low sun angle. Check which casters cover the spot (disable shadow, then drop a chunk's quads) before changing `shadow()`. See `memory/sessions/2026-12-03-plaza-seam.md`.
+- **A hard shadow edge on the spawn centre line is not a shader fault.** The house east of the plaza throws its eave shadow onto x = 0 at the low sun angle. Check which casters cover the spot (disable shadow, then drop a chunk's quads) before changing `shadow()`. See `memory/sessions/archive/2026-12-03-plaza-seam.md`.
 - **UI mockups said FARCAIRN** until the Orvale look rename (30 Nov 2026). Retitled; check any new mockup for the old name.
 
 - **Per-voxel brightness jitter stops greedy merging.** `Canvas::done` gives most voxels their own brightness, so
@@ -169,6 +187,18 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **One sample per coarse cell loses anything thinner than the cell.** A one-block wall or roof misses the sample
   point at levels 1 to 3. Give a coarse cell the topmost landmark block found in its cube (`gen::landmark_cell`).
 
+
+- **Trunks showed through canopies at levels 1 and 2.** Trees wrote wood first and kept the first block in each coarse
+  cell, so a trunk held its cell and the leaves beside it were lost. Leaves now take a coarse cell over wood
+  (`plant_trees`, the `over` layer). After a tree change, check `treesheet` at level 1 for dark trunk spots in the canopy.
+- **Full trees at far levels cost about 6x the generation time.** Each far chunk planted every tree at full size. Far
+  levels now draw one leaf stack per forest column (`far_carpet`). Measure with `bench` before adding any per-tree work
+  that runs in every chunk.
+- **Tree candidates must stay within `MAX_REACH` of the chunk.** A canopy wider than the planting margin is cut at the
+  chunk edge. Keep species within `tree::MAX_REACH` and check with the species test.
+- **Changing generation code also clears the chunk cache.** `gencache::SOURCES` hashes the files that decide the blocks of
+  a chunk, so a new module that `gen.rs` reaches must be added there. `tests/gencache.rs` fails if one is missing. Colour
+  edits in `block.rs` also clear it (colours share the file); a cold load then costs about 2.5x a warm one for that run.
 
 ## Found in the 30 Nov 2026 audit
 

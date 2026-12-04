@@ -21,6 +21,7 @@ pub mod loot;
 pub mod pipeline;
 pub mod profile;
 pub mod rarity;
+pub mod recipe;
 pub mod reforge;
 pub mod rng;
 pub mod slots;

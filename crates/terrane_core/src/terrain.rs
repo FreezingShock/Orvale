@@ -2,7 +2,7 @@
 use crate::{
     block::{Block, COLORS},
     noise::*,
-    plan::WorldPlan,
+    plan::{Kind, WorldPlan},
     salt, SEA,
 };
 use std::cell::RefCell;
@@ -79,6 +79,21 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> (f32, f32) {
             * (0.25 + mountains);
     (h, hills)
 }
+/// Rolling relief past the spawn plaza's flat pad. `rim` is the rim distance in blocks, `pad` the flat pad's
+/// edge and `end` the far end of the blend. Zero on the pad and the village (its farms reach about 50 blocks
+/// out), it fades in from the pad's edge over 18 blocks and fades out over the last 24 blocks of the blend, so
+/// the land rejoins the natural world. Hills are about 40 blocks across with a few blocks of rise, plus
+/// block-scale micro-relief. A pure function of (x, z) and the plan, so load order cannot change it.
+fn spawn_ring_relief(seed: u64, x: f32, z: f32, rim: f32, pad: f32, end: f32) -> f32 {
+    let w = smoothstep(pad, pad + 18.0, rim) * (1.0 - smoothstep(end - 24.0, end, rim));
+    if w <= 0.0 {
+        return 0.0;
+    }
+    let hills = (fbm(seed ^ salt::SPAWN_RING_HILLS, x * 0.012, z * 0.012, 3) - 0.5) * 20.0;
+    let micro = (value(seed ^ salt::SPAWN_RING_MICRO, x * 0.22, z * 0.22) - 0.5) * 1.6;
+    (hills + micro) * w
+}
+
 /// The densest a column's tree density can be. A tree candidate above this roll never plants.
 pub const MAX_TREE_DENSITY: f32 = 0.95;
 
@@ -196,6 +211,13 @@ impl Terrain {
             let d = lm.rim_distance(x, z) / lm.radius;
             let w = 1.0 - smoothstep(lm.kind.blend_flat(), outer, d);
             h += (lm.ground - h) * w;
+            if lm.kind == Kind::SpawnPlaza {
+                let rim = lm.rim_distance(x, z);
+                let pad = lm.radius * lm.kind.blend_flat();
+                let end = lm.radius * outer;
+                h += spawn_ring_relief(seed, x, z, rim, pad, end)
+                    * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h);
+            }
         }
         (h, on_trail)
     }
