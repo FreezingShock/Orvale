@@ -119,6 +119,10 @@ const CONTROLS: [(&str, &str); 9] = [
 ];
 
 fn main() -> eframe::Result {
+    // A launcher started to reopen after a game has closed waits for that game first. It has no window meanwhile.
+    if let Some(game) = process::reopen_after() {
+        process::wait_until_exited(game);
+    }
     // Only one launcher runs at a time. A second one asks the first to show its window, and exits.
     let lock = match single::claim() {
         single::Claim::Owner(lock) => lock,
@@ -147,8 +151,6 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             apply_theme(&cc.egui_ctx);
             single::watch(cc.egui_ctx.clone());
-            // The window exists now, so this launcher is up. A window that restarted it may close.
-            single::mark_up();
             Ok(Box::new(Launcher::new(&cc.egui_ctx, lock)))
         }),
     )
@@ -410,7 +412,17 @@ impl Launcher {
                 if self.settings.cheats { "1" } else { "0" },
             );
         match process::quiet(&mut cmd).spawn() {
-            Ok(_) if self.settings.close_on_play => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Ok(child) if self.settings.close_on_play => {
+                // The game is running. Set up a launcher to open again once it has closed, then close this window.
+                // If that cannot be set up, this window stays open rather than leave nothing running.
+                match process::spawn_reopen(child.id()) {
+                    Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+                    Err(e) => {
+                        self.game_started = true;
+                        self.update_error = Some(format!("{e}. The launcher stays open."));
+                    }
+                }
+            }
             Ok(_) => self.game_started = true,
             Err(e) => self.update_error = Some(format!("Could not start the game: {e}")),
         }
@@ -482,8 +494,8 @@ impl Launcher {
         }
     }
 
-    /// After the confirmation animation: start the restart script. This window stays open, showing "Updating", until
-    /// the new launcher is up (see `check_handover`).
+    /// After the confirmation animation: start the restart script. This window keeps the lock and stays open, showing
+    /// "Updating", until the new launcher says it is ready (see `check_handover`).
     fn finish_confirmation(&mut self) {
         let Some(at) = self.confirmed_at else { return };
         if at.elapsed() < Duration::from_millis(1400) {
@@ -493,16 +505,15 @@ impl Launcher {
         let Some(root) = self.root.clone() else {
             return;
         };
-        // Clear any old "up" marker, then let go of the lock, so the new launcher can take it the moment it starts.
-        single::clear_up();
-        single::release(self.lock.take());
+        // Clear any "ready" marker left by an earlier restart, so it cannot release the lock early.
+        single::clear_ready();
         match process::relaunch(&root) {
             Ok(script) => {
                 self.running = Some(Running {
                     label: "Updating…",
                     progress: 1.0,
                     lines: vec![
-                        "Orvale is restarting. This window closes when the new one opens.".into(),
+                        "Orvale is rebuilding. This window closes when the new one opens.".into(),
                     ],
                     started: Instant::now(),
                 });
@@ -512,15 +523,13 @@ impl Launcher {
                     ended: None,
                 });
             }
-            Err(e) => {
-                self.lock = single::reclaim();
-                self.update_error = Some(e);
-            }
+            Err(e) => self.update_error = Some(e),
         }
     }
 
-    /// While a restart is under way: close this window once the new launcher is up. If the restart script has ended
-    /// and no launcher came up (after `HANDOVER_GRACE`), or the wait runs out, take the lock back and say so here.
+    /// While a restart is under way. When the new launcher says it is ready, let go of the lock and close, so it can
+    /// take the lock at once. If the restart script ends with no launcher ready (after `HANDOVER_GRACE`), or the wait
+    /// runs out, keep the lock, stay open, and say so.
     fn check_handover(&mut self, ctx: &egui::Context) {
         let Some(handover) = self.handover.as_mut() else {
             return;
@@ -529,9 +538,10 @@ impl Launcher {
             handover.ended = Some(Instant::now());
         }
         let (since, ended) = (handover.since, handover.ended);
-        if single::is_up() {
+        if single::is_ready() {
             self.handover = None;
             self.running = None;
+            single::release(self.lock.take());
             ctx.send_viewport_cmd(ViewportCommand::Close);
             return;
         }
@@ -542,20 +552,14 @@ impl Launcher {
         }
         self.handover = None;
         self.running = None;
-        match single::reclaim() {
-            Some(lock) => {
-                self.lock = Some(lock);
-                self.update_error = Some(if timed_out {
-                    "The restart took too long. Start Orvale again from its shortcut.".into()
-                } else {
-                    "Orvale could not restart. The details are in build_log.txt.".into()
-                });
-                // Still behind or not, ask origin again, as after a failed update.
-                self.start_check();
-            }
-            // Another launcher holds the lock, so it is up. This window has nothing left to do.
-            None => ctx.send_viewport_cmd(ViewportCommand::Close),
-        }
+        self.update_error = Some(if timed_out {
+            "The restart took too long. Close this window, then start Orvale again from its shortcut.".into()
+        } else {
+            "Orvale could not restart. Close this window, then start Orvale again. Details are in build_log.txt."
+                .into()
+        });
+        // Ask origin again, as after a failed update.
+        self.start_check();
     }
 
     /// The whole main screen: the slideshow, the top strip, the left column, the carousel controls and the status

@@ -43,25 +43,15 @@ struct Family {
     ink: Rgb,
 }
 
-/// The season's colour: spring green, summer gold, autumn rust, winter blue.
+/// The season's colour, from the calendar's table (`seasons::COLOURS`), shared with the season pill.
 fn season_family(name: &str) -> Family {
-    match name {
-        "Spring" => Family {
-            base: [0x8F, 0xC2, 0x7A],
-            ink: CHIP_INK,
-        },
-        "Summer" => Family {
-            base: [0xE9, 0xB8, 0x4A],
-            ink: CHIP_INK,
-        },
-        "Autumn" => Family {
-            base: [0xC8, 0x5E, 0x2C],
-            ink: CHIP_INK,
-        },
-        _ => Family {
-            base: [0x7E, 0x9C, 0xCC],
-            ink: CHIP_INK,
-        },
+    let i = orvale::seasons::NAMES
+        .iter()
+        .position(|n| *n == name)
+        .unwrap_or(3);
+    Family {
+        base: orvale::seasons::COLOURS[i],
+        ink: CHIP_INK,
     }
 }
 
