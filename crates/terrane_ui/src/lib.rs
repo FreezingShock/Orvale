@@ -66,6 +66,16 @@ impl Ui {
         response.consumed
     }
 
+    /// Forget where the pointer was, so nothing shows hovered until the pointer moves again. Call it when
+    /// the cursor is released from a grab: while it was hidden, egui kept the last position it saw, which
+    /// can sit over a button in the middle of a menu.
+    pub fn forget_pointer(&mut self) {
+        self.input
+            .egui_input_mut()
+            .events
+            .push(egui::Event::PointerGone);
+    }
+
     /// Run the egui code for this frame. Returns what `f` returned. Call `paint` later in the
     /// same frame to draw it.
     pub fn run<R>(&mut self, window: &Window, f: impl FnOnce(&Context) -> R) -> R {

@@ -86,7 +86,7 @@ impl Input {
 
 impl App {
     pub(super) fn grab(&mut self, on: bool) {
-        let Some(gpu) = &self.gpu else { return };
+        let Some(gpu) = self.gpu.as_mut() else { return };
         if on {
             let _ = gpu
                 .window
@@ -94,6 +94,8 @@ impl App {
                 .or_else(|_| gpu.window.set_cursor_grab(CursorGrabMode::Locked));
         } else {
             let _ = gpu.window.set_cursor_grab(CursorGrabMode::None);
+            // The pointer was hidden while grabbed, so egui's last position is stale. Forget it.
+            gpu.ui.forget_pointer();
         }
         gpu.window.set_cursor_visible(!on);
         self.input.grabbed = on;
@@ -261,12 +263,9 @@ impl App {
             self.grab(true);
             return;
         }
+        // The button is held from here. `update_mining` breaks the aimed block, and keeps breaking while it is
+        // held: over the hardness in Survival, at a steady repeat in Creative. Adventure never breaks.
         self.input.mouse_left = true;
-        // Creative breaks at once, on the press. The other modes break over time while the button is held (see
-        // `update_mining`), and Adventure never breaks.
-        if self.mode.mode().instant_break() {
-            self.break_aimed();
-        }
     }
 
     /// Send a break for the block under the aim. Adventure never breaks, so nothing is sent there.

@@ -276,7 +276,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
             | "noon_village" | "time" | "season" | "versions" | "hub" | "hub_recipes"
-            | "hub_storage" => {
+            | "hub_storage" | "fps_counter" => {
                 let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -312,6 +312,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "sea_low" => (Vec3::new(300.0, 60.0, 110.0), 0.0, -0.3),
             // High over the shallow shelf off the beach, where the seabed shows through the water (seed 7).
             "shelf_high" => (Vec3::new(262.0, 100.0, 104.0), 0.0, -0.7),
+            // Over the sea where two levels of detail meet, the water seam of the ring edge (seed 7). The
+            // crossfade band runs through this view, so it shows whether the copies trade places cleanly.
+            "ring_band" => (Vec3::new(340.0, 120.0, 90.0), -0.6, -0.7),
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
             "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
@@ -402,6 +405,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // Ground plants close up, one per biome, low and looking across the ground (seed 7). The spots come from
             // scanning the generator for each biome's grass (the nearest column found), eye 17 blocks up and 9 back, looking steeply down so tree tops do not hide the ground.
+            // The rim of a wood on seed 7: dense forest to the west, thinning to bushes, saplings and lone trees
+            // as the ground opens to the east (`terrain.rs`, the forest rim). Eye 12 blocks above the ground.
+            "forest_edge" => (Vec3::new(-70.0, 91.6, -226.0), 0.0, -0.15),
+            // The same rim from higher and further back, so the thinning reads across the whole edge.
+            "forest_edge_wide" => (Vec3::new(-40.0, 105.0, -262.0), 0.35, -0.22),
             "plants_meadow" => (Vec3::new(-229.0, 133.0, -229.0), FRAC_PI_4, -0.7),
             "plants_forest" | "plants_winter" => (Vec3::new(91.0, 68.0, -101.0), FRAC_PI_4, -0.75),
             "plants_autumn" | "plants_night" => (Vec3::new(-101.0, 72.0, -101.0), FRAC_PI_4, -0.75),

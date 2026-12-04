@@ -330,13 +330,8 @@ fn hud(ctx: &Context, sky: &Sky) {
         Pos2::new(screen.center().x - w * 0.5, screen.top() + 16.0),
         Vec2::new(w, h),
     );
-    painter.rect(
-        r,
-        CornerRadius::same(17),
-        col_a(theme::NIGHT, 0.80),
-        Stroke::new(1.0_f32, col_a(theme::STROKE, 0.6)),
-        StrokeKind::Inside,
-    );
+    // The sharp plate style, the same panel the FPS counter wears (menu/plate.rs).
+    crate::menu::plate::panel(&painter, r, 1.0);
     let icon = Rect::from_center_size(
         Pos2::new(r.left() + 16.0 + 9.0, r.center().y),
         Vec2::splat(18.0),
@@ -774,26 +769,21 @@ fn season_icon(p: &egui::Painter, r: Rect, season: u32, c: Color32) {
         }
         1 => sun_icon(p, r, c),
         2 => {
-            // A maple leaf: a star of five lobes and a stem.
+            // A sharp five-point star: straight edges and a small inner radius, to match the sharp plate.
             let mut pts = Vec::new();
             for k in 0..10 {
                 let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::TAU / 10.0;
-                let rad = if k % 2 == 0 { 10.0 } else { 4.5 };
-                pts.push(ctr + Vec2::new(a.cos(), a.sin()) * rad * s - Vec2::new(0.0, 1.0) * s);
+                let rad = if k % 2 == 0 { 9.5 } else { 3.6 };
+                pts.push(ctr + Vec2::new(a.cos(), a.sin()) * rad * s);
             }
-            p.add(Shape::convex_polygon(
-                vec![ctr, pts[0], pts[1]],
-                c,
-                Stroke::NONE,
-            ));
+            // The star is concave, so it is filled as triangles from its centre.
             for k in 0..10 {
                 p.add(Shape::convex_polygon(
-                    vec![ctr - Vec2::new(0.0, 1.0) * s, pts[k], pts[(k + 1) % 10]],
+                    vec![ctr, pts[k], pts[(k + 1) % 10]],
                     c,
                     Stroke::NONE,
                 ));
             }
-            p.line_segment([ctr, ctr + Vec2::new(0.0, 10.0) * s], st);
         }
         _ => {
             for k in 0..3 {
@@ -818,9 +808,10 @@ mod tests {
 
     #[test]
     fn globals_match_the_shader_struct() {
-        // atmosphere.wgsl's Globals: two mat4 (128 bytes), 16 lamps (256), 11 vec4 (176), then the lantern
+        // atmosphere.wgsl's Globals: two mat4 (128 bytes), 12 ring vec4 (192), 16 lamps (256), 11 vec4 (176),
+        // then the lantern
         // occupancy: 256 vec4<u32> (4096) and the grid corner (16).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4672);
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4864);
     }
 
     #[test]

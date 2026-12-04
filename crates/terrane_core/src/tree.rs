@@ -21,9 +21,13 @@ pub enum Species {
     Willow,
     /// Trunk that leans one way, under a crown of drooping fronds. Sandy shores.
     Palm,
+    /// A low, round shrub on a stub of trunk. Forest edges and thin groves.
+    Bush,
+    /// A young tree: a thin stem with a small tuft on top. Forest edges and thin groves.
+    Sapling,
 }
 
-pub const SPECIES: [Species; 7] = [
+pub const SPECIES: [Species; 9] = [
     Species::Spruce,
     Species::Oak,
     Species::Birch,
@@ -31,6 +35,8 @@ pub const SPECIES: [Species; 7] = [
     Species::Acacia,
     Species::Willow,
     Species::Palm,
+    Species::Bush,
+    Species::Sapling,
 ];
 
 impl Species {
@@ -57,6 +63,23 @@ impl Species {
     /// Block used for the far-level silhouette of this species in a biome (the main leaf).
     pub fn far_leaf(self, biome: Biome) -> B {
         self.leaves(biome)[0]
+    }
+}
+
+/// Share of trees that come out as a bush or sapling instead of their full species, for a column of this
+/// tree density. Thin ground (the rim of a wood, or a sparse grove) grows small trees; the heart of a wood
+/// keeps its full trees. Only the column's own density is read, so the rule needs no neighbours.
+pub fn small_share(tree_density: f32) -> f32 {
+    let t = ((tree_density - 0.15) / 0.30).clamp(0.0, 1.0);
+    0.6 * (1.0 - t)
+}
+
+/// Which small tree a roll in 0..1 gives: a bush, or a sapling.
+pub fn small_species(roll: f32) -> Species {
+    if roll < 0.5 {
+        Species::Bush
+    } else {
+        Species::Sapling
     }
 }
 
@@ -347,6 +370,30 @@ pub fn grow(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B)) {
                     }
                 }
             }
+        }
+        Species::Bush => {
+            // A stub of one or two blocks, then a round clump close to the ground.
+            let stub = r.range(1, 2);
+            for y in 1..=stub {
+                wood.push((0, y, 0));
+            }
+            let rad = 1.8 + r.f() * 0.8;
+            clump(
+                &mut r,
+                &mut leaves,
+                (0, stub + 1, 0),
+                rad,
+                rad * 0.75,
+                &mut leaf_at,
+            );
+        }
+        Species::Sapling => {
+            // A thin stem of two or three blocks with a small tuft on top.
+            let th = r.range(2, 3);
+            for y in 1..=th {
+                wood.push((0, y, 0));
+            }
+            clump(&mut r, &mut leaves, (0, th + 1, 0), 1.6, 1.4, &mut leaf_at);
         }
     }
 
