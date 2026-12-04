@@ -53,8 +53,9 @@ pub(crate) enum Cmd {
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
     View((i32, u8)),
-    /// Write every changed chunk to the saves now, and keep the world running.
-    Save,
+    /// Write every changed chunk to the saves now, keep the world running, and answer on `reply` with the result.
+    /// The app waits for the answer before it quits or drops the world, so a failed save can stop either.
+    Save(mpsc::Sender<Result<(), String>>),
     Quit,
 }
 
@@ -76,6 +77,29 @@ pub(crate) enum Msg {
     Broke(u8, [i32; 3]),
     /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
     Placed(u8, [i32; 3], Option<usize>),
+    /// A save of the world failed. The changes stay in memory, and the next attempt writes them again.
+    SaveFailed(String),
+    /// A save that had failed has now written. The app says so once.
+    SaveRecovered,
+}
+
+/// Write the world's changed chunks. A failure goes to the app as `Msg::SaveFailed`, on every attempt. The app
+/// decides what to show. Success after a failure goes as `Msg::SaveRecovered`, once. `failing` tracks which.
+fn save_world(world: &mut World, tx: &mpsc::Sender<Msg>, failing: &mut bool) -> Result<(), String> {
+    match world.flush() {
+        Ok(_) => {
+            if std::mem::take(failing) {
+                let _ = tx.send(Msg::SaveRecovered);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            *failing = true;
+            let text = e.to_string();
+            let _ = tx.send(Msg::SaveFailed(text.clone()));
+            Err(text)
+        }
+    }
 }
 
 /// Start the world thread for `seed`. Returns its channels and handle.
@@ -131,6 +155,11 @@ fn worker(
     world.inner_leaves = leaf >= 3;
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
+    // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).
+    eprintln!(
+        "mesh threads: {threads} (batch {})",
+        mesher::batch_size(threads)
+    );
     let mut cam = [0i32, 64, 0];
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
@@ -144,6 +173,7 @@ fn worker(
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
     let mut rings_due: Option<Vec<lod::Bounds>> = None;
     let mut last_save = Instant::now();
+    let mut failing = false; // the last save failed, so the app has been told
     let mut sync: Option<u64> = None;
     let mut aim: Option<Aim> = None;
     let mut target: Option<Aimed> = None; // the block last reported to the UI
@@ -179,13 +209,11 @@ fn worker(
                     masks.clear();
                     dirty = true;
                 }
-                Cmd::Save => {
-                    if let Err(e) = world.flush() {
-                        eprintln!("save failed: {e}");
-                    }
+                Cmd::Save(reply) => {
+                    let _ = reply.send(save_world(&mut world, &tx, &mut failing));
                 }
                 Cmd::Quit => {
-                    let _ = world.flush();
+                    let _ = save_world(&mut world, &tx, &mut failing);
                     return;
                 }
                 Cmd::Break { eye, dir, expect } => {
@@ -227,12 +255,11 @@ fn worker(
                 }
             }
         }
-        // Save edits every 30 seconds, not only on quit, so a crash loses at most that much.
+        // Save edits every 30 seconds, not only on quit, so a crash loses at most that much. A failed save is the
+        // retry too: the changes are still in memory, and the next attempt writes them.
         if last_save.elapsed() >= Duration::from_secs(30) {
             last_save = Instant::now();
-            if let Err(e) = world.flush() {
-                eprintln!("save failed: {e}");
-            }
+            let _ = save_world(&mut world, &tx, &mut failing);
         }
         if dirty {
             dirty = false;

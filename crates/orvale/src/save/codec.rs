@@ -678,6 +678,30 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn button_stats_round_trip_and_old_saves_start_at_zero() {
+        // Round trip: the sample carries button stats, XP and presses.
+        let s = sample();
+        assert_ne!(s.profile.buttons, crate::buttons::Ledger::default());
+        let back = decode(&encode(&s, 1)).unwrap();
+        assert_eq!(back.snapshot.profile.buttons, s.profile.buttons);
+        assert!(back.notes.is_empty());
+        // A save written before button lines existed loads with a fresh ledger and no damage notes.
+        let old = decode(&frame("seed 7\nmode survival\nend\n")).unwrap();
+        assert_eq!(
+            old.snapshot.profile.buttons,
+            crate::buttons::Ledger::default()
+        );
+        assert!(old.notes.is_empty());
+        // A damaged button line is skipped without losing the rest.
+        let odd = decode(&frame(
+            "seed 7\nbutton stat.grain=4\nbutton stat.knot=x\nend\n",
+        ))
+        .unwrap();
+        assert_eq!(odd.snapshot.profile.buttons.stats[1], 4);
+        assert_eq!(odd.snapshot.profile.buttons.stats[2], 0);
+    }
+
+    #[test]
     fn unknown_lines_are_skipped_and_do_not_count_as_damage() {
         let back = decode(&frame("seed 7\nfuture_thing 1 2 3\nend\n")).unwrap();
         assert_eq!(back.snapshot.seed, 7);

@@ -642,16 +642,33 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
     }
 }
 
+/// The hotbar's cell size, the gap between cells, and how far its foot sits above the screen's foot, in points.
+/// The bar and the chat's layout both read them, so the chat can keep clear of the bar.
+pub const BAR_SLOT: f32 = 56.0;
+pub const BAR_GAP: f32 = 6.0;
+pub const BAR_LIFT: f32 = 12.0;
+
+/// Where the hotbar sits on the screen: centred along the bottom, as `hotbar` and `hotbar_under` anchor it.
+pub fn hotbar_rect(screen: Rect) -> Rect {
+    let width = HOTBAR_SIZE as f32 * BAR_SLOT + (HOTBAR_SIZE as f32 - 1.0) * BAR_GAP;
+    let height = BAR_SLOT + 8.0;
+    let bottom = screen.bottom() - BAR_LIFT;
+    Rect::from_min_max(
+        pos2(screen.center().x - width / 2.0, bottom - height),
+        pos2(screen.center().x + width / 2.0, bottom),
+    )
+}
+
 /// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open,
 /// and the Pack sits above it. Its cells are drop targets and show tooltips while the Pack is open.
 pub fn hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
-    const SLOT_PX: f32 = 56.0;
-    const GAP: f32 = 6.0;
+    const SLOT_PX: f32 = BAR_SLOT;
+    const GAP: f32 = BAR_GAP;
     let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
     let tray = hud.pack_open;
     let pointer = ctx.input(|i| i.pointer.latest_pos());
     egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -12.0])
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
@@ -699,11 +716,11 @@ pub fn hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
 /// rest of the screen, and the raised selected cell is the only sign of the selection. It is not a drop target: the
 /// Pack's own hotbar row takes drops while the Pack is open.
 pub fn hotbar_under(ctx: &Context, profile: &Profile) {
-    const SLOT_PX: f32 = 56.0;
-    const GAP: f32 = 6.0;
+    const SLOT_PX: f32 = BAR_SLOT;
+    const GAP: f32 = BAR_GAP;
     let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
     egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -12.0])
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
@@ -856,6 +873,8 @@ pub enum Demo {
     Tip,
     /// The tooltip of the reforged axe in bag slot 4: tier, action and prefix tags.
     TipGear,
+    /// The tooltip of the stone pickaxe in bag slot 6: a break tool's speed on its blocks.
+    TipTool,
 }
 
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
@@ -958,6 +977,28 @@ fn show_demo_tip(hud: &mut Hud, profile: &Profile, screen: Rect, bag: usize) {
     }
 }
 
+/// Fills bag slots 5 to 13 with the nine break tools (a pickaxe, axe and shovel at each of three tiers), and holds
+/// the wood pickaxe on hotbar key 1. Only the `hud_tools` and `hud_tip_tool` captures call this.
+pub fn tools_demo(hud: &mut Hud, profile: &mut Profile) {
+    const TOOLS: [&str; 9] = [
+        "wood_pickaxe",
+        "stone_pickaxe",
+        "iron_pickaxe",
+        "wood_axe",
+        "stone_axe",
+        "iron_axe",
+        "wood_shovel",
+        "stone_shovel",
+        "iron_shovel",
+    ];
+    for key in TOOLS {
+        let _ = profile.inventory.add_gear(Gear::new(key));
+    }
+    profile.hotbar.bind(0, 5);
+    profile.hotbar.select(0);
+    hud.selected = 5;
+}
+
 pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
     match hud.demo {
         // The carried stack persists in `hud.drag`, so the demo starts it once.
@@ -984,6 +1025,7 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         // The tooltip is cleared every frame, so the demo sets it again every frame.
         Some(Demo::Tip) => show_demo_tip(hud, profile, screen, 3),
         Some(Demo::TipGear) => show_demo_tip(hud, profile, screen, 4),
+        Some(Demo::TipTool) => show_demo_tip(hud, profile, screen, 6),
         _ => {}
     }
 }

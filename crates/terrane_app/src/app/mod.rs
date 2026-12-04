@@ -27,7 +27,7 @@ use orvale::notice::Kind;
 use orvale::save::{Pose, Snapshot, Start};
 use orvale::settings::Settings;
 use std::sync::{mpsc, Arc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use terrane_core::chat::Kind as ChatKind;
 use terrane_core::plan::WorldPlan;
 use winit::application::ApplicationHandler;
@@ -84,6 +84,12 @@ struct App {
     game: Box<dyn Game<Settings = Settings, Profile = Profile>>,
     /// Set by "Save and quit" in the menu; the loop closes the window on the next turn.
     want_quit: bool,
+    /// The world's last save failed and the player has been told. Cleared by the next save that writes.
+    world_save_failing: bool,
+    /// A quit was held back by a failed world save. The next quit closes without it.
+    quit_refused: bool,
+    /// Save messages from the world thread, drained in the frame loop and said at the start of the next frame.
+    save_news: Vec<Msg>,
     /// The player's dwarf: its models, movement effects and sprint bar (see `character.rs`).
     character: character::Character,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
@@ -192,6 +198,9 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         capture,
         game,
         want_quit: false,
+        world_save_failing: false,
+        quit_refused: false,
+        save_news: Vec::new(),
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
         aimed: None,
@@ -233,15 +242,73 @@ impl App {
         self.grab(true);
     }
 
-    /// Stop the world thread. It saves every changed chunk before it returns, and the player is saved first.
-    fn shutdown(&mut self) {
+    /// Stop the world thread, after the player and the world are saved. Returns false when the world did not save:
+    /// the window then stays open with the changes still in memory, and quitting again retries the save.
+    fn shutdown(&mut self) -> bool {
         self.save_player();
+        if let Err(e) = self.save_world_now() {
+            if !self.quit_refused {
+                // The first refusal. A second quit with the save still failing closes anyway, so a read-only or
+                // full disk cannot trap the player in the game.
+                self.quit_refused = true;
+                self.world_not_saved(
+                    &e,
+                    "Orvale stays open with your changes in memory. Quit again to close without saving them.",
+                );
+                return false;
+            }
+            self.notify(
+                Kind::Announcement,
+                "Closing without saving",
+                Some(&format!(
+                    "The world could not be saved ({e}), and you chose to quit again. Edits since the last good save \
+                     are lost."
+                )),
+            );
+        }
         let _ = self.to_world.send(Cmd::Quit);
         if let Some(t) = self.world_thread.take() {
             let _ = t.join();
         }
         for t in self.retired.drain(..) {
             let _ = t.join();
+        }
+        true
+    }
+
+    /// Write the world's changed chunks now and wait for the answer, for up to 10 seconds. Ok when there is no
+    /// world to save. The world keeps running either way.
+    fn save_world_now(&mut self) -> Result<(), String> {
+        if self.world_thread.is_none() {
+            return Ok(());
+        }
+        let (tx, rx) = mpsc::channel();
+        if self.to_world.send(Cmd::Save(tx)).is_err() {
+            return Err("the world thread has stopped".to_string());
+        }
+        let result = rx
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|_| Err("the save did not finish in 10 seconds".to_string()));
+        if result.is_ok() {
+            self.world_saved_again();
+        }
+        result
+    }
+
+    /// The world did not save. One notice says why and what happens next. `world_save_failing` keeps the
+    /// 30-second retries from repeating it.
+    pub(super) fn world_not_saved(&mut self, why: &str, next: &str) {
+        self.world_save_failing = true;
+        let detail = format!(
+            "Saving this world failed ({why}). {next} Check that the saves folder is writable and has free space."
+        );
+        self.notify(Kind::Announcement, "World not saved", Some(&detail));
+    }
+
+    /// The world saves again after a failure. Clears the flag and says so once.
+    pub(super) fn world_saved_again(&mut self) {
+        if std::mem::take(&mut self.world_save_failing) {
+            self.notify(Kind::Announcement, "World saved again", None);
         }
     }
 
@@ -254,10 +321,18 @@ impl App {
         }
     }
 
-    /// Start a new world for `seed` at the plaza. The old world is saved first, in the background.
+    /// Start a new world for `seed` at the plaza. The old world is saved first. If it cannot be saved, the seed
+    /// does not change, so no edit is dropped.
     fn set_seed(&mut self, seed: u64) {
         // The old world's player is saved before the seed changes.
         self.save_player();
+        if let Err(e) = self.save_world_now() {
+            self.world_not_saved(
+                &e,
+                "The seed did not change, and your changes stay in memory.",
+            );
+            return;
+        }
         self.retire_world();
         // The next launch opens this world. Capture mode changes seeds for its presets and keeps the saved one.
         if self.capture.is_none() {
@@ -372,7 +447,12 @@ impl App {
                 }
                 Act::Save => {
                     self.save_player();
-                    let _ = self.to_world.send(Cmd::Save);
+                    if let Err(e) = self.save_world_now() {
+                        self.world_not_saved(
+                            &e,
+                            "Orvale keeps the changes in memory and tries again every 30 seconds.",
+                        );
+                    }
                 }
                 Act::SetTime(hour) => self.sky.time.set_hour(hour),
                 Act::SetSeason(season) => {
@@ -445,8 +525,10 @@ impl ApplicationHandler for App {
         }
         match event {
             WindowEvent::CloseRequested => {
-                self.shutdown(); // waits for edits to be saved
-                event_loop.exit();
+                // Waits for the edits to save. If they cannot, the window stays open.
+                if self.shutdown() {
+                    event_loop.exit();
+                }
             }
             WindowEvent::Resized(size) => {
                 if let Some(gpu) = self.gpu.as_mut() {
@@ -516,8 +598,10 @@ impl ApplicationHandler for App {
             return;
         }
         if self.want_quit {
-            self.shutdown();
-            event_loop.exit();
+            self.want_quit = false;
+            if self.shutdown() {
+                event_loop.exit();
+            }
             return;
         }
         self.autosave();
