@@ -1,5 +1,6 @@
 //! The spawn village's windows: dark houses have glass in their front windows, and lit houses keep a lantern.
-use terrane_core::{block::Block, village};
+use orvale::village;
+use terrane_core::block::Block;
 
 #[test]
 fn village_has_glass_windows_and_lanterns() {

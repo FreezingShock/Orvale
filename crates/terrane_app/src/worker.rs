@@ -105,8 +105,18 @@ fn worker(
             budget.world_bytes >> 20
         );
     }
-    let mut world =
-        World::new(seed, budget.world_bytes, store).with_gen_cache(GenCache::open_default(seed));
+    let mut world = World::with_plan(
+        std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
+            seed,
+            &orvale::village::SPAWN,
+        )),
+        budget.world_bytes,
+        store,
+    )
+    .with_gen_cache(GenCache::open_default(
+        seed,
+        terrane_core::content::SpawnContent::source(&orvale::village::SPAWN),
+    ));
     world.inner_leaves = leaf >= 3;
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
@@ -254,7 +264,7 @@ fn worker(
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
         }
-        for built in mesher::build(&mut world, &batch, leaf, threads) {
+        for built in mesher::build(&mut world, &batch, leaf, threads, &orvale::ground::PLANTS) {
             sent.insert(built.pos);
             masks.insert(built.pos, built.open);
             // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.

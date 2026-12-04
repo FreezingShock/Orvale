@@ -175,8 +175,17 @@ impl Sky {
         // body's side of the sky.
         let flat = Vec3::new(src.x, 0.0, src.z).normalize_or(Vec3::X);
         let y = src.y.max(MIN_LIGHT_Y);
-        let light = (flat * (1.0 - y * y).sqrt() + Vec3::Y * y).normalize();
-        let step = (light * LIGHT_STEPS).round().as_ivec3().to_array();
+        let smooth_light = (flat * (1.0 - y * y).sqrt() + Vec3::Y * y).normalize();
+        let scaled = smooth_light * LIGHT_STEPS;
+        // Up rounds up, so the stepped light never sinks below the floor.
+        let step = Vec3::new(scaled.x.round(), scaled.y.ceil() + 1.0, scaled.z.round())
+            .as_ivec3()
+            .to_array();
+        // The shadow map is redrawn only when this step changes, so the light the frame uses must be the
+        // stepped one too. With the smooth light, the shadow matrix moved every frame against a depth map
+        // drawn for an older light, and shadows crept longer, then snapped back at each redraw.
+        let light =
+            (Vec3::new(step[0] as f32, step[1] as f32, step[2] as f32)).normalize_or(smooth_light);
         let light_moved = self.light_step != Some(step);
         self.light_step = Some(step);
         // Days wrap at a whole number of years so the f32 keeps its precision; the year is what the sky uses.
@@ -804,8 +813,9 @@ mod tests {
 
     #[test]
     fn globals_match_the_shader_struct() {
-        // atmosphere.wgsl's Globals: two mat4 (128 bytes), 16 lamps (256) and 11 vec4 (176).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 560);
+        // atmosphere.wgsl's Globals: two mat4 (128 bytes), 16 lamps (256), 11 vec4 (176), then the lantern
+        // occupancy: 256 vec4<u32> (4096) and the grid corner (16).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4672);
     }
 
     #[test]

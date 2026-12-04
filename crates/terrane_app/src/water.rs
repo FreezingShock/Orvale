@@ -334,6 +334,7 @@ impl Renderer {
             &[surface_layout],
             false,
             wgpu::CompareFunction::Less,
+            None,
         );
 
         let prop_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32];
@@ -358,6 +359,7 @@ impl Renderer {
             &[prop_layout],
             true,
             wgpu::CompareFunction::Less,
+            None,
         );
 
         // Light shafts: additive (light adds to what is behind it), depth tested but not written, so the
@@ -395,6 +397,7 @@ impl Renderer {
             &[shaft_layout],
             false,
             wgpu::CompareFunction::Less,
+            None,
         );
 
         let glass = crate::glass::Pass::new(device, format, &layout, &shader);

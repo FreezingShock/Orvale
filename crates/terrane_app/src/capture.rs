@@ -277,14 +277,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
             | "noon_village" | "time" | "season" | "versions" | "hub" | "hub_recipes"
             | "hub_storage" => {
-                let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+                let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // The sky and season views share the start view; their own arm keeps this list from conflicting.
             "time_panel" | "season_spring" | "season_summer" | "season_autumn"
             | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
             | "sky_night" => {
-                let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+                let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // Inland desert, looking east across the straw ground toward the coast (seed 7).

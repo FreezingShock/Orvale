@@ -31,6 +31,9 @@ struct Globals {
     season: vec4<f32>,
     moon: vec4<f32>,
     tint: vec4<f32>,
+    // Which blocks stop lantern light: one bit per block in a 32-block cube whose corner is grid.xyz (light_grid.rs).
+    occ: array<vec4<u32>, 256>,
+    grid: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 
@@ -108,13 +111,31 @@ fn night_amount() -> f32 { return 1.0 - smoothstep(-0.20, 0.02, g.sky_sun.y); }
 // How bright the moon is: full moon 1, new moon 0.3 (there is always some light at night).
 fn moon_bright() -> f32 { return 0.3 + 0.7 * (1.0 - abs(g.moon.w - 0.5) * 2.0); }
 
+// Time of day from the clock's hour (sky_time.x). Morning runs from dawn to late morning, evening from late
+// afternoon to dusk. Both are 0 at midday and at night.
+fn morning_light() -> f32 {
+    let h = g.sky_time.x;
+    return smoothstep(4.5, 6.5, h) * (1.0 - smoothstep(7.5, 11.5, h));
+}
+fn evening_light() -> f32 {
+    let h = g.sky_time.x;
+    return smoothstep(15.0, 17.5, h) * (1.0 - smoothstep(18.5, 20.5, h));
+}
+// 1 in the low-sun hours (morning and evening), 0 at midday.
+fn low_light() -> f32 { return max(morning_light(), evening_light()); }
+// Sea level, in blocks: the valley mist starts a few blocks above it (see world.rs, SEA).
+const MIST_BASE = 47.0;
+
 // Colour of the direct light in `g.sun`: warm low sun, a softer warm high sun, cool moonlight. A high sun
 // strikes top faces head on, so it is dimmer and warmer than a white sun would be: that keeps midday inside
 // the sunset palette instead of washing pale stone to white. Summer is a little brighter, winter dimmer.
 fn light_color() -> vec3<f32> {
     let s = g.sky_sun.y;
-    let sun = mix(vec3<f32>(1.00, 0.62, 0.36), vec3<f32>(0.80, 0.66, 0.50), smoothstep(0.04, 0.70, s))
+    var sun = mix(vec3<f32>(1.00, 0.62, 0.36), vec3<f32>(0.80, 0.66, 0.50), smoothstep(0.04, 0.70, s))
         * (1.0 + 0.06 * g.season.y - 0.06 * g.season.w);
+    // Morning and evening: a warmer gold sun, whatever its height. The clock decides, so it still reads as
+    // morning at 8:30 when the sun is not yet low.
+    sun = mix(sun, vec3<f32>(1.00, 0.74, 0.46) * (1.0 + 0.06 * g.season.y - 0.06 * g.season.w), low_light() * 0.7);
     let moon = vec3<f32>(0.42, 0.46, 0.78) * 0.45 * moon_bright();
     return mix(moon, sun, smoothstep(-0.04, 0.06, s)) * g.sun.w;
 }
@@ -123,6 +144,8 @@ fn ambient_sky() -> vec3<f32> {
     let day = daylight();
     let golden = 1.0 - smoothstep(0.05, 0.45, g.sky_sun.y);
     var a = mix(vec3<f32>(0.46, 0.45, 0.64), vec3<f32>(0.56, 0.50, 0.64), golden);
+    // In the morning and evening the sky light is a gold mauve, still well clear of black.
+    a = mix(a, vec3<f32>(0.62, 0.50, 0.58), low_light() * 0.5);
     a = mix(SHADE * 1.15, a, day);
     return a * g.tint.xyz;
 }
@@ -208,7 +231,11 @@ fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     var dir = v / dist;
     dir.y = max(dir.y, 0.02) * 0.35;
     let fog = 1.0 - exp(-pow(dist * FOG_DENSITY * g.tint.w, 1.35));
-    return mix(lit, sky_color(normalize(dir)), fog);
+    // Valley mist: in the morning, low ground far off fills with mist that burns off by late morning. It is
+    // the sky colour too, so it reads as haze, not as a grey wall. Higher ground stays clear.
+    let low = 1.0 - smoothstep(MIST_BASE + 6.0, MIST_BASE + 34.0, world.y);
+    let mist = morning_light() * 0.6 * low * smoothstep(12.0, 70.0, dist);
+    return mix(lit, sky_color(normalize(dir)), 1.0 - (1.0 - fog) * (1.0 - mist));
 }
 
 // ---------------------------------------------------------------- night sky
@@ -353,7 +380,8 @@ fn moon_disc(d: vec3<f32>) -> Moon {
         out.col = mix(vec3<f32>(0.20, 0.20, 0.38), vec3<f32>(0.98, 0.95, 0.86) * maria, l);
         out.a = smoothstep(r, r * 0.92, x);
     }
-    let halo = exp(-x * x * 600.0) * 0.18 + exp(-x * x * 40.0) * 0.05;
+    // Glow in three layers: a bright rim hugging the disc, a soft corona, and a wide faint wash of moonlit sky.
+    let halo = exp(-x * x * 2400.0) * 0.60 + exp(-x * x * 250.0) * 0.40 + exp(-x * x * 14.0) * 0.16;
     out.col += vec3<f32>(0.6, 0.62, 0.85) * halo * moon_bright() * (1.0 - out.a);
     return out;
 }
