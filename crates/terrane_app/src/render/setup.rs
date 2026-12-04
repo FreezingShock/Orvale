@@ -324,6 +324,7 @@ impl Gpu {
             &orvale::sprites::world_library(),
             include_str!("../atmosphere.wgsl"),
             std::mem::size_of::<Globals>(),
+            &shadow_layout,
         );
         let (sway, seasonal) = (
             orvale::sprites::world_sway(),

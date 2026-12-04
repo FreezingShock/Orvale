@@ -87,7 +87,8 @@ impl PropLayer {
     /// Builds the pipeline and uploads every mesh of `lib`. `format` and `depth_format` must match the pass
     /// the layer draws into. `prelude` is WGSL put in front of the props shader: it must declare the `Globals`
     /// struct (`globals_bytes` long) at group 0 binding 0 as `g`, and the light and fog functions the shader calls
-    /// (`ambient_sky`, `ambient_ground`, `light_color`, `season_albedo`, `sky_fog`).
+    /// (`ambient_sky`, `ambient_ground`, `light_color`, `season_albedo`, `sky_fog`). `shadow_layout` is the
+    /// layout of the sun's shadow map (a depth texture and a comparison sampler, fragment stage, group 1).
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
@@ -95,6 +96,7 @@ impl PropLayer {
         lib: &Library,
         prelude: &str,
         globals_bytes: usize,
+        shadow_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let mut gpu = Vec::new();
         let mut indices: Vec<u16> = Vec::new();
@@ -159,7 +161,7 @@ impl PropLayer {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fine props"),
-            bind_group_layouts: &[&group_layout],
+            bind_group_layouts: &[&group_layout, shadow_layout],
             push_constant_ranges: &[],
         });
         let vertex_attrs = wgpu::vertex_attr_array![0 => Uint8x4, 1 => Unorm8x4];
@@ -309,9 +311,16 @@ impl PropLayer {
     }
 
     /// Draws every chunk in range of the camera, at the detail its distance asks for.
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, cam: [f32; 3], lod: Lod) {
+    pub fn draw<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        cam: [f32; 3],
+        lod: Lod,
+        shadow: &'a wgpu::BindGroup,
+    ) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.globals_bg, &[]);
+        pass.set_bind_group(1, shadow, &[]);
         pass.set_vertex_buffer(0, self.verts.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         let spans = self.plan.spans();
