@@ -312,7 +312,12 @@ impl App {
     /// the log first, written a couple of seconds before the shot.
     pub(super) fn chat_preset(&mut self, name: &str) {
         let base = name.split('+').next().unwrap_or(name);
+        // Every pose starts with the box closed and an empty log, as a run of that pose alone would. Without this, a
+        // chat pose (chat_box leaves the box open on /gamemode) leaks its box and lines into the poses after it.
         if base != "chat_lines" && base != "chat_box" && base != "chat_tp" {
+            self.chat.open = false;
+            self.chat.typing.text.clear();
+            self.chat.log = Default::default();
             return;
         }
         let now = self.wave_clock();

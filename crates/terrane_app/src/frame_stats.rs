@@ -10,6 +10,10 @@
 //! the waits on the display. A high `present_max` with a low `cpu_max` is the GPU or vsync, not the CPU. With
 //! TERRANE_FRAME_LOG_SETTLED set, nothing is written until a window with no streaming (`quiet=1`) has passed.
 //!
+//! Each line also ends with `span_<name>_max`: the largest time in the window for each main-thread span of the
+//! frame (see `SPAN_NAMES`). The spans are measured with a `Lap`, which times the work between two marks, so the
+//! spans add up to the frame's CPU work less recv and pump (those keep their own fields) and less the display waits.
+//!
 //! Example (Mac, Terminal):  TERRANE_FRAME_LOG=frames.log ./target/release/terrane_app 7
 use std::{
     fs::{File, OpenOptions},
@@ -20,6 +24,65 @@ use std::{
 
 /// How long one line of the log covers.
 const WINDOW: Duration = Duration::from_secs(3);
+
+/// The main-thread spans of one frame, in the order the frame runs them. Index `i` of a `Lap` is `SPAN_NAMES[i]`.
+/// The last column of the frame-stats line prints the largest time each span took in its window.
+pub const SPAN_NAMES: [&str; 13] = [
+    "menu",       // capture pose, menu frame
+    "world",      // world view sync (chunk requests and the sync id)
+    "toast",      // toast frame
+    "chat",       // chat frame (egui pass for the box and the notifications)
+    "player",     // hub clock, item title, player and HUD pickup, sky step
+    "aim",        // aim, mining
+    "character",  // frame view, character frame, camera eye
+    "uniforms",   // globals, lamps, sun, light grid
+    "shadow",     // shadow pass recording (inside draw)
+    "world_draw", // cull, opaque world, leaves, plants, sky (inside draw)
+    "water",      // water, first-person hand (inside draw)
+    "ui",         // under layer, glass, pause menu paint (inside draw)
+    "readback",   // capture readback and save
+];
+/// The number of spans in a frame.
+pub const SPANS: usize = SPAN_NAMES.len();
+pub const MENU: usize = 0;
+pub const WORLD: usize = 1;
+pub const TOAST: usize = 2;
+pub const CHAT: usize = 3;
+pub const PLAYER: usize = 4;
+pub const AIM: usize = 5;
+pub const CHARACTER: usize = 6;
+pub const UNIFORMS: usize = 7;
+pub const SHADOW: usize = 8;
+pub const WORLD_DRAW: usize = 9;
+pub const WATER: usize = 10;
+pub const UI: usize = 11;
+pub const READBACK: usize = 12;
+
+/// Times the work between marks. `end(span)` adds the time since the last mark to that span, then makes this moment
+/// the new mark. `reset` moves the mark without adding anything, for work that has its own field.
+pub struct Lap {
+    last: Instant,
+    pub ms: [f32; SPANS],
+}
+
+impl Lap {
+    pub fn start() -> Lap {
+        Lap {
+            last: Instant::now(),
+            ms: [0.0; SPANS],
+        }
+    }
+
+    pub fn end(&mut self, span: usize) {
+        let now = Instant::now();
+        self.ms[span] += (now - self.last).as_secs_f32() * 1e3;
+        self.last = now;
+    }
+
+    pub fn reset(&mut self) {
+        self.last = Instant::now();
+    }
+}
 
 /// Where one frame's time went, in milliseconds. `acquire` and `present` are waits on the display (vsync, or the
 /// GPU catching up); `cpu` is the frame's own work, everything else.
@@ -35,6 +98,8 @@ pub struct Parts {
     pub msgs: u32,
     /// Prop chunks still waiting for upload.
     pub pending: usize,
+    /// The frame's main-thread spans (see `SPAN_NAMES`).
+    pub spans: [f32; SPANS],
 }
 
 pub struct FrameStats {
@@ -51,6 +116,8 @@ pub struct FrameStats {
     window_start: Instant,
     /// Frame times in milliseconds for the current window.
     samples: Vec<f32>,
+    /// The largest of each span in the current window.
+    max_spans: [f32; SPANS],
 }
 
 impl FrameStats {
@@ -72,6 +139,7 @@ impl FrameStats {
                     last_frame: None,
                     window_start: now,
                     samples: Vec::new(),
+                    max_spans: [0.0; SPANS],
                 })
             }
             Err(e) => {
@@ -93,6 +161,9 @@ impl FrameStats {
         m.present = m.present.max(parts.present);
         m.pending = parts.pending;
         self.msgs += parts.msgs;
+        for (m, &s) in self.max_spans.iter_mut().zip(parts.spans.iter()) {
+            *m = m.max(s);
+        }
         if let Some(last) = self.last_frame {
             self.samples.push((now - last).as_secs_f32() * 1000.0);
         }
@@ -108,6 +179,7 @@ impl FrameStats {
         let mut cpu = std::mem::take(&mut self.cpu);
         let m = std::mem::take(&mut self.max);
         let msgs = std::mem::take(&mut self.msgs);
+        let spans = std::mem::replace(&mut self.max_spans, [0.0; SPANS]);
         // Settled: the world sent nothing this window, the chunk count did not move and no props wait.
         let quiet = msgs == 0 && chunks == self.last_chunks && m.pending == 0;
         self.last_chunks = chunks;
@@ -119,8 +191,8 @@ impl FrameStats {
             return;
         }
         let fps = times.len() as f32 / span.as_secs_f32();
-        let line = format!(
-            "t={:.1}s frames={} fps={:.1} p50={:.2}ms p95={:.2}ms p99={:.2}ms max={:.2}ms chunks={} tris={:.2}M cpu_p99={:.2}ms cpu_max={:.2}ms recv_max={:.2}ms pump_max={:.2}ms submit_max={:.2}ms acquire_max={:.2}ms present_max={:.2}ms msgs={} props_pending={} quiet={}\n",
+        let mut line = format!(
+            "t={:.1}s frames={} fps={:.1} p50={:.2}ms p95={:.2}ms p99={:.2}ms max={:.2}ms chunks={} tris={:.2}M cpu_p99={:.2}ms cpu_max={:.2}ms recv_max={:.2}ms pump_max={:.2}ms submit_max={:.2}ms acquire_max={:.2}ms present_max={:.2}ms msgs={} props_pending={} quiet={}",
             (now - self.started).as_secs_f32(),
             times.len(),
             fps,
@@ -141,6 +213,10 @@ impl FrameStats {
             m.pending,
             quiet as u8,
         );
+        for (name, ms) in SPAN_NAMES.iter().zip(spans.iter()) {
+            line.push_str(&format!(" span_{name}_max={ms:.2}ms"));
+        }
+        line.push('\n');
         // A failed write must not stop the game, so the error is dropped.
         let _ = self.file.write_all(line.as_bytes());
         self.window_start = now;
@@ -164,6 +240,27 @@ fn percentile(values: &mut [f32], p: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::percentile;
+
+    #[test]
+    fn a_lap_adds_the_time_since_its_last_mark_to_one_span() {
+        use super::{Lap, CHAT, MENU};
+        let mut lap = Lap::start();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        lap.end(CHAT);
+        assert!(lap.ms[CHAT] >= 2.0, "chat span {}", lap.ms[CHAT]);
+        assert_eq!(lap.ms[MENU], 0.0);
+        // A reset moves the mark without adding time, so the next span starts from now.
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        lap.reset();
+        let before = lap.ms[CHAT];
+        lap.end(MENU);
+        assert!(
+            lap.ms[MENU] < 2.0,
+            "reset should not count the sleep: {}",
+            lap.ms[MENU]
+        );
+        assert_eq!(lap.ms[CHAT], before);
+    }
 
     #[test]
     fn percentiles_by_nearest_rank() {

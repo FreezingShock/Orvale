@@ -131,6 +131,11 @@ fn worker(
     world.inner_leaves = leaf >= 3;
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
+    // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).
+    eprintln!(
+        "mesh threads: {threads} (batch {})",
+        mesher::batch_size(threads)
+    );
     let mut cam = [0i32, 64, 0];
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
