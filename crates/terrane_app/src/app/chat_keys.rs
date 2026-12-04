@@ -260,6 +260,22 @@ impl App {
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
         // Spectator has no hotbar: the bar is hidden, and only the Pack (closed there) would draw its own row.
         let hud_on = !self.hud.hidden && self.mode.mode().shows_body();
+        // While the Pack is open the hotbar is drawn under the glass, so the blur takes it with the world. The
+        // under layer is laid out here and painted before the glass pass (see `Gpu::draw`).
+        let under =
+            glass && self.hud.pack_open && !self.hud.hidden && self.mode.mode().shows_body();
+        self.hud.under_glass = under;
+        if under {
+            let size = [gpu.config.width, gpu.config.height];
+            let ppp = gpu.window.scale_factor() as f32;
+            let profile = &self.profile;
+            gpu.under.run(size, ppp, |ctx| {
+                ctx.set_zoom_factor(scale);
+                crate::hud::hotbar_under(ctx, profile);
+            });
+        } else {
+            gpu.under.clear();
+        }
         let hud = &mut self.hud;
         let profile = &mut self.profile;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {

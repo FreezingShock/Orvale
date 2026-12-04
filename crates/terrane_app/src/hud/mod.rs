@@ -13,7 +13,6 @@ pub(crate) mod pack;
 pub(crate) mod preview;
 
 use crate::actor::Frame;
-use crate::menu::liquid;
 use crate::menu::look;
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, Painter, Rect, Sense, Stroke,
@@ -77,6 +76,8 @@ pub struct Hud {
     pub screen: Option<Rect>,
     /// The Pack's clear cutout, where the dwarf stands, in egui points. Set by the Pack while it is open.
     pub preview_rect: Option<Rect>,
+    /// True while the hotbar is drawn under the glass (the Pack is open and glass is on). Set by the app each frame.
+    pub under_glass: bool,
 }
 
 /// A fresh profile for a new game: hotbar keys 1 to 9 point at bag slots 1 to 9.
@@ -283,27 +284,7 @@ pub fn paint_slot(
                 StrokeKind::Inside,
             );
         }
-        // The icon is centred in its cell, with a hard shadow and a dark outline.
-        let icon = Rect::from_center_size(r.center() - vec2(0.0, 1.0), vec2(32.0, 32.0));
-        p.rect_filled(icon.translate(vec2(0.0, 3.0)), 0.0, colour(SLOT));
-        p.rect_filled(icon, 0.0, colour(model::colour(stack)));
-        p.rect_stroke(
-            icon,
-            0.0,
-            Stroke::new(1.0_f32, colour(theme::NIGHT)),
-            StrokeKind::Outside,
-        );
-        if let Stack::Material { count, .. } = stack {
-            if *count > 1 {
-                p.text(
-                    r.right_bottom() + vec2(-4.0, -2.0),
-                    Align2::RIGHT_BOTTOM,
-                    count.to_string(),
-                    body(14.0),
-                    colour(theme::CREAM),
-                );
-            }
-        }
+        paint_stack(p, r, stack);
     }
     if selected {
         p.rect_stroke(
@@ -328,22 +309,53 @@ pub fn paint_slot(
     }
 }
 
-/// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open,
-/// and the Pack sits above it.
-pub fn hotbar(ctx: &Context, profile: &Profile, tray: bool) {
+/// An item's icon and its stack count, centred in a hotbar or bag cell. The icon has a hard shadow and a dark
+/// outline.
+fn paint_stack(p: &Painter, r: Rect, stack: &Stack) {
+    // The icon is centred in its cell, with a hard shadow and a dark outline.
+    let icon = Rect::from_center_size(r.center() - vec2(0.0, 1.0), vec2(32.0, 32.0));
+    p.rect_filled(icon.translate(vec2(0.0, 3.0)), 0.0, colour(SLOT));
+    p.rect_filled(icon, 0.0, colour(model::colour(stack)));
+    p.rect_stroke(
+        icon,
+        0.0,
+        Stroke::new(1.0_f32, colour(theme::NIGHT)),
+        StrokeKind::Outside,
+    );
+    if let Stack::Material { count, .. } = stack {
+        if *count > 1 {
+            p.text(
+                r.right_bottom() + vec2(-4.0, -2.0),
+                Align2::RIGHT_BOTTOM,
+                count.to_string(),
+                body(14.0),
+                colour(theme::CREAM),
+            );
+        }
+    }
+}
+
+/// The hotbar along the bottom of the screen, with the selected key raised.
+pub fn hotbar(ctx: &Context, profile: &Profile) {
+    hotbar_in(ctx, profile, false);
+}
+
+/// The hotbar drawn under the glass while the Pack is open. It has no outline and no frame, so it blurs with the
+/// rest of the screen, and the raised selected cell is the only sign of the selection.
+pub fn hotbar_under(ctx: &Context, profile: &Profile) {
+    hotbar_in(ctx, profile, true);
+}
+
+fn hotbar_in(ctx: &Context, profile: &Profile, plain: bool) {
     const SLOT_PX: f32 = 56.0;
     const GAP: f32 = 6.0;
     let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
     egui::Area::new(Id::new("hud_hotbar"))
         .anchor(Align2::CENTER_BOTTOM, [0.0, -12.0])
         .interactable(false)
+        .fade_in(false)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(width, SLOT_PX + 8.0), Sense::hover());
-            // While the Pack is open the hotbar is blurred like the rest of the screen: it sits on a glass sheet, the
-            // same as the Pack, with no outline round it. Its slots are drawn sharp on top of the glass.
-            if tray && liquid::on(ui.ctx()) {
-                liquid::sheet(ui.ctx(), rect.expand(8.0));
-            }
             let p = ui.painter();
             let selected = profile.hotbar.selected();
             for k in 0..HOTBAR_SIZE {
@@ -354,9 +366,41 @@ pub fn hotbar(ctx: &Context, profile: &Profile, tray: bool) {
                     .hotbar
                     .binding(k)
                     .and_then(|s| profile.inventory.get(s));
-                paint_slot(p, r, stack, k == selected, Some(k + 1), false);
+                if plain {
+                    paint_slot_plain(p, r, stack, k == selected, Some(k + 1));
+                } else {
+                    paint_slot(p, r, stack, k == selected, Some(k + 1), false);
+                }
             }
         });
+}
+
+/// A hotbar cell under the glass: the well, the item and the key number, with no outline, rarity frame or
+/// selection frame.
+fn paint_slot_plain(
+    p: &Painter,
+    r: Rect,
+    stack: Option<&Stack>,
+    selected: bool,
+    key: Option<usize>,
+) {
+    p.rect_filled(r, 0.0, colour(SLOT));
+    if let Some(stack) = stack {
+        paint_stack(p, r, stack);
+    }
+    if let Some(k) = key {
+        p.text(
+            r.left_top() + vec2(4.0, 2.0),
+            Align2::LEFT_TOP,
+            k.to_string(),
+            body(14.0),
+            colour(if selected {
+                theme::FIRST_LIGHT
+            } else {
+                theme::MUTED
+            }),
+        );
+    }
 }
 
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
@@ -372,7 +416,9 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     });
     hud.screen = Some(screen);
     hud.preview_rect = None;
-    hotbar(ctx, profile, hud.pack_open);
+    if !hud.under_glass {
+        hotbar(ctx, profile);
+    }
     if hud.pack_open {
         pack::show(ctx, hud, profile);
     }

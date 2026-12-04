@@ -349,6 +349,7 @@ impl Gpu {
         let actors =
             crate::actor::Renderer::new(&device, config.format, &pipeline_layout, DEPTH_FORMAT);
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
+        let under = terrane_ui::Under::new(&device, config.format);
         let glass = Glass::new(&device, config.format);
         Gpu {
             actors,
@@ -377,6 +378,7 @@ impl Gpu {
             props,
             water,
             ui,
+            under,
             glass,
             glass_ok: can_copy,
             shadow_key: None,
