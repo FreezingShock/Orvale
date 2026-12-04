@@ -245,7 +245,7 @@ impl App {
             "sky_golden" | "sky_rays" => Some((2, 12, 16.9)),
             "sky_dusk" => Some((2, 12, 17.6)),
             "sky_night" | "night_village" => Some((2, 4, 23.0)),
-            "sky_aurora" => Some((3, 12, 1.0)),
+            "sky_aurora" | "night_sky_up" => Some((3, 12, 1.0)),
             "season_spring" => Some((0, 12, 13.0)),
             "season_summer" => Some((1, 12, 13.0)),
             "season_autumn" => Some((2, 12, 13.0)),

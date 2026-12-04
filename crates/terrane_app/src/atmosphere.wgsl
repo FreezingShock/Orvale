@@ -43,15 +43,25 @@ const SHADE = vec3<f32>(0.23, 0.24, 0.42);
 
 // ---------------------------------------------------------------- noise
 fn ah11(p: f32) -> f32 { return fract(sin(p * 127.1) * 43758.5453); }
+// Integer hashes (PCG) on the exact bits of the input. The old float hashes multiplied the input up and took
+// fract, so a GPU that fused `(i + 1) * k` into one rounding gave a corner a different value from each side of
+// a cell edge: the noise came out as a patchwork of hard-edged panels. Bits in, bits out: no seams.
+fn apcg(v: u32) -> u32 {
+    let s = v * 747796405u + 2891336453u;
+    let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+fn aunit(h: u32) -> f32 { return f32(h >> 8u) / 16777216.0; }
+// -0.0 and 0.0 are the same corner; give them the same bits.
+fn abits2(p: vec2<f32>) -> vec2<u32> { let b = bitcast<vec2<u32>>(p); return select(b, vec2<u32>(0u), b == vec2<u32>(0x80000000u)); }
+fn abits3(p: vec3<f32>) -> vec3<u32> { let b = bitcast<vec3<u32>>(p); return select(b, vec3<u32>(0u), b == vec3<u32>(0x80000000u)); }
 fn ah21(p0: vec2<f32>) -> f32 {
-    var p = fract(p0 * vec2<f32>(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
+    let b = abits2(p0);
+    return aunit(apcg(b.x ^ apcg(b.y + 0x9e3779b9u)));
 }
 fn ah31(p0: vec3<f32>) -> f32 {
-    var p = fract(p0 * 0.1031);
-    p += dot(p, p.yzx + 33.33);
-    return fract((p.x + p.y) * p.z);
+    let b = abits3(p0);
+    return aunit(apcg(b.x ^ apcg(b.y ^ apcg(b.z + 0x9e3779b9u))));
 }
 fn avn(p: vec2<f32>) -> f32 {
     let i = floor(p);
@@ -293,7 +303,8 @@ fn stars(d: vec3<f32>, vis: f32, px: f32) -> vec3<f32> {
     return col * vis * smoothstep(-0.01, 0.25, d.y);
 }
 // Aurora: curtains hanging in a high layer, rippling with time. Every night differs; stronger in winter.
-fn aurora(d: vec3<f32>, vis: f32, steps: i32) -> vec3<f32> {
+// `jitter` (0..1 per pixel) shifts the slices so they blend instead of showing as stripes.
+fn aurora(d: vec3<f32>, vis: f32, steps: i32, jitter: f32) -> vec3<f32> {
     if (vis <= 0.001 || d.y <= 0.0) { return vec3<f32>(0.0); }
     let w = g.season;
     let night_id = floor(g.sky_time.y + g.sky_time.x / 24.0 + 0.5) + g.sky_time.w;
@@ -303,7 +314,7 @@ fn aurora(d: vec3<f32>, vis: f32, steps: i32) -> vec3<f32> {
     let n = f32(steps);
     let clock = g.sky_time.z;
     for (var i = 0; i < steps; i++) {
-        let fi = f32(i) * 24.0 / n;
+        let fi = (f32(i) + jitter) * 24.0 / n;
         let h = 1.0 + fi * 0.06;
         var q = d.xz * (h / max(d.y, 0.03)) * 0.35;
         q += vec2<f32>(clock * 0.01, 0.0);
@@ -481,7 +492,7 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
     col += stars(d, night, px);
     var aurora_steps = 12;
     if (q > 1.5) { aurora_steps = 24; }
-    col += aurora(d, night, aurora_steps) * g.tint.xyz;
+    col += aurora(d, night, aurora_steps, jitter) * g.tint.xyz;
     let mo = moon_disc(d);
     let moon_up = smoothstep(-0.02, 0.03, g.moon.y);
     let lum = dot(mo.col, vec3<f32>(0.333));
@@ -508,6 +519,8 @@ fn sky_full(d: vec3<f32>, px: f32, jitter: f32) -> vec3<f32> {
     }
     // A gentle shoulder so bright cores do not clip, then a floor that keeps the darkest sky off black.
     col = col / (1.0 + col * 0.18) * 1.1;
+    // Half a step of 8-bit dither, so the long smooth gradients of the galaxy and aurora do not band.
+    col += vec3<f32>((jitter - 0.5) / 255.0);
     return max(col, vec3<f32>(0.05, 0.055, 0.12));
 }
 
