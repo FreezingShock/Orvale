@@ -49,6 +49,7 @@ impl App {
     /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
     /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
     pub(super) fn frame(&mut self) {
+        let t_frame = Instant::now();
         self.capture_pose();
         self.menu_frame();
         self.toast_frame();
@@ -67,8 +68,12 @@ impl App {
         gpu.clock = clock;
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
+        let t_recv = Instant::now();
+        let mut msgs = 0u32;
         for _ in 0..48 {
-            match self.from_world.try_recv() {
+            let received = self.from_world.try_recv();
+            msgs += received.is_ok() as u32;
+            match received {
                 Ok(Msg::Mesh(p, verts, ranges, extra, lamps)) => {
                     if p.lod <= 1 {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
@@ -116,8 +121,12 @@ impl App {
             }
         }
         // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
-        gpu.props
+        let recv_ms = t_recv.elapsed().as_secs_f32() * 1e3;
+        let t_pump = Instant::now();
+        let pending = gpu
+            .props
             .pump(&gpu.device, std::time::Duration::from_micros(1500));
+        let pump_ms = t_pump.elapsed().as_secs_f32() * 1e3;
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
@@ -205,7 +214,19 @@ impl App {
         }
         self.frames += 1;
         if let Some(fs) = self.frame_stats.as_mut() {
-            fs.tick(now, gpu.pool.chunks.len(), self.triangles);
+            let [acquire, submit, present] = gpu.waits;
+            let total = t_frame.elapsed().as_secs_f32() * 1e3;
+            let parts = crate::frame_stats::Parts {
+                cpu: (total - acquire - present).max(0.0),
+                recv: recv_ms,
+                pump: pump_ms,
+                submit,
+                acquire,
+                present,
+                msgs,
+                pending,
+            };
+            fs.tick(now, gpu.pool.chunks.len(), self.triangles, parts);
         }
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();

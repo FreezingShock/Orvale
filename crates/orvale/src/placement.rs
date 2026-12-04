@@ -18,7 +18,6 @@ use terrane_core::{
 };
 
 // Salts for this module. Any value that no other salt uses; changing one re-rolls that choice for every seed.
-const S_PATCH: u64 = 0x0F1A_7001;
 const S_ROLL: u64 = 0x0F1A_7002;
 const S_PICK: u64 = 0x0F1A_7003;
 const S_FLOWER_FIELD: u64 = 0x0F1A_7004;
