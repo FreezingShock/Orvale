@@ -19,6 +19,7 @@ mod keys;
 mod memory;
 mod menu;
 mod mesh;
+mod mesher;
 mod pacing;
 mod player;
 mod pool;
