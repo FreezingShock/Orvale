@@ -21,13 +21,16 @@ pub fn rand(seed: u64, x: i32, z: i32) -> f32 {
 /// values, infinities and NaN take the library path, so the answer never differs.
 #[inline]
 fn floor_split(x: f32) -> (f32, i32) {
+    // Past 2^23 every f32 is already a whole number, so `x` is its own floor and `x as i32` its integer
+    // (NaN and infinities saturate the same way `floor` would). That is the same answer as the library
+    // floor, without a call, so this form selects between two values and lanes can be vectorised.
+    let t = x as i32;
+    // Wrapping: for huge inputs this value is not used, and a plain subtraction would overflow.
+    let f = if (t as f32) > x { t.wrapping_sub(1) } else { t };
     if x.abs() < 8_388_608.0 {
-        let t = x as i32;
-        let f = if (t as f32) > x { t - 1 } else { t };
         (f as f32, f)
     } else {
-        let f = x.floor();
-        (f, f as i32)
+        (x, t)
     }
 }
 
@@ -55,6 +58,49 @@ pub fn fbm(seed: u64, x: f32, z: f32, octaves: u32) -> f32 {
     }
     sum / total
 }
+/// `value` for eight points at once. Each lane runs the same operations in the same order as `value`, so every
+/// lane is bit-identical to the scalar result. Plain arrays only (no SIMD crate), so the compiler decides how the
+/// lanes map to vector registers. Rust does not fuse multiply and add, so no lane differs by platform.
+#[inline]
+pub fn value8(seed: u64, x: [f32; 8], z: [f32; 8]) -> [f32; 8] {
+    let (mut xf, mut xi, mut zf, mut zi) = ([0f32; 8], [0i32; 8], [0f32; 8], [0i32; 8]);
+    for l in 0..8 {
+        (xf[l], xi[l]) = floor_split(x[l]);
+        (zf[l], zi[l]) = floor_split(z[l]);
+    }
+    let mut out = [0f32; 8];
+    for l in 0..8 {
+        let (mut fx, mut fz) = (x[l] - xf[l], z[l] - zf[l]);
+        fx = fx * fx * (3.0 - 2.0 * fx);
+        fz = fz * fz * (3.0 - 2.0 * fz);
+        let (a, b, c, d) = (
+            rand(seed, xi[l], zi[l]),
+            rand(seed, xi[l] + 1, zi[l]),
+            rand(seed, xi[l], zi[l] + 1),
+            rand(seed, xi[l] + 1, zi[l] + 1),
+        );
+        out[l] = a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
+    }
+    out
+}
+/// `fbm` for eight points at once, each lane bit-identical to `fbm` (same octave order and accumulation).
+#[inline]
+pub fn fbm8(seed: u64, x: [f32; 8], z: [f32; 8], octaves: u32) -> [f32; 8] {
+    let (mut sum, mut amp, mut freq, mut total) = ([0f32; 8], 0.5f32, 1.0f32, 0.0f32);
+    for i in 0..octaves {
+        let s = seed.wrapping_add(i as u64 * 7919);
+        let xs = x.map(|v| v * freq);
+        let zs = z.map(|v| v * freq);
+        let vals = value8(s, xs, zs);
+        for l in 0..8 {
+            sum[l] += amp * vals[l];
+        }
+        total += amp;
+        amp *= 0.5;
+        freq *= 2.03;
+    }
+    sum.map(|v| v / total)
+}
 pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -80,4 +126,53 @@ pub fn perlin(seed: u64, x: f32, z: f32) -> f32 {
     let n1 = n01 + (n11 - n01) * u;
     // The raw value sits roughly within -0.7 ..= 0.7; map it onto 0 ..= 1.
     ((n0 + (n1 - n0) * v) * 0.7 + 0.5).clamp(0.0, 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Lanes of the batched forms match the scalar ones bit for bit, across signs, scales and the
+    /// float-to-int edges.
+    #[test]
+    fn batched_noise_matches_scalar_bit_for_bit() {
+        let mut pts = vec![];
+        let mut v = 0x1234_5678u32;
+        for _ in 0..400 {
+            v = v.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let x = (v as i32 as f32) / 65_536.0;
+            v = v.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let z = (v as i32 as f32) / 4_096.0;
+            pts.push((x, z));
+        }
+        pts.extend([
+            (0.0, 0.0),
+            (-0.0, 8_388_608.0),
+            (-8_388_609.5, 3.5),
+            (1.0e6, -1.0e6),
+            (f32::NAN, 1.0),
+        ]);
+        for chunk in pts.chunks(8) {
+            let mut xs = [0f32; 8];
+            let mut zs = [0f32; 8];
+            for (l, &(x, z)) in chunk.iter().enumerate() {
+                xs[l] = x;
+                zs[l] = z;
+            }
+            let v8 = value8(99, xs, zs);
+            let f8 = fbm8(99, xs, zs, 4);
+            for (l, &(x, z)) in chunk.iter().enumerate() {
+                assert_eq!(
+                    v8[l].to_bits(),
+                    value(99, x, z).to_bits(),
+                    "value at {x}, {z}"
+                );
+                assert_eq!(
+                    f8[l].to_bits(),
+                    fbm(99, x, z, 4).to_bits(),
+                    "fbm at {x}, {z}"
+                );
+            }
+        }
+    }
 }

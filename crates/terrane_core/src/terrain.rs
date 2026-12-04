@@ -56,6 +56,42 @@ pub enum Biome {
 pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
     base_parts(seed, x, z).0
 }
+/// `base_parts` for eight points at once. Each lane is bit-identical to `base_parts` (see `noise::value8`).
+pub fn base_parts8(seed: u64, x: [f32; 8], z: [f32; 8]) -> ([f32; 8], [f32; 8]) {
+    let (sx, sz) = (x.map(|v| v * 0.0019), z.map(|v| v * 0.0019));
+    let warp_x = fbm8(seed ^ salt::WARP_X, sx, sz, 2);
+    let warp_z = fbm8(seed ^ salt::WARP_Z, sx, sz, 2);
+    let wx: [f32; 8] = std::array::from_fn(|l| x[l] + (warp_x[l] - 0.5) * 300.0);
+    let wz: [f32; 8] = std::array::from_fn(|l| z[l] + (warp_z[l] - 0.5) * 300.0);
+    let cont = fbm8(seed, wx.map(|v| v * 0.0011), wz.map(|v| v * 0.0011), 4);
+    let hills = fbm8(
+        seed ^ salt::HILLS,
+        x.map(|v| v * 0.008),
+        z.map(|v| v * 0.008),
+        4,
+    );
+    let ridge_v = value8(
+        seed ^ salt::RIDGE,
+        wx.map(|v| v * 0.0021),
+        wz.map(|v| v * 0.0021),
+    );
+    let detail = fbm8(
+        seed ^ salt::MOUNTAIN_DETAIL,
+        x.map(|v| v * 0.035),
+        z.map(|v| v * 0.035),
+        2,
+    );
+    let h: [f32; 8] = std::array::from_fn(|l| {
+        let ridge = 1.0 - (ridge_v[l] * 2.0 - 1.0).abs();
+        let mountains = smoothstep(0.52, 0.70, cont[l]);
+        SEA as f32
+            + (cont[l] - 0.43) * 130.0
+            + (hills[l] - 0.5) * 24.0 * (0.4 + mountains)
+            + mountains * ridge * ridge * 120.0
+            + (detail[l] - 0.5) * 5.0 * (0.25 + mountains)
+    });
+    (h, hills)
+}
 /// Raw height and the hill noise it is built from. `height` reuses the hill noise instead of computing it twice.
 pub fn base_parts(seed: u64, x: f32, z: f32) -> (f32, f32) {
     // Bend the coordinates first so coasts and ranges meander instead of forming round blobs.
@@ -131,8 +167,18 @@ impl Terrain {
     /// The ground height. `trails` is false for the shore search, which only needs to know where
     /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
     fn shape(&self, x: f32, z: f32, trails: bool) -> (f32, bool) {
+        let (base, hills) = base_parts(self.plan.seed, x, z);
+        self.shape_from(x, z, base, hills, trails)
+    }
+    /// `height` for eight points at once: the base heights and hill noise come from `base_parts8`, and the rest
+    /// of each lane is the same code as `height`.
+    pub fn height8(&self, x: [f32; 8], z: [f32; 8]) -> [(f32, bool); 8] {
+        let (base, hills) = base_parts8(self.plan.seed, x, z);
+        std::array::from_fn(|l| self.shape_from(x[l], z[l], base[l], hills[l], true))
+    }
+    /// The ground height once the base height and hill noise are known.
+    fn shape_from(&self, x: f32, z: f32, base: f32, hills: f32, trails: bool) -> (f32, bool) {
         let seed = self.plan.seed;
-        let (base, hills) = base_parts(seed, x, z);
         let mut h = base;
         // Sea floor relief: rises and dips up to 5 blocks, so the seabed is not one smooth bowl.
         // It fades out toward the shore, so the coastline and everything above the sea stay put.

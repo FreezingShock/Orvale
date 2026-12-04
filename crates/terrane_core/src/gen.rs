@@ -62,12 +62,22 @@ impl Generator {
         let (ox, oz) = (cx * CS as i32 * cell, cz * CS as i32 * cell);
         let n = CS + 2;
         let mut hs = vec![(0f32, false); n * n];
-        for k in 0..n {
-            for i in 0..n {
-                hs[i + k * n] = self.terrain.height(
-                    (ox + (i as i32 - 1) * cell + cell / 2) as f32,
-                    (oz + (k as i32 - 1) * cell + cell / 2) as f32,
-                );
+        // Eight grid points at a time (`height8`); the padding lanes past the end are discarded.
+        let total = n * n;
+        for first in (0..total).step_by(8) {
+            let mut xs = [0f32; 8];
+            let mut zs = [0f32; 8];
+            for l in 0..8 {
+                let p = (first + l).min(total - 1);
+                let (i, k) = (p % n, p / n);
+                xs[l] = (ox + (i as i32 - 1) * cell + cell / 2) as f32;
+                zs[l] = (oz + (k as i32 - 1) * cell + cell / 2) as f32;
+            }
+            let got = self.terrain.height8(xs, zs);
+            for l in 0..8 {
+                if first + l < total {
+                    hs[first + l] = got[l];
+                }
             }
         }
         let mut cols = Vec::with_capacity(CS * CS);
