@@ -151,6 +151,10 @@ const RIM: f32 = 0.022;
 /// Width of the halo of the item's own colour outside the rim, in blocks.
 const HALO: f32 = 0.06;
 
+/// Most model boxes that get a voxel-shaped outline. A bigger model falls back to the banded outline, which costs a
+/// few boxes however detailed the model is.
+const VOXEL_OUTLINE_MAX: usize = 160;
+
 /// Edge of a cell of the outline's coarse grid, in model blocks.
 const COARSE: f32 = 0.2;
 
@@ -254,21 +258,37 @@ impl DropMesh {
         let look = item_look::of(stack);
         let size = drop_size(look.form);
         let boxes = boxes(&look);
-        let (shell, faces) = outline_boxes(&boxes, look.form);
+        // The rim follows the item's own voxels: every model box is a shell piece, and only its open faces get a rim, so
+        // notches and gaps show. A model with too many voxels keeps the old banded outline, so one big model costs a
+        // bounded number of quads. The far stand-in always uses the banded outline (a handful of boxes).
+        let faces_are_voxels = boxes.len() <= VOXEL_OUTLINE_MAX;
+        let (shell, faces) = if faces_are_voxels {
+            (boxes.clone(), open_faces(&boxes))
+        } else {
+            outline_boxes(&boxes, look.form)
+        };
+        let (bands, _) = outline_boxes(&boxes, look.form);
         // Neighbouring clear boxes overlap a little, closing the hairline seams between them.
+        // The clear copy hides the rim's back faces behind the model. A voxel shell needs none: its rim only lies on
+        // faces the model draws with depth, so the model hides it and the gaps stay clean. A banded shell (a big
+        // model) keeps the banded clear copy, which covers its footprint.
         let seal = RIM * 0.4 / size;
-        let clear = shell
-            .iter()
-            .map(|b| Bx {
-                min: b.min.map(|v| v - seal),
-                max: b.max.map(|v| v + seal),
-                ..*b
-            })
-            .collect();
+        let clear = if faces_are_voxels {
+            Vec::new()
+        } else {
+            bands
+                .iter()
+                .map(|b| Bx {
+                    min: b.min.map(|v| v - seal),
+                    max: b.max.map(|v| v + seal),
+                    ..*b
+                })
+                .collect()
+        };
         let proxy = if look.form == Form::Block {
             boxes.clone()
         } else {
-            shell
+            bands
                 .iter()
                 .map(|b| Bx {
                     rgb: look.glow,
