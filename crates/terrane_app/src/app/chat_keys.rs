@@ -262,7 +262,7 @@ impl App {
         let hud_on = !self.hud.hidden && self.mode.mode().shows_body();
         let hud = &mut self.hud;
         let profile = &mut self.profile;
-        let game: &dyn crate::game::Game = &*self.game;
+        let game = &*self.game;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);

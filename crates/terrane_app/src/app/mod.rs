@@ -21,6 +21,7 @@ use crate::worker::{self, Cmd, Msg};
 use crate::{frame_stats, pacing, seed};
 use glam::Vec3;
 use input::Input;
+use orvale::gameplay::profile::Profile;
 use orvale::settings::Settings;
 use std::sync::{mpsc, Arc};
 use std::time::Instant;
@@ -76,7 +77,7 @@ struct App {
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
     /// What is drawn over the world and what the player asks for in it (see `game`).
-    game: Box<dyn Game>,
+    game: Box<dyn Game<Settings = Settings, Profile = Profile>>,
     /// Set by "Save and quit" in the menu; the loop closes the window on the next turn.
     want_quit: bool,
     /// The player's dwarf: its models, movement effects and sprint bar (see `character.rs`).
@@ -112,7 +113,7 @@ struct App {
 
 /// The window's entry point. The seed comes from the first command-line argument, else the launcher's last world
 /// (seed 7 in capture mode, which must not overwrite the player's last world), then the app starts on it.
-pub fn start_from_args(game: Box<dyn Game>) {
+pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let typed: Option<u64> = std::env::args().nth(1).and_then(|s| s.parse().ok());
     // Capture mode keeps seed 7, the seed its presets were drawn on, and must not overwrite the player's last world.
     let capturing = std::env::var_os("TERRANE_CAPTURE").is_some();
@@ -128,7 +129,7 @@ pub fn start_from_args(game: Box<dyn Game>) {
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
-pub fn run(seed: u64, game: Box<dyn Game>) {
+pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
     let view = (settings.view_distance, settings.detail_levels);
