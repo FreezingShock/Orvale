@@ -68,6 +68,7 @@ Built-in presets (from `presets()` and the lists in `capture.rs`):
 | Village and plaza | `plaza`, `stand_plaza`, `village_windows`, `night_village`, `noon_village`, `shadow_close`, `leaves`, `leaves_close`, `dwarf_lineup`, `dwarf_lineup_far`, `dwarf_action`, `dwarf_flight`, `dwarf_third_person`, `dwarf_fly_chase`, `dwarf_walk` (8 frames), `dwarf_run` (8 frames), `near_far` (4 frames), `hand_idle` and `hand_swing` (first-person hand, idle and mid-swing) |
 | Edit and breaking | `edit_target`, `edit_break`, `edit_place`, `edit_adventure`, `crack_<n>` (the list has `crack_2`, `crack_5` and `crack_8`; the number sets the break stage, capped at 9) |
 | Far terrain | `far_view`, `desert_far`, `terraces`, `ring_water` |
+| Forest edge | `forest_edge` (close, the rim of a wood at seed 7 near (-70, -226)), `forest_edge_wide` (the same rim from higher up) |
 | Sea and water | `shore_band`, `waterline`, `sea_high`, `sea_high_noon`, `sea_high_back`, `sea_low`, `shelf_high`, `underwater`, `underwater_up`, `underwater_shafts` |
 | Plants | `plants_meadow`, `plants_forest`, `plants_autumn`, `plants_pine`, `plants_highland`, `plants_steppe`, `plants_desert`, `plants_snow` |
 

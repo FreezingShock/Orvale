@@ -393,6 +393,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // Ground plants close up, one per biome, low and looking across the ground (seed 7). The spots come from
             // scanning the generator for each biome's grass (the nearest column found), eye 17 blocks up and 9 back, looking steeply down so tree tops do not hide the ground.
+            // The rim of a wood on seed 7: dense forest to the west, thinning to bushes, saplings and lone trees
+            // as the ground opens to the east (`terrain.rs`, the forest rim). Eye 12 blocks above the ground.
+            "forest_edge" => (Vec3::new(-70.0, 91.6, -226.0), 0.0, -0.15),
+            // The same rim from higher and further back, so the thinning reads across the whole edge.
+            "forest_edge_wide" => (Vec3::new(-40.0, 105.0, -262.0), 0.35, -0.22),
             "plants_meadow" => (Vec3::new(-229.0, 133.0, -229.0), FRAC_PI_4, -0.7),
             "plants_forest" => (Vec3::new(91.0, 68.0, -101.0), FRAC_PI_4, -0.75),
             "plants_autumn" => (Vec3::new(-101.0, 72.0, -101.0), FRAC_PI_4, -0.75),
