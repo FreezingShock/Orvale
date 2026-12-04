@@ -1,0 +1,613 @@
+//! The button simulator: six skill buttons in a line on a pad beside the spawn plaza.
+//!
+//! Each press of a button gains that button's stat and spends the stat of the button before it in the line, so
+//! the stats form a chain: General (free) feeds Farming, which feeds Foraging, then Mining, Combat and Fishing.
+//! A press you cannot pay for is refused and changes nothing.
+//!
+//! Stats are what buttons trade in. Attributes (Health, Speed and the rest, see `Attribute`) are a separate
+//! list: they come from gear and level, never from buttons, and nothing here changes them.
+//!
+//! Every way of pressing (a right-click, a held right-click, stepping on a plate, standing on it, any mix of
+//! these at once) goes through one `Presser`, which allows at most one press per `COOLDOWN` seconds of game
+//! time, shared by all six buttons. See `Presser::try_press`.
+//!
+//! Pure logic: no graphics and no clock of its own. The window passes the time in.
+
+pub mod layout;
+pub mod look;
+pub mod save;
+
+/// Seconds between two presses, whatever the input. One shared clock for every button and every input.
+pub const COOLDOWN: f64 = 0.25;
+
+/// The six button skills, in their order along the line (west to east). Each one's cost is the stat of the
+/// skill before it, so the line order is the chain order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Skill {
+    General,
+    Farming,
+    Foraging,
+    Mining,
+    Combat,
+    Fishing,
+}
+
+impl Skill {
+    pub const ALL: [Skill; 6] = [
+        Skill::General,
+        Skill::Farming,
+        Skill::Foraging,
+        Skill::Mining,
+        Skill::Combat,
+        Skill::Fishing,
+    ];
+
+    /// Position in `ALL`, for per-skill arrays.
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Skill::General => "General",
+            Skill::Farming => "Farming",
+            Skill::Foraging => "Foraging",
+            Skill::Mining => "Mining",
+            Skill::Combat => "Combat",
+            Skill::Fishing => "Fishing",
+        }
+    }
+
+    /// The stat this skill's button gives.
+    pub const fn stat(self) -> Stat {
+        match self {
+            Skill::General => Stat::Sapphire,
+            Skill::Farming => Stat::Grain,
+            Skill::Foraging => Stat::Knot,
+            Skill::Mining => Stat::Hardness,
+            Skill::Combat => Stat::Ruby,
+            Skill::Fishing => Stat::Pearl,
+        }
+    }
+
+    /// The skill before this one in the chain, whose stat this button spends. General spends nothing.
+    pub const fn feeder(self) -> Option<Skill> {
+        match self {
+            Skill::General => None,
+            Skill::Farming => Some(Skill::General),
+            Skill::Foraging => Some(Skill::Farming),
+            Skill::Mining => Some(Skill::Foraging),
+            Skill::Combat => Some(Skill::Mining),
+            Skill::Fishing => Some(Skill::Combat),
+        }
+    }
+}
+
+/// The stats buttons trade in, one per skill, in `Skill::ALL` order. Names follow the stat families of the
+/// stat and gear loop (docs/game/STAT_GEAR_LOOP.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Stat {
+    Sapphire,
+    Grain,
+    Knot,
+    Hardness,
+    Ruby,
+    Pearl,
+}
+
+impl Stat {
+    pub const ALL: [Stat; 6] = [
+        Stat::Sapphire,
+        Stat::Grain,
+        Stat::Knot,
+        Stat::Hardness,
+        Stat::Ruby,
+        Stat::Pearl,
+    ];
+
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Stat::Sapphire => "Sapphire",
+            Stat::Grain => "Grain",
+            Stat::Knot => "Knot",
+            Stat::Hardness => "Hardness",
+            Stat::Ruby => "Ruby",
+            Stat::Pearl => "Pearl",
+        }
+    }
+
+    /// The key used in the save file.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Stat::Sapphire => "sapphire",
+            Stat::Grain => "grain",
+            Stat::Knot => "knot",
+            Stat::Hardness => "hardness",
+            Stat::Ruby => "ruby",
+            Stat::Pearl => "pearl",
+        }
+    }
+}
+
+/// Attributes: the body's numbers. Kept apart from stats on purpose. Buttons never change them; gear and
+/// level will. Listed here so the two lists are never mixed up in code or in the UI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Attribute {
+    Health,
+    Speed,
+    Strength,
+    Defense,
+    Luck,
+    Reach,
+}
+
+impl Attribute {
+    pub const ALL: [Attribute; 6] = [
+        Attribute::Health,
+        Attribute::Speed,
+        Attribute::Strength,
+        Attribute::Defense,
+        Attribute::Luck,
+        Attribute::Reach,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Attribute::Health => "Health",
+            Attribute::Speed => "Speed",
+            Attribute::Strength => "Strength",
+            Attribute::Defense => "Defense",
+            Attribute::Luck => "Luck",
+            Attribute::Reach => "Reach",
+        }
+    }
+
+    /// The value a new player starts with.
+    pub const fn base(self) -> f32 {
+        match self {
+            Attribute::Health => 100.0,
+            Attribute::Speed => 100.0,
+            Attribute::Strength => 10.0,
+            Attribute::Defense => 0.0,
+            Attribute::Luck => 0.0,
+            Attribute::Reach => 4.5,
+        }
+    }
+}
+
+/// One base-tier button: what a press gives and what it costs. Placeholder numbers, tuned later.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ButtonDef {
+    pub skill: Skill,
+    /// Stat gained per press.
+    pub gain: u64,
+    /// Feeder stat spent per press. Zero for General.
+    pub cost: u64,
+    /// Skill XP per press.
+    pub xp: u64,
+}
+
+/// The six base buttons, in line order.
+pub const BASE: [ButtonDef; 6] = [
+    ButtonDef {
+        skill: Skill::General,
+        gain: 1,
+        cost: 0,
+        xp: 1,
+    },
+    ButtonDef {
+        skill: Skill::Farming,
+        gain: 1,
+        cost: 5,
+        xp: 2,
+    },
+    ButtonDef {
+        skill: Skill::Foraging,
+        gain: 1,
+        cost: 5,
+        xp: 3,
+    },
+    ButtonDef {
+        skill: Skill::Mining,
+        gain: 1,
+        cost: 5,
+        xp: 4,
+    },
+    ButtonDef {
+        skill: Skill::Combat,
+        gain: 1,
+        cost: 5,
+        xp: 5,
+    },
+    ButtonDef {
+        skill: Skill::Fishing,
+        gain: 1,
+        cost: 5,
+        xp: 6,
+    },
+];
+
+/// What the player owns from buttons: a count per stat, XP per skill and presses per button.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Ledger {
+    pub stats: [u64; 6],
+    pub skill_xp: [u64; 6],
+    pub presses: [u64; 6],
+}
+
+/// What a press attempt did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// The press went through.
+    Pressed {
+        skill: Skill,
+        gained: u64,
+        /// The stat spent and how much, or None for General.
+        spent: Option<(Stat, u64)>,
+    },
+    /// Not enough of the feeder stat. Nothing changed, and the cooldown still started so a held input
+    /// does not flash the refusal every frame.
+    TooPoor {
+        skill: Skill,
+        need: u64,
+        have: u64,
+        stat: Stat,
+    },
+    /// Inside the cooldown. Nothing changed.
+    Cooling,
+}
+
+impl Ledger {
+    pub fn stat(&self, s: Stat) -> u64 {
+        self.stats[s.index()]
+    }
+
+    /// Apply one press of `def`, ignoring the cooldown. Refuses without change when the feeder stat is short.
+    pub fn apply(&mut self, def: &ButtonDef) -> Outcome {
+        let skill = def.skill;
+        let spent = match skill.feeder() {
+            Some(f) => {
+                let have = self.stats[f.stat().index()];
+                if have < def.cost {
+                    return Outcome::TooPoor {
+                        skill,
+                        need: def.cost,
+                        have,
+                        stat: f.stat(),
+                    };
+                }
+                self.stats[f.stat().index()] = have - def.cost;
+                Some((f.stat(), def.cost))
+            }
+            None => None,
+        };
+        let i = skill.index();
+        self.stats[skill.stat().index()] =
+            self.stats[skill.stat().index()].saturating_add(def.gain);
+        self.skill_xp[i] = self.skill_xp[i].saturating_add(def.xp);
+        self.presses[i] = self.presses[i].saturating_add(1);
+        Outcome::Pressed {
+            skill,
+            gained: def.gain,
+            spent,
+        }
+    }
+
+    /// Skill level from XP: level n needs 25 * n * (n + 1) / 2 XP in total (25, 75, 150, ...).
+    pub fn skill_level(&self, s: Skill) -> u32 {
+        let xp = self.skill_xp[s.index()];
+        let mut n = 0u32;
+        while n < 1000 && 25 * (n as u64 + 1) * (n as u64 + 2) / 2 <= xp {
+            n += 1;
+        }
+        n
+    }
+}
+
+/// The one press clock. Every input asks it; it lets at most one press through per `COOLDOWN`.
+///
+/// Rules, each covered by a test:
+/// - One clock for all buttons and inputs, so a click while standing on a plate, or two buttons at once,
+///   cannot double up.
+/// - The next press is allowed `COOLDOWN` after the last one, counted from when it happened. A stalled frame
+///   never "catches up" with a burst: it gives one press, then waits a full cooldown.
+/// - Time that goes backwards (a reset clock) is treated as no time passing, and the clock re-arms.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Presser {
+    /// Game time of the last press attempt that took the slot, or None before the first.
+    last: Option<f64>,
+}
+
+impl Presser {
+    /// Whether a press would go through at `now`.
+    pub fn ready(&self, now: f64) -> bool {
+        match self.last {
+            None => true,
+            Some(t) => now < t || now - t >= COOLDOWN - 1e-9,
+        }
+    }
+
+    /// One press attempt of button `def` at game time `now`, from any input. Call it as often as you like;
+    /// only one attempt per cooldown changes anything.
+    pub fn try_press(&mut self, now: f64, ledger: &mut Ledger, def: &ButtonDef) -> Outcome {
+        if !now.is_finite() || !self.ready(now) {
+            return Outcome::Cooling;
+        }
+        self.last = Some(now);
+        ledger.apply(def)
+    }
+}
+
+/// Every input that can press, gathered for one frame. The window fills this and calls `Inputs::press`
+/// once per frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Inputs {
+    /// A right-click went down on this button since the last frame (a click shorter than a frame counts).
+    pub clicked: Option<usize>,
+    /// The right button is held down, aimed at this button.
+    pub held: Option<usize>,
+    /// The player's feet are on this button's plate.
+    pub standing: Option<usize>,
+}
+
+impl Inputs {
+    /// The button this frame's inputs ask for. Standing wins, then a click, then a hold: they are all the
+    /// same press, so the order only picks which button when two differ.
+    pub fn target(&self) -> Option<usize> {
+        self.standing.or(self.clicked).or(self.held)
+    }
+
+    /// Press the targeted button, if any, through the shared clock.
+    pub fn press(&self, now: f64, presser: &mut Presser, ledger: &mut Ledger) -> Option<Outcome> {
+        let i = self.target().filter(|&i| i < BASE.len())?;
+        Some(presser.try_press(now, ledger, &BASE[i]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pressed(o: Option<Outcome>) -> bool {
+        matches!(o, Some(Outcome::Pressed { .. }))
+    }
+
+    /// Run `frames` frames of `dt` seconds with the same inputs; count presses that went through.
+    fn run(inputs: Inputs, dt: f64, frames: usize) -> u64 {
+        let (mut p, mut l) = (Presser::default(), Ledger::default());
+        let mut n = 0;
+        for f in 0..frames {
+            if pressed(inputs.press(f as f64 * dt, &mut p, &mut l)) {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn six_buttons_in_chain_order() {
+        for (i, d) in BASE.iter().enumerate() {
+            assert_eq!(d.skill, Skill::ALL[i]);
+            assert_eq!(d.skill.stat(), Stat::ALL[i]);
+            match d.skill.feeder() {
+                None => assert_eq!((i, d.cost), (0, 0)),
+                Some(f) => assert_eq!(f.index(), i - 1),
+            }
+        }
+    }
+
+    #[test]
+    fn general_is_free_and_others_spend_the_feeder() {
+        let mut l = Ledger::default();
+        assert!(matches!(
+            l.apply(&BASE[0]),
+            Outcome::Pressed { spent: None, .. }
+        ));
+        assert_eq!(l.stat(Stat::Sapphire), 1);
+        assert_eq!(
+            l.apply(&BASE[1]),
+            Outcome::TooPoor {
+                skill: Skill::Farming,
+                need: 5,
+                have: 1,
+                stat: Stat::Sapphire
+            }
+        );
+        assert_eq!(l.stat(Stat::Sapphire), 1, "a refused press changes nothing");
+        assert_eq!(l.presses[1], 0);
+        for _ in 0..4 {
+            l.apply(&BASE[0]);
+        }
+        assert!(matches!(
+            l.apply(&BASE[1]),
+            Outcome::Pressed {
+                spent: Some((Stat::Sapphire, 5)),
+                ..
+            }
+        ));
+        assert_eq!((l.stat(Stat::Sapphire), l.stat(Stat::Grain)), (0, 1));
+    }
+
+    #[test]
+    fn stats_and_attributes_are_separate_lists() {
+        for a in Attribute::ALL {
+            assert!(Stat::ALL.iter().all(|s| s.name() != a.name()));
+        }
+    }
+
+    #[test]
+    fn standing_at_60fps_gives_four_per_second() {
+        // 10 s at 60 fps: presses at 0, 0.25, ... 9.75 → 40.
+        assert_eq!(
+            run(
+                Inputs {
+                    standing: Some(0),
+                    ..Default::default()
+                },
+                1.0 / 60.0,
+                600
+            ),
+            40
+        );
+    }
+
+    #[test]
+    fn holding_right_click_at_high_fps_gives_four_per_second() {
+        assert_eq!(
+            run(
+                Inputs {
+                    held: Some(0),
+                    ..Default::default()
+                },
+                1.0 / 500.0,
+                5000
+            ),
+            40
+        );
+    }
+
+    #[test]
+    fn spam_clicking_every_frame_gives_four_per_second() {
+        assert_eq!(
+            run(
+                Inputs {
+                    clicked: Some(0),
+                    ..Default::default()
+                },
+                1.0 / 144.0,
+                1440
+            ),
+            40
+        );
+    }
+
+    #[test]
+    fn every_input_at_once_still_gives_four_per_second() {
+        let all = Inputs {
+            clicked: Some(0),
+            held: Some(0),
+            standing: Some(0),
+        };
+        assert_eq!(run(all, 1.0 / 60.0, 600), 40);
+    }
+
+    #[test]
+    fn two_buttons_at_once_share_the_clock() {
+        // Standing on General while clicking Farming: still one press per cooldown in total.
+        let mut l = Ledger {
+            stats: [1000, 0, 0, 0, 0, 0],
+            ..Default::default()
+        };
+        let mut p = Presser::default();
+        let mut n = 0;
+        for f in 0..600 {
+            let t = f as f64 / 60.0;
+            let a = Inputs {
+                standing: Some(0),
+                ..Default::default()
+            };
+            let b = Inputs {
+                clicked: Some(1),
+                ..Default::default()
+            };
+            n += pressed(a.press(t, &mut p, &mut l)) as u64;
+            n += pressed(b.press(t, &mut p, &mut l)) as u64;
+        }
+        assert_eq!(n, 40);
+    }
+
+    #[test]
+    fn a_long_frame_gives_one_press_not_a_burst() {
+        let (mut p, mut l) = (Presser::default(), Ledger::default());
+        let s = Inputs {
+            standing: Some(0),
+            ..Default::default()
+        };
+        assert!(pressed(s.press(0.0, &mut p, &mut l)));
+        // A 3 second stall, then frames resume.
+        assert!(pressed(s.press(3.0, &mut p, &mut l)));
+        assert!(!pressed(s.press(3.0, &mut p, &mut l)));
+        assert!(!pressed(s.press(3.2, &mut p, &mut l)));
+        assert!(pressed(s.press(3.25, &mut p, &mut l)));
+        assert_eq!(l.presses[0], 3);
+    }
+
+    #[test]
+    fn low_fps_never_exceeds_the_rate() {
+        // 7 fps: frames 0.142 s apart. A press every other frame at most (0.286 s), never two in 0.25 s.
+        let (mut p, mut l) = (Presser::default(), Ledger::default());
+        let s = Inputs {
+            held: Some(0),
+            ..Default::default()
+        };
+        let mut times = Vec::new();
+        for f in 0..70 {
+            let t = f as f64 / 7.0;
+            if pressed(s.press(t, &mut p, &mut l)) {
+                times.push(t);
+            }
+        }
+        assert!(times.windows(2).all(|w| w[1] - w[0] >= COOLDOWN - 1e-9));
+    }
+
+    #[test]
+    fn a_refused_press_takes_the_slot_too() {
+        let (mut p, mut l) = (Presser::default(), Ledger::default());
+        let s = Inputs {
+            standing: Some(1),
+            ..Default::default()
+        };
+        assert!(matches!(
+            s.press(0.0, &mut p, &mut l),
+            Some(Outcome::TooPoor { .. })
+        ));
+        assert_eq!(s.press(0.1, &mut p, &mut l), Some(Outcome::Cooling));
+    }
+
+    #[test]
+    fn no_input_no_press_and_bad_time_is_ignored() {
+        let (mut p, mut l) = (Presser::default(), Ledger::default());
+        assert_eq!(Inputs::default().press(0.0, &mut p, &mut l), None);
+        let s = Inputs {
+            standing: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(s.press(f64::NAN, &mut p, &mut l), Some(Outcome::Cooling));
+        assert_eq!(
+            Inputs {
+                standing: Some(9),
+                ..Default::default()
+            }
+            .press(0.0, &mut p, &mut l),
+            None
+        );
+    }
+
+    #[test]
+    fn a_clock_reset_rearms() {
+        let (mut p, mut l) = (Presser::default(), Ledger::default());
+        let s = Inputs {
+            standing: Some(0),
+            ..Default::default()
+        };
+        assert!(pressed(s.press(100.0, &mut p, &mut l)));
+        assert!(pressed(s.press(0.0, &mut p, &mut l)));
+        assert!(!pressed(s.press(0.1, &mut p, &mut l)));
+    }
+
+    #[test]
+    fn skill_levels_climb() {
+        let mut l = Ledger::default();
+        assert_eq!(l.skill_level(Skill::General), 0);
+        l.skill_xp[0] = 25;
+        assert_eq!(l.skill_level(Skill::General), 1);
+        l.skill_xp[0] = 74;
+        assert_eq!(l.skill_level(Skill::General), 1);
+        l.skill_xp[0] = 75;
+        assert_eq!(l.skill_level(Skill::General), 2);
+    }
+}

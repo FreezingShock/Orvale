@@ -316,6 +316,7 @@ impl App {
             .and_then(|c| showcase(&c.current().name, self.player.pos, self.player.yaw));
         let mut frame = std::mem::take(&mut self.character.frame);
         frame.clear();
+        self.draw_buttons(&mut frame);
         let (stamina, exhausted) = match &showcase {
             Some(list) => {
                 for s in list {
@@ -866,5 +867,422 @@ mod tests {
             let t = c.model(k).triangles();
             assert!(t > 500 && t < 20_000, "{k:?}: {t} triangles");
         }
+    }
+}
+
+// ---- The button line beside the plaza (rules in `orvale::buttons`) ----
+
+use orvale::buttons::{self as btn, layout, look as blook, Outcome};
+
+/// How far from the pad (blocks) the line is drawn and its stat panel shows.
+const LINE_DRAW: f32 = 160.0;
+const LINE_PANEL: f32 = 18.0;
+/// Seconds a floating "+1 Grain" stays up.
+const POPUP_LIFE: f32 = 1.1;
+/// Seconds between saves while presses keep coming.
+const SAVE_EVERY: f64 = 3.0;
+
+/// A floating line of text over a button after a press.
+pub(crate) struct Popup {
+    pub at: Vec3,
+    pub text: String,
+    pub rgb: [u8; 3],
+    pub born: f32,
+}
+
+/// The button line's state on the window side: the ledger and the one press clock, the click latch, and the
+/// press effects. The ledger is saved per world seed.
+#[derive(Default)]
+pub(crate) struct ButtonLine {
+    pub ledger: btn::Ledger,
+    presser: btn::Presser,
+    /// The seed whose ledger is loaded, and its plaza ground.
+    seed: Option<u64>,
+    ground: f32,
+    /// A right-click went down on this button since the last frame.
+    pub clicked: Option<usize>,
+    /// The right button is held (set by the window's mouse events).
+    pub right_held: bool,
+    /// Game time of each button's last press, for its animation.
+    last_press: [Option<f64>; 6],
+    /// Which plate the feet are on, for the held-down plate.
+    standing: Option<usize>,
+    pub popups: Vec<Popup>,
+    dirty: bool,
+    saved_at: f64,
+    /// The world-to-clip matrix of the last frame, for placing popups on screen.
+    pub view_proj: glam::Mat4,
+    /// Distance from the eye to the pad's middle, for the panel.
+    pub near: bool,
+}
+
+impl ButtonLine {
+    fn origin(&self) -> Vec3 {
+        Vec3::new(0.0, self.ground, 0.0)
+    }
+
+    /// Write the ledger now if it changed. Called on a timer, on a seed change and on quit.
+    pub fn flush(&mut self) {
+        if let (true, Some(seed)) = (self.dirty, self.seed) {
+            if let Err(e) = btn::save::save(seed, &self.ledger) {
+                eprintln!("button save: {e}");
+            }
+            self.dirty = false;
+        }
+    }
+}
+
+impl App {
+    /// The game clock for presses: seconds since start, as f64. Stalls never add presses (see `btn::Presser`).
+    fn press_clock(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    /// Make sure the ledger matches the current world, loading it the first time and on a seed change.
+    fn line_world(&mut self) {
+        if self.buttons.seed == Some(self.seed) {
+            return;
+        }
+        self.buttons.flush();
+        let ground = terrane_core::plan::WorldPlan::new(self.seed).landmarks[0].ground;
+        // Captures never read or write the player's files.
+        let ledger = if self.capture.is_some() {
+            btn::Ledger::default()
+        } else {
+            btn::save::load(self.seed)
+        };
+        let view_proj = self.buttons.view_proj;
+        self.buttons = ButtonLine {
+            ledger,
+            seed: Some(self.seed),
+            ground,
+            view_proj,
+            ..Default::default()
+        };
+    }
+
+    /// The button the aim points at, within reach, unless a block is closer.
+    pub(super) fn aimed_button(&self) -> Option<usize> {
+        let (eye, dir) = self.aim();
+        let o = self.buttons.origin();
+        let rel = [eye[0] - o.x, eye[1] - o.y, eye[2] - o.z];
+        let (i, t) = layout::aimed(rel, dir, 5.0)?;
+        // A block in front (a plinth is fine: it is part of the button) hides the button.
+        match self.aimed {
+            Some(a) => {
+                let c = Vec3::new(
+                    a.block[0] as f32 + 0.5,
+                    a.block[1] as f32 + 0.5,
+                    a.block[2] as f32 + 0.5,
+                );
+                let d = c.distance(Vec3::from_array(eye));
+                let (lo, hi) = layout::hit_box(i);
+                let inside = (0..3).all(|k| {
+                    let v = [c.x - o.x, c.y - o.y, c.z - o.z][k];
+                    v >= lo[k] - 0.5 && v <= hi[k] + 0.5
+                });
+                (inside || d + 0.9 >= t).then_some(i)
+            }
+            None => Some(i),
+        }
+    }
+
+    /// Right mouse down. Returns true when it went to a button, so nothing is placed.
+    pub(super) fn button_click(&mut self) -> bool {
+        self.buttons.right_held = true;
+        if !self.mode.mode().can_interact() {
+            return false;
+        }
+        match self.aimed_button() {
+            Some(i) => {
+                self.buttons.clicked = Some(i);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Once per frame: gather every press input, press through the shared clock, start the effects, save.
+    pub(super) fn button_frame(&mut self) {
+        self.line_world();
+        let now = self.press_clock();
+        let o = self.buttons.origin();
+        let feet = Vec3::from_array(self.player.body.feet) - o;
+        let pad = Vec3::new(26.0, 1.0, 3.0);
+        self.buttons.near = feet.distance(pad) < LINE_PANEL;
+        // The close-up capture shows Farming mid-press with its popup and the panel.
+        let shot = self
+            .capture
+            .as_ref()
+            .filter(|c| !c.done)
+            .map(|c| c.current().name.clone());
+        if shot.as_deref() == Some("button_close") {
+            let t = self.started.elapsed().as_secs_f32();
+            let line = &mut self.buttons;
+            line.near = true;
+            line.ledger = btn::Ledger {
+                stats: [37, 12, 4, 2, 1, 0],
+                skill_xp: [140, 60, 20, 8, 5, 0],
+                presses: [0; 6],
+            };
+            line.last_press[1] = Some(now - 0.05);
+            if line.popups.is_empty() {
+                let c = layout::model_centre(1);
+                line.popups.push(Popup {
+                    at: o + Vec3::new(c[0], c[1] + 2.4, c[2]),
+                    text: "+1 Grain   \u{2212}5 Sapphire".into(),
+                    rgb: blook::colour(btn::Skill::Farming),
+                    born: t - 0.15,
+                });
+            }
+            line.popups.iter_mut().for_each(|p| p.born = t - 0.15);
+        }
+        let live = self.capture.is_none()
+            && !self.game.menu_open()
+            && !self.chat.open
+            && !self.hud.pack_open
+            && self.mode.mode().can_interact();
+        let standing = layout::standing(feet.to_array()).filter(|_| live);
+        self.buttons.standing = standing;
+        let held = (self.buttons.right_held && self.input.grabbed && live)
+            .then(|| self.aimed_button())
+            .flatten();
+        let inputs = btn::Inputs {
+            clicked: self.buttons.clicked.take().filter(|_| live),
+            held,
+            standing,
+        };
+        let t = self.started.elapsed().as_secs_f32();
+        let line = &mut self.buttons;
+        line.popups.retain(|p| t - p.born < POPUP_LIFE);
+        if line.dirty && now - line.saved_at > SAVE_EVERY {
+            line.saved_at = now;
+            line.flush();
+        }
+        let Some(out) = inputs.press(now, &mut line.presser, &mut line.ledger) else {
+            return;
+        };
+        match out {
+            Outcome::Pressed {
+                skill,
+                gained,
+                spent,
+            } => {
+                let i = skill.index();
+                line.last_press[i] = Some(now);
+                line.dirty = true;
+                let c = layout::model_centre(i);
+                let at = o + Vec3::new(c[0], c[1] + 2.4, c[2]);
+                let mut text = format!("+{gained} {}", skill.stat().name());
+                if let Some((s, n)) = spent {
+                    text += &format!("   \u{2212}{n} {}", s.name());
+                }
+                line.popups.push(Popup {
+                    at,
+                    text,
+                    rgb: blook::colour(skill),
+                    born: t,
+                });
+                // A burst of glowing motes from the model, in the skill colour.
+                let rgb = blook::colour(skill);
+                for k in 0..10 {
+                    let a = k as f32 * 0.628 + t * 3.0;
+                    self.character.particles.add(Particle {
+                        pos: o + Vec3::new(c[0], c[1] + 1.4, c[2]),
+                        vel: Vec3::new(a.cos() * 1.6, 2.4 + (k % 3) as f32 * 0.6, a.sin() * 1.6),
+                        life: 0.7,
+                        max: 0.7,
+                        size: 0.12,
+                        rgb,
+                        gravity: 5.0,
+                        drag: 1.5,
+                        glow: true,
+                    });
+                }
+            }
+            Outcome::TooPoor {
+                skill,
+                need,
+                have,
+                stat,
+            } => {
+                let c = layout::model_centre(skill.index());
+                line.popups.push(Popup {
+                    at: o + Vec3::new(c[0], c[1] + 2.4, c[2]),
+                    text: format!("Need {need} {} (have {have})", stat.name()),
+                    rgb: [200, 150, 170],
+                    born: t,
+                });
+            }
+            Outcome::Cooling => {}
+        }
+    }
+
+    /// Draw the six buttons: plates, and the animated models over their plinths.
+    pub(super) fn draw_buttons(&self, frame: &mut Frame) {
+        use crate::actor::{Bx, Layer};
+        use glam::{Mat4, Quat};
+        let o = self.buttons.origin();
+        let eye = self.camera_eye();
+        if eye.distance(o + Vec3::new(26.0, 2.0, 3.0)) > LINE_DRAW {
+            return;
+        }
+        let t = self.wave_clock();
+        let now = self.press_clock();
+        for (i, def) in btn::BASE.iter().enumerate() {
+            let s = def.skill;
+            let since = self.buttons.last_press[i].map(|p| (now - p) as f32);
+            let held = self.buttons.standing == Some(i);
+            let pose = blook::pose(s, t, since, held);
+            // The plate: a slab over the stone cells, sinking while pressed.
+            let p = layout::plate_centre(i);
+            let top = 0.1 - pose.sink;
+            let plate = [
+                Bx {
+                    min: [-1.35, 0.0, -0.85],
+                    max: [1.35, top.max(0.02), 0.85],
+                    rgb: blook::plate_rgb(s, pose.flash),
+                    glow: pose.flash > 0.05,
+                },
+                Bx {
+                    min: [-1.45, 0.0, -0.95],
+                    max: [1.45, 0.03, 0.95],
+                    rgb: [92, 84, 112],
+                    glow: false,
+                },
+            ];
+            frame.boxes(
+                Layer::World,
+                Mat4::from_translation(o + Vec3::from_array(p)),
+                &plate,
+                255,
+            );
+            // The model over the plinth.
+            let c = layout::model_centre(i);
+            let sq = pose.squash.max(0.3);
+            let side = 1.0 / sq.sqrt();
+            let m = Mat4::from_scale_rotation_translation(
+                Vec3::new(side, sq, side) * blook::SCALE,
+                Quat::from_rotation_y(pose.yaw),
+                o + Vec3::new(c[0], c[1] + pose.lift, c[2]),
+            );
+            let parts: Vec<Bx> = blook::model(s)
+                .iter()
+                .map(|q| Bx {
+                    min: q.min,
+                    max: q.max,
+                    rgb: if q.glow && pose.flash > 0.0 {
+                        blook::colour(s)
+                    } else {
+                        q.rgb
+                    },
+                    glow: q.glow,
+                })
+                .collect();
+            frame.boxes(Layer::World, m, &parts, 255);
+            frame.blob(o + Vec3::new(c[0], c[1], c[2]), 0.9, 0.35);
+        }
+    }
+}
+
+/// The floating press text and, near the pad, the stat panel. Drawn in the HUD's egui pass.
+pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, t: f32) {
+    use egui::{Align2, Color32, FontFamily, FontId, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
+    let painter = ctx.layer_painter(LayerId::new(Order::Background, Id::new("button-line")));
+    let screen = ctx.screen_rect();
+    let display = |s: f32| FontId::new(s, FontFamily::Name("display".into()));
+    for p in &line.popups {
+        let age = (t - p.born) / POPUP_LIFE;
+        let w = p.at + Vec3::Y * (age * 1.2);
+        let clip = line.view_proj * w.extend(1.0);
+        if clip.w <= 0.1 {
+            continue;
+        }
+        let ndc = clip.truncate() / clip.w;
+        let pos = Pos2::new(
+            screen.left() + (ndc.x * 0.5 + 0.5) * screen.width(),
+            screen.top() + (0.5 - ndc.y * 0.5) * screen.height(),
+        );
+        let a = ((1.0 - age) * 1.6).clamp(0.0, 1.0);
+        let col = Color32::from_rgba_unmultiplied(p.rgb[0], p.rgb[1], p.rgb[2], (a * 255.0) as u8);
+        let shade = Color32::from_rgba_unmultiplied(22, 26, 44, (a * 200.0) as u8);
+        painter.text(
+            pos + Vec2::new(1.5, 1.5),
+            Align2::CENTER_CENTER,
+            &p.text,
+            display(20.0),
+            shade,
+        );
+        painter.text(pos, Align2::CENTER_CENTER, &p.text, display(20.0), col);
+    }
+    if !line.near {
+        return;
+    }
+    // The stat panel: style 2 (sharp plate, lined border, gold accents), right side, mid height.
+    let rgb = |c: [u8; 3]| Color32::from_rgb(c[0], c[1], c[2]);
+    let w = 250.0;
+    let row = 26.0;
+    let h = 52.0 + row * 6.0;
+    let r = Rect::from_min_size(
+        Pos2::new(screen.right() - w - 18.0, screen.center().y - h / 2.0),
+        Vec2::new(w, h),
+    );
+    let fg = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-panel")));
+    fg.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(30, 34, 51, 225));
+    fg.rect_stroke(
+        r,
+        0.0,
+        Stroke::new(1.0_f32, rgb(theme::RULE)),
+        egui::StrokeKind::Inside,
+    );
+    fg.rect_stroke(
+        r.shrink(4.0),
+        0.0,
+        Stroke::new(1.0_f32, rgb(theme::EMBER).linear_multiply(0.5)),
+        egui::StrokeKind::Inside,
+    );
+    fg.text(
+        r.left_top() + Vec2::new(14.0, 12.0),
+        Align2::LEFT_TOP,
+        "Stats",
+        display(20.0),
+        rgb(theme::EMBER),
+    );
+    fg.text(
+        r.right_top() + Vec2::new(-14.0, 16.0),
+        Align2::RIGHT_TOP,
+        "skill lv",
+        display(13.0),
+        rgb(theme::FAINT),
+    );
+    for (k, s) in btn::Skill::ALL.iter().enumerate() {
+        let y = r.top() + 46.0 + row * k as f32;
+        let c = blook::colour(*s);
+        fg.rect_filled(
+            Rect::from_min_size(Pos2::new(r.left() + 14.0, y + 6.0), Vec2::splat(10.0)),
+            0.0,
+            rgb(c),
+        );
+        fg.text(
+            Pos2::new(r.left() + 32.0, y),
+            Align2::LEFT_TOP,
+            s.stat().name(),
+            display(16.0),
+            rgb(theme::CREAM),
+        );
+        fg.text(
+            Pos2::new(r.right() - 64.0, y),
+            Align2::RIGHT_TOP,
+            line.ledger.stat(s.stat()).to_string(),
+            display(16.0),
+            rgb(c),
+        );
+        fg.text(
+            Pos2::new(r.right() - 14.0, y + 2.0),
+            Align2::RIGHT_TOP,
+            format!("{} {}", &s.name()[..3], line.ledger.skill_level(*s)),
+            display(13.0),
+            rgb(theme::MUTED),
+        );
     }
 }

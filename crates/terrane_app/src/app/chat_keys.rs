@@ -282,6 +282,9 @@ impl App {
         let hud = &mut self.hud;
         let profile = &mut self.profile;
         let game = &*self.game;
+        let line = &self.buttons;
+        let line_t = self.started.elapsed().as_secs_f32();
+        let line_show = hud_on || self.capture.is_some();
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);
@@ -292,6 +295,9 @@ impl App {
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
             game.hub_button(ctx, &hub_key);
+            if line_show {
+                super::character::buttons_ui(ctx, line, line_t);
+            }
             // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
             // starts its own record, and drawn first, so the switcher's panels still come last.
             let mut panels = Vec::new();

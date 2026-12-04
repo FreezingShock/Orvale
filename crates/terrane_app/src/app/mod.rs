@@ -109,6 +109,8 @@ struct App {
     toasts: terrane_core::toast::Stack,
     /// The view the world thread was last told to stream (see `sync_world_view`).
     world_view: (i32, u8),
+    /// The skill buttons beside the plaza: ledger, press clock and effects (see `character.rs`).
+    buttons: character::ButtonLine,
 }
 
 /// The window's entry point. The seed comes from the first command-line argument, else the launcher's last world
@@ -198,6 +200,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sky: Default::default(),
         toasts: Default::default(),
         world_view: view,
+        buttons: Default::default(),
     };
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");
@@ -220,6 +223,7 @@ impl App {
 
     /// Stop the world thread. It saves every changed chunk before it returns.
     fn shutdown(&mut self) {
+        self.buttons.flush();
         let _ = self.to_world.send(Cmd::Quit);
         if let Some(t) = self.world_thread.take() {
             let _ = t.join();
@@ -446,10 +450,16 @@ impl ApplicationHandler for App {
                 button: MouseButton::Right,
                 ..
             } => self.on_place(),
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Right,
+                ..
+            } => self.buttons.right_held = false,
             WindowEvent::MouseWheel { delta, .. } => self.on_scroll(delta),
             WindowEvent::Focused(false) => {
                 // A release outside the window never arrives, so the held button is let go here.
                 self.input.mouse_left = false;
+                self.buttons.right_held = false;
                 self.grab(false);
             }
             WindowEvent::Moved(_) => {

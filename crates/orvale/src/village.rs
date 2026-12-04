@@ -34,7 +34,8 @@ impl SpawnContent for Spawn {
         surface(dx, dz, seed)
     }
     fn source(&self) -> &'static str {
-        include_str!("village.rs")
+        // The button pad's paving and plinths are generated here too, so its layout is part of the hash.
+        concat!(include_str!("village.rs"), include_str!("buttons/layout.rs"))
     }
 }
 
@@ -488,6 +489,9 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         return Some(b);
     }
     if let Some(b) = props(dx, dy, dz, seed) {
+        return Some(b);
+    }
+    if let Some(b) = crate::buttons::layout::block(dx, dy, dz) {
         return Some(b);
     }
     ground(dx, dy, dz, seed)
@@ -1020,6 +1024,9 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let edge = disc_edge(dx, dz, seed);
     if r < edge {
         return Some(if r > edge - 1.4 { B::Marble } else { B::Cobble });
+    }
+    if let Some(b) = crate::buttons::layout::ground(dx, dz) {
+        return Some(b);
     }
     if let Some(b) = field_ground(dx, dz) {
         return Some(b);

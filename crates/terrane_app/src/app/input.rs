@@ -279,12 +279,11 @@ impl App {
     /// key on the aimed face. Empty hands and items that are not blocks place nothing. The stack is used up by one
     /// when the world confirms the block is down (see `frame`), except in Creative, which builds freely.
     pub(super) fn on_place(&mut self) {
-        if self.game.menu_open()
-            || self.chat.open
-            || self.hud.pack_open
-            || !self.input.grabbed
-            || !self.mode.mode().can_place()
-        {
+        if self.game.menu_open() || self.chat.open || self.hud.pack_open || !self.input.grabbed {
+            return;
+        }
+        // A button under the aim takes the click: it presses, and nothing is placed.
+        if self.button_click() || !self.mode.mode().can_place() {
             return;
         }
         let Some((slot, block)) = self.profile.hotbar.held_block(&self.profile.inventory) else {

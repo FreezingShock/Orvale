@@ -101,6 +101,7 @@ impl App {
         }
         self.sky_step(dt);
         self.update_aim();
+        self.button_frame();
         let crack = self.update_mining(dt);
         let (fwd, right, up) = self.frame_view();
         self.build_character_frame();
@@ -256,6 +257,7 @@ impl App {
         let env = [0.2 + 0.8 * night, night, 0.0, 0.0];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
+        self.buttons.view_proj = view_proj;
         self.light.update(&self.collision, eye);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
