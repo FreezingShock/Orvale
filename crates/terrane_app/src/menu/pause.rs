@@ -363,9 +363,19 @@ fn pause_page(
             menu.go(Page::Seed);
         }
         ui.add_space(theme::SPACE_GROUP);
-        if widgets::button(ui, "Save and quit", Tone::Stone, w, true, None).clicked() {
-            acts.push(Act::Quit);
-        }
+        // Two buttons side by side. Both save first: Back to Title saves and goes to the title screen through the
+        // morph, and Quit saves on the way out (the world thread flushes on shutdown).
+        let half = (w - theme::SPACE_S) * 0.5;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = theme::SPACE_S;
+            if widgets::button(ui, "Back to Title", Tone::Stone, half, true, None).clicked() {
+                acts.push(Act::Save);
+                menu.go(Page::Title);
+            }
+            if widgets::button(ui, "Quit", Tone::Stone, half, true, None).clicked() {
+                acts.push(Act::Quit);
+            }
+        });
     });
 }
 

@@ -316,6 +316,9 @@ impl App {
                     self.set_seed(seed::random());
                     self.resume();
                 }
+                menu::Act::Save => {
+                    let _ = self.to_world.send(Cmd::Save);
+                }
                 menu::Act::Quit => self.want_quit = true,
             }
         }
