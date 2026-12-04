@@ -5,6 +5,9 @@
 //!   TERRANE_CAPTURE=preset:spawn,far_view,shadow_close,ring_water   built-in shots, into ./captures
 //!   TERRANE_CAPTURE=shots.txt                                       a script file, see below
 //!
+//! TERRANE_CAPTURE_HOLD=<seconds> holds each pose that long after the world has answered, drawing every frame
+//! without a resync, so TERRANE_FRAME_LOG_SETTLED can fire. Combine with TERRANE_CAPTURE_NOIMAGE for a timing run.
+//!
 //! Script lines ('#' starts a comment). Yaw and pitch are radians, as the app uses them:
 //!   out <folder>                                   where the PNGs go (default ./captures)
 //!   shot <name> <x> <y> <z> <yaw> <pitch>          one frame, saved as <folder>/<name>.png
@@ -50,6 +53,10 @@ pub struct Capture {
     pub done: bool,
     /// TERRANE_CAPTURE_NOIMAGE is set: poses are timed but no picture is taken or written.
     pub noimage: bool,
+    /// TERRANE_CAPTURE_HOLD=<seconds>: keep drawing each pose this long after the world has answered, before the
+    /// shot or the skip. The pose is not resynced, so the frame log's settle gate (see frame_stats.rs) can fire.
+    hold: Option<std::time::Duration>,
+    held_since: Option<std::time::Instant>,
 }
 
 impl Capture {
@@ -73,7 +80,20 @@ impl Capture {
             synced: false,
             waited: 0,
             noimage: std::env::var_os("TERRANE_CAPTURE_NOIMAGE").is_some(),
+            hold: std::env::var("TERRANE_CAPTURE_HOLD")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|s| *s > 0.0)
+                .map(std::time::Duration::from_secs_f32),
+            held_since: None,
         }
+    }
+
+    /// True once the pose has been held for TERRANE_CAPTURE_HOLD seconds since the world answered (always true
+    /// when no hold is set). Call it only while `synced`.
+    pub fn hold_done(&mut self) -> bool {
+        let Some(hold) = self.hold else { return true };
+        self.held_since.get_or_insert_with(std::time::Instant::now).elapsed() >= hold
     }
 
     pub fn current(&self) -> &Pose {
@@ -105,6 +125,7 @@ impl Capture {
         self.posed = false;
         self.synced = false;
         self.waited = 0;
+        self.held_since = None;
         self.done = self.next >= self.poses.len();
         Ok(path)
     }
@@ -115,6 +136,7 @@ impl Capture {
         self.posed = false;
         self.synced = false;
         self.waited = 0;
+        self.held_since = None;
         self.done = self.next >= self.poses.len();
     }
 }
