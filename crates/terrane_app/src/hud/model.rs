@@ -18,8 +18,9 @@ use orvale::gameplay::rarity;
 use orvale::item_look::{self, Form, Look};
 use orvale::theme;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+use std::rc::Rc;
 
 /// Pixels along each edge of a baked icon. Drawn at about 34 points, so it stays sharp on a 2x screen.
 pub const ICON_PX: usize = 64;
@@ -153,63 +154,167 @@ const HALO: f32 = 0.06;
 /// Edge of a cell of the outline's coarse grid, in model blocks.
 const COARSE: f32 = 0.2;
 
-/// The boxes the outline is grown from. A model of many small pieces (a plant's blades) is first merged into a coarse
-/// grid, one box per occupied cell, so the rim runs round the clump instead of caging every blade.
-pub fn outline_boxes(bx: &[Bx]) -> (Vec<Bx>, Option<Vec<u8>>) {
-    if bx.len() <= 24 {
-        return (bx.to_vec(), None);
-    }
-    let cell = |v: f32| (v / COARSE).floor() as i32;
-    let mut cells: Vec<[i32; 3]> = Vec::new();
-    for b in bx {
-        let lo = [
-            cell(b.min[0] + 1e-4),
-            cell(b.min[1] + 1e-4),
-            cell(b.min[2] + 1e-4),
-        ];
-        let hi = [
-            cell(b.max[0] - 1e-4),
-            cell(b.max[1] - 1e-4),
-            cell(b.max[2] - 1e-4),
-        ];
-        for x in lo[0]..=hi[0] {
-            for y in lo[1]..=hi[1] {
-                for z in lo[2]..=hi[2] {
-                    if !cells.contains(&[x, y, z]) {
-                        cells.push([x, y, z]);
-                    }
-                }
-            }
-        }
-    }
-    // Each layer is filled to the rectangle round its cells, so the shell has no notches to see into: seen from the
-    // side, its clear copy hides every rim face but those past the clump's outer edge.
-    let ys: Vec<i32> = {
-        let mut v: Vec<i32> = cells.iter().map(|c| c[1]).collect();
-        v.sort_unstable();
-        v.dedup();
-        v
+/// The shell the outline is grown from, and for each box the faces on the outside (bit `f` for face `f`).
+///
+/// A block is its own bounding box: one box, six faces. Anything else (a plant's blades, a tool's handle and head) is
+/// put on a coarse grid and each layer filled to the rectangle round its cells, so the shell is a solid clump with no
+/// notches. Only faces with no filled neighbour are kept. The rim then runs round the item's outer edge only: no face
+/// of it can sit inside the item or poke through a seam, so it never clips the model.
+pub fn outline_boxes(bx: &[Bx], form: Form) -> (Vec<Bx>, Vec<u8>) {
+    let shell = |min: [f32; 3], max: [f32; 3]| Bx {
+        min,
+        max,
+        rgb: [0; 3],
+        glow: false,
     };
-    let mut filled = Vec::new();
-    for y in ys {
-        let layer: Vec<&[i32; 3]> = cells.iter().filter(|c| c[1] == y).collect();
-        let (x0, x1) = (
-            layer.iter().map(|c| c[0]).min().unwrap(),
-            layer.iter().map(|c| c[0]).max().unwrap(),
-        );
-        let (z0, z1) = (
-            layer.iter().map(|c| c[2]).min().unwrap(),
-            layer.iter().map(|c| c[2]).max().unwrap(),
-        );
-        for x in x0..=x1 {
-            for z in z0..=z1 {
-                filled.push([x, y, z]);
+    if matches!(form, Form::Block | Form::Small) || bx.len() <= 1 {
+        let mut lo = [f32::MAX; 3];
+        let mut hi = [f32::MIN; 3];
+        for b in bx {
+            for i in 0..3 {
+                lo[i] = lo[i].min(b.min[i]);
+                hi[i] = hi[i].max(b.max[i]);
             }
         }
+        return (vec![shell(lo, hi)], vec![0x3F]);
     }
-    let cells = filled;
-    // Whole cells, and for each the faces on the outside of the clump (no filled neighbour that way).
-    let dirs = [
+    // Slice the model into thin bands up the y axis; each band's box is the tight rectangle round the pieces that
+    // cross it, so the rim hugs the silhouette. Faces between stacked bands are left out (no inner dashes) unless a
+    // band sticks out past its neighbour.
+    let (ylo, yhi) = bx.iter().fold((f32::MAX, f32::MIN), |(l, h), b| {
+        (l.min(b.min[1]), h.max(b.max[1]))
+    });
+    let bands = (((yhi - ylo) / COARSE).ceil() as usize).clamp(1, 16);
+    let step = (yhi - ylo) / bands as f32;
+    let mut boxes: Vec<Bx> = Vec::new();
+    for i in 0..bands {
+        let (y0, y1) = (ylo + step * i as f32, ylo + step * (i + 1) as f32);
+        let mut r = [f32::MAX, f32::MIN, f32::MAX, f32::MIN];
+        for b in bx
+            .iter()
+            .filter(|b| b.max[1] > y0 + 1e-4 && b.min[1] < y1 - 1e-4)
+        {
+            r = [
+                r[0].min(b.min[0]),
+                r[1].max(b.max[0]),
+                r[2].min(b.min[2]),
+                r[3].max(b.max[2]),
+            ];
+        }
+        if r[0] <= r[1] {
+            boxes.push(shell([r[0], y0, r[2]], [r[1], y1, r[3]]));
+        }
+    }
+    let inside = |a: &Bx, b: &Bx| {
+        a.min[0] >= b.min[0] - 1e-4
+            && a.max[0] <= b.max[0] + 1e-4
+            && a.min[2] >= b.min[2] - 1e-4
+            && a.max[2] <= b.max[2] + 1e-4
+    };
+    let masks = (0..boxes.len())
+        .map(|i| {
+            let mut m = 0x3Fu8;
+            if i + 1 < boxes.len()
+                && (boxes[i + 1].min[1] - boxes[i].max[1]).abs() < 1e-4
+                && inside(&boxes[i], &boxes[i + 1])
+            {
+                m &= !(1 << 2);
+            }
+            if i > 0
+                && (boxes[i].min[1] - boxes[i - 1].max[1]).abs() < 1e-4
+                && inside(&boxes[i], &boxes[i - 1])
+            {
+                m &= !(1 << 3);
+            }
+            m
+        })
+        .collect();
+    (boxes, masks)
+}
+
+/// Everything a drop draws, built once per item and kept: the model's boxes, the outline shell and its outer faces,
+/// the shell grown a little and drawn clear (so the rim never shows through the model), and the colours.
+pub struct DropMesh {
+    pub boxes: Vec<Bx>,
+    /// The faces of each model box that can be seen: a face against a neighbouring voxel is left out.
+    pub open: Vec<u8>,
+    pub shell: Vec<Bx>,
+    pub faces: Vec<u8>,
+    clear: Vec<Bx>,
+    /// The shell in the item's own colour: the stand-in drawn for a far drop, a handful of boxes.
+    proxy: Vec<Bx>,
+    pub size: f32,
+    pub form: Form,
+    pub glow: [u8; 3],
+    pub rarity: [u8; 3],
+}
+
+impl DropMesh {
+    fn build(stack: &Stack) -> DropMesh {
+        let look = item_look::of(stack);
+        let size = drop_size(look.form);
+        let boxes = boxes(&look);
+        let (shell, faces) = outline_boxes(&boxes, look.form);
+        // Neighbouring clear boxes overlap a little, closing the hairline seams between them.
+        let seal = RIM * 0.4 / size;
+        let clear = shell
+            .iter()
+            .map(|b| Bx {
+                min: b.min.map(|v| v - seal),
+                max: b.max.map(|v| v + seal),
+                ..*b
+            })
+            .collect();
+        let proxy = if look.form == Form::Block {
+            boxes.clone()
+        } else {
+            shell
+                .iter()
+                .map(|b| Bx {
+                    rgb: look.glow,
+                    ..*b
+                })
+                .collect()
+        };
+        let open = open_faces(&boxes);
+        DropMesh {
+            open,
+            boxes,
+            shell,
+            faces,
+            clear,
+            proxy,
+            size,
+            form: look.form,
+            glow: look.glow,
+            rarity: rarity::of(stack).colour(),
+        }
+    }
+
+    /// Triangles drawn for this item at full detail: model, clear copy and two shells. For the frame budget.
+    pub fn triangles(&self) -> usize {
+        let outer: usize = self.faces.iter().map(|m| m.count_ones() as usize).sum();
+        let open: usize = self.open.iter().map(|m| m.count_ones() as usize).sum();
+        open * 2 + self.clear.len() * 12 + outer * 2 * 2
+    }
+}
+
+/// For a model made of equal cubes on one grid (a sprite's voxels), the faces of each that do not touch another cube.
+/// Any other model keeps every face.
+fn open_faces(bx: &[Bx]) -> Vec<u8> {
+    let Some(first) = bx.first() else {
+        return Vec::new();
+    };
+    let edge = first.max[0] - first.min[0];
+    let same = bx
+        .iter()
+        .all(|b| (0..3).all(|i| ((b.max[i] - b.min[i]) - edge).abs() < 1e-4));
+    if !same || edge <= 0.0 {
+        return vec![0x3F; bx.len()];
+    }
+    let cell = |b: &Bx| b.min.map(|v| (v / edge).round() as i32);
+    let set: HashSet<[i32; 3]> = bx.iter().map(cell).collect();
+    const DIRS: [[i32; 3]; 6] = [
         [1, 0, 0],
         [-1, 0, 0],
         [0, 1, 0],
@@ -217,88 +322,115 @@ pub fn outline_boxes(bx: &[Bx]) -> (Vec<Bx>, Option<Vec<u8>>) {
         [0, 0, 1],
         [0, 0, -1],
     ];
-    let masks = cells
-        .iter()
-        .map(|c| {
+    bx.iter()
+        .map(|b| {
+            let c = cell(b);
             let mut m = 0u8;
-            for (f, d) in dirs.iter().enumerate() {
-                let n = [c[0] + d[0], c[1] + d[1], c[2] + d[2]];
-                if !cells.contains(&n) {
+            for (f, d) in DIRS.iter().enumerate() {
+                if !set.contains(&[c[0] + d[0], c[1] + d[1], c[2] + d[2]]) {
                     m |= 1 << f;
                 }
             }
             m
         })
-        .collect();
-    let boxes = cells
-        .iter()
-        .map(|c| {
-            let min = c.map(|v| v as f32 * COARSE);
-            Bx {
-                min,
-                max: min.map(|v| v + COARSE),
-                rgb: [0; 3],
-                glow: false,
-            }
-        })
-        .collect();
-    (boxes, Some(masks))
+        .collect()
 }
 
-/// Draws one drop: its model at `at` turned by `spin`, its rarity rim and own-colour halo as seen from `eye`, and a
-/// pool of its own colour on the ground at `ground`. `lift` is how far it hovers (the pool fades as it rises).
-pub fn draw_drop(frame: &mut Frame, stack: &Stack, at: Vec3, spin: f32, eye: Vec3, ground: Vec3) {
-    let look = item_look::of(stack);
-    let size = drop_size(look.form);
-    let bx = boxes(&look);
+thread_local! {
+    static DROP_MESHES: RefCell<HashMap<String, Rc<DropMesh>>> = RefCell::new(HashMap::new());
+}
+
+/// A stack's drop mesh, built the first time it is asked for and kept (one per item, not per drop).
+pub fn drop_mesh(stack: &Stack) -> Rc<DropMesh> {
+    let k = key(stack);
+    DROP_MESHES.with(|cache| {
+        if let Some(m) = cache.borrow().get(&k) {
+            return m.clone();
+        }
+        let m = Rc::new(DropMesh::build(stack));
+        cache.borrow_mut().insert(k, m.clone());
+        m
+    })
+}
+
+/// How much of a drop to draw, by its distance from the eye.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Detail {
+    /// Model, rim, halo and ground pool.
+    Full,
+    /// Model and rim, no halo or pool.
+    Near,
+    /// A few boxes in the item's colour, glowing: it still reads as a lit speck far off.
+    Far,
+}
+
+/// Draws one drop: the mesh at `at` turned by `spin` and scaled by `scale` (a merge pulse), with `copies` models in a
+/// small heap for a bigger stack. `eye` picks the rim's back faces; the pool lies on the ground at `ground`.
+#[allow(clippy::too_many_arguments)]
+pub fn draw_drop(
+    frame: &mut Frame,
+    mesh: &DropMesh,
+    at: Vec3,
+    spin: f32,
+    scale: f32,
+    copies: usize,
+    eye: Vec3,
+    ground: Vec3,
+    detail: Detail,
+) {
+    let size = mesh.size * scale;
     // A tool lies tipped over on its side, a little tilted, as if dropped; everything else stands.
-    let lay = if look.form == Form::Tool {
+    let lay = if mesh.form == Form::Tool {
         Mat4::from_rotation_z(FRAC_PI_2 * 0.8)
     } else {
         Mat4::IDENTITY
     };
-    let m = Mat4::from_translation(at)
-        * Mat4::from_rotation_y(spin)
-        * Mat4::from_scale(Vec3::splat(size))
-        * lay;
-    frame.boxes(Layer::World, m, &bx, 255);
-    let rar = rarity::of(stack).colour();
-    let (shell, faces) = outline_boxes(&bx);
-    // The shell's own boxes, drawn clear: they write depth and no colour, so the rim behind a see-through model (the
-    // gaps between grass blades) is hidden, and only the rim past the model's outer edge shows.
-    // Each clear box is grown a little so neighbours overlap, closing the hairline seams the rim could show through.
-    let seal = RIM * 0.4 / size;
-    let clear: Vec<Bx> = shell
-        .iter()
-        .map(|b| Bx {
-            min: b.min.map(|v| v - seal),
-            max: b.max.map(|v| v + seal),
-            ..*b
-        })
-        .collect();
-    frame.boxes(Layer::World, m, &clear, 0);
-    frame.hull_faces(
-        Layer::World,
-        m,
-        &shell,
-        faces.as_deref(),
-        RIM / size,
-        eye,
-        rar,
-        220,
-    );
-    frame.hull_faces(
-        Layer::World,
-        m,
-        &shell,
-        faces.as_deref(),
-        HALO / size,
-        eye,
-        look.glow,
-        40,
-    );
-    let lift = (at.y - ground.y).max(0.0);
-    frame.pool(ground, 0.42, look.glow, 0.5 / (1.0 + 2.0 * lift));
+    // A stack of two or more shows a second (and third) copy behind and beside the first, the way a heap looks.
+    const HEAP: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [0.16, -0.08, -0.14], [-0.14, -0.1, 0.12]];
+    let copies = if detail == Detail::Full {
+        copies.clamp(1, 3)
+    } else {
+        1
+    };
+    for off in HEAP.iter().take(copies) {
+        let m = Mat4::from_translation(at)
+            * Mat4::from_rotation_y(spin)
+            * Mat4::from_translation(Vec3::from_array(*off) * mesh.size)
+            * Mat4::from_scale(Vec3::splat(size))
+            * lay;
+        if detail == Detail::Far {
+            frame.boxes(Layer::World, m, &mesh.proxy, 255);
+            continue;
+        }
+        frame.boxes_faces(Layer::World, m, &mesh.boxes, Some(&mesh.open), 255);
+        frame.boxes(Layer::World, m, &mesh.clear, 0);
+        frame.hull_faces(
+            Layer::World,
+            m,
+            &mesh.shell,
+            Some(&mesh.faces),
+            RIM / size,
+            eye,
+            mesh.rarity,
+            220,
+        );
+        if detail == Detail::Full {
+            frame.hull_faces(
+                Layer::World,
+                m,
+                &mesh.shell,
+                Some(&mesh.faces),
+                HALO / size,
+                eye,
+                mesh.glow,
+                40,
+            );
+        }
+    }
+    if detail == Detail::Full {
+        let lift = (at.y - ground.y).max(0.0);
+        frame.pool(ground, 0.42, mesh.glow, 0.5 / (1.0 + 2.0 * lift));
+    }
 }
 
 /// Where the fist holds an item, in the arm's model units: just under the fist of the right arm (`orvale::character`
