@@ -256,6 +256,8 @@ pub struct Renderer {
     surface: wgpu::RenderPipeline,
     props: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
+    /// False when TERRANE_SHAFTS is off: the light shafts are not drawn (for comparing captures).
+    shafts_on: bool,
     glass: crate::glass::Pass,
     clock: wgpu::Buffer,
     clock_bind: wgpu::BindGroup,
@@ -332,6 +334,7 @@ impl Renderer {
             &[surface_layout],
             false,
             wgpu::CompareFunction::Less,
+            None,
         );
 
         let prop_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32];
@@ -356,6 +359,7 @@ impl Renderer {
             &[prop_layout],
             true,
             wgpu::CompareFunction::Less,
+            None,
         );
 
         // Light shafts: additive (light adds to what is behind it), depth tested but not written, so the
@@ -393,6 +397,7 @@ impl Renderer {
             &[shaft_layout],
             false,
             wgpu::CompareFunction::Less,
+            None,
         );
 
         let glass = crate::glass::Pass::new(device, format, &layout, &shader);
@@ -401,6 +406,7 @@ impl Renderer {
             surface,
             props,
             shafts,
+            shafts_on: std::env::var("TERRANE_SHAFTS").map_or(true, |v| v != "off" && v != "0"),
             glass,
             clock,
             clock_bind,
@@ -463,7 +469,7 @@ impl Renderer {
         }
         self.glass.draw(pass, cam);
         // Shafts cost nothing from above the surface: skip them entirely unless the eye is under water.
-        if underwater {
+        if underwater && self.shafts_on {
             pass.set_pipeline(&self.shafts);
             for (buffer, count) in self.shaft_chunks.values() {
                 pass.set_vertex_buffer(0, buffer.slice(..));

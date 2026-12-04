@@ -21,8 +21,6 @@ const PANEL_WIDTH: f32 = 420.0;
 
 /// The time of day and the season on the chips. The sky does not expose its clock yet, so these are fixed until it
 /// does; the sky thread's `seasons` module is where the real values will come from.
-const STUB_TIME: &str = "Evening";
-const STUB_SEASON: &str = "Autumn";
 /// The choices the pickers offer, in order.
 const PERIODS: [&str; 6] = [
     "Morning",
@@ -242,7 +240,15 @@ fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response 
         fam.ink,
         1.0,
     );
-    resp
+    if resp.hovered() {
+        look::chamfer_line(
+            p,
+            rect.shrink(1.0),
+            c,
+            Stroke::new(1.0_f32, alpha(theme::CREAM, 0.6)),
+        );
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// The seed, the time and the season as three chips in one row. The seed opens the seed page; the time and the
@@ -258,14 +264,21 @@ fn chips(ui: &mut Ui, menu: &mut Menu, seed: u64) {
             if chip(ui, &format!("Seed {seed}"), seed_fam, false).clicked() {
                 menu.go(Page::Seed);
             }
-            if chip(ui, STUB_TIME, period_family(STUB_TIME), false).clicked() {
+            let (time, season) = menu.clock;
+            if chip(ui, time, period_family(time), false).clicked() {
                 menu.go(Page::Time);
             }
-            if chip(ui, STUB_SEASON, season_family(STUB_SEASON), false).clicked() {
+            if chip(ui, season, season_family(season), false).clicked() {
                 menu.go(Page::Season);
             }
         });
     });
+}
+
+/// Smooth step: 0 at `a`, 1 at `b`, eased in between.
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Draw the pause family: the dimmed world, then each page of the morph bottom to top. Pages fade and grow in and
@@ -280,20 +293,48 @@ pub fn show(
     liquid::clear_layer(ctx);
     let layers: Vec<Layer> = menu.morph.layers().to_vec();
     backdrop(ctx, &layers);
+    // While one page replaces another, the morph runs from 0 (the old page) to 1 (the new one), by the two pages'
+    // weights. One sheet moves between their rects. The old page's content fades in the first half, the new page's
+    // content and its buttons come in after that, so the two never show at once.
+    let leaving: f32 = layers
+        .iter()
+        .filter(|l| l.target < 1.0)
+        .map(|l| l.value.clamp(0.0, 1.0))
+        .sum();
+    let morph = layers
+        .iter()
+        .find(|l| l.target >= 1.0)
+        .map(|l| l.value.clamp(0.0, 1.0))
+        .filter(|_| leaving > 0.002)
+        .map(|w| (w / (w + leaving)).clamp(0.0, 1.0));
     for layer in layers {
-        let opacity = layer.opacity();
+        // The content's opacity, the layer's tint, and which glass it may draw (sheets, small pieces).
+        let (opacity, tint, sheets, small) = match morph {
+            None => (layer.opacity(), layer.opacity(), true, true),
+            Some(p) if layer.target >= 1.0 => {
+                (layer.opacity() * smooth(0.6, 1.0, p), 1.0, true, p >= 0.6)
+            }
+            Some(p) => (
+                layer.opacity() * (1.0 - smooth(0.0, 0.5, p)),
+                layer.opacity(),
+                false,
+                false,
+            ),
+        };
         if opacity <= 0.002 {
             continue;
         }
-        liquid::set_layer(ctx, opacity, layer.scale());
+        liquid::set_layer(ctx, tint, layer.scale());
+        liquid::set_gate(ctx, sheets, small);
+        liquid::set_morph(ctx, morph);
         let active = layer.active();
         match layer.page {
             Page::Title => title::page(ctx, menu, acts, opacity, active),
             Page::Release(i) => versions::page(ctx, menu, i, opacity, active),
             Page::Options => options::page(ctx, menu, settings, opacity, active),
             Page::Seed => seed_page(ctx, menu, opacity, active, acts),
-            Page::Time => picker(ctx, menu, Picker::Time, opacity, active),
-            Page::Season => picker(ctx, menu, Picker::Season, opacity, active),
+            Page::Time => picker(ctx, menu, Picker::Time, opacity, active, acts),
+            Page::Season => picker(ctx, menu, Picker::Season, opacity, active, acts),
             _ => pause_page(ctx, menu, seed, opacity, active, acts),
         }
     }
@@ -329,9 +370,19 @@ fn pause_page(
             menu.go(Page::Seed);
         }
         ui.add_space(theme::SPACE_GROUP);
-        if widgets::button(ui, "Save and quit", Tone::Stone, w, true, None).clicked() {
-            acts.push(Act::Quit);
-        }
+        // Two buttons side by side. Both save first: Back to Title saves and goes to the title screen through the
+        // morph, and Quit saves on the way out (the world thread flushes on shutdown).
+        let half = (w - theme::SPACE_S) * 0.5;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = theme::SPACE_S;
+            if widgets::button(ui, "Back to Title", Tone::Stone, half, true, None).clicked() {
+                acts.push(Act::Save);
+                menu.go(Page::Title);
+            }
+            if widgets::button(ui, "Quit", Tone::Stone, half, true, None).clicked() {
+                acts.push(Act::Quit);
+            }
+        });
     });
 }
 
@@ -342,23 +393,30 @@ enum Picker {
     Season,
 }
 
-/// A small picker: its choices as chips in their colours, two to a row, the current one underlined. The sky does not
-/// take the choice yet, so the note under the chips says so.
-fn picker(ctx: &Context, menu: &mut Menu, which: Picker, opacity: f32, active: bool) {
+/// A small picker: its choices as chips in their colours, two to a row, the current one underlined. A choice sets the
+/// sky clock or the season at once, and returns to the pause page.
+fn picker(
+    ctx: &Context,
+    menu: &mut Menu,
+    which: Picker,
+    opacity: f32,
+    active: bool,
+    acts: &mut Vec<Act>,
+) {
     let (id, title, options, current, fam): (&str, &str, &[&str], &str, fn(&str) -> Family) =
         match which {
             Picker::Time => (
                 "time_panel",
                 "Time of day",
                 &PERIODS,
-                STUB_TIME,
+                menu.clock.0,
                 period_family,
             ),
             Picker::Season => (
                 "season_panel",
                 "Season",
                 &SEASONS,
-                STUB_SEASON,
+                menu.clock.1,
                 season_family,
             ),
         };
@@ -376,7 +434,23 @@ fn picker(ctx: &Context, menu: &mut Menu, which: Picker, opacity: f32, active: b
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = theme::SPACE_S;
                     for o in row {
-                        let _ = chip(ui, o, fam(o), *o == current);
+                        if chip(ui, o, fam(o), *o == current).clicked() {
+                            match which {
+                                Picker::Time => {
+                                    if let Some((_, hour)) =
+                                        orvale::seasons::CHOICES.iter().find(|c| c.0 == *o)
+                                    {
+                                        acts.push(Act::SetTime(*hour));
+                                    }
+                                }
+                                Picker::Season => {
+                                    if let Some(i) = SEASONS.iter().position(|s| s == o) {
+                                        acts.push(Act::SetSeason(i as u32));
+                                    }
+                                }
+                            }
+                            menu.go(Page::Pause);
+                        }
                     }
                 });
                 ui.add_space(theme::SPACE_S);
@@ -385,7 +459,7 @@ fn picker(ctx: &Context, menu: &mut Menu, which: Picker, opacity: f32, active: b
         ui.add_space(theme::SPACE_S);
         ui.vertical_centered(|ui| {
             ui.label(
-                RichText::new("Not applied yet: the game has no sky clock to set.")
+                RichText::new("Changes the sky at once.")
                     .size(theme::SIZE_CAPTION)
                     .color(color(theme::MUTED)),
             );

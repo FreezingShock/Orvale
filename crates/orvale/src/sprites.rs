@@ -34,6 +34,8 @@ const PINK: Rgb = [0xE0, 0x8F, 0xA8];
 const HEATHER: Rgb = [0xB0, 0x70, 0xA8];
 const VIOLET: Rgb = [0x8A, 0x70, 0xC8];
 const LILAC: Rgb = [0xB9, 0xA2, 0xE0];
+const CORN: Rgb = [0x6E, 0x86, 0xD6];
+const CORN_L: Rgb = [0x9A, 0xB0, 0xEA];
 const DUSK: Rgb = [0x3B, 0x35, 0x50];
 const NIGHT: Rgb = [0x2A, 0x27, 0x40];
 const SLATE: Rgb = [0x6B, 0x5A, 0x6E];
@@ -464,6 +466,82 @@ fn heather() -> Vec<Voxel> {
             }
         }
     }
+    c.done()
+}
+
+fn cornflower() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    stem(&mut c, 4, 4, 5);
+    c.fill((3, 5), (6, 6), (3, 5), CORN);
+    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
+        c.set(4 + dx, 6, 4 + dz, CORN_L);
+    }
+    c.set(4, 7, 4, DUSK);
+    c.done()
+}
+
+fn lavender() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for &(x, z, h) in &[(4, 4, 9), (2, 5, 7), (6, 3, 7), (5, 6, 6)] {
+        c.column(x, z, 0, h - 4, LEAF_D);
+        for y in (h - 4)..=h {
+            c.set(x, y, z, if y % 2 == 0 { VIOLET } else { LILAC });
+        }
+    }
+    c.done()
+}
+
+fn buttercup() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    stem(&mut c, 4, 4, 3);
+    c.fill((3, 5), (4, 4), (3, 5), GOLD);
+    c.set(4, 4, 4, ORANGE);
+    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
+        c.set(4 + dx, 4, 4 + dz, GOLD);
+    }
+    c.set(1, 0, 6, LEAF);
+    c.set(1, 1, 6, GOLD);
+    c.set(7, 0, 2, LEAF);
+    c.set(7, 1, 2, GOLD);
+    c.done()
+}
+
+fn foxglove() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.column(4, 4, 0, 9, LEAF);
+    c.set(4, 0, 4, LEAF_D);
+    c.set(3, 1, 4, LEAF_L);
+    c.set(5, 1, 4, LEAF_L);
+    for y in 3..=9 {
+        let col = if y % 2 == 0 { HEATHER } else { PINK };
+        c.set(5, y, 4, col);
+        if y < 8 {
+            c.set(3, y, 4, mix(col, WHITE, 0.15));
+        }
+    }
+    c.set(4, 9, 4, PINK);
+    c.done()
+}
+
+fn clover() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for &(x, z) in &[(2, 2), (6, 3), (3, 6), (7, 7), (5, 5)] {
+        c.fill((x - 1, x), (0, 0), (z - 1, z), LEAF);
+        c.set(x, 1, z, LEAF_L);
+    }
+    for &(x, z, col) in &[(2, 2, WHITE), (6, 3, PINK), (3, 6, WHITE), (7, 7, PINK)] {
+        c.column(x, z, 0, 2, LEAF);
+        c.set(x, 3, z, col);
+    }
+    c.done()
+}
+
+fn yarrow() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    stem(&mut c, 4, 4, 6);
+    c.fill((2, 6), (7, 7), (2, 6), CREAM);
+    c.fill((3, 5), (8, 8), (3, 5), WHITE);
+    c.set(4, 8, 4, GOLD);
     c.done()
 }
 
@@ -1155,6 +1233,12 @@ pub fn all() -> Vec<Sprite> {
         s("poppy_orange", Flower, poppy(ORANGE)),
         s("heather", Flower, heather()),
         s("sunflower", Flower, sunflower()),
+        s("cornflower", Flower, cornflower()),
+        s("lavender", Flower, lavender()),
+        s("buttercup", Flower, buttercup()),
+        s("foxglove", Flower, foxglove()),
+        s("clover", Flower, clover()),
+        s("yarrow", Flower, yarrow()),
         s("mushroom_red", Fungus, mushroom_red()),
         s("mushroom_brown", Fungus, mushroom_brown()),
         s("pumpkin", Debris, pumpkin()),
@@ -1260,6 +1344,28 @@ pub fn world_entries() -> Vec<Entry> {
     out
 }
 
+/// How far a plant bends in the wind, 0 (stiff) to 1, by sprite name.
+fn sway_of(name: &str) -> f32 {
+    match name {
+        "grass_tall" | "grass_tall_sparse" | "grass_dry" | "grass_seed" | "wheat" | "reeds" => 1.0,
+        "grass_short" | "grass_short_sparse" | "fern" | "bracken" => 0.55,
+        "daisy_white" | "daisy_pink" | "aster" | "poppy_red" | "poppy_orange" | "heather"
+        | "marigold" | "sunflower" => 0.8,
+        _ => 0.0,
+    }
+}
+
+/// The wind sway of every prop in `world_library`, by prop id.
+pub fn world_sway() -> Vec<f32> {
+    world_entries().iter().map(|e| sway_of(e.name)).collect()
+}
+
+/// Whether each prop in `world_library` takes the season's colours (the biome-tinted grasses and ferns, like the
+/// ground they grow on), by prop id.
+pub fn world_seasonal() -> Vec<bool> {
+    world_entries().iter().map(|e| e.tint.is_some()).collect()
+}
+
 /// The world's library: `world_entries` added in order, so entry `i` is prop id `i`.
 pub fn world_library() -> Library {
     let mut lib = Library::new();
@@ -1295,7 +1401,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 44);
+        assert_eq!(all.len(), 50);
     }
 
     #[test]

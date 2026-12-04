@@ -16,7 +16,9 @@ mod glass;
 mod gpu_cull;
 mod gpu_time;
 mod ground_color;
+mod hud;
 mod keys;
+mod light_grid;
 mod memory;
 mod menu;
 mod mesh;
@@ -31,9 +33,16 @@ mod water;
 mod worker;
 
 fn main() {
-    let seed: u64 = std::env::args()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(7);
+    let typed: Option<u64> = std::env::args().nth(1).and_then(|s| s.parse().ok());
+    // Capture mode keeps seed 7, the seed its presets were drawn on, and must not overwrite the player's last world.
+    let capturing = std::env::var_os("TERRANE_CAPTURE").is_some();
+    let seed = match typed {
+        Some(seed) => seed,
+        None if capturing => 7,
+        None => seed::launch(),
+    };
+    if !capturing {
+        seed::remember(seed);
+    }
     app::run(seed);
 }

@@ -30,7 +30,7 @@ struct Run {
 fn run(seed: u64, threads: usize, sel: &[ChunkPos], cache: Option<PathBuf>) -> Run {
     let drawn: HashSet<ChunkPos> = sel.iter().copied().collect();
     let mut world = World::new(seed, BUDGET, None)
-        .with_gen_cache(cache.map(|d| GenCache::open(&d, seed).expect("cache folder")));
+        .with_gen_cache(cache.map(|d| GenCache::open(&d, seed, "").expect("cache folder")));
     let (mut prepare, mut mesh) = (0.0, 0.0);
     let mut faces = 0u64;
     let t = Instant::now();

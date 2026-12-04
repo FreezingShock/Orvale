@@ -6,6 +6,7 @@ pub mod camera;
 pub mod chat;
 pub mod chunk;
 pub mod command;
+pub mod content;
 pub mod coord;
 pub mod edit;
 pub mod fine;
@@ -26,7 +27,6 @@ pub mod sky;
 pub mod terrain;
 pub mod toast;
 pub mod tree;
-pub mod village;
 pub mod world;
 
 /// Blocks per chunk edge. Every level of detail uses 32^3 cells; coarser levels use bigger cells.

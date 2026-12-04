@@ -3,7 +3,10 @@
 use super::App;
 use crate::chat::Chat;
 use glam::Vec3;
-use orvale::commands::{self, Action};
+use orvale::{
+    commands::{self, Action},
+    theme,
+};
 use terrane_core::chat::Kind;
 use terrane_core::command::{self, Suggestion};
 use terrane_core::coord;
@@ -232,21 +235,49 @@ impl App {
         let scale = self.settings.gui_scale;
         // The G mode switcher draws in the same egui frame (see `switcher::show`).
         let switcher = self.switcher.view(self.mode.mode(), self.switcher_force());
+        let fps_on = self.fps_shown();
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
         // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
         let toasts = &self.toasts;
+        let fps = &self.fps;
+        // The FPS counter's colours and type sizes, from the game's look (the counter itself names none).
+        let fps_look = crate::hud::fps::Look {
+            numeral: theme::GLOW,
+            accent: theme::EMBER,
+            muted: theme::MUTED,
+            numeral_size: 16.0,
+            label_size: 15.0,
+        };
         let sky = &mut self.sky;
         let hub_key = crate::keys::label(&self.settings.keys[crate::keys::Action::Hub.index()]);
+        // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
+        // Spectator has no hotbar: the bar is hidden, and only the Pack (closed there) would draw its own row.
+        let hud_on = !self.hud.hidden && self.mode.mode().shows_body();
+        let hud = &mut self.hud;
+        let profile = &mut self.profile;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
+            if fps_on {
+                crate::hud::fps::show(ctx, fps, &fps_look);
+            }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
             crate::menu::hub_button(ctx, &hub_key);
-            super::switcher::show(ctx, &switcher, glass)
+            // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
+            // starts its own record, and drawn first, so the switcher's panels still come last.
+            let mut panels = Vec::new();
+            if hud_on {
+                crate::menu::liquid::begin(ctx, glass);
+                crate::menu::liquid::clear_layer(ctx);
+                crate::hud::show(ctx, hud, profile);
+                panels = crate::menu::liquid::end(ctx);
+            }
+            panels.extend(super::switcher::show(ctx, &switcher, glass));
+            panels
         });
     }
 

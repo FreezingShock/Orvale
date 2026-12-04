@@ -37,6 +37,60 @@ pub(crate) struct Sky {
     light_step: Option<[i32; 3]>,
     /// Capture runs hold a fixed time and a fixed wind, so a shot is the same picture on every run.
     pub(crate) frozen: bool,
+    /// The seed whose saved time `time` belongs to, and real seconds since the time was last written.
+    saved_for: Option<u64>,
+    since_save: f32,
+}
+
+/// How often the world time is written to its save, in real seconds.
+const SAVE_EVERY: f32 = 10.0;
+
+/// The world time's save file, next to the world's region files.
+fn time_file(seed: u64) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!("saves/seed_{seed}/time.txt"))
+}
+
+impl Sky {
+    /// Writes the time for the seed it belongs to. Errors are printed, never fatal.
+    fn save_time(&mut self) {
+        let Some(seed) = self.saved_for else { return };
+        let path = time_file(seed);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = std::fs::write(&path, self.time.to_text()) {
+            eprintln!("world time not saved: {e}");
+        }
+        self.since_save = 0.0;
+    }
+    /// Follows the world's seed: saves the old world's time, then loads the new one's (a new world starts on
+    /// the calendar's first morning). Every `SAVE_EVERY` seconds the time is written again.
+    fn keep_saved(&mut self, seed: u64, dt: f32) {
+        if self.frozen {
+            return;
+        }
+        if self.saved_for != Some(seed) {
+            self.save_time();
+            self.saved_for = Some(seed);
+            self.time = std::fs::read_to_string(time_file(seed))
+                .ok()
+                .and_then(|t| WorldTime::from_text(&t))
+                .unwrap_or_else(seasons::start);
+            self.since_save = 0.0;
+        }
+        self.since_save += dt;
+        if self.since_save >= SAVE_EVERY {
+            self.save_time();
+        }
+    }
+}
+
+impl Drop for Sky {
+    fn drop(&mut self) {
+        if !self.frozen {
+            self.save_time();
+        }
+    }
 }
 
 impl Default for Sky {
@@ -52,6 +106,8 @@ impl Default for Sky {
             clock: 0.0,
             light_step: None,
             frozen: false,
+            saved_for: None,
+            since_save: 0.0,
         }
     }
 }
@@ -110,17 +166,30 @@ impl Sky {
         let sun_light = smooth(-0.02, 0.10, sun.y);
         let moon_bright = 0.3 + 0.7 * (1.0 - (phase - 0.5).abs() * 2.0);
         let moon_light = smooth(0.0, 0.15, moon.y) * (1.0 - sun_light) * 0.9 * moon_bright;
-        let (src, strength) = if sun_light >= moon_light || moon.y <= 0.0 {
-            (sun, sun_light)
+        // The light hands over from the sun to the moon where the two are equally strong. Its strength is
+        // the difference between them, so it fades to nothing at the hand-over and the jump in direction (and
+        // in the shadows) happens while there is no direct light to show it.
+        let moon_light = if moon.y <= 0.0 { 0.0 } else { moon_light };
+        let (src, strength) = if sun_light >= moon_light {
+            (sun, sun_light - moon_light)
         } else {
-            (moon, moon_light)
+            (moon, moon_light - sun_light)
         };
         // Keep the shadow light above MIN_LIGHT_Y, turning about the vertical so it still comes from the
         // body's side of the sky.
         let flat = Vec3::new(src.x, 0.0, src.z).normalize_or(Vec3::X);
         let y = src.y.max(MIN_LIGHT_Y);
-        let light = (flat * (1.0 - y * y).sqrt() + Vec3::Y * y).normalize();
-        let step = (light * LIGHT_STEPS).round().as_ivec3().to_array();
+        let smooth_light = (flat * (1.0 - y * y).sqrt() + Vec3::Y * y).normalize();
+        let scaled = smooth_light * LIGHT_STEPS;
+        // Up rounds up, so the stepped light never sinks below the floor.
+        let step = Vec3::new(scaled.x.round(), scaled.y.ceil() + 1.0, scaled.z.round())
+            .as_ivec3()
+            .to_array();
+        // The shadow map is redrawn only when this step changes, so the light the frame uses must be the
+        // stepped one too. With the smooth light, the shadow matrix moved every frame against a depth map
+        // drawn for an older light, and shadows crept longer, then snapped back at each redraw.
+        let light =
+            (Vec3::new(step[0] as f32, step[1] as f32, step[2] as f32)).normalize_or(smooth_light);
         let light_moved = self.light_step != Some(step);
         self.light_step = Some(step);
         // Days wrap at a whole number of years so the f32 keeps its precision; the year is what the sky uses.
@@ -164,6 +233,10 @@ impl App {
     /// The world clock's frame step: the game time stands still while the menus are open.
     pub(super) fn sky_step(&mut self, dt: f32) {
         let running = !self.menu.open;
+        // Capture runs set `frozen` before the first frame, so they never read or write the save.
+        if self.capture.is_none() {
+            self.sky.keep_saved(self.seed, dt);
+        }
         self.sky.step(dt, running);
         let terrain = &self.terrain;
         let p = self.player.pos;
@@ -174,7 +247,7 @@ impl App {
     /// Capture presets for the sky. Each sets the clock before its shot; `+h=<hour>` and `+d=<day of year>`
     /// override the preset's own time, so any view can be taken at any time:
     ///   sky_dawn, sky_noon, sky_golden, sky_dusk, sky_night, sky_aurora, sky_clouds, sky_rays,
-    ///   season_spring, season_summer, season_autumn, season_winter, time_panel
+    ///   season_spring, season_summer, season_autumn, season_winter, time_panel, plants_night, plants_winter
     pub(super) fn sky_preset(&mut self, name: &str) {
         let mut parts = name.split('+');
         let base = parts.next().unwrap_or(name);
@@ -182,14 +255,15 @@ impl App {
         let preset = match base {
             "sky_dawn" => Some((2, 12, 6.9)),
             "sky_noon" | "sky_clouds" | "noon_village" => Some((1, 6, 12.5)),
-            "sky_golden" | "sky_rays" => Some((2, 12, 16.9)),
+            "sky_golden" | "sky_rays" => Some((2, 12, 15.4)),
             "sky_dusk" => Some((2, 12, 17.6)),
             "sky_night" | "night_village" => Some((2, 4, 23.0)),
-            "sky_aurora" => Some((3, 12, 1.0)),
+            "sky_aurora" | "night_sky_up" => Some((3, 12, 1.0)),
             "season_spring" => Some((0, 12, 13.0)),
             "season_summer" => Some((1, 12, 13.0)),
             "season_autumn" => Some((2, 12, 13.0)),
-            "season_winter" => Some((3, 12, 13.0)),
+            "season_winter" | "plants_winter" => Some((3, 12, 13.0)),
+            "plants_night" => Some((2, 4, 23.0)),
             "time_panel" => Some((2, 12, 16.8)),
             _ => None,
         };
@@ -253,16 +327,11 @@ fn hud(ctx: &Context, sky: &Sky) {
     let w = 16.0 + 18.0 + 8.0 + name_g.size().x + 12.0 + rest_g.size().x + 16.0;
     let h = 34.0;
     let r = Rect::from_min_size(
-        Pos2::new(screen.right() - 16.0 - w, screen.top() + 16.0),
+        Pos2::new(screen.center().x - w * 0.5, screen.top() + 16.0),
         Vec2::new(w, h),
     );
-    painter.rect(
-        r,
-        CornerRadius::same(17),
-        col_a(theme::NIGHT, 0.80),
-        Stroke::new(1.0_f32, col_a(theme::STROKE, 0.6)),
-        StrokeKind::Inside,
-    );
+    // The sharp plate style, the same panel the FPS counter wears (menu/plate.rs).
+    crate::menu::plate::panel(&painter, r, 1.0);
     let icon = Rect::from_center_size(
         Pos2::new(r.left() + 16.0 + 9.0, r.center().y),
         Vec2::splat(18.0),
@@ -700,26 +769,21 @@ fn season_icon(p: &egui::Painter, r: Rect, season: u32, c: Color32) {
         }
         1 => sun_icon(p, r, c),
         2 => {
-            // A maple leaf: a star of five lobes and a stem.
+            // A sharp five-point star: straight edges and a small inner radius, to match the sharp plate.
             let mut pts = Vec::new();
             for k in 0..10 {
                 let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::TAU / 10.0;
-                let rad = if k % 2 == 0 { 10.0 } else { 4.5 };
-                pts.push(ctr + Vec2::new(a.cos(), a.sin()) * rad * s - Vec2::new(0.0, 1.0) * s);
+                let rad = if k % 2 == 0 { 9.5 } else { 3.6 };
+                pts.push(ctr + Vec2::new(a.cos(), a.sin()) * rad * s);
             }
-            p.add(Shape::convex_polygon(
-                vec![ctr, pts[0], pts[1]],
-                c,
-                Stroke::NONE,
-            ));
+            // The star is concave, so it is filled as triangles from its centre.
             for k in 0..10 {
                 p.add(Shape::convex_polygon(
-                    vec![ctr - Vec2::new(0.0, 1.0) * s, pts[k], pts[(k + 1) % 10]],
+                    vec![ctr, pts[k], pts[(k + 1) % 10]],
                     c,
                     Stroke::NONE,
                 ));
             }
-            p.line_segment([ctr, ctr + Vec2::new(0.0, 10.0) * s], st);
         }
         _ => {
             for k in 0..3 {
@@ -744,9 +808,32 @@ mod tests {
 
     #[test]
     fn globals_match_the_shader_struct() {
-        // atmosphere.wgsl's Globals: two mat4 (128 bytes), 16 lamps (256) and 11 vec4 (176).
-        // Ring footprints (12 vec4, 192 bytes) sit after light_vp.
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 752);
+        // atmosphere.wgsl's Globals: two mat4 (128 bytes), 12 ring vec4 (192), 16 lamps (256), 11 vec4 (176),
+        // then the lantern
+        // occupancy: 256 vec4<u32> (4096) and the grid corner (16).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4864);
+    }
+
+    #[test]
+    fn direct_light_fades_through_the_sun_to_moon_hand_over() {
+        // Walk two moon months minute by minute: wherever the light's direction jumps (the hand-over), its
+        // strength must be close to zero, so the jump cannot be seen.
+        let mut sky = Sky::default();
+        let mut last: Option<(Vec3, f32)> = None;
+        for m in 0..(16 * 24 * 60) {
+            sky.time.days = m as f64 / (24.0 * 60.0);
+            let u = sky.uniforms(1, 7);
+            if let Some((dir, s)) = last {
+                if dir.dot(u.light) < 0.95 {
+                    assert!(
+                        s.max(u.light_strength) < 0.05,
+                        "jump at day {} with strength {s}",
+                        sky.time.days
+                    );
+                }
+            }
+            last = Some((u.light, u.light_strength));
+        }
     }
 
     #[test]

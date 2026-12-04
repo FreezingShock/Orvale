@@ -1,6 +1,12 @@
 //! The world plan: a tiny description of the whole world, computed once from the seed
 //! before any chunk exists. Chunks consult it, so they can be built in any order and still agree.
-use crate::{noise::*, salt, terrain::base_height, SEA};
+use crate::{
+    content::{SpawnContent, NO_SPAWN},
+    noise::*,
+    salt,
+    terrain::base_height,
+    SEA,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -39,6 +45,8 @@ pub struct Landmark {
 const WANDER_REACH: f32 = 44.0;
 pub struct WorldPlan {
     pub seed: u64,
+    /// The spawn plaza's content (see `content`). `new` leaves it empty; `with_spawn` sets the game's.
+    pub spawn: &'static dyn SpawnContent,
     pub landmarks: Vec<Landmark>,
     /** pairs of landmark indices joined by a trail */
     pub routes: Vec<(usize, usize)>,
@@ -88,10 +96,29 @@ impl Kind {
     }
 }
 impl Landmark {
+    /// Distance from the centre in blocks, as this landmark's rim sees it. The spawn plaza's rim is not a
+    /// circle: its distance is divided by a slow wave in the angle, so the flat pad, the tree clearing and
+    /// the treeline all wander by up to 18% (about 10 blocks at the pad). The wave's phases are fixed, so the
+    /// shape is the same for every seed and every chunk. Other landmarks are round.
+    pub fn rim_distance(&self, x: f32, z: f32) -> f32 {
+        let (dx, dz) = (x - self.x as f32, z - self.z as f32);
+        let d = (dx * dx + dz * dz).sqrt();
+        if self.kind != Kind::SpawnPlaza {
+            return d;
+        }
+        let a = dz.atan2(dx);
+        // Four waves: three slow lobes, and two faster ones so the rim is never one smooth arc.
+        let wave = 0.45 * (3.0 * a + 1.3).sin()
+            + 0.3 * (5.0 * a + 4.1).sin()
+            + 0.2 * (7.0 * a + 2.2).sin()
+            + 0.12 * (11.0 * a + 0.7).sin()
+            + 0.08 * (17.0 * a + 5.3).sin();
+        d / (1.0 + 0.16 * wave)
+    }
     /// Whether a tree candidate at (x, z) may be planted. `roll` is a hash in [0, 1) for this candidate.
     /// The spawn plaza thins its forest edge over 30 blocks past its clearing, so the treeline is not a wall.
     pub fn tree_allowed(&self, x: i32, z: i32, roll: f32) -> bool {
-        let d = (((x - self.x).pow(2) + (z - self.z).pow(2)) as f32).sqrt();
+        let d = self.rim_distance(x as f32, z as f32);
         let clear = self.kind.clear_radius();
         if d <= clear {
             return false;
@@ -178,8 +205,16 @@ impl WorldPlan {
         }
         Self {
             seed,
+            spawn: &NO_SPAWN,
             landmarks,
             routes,
+        }
+    }
+    /// The same plan with the game's spawn content. The plan itself does not depend on the content.
+    pub fn with_spawn(seed: u64, spawn: &'static dyn SpawnContent) -> Self {
+        Self {
+            spawn,
+            ..Self::new(seed)
         }
     }
     /// `trail_distance`, answered only where it can matter: the exact value when it is under `limit`,

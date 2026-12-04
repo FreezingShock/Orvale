@@ -9,6 +9,7 @@ use crate::actor::{Frame, Model, Particle, Particles};
 use crate::player::Perspective;
 use glam::Vec3;
 use orvale::character::{dwarf, Kind};
+use orvale::character_fx as fx;
 use orvale::theme;
 use terrane_core::anim::{Animator, Motion, Pose};
 use terrane_core::player::{
@@ -17,10 +18,24 @@ use terrane_core::player::{
 };
 
 /// Dust kicked up from the ground: warm grey-tan, lit like the world.
-const DUST: [u8; 3] = [0xC9, 0xB8, 0x9A];
-const DUST_DARK: [u8; 3] = [0xA8, 0x96, 0x7E];
 /// Colours drawn without shading (the Delver's lamp).
 pub(crate) const GLOWS: [[u8; 3]; 2] = [[0xFB, 0xD5, 0x8A], [0xFD, 0xFC, 0xC1]];
+
+impl From<fx::Spec> for Particle {
+    fn from(s: fx::Spec) -> Particle {
+        Particle {
+            pos: Vec3::from_array(s.pos),
+            vel: Vec3::from_array(s.vel),
+            life: s.life,
+            max: s.max,
+            size: s.size,
+            rgb: s.rgb,
+            gravity: s.gravity,
+            drag: s.drag,
+            glow: s.glow,
+        }
+    }
+}
 
 /// The figure, its effects and the sprint bar's state.
 pub(crate) struct Character {
@@ -73,52 +88,15 @@ impl Character {
             .1
     }
 
-    /// A spread of `n` directions around the up axis, turned a little each call.
-    fn ring(&mut self, n: usize) -> Vec<Vec3> {
-        self.spin = self.spin.wrapping_add(1);
-        let turn = self.spin as f32 * 0.618;
-        (0..n)
-            .map(|i| {
-                let a = turn + i as f32 / n as f32 * std::f32::consts::TAU;
-                Vec3::new(a.cos(), 0.0, a.sin())
-            })
-            .collect()
-    }
-
     fn dust(&mut self, at: Vec3, n: usize, speed: f32, up: f32, size: f32) {
-        for (i, d) in self.ring(n).into_iter().enumerate() {
-            let jitter = 0.7 + 0.3 * ((i * 7 % 5) as f32 / 4.0);
-            self.particles.add(Particle {
-                pos: at + d * 0.25 + Vec3::Y * 0.05,
-                vel: d * speed * jitter + Vec3::Y * up * jitter,
-                life: 0.55 * jitter,
-                max: 0.55 * jitter,
-                size,
-                rgb: if i % 2 == 0 { DUST } else { DUST_DARK },
-                gravity: -0.6,
-                drag: 4.0,
-                glow: false,
-            });
+        for spec in fx::dust(&mut self.spin, at.to_array(), n, speed, up, size) {
+            self.particles.add(spec.into());
         }
     }
 
     fn sparks(&mut self, at: Vec3, n: usize) {
-        for (i, d) in self.ring(n).into_iter().enumerate() {
-            self.particles.add(Particle {
-                pos: at,
-                vel: d * 4.2 + Vec3::Y * (0.6 + (i % 3) as f32 * 0.5),
-                life: 0.45,
-                max: 0.45,
-                size: 0.09,
-                rgb: if i % 2 == 0 {
-                    theme::EMBER
-                } else {
-                    theme::GLOW
-                },
-                gravity: 6.0,
-                drag: 3.0,
-                glow: true,
-            });
+        for spec in fx::sparks(&mut self.spin, at.to_array(), n) {
+            self.particles.add(spec.into());
         }
     }
 }
@@ -132,7 +110,9 @@ impl App {
         // The hand swings while a block is being broken (the mining hold), and keeps its bob and sway.
         let digging = self.mining.is_some();
         let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
-        self.character.hand.update(dt, digging, speed);
+        // The view is first person once the blend has mostly settled into it: the hand rises then.
+        let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
+        self.character.hand.update(dt, digging, speed, ready);
         let ch = &mut self.character;
         ch.time += dt;
         if ev & EV_JUMP != 0 {
@@ -160,10 +140,10 @@ impl App {
         }
         if ev & EV_EXHAUSTED != 0 {
             let head = feet + Vec3::Y * 1.3;
-            for (i, d) in ch.ring(5).into_iter().enumerate() {
+            for (i, d) in fx::ring(&mut ch.spin, 5).into_iter().enumerate() {
                 ch.particles.add(Particle {
-                    pos: head + d * 0.2,
-                    vel: d * 0.5 + Vec3::Y * 0.6,
+                    pos: head + Vec3::from_array(d) * 0.2,
+                    vel: Vec3::from_array(d) * 0.5 + Vec3::Y * 0.6,
                     life: 0.8,
                     max: 0.8,
                     size: 0.12 + 0.02 * i as f32,
@@ -188,7 +168,7 @@ impl App {
                     life: 0.5,
                     max: 0.5,
                     size: 0.13,
-                    rgb: if k == 0 { DUST } else { DUST_DARK },
+                    rgb: if k == 0 { fx::DUST } else { fx::DUST_DARK },
                     gravity: -0.3,
                     drag: 3.5,
                     glow: false,
@@ -229,20 +209,21 @@ impl App {
             if !name.starts_with("hand_") {
                 return;
             }
+            self.character.hand.settle();
             if name.starts_with("hand_swing") {
                 self.character.hand.pin(0.45);
             }
         }
         let first = self.player.view == Perspective::First && self.player.blend >= 0.7;
-        if !first || self.menu.open {
+        if !first || self.menu.open || !self.mode.mode().shows_body() {
             return;
         }
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
-        let model = self.character.model(self.character.kind);
+        let kind = self.character.kind;
         self.character.hand.build(
             frame,
-            model,
+            kind,
             self.player.anim.phase,
             self.player.pos,
             self.player.view_basis(),
@@ -287,7 +268,9 @@ impl App {
             None => {
                 let body = &self.player.body;
                 // Capture shots are free-camera views: the player's own figure is never in them.
-                let visible = self.player.figure_visible() && self.capture.is_none();
+                let visible = self.player.figure_visible()
+                    && self.capture.is_none()
+                    && self.mode.mode().shows_body();
                 if visible {
                     let feet = Vec3::from_array(body.feet);
                     frame.figure(
@@ -333,6 +316,8 @@ impl App {
                 crosshair(&mut frame, screen);
             }
         }
+        // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
+        self.hud_draw(&mut frame);
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.actors.upload(&gpu.device, &gpu.queue, &frame);
         }

@@ -62,6 +62,32 @@ pub fn period(hour: f64) -> &'static str {
     }
 }
 
+/// The six times the pause menu offers: name, and the hour it sets the clock to.
+pub const CHOICES: [(&str, f64); 6] = [
+    ("Morning", 8.5),
+    ("Noon", 12.5),
+    ("Afternoon", 15.5),
+    ("Evening", 19.0),
+    ("Night", 22.0),
+    ("Midnight", 0.0),
+];
+
+/// The choice the clock is nearest to, by name, so the pause menu can show the live time.
+pub fn choice(hour: f64) -> &'static str {
+    let h = hour.rem_euclid(24.0);
+    CHOICES
+        .iter()
+        .min_by(|a, b| {
+            let d = |c: f64| {
+                let x = (h - c).abs();
+                x.min(24.0 - x)
+            };
+            d(a.1).total_cmp(&d(b.1))
+        })
+        .map(|c| c.0)
+        .unwrap_or("Noon")
+}
+
 /// The current season's name.
 pub fn season_name(t: &WorldTime) -> &'static str {
     NAMES[t.season(&calendar()) as usize]
@@ -83,6 +109,11 @@ pub fn reading(t: &WorldTime) -> String {
     format!("{}, {c} {ampm}", date(t))
 }
 
+/// The reading of a saved world's clock, from the text of its `time.txt`. None if the text is not a time.
+pub fn saved_reading(text: &str) -> Option<String> {
+    WorldTime::from_text(text).map(|t| reading(&t))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,11 +127,31 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_clock_reads_back_as_chat_reads_it() {
+        let text = start().to_text();
+        assert_eq!(
+            saved_reading(&text).as_deref(),
+            Some("Autumn, Day 1, 8:30 AM")
+        );
+        assert_eq!(saved_reading(""), None);
+        assert_eq!(saved_reading("not a time"), None);
+    }
+
+    #[test]
     fn clock_reads_twelve_hour_time() {
         assert_eq!(clock(0.0), ("12:00".to_string(), "AM"));
         assert_eq!(clock(12.5), ("12:30".to_string(), "PM"));
         assert_eq!(clock(16.8), ("4:48".to_string(), "PM"));
         assert_eq!(clock(23.99), ("11:59".to_string(), "PM"));
+    }
+
+    #[test]
+    fn each_choice_reads_back_as_itself() {
+        for (name, hour) in CHOICES {
+            assert_eq!(choice(hour), name);
+        }
+        assert_eq!(choice(23.9), "Midnight");
+        assert_eq!(choice(13.0), "Noon");
     }
 
     #[test]

@@ -221,6 +221,9 @@ impl Gpu {
             &[vertex_layout.clone()],
             true,
             wgpu::CompareFunction::Less,
+            // Back faces are culled. Every solid face is wound to face out (see mesh.rs), so a back face is never
+            // a real surface; before this, back faces drew over the water as a flat grey ceiling.
+            Some(wgpu::Face::Back),
         );
         let leaf_pipeline = make_pipeline(
             &device,
@@ -233,6 +236,7 @@ impl Gpu {
             &[vertex_layout.clone()],
             true,
             wgpu::CompareFunction::Less,
+            None,
         );
         let sky_pipeline = make_pipeline(
             &device,
@@ -246,6 +250,7 @@ impl Gpu {
             false,
             // Drawn after the opaque world at the far plane, so only pixels that show sky pay for it.
             wgpu::CompareFunction::LessEqual,
+            None,
         );
         let blend_targets = [Some(wgpu::ColorTargetState {
             format: config.format,
@@ -263,6 +268,7 @@ impl Gpu {
             &[],
             false,
             wgpu::CompareFunction::Always,
+            None,
         );
         // Target outline and crack lines: line lists, one flat colour each. Position only, no vertex colour.
         let outline_attrs = wgpu::vertex_attr_array![0 => Float32x3];
@@ -318,12 +324,25 @@ impl Gpu {
             mapped_at_creation: false,
         });
         let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
-        let props = terrane_props::PropLayer::new(
+        let mut props = terrane_props::PropLayer::new(
             &device,
             config.format,
             DEPTH_FORMAT,
             &orvale::sprites::world_library(),
+            include_str!("../atmosphere.wgsl"),
+            std::mem::size_of::<Globals>(),
+            &shadow_layout,
         );
+        let (sway, seasonal) = (
+            orvale::sprites::world_sway(),
+            orvale::sprites::world_seasonal(),
+        );
+        let traits: Vec<terrane_props::PropTraits> = sway
+            .iter()
+            .zip(&seasonal)
+            .map(|(&sway, &seasonal)| terrane_props::PropTraits { sway, seasonal })
+            .collect();
+        props.set_traits(&traits);
         let depth = make_depth(&device, &config);
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));

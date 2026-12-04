@@ -51,20 +51,40 @@ const CAPTURE_WAVE_TIME: f32 = 12.0;
 /// not see into the block in front of it.
 const NEAR: f32 = 0.1;
 
+/// `spot` with its height set to the ground under it: the top of the highest solid block in its cell, so an item
+/// or a figure set down there stands on the terrain and not inside a block. Keeps the height it had while the
+/// chunk under it has not arrived.
+pub(super) fn floor_of(collision: &crate::player::Collision, spot: Vec3) -> Vec3 {
+    let cell = [spot.x.floor() + 0.5, spot.y + 6.0, spot.z.floor() + 0.5];
+    let y = collision.ground_under(cell).unwrap_or(spot.y);
+    Vec3::new(spot.x, y, spot.z)
+}
+
 impl App {
     /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
     /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
         self.capture_pose();
+        self.menu.hub_time = self.sky.time;
         self.menu_frame();
         self.toast_frame();
         self.chat_frame();
         let now = Instant::now();
+        // The raw time between frames feeds the FPS counter; the pacer's step moves the camera.
+        self.fps.tick((now - self.last).as_secs_f32());
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
         self.last = now;
         self.update_player(dt);
+        {
+            let now = self.started.elapsed().as_secs_f32();
+            let feet = Vec3::from_array(self.player.body.feet);
+            // Spectator walks over drops without taking them.
+            if self.mode.mode().can_interact() {
+                self.hud.pick_up(&mut self.profile, feet, now);
+            }
+        }
         self.sky_step(dt);
         self.update_aim();
         let crack = self.update_mining(dt);
@@ -104,6 +124,7 @@ impl App {
                     gpu.water.remove(p);
                     if p.lod == 0 {
                         self.collision.remove(p);
+                        self.light.mark_dirty();
                         gpu.props.remove_chunk([p.x, p.y, p.z]);
                     }
                 }
@@ -113,7 +134,10 @@ impl App {
                     let max = [min[0] + cs, min[1] + cs, min[2] + cs];
                     gpu.props.queue_chunk([p.x, p.y, p.z], min, max, props);
                 }
-                Ok(Msg::Solid(p, bits)) => self.collision.insert(p, bits),
+                Ok(Msg::Solid(p, bits)) => {
+                    self.collision.insert(p, bits);
+                    self.light.mark_dirty();
+                }
                 Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
                 Ok(Msg::Synced(id)) => {
                     if let Some(c) = self.capture.as_mut() {
@@ -126,7 +150,20 @@ impl App {
                     self.aimed = target;
                     gpu.set_outline(target.map(|a| a.block));
                 }
+                Ok(Msg::Broke(block, cell)) => {
+                    let now = self.started.elapsed().as_secs_f32();
+                    self.hud.broke(block, cell, now);
+                }
                 Err(_) => break,
+            }
+        }
+        // A capture's sample drops go down once the terrain under them has arrived: the capture waits for `synced`.
+        if self.capture.as_ref().is_none_or(|c| c.synced) {
+            if let Some((eye, forward)) = self.hud.demo_drops.take() {
+                let collision = &self.collision;
+                crate::hud::spawn_demo(&mut self.hud, eye, forward, |spot| {
+                    floor_of(collision, spot)
+                });
             }
         }
         // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
@@ -160,6 +197,7 @@ impl App {
         let env = [0.2 + 0.8 * night, night, 0.0, 0.0];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
+        self.light.update(&self.collision, eye);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
@@ -187,6 +225,8 @@ impl App {
             season: sky.season,
             moon: sky.moon,
             tint: sky.tint,
+            occ: *self.light.bits,
+            grid: self.light.origin(),
         };
         // Capture mode: once the world has answered for this pose, let the frame be read back.
         let shooting = match self.capture.as_mut() {
@@ -316,6 +356,16 @@ impl App {
 
     /// Capture mode: put the camera on the next pose of the script and ask the world to say when it has
     /// caught up. A `seed` line in the script starts a new world before its pose.
+    /// Whether the FPS counter shows this frame. In play, Options decides. In capture only the `fps_*` presets show
+    /// it, so every other shot stays as it was.
+    pub(super) fn fps_shown(&self) -> bool {
+        if self.capture.is_some() {
+            self.fps.capture_on
+        } else {
+            self.settings.show_fps
+        }
+    }
+
     fn capture_pose(&mut self) {
         let seed_change = self.capture.as_ref().and_then(|c| {
             if !c.done && !c.posed {
@@ -338,7 +388,7 @@ impl App {
                 let id = c.sync_id;
                 self.player.set_eye(p.pos);
                 // The first-person hand presets look out of the eye; every other pose is the usual behind view.
-                let first = p.name.starts_with("hand_");
+                let first = p.name.starts_with("hand_") || p.name.starts_with("spectator_");
                 self.player.view = if first {
                     crate::player::Perspective::First
                 } else {
@@ -350,9 +400,31 @@ impl App {
                 self.player.pitch = p.pitch;
                 self.player.look = self.player.forward();
                 // Menu presets show a screen over the start view; every other preset has no menu.
+                // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
+                self.hud.hidden = !p.name.starts_with("hud_");
+                self.fps.capture_on = p.name.starts_with("fps_");
+                if p.name.starts_with("hud_") {
+                    self.hud = Default::default();
+                    self.profile = crate::hud::fresh_profile();
+                    let (forward, _, _) = self.player.view_basis();
+                    crate::hud::demo(
+                        &mut self.hud,
+                        &mut self.profile,
+                        self.player.pos,
+                        forward,
+                        p.name.starts_with("hud_drops"),
+                    );
+                    self.hud.pack_open = p.name == "hud_pack" || p.name == "hud_craft";
+                    self.hud.craft_open = p.name == "hud_craft";
+                    // A capture shows the window settled, not partway through its slide.
+                    self.hud.craft_t = if self.hud.craft_open { 1.0 } else { 0.0 };
+                }
                 match menu::preset_page(p.name.as_str()) {
                     Some(preset) => {
                         self.menu.open(preset.page);
+                        // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
+                        self.menu.hover_button =
+                            p.name.split('+').any(|s| s == "hover").then_some("Options");
                         self.menu.tab = preset.tab;
                         self.menu.glass = preset.glass;
                         // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
@@ -392,12 +464,13 @@ impl App {
                     .map(|s| s.min(9));
                 // Each pose starts from the default mode, so one preset's mode change cannot leak into the next.
                 // The change is quiet (no event), so a reset does not raise a notice in the shot.
-                let want = if base == "edit_adventure" {
-                    GameMode::Adventure
-                } else {
-                    GameMode::default()
+                let want = match base {
+                    "edit_adventure" => GameMode::Adventure,
+                    "spectator_inside" => GameMode::Spectator,
+                    _ => GameMode::default(),
                 };
                 self.mode.reset(want);
+                self.apply_mode_body();
                 let (eye, dir) = self.aim();
                 let mode = self.mode.mode();
                 match base {
@@ -509,5 +582,30 @@ impl App {
                 self.player.pos.z as i32,
             ]));
         }
+    }
+
+    /// The HUD's world parts for this frame: the drops, and while the Pack is open, the dwarf preview. The preview
+    /// stands in the Pack's clear cutout, turned to face the camera, and is drawn after the liquid glass so it stays
+    /// sharp (see `Frame::preview_figure`).
+    pub(super) fn hud_draw(&mut self, frame: &mut crate::actor::Frame) {
+        if self.hud.hidden {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f32();
+        self.hud.draw_drops(frame, now);
+        let (Some(cut), Some(screen)) = (self.hud.preview_rect, self.hud.screen) else {
+            return;
+        };
+        if !self.hud.pack_open {
+            return;
+        }
+        let (fwd, right, up) = self.player.view_basis();
+        let tan_y = (self.settings.fov_rad() * self.player.fov / 2.0).tan();
+        let feet = crate::hud::preview::stage(self.player.pos, fwd, right, up, tan_y, cut, screen);
+        // The dwarf faces the camera.
+        let fwd_h = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
+        let facing = (-fwd_h.z).atan2(-fwd_h.x);
+        let pose = self.hud.preview.step(self.hud.look_at, facing, now);
+        frame.preview_figure(self.character.model(self.character.kind), &pose, feet);
     }
 }

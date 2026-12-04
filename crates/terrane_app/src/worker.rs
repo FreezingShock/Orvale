@@ -16,7 +16,7 @@ use terrane_core::{edit, gencache::GenCache, lod, region::RegionStore, world::Wo
 const REACH: f32 = 6.0;
 /// The block a placement puts down when the command names none (tests use it). The app sends the block it
 /// picked from the build palette (`orvale::palette`).
-const PLACE_BLOCK: u8 = Block::Cobble as u8;
+pub(crate) const PLACE_BLOCK: u8 = Block::Cobble as u8;
 
 pub(crate) type Aim = ([f32; 3], [f32; 3]);
 
@@ -48,6 +48,8 @@ pub(crate) enum Cmd {
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
     View((i32, u8)),
+    /// Write every changed chunk to the saves now, and keep the world running.
+    Save,
     Quit,
 }
 
@@ -65,6 +67,8 @@ pub(crate) enum Msg {
     Target(Option<Aimed>),
     /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
     Rings(Vec<terrane_core::lod::Bounds>),
+    /// A block was broken: its id and cell. The HUD turns it into a drop.
+    Broke(u8, [i32; 3]),
 }
 
 /// Start the world thread for `seed`. Returns its channels and handle.
@@ -103,8 +107,18 @@ fn worker(
             budget.world_bytes >> 20
         );
     }
-    let mut world =
-        World::new(seed, budget.world_bytes, store).with_gen_cache(GenCache::open_default(seed));
+    let mut world = World::with_plan(
+        std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
+            seed,
+            &orvale::village::SPAWN,
+        )),
+        budget.world_bytes,
+        store,
+    )
+    .with_gen_cache(GenCache::open_default(
+        seed,
+        terrane_core::content::SpawnContent::source(&orvale::village::SPAWN),
+    ));
     world.inner_leaves = leaf >= 3;
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
@@ -156,14 +170,20 @@ fn worker(
                     masks.clear();
                     dirty = true;
                 }
+                Cmd::Save => {
+                    if let Err(e) = world.flush() {
+                        eprintln!("save failed: {e}");
+                    }
+                }
                 Cmd::Quit => {
                     let _ = world.flush();
                     return;
                 }
                 Cmd::Break { eye, dir } => {
-                    if break_block(&mut world, &mut sent, eye, dir) {
+                    if let Some((block, cell)) = break_block(&mut world, &mut sent, eye, dir) {
                         dirty = true;
                         aim_moved = true;
+                        let _ = tx.send(Msg::Broke(block, cell));
                     }
                 }
                 Cmd::Place { eye, dir, block } => {
@@ -250,7 +270,7 @@ fn worker(
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
         }
-        for built in mesher::build(&mut world, &batch, leaf, threads) {
+        for built in mesher::build(&mut world, &batch, leaf, threads, &orvale::ground::PLANTS) {
             sent.insert(built.pos);
             masks.insert(built.pos, built.open);
             // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
@@ -316,24 +336,26 @@ fn edit_hit(world: &mut World, eye: [f32; 3], dir: [f32; 3]) -> Option<Hit> {
     ray::cast(world, eye, dir, REACH).filter(|h| h.block[1] >= 1 && h.normal != [0; 3])
 }
 
-/// Break the block under the aim: that one block becomes air. Returns true when a block changed.
+/// Break the block under the aim: that one block becomes air. Returns the block that was there and its cell,
+/// or `None` when there was nothing to break.
 fn break_block(
     world: &mut World,
     sent: &mut HashSet<ChunkPos>,
     eye: [f32; 3],
     dir: [f32; 3],
-) -> bool {
+) -> Option<(u8, [i32; 3])> {
     let Some(hit) = edit_hit(world, eye, dir) else {
-        return false;
+        return None;
     };
     // The game's rules decide what cannot be broken (landmark stonework); the engine only knows the blocks.
     if !orvale::breaking::breakable(hit.id) {
-        return false;
+        return None;
     }
     let [x, y, z] = hit.block;
+    let was = world.get_block(x, y, z);
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
-    true
+    Some((was, hit.block))
 }
 
 /// Place a block on the face the aim meets. Refused when the aim began inside a block, when the cell is
@@ -473,7 +495,7 @@ mod edit_tests {
         let chunk = ChunkPos::new(0, 0, 7, 0);
         sent.insert(chunk);
         let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]));
+        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]).is_some());
         assert_eq!(world.get_block(x, 250, z), AIR, "the aimed block is gone");
         assert_eq!(
             world.get_block(x, 249, z),
@@ -535,12 +557,7 @@ mod edit_tests {
         // Eye at 250.5 is inside the marble: no face is entered, so nothing is aimed at and nothing breaks.
         let eye = [x as f32 + 0.5, 250.5, z as f32 + 0.5];
         assert!(edit_hit(&mut world, eye, [0.0, 1.0, 0.0]).is_none());
-        assert!(!break_block(
-            &mut world,
-            &mut HashSet::new(),
-            eye,
-            [0.0, 1.0, 0.0]
-        ));
+        assert!(break_block(&mut world, &mut HashSet::new(), eye, [0.0, 1.0, 0.0]).is_none());
         assert_eq!(world.get_block(x, 250, z), Block::Stone as u8);
     }
 
@@ -575,7 +592,7 @@ mod edit_tests {
             world.set_block(cx, 250, z, AIR);
         }
         let eye = [27.5, 250.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0]));
+        assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0]).is_some());
         assert!(!sent.contains(&neighbour));
     }
 
@@ -587,7 +604,7 @@ mod edit_tests {
         world.set_block(x, 250, z, Block::Marble as u8);
         let mut sent: HashSet<ChunkPos> = HashSet::new();
         let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
-        assert!(!break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]));
+        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]).is_none());
         assert_eq!(
             world.get_block(x, 250, z),
             Block::Marble as u8,

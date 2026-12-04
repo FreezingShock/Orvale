@@ -413,7 +413,7 @@ const NO_AO: u16 = 0xFF << 8;
 /// Whether a block darkens the faces beside it. Air, water, glass and leaves let light through. Leaves are
 /// left out on purpose: canopies would split most of the terrain's merged faces (about 45% more quads).
 #[inline]
-fn occludes(b: u8) -> bool {
+pub fn occludes(b: u8) -> bool {
     b != 0 && b != WATER && b != GLASS && !is_leaf(b)
 }
 

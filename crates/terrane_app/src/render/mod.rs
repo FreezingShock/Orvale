@@ -32,6 +32,10 @@ pub(crate) struct Globals {
     pub(crate) season: [f32; 4],
     pub(crate) moon: [f32; 4],
     pub(crate) tint: [f32; 4],
+    /// Which blocks around the camera stop lantern light, one bit per block. See `light_grid`.
+    pub(crate) occ: [[u32; 4]; crate::light_grid::WORDS],
+    /// xyz: the block at the corner of `occ`. w unused.
+    pub(crate) grid: [f32; 4],
 }
 
 /// The shared atmosphere (globals, sky, light, fog) goes in front of every world shader: WGSL has no include.
@@ -120,6 +124,7 @@ pub(crate) fn make_pipeline(
     buffers: &[wgpu::VertexBufferLayout<'_>],
     depth_write: bool,
     compare: wgpu::CompareFunction,
+    cull: Option<wgpu::Face>,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -136,7 +141,10 @@ pub(crate) fn make_pipeline(
             targets,
             compilation_options: Default::default(),
         }),
-        primitive: wgpu::PrimitiveState::default(),
+        primitive: wgpu::PrimitiveState {
+            cull_mode: cull,
+            ..Default::default()
+        },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: depth_write,

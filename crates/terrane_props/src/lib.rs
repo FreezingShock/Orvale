@@ -22,9 +22,6 @@ use wgpu::util::DeviceExt;
 
 pub use plan::{Cost, Plan};
 
-/// Bytes of the globals uniform: the block shader's Globals (view_proj, cam, right, up, fwd, sun, light_vp).
-pub const GLOBALS_BYTES: usize = 208;
-
 /// One vertex as the GPU reads it: 8 bytes. `pos` is x, y, z in 1/QUANT block and the face direction 0..5.
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -46,6 +43,23 @@ impl From<Packed> for GpuVert {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Origin {
     p: [f32; 3],
+    /// `PropTraits::packed`: the wind sway, plus 2 when the prop follows the seasons.
+    traits: f32,
+}
+
+/// What a library prop does in the world, besides being drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PropTraits {
+    /// How far it bends in the wind: 0 stiff, 1 full.
+    pub sway: f32,
+    /// It takes the season's colours, like the ground it grows on.
+    pub seasonal: bool,
+}
+
+impl PropTraits {
+    fn packed(self) -> f32 {
+        self.sway.clamp(0.0, 1.0) + if self.seasonal { 2.0 } else { 0.0 }
+    }
 }
 
 struct Chunk {
@@ -64,16 +78,25 @@ pub struct PropLayer {
     plan: Plan,
     chunks: HashMap<[i32; 3], Chunk>,
     pending: HashMap<[i32; 3], ([f32; 3], [f32; 3], Vec<Prop>)>,
+    /// Wind sway per library prop id. Empty means every prop is stiff.
+    traits: Vec<f32>,
+    globals_bytes: usize,
 }
 
 impl PropLayer {
     /// Builds the pipeline and uploads every mesh of `lib`. `format` and `depth_format` must match the pass
-    /// the layer draws into.
+    /// the layer draws into. `prelude` is WGSL put in front of the props shader: it must declare the `Globals`
+    /// struct (`globals_bytes` long) at group 0 binding 0 as `g`, and the light and fog functions the shader calls
+    /// (`ambient_sky`, `ambient_ground`, `light_color`, `season_albedo`, `sky_fog`). `shadow_layout` is the
+    /// layout of the sun's shadow map (a depth texture and a comparison sampler, fragment stage, group 1).
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
         lib: &Library,
+        prelude: &str,
+        globals_bytes: usize,
+        shadow_layout: &wgpu::BindGroupLayout,
     ) -> Self {
         let mut gpu = Vec::new();
         let mut indices: Vec<u16> = Vec::new();
@@ -104,7 +127,7 @@ impl PropLayer {
 
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("props globals"),
-            size: GLOBALS_BYTES as u64,
+            size: globals_bytes as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -132,15 +155,17 @@ impl PropLayer {
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fine props"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("fine.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                format!("{prelude}\n{}", include_str!("fine.wgsl")).into(),
+            ),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fine props"),
-            bind_group_layouts: &[&group_layout],
+            bind_group_layouts: &[&group_layout, shadow_layout],
             push_constant_ranges: &[],
         });
         let vertex_attrs = wgpu::vertex_attr_array![0 => Uint8x4, 1 => Unorm8x4];
-        let origin_attrs = wgpu::vertex_attr_array![2 => Float32x3];
+        let origin_attrs = wgpu::vertex_attr_array![2 => Float32x4];
         let buffers = [
             wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<GpuVert>() as u64,
@@ -195,14 +220,16 @@ impl PropLayer {
             plan: Plan::new(lib),
             chunks: HashMap::new(),
             pending: HashMap::new(),
+            traits: Vec::new(),
+            globals_bytes,
         }
     }
 
-    /// Writes the block shader's globals for this frame. `bytes` must be `GLOBALS_BYTES` long.
+    /// Writes the globals for this frame. `bytes` must be the `globals_bytes` the layer was made with.
     pub fn write_globals(&self, queue: &wgpu::Queue, bytes: &[u8]) {
         assert_eq!(
             bytes.len(),
-            GLOBALS_BYTES,
+            self.globals_bytes,
             "globals must match the block shader's layout"
         );
         queue.write_buffer(&self.globals, 0, bytes);
@@ -227,10 +254,16 @@ impl PropLayer {
         let far_offset = (lay.sorted.len() * std::mem::size_of::<Origin>()) as u64;
         let all: Vec<Prop> = lay.sorted.iter().chain(lay.far.iter()).copied().collect();
         let chunk = Chunk {
-            origins: origin_buffer(device, "props instances", &all),
+            origins: origin_buffer(device, "props instances", &all, &self.traits),
             far_offset,
         };
         self.chunks.insert(key, chunk);
+    }
+
+    /// Sets how each library prop (by prop id) reacts to the world. Call before chunks are set; chunks already
+    /// uploaded keep the old values.
+    pub fn set_traits(&mut self, traits: &[PropTraits]) {
+        self.traits = traits.iter().map(|t| t.packed()).collect();
     }
 
     /// Queues a chunk's props to be uploaded by `pump`, so a burst of chunks does not stall one frame.
@@ -278,9 +311,16 @@ impl PropLayer {
     }
 
     /// Draws every chunk in range of the camera, at the detail its distance asks for.
-    pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>, cam: [f32; 3], lod: Lod) {
+    pub fn draw<'a>(
+        &'a self,
+        pass: &mut wgpu::RenderPass<'a>,
+        cam: [f32; 3],
+        lod: Lod,
+        shadow: &'a wgpu::BindGroup,
+    ) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.globals_bg, &[]);
+        pass.set_bind_group(1, shadow, &[]);
         pass.set_vertex_buffer(0, self.verts.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
         let spans = self.plan.spans();
@@ -309,11 +349,17 @@ impl PropLayer {
     }
 }
 
-fn origin_buffer(device: &wgpu::Device, label: &str, props: &[Prop]) -> wgpu::Buffer {
+fn origin_buffer(
+    device: &wgpu::Device,
+    label: &str,
+    props: &[Prop],
+    traits: &[f32],
+) -> wgpu::Buffer {
     let origins: Vec<Origin> = props
         .iter()
         .map(|p| Origin {
             p: [p.x as f32, p.y as f32, p.z as f32],
+            traits: traits.get(p.prop as usize).copied().unwrap_or(0.0),
         })
         .collect();
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -330,8 +376,12 @@ mod tests {
     /// The shader must parse and validate with the naga that wgpu 24 uses. No GPU needed.
     #[test]
     fn shader_parses_and_validates() {
-        let module = naga::front::wgsl::parse_str(include_str!("fine.wgsl"))
-            .expect("fine.wgsl does not parse");
+        let module = naga::front::wgsl::parse_str(&format!(
+            "{}\n{}",
+            include_str!("../../terrane_app/src/atmosphere.wgsl"),
+            include_str!("fine.wgsl")
+        ))
+        .expect("fine.wgsl does not parse");
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
             naga::valid::Capabilities::empty(),

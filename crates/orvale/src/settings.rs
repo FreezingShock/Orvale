@@ -74,6 +74,8 @@ pub struct Settings {
     pub game_folder: String,
     /// Close the launcher when the game starts.
     pub close_on_play: bool,
+    /// Show the frame rate in the top left corner of the game. Options > Interface turns it on and off.
+    pub show_fps: bool,
 }
 
 impl Default for Settings {
@@ -102,6 +104,7 @@ impl Default for Settings {
             auto_update: false,
             game_folder: String::new(),
             close_on_play: true,
+            show_fps: true,
         }
     }
 }
@@ -151,6 +154,7 @@ impl Settings {
                 "auto_update" => s.auto_update = parse_bool(value).unwrap_or(s.auto_update),
                 "game_folder" => s.game_folder = value.to_string(),
                 "close_on_play" => s.close_on_play = parse_bool(value).unwrap_or(s.close_on_play),
+                "show_fps" => s.show_fps = parse_bool(value).unwrap_or(s.show_fps),
                 _ => {}
             }
         }
@@ -182,7 +186,8 @@ impl Settings {
              update_channel = {}\n\
              auto_update = {}\n\
              game_folder = {}\n\
-             close_on_play = {}\n",
+             close_on_play = {}\n\
+             show_fps = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
@@ -205,6 +210,7 @@ impl Settings {
             self.auto_update,
             self.game_folder,
             self.close_on_play,
+            self.show_fps,
         );
         for (action, key) in KEY_ACTIONS.iter().zip(&self.keys) {
             text.push_str(&format!("key_{action} = {key}\n"));
@@ -316,6 +322,17 @@ mod tests {
     #[test]
     fn missing_lines_keep_defaults() {
         assert_eq!(Settings::from_text(""), Settings::default());
+    }
+
+    #[test]
+    fn the_fps_counter_is_on_by_default_and_round_trips() {
+        assert!(Settings::default().show_fps);
+        let off = Settings {
+            show_fps: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::from_text(&off.to_text()).show_fps);
+        assert!(Settings::from_text(&Settings::default().to_text()).show_fps);
     }
 
     #[test]
