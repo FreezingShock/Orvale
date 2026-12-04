@@ -1,0 +1,284 @@
+//! Recipes: what the bag's materials and blocks make. The Pack's 2 by 2 grid, the crafting window and the
+//! Hearthbook's Recipe Book all read the same list, so a recipe that works in one works in all three.
+//!
+//! A recipe takes ingredients out of the bag and makes either one piece of gear or a stack of items (a block
+//! or a material). Gear recipes are the `recipe` of each `ItemDef` in `data::ITEMS`; item recipes are
+//! `data::BLOCK_RECIPES`. Adding a gear item with a non-empty `recipe` adds its recipe with no other change.
+//!
+//! Pure logic: no graphics. Every craft is all or nothing: a short recipe, or a full bag, leaves the bag as it was.
+
+use super::data;
+use super::inventory::{InvError, Inventory, Stack};
+use super::item::{self, Cost, Gear};
+use crate::blocks;
+use terrane_core::block::AIR;
+
+/// What a recipe makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Makes {
+    /// One piece of gear, by item key.
+    Gear(&'static str),
+    /// `count` of a block or material, by key. Blocks are placed from the bag; materials are not.
+    Items { key: &'static str, count: u32 },
+}
+
+/// One recipe. `key` is unique across all recipes: a gear item's key, or a item recipe's own key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Recipe {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub makes: Makes,
+    pub ingredients: &'static [Cost],
+}
+
+impl Recipe {
+    /// The bag stack this recipe makes, for the output slot and the tooltip.
+    pub fn output(&self) -> Stack {
+        match self.makes {
+            Makes::Gear(key) => Stack::Gear(Gear::new(key)),
+            Makes::Items { key, count } => Stack::Material { key, count },
+        }
+    }
+
+    /// True when the bag holds every ingredient in full.
+    pub fn ready(&self, bag: &Inventory) -> bool {
+        bag.has_all(self.ingredients)
+    }
+}
+
+/// Every recipe: the gear recipes first, in item order, then the item recipes.
+pub fn all() -> Vec<Recipe> {
+    let gear = data::ITEMS
+        .iter()
+        .filter(|item| !item.recipe.is_empty())
+        .map(|item| Recipe {
+            key: item.key,
+            name: item.name,
+            makes: Makes::Gear(item.key),
+            ingredients: item.recipe,
+        });
+    gear.chain(data::BLOCK_RECIPES.iter().copied()).collect()
+}
+
+/// The recipes that make gear: the Workbench's list.
+pub fn gear() -> Vec<Recipe> {
+    all()
+        .into_iter()
+        .filter(|r| matches!(r.makes, Makes::Gear(_)))
+        .collect()
+}
+
+/// The recipes whose name, or one of whose ingredients' names, contains `query` (any case). An empty query lists
+/// them all.
+pub fn matching(query: &str) -> Vec<Recipe> {
+    let q = query.trim().to_lowercase();
+    all()
+        .into_iter()
+        .filter(|r| {
+            q.is_empty()
+                || r.name.to_lowercase().contains(&q)
+                || r.ingredients.iter().any(|(key, _)| {
+                    key.contains(q.as_str()) || kind_name(key).to_lowercase().contains(&q)
+                })
+        })
+        .collect()
+}
+
+/// The recipe the 2 by 2 grid's cells make. The cells must hold exactly the recipe's kinds (order does not
+/// matter, and a kind may fill more than one cell), and the bag must hold each count. `None` when nothing matches.
+pub fn from_grid(cells: &[&str], bag: &Inventory) -> Option<Recipe> {
+    let mut kinds: Vec<&str> = cells.to_vec();
+    kinds.sort_unstable();
+    kinds.dedup();
+    if kinds.is_empty() {
+        return None;
+    }
+    all().into_iter().find(|r| {
+        let mut want: Vec<&str> = r.ingredients.iter().map(|(k, _)| *k).collect();
+        want.sort_unstable();
+        want == kinds && r.ready(bag)
+    })
+}
+
+/// Crafts `recipe` from the bag. The ingredients are taken and the result is put in a free slot, all or nothing:
+/// a result that does not fit leaves the ingredients in the bag.
+pub fn craft(recipe: &Recipe, inventory: &mut Inventory) -> Result<(), InvError> {
+    match recipe.makes {
+        Makes::Gear(key) => item::craft(key, inventory).map(|_| ()),
+        Makes::Items { key, count } => {
+            let mut trial = inventory.clone();
+            trial.take_all(recipe.ingredients)?;
+            trial.add_material(key, count)?;
+            *inventory = trial;
+            Ok(())
+        }
+    }
+}
+
+/// A key's name for a player: a material's name, a block's key in sentence case (`chiselled_stone` is
+/// "Chiselled stone"), or the key itself when neither knows it.
+pub fn kind_name(key: &str) -> String {
+    if let Some(m) = data::material(key) {
+        return m.name.to_string();
+    }
+    if let Some(id) = blocks::REGISTRY.id_of(key) {
+        if id != AIR {
+            let spaced = key.replace('_', " ");
+            let mut chars = spaced.chars();
+            if let Some(first) = chars.next() {
+                return first.to_uppercase().chain(chars).collect();
+            }
+        }
+    }
+    key.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::gameplay::inventory::{item_block, DEFAULT_SLOTS};
+    use std::collections::HashSet;
+
+    fn bag_with(items: &[(&'static str, u32)]) -> Inventory {
+        let mut bag = Inventory::new(DEFAULT_SLOTS);
+        for &(key, n) in items {
+            bag.add_material(key, n).unwrap();
+        }
+        bag
+    }
+
+    fn recipe(key: &str) -> Recipe {
+        all().into_iter().find(|r| r.key == key).unwrap()
+    }
+
+    #[test]
+    fn recipe_keys_are_unique() {
+        let recipes = all();
+        let keys: HashSet<&str> = recipes.iter().map(|r| r.key).collect();
+        assert_eq!(keys.len(), recipes.len());
+    }
+
+    #[test]
+    fn every_ingredient_is_a_material_or_a_placeable_block() {
+        for r in all() {
+            assert!(!r.ingredients.is_empty(), "{} has no ingredients", r.key);
+            for &(key, n) in r.ingredients {
+                assert!(n > 0, "{} asks for none of {key}", r.key);
+                assert!(
+                    data::material(key).is_some() || item_block(key).is_some(),
+                    "{} uses {key}, which is neither a material nor a block",
+                    r.key
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_item_recipe_makes_a_real_item() {
+        for r in data::BLOCK_RECIPES {
+            let Makes::Items { key, count } = r.makes else {
+                panic!("{} is in BLOCK_RECIPES but makes gear", r.key);
+            };
+            assert!(count > 0, "{} makes none", r.key);
+            assert!(
+                data::material(key).is_some() || item_block(key).is_some(),
+                "{} makes {key}, which is neither a material nor a block",
+                r.key
+            );
+        }
+    }
+
+    #[test]
+    fn the_gear_recipes_are_the_items_with_a_recipe() {
+        let gear_items = data::ITEMS.iter().filter(|i| !i.recipe.is_empty()).count();
+        assert_eq!(gear().len(), gear_items);
+        assert_eq!(recipe("oak_axe").makes, Makes::Gear("oak_axe"));
+        assert_eq!(
+            recipe("oak_axe").ingredients,
+            data::item("oak_axe").unwrap().recipe
+        );
+    }
+
+    #[test]
+    fn a_log_makes_planks() {
+        let mut bag = bag_with(&[("oak_log", 1)]);
+        craft(&recipe("plank"), &mut bag).unwrap();
+        assert_eq!(bag.count("oak_log"), 0);
+        assert_eq!(bag.count("plank"), 4);
+    }
+
+    #[test]
+    fn two_planks_make_sticks_and_the_grid_finds_them() {
+        let bag = bag_with(&[("plank", 2)]);
+        let made = from_grid(&["plank"], &bag).unwrap();
+        assert_eq!(made.key, "stick");
+        assert_eq!(
+            made.output(),
+            Stack::Material {
+                key: "stick",
+                count: 4
+            }
+        );
+    }
+
+    #[test]
+    fn the_grid_makes_the_axe_from_its_kinds_in_any_order() {
+        let bag = bag_with(&[("oak_log", 8), ("sap", 2)]);
+        let made = from_grid(&["sap", "oak_log", "oak_log", "oak_log"], &bag).unwrap();
+        assert_eq!(made.key, "oak_axe");
+        assert_eq!(made.output(), Stack::Gear(Gear::new("oak_axe")));
+    }
+
+    #[test]
+    fn the_grid_needs_the_whole_recipe_in_the_bag() {
+        let short = bag_with(&[("oak_log", 1), ("sap", 2)]);
+        assert!(from_grid(&["oak_log", "sap"], &short).is_none());
+        assert!(from_grid(&[], &short).is_none());
+        // One log alone is the plank recipe, and the bag holds enough for it.
+        let bag = bag_with(&[("oak_log", 8), ("sap", 2)]);
+        assert_eq!(from_grid(&["oak_log"], &bag).unwrap().key, "plank");
+        // A kind the recipe does not name makes nothing.
+        assert!(from_grid(&["oak_log", "sap", "gem_dust"], &bag).is_none());
+    }
+
+    #[test]
+    fn a_craft_needs_room_for_its_result() {
+        // One slot holds the logs. Taking them frees the slot for the planks, so the craft fits.
+        let mut bag = Inventory::new(1);
+        bag.add_material("oak_log", 1).unwrap();
+        assert_eq!(craft(&recipe("plank"), &mut bag), Ok(()));
+        assert_eq!(bag.count("plank"), 4);
+
+        // Two logs leave one in the slot, so there is no room for the planks: nothing changes.
+        let mut full = Inventory::new(1);
+        full.add_material("oak_log", 2).unwrap();
+        assert_eq!(craft(&recipe("plank"), &mut full), Err(InvError::Full));
+        assert_eq!(full.count("oak_log"), 2);
+        assert_eq!(full.count("plank"), 0);
+    }
+
+    #[test]
+    fn a_short_item_recipe_takes_nothing() {
+        let mut bag = bag_with(&[("plank", 1)]);
+        assert_eq!(
+            craft(&recipe("stick"), &mut bag),
+            Err(InvError::NotEnough("plank"))
+        );
+        assert_eq!(bag.count("plank"), 1);
+    }
+
+    #[test]
+    fn matching_finds_by_name_and_by_ingredient() {
+        assert_eq!(matching("").len(), all().len());
+        assert!(matching("plank").iter().any(|r| r.key == "stick"));
+        assert!(matching("Stone").iter().any(|r| r.key == "chiselled_stone"));
+        assert!(matching("no such thing").is_empty());
+    }
+
+    #[test]
+    fn kind_names_read_for_a_player() {
+        assert_eq!(kind_name("oak_log"), "Oak Log");
+        assert_eq!(kind_name("chiselled_stone"), "Chiselled stone");
+        assert_eq!(kind_name("air"), "air");
+    }
+}

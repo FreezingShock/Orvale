@@ -22,6 +22,7 @@ pub fn colour(stack: &Stack) -> [u8; 3] {
             "oak_log" => WOOD,
             "sap" => GOLD,
             "sapling" => [0x7F, 0xA8, 0x65],
+            "stick" => [0xA8, 0x7B, 0x4B],
             "gem_dust" => [0x9F, 0xD6, 0xE8],
             // A block item is drawn in its block's colour.
             _ => orvale::gameplay::inventory::item_block(key).map_or(IRON, orvale::blocks::color),

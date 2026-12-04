@@ -6,6 +6,28 @@ use crate::gameplay::inventory::item_block;
 use terrane_core::block::Block;
 use terrane_core::registry::Material;
 
+/// A second, rarer drop from a broken block: a trunk sometimes gives sap (one break in four), and glow stone
+/// sometimes crumbles to gem dust (one in three). Chosen from the cell, so a block always gives the same answer.
+/// Sap and gem dust are the ingredients of the oak axe and the charms, so these two are how the chain starts.
+pub fn bonus_for_block(block: u8, cell: [i32; 3]) -> Option<&'static str> {
+    if block == Block::Trunk as u8 {
+        return one_in(cell, 4, 0x5bd1_e995).then_some("sap");
+    }
+    if blocks::REGISTRY.id_of("glow_stone") == Some(block) {
+        return one_in(cell, 3, 0x2545_f491).then_some("gem_dust");
+    }
+    None
+}
+
+/// True for one cell in `n`, by a hash of the cell and a salt. The high bits are used, which vary across cells.
+fn one_in(cell: [i32; 3], n: u32, salt: u32) -> bool {
+    let h = cell[0].wrapping_mul(73_856_093)
+        ^ cell[1].wrapping_mul(19_349_663)
+        ^ cell[2].wrapping_mul(83_492_791)
+        ^ salt as i32;
+    ((h as u32) >> 16).is_multiple_of(n)
+}
+
 /// The material a broken block drops, or `None` for no drop. `cell` is the block's world cell: leaves drop a
 /// sapling in one of four cells, chosen from the cell so the same block always gives the same answer.
 pub fn material_for_block(block: u8, cell: [i32; 3]) -> Option<&'static str> {
@@ -43,6 +65,27 @@ mod tests {
     fn air_and_water_give_nothing() {
         assert_eq!(material_for_block(Block::Air as u8, [1, 2, 3]), None);
         assert_eq!(material_for_block(Block::Water as u8, [1, 2, 3]), None);
+    }
+
+    #[test]
+    fn trunks_give_sap_and_glow_stone_gives_gem_dust_some_of_the_time() {
+        let sap = (0..400)
+            .filter(|&x| bonus_for_block(Block::Trunk as u8, [x, 5, 9]).is_some())
+            .count();
+        // About one in four: far from none and far from all.
+        assert!(
+            (60..140).contains(&sap),
+            "sap came from {sap} of 400 trunks"
+        );
+        let glow = blocks::REGISTRY.id_of("glow_stone").unwrap();
+        let dust = (0..400)
+            .filter(|&x| bonus_for_block(glow, [x, 5, 9]) == Some("gem_dust"))
+            .count();
+        assert!(
+            (80..200).contains(&dust),
+            "gem dust came from {dust} of 400 stones"
+        );
+        assert_eq!(bonus_for_block(Block::Stone as u8, [1, 2, 3]), None);
     }
 
     #[test]
