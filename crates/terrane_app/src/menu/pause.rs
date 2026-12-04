@@ -10,7 +10,9 @@ use super::versions;
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::emath::TSTransform;
-use egui::{Align2, Area, Context, Id, Margin, Order, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{
+    Align2, Area, Context, Id, Margin, Order, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2,
+};
 use orvale::settings::Settings;
 use orvale::theme::{self, Rgb};
 
@@ -192,9 +194,9 @@ fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response 
         .x;
     let size = Vec2::new(width + 2.0 * CHIP_PAD, CHIP_H);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let hot = ui
-        .ctx()
-        .animate_bool_with_time(resp.id.with("hot"), resp.hovered() || selected, 0.12);
+    let hot =
+        ui.ctx()
+            .animate_bool_with_time(resp.id.with("hot"), resp.hovered() || selected, 0.12);
     let p = ui.painter();
     let c = CHIP_CHAMFER;
     // The muted fill: the family's hue dimmed into the shade, a little brighter on hover.
