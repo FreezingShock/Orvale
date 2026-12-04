@@ -16,6 +16,7 @@ mod glass;
 mod gpu_cull;
 mod gpu_time;
 mod ground_color;
+mod hud;
 mod keys;
 mod light_grid;
 mod memory;
