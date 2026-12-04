@@ -35,6 +35,8 @@ pub const GROVE: u64 = 0x90E;
 pub const GRASS_SHADE: u64 = 0x5B0;
 pub const GRASS_FINE: u64 = 0x5B1;
 pub const GRASS_DRIFT: u64 = 0x5B2;
+// --- terrain.rs: meadow copses (small clumps of trees in open meadow) ---
+pub const COPSE: u64 = 0x5B5;
 // --- plan.rs ---
 pub const LANDMARK_RING_ANGLE: u64 = 0xA11;
 pub const LANDMARK_RING_DIST: u64 = 0xB22;
