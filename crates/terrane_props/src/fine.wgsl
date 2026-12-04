@@ -6,9 +6,48 @@
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
 const SHADOW_GRID = 4.0;
+// Lantern light, as in the block shader (shader.wgsl; keep them in step): warm, none past LAMP_REACH, and walls stop
+// it (the occupancy cube is light_grid.rs).
 const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
 const LAMP_REACH = 7.0;
 const LAMP_GAIN = 1.4;
+const LAMP_SAMPLES = 8u;
+const OCC_SIDE = 32;
+
+// Underwater (g.cam.w > 0.5): depth fog and a teal tint, the same function as in shader.wgsl.
+const SEA_F = 47.0;
+const UNDER_DENSITY = 0.01;
+const UNDER_FOG = vec3<f32>(0.10, 0.34, 0.42);
+const UNDER_DEEP = vec3<f32>(0.06, 0.22, 0.38);
+const UNDER_TINT = vec3<f32>(0.55, 0.85, 1.0);
+
+fn under_mix(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
+    let dist = length(world - g.cam.xyz);
+    let below = max(0.0, SEA_F - world.y);
+    let fog = 1.0 - exp(-UNDER_DENSITY * (1.0 + 0.03 * below) * dist);
+    let col = mix(UNDER_FOG, UNDER_DEEP, clamp(below / 60.0, 0.0, 1.0));
+    return mix(lit * UNDER_TINT, col, fog);
+}
+
+fn occupied(cell: vec3<f32>) -> f32 {
+    let p = vec3<i32>(floor(cell - g.grid.xyz));
+    if (any(p < vec3<i32>(0)) || any(p >= vec3<i32>(OCC_SIDE))) { return 0.0; }
+    let i = u32(p.x) + u32(p.y) * 32u + u32(p.z) * 1024u;
+    let bit = i & 127u;
+    return f32((g.occ[i >> 7u][bit >> 5u] >> (bit & 31u)) & 1u);
+}
+
+fn lamp_visible(start: vec3<f32>, lamp: vec3<f32>) -> f32 {
+    let seg = lamp - start;
+    let len = max(length(seg), 0.001);
+    let run = max(len - 1.0, 0.0) / len;
+    var blocked = 0.0;
+    for (var k = 0u; k < LAMP_SAMPLES; k = k + 1u) {
+        let t = (f32(k) + 0.5) / f32(LAMP_SAMPLES) * run;
+        blocked = blocked + occupied(start + seg * t);
+    }
+    return 1.0 - blocked / f32(LAMP_SAMPLES);
+}
 
 // The sun's shadow at a point on a surface facing up: 1 lit, 0 in shadow (the block shader's, for one normal).
 fn prop_shadow(world: vec3<f32>) -> f32 {
@@ -25,8 +64,7 @@ fn prop_shadow(world: vec3<f32>) -> f32 {
     return mix(lit, 1.0, smoothstep(0.85, 1.0, max(abs(l.x), abs(l.y))));
 }
 
-// Lantern light at a point (the block shader's, for a surface facing the lantern's side): warm, none past LAMP_REACH.
-// The slots are nearest first, so an empty first slot means no lantern at all.
+// Lantern light at the prop's cell centre. The slots are nearest first, so an empty first slot means no lantern.
 fn prop_lamps(world: vec3<f32>) -> vec3<f32> {
     var acc = vec3<f32>(0.0);
     if (g.lamps[0].w < 0.5) { return acc; }
@@ -35,10 +73,14 @@ fn prop_lamps(world: vec3<f32>) -> vec3<f32> {
         if (l.w < 0.5) { break; }
         let d = distance(l.xyz, world);
         let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
-        acc = acc + LAMP_COLOR * (reach * reach * (3.0 - 2.0 * reach) * 0.7);
+        let fall = reach * reach * (3.0 - 2.0 * reach);
+        if (fall <= 0.0) { continue; }
+        let seen = lamp_visible(floor(world) + vec3<f32>(0.5), l.xyz);
+        acc = acc + LAMP_COLOR * (fall * 0.7 * seen);
     }
     return acc * LAMP_GAIN * g.env.x;
 }
+
 // Positions arrive as integers in 1/QUANT of a block (see terrane_core::fine::QUANT).
 const QUANT = 60.0;
 
@@ -127,5 +169,6 @@ fn fs_prop(in: VOut) -> @location(0) vec4<f32> {
     let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z));
     let sun = light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * prop_shadow(in.center);
     let lit = albedo * (ambient + sun + prop_lamps(in.center));
+    if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
 }
