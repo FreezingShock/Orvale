@@ -13,7 +13,7 @@ use super::plate::{self, col};
 use super::{liquid, Menu, Page};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use orvale::gameplay::action::Action;
-use orvale::gameplay::profile::Profile;
+pub use orvale::gameplay::profile::Profile;
 use orvale::hub::{self, sprites, LevelState, Slot, Tile};
 use orvale::theme::{self, Rgb};
 
