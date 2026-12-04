@@ -1,8 +1,12 @@
-# Drop outline: hash set for cell membership
+# Drop outline: hash set for cell membership (superseded by #262)
+
+Status: no code change shipped. Main already has the same fix from #262 ("Drops overhaul: tight rims, culling,
+merging"), which replaced `outline_boxes` with a set-based version. PR 265 was in conflict with it, so its code was
+dropped in favour of main's file. This log stays as the measurement of the pre-#262 code.
 
 Thread: "Speed up launch, menus and play" (performance audit, second PR). Start: main after #263.
 
-## Made
+## Made (pre-#262 measurement; the change itself is on main via #262)
 - `hud/model.rs` `outline_boxes`: the coarse-grid cells were found with `Vec::contains`, a linear scan per cell,
   and the outside-face masks did the same for six neighbours per cell. That is quadratic in the number of
   cells, and it ran every frame for every dropped item (`draw_drop`). Membership now uses a `HashSet`.

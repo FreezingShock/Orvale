@@ -5,7 +5,8 @@ performance system once, with how it was measured here, so the next thread does 
 
 ## Measured on this box (Linux, 4 cores, no GPU driver; seed 7 unless noted)
 - Generation, level 4 chunks: 5.2 to 1.3 ms a chunk (#263). Level 0 is about 0.24 ms a chunk.
-- Drop outline, grass tuft: 43 to 23 us a call (#265).
+- Drop outline, grass tuft: 43 to 23 us a call on the pre-#262 code. Main's set-based outline (#262) replaced it, so the
+  fix is already on main and was not re-measured.
 - Software renderer (lavapipe under Xvfb): the spawn plus far-view captures ran at 4 to 10 fps, with submit and
   present times of 120 to 250 ms. That is the software GPU, not the game. CPU-side numbers from it are not usable for
   frame time. Use it only for world streaming counts (chunks, msgs), and take frame time from the PC.
@@ -21,7 +22,7 @@ performance system once, with how it was measured here, so the next thread does 
 | Shared buffers | `pool.rs` | Done |
 | Mesh / greedy / occlusion | `terrane_core/src/mesh.rs` | Bit-mask passes (#168, #171) |
 | Props (plants, sea) | `terrane_props` | One instance buffer per chunk; upload budget 1.5 ms a frame |
-| Drop and held-item models | `hud/model.rs`, `draw_drop`, `draw_held` | Outline fixed (#265). Look, boxes and outline still rebuilt every frame |
+| Drop and held-item models | `hud/model.rs`, `draw_drop`, `draw_held` | Outline set-based on main (#262). Look, boxes and outline still rebuilt every frame |
 | Item icons | `hud/model.rs` `ICONS` | Thread-local cache by key, baked once |
 | Sprite and look tables | `orvale/item_look.rs`, `ground.rs`, `sea_props.rs`, `changelog.rs` | `OnceLock` built once. `sea_props::sways()` allocates a Vec per call |
 | Glass blur | `terrane_ui/src/glass.rs` | Runs every frame the glass is drawn; no caching of the blurred world |
@@ -45,4 +46,4 @@ performance system once, with how it was measured here, so the next thread does 
 
 ## PC confirmation still needed
 - `parbench 7 1,2,4,8,16,22` on main after #263.
-- A settled frame log on a plant preset, before and after #265 (the drop outline only matters when drops are in view).
+- A settled frame log on a plant preset (drops in view matter for the outline and the #262 culling).

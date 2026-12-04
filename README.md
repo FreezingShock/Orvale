@@ -6,7 +6,7 @@ Orvale is Nathan's voxel project: **Terrane**, a custom voxel engine in Rust, an
 which takes the **Orvale look** visual direction. You spawn in a landmark plaza; terrain is endless in every
 direction, with other one-of-a-kind landmarks placed around it.
 
-Names: Orvale is the repository and project. Terrane is the engine (and the crate prefix). The Orvale look is the visual direction (formerly Farcairn). See `memory/DECISIONS.md`.
+Names: Orvale is the repository and project. Terrane is the engine (and the crate prefix). The Orvale look is the visual direction (formerly Farcairn). See `memory/decisions/2026-11-30-orvale-look.md`.
 
 [![CI](https://github.com/FreezingShock/Orvale/actions/workflows/ci.yml/badge.svg)](https://github.com/FreezingShock/Orvale/actions/workflows/ci.yml)
 
