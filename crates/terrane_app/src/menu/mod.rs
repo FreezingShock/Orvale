@@ -94,6 +94,13 @@ pub struct Menu {
     pub hub_since: Option<std::time::Instant>,
     /// Which way the last page change went: 1 deeper, -1 back out.
     pub hub_dir: f32,
+    /// When the hub opened and when it started closing, for its open and close animation.
+    pub hub_opened: Option<std::time::Instant>,
+    pub hub_closing: Option<std::time::Instant>,
+    /// Capture presets only: a fixed point in the open animation and in the page slide (0 to 1 each).
+    pub hub_pose: Option<(f32, f32)>,
+    /// The hub key's label ("M"), for the hint on the hub.
+    pub hub_key: String,
 }
 
 impl Menu {
@@ -123,6 +130,7 @@ impl Menu {
 
     pub fn close(&mut self) {
         self.open = false;
+        self.hub_closing = None;
         self.page = Page::Pause;
     }
 
@@ -145,8 +153,8 @@ impl Menu {
                 false
             }
             Page::Hub => {
-                self.close();
-                true
+                self.hub_close();
+                false
             }
             Page::HubPage(_) => {
                 self.hub_go(Page::Hub, -1.0);
@@ -171,6 +179,23 @@ impl Menu {
     /// Open one Hearthbook page.
     pub fn open_hub_page(&mut self, tile: orvale::hub::Tile) {
         self.hub_go(Page::HubPage(tile), 1.0);
+    }
+
+    /// Open the hub with its opening animation. `key` is the hub key's label for the hints.
+    pub fn open_hub(&mut self, key: String) {
+        self.hub_tip = None;
+        self.open(Page::Hub);
+        self.hub_key = key;
+        self.hub_since = None;
+        self.hub_closing = None;
+        self.hub_opened = Some(std::time::Instant::now());
+    }
+
+    /// Start closing the hub: it plays its closing animation, then the menus close and the game resumes.
+    pub fn hub_close(&mut self) {
+        if self.hub_closing.is_none() {
+            self.hub_closing = Some(std::time::Instant::now());
+        }
     }
 
     /// Move between Hearthbook pages with a slide: `dir` 1 goes deeper, -1 goes back.
@@ -270,4 +295,20 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
     // Keep every value inside the range the game can draw.
     *settings = settings.clone().clamped();
     acts
+}
+
+/// The hub button on the HUD: shows where the hub is and its key. Drawn while the menus are closed.
+pub fn hub_button(ctx: &Context, key: &str) {
+    hub::hud_button(ctx, key);
+}
+
+/// A fixed animation point from a capture preset: `+open40` shows the hub 40% open, `+slide30` a page 30% slid in.
+pub fn preset_hub_pose(name: &str) -> Option<(f32, f32)> {
+    let pct = |prefix: &str| {
+        name.split('+')
+            .find_map(|p| p.strip_prefix(prefix)?.parse::<f32>().ok())
+            .map(|v| (v / 100.0).clamp(0.0, 1.0))
+    };
+    let (open, slide) = (pct("open"), pct("slide"));
+    (open.is_some() || slide.is_some()).then(|| (open.unwrap_or(1.0), slide.unwrap_or(1.0)))
 }

@@ -156,19 +156,17 @@ impl App {
             }
         }
         // M opens the Hearthbook, the central game menu; M again closes it.
-        if code == KeyCode::KeyM && !repeat {
+        if code == self.input.map.get(Action::Hub) && !repeat {
             if !self.menu.open {
-                self.menu.hub_tip = None;
-                self.menu.open(menu::Page::Hub);
-                self.menu.hub_since = Some(std::time::Instant::now());
-                self.menu.hub_dir = 1.0;
+                let key = crate::keys::label(&self.settings.keys[Action::Hub.index()]);
+                self.menu.open_hub(key);
                 self.grab(false);
                 return;
             } else if matches!(
                 self.menu.page,
                 menu::Page::Hub | menu::Page::HubPage(_) | menu::Page::HubTrack(_)
             ) {
-                self.resume();
+                self.menu.hub_close();
                 return;
             }
         }
