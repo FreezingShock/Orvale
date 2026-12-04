@@ -9,7 +9,7 @@ mod craft;
 pub mod fps;
 mod model;
 pub(crate) mod pack;
-mod preview;
+pub(crate) mod preview;
 
 use crate::actor::Frame;
 use crate::menu::look;
@@ -71,6 +71,10 @@ pub struct Hud {
     pub craft_failed: bool,
     /// The 2 by 2 crafting grid: the material kind placed in each cell, `None` when empty.
     pub grid: [Option<&'static str>; 4],
+    /// The screen this frame, in egui points. Set by `show`.
+    pub screen: Option<Rect>,
+    /// The Pack's clear cutout, where the dwarf stands, in egui points. Set by the Pack while it is open.
+    pub preview_rect: Option<Rect>,
 }
 
 /// A fresh profile for a new game: hotbar keys 1 to 9 point at bag slots 1 to 9.
@@ -308,8 +312,8 @@ pub fn paint_slot(
     }
 }
 
-/// The hotbar along the bottom of the screen, with the selected key raised. Hidden while the Pack is open,
-/// which draws its own hotbar row.
+/// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open,
+/// and the Pack sits above it.
 pub fn hotbar(ctx: &Context, profile: &Profile) {
     const SLOT_PX: f32 = 56.0;
     const GAP: f32 = 6.0;
@@ -334,20 +338,22 @@ pub fn hotbar(ctx: &Context, profile: &Profile) {
         });
 }
 
-/// Everything the HUD draws this frame: the hotbar, or the Pack when it is open. The Pack's buttons change
-/// the profile directly (select, bind, equip, craft); the app reads `hud.pack_open` to know the mouse is free.
+/// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
+/// buttons change the profile directly (select, bind, equip, craft); the app reads `hud.pack_open` to know the
+/// mouse is free.
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
+    let screen = ctx.screen_rect();
     hud.look_at = ctx.input(|i| i.pointer.hover_pos()).map(|p| {
-        let s = ctx.screen_rect();
         [
-            (p.x / s.width()) * 2.0 - 1.0,
-            (p.y / s.height()) * 2.0 - 1.0,
+            (p.x / screen.width()) * 2.0 - 1.0,
+            (p.y / screen.height()) * 2.0 - 1.0,
         ]
     });
+    hud.screen = Some(screen);
+    hud.preview_rect = None;
+    hotbar(ctx, profile);
     if hud.pack_open {
         pack::show(ctx, hud, profile);
-    } else {
-        hotbar(ctx, profile);
     }
 }
 

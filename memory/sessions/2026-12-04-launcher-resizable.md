@@ -44,3 +44,43 @@ reasonably big minimum).
 - Nathan to resize the launcher on the PC (Windows) and the Mac, grab each edge and corner, and say whether the
   minimum of 960 by 640 is right.
 - Decide whether the ultrawide art needs larger captures.
+
+## Later in the same PR: "Your worlds" replaces the How to Play card
+Nathan commented on the 960 by 640 capture ("find something else to put here"). The coordinator asked for a
+"Your worlds" panel in place of the how-to card.
+
+### Made
+- `crates/orvale_launcher/src/worlds.rs` (new): reads `saves/seed_<n>/` from the launcher's working folder, the same
+  folder the game uses, since `play()` starts the game without changing it. Each world's clock comes from its
+  `time.txt`. "Last played" comes from that file's modified time, shown as "7 min ago" and "2 days ago".
+- `crates/orvale/src/seasons.rs`: `saved_reading` turns the text of `time.txt` into the chat reading ("Autumn,
+  Day 13, 4:48 PM"). It has a test.
+- `crates/orvale_launcher/src/main.rs`:
+  - "Your worlds" card: the newest worlds, with their seed, last played time and clock. The card shows as many
+    rows as the column has room for, and counts the rest in its heading ("2 more"). With no saves it shows an
+    empty-state line.
+  - CONTINUE starts the newest world by passing its seed as the game's first argument. It is locked while an update
+    is behind, the same as Play.
+  - The How to play card became a button under the worlds card. It opens a How to play side sheet with the same
+    nine rows.
+  - The saves are re-read every 10 seconds.
+  - `play()` takes an optional seed. Play passes none, so Play behaves as before. This is a small change in the
+    launch code, limited to the seed argument.
+
+### Decisions
+- Worlds have no names yet, so each is shown by its seed. A name would need a save field the game does not write.
+- The worlds are not clickable. Only the newest has a Continue button, as asked.
+- "Recent changes" was not used, because the saves could be read cleanly.
+
+### Verified
+- `cargo fmt --check`, `cargo clippy -p orvale_launcher -p orvale` (no warnings in the changed files),
+  `cargo test -p terrane_core --test boundaries`, `cargo test -p orvale`.
+- Captures under Xvfb with sample saves (seeds 7, 2026, 31415 and an empty 99 folder): 960 by 640 (two worlds,
+  "2 more", Continue, How to play), 1280 by 720, 1920 by 1080, 2560 by 1080, 1000 by 1400, the How to play sheet,
+  and the empty state.
+- The sandbox was behind origin, which locks Continue. The enabled state was captured with update checks off.
+
+### Not verified
+- Continue has not been clicked in a running game. The seed argument matches what `terrane_app` reads (the first
+  argument).
+- The saves folder on the PC and the Mac is not checked. It depends on the working folder the shortcut sets.

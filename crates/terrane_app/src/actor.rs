@@ -197,6 +197,9 @@ pub struct Frame {
     pub screen: Vec<Vert>,
     /// The first-person hand. It is drawn in its own pass, after the world, with the depth cleared.
     pub hand: Vec<Vert>,
+    /// Figures drawn over the finished frame, after the liquid glass, with the depth cleared: the Pack's dwarf, which
+    /// sits in a cutout of the blurred glass and must stay sharp (see `Renderer::draw_preview`).
+    pub preview: Vec<Vert>,
 }
 
 impl Frame {
@@ -204,26 +207,17 @@ impl Frame {
         self.world.clear();
         self.screen.clear();
         self.hand.clear();
+        self.preview.clear();
     }
 
     /// A figure in `pose` with its feet at `feet`.
     pub fn figure(&mut self, model: &Model, pose: &Pose, feet: Vec3) {
-        let m = model.joints(pose, feet);
-        for part in &model.parts {
-            let mj = m[part.joint];
-            for &(p, face, rgb) in &part.verts {
-                let w = mj.transform_point3(p);
-                let n = mj
-                    .transform_vector3(Vec3::from_array(NORMALS[face as usize]))
-                    .normalize_or_zero();
-                let kind = if model.glow.contains(&rgb) { GLOW } else { LIT };
-                self.world.push(Vert {
-                    pos: [w.x, w.y, w.z, kind],
-                    nrm: n.to_array(),
-                    rgba: [rgb[0], rgb[1], rgb[2], 255],
-                });
-            }
-        }
+        push_figure(&mut self.world, model, pose, feet);
+    }
+
+    /// A figure in `pose` with its feet at `feet`, drawn after the liquid glass rather than in the world.
+    pub fn preview_figure(&mut self, model: &Model, pose: &Pose, feet: Vec3) {
+        push_figure(&mut self.preview, model, pose, feet);
     }
 
     /// The parts of `model` that hang from `joint`, placed by `m` (model units in, world blocks out), into the hand
@@ -331,6 +325,28 @@ pub struct Renderer {
     counts: (u32, u32),
     /// First vertex and count of the first-person hand, after the world and screen shapes.
     hand: (u32, u32),
+    /// First vertex and count of the figures drawn after the glass, after the hand.
+    preview: (u32, u32),
+}
+
+/// Adds a figure in `pose` with its feet at `feet` to `out`, as world triangles.
+fn push_figure(out: &mut Vec<Vert>, model: &Model, pose: &Pose, feet: Vec3) {
+    let m = model.joints(pose, feet);
+    for part in &model.parts {
+        let mj = m[part.joint];
+        for &(p, face, rgb) in &part.verts {
+            let w = mj.transform_point3(p);
+            let n = mj
+                .transform_vector3(Vec3::from_array(NORMALS[face as usize]))
+                .normalize_or_zero();
+            let kind = if model.glow.contains(&rgb) { GLOW } else { LIT };
+            out.push(Vert {
+                pos: [w.x, w.y, w.z, kind],
+                nrm: n.to_array(),
+                rgba: [rgb[0], rgb[1], rgb[2], 255],
+            });
+        }
+    }
 }
 
 const VERT_BYTES: u64 = std::mem::size_of::<Vert>() as u64;
@@ -410,12 +426,14 @@ impl Renderer {
             capacity,
             counts: (0, 0),
             hand: (0, 0),
+            preview: (0, 0),
         }
     }
 
     /// Copy this frame's triangles to the GPU. The buffer grows when a frame needs more room.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
-        let n = (frame.world.len() + frame.screen.len() + frame.hand.len()) as u64;
+        let n = (frame.world.len() + frame.screen.len() + frame.hand.len() + frame.preview.len())
+            as u64;
         if n * VERT_BYTES > self.capacity {
             self.capacity = (n * VERT_BYTES).next_power_of_two();
             self.buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -443,13 +461,39 @@ impl Renderer {
                 bytemuck::cast_slice(&frame.hand),
             );
         }
+        let preview_at = hand_at + frame.hand.len() as u64;
+        if !frame.preview.is_empty() {
+            queue.write_buffer(
+                &self.buffer,
+                preview_at * VERT_BYTES,
+                bytemuck::cast_slice(&frame.preview),
+            );
+        }
         self.counts = (frame.world.len() as u32, frame.screen.len() as u32);
         self.hand = (hand_at as u32, frame.hand.len() as u32);
+        self.preview = (preview_at as u32, frame.preview.len() as u32);
     }
 
     /// Is there a first-person hand to draw this frame?
     pub fn has_hand(&self) -> bool {
         self.hand.1 > 0
+    }
+
+    /// Are there figures to draw after the glass this frame?
+    pub fn has_preview(&self) -> bool {
+        self.preview.1 > 0
+    }
+
+    /// Draw the figures that go after the glass. Call it in its own pass, with the depth cleared and bind groups 0
+    /// and 1 set, as the hand is drawn.
+    pub fn draw_preview<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        let (first, count) = self.preview;
+        if count == 0 {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        pass.set_pipeline(&self.world);
+        pass.draw(first..first + count, 0..1);
     }
 
     /// Draw the first-person hand. Call it in its own pass, with the depth cleared and bind groups 0 and 1 set.
