@@ -196,6 +196,14 @@ const SHADOW_DROP: f32 = 1.5;
 /// Left room for an icon inside a button: the label rules stop short of it. Title buttons draw their icon in it.
 pub const ICON_LEAD: f32 = 50.0;
 
+/// Where the face of a button from `button_lead` is this frame: it has moved with the hover lift and the press. Read
+/// it after the button is drawn, and draw anything that sits on the button (an icon) inside this rect, not `resp.rect`.
+pub fn face_rect(resp: &Response) -> Rect {
+    resp.ctx
+        .data(|d| d.get_temp::<Rect>(resp.id.with("face")))
+        .unwrap_or(resp.rect)
+}
+
 /// A stone button of the given width. Returns the response; `clicked()` says it was pressed.
 pub fn button(
     ui: &mut Ui,
@@ -293,6 +301,9 @@ pub fn button_lead(
         0.0,
         sink * theme::BUTTON_PRESS_DROP - lift * theme::LIFT,
     ));
+    // Kept for `face_rect`, so an icon drawn on the button moves with its face.
+    ui.ctx()
+        .data_mut(|d| d.insert_temp(resp.id.with("face"), body));
     if liquid::on(ui.ctx()) {
         // Liquid glass: the face is glass, and the label, ember tick and focus ring are drawn as on stone.
         liquid::button(ui, body.intersect(ui.clip_rect()), tone, state, hot);
