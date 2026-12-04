@@ -442,9 +442,10 @@ fn night_of(base: &str) -> Option<f32> {
 }
 
 /// The sun for a named sea preset, or None for the game's own sun. Directions are not normalized here.
+/// noon_village keeps the game's sun, so its `+h=` hour moves the shadows (a fixed sun there hid that).
 fn sea_sun(base: &str) -> Option<[f32; 3]> {
     match base {
-        "sea_high_noon" | "noon_village" => Some([0.3, 0.9, 0.3]),
+        "sea_high_noon" => Some([0.3, 0.9, 0.3]),
         "sea_high_back" => Some([-0.74, 0.34, -0.42]),
         _ => None,
     }
