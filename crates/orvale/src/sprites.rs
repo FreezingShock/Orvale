@@ -273,7 +273,7 @@ fn grass_seed() -> Vec<Voxel> {
     let have: Vec<(u8, u8, u8)> = v.iter().map(|w| (w.x, w.y, w.z)).collect();
     let tops: Vec<Voxel> = v
         .iter()
-        .filter(|w| w.y >= 7 && hash(w.x as u32 * 7, w.z as u32 + 31) % 5 == 0)
+        .filter(|w| w.y >= 7 && hash(w.x as u32 * 7, w.z as u32 + 31).is_multiple_of(5))
         .map(|w| Voxel {
             y: w.y + 1,
             rgb: DRY_L,
@@ -632,7 +632,7 @@ fn leaf_pile() -> Vec<Voxel> {
             if r2 <= 20.0 {
                 let h = hash(x as u32, z as u32 + 77);
                 let height =
-                    if r2 < 6.0 { 2 } else { 1 } + (h % 3 == 0) as i32 * (r2 < 12.0) as i32;
+                    if r2 < 6.0 { 2 } else { 1 } + h.is_multiple_of(3) as i32 * (r2 < 12.0) as i32;
                 for y in 0..height.min(3) {
                     let col = cols[(hash(x as u32 + y as u32 * 7, z as u32) % 6) as usize];
                     c.set(x, y, z, col);
@@ -718,12 +718,12 @@ fn hay_bale() -> Vec<Voxel> {
     c.fill((0, 9), (0, 4), (2, 7), DRY);
     for x in 0..=9 {
         for z in 2..=7 {
-            if hash(x as u32, z as u32) % 3 == 0 {
+            if hash(x as u32, z as u32).is_multiple_of(3) {
                 c.set(x, 4, z, DRY_L);
             }
         }
         for y in 0..=3 {
-            if hash(x as u32 + 40, y as u32) % 4 == 0 {
+            if hash(x as u32 + 40, y as u32).is_multiple_of(4) {
                 c.set(x, y, 2, DRY_D);
                 c.set(x, y, 7, DRY_D);
             }
@@ -873,7 +873,7 @@ fn log_fallen() -> Vec<Voxel> {
                         x,
                         y,
                         z,
-                        if hash(x as u32, z as u32 + y as u32 * 9) % 5 == 0 {
+                        if hash(x as u32, z as u32 + y as u32 * 9).is_multiple_of(5) {
                             WOOD_D
                         } else {
                             BARK
@@ -969,7 +969,7 @@ fn robin() -> Vec<Voxel> {
 fn hedgehog() -> Vec<Voxel> {
     let mut c = Canvas::new();
     c.ellipsoid([4.0, 2.5, 4.5], [3.8, 2.6, 3.0], |x, y, z| {
-        if hash(x as u32, y as u32 * 11 + z as u32) % 3 == 0 {
+        if hash(x as u32, y as u32 * 11 + z as u32).is_multiple_of(3) {
             WOOD_D
         } else {
             SPINE
@@ -1366,7 +1366,7 @@ pub fn world_sway() -> Vec<f32> {
 /// ground they grow on), by prop id.
 pub fn world_seasonal() -> Vec<bool> {
     let mut out: Vec<bool> = world_entries().iter().map(|e| e.tint.is_some()).collect();
-    out.extend(std::iter::repeat(false).take(crate::sea_props::forms().len()));
+    out.extend(std::iter::repeat_n(false, crate::sea_props::forms().len()));
     out
 }
 

@@ -324,26 +324,28 @@ mod tests {
         }
     }
 
+    // These checks are on constants only, so they are `const` assertions: a bad value fails the build, with no
+    // test left to run at runtime.
     #[test]
     fn controls_are_big_enough_to_use() {
-        assert!(BUTTON_HEIGHT >= TARGET_MIN);
-        assert!(SLIDER_KNOB >= 24.0, "knob too small to grab");
-        assert!(SLIDER_KNOB_ACTIVE > SLIDER_KNOB);
-        assert!(
+        const _: () = assert!(BUTTON_HEIGHT >= TARGET_MIN);
+        const _: () = assert!(SLIDER_KNOB >= 24.0, "knob too small to grab");
+        const _: () = assert!(SLIDER_KNOB_ACTIVE > SLIDER_KNOB);
+        const _: () = assert!(
             SLIDER_GRAB_PAD >= SLIDER_KNOB / 2.0 + 4.0,
             "grab zone must reach past the knob"
         );
-        assert!(TARGET_MIN >= 44.0);
-        assert!(SLIDER_TRACK_H >= 6.0);
+        const _: () = assert!(TARGET_MIN >= 44.0);
+        const _: () = assert!(SLIDER_TRACK_H >= 6.0);
     }
 
     #[test]
     fn motion_is_quick_and_panels_close_faster_than_they_open() {
-        assert!(MOTION_PRESS_MS <= MOTION_HOVER_MS);
-        assert!(
+        const _: () = assert!(MOTION_PRESS_MS <= MOTION_HOVER_MS);
+        const _: () = assert!(
             MOTION_HOVER_MS <= 200 && MOTION_RELEASE_MS <= 200,
             "controls should answer within 200 ms"
         );
-        assert!(MOTION_PANEL_OUT_MS < MOTION_PANEL_IN_MS);
+        const _: () = assert!(MOTION_PANEL_OUT_MS < MOTION_PANEL_IN_MS);
     }
 }

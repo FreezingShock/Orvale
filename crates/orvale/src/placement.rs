@@ -437,6 +437,7 @@ impl Default for SpriteIndex {
 /// The props of the chunk column (`cx`, `cz`) whose origin cell lies in `y0..y1`. `cols` is that chunk column's
 /// `CS * CS` ground columns (`Generator::columns` at level 0). The caller still checks the blocks, so a plant
 /// whose cell was built on or whose ground was dug away is dropped.
+#[allow(clippy::too_many_arguments)]
 pub fn chunk_props(
     seed: u64,
     plan: &WorldPlan,

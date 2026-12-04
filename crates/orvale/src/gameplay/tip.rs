@@ -72,6 +72,17 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     })
 }
 
+/// The kind of block a break tool is faster on, in plain words for the tooltip.
+fn breaks_word(class: terrane_core::registry::Tool) -> &'static str {
+    use terrane_core::registry::Tool;
+    match class {
+        Tool::Pick => "stone",
+        Tool::Axe => "wood",
+        Tool::Shovel => "earth",
+        Tool::Hand => "any",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::item::Gear;
@@ -113,16 +124,5 @@ mod tests {
         let c = content(&Stack::Gear(axe)).unwrap();
         assert!(c.tags.iter().any(|t| t == "SWIFT"));
         assert_eq!(c.footer, "UNCOMMON AXE");
-    }
-}
-
-/// The kind of block a break tool is faster on, in plain words for the tooltip.
-fn breaks_word(class: terrane_core::registry::Tool) -> &'static str {
-    use terrane_core::registry::Tool;
-    match class {
-        Tool::Pick => "stone",
-        Tool::Axe => "wood",
-        Tool::Shovel => "earth",
-        Tool::Hand => "any",
     }
 }
