@@ -160,11 +160,12 @@ impl Terrain {
         for lm in &self.plan.landmarks {
             let (dx, dz) = (x - lm.x as f32, z - lm.z as f32);
             let outer = lm.kind.blend_outer();
-            let reach = lm.radius * outer;
+            // The box is 20% wider than the blend, because a rim can sit 18% out (see `rim_distance`).
+            let reach = lm.radius * outer * 1.2;
             if dx.abs() > reach || dz.abs() > reach {
                 continue;
             }
-            let d = (dx * dx + dz * dz).sqrt() / lm.radius;
+            let d = lm.rim_distance(x, z) / lm.radius;
             let w = 1.0 - smoothstep(lm.kind.blend_flat(), outer, d);
             h += (lm.ground - h) * w;
         }
@@ -177,7 +178,7 @@ impl Terrain {
         let spawn_lm = &self.plan.landmarks[0];
         let spawn = spawn_lm.ground as i32;
         let pad = spawn_lm.radius * spawn_lm.kind.blend_flat();
-        let far = ((x * x + z * z) as f32).sqrt() > pad;
+        let far = spawn_lm.rim_distance(x as f32, z as f32) > pad;
         if (height - spawn).abs() > 2 || far {
             return top;
         }

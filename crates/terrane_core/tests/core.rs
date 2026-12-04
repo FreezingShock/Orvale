@@ -401,8 +401,9 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
     }
 }
 
-/// The spawn plaza is one flat pad, a circle, so the paving never sits on the ramp. Inside it every
-/// column is at the plaza's height: no pit, and no square edge where the ground starts to bend.
+/// The spawn plaza is one flat pad inside its rim, so the paving never sits on the ramp. Inside the rim
+/// every column is at the plaza's height: no pit, and no square edge where the ground starts to bend.
+/// The rim wanders (`Landmark::rim_distance`), so the pad is measured along it, not as a plain circle.
 #[test]
 fn spawn_pad_is_flat_inside_its_circle() {
     use std::sync::Arc;
@@ -414,7 +415,7 @@ fn spawn_pad_is_flat_inside_its_circle() {
         let g = Generator::new(plan.clone());
         for z in -pad..=pad {
             for x in -pad..=pad {
-                if x * x + z * z > pad * pad {
+                if plan.landmarks[0].rim_distance(x as f32, z as f32) > pad as f32 {
                     continue;
                 }
                 let h = g.terrain.column(x, z, 0).height;

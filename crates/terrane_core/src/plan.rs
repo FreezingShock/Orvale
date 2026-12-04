@@ -88,10 +88,29 @@ impl Kind {
     }
 }
 impl Landmark {
+    /// Distance from the centre in blocks, as this landmark's rim sees it. The spawn plaza's rim is not a
+    /// circle: its distance is divided by a slow wave in the angle, so the flat pad, the tree clearing and
+    /// the treeline all wander by up to 18% (about 10 blocks at the pad). The wave's phases are fixed, so the
+    /// shape is the same for every seed and every chunk. Other landmarks are round.
+    pub fn rim_distance(&self, x: f32, z: f32) -> f32 {
+        let (dx, dz) = (x - self.x as f32, z - self.z as f32);
+        let d = (dx * dx + dz * dz).sqrt();
+        if self.kind != Kind::SpawnPlaza {
+            return d;
+        }
+        let a = dz.atan2(dx);
+        // Four waves: three slow lobes, and two faster ones so the rim is never one smooth arc.
+        let wave = 0.45 * (3.0 * a + 1.3).sin()
+            + 0.3 * (5.0 * a + 4.1).sin()
+            + 0.2 * (7.0 * a + 2.2).sin()
+            + 0.12 * (11.0 * a + 0.7).sin()
+            + 0.08 * (17.0 * a + 5.3).sin();
+        d / (1.0 + 0.16 * wave)
+    }
     /// Whether a tree candidate at (x, z) may be planted. `roll` is a hash in [0, 1) for this candidate.
     /// The spawn plaza thins its forest edge over 30 blocks past its clearing, so the treeline is not a wall.
     pub fn tree_allowed(&self, x: i32, z: i32, roll: f32) -> bool {
-        let d = (((x - self.x).pow(2) + (z - self.z).pow(2)) as f32).sqrt();
+        let d = self.rim_distance(x as f32, z as f32);
         let clear = self.kind.clear_radius();
         if d <= clear {
             return false;
