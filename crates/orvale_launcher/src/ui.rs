@@ -624,6 +624,71 @@ pub fn chevron(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb
     );
 }
 
+/// A sharp link button: a flat face with cut corners and a thin rule. On hover its rule turns gold, an arrow slides
+/// in from the right, and, when `gold_label` is set, the label turns gold too. `fill` is the face and `ink` the label
+/// at rest. The face keeps its fill on hover, so a green button keeps its colour.
+pub fn link_button(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    label: &str,
+    width: f32,
+    fill: theme::Rgb,
+    ink: theme::Rgb,
+    gold_label: bool,
+) -> Response {
+    const H: f32 = 34.0;
+    const CUT: f32 = 7.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, H), Sense::click());
+    let hot = ui
+        .ctx()
+        .animate_bool_with_time(id, response.hovered(), 0.14);
+    let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom());
+    // The outline with the four corners cut away.
+    let outline = vec![
+        Pos2::new(l + CUT, t),
+        Pos2::new(r - CUT, t),
+        Pos2::new(r, t + CUT),
+        Pos2::new(r, b - CUT),
+        Pos2::new(r - CUT, b),
+        Pos2::new(l + CUT, b),
+        Pos2::new(l, b - CUT),
+        Pos2::new(l, t + CUT),
+    ];
+    let painter = ui.painter();
+    let rule = mix(theme::STROKE, theme::EMBER, hot);
+    painter.add(egui::Shape::convex_polygon(
+        outline,
+        color(fill),
+        Stroke::new(1.0, rule),
+    ));
+    let label_ink = if gold_label {
+        mix(ink, theme::EMBER, hot)
+    } else {
+        color(ink)
+    };
+    painter.text(
+        Pos2::new(l + 14.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        display(16.0),
+        label_ink,
+    );
+    if hot > 0.02 {
+        // The arrow slides in from 10 points right of its place, and fades in with the hover.
+        let x = r - 18.0 + 10.0 * (1.0 - hot);
+        let center = Pos2::new(x, rect.center().y);
+        painter.line_segment(
+            [center + Vec2::new(-4.0, -5.0), center + Vec2::new(2.0, 0.0)],
+            Stroke::new(2.0, color(theme::EMBER)),
+        );
+        painter.line_segment(
+            [center + Vec2::new(-4.0, 5.0), center + Vec2::new(2.0, 0.0)],
+            Stroke::new(2.0, color(theme::EMBER)),
+        );
+    }
+    response
+}
+
 /// An exclamation mark in a ring: the attention icon beside the status card.
 pub fn alert(painter: &egui::Painter, center: Pos2, radius: f32, c: theme::Rgb) {
     let stroke = Stroke::new(1.8, color(c));
