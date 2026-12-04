@@ -4,7 +4,7 @@ Running list for the standing thread "Lead stability, speed and audits". One row
 happened to it. Findings come from `docs/AUDIT_2026-12.md` and from each PR's own reading. Update a row in the PR that
 changes it. Rows marked **Handed off** belong to a thread's files; do not edit those files from here.
 
-Last updated: 4 Dec 2026, with the damaged-save PR (branch `claude/project-thread-pb9mjk`).
+Last updated: 4 Dec 2026. Rows 2 (#296, merged) and 10 (this PR). The F3 readout (#301) is not a ledger item; the coordinator gave it to another thread.
 
 | # | Area | Finding | Where | Status |
 | --- | --- | --- | --- | --- |
@@ -17,5 +17,5 @@ Last updated: 4 Dec 2026, with the damaged-save PR (branch `claude/project-threa
 | 7 | Launch | Off Windows and Linux, the game's own RAM read returns nothing, so a terminal run uses the full budget | `terrane_app/src/memory.rs` | Open |
 | 8 | Engine | Boundary guard checks only for the word "orvale"; village and item names pass it | `tests/boundaries.rs` | Open: a rule decision for Nate |
 | 9 | Settings | The launcher's "Allow cheats" and "Worker threads" settings are never read by the game | `orvale_launcher/src/main.rs` | Open: Nate's call (gate or remove) |
-| 10 | Cache | The column cache and tree shards use `lock().unwrap()`. A poisoned lock would panic every later generation. No code path panics while holding these locks, so this is defensive only | `gen.rs` 59, 138, 146, 271, 275 | Open, low risk |
+| 10 | Cache | The column cache and tree shards used `lock().unwrap()`, so a poisoned lock would panic every later generation. No code path panics while holding them, so this is defensive only | `gen.rs` | **Fixed here**: `lock_cache()` takes the lock back after a poison. Test: `gen::lock_tests` |
 | 11 | CI | No tests run on Windows or macOS; clippy lints only `terrane_core` | `.github/workflows/ci.yml` | Open: Nate's call |
