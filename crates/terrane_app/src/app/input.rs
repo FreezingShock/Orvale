@@ -160,9 +160,14 @@ impl App {
             if !self.menu.open {
                 self.menu.hub_tip = None;
                 self.menu.open(menu::Page::Hub);
+                self.menu.hub_since = Some(std::time::Instant::now());
+                self.menu.hub_dir = 1.0;
                 self.grab(false);
                 return;
-            } else if matches!(self.menu.page, menu::Page::Hub | menu::Page::HubPage(_)) {
+            } else if matches!(
+                self.menu.page,
+                menu::Page::Hub | menu::Page::HubPage(_) | menu::Page::HubTrack(_)
+            ) {
                 self.resume();
                 return;
             }

@@ -35,6 +35,8 @@ pub enum Page {
     Hub,
     /// One Hearthbook page.
     HubPage(orvale::hub::Tile),
+    /// One skill's level track, opened from the Skills page.
+    HubTrack(orvale::gameplay::action::Action),
 }
 
 /// The tabs on the options page, stacked down its left side.
@@ -85,8 +87,13 @@ pub struct Menu {
     intro_since: Option<std::time::Instant>,
     /// The profile the Hearthbook shows. A fresh one until the game keeps a real profile; captures use a sample.
     pub hub_profile: orvale::gameplay::profile::Profile,
-    /// Capture presets only: show this Hearthbook tile hovered with its tooltip fully open.
-    pub hub_tip: Option<orvale::hub::Tile>,
+    /// Capture presets only: show this slot hovered with its tooltip fully open (its index in the
+    /// page's grid; `hub::HEAD_ICON` is the page icon in the header).
+    pub hub_tip: Option<usize>,
+    /// When the shown Hearthbook page changed, for the slide between pages. None shows it at rest.
+    pub hub_since: Option<std::time::Instant>,
+    /// Which way the last page change went: 1 deeper, -1 back out.
+    pub hub_dir: f32,
 }
 
 impl Menu {
@@ -142,7 +149,11 @@ impl Menu {
                 true
             }
             Page::HubPage(_) => {
-                self.go(Page::Hub);
+                self.hub_go(Page::Hub, -1.0);
+                false
+            }
+            Page::HubTrack(_) => {
+                self.hub_go(Page::HubPage(orvale::hub::Tile::Skills), -1.0);
                 false
             }
         }
@@ -159,7 +170,14 @@ impl Menu {
 
     /// Open one Hearthbook page.
     pub fn open_hub_page(&mut self, tile: orvale::hub::Tile) {
-        self.go(Page::HubPage(tile));
+        self.hub_go(Page::HubPage(tile), 1.0);
+    }
+
+    /// Move between Hearthbook pages with a slide: `dir` 1 goes deeper, -1 goes back.
+    pub fn hub_go(&mut self, page: Page, dir: f32) {
+        self.go(page);
+        self.hub_since = Some(std::time::Instant::now());
+        self.hub_dir = dir;
     }
 
     /// Open the options page from `back`, which Back returns to.
@@ -203,19 +221,26 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "options_interface" => Some((Page::Options, Tab::Interface)),
         "gallery" => Some((Page::Gallery, Tab::Graphics)),
         "gallery_sliders" => Some((Page::GallerySliders, Tab::Graphics)),
-        "hub" | "hub_tip" => Some((Page::Hub, Tab::Graphics)),
-        _ => name
-            .strip_prefix("hub_")
-            .and_then(orvale::hub::Tile::from_key)
-            .map(|t| (Page::HubPage(t), Tab::Graphics)),
+        "hub" => Some((Page::Hub, Tab::Graphics)),
+        _ => {
+            let rest = name.strip_prefix("hub_")?;
+            if let Some(skill) = rest.strip_prefix("track_") {
+                return orvale::gameplay::action::Action::ALL
+                    .into_iter()
+                    .find(|a| a.name().eq_ignore_ascii_case(skill))
+                    .map(|a| (Page::HubTrack(a), Tab::Graphics));
+            }
+            orvale::hub::Tile::from_key(rest).map(|t| (Page::HubPage(t), Tab::Graphics))
+        }
     }
 }
 
-/// The Hearthbook tile a capture preset shows with its tooltip open: `spawn+hub_tip` opens Skills's.
-pub fn preset_hub_tip(name: &str) -> Option<orvale::hub::Tile> {
-    name.split('+')
-        .any(|p| p == "hub_tip")
-        .then_some(orvale::hub::Tile::Skills)
+/// The slot a capture preset shows with its tooltip open: `+tip3` hovers slot 3, `+tiphead` the header icon.
+pub fn preset_hub_tip(name: &str) -> Option<usize> {
+    name.split('+').find_map(|p| match p.strip_prefix("tip")? {
+        "head" => Some(hub::HEAD_ICON),
+        n => n.parse().ok(),
+    })
 }
 
 /// Draw the menu for this frame and return what the player asked for.
@@ -230,10 +255,15 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         Page::Options => options::show(ctx, menu, settings),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
-        Page::Hub | Page::HubPage(_) => {
+        Page::Hub | Page::HubPage(_) | Page::HubTrack(_) => {
             let profile = std::mem::take(&mut menu.hub_profile);
-            hub::show(ctx, menu, &profile);
+            let act = hub::show(ctx, menu, &profile);
             menu.hub_profile = profile;
+            match act {
+                hub::HubAct::Options => menu.options(Page::Hub),
+                hub::HubAct::Resume => acts.push(Act::Resume),
+                hub::HubAct::None => {}
+            }
         }
     }
     menu.panels = liquid::end(ctx);
