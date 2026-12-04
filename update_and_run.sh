@@ -15,8 +15,6 @@ fail() {
   exit 1
 }
 
-# When the launcher restarts itself after an update, give its window a moment to close, so the binary can be rebuilt.
-if [ -n "${ORVALE_RELAUNCH:-}" ]; then sleep 3; fi
 
 # A Mac started from Finder has a bare PATH, so look where the usual installs put cargo and git.
 PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
