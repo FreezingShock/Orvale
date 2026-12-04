@@ -413,6 +413,16 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Small,
             glow: WOOD,
         },
+        "stick" => Look {
+            // A thin stick with a knot and a twig, lying on the diagonal when shown as an icon.
+            pieces: vec![
+                boxed([0.0, 0.0, 0.0], [0.08, 0.9, 0.08], [0xA8, 0x7B, 0x4B]),
+                boxed([0.0, 0.1, 0.0], [0.1, 0.08, 0.1], [0x8A, 0x62, 0x3A]),
+                boxed([0.07, 0.24, 0.0], [0.08, 0.05, 0.05], [0x8A, 0x62, 0x3A]),
+            ],
+            form: Form::Tool,
+            glow: [0xA8, 0x7B, 0x4B],
+        },
         "sap" => Look {
             // A drop: wide at the foot, narrow at the top, with a highlight.
             pieces: vec![
@@ -624,7 +634,9 @@ mod tests {
 
     #[test]
     fn materials_and_gear_have_models() {
-        for key in ["oak_log", "sap", "gem_dust", "sapling", "stone", "grass"] {
+        for key in [
+            "oak_log", "stick", "sap", "gem_dust", "sapling", "stone", "grass",
+        ] {
             assert!(!of_key(key).pieces.is_empty(), "{key}");
         }
         for key in ["oak_axe", "hearth_cloak", "seedling_charm"] {

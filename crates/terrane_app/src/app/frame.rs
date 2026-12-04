@@ -496,8 +496,17 @@ impl App {
                     );
                     self.hud.pack_open = matches!(
                         p.name.as_str(),
-                        "hud_pack" | "hud_craft" | "hud_drag" | "hud_tip" | "hud_tip_gear"
+                        "hud_pack"
+                            | "hud_craft"
+                            | "hud_grid"
+                            | "hud_drag"
+                            | "hud_tip"
+                            | "hud_tip_gear"
                     );
+                    // The grid preset holds a log in the first cell, so the output shows the plank recipe.
+                    if p.name == "hud_grid" {
+                        self.hud.grid = [Some("oak_log"), None, None, None];
+                    }
                     self.hud.craft_open = p.name == "hud_craft";
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
                     self.hud.demo = match p.name.as_str() {

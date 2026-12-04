@@ -43,6 +43,7 @@ impl Rarity {
 pub const MATERIAL_RARITY: &[(&str, Rarity)] = &[
     ("oak_log", Rarity::Common),
     ("sap", Rarity::Common),
+    ("stick", Rarity::Common),
     ("sapling", Rarity::Uncommon),
     ("gem_dust", Rarity::Rare),
 ];
