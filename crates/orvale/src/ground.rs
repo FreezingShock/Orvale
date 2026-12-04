@@ -1,8 +1,12 @@
 //! The game's ground plants, handed to the engine's mesher through `terrane_core::content::PlantContent`. The rules
 //! themselves are in `placement`; this module only holds the sprite index they share and the entry point.
+use crate::blocks::{self, DEFS};
 use crate::placement::{self, SpriteIndex};
 use std::sync::OnceLock;
-use terrane_core::{content::PlantContent, fine::Prop, plan::WorldPlan, terrain::Column, ChunkPos};
+use terrane_core::{
+    block::AIR, content::PlantContent, fine::Prop, plan::WorldPlan, terrain::Column, world::World,
+    ChunkPos, CS,
+};
 
 /// The sprite ids, built once and shared by every mesher thread.
 fn sprites() -> &'static SpriteIndex {
@@ -16,6 +20,81 @@ pub struct GroundPlants;
 /// The one value of `GroundPlants`, borrowed by the app's mesher.
 pub static PLANTS: GroundPlants = GroundPlants;
 
+/// The registry plant a placed sprite breaks as: the plant's own table entry (`blocks::DEFS`). Every sprite the rules
+/// place has one. A sprite with no entry is drawn but cannot be broken.
+pub fn plant_block(sprite: &str) -> Option<u8> {
+    let name = match sprite {
+        "grass_tall" | "grass_tall_sparse" | "fern" | "bracken" | "reeds" => "tall_grass",
+        "grass_short" | "grass_short_sparse" | "grass_dry" | "grass_seed" | "leaf_pile" => {
+            "grass_tuft"
+        }
+        "daisy_white" | "buttercup" | "clover" | "yarrow" | "marigold" | "sunflower" => {
+            "flower_yellow"
+        }
+        "daisy_pink" | "aster" | "cornflower" | "heather" | "lavender" | "foxglove" => {
+            "flower_blue"
+        }
+        "poppy_red" | "poppy_orange" => "poppy",
+        "mushroom_red" | "mushroom_brown" => "mushroom",
+        "pebbles" => "pebble",
+        "pumpkin" => "bush",
+        "wheat" => "wheat",
+        _ => return None,
+    };
+    DEFS.iter().position(|d| d.name == name).map(|i| i as u8)
+}
+
+/// The generated plant the player can meet in cell (x, y, z), as its registry id. It is the same rule the mesher
+/// draws by (`ground_props`), read from the one column, so aiming meshes nothing: the plant must be the column's own
+/// candidate, stand in air on something solid, and not have been removed.
+pub fn plant_at(world: &mut World, x: i32, y: i32, z: i32) -> Option<u8> {
+    let cs = CS as i32;
+    let cols = world.gen.columns(0, x.div_euclid(cs), z.div_euclid(cs));
+    let c = &cols[(x.rem_euclid(cs) + z.rem_euclid(cs) * cs) as usize];
+    if y != c.height + 1 {
+        return None;
+    }
+    let p = placement::place(world.plan.seed, &world.plan, x, z, c)?;
+    sprites().get(p.name, p.tint, p.step)?;
+    let block = plant_block(p.name)?;
+    if world.get_block(x, y, z) != AIR || world.get_block(x, y - 1, z) == AIR {
+        return None;
+    }
+    if world.plant_removed(x, y, z) {
+        return None;
+    }
+    Some(block)
+}
+
+/// The first plant the ray meets within `max` blocks, as its cell and registry id. The ray is sampled every 0.05
+/// blocks, and each new cell is checked once. A plant fills its cell, so a sample cannot skip one.
+pub fn plant_along(
+    world: &mut World,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    max: f32,
+) -> Option<([i32; 3], u8)> {
+    const STEP: f32 = 0.05;
+    let len = dir.iter().map(|v| v * v).sum::<f32>().sqrt();
+    if !(len.is_finite() && len > 0.0 && max.is_finite()) {
+        return None;
+    }
+    let d = dir.map(|v| v / len);
+    let mut last: Option<[i32; 3]> = None;
+    let mut t = 0.0f32;
+    while t <= max {
+        let cell = [0, 1, 2].map(|a| (eye[a] + d[a] * t).floor() as i32);
+        if last != Some(cell) {
+            last = Some(cell);
+            if let Some(id) = plant_at(world, cell[0], cell[1], cell[2]) {
+                return Some((cell, id));
+            }
+        }
+        t += STEP;
+    }
+    None
+}
+
 impl PlantContent for GroundPlants {
     fn candidates(
         &self,
@@ -26,5 +105,88 @@ impl PlantContent for GroundPlants {
         y1: i32,
     ) -> Vec<Prop> {
         placement::chunk_props(plan.seed, plan, p.x, p.z, cols, y0, y1, sprites())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_sprite_the_rules_place_breaks_as_an_instabreak_plant() {
+        let names = [
+            "grass_tall",
+            "grass_tall_sparse",
+            "grass_short",
+            "grass_short_sparse",
+            "fern",
+            "bracken",
+            "reeds",
+            "grass_dry",
+            "grass_seed",
+            "leaf_pile",
+            "daisy_white",
+            "daisy_pink",
+            "aster",
+            "buttercup",
+            "clover",
+            "cornflower",
+            "foxglove",
+            "heather",
+            "lavender",
+            "marigold",
+            "sunflower",
+            "yarrow",
+            "poppy_red",
+            "poppy_orange",
+            "mushroom_red",
+            "mushroom_brown",
+            "pebbles",
+            "pumpkin",
+            "wheat",
+        ];
+        for name in names {
+            let id = plant_block(name).unwrap_or_else(|| panic!("{name} has no plant entry"));
+            assert!(
+                DEFS[id as usize].instabreak,
+                "{name} breaks as {}, which is not instabreak",
+                DEFS[id as usize].name
+            );
+        }
+        assert_eq!(plant_block("no_such_sprite"), None);
+    }
+
+    #[test]
+    fn a_removed_plant_cannot_be_met_and_is_found_again_only_when_present() {
+        use terrane_core::world::World;
+        let mut world = World::new(7, 256 << 20, None);
+        // The first plant in a block of chunk columns around the origin (the plaza has none, so this searches out).
+        let mut found = None;
+        'search: for cz in -6..6 {
+            for cx in -6..6 {
+                let cols = world.gen.columns(0, cx, cz);
+                for k in 0..CS as i32 {
+                    for i in 0..CS as i32 {
+                        let (x, z) = (cx * CS as i32 + i, cz * CS as i32 + k);
+                        let y = cols[(i + k * CS as i32) as usize].height + 1;
+                        if let Some(id) = plant_at(&mut world, x, y, z) {
+                            found = Some(([x, y, z], id));
+                            break 'search;
+                        }
+                    }
+                }
+            }
+        }
+        let ([x, y, z], id) = found.expect("seed 7 has a plant near the origin");
+        assert!(DEFS[id as usize].instabreak);
+        // Met from above, it is the target of the ray.
+        let eye = [x as f32 + 0.5, y as f32 + 2.5, z as f32 + 0.5];
+        assert_eq!(
+            plant_along(&mut world, eye, [0.0, -1.0, 0.0], 3.0),
+            Some(([x, y, z], id))
+        );
+        world.remove_plant(x, y, z);
+        assert_eq!(plant_at(&mut world, x, y, z), None);
+        assert_eq!(plant_along(&mut world, eye, [0.0, -1.0, 0.0], 3.0), None);
     }
 }

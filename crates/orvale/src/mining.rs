@@ -6,6 +6,7 @@
 //! it repeats at the rest interval for as long as the button is held. Moving the aim to another block resets the
 //! progress, and releasing the button or aiming at nothing stops the run. The game's rules (hardness, modes) stay
 //! in `breaking`; this module only decides when a break happens.
+use crate::blocks;
 use crate::breaking::break_seconds;
 use crate::mode::GameMode;
 
@@ -14,6 +15,13 @@ pub const SURVIVAL_REST: f32 = 0.25;
 
 /// The rest between breaks in Creative, where a block breaks at once (seconds). A steady repeat while held.
 pub const CREATIVE_REST: f32 = 0.12;
+
+/// Whether a block breaks in one hit with no mining time: the registry's `instabreak` flag (plants, roses, wheat).
+/// Such a block breaks the moment the aim is on it while the button is held, with no rest, so a held button sweeps
+/// across a field of them.
+pub fn is_instabreak(id: u8) -> bool {
+    blocks::def(id).is_some_and(|d| d.instabreak)
+}
 
 /// The rest after one break, in this mode.
 pub fn rest_seconds(mode: GameMode) -> f32 {
@@ -64,7 +72,10 @@ impl Mining {
         holding: bool,
     ) -> Step {
         self.rest = (self.rest - dt).max(0.0);
+        let instabreak = matches!(aimed, Some((_, id)) if is_instabreak(id));
         let target = match (holding, aimed) {
+            // An instabreak block has no mining time, and it ignores the rest: a sweep goes on at once.
+            (true, Some((cell, id))) if instabreak && mode.can_break() => Some((cell, 0.0)),
             (true, Some((cell, id))) => break_seconds(id, mode, power).map(|total| (cell, total)),
             _ => None,
         };
@@ -73,7 +84,7 @@ impl Mining {
             self.progress = 0.0;
             return Step::Idle;
         };
-        if self.rest > 0.0 {
+        if self.rest > 0.0 && !instabreak {
             return Step::Idle;
         }
         if self.cell != Some(cell) {
@@ -84,7 +95,7 @@ impl Mining {
         if self.progress >= total {
             self.cell = None;
             self.progress = 0.0;
-            self.rest = rest_seconds(mode);
+            self.rest = if instabreak { 0.0 } else { rest_seconds(mode) };
             return Step::Break;
         }
         Step::Crack(crack_stage(self.progress, total))
@@ -213,6 +224,32 @@ mod tests {
         assert_eq!(breaks_over(&mut m, 600, GameMode::Adventure, stone), 0);
         let marble = Some(([4, 5, 5], id(Block::Marble)));
         assert_eq!(breaks_over(&mut m, 600, GameMode::Survival, marble), 0);
+    }
+
+    #[test]
+    fn a_sweep_breaks_instabreak_plants_at_once_and_ignores_the_rest() {
+        let mut m = Mining::default();
+        let stone = Some(([5, 5, 5], id(Block::Stone)));
+        // Break a stone in Survival: the rest starts.
+        let total = break_seconds(id(Block::Stone), GameMode::Survival, 0.0).unwrap();
+        assert_eq!(
+            breaks_over(&mut m, (total / DT) as usize + 4, GameMode::Survival, stone),
+            1
+        );
+        // The aim moves onto a tall grass: it breaks on the next frame, inside the stone's rest.
+        let grass = blocks::DEFS
+            .iter()
+            .position(|d| d.name == "tall_grass")
+            .unwrap() as u8;
+        let plant = Some(([5, 6, 5], grass));
+        assert_eq!(breaks_over(&mut m, 1, GameMode::Survival, plant), 1);
+        // And the next plant in the sweep breaks at once too.
+        assert_eq!(
+            breaks_over(&mut m, 1, GameMode::Survival, Some(([6, 6, 5], grass))),
+            1
+        );
+        // Adventure never breaks a plant.
+        assert_eq!(breaks_over(&mut m, 10, GameMode::Adventure, plant), 0);
     }
 
     #[test]

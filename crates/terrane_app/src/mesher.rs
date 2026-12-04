@@ -137,7 +137,8 @@ fn ground_props(
             (pr.z - p.z * cs) as usize,
         );
         let at = |y: usize| chunk.get(idx(lx, y, lz));
-        at(ly) == AIR && (ly == 0 || at(ly - 1) != AIR)
+        // A plant the player removed is saved as an edit, and is not drawn.
+        at(ly) == AIR && (ly == 0 || at(ly - 1) != AIR) && !world.plant_removed(p, idx(lx, ly, lz))
     });
     props
 }
