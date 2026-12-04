@@ -13,7 +13,7 @@ use terrane_core::registry::{BlockDef, Material, Registry, Shape, Tool};
 pub const FIRST_NEW_ID: u8 = 42;
 
 /// Every block, by id. `DEFS[0]` is air.
-pub const DEFS: [BlockDef; 58] = [
+pub const DEFS: [BlockDef; 66] = [
     // Legacy blocks 0 to 41: the names and colours the world has always used. Hardness matches the old rules.
     BlockDef {
         solid: false,
@@ -59,11 +59,11 @@ pub const DEFS: [BlockDef; 58] = [
     BlockDef::cube("thatch", [196, 152, 84], 1.2, Material::Plant),
     BlockDef::cube("tile", [168, 84, 58], 2.0, Material::Stone),
     BlockDef {
-        instant: true,
+        instabreak: true,
         ..BlockDef::cube("rose", [186, 66, 98], 0.6, Material::Plant)
     },
     BlockDef {
-        instant: true,
+        instabreak: true,
         ..BlockDef::cube("wheat", [226, 186, 92], 0.6, Material::Plant)
     },
     BlockDef::cube("worn_grass", [120, 150, 70], 0.6, Material::Earth),
@@ -112,7 +112,27 @@ pub const DEFS: [BlockDef; 58] = [
         light: 14,
         ..BlockDef::cube("glow_stone", [255, 196, 110], 1.2, Material::Stone)
     }, // 57
+    // Plants and light props, ids 58 and up: walk-through, one hit to break. They are table entries only until the
+    // shapes stage draws them and the world places them; nothing places them yet.
+    plant("grass_tuft", [96, 160, 70]),     // 58
+    plant("tall_grass", [84, 150, 64]),     // 59
+    plant("flower_yellow", [240, 200, 70]), // 60
+    plant("flower_blue", [90, 120, 210]),   // 61
+    plant("poppy", [200, 50, 50]),          // 62
+    plant("bush", [60, 110, 50]),           // 63
+    plant("mushroom", [200, 180, 160]),     // 64
+    plant("pebble", [140, 136, 128]),       // 65
 ];
+
+/// A walk-through plant or prop: a cross of quads, no collision, broken in one hit.
+const fn plant(name: &'static str, color: [u8; 3]) -> BlockDef {
+    BlockDef {
+        shape: Shape::Cross,
+        solid: false,
+        instabreak: true,
+        ..BlockDef::cube(name, color, 0.0, Material::Plant)
+    }
+}
 
 /// The table as a registry.
 pub const REGISTRY: Registry = Registry::new(&DEFS);
@@ -188,7 +208,7 @@ mod tests {
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
-        assert_eq!(DEFS.len(), 58);
+        assert_eq!(DEFS.len(), 66);
         let mut names: Vec<&str> = DEFS.iter().map(|d| d.name).collect();
         names.sort_unstable();
         names.dedup();

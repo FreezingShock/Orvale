@@ -69,7 +69,7 @@ pub struct BlockDef {
     pub material: Material,
     /// Breaks in one hit, whatever its hardness and tool: plants and other light props. A held break button does not
     /// stop on it; it carries on to the next block the aim sweeps over (the break loop in the game reads this).
-    pub instant: bool,
+    pub instabreak: bool,
 }
 
 impl BlockDef {
@@ -90,7 +90,7 @@ impl BlockDef {
             tool: Tool::Hand,
             light: 0,
             material,
-            instant: false,
+            instabreak: false,
         }
     }
 }
@@ -197,6 +197,20 @@ mod tests {
         assert!(!valid_name("Stone"));
         assert!(!valid_name("stone brick"));
         assert!(!valid_name(&"a".repeat(33)));
+    }
+
+    #[test]
+    fn instabreak_defaults_to_off_and_can_be_set() {
+        assert!(!SAMPLE[0].instabreak);
+        let plant = BlockDef {
+            instabreak: true,
+            shape: Shape::Cross,
+            solid: false,
+            ..BlockDef::cube("test_tuft", [1, 2, 3], 0.0, Material::Plant)
+        };
+        assert!(plant.instabreak);
+        assert_eq!(plant.shape, Shape::Cross);
+        assert!(!plant.solid);
     }
 
     #[test]

@@ -30,7 +30,7 @@ pub fn break_seconds(id: u8, mode: GameMode, power: f32) -> Option<f32> {
     if power < f32::from(def.power) {
         return None;
     }
-    if def.instant {
+    if def.instabreak {
         return Some(0.0);
     }
     def.hardness.map(|h| h / (1.0 + power.max(0.0)))
