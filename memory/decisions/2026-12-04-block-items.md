@@ -1,7 +1,7 @@
 # Block items in the bag (2026-12-04)
 
-Status: Decided (placement rules from the coordinator's brief for this thread; the Creative rule is the thread's own
-reading of the modes, see below).
+Status: Decided. Placement rules came from the coordinator's brief; the Creative rule is the thread's own reading of the
+modes. The block source was Nathan's answer on 4 Dec 2026.
 
 - A block item is a bag stack of material whose key is the block's registry name (`cobble`, `grass_tuft`, ...).
   `gameplay::inventory::item_block` decides it. Air and water are never items. Ingredient materials (`oak_log`, `sap`,
@@ -15,6 +15,7 @@ reading of the modes, see below).
 - Plants (cross-shaped blocks) go only in air and only on earth (`Material::Earth` under them). Cubes go into air or water.
 - Nothing goes into the player's own body (existing `overlaps_player`).
 - The place sound plays when the world confirms the block, not when the button is pressed.
-- Open question, not decided: nothing in play yet puts a block stack into the bag. Breaking gives only logs and
-  saplings (`gameplay::loot::material_for_block`). Until a block source exists, placing can be tested only through the
-  bag, for example in tests.
+- Where blocks come from (Nathan, 4 Dec 2026, in his own words): breaking a block drops the block itself, or its loot
+  table, as an item where it broke. Trunks give logs and leaves give saplings, as before. Other placeable blocks drop
+  themselves (`gameplay::loot::material_for_block`). Items within 2.5 blocks of the player fly to the centre of the
+  player along a curve, then go into the bag (`hud::Hud::pick_up`). See `memory/sessions/2026-12-04-block-drops.md`.
