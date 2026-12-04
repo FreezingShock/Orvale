@@ -11,6 +11,7 @@ pub mod item_title;
 pub mod model;
 pub mod pack;
 pub(crate) mod preview;
+pub mod readout;
 
 use crate::actor::Frame;
 use crate::menu::liquid;
