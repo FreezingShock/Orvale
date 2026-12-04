@@ -1,0 +1,104 @@
+//! What an item's tooltip says: its name, its lines, its tags and its footer (the rarity and the kind, in caps).
+//! Pure text, so the HUD draws it (`terrane_app`) and the tests check it here. A tooltip shows no stack count.
+
+use super::data;
+use super::inventory::Stack;
+use super::item::{Gear, Layer};
+use super::kind;
+
+/// What a tooltip says about one stack: its name, its lines, its tags, and its footer.
+pub struct Content {
+    pub name: String,
+    pub lines: Vec<String>,
+    /// Small tags above the footer. Each has its text and whether it is a highlight (drawn in the rarity colour).
+    pub tags: Vec<String>,
+    /// The bottom line: rarity and kind, in caps.
+    pub footer: String,
+}
+
+/// The content of a stack's tooltip. Pure, so it can be tested.
+pub fn content(stack: &Stack) -> Option<Content> {
+    let footer = kind::line(stack);
+    match stack {
+        Stack::Material { key, .. } => {
+            let m = data::material(key)?;
+            Some(Content {
+                name: m.name.to_string(),
+                lines: Vec::new(),
+                tags: vec![m.family.name().to_uppercase()],
+                footer,
+            })
+        }
+        Stack::Gear(gear) => gear_content(gear, footer),
+    }
+}
+
+fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
+    let def = gear.def()?;
+    let mut lines = Vec::new();
+    if def.power > 0.0 {
+        lines.push(format!("Power {:.1}", def.power));
+    }
+    let mut tags = vec![format!("TIER {}", def.tier)];
+    if let Layer::Tool(action) = def.layer {
+        tags.push(action.name().to_uppercase());
+    }
+    if let Some(prefix) = gear.prefix {
+        let name = data::PREFIXES
+            .iter()
+            .find(|x| x.key == prefix)
+            .map_or(prefix, |x| x.name);
+        lines.push(format!("Prefix {name}"));
+        tags.push(name.to_uppercase());
+    }
+    Some(Content {
+        name: def.name.to_string(),
+        lines,
+        tags,
+        footer,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::item::Gear;
+    use super::*;
+
+    #[test]
+    fn the_footer_is_rarity_then_kind_in_caps() {
+        let dust = Stack::Material {
+            key: "gem_dust",
+            count: 3,
+        };
+        assert_eq!(content(&dust).unwrap().footer, "RARE BLOCK");
+        let axe = Stack::Gear(Gear::new("oak_axe"));
+        assert_eq!(content(&axe).unwrap().footer, "COMMON AXE");
+    }
+
+    #[test]
+    fn no_tooltip_shows_a_stack_count() {
+        let log = Stack::Material {
+            key: "oak_log",
+            count: 64,
+        };
+        let c = content(&log).unwrap();
+        let all = [
+            vec![c.name.clone(), c.footer.clone()],
+            c.lines.clone(),
+            c.tags.clone(),
+        ]
+        .concat();
+        assert!(all
+            .iter()
+            .all(|s| !s.contains("64") && !s.contains("stack")));
+    }
+
+    #[test]
+    fn a_reforged_tool_lists_its_prefix_as_a_tag() {
+        let mut axe = Gear::new("oak_axe");
+        axe.prefix = Some("swift");
+        let c = content(&Stack::Gear(axe)).unwrap();
+        assert!(c.tags.iter().any(|t| t == "SWIFT"));
+        assert_eq!(c.footer, "UNCOMMON AXE");
+    }
+}

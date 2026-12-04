@@ -13,10 +13,11 @@ pub(crate) mod pack;
 pub(crate) mod preview;
 
 use crate::actor::Frame;
+use crate::menu::liquid;
 use crate::menu::look;
 use egui::{
-    pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, Painter, Rect, Sense, Stroke,
-    StrokeKind,
+    pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
+    Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
 use glam::Vec3;
 use orvale::gameplay::inventory::{Stack, HOTBAR_SIZE};
@@ -24,8 +25,11 @@ use orvale::gameplay::item::Gear;
 use orvale::gameplay::loot;
 use orvale::gameplay::profile::Profile;
 use orvale::gameplay::rarity::{self, Rarity};
+use orvale::gameplay::slots::{self, Slot};
+use orvale::gameplay::tip;
 use orvale::theme::{self, Rgb};
 use std::f32::consts::FRAC_PI_2;
+use terrane_core::spring;
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
 pub const PICKUP_DELAY: f32 = 0.6;
@@ -107,6 +111,18 @@ pub struct Hud {
     pub screen: Option<Rect>,
     /// The Pack's clear cutout, where the dwarf stands, in egui points. Set by the Pack while it is open.
     pub preview_rect: Option<Rect>,
+    /// The stack a drag is carrying, if one is in progress. See `drag`.
+    pub drag: Option<Drag>,
+    /// Every slot drawn this frame with its rectangle, for finding where a drop lands.
+    pub slots: Vec<(Slot, Rect)>,
+    /// Slots whose stack just landed, with how long ago (seconds). They pop in as the age runs out.
+    pub pops: Vec<(Slot, f32)>,
+    /// The stack under the pointer this frame, whose tooltip is drawn at the end of the frame.
+    pub tip: Option<Stack>,
+    /// Where a demo tooltip sits, for a capture. Unset, the tooltip sits at the pointer.
+    pub tip_at: Option<egui::Pos2>,
+    /// A demo drag or tooltip a capture asked for. Set by the capture script, started by `drag::arm_demo`.
+    pub demo: Option<Demo>,
     /// True while the hotbar is drawn under the glass (the Pack is open and glass is on). Set by the app each frame.
     pub under_glass: bool,
 }
@@ -317,6 +333,20 @@ pub fn paint_slot(
     key: Option<usize>,
     hovered: bool,
 ) {
+    paint_slot_scaled(p, r, stack, selected, key, hovered, 1.0);
+}
+
+/// `paint_slot`, with the icon drawn at `scale` (1 is full size). A slot that has just received a stack pops in
+/// with a scale below 1 that grows back to 1 (see `pop_scale`).
+pub fn paint_slot_scaled(
+    p: &Painter,
+    r: Rect,
+    stack: Option<&Stack>,
+    selected: bool,
+    key: Option<usize>,
+    hovered: bool,
+    scale: f32,
+) {
     let well = if hovered { theme::HAZE } else { SLOT };
     p.rect_filled(r, 0.0, colour(well));
     // A dark inner ring under the outline gives each cell a bevelled edge, the way the Hearthbook's sprites have one.
@@ -342,7 +372,7 @@ pub fn paint_slot(
                 StrokeKind::Inside,
             );
         }
-        paint_stack(p, r, stack);
+        paint_stack(p, r, stack, scale);
     }
     if selected {
         p.rect_stroke(
@@ -367,11 +397,11 @@ pub fn paint_slot(
     }
 }
 
-/// An item's icon and its stack count, centred in a hotbar or bag cell. The icon has a hard shadow and a dark
-/// outline.
-fn paint_stack(p: &Painter, r: Rect, stack: &Stack) {
+/// An item's icon and its stack count, centred in a bag or hotbar cell. The icon has a hard shadow and a dark
+/// outline; `scale` sizes it (1 is full size).
+fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
     // The icon is centred in its cell, with a hard shadow and a dark outline.
-    let icon = Rect::from_center_size(r.center() - vec2(0.0, 1.0), vec2(32.0, 32.0));
+    let icon = Rect::from_center_size(r.center() - vec2(0.0, 1.0), vec2(32.0, 32.0) * scale);
     p.rect_filled(icon.translate(vec2(0.0, 3.0)), 0.0, colour(SLOT));
     p.rect_filled(icon, 0.0, colour(model::colour(stack)));
     p.rect_stroke(
@@ -393,18 +423,63 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack) {
     }
 }
 
-/// The hotbar along the bottom of the screen, with the selected key raised.
-pub fn hotbar(ctx: &Context, profile: &Profile) {
-    hotbar_in(ctx, profile, false);
+/// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open,
+/// and the Pack sits above it. Its cells are drop targets and show tooltips while the Pack is open.
+pub fn hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
+    const SLOT_PX: f32 = 56.0;
+    const GAP: f32 = 6.0;
+    let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
+    let tray = hud.pack_open;
+    let pointer = ctx.input(|i| i.pointer.latest_pos());
+    egui::Area::new(Id::new("hud_hotbar"))
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -12.0])
+        .interactable(false)
+        .fade_in(false)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(vec2(width, SLOT_PX + 8.0), Sense::hover());
+            // While the Pack is open the hotbar sits on the blurred glass too: a clear window behind it, framed sharp.
+            if tray && liquid::on(ui.ctx()) {
+                let t = rect.expand(8.0);
+                liquid::window(ui.ctx(), t);
+                ui.painter().rect_stroke(
+                    t,
+                    0.0,
+                    Stroke::new(1.0_f32, colour(theme::STROKE)),
+                    StrokeKind::Inside,
+                );
+            }
+            let p = ui.painter().clone();
+            let selected = profile.hotbar.selected();
+            for k in 0..HOTBAR_SIZE {
+                let top = if k == selected { 0.0 } else { 8.0 };
+                let x = rect.left() + k as f32 * (SLOT_PX + GAP);
+                let r = Rect::from_min_size(pos2(x, rect.top() + top), vec2(SLOT_PX, SLOT_PX));
+                let stack = profile
+                    .hotbar
+                    .binding(k)
+                    .and_then(|s| profile.inventory.get(s));
+                // The hotbar cannot be clicked, so its cells are only drop targets and tooltips while the Pack is
+                // open and the pointer is on them.
+                let hovered = tray && pointer.is_some_and(|q| r.contains(q));
+                paint(
+                    hud,
+                    profile,
+                    &p,
+                    r,
+                    Slot::Hotbar(k),
+                    stack,
+                    k == selected,
+                    Some(k + 1),
+                    hovered,
+                );
+            }
+        });
 }
 
 /// The hotbar drawn under the glass while the Pack is open. It has no outline and no frame, so it blurs with the
-/// rest of the screen, and the raised selected cell is the only sign of the selection.
+/// rest of the screen, and the raised selected cell is the only sign of the selection. It is not a drop target: the
+/// Pack's own hotbar row takes drops while the Pack is open.
 pub fn hotbar_under(ctx: &Context, profile: &Profile) {
-    hotbar_in(ctx, profile, true);
-}
-
-fn hotbar_in(ctx: &Context, profile: &Profile, plain: bool) {
     const SLOT_PX: f32 = 56.0;
     const GAP: f32 = 6.0;
     let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
@@ -424,11 +499,7 @@ fn hotbar_in(ctx: &Context, profile: &Profile, plain: bool) {
                     .hotbar
                     .binding(k)
                     .and_then(|s| profile.inventory.get(s));
-                if plain {
-                    paint_slot_plain(p, r, stack, k == selected, Some(k + 1));
-                } else {
-                    paint_slot(p, r, stack, k == selected, Some(k + 1), false);
-                }
+                paint_slot_plain(p, r, stack, k == selected, Some(k + 1));
             }
         });
 }
@@ -444,7 +515,7 @@ fn paint_slot_plain(
 ) {
     p.rect_filled(r, 0.0, colour(SLOT));
     if let Some(stack) = stack {
-        paint_stack(p, r, stack);
+        paint_stack(p, r, stack, 1.0);
     }
     if let Some(k) = key {
         p.text(
@@ -474,12 +545,552 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     });
     hud.screen = Some(screen);
     hud.preview_rect = None;
+    hud.slots.clear();
+    hud.tip = None;
+    hud.tip_at = None;
+    arm_demo(hud, profile, screen);
     if !hud.under_glass {
-        hotbar(ctx, profile);
+        hotbar(ctx, hud, profile);
     }
     if hud.pack_open {
         pack::show(ctx, hud, profile);
     }
+    update(ctx, hud, profile);
+    // The tooltip follows the pointer, or the demo's place for a capture. None while a drag carries its stack.
+    if let (Some(stack), None) = (hud.tip.take(), hud.drag.as_ref()) {
+        let at = hud
+            .tip_at
+            .take()
+            .or_else(|| ctx.input(|i| i.pointer.latest_pos()));
+        if let Some(at) = at {
+            show_tip(ctx, &stack, at);
+        }
+    }
+}
+
+// ---- Dragging and tooltips: the drawing (the rules are in orvale::gameplay::slots and tip) ----
+
+/// Seconds the ghost takes to come off its slot.
+const LIFT_TIME: f32 = 0.14;
+/// Seconds the lift takes to settle back to flat once the ghost lands or returns.
+const SETTLE_TIME: f32 = 0.2;
+/// Seconds an arriving slot takes to pop in.
+pub const POP_TIME: f32 = 0.26;
+/// The most a ghost can lean, in radians, and how far a sideways speed (points per second) leans it.
+const TILT_MAX: f32 = 0.3;
+const TILT_PER_SPEED: f32 = 0.0006;
+/// Spring stiffness (per second squared) and damping ratio for each phase. A ratio under 1 overshoots a little.
+const CARRY_K: f32 = 170.0;
+const CARRY_ZETA: f32 = 0.6;
+const LAND_K: f32 = 470.0;
+const LAND_ZETA: f32 = 0.55;
+const RETURN_K: f32 = 380.0;
+const RETURN_ZETA: f32 = 0.5;
+/// The lean spring: soft, so the ghost wobbles when it stops.
+const TILT_K: f32 = 150.0;
+const TILT_ZETA: f32 = 0.32;
+/// Within this many points, and this slow, a landing or return is done.
+const ARRIVE_DIST: f32 = 0.6;
+const ARRIVE_SPEED: f32 = 12.0;
+
+/// Where a drag is in its life.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Phase {
+    /// The ghost is leaving its slot.
+    Lift,
+    /// The ghost follows the pointer.
+    Carry,
+    /// Released on a slot that took the stack: the ghost is flying into it.
+    Land(Slot),
+    /// Released where it cannot go: the ghost is flying back to its slot.
+    Return,
+}
+
+/// One drag in progress. The stack is a copy: the inventory keeps its own until the drop is accepted.
+#[derive(Clone, Debug)]
+pub struct Drag {
+    pub from: Slot,
+    pub stack: Stack,
+    /// Where the ghost started (its slot's centre), in egui points.
+    pub origin: Vec2,
+    /// The ghost's centre, and its velocity.
+    pub pos: Vec2,
+    pub vel: Vec2,
+    /// Lean in radians, and its velocity.
+    pub tilt: f32,
+    pub tilt_vel: f32,
+    /// How far off the slot the ghost is: 0 flat, 1 fully lifted.
+    pub lift: f32,
+    /// Where the spring pulls the ghost: the pointer while held, a slot's centre once released.
+    pub goal: Vec2,
+    pub phase: Phase,
+    /// Seconds since the phase began.
+    pub t: f32,
+}
+
+/// A demo drag or tooltip for a capture, set by the capture script and started once the Pack is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Demo {
+    /// The axe leaving bag slot 4, held over slot 13 and leaning.
+    Carry,
+    /// The tooltip of the gem dust in bag slot 3.
+    Tip,
+    /// The tooltip of the reforged axe in bag slot 4: tier, action and prefix tags.
+    TipGear,
+}
+
+/// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
+pub fn hides(hud: &Hud, profile: &Profile, slot: Slot) -> bool {
+    let Some(d) = &hud.drag else { return false };
+    let bag = slots::bag_of(slot, profile);
+    let same_bag = |s: Slot| bag.is_some() && bag == slots::bag_of(s, profile);
+    if slot == d.from || same_bag(d.from) {
+        return true;
+    }
+    match d.phase {
+        Phase::Land(to) => slot == to || same_bag(to),
+        _ => false,
+    }
+}
+
+/// The pop scale of a slot's icon: 0.72 grows to 1 with a small overshoot after it arrives; 1 when it is not popping.
+pub fn pop_scale(hud: &Hud, slot: Slot) -> f32 {
+    hud.pops
+        .iter()
+        .find(|(s, _)| *s == slot)
+        .map_or(1.0, |(_, age)| {
+            let t = (age / POP_TIME).clamp(0.0, 1.0);
+            0.72 + 0.28 * ease_out_back(t)
+        })
+}
+
+fn ease_out_back(x: f32) -> f32 {
+    let c1 = 1.70158;
+    let c3 = c1 + 1.0;
+    1.0 + c3 * (x - 1.0).powi(3) + c1 * (x - 1.0).powi(2)
+}
+
+fn ease_out_cubic(x: f32) -> f32 {
+    1.0 - (1.0 - x).powi(3)
+}
+
+/// Paints one slot in the Pack or on the hotbar. It records the slot's rectangle for drops, draws it empty while a
+/// drag takes its stack, pops it in when a drop lands, and keeps its stack for a tooltip when the pointer is on it.
+#[allow(clippy::too_many_arguments)]
+pub fn paint(
+    hud: &mut Hud,
+    profile: &Profile,
+    p: &Painter,
+    r: Rect,
+    slot: Slot,
+    stack: Option<&Stack>,
+    selected: bool,
+    num: Option<usize>,
+    hovered: bool,
+) {
+    hud.slots.push((slot, r));
+    let shown = if hides(hud, profile, slot) {
+        None
+    } else {
+        stack
+    };
+    let scale = pop_scale(hud, slot);
+    paint_slot_scaled(p, r, shown, selected, num, hovered, scale);
+    if hovered && hud.drag.is_none() {
+        if let Some(stack) = stack {
+            hud.tip = Some(stack.clone());
+        }
+    }
+}
+
+/// Starts a drag from `from` when its slot's response has just begun a drag. The ghost starts over the slot.
+pub fn start(ctx: &Context, hud: &mut Hud, profile: &Profile, from: Slot, rect: Rect) {
+    if hud.drag.is_some() {
+        return;
+    }
+    let Some(stack) = slots::source_stack(&hud.grid, profile, from) else {
+        return;
+    };
+    let pointer = ctx
+        .input(|i| i.pointer.latest_pos())
+        .unwrap_or(rect.center());
+    hud.drag = Some(Drag {
+        from,
+        stack,
+        origin: rect.center().to_vec2(),
+        pos: rect.center().to_vec2(),
+        vel: Vec2::ZERO,
+        tilt: 0.0,
+        tilt_vel: 0.0,
+        lift: 0.0,
+        goal: pointer.to_vec2(),
+        phase: Phase::Lift,
+        t: 0.0,
+    });
+    hud.tip = None;
+}
+
+/// A demo for a capture: sets up the drag or tooltip the capture asked for, once the slots are known.
+/// Sets the demo tooltip for the stack in bag slot `bag`, placed beside that slot.
+fn show_demo_tip(hud: &mut Hud, profile: &Profile, screen: Rect, bag: usize) {
+    if let Some(stack) = profile.inventory.get(bag).cloned() {
+        hud.tip = Some(stack);
+        hud.tip_at = Some(pack::bag_centre(screen, bag) + vec2(22.0, 18.0));
+    }
+}
+
+pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
+    match hud.demo {
+        // The carried stack persists in `hud.drag`, so the demo starts it once.
+        Some(Demo::Carry) if hud.drag.is_none() => {
+            let from = Slot::Bag(4);
+            let Some(stack) = slots::source_stack(&hud.grid, profile, from) else {
+                return;
+            };
+            let pos = pack::bag_centre(screen, 13) + vec2(-6.0, -30.0);
+            hud.drag = Some(Drag {
+                from,
+                stack,
+                origin: pack::bag_centre(screen, 4).to_vec2(),
+                pos: pos.to_vec2(),
+                vel: Vec2::ZERO,
+                tilt: 0.2,
+                tilt_vel: 0.0,
+                lift: 1.0,
+                goal: pos.to_vec2(),
+                phase: Phase::Carry,
+                t: 1.0,
+            });
+        }
+        // The tooltip is cleared every frame, so the demo sets it again every frame.
+        Some(Demo::Tip) => show_demo_tip(hud, profile, screen, 3),
+        Some(Demo::TipGear) => show_demo_tip(hud, profile, screen, 4),
+        _ => {}
+    }
+}
+
+/// Advances the drag one frame: the spring, the phases, and the drop. Draws the ghost, and takes the drop when
+/// the pointer is released. Called after the Pack and the hotbar are drawn, so `hud.slots` holds this frame's slots.
+pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
+    let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
+    hud.pops.retain_mut(|(_, age)| {
+        *age += dt;
+        *age < POP_TIME
+    });
+    let (pointer, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_released()));
+    let Some(mut d) = hud.drag.take() else {
+        return;
+    };
+    // The Pack closed mid-drag: nothing was taken, so the drag is simply dropped.
+    if !hud.pack_open {
+        return;
+    }
+    let p = pointer.map_or(d.goal, |q| q.to_vec2());
+
+    match d.phase {
+        Phase::Lift | Phase::Carry => {
+            if released {
+                let target = hud
+                    .slots
+                    .iter()
+                    .find(|(_, r)| r.contains(p.to_pos2()))
+                    .copied();
+                let landed =
+                    target.filter(|(to, _)| slots::apply(&mut hud.grid, profile, d.from, *to));
+                match landed {
+                    Some((to, r)) => {
+                        d.phase = Phase::Land(to);
+                        d.goal = r.center().to_vec2();
+                    }
+                    None => {
+                        d.phase = Phase::Return;
+                        d.goal = d.origin;
+                    }
+                }
+                d.t = 0.0;
+            } else {
+                d.goal = p;
+                if d.phase == Phase::Lift {
+                    d.t += dt;
+                    d.lift = ease_out_cubic((d.t / LIFT_TIME).min(1.0));
+                    if d.t >= LIFT_TIME {
+                        d.phase = Phase::Carry;
+                        d.t = 0.0;
+                    }
+                } else {
+                    d.lift = 1.0;
+                }
+            }
+        }
+        Phase::Land(_) | Phase::Return => {
+            d.t += dt;
+            d.lift = (d.lift - dt / SETTLE_TIME).max(0.0);
+        }
+    }
+
+    // The spring. Carry is soft so the ghost lags; the landing and the return are stiffer and overshoot a little.
+    let (k, zeta) = match d.phase {
+        Phase::Lift | Phase::Carry => (CARRY_K, CARRY_ZETA),
+        Phase::Land(_) => (LAND_K, LAND_ZETA),
+        Phase::Return => (RETURN_K, RETURN_ZETA),
+    };
+    let (mut pos, mut vel) = (d.pos, d.vel);
+    spring(&mut pos, &mut vel, d.goal, k, zeta, dt);
+    d.pos = pos;
+    d.vel = vel;
+    let lean_goal = match d.phase {
+        Phase::Lift | Phase::Carry => (-d.vel.x * TILT_PER_SPEED).clamp(-TILT_MAX, TILT_MAX),
+        _ => 0.0,
+    };
+    let (mut lean, mut lean_vel) = (vec2(d.tilt, 0.0), vec2(d.tilt_vel, 0.0));
+    spring(
+        &mut lean,
+        &mut lean_vel,
+        vec2(lean_goal, 0.0),
+        TILT_K,
+        TILT_ZETA,
+        dt,
+    );
+    d.tilt = lean.x;
+    d.tilt_vel = lean_vel.x;
+
+    // A landing or return ends once the ghost is at rest on its slot. The slots pop in as it goes.
+    let arrived = matches!(d.phase, Phase::Land(_) | Phase::Return)
+        && d.t > 0.12
+        && (d.goal - d.pos).length() < ARRIVE_DIST
+        && d.vel.length() < ARRIVE_SPEED;
+    let timed_out = matches!(d.phase, Phase::Land(_) | Phase::Return) && d.t > 1.0;
+    if arrived || timed_out {
+        hud.pops.push((d.from, 0.0));
+        if let Phase::Land(to) = d.phase {
+            hud.pops.push((to, 0.0));
+        }
+        return;
+    }
+
+    paint_ghost(ctx, &d);
+    hud.drag = Some(d);
+}
+
+/// Moves `pos` towards `goal` on a damped spring, in small steps so a long frame stays stable.
+fn spring(pos: &mut Vec2, vel: &mut Vec2, goal: Vec2, k: f32, zeta: f32, dt: f32) {
+    let (mut x, mut vx) = (pos.x, vel.x);
+    let (mut y, mut vy) = (pos.y, vel.y);
+    spring::step(&mut x, &mut vx, goal.x, k, zeta, dt);
+    spring::step(&mut y, &mut vy, goal.y, k, zeta, dt);
+    *pos = vec2(x, y);
+    *vel = vec2(vx, vy);
+}
+
+/// The corners of a square of half-width `half` centred on `c`, turned by `angle`.
+fn square(c: Pos2, half: f32, angle: f32) -> Vec<Pos2> {
+    let (s, co) = angle.sin_cos();
+    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .iter()
+        .map(|(x, y)| {
+            let (x, y) = (x * half, y * half);
+            pos2(c.x + x * co - y * s, c.y + x * s + y * co)
+        })
+        .collect()
+}
+
+/// Draws the ghost: a hard shadow that grows as it lifts, the slot's well, a rarity outline, and the icon, all
+/// turned by the lean. It sits above the Pack and its tooltip.
+fn paint_ghost(ctx: &Context, d: &Drag) {
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_drag")));
+    let centre = d.pos.to_pos2();
+    let scale = 1.0 + 0.08 * d.lift;
+    let half = 25.0 * scale;
+    let shadow_at = centre + vec2(0.0, 3.0 + 6.0 * d.lift);
+
+    p.add(Shape::convex_polygon(
+        square(shadow_at, half, d.tilt),
+        colour(theme::NIGHT),
+        Stroke::NONE,
+    ));
+    p.add(Shape::convex_polygon(
+        square(centre, half, d.tilt),
+        colour(theme::HAZE),
+        Stroke::NONE,
+    ));
+    let rar = rarity::of(&d.stack);
+    if rar != rarity::Rarity::Common {
+        let mut outline = square(centre, half, d.tilt);
+        outline.push(outline[0]);
+        p.add(Shape::line(
+            outline,
+            Stroke::new(2.0_f32, colour(rar.colour())),
+        ));
+    }
+    let icon = 16.0 * scale;
+    p.add(Shape::convex_polygon(
+        square(centre, icon, d.tilt),
+        colour(model::colour(&d.stack)),
+        Stroke::new(1.0_f32, colour(theme::NIGHT)),
+    ));
+    if let Stack::Material { count, .. } = d.stack {
+        if count > 1 {
+            p.text(
+                centre + vec2(half - 4.0, half - 2.0),
+                Align2::RIGHT_BOTTOM,
+                count.to_string(),
+                FontId::new(14.0, FontFamily::Proportional),
+                colour(theme::CREAM),
+            );
+        }
+    }
+}
+
+/// The tooltip's layout, in egui points: a sharp panel of this width, with these paddings, lines and tags.
+const TIP_WIDTH: f32 = 264.0;
+const TIP_PAD: f32 = 14.0;
+const TIP_NAME_SIZE: f32 = 22.0;
+const TIP_LINE_SIZE: f32 = 15.0;
+const TIP_LINE_H: f32 = 20.0;
+const TIP_TAG_SIZE: f32 = 12.5;
+const TIP_TAG_H: f32 = 20.0;
+const TIP_TAG_GAP: f32 = 6.0;
+const TIP_FOOT_H: f32 = 26.0;
+/// How far the tooltip sits from the pointer.
+const TIP_OFFSET: f32 = 18.0;
+
+/// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
+pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
+    let Some(c) = tip::content(stack) else { return };
+    let rar = rarity::of(stack).colour();
+    let screen = ctx.screen_rect();
+
+    let tag_rows = tag_rows(ctx, &c.tags);
+    let lines_h = c.lines.len() as f32 * TIP_LINE_H;
+    let tags_h = tag_rows.len() as f32 * (TIP_TAG_H + TIP_TAG_GAP);
+    let height = TIP_PAD
+        + TIP_NAME_SIZE
+        + 8.0
+        + lines_h
+        + if tags_h > 0.0 { 6.0 + tags_h } else { 0.0 }
+        + 8.0
+        + TIP_FOOT_H
+        + TIP_PAD;
+
+    let mut at = pointer + vec2(TIP_OFFSET, TIP_OFFSET);
+    if at.x + TIP_WIDTH > screen.right() {
+        at.x = pointer.x - TIP_OFFSET - TIP_WIDTH;
+    }
+    if at.y + height > screen.bottom() {
+        at.y = pointer.y - TIP_OFFSET - height;
+    }
+    let r = Rect::from_min_size(at, vec2(TIP_WIDTH, height));
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
+
+    // The sharp panel: night fill, a stroke in the rarity colour, a rule inside, and an ember tick at the top left.
+    p.rect_filled(r, 0.0, colour(theme::NIGHT));
+    p.rect_stroke(
+        r,
+        0.0,
+        Stroke::new(2.0_f32, colour(rar)),
+        StrokeKind::Inside,
+    );
+    p.rect_stroke(
+        r.shrink(4.0),
+        0.0,
+        Stroke::new(1.0_f32, colour(theme::RULE)),
+        StrokeKind::Inside,
+    );
+    p.rect_filled(
+        Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(16.0, 3.0)),
+        0.0,
+        colour(theme::EMBER),
+    );
+
+    let x = r.left() + TIP_PAD;
+    let mut y = r.top() + TIP_PAD;
+    p.text(
+        pos2(x, y),
+        Align2::LEFT_TOP,
+        &c.name,
+        display(TIP_NAME_SIZE),
+        colour(rar),
+    );
+    y += TIP_NAME_SIZE + 8.0;
+    for line in &c.lines {
+        p.text(
+            pos2(x, y),
+            Align2::LEFT_TOP,
+            line,
+            body(TIP_LINE_SIZE),
+            colour(theme::MUTED),
+        );
+        y += TIP_LINE_H;
+    }
+    if !tag_rows.is_empty() {
+        y += 6.0;
+        for row in &tag_rows {
+            let mut tx = x;
+            for (text, w) in row {
+                let tag = Rect::from_min_size(pos2(tx, y), vec2(*w, TIP_TAG_H));
+                tab(&p, tag, text, theme::STROKE, theme::MUTED);
+                tx += w + TIP_TAG_GAP;
+            }
+            y += TIP_TAG_H + TIP_TAG_GAP;
+        }
+    }
+    y += 2.0;
+    // The footer: the rarity and the kind, one full-width tab in the rarity colour.
+    let foot = Rect::from_min_size(pos2(x, y), vec2(TIP_WIDTH - 2.0 * TIP_PAD, TIP_FOOT_H));
+    tab(&p, foot, &c.footer, rar, rar);
+}
+
+/// A small sharp tab: a panel fill, a 1 point outline, and the text in caps, centred.
+fn tab(p: &Painter, r: Rect, text: &str, outline: theme::Rgb, ink: theme::Rgb) {
+    p.rect_filled(r, 0.0, colour(theme::PANEL));
+    p.rect_stroke(
+        r,
+        0.0,
+        Stroke::new(1.0_f32, colour(outline)),
+        StrokeKind::Inside,
+    );
+    p.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        text,
+        FontId::new(TIP_TAG_SIZE, egui::FontFamily::Proportional),
+        colour(ink),
+    );
+}
+
+/// The tags laid out in rows of at most the tooltip's inner width, each tag with its width.
+fn tag_rows(ctx: &Context, tags: &[String]) -> Vec<Vec<(String, f32)>> {
+    let max = TIP_WIDTH - 2.0 * TIP_PAD;
+    let mut rows: Vec<Vec<(String, f32)>> = Vec::new();
+    let mut used = 0.0;
+    for tag in tags {
+        let w = text_width(ctx, tag) + 16.0;
+        let needs = if rows.last().is_none_or(|r| r.is_empty()) {
+            w
+        } else {
+            used + TIP_TAG_GAP + w
+        };
+        if rows.is_empty() || needs > max {
+            rows.push(Vec::new());
+            used = w;
+        } else {
+            used = needs;
+        }
+        rows.last_mut().unwrap().push((tag.clone(), w));
+    }
+    rows
+}
+
+fn text_width(ctx: &Context, text: &str) -> f32 {
+    ctx.fonts(|f| {
+        f.layout_no_wrap(
+            text.to_string(),
+            FontId::new(TIP_TAG_SIZE, egui::FontFamily::Proportional),
+            Color32::WHITE,
+        )
+        .size()
+        .x
+    })
 }
 
 #[cfg(test)]

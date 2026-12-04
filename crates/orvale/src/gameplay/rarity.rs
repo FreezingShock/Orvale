@@ -1,8 +1,9 @@
 //! Rarity: how rare an item is. It sets the name colour and the glow of a dropped item.
 //!
-//! Materials are Common, except Gem Dust, which is Rare. Gear climbs with its tier, and a reforge prefix adds
-//! one step: a tier 1 piece is Common, with a prefix Uncommon; tier 2 is Rare; tier 3 is Epic; a tier 3 piece
-//! with a prefix is Legendary.
+//! Each material has its own rarity, listed in `MATERIAL_RARITY` below (every material in `data::MATERIALS`
+//! must have a row, and a test checks it). Gear climbs with its tier, and a reforge prefix adds one step: a tier 1
+//! piece is Common, with a prefix Uncommon; tier 2 is Rare; tier 3 is Epic; a tier 3 piece with a prefix is
+//! Legendary.
 
 use super::inventory::Stack;
 use crate::theme::{self, Rgb};
@@ -38,11 +39,26 @@ impl Rarity {
     }
 }
 
+/// The rarity of each material (the bag's blocks). A material not listed here is Common.
+pub const MATERIAL_RARITY: &[(&str, Rarity)] = &[
+    ("oak_log", Rarity::Common),
+    ("sap", Rarity::Common),
+    ("sapling", Rarity::Uncommon),
+    ("gem_dust", Rarity::Rare),
+];
+
+/// The rarity of one material by its key.
+pub fn material(key: &str) -> Rarity {
+    MATERIAL_RARITY
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map_or(Rarity::Common, |(_, r)| *r)
+}
+
 /// The rarity of a whole stack.
 pub fn of(stack: &Stack) -> Rarity {
     match stack {
-        Stack::Material { key, .. } if *key == "gem_dust" => Rarity::Rare,
-        Stack::Material { .. } => Rarity::Common,
+        Stack::Material { key, .. } => material(key),
         Stack::Gear(gear) => {
             let tier = gear.def().map_or(1, |d| d.tier.max(1));
             let steps = usize::from(tier - 1) + usize::from(gear.prefix.is_some());
@@ -72,7 +88,7 @@ mod tests {
     }
 
     #[test]
-    fn materials_are_common_except_gem_dust() {
+    fn materials_have_their_listed_rarity() {
         assert_eq!(
             of(&Stack::Material {
                 key: "oak_log",
@@ -87,5 +103,16 @@ mod tests {
             }),
             Rarity::Rare
         );
+    }
+
+    #[test]
+    fn every_material_has_a_rarity_row() {
+        for m in crate::gameplay::data::MATERIALS {
+            assert!(
+                MATERIAL_RARITY.iter().any(|(k, _)| *k == m.key),
+                "{} has no rarity row",
+                m.key
+            );
+        }
     }
 }
