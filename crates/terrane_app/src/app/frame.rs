@@ -452,7 +452,8 @@ impl App {
                         forward,
                         p.name.starts_with("hud_drops"),
                     );
-                    self.hud.pack_open = p.name == "hud_pack" || p.name == "hud_craft";
+                    self.hud.pack_open =
+                        matches!(p.name.as_str(), "hud_pack" | "hud_craft" | "hud_storage");
                     self.hud.craft_open = p.name == "hud_craft";
                     // A capture shows the window settled, not partway through its slide.
                     self.hud.craft_t = if self.hud.craft_open { 1.0 } else { 0.0 };
