@@ -150,7 +150,12 @@ fn worker(
     )
     .with_gen_cache(GenCache::open_default(
         seed,
-        terrane_core::content::SpawnContent::source(&orvale::village::SPAWN),
+        // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
+        &format!(
+            "{}\0{}",
+            terrane_core::content::SpawnContent::source(&orvale::village::SPAWN),
+            orvale::ids::table_source()
+        ),
     ));
     world.inner_leaves = leaf >= 3;
     // Chunks are meshed on this many threads per batch (see `mesher`).
