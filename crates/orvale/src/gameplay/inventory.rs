@@ -3,6 +3,26 @@
 
 use super::data;
 use super::item::{Cost, Gear};
+use crate::blocks;
+use terrane_core::block::AIR;
+use terrane_core::registry::Material;
+
+/// The block id a bag key stands for, when the key is the name of a block that can be put down. Air is nothing,
+/// and water is terrain that is never placed, so neither is an item. Every other block name is an item: a block
+/// stack is a material stack whose key is the block's name.
+pub fn item_block(key: &str) -> Option<u8> {
+    let id = blocks::REGISTRY.id_of(key)?;
+    let def = blocks::def(id)?;
+    (id != AIR && def.material != Material::Water).then_some(id)
+}
+
+/// The block a bag stack puts down. `None` for gear, for an ingredient material, and for an empty slot.
+pub fn placed_block(stack: &Stack) -> Option<u8> {
+    match stack {
+        Stack::Material { key, .. } => item_block(key),
+        Stack::Gear(_) => None,
+    }
+}
 
 /// Most of one material in one stack.
 pub const STACK_LIMIT: u32 = 99;
@@ -93,7 +113,7 @@ impl Inventory {
 
     /// Adds `count` of material `key`, topping up partial stacks first. All or nothing.
     pub fn add_material(&mut self, key: &'static str, count: u32) -> Result<(), InvError> {
-        if data::material(key).is_none() {
+        if data::material(key).is_none() && item_block(key).is_none() {
             return Err(InvError::UnknownKey(key));
         }
         if u64::from(count) > self.room_for(key) {
@@ -259,6 +279,14 @@ impl Hotbar {
     pub fn selected_stack<'a>(&self, bag: &'a Inventory) -> Option<&'a Stack> {
         self.bindings[self.selected].and_then(|slot| bag.get(slot))
     }
+
+    /// The bag slot the selected key points at, and the block that stack puts down. `None` for empty hands, gear,
+    /// or a material that is not a block.
+    pub fn held_block(&self, bag: &Inventory) -> Option<(usize, u8)> {
+        let slot = self.bindings[self.selected]?;
+        let block = placed_block(bag.get(slot)?)?;
+        Some((slot, block))
+    }
 }
 
 #[cfg(test)]
@@ -307,6 +335,39 @@ mod tests {
             bag.add_material("moon_rock", 1),
             Err(InvError::UnknownKey("moon_rock"))
         );
+    }
+
+    #[test]
+    fn a_block_name_is_an_item_but_air_and_water_are_not() {
+        use terrane_core::block::Block;
+        assert_eq!(item_block("cobble"), Some(Block::Cobble as u8));
+        assert_eq!(
+            item_block("grass_tuft"),
+            crate::blocks::REGISTRY.id_of("grass_tuft")
+        );
+        assert_eq!(item_block("air"), None);
+        assert_eq!(item_block("water"), None);
+        assert_eq!(item_block("oak_log"), None, "an ingredient is not a block");
+        assert_eq!(item_block("moon_rock"), None);
+        let mut bag = Inventory::new(2);
+        assert_eq!(bag.add_material("cobble", 120), Ok(()));
+        assert_eq!(bag.count("cobble"), 120);
+        assert_eq!(bag.free_slots(), 0);
+    }
+
+    #[test]
+    fn placed_block_reads_only_a_block_stack() {
+        use terrane_core::block::Block;
+        let block = Stack::Material {
+            key: "cobble",
+            count: 3,
+        };
+        assert_eq!(placed_block(&block), Some(Block::Cobble as u8));
+        let log = Stack::Material {
+            key: "oak_log",
+            count: 3,
+        };
+        assert_eq!(placed_block(&log), None);
     }
 
     #[test]

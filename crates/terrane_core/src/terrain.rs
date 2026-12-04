@@ -11,6 +11,9 @@ use std::collections::HashMap;
 /// Entries kept in the shore height memo before it starts again. Each is about 24 bytes.
 const SHORE_MEMO_MAX: usize = 1 << 18;
 
+/// Island field level: the island noise above this value starts to rise out of the deep water.
+const ISLAND_LEVEL: f32 = 0.70;
+
 thread_local! {
     /// Heights at whole-block points for the shore search, keyed by (x, z, seed).
     static SHORE_HEIGHTS: RefCell<HashMap<(i32, i32, u64), f32>> = RefCell::new(HashMap::new());
@@ -148,6 +151,24 @@ impl Terrain {
         // Above the fade `sea_w` is exactly 0, so the relief would add nothing and is not sampled.
         if sea_w > 0.0 {
             h += (fbm(seed ^ salt::SEA_FLOOR, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
+        }
+        // Deep ocean: basins sink up to 12 blocks, leaving shelves between them, and a few islands rise
+        // from the deepest water. `deep` is 0 at the shore and 1 well out to sea, so the coastline stays put.
+        let deep = 1.0 - smoothstep(SEA as f32 - 10.0, SEA as f32 - 4.0, h);
+        if deep > 0.0 {
+            // One octave each: the basins are broad, and one value-noise call is about a third of the cost of fbm.
+            let basin = smoothstep(
+                0.45,
+                0.72,
+                value(seed ^ salt::OCEAN_BASIN, x * 0.003, z * 0.003),
+            );
+            h -= 12.0 * deep * basin;
+            let isle = smoothstep(
+                ISLAND_LEVEL,
+                ISLAND_LEVEL + 0.04,
+                value(seed ^ salt::ISLAND, x * 0.011, z * 0.011),
+            );
+            h += (SEA as f32 + 2.0 - h) * isle * deep;
         }
         // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
@@ -369,14 +390,26 @@ impl Terrain {
             // moisture instead of stopping at the biome edge. Inside the band the trees turn into bushes and
             // saplings (`tree::small_share`), so the edge reads as a thinning wood, not a wall.
             let rim = smoothstep(0.445, 0.50, moist);
+            // Copses: small blobs (about 20 blocks across) where a few trees stand close together, so open
+            // meadow has clumps and gaps instead of an even scatter. Only meadow reads it.
+            let copse = || {
+                smoothstep(
+                    0.64,
+                    0.72,
+                    fbm(seed ^ salt::COPSE, xf * 0.055, zf * 0.055, 2),
+                )
+            };
             match biome {
                 Biome::Forest => (0.60 + 0.35 * wood()) * rim,
                 // Autumn is patchier: open glades between thick woods.
                 Biome::Autumn => (0.20 + 0.65 * wood()) * rim,
                 Biome::PineForest => (0.80 + 0.15 * wood()) * rim,
                 // Open meadow: a scatter of bushes and lone trees everywhere (the base), thicker groves on the
-                // grove field, and a few more along the rim beside a wood, fading out away from it.
-                Biome::Meadow => 0.16 + 0.40 * grove() + 0.10 * smoothstep(0.34, 0.45, moist),
+                // grove field, copses that clump the trees close together, and a few more along the rim beside
+                // a wood, fading out away from it.
+                Biome::Meadow => {
+                    0.16 + 0.40 * grove() + 0.15 * copse() + 0.10 * smoothstep(0.34, 0.45, moist)
+                }
                 Biome::Snow => 0.20,
                 // Scattered spruce on high ground, thinning toward bare rock.
                 Biome::Highland => 0.05 + 0.15 * grove(),

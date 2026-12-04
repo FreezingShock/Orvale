@@ -23,7 +23,8 @@ pub fn colour(stack: &Stack) -> [u8; 3] {
             "sap" => GOLD,
             "sapling" => [0x7F, 0xA8, 0x65],
             "gem_dust" => [0x9F, 0xD6, 0xE8],
-            _ => IRON,
+            // A block item is drawn in its block's colour.
+            _ => orvale::gameplay::inventory::item_block(key).map_or(IRON, orvale::blocks::color),
         },
         Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
             Some(Layer::Tool(_)) => WOOD,

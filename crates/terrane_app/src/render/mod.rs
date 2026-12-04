@@ -91,6 +91,14 @@ pub(crate) const PROP_LOD: terrane_core::fine::Lod = terrane_core::fine::Lod {
     far: 64.0,
 };
 
+/// Detail distances for the seabed's rocks and seagrass. They were drawn to the edge of the loaded world before
+/// they moved to the prop layer, and a meadow seen from the shore is part of the sea floor's look, so they keep the
+/// engine's default reach (40 / 90) rather than the plants'.
+pub(crate) const SEA_PROP_LOD: terrane_core::fine::Lod = terrane_core::fine::Lod {
+    near: 40.0,
+    far: 90.0,
+};
+
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 fn make_depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::TextureView {
@@ -190,7 +198,10 @@ pub(crate) struct Gpu {
     pub(crate) present_modes: Vec<wgpu::PresentMode>,
     /// Ground plants (grass, flowers, mushrooms), drawn after the solid world. See `orvale::placement`.
     pub(crate) props: terrane_props::PropLayer,
-    /// Translucent water surface and seabed props, drawn after the solid world.
+    /// The seabed's rocks and seagrass (props at or below sea level). A layer of their own, so they can reach
+    /// farther than plants: see `SEA_PROP_LOD`.
+    pub(crate) sea_props: terrane_props::PropLayer,
+    /// Translucent water surface, light shafts and glass, drawn after the solid world.
     pub(crate) water: water::Renderer,
     /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
     pub(crate) actors: crate::actor::Renderer,
@@ -226,6 +237,7 @@ impl Gpu {
         self.pool.clear();
         self.water.clear();
         self.props.clear();
+        self.sea_props.clear();
         self.shadow_dirty = true;
     }
 

@@ -101,7 +101,14 @@ pub fn mesh(voxels: &[Voxel], grid: u8) -> Vec<Vert> {
 /// the same picture with far fewer vertices. The unit faces the rectangles cover are exactly the faces `mesh`
 /// emits (a test checks this cell by cell).
 pub fn mesh_greedy(voxels: &[Voxel], grid: u8) -> Vec<Vert> {
-    let g = grid as usize;
+    mesh_greedy_box(voxels, grid, grid)
+}
+
+/// `mesh_greedy` for a prop that is wider than one block. Voxels live in a `side` x `side` x `side` box, and
+/// each cell is `1 / grid` of a block, so a box of 24 cells at `grid` 10 is 2.4 blocks across. Voxels outside the
+/// box are dropped. `side` equal to `grid` is the ordinary one-block prop.
+pub fn mesh_greedy_box(voxels: &[Voxel], side: u8, grid: u8) -> Vec<Vert> {
+    let g = side as usize;
     let mut cells: Vec<Option<[u8; 3]>> = vec![None; g * g * g];
     for v in voxels {
         let (x, y, z) = (v.x as usize, v.y as usize, v.z as usize);
@@ -279,10 +286,17 @@ impl Library {
     }
     /// Adds a prop on a `grid` box. Returns its id.
     pub fn add(&mut self, voxels: &[Voxel], grid: u8) -> u32 {
+        self.add_box(voxels, grid, grid)
+    }
+    /// Adds a prop whose voxels fill a `side` box at `grid` cells per block (see `mesh_greedy_box`). Returns its id.
+    pub fn add_box(&mut self, voxels: &[Voxel], side: u8, grid: u8) -> u32 {
         let id = (self.meshes.len() / 2) as u32;
-        self.meshes.push(pack(&mesh_greedy(voxels, grid)));
-        self.meshes
-            .push(pack(&mesh_greedy(&coarse(voxels), grid.div_ceil(2))));
+        self.meshes.push(pack(&mesh_greedy_box(voxels, side, grid)));
+        self.meshes.push(pack(&mesh_greedy_box(
+            &coarse(voxels),
+            side.div_ceil(2),
+            grid.div_ceil(2),
+        )));
         id
     }
     pub fn mesh_count(&self) -> usize {
@@ -301,13 +315,58 @@ pub fn mesh_index(prop: u32, far: bool) -> usize {
     prop as usize * 2 + far as usize
 }
 
-/// One library prop placed at a block cell. The prop's origin is the corner of that cell.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Where a prop sits inside its block cell, and how it is turned and sized. The default (`IDENTITY`) draws the
+/// prop at the cell corner, untouched, which is how plants have always been drawn.
+///
+/// `dx` and `dz` move the prop in blocks from the cell corner, so several props can share a cell and sit off the
+/// grid. `turn` is in radians about the cell's middle. `scale` is a size factor about the cell's middle, where 1 is
+/// normal size and a negative value mirrors the prop across x first. A scale of 0 is not a size; it is rejected
+/// where the placement is sent to the GPU.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Place {
+    pub dx: f32,
+    pub dz: f32,
+    pub turn: f32,
+    pub scale: f32,
+}
+
+impl Place {
+    /// No offset, no turn, normal size, not mirrored.
+    pub const IDENTITY: Place = Place {
+        dx: 0.0,
+        dz: 0.0,
+        turn: 0.0,
+        scale: 1.0,
+    };
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Place::IDENTITY
+    }
+}
+
+/// One library prop placed at a block cell. The prop's origin is the corner of that cell, moved by `place`.
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Prop {
     pub x: i32,
     pub y: i32,
     pub z: i32,
     pub prop: u32,
+    pub place: Place,
+}
+
+impl Prop {
+    /// A prop at the corner of its cell with no placement, as plants are placed.
+    pub fn at(x: i32, y: i32, z: i32, prop: u32) -> Prop {
+        Prop {
+            x,
+            y,
+            z,
+            prop,
+            place: Place::IDENTITY,
+        }
+    }
 }
 
 /// Distances in blocks: full detail inside `near`, half detail out to `far`, nothing beyond.

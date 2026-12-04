@@ -127,6 +127,15 @@ impl Gpu {
                 crate::render::PROP_LOD,
                 &self.shadow_bind,
             );
+            // The seabed's rocks and seagrass, in their own layer with their own reach.
+            self.sea_props
+                .write_globals(&self.queue, bytemuck::bytes_of(g));
+            self.sea_props.draw(
+                &mut pass,
+                [g.cam[0], g.cam[1], g.cam[2]],
+                crate::render::SEA_PROP_LOD,
+                &self.shadow_bind,
+            );
             // The sky last, behind everything: its depth test keeps it to the pixels the world left empty.
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);

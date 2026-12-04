@@ -2229,7 +2229,20 @@ dependencies = [
 name = "orvale"
 version = "0.1.0"
 dependencies = [
+ "rodio",
  "terrane_core",
+]
+
+[[package]]
+name = "orvale_game"
+version = "0.1.0"
+dependencies = [
+ "egui 0.31.1",
+ "orvale",
+ "terrane_app",
+ "terrane_core",
+ "terrane_ui",
+ "winres",
 ]
 
 [[package]]
@@ -2925,13 +2938,11 @@ dependencies = [
  "orvale",
  "png",
  "pollster",
- "rodio",
  "terrane_core",
  "terrane_props",
  "terrane_ui",
  "wgpu 24.0.5",
  "winit",
- "winres",
 ]
 
 [[package]]

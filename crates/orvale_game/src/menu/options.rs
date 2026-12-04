@@ -5,10 +5,10 @@ use super::liquid;
 use super::look::{self, color, display};
 use super::widgets::{self, Tone};
 use super::{Menu, Tab};
-use crate::keys::{self, Action};
 use egui::{Align, Context, Layout, RichText, Ui};
 use orvale::settings::Settings;
 use orvale::theme;
+use terrane_app::keys::{self, Action};
 
 /// Width of the tab column.
 const RAIL: f32 = 200.0;

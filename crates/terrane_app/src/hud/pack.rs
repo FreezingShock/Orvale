@@ -11,17 +11,13 @@ use super::craft;
 use super::{colour, display, paint_slot, Hud};
 use crate::menu::liquid;
 use egui::{
-    pos2, vec2, Align2, Context, Id, LayerId, Order, Painter, Pos2, Rect, Sense, Shape, Stroke,
-    StrokeKind,
+    pos2, vec2, Align2, Context, Id, Order, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
 };
-use orvale::gameplay::data;
 use orvale::gameplay::inventory::{Stack, HOTBAR_SIZE};
-use orvale::gameplay::item::{self, Gear, Layer};
+use orvale::gameplay::item::{self, Gear};
 use orvale::gameplay::profile::Profile;
-use orvale::gameplay::rarity;
+use orvale::gameplay::slots::Slot;
 use orvale::theme;
-
-use super::body;
 
 /// The panel's size in egui points.
 const W: f32 = 546.0;
@@ -65,6 +61,8 @@ pub struct Grid {
     pub hotbar_gap: f32,
     /// Whether each hotbar cell shows its key number.
     pub key_numbers: bool,
+    /// Whether the slots can be dragged and dropped on, and show tooltips (the Pack does; the Storage page does not).
+    pub drag: bool,
 }
 
 /// The grid the Hearthbook's Storage page draws. Kept as it was, so the Storage page does not move.
@@ -73,6 +71,7 @@ pub const STORAGE_GRID: Grid = Grid {
     gap: 6.0,
     hotbar_gap: 0.0,
     key_numbers: true,
+    drag: false,
 };
 
 /// The grid the Pack draws.
@@ -81,6 +80,7 @@ const PACK_GRID: Grid = Grid {
     gap: GAP,
     hotbar_gap: HOTBAR_GAP,
     key_numbers: false,
+    drag: true,
 };
 
 /// The Pack's rectangle on a screen (egui points): centred across, and centred in the room above the hotbar.
@@ -90,6 +90,18 @@ pub fn panel_rect(screen: Rect) -> Rect {
     let top = (area_top + (area_bottom - area_top - H) * 0.5).max(area_top);
     let left = screen.center().x - W * 0.5;
     Rect::from_min_size(pos2(left, top), vec2(W, H))
+}
+
+/// The centre of bag slot `i` (0 to 26) in the Pack, on a screen (egui points). Used by the capture demo.
+pub fn bag_centre(screen: Rect, i: usize) -> egui::Pos2 {
+    let pitch = SLOT + GAP;
+    let (col, row) = (i % BAG_COLS, i / BAG_COLS);
+    panel_rect(screen).min
+        + vec2(MARGIN, BAG_Y)
+        + vec2(
+            col as f32 * pitch + SLOT * 0.5,
+            row as f32 * pitch + SLOT * 0.5,
+        )
 }
 
 /// The dwarf's cutout inside the Pack, on a screen (egui points).
@@ -106,7 +118,6 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     let cut = preview_rect(screen);
     // Without glass the dwarf has no cutout to stand in: the solid panel would cover it. So it is left out.
     hud.preview_rect = glass.then_some(cut);
-    let mut hovered_bag: Option<usize> = None;
 
     // The glass, in the order it is drawn: the world blurred and dimmed behind the Pack, the sheet, and the clear
     // cutout on top of the sheet. The hotbar and the Pack's own shapes are drawn over it.
@@ -165,9 +176,22 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                     o + vec2(GEAR_X, TOP_Y + i as f32 * (SLOT + GAP)),
                     vec2(SLOT, SLOT),
                 );
-                let resp = ui.interact(r, Id::new(("gear", i)), Sense::hover());
+                let resp = ui.interact(r, Id::new(("gear", i)), Sense::click_and_drag());
+                if resp.drag_started() {
+                    super::start(ui.ctx(), hud, profile, Slot::Gear(i), r);
+                }
                 let stack = piece.map(Stack::Gear);
-                paint_slot(&p, r, stack.as_ref(), false, None, resp.hovered());
+                super::paint(
+                    hud,
+                    profile,
+                    &p,
+                    r,
+                    Slot::Gear(i),
+                    stack.as_ref(),
+                    false,
+                    None,
+                    resp.hovered(),
+                );
             }
 
             // The dwarf's cutout: a sharp frame. The glass inside it is clear, and the dwarf is drawn over it.
@@ -185,7 +209,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                     ),
                     vec2(SLOT, SLOT),
                 );
-                let resp = ui.interact(r, Id::new(("craft_cell", i)), Sense::click());
+                let resp = ui.interact(r, Id::new(("craft_cell", i)), Sense::click_and_drag());
                 if resp.clicked() {
                     if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
                         hud.grid[i] = Some(*key);
@@ -194,8 +218,21 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 if resp.secondary_clicked() {
                     hud.grid[i] = None;
                 }
+                if resp.drag_started() {
+                    super::start(ui.ctx(), hud, profile, Slot::Craft(i), r);
+                }
                 let stack = hud.grid[i].map(|key| Stack::Material { key, count: 1 });
-                paint_slot(&p, r, stack.as_ref(), false, None, resp.hovered());
+                super::paint(
+                    hud,
+                    profile,
+                    &p,
+                    r,
+                    Slot::Craft(i),
+                    stack.as_ref(),
+                    false,
+                    None,
+                    resp.hovered(),
+                );
             }
             let cells: Vec<&str> = hud.grid.iter().flatten().copied().collect();
             let made = craft::match_grid(&cells, &profile.inventory);
@@ -218,14 +255,16 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                     hud.craft_failed = item::craft(def.key, &mut profile.inventory).is_err();
                 }
             }
+            if out_resp.hovered() && hud.drag.is_none() {
+                hud.tip = out_stack;
+            }
 
-            hovered_bag = bag_grid_with(ui, o + vec2(MARGIN, BAG_Y), hud, profile, PACK_GRID);
+            bag_grid_with(ui, o + vec2(MARGIN, BAG_Y), hud, profile, PACK_GRID);
         });
 
     // The crafting window is always asked: it slides in when open, and sits still while the Pack is open. It is
     // centred on the Pack, beside it.
     craft::show(ctx, hud, profile, rect);
-    bag_tooltip(ctx, profile, hovered_bag);
 }
 
 /// A small faint heading above a group, in Spectral's display face.
@@ -340,7 +379,12 @@ fn bag_grid_with(
             let r = Rect::from_min_size(origin + vec2(col as f32 * pitch, y), vec2(g.slot, g.slot));
             if row < BAG_ROWS {
                 let i = BAG_BASE + row * BAG_COLS + col;
-                let resp = ui.interact(r, Id::new(("bag", i)), Sense::click());
+                let sense = if g.drag {
+                    Sense::click_and_drag()
+                } else {
+                    Sense::click()
+                };
+                let resp = ui.interact(r, Id::new(("bag", i)), sense);
                 if resp.clicked() {
                     hud.selected = i;
                     profile.hotbar.bind(profile.hotbar.selected(), i);
@@ -351,31 +395,65 @@ fn bag_grid_with(
                 if resp.hovered() {
                     hovered_bag = Some(i);
                 }
-                paint_slot(
-                    &p,
-                    r,
-                    profile.inventory.get(i),
-                    i == hud.selected,
-                    None,
-                    resp.hovered(),
-                );
+                if g.drag {
+                    if resp.drag_started() {
+                        super::start(ui.ctx(), hud, profile, Slot::Bag(i), r);
+                    }
+                    super::paint(
+                        hud,
+                        profile,
+                        &p,
+                        r,
+                        Slot::Bag(i),
+                        profile.inventory.get(i),
+                        i == hud.selected,
+                        None,
+                        resp.hovered(),
+                    );
+                } else {
+                    paint_slot(
+                        &p,
+                        r,
+                        profile.inventory.get(i),
+                        i == hud.selected,
+                        None,
+                        resp.hovered(),
+                    );
+                }
             } else if col < HOTBAR_SIZE {
-                let resp = ui.interact(r, Id::new(("hot", col)), Sense::click());
+                let sense = if g.drag {
+                    Sense::click_and_drag()
+                } else {
+                    Sense::click()
+                };
+                let resp = ui.interact(r, Id::new(("hot", col)), sense);
                 if resp.clicked() {
                     profile.hotbar.select(col);
+                }
+                if g.drag && resp.drag_started() {
+                    super::start(ui.ctx(), hud, profile, Slot::Hotbar(col), r);
                 }
                 let stack = profile
                     .hotbar
                     .binding(col)
                     .and_then(|s| profile.inventory.get(s));
-                paint_slot(
-                    &p,
-                    r,
-                    stack,
-                    col == profile.hotbar.selected(),
-                    g.key_numbers.then_some(col + 1),
-                    resp.hovered(),
-                );
+                let selected = col == profile.hotbar.selected();
+                let num = g.key_numbers.then_some(col + 1);
+                if g.drag {
+                    super::paint(
+                        hud,
+                        profile,
+                        &p,
+                        r,
+                        Slot::Hotbar(col),
+                        stack,
+                        selected,
+                        num,
+                        resp.hovered(),
+                    );
+                } else {
+                    paint_slot(&p, r, stack, selected, num, resp.hovered());
+                }
             }
         }
     }
@@ -386,7 +464,9 @@ fn bag_grid_with(
 /// `bag_grid` can show the same tooltip.
 pub fn bag_tooltip(ctx: &Context, profile: &Profile, slot: Option<usize>) {
     if let Some(stack) = slot.and_then(|s| profile.inventory.get(s)) {
-        tooltip(ctx, stack);
+        if let Some(at) = ctx.input(|i| i.pointer.hover_pos()) {
+            super::show_tip(ctx, stack, at);
+        }
     }
 }
 
@@ -422,73 +502,6 @@ pub(super) fn panel(p: &Painter, o: egui::Pos2, w: f32, h: f32) {
         Stroke::new(1.0_f32, colour(theme::RULE)),
         StrokeKind::Inside,
     );
-}
-
-/// A tooltip beside the pointer: the item's name in its rarity colour, its kind and tier, and its power or prefix.
-fn tooltip(ctx: &Context, stack: &Stack) {
-    let Some(pos) = ctx.input(|i| i.pointer.hover_pos()) else {
-        return;
-    };
-    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
-    let rar = rarity::of(stack);
-    let (name, lines): (String, Vec<String>) = match stack {
-        Stack::Material { key, count } => {
-            let m = data::material(key);
-            (
-                m.map_or(key.to_string(), |m| m.name.to_string()),
-                vec![format!(
-                    "Material · stack {count} of {}",
-                    orvale::gameplay::inventory::STACK_LIMIT
-                )],
-            )
-        }
-        Stack::Gear(gear) => {
-            let Some(def) = gear.def() else { return };
-            let kind = match def.layer {
-                Layer::Tool(a) => format!("Tool · {}", a.name()),
-                Layer::Armour(_) => "Armour".to_string(),
-                Layer::Accessory => "Accessory".to_string(),
-            };
-            let mut lines = vec![format!("{kind} · Tier {}", def.tier)];
-            if def.power > 0.0 {
-                lines.push(format!("Power {:.1}", def.power));
-            }
-            if let Some(prefix) = gear.prefix {
-                let name = data::PREFIXES
-                    .iter()
-                    .find(|x| x.key == prefix)
-                    .map_or(prefix, |x| x.name);
-                lines.push(format!("Prefix: {name}"));
-            }
-            (def.name.to_string(), lines)
-        }
-    };
-    let width = 240.0;
-    let height = 30.0 + 22.0 * lines.len() as f32 + 14.0;
-    let r = Rect::from_min_size(pos + vec2(18.0, 18.0), vec2(width, height));
-    p.rect_filled(r, 0.0, colour(theme::NIGHT));
-    p.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(2.0_f32, colour(rar.colour())),
-        StrokeKind::Inside,
-    );
-    p.text(
-        r.left_top() + vec2(12.0, 10.0),
-        Align2::LEFT_TOP,
-        name,
-        display(20.0),
-        colour(rar.colour()),
-    );
-    for (i, line) in lines.iter().enumerate() {
-        p.text(
-            r.left_top() + vec2(12.0, 38.0 + 22.0 * i as f32),
-            Align2::LEFT_TOP,
-            line,
-            body(15.0),
-            colour(theme::MUTED),
-        );
-    }
 }
 
 #[cfg(test)]

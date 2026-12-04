@@ -232,7 +232,7 @@ impl App {
 
     /// The world clock's frame step: the game time stands still while the menus are open.
     pub(super) fn sky_step(&mut self, dt: f32) {
-        let running = !self.menu.open;
+        let running = !self.game.menu_open();
         // Capture runs set `frozen` before the first frame, so they never read or write the save.
         if self.capture.is_none() {
             self.sky.keep_saved(self.seed, dt);

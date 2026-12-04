@@ -2,8 +2,8 @@
 //! (`hud::pack::bag_grid`), centred under the page's banner. Clicking a cell selects it and binds it to the selected
 //! hotbar key, a right click equips it, as in the Pack.
 use super::hub::Profile;
-use crate::hud::{pack, Hud};
 use egui::{Context, Pos2, Rect, Ui};
+use terrane_app::hud::{pack, Hud};
 
 /// The bag grid's size: nine across, three bag rows and the hotbar row, 56 pt cells with 6 pt gaps.
 pub const BAG_W: f32 = 9.0 * 56.0 + 8.0 * 6.0;

@@ -4,8 +4,8 @@ use crate::blocks::{self, DEFS};
 use crate::placement::{self, SpriteIndex};
 use std::sync::OnceLock;
 use terrane_core::{
-    block::AIR, content::PlantContent, fine::Prop, plan::WorldPlan, terrain::Column, world::World,
-    ChunkPos, CS,
+    block::AIR, content::PlantContent, fine::Prop, plan::WorldPlan, seabed, terrain::Column,
+    world::World, ChunkPos, CS,
 };
 
 /// The sprite ids, built once and shared by every mesher thread.
@@ -105,6 +105,10 @@ impl PlantContent for GroundPlants {
         y1: i32,
     ) -> Vec<Prop> {
         placement::chunk_props(plan.seed, plan, p.x, p.z, cols, y0, y1, sprites())
+    }
+
+    fn seabed(&self, props: &[seabed::Prop]) -> Vec<Prop> {
+        crate::sea_props::fine_props(props)
     }
 }
 
