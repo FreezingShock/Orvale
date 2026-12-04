@@ -53,3 +53,13 @@
   "Keep mining while left click is held" thread, which reads `def.instant`.
 - Ground props (grass, flowers, bushes from `orvale::ground`) are not block ids, so they have no registry entry yet.
   They get entries when they become blocks (the shapes stage).
+
+## Instabreak, renamed and extended (coordinator decision)
+- `BlockDef.instabreak` (was `instant`): one hit in Survival. Roses and wheat set. New table entries 58 to 65:
+  grass_tuft, tall_grass, flower_yellow, flower_blue, poppy, bush, mushroom, pebble (Cross, not solid, instabreak).
+  They are inert until the shapes stage draws them and the world places them.
+- Tests: `instabreak_defaults_to_off_and_can_be_set`, `plants_are_walk_through_and_instabreak`, and the survival break test.
+- Verified on Linux: fmt clean, core and orvale tests pass, app and launcher build, digest unchanged (seed 7
+  `da4a870b81285606`). A stale build once reported an unresolved `terrane_core::registry` import after the merge; a
+  touch of `terrane_core/src/lib.rs` cleared it and the tree compiles.
+- Not done: the held-button loop, saves and outline (the "Keep mining" thread).

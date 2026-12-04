@@ -20,6 +20,10 @@ not name the game, so the engine defines the shape of a definition and the game 
   already a known break. `mesh.rs` does not name the game, so the boundary guard holds without a new entry.
 - Shapes (`Slab`, `Cross`) are declared but no block uses them yet. The mesher draws cubes only until the shapes pass.
 - Light (`light`, 0 to 15) is data for the lighting pass. Lanterns still light through the occlusion grid.
+- Instabreak (`instabreak`): one hit breaks the block in Survival, whatever its hardness. The held-button loop that
+  keeps breaking blocks swept over reads this flag; the "Keep mining" thread owns the loop, save and outline. Plants
+  and props are table entries with `Shape::Cross` and `solid: false` (ids 58 to 65 and the roses and wheat).
+  Nothing places them yet, and the shapes stage draws them.
 
 **Stages**
 
