@@ -26,6 +26,18 @@ impl Action {
         self as usize
     }
 
+    /// The stable key a save file names this action by. Never change one that has shipped.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Action::Chop => "chop",
+            Action::Mine => "mine",
+            Action::Forage => "forage",
+            Action::Fish => "fish",
+            Action::Fight => "fight",
+            Action::Craft => "craft",
+        }
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Action::Chop => "Chop",
@@ -75,6 +87,13 @@ pub struct Streak {
 }
 
 impl Streak {
+    /// A run of `count` Perfects, capped at `MAX_STREAK`. Used when a save is read back.
+    pub fn from_count(count: u32) -> Self {
+        Streak {
+            perfects: count.min(MAX_STREAK),
+        }
+    }
+
     pub fn record(&mut self, judge: Judge) {
         match judge {
             Judge::Perfect => self.perfects = (self.perfects + 1).min(MAX_STREAK),
