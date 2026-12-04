@@ -100,6 +100,8 @@ struct App {
     sky: sky::Sky,
     /// The toasts on screen (see `toast.rs` and `notify.rs`).
     toasts: terrane_core::toast::Stack,
+    /// The view the world thread was last told to stream (see `sync_world_view`).
+    world_view: (i32, u8),
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
@@ -175,6 +177,7 @@ pub fn run(seed: u64) {
         chat: Default::default(),
         sky: Default::default(),
         toasts: Default::default(),
+        world_view: view,
     };
     // The menus are liquid glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
     app.menu.glass = menu::wanted_by_env();
@@ -258,11 +261,6 @@ impl App {
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
-        if now.view_distance != before.view_distance || now.detail_levels != before.detail_levels {
-            let _ = self
-                .to_world
-                .send(Cmd::View((now.view_distance, now.detail_levels)));
-        }
         if now.leaf_quality != before.leaf_quality {
             let _ = self.to_world.send(Cmd::Leaf(now.leaf_quality));
         }

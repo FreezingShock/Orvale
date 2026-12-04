@@ -19,6 +19,9 @@ const TITLE_EYE_HEIGHT: f32 = 15.0;
 const TITLE_EYE_XZ: f32 = 0.5;
 /// Looking a little down (radians), so the horizon and the treeline sit in the upper part of the frame.
 const TITLE_PITCH: f32 = -0.14;
+/// The view distance (in chunks) the world streams while the title screen is open. The title only shows the plaza
+/// and the land round it, so it loads this many chunks instead of the player's view; the rest streams after Play.
+const TITLE_VIEW_CHUNKS: i32 = 4;
 use terrane_ui::glass::Panel;
 
 /// The break power of the player's hands: bare hands for now. Tools will raise it.
@@ -68,6 +71,7 @@ impl App {
         self.capture_pose();
         self.menu.hub_time = self.sky.time;
         self.menu_frame();
+        self.sync_world_view();
         self.toast_frame();
         self.chat_frame();
         let now = Instant::now();
@@ -302,6 +306,21 @@ impl App {
             gpu.window.set_title(&format!("Orvale {}  |  seed {}  |  {:.0} fps  |  {} chunks  |  {} draws  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", orvale::version::label(), self.seed, fps, gpu.pool.chunks.len(), gpu.calls, self.triangles as f32 / 1e6, self.player.pos.x, self.player.pos.y, self.player.pos.z, sync, self.hz));
             self.frames = 0;
             self.fps_at = now;
+        }
+    }
+
+    /// Tells the world thread which view to stream. The title screen streams a small view round the cairn; the
+    /// game (and the pause menu) stream the player's view. Only a change is sent.
+    fn sync_world_view(&mut self) {
+        let (distance, detail) = (self.settings.view_distance, self.settings.detail_levels);
+        let want = if self.title_showing() {
+            (TITLE_VIEW_CHUNKS.min(distance), detail)
+        } else {
+            (distance, detail)
+        };
+        if want != self.world_view {
+            self.world_view = want;
+            let _ = self.to_world.send(Cmd::View(want));
         }
     }
 
