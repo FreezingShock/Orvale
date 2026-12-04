@@ -55,3 +55,9 @@ in `KNOWN_BREAKS` until S2 moves them to the game crate:
 - `terrane_app/src/menu/hub_storage.rs` (#179, Hearthbook Storage hook). #184 rewrites it to drop the name; when #184
   merges, remove this line from `KNOWN_BREAKS` in the same change, or the guard fails the "no longer names the game"
   check.
+
+## More game-named engine files (4 Dec 2026, after #118)
+
+#118 (hotbar, Pack and craft) landed `terrane_app/src/hud/{craft,mod,model,pack}.rs`, which import `orvale`. They are
+listed in `KNOWN_BREAKS` until S2 moves them to the game crate. `terrane_app/src/app/input.rs` no longer names the game,
+so it came off the list.
