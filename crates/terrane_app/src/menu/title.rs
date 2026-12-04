@@ -173,6 +173,12 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
                 force,
                 widgets::ICON_LEAD,
             );
+            button_icon(
+                ui.painter(),
+                options.rect.translate(Vec2::splat(1.5)),
+                Icon::Sliders,
+                theme::SHADE,
+            );
             button_icon(ui.painter(), options.rect, Icon::Sliders, theme::EMBER);
             if options.clicked() {
                 menu.options(Page::Title);
@@ -186,6 +192,12 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
                 true,
                 None,
                 widgets::ICON_LEAD,
+            );
+            button_icon(
+                ui.painter(),
+                quit.rect.translate(Vec2::splat(1.5)),
+                Icon::Cross,
+                theme::SHADE,
             );
             button_icon(ui.painter(), quit.rect, Icon::Cross, theme::EMBER);
             if quit.clicked() {
