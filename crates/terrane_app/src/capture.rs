@@ -302,6 +302,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // target outline.
             // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera
             // is in place (run them in order: edit_target,edit_break,edit_place).
+            // The first-person hand, standing on the plaza: idle, and mid-swing (the swing is pinned in the app).
+            "hand_idle" | "hand_swing" => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.3,
+            ),
             "edit_target" | "edit_break" | "edit_place" | "edit_adventure" | "crack_2"
             | "crack_5" | "crack_8" => (
                 Vec3::new(0.0, ground + 4.0, 12.0),
