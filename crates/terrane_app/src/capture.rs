@@ -386,8 +386,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Ground plants close up, one per biome, low and looking across the ground (seed 7). The spots come from
             // scanning the generator for each biome's grass (the nearest column found), eye 17 blocks up and 9 back, looking steeply down so tree tops do not hide the ground.
             "plants_meadow" => (Vec3::new(-229.0, 133.0, -229.0), FRAC_PI_4, -0.7),
-            "plants_forest" => (Vec3::new(91.0, 68.0, -101.0), FRAC_PI_4, -0.75),
-            "plants_autumn" => (Vec3::new(-101.0, 72.0, -101.0), FRAC_PI_4, -0.75),
+            "plants_forest" | "plants_winter" => (Vec3::new(91.0, 68.0, -101.0), FRAC_PI_4, -0.75),
+            "plants_autumn" | "plants_night" => (Vec3::new(-101.0, 72.0, -101.0), FRAC_PI_4, -0.75),
             "plants_pine" => (Vec3::new(-129.0, 105.0, -293.0), FRAC_PI_4, -0.75),
             "plants_highland" => (Vec3::new(-261.0, 158.0, -261.0), FRAC_PI_4, -0.75),
             "plants_steppe" => (Vec3::new(139.0, 71.0, -133.0), FRAC_PI_4, -0.75),
