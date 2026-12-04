@@ -44,7 +44,6 @@ const KNOWN_BREAKS: &[&str] = &[
     "terrane_app/src/seed.rs",
     "terrane_app/src/toast.rs",
     "terrane_app/src/worker.rs",
-    "terrane_core/src/command.rs",
 ];
 
 /// This file names the game in its own text, so the scan skips it.

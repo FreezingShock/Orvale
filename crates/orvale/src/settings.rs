@@ -61,7 +61,8 @@ pub struct Settings {
     /// Memory the game may use, in megabytes, 1024 to 32768. 0 means the Recommended value for this machine (see
     /// `memory::setting_for`). Passed to the game as TERRANE_MEMORY_MB.
     pub memory_mb: u32,
-    /// Worker threads for world generation. 0 means automatic. Passed to the game as ORVALE_THREADS.
+    /// Worker threads for world generation. 0 means automatic. The launcher sets TERRANE_MESH_THREADS to a
+    /// non-zero value (the engine's mesh thread count); it also passes ORVALE_THREADS, which nothing reads yet.
     pub worker_threads: u8,
     /// Extra command-line arguments for the game, split on spaces.
     pub launch_args: String,
