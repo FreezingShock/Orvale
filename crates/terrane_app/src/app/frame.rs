@@ -278,9 +278,14 @@ impl App {
                     .strip_prefix("crack_")
                     .and_then(|s| s.parse::<u8>().ok())
                     .map(|s| s.min(9));
-                if base == "edit_adventure" {
-                    self.mode.set(GameMode::Adventure);
-                }
+                // Each pose starts from the default mode, so one preset's mode change cannot leak into the next.
+                // The change is quiet (no event), so a reset does not raise a notice in the shot.
+                let want = if base == "edit_adventure" {
+                    GameMode::Adventure
+                } else {
+                    GameMode::default()
+                };
+                self.mode.reset(want);
                 let (eye, dir) = self.aim();
                 let mode = self.mode.mode();
                 match base {

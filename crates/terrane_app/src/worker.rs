@@ -1,9 +1,9 @@
 //! The world thread. It owns the `World`, follows the camera, meshes the chunks in view and sends them to
 //! the render side. Commands come in on a channel (`Cmd`); finished chunks go back as `Msg`.
 //! Breaking and placing blocks happen here too, because the world is only ever changed on this thread.
-use crate::mesh::{expand, Vertex};
+use crate::mesh::Vertex;
 use crate::pool::Ranges;
-use crate::{memory, water};
+use crate::{memory, mesher, water};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -98,6 +98,8 @@ fn worker(
     let mut world =
         World::new(seed, budget.world_bytes, store).with_gen_cache(GenCache::open_default(seed));
     world.inner_leaves = leaf >= 3;
+    // Chunks are meshed on this many threads per batch (see `mesher`).
+    let threads = mesher::threads();
     let mut cam = [0i32, 64, 0];
     let mut sent: HashSet<ChunkPos> = HashSet::new();
     let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
@@ -229,35 +231,26 @@ fn worker(
             queue.reverse();
             queued = queue.iter().copied().collect();
         }
-        for _ in 0..12 {
+        // One batch: the chunks are prepared and meshed on several threads, then sent in the order they were taken.
+        let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
+        while batch.len() < mesher::BATCH {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
-            let open = lod::open_faces(&wanted, p);
-            let mesh = world.mesh_seams(p, open);
-            sent.insert(p);
-            masks.insert(p, open);
-            let extra = water::Extra {
-                water: water::water_vertices(
-                    p,
-                    &mesh.water,
-                    &mesh.water_corners,
-                    &mesh.water_depths,
-                ),
-                props: water::prop_vertices(&terrane_core::seabed::props(&world.gen, p)),
-            };
-            let (verts, ranges) = expand(p, &mesh, &world.gen, leaf);
+            batch.push((p, lod::open_faces(&wanted, p)));
+        }
+        for built in mesher::build(&mut world, &batch, leaf, threads) {
+            sent.insert(built.pos);
+            masks.insert(built.pos, built.open);
             // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
-            if p.lod == 0
-                && tx
-                    .send(Msg::Solid(
-                        p,
-                        crate::player::Bits::from_chunk(world.chunk(p)),
-                    ))
-                    .is_err()
-            {
-                return;
+            if let Some(bits) = built.bits {
+                if tx.send(Msg::Solid(built.pos, bits)).is_err() {
+                    return;
+                }
             }
-            if tx.send(Msg::Mesh(p, verts, ranges, extra)).is_err() {
+            if tx
+                .send(Msg::Mesh(built.pos, built.verts, built.ranges, built.extra))
+                .is_err()
+            {
                 return;
             }
         }

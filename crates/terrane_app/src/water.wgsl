@@ -236,3 +236,42 @@ fn fs_prop(in: PropOut) -> @location(0) vec4<f32> {
     let under = mix(lit, DEEP * 1.4, 0.12);
     return vec4<f32>(fog_mix(under, in.world), 1.0);
 }
+
+// Light shafts (roadmap U2): thin sheets of sunlight, added to what is behind them. Drawn only underwater
+// (water.rs). Each shaft starts at its top point and runs down along the sun's light direction, so it tilts
+// with the sun. It is brightest in its middle, fades at the sides and at both ends, and fades with distance.
+struct ShaftIn { @location(0) pos: vec3<f32>, @location(1) p: vec4<f32> };
+struct ShaftOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) p: vec4<f32>,
+};
+
+const SHAFT_LEN = 16.0;
+const SHAFT_HALF = 1.2;
+const SHAFT_LIGHT = vec3<f32>(0.62, 0.90, 0.86);
+const SHAFT_STRENGTH = 0.32;
+
+@vertex
+fn vs_shaft(v: ShaftIn) -> ShaftOut {
+    // The light travels from the sun, so it goes down along -sun. `across` is horizontal-ish and at right
+    // angles to it; the two picks below keep the cross product away from zero.
+    let down = normalize(-g.sun.xyz);
+    let ref_axis = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(down.z) > 0.9);
+    let across = normalize(cross(down, ref_axis));
+    let world = v.pos + down * (v.p.y * SHAFT_LEN) + across * (v.p.x * SHAFT_HALF);
+    var out: ShaftOut;
+    out.clip = g.view_proj * vec4<f32>(world, 1.0);
+    out.world = world;
+    out.p = v.p;
+    return out;
+}
+
+@fragment
+fn fs_shaft(in: ShaftOut) -> @location(0) vec4<f32> {
+    let side = 1.0 - abs(in.p.x);
+    let across = side * side;
+    let along = smoothstep(0.0, 0.15, in.p.y) * (1.0 - smoothstep(0.55, 1.0, in.p.y));
+    let fade = exp(-0.025 * length(in.world - g.cam.xyz));
+    return vec4<f32>(SHAFT_LIGHT * (SHAFT_STRENGTH * in.p.z * across * along * fade), 1.0);
+}
