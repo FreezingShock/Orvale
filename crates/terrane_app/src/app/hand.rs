@@ -11,8 +11,7 @@
 //! remapped into the game's own projection so they land exactly where the narrow lens puts them (see `matrix`), and
 //! its pass clears the depth first, so it never clips into a wall.
 //!
-//! Held items: the hotbar (#118) will put an item in the hand. The hook is `build`, which will take the item's model
-//! and place it at the palm. Nothing is drawn there yet.
+//! Held items: the selected hotbar stack hangs from the fist (`arm_matrix` with `hud::model::draw_held`).
 
 use glam::{Mat4, Vec3, Vec4};
 use orvale::character::{dwarf, Kind};
@@ -144,6 +143,22 @@ impl Hand {
         );
     }
 
+    /// The arm's matrix for `kind` (as `matrix` gives it) and blocks per model unit, for a held item at the fist.
+    pub(crate) fn arm_matrix(
+        &self,
+        kind: Kind,
+        phase: f32,
+        eye: Vec3,
+        basis: (Vec3, Vec3, Vec3),
+        tan_main: f32,
+    ) -> (Mat4, f32) {
+        let model = self.arm(kind);
+        (
+            self.matrix(model, phase, eye, basis, tan_main),
+            model.unit(),
+        )
+    }
+
     /// The hand's matrix: model units in, world blocks out. It is the hand's own narrow view (`local`), scaled in x
     /// and y by `k = tan_main / tan_hand`, then turned into the camera's axes at the eye. For a point in the hand's
     /// space at depth z, the game's projection then gives the same screen position as the narrow lens would, since
@@ -201,6 +216,12 @@ impl Hand {
             * Mat4::from_scale(Vec3::splat(model.unit()))
             * Mat4::from_translation(-pivot)
     }
+}
+
+/// Turns the hand's view axes (x right, y up, z forward) into the arm's model axes: the inverse of `hold`. A held item
+/// is posed in view terms (handle up and a little forward) and this puts it in the arm's frame.
+pub(crate) fn view_to_arm() -> Mat4 {
+    hold().inverse()
 }
 
 /// Smooth start and end for a 0..1 value.

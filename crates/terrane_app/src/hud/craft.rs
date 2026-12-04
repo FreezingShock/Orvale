@@ -9,10 +9,8 @@ use crate::menu::{liquid, look};
 use egui::{
     pos2, vec2, Align2, Context, Id, Order, Painter, Rect, Sense, Stroke, StrokeKind, TextEdit,
 };
-use orvale::gameplay::data;
-use orvale::gameplay::inventory::Inventory;
-use orvale::gameplay::item::{self, ItemDef};
 use orvale::gameplay::profile::Profile;
+use orvale::gameplay::recipe::{self, Recipe};
 use orvale::theme;
 
 const W: f32 = 300.0;
@@ -24,43 +22,9 @@ const GAP: f32 = 24.0;
 const SLIDE_PX: f32 = 56.0;
 /// How fast the slide eases in, per second (an exponential ease).
 const SLIDE_RATE: f32 = 13.0;
-
-/// The recipes whose name, or one of whose ingredients' names, contains `query` (any case). An empty query lists
-/// them all.
-pub fn matching(query: &str) -> Vec<&'static ItemDef> {
-    let q = query.trim().to_lowercase();
-    data::ITEMS
-        .iter()
-        .filter(|d| !d.recipe.is_empty())
-        .filter(|d| {
-            q.is_empty()
-                || d.name.to_lowercase().contains(&q)
-                || d.recipe.iter().any(|(key, _)| {
-                    key.contains(q.as_str())
-                        || data::material(key).is_some_and(|m| m.name.to_lowercase().contains(&q))
-                })
-        })
-        .collect()
-}
-
-/// The recipe the 2 by 2 cells make. The cells must hold exactly the recipe's kinds (order does not matter), and the
-/// bag must hold each count. `None` when no recipe matches.
-pub fn match_grid(cells: &[&str], bag: &Inventory) -> Option<&'static ItemDef> {
-    let mut kinds: Vec<&str> = cells.to_vec();
-    kinds.sort_unstable();
-    kinds.dedup();
-    if kinds.is_empty() {
-        return None;
-    }
-    data::ITEMS
-        .iter()
-        .filter(|d| !d.recipe.is_empty())
-        .find(|d| {
-            let mut want: Vec<&str> = d.recipe.iter().map(|(k, _)| *k).collect();
-            want.sort_unstable();
-            want == kinds && d.recipe.iter().all(|(k, n)| bag.count(k) >= *n)
-        })
-}
+/// The recipe list's top, measured from the window's top, and the room kept under it for the note.
+const LIST_TOP: f32 = 116.0;
+const NOTE_ROOM: f32 = 44.0;
 
 /// Draws the window to the right of the Pack, whose rectangle is `pack`, sliding it in from the right
 /// when it opens. Clicking a recipe crafts it. Does nothing while the window is closed.
@@ -68,6 +32,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     // The slide: `craft_t` eases from 0 to 1 while the window is open. Closed, it rests at 0, so the next open slides in.
     if !hud.craft_open {
         hud.craft_t = 0.0;
+        hud.craft_scroll = 0.0;
         return;
     }
     let dt = ctx.input(|i| i.stable_dt).min(0.1);
@@ -80,7 +45,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     let away = (1.0 - hud.craft_t).powi(3) * SLIDE_PX;
     let x = (pack.right() + GAP + away).min(screen.right() - W - 12.0);
     let o = pos2(x, pack.center().y - H * 0.5);
-    let mut craft: Option<&'static str> = None;
+    let mut craft: Option<Recipe> = None;
 
     egui::Area::new(Id::new("hud_craft"))
         .fixed_pos(o)
@@ -117,8 +82,22 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
             );
             search.request_focus();
 
-            // The recipes that match, filtered as the search changes.
-            let list = matching(&hud.craft_search);
+            // The recipes that match, filtered as the search changes. The list scrolls with the wheel when it is
+            // longer than the window: the rows are clipped to the list's box, and only the ones in it are clickable.
+            let list = recipe::matching(&hud.craft_search);
+            let list_rect =
+                Rect::from_min_max(o + vec2(20.0, LIST_TOP), o + vec2(W - 20.0, H - NOTE_ROOM));
+            let content = list.len() as f32 * ROW;
+            let max_scroll = (content - list_rect.height()).max(0.0);
+            let over = ctx
+                .pointer_hover_pos()
+                .is_some_and(|pos| Rect::from_min_size(o, vec2(W, H)).contains(pos));
+            if over {
+                let wheel = ctx.input(|i| i.raw_scroll_delta.y);
+                hud.craft_scroll -= wheel;
+            }
+            hud.craft_scroll = hud.craft_scroll.clamp(0.0, max_scroll);
+            let clipped = p.with_clip_rect(list_rect);
             if list.is_empty() {
                 p.text(
                     o + vec2(20.0, 116.0),
@@ -129,24 +108,26 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                 );
             }
             for (n, def) in list.iter().enumerate() {
-                let r = Rect::from_min_size(
-                    o + vec2(20.0, 116.0 + n as f32 * ROW),
-                    vec2(W - 40.0, ROW - 6.0),
-                );
-                let resp = ui.interact(r, Id::new(("craft_row", def.key)), Sense::click());
+                let top = list_rect.top() + n as f32 * ROW - hud.craft_scroll;
+                let r = Rect::from_min_size(pos2(list_rect.left(), top), vec2(W - 40.0, ROW - 6.0));
+                if !r.intersects(list_rect) {
+                    continue;
+                }
+                let seen = r.intersect(list_rect);
+                let resp = ui.interact(seen, Id::new(("craft_row", def.key)), Sense::click());
                 let fill = if resp.hovered() {
                     theme::HAZE
                 } else {
                     theme::DUSK
                 };
-                p.rect_filled(r, 0.0, colour(fill));
-                p.rect_stroke(
+                clipped.rect_filled(r, 0.0, colour(fill));
+                clipped.rect_stroke(
                     r,
                     0.0,
                     Stroke::new(1.0_f32, colour(theme::STROKE)),
                     StrokeKind::Inside,
                 );
-                p.text(
+                clipped.text(
                     r.left_top() + vec2(10.0, 6.0),
                     Align2::LEFT_TOP,
                     def.name,
@@ -154,14 +135,11 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                     colour(theme::CREAM),
                 );
                 let cost: Vec<String> = def
-                    .recipe
+                    .ingredients
                     .iter()
-                    .map(|(key, n)| {
-                        let name = data::material(key).map_or(*key, |m| m.name);
-                        format!("{n} {name}")
-                    })
+                    .map(|(key, n)| format!("{n} {}", recipe::kind_name(key)))
                     .collect();
-                p.text(
+                clipped.text(
                     r.left_top() + vec2(10.0, 30.0),
                     Align2::LEFT_TOP,
                     cost.join(" · "),
@@ -169,12 +147,14 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                     colour(theme::MUTED),
                 );
                 if resp.clicked() {
-                    craft = Some(def.key);
+                    craft = Some(*def);
                 }
             }
 
             let note = if hud.craft_failed {
                 "Missing materials, or no room in the bag."
+            } else if max_scroll > 0.0 {
+                "Click a recipe to craft it. Scroll for more."
             } else {
                 "Click a recipe to craft it from the bag."
             };
@@ -192,8 +172,8 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
             );
         });
 
-    if let Some(key) = craft {
-        hud.craft_failed = item::craft(key, &mut profile.inventory).is_err();
+    if let Some(r) = craft {
+        hud.craft_failed = recipe::craft(&r, &mut profile.inventory).is_err();
     }
 }
 
@@ -233,32 +213,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_empty_search_lists_every_recipe() {
-        let all = data::ITEMS.iter().filter(|d| !d.recipe.is_empty()).count();
-        assert_eq!(matching("").len(), all);
-        assert_eq!(matching("   ").len(), all);
-    }
-
-    #[test]
-    fn the_grid_makes_the_axe_from_its_two_kinds_in_any_order() {
-        let mut bag = Inventory::new(orvale::gameplay::inventory::DEFAULT_SLOTS);
-        bag.add_material("oak_log", 8).unwrap();
-        bag.add_material("sap", 2).unwrap();
-        let made = match_grid(&["sap", "oak_log", "oak_log", "oak_log"], &bag).map(|d| d.key);
-        assert_eq!(made, Some("oak_axe"));
-        // One log is not enough for the axe's eight, so the grid makes nothing.
-        let mut short = Inventory::new(orvale::gameplay::inventory::DEFAULT_SLOTS);
-        short.add_material("oak_log", 1).unwrap();
-        short.add_material("sap", 2).unwrap();
-        assert!(match_grid(&["oak_log", "sap"], &short).is_none());
-        assert!(match_grid(&[], &bag).is_none());
+    fn the_window_lists_every_recipe_when_the_search_is_empty() {
+        assert_eq!(recipe::matching("").len(), recipe::all().len());
+        assert_eq!(recipe::matching("   ").len(), recipe::all().len());
     }
 
     #[test]
     fn a_search_matches_a_recipe_name_or_an_ingredient() {
-        assert!(matching("axe").iter().any(|d| d.key == "oak_axe"));
+        assert!(recipe::matching("axe").iter().any(|r| r.key == "oak_axe"));
         // Sap is an ingredient of the axe, so searching for it finds the axe too.
-        assert!(matching("sap").iter().any(|d| d.key == "oak_axe"));
-        assert!(matching("no such thing").is_empty());
+        assert!(recipe::matching("sap").iter().any(|r| r.key == "oak_axe"));
+        assert!(recipe::matching("no such thing").is_empty());
     }
 }

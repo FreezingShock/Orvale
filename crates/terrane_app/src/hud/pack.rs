@@ -14,8 +14,9 @@ use egui::{
     pos2, vec2, Align2, Context, Id, Order, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
 };
 use orvale::gameplay::inventory::{Stack, HOTBAR_SIZE};
-use orvale::gameplay::item::{self, Gear};
+use orvale::gameplay::item::Gear;
 use orvale::gameplay::profile::Profile;
+use orvale::gameplay::recipe;
 use orvale::gameplay::slots::Slot;
 use orvale::theme;
 
@@ -235,13 +236,13 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 );
             }
             let cells: Vec<&str> = hud.grid.iter().flatten().copied().collect();
-            let made = craft::match_grid(&cells, &profile.inventory);
+            let made = recipe::from_grid(&cells, &profile.inventory);
             // The arrow from the grid to the output, centred on the grid.
             let mid = TOP_Y + (SLOT + GAP + SLOT) * 0.5;
             arrow(&p, o + vec2(ARROW_X + 16.0, mid));
             let out = Rect::from_min_size(o + vec2(OUT_X, mid - SLOT * 0.5), vec2(SLOT, SLOT));
             let out_resp = ui.interact(out, Id::new("craft_out"), Sense::click());
-            let out_stack = made.map(|d| Stack::Gear(Gear::new(d.key)));
+            let out_stack = made.map(|r| r.output());
             paint_slot(
                 &p,
                 out,
@@ -251,8 +252,8 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 out_resp.hovered(),
             );
             if out_resp.clicked() {
-                if let Some(def) = made {
-                    hud.craft_failed = item::craft(def.key, &mut profile.inventory).is_err();
+                if let Some(r) = made {
+                    hud.craft_failed = recipe::craft(&r, &mut profile.inventory).is_err();
                 }
             }
             if out_resp.hovered() && hud.drag.is_none() {

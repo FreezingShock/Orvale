@@ -20,6 +20,7 @@ pub mod gpu_cull;
 pub mod gpu_time;
 pub mod ground_color;
 pub mod hud;
+pub mod icon_bake;
 pub mod keys;
 pub mod light_grid;
 pub mod memory;

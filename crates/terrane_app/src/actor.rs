@@ -14,6 +14,8 @@ use glam::{Mat4, Vec3};
 use terrane_core::anim::{Pose, Rig, ARM_L, ARM_R, JOINTS, PARENT};
 use terrane_core::fine;
 
+pub use crate::icon_bake::Bx;
+
 /// One vertex: position and kind (0 lit, 1 soft shadow, 2 screen, 3 glowing), normal (or the shadow's uv),
 /// and colour with alpha.
 #[repr(C)]
@@ -288,6 +290,123 @@ impl Frame {
         }
     }
 
+    /// Boxes placed by `m` (model units in, world blocks out) into `layer`, lit like figures or glowing per box.
+    /// Normals go through the inverse transpose, so a non-uniform scale still lights each face the way it faces.
+    pub fn boxes(&mut self, layer: Layer, m: Mat4, boxes: &[Bx], alpha: u8) {
+        self.boxes_faces(layer, m, boxes, None, alpha);
+    }
+
+    /// `boxes`, drawing for box `i` only the faces set in `faces[i]` (bit `f` for face `f`: +x, -x, +y, -y, +z, -z),
+    /// so faces hidden against a neighbour are not sent. `None` draws every face.
+    pub fn boxes_faces(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: Option<&[u8]>,
+        alpha: u8,
+    ) {
+        let normal = m.inverse().transpose();
+        let out = match layer {
+            Layer::World => &mut self.world,
+            Layer::Hand => &mut self.hand,
+        };
+        for (bi, b) in boxes.iter().enumerate() {
+            let kind = if b.glow { GLOW } else { LIT };
+            let mask = faces.and_then(|f| f.get(bi).copied()).unwrap_or(0x3F);
+            for f in 0..6 {
+                if mask & (1 << f) == 0 {
+                    continue;
+                }
+                let (n, q) = box_face(b, f, 0.0);
+                let n = normal.transform_vector3(n).normalize_or_zero();
+                for i in [0, 1, 2, 0, 2, 3] {
+                    let w = m.transform_point3(q[i]);
+                    out.push(Vert {
+                        pos: [w.x, w.y, w.z, kind],
+                        nrm: n.to_array(),
+                        rgba: [b.rgb[0], b.rgb[1], b.rgb[2], alpha],
+                    });
+                }
+            }
+        }
+    }
+
+    /// An outline round boxes placed by `m`: each box grown by `grow` model units, keeping only the faces that look
+    /// away from `eye`. Those sit behind the model, so only a rim shows past its edges: a glowing outline with no
+    /// second pass and no face culling. Drawn after the model, in `rgb` at `alpha`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hull(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        grow: f32,
+        eye: Vec3,
+        rgb: [u8; 3],
+        alpha: u8,
+    ) {
+        self.hull_faces(layer, m, boxes, None, grow, eye, rgb, alpha);
+    }
+
+    /// `hull`, drawing for box `i` only the faces whose bit is set in `faces[i]` (bit `f` for face `f`: +x, -x, +y,
+    /// -y, +z, -z). Faces shared with a neighbouring box are left out, so a grown shell made of many boxes has no inner
+    /// faces poking through its seams. `None` draws every face.
+    #[allow(clippy::too_many_arguments)]
+    pub fn hull_faces(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: Option<&[u8]>,
+        grow: f32,
+        eye: Vec3,
+        rgb: [u8; 3],
+        alpha: u8,
+    ) {
+        let normal = m.inverse().transpose();
+        let out = match layer {
+            Layer::World => &mut self.world,
+            Layer::Hand => &mut self.hand,
+        };
+        for (bi, b) in boxes.iter().enumerate() {
+            let mask = faces.and_then(|f| f.get(bi).copied()).unwrap_or(0x3F);
+            for f in 0..6 {
+                if mask & (1 << f) == 0 {
+                    continue;
+                }
+                let (n, q) = box_face(b, f, grow);
+                let n = normal.transform_vector3(n).normalize_or_zero();
+                let centre = m.transform_point3((q[0] + q[2]) * 0.5);
+                if n.dot(centre - eye) <= 0.0 {
+                    continue;
+                }
+                for i in [0, 1, 2, 0, 2, 3] {
+                    let w = m.transform_point3(q[i]);
+                    out.push(Vert {
+                        pos: [w.x, w.y, w.z, GLOW],
+                        nrm: n.to_array(),
+                        rgba: [rgb[0], rgb[1], rgb[2], alpha],
+                    });
+                }
+            }
+        }
+    }
+
+    /// A soft round pool of coloured light lying on the ground at `at`: a glow under a dropped item.
+    pub fn pool(&mut self, at: Vec3, radius: f32, rgb: [u8; 3], strength: f32) {
+        let y = at.y + 0.025;
+        let a = (strength.clamp(0.0, 1.0) * 255.0) as u8;
+        let c = |dx: f32, dz: f32| Vert {
+            pos: [at.x + dx * radius, y, at.z + dz * radius, SHADOW],
+            nrm: [dx, dz, 0.0],
+            rgba: [rgb[0], rgb[1], rgb[2], a],
+        };
+        let q = [c(-1.0, -1.0), c(1.0, -1.0), c(1.0, 1.0), c(-1.0, 1.0)];
+        self.world
+            .extend_from_slice(&[q[0], q[2], q[1], q[0], q[3], q[2]]);
+    }
+
     pub fn particles(&mut self, ps: &Particles) {
         for p in &ps.list {
             let t = (p.life / p.max).clamp(0.0, 1.0);
@@ -314,6 +433,41 @@ impl Frame {
         self.screen
             .extend_from_slice(&[q[0], q[1], q[2], q[0], q[2], q[3]]);
     }
+}
+
+/// Which list a shape goes in: the world, or the first-person hand's own pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layer {
+    World,
+    Hand,
+}
+
+/// Face `f` of a box (+x, -x, +y, -y, +z, -z) grown by `grow` on every side: its outward normal and its corners.
+fn box_face(b: &Bx, f: usize, grow: f32) -> (Vec3, [Vec3; 4]) {
+    let lo = Vec3::from_array(b.min) - Vec3::splat(grow);
+    let hi = Vec3::from_array(b.max) + Vec3::splat(grow);
+    let axis = f / 2;
+    let pos = f.is_multiple_of(2);
+    let (u, w) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut base = lo;
+    base[axis] = if pos { hi[axis] } else { lo[axis] };
+    let at = |a: bool, c: bool| {
+        let mut p = base;
+        p[u] = if a { hi[u] } else { lo[u] };
+        p[w] = if c { hi[w] } else { lo[w] };
+        p
+    };
+    let mut n = Vec3::ZERO;
+    n[axis] = if pos { 1.0 } else { -1.0 };
+    (
+        n,
+        [
+            at(false, false),
+            at(true, false),
+            at(true, true),
+            at(false, true),
+        ],
+    )
 }
 
 /// The GPU side: one growing vertex buffer, two pipelines.
