@@ -232,6 +232,14 @@ impl PropLayer {
         self.chunks.remove(&key);
     }
 
+    /// Forgets every chunk, for a new world.
+    pub fn clear(&mut self) {
+        let keys: Vec<[i32; 3]> = self.chunks.keys().copied().collect();
+        for k in keys {
+            self.remove_chunk(k);
+        }
+    }
+
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
     }
