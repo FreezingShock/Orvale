@@ -503,40 +503,31 @@ impl App {
         let _ = self.to_world.send(Cmd::Aim(aim));
     }
 
-    /// Holding the left button breaks the aimed block over its hardness in seconds. Creative breaks on the press
-    /// (see `on_click`) and Adventure never breaks. Returns the crack stage to show on the aimed block, or None
-    /// when no break is in progress. A capture preset can show a stage without breaking anything.
+    /// Holding the left button mines the aimed block (see `orvale::mining`): it breaks over its hardness in
+    /// seconds, then the held button goes on to the next block after a short rest, and Creative repeats at a
+    /// steady pace. Returns the crack stage to show on the aimed block, or None when no break is in progress. A
+    /// capture preset can show a stage without breaking anything.
     fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8)> {
+        use orvale::mining::Step;
         let mode = self.mode.mode();
         let holding =
             self.input.mouse_left && self.input.grabbed && !self.menu.open && !self.chat.open;
-        let previewing = self.crack_preview.is_some();
-        let breaking = self
-            .aimed
-            .filter(|_| (holding || previewing) && !mode.instant_break())
-            .and_then(|a| {
-                orvale::breaking::break_seconds(a.id, mode, BREAK_POWER).map(|total| (a, total))
-            });
-        let Some((a, total)) = breaking else {
-            self.mining = None;
-            return None;
-        };
+        let aimed = self.aimed.map(|a| (a.block, a.id));
         if let Some(stage) = self.crack_preview {
-            return Some((a.block, stage));
+            let breaking = aimed.filter(|&(_, id)| {
+                !mode.instant_break()
+                    && orvale::breaking::break_seconds(id, mode, BREAK_POWER).is_some()
+            });
+            return breaking.map(|(cell, _)| (cell, stage));
         }
-        let held = match self.mining {
-            Some((block, t)) if block == a.block => t + dt,
-            _ => dt,
-        };
-        if held >= total {
-            self.mining = None;
-            // One break per press: the next block needs a new press, so a held button does not dig on by itself.
-            self.input.mouse_left = false;
-            self.break_aimed();
-            return None;
+        match self.mining.update(dt, mode, BREAK_POWER, aimed, holding) {
+            Step::Break => {
+                self.break_aimed();
+                None
+            }
+            Step::Crack(stage) => aimed.map(|(cell, _)| (cell, stage)),
+            Step::Idle => None,
         }
-        self.mining = Some((a.block, held));
-        Some((a.block, orvale::breaking::crack_stage(held, total)))
     }
 
     /// The held keys give the body's input, and the body steps against the blocks the world has sent. The

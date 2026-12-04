@@ -77,8 +77,9 @@ struct App {
     mode: orvale::mode::ModeLog,
     /// The block the aim meets, as the world thread last reported it.
     aimed: Option<crate::worker::Aimed>,
-    /// A break in progress: the block being broken and how long the button has been held on it.
-    mining: Option<([i32; 3], f32)>,
+    /// The hold-to-mine run: the block being broken, how long the button has been held on it, and the rest
+    /// left before the next target starts (see `orvale::mining`).
+    mining: orvale::mining::Mining,
     /// Capture only: a crack stage to show on the aimed block, without breaking it.
     crack_preview: Option<u8>,
     /// The G quick switcher.
@@ -161,7 +162,7 @@ pub fn run(seed: u64) {
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
         aimed: None,
-        mining: None,
+        mining: orvale::mining::Mining::default(),
         crack_preview: None,
         switcher: switcher::Switcher::default(),
         hud: Default::default(),

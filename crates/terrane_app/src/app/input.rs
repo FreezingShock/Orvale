@@ -263,12 +263,9 @@ impl App {
             self.grab(true);
             return;
         }
+        // The button is held from here. `update_mining` breaks the aimed block, and keeps breaking while it is
+        // held: over the hardness in Survival, at a steady repeat in Creative. Adventure never breaks.
         self.input.mouse_left = true;
-        // Creative breaks at once, on the press. The other modes break over time while the button is held (see
-        // `update_mining`), and Adventure never breaks.
-        if self.mode.mode().instant_break() {
-            self.break_aimed();
-        }
     }
 
     /// Send a break for the block under the aim. Adventure never breaks, so nothing is sent there.
