@@ -14,6 +14,16 @@ const WOOD: [u8; 3] = [0x8A, 0x6A, 0x4F];
 const IRON: [u8; 3] = [0x9A, 0xA3, 0xB5];
 const PLATE: [u8; 3] = [0x6B, 0x5A, 0x6E];
 const GOLD: [u8; 3] = [0xD9, 0xA4, 0x41];
+const STONE: [u8; 3] = [0x8C, 0x8F, 0x98];
+
+/// The head colour of a break tool by tier: wood 1 (the handle's colour), stone 2, iron 3.
+fn head_colour(tier: u8) -> [u8; 3] {
+    match tier {
+        0 | 1 => WOOD,
+        2 => STONE,
+        _ => IRON,
+    }
+}
 
 /// The colour a stack shows in a bag slot and on the model's base.
 pub fn colour(stack: &Stack) -> [u8; 3] {
@@ -26,10 +36,14 @@ pub fn colour(stack: &Stack) -> [u8; 3] {
             // A block item is drawn in its block's colour.
             _ => orvale::gameplay::inventory::item_block(key).map_or(IRON, orvale::blocks::color),
         },
-        Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
-            Some(Layer::Tool(_)) => WOOD,
-            Some(Layer::Armour(_)) => PLATE,
-            Some(Layer::Accessory) => GOLD,
+        Stack::Gear(gear) => match gear.def() {
+            // A break tool shows its tier's metal, so the three tiers read apart in the bag.
+            Some(def) => match def.layer {
+                Layer::Tool(_) => WOOD,
+                Layer::Break(_) => head_colour(def.tier),
+                Layer::Armour(_) => PLATE,
+                Layer::Accessory => GOLD,
+            },
             None => IRON,
         },
     }
@@ -52,14 +66,18 @@ pub fn voxels(stack: &Stack) -> Vec<Voxel> {
             v
         }
         Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
-            Some(Layer::Tool(_)) => {
-                // Handle up the middle, a three-cube head across the top.
+            Some(Layer::Tool(_)) | Some(Layer::Break(_)) => {
+                // Handle up the middle, a three-cube head across the top. A break tool's head is its tier's metal.
+                let head = match gear.def() {
+                    Some(def) if matches!(def.layer, Layer::Break(_)) => head_colour(def.tier),
+                    _ => IRON,
+                };
                 let mut v: Vec<Voxel> = [-0.1, -0.03, 0.04, 0.11]
                     .iter()
                     .map(|&y| ([0.0, y, 0.0], WOOD))
                     .collect();
                 for x in [-CUBE, 0.0, CUBE] {
-                    v.push(([x, 0.14, 0.0], IRON));
+                    v.push(([x, 0.14, 0.0], head));
                 }
                 v
             }
@@ -99,6 +117,8 @@ mod tests {
             Stack::Gear(Gear::new("oak_axe")),
             Stack::Gear(Gear::new("hearth_cloak")),
             Stack::Gear(Gear::new("seedling_charm")),
+            Stack::Gear(Gear::new("wood_pickaxe")),
+            Stack::Gear(Gear::new("iron_shovel")),
         ];
         for s in &stacks {
             assert!(!voxels(s).is_empty());

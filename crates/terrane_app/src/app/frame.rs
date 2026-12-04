@@ -23,9 +23,6 @@ const TITLE_PITCH: f32 = -0.14;
 const TITLE_VIEW_CHUNKS: i32 = 4;
 use terrane_ui::glass::Panel;
 
-/// The break power of the player's hands: bare hands for now. Tools will raise it.
-const BREAK_POWER: f32 = 0.0;
-
 /// Whether the aim and the target outline are live in this mode: only when a block can be broken or placed.
 pub(crate) fn aim_live(mode: GameMode) -> bool {
     mode.can_break() || mode.can_place()
@@ -489,9 +486,18 @@ impl App {
                         forward,
                         p.name.starts_with("hud_drops"),
                     );
+                    if matches!(p.name.as_str(), "hud_tools" | "hud_tip_tool") {
+                        crate::hud::tools_demo(&mut self.hud, &mut self.profile);
+                    }
                     self.hud.pack_open = matches!(
                         p.name.as_str(),
-                        "hud_pack" | "hud_craft" | "hud_drag" | "hud_tip" | "hud_tip_gear"
+                        "hud_pack"
+                            | "hud_craft"
+                            | "hud_drag"
+                            | "hud_tip"
+                            | "hud_tip_gear"
+                            | "hud_tools"
+                            | "hud_tip_tool"
                     );
                     self.hud.craft_open = p.name == "hud_craft";
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
@@ -499,6 +505,7 @@ impl App {
                         "hud_drag" => Some(crate::hud::Demo::Carry),
                         "hud_tip" => Some(crate::hud::Demo::Tip),
                         "hud_tip_gear" => Some(crate::hud::Demo::TipGear),
+                        "hud_tip_tool" => Some(crate::hud::Demo::TipTool),
                         _ => None,
                     };
                     // A capture shows the window settled, not partway through its slide.
@@ -582,14 +589,16 @@ impl App {
             && !self.game.menu_open()
             && !self.chat.open;
         let aimed = self.aimed.map(|a| (a.block, a.id));
+        // What the selected hotbar stack breaks with: a break tool in the hand, or bare hands.
+        let held =
+            orvale::breaking::held(self.profile.hotbar.selected_stack(&self.profile.inventory));
         if let Some(stage) = self.crack_preview {
             let breaking = aimed.filter(|&(_, id)| {
-                !mode.instant_break()
-                    && orvale::breaking::break_seconds(id, mode, BREAK_POWER).is_some()
+                !mode.instant_break() && orvale::breaking::break_seconds(id, mode, held).is_some()
             });
             return breaking.map(|(cell, _)| (cell, stage));
         }
-        match self.mining.update(dt, mode, BREAK_POWER, aimed, holding) {
+        match self.mining.update(dt, mode, held, aimed, holding) {
             Step::Break => {
                 self.break_aimed();
                 None

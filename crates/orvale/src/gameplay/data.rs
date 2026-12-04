@@ -5,9 +5,10 @@
 
 use super::action::Action;
 use super::effect::{Effect, Target};
-use super::item::{Armour, ItemDef, Layer, MaterialDef};
+use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef};
 use super::reforge::{Prefix, PrefixKind};
 use super::stat::{Family, StatDef, TrainedBy};
+use terrane_core::registry::Tool;
 
 /// Materials. The family is the stat line the material belongs to.
 pub const MATERIALS: &[MaterialDef] = &[
@@ -106,7 +107,29 @@ pub const STATS: &[StatDef] = &[
     },
 ];
 
-/// Items: tools (one per action), armour and accessories.
+/// A break tool: a pickaxe, axe or shovel of a class and a tier (1 wood, 2 stone, 3 iron). Its power is zero:
+/// a break tool's strength is its tier (`breaking::SPEED_PER_TIER`), not a press power.
+const fn breaker(
+    key: &'static str,
+    name: &'static str,
+    class: Tool,
+    tier: u8,
+    recipe: &'static [Cost],
+) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Break(class),
+        tier,
+        power: 0.0,
+        recipe,
+        // A break tool cannot be reforged yet: it has no prefix that acts on blocks (see `reforge`).
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
+
+/// Items: tools (one per action), armour and accessories, and the break tools.
 pub const ITEMS: &[ItemDef] = &[
     ItemDef {
         key: "oak_axe",
@@ -132,6 +155,70 @@ pub const ITEMS: &[ItemDef] = &[
             levels: 2,
         }],
     },
+    // Break tools, tiers 1 to 3. Recipes are placeholders from existing materials until the crafting rows land.
+    breaker(
+        "wood_pickaxe",
+        "Wood Pickaxe",
+        Tool::Pick,
+        1,
+        &[("oak_log", 3), ("sap", 2)],
+    ),
+    breaker(
+        "stone_pickaxe",
+        "Stone Pickaxe",
+        Tool::Pick,
+        2,
+        &[("oak_log", 2), ("sap", 2), ("cobble", 3)],
+    ),
+    breaker(
+        "iron_pickaxe",
+        "Iron Pickaxe",
+        Tool::Pick,
+        3,
+        &[("oak_log", 2), ("sap", 2), ("iron_ore", 3)],
+    ),
+    breaker(
+        "wood_axe",
+        "Wood Axe",
+        Tool::Axe,
+        1,
+        &[("oak_log", 4), ("sap", 1)],
+    ),
+    breaker(
+        "stone_axe",
+        "Stone Axe",
+        Tool::Axe,
+        2,
+        &[("oak_log", 2), ("sap", 1), ("cobble", 3)],
+    ),
+    breaker(
+        "iron_axe",
+        "Iron Axe",
+        Tool::Axe,
+        3,
+        &[("oak_log", 2), ("sap", 1), ("iron_ore", 3)],
+    ),
+    breaker(
+        "wood_shovel",
+        "Wood Shovel",
+        Tool::Shovel,
+        1,
+        &[("oak_log", 2), ("sap", 1)],
+    ),
+    breaker(
+        "stone_shovel",
+        "Stone Shovel",
+        Tool::Shovel,
+        2,
+        &[("oak_log", 1), ("sap", 1), ("cobble", 2)],
+    ),
+    breaker(
+        "iron_shovel",
+        "Iron Shovel",
+        Tool::Shovel,
+        3,
+        &[("oak_log", 1), ("sap", 1), ("iron_ore", 2)],
+    ),
     ItemDef {
         key: "seedling_charm",
         name: "Seedling Charm",
@@ -218,8 +305,12 @@ mod tests {
         let costs = ITEMS
             .iter()
             .flat_map(|i| i.recipe.iter().chain(i.reforge_cost.iter()));
+        // A cost is a material, or a block item (its key is the block's name, such as `cobble`).
         for &(key, _) in costs {
-            assert!(material(key).is_some(), "unknown material {key}");
+            assert!(
+                material(key).is_some() || crate::gameplay::inventory::item_block(key).is_some(),
+                "unknown material {key}"
+            );
         }
         for &(_, key) in YIELDS {
             assert!(material(key).is_some(), "unknown yield {key}");
