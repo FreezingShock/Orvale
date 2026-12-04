@@ -44,6 +44,13 @@ pub(crate) fn pack_lamps(pool: &crate::pool::Pool, from: glam::Vec3) -> [[f32; 4
     out
 }
 
+/// Detail distances for the ground plants, in blocks: full detail near, half detail and half the plants to `far`,
+/// nothing beyond. Tighter than the engine default (40 / 90) because a plant fills a whole block face.
+pub(crate) const PROP_LOD: terrane_core::fine::Lod = terrane_core::fine::Lod {
+    near: 28.0,
+    far: 64.0,
+};
+
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 fn make_depth(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::TextureView {
@@ -133,6 +140,8 @@ pub(crate) struct Gpu {
     /// GPU pass timings, from TERRANE_GPU_TIME. None when off or unsupported.
     pub(crate) timer: Option<gpu_time::GpuTimer>,
     pub(crate) present_modes: Vec<wgpu::PresentMode>,
+    /// Ground plants (grass, flowers, mushrooms), drawn after the solid world. See `orvale::placement`.
+    pub(crate) props: terrane_props::PropLayer,
     /// Translucent water surface and seabed props, drawn after the solid world.
     pub(crate) water: water::Renderer,
     /// Figures, particles and the HUD's flat shapes, drawn after the water (see `actor.rs`).
@@ -164,6 +173,7 @@ impl Gpu {
     pub(crate) fn reset_world(&mut self) {
         self.pool.clear();
         self.water.clear();
+        self.props.clear();
         self.shadow_dirty = true;
     }
 
