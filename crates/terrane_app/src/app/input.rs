@@ -144,10 +144,12 @@ impl App {
             if let Some(key) = digit_key(code) {
                 self.profile.hotbar.select(key);
             }
-            if code == KeyCode::KeyE {
+            // Spectator has nothing to pick, carry or drop, so the Pack and Q do nothing there.
+            let interact = self.mode.mode().can_interact();
+            if code == KeyCode::KeyE && interact {
                 self.toggle_pack();
             }
-            if code == KeyCode::KeyQ {
+            if code == KeyCode::KeyQ && interact {
                 self.drop_selected();
             }
         }
@@ -168,11 +170,13 @@ impl App {
         if code == KeyCode::F6 && !repeat {
             self.set_seed(seed::random());
         }
-        // The fly key flies, in Creative only (landing is always allowed).
+        // The fly key flies, in Creative only (landing is always allowed). Spectator is always flying, so F does nothing.
+        let mode = self.mode.mode();
         if code == self.input.map.get(Action::Fly)
             && !repeat
             && !self.menu.open
-            && (self.mode.mode().can_fly() || self.player.flying())
+            && !mode.flight_locked()
+            && (mode.can_fly() || self.player.flying())
         {
             self.player.toggle_fly();
         }
@@ -182,7 +186,7 @@ impl App {
             let double = self
                 .last_space
                 .is_some_and(|t| now.duration_since(t).as_secs_f32() < 0.3);
-            if double && (self.mode.mode().can_fly() || self.player.flying()) {
+            if double && !mode.flight_locked() && (mode.can_fly() || self.player.flying()) {
                 self.player.toggle_fly();
                 self.last_space = None;
             } else {
@@ -207,7 +211,12 @@ impl App {
         if code == KeyCode::KeyG && !repeat && !self.menu.open {
             self.switcher.press(self.mode.mode());
         }
-        if code == self.input.map.get(Action::View) && !repeat && !self.menu.open {
+        // Spectator is first person only: there is no body for the other views to orbit.
+        if code == self.input.map.get(Action::View)
+            && !repeat
+            && !self.menu.open
+            && !self.mode.mode().flight_locked()
+        {
             self.player.cycle_view();
         }
         if code == KeyCode::KeyV && !repeat && !self.menu.open {

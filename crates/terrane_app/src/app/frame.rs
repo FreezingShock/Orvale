@@ -78,7 +78,10 @@ impl App {
         {
             let now = self.started.elapsed().as_secs_f32();
             let feet = Vec3::from_array(self.player.body.feet);
-            self.hud.pick_up(&mut self.profile, feet, now);
+            // Spectator walks over drops without taking them.
+            if self.mode.mode().can_interact() {
+                self.hud.pick_up(&mut self.profile, feet, now);
+            }
         }
         self.sky_step(dt);
         self.update_aim();
@@ -371,7 +374,7 @@ impl App {
                 let id = c.sync_id;
                 self.player.set_eye(p.pos);
                 // The first-person hand presets look out of the eye; every other pose is the usual behind view.
-                let first = p.name.starts_with("hand_");
+                let first = p.name.starts_with("hand_") || p.name.starts_with("spectator_");
                 self.player.view = if first {
                     crate::player::Perspective::First
                 } else {
@@ -446,12 +449,13 @@ impl App {
                     .map(|s| s.min(9));
                 // Each pose starts from the default mode, so one preset's mode change cannot leak into the next.
                 // The change is quiet (no event), so a reset does not raise a notice in the shot.
-                let want = if base == "edit_adventure" {
-                    GameMode::Adventure
-                } else {
-                    GameMode::default()
+                let want = match base {
+                    "edit_adventure" => GameMode::Adventure,
+                    "spectator_inside" => GameMode::Spectator,
+                    _ => GameMode::default(),
                 };
                 self.mode.reset(want);
+                self.apply_mode_body();
                 let (eye, dir) = self.aim();
                 let mode = self.mode.mode();
                 match base {
@@ -565,27 +569,28 @@ impl App {
         }
     }
 
-    /// The HUD's world parts for this frame: the drops, and while the Pack is open, the dwarf preview to the
-    /// right of the panel, standing a little ahead of the camera and turning to the pointer.
+    /// The HUD's world parts for this frame: the drops, and while the Pack is open, the dwarf preview. The preview
+    /// stands in the Pack's clear cutout, turned to face the camera, and is drawn after the liquid glass so it stays
+    /// sharp (see `Frame::preview_figure`).
     pub(super) fn hud_draw(&mut self, frame: &mut crate::actor::Frame) {
         if self.hud.hidden {
             return;
         }
         let now = self.started.elapsed().as_secs_f32();
         self.hud.draw_drops(frame, now);
+        let (Some(cut), Some(screen)) = (self.hud.preview_rect, self.hud.screen) else {
+            return;
+        };
         if !self.hud.pack_open {
             return;
         }
-        let (fwd, right, _) = self.player.view_basis();
-        let fwd_h = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
-        let right_h = Vec3::new(right.x, 0.0, right.z).normalize_or_zero();
-        let feet = Vec3::from_array(self.player.body.feet);
-        // Five and a half blocks ahead and 3.3 to the left: clear of the centred Pack panel and of the crafting window,
-        // which takes the right side. At a size the eye reads as a figure.
-        let anchor = floor_of(&self.collision, feet + fwd_h * 5.5 - right_h * 3.3);
+        let (fwd, right, up) = self.player.view_basis();
+        let tan_y = (self.settings.fov_rad() * self.player.fov / 2.0).tan();
+        let feet = crate::hud::preview::stage(self.player.pos, fwd, right, up, tan_y, cut, screen);
         // The dwarf faces the camera.
+        let fwd_h = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
         let facing = (-fwd_h.z).atan2(-fwd_h.x);
         let pose = self.hud.preview.step(self.hud.look_at, facing, now);
-        frame.figure(self.character.model(self.character.kind), &pose, anchor);
+        frame.preview_figure(self.character.model(self.character.kind), &pose, feet);
     }
 }

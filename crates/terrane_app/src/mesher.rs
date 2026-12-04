@@ -4,10 +4,10 @@
 use crate::mesh::{expand, lamp_points, Vertex};
 use crate::pool::Ranges;
 use crate::{player, water};
-use std::sync::OnceLock;
 use terrane_core::{
     block::AIR,
     chunk::{idx, Chunk},
+    content::PlantContent,
     fine::Prop,
     par::par_map,
     seabed,
@@ -42,7 +42,7 @@ pub(crate) struct Built {
     pub(crate) lamps: Vec<[f32; 3]>,
     /// Finest chunks only: the solid and water bits, for the player's collision.
     pub(crate) bits: Option<Box<player::Bits>>,
-    /// Finest chunks only: the ground plants, from `orvale::placement` checked against the chunk's blocks.
+    /// Finest chunks only: the ground plants, from the game's `PlantContent` checked against the chunk's blocks.
     pub(crate) props: Option<Vec<Prop>>,
 }
 
@@ -66,6 +66,7 @@ pub(crate) fn build(
     jobs: &[(ChunkPos, [bool; 6])],
     leaf: u8,
     threads: usize,
+    plants: &dyn PlantContent,
 ) -> Vec<Built> {
     let reads: Vec<ChunkPos> = jobs
         .iter()
@@ -74,11 +75,17 @@ pub(crate) fn build(
     world.prepare(&reads, threads);
     let shared = world.shared();
     par_map(jobs, threads, |&(pos, open)| {
-        build_one(&shared, pos, open, leaf)
+        build_one(&shared, pos, open, leaf, plants)
     })
 }
 
-fn build_one(world: &Shared, pos: ChunkPos, open: [bool; 6], leaf: u8) -> Built {
+fn build_one(
+    world: &Shared,
+    pos: ChunkPos,
+    open: [bool; 6],
+    leaf: u8,
+    plants: &dyn PlantContent,
+) -> Built {
     let mesh = world.mesh(pos, open);
     let extra = water::Extra {
         water: water::water_vertices(pos, &mesh.water, &mesh.water_corners, &mesh.water_depths),
@@ -89,7 +96,7 @@ fn build_one(world: &Shared, pos: ChunkPos, open: [bool; 6], leaf: u8) -> Built 
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props) = if pos.lod == 0 {
         let chunk = world.chunk(pos);
-        let props = ground_props(world, pos, &chunk);
+        let props = ground_props(world, pos, &chunk, plants);
         (Some(player::Bits::from_chunk(&chunk)), Some(props))
     } else {
         (None, None)
@@ -106,23 +113,21 @@ fn build_one(world: &Shared, pos: ChunkPos, open: [bool; 6], leaf: u8) -> Built 
     }
 }
 
-/// The sprite ids, built once and shared by the mesher threads.
-fn sprites() -> &'static orvale::placement::SpriteIndex {
-    static INDEX: OnceLock<orvale::placement::SpriteIndex> = OnceLock::new();
-    INDEX.get_or_init(orvale::placement::SpriteIndex::new)
-}
-
-/// The ground plants of one finest chunk: `orvale::placement` picks them from the generator's level-0 columns,
+/// The ground plants of one finest chunk: the game's `PlantContent` picks them from the generator's level-0 columns,
 /// then each one is checked against the blocks, so a plant whose cell was built on, or whose ground was dug away,
 /// is dropped. A plant on the chunk's lowest layer is not checked against the chunk below (that would read it).
-fn ground_props(world: &Shared, p: ChunkPos, chunk: &Chunk) -> Vec<Prop> {
+fn ground_props(
+    world: &Shared,
+    p: ChunkPos,
+    chunk: &Chunk,
+    plants: &dyn PlantContent,
+) -> Vec<Prop> {
     let cs = CS as i32;
     let gen = world.gen();
     let cols = gen.columns(0, p.x, p.z);
     let (y0, y1) = (p.y * cs, p.y * cs + cs);
     let plan = &gen.terrain.plan;
-    let mut props =
-        orvale::placement::chunk_props(plan.seed, plan, p.x, p.z, &cols, y0, y1, sprites());
+    let mut props = plants.candidates(plan, p, cols.as_slice(), y0, y1);
     props.retain(|pr| {
         let (lx, ly, lz) = (
             (pr.x - p.x * cs) as usize,

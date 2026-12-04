@@ -8,6 +8,7 @@
 
 mod process;
 mod ui;
+mod worlds;
 
 use eframe::egui::{
     self, Color32, FontData, FontFamily, Id, Order, Pos2, Rect, RichText, Sense, Stroke, Vec2,
@@ -38,6 +39,14 @@ const TIGHT_BELOW: f32 = 700.0;
 /// border: a grip of EDGE points along each side, and CORNER points square at each corner.
 const GRIP_EDGE: f32 = 6.0;
 const GRIP_CORNER: f32 = 14.0;
+/// The "Your worlds" card. The column's height besides the world rows (the top block, the card's heading and
+/// Continue button, and the How to play button), tight and full spacing; and the height of one saved world. Rows
+/// past what the column has room for are counted in the card's heading as "N more".
+const WORLDS_ROOM_TIGHT: f32 = 450.0;
+const WORLDS_ROOM_FULL: f32 = 490.0;
+const WORLD_ROW: f32 = 42.0;
+const WORLDS_MAX: usize = 8;
+const WORLDS_REFRESH: Duration = Duration::from_secs(10);
 /// The GitHub link in the icon row.
 const REPO: &str = "https://github.com/FreezingShock/Orvale";
 /// Commits added to the update feed each time the user scrolls near its end.
@@ -134,6 +143,7 @@ enum Sheet {
     Settings,
     Updates,
     Latest,
+    Help,
 }
 
 /// An update in progress: the stage label, the ring, and the last few lines of output.
@@ -276,6 +286,9 @@ struct Launcher {
     game_started: bool,
     /// The app icon, drawn as the brand mark in the top strip.
     brand: egui::TextureHandle,
+    /// The saved worlds, newest first, read from the saves folder and refreshed every `WORLDS_REFRESH`.
+    worlds: Vec<worlds::World>,
+    worlds_at: Instant,
     tx: Sender<Event>,
     rx: Receiver<Event>,
 }
@@ -310,6 +323,8 @@ impl Launcher {
                 ),
                 egui::TextureOptions::LINEAR,
             ),
+            worlds: worlds::load(),
+            worlds_at: Instant::now(),
             tx,
             rx,
         };
@@ -339,7 +354,7 @@ impl Launcher {
 
     /// Start the game, then close the launcher if the settings say so. The game gets the launcher's memory, thread
     /// and cheat settings as environment variables, and the launch arguments on its command line.
-    fn play(&mut self, ctx: &egui::Context) {
+    fn play(&mut self, ctx: &egui::Context, seed: Option<u64>) {
         let Some(exe) = game_path(&self.settings.game_folder) else {
             self.update_error = Some("Could not find the game folder.".into());
             return;
@@ -349,6 +364,10 @@ impl Launcher {
             return;
         }
         let mut cmd = Command::new(&exe);
+        if let Some(seed) = seed {
+            // The game takes the world's seed as its first argument.
+            cmd.arg(seed.to_string());
+        }
         cmd.args(self.settings.launch_args.split_whitespace())
             .env("ORVALE_MEMORY_MB", self.settings.memory_mb.to_string())
             .env("ORVALE_THREADS", self.settings.worker_threads.to_string())
@@ -465,7 +484,7 @@ impl Launcher {
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             ui.set_width(COLUMN_W);
-                            self.column(ui, ctx, tight);
+                            self.column(ui, ctx, tight, column.height());
                         });
                 });
                 self.carousel_controls(ui, screen, now);
@@ -588,9 +607,9 @@ impl Launcher {
         }
     }
 
-    /// The left column: the tagline, the icon row, the latest update, and how to play. `tight` shortens the gaps
-    /// and the how-to rows for a short window (see `TIGHT_BELOW`).
-    fn column(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tight: bool) {
+    /// The left column: the tagline, the icon row, the latest update, the saved worlds and the How to play button.
+    /// `tight` shortens the gaps for a short window (see `TIGHT_BELOW`); `room` is the column's height.
+    fn column(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tight: bool, room: f32) {
         let (gap, block_gap) = if tight { (8.0, 10.0) } else { (12.0, 14.0) };
         ui.label(
             RichText::new(theme::TAGLINE)
@@ -602,7 +621,89 @@ impl Launcher {
         ui.add_space(block_gap);
         self.latest(ui, tight);
         ui.add_space(block_gap);
-        controls_card(ui, tight);
+        self.worlds_card(ui, ctx, tight, room);
+        ui.add_space(block_gap);
+        self.help_button(ui);
+    }
+
+    /// The "Your worlds" card: the saved worlds, newest first, each with its seed, when it was last played and its
+    /// clock, and a Continue button for the most recent one. As many worlds show as the column has room for. With no
+    /// saves it says so instead. Continue is locked while an update is behind, the same as Play.
+    fn worlds_card(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tight: bool, room: f32) {
+        let margin = if tight { 12 } else { 16 };
+        let fixed = if tight {
+            WORLDS_ROOM_TIGHT
+        } else {
+            WORLDS_ROOM_FULL
+        };
+        let rows = (((room - fixed) / WORLD_ROW).floor().max(1.0) as usize).min(WORLDS_MAX);
+        let shown = self.worlds.len().min(rows);
+        let can_play = self.running.is_none() && !matches!(self.update, Status::Behind(_));
+        let mut continue_seed = None;
+        let framed = ui::raised_frame(5, margin).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("YOUR WORLDS")
+                        .size(14.0)
+                        .color(color(theme::FAINT)),
+                );
+                if self.worlds.len() > shown {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(format!("{} more", self.worlds.len() - shown))
+                                .size(14.0)
+                                .color(color(theme::FAINT)),
+                        );
+                    });
+                }
+            });
+            ui.add_space(6.0);
+            let Some(newest) = self.worlds.first().map(|w| w.seed) else {
+                ui.label(
+                    RichText::new("No worlds yet. Press Play to make the first one.")
+                        .size(15.0)
+                        .color(color(theme::MUTED)),
+                );
+                return;
+            };
+            for world in self.worlds.iter().take(shown) {
+                world_row(ui, world);
+            }
+            ui.add_space(8.0);
+            let button = egui::Button::new(
+                RichText::new("CONTINUE")
+                    .family(FontFamily::Name("display".into()))
+                    .size(16.0)
+                    .color(color(theme::NIGHT)),
+            )
+            .fill(color(theme::EMBER))
+            .stroke(Stroke::new(1.0, color(theme::STROKE)))
+            .min_size(Vec2::new(ui.available_width(), 34.0));
+            if ui.add_enabled(can_play, button).clicked() {
+                continue_seed = Some(newest);
+            }
+        });
+        ui::inner_frame(ui.painter(), framed.response.rect);
+        if let Some(seed) = continue_seed {
+            self.play(ctx, Some(seed));
+        }
+    }
+
+    /// The How to play button under the worlds card. It opens the controls as a side sheet.
+    fn help_button(&mut self, ui: &mut egui::Ui) {
+        let button = egui::Button::new(
+            RichText::new("How to play")
+                .family(FontFamily::Name("display".into()))
+                .size(16.0)
+                .color(color(theme::CREAM)),
+        )
+        .fill(color(theme::DUSK))
+        .stroke(Stroke::new(1.0, color(theme::STROKE)))
+        .min_size(Vec2::new(ui.available_width(), 34.0));
+        if ui.add(button).clicked() {
+            self.sheet = Some(Sheet::Help);
+        }
     }
 
     /// The icon row: four buttons in one fixed row, no wrap. Hovering one eases it open into a pill with its label
@@ -781,7 +882,7 @@ impl Launcher {
                     )
                     .clicked();
                     if clicked {
-                        self.play(ctx);
+                        self.play(ctx, None);
                     }
                 }
             });
@@ -960,6 +1061,10 @@ impl eframe::App for Launcher {
         self.finish_confirmation(&ctx);
         let now = ctx.input(|i| i.time);
         self.carousel.advance(now);
+        if self.worlds_at.elapsed() >= WORLDS_REFRESH {
+            self.worlds = worlds::load();
+            self.worlds_at = Instant::now();
+        }
         // The slideshow always moves, so the window redraws about 30 times a second. That also picks up
         // background results that arrive on the channel.
         ctx.request_repaint_after(Duration::from_millis(33));
@@ -1044,38 +1149,19 @@ const VERSION_NUMBER: theme::Rgb = theme::EMBER;
 const VERSION_ID: theme::Rgb = [0x9A, 0xA0, 0xB6];
 const VERSION_DOT: theme::Rgb = [0x80, 0x84, 0x9A];
 
-/// The how-to-play card: each key in a stone chip, and what it does. `tight` makes the rows and margins smaller.
-fn controls_card(ui: &mut egui::Ui, tight: bool) {
-    let (margin, heading_gap) = if tight { (12, 4.0) } else { (16, 6.0) };
-    let framed = ui::raised_frame(5, margin).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.label(
-            RichText::new("HOW TO PLAY")
-                .size(14.0)
-                .color(color(theme::FAINT)),
-        );
-        ui.add_space(heading_gap);
-        if tight {
-            ui.spacing_mut().item_spacing.y = 1.0;
-        }
-        for (key, action) in CONTROLS {
-            key_row(ui, key, action, tight);
-        }
-    });
-    ui::inner_frame(ui.painter(), framed.response.rect);
+/// The How to play sheet: each key in a stone chip, and what it does.
+fn help_body(ui: &mut egui::Ui) {
+    ui.spacing_mut().item_spacing.y = 8.0;
+    for (key, action) in CONTROLS {
+        key_row(ui, key, action);
+    }
 }
 
-/// One line of the how-to-play card: a stone key chip with a shadow, then the action. A tight row uses a 20 point
-/// chip and 14 point text, so nine rows fit a 640 point window.
-fn key_row(ui: &mut egui::Ui, key: &str, action: &str, tight: bool) {
-    let (chip_h, face_h, action_size) = if tight {
-        (20.0, 18.0, 14.0)
-    } else {
-        (24.0, 22.0, 15.0)
-    };
+/// One line of the How to play sheet: a stone key chip with a shadow, then the action.
+fn key_row(ui: &mut egui::Ui, key: &str, action: &str) {
     ui.horizontal(|ui| {
-        let (chip, _) = ui.allocate_exact_size(Vec2::new(92.0, chip_h), Sense::hover());
-        let face = Rect::from_min_size(chip.min, Vec2::new(chip.width(), face_h));
+        let (chip, _) = ui.allocate_exact_size(Vec2::new(92.0, 24.0), Sense::hover());
+        let face = Rect::from_min_size(chip.min, Vec2::new(chip.width(), 22.0));
         let painter = ui.painter();
         painter.rect_filled(
             face.translate(Vec2::new(0.0, 2.0)),
@@ -1096,12 +1182,30 @@ fn key_row(ui: &mut egui::Ui, key: &str, action: &str, tight: bool) {
             egui::FontId::new(14.0, FontFamily::Name("text-bold".into())),
             color(theme::CREAM),
         );
-        ui.label(
-            RichText::new(action)
-                .size(action_size)
-                .color(color(theme::MUTED)),
-        );
+        ui.label(RichText::new(action).size(15.0).color(color(theme::MUTED)));
     });
+}
+
+/// One saved world in the "Your worlds" card: its seed and when it was last played, then its clock.
+fn world_row(ui: &mut egui::Ui, world: &worlds::World) {
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(format!("Seed {}", world.seed))
+                .family(FontFamily::Name("text-bold".into()))
+                .size(15.0)
+                .color(color(theme::CREAM)),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(
+                RichText::new(worlds::ago(world.played))
+                    .size(13.0)
+                    .color(color(theme::FAINT)),
+            );
+        });
+    });
+    let clock = world.when.as_deref().unwrap_or("No clock saved yet");
+    ui.label(RichText::new(clock).size(14.0).color(color(theme::MUTED)));
+    ui.add_space(4.0);
 }
 
 fn label(text: &str, size: f32, c: theme::Rgb) -> RichText {
@@ -1368,7 +1472,12 @@ impl Launcher {
             self.sheet == Some(Sheet::Latest),
             SHEET_TIME,
         );
-        let t = t_settings.max(t_updates).max(t_latest);
+        let t_help = ctx.animate_bool_with_time(
+            Id::unique("sheet_help"),
+            self.sheet == Some(Sheet::Help),
+            SHEET_TIME,
+        );
+        let t = t_settings.max(t_updates).max(t_latest).max(t_help);
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.sheet = None;
         }
@@ -1439,6 +1548,19 @@ impl Launcher {
             ) {
                 close = true;
             }
+        }
+        if t_help > 0.0
+            && sheet_panel(
+                ctx,
+                Id::unique("help_sheet"),
+                screen,
+                width,
+                t_help,
+                "How to play",
+                |ui, _| help_body(ui),
+            )
+        {
+            close = true;
         }
         if close {
             self.sheet = None;

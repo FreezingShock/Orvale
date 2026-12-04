@@ -24,7 +24,7 @@ On a Mac, double-click `Orvale.command` (or `update_and_run.command` to keep the
 `update_and_run.sh`: they pull `main`, build, and open the launcher. Rust and the Xcode command line tools must be installed.
 
 Controls: click to capture the mouse, WASD to fly, Space up, C down, Shift fast. Hold left click to break a
-block (time depends on its hardness outside Creative; one hit in Creative; nothing in Adventure). Right click
+block (time depends on its hardness outside Creative; one hit in Creative; nothing in Adventure or Spectator). Right click
 places. Keys 1 and 2 pick the build block (cobble, glass). M opens the Hearthbook, the central menu; the key can
 be rebound in Options. Esc opens the pause menu (Esc again closes it: Resume, Settings, Change seed, Save and quit). F6 starts a new world with a random seed; F7 opens the seed prompt (a number, some words, or empty for random). Each seed keeps its own saves. Edits save to `saves/seed_<n>/` when you close the window or change seed.
 

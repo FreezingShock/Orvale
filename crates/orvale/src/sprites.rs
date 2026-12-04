@@ -1360,6 +1360,12 @@ pub fn world_sway() -> Vec<f32> {
     world_entries().iter().map(|e| sway_of(e.name)).collect()
 }
 
+/// Whether each prop in `world_library` takes the season's colours (the biome-tinted grasses and ferns, like the
+/// ground they grow on), by prop id.
+pub fn world_seasonal() -> Vec<bool> {
+    world_entries().iter().map(|e| e.tint.is_some()).collect()
+}
+
 /// The world's library: `world_entries` added in order, so entry `i` is prop id `i`.
 pub fn world_library() -> Library {
     let mut lib = Library::new();

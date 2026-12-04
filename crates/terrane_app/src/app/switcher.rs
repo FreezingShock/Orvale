@@ -3,6 +3,7 @@
 //! and a thin bar under the chosen card counts down to the change. The change shows as a notice (`App::notify`).
 use super::App;
 use crate::menu::{liquid, look};
+use crate::player::Perspective;
 use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
 use orvale::mode::GameMode;
 use orvale::theme;
@@ -294,12 +295,14 @@ fn sentence_case(s: &str) -> String {
 }
 
 /// A little block per mode, drawn as a flat three-face cube: grass for Survival, a glowing ember block for
-/// Creative, a stone with a path for Adventure.
+/// Creative, a stone with a path for Adventure, a pale ghost block for Spectator.
 fn icon(p: &egui::Painter, m: GameMode, c: Pos2, r: f32, a: f32) {
     let (top, left, right) = match m {
         GameMode::Survival => ([0x7C, 0xA0, 0x4A], [0x8A, 0x60, 0x3E], [0x6E, 0x4C, 0x32]),
         GameMode::Creative => (theme::GLOW, theme::EMBER, theme::EMBER_PRESSED),
         GameMode::Adventure => ([0xE0, 0x6A, 0x5A], [0xB8, 0x45, 0x3C], [0x8E, 0x33, 0x2E]),
+        // A pale blue-purple cube, the Orvale look's shade: a ghost of a block.
+        GameMode::Spectator => ([0xB9, 0xC4, 0xF0], [0x7D, 0x7F, 0xC4], [0x5E, 0x60, 0x9E]),
     };
     let poly = |pts: Vec<Pos2>, col: [u8; 3]| {
         Shape::convex_polygon(pts, look::alpha(col, a), Stroke::NONE)
@@ -374,14 +377,31 @@ impl App {
         self.mode.drain()
     }
 
-    /// Change the game mode: flight stops outside Creative, and the change is logged for the chat.
+    /// Change the game mode: the body follows it (see `apply_mode_body`), and the change is logged for the chat.
     pub(crate) fn set_mode(&mut self, m: GameMode) {
         if self.mode.set(m) {
-            if !m.can_fly() && self.player.flying() {
-                self.player.toggle_fly();
-            }
+            self.apply_mode_body();
             // The one on-screen notice for a mode change (the chat line comes from the mode log).
             self.notify(orvale::notice::Kind::ModeChange, &mode_notice(m), None);
+        }
+    }
+
+    /// Give the body what the current mode allows. Spectator flies with no collision, from the first-person eye,
+    /// with the Pack closed. Other modes stop flying unless they can fly. Runs on every mode change, and when a
+    /// capture pose sets the mode quietly.
+    pub(super) fn apply_mode_body(&mut self) {
+        let m = self.mode.mode();
+        self.player.set_noclip(m.no_clip());
+        if m.flight_locked() {
+            if !self.player.flying() {
+                self.player.toggle_fly();
+            }
+            self.player.snap_view(Perspective::First);
+            if self.hud.pack_open {
+                self.close_pack();
+            }
+        } else if !m.can_fly() && self.player.flying() {
+            self.player.toggle_fly();
         }
     }
 

@@ -5,7 +5,8 @@
 //! centre of its bottom face. Water is passable and makes the body swim; air is passable; every other block
 //! is solid. Everything below y = 0 counts as solid, so the body cannot fall out of the world.
 //!
-//! Fly mode is the old free camera: no gravity and no collision, kept for debugging.
+//! Fly mode drops gravity. It still collides with blocks unless `noclip` is set, which makes a free camera that
+//! passes through them.
 
 use crate::block::{Block, AIR};
 use crate::world::World;
@@ -196,7 +197,8 @@ pub struct Player {
     pub in_water: bool,
     /// Fly mode: no gravity. It still collides with blocks unless `noclip` is set.
     pub fly: bool,
-    /// Debug only, off by default: flying passes through blocks.
+    /// Free flight through blocks: while flying, no collision at all. Off by default. The app sets it for a
+    /// free-roaming camera; the body then never touches the blocks, so it can sit inside terrain.
     pub noclip: bool,
     /// How much of the flying boost is in effect, eased 0..1.
     pub fly_boost: f32,

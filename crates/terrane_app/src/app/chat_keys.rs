@@ -240,7 +240,8 @@ impl App {
         let sky = &mut self.sky;
         let hub_key = crate::keys::label(&self.settings.keys[crate::keys::Action::Hub.index()]);
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
-        let hud_on = !self.hud.hidden;
+        // Spectator has no hotbar: the bar is hidden, and only the Pack (closed there) would draw its own row.
+        let hud_on = !self.hud.hidden && self.mode.mode().shows_body();
         let hud = &mut self.hud;
         let profile = &mut self.profile;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
@@ -250,10 +251,17 @@ impl App {
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
             crate::menu::hub_button(ctx, &hub_key);
+            // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
+            // starts its own record, and drawn first, so the switcher's panels still come last.
+            let mut panels = Vec::new();
             if hud_on {
+                crate::menu::liquid::begin(ctx, glass);
+                crate::menu::liquid::clear_layer(ctx);
                 crate::hud::show(ctx, hud, profile);
+                panels = crate::menu::liquid::end(ctx);
             }
-            super::switcher::show(ctx, &switcher, glass)
+            panels.extend(super::switcher::show(ctx, &switcher, glass));
+            panels
         });
     }
 

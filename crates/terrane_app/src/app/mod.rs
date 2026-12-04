@@ -288,6 +288,11 @@ impl App {
                 .unwrap_or(CAPTURE_INTRO_TIME)
         });
         self.menu.tick_intro(std::time::Instant::now(), intro);
+        // The pause chips show the live clock: the nearest time choice, and the season.
+        self.menu.clock = (
+            orvale::seasons::choice(self.sky.time.hour()),
+            orvale::seasons::season_name(&self.sky.time),
+        );
         let before = self.settings.clone();
         let seed = self.seed;
         let scale = self.settings.gui_scale;
@@ -322,6 +327,11 @@ impl App {
                 }
                 menu::Act::Save => {
                     let _ = self.to_world.send(Cmd::Save);
+                }
+                menu::Act::SetTime(hour) => self.sky.time.set_hour(hour),
+                menu::Act::SetSeason(season) => {
+                    let day = self.sky.time.day_of_season(&self.sky.cal);
+                    self.sky.time.set_season_day(&self.sky.cal, season, day);
                 }
                 menu::Act::Quit => self.want_quit = true,
             }
