@@ -5,7 +5,7 @@ use crate::{
     chunk::{idx, Chunk},
     edit::Overrides,
     gen::Generator,
-    gencache::GenCache,
+    gencache::{self, GenCache},
     mesh::{mesh_padded_opts, pidx, Mesh, P, WATER},
     par::par_map,
     plan::WorldPlan,
@@ -301,12 +301,22 @@ impl World {
                 None => to_make.push(p),
             }
         }
-        let made = par_map(&to_make, threads, |&p| self.gen.generate(p));
-        for (p, c) in to_make.into_iter().zip(made) {
+        // Generated chunks are encoded for the cache on the threads too, so the world thread only stores bytes.
+        let encode = self.gcache.is_some();
+        let made = par_map(&to_make, threads, |&p| {
+            let c = self.gen.generate(p);
+            let bytes = if encode {
+                gencache::encode_chunk(&c)
+            } else {
+                Vec::new()
+            };
+            (c, bytes)
+        });
+        for (p, (c, bytes)) in to_make.into_iter().zip(made) {
             self.stats.generated += 1;
             if let Some(gc) = self.gcache.as_mut() {
                 // The cache holds the unedited chunk, so it is written before the edits go over it.
-                gc.put(p, &c);
+                gc.put_encoded(p, bytes);
                 let cols = self.gen.columns(p.lod, p.x, p.z);
                 gc.put_columns(p.lod, p.x, p.z, &cols);
             }

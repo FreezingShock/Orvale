@@ -83,13 +83,23 @@ fn main() {
     let cold = run(seed, 1, &sel, Some(dir.clone()));
     let want = cold.faces;
     println!(
-        "cache: cold (1 thread, fills the folder) {:.3} s, {want} faces",
-        cold.total
+        "cache: cold (1 thread, fills the folder) {:.3} s (prepare {:.3} s), {want} faces",
+        cold.total, cold.prepare
     );
     let mut base = None;
     for n in counts {
         let r = run(seed, n, &sel, None);
         assert_eq!(r.faces, want, "thread count {n} gives different meshes");
+        // A cold load on this many threads: the cache folder is new, so every chunk is generated and encoded.
+        let cdir =
+            std::env::temp_dir().join(format!("terrane_parbench_cold_{}_{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&cdir);
+        let cold_n = run(seed, n, &sel, Some(cdir.clone()));
+        assert_eq!(
+            cold_n.faces, want,
+            "cold load on {n} threads gives different meshes"
+        );
+        let _ = std::fs::remove_dir_all(&cdir);
         let warm = run(seed, n, &sel, Some(dir.clone()));
         assert_eq!(
             warm.faces, want,
@@ -97,12 +107,14 @@ fn main() {
         );
         let speed = base.get_or_insert(r.total);
         println!(
-            "threads {n:>2}  total {:>6.3} s  prepare {:>6.3} s  mesh {:>6.3} s  x{:>5.2}  warm {:>6.3} s  batch {:>3}",
+            "threads {n:>2}  total {:>6.3} s  prepare {:>6.3} s  mesh {:>6.3} s  x{:>5.2}  cold {:>6.3} s  warm {:>6.3} s (prepare {:>6.3} s)  batch {:>3}",
             r.total,
             r.prepare,
             r.mesh,
             *speed / r.total,
+            cold_n.total,
             warm.total,
+            warm.prepare,
             batch_size(n)
         );
     }
