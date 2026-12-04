@@ -242,6 +242,11 @@ impl App {
         // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
         let toasts = &self.toasts;
         let fps = &self.fps;
+        let title = &self.item_title;
+        let title_look = crate::hud::item_title::Look {
+            text: theme::CREAM,
+            size: 18.0,
+        };
         // The FPS counter's colours and type sizes, from the game's look (the counter itself names none).
         let fps_look = crate::hud::fps::Look {
             numeral: theme::GLOW,
@@ -274,6 +279,7 @@ impl App {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
                 crate::hud::show(ctx, hud, profile);
+                crate::hud::item_title::show(ctx, title, &title_look);
                 panels = crate::menu::liquid::end(ctx);
             }
             panels.extend(super::switcher::show(ctx, &switcher, glass));

@@ -507,21 +507,33 @@ impl Renderer {
         pass.draw(first..first + count, 0..1);
     }
 
-    /// Draw inside a pass whose bind groups 0 and 1 are the world's globals and shadow map.
+    /// Draw the world shapes (figures, particles) inside a pass whose bind groups 0 and 1 are the world's globals
+    /// and shadow map. The flat screen shapes are drawn later by `draw_screen`.
     pub fn draw<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
-        let (w, s) = self.counts;
-        if w + s == 0 {
+        let (w, _) = self.counts;
+        if w == 0 {
             return;
         }
         pass.set_vertex_buffer(0, self.buffer.slice(..));
-        if w > 0 {
-            pass.set_pipeline(&self.world);
-            pass.draw(0..w, 0..1);
+        pass.set_pipeline(&self.world);
+        pass.draw(0..w, 0..1);
+    }
+
+    /// Is there any flat screen shape (the HUD's sprint bar, crosshair and item title) to draw this frame?
+    pub fn has_screen(&self) -> bool {
+        self.counts.1 > 0
+    }
+
+    /// Draw the flat screen shapes inside a pass with the same attachments. Call it after the hand's pass, so the
+    /// HUD's shapes sit over the hand. Bind groups 0 and 1 are the world's globals and shadow map.
+    pub fn draw_screen<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        let (w, s) = self.counts;
+        if s == 0 {
+            return;
         }
-        if s > 0 {
-            pass.set_pipeline(&self.screen);
-            pass.draw(w..w + s, 0..1);
-        }
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        pass.set_pipeline(&self.screen);
+        pass.draw(w..w + s, 0..1);
     }
 }
 

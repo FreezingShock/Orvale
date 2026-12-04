@@ -65,6 +65,8 @@ struct App {
     frame_stats: Option<frame_stats::FrameStats>,
     /// The FPS counter's smoothed frame time (see `hud/fps.rs`).
     fps: crate::hud::fps::FpsMeter,
+    /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
+    item_title: crate::hud::item_title::ItemTitle,
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
@@ -149,6 +151,7 @@ pub fn run(seed: u64) {
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
         fps: Default::default(),
+        item_title: Default::default(),
         triangles: 0,
         capture,
         // The title screen opens first, except in capture mode, where the preset picks the screen.
