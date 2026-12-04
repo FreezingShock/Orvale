@@ -136,7 +136,7 @@ pub fn show(
     ctx: &Context,
     menu: &mut Menu,
     profile: &mut Profile,
-    hud: &mut crate::hud::Hud,
+    hud: &mut terrane_app::hud::Hud,
 ) -> HubAct {
     backdrop(ctx);
     // The slide between pages: 0 just changed, 1 at rest. Captures have no start time, so they are at rest.
@@ -1510,7 +1510,7 @@ mod tests {
                     ctx,
                     menu,
                     &mut profile.clone(),
-                    &mut crate::hud::Hud::default(),
+                    &mut terrane_app::hud::Hud::default(),
                 );
                 if !matches!(a, HubAct::None) {
                     act = a;

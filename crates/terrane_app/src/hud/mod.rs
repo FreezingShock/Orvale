@@ -9,7 +9,7 @@ mod craft;
 pub mod fps;
 pub mod item_title;
 mod model;
-pub(crate) mod pack;
+pub mod pack;
 pub(crate) mod preview;
 
 use crate::actor::Frame;

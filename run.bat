@@ -20,7 +20,7 @@ if not errorlevel 1 (
   exit /b 1
 )
 echo Building Orvale on the Terrane engine. The first build downloads crates and takes a few minutes...
-cargo build --release -p terrane_app > build_log.txt 2>&1
+cargo build --release -p orvale_game > build_log.txt 2>&1
 if errorlevel 1 (
   echo.
   echo BUILD FAILED. The errors are in build_log.txt.
@@ -30,5 +30,5 @@ if errorlevel 1 (
   exit /b 1
 )
 echo Build OK. Starting Orvale...
-cargo run --release -p terrane_app -- %1
+cargo run --release -p orvale_game -- %1
 if not defined TERRANE_NOPAUSE pause

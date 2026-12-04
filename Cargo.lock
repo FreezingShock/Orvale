@@ -2234,6 +2234,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "orvale_game"
+version = "0.1.0"
+dependencies = [
+ "egui 0.31.1",
+ "orvale",
+ "terrane_app",
+ "terrane_core",
+ "terrane_ui",
+ "winres",
+]
+
+[[package]]
 name = "orvale_launcher"
 version = "0.1.0"
 dependencies = [
@@ -2931,7 +2943,6 @@ dependencies = [
  "terrane_ui",
  "wgpu 24.0.5",
  "winit",
- "winres",
 ]
 
 [[package]]
