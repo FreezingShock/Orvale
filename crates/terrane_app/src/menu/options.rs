@@ -1,17 +1,25 @@
-//! The options page: a rail of tabs (Graphics, Controls) and the settings on the right. Opened from the
-//! title screen or the pause menu; Back or Esc returns to where it was opened from.
+//! The options page: a column of tabs (Graphics, Sound, Controls, Interface) down the left, and the settings
+//! of the chosen tab on the right. Opened from the title screen or the pause menu; Back or Esc returns to
+//! where it was opened from.
 use super::liquid;
 use super::look::{self, color, display};
 use super::widgets::{self, Tone};
 use super::{Menu, Tab};
+use crate::keys::{self, Action};
 use egui::{Align, Context, Layout, RichText, Ui};
 use orvale::settings::Settings;
 use orvale::theme;
 
-/// Width of the tab rail.
+/// Width of the tab column.
 const RAIL: f32 = 200.0;
 /// The page is at most this wide, centred.
 const PAGE_WIDTH: f32 = 820.0;
+/// The space between the page frame and its content.
+const PAGE_PAD: f32 = 28.0;
+/// The header row (the mark and its rule) and the gap under it.
+const HEADER_HEIGHT: f32 = 56.0 + 1.0 + 16.0 + 4.0;
+/// Width of the key buttons on the Controls tab.
+const KEY_WIDTH: f32 = 170.0;
 
 pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
     egui::CentralPanel::default()
@@ -31,50 +39,74 @@ pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
             if liquid::on(ui.ctx()) {
                 // The settings sit on one glass sheet, so the text stays readable over the blur.
                 liquid::sheet(ui.ctx(), page);
+            } else {
+                // A raised stone page: stepped shadow, face and double frame, under the content.
+                ui.painter().extend(look::panel_shapes(page));
             }
-            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(page), |ui| {
-                header(ui);
-                ui.add_space(16.0);
-                ui.horizontal_top(|ui| {
-                    ui.allocate_ui(egui::vec2(RAIL, page.height() - 90.0), |ui| {
-                        rail(ui, menu);
+            ui.allocate_new_ui(
+                egui::UiBuilder::new().max_rect(page.shrink(PAGE_PAD)),
+                |ui| {
+                    // Nothing on this page may draw outside the panel, so the page is clipped to it.
+                    ui.set_clip_rect(page);
+                    // Everything below the header stays inside the panel: the rail and the scrolling settings are capped to it.
+                    let body_h = page.shrink(PAGE_PAD).height() - HEADER_HEIGHT;
+                    header(ui);
+                    ui.add_space(16.0);
+                    ui.horizontal_top(|ui| {
+                        // The rail ends at the panel's inner edge: the page padding on each side and the header are taken off.
+                        ui.allocate_ui(egui::vec2(RAIL, body_h), |ui| {
+                            rail(ui, menu);
+                        });
+                        ui.add_space(28.0);
+                        ui.vertical(|ui| {
+                            let tab = menu.tab;
+                            egui::ScrollArea::vertical()
+                                .max_height(body_h)
+                                .auto_shrink([false, false])
+                                .show(ui, |ui| match tab {
+                                    Tab::Graphics => graphics(ui, s),
+                                    Tab::Sound => sound(ui, s),
+                                    Tab::Controls => controls(ui, s, menu),
+                                    Tab::Interface => interface(ui, s),
+                                });
+                        });
                     });
-                    ui.add_space(28.0);
-                    ui.vertical(|ui| {
-                        egui::ScrollArea::vertical()
-                            .auto_shrink([false, false])
-                            .show(ui, |ui| match menu.tab {
-                                Tab::Graphics => graphics(ui, s),
-                                Tab::Controls => controls(ui, s),
-                            });
-                    });
-                });
-            });
+                },
+            );
         });
 }
 
 fn header(ui: &mut Ui) {
     ui.horizontal(|ui| {
-        let (mark, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
-        look::cairn(ui.painter(), mark);
+        // 56 px is the size where the cairn draws its detailed form, the same mark as the title screen.
+        let (mark, _) = ui.allocate_exact_size(egui::vec2(56.0, 56.0), egui::Sense::hover());
+        look::logo_mark(ui.painter(), mark);
         ui.add_space(8.0);
         ui.label(display("OPTIONS", theme::SIZE_HEADING, theme::CREAM));
     });
     look::rule(ui, theme::RULE);
 }
 
+/// The tabs, stacked one under another down the left, with Back at the bottom.
 fn rail(ui: &mut Ui, menu: &mut Menu) {
-    if widgets::tab(ui, "Graphics", menu.tab == Tab::Graphics, None) {
-        menu.tab = Tab::Graphics;
-    }
-    ui.add_space(4.0);
-    if widgets::tab(ui, "Controls", menu.tab == Tab::Controls, None) {
-        menu.tab = Tab::Controls;
-    }
-    ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-        if widgets::button(ui, "Back", Tone::Stone, RAIL, true, None).clicked() {
-            menu.escape();
+    ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
+        ui.set_width(RAIL);
+        for (label, tab) in [
+            ("Graphics", Tab::Graphics),
+            ("Sound", Tab::Sound),
+            ("Controls", Tab::Controls),
+            ("Interface", Tab::Interface),
+        ] {
+            if widgets::tab(ui, label, menu.tab == tab, None) {
+                menu.tab = tab;
+            }
+            ui.add_space(4.0);
         }
+        ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
+            if widgets::button(ui, "Back", Tone::Stone, RAIL, true, None).clicked() {
+                menu.escape();
+            }
+        });
     });
 }
 
@@ -116,23 +148,51 @@ fn graphics(ui: &mut Ui, s: &mut Settings) {
         s.fov_deg = v as f32;
     }
     ui.add_space(10.0);
-    if let Some(v) = widgets::slider(
+    if let Some(i) = choice(
         ui,
         "Leaf quality",
-        s.leaf_quality as f64,
-        (0.0, 3.0),
-        Some(1.0),
-        ["Solid", "Fast", "Balanced", "Fancy"][s.leaf_quality.min(3) as usize],
-        None,
+        &["Solid", "Fast", "Balanced", "Fancy"],
+        s.leaf_quality.min(3) as usize,
     ) {
-        s.leaf_quality = v.round() as u8;
+        s.leaf_quality = i as u8;
     }
     ui.add_space(18.0);
     widgets::toggle(ui, "V-sync", &mut s.vsync, None);
     widgets::toggle(ui, "Fullscreen", &mut s.fullscreen, None);
 }
 
-fn controls(ui: &mut Ui, s: &mut Settings) {
+fn sound(ui: &mut Ui, s: &mut Settings) {
+    widgets::heading(ui, "Sound");
+    // The game has no sound yet. The levels save now, so they apply the day sound arrives.
+    ui.label(
+        RichText::new(
+            "Sound is not in the game yet. These levels are saved and apply once it is added.",
+        )
+        .size(theme::SIZE_CAPTION)
+        .color(color(theme::FAINT)),
+    );
+    ui.add_space(14.0);
+    for (label, value) in [
+        ("Master volume", &mut s.master_volume),
+        ("Music volume", &mut s.music_volume),
+        ("Effects volume", &mut s.effects_volume),
+    ] {
+        if let Some(v) = widgets::slider(
+            ui,
+            label,
+            *value as f64,
+            (0.0, 100.0),
+            Some(5.0),
+            &format!("{}%", *value),
+            None,
+        ) {
+            *value = v.round() as u8;
+        }
+        ui.add_space(10.0);
+    }
+}
+
+fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu) {
     widgets::heading(ui, "Controls");
     if let Some(v) = widgets::slider(
         ui,
@@ -145,31 +205,163 @@ fn controls(ui: &mut Ui, s: &mut Settings) {
     ) {
         s.mouse_sensitivity = v as f32;
     }
+    ui.add_space(10.0);
+    widgets::toggle(ui, "Invert vertical look", &mut s.invert_y, None);
     ui.add_space(18.0);
     widgets::heading(ui, "Keys");
-    for (action, keys) in [
-        ("Walk", "W A S D"),
-        ("Fly up", "Space"),
-        ("Fly down", "C"),
-        ("Run", "Shift"),
-        ("Dig", "Left click"),
-        ("Look around", "Mouse, after a click"),
-        ("Free the mouse, open the menu", "Esc"),
-    ] {
-        key_row(ui, action, keys);
+    ui.label(
+        RichText::new("Press a key button, then the key you want. Esc cancels.")
+            .size(theme::SIZE_CAPTION)
+            .color(color(theme::FAINT)),
+    );
+    ui.add_space(10.0);
+    for action in Action::ALL {
+        let i = action.index();
+        let listening = menu.listening == Some(i);
+        let text = if listening {
+            "Press a key…".to_string()
+        } else {
+            keys::label(&s.keys[i])
+        };
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), theme::BUTTON_HEIGHT),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.label(
+                    RichText::new(action.label())
+                        .size(theme::SIZE_BODY)
+                        .color(color(theme::MUTED)),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let tone = if listening {
+                        Tone::Primary
+                    } else {
+                        Tone::Stone
+                    };
+                    if widgets::button(ui, &text, tone, KEY_WIDTH, true, None).clicked() {
+                        menu.listening = Some(i);
+                    }
+                });
+            },
+        );
+        ui.add_space(6.0);
+    }
+    ui.add_space(12.0);
+    if widgets::button(ui, "Reset keys", Tone::Stone, KEY_WIDTH, true, None).clicked() {
+        s.keys = Settings::default().keys;
+        menu.listening = None;
     }
 }
 
-fn key_row(ui: &mut Ui, action: &str, keys: &str) {
+fn interface(ui: &mut Ui, s: &mut Settings) {
+    widgets::heading(ui, "Interface");
+    if let Some(v) = widgets::slider(
+        ui,
+        "Menu and HUD size",
+        s.gui_scale as f64,
+        (0.75, 1.5),
+        Some(0.25),
+        &format!("{:.0}%", s.gui_scale * 100.0),
+        None,
+    ) {
+        s.gui_scale = v as f32;
+    }
+}
+
+/// A row of choices as text, for a setting with a few named values. The label sits on the left and the choices on
+/// the right, on one baseline. The chosen one is gold. The one under the pointer turns a lighter gold, and the chosen
+/// one a darker gold while another is under the pointer. The others sit in gray. The row never wraps: when the row is
+/// too wide the choices get smaller first, and then the label is cut short with an ellipsis. Returns the index clicked
+/// this frame.
+fn choice(ui: &mut Ui, label: &str, options: &[&str], selected: usize) -> Option<usize> {
+    let width = ui.available_width();
+    let gap = 14.0;
+    let pad = 12.0;
+    let height = 36.0;
+    let n = options.len() as f32;
+    let label_font = look::body_font(theme::SIZE_BODY);
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), label_font.clone(), color(theme::CREAM))
+        .size()
+        .x;
+    // The largest choice text, down to 12 pt, that leaves room for the label beside the choices.
+    let mut size = theme::SIZE_BODY;
+    let (galleys, choices_w) = loop {
+        let font = look::body_font(size);
+        let galleys: Vec<_> = options
+            .iter()
+            .map(|o| {
+                ui.painter()
+                    .layout_no_wrap((*o).to_owned(), font.clone(), color(theme::STONE))
+            })
+            .collect();
+        let choices_w: f32 =
+            galleys.iter().map(|g| g.size().x).sum::<f32>() + n * 2.0 * pad + (n - 1.0) * gap;
+        if label_w + gap + choices_w <= width || size <= 12.0 {
+            break (galleys, choices_w);
+        }
+        size -= 0.5;
+    };
+    let font = look::body_font(size);
+    let label_room = (width - choices_w - gap).max(0.0);
+    let mut cells = Vec::with_capacity(options.len());
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(action)
-                .size(theme::SIZE_BODY)
-                .color(color(theme::MUTED)),
+        ui.allocate_ui_with_layout(
+            egui::vec2(label_room, height),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(label)
+                            .font(label_font.clone())
+                            .color(color(theme::CREAM)),
+                    )
+                    .truncate(),
+                );
+            },
         );
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.label(display(keys, theme::SIZE_BODY, theme::CREAM));
-        });
+        for g in &galleys {
+            let w = g.size().x + 2.0 * pad;
+            cells.push(ui.allocate_exact_size(egui::vec2(w, height), egui::Sense::click()));
+        }
     });
-    ui.add_space(6.0);
+    let hovered = cells.iter().position(|(_, r)| r.hovered());
+    let mut clicked = None;
+    let lift = |a: theme::Rgb, b: theme::Rgb, t: f32| {
+        let f = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+        egui::Color32::from_rgb(f(0), f(1), f(2))
+    };
+    for (i, (rect, resp)) in cells.iter().enumerate() {
+        if resp.clicked() {
+            clicked = Some(i);
+        }
+        let is_selected = i == selected;
+        let is_hovered = hovered == Some(i);
+        let ink = if is_selected && hovered.is_some() && !is_hovered {
+            lift(theme::EMBER, theme::EMBER_PRESSED, 1.0) // the chosen one darkens while another is pointed at
+        } else if is_selected {
+            color(theme::EMBER)
+        } else if is_hovered {
+            lift(theme::EMBER, theme::CREAM, 0.45) // a lighter gold for the one under the pointer
+        } else {
+            color(theme::STONE)
+        };
+        let painter = ui.painter();
+        painter.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            options[i],
+            font.clone(),
+            ink,
+        );
+        if is_selected {
+            let rule = egui::Rect::from_min_max(
+                egui::pos2(rect.left() + pad, rect.bottom() - 3.0),
+                egui::pos2(rect.right() - pad, rect.bottom() - 1.0),
+            );
+            painter.rect_filled(rule, 0.0, color(theme::EMBER));
+        }
+    }
+    clicked
 }

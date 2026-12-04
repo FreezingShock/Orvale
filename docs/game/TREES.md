@@ -6,11 +6,11 @@ cell of ground, so a tree that crosses a chunk edge comes out the same from both
 Code: `crates/terrane_core/src/tree.rs` (species, shapes, `grow`) and `gen.rs` (`plant_trees`,
 `far_carpet`). The generic machinery is in the engine crate; which species appear where, and their
 colors, is the theme described here. (Worldgen calls the tree code directly, so the species table
-lives in `terrane_core` for now. Moving it to `crates/orvale` is a follow-up once that crate exists.)
+lives in `terrane_core` for now. `crates/orvale` exists, but the species table has not moved there yet; that is a follow-up.)
 
 ## Species
 
-Six species. Each is a silhouette plus two leaf blocks and a wood block.
+Seven species. Each is a silhouette plus two leaf blocks and a wood block.
 
 | Species | Silhouette | Blocks | Found in |
 | --- | --- | --- | --- |
@@ -23,7 +23,8 @@ Six species. Each is a silhouette plus two leaf blocks and a wood block.
 | Palm | Trunk leaning one way, stepping sideways at heights 3 and 5. Eight drooping fronds from the top: straight ones reach three blocks, diagonals two | Palm (new block, #2f8f3a, drawn as cutout leaves), wood: Trunk | Sand on the shore, just above the water; groves where the grove field is high |
 
 Choice by biome (`tree::choose`): pine forest and snow get spruce; autumn 70% maple, 30% birch;
-forest 45% willow when near water, otherwise 72% oak and the rest birch; meadow 60% acacia, 40% birch.
+forest 45% willow on lowland ground (up to 4 blocks above sea level), otherwise 72% oak and the rest birch; meadow 60%
+acacia, 40% birch. Beach gets palms.
 
 ## Palette: ground grass and leaves share one color per biome
 
@@ -55,7 +56,12 @@ sunset in the game before settling the exact values.
 ## Placement
 
 - One candidate tree per 7x7 cell of ground, at a hashed position in the cell.
-- Density by biome (`terrain.rs`): forest and autumn 0.75, pine 0.85, snow 0.18, meadow 0.10.
+- Density is a base value plus a slow noise field, set in `terrain.rs` (`column_with`, the `tree_density` block). Two
+  fields decide it: `wood` (thick woods) and `grove` (scattered groves in open ground). Base plus range, by biome:
+  forest 0.60 + 0.35 wood; autumn 0.20 + 0.65 wood; pine 0.80 + 0.15 wood; marsh 0.30 + 0.30 wood; meadow 0.12 + 0.40
+  grove; highland 0.05 + 0.15 grove; steppe 0.04 + 0.16 grove; snow 0.20; sand on the beach 0.05 + 0.25 grove (palms).
+  The old fixed values were replaced by the noise rule (`memory/decisions/2026-11-30-tree-density-noise.md`).
+  Trails, steep ground (slope 3 or more) and ocean get none.
 - No trees on steep ground, trails, or within 1.15 radii of a landmark. Beaches take palms only, and only on sand.
 - Trees grow up to 6 blocks sideways and 18 blocks up (`MAX_REACH`, `MAX_HEIGHT`). Planting scans
   that margin around each chunk, so a canopy is never cut at a chunk edge.
@@ -85,8 +91,8 @@ offline render, not the game window.
 
 ## Not done
 
-- No game screenshot yet: the headless capture mode is not on main. Once it lands, shots from the
-  game window replace the offline pictures.
+- No PC screenshot judged yet. Headless capture mode is on main (Linux, lavapipe), but its pictures are not the PC's
+  look. Shots from the game window replace the offline pictures once they are checked on the PC.
 - Oak branches are short and mostly hidden by the crown at this block size.
 - Far carpets (levels 3+) show no species shape.
 - Willows only form in the lowlands near water; there is no water-edge placement pass.

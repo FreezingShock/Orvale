@@ -10,7 +10,7 @@ use egui::{
     StrokeKind,
 };
 use orvale::gameplay::data;
-use orvale::gameplay::inventory::{Stack, DEFAULT_SLOTS, HOTBAR_SIZE};
+use orvale::gameplay::inventory::{Stack, HOTBAR_SIZE};
 use orvale::gameplay::item::{self, Gear, Layer};
 use orvale::gameplay::profile::Profile;
 use orvale::gameplay::rarity;
@@ -316,6 +316,7 @@ fn tooltip(ctx: &Context, stack: &Stack) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use orvale::gameplay::inventory::DEFAULT_SLOTS;
 
     #[test]
     fn the_bag_is_three_rows_of_nine_and_matches_the_inventory() {

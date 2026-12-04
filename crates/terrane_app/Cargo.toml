@@ -8,6 +8,7 @@ description = "Terrane window and renderer: draws the world that terrane_core ge
 terrane_core = { path = "../terrane_core" }
 orvale = { path = "../orvale" }
 terrane_ui = { path = "../terrane_ui" }
+terrane_props = { path = "../terrane_props" }
 egui = "0.31.1"
 # Pinned to the wgpu 24 API on purpose: this file was written without a compiler to check it,
 # and 24 is the version its calls are written against. Upgrade to 30 once it runs.
@@ -17,6 +18,9 @@ pollster = "0.4"
 glam = "0.29"
 bytemuck = { version = "1", features = ["derive"] }
 png = "0.18.1"
+
+[target.'cfg(windows)'.build-dependencies]
+winres = "0.1.12"
 
 [dev-dependencies]
 # Parses and validates the figure shader with the same naga that wgpu 24 uses, so the test runs without a GPU.

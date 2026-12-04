@@ -49,8 +49,10 @@ struct Origin {
 }
 
 struct Chunk {
+    /// Full-detail origins first, then the far subset, in one buffer: one allocation per chunk.
     origins: wgpu::Buffer,
-    far_origins: wgpu::Buffer,
+    /// Byte offset of the far subset inside `origins`.
+    far_offset: u64,
 }
 
 pub struct PropLayer {
@@ -61,6 +63,7 @@ pub struct PropLayer {
     indices: wgpu::Buffer,
     plan: Plan,
     chunks: HashMap<[i32; 3], Chunk>,
+    pending: HashMap<[i32; 3], ([f32; 3], [f32; 3], Vec<Prop>)>,
 }
 
 impl PropLayer {
@@ -191,6 +194,7 @@ impl PropLayer {
             indices,
             plan: Plan::new(lib),
             chunks: HashMap::new(),
+            pending: HashMap::new(),
         }
     }
 
@@ -220,16 +224,48 @@ impl PropLayer {
         }
         let lay = plan::layout(props);
         self.plan.set_chunk(key, min, max, &lay);
+        let far_offset = (lay.sorted.len() * std::mem::size_of::<Origin>()) as u64;
+        let all: Vec<Prop> = lay.sorted.iter().chain(lay.far.iter()).copied().collect();
         let chunk = Chunk {
-            origins: origin_buffer(device, "props instances", &lay.sorted),
-            far_origins: origin_buffer(device, "props far instances", &lay.far),
+            origins: origin_buffer(device, "props instances", &all),
+            far_offset,
         };
         self.chunks.insert(key, chunk);
     }
 
+    /// Queues a chunk's props to be uploaded by `pump`, so a burst of chunks does not stall one frame.
+    pub fn queue_chunk(&mut self, key: [i32; 3], min: [f32; 3], max: [f32; 3], props: Vec<Prop>) {
+        self.pending.insert(key, (min, max, props));
+    }
+
+    /// Uploads queued chunks until `budget` has passed (always at least one). Returns how many are left.
+    pub fn pump(&mut self, device: &wgpu::Device, budget: std::time::Duration) -> usize {
+        let start = std::time::Instant::now();
+        let mut done = 0;
+        while let Some(key) = self.pending.keys().next().copied() {
+            if done > 0 && start.elapsed() >= budget {
+                break;
+            }
+            let (min, max, props) = self.pending.remove(&key).unwrap();
+            self.set_chunk(device, key, min, max, &props);
+            done += 1;
+        }
+        self.pending.len()
+    }
+
     pub fn remove_chunk(&mut self, key: [i32; 3]) {
+        self.pending.remove(&key);
         self.plan.remove_chunk(key);
         self.chunks.remove(&key);
+    }
+
+    /// Forgets every chunk, for a new world.
+    pub fn clear(&mut self) {
+        self.pending.clear();
+        let keys: Vec<[i32; 3]> = self.chunks.keys().copied().collect();
+        for k in keys {
+            self.remove_chunk(k);
+        }
     }
 
     pub fn chunk_count(&self) -> usize {
@@ -252,12 +288,12 @@ impl PropLayer {
             let Some(chunk) = self.chunks.get(&planned.key) else {
                 continue;
             };
-            let (buffer, runs) = if far {
-                (&chunk.far_origins, &planned.far_runs)
+            let (offset, runs) = if far {
+                (chunk.far_offset, &planned.far_runs)
             } else {
-                (&chunk.origins, &planned.runs)
+                (0, &planned.runs)
             };
-            pass.set_vertex_buffer(1, buffer.slice(..));
+            pass.set_vertex_buffer(1, chunk.origins.slice(offset..));
             for run in runs {
                 let s = spans[mesh_index(run.prop, far)];
                 if s.index_count == 0 {

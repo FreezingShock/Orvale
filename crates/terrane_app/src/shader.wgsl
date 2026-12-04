@@ -1,6 +1,8 @@
 // Terrane look, first pass: flat palette colors, three-tone faces, fog that takes the sky's color.
 // Shadows are looked up at a world position snapped to a sub-block grid, which makes their edges square.
-struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32> };
+// lamps: lantern lights, xyz the position and w 1 when the slot holds one. env: x the lantern light strength,
+// y the night (0 day, 1 night). water.wgsl declares the leading fields only, which is all it reads.
+struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32>, lamps: array<vec4<f32>, 16>, env: vec4<f32> };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
@@ -15,6 +17,15 @@ const SUN_COLOR = vec3<f32>(1.00, 0.70, 0.40);
 const AMBIENT_SKY = vec3<f32>(0.50, 0.50, 0.68);
 const AMBIENT_GROUND = vec3<f32>(0.42, 0.38, 0.50);
 const FOG_DENSITY = 0.00075;
+
+// Ambient occlusion darkens the ambient light toward blue-purple, never black. `ao` 0 is the deepest crease.
+const AO_SHADE = vec3<f32>(0.80, 0.77, 0.88);
+// Night turns the ambient light toward blue-purple as well.
+const NIGHT_TINT = vec3<f32>(0.46, 0.46, 0.80);
+// Lantern light: warm, falls off to nothing at LAMP_REACH blocks. It passes through walls (no shadows yet).
+const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
+const LAMP_REACH = 7.0;
+const LAMP_GAIN = 1.4;
 
 // Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
 const SEA_F = 47.0;
@@ -63,7 +74,26 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32 };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32 };
+
+// The warm light of the lanterns at this point, facing the surface normal n. Summed over the slots in `lamps`.
+fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var acc = vec3<f32>(0.0);
+    for (var i = 0u; i < 16u; i = i + 1u) {
+        let l = g.lamps[i];
+        if (l.w < 0.5) { continue; }
+        let v = l.xyz - world;
+        let d = length(v);
+        let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
+        // A soft wrap: faces turned away still take a little of the light.
+        let facing = 0.6 * max(dot(n, v / max(d, 0.001)), 0.0) + 0.4;
+        // Smoothstep falloff: full near the lantern, reaching zero at the edge of the pool with no hard ring.
+        let fall = reach * reach * (3.0 - 2.0 * reach);
+        acc = acc + LAMP_COLOR * (fall * facing);
+    }
+    return acc * LAMP_GAIN * g.env.x;
+}
+
 
 @vertex
 fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
@@ -72,6 +102,8 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     out.world = pos;
     out.color = color.rgb;
     out.face = color.a;
+    // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
+    out.ao = f32((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) / 3.0;
     return out;
 }
 
@@ -83,8 +115,12 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>) -> vec4<f32> {
     let albedo = in.color * brighten * (0.955 + 0.09 * hash3(floor(in.world - n * 0.5)));
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
     // Halving that falloff keeps the three-tone faces but lets the step edges read as light turning.
-    let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z));
-    let lit = albedo * (ambient + SUN_COLOR * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n));
+    let base = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z));
+    let night = g.env.y;
+    let ambient = mix(base, base * NIGHT_TINT, night) * mix(AO_SHADE, vec3<f32>(1.0), in.ao);
+    let day = 1.0 - 0.8 * night;
+    let lit = albedo * (ambient + SUN_COLOR * max(dot(n, g.sun.xyz), 0.0) * 0.85 * day * shadow(in.world, n))
+        + albedo * lamp_light(in.world, n);
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
     let v = in.world - g.cam.xyz;
@@ -97,7 +133,8 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>) -> vec4<f32> {
 
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
-    return shade(in, u32(in.face * 255.0 + 0.5), vec3<f32>(1.0));
+    // Bits 0-2 are the face; bits 6-7 the occlusion level, read in vs_main.
+    return shade(in, u32(in.face * 255.0 + 0.5) & 7u, vec3<f32>(1.0));
 }
 
 // Leaves, the way Minecraft's fancy leaves and bushy-leaf packs do them: no texture, a procedural mask and
@@ -121,7 +158,8 @@ fn leaf_texels(dist: f32) -> f32 {
 
 @fragment
 fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
-    let code = u32(in.face * 255.0 + 0.5);
+    // Bits 0-5 only: the leaf face and kind. Bits 6-7 are the occlusion level.
+    let code = u32(in.face * 255.0 + 0.5) & 63u;
     let face = code & 7u;
     let kind = code >> 3u;
     var tint = vec3<f32>(1.0);
@@ -185,6 +223,8 @@ fn fs_sky(in: SkyOut) -> @location(0) vec4<f32> {
 
 // Target outline: one flat colour (the Orvale cream), drawn as lines over the world. No lighting, no fog.
 const OUTLINE = vec3<f32>(0.957, 0.922, 0.816);
+// The crack lines: a dark shade of the Orvale palette, never black.
+const CRACK = vec3<f32>(0.149, 0.133, 0.231);
 
 @vertex
 fn vs_outline(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
@@ -194,4 +234,9 @@ fn vs_outline(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
 @fragment
 fn fs_outline() -> @location(0) vec4<f32> {
     return vec4<f32>(OUTLINE, 1.0);
+}
+
+@fragment
+fn fs_crack() -> @location(0) vec4<f32> {
+    return vec4<f32>(CRACK, 1.0);
 }

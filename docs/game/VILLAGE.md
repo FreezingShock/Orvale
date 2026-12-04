@@ -21,11 +21,14 @@ writes an oblique view and a top-down map from the generator's own blocks.
 | Chapel | (24, -14) | Marble walls, dark hip roof, bell tower outside the back corner, stone path |
 | Plaster cottage | (16, 16) | Birch walls, thatch gable, lit windows, dirt path |
 | Timber cottage | (-14, 20) | Plank walls, tile hip, lit windows, dirt path |
-| Small cottage | (-30, 12) | Birch walls, tile gable, dark windows, dirt path |
-| Barn | (27, 14) | Tall plank walls, thatch gable, dirt path |
+| Small cottage | (-30, 12) | Birch walls, tile gable, dark windows (glass, #149), dirt path |
+| Barn | (27, 14) | Tall plank walls, thatch gable, dark windows (glass, #149), dirt path |
 
 Every door faces the plaza. Each house has a dirt or stone path from the disc's edge to its door.
 Dirt paths have a band of trodden grass beside them (`WornGrass`).
+
+The disc's outer 1.4 blocks are marble on purpose (`village.rs`, `DISC - 1.4`). Unlit houses have glass in their window
+spots; lit houses keep a lantern there.
 
 Props: lantern posts (8, a trunk of three with a lantern on top), barrels, a bench, a cart,
 a hay stack, two flower beds (roses and wheat), and low fences (birch posts, plank rails).
@@ -41,8 +44,10 @@ a hay stack, two flower beds (roses and wheat), and low fences (birch posts, pla
 
 ## Spawn view
 
-The player starts at `village::spawn_view`: 27 blocks south-west of the cairn and 14 above the plaza, looking at it.
-It is inside the flat plaza, and a test walks the sight line to make sure no block is in the way on five seeds.
+The player starts at `village::spawn_view`: 4 blocks west and 4 blocks north of the cairn (x -4, z -4), 14 blocks above
+the plaza's ground, looking at the cairn 4 blocks up. The comment at `village.rs` line 216 says south-west; the numbers
+are the truth. The sight line is inside the flat plaza, and a test walks it to make sure no block is in the way
+(`spawn_view_is_clear_and_the_paving_shows_at_every_level`). The title screen uses a different camera (`GAME.md`).
 
 ## Paving at every level
 
@@ -79,5 +84,8 @@ Tests: `spawn_pad_is_flat_inside_its_circle`, `village_survives_every_level_of_d
 ## Open
 
 - Village trees and hedges need a far-level rule before they come back.
-- The village has no lights in the engine yet: lanterns are only blocks of the lantern colour.
-- Moves to `crates/orvale` when that crate exists (it reads the engine's landmark hook).
+- Lanterns light the scene now: each lantern block gives a warm pool of light with a 7-block reach (`LAMP_REACH` in
+  `shader.wgsl`). The light passes through walls and casts no shadow. The pools are not yet judged on the PC GPU.
+- Open question for Nathan: should the marble ring and the marble walls be unbreakable? He has not decided.
+- Moves to `crates/orvale` (the crate exists now). It is on the list of known breaks in `CLAUDE.md`, with the move
+  still to do.

@@ -19,6 +19,8 @@ use std::{
 type ColumnMap = HashMap<(u8, i32, i32), Arc<Vec<Column>>>;
 /// Tree-candidate columns by block (x, z). Chunks stacked above one another ask for the same cells.
 const TREE_CACHE_CELLS: usize = 1 << 16;
+/// The tree cache is split into this many locks, so threads that plant trees at once do not queue on one.
+const TREE_SHARDS: usize = 16;
 /// The view needs about 845 column sets (13x13 per level, 5 levels). 2048 holds it with room to move, about 24 MB at the cap.
 const COLUMN_CACHE_SETS: usize = 2048;
 /// The lowest whole-block ground in the 3x3 window of `hs` centred on (`i`, `k`). `hs` is the padded
@@ -40,14 +42,15 @@ fn in_chunk(i: i32, j: i32, k: i32) -> Option<usize> {
 pub struct Generator {
     pub terrain: Terrain,
     columns: Mutex<ColumnMap>,
-    tree_cols: Mutex<HashMap<(i32, i32), Column>>,
+    /// Exact ground under tree candidates, split across `TREE_SHARDS` locks by position (see `tree_column`).
+    tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
 }
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
         Self {
             terrain: Terrain { plan },
             columns: Mutex::new(HashMap::new()),
-            tree_cols: Mutex::new(HashMap::new()),
+            tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
         }
     }
     /// The 32x32 columns under a chunk. Shared by every chunk stacked above the same ground.
@@ -261,12 +264,16 @@ impl Generator {
     /// The exact ground under a tree candidate, cached. Trees are only planted at levels 0 to 2, so
     /// their base height matches block for block across those levels.
     fn tree_column(&self, x: i32, z: i32) -> Column {
-        if let Some(c) = self.tree_cols.lock().unwrap().get(&(x, z)) {
+        // The shard depends only on the position, so a cell always lives in the same shard.
+        let h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77);
+        let shard = &self.tree_cols[(h >> 28) as usize % TREE_SHARDS];
+        if let Some(c) = shard.lock().unwrap().get(&(x, z)) {
             return *c;
         }
         let c = self.terrain.column(x, z, 0);
-        let mut map = self.tree_cols.lock().unwrap();
-        if map.len() >= TREE_CACHE_CELLS {
+        let mut map = shard.lock().unwrap();
+        // Each shard holds its share of the whole cache's cap.
+        if map.len() >= TREE_CACHE_CELLS / TREE_SHARDS {
             map.clear();
         }
         map.insert((x, z), c);

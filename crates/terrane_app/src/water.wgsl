@@ -111,7 +111,9 @@ struct SurfIn { @location(0) pos: vec3<f32>, @location(1) color: vec4<f32> };
 struct SurfOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
-    @location(1) @interpolate(flat) depth: f32,
+    // The seabed depth at this point, in blocks. It is smooth across the cell, interpolated from the depth at
+    // the four grid corners, so two levels of detail that meet show the same depth on their shared edge.
+    @location(1) depth: f32,
     @location(2) normal: vec3<f32>,
     // Cell size in blocks: 1 at the finest level, doubling with each level of detail.
     @location(3) @interpolate(flat) cell: f32,
@@ -122,20 +124,25 @@ struct SurfOut {
     // Each grid corner carries its count and the GPU interpolates it, so the value is smooth across the cell.
     @location(5) land_n: f32,
     @location(6) deep_n: f32,
+    // 1 on the outer ring of the shallows: the cell's own seabed is one block down. Flat, so it marks whole cells.
+    @location(7) @interpolate(flat) ring: f32,
 };
 
-// The colour's red channel carries the seabed depth in blocks (0..255). Each surface cell is one quad,
-// so the depth is the same across it. Waves are damped to nothing at the shore, so the edge stays put.
-// Green and blue carry the corner counts (count times 63); alpha carries face + 8 * level of detail.
+// The colour's red channel carries the seabed depth in blocks (0..255) at this grid corner. Waves are
+// damped to nothing at the shore, so the edge stays put.
+// Green and blue carry the corner counts (count times 63); alpha carries face + 8 * level of detail + 64 * ring.
 @vertex
 fn vs_surface(v: SurfIn) -> SurfOut {
-    let depth = round(v.color.r * 255.0);
+    let depth = v.color.r * 255.0;
     let damp = smoothstep(0.5, 2.0, depth);
     let w = wave(v.pos.xz, clock.t.x);
     let p = vec3<f32>(v.pos.x, v.pos.y - WATER_DROP + w.x * damp, v.pos.z);
-    let af = round(v.color.a * 255.0);
+    let af_all = round(v.color.a * 255.0);
+    let ring_flag = floor(af_all / 64.0);
+    let af = af_all - ring_flag * 64.0;
     let lod = floor(af / 8.0);
     var out: SurfOut;
+    out.ring = ring_flag;
     out.clip = g.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
     out.depth = depth;
@@ -196,7 +203,7 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let band2 = 0.14 + 2.0 * fwidth(s_deep);
     let line = 1.0 - smoothstep(band * 0.5, band, abs(s_land + wob - LINE_S));
     // The offshore line sits only on the outer ring of the shallows (depth 1), at nearly full strength.
-    let ring = select(0.0, 1.0, in.depth == 1.0);
+    let ring = in.ring;
     let line2 = (1.0 - smoothstep(band2 * 0.5, band2, abs(s_deep + wob2 - LINE_S))) * ring * 0.9;
     // Only the top surface gets foam. The side walls would otherwise draw a grid of lines.
     let top = select(0.0, 1.0, in.face == 2.0);
@@ -245,4 +252,76 @@ fn fs_prop(in: PropOut) -> @location(0) vec4<f32> {
     // Props sit under the water, so they take some of its colour.
     let under = mix(lit, DEEP * 1.4, 0.12);
     return vec4<f32>(fog_mix(under, in.world), 1.0);
+}
+
+// Light shafts (roadmap U2): thin sheets of sunlight, added to what is behind them. Drawn only underwater
+// (water.rs). Each shaft starts at its top point and runs down along the sun's light direction, so it tilts
+// with the sun. It is brightest in its middle, fades at the sides and at both ends, and fades with distance.
+struct ShaftIn { @location(0) pos: vec3<f32>, @location(1) p: vec4<f32> };
+struct ShaftOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) p: vec4<f32>,
+};
+
+const SHAFT_LEN = 16.0;
+const SHAFT_HALF = 2.0;
+const SHAFT_LIGHT = vec3<f32>(0.78, 0.98, 0.93);
+const SHAFT_STRENGTH = 0.85;
+
+@vertex
+fn vs_shaft(v: ShaftIn) -> ShaftOut {
+    // The light travels from the sun, so it goes down along -sun. `across` is horizontal-ish and at right
+    // angles to it; the two picks below keep the cross product away from zero.
+    let down = normalize(-g.sun.xyz);
+    let ref_axis = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(down.z) > 0.9);
+    let across = normalize(cross(down, ref_axis));
+    let world = v.pos + down * (v.p.y * SHAFT_LEN) + across * (v.p.x * SHAFT_HALF);
+    var out: ShaftOut;
+    out.clip = g.view_proj * vec4<f32>(world, 1.0);
+    out.world = world;
+    out.p = v.p;
+    return out;
+}
+
+// Glass (roadmap S5): translucent panes. The tint comes from the glass block's colour; the face sets the normal.
+// At grazing angles the pane turns more reflective and shows the sky, so the glass catches light at an angle.
+struct GlassIn { @location(0) pos: vec3<f32>, @location(1) color: vec4<f32> };
+struct GlassOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) @interpolate(flat) tint: vec3<f32>,
+    @location(2) @interpolate(flat) face: u32,
+};
+
+@vertex
+fn vs_glass(v: GlassIn) -> GlassOut {
+    var out: GlassOut;
+    out.clip = g.view_proj * vec4<f32>(v.pos, 1.0);
+    out.world = v.pos;
+    out.tint = v.color.rgb;
+    out.face = min(u32(v.color.a * 255.0 + 0.5), 5u);
+    return out;
+}
+
+@fragment
+fn fs_glass(i: GlassOut) -> @location(0) vec4<f32> {
+    var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
+    let n = normals[i.face];
+    let view = normalize(g.cam.xyz - i.world);
+    let fres = pow(1.0 - max(dot(view, n), 0.0), 3.0);
+    let lit = i.tint * (0.75 + 0.25 * max(dot(n, g.sun.xyz), 0.0));
+    let seen = sky(reflect(-view, n));
+    let col = mix(lit, seen, 0.5 * fres);
+    let alpha = mix(0.3, 0.7, fres);
+    return vec4<f32>(fog_mix(col, i.world), alpha);
+}
+
+@fragment
+fn fs_shaft(in: ShaftOut) -> @location(0) vec4<f32> {
+    let side = 1.0 - abs(in.p.x);
+    let across = side * side;
+    let along = smoothstep(0.0, 0.15, in.p.y) * (1.0 - smoothstep(0.8, 1.0, in.p.y));
+    let fade = exp(-0.025 * length(in.world - g.cam.xyz));
+    return vec4<f32>(SHAFT_LIGHT * (SHAFT_STRENGTH * in.p.z * across * along * fade), 1.0);
 }

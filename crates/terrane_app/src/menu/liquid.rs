@@ -33,13 +33,9 @@ const SHEET_BOTTOM: Tint = ([0x1E, 0x22, 0x33], 0.78);
 pub const DIM_TOP: Tint = ([0x1E, 0x22, 0x33], 0.38);
 pub const DIM_BOTTOM: Tint = ([0x3B, 0x35, 0x50], 0.50);
 
-/// The title screen: the sunset tint, night at the top and ember at the foot.
-pub const SUNSET_TOP: Tint = ([0x1E, 0x22, 0x33], 0.20);
-pub const SUNSET_BOTTOM: Tint = (theme::EMBER_SOFT, 0.42);
-
-/// The theme the environment asks for. `TERRANE_MENU_THEME=glass` turns glass on for the whole run.
+/// Whether the menus are glass. Glass is the default: `TERRANE_MENU_THEME=stone` turns it off for the whole run.
 pub fn wanted_by_env() -> bool {
-    std::env::var("TERRANE_MENU_THEME").is_ok_and(|v| v.trim().eq_ignore_ascii_case("glass"))
+    !std::env::var("TERRANE_MENU_THEME").is_ok_and(|v| v.trim().eq_ignore_ascii_case("stone"))
 }
 
 /// True when the menus are drawn as glass this frame.
@@ -71,6 +67,10 @@ fn push(ctx: &Context, panel: Panel) {
 
 /// A glass panel over `rect` (in points). `refract` and `rim` are in points and 0 to 1.
 fn panel(ctx: &Context, rect: Rect, radius: f32, refract: f32, rim: f32, top: Tint, bottom: Tint) {
+    // A rect clipped away to nothing has no glass to draw; a negative size would also break the radius clamp.
+    if !rect.is_positive() {
+        return;
+    }
     let ppp = ctx.pixels_per_point();
     push(
         ctx,

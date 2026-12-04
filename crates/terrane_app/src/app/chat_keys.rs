@@ -1,0 +1,275 @@
+//! The chat's keys and commands: T and / open the box, the keys edit the line, Enter runs it, and the
+//! commands act on the world. The drawing is in `crate::chat`; the rules are in `terrane_core`.
+use super::App;
+use crate::chat::Chat;
+use glam::Vec3;
+use orvale::commands::{self, Action};
+use terrane_core::chat::Kind;
+use terrane_core::command::{self, Suggestion};
+use terrane_core::coord;
+use terrane_core::player::EYE_HEIGHT;
+use winit::event::{ElementState, KeyEvent};
+use winit::keyboard::{KeyCode, PhysicalKey};
+
+/// A glam vector as the plain numbers `terrane_core::coord` works in.
+fn plain(v: Vec3) -> [f64; 3] {
+    [v.x as f64, v.y as f64, v.z as f64]
+}
+
+impl App {
+    /// The chat gets each key press before the game does. Returns true when the chat took it, so the game
+    /// must not. Releases always go to the game, so a key held when the box opened is let go properly.
+    pub(super) fn chat_key(&mut self, event: &KeyEvent) -> bool {
+        if event.state != ElementState::Pressed {
+            return false;
+        }
+        // A capture run is a fixed shot. Keys pressed at the machine during it (the window can take focus
+        // while hidden) must not reach the box or the game, or the shot changes. Take them and do nothing.
+        if self.capture.is_some() {
+            return true;
+        }
+        if !self.chat.open {
+            // T starts an empty line; / starts one with the slash already in it. Not while the menus are open,
+            // and not on the held-key repeat.
+            if self.menu.open || event.repeat {
+                return false;
+            }
+            return match event.text.as_deref() {
+                Some("t") | Some("T") => {
+                    self.open_chat("");
+                    true
+                }
+                Some("/") => {
+                    self.open_chat("/");
+                    true
+                }
+                _ => false,
+            };
+        }
+        match event.physical_key {
+            PhysicalKey::Code(KeyCode::Escape) => self.close_chat(),
+            PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => self.send_chat(),
+            PhysicalKey::Code(KeyCode::Tab) => {
+                let suggestions = self.chat_suggestions();
+                if let Some(s) = suggestions.get(self.chat.typing.selected) {
+                    let insert = s.insert.clone();
+                    self.chat.typing.accept(&insert);
+                }
+            }
+            PhysicalKey::Code(KeyCode::ArrowUp) => {
+                if self.chat_suggestions().is_empty() {
+                    self.chat.typing.history_up();
+                } else {
+                    let rows = self.chat_suggestions().len();
+                    self.chat.typing.move_selection(-1, rows);
+                }
+            }
+            PhysicalKey::Code(KeyCode::ArrowDown) => {
+                if self.chat_suggestions().is_empty() {
+                    self.chat.typing.history_down();
+                } else {
+                    let rows = self.chat_suggestions().len();
+                    self.chat.typing.move_selection(1, rows);
+                }
+            }
+            PhysicalKey::Code(KeyCode::Backspace) => self.chat.typing.backspace(),
+            _ => {
+                // Typed characters. Control characters (Enter, Tab, Escape) are dropped by the box.
+                if let Some(text) = event.text.as_deref() {
+                    self.chat.typing.type_text(text);
+                }
+            }
+        }
+        true
+    }
+
+    /// The suggestions for the line as it is now.
+    fn chat_suggestions(&self) -> Vec<Suggestion> {
+        command::suggest(&self.chat.typing.text, commands::SPECS)
+    }
+
+    /// Open the box with `prefill` in it, and let go of the mouse so it can be used.
+    fn open_chat(&mut self, prefill: &str) {
+        self.chat.open = true;
+        self.chat.typing.open(prefill);
+        self.grab(false);
+    }
+
+    /// Close the box without running anything, and take the mouse back for looking around.
+    fn close_chat(&mut self) {
+        self.chat.open = false;
+        if !self.menu.open {
+            self.grab(true);
+        }
+    }
+
+    /// Enter: run the line and close the box.
+    fn send_chat(&mut self) {
+        let line = self.chat.typing.submit();
+        self.close_chat();
+        if let Some(line) = line {
+            self.run_chat_line(&line);
+        }
+    }
+
+    /// Run one line the player sent. A plain line is said as the player's own. A line with a slash is a
+    /// command: it is echoed, then either acted on or answered with the error.
+    fn run_chat_line(&mut self, line: &str) {
+        let now = self.wave_clock();
+        if !line.starts_with('/') {
+            self.chat.log.push(Kind::Player, line, now);
+            return;
+        }
+        let parsed = commands::parse_line(line);
+        if matches!(parsed, Err(command::Error::Empty)) {
+            // A bare slash is not a command to answer. The box just closes.
+            return;
+        }
+        self.chat.log.push(Kind::Command, line, now);
+        match parsed {
+            Ok(action) => self.run_action(action, now),
+            Err(e) => self.chat.log.push(Kind::Error, e.message(), now),
+        }
+    }
+
+    fn run_action(&mut self, action: Action, now: f32) {
+        match action {
+            Action::GameMode(mode) => {
+                // The change is written to the chat by `chat_frame`, which reads the mode's change log, so
+                // the switcher's changes and this command's share one line format.
+                if self.mode.mode() == mode {
+                    self.say(now, format!("Already in {} mode.", mode.name()));
+                } else {
+                    self.set_mode(mode);
+                }
+            }
+            Action::Teleport(coords) => {
+                // Minecraft's rule: the target is where the feet go. Plain numbers and `~` count from the
+                // feet, and `^` reads along the view from the feet too (Minecraft's default anchor).
+                let (forward, right, up) = self.player.basis();
+                let feet = self.player.body.feet;
+                let [x, y, z] = coord::resolve(
+                    coords,
+                    [feet[0] as f64, feet[1] as f64, feet[2] as f64],
+                    plain(forward),
+                    plain(right),
+                    plain(up),
+                );
+                let eye = Vec3::new(x as f32, y as f32 + EYE_HEIGHT, z as f32);
+                self.player.set_eye(eye);
+                self.spawn_settle = false;
+                self.last_cell = [i32::MAX; 3];
+                let _ = self.to_world.send(crate::worker::Cmd::Camera([
+                    eye.x.floor() as i32,
+                    eye.y.floor() as i32,
+                    eye.z.floor() as i32,
+                ]));
+                self.say(
+                    now,
+                    format!(
+                        "Teleported to {} {} {}.",
+                        coord::tidy(x),
+                        coord::tidy(y),
+                        coord::tidy(z)
+                    ),
+                );
+            }
+            Action::ShowSeed => {
+                let seed = self.seed;
+                self.say(now, format!("The world seed is {seed}."));
+            }
+            Action::SetSeed(seed) => {
+                self.set_seed(seed);
+                self.say(
+                    now,
+                    format!("Seed set to {seed}. You are back at the spawn."),
+                );
+            }
+            Action::Say(lines) => {
+                for line in lines {
+                    self.say(now, line);
+                }
+            }
+        }
+    }
+
+    fn say(&mut self, now: f32, text: impl Into<String>) {
+        self.chat.log.push(Kind::System, text, now);
+    }
+
+    /// The chat's frame: draw it over the world when the menus are closed. The menus draw their own frame.
+    pub(super) fn chat_frame(&mut self) {
+        let now = self.wave_clock();
+        // Mode changes from any source (/gamemode, the G switcher) become system lines, in order.
+        for change in self.take_mode_events() {
+            self.say(now, change.message());
+        }
+        if self.menu.open {
+            return;
+        }
+        // Capture runs show the settled box, with no open motion.
+        let instant = self.capture.is_some();
+        let scale = self.settings.gui_scale;
+        // The G mode switcher draws in the same egui frame (see `switcher::show`).
+        let switcher = self.switcher.view(self.mode.mode(), self.switcher_force());
+        let Some(gpu) = self.gpu.as_mut() else { return };
+        let chat: &Chat = &self.chat;
+        let glass = gpu.glass_ok;
+        // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
+        let toasts = &self.toasts;
+        let hub_key = crate::keys::label(&self.settings.keys[crate::keys::Action::Hub.index()]);
+        // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
+        let hud_on = !self.hud.hidden;
+        let hud = &mut self.hud;
+        let profile = &mut self.profile;
+        self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
+            ctx.set_zoom_factor(scale);
+            crate::chat::show(ctx, chat, now, instant);
+            crate::toast::show(ctx, toasts, now);
+            crate::menu::hub_button(ctx, &hub_key);
+            if hud_on {
+                crate::hud::show(ctx, hud, profile);
+            }
+            super::switcher::show(ctx, &switcher, glass)
+        });
+    }
+
+    /// Capture presets for the chat. `chat_lines` shows the log alone; `chat_box` opens the box on the
+    /// command list; `chat_tp` opens it on `/tp ` to show the coordinate examples. All put a few lines in
+    /// the log first, written a couple of seconds before the shot.
+    pub(super) fn chat_preset(&mut self, name: &str) {
+        let base = name.split('+').next().unwrap_or(name);
+        if base != "chat_lines" && base != "chat_box" && base != "chat_tp" {
+            return;
+        }
+        let now = self.wave_clock();
+        self.chat.log = Default::default();
+        self.chat.log.push(
+            Kind::System,
+            "Welcome to the world. T chats, / starts a command.",
+            now - 9.0,
+        );
+        self.chat.log.push(Kind::Command, "/seed 2026", now - 3.0);
+        self.chat.log.push(
+            Kind::System,
+            "Seed set to 2026. Nearby chunks reload.",
+            now - 2.9,
+        );
+        self.chat
+            .log
+            .push(Kind::System, "Teleported to 0 47 0.", now - 2.8);
+        self.chat.log.push(
+            Kind::Error,
+            "Unknown command /gamemod. Did you mean /gamemode?",
+            now - 2.7,
+        );
+        if base == "chat_box" {
+            self.open_chat("/gamemode ");
+        } else if base == "chat_tp" {
+            self.open_chat("/tp ");
+        } else {
+            self.chat.open = false;
+            self.chat.typing.text.clear();
+        }
+    }
+}

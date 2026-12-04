@@ -2,11 +2,17 @@
 //! `frame.rs` is one frame; `input.rs` is keys, the mouse and the cursor grab. The map and the per-frame
 //! order are in docs/engine/APP_STRUCTURE.md.
 mod character;
+mod chat_keys;
 mod frame;
+mod hand;
 mod input;
+mod notify;
 mod switcher;
 
 use crate::capture::Capture;
+
+/// The title intro's time in a capture when TERRANE_INTRO_AT is not set: the finished intro.
+const CAPTURE_INTRO_TIME: f32 = 9.0;
 use crate::player::Player;
 use crate::render::Gpu;
 use crate::worker::{self, Cmd, Msg};
@@ -64,12 +70,26 @@ struct App {
     character: character::Character,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
     mode: orvale::mode::ModeLog,
+    /// The block the aim meets, as the world thread last reported it.
+    aimed: Option<crate::worker::Aimed>,
+    /// A break in progress: the block being broken and how long the button has been held on it.
+    mining: Option<([i32; 3], f32)>,
+    /// Capture only: a crack stage to show on the aimed block, without breaking it.
+    crack_preview: Option<u8>,
     /// The G quick switcher.
     switcher: switcher::Switcher,
     /// Dropped items and the Pack's open state (see `hud`).
     hud: crate::hud::Hud,
     /// The bag, hotbar and equipment the HUD and the Pack use.
     profile: orvale::gameplay::profile::Profile,
+    /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
+    hud_panels: Vec<terrane_ui::glass::Panel>,
+    /// When Space was last pressed, for the double tap that toggles flight.
+    last_space: Option<std::time::Instant>,
+    /// The chat lines and the command box (see `chat.rs` and `chat_keys.rs`).
+    chat: crate::chat::Chat,
+    /// The toasts on screen (see `toast.rs` and `notify.rs`).
+    toasts: terrane_core::toast::Stack,
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
@@ -92,6 +112,7 @@ pub fn run(seed: u64) {
         }
         None => None,
     };
+    let keymap = crate::keys::Map::from_settings(&settings);
     let mut app = App {
         seed,
         terrain: terrane_core::terrain::Terrain {
@@ -105,7 +126,10 @@ pub fn run(seed: u64) {
         world_thread: Some(world_thread),
         retired: Vec::new(),
         player: Player::new(pos, start_yaw, start_pitch),
-        input: Input::default(),
+        input: Input {
+            map: keymap,
+            ..Default::default()
+        },
         collision: Default::default(),
         spawn_settle: true,
         last: Instant::now(),
@@ -127,11 +151,18 @@ pub fn run(seed: u64) {
         want_quit: false,
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
+        aimed: None,
+        mining: None,
+        crack_preview: None,
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
         profile: crate::hud::fresh_profile(),
+        hud_panels: Vec::new(),
+        last_space: None,
+        chat: Default::default(),
+        toasts: Default::default(),
     };
-    // TERRANE_MENU_THEME=glass draws the menus as liquid glass. Stone is the default.
+    // The menus are liquid glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
     app.menu.glass = menu::wanted_by_env();
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");
@@ -207,6 +238,7 @@ impl App {
     /// Save the settings file and apply the changes the menu made.
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
+        self.input.map = crate::keys::Map::from_settings(&now);
         if now.view_distance != before.view_distance || now.detail_levels != before.detail_levels {
             let _ = self
                 .to_world
@@ -239,13 +271,24 @@ impl App {
         if !self.menu.open {
             return;
         }
+        // The title's intro runs on real time in the game. A capture uses a fixed time: TERRANE_INTRO_AT (seconds)
+        // picks a point in the intro, and the default is the finished intro.
+        let intro = self.capture.is_some().then(|| {
+            std::env::var("TERRANE_INTRO_AT")
+                .ok()
+                .and_then(|v| v.trim().parse::<f32>().ok())
+                .unwrap_or(CAPTURE_INTRO_TIME)
+        });
+        self.menu.tick_intro(std::time::Instant::now(), intro);
         let before = self.settings.clone();
         let seed = self.seed;
+        let scale = self.settings.gui_scale;
         let Some(gpu) = self.gpu.as_mut() else { return };
         if !gpu.glass_ok {
             self.menu.glass = false;
         }
         let acts = gpu.ui.run(&gpu.window, |ctx| {
+            ctx.set_zoom_factor(scale);
             menu::show(ctx, &mut self.menu, &mut self.settings, seed)
         });
         for act in acts {
@@ -280,6 +323,14 @@ impl ApplicationHandler for App {
         // Capture mode never shows the window: it draws offscreen-style and exits.
         let attrs = Window::default_attributes()
             .with_title(format!("Orvale {}", orvale::version::label()))
+            .with_window_icon(
+                winit::window::Icon::from_rgba(
+                    orvale::icon::RGBA.to_vec(),
+                    orvale::icon::SIZE,
+                    orvale::icon::SIZE,
+                )
+                .ok(),
+            )
             .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
             .with_fullscreen(fullscreen)
             .with_visible(self.capture.is_none());
@@ -315,6 +366,10 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                // The chat takes the presses it needs (T, /, and the keys in the box). The rest go to the game.
+                if event.state == ElementState::Pressed && self.chat_key(&event) {
+                    return;
+                }
                 if let PhysicalKey::Code(code) = event.physical_key {
                     self.on_key(code, event.state == ElementState::Pressed, event.repeat);
                 }
@@ -325,12 +380,21 @@ impl ApplicationHandler for App {
                 ..
             } => self.on_click(),
             WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => self.input.mouse_left = false,
+            WindowEvent::MouseInput {
                 state: ElementState::Pressed,
                 button: MouseButton::Right,
                 ..
             } => self.on_place(),
             WindowEvent::MouseWheel { delta, .. } => self.on_scroll(delta),
-            WindowEvent::Focused(false) => self.grab(false),
+            WindowEvent::Focused(false) => {
+                // A release outside the window never arrives, so the held button is let go here.
+                self.input.mouse_left = false;
+                self.grab(false);
+            }
             WindowEvent::Moved(_) => {
                 // Another monitor may have another refresh rate.
                 if let Some(gpu) = self.gpu.as_ref() {

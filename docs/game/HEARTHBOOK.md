@@ -1,0 +1,35 @@
+# Hearthbook: the central game menu ("the hub")
+
+Status: built on main, 4 Dec 2026 (layout in #161), from the mockup Nathan approved (artifact "Orvale Hub Mockup").
+Checked with `cargo test -p orvale` and headless captures (Linux, lavapipe). Not yet seen on the PC GPU, and the M key
+and the animations have not been watched live. M opens it in the world; Esc steps back a page, then closes.
+
+- **Hub:** one centred grid. Hearth Level is the one big slot across the top. Below it, rows of 6, then 5, then a blank
+  row, then 3. Order: Profile, Skills, Collections, Recipe Book, Quests, Storage; Companions, Talismans, Workbench,
+  Heirlooms, Calendar; (blank row); Resume, Options, Waystones. The calendar's season is a fixed stub ("Autumn").
+- **Key hints:** two keycaps at the top right show the hub key (M, rebindable) as "Close" and Esc as "Back".
+- **Opening and closing:** the sheet rises 16 px and grows from 94% in 0.24 s on open, and closes in 0.16 s. Esc, M and
+  Resume play the close animation before the game resumes.
+- **Pages:** a back chip, a small icon for the page you are on (with its own tooltip), the title and chips.
+  The page is a centred grid of icon slots; hovering a slot shows its details.
+- **Level tracks:** a skill slot opens that skill's track: 20 levels (`TRACK_LEN`), reached ones gold, the current one
+  pulsing, milestones marked with the skill's icon. Each level's tooltip lists its bonus, stat, unlock and XP.
+- **Nothing flat:** slots stand on a shadow step with a gradient face, a lit top line and a shaded foot; the
+  edge turns gold on hover, the slot lifts, and a gold bar grows under it. Every sprite (40, in
+  `orvale::hub::sprites`) is drawn with a dark outline, a lit top-left edge and a shaded bottom-right edge,
+  with no dark box behind it.
+- **Tooltips:** a bevelled plate with a gold outer border, an inner lined border and a gold bar down its left
+  side. They unroll from the top, fade and slide in (0.2 s), restarting for each slot. They follow the cursor and flip
+  to the left or above near a screen edge.
+- **Page changes** slide and fade (0.26 s): forward slides in from the right, back from the left.
+- **Look:** the sheet is liquid glass (style 1); everything on it is the plate style (style 2).
+
+**Hearth Level** is the one level across the game: Hearth XP from stat levels (10 each), new materials (5),
+collection tiers (15) and gear worn (20); 100 XP per level (`HEARTH_XP_PER_LEVEL`). All numbers are placeholders.
+
+Code: data, sprites and page content in `crates/orvale/src/hub/` (no drawing, tested); drawing in
+`crates/terrane_app/src/menu/hub.rs`. Systems not built yet (quests, companions, waystones, heirlooms, the
+calendar clock) show their designed content as locked slots. There is no live player profile yet, so the
+game shows a fresh one; captures use a sample. Capture presets: `spawn+hub`, `spawn+hub_<page>`,
+`spawn+hub_track_<skill>`, with `+tipN` to open slot N's tooltip or `+tiphead` for the header icon (see
+`docs/REFERENCE.md`).

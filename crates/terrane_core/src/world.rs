@@ -6,12 +6,14 @@ use crate::{
     edit::Overrides,
     gen::Generator,
     gencache::GenCache,
-    mesh::{mesh_padded_opts, pidx, Mesh, P},
+    mesh::{mesh_padded_opts, pidx, Mesh, P, WATER},
+    par::par_map,
     plan::WorldPlan,
     region::RegionStore,
     seabed, ChunkPos, CS,
 };
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::Arc,
 };
@@ -106,19 +108,29 @@ impl World {
         }
     }
 
+    /// Loads the saved edits of a level-0 chunk into memory, if it has any and they are not loaded yet.
+    fn load_edits_for(&mut self, pos: ChunkPos) {
+        if pos.lod != 0 || self.edits.contains_key(&pos) {
+            return;
+        }
+        if let Some(ov) = self.store.as_mut().and_then(|s| s.load_edits(pos)) {
+            self.edits.insert(pos, ov);
+        }
+    }
+
     /// Writes the player's edits of a level-0 chunk over it. Returns true when the chunk had any.
     fn apply_edits(&mut self, pos: ChunkPos, chunk: &mut Chunk) -> bool {
         if pos.lod != 0 {
             return false;
         }
-        if !self.edits.contains_key(&pos) {
-            let Some(ov) = self.store.as_mut().and_then(|s| s.load_edits(pos)) else {
-                return false;
-            };
-            self.edits.insert(pos, ov);
+        self.load_edits_for(pos);
+        match self.edits.get(&pos) {
+            Some(ov) => {
+                ov.apply(chunk);
+                true
+            }
+            None => false,
         }
-        self.edits[&pos].apply(chunk);
-        true
     }
 
     fn ensure(&mut self, pos: ChunkPos) {
@@ -159,15 +171,16 @@ impl World {
             },
         );
         if self.bytes > self.budget {
-            self.evict(pos);
+            self.evict(Some(pos));
         }
     }
 
-    fn evict(&mut self, keep: ChunkPos) {
+    /// Drops the chunks used longest ago until memory is under three quarters of the budget. `keep` is never dropped.
+    fn evict(&mut self, keep: Option<ChunkPos>) {
         let mut order: Vec<(u64, ChunkPos)> = self
             .slots
             .iter()
-            .filter(|(p, _)| **p != keep)
+            .filter(|(p, _)| Some(**p) != keep)
             .map(|(p, s)| (s.used, *p))
             .collect();
         order.sort_unstable_by_key(|e| e.0);
@@ -225,63 +238,96 @@ impl World {
         y
     }
 
+    /// The chunks a mesh of `pos` with these open faces reads: `pos`, and each neighbour its closed faces
+    /// look at. Pass them to `prepare` before `mesh_prepared` or `chunk_shared`.
+    pub fn padding_positions(pos: ChunkPos, open: [bool; 6]) -> Vec<ChunkPos> {
+        let mut out = vec![pos];
+        out.extend(
+            (0..6)
+                .filter(|&f| !open[f])
+                .filter_map(|f| neighbour(pos, f)),
+        );
+        out
+    }
+
+    /// Makes the chunks at `positions` ready for the readers that take `&self` (`chunk_shared`,
+    /// `mesh_prepared`): loads their saved edits, takes each one from the cache or generates it, and keeps it in
+    /// memory. Generation runs on up to `threads` threads. Each chunk is the same one `chunk` gives, so a mesh
+    /// made from a prepared world matches one made in turn.
+    pub fn prepare(&mut self, positions: &[ChunkPos], threads: usize) {
+        let mut seen = HashSet::new();
+        let mut missing: Vec<ChunkPos> = Vec::new();
+        for &p in positions {
+            if seen.insert(p) && !self.slots.contains_key(&p) {
+                self.load_edits_for(p);
+                missing.push(p);
+            }
+        }
+        // Cache reads stay on this thread: the cache is one file and one writer.
+        let mut ready: Vec<(ChunkPos, Chunk)> = Vec::with_capacity(missing.len());
+        let mut to_make: Vec<ChunkPos> = Vec::new();
+        for p in missing {
+            match self.gcache.as_mut().and_then(|c| c.get(p)) {
+                Some(c) => {
+                    self.stats.cached += 1;
+                    self.preload_columns(p);
+                    ready.push((p, c));
+                }
+                None => to_make.push(p),
+            }
+        }
+        let made = par_map(&to_make, threads, |&p| self.gen.generate(p));
+        for (p, c) in to_make.into_iter().zip(made) {
+            self.stats.generated += 1;
+            if let Some(gc) = self.gcache.as_mut() {
+                // The cache holds the unedited chunk, so it is written before the edits go over it.
+                gc.put(p, &c);
+                let cols = self.gen.columns(p.lod, p.x, p.z);
+                gc.put_columns(p.lod, p.x, p.z, &cols);
+            }
+            ready.push((p, c));
+        }
+        for (p, mut c) in ready {
+            if self.apply_edits(p, &mut c) {
+                self.stats.loaded += 1;
+            }
+            self.tick += 1;
+            self.bytes += c.bytes() + 64;
+            self.slots.insert(
+                p,
+                Slot {
+                    chunk: c,
+                    used: self.tick,
+                },
+            );
+        }
+        if self.bytes > self.budget {
+            self.evict(None);
+        }
+    }
+
+    /// The view that meshing reads, for threads that mesh at once. See `Shared`.
+    pub fn shared(&self) -> Shared<'_> {
+        Shared {
+            gen: &self.gen,
+            slots: &self.slots,
+            edits: &self.edits,
+            inner_leaves: self.inner_leaves,
+        }
+    }
+
     /// The chunk plus a one-cell border from its six neighbours, which is what the mesher needs.
     /// `open[f]` (faces in -x, +x, -y, +y, -z, +z order) treats that neighbour as empty, so the chunk
     /// gets a wall on that face. Use it on faces where the neighbour is drawn at another level.
     pub fn padded(&mut self, pos: ChunkPos, open: [bool; 6]) -> Vec<u8> {
-        let mut p = vec![0u8; P * P * P];
-        let dense = self.chunk(pos).to_dense();
-        for y in 0..CS {
-            for z in 0..CS {
-                for x in 0..CS {
-                    p[pidx(x + 1, y + 1, z + 1)] = dense[idx(x, y, z)];
-                }
-            }
-        }
-        for (f, (d, s)) in [(0, -1), (0, 1), (1, -1), (1, 1), (2, -1), (2, 1)]
-            .into_iter()
-            .enumerate()
-        {
-            if open[f] {
-                continue;
-            }
-            let mut np = pos;
-            match d {
-                0 => np.x += s,
-                1 => np.y += s,
-                _ => np.z += s,
-            }
-            if np.y < 0 {
-                // below the world counts as solid
-                for a in 0..CS {
-                    for b in 0..CS {
-                        p[pidx(a + 1, 0, b + 1)] = 1;
-                    }
-                }
-                continue;
-            }
-            let n = self.chunk(np);
-            let (from, to) = if s < 0 { (CS - 1, 0) } else { (0, CS + 1) };
-            for a in 0..CS {
-                for b in 0..CS {
-                    let (src, dst) = match d {
-                        0 => (idx(from, a, b), pidx(to, a + 1, b + 1)),
-                        1 => (idx(a, from, b), pidx(a + 1, to, b + 1)),
-                        _ => (idx(a, b, from), pidx(a + 1, b + 1, to)),
-                    };
-                    p[dst] = n.get(src);
-                }
-            }
-        }
-        p
+        self.prepare(&Self::padding_positions(pos, open), 1);
+        self.shared().padded(pos, open)
     }
 
     /// Mesh with the given faces walled. All faces closed is the plain mesh.
     pub fn mesh_seams(&mut self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
-        let p = self.padded(pos, open);
-        let depth = seabed::water_depths(&self.gen, pos);
-        // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
-        mesh_padded_opts(&p, &depth, pos.lod == 0 && self.inner_leaves)
+        self.prepare(&Self::padding_positions(pos, open), 1);
+        self.shared().mesh(pos, open)
     }
 
     pub fn mesh(&mut self, pos: ChunkPos) -> Mesh {
@@ -306,5 +352,105 @@ impl World {
         self.stats.saved += self.edit_dirty.len() as u64;
         self.edit_dirty.clear();
         Ok(cached + written)
+    }
+}
+
+/// The chunk next to `pos` across face `f`, in -x, +x, -y, +y, -z, +z order. None below the bottom of the world.
+fn neighbour(pos: ChunkPos, f: usize) -> Option<ChunkPos> {
+    let s = if f & 1 == 0 { -1 } else { 1 };
+    let mut np = pos;
+    match f / 2 {
+        0 => np.x += s,
+        1 => np.y += s,
+        _ => np.z += s,
+    }
+    (np.y >= 0).then_some(np)
+}
+
+/// The parts of a `World` that meshing reads, borrowed, so several threads can mesh at once. The disk cache and
+/// the save file stay with the world: a chunk read here needs neither, and neither is safe to share between threads.
+/// Every chunk read must have been prepared (`World::prepare`) or be generated here, and its saved edits must be
+/// loaded, which `prepare` does.
+#[derive(Clone, Copy)]
+pub struct Shared<'a> {
+    gen: &'a Generator,
+    slots: &'a HashMap<ChunkPos, Slot>,
+    edits: &'a HashMap<ChunkPos, Overrides>,
+    inner_leaves: bool,
+}
+
+impl<'a> Shared<'a> {
+    /// The generator the world uses, for the colour and seabed readers of a mesh.
+    pub fn gen(&self) -> &'a Generator {
+        self.gen
+    }
+
+    /// The chunk at `pos`: the memory copy when there is one, otherwise generated and edited here, and not kept.
+    pub fn chunk(&self, pos: ChunkPos) -> Cow<'a, Chunk> {
+        let slots = self.slots;
+        if let Some(s) = slots.get(&pos) {
+            return Cow::Borrowed(&s.chunk);
+        }
+        let mut c = self.gen.generate(pos);
+        if pos.lod == 0 {
+            if let Some(ov) = self.edits.get(&pos) {
+                ov.apply(&mut c);
+            }
+        }
+        Cow::Owned(c)
+    }
+
+    /// `World::padded` for shared reads.
+    pub fn padded(&self, pos: ChunkPos, open: [bool; 6]) -> Vec<u8> {
+        let mut p = vec![0u8; P * P * P];
+        let dense = self.chunk(pos).to_dense();
+        for y in 0..CS {
+            for z in 0..CS {
+                for x in 0..CS {
+                    p[pidx(x + 1, y + 1, z + 1)] = dense[idx(x, y, z)];
+                }
+            }
+        }
+        for (f, &closed) in open.iter().enumerate() {
+            if closed {
+                continue;
+            }
+            let Some(np) = neighbour(pos, f) else {
+                // below the world counts as solid
+                for a in 0..CS {
+                    for b in 0..CS {
+                        p[pidx(a + 1, 0, b + 1)] = 1;
+                    }
+                }
+                continue;
+            };
+            let (d, s) = (f / 2, if f & 1 == 0 { -1i32 } else { 1 });
+            let n = self.chunk(np);
+            let (from, to) = if s < 0 { (CS - 1, 0) } else { (0, CS + 1) };
+            for a in 0..CS {
+                for b in 0..CS {
+                    let (src, dst) = match d {
+                        0 => (idx(from, a, b), pidx(to, a + 1, b + 1)),
+                        1 => (idx(a, from, b), pidx(a + 1, to, b + 1)),
+                        _ => (idx(a, b, from), pidx(a + 1, b + 1, to)),
+                    };
+                    p[dst] = n.get(src);
+                }
+            }
+        }
+        p
+    }
+
+    /// The mesh of `pos` with these faces walled, as `World::mesh_seams`.
+    pub fn mesh(&self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
+        let p = self.padded(pos, open);
+        // Only water quads read the seabed depth, so a chunk with no water skips the sampling.
+        let depth = if p.contains(&WATER) {
+            seabed::water_depths(self.gen, pos)
+        } else {
+            Vec::new()
+        };
+        // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
+        mesh_padded_opts(&p, &depth, pos.lod == 0 && self.inner_leaves)
     }
 }

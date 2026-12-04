@@ -57,6 +57,9 @@ pub struct Follow {
     pub right: [f32; 3],
     /// 0 at rest, 1 at full sprint (more while sliding).
     pub speed: f32,
+    /// Ease the pivot's height (smooths stepping up a block on foot). Off while flying: there the body moves
+    /// smoothly already, and easing a fast climb or dive only adds a lag that shakes with the frame time.
+    pub smooth_y: bool,
 }
 
 impl Orbit {
@@ -75,7 +78,9 @@ impl Orbit {
         self.time += dt;
         let ease = |rate: f32| 1.0 - (-rate * dt).exp();
         let py = match self.pivot_y {
-            Some(y) if (f.pivot[1] - y).abs() < 3.0 => y + (f.pivot[1] - y) * ease(18.0),
+            Some(y) if f.smooth_y && (f.pivot[1] - y).abs() < 3.0 => {
+                y + (f.pivot[1] - y) * ease(18.0)
+            }
             _ => f.pivot[1],
         };
         self.pivot_y = Some(py);
@@ -162,6 +167,36 @@ mod tests {
             fwd: [1.0, 0.0, 0.0],
             right: [0.0, 0.0, 1.0],
             speed: 0.0,
+            smooth_y: true,
+        }
+    }
+
+    #[test]
+    fn fast_flight_climb_keeps_the_eye_locked_to_the_body() {
+        // Climbing at hundreds of blocks per second with a ragged frame time: the eye must rise exactly with the
+        // pivot every frame (no lag that shakes with the frame time, no snapping between eased and not).
+        let mut w = Grid(|_, _, _| AIR);
+        let mut o = Orbit::default();
+        let mut y = 100.0f32;
+        let mut prev_gap = None;
+        for i in 0..600 {
+            let dt = if i % 3 == 0 { 1.0 / 30.0 } else { 1.0 / 144.0 };
+            y += 400.0 * dt;
+            let v = o.update(
+                &mut w,
+                Follow {
+                    pivot: [0.5, y, 0.5],
+                    smooth_y: false,
+                    ..follow()
+                },
+                dt,
+            );
+            let gap = v.eye[1] - y;
+            if let Some(p) = prev_gap {
+                let d: f32 = gap - p;
+                assert!(d.abs() < 1e-3, "eye jumped by {d} at frame {i}");
+            }
+            prev_gap = Some(gap);
         }
     }
 

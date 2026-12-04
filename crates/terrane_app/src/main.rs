@@ -9,21 +9,25 @@
 mod actor;
 mod app;
 mod capture;
+mod chat;
 mod cull;
 mod frame_stats;
+mod glass;
 mod gpu_cull;
 mod gpu_time;
 mod ground_color;
 mod hud;
+mod keys;
 mod memory;
 mod menu;
 mod mesh;
+mod mesher;
 mod pacing;
-mod pixel_font;
 mod player;
 mod pool;
 mod render;
 mod seed;
+mod toast;
 mod water;
 mod worker;
 

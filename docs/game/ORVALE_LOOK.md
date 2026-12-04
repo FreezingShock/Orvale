@@ -25,14 +25,17 @@ Contrast is against `NIGHT` (#1E2233), the background.
 | --- | --- | --- | --- |
 | `NIGHT` | #1E2233 | Background | (base) |
 | `PANEL` | #2A2F43 | Cards and panels (brand board's "Dusk") | 1.2:1 (a surface, not text) |
+| `PANEL_HI` | #323852 | Lit band along the top of a panel | 1.4:1 (a surface) |
 | `DUSK` | #3B3550 | Quiet fill behind a control | 1.4:1 (a surface) |
 | `HAZE` | #3A3F6B | Hovered control | 1.6:1 (a surface) |
+| `HAZE_HI` | #4A5086 | Lit top of a hovered control | 2.1:1 (a surface) |
+| `SHADE` | #161A2C | Shadow step, carved fields, slider rails. Darker than NIGHT | 1.1:1 (a surface, never text) |
 | `RULE` | #4A4F68 | Dividers and decorative rules only | 2.0:1 (not enough to outline a control) |
 | `STROKE` | #7D82A8 | Control outlines, slider track, toggle outline | 4.2:1 |
 | `EMBER` | #F7B45A | Accent: Play, slider fill, headings | 8.7:1 |
 | `EMBER_SOFT` | #E9A45C | Glow and soft highlight | 7.5:1 |
 | `EMBER_PRESSED` | #D8913F | Pressed control | 6.0:1 (text NIGHT on it) |
-| `GLOW` | #FBD58A | Horizon sun, bottom of the sky gradient | 11.3:1 |
+| `GLOW` | #FBD58A | Horizon sun, bottom of the sky gradient, primary hover | 11.3:1 |
 | `FIRST_LIGHT` | #FDFCC1 | Keyboard focus ring, highlight | 14.9:1 |
 | `CREAM` | #F4EBD0 | Main text | 13.2:1 |
 | `MUTED` | #C9C3D2 | Secondary text | 9.2:1 |
@@ -49,6 +52,8 @@ What changed from the Farcairn tokens (the before and after are in the PNG):
 - `EMBER_PRESSED` is new. A pressed button used `EMBER_SOFT`, which looks almost the same as the resting colour.
 - `GLOW` is new, taken from the mockup's sky gradient.
 - The cairn now uses the stone tokens and cream for its top stone (see below).
+- `SHADE`, `HAZE_HI` and `PANEL_HI` were added with the depth pass (see "Depth and menus"). A test checks each one is
+  blue-purple, and that `SHADE` sits under `NIGHT`.
 
 ## Type
 
@@ -74,10 +79,13 @@ Marcellus for titles, buttons and labels. Spectral (Regular, SemiBold) for every
   - Pressed: `EMBER_PRESSED` fill.
   - Disabled: `DUSK` fill with `FAINT` text. Disabled text is exempt from the 4.5:1 rule, but keep it readable.
   - Focus (keyboard): a 2 px `FIRST_LIGHT` ring, drawn 3 px outside the control (`FOCUS_WIDTH`). Never remove it.
-- **Slider.** 6 px track in `STROKE`, filled up to the value in `EMBER`, 20 px `CREAM` knob.
+  - Two thin rules sit either side of the label in place of the old ember tick. They grow on hover (#158).
+- **Slider.** 6 px track in `STROKE`, filled up to the value in `EMBER`, 20 px `CREAM` knob. (The rustic pass
+  below changed the track and knob sizes.)
 - **Toggle.** 48 by 26 px. Off: `DUSK` fill, `STROKE` outline, `FAINT` knob on the left. On: `EMBER` fill, `NIGHT`
   knob on the right.
 - **Panels.** `PANEL` fill, 1 px `RULE` border (a panel is a surface; its edge is a divider, not a control).
+- **Choice rows** (for example Leaf quality) sit on one line (#158).
 
 ## The cairn mark
 
@@ -86,7 +94,8 @@ detail blurs into noise.
 
 - **Detailed (`CAIRN_DETAILED`, 16 by 16 grid).** Four stones narrowing upward, each with a lit top edge and a
   dark underside. The top edges are shorter than the stones, so the corners look chipped by hand. A carved square
-  sun with a glowing centre sits to the right. A ground line runs under the stack. Used on the title screen.
+  sun with a glowing centre sits to the right. A ground line runs under the stack. Used on the title screen. The
+  geometry is the MARK16 set from PR #106 (`brand/logo/`).
 - **Small (`CAIRN`, 8 by 8 grid).** The same stack in four flat blocks and a sun. Used by the launcher's round
   button and anywhere the mark is under 48 px.
 
@@ -97,7 +106,7 @@ Put the mark on `NIGHT` or `PANEL`. Do not outline it or add a shadow.
 
 Nate asked for a more rustic medieval feel: a detailed mark, a slider that is easier to grab, animation, panel
 borders and ornament, and clearer blank space. The tokens are in `theme.rs`. The pieces are drawn on
-`brand/orvale-look-rustic.png`. The UI thread builds the controls.
+`brand/orvale-look-rustic.png`.
 
 **Buttons.** Corners are cut at 45 degrees (`BUTTON_CHAMFER`, 4 px), not rounded. Play has a 3 px darker step under
 it (`BUTTON_STEP`, in `EMBER_PRESSED`). A pressed button sinks 2 px (`BUTTON_PRESS_DROP`). A focused button has a
@@ -117,27 +126,50 @@ set `PANEL_FRAME_INSET` (4 px) in. The corners are cut like the buttons (`PANEL_
 `SPACE_SECTION` (40) on each side. The screen edge is `SPACE_SCREEN` (40) in from the edge. Empty field is `NIGHT`.
 A panel is `PANEL` with its frame. Nothing else fills space.
 
-**Motion.** Everything moves ease-out. Hover 120 ms (`MOTION_HOVER_MS`), press 60 ms (`MOTION_PRESS_MS`), release 140
-ms (`MOTION_RELEASE_MS`). A panel opens in 220 ms (`MOTION_PANEL_IN_MS`), slides 24 px (`MOTION_PANEL_TRAVEL`) and
-fades up, and closes in 160 ms (`MOTION_PANEL_OUT_MS`). All motion drops to 0 ms when the OS asks for reduced motion.
-No flashing and no looping animation on the focus ring.
+**Motion.** The motion values are fixed in `theme.rs`, all ease-out. Hover 120 ms (`MOTION_HOVER_MS`), press 60 ms
+(`MOTION_PRESS_MS`), release 140 ms (`MOTION_RELEASE_MS`). A panel opens in 220 ms (`MOTION_PANEL_IN_MS`), slides
+24 px (`MOTION_PANEL_TRAVEL`) and fades up, and closes in 160 ms (`MOTION_PANEL_OUT_MS`). No flashing and no looping
+animation on the focus ring.
 
-**Not yet built.** The controls, slider handling and animations are in the UI thread's code. The mark, tokens and
-specs are here. Nothing in this pass has been seen running.
+**Reduced motion is not wired.** The rule was to drop all motion to 0 ms when the OS asks for it. No code reads that
+setting yet; `theme.rs` only has a comment that says so. Do this before calling the motion done.
+
+**Where it is built.** The controls, slider and animations are in the menus (`crates/terrane_app/src/menu/widgets.rs`,
+`options.rs`). Checked in headless captures only (Linux, lavapipe).
 
 ## Where things stand
 
 - Tokens, type sizes, control sizes, the rustic pass and the tests are in `crates/orvale/src/theme.rs`. Names from the
   first pass are unchanged, so no code broke.
-- Not yet adopted by the launcher and the title screen. Those files belong to the "Build themed launcher, title
-  screen and UI" thread, which should:
-  - switch controls' outlines from `RULE` to `STROKE`;
-  - use `EMBER_PRESSED` for pressed buttons;
-  - raise launcher text below 14 px (it uses 11.5 px and 12 px) to `MIN_TEXT`;
-  - rename the "Farcairn" comments in `crates/orvale_launcher/src/main.rs` and `crates/terrane_app/src/menu.rs`.
-- Engine shaders still have "Farcairn golden hour" comments (`crates/terrane_app/src/shader.wgsl`,
-  `crates/terrane_props/src/fine.wgsl`). Those are engine files; the engine thread should reword them to a neutral
-  phrase, since engine code must not carry game names.
-- Not seen running: the new colours have not been looked at in the game or on the PC. The swatch PNG is a
-  browser render of the same values. Check the title screen and the pause menu in capture mode before calling the
-  look final.
+- Launcher, adopted: controls are outlined in `STROKE`; no text under 14 px was found in the launcher on this pass; the
+  "Farcairn" comments are gone from `crates/orvale_launcher` and the menus.
+- Pressed buttons use `EMBER_PRESSED` (seven references across the app and launcher; not checked button by button).
+- Still open: engine shaders keep "Farcairn golden hour" comments (`crates/terrane_app/src/shader.wgsl` line 13,
+  `crates/terrane_props/src/fine.wgsl` line 7). Those are engine files; they should be reworded to a neutral
+  phrase, since engine code must not carry game names. `backups/app_v1/` has an old copy and is left as it is.
+- Not seen on the PC GPU: the menus, the Hearthbook and the title screen were checked in headless captures only
+  (Linux, lavapipe), so their colours are not judged on the PC. The lighting (#150) was tuned after PC captures.
+  Check the title screen and the pause menu on the PC before calling the look final.
+
+## Depth and menus (3 Dec 2026)
+
+The menus and the launcher follow the rules below. They come from the stat-loop design doc, which is still a draft
+(PR #95), so treat them as a working rule set, not a shipped design. Seen in capture mode on Linux (lavapipe), not on
+the PC GPU.
+
+- **Shadows are hard and stepped, never blurred.** A raised face sits on a `SHADE` shape moved down `SHADOW_STEP` (5 px);
+  panels drop `PANEL_SHADOW` (8 px). The launcher uses egui's shadow with blur 0 for the same look.
+- **Hover lifts, press sinks.** A hovered button rises `LIFT` (2 px) off its shadow; a pressed one sinks
+  `BUTTON_PRESS_DROP` (2 px) onto it. The two are separate animations, so they never cancel out.
+- **Light and shade on faces.** A raised face has a 1 px lit line along its top and a 2 px `SHADE` band at its foot
+  (`TOP_LIGHT_H`, `UNDER_SHADE_H`). Panels have a `PANEL_HI` band along the top.
+- **Carved for input.** Text fields, slider rails and the rail of a toggle sit in `SHADE`, so they read as holes.
+- **Panels are double-framed:** an outer `STROKE` line and an inner `RULE` line, both on the chamfer.
+- **Primary hover is `GLOW`,** not `FIRST_LIGHT`, so the one warm button stays warm without going white.
+- **Tokens added:** `SHADE` (the shadow colour, darker than `NIGHT`, a test checks it), `HAZE_HI`, `PANEL_HI`. A test
+  checks every new shade is blue-purple.
+- **Launcher text is 14 px at least** (`MIN_TEXT`). The launcher's controls are outlined in `STROKE`.
+- **Logo slot.** Every menu draws its logo mark through `look::logo_mark` (menus) or `ui::logo_mark` (launcher). The mark
+  is the MARK16 geometry from PR #106, and the wordmark is drawn beside it on each screen.
+
+The second menu style, the plate, is documented in `PLATE_STYLE.md`.

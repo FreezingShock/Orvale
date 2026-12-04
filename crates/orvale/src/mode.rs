@@ -26,9 +26,9 @@ impl GameMode {
     /// A one-line note for the switcher.
     pub fn blurb(self) -> &'static str {
         match self {
-            GameMode::Survival => "Gather, craft and endure",
-            GameMode::Creative => "Build freely and fly",
-            GameMode::Adventure => "Explore, but leave the world as it is",
+            GameMode::Survival => "Stay alive.",
+            GameMode::Creative => "Create.",
+            GameMode::Adventure => "No touching.",
         }
     }
 
@@ -125,6 +125,11 @@ impl ModeLog {
         true
     }
 
+    /// Set the mode with no event, for a capture pose that starts from a known mode.
+    pub fn reset(&mut self, to: GameMode) {
+        self.mode = to;
+    }
+
     /// Take the changes since the last call, oldest first.
     pub fn drain(&mut self) -> Vec<ModeChanged> {
         std::mem::take(&mut self.pending)
@@ -140,6 +145,14 @@ mod tests {
         assert!(GameMode::Creative.can_fly() && GameMode::Creative.instant_break());
         assert!(!GameMode::Survival.can_fly() && GameMode::Survival.can_break());
         assert!(!GameMode::Adventure.can_break() && !GameMode::Adventure.can_place());
+    }
+
+    #[test]
+    fn reset_changes_mode_without_an_event() {
+        let mut log = ModeLog::new(GameMode::Survival);
+        log.reset(GameMode::Adventure);
+        assert_eq!(log.mode(), GameMode::Adventure);
+        assert!(log.drain().is_empty());
     }
 
     #[test]

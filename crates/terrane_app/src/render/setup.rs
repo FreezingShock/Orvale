@@ -245,49 +245,66 @@ impl Gpu {
             false,
             wgpu::CompareFunction::Always,
         );
-        // Target outline: 24 points as a line list, one flat colour. Position only, no vertex colour.
+        // Target outline and crack lines: line lists, one flat colour each. Position only, no vertex colour.
         let outline_attrs = wgpu::vertex_attr_array![0 => Float32x3];
-        let outline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("outline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_outline"),
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: 12,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &outline_attrs,
-                }],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_outline"),
-                targets: &targets,
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::LineList,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: false,
-                depth_compare: wgpu::CompareFunction::LessEqual,
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview: None,
-            cache: None,
-        });
+        let line_pipeline = |label: &str, fragment: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_outline"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: 12,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &outline_attrs,
+                    }],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fragment),
+                    targets: &targets,
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::LineList,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: false,
+                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
+        let outline = line_pipeline("outline", "fs_outline");
         let outline_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("outline"),
             size: 24 * 12,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let crack = line_pipeline("crack", "fs_crack");
+        // 16 segments on each of 6 faces, two points each.
+        let crack_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("crack"),
+            size: 6 * 16 * 2 * 12,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
+        let props = terrane_props::PropLayer::new(
+            &device,
+            config.format,
+            DEPTH_FORMAT,
+            &orvale::sprites::world_library(),
+        );
         let depth = make_depth(&device, &config);
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
@@ -316,7 +333,9 @@ impl Gpu {
             cull_mode,
             calls: 0,
             timer,
+            waits: [0.0; 3],
             present_modes: caps.present_modes,
+            props,
             water,
             ui,
             glass,
@@ -326,6 +345,9 @@ impl Gpu {
             outline,
             outline_buf,
             outline_count: 0,
+            crack,
+            crack_buf,
+            crack_count: 0,
             clock: 0.0,
         }
     }

@@ -126,6 +126,8 @@ pub struct Motion {
     pub sliding: bool,
     /// Crouch-walking: low and hunched.
     pub crouching: bool,
+    /// Flying: hovering when slow, stretched out like a dive when fast.
+    pub flying: bool,
     /// Mantle progress 0..1 while pulling up onto a ledge.
     pub mantle: Option<f32>,
     /// An air jump started this frame.
@@ -182,6 +184,7 @@ pub struct Animator {
     air: f32,
     slide: f32,
     swim: f32,
+    fly: f32,
     lean: f32,
     bank: f32,
     squash: f32,
@@ -245,7 +248,7 @@ impl Animator {
         );
         self.air = ease(
             self.air,
-            if !m.on_ground && !m.in_water && m.mantle.is_none() {
+            if !m.on_ground && !m.in_water && !m.flying && m.mantle.is_none() {
                 1.0
             } else {
                 0.0
@@ -255,6 +258,7 @@ impl Animator {
         );
         self.slide = ease(self.slide, if m.sliding { 1.0 } else { 0.0 }, 16.0, dt);
         self.swim = ease(self.swim, if m.in_water { 1.0 } else { 0.0 }, 5.0, dt);
+        self.fly = ease(self.fly, if m.flying { 1.0 } else { 0.0 }, 6.0, dt);
 
         // Stride: the phase advances with distance, so planted feet keep pace with the ground. The swing angle
         // comes from the stride and the leg length (a foot travels 2 * leg * sin(swing) per step).
@@ -318,7 +322,7 @@ impl Animator {
         // Lean into speed and acceleration, bank into turns.
         let lean_target = 0.04 * self.gait
             + if m.sprinting { 0.1 } else { 0.0 }
-            + (self.accel * 0.012).clamp(-0.22, 0.22) * (1.0 - self.air)
+            + (self.accel * 0.012).clamp(-0.22, 0.22) * (1.0 - self.air) * (1.0 - self.fly)
             + self.swim * 1.1 * (speed / 2.0).min(1.0);
         self.lean = ease(self.lean, lean_target, 7.0, dt);
         let bank_target = (-self.turn_vel * speed * 0.02).clamp(-0.35, 0.35);
@@ -429,6 +433,36 @@ impl Animator {
         j[ARM_L].spread = mix(j[ARM_L].spread, 0.5 + 0.5 * stroke, w);
         j[ARM_R].spread = mix(j[ARM_R].spread, 0.5 + 0.5 * stroke, w);
         j[HEAD].swing = mix(j[HEAD].swing, -0.8, w * (speed / 2.0).min(1.0));
+
+        // Fly: a slow hover with dangling, paddling legs when still; stretched out flat into a dive as it speeds
+        // up, arms swept back along the body. Rising tips the body up, sinking tips it forward.
+        let f = self.fly;
+        if f > 1e-3 {
+            let v = m.vel;
+            let flat = (v[0] * v[0] + v[2] * v[2]).sqrt();
+            let dash = (flat / 14.0).clamp(0.0, 1.0);
+            let dash = dash * dash * (3.0 - 2.0 * dash);
+            let hover = 1.0 - dash;
+            let bob = (self.time * 2.1).sin();
+            let paddle = (self.time * 3.3).sin();
+            let climb = (v[1] / 10.0).clamp(-1.0, 1.0);
+            j[LEG_L].swing = mix(j[LEG_L].swing, 0.25 * paddle * hover - 0.2 * dash, f);
+            j[LEG_R].swing = mix(
+                j[LEG_R].swing,
+                -0.25 * paddle * hover + 0.15 * hover - 0.1 * dash,
+                f,
+            );
+            j[LEG_L].raise = mix(j[LEG_L].raise, 0.25 * hover, f);
+            j[LEG_R].raise = mix(j[LEG_R].raise, 0.1 * hover, f);
+            j[ARM_L].swing = mix(j[ARM_L].swing, 0.25 * hover + 0.08 * bob - 0.6 * dash, f);
+            j[ARM_R].swing = mix(j[ARM_R].swing, 0.25 * hover - 0.08 * bob - 0.6 * dash, f);
+            j[ARM_L].spread = mix(j[ARM_L].spread, 0.45 * hover + 0.12 * dash, f);
+            j[ARM_R].spread = mix(j[ARM_R].spread, 0.45 * hover + 0.12 * dash, f);
+            j[HEAD].swing = mix(j[HEAD].swing, -1.0 * dash + 0.2 * climb, f);
+            j[TORSO].twist = mix(j[TORSO].twist, 0.0, f);
+            lean = mix(lean, 0.08 + 1.05 * dash - 0.35 * climb * hover, f);
+            lift = mix(lift, 0.05 * bob * hover, f);
+        }
 
         // Mantle: both arms reach up and over, then push down; the legs scramble. Blended in and out, so starting
         // or finishing a mantle never pops.

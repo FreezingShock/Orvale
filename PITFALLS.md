@@ -23,8 +23,26 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   shot with `import -window root`. Software Vulkan is not the PC's GPU, so judge looks only roughly.
 - **`Cargo.lock` lists wgpu 30 next to wgpu 24.** Optional dependencies get locked even when nothing builds them.
   Check what is built with `cargo tree -p terrane_app -i wgpu` (must show 24.0.5 only), not with the lock.
+- **A timing without its machine is not a result.** Every number needs the core count, the seed and whether it
+  was measured or read. The 4-core Linux box scales to 4 threads and nothing more: the cap of 16 mesh threads
+  and the 22-thread numbers are waiting for the PC's `parbench` run. Say which is which.
+- **A speed change that must not change the world needs a digest.** #162 (chunk decode, water faces, noise) was
+  checked by an FNV digest over every chunk's blocks and mesh quads, on seeds 7, 2026 and 1. Do the same for any
+  generation or meshing change, or it is not known to be bit-identical.
+- **Lantern light and occlusion were judged on a software renderer.** The lantern pools and the AO creases look
+  right in lavapipe captures; the PC GPU is the real check. Lanterns through walls have no occlusion yet.
 
 ## Code
+
+- **The engine already imports the game in two places (4 Dec 2026).** `terrane_app` depends on `orvale` (67 uses in
+  25 files: menus, Hearthbook drawing, the mesher's plant pass, the app's switcher). `terrane_core/src/village.rs` is
+  Orvale village content, and its own header says it moves to `crates/orvale`. Do not add a third. Move the menu and
+  game-mode code first, then the village, and check each move with `cargo test --release -p terrane_core`.
+- **Plants and props come from the seed and the column, never from neighbours.** `placement.rs` decides each plant
+  from its seed and column only, and the tests check the result does not change with load order. A plant pass
+  that reads the next chunk breaks that. The edge cleanup for clumped grass was left out for this reason.
+- **Check fmt and clippy on the PR's own branch.** Run `cargo fmt --all -- --check` and the clippy command in this
+  file on that branch before merging. A green run from an older commit says nothing about the new one.
 
 - **wgpu is pinned to 24 on purpose.** The renderer was written against the 24 API without a compiler.
   Do not bump it in passing; it is its own task, tracked in `memory/DECISIONS.md`.
@@ -35,7 +53,7 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Water is stored as an ordinary block.** The renderer must draw it in its own translucent pass.
 - **rustfmt is clean on main; keep it that way.** Run `cargo fmt --all` before every PR. Do not mix a
   whole-repo reformat into a feature PR; do it as its own PR.
-- **Clippy on `terrane_core` is clean (0 warnings, 3 Dec 2026).** The old count of 23 is gone. Keep it at zero;
+- **Clippy on `terrane_core` was clean on 3 Dec 2026, and two warnings in `anim.rs` were reported on 4 Dec** (from the animation work, not yet fixed; check before you claim zero). The old count of 23 is gone. Keep it at zero;
   check with `cargo clippy --release -p terrane_core --all-targets`. Lint fixes still belong in a small PR of their own.
 
 ## Repo and parallel threads
@@ -48,6 +66,17 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Branches are deleted after merge.** Start every task from a fresh `main`
   (`git switch main && git pull`), never from an old branch.
 - **`main` is protected.** Direct pushes and force pushes are refused. Use a PR with auto-merge.
+- **Open the PR ready, with auto-merge on, in the same step.** A draft left until it turns green sits there, and
+  GitHub refuses auto-merge once a PR is already clean. Nathan then has to press merge by hand. Open it ready,
+  turn on `gh pr merge --auto --squash` at once, and let the required checks decide.
+- **Cloud sessions cannot use GitHub's GraphQL API.** `gh pr create`, `gh pr merge` and `gh pr view` fail there
+  with a 403 that names the REST routes. Use `gh api repos/FreezingShock/Orvale/pulls ...` and the `ccr` routes
+  for auto-merge (see `docs/WORKFLOW.md`).
+- **Check a PR number before you call it merged or open.** On 4 Dec 2026 a coordinator note listed #163 as merged
+  while it was still open, and the docs were then written against that. #163 merged later that day. Run
+  `gh api repos/FreezingShock/Orvale/pulls/<n>` (or read `git log origin/main`) before you describe a PR.
+- **The PC checkout stays on `main`.** `C:\dev\Orvale` is the capture station's checkout. A thread that switches
+  its branch breaks the capture runs. Work in a worktree, for example `C:\dev\orvale-<slug>`.
 - **Never put `paths-ignore` on the whole CI workflow.** A skipped workflow reports no check, so the
   required checks sit at "waiting" and auto-merge never fires. Skip single jobs with `if:` instead
   (see `changes` in `ci.yml`).
@@ -66,10 +95,29 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 ## Look
 
+- **A panel drawn into a reserved paint slot can vanish.** The title screen's button panel (`look::panel_frame`,
+  which sets a slot after its content) never appeared in the capture, while the pause panel in an `Area` did. Use
+  `look::panel_box` (a known size, shapes painted first) for a panel whose size you can compute, and keep the slot
+  version for panels whose size is only known after their content.
+
 - **Sky, fog and shadow code exists twice.** `shader.wgsl` and `water.wgsl` each have a copy of `sky`, the fog and `shadow`, because WGSL has no include. Change both or the water will not match the world.
 
+- **GPU-only bugs need the PC.** The LOD crossfade (#142) passed every headless capture, then broke the plaza views
+  on the PC's GPU only. It was reverted in #145. Its re-land (open draft #148) must be checked on the PC before merge.
+- **Headless captures are not the PC's look.** Software Vulkan (lavapipe) draws the right shapes, but the
+  brightness, the transparency and the timing can differ. Say "seen on lavapipe" in the PR, not "seen running".
+- **Glass renders, but nothing places it yet.** The glass pass (#149) draws the village's dark-house windows and
+  build slot 2. A glass view with nothing in it looks like a broken renderer. Check the preset has glass first.
+- **Capture poses move the world.** A pose moves the camera and streams chunks, so a frame log taken right after a
+  pose includes loading. Use `TERRANE_FRAME_LOG_SETTLED=1`, which waits for a quiet window. For a timing run, add
+  `TERRANE_CAPTURE_HOLD=<seconds>` (#163): it holds each pose without a resync, so the settle gate can fire.
+- **Each capture pose starts from the default game mode (#143).** Before that, one preset's mode change leaked into
+  the next shot.
+- **The title camera is not the player's eye (#159).** It stands above the plaza cairn and turns slowly in place. A
+  capture pins the yaw with `TERRANE_TITLE_YAW` (degrees) so two runs match.
 - **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
 - **No textures, ever.** Variation comes from per-block color jitter and lighting.
+- **A hard shadow edge on the spawn centre line is not a shader fault.** The house east of the plaza throws its eave shadow onto x = 0 at the low sun angle. Check which casters cover the spot (disable shadow, then drop a chunk's quads) before changing `shadow()`. See `memory/sessions/2026-12-03-plaza-seam.md`.
 - **UI mockups said FARCAIRN** until the Orvale look rename (30 Nov 2026). Retitled; check any new mockup for the old name.
 
 - **Per-voxel brightness jitter stops greedy merging.** `Canvas::done` gives most voxels their own brightness, so

@@ -58,9 +58,12 @@ impl Chunk {
         if self.bits == 0 {
             return self.palette[0];
         }
-        let per = 64 / self.bits as usize;
+        // `bits` is 1, 2, 4 or 8, so `64 / bits` is a power of two and the division becomes a shift.
+        let lb = self.bits.trailing_zeros();
+        let per_shift = 6 - lb;
+        let shift = ((i & ((1 << per_shift) - 1)) as u32) << lb;
         let mask = (1u64 << self.bits) - 1;
-        self.palette[((self.data[i / per] >> ((i % per) * self.bits as usize)) & mask) as usize]
+        self.palette[((self.data[i >> per_shift] >> shift) & mask) as usize]
     }
     pub fn set(&mut self, i: usize, block: u8) {
         if self.get(i) == block {
@@ -81,8 +84,27 @@ impl Chunk {
             } // palette grew: repack once
         }
     }
+    /// Every block in index order. Same result as `get` on each index, but it walks each packed word once
+    /// instead of dividing for every block.
     pub fn to_dense(&self) -> Vec<u8> {
-        (0..CS3).map(|i| self.get(i)).collect()
+        if self.bits == 0 {
+            return vec![self.palette[0]; CS3];
+        }
+        let bits = self.bits as usize;
+        let per = 64 / bits;
+        let mask = (1u64 << bits) - 1;
+        let mut out = Vec::with_capacity(CS3);
+        'words: for &word in &self.data {
+            let mut w = word;
+            for _ in 0..per {
+                if out.len() == CS3 {
+                    break 'words;
+                }
+                out.push(self.palette[(w & mask) as usize]);
+                w >>= bits;
+            }
+        }
+        out
     }
     pub fn bytes(&self) -> usize {
         self.palette.len() + self.data.len() * 8 + 1
@@ -91,4 +113,27 @@ impl Chunk {
 #[inline]
 pub fn idx(x: usize, y: usize, z: usize) -> usize {
     x + z * crate::CS + y * crate::CS * crate::CS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every bit width the palette can take (0, 1, 2, 4 and 8 bits), checked against `get`.
+    #[test]
+    fn to_dense_matches_get_at_every_width() {
+        let palettes: [usize; 5] = [1, 2, 3, 9, 40];
+        for n in palettes {
+            let mut dense = vec![0u8; CS3];
+            for (i, b) in dense.iter_mut().enumerate() {
+                *b = (i % n) as u8 + 1;
+            }
+            let chunk = Chunk::from_dense(&dense);
+            let back = chunk.to_dense();
+            assert_eq!(back, dense, "palette size {n}");
+            for i in (0..CS3).step_by(97) {
+                assert_eq!(chunk.get(i), dense[i], "palette size {n}, index {i}");
+            }
+        }
+    }
 }
