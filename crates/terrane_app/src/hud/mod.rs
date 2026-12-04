@@ -33,8 +33,17 @@ use terrane_core::spring;
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
 pub const PICKUP_DELAY: f32 = 0.6;
-/// How near (across the ground, in blocks) the player must be for a drop to fly to them.
-pub const ATTRACT_RANGE: f32 = 2.5;
+/// How near (across the ground, in blocks) the player must be for a drop to fly to them. Was 2.5: a drop two and a
+/// half blocks off flew across the room. Two blocks is the reach a player walks past without stopping.
+pub const ATTRACT_RANGE: f32 = 2.0;
+/// How high above its resting hover a new drop starts, in blocks: it falls from here onto the hover and bounces.
+const DROP_FALL: f32 = 0.3;
+/// Gravity on a dropped item, in blocks per second squared, for its fall and bounces.
+const DROP_GRAVITY: f32 = 14.0;
+/// Each bounce rises to this share of the one before it.
+const DROP_BOUNCE: f32 = 0.35;
+/// Bounces after the first landing. The whole landing ends before `PICKUP_DELAY`, so a drop is never taken mid-bounce.
+const DROP_BOUNCES: usize = 2;
 /// How long a drop takes to fly from where it lies into the player, in seconds.
 pub const FLY_TIME: f32 = 0.35;
 /// How high a drop's flight arcs above the straight line, in blocks.
@@ -80,6 +89,29 @@ impl Flight {
         let arc = ARC_HEIGHT * (std::f32::consts::PI * t).sin();
         self.from.lerp(self.to, pull) + Vec3::Y * arc
     }
+}
+
+/// How far above its hover a drop is `age` seconds after it spawned, in blocks. It starts `DROP_FALL` up, falls onto
+/// the ground under it and bounces `DROP_BOUNCES` times, each bounce lower. It is zero once the landing is over, so
+/// the drop then rests on its hover. Each arc is a parabola that meets the ground at both ends.
+fn landing_height(age: f32) -> f32 {
+    let mut t = age.max(0.0);
+    let fall = (2.0 * DROP_FALL / DROP_GRAVITY).sqrt();
+    if t < fall {
+        return DROP_FALL - 0.5 * DROP_GRAVITY * t * t;
+    }
+    t -= fall;
+    let mut apex = DROP_FALL;
+    for _ in 0..DROP_BOUNCES {
+        apex *= DROP_BOUNCE;
+        let span = 2.0 * (2.0 * apex / DROP_GRAVITY).sqrt();
+        if t < span {
+            let u = t - span * 0.5;
+            return apex - 0.5 * DROP_GRAVITY * u * u;
+        }
+        t -= span;
+    }
+    0.0
 }
 
 /// The HUD's state. The bag, hotbar and equipment are in the `Profile`, which the app owns.
@@ -281,9 +313,10 @@ impl Hud {
             let spin = now * 1.8 + d.phase;
             let (s, c) = spin.sin_cos();
             // A drop in flight is drawn on its curve; the shadow stays where it lay.
+            // A new drop falls onto its hover and bounces there (`landing_height`); the shadow stays on the ground.
             let base = match d.flight {
                 Some(f) => f.position(now),
-                None => d.ground + Vec3::Y * hover,
+                None => d.ground + Vec3::Y * (hover + landing_height(now - d.born)),
             };
             let rar = rarity::of(&d.stack);
             let rgb = rar.colour();
@@ -1154,12 +1187,12 @@ mod tests {
     }
 
     #[test]
-    fn a_drop_two_blocks_away_flies_to_the_player_on_an_arc() {
+    fn a_drop_near_the_player_flies_to_them_on_an_arc() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
         hud.spawn(oak_log(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
-        // Two blocks off: inside the attraction range, so it flies.
-        let feet = Vec3::new(12.0, 4.0, 10.0);
+        // 1.8 blocks off: inside the attraction range, so it flies.
+        let feet = Vec3::new(11.8, 4.0, 10.0);
         hud.pick_up(&mut profile, feet, 1.0);
         let flight = hud.drops[0].flight.expect("it flies");
         // Halfway, it is above the straight line from where it lay to the player's centre.
@@ -1169,6 +1202,49 @@ mod tests {
         // At arrival it is at the player's centre.
         let end = flight.position(1.0 + FLY_TIME);
         assert!((end - (feet + Vec3::Y * 0.9)).length() < 1e-4);
+    }
+
+    #[test]
+    fn a_drop_outside_the_attraction_range_is_left_alone() {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        hud.spawn(oak_log(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
+        // 2.5 blocks off: beyond ATTRACT_RANGE, so it does not fly.
+        hud.pick_up(&mut profile, Vec3::new(12.5, 4.0, 10.0), 1.0);
+        assert!(hud.drops[0].flight.is_none());
+    }
+
+    #[test]
+    fn a_new_drop_falls_onto_its_hover_and_bounces_then_rests() {
+        // It starts `DROP_FALL` above the hover, touches the ground at each bounce, and is at rest well before
+        // the pickup delay ends (so a drop is never taken mid-bounce).
+        assert!((landing_height(0.0) - DROP_FALL).abs() < 1e-6);
+        let mut last = landing_height(0.0);
+        let mut touches = 0;
+        let mut airborne = true;
+        let mut t = 0.0;
+        while t < PICKUP_DELAY {
+            let h = landing_height(t);
+            assert!(h >= -1e-4, "never below the hover: {h}");
+            // A touch is each time the drop comes back down to the hover from the air.
+            let on_hover = h <= 1e-3;
+            if on_hover && airborne {
+                touches += 1;
+            }
+            airborne = !on_hover;
+            // Heights only fall or rise along one arc; the drop is continuous, so steps are small.
+            assert!((h - last).abs() < 0.05, "a jump of {} at {t}", h - last);
+            last = h;
+            t += 1.0 / 600.0;
+        }
+        assert!(
+            touches >= DROP_BOUNCES,
+            "lands and bounces: {touches} touches"
+        );
+        assert!(
+            landing_height(PICKUP_DELAY) == 0.0,
+            "at rest by the pickup delay"
+        );
     }
 
     #[test]

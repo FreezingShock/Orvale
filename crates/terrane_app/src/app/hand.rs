@@ -16,7 +16,6 @@
 
 use glam::{Mat4, Vec3, Vec4};
 use orvale::character::{dwarf, Kind};
-use std::f32::consts::PI;
 use terrane_core::anim::ARM_R;
 use terrane_core::player::SPRINT_SPEED;
 
@@ -26,6 +25,8 @@ use crate::actor::{Frame, Model};
 pub(crate) const HAND_FOV_DEG: f32 = 55.0;
 /// Seconds for one swing, from its first move back to rest.
 const SWING_SECONDS: f32 = 0.34;
+/// Where in one swing the hit lands, as a share of it (0 to 1). The hand is furthest out there.
+const STRIKE_AT: f32 = 0.4;
 /// Seconds for the hand to rise into place when the view switches into first person.
 const RAISE_SECONDS: f32 = 0.32;
 /// Where the shoulder sits, in blocks from the eye: right, up, and forward, in the hand's own narrow view.
@@ -170,7 +171,7 @@ impl Hand {
     /// The hand in its own narrow view: x right, y up, z forward, in blocks, with the shoulder at `SHOULDER`.
     fn local(&self, model: &Model, phase: f32) -> Mat4 {
         let t = (self.swing / SWING_SECONDS).clamp(0.0, 1.0);
-        let arc = (t * PI).sin();
+        let arc = strike_arc(t);
         let w = self.bob_scale();
         // Idle: a slow sway, smaller while walking. The bob follows the stride: a side step and a dip each half-stride.
         let sway = Vec3::new(
@@ -206,6 +207,18 @@ impl Hand {
 fn smooth(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
+}
+
+/// How far the swing has turned at `t` (0 at the start, 1 at the hit, 0 at rest), for `t` from 0 to 1. The strike
+/// takes `STRIKE_AT` of the swing and eases out, so the hand snaps into the hit; the return takes the rest and eases
+/// in and out, so it comes back slower. The old symmetric sine peaked at the middle and felt late on a break.
+fn strike_arc(t: f32) -> f32 {
+    if t < STRIKE_AT {
+        let x = t / STRIKE_AT;
+        1.0 - (1.0 - x) * (1.0 - x)
+    } else {
+        1.0 - smooth((t - STRIKE_AT) / (1.0 - STRIKE_AT))
+    }
 }
 
 /// Turns the arm's model axes into the hand's view axes. The model's down-the-arm runs from the shoulder toward the
@@ -328,6 +341,26 @@ mod tests {
             "the hand's arm changed size or shape"
         );
         assert_eq!(arm.unit(), dwarf(Kind::Delver).scale);
+    }
+
+    #[test]
+    fn the_strike_lands_early_and_the_return_is_slower() {
+        // Starts and ends at rest; peaks at the hit (STRIKE_AT of the swing), not the middle.
+        assert!(strike_arc(0.0).abs() < 1e-6);
+        assert!(strike_arc(1.0).abs() < 1e-6);
+        assert!((strike_arc(STRIKE_AT) - 1.0).abs() < 1e-6);
+        let mut peak = (0.0, 0.0f32);
+        for i in 0..=1000 {
+            let t = i as f32 / 1000.0;
+            let a = strike_arc(t);
+            assert!((0.0..=1.0 + 1e-6).contains(&a), "in range at {t}: {a}");
+            if a > peak.1 {
+                peak = (t, a);
+            }
+        }
+        assert!((peak.0 - STRIKE_AT).abs() < 0.01, "peak at {}", peak.0);
+        // Halfway through the return the hand is still well out (it comes back slowly).
+        assert!(strike_arc(STRIKE_AT + (1.0 - STRIKE_AT) * 0.5) > 0.4);
     }
 
     #[test]
