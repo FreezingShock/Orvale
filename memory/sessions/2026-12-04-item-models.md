@@ -35,3 +35,8 @@
 ## Next
 - Sapling as a placeable plant (needs a sapling block and sprite in the registry thread's files).
 - Tool and item poses during the swing (the held item follows the arm, but has no swing of its own).
+
+## Follow-up: drop outline (same day)
+- Nathan flagged the grass drop's rim: white lines ran through the blades. A plant's rim is now grown from a coarse,
+  layer-filled shell with only its outer faces drawn (`Frame::hull_faces`), behind a clear depth-only copy. Checked on
+  lavapipe (`hud_drops`, seed 7); not yet on the PC.
