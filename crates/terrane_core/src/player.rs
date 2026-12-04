@@ -153,9 +153,10 @@ impl Blocks for World {
     }
 }
 
-/// Air and water are passable. Every other block is solid.
+/// Air, water and the walk-through plants the game draws as props (`block::is_prop_block`) are passable. Every
+/// other block is solid.
 pub fn is_solid(b: u8) -> bool {
-    b != AIR && b != WATER
+    b != AIR && b != WATER && !crate::block::is_prop_block(b)
 }
 
 /// What the player asks for this step.

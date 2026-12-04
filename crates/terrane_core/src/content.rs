@@ -56,4 +56,10 @@ pub trait PlantContent: Sync {
     ) -> Vec<Prop>;
     /// The seabed's rocks and seagrass of one chunk, as prop-layer props. `seabed::props` gives their places.
     fn seabed(&self, props: &[crate::seabed::Prop]) -> Vec<Prop>;
+    /// The prop drawn for a placed block that the game draws by the prop layer (`block::is_prop_block`), as a prop
+    /// id. `None` draws nothing.
+    fn placed(&self, block: u8) -> Option<u32> {
+        let _ = block;
+        None
+    }
 }

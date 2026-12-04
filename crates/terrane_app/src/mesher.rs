@@ -5,7 +5,7 @@ use crate::mesh::{expand, lamp_points, Vertex};
 use crate::pool::Ranges;
 use crate::{player, water};
 use terrane_core::{
-    block::AIR,
+    block::{prop_block_marks, AIR},
     chunk::{idx, Chunk},
     content::PlantContent,
     fine::Prop,
@@ -141,5 +141,29 @@ fn ground_props(
         // A plant the player removed is saved as an edit, and is not drawn.
         at(ly) == AIR && (ly == 0 || at(ly - 1) != AIR) && !world.plant_removed(p, idx(lx, ly, lz))
     });
+    // Plants the player put down are blocks the game draws by the prop layer: one prop in each such cell. With no
+    // marked blocks (an engine without a game's plants) the scan is skipped.
+    let marks = prop_block_marks();
+    if marks == [0; 4] {
+        return props;
+    }
+    for ly in 0..CS {
+        for lz in 0..CS {
+            for lx in 0..CS {
+                let b = chunk.get(idx(lx, ly, lz));
+                if marks[(b >> 6) as usize] & (1 << (b & 63)) == 0 {
+                    continue;
+                }
+                if let Some(prop) = plants.placed(b) {
+                    props.push(Prop::at(
+                        p.x * cs + lx as i32,
+                        y0 + ly as i32,
+                        p.z * cs + lz as i32,
+                        prop,
+                    ));
+                }
+            }
+        }
+    }
     props
 }
