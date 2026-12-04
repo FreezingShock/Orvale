@@ -10,7 +10,7 @@ use super::versions;
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::emath::TSTransform;
-use egui::{Align2, Area, Context, Id, Margin, Order, Pos2, RichText, Sense, Stroke, Ui, Vec2};
+use egui::{Align2, Area, Context, Id, Margin, Order, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use orvale::settings::Settings;
 use orvale::theme::{self, Rgb};
 
@@ -91,10 +91,10 @@ fn period_family(name: &str) -> Family {
     }
 }
 
-/// The height of a chip, its side padding, and its corner radius.
+/// The height of a chip, its side padding, and the cut of its bevelled corners.
 const CHIP_H: f32 = 48.0;
 const CHIP_PAD: f32 = 28.0;
-const CHIP_RADIUS: f32 = 6.0;
+const CHIP_CHAMFER: f32 = 5.0;
 
 /// The backdrop behind the morph. While a title layer is showing (or leaving), the title's panorama is drawn and
 /// the dim fades in as it goes; otherwise the world is dimmed, as the pause menu always has.
@@ -180,51 +180,62 @@ pub(super) fn header(ui: &mut Ui) {
     });
 }
 
-/// One chip: a button in its family's colours. The fill, border and text share the hue, and the chip brightens on
-/// hover. `selected` marks the current choice with a rule under the text.
+/// One chip in the sharp style: a chamfered plate, a muted fill in the family's hue, a lined border a few pixels in,
+/// a bevel (a lit top line and a shaded foot) and an accent along the foot. The name is set in the serif with a
+/// hard shadow. `selected` shows the current choice as a rule above the foot; hover brightens the plate.
 fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response {
     let font = body_font(theme::SIZE_BODY);
-    let galley = ui
+    let width = ui
         .painter()
-        .layout_no_wrap(text.to_owned(), font, color(fam.ink));
-    let size = Vec2::new(galley.size().x + 2.0 * CHIP_PAD, CHIP_H);
+        .layout_no_wrap(text.to_owned(), font.clone(), color(fam.ink))
+        .size()
+        .x;
+    let size = Vec2::new(width + 2.0 * CHIP_PAD, CHIP_H);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let hot =
-        ui.ctx()
-            .animate_bool_with_time(resp.id.with("hot"), resp.hovered() || selected, 0.12);
-    let ctx = ui.ctx().clone();
-    if liquid::on(&ctx) {
-        // The glass sheet sits under the colour, so the chip reads as tinted glass.
-        liquid::sheet(&ctx, rect);
-        let p = ui.painter();
-        p.rect_filled(rect, CHIP_RADIUS, alpha(fam.base, 0.34 + 0.18 * hot));
-        p.rect_stroke(
-            rect,
-            CHIP_RADIUS,
-            Stroke::new(1.5_f32, alpha(fam.base, 0.75 + 0.2 * hot)),
-            egui::StrokeKind::Inside,
-        );
-    } else {
-        let p = ui.painter();
-        look::chamfer_fill(p, rect, 4.0, mix(theme::SHADE, fam.base, 0.45 + 0.2 * hot));
-        look::chamfer_line(p, rect, 4.0, Stroke::new(1.5_f32, color(fam.base)));
-    }
+    let hot = ui
+        .ctx()
+        .animate_bool_with_time(resp.id.with("hot"), resp.hovered() || selected, 0.12);
     let p = ui.painter();
-    p.galley(
-        Pos2::new(
-            rect.center().x - galley.size().x / 2.0,
-            rect.center().y - galley.size().y / 2.0,
+    let c = CHIP_CHAMFER;
+    // The muted fill: the family's hue dimmed into the shade, a little brighter on hover.
+    look::chamfer_fill(p, rect, c, mix(theme::SHADE, fam.base, 0.40 + 0.16 * hot));
+    // The lined border, inset so it reads as a second frame inside the bevel.
+    look::chamfer_line(
+        p,
+        rect.shrink(3.0),
+        (c - 2.0).max(1.0),
+        Stroke::new(1.0_f32, alpha(fam.base, 0.45 + 0.25 * hot)),
+    );
+    // The bevel: a lit top line and a shaded foot, outlined in the family colour.
+    look::bevel(p, rect, c, alpha(fam.base, 0.9), 0.28 + 0.22 * hot);
+    // The accent along the foot, in the family's full colour.
+    p.rect_filled(
+        Rect::from_min_max(
+            Pos2::new(rect.left() + c, rect.bottom() - 2.0),
+            Pos2::new(rect.right() - c, rect.bottom()),
         ),
-        galley,
-        color(fam.ink),
+        0.0,
+        color(fam.base),
     );
     if selected {
-        let rule = egui::Rect::from_min_max(
-            Pos2::new(rect.left() + CHIP_PAD, rect.bottom() - 4.0),
-            Pos2::new(rect.right() - CHIP_PAD, rect.bottom() - 2.0),
+        p.rect_filled(
+            Rect::from_min_max(
+                Pos2::new(rect.left() + CHIP_PAD, rect.bottom() - 6.0),
+                Pos2::new(rect.right() - CHIP_PAD, rect.bottom() - 4.0),
+            ),
+            0.0,
+            color(fam.ink),
         );
-        p.rect_filled(rule, 0.0, color(fam.ink));
     }
+    look::shadowed_text(
+        p,
+        rect.center(),
+        Align2::CENTER_CENTER,
+        text,
+        font,
+        fam.ink,
+        1.0,
+    );
     resp
 }
 
