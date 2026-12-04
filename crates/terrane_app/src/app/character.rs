@@ -103,6 +103,50 @@ impl Character {
 
 impl App {
     /// Effects for what the body did this frame, then step the particles.
+    /// Sounds for the body: a landing, and a footstep each stride while walking on the ground.
+    pub(super) fn walk_sounds(&mut self, dt: f32) {
+        const STRIDE: f32 = 2.2;
+        let b = self.player.body;
+        if b.events & EV_LAND != 0 {
+            self.ground_sound(crate::audio::Kind::Land);
+        }
+        let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
+        if b.on_ground && !self.player.flying() && speed > 0.8 {
+            self.walked += speed * dt;
+            if self.walked >= STRIDE {
+                self.walked -= STRIDE;
+                self.ground_sound(crate::audio::Kind::Step);
+            }
+        } else {
+            self.walked = 0.0;
+        }
+    }
+
+    /// Plays a sound for the block the feet stand on.
+    fn ground_sound(&mut self, kind: crate::audio::Kind) {
+        let f = self.player.body.feet;
+        // The feet rest on the top of the block below, so look just under them.
+        let block = terrane_core::player::Blocks::block(
+            &mut self.collision,
+            f[0].floor() as i32,
+            (f[1] - 0.05).floor() as i32,
+            f[2].floor() as i32,
+        );
+        self.block_sound(block, kind);
+    }
+
+    /// Plays one sound for a block: its material decides the sound, the settings decide the level. Nothing plays
+    /// in a capture run, or for air.
+    pub(super) fn block_sound(&mut self, block: u8, kind: crate::audio::Kind) {
+        play_block_sound(
+            &mut self.audio,
+            &self.settings,
+            self.capture.is_some(),
+            block,
+            kind,
+        );
+    }
+
     pub(super) fn movement_effects(&mut self, dt: f32) {
         let b = self.player.body;
         let ev = b.events;
@@ -756,4 +800,22 @@ mod tests {
             assert!(t > 500 && t < 20_000, "{k:?}: {t} triangles");
         }
     }
+}
+
+/// Plays one sound for a block. Takes the parts it needs rather than the whole app, so a caller that holds
+/// another part of the app (the GPU, say) can still call it. Nothing plays in a capture run, or for air.
+pub(super) fn play_block_sound(
+    audio: &mut crate::audio::Audio,
+    settings: &orvale::settings::Settings,
+    capturing: bool,
+    block: u8,
+    kind: crate::audio::Kind,
+) {
+    if capturing || block == terrane_core::block::AIR {
+        return;
+    }
+    let Some(def) = orvale::blocks::def(block) else {
+        return;
+    };
+    audio.play(def.material, kind, settings.effects_gain());
 }
