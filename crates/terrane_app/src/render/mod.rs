@@ -84,6 +84,7 @@ pub(crate) fn make_pipeline(
     buffers: &[wgpu::VertexBufferLayout<'_>],
     depth_write: bool,
     compare: wgpu::CompareFunction,
+    cull: Option<wgpu::Face>,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -100,7 +101,10 @@ pub(crate) fn make_pipeline(
             targets,
             compilation_options: Default::default(),
         }),
-        primitive: wgpu::PrimitiveState::default(),
+        primitive: wgpu::PrimitiveState {
+            cull_mode: cull,
+            ..Default::default()
+        },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
             depth_write_enabled: depth_write,
