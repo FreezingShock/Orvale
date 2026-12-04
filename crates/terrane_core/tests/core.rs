@@ -95,12 +95,8 @@ fn spawn_is_a_plaza_and_every_landmark_is_unique() {
 #[test]
 fn lod_rings_nest_without_overlap_or_gaps() {
     let cam = (1234, 70, -987);
-    let mut hold = lod::Hold::default();
-    let sel = hold.select(cam, 6, 4);
-    let bounds = hold.bounds(6);
-    // Sample points: each must be covered by at least one selected chunk, and the crossfade must draw
-    // exactly one of the chunks that cover it, for every threshold. Only the band where two rings meet
-    // is covered twice; `lod::keep` decides which copy shows.
+    let sel = lod::select(cam, 6, 4);
+    // Sample points: each must be covered by exactly one selected chunk.
     for &(x, z) in &[
         (1234, -987),
         (1300, -900),
@@ -109,22 +105,15 @@ fn lod_rings_nest_without_overlap_or_gaps() {
         (-200, -2500),
         (2700, 400),
     ] {
-        for t in [0.05f32, 0.5, 0.95] {
-            let p = [x as f32, 70.0, z as f32];
-            let (mut covering, mut drawn) = (0, 0);
-            for c in sel.iter().filter(|c| {
-                let (ox, oy, oz) = c.origin();
-                let s = CS as i32 * c.cell();
+        let n = sel
+            .iter()
+            .filter(|p| {
+                let (ox, oy, oz) = p.origin();
+                let s = CS as i32 * p.cell();
                 x >= ox && x < ox + s && z >= oz && z < oz + s && 70 >= oy && 70 < oy + s
-            }) {
-                covering += 1;
-                if lod::keep(&bounds, c.lod as usize, p, t) {
-                    drawn += 1;
-                }
-            }
-            assert!(covering >= 1, "point {x},{z} is not covered");
-            assert_eq!(drawn, 1, "point {x},{z} t {t} drawn {drawn} times");
-        }
+            })
+            .count();
+        assert_eq!(n, 1, "point {x},{z} covered {n} times");
     }
     assert!(sel.iter().filter(|p| p.lod == 0).count() > 300);
 }
@@ -198,21 +187,12 @@ fn seam_walls_appear_only_where_levels_meet() {
                 assert!(!is_open, "world floor must stay closed");
                 continue;
             }
-            // Rings overlap in a band, so look for a same-level chunk across the face specifically.
-            let across: Vec<&ChunkPos> = sel
-                .iter()
-                .filter(|c| {
-                    let (x, y, z) = c.origin();
-                    let t = CS as i32 * c.cell();
-                    q[0] >= x
-                        && q[0] < x + t
-                        && q[1] >= y
-                        && q[1] < y + t
-                        && q[2] >= z
-                        && q[2] < z + t
-                })
-                .collect();
-            let same_level = across.iter().any(|c| c.lod == p.lod);
+            let across = sel.iter().find(|c| {
+                let (x, y, z) = c.origin();
+                let t = CS as i32 * c.cell();
+                q[0] >= x && q[0] < x + t && q[1] >= y && q[1] < y + t && q[2] >= z && q[2] < z + t
+            });
+            let same_level = matches!(across, Some(c) if c.lod == p.lod);
             assert_eq!(
                 is_open, !same_level,
                 "chunk {p:?} face {f}: neighbour {across:?}"
