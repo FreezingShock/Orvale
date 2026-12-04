@@ -16,6 +16,8 @@ const OCC_SIDE = 32;
 
 // Underwater (g.cam.w > 0.5): depth fog and a teal tint, the same function as in shader.wgsl.
 const SEA_F = 47.0;
+// The water colour a seabed prop takes above the sea (the water pass's deep blue, times 1.4).
+const SEA_WATER = vec3<f32>(0.098, 0.462, 0.868);
 const UNDER_DENSITY = 0.01;
 const UNDER_FOG = vec3<f32>(0.10, 0.34, 0.42);
 const UNDER_DEEP = vec3<f32>(0.06, 0.22, 0.38);
@@ -136,7 +138,9 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
     let d = distance(origin.xz, g.cam.xz);
     // Inside THIN_START every prop is kept whole, so the hash (a sin) is only worked out for the far ones.
     var s = 1.0;
-    if (d > THIN_START) {
+    // Seabed props (their cell is under the sea) are not thinned: the meadow is part of the sea floor's look from
+    // the shore, and it used to be drawn in full. Plants stand above the sea and thin as before.
+    if (d > THIN_START && origin.y > SEA_F) {
         let keep = 1.125 - 0.875 * smoothstep(THIN_START, THIN_END, d);
         s = clamp((keep - hash21(origin.xz)) * 8.0, 0.0, 1.0);
     }
@@ -182,7 +186,10 @@ fn fs_prop(in: VOut) -> @location(0) vec4<f32> {
     if (in.seasonal > 0.5) { albedo = season_albedo(albedo, max(n.y, 0.0), 0.0, in.cell); }
     let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z));
     let sun = light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * prop_shadow(in.center);
-    let lit = albedo * (ambient + sun + prop_lamps(in.center));
+    var lit = albedo * (ambient + sun + prop_lamps(in.center));
+    // A prop standing under the sea (the seabed's rocks and seagrass) takes a little of the water's colour, as it
+    // did when the seabed had its own pass. Plants stand on land, above the sea, and are not touched.
+    if (in.center.y < SEA_F + 0.5) { lit = mix(lit, SEA_WATER, 0.12); }
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
 }

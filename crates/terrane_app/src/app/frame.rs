@@ -3,7 +3,6 @@
 use super::App;
 use crate::capture::Shot;
 use crate::cull;
-use crate::menu;
 use crate::render::shadow::shadow_matrix;
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
@@ -69,7 +68,7 @@ impl App {
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
         self.capture_pose();
-        self.menu.hub_time = self.sky.time;
+        self.game.set_hub_time(self.sky.time);
         self.menu_frame();
         self.sync_world_view();
         self.toast_frame();
@@ -141,13 +140,29 @@ impl App {
                         self.collision.remove(p);
                         self.light.mark_dirty();
                         gpu.props.remove_chunk([p.x, p.y, p.z]);
+                        gpu.sea_props.remove_chunk([p.x, p.y, p.z]);
                     }
                 }
                 Ok(Msg::Props(p, props)) => {
                     let cs = terrane_core::CS as f32;
-                    let min = [p.x as f32 * cs, p.y as f32 * cs, p.z as f32 * cs];
-                    let max = [min[0] + cs, min[1] + cs, min[2] + cs];
-                    gpu.props.queue_chunk([p.x, p.y, p.z], min, max, props);
+                    // A seabed rock or seagrass can reach past its own cell (about two blocks across, and up to
+                    // 2.3 blocks tall), so the chunk's box is padded for culling. Plants never need it, but it costs them nothing.
+                    const PAD: f32 = 3.0;
+                    let min = [
+                        p.x as f32 * cs - PAD,
+                        p.y as f32 * cs - PAD,
+                        p.z as f32 * cs - PAD,
+                    ];
+                    let max = [
+                        min[0] + cs + 2.0 * PAD,
+                        min[1] + cs + 2.0 * PAD,
+                        min[2] + cs + 2.0 * PAD,
+                    ];
+                    // Props at or below sea level are the seabed's; they go to the sea layer, which reaches farther.
+                    let (sea, plants): (Vec<_>, Vec<_>) =
+                        props.into_iter().partition(|q| q.y <= terrane_core::SEA);
+                    gpu.props.queue_chunk([p.x, p.y, p.z], min, max, plants);
+                    gpu.sea_props.queue_chunk([p.x, p.y, p.z], min, max, sea);
                 }
                 Ok(Msg::Solid(p, bits)) => {
                     self.collision.insert(p, bits);
@@ -165,16 +180,35 @@ impl App {
                     self.aimed = target;
                     gpu.set_outline(target.map(|a| a.block));
                 }
+                Ok(Msg::Placed(block, _cell, slot)) => {
+                    // The world has put the block down. Survival takes one unit from the stack it came from, if that
+                    // slot still holds the same block (the player may have moved on in the meantime).
+                    if let Some(slot) = slot {
+                        let same = self
+                            .profile
+                            .inventory
+                            .get(slot)
+                            .and_then(orvale::gameplay::inventory::placed_block)
+                            == Some(block);
+                        if same {
+                            let _ = self.profile.inventory.take_one(slot);
+                        }
+                    }
+                    if self.capture.is_none() {
+                        if let Some(sound) = orvale::sound::placed(block) {
+                            self.audio.play(sound, self.settings.effects_gain());
+                        }
+                    }
+                }
                 Ok(Msg::Broke(block, cell)) => {
                     let now = self.started.elapsed().as_secs_f32();
                     self.hud.broke(block, cell, now);
-                    super::character::play_block_sound(
-                        &mut self.audio,
-                        &self.settings,
-                        self.capture.is_some(),
-                        block,
-                        crate::audio::Kind::Break,
-                    );
+                    // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
+                    if self.capture.is_none() {
+                        if let Some(sound) = orvale::sound::broke(block) {
+                            self.audio.play(sound, self.settings.effects_gain());
+                        }
+                    }
                 }
                 Err(_) => break,
             }
@@ -193,7 +227,10 @@ impl App {
         let t_pump = Instant::now();
         let pending = gpu
             .props
-            .pump(&gpu.device, std::time::Duration::from_micros(1500));
+            .pump(&gpu.device, std::time::Duration::from_micros(1500))
+            + gpu
+                .sea_props
+                .pump(&gpu.device, std::time::Duration::from_micros(1500));
         let pump_ms = t_pump.elapsed().as_secs_f32() * 1e3;
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
@@ -272,8 +309,8 @@ impl App {
         let shot =
             shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
         // The glass panels of this frame's menu, if the menu is open.
-        let panels: &[Panel] = if self.menu.open {
-            &self.menu.panels
+        let panels: &[Panel] = if self.game.menu_open() {
+            self.game.panels()
         } else {
             &self.hud_panels
         };
@@ -333,7 +370,7 @@ impl App {
 
     /// Whether the title screen is the open page this frame.
     fn title_showing(&self) -> bool {
-        self.menu.open && self.menu.page == menu::Page::Title
+        self.game.title_showing()
     }
 
     /// The view for this frame. On the title screen the camera stands on top of the spawn cairn and turns slowly
@@ -467,34 +504,7 @@ impl App {
                     // A capture shows the window settled, not partway through its slide.
                     self.hud.craft_t = if self.hud.craft_open { 1.0 } else { 0.0 };
                 }
-                match menu::preset_page(p.name.as_str()) {
-                    Some(preset) => {
-                        self.menu.open(preset.page);
-                        // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
-                        self.menu.hover_button =
-                            p.name.split('+').any(|s| s == "hover").then_some("Options");
-                        self.menu.tab = preset.tab;
-                        self.menu.glass = preset.glass;
-                        // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
-                        // from TERRANE_MORPH_FROM (`title` or `pause`, default pause).
-                        let secs = std::env::var("TERRANE_MORPH_AT")
-                            .ok()
-                            .and_then(|v| v.trim().parse::<f32>().ok());
-                        let from = match std::env::var("TERRANE_MORPH_FROM").ok().as_deref() {
-                            Some("title") => menu::Page::Title,
-                            _ => menu::Page::Pause,
-                        };
-                        self.menu.rehearse_morph(from, preset.page, secs);
-                        self.menu.hub_tip = menu::preset_hub_tip(p.name.as_str());
-                        self.menu.hub_profile = orvale::hub::sample_profile();
-                        self.menu.hub_since = None;
-                        self.menu.hub_opened = None;
-                        self.menu.hub_pose = menu::preset_hub_pose(p.name.as_str());
-                        self.menu.hub_dir = 1.0;
-                        self.menu.hub_key = "M".into();
-                    }
-                    None => self.menu.close(),
-                }
+                self.game.capture_menu(p.name.as_str());
                 self.chat_preset(p.name.as_str());
                 self.toast_preset(p.name.as_str());
                 self.sky_preset(p.name.as_str());
@@ -530,8 +540,13 @@ impl App {
                         });
                     }
                     "edit_place" if mode.can_place() => {
-                        let block = self.build_block();
-                        let _ = self.to_world.send(Cmd::Place { eye, dir, block });
+                        // A capture puts cobble down without using a stack, so the shot does not depend on the hotbar.
+                        let _ = self.to_world.send(Cmd::Place {
+                            eye,
+                            dir,
+                            block: crate::worker::PLACE_BLOCK,
+                            slot: None,
+                        });
                     }
                     _ => {}
                 }
@@ -544,7 +559,7 @@ impl App {
     /// Nothing is aimed while the pause menu is open, or while the mouse is free outside capture mode.
     fn update_aim(&mut self) {
         // A capture pose has no mouse grab, so it aims too (unless its menu is open).
-        let aim = if self.menu.open
+        let aim = if self.game.menu_open()
             || (!self.input.grabbed && self.capture.is_none())
             || !aim_live(self.mode.mode())
         {
@@ -562,8 +577,10 @@ impl App {
     fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8)> {
         use orvale::mining::Step;
         let mode = self.mode.mode();
-        let holding =
-            self.input.mouse_left && self.input.grabbed && !self.menu.open && !self.chat.open;
+        let holding = self.input.mouse_left
+            && self.input.grabbed
+            && !self.game.menu_open()
+            && !self.chat.open;
         let aimed = self.aimed.map(|a| (a.block, a.id));
         if let Some(stage) = self.crack_preview {
             let breaking = aimed.filter(|&(_, id)| {
@@ -604,7 +621,7 @@ impl App {
         }
         // The body holds still while the pause menu is open, during a capture run (which puts the camera on its
         // own poses), until it is set down on the spawn ground, and until the chunk under its feet has arrived.
-        let frozen = self.menu.open
+        let frozen = self.game.menu_open()
             || self.capture.is_some()
             || self.spawn_settle
             || !self
@@ -615,6 +632,8 @@ impl App {
             self.movement_effects(dt);
             self.walk_sounds(dt);
         }
+        // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
+        self.audio.tick();
         let cell = [
             (self.player.pos.x / 16.0).floor() as i32,
             (self.player.pos.y / 16.0).floor() as i32,
@@ -657,11 +676,24 @@ impl App {
 }
 
 /// The name the item title shows for a stack in the hotbar: the material's or the gear's name.
+/// A block's key as a display name: its first letter capitalised and its underscores turned to spaces.
+fn block_title(key: &str) -> String {
+    let spaced = key.replace('_', " ");
+    let mut chars = spaced.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 fn held_name(stack: &orvale::gameplay::inventory::Stack) -> String {
     use orvale::gameplay::inventory::Stack;
     match stack {
-        Stack::Material { key, .. } => orvale::gameplay::data::material(key)
-            .map_or_else(|| key.to_string(), |m| m.name.to_string()),
+        Stack::Material { key, .. } => orvale::gameplay::data::material(key).map_or_else(
+            // A block stack has no material row: its key is the block's name, shown as a title ("cobble" is "Cobble").
+            || block_title(key),
+            |m| m.name.to_string(),
+        ),
         Stack::Gear(gear) => gear
             .def()
             .map_or_else(|| "Gear".to_string(), |d| d.name.to_string()),

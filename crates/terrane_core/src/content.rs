@@ -54,4 +54,6 @@ pub trait PlantContent: Sync {
         y0: i32,
         y1: i32,
     ) -> Vec<Prop>;
+    /// The seabed's rocks and seagrass of one chunk, as prop-layer props. `seabed::props` gives their places.
+    fn seabed(&self, props: &[crate::seabed::Prop]) -> Vec<Prop>;
 }

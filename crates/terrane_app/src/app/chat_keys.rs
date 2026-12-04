@@ -34,7 +34,7 @@ impl App {
         if !self.chat.open {
             // T starts an empty line; / starts one with the slash already in it. Not while the menus are open,
             // and not on the held-key repeat.
-            if self.menu.open || event.repeat {
+            if self.game.menu_open() || event.repeat {
                 return false;
             }
             return match event.text.as_deref() {
@@ -101,7 +101,7 @@ impl App {
     /// Close the box without running anything, and take the mouse back for looking around.
     fn close_chat(&mut self) {
         self.chat.open = false;
-        if !self.menu.open {
+        if !self.game.menu_open() {
             self.grab(true);
         }
     }
@@ -227,7 +227,7 @@ impl App {
         for change in self.take_mode_events() {
             self.say(now, change.message());
         }
-        if self.menu.open {
+        if self.game.menu_open() {
             return;
         }
         // Capture runs show the settled box, with no open motion.
@@ -260,8 +260,25 @@ impl App {
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
         // Spectator has no hotbar: the bar is hidden, and only the Pack (closed there) would draw its own row.
         let hud_on = !self.hud.hidden && self.mode.mode().shows_body();
+        // While the Pack is open the hotbar is drawn under the glass, so the blur takes it with the world. The
+        // under layer is laid out here and painted before the glass pass (see `Gpu::draw`).
+        let under =
+            glass && self.hud.pack_open && !self.hud.hidden && self.mode.mode().shows_body();
+        self.hud.under_glass = under;
+        if under {
+            let size = [gpu.config.width, gpu.config.height];
+            let ppp = gpu.window.scale_factor() as f32;
+            let profile = &self.profile;
+            gpu.under.run(size, ppp, |ctx| {
+                ctx.set_zoom_factor(scale);
+                crate::hud::hotbar_under(ctx, profile);
+            });
+        } else {
+            gpu.under.clear();
+        }
         let hud = &mut self.hud;
         let profile = &mut self.profile;
+        let game = &*self.game;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);
@@ -271,7 +288,7 @@ impl App {
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
-            crate::menu::hub_button(ctx, &hub_key);
+            game.hub_button(ctx, &hub_key);
             // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
             // starts its own record, and drawn first, so the switcher's panels still come last.
             let mut panels = Vec::new();

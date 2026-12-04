@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use terrane_core::block::{Block, AIR};
 use terrane_core::player::{EYE_HEIGHT, HALF_WIDTH, HEIGHT};
 use terrane_core::ray::{self, Hit};
+use terrane_core::registry::{Material, Shape};
 use terrane_core::{edit, gencache::GenCache, lod, region::RegionStore, world::World, ChunkPos};
 
 /// How far a break or a placement reaches from the eye, in blocks.
@@ -38,11 +39,13 @@ pub(crate) enum Cmd {
         dir: [f32; 3],
         expect: Option<[i32; 3]>,
     },
-    /// Place a block on the face the eye's ray meets. `block` is the block id to put down.
+    /// Place a block on the face the eye's ray meets. `block` is the block id to put down. `slot` is the bag slot
+    /// to take one unit from once the block is down (survival); `None` builds without using up a stack.
     Place {
         eye: [f32; 3],
         dir: [f32; 3],
         block: u8,
+        slot: Option<usize>,
     },
     /// Where the eye aims, sent each frame while the mouse is captured. `None` hides the target outline.
     Aim(Option<Aim>),
@@ -71,6 +74,8 @@ pub(crate) enum Msg {
     Rings(Vec<terrane_core::lod::Bounds>),
     /// A block was broken: its id and cell. The HUD turns it into a drop.
     Broke(u8, [i32; 3]),
+    /// A block was put down: its id, its cell, and the bag slot its stack came from (see `Cmd::Place`).
+    Placed(u8, [i32; 3], Option<usize>),
 }
 
 /// Start the world thread for `seed`. Returns its channels and handle.
@@ -190,10 +195,16 @@ fn worker(
                         let _ = tx.send(Msg::Broke(block, cell));
                     }
                 }
-                Cmd::Place { eye, dir, block } => {
-                    if place_block(&mut world, &mut sent, eye, dir, block) {
+                Cmd::Place {
+                    eye,
+                    dir,
+                    block,
+                    slot,
+                } => {
+                    if let Some(cell) = place_block(&mut world, &mut sent, eye, dir, block) {
                         dirty = true;
                         aim_moved = true;
+                        let _ = tx.send(Msg::Placed(block, cell, slot));
                     }
                 }
                 Cmd::Aim(a) => {
@@ -393,25 +404,41 @@ fn break_block(
 
 /// Place a block on the face the aim meets. Refused when the aim began inside a block, when the cell is
 /// below y = 1, or when the cell would hold the player's own body. Returns true when a block was placed.
+/// Puts `block` on the face the eye aims at. Returns the cell it went into, or `None` when nothing was placed.
 fn place_block(
     world: &mut World,
     sent: &mut HashSet<ChunkPos>,
     eye: [f32; 3],
     dir: [f32; 3],
     block: u8,
-) -> bool {
-    let Some(hit) = edit_hit(world, eye, dir) else {
-        return false;
-    };
-    let Some(cell) = hit.cell_in_front() else {
-        return false;
-    };
-    if cell[1] < 1 || overlaps_player(cell, eye) {
-        return false;
+) -> Option<[i32; 3]> {
+    let hit = edit_hit(world, eye, dir)?;
+    let cell = hit.cell_in_front()?;
+    if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {
+        return None;
     }
     world.set_block(cell[0], cell[1], cell[2], block);
     remesh(sent, cell);
-    true
+    Some(cell)
+}
+
+/// Whether `block` may go into `cell`. A cube goes into air or water. A plant (a cross-shaped block) goes into air
+/// only, and only on ground: the block under the cell must be earth (grass, dirt, path and the like), so a flower
+/// never hangs in the air, floats on water or stands on stone. An id past the block table is never placed.
+fn may_place(world: &mut World, cell: [i32; 3], block: u8) -> bool {
+    let Some(def) = orvale::blocks::def(block) else {
+        return false;
+    };
+    let here = world.get_block(cell[0], cell[1], cell[2]);
+    if def.shape == Shape::Cross {
+        if here != AIR {
+            return false;
+        }
+        let below = world.get_block(cell[0], cell[1] - 1, cell[2]);
+        orvale::blocks::def(below).is_some_and(|d| d.material == Material::Earth)
+    } else {
+        here == AIR || here == Block::Water as u8
+    }
 }
 
 /// Whether the cell overlaps the player's body: a `HALF_WIDTH` square from the feet up to `HEIGHT`, with the eye
@@ -547,19 +574,36 @@ mod edit_tests {
         let mut sent = HashSet::new();
         // Eye 5.5 blocks above the marble's top (y = 251), so the body (feet at 255.0) is clear of the cell at 251.
         let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
-        assert!(place_block(
-            &mut world,
-            &mut sent,
-            eye,
-            [0.0, -1.0, 0.0],
-            PLACE_BLOCK
-        ));
+        assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], PLACE_BLOCK).is_some());
         assert_eq!(world.get_block(x, 251, z), PLACE_BLOCK);
         assert_eq!(
             world.get_block(x, 250, z),
             Block::Stone as u8,
             "the aimed block stays"
         );
+    }
+
+    #[test]
+    fn a_plant_goes_on_grass_and_not_on_stone() {
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (15, 15);
+        clear(&mut world, x, z);
+        let tuft = orvale::blocks::REGISTRY.id_of("grass_tuft").unwrap();
+        // Eye 6.5 above the top of the block at 250, so the cell at 251 is in reach and clear of the body.
+        let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
+        world.set_block(x, 250, z, Block::Stone as u8);
+        assert_eq!(
+            place_block(&mut world, &mut HashSet::new(), eye, [0.0, -1.0, 0.0], tuft),
+            None,
+            "stone is not ground for a plant"
+        );
+        assert_eq!(world.get_block(x, 251, z), AIR, "nothing was placed");
+        world.set_block(x, 250, z, Block::Grass as u8);
+        assert_eq!(
+            place_block(&mut world, &mut HashSet::new(), eye, [0.0, -1.0, 0.0], tuft),
+            Some([x, 251, z])
+        );
+        assert_eq!(world.get_block(x, 251, z), tuft);
     }
 
     #[test]
@@ -571,13 +615,10 @@ mod edit_tests {
         let mut sent = HashSet::new();
         // Eye at 252: the feet (1.5 below) reach 250.5, inside the cell at 251, so the placement is refused.
         let eye = [x as f32 + 0.5, 252.0, z as f32 + 0.5];
-        assert!(!place_block(
-            &mut world,
-            &mut sent,
-            eye,
-            [0.0, -1.0, 0.0],
-            PLACE_BLOCK
-        ));
+        assert_eq!(
+            place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], PLACE_BLOCK),
+            None
+        );
         assert_eq!(world.get_block(x, 251, z), AIR);
     }
 

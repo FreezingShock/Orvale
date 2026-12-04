@@ -73,6 +73,8 @@ struct House {
     smithy: bool,
     /// A bell tower outside the back corner, with a dark spire on top.
     tower: bool,
+    /// A steep roof: two blocks of rise for each block in from the eaves, stepped and solid, instead of one.
+    steep: bool,
     /// Quarter turns that point the door at the plaza.
     rot: i32,
     /// Stone path to the door (true) or a dirt path (false).
@@ -86,6 +88,7 @@ const HOUSES: [House; 9] = [
         cx: -22,
         cz: -8,
         w: 9,
+        steep: true,
         d: 7,
         wall: 7,
         walls: B::Plank,
@@ -104,6 +107,7 @@ const HOUSES: [House; 9] = [
         cx: 8,
         cz: -24,
         w: 7,
+        steep: false,
         d: 6,
         wall: 4,
         walls: B::Stone,
@@ -122,6 +126,7 @@ const HOUSES: [House; 9] = [
         cx: 24,
         cz: -14,
         w: 6,
+        steep: true,
         d: 8,
         wall: 6,
         walls: B::Marble,
@@ -140,6 +145,7 @@ const HOUSES: [House; 9] = [
         cx: 16,
         cz: 16,
         w: 5,
+        steep: true,
         d: 6,
         wall: 4,
         walls: B::Birch,
@@ -158,6 +164,7 @@ const HOUSES: [House; 9] = [
         cx: -14,
         cz: 20,
         w: 6,
+        steep: true,
         d: 5,
         wall: 4,
         walls: B::Plank,
@@ -176,6 +183,7 @@ const HOUSES: [House; 9] = [
         cx: -30,
         cz: 12,
         w: 4,
+        steep: true,
         d: 5,
         wall: 3,
         walls: B::Birch,
@@ -194,6 +202,7 @@ const HOUSES: [House; 9] = [
         cx: 27,
         cz: 14,
         w: 7,
+        steep: false,
         d: 6,
         wall: 6,
         walls: B::Plank,
@@ -212,6 +221,7 @@ const HOUSES: [House; 9] = [
         cx: -35,
         cz: -8,
         w: 5,
+        steep: true,
         d: 5,
         wall: 4,
         walls: B::Plank,
@@ -230,6 +240,7 @@ const HOUSES: [House; 9] = [
         cx: 34,
         cz: -20,
         w: 5,
+        steep: true,
         d: 5,
         wall: 5,
         walls: B::Birch,
@@ -264,8 +275,9 @@ const LANTERNS: [(i32, i32); 13] = [
     (-2, -27),
 ];
 /// Lone trees in the open ground inside the village ring: a trunk of three and a canopy, six blocks tall.
-/// Each sits clear of the fields, houses and roads, and within 40 blocks of spawn.
-const LONE_TREES: [(i32, i32); 8] = [
+/// Each sits clear of the fields, houses and roads, and within 40 blocks of spawn. The seven nearest the houses
+/// stand in the gaps between them, so the village reads as built among trees.
+const LONE_TREES: [(i32, i32); 15] = [
     (-34, 0),
     (-36, 16),
     (-18, 33),
@@ -274,7 +286,17 @@ const LONE_TREES: [(i32, i32); 8] = [
     (-12, -34),
     (6, -36),
     (38, 0),
+    (-24, 4),
+    (-29, -17),
+    (17, -19),
+    (-6, 25),
+    (14, 29),
+    (-14, 30),
+    (34, 18),
 ];
+/// Bushes: 2 by 2 cushions of light leaves a block high, with one leaf on top of the north-west corner. Each
+/// is named by that corner. They fill the gaps by the cottages and the tavern.
+const BUSHES: [(i32, i32); 3] = [(8, 14), (-27, -2), (30, -14)];
 /// Barrels: a trunk two blocks high.
 const BARRELS: [(i32, i32); 5] = [(-16, -4), (-15, -4), (-5, -26), (-4, -25), (2, 17)];
 /// Flower beds, inclusive rectangles at dy 1: x0, x1, z0, z1.
@@ -559,7 +581,7 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
     } else {
         (lx + 1).min(h.w - lx).min(lz + 1).min(h.d - lz)
     };
-    let rh = h.wall + 1 + t;
+    let rh = h.wall + 1 + if h.steep { 2 * t } else { t };
     if h.smithy && inside && lx == h.w - 2 && lz == h.d - 2 {
         // The hearth: a glowing forge at the floor, a chimney stack above it.
         if dy == 1 {
@@ -588,6 +610,12 @@ fn house(h: &House, dx: i32, dy: i32, dz: i32) -> Option<B> {
         };
     }
     if dy == rh {
+        return Some(h.roof);
+    }
+    // A steep roof is solid under its stepped top, so each step's riser is roof and not a hole. The gable ends
+    // keep their wall triangle.
+    let gable_end = h.gable && (lx == 0 || lx == h.w - 1);
+    if h.steep && dy > h.wall && dy < rh && !gable_end {
         return Some(h.roof);
     }
     if dy < rh && h.gable && (lx == 0 || lx == h.w - 1) {
@@ -829,6 +857,15 @@ fn field_ground(dx: i32, dz: i32) -> Option<B> {
 
 /// Props at ground level and just above it: lantern posts, barrels, a bench, a cart, a hay stack and flower beds.
 fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+    if let Some(b) = planter(dx, dy, dz, seed) {
+        return Some(b);
+    }
+    if let Some(b) = plaza_post(dx, dy, dz) {
+        return Some(b);
+    }
+    if let Some(b) = bush(dx, dy, dz, seed) {
+        return Some(b);
+    }
     for &(x, z) in LANTERNS.iter() {
         if (dx, dz) == (x, z) {
             if (1..=3).contains(&dy) {
@@ -875,6 +912,63 @@ fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
             } else {
                 None
             };
+        }
+    }
+    None
+}
+
+/// The planted centrepiece round the cairn: a stone kerb six blocks out (a square ring), a cushion of leaves on
+/// the kerb, and a band of roses and wheat just inside it. The cairn's own tiers stay within three blocks.
+fn planter(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+    let m = dx.abs().max(dz.abs());
+    let r = rand(seed ^ salt::VILLAGE_ROCK, dx, dz);
+    match (m, dy) {
+        (6, 1) => Some(B::Stone),
+        (6, 2) if r < 0.6 => Some(if r < 0.3 { B::GoldLeaf } else { B::AutumnLeaf }),
+        (5, 1) if r < 0.3 => Some(B::Rose),
+        (5, 1) if r < 0.5 => Some(B::Wheat),
+        _ => None,
+    }
+}
+
+/// The plaza's posts: four corner lanterns and four banners, each on a trunk of four blocks. A lantern tops each
+/// corner post. A banner hangs a cloth of Tile on its east side, at dy 2 and 3.
+const CORNER_POSTS: [(i32, i32); 4] = [(9, -8), (-9, -8), (9, 8), (-9, 8)];
+const BANNER_POSTS: [(i32, i32); 4] = [(0, -9), (9, 0), (0, 9), (-9, 0)];
+
+fn plaza_post(dx: i32, dy: i32, dz: i32) -> Option<B> {
+    for &(x, z) in CORNER_POSTS.iter() {
+        if (dx, dz) == (x, z) {
+            if (1..=3).contains(&dy) {
+                return Some(B::Trunk);
+            }
+            if dy == 4 {
+                return Some(B::Lantern);
+            }
+        }
+    }
+    for &(x, z) in BANNER_POSTS.iter() {
+        if (dx, dz) == (x, z) && (1..=4).contains(&dy) {
+            return Some(B::Trunk);
+        }
+        if (dx, dz) == (x + 1, z) && (2..=3).contains(&dy) {
+            return Some(B::Tile);
+        }
+    }
+    None
+}
+
+/// A bush: a 2 by 2 cushion of light leaves at dy 1, most cells filled, with one leaf on top of its corner.
+fn bush(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+    for &(bx, bz) in BUSHES.iter() {
+        if !((bx..=bx + 1).contains(&dx) && (bz..=bz + 1).contains(&dz)) {
+            continue;
+        }
+        if dy == 1 {
+            return (rand(seed ^ salt::VILLAGE_ROCK, dx, dz) < 0.85).then_some(B::LightLeaf);
+        }
+        if dy == 2 && (dx, dz) == (bx, bz) {
+            return Some(B::LightLeaf);
         }
     }
     None
@@ -931,7 +1025,7 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let (e, stone) = path_edge(dx, dz, seed)?;
     // `e` is the signed distance to a road's edge: negative inside the core.
     if e < 0.0 {
-        return Some(if stone { B::Cobble } else { B::Path });
+        return Some(path_core(stone, dx, dz, seed));
     }
     let roll = rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz);
     if e < 0.8 && roll < 0.55 {
@@ -941,6 +1035,24 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         return Some(B::WornGrass);
     }
     None
+}
+
+/// The core of a road, in mixed tones so it reads as worn stone or trodden earth rather than one flat colour.
+/// Cobbled roads mix cobble, stone and gravel; dirt roads mix path, dirt and gravel. Each cell draws its own tone.
+fn path_core(stone: bool, dx: i32, dz: i32, seed: u64) -> B {
+    let r = rand(
+        seed ^ salt::VILLAGE_STONE_EDGE,
+        dx.wrapping_add(4001),
+        dz.wrapping_sub(2003),
+    );
+    match (stone, r) {
+        (true, r) if r < 0.55 => B::Cobble,
+        (true, r) if r < 0.8 => B::Stone,
+        (true, _) => B::Gravel,
+        (false, r) if r < 0.55 => B::Path,
+        (false, r) if r < 0.8 => B::Dirt,
+        (false, _) => B::Gravel,
+    }
 }
 
 /// The signed distance from a point to the nearest village road's edge, and whether that road is cobbled there.

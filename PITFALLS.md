@@ -5,6 +5,12 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 ## Build and run
 
+- **`terrane_app` needs `libasound2-dev` on Linux with default features (sound, since #231 and the footstep PR).** The
+  Linux containers and CI-like checks without ALSA fail in `alsa-sys`. Use `cargo check -p terrane_app --no-default-features`
+  (or `cargo test --no-default-features`) there: the game then runs silent with no audio library.
+- **A fresh Linux container has an empty apt index.** Run `sudo apt-get update` before `apt-get install libasound2-dev`,
+  or apt reports "Unable to locate package".
+
 - **`run.bat` ends in `pause`.** An automated run waits forever. Set `TERRANE_NOPAUSE=1` first
   (`set TERRANE_NOPAUSE=1 && run.bat` in cmd, `$env:TERRANE_NOPAUSE=1; .\run.bat` in PowerShell).
 - **`run.bat` used `>/dev/null`**, which cmd treats as a real path and wrote a stray `C:\dev\null` file.
@@ -21,6 +27,8 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Linux test container needs two packages to see a window**: `libxkbcommon-x11-0` (or the launcher panics on
   start) and `mesa-vulkan-drivers` (or the game fails at surface creation). Run under `xvfb-run` and take the
   shot with `import -window root`. Software Vulkan is not the PC's GPU, so judge looks only roughly.
+- **A Linux container needs ALSA headers for `terrane_app` tests.** `cargo test -p terrane_app` fails in `alsa-sys`
+  without `libasound2-dev`, `pkg-config` and `libudev-dev`. Install them with `apt-get`, after `apt-get update`.
 - **`Cargo.lock` lists wgpu 30 next to wgpu 24.** Optional dependencies get locked even when nothing builds them.
   Check what is built with `cargo tree -p terrane_app -i wgpu` (must show 24.0.5 only), not with the lock.
 - **A timing without its machine is not a result.** Every number needs the core count, the seed and whether it

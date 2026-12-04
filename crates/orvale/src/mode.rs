@@ -78,6 +78,11 @@ impl GameMode {
         !matches!(self, GameMode::Adventure | GameMode::Spectator)
     }
 
+    /// Does placing a block use up one unit of its stack? Survival does; Creative builds freely.
+    pub fn stocks_blocks(self) -> bool {
+        self != GameMode::Creative
+    }
+
     /// May the player fly (F)? Spectator always flies, see `flight_locked`.
     pub fn can_fly(self) -> bool {
         matches!(self, GameMode::Creative | GameMode::Spectator)

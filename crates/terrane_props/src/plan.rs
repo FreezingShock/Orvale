@@ -204,12 +204,7 @@ mod tests {
     use terrane_core::fine::{Voxel, LOD};
 
     fn p(x: i32, prop: u32) -> Prop {
-        Prop {
-            x,
-            y: 0,
-            z: 0,
-            prop,
-        }
+        Prop::at(x, 0, 0, prop)
     }
 
     #[test]

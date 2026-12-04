@@ -26,6 +26,9 @@ pub const DESERT_PATCH: u64 = 33;
 pub const SCREE: u64 = 0x58;
 pub const MARSH_MUD: u64 = 0x59;
 pub const STEPPE_WHEAT: u64 = 0x5A;
+// --- terrain.rs: relief (PR 3) ---
+pub const OCEAN_BASIN: u64 = 0x5B;
+pub const ISLAND: u64 = 0x5C;
 pub const WOOD: u64 = 0x90D;
 pub const GROVE: u64 = 0x90E;
 // --- terrain.rs: grass shade (soft patches and drifts of the ground colour) ---

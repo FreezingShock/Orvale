@@ -2229,6 +2229,7 @@ dependencies = [
 name = "orvale"
 version = "0.1.0"
 dependencies = [
+ "rodio",
  "terrane_core",
 ]
 
@@ -2925,7 +2926,6 @@ dependencies = [
  "orvale",
  "png",
  "pollster",
- "rodio",
  "terrane_core",
  "terrane_props",
  "terrane_ui",

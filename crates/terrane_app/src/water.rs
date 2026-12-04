@@ -1,19 +1,12 @@
-//! Water and seabed props, drawn in their own pass after the solid world.
-//! The surface is a translucent sheet; the props are rocks and seagrass built from fine voxels, a tenth
-//! of a block each. Shaders live in water.wgsl. The mesher's water quads and the core's prop placements
-//! come in through `water_vertices` and `prop_vertices`; the chunk's solid faces stay in `Vertex` as before.
+//! Water surface, light shafts and glass, drawn in their own pass after the solid world. The surface is a
+//! translucent sheet. Seabed rocks and seagrass are not here: they are fine-voxel props, drawn by the prop layer
+//! like plants (see `PlantContent::seabed`). Shaders live in water.wgsl. The mesher's water quads come in through
+//! `water_vertices`; the chunk's solid faces stay in `Vertex` as before.
 use crate::mesh::Vertex;
 use crate::render::make_pipeline;
 use std::collections::BTreeMap;
-use terrane_core::{
-    block::COLORS,
-    seabed::{self, Prop},
-    ChunkPos, CS, SEA,
-};
+use terrane_core::{ChunkPos, CS, SEA};
 use wgpu::util::DeviceExt;
-
-/// One fine voxel, in blocks: a tenth of a block.
-const FINE: f32 = 0.1;
 
 /// Light shafts per chunk (roadmap U2). Twelve quads of six vertices is far under the 64 the roadmap allows.
 const SHAFTS_PER_CHUNK: u32 = 12;
@@ -82,20 +75,10 @@ pub fn shaft_vertices(pos: ChunkPos, wet: bool) -> Vec<ShaftVertex> {
     out
 }
 
-/// A fine-voxel vertex for props. `sway` is 0 at a blade's root and 1 at its tip; rocks use 0.
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct PropVertex {
-    pub pos: [f32; 3],
-    pub color: [u8; 4], // rgb, then the face direction 0..5 in alpha, as in `Vertex`
-    pub sway: f32,
-}
-
 /// What a chunk sends besides its solid faces.
 #[derive(Default)]
 pub struct Extra {
     pub water: Vec<Vertex>,
-    pub props: Vec<PropVertex>,
     /// Glass panes (roadmap S5), built from the mesher's glass quads. Drawn by `glass::Pass`.
     pub glass: Vec<Vertex>,
 }
@@ -169,92 +152,9 @@ pub fn water_vertices(
     out
 }
 
-/// One fine voxel as the renderer needs it: its colour and how far up the blade it is.
-#[derive(Clone, Copy)]
-struct Cell {
-    color: [u8; 3],
-    sway: f32,
-}
-
-/// Triangles for every prop in a chunk, in world space. The shapes are data from `terrane_core`.
-pub fn prop_vertices(props: &[Prop]) -> Vec<PropVertex> {
-    let mut out = Vec::new();
-    for p in props {
-        let cells: BTreeMap<(i32, i32, i32), Cell> = seabed::shape(p.kind, p.seed)
-            .into_iter()
-            .map(|v| {
-                let c = COLORS[v.block as usize];
-                let color = [
-                    shade(c[0], v.shade),
-                    shade(c[1], v.shade),
-                    shade(c[2], v.shade),
-                ];
-                (
-                    (v.at[0], v.at[1], v.at[2]),
-                    Cell {
-                        color,
-                        sway: v.sway,
-                    },
-                )
-            })
-            .collect();
-        emit(&cells, p.base, &mut out);
-    }
-    out
-}
-
-fn shade(c: u8, s: f32) -> u8 {
-    (c as f32 * s).clamp(0.0, 255.0) as u8
-}
-
-/// Two triangles for every face of a voxel that has no voxel beside it. Positions are base plus
-/// the voxel corner times FINE. Faces inside the model are skipped, so a rock costs its surface only.
-fn emit(cells: &BTreeMap<(i32, i32, i32), Cell>, base: [f32; 3], out: &mut Vec<PropVertex>) {
-    for (&(i, j, k), cell) in cells {
-        for face in 0..6usize {
-            let d = face / 2;
-            let sign = if face % 2 == 0 { 1 } else { -1 };
-            let mut nb = [i, j, k];
-            nb[d] += sign;
-            if cells.contains_key(&(nb[0], nb[1], nb[2])) {
-                continue;
-            }
-            let mut o = [i as f32, j as f32, k as f32];
-            if sign > 0 {
-                o[d] += 1.0;
-            }
-            let (u, v) = ((d + 1) % 3, (d + 2) % 3);
-            let color = [cell.color[0], cell.color[1], cell.color[2], face as u8];
-            let corner = |a: f32, b: f32| {
-                let mut p = o;
-                p[u] += a;
-                p[v] += b;
-                PropVertex {
-                    pos: [
-                        base[0] + p[0] * FINE,
-                        base[1] + p[1] * FINE,
-                        base[2] + p[2] * FINE,
-                    ],
-                    color,
-                    sway: cell.sway,
-                }
-            };
-            out.extend_from_slice(&[
-                corner(0.0, 0.0),
-                corner(1.0, 0.0),
-                corner(1.0, 1.0),
-                corner(0.0, 0.0),
-                corner(1.0, 1.0),
-                corner(0.0, 1.0),
-            ]);
-        }
-    }
-}
-
 /// Per-chunk buffers and the two pipelines for this pass.
 pub struct Renderer {
     surface: wgpu::RenderPipeline,
-    props: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
     /// False when TERRANE_SHAFTS is off: the light shafts are not drawn (for comparing captures).
     shafts_on: bool,
@@ -262,7 +162,6 @@ pub struct Renderer {
     clock: wgpu::Buffer,
     clock_bind: wgpu::BindGroup,
     water_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
-    prop_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
     shaft_chunks: BTreeMap<ChunkPos, (wgpu::Buffer, u32)>,
 }
 
@@ -337,31 +236,6 @@ impl Renderer {
             None,
         );
 
-        let prop_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4, 2 => Float32];
-        let prop_layout = wgpu::VertexBufferLayout {
-            array_stride: std::mem::size_of::<PropVertex>() as u64,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &prop_attrs,
-        };
-        let prop_targets = [Some(wgpu::ColorTargetState {
-            format,
-            blend: Some(wgpu::BlendState::REPLACE),
-            write_mask: wgpu::ColorWrites::ALL,
-        })];
-        let props = make_pipeline(
-            device,
-            &layout,
-            &shader,
-            &prop_targets,
-            "seabed props",
-            "vs_prop",
-            "fs_prop",
-            &[prop_layout],
-            true,
-            wgpu::CompareFunction::Less,
-            None,
-        );
-
         // Light shafts: additive (light adds to what is behind it), depth tested but not written, so the
         // terrain hides a shaft that goes into it, and shafts never hide each other or the water.
         let shaft_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
@@ -404,22 +278,19 @@ impl Renderer {
 
         Self {
             surface,
-            props,
             shafts,
             shafts_on: std::env::var("TERRANE_SHAFTS").map_or(true, |v| v != "off" && v != "0"),
             glass,
             clock,
             clock_bind,
             water_chunks: BTreeMap::new(),
-            prop_chunks: BTreeMap::new(),
             shaft_chunks: BTreeMap::new(),
         }
     }
 
-    /// Replace a chunk's water, props, glass and light shafts. An empty list removes that part.
+    /// Replace a chunk's water, glass and light shafts. An empty list removes that part.
     pub fn upload(&mut self, device: &wgpu::Device, pos: ChunkPos, extra: &Extra) {
         put(device, &mut self.water_chunks, pos, &extra.water);
-        put(device, &mut self.prop_chunks, pos, &extra.props);
         self.glass.upload(device, pos, &extra.glass);
         let shafts = shaft_vertices(pos, !extra.water.is_empty());
         put(device, &mut self.shaft_chunks, pos, &shafts);
@@ -427,20 +298,18 @@ impl Renderer {
 
     pub fn remove(&mut self, pos: ChunkPos) {
         self.water_chunks.remove(&pos);
-        self.prop_chunks.remove(&pos);
         self.glass.remove(pos);
         self.shaft_chunks.remove(&pos);
     }
 
-    /// Forget every chunk's water, props, glass and shafts (a new seed).
+    /// Forget every chunk's water, glass and shafts (a new seed).
     pub fn clear(&mut self) {
         self.water_chunks.clear();
-        self.prop_chunks.clear();
         self.glass.clear();
         self.shaft_chunks.clear();
     }
 
-    /// Draw props, then the surface, then glass back to front, then (only when the camera is under water) the
+    /// Draw the surface, then glass back to front, then (only when the camera is under water) the
     /// light shafts. The caller has bound groups 0 (globals) and 1 (shadow). `time` is the wave clock in seconds
     /// (see `App::wave_clock`), and `cam` is the eye position, for sorting glass.
     pub fn draw(
@@ -457,11 +326,6 @@ impl Renderer {
             bytemuck::bytes_of(&[time, 0.0, 0.0, 0.0f32]),
         );
         pass.set_bind_group(2, &self.clock_bind, &[]);
-        pass.set_pipeline(&self.props);
-        for (buffer, count) in self.prop_chunks.values() {
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..*count, 0..1);
-        }
         pass.set_pipeline(&self.surface);
         for (buffer, count) in self.water_chunks.values() {
             pass.set_vertex_buffer(0, buffer.slice(..));
@@ -500,7 +364,6 @@ fn put<T: bytemuck::Pod>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use terrane_core::seabed::Kind;
 
     #[test]
     fn water_shader_parses_and_validates() {
@@ -512,25 +375,6 @@ mod tests {
         )
         .validate(&module)
         .expect("water.wgsl does not validate");
-    }
-
-    #[test]
-    fn props_make_whole_triangles() {
-        for seed in 0..50u32 {
-            let rock = prop_vertices(&[Prop {
-                kind: Kind::Rock,
-                base: [0.0; 3],
-                seed,
-            }]);
-            let grass = prop_vertices(&[Prop {
-                kind: Kind::Seagrass,
-                base: [0.0; 3],
-                seed,
-            }]);
-            assert_eq!(rock.len() % 3, 0);
-            assert_eq!(grass.len() % 3, 0);
-            assert!(!rock.is_empty() && !grass.is_empty());
-        }
     }
 
     #[test]
@@ -571,16 +415,5 @@ mod tests {
         let a: Vec<[f32; 3]> = shaft_vertices(pos, true).iter().map(|v| v.pos).collect();
         let b: Vec<[f32; 3]> = shaft_vertices(pos, true).iter().map(|v| v.pos).collect();
         assert_eq!(a, b);
-    }
-
-    #[test]
-    fn a_rock_sits_on_the_seabed() {
-        let v = prop_vertices(&[Prop {
-            kind: Kind::Rock,
-            base: [0.0, 5.0, 0.0],
-            seed: 3,
-        }]);
-        let lowest = v.iter().map(|p| p.pos[1]).fold(f32::MAX, f32::min);
-        assert!((lowest - 5.0).abs() < 1e-4, "lowest vertex at {lowest}");
     }
 }

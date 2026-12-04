@@ -119,6 +119,10 @@ const CONTROLS: [(&str, &str); 9] = [
 ];
 
 fn main() -> eframe::Result {
+    // A launcher started to reopen after a game has closed waits for that game first. It has no window meanwhile.
+    if let Some(game) = process::reopen_after() {
+        process::wait_until_exited(game);
+    }
     // Only one launcher runs at a time. A second one asks the first to show its window, and exits.
     let lock = match single::claim() {
         single::Claim::Owner(lock) => lock,
@@ -408,7 +412,17 @@ impl Launcher {
                 if self.settings.cheats { "1" } else { "0" },
             );
         match process::quiet(&mut cmd).spawn() {
-            Ok(_) if self.settings.close_on_play => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Ok(child) if self.settings.close_on_play => {
+                // The game is running. Set up a launcher to open again once it has closed, then close this window.
+                // If that cannot be set up, this window stays open rather than leave nothing running.
+                match process::spawn_reopen(child.id()) {
+                    Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+                    Err(e) => {
+                        self.game_started = true;
+                        self.update_error = Some(format!("{e}. The launcher stays open."));
+                    }
+                }
+            }
             Ok(_) => self.game_started = true,
             Err(e) => self.update_error = Some(format!("Could not start the game: {e}")),
         }

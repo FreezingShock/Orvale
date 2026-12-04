@@ -10,3 +10,9 @@ description = "Orvale's shared pieces: version, settings file and the Orvale loo
 [dependencies]
 # Only for `fine::Voxel` and `fine::Library`: the sprite templates are built on the engine's fine-voxel types.
 terrane_core = { path = "../terrane_core" }
+# Sound output, off unless a build asks for the `playback` feature (the game does, the launcher does not). The
+# clips are made in code (`sound`), so no decoders are needed.
+rodio = { version = "0.23", default-features = false, features = ["playback"], optional = true }
+
+[features]
+playback = ["dep:rodio"]

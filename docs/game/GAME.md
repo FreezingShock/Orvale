@@ -62,8 +62,9 @@ Built on main:
   in place at about one turn a minute, looking slightly down (#159).
 - Pause menu: glass chips for seed, time and season. Time and season are fixed stubs ("Dusk", "Autumn") until the sky
   lands (`menu/pause.rs`).
-- Options: Graphics, Sound, Controls and Interface tabs. The Controls tab rebinds keys. Sound is stored, but the game
-  has no sound yet.
+- Options: Graphics, Sound, Controls and Interface tabs. The Controls tab rebinds keys. The Sound tab sets the level of
+  the world's sounds: block place and break, footsteps (by surface) and landings. Music is not in the game yet. The
+  voice limits in `orvale::sound::limit` keep sounds from stacking.
 - G mode picker (liquid glass, #130).
 - Hearthbook (M): see `HEARTHBOOK.md`.
 - Toasts, at most three on the stack: see `TOASTS.md`.

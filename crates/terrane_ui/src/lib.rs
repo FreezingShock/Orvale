@@ -4,6 +4,9 @@
 //! `run` takes the frame's input and returns what the closure returned. `paint` then draws the
 //! result into the frame's encoder, after the world. Nothing here knows about any game.
 //!
+//! `Under` is a second layer that is painted before the glass pass, so whatever it draws is blurred
+//! with the world behind the glass. It has no input of its own.
+//!
 //! Versions: egui 0.31.1 with egui-wgpu 0.31.1 uses wgpu 24, the version Terrane is pinned to.
 pub mod glass;
 
@@ -12,8 +15,6 @@ use egui::{Context, FullOutput, TexturesDelta, ViewportId};
 use egui_wgpu::ScreenDescriptor;
 use winit::event::WindowEvent;
 use winit::window::Window;
-
-pub use egui;
 
 pub struct Ui {
     ctx: Context,
@@ -108,42 +109,134 @@ impl Ui {
         view: &wgpu::TextureView,
         size: [u32; 2],
     ) -> Vec<wgpu::CommandBuffer> {
-        let Some(pending) = self.pending.take() else {
-            return Vec::new();
-        };
-        for (id, delta) in &pending.textures.set {
-            self.renderer.update_texture(device, queue, *id, delta);
-        }
-        let screen = ScreenDescriptor {
-            size_in_pixels: size,
-            pixels_per_point: pending.pixels_per_point,
-        };
-        let extra =
-            self.renderer
-                .update_buffers(device, queue, encoder, &pending.primitives, &screen);
-        {
-            let mut pass = encoder
-                .begin_render_pass(&wgpu::RenderPassDescriptor {
-                    label: Some("ui"),
-                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Load,
-                            store: wgpu::StoreOp::Store,
-                        },
-                    })],
-                    depth_stencil_attachment: None,
-                    timestamp_writes: None,
-                    occlusion_query_set: None,
-                })
-                .forget_lifetime();
-            self.renderer
-                .render(&mut pass, &pending.primitives, &screen);
-        }
-        for id in &pending.textures.free {
-            self.renderer.free_texture(id);
-        }
-        extra
+        paint_pending(
+            &mut self.renderer,
+            self.pending.take(),
+            device,
+            queue,
+            encoder,
+            view,
+            size,
+        )
     }
+}
+
+/// The under layer: egui for what sits beneath the glass. It has its own context and renderer, so it
+/// can be laid out and painted apart from `Ui`. Its fonts and look are set by the caller, as for `Ui`.
+pub struct Under {
+    ctx: Context,
+    renderer: egui_wgpu::Renderer,
+    pending: Option<Pending>,
+}
+
+impl Under {
+    /// Make the under layer, drawing into a surface of `format`.
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Under {
+        Under {
+            ctx: Context::default(),
+            renderer: egui_wgpu::Renderer::new(device, format, None, 1, false),
+            pending: None,
+        }
+    }
+
+    /// The egui context, for setting fonts and the look once at start-up.
+    pub fn ctx(&self) -> &Context {
+        &self.ctx
+    }
+
+    /// Lay out this frame's under layer on a surface of `size` pixels. `pixels_per_point` is the window's
+    /// scale. `f` draws with no input, so nothing in it can be clicked. Call `paint` later in the same frame.
+    pub fn run(&mut self, size: [u32; 2], pixels_per_point: f32, f: impl FnOnce(&Context)) {
+        let mut raw = egui::RawInput::default();
+        let points = egui::vec2(size[0] as f32, size[1] as f32) / pixels_per_point;
+        raw.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, points));
+        raw.viewports
+            .entry(ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(pixels_per_point);
+        let mut f = Some(f);
+        let out: FullOutput = self.ctx.run(raw, |ctx| {
+            if let Some(f) = f.take() {
+                f(ctx);
+            }
+        });
+        let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
+        self.pending = Some(Pending {
+            primitives,
+            textures: out.textures_delta,
+            pixels_per_point: out.pixels_per_point,
+        });
+    }
+
+    /// Drop the last `run`, so nothing is painted under the glass this frame.
+    pub fn clear(&mut self) {
+        self.pending = None;
+    }
+
+    /// Draw the last `run` into `view`, on top of what is there. Call it before the glass pass, which
+    /// blurs whatever is in `view` by then. Returns command buffers the caller must submit before the encoder.
+    pub fn paint(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        view: &wgpu::TextureView,
+        size: [u32; 2],
+    ) -> Vec<wgpu::CommandBuffer> {
+        paint_pending(
+            &mut self.renderer,
+            self.pending.take(),
+            device,
+            queue,
+            encoder,
+            view,
+            size,
+        )
+    }
+}
+
+/// Draw one tessellated layer into `view` with `renderer`. Shared by `Ui` and `Under`.
+fn paint_pending(
+    renderer: &mut egui_wgpu::Renderer,
+    pending: Option<Pending>,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    encoder: &mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    size: [u32; 2],
+) -> Vec<wgpu::CommandBuffer> {
+    let Some(pending) = pending else {
+        return Vec::new();
+    };
+    for (id, delta) in &pending.textures.set {
+        renderer.update_texture(device, queue, *id, delta);
+    }
+    let screen = ScreenDescriptor {
+        size_in_pixels: size,
+        pixels_per_point: pending.pixels_per_point,
+    };
+    let extra = renderer.update_buffers(device, queue, encoder, &pending.primitives, &screen);
+    {
+        let mut pass = encoder
+            .begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ui"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            })
+            .forget_lifetime();
+        renderer.render(&mut pass, &pending.primitives, &screen);
+    }
+    for id in &pending.textures.free {
+        renderer.free_texture(id);
+    }
+    extra
 }

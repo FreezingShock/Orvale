@@ -58,24 +58,8 @@ pub enum Tab {
     Interface,
 }
 
-/// What the player asked for this frame. Setting changes are not here: `show` writes them into the
-/// `Settings` it was given, and the app notices the difference.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Act {
-    /// Close the menus and take the mouse (Play on the title, Resume in the pause menu).
-    Resume,
-    /// Use the typed text as the seed (blank means random).
-    UseSeed(String),
-    RandomSeed,
-    /// Set the world clock to this hour of the day (the time picker).
-    SetTime(f64),
-    /// Set the season, by index 0 to 3 (Spring to Winter), keeping the day within it (the season picker).
-    SetSeason(u32),
-    /// Save the world now, and keep playing (Back to Title saves, then the menu goes to the title).
-    Save,
-    /// Leave the game. The world is saved on the way out.
-    Quit,
-}
+/// What the player asked for this frame. It is defined in the game seam (`crate::game`), not here.
+pub use crate::game::Act;
 
 #[derive(Default)]
 pub struct Menu {
@@ -417,4 +401,160 @@ pub fn preset_hub_pose(name: &str) -> Option<(f32, f32)> {
     };
     let (open, slide) = (pct("open"), pct("slide"));
     (open.is_some() || slide.is_some()).then(|| (open.unwrap_or(1.0), slide.unwrap_or(1.0)))
+}
+
+/// The menus as the window's game seam sees them: the `Game` the binary passes in until the menus move into their own
+/// game crate. It is the only place the menus meet the seam's types.
+pub struct Builtin {
+    menu: Menu,
+}
+
+impl Builtin {
+    /// The title screen opens first, except in capture mode, where the preset picks the screen. The menus are liquid
+    /// glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
+    pub fn new() -> Builtin {
+        let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
+        let mut menu = if capture_on {
+            Menu::default()
+        } else {
+            Menu::title()
+        };
+        menu.glass = wanted_by_env();
+        Builtin { menu }
+    }
+}
+
+impl Default for Builtin {
+    fn default() -> Self {
+        Builtin::new()
+    }
+}
+
+impl crate::game::Game for Builtin {
+    type Settings = orvale::settings::Settings;
+    type Profile = orvale::gameplay::profile::Profile;
+
+    fn menu_open(&self) -> bool {
+        self.menu.open
+    }
+
+    fn title_showing(&self) -> bool {
+        self.menu.open && self.menu.page == Page::Title
+    }
+
+    fn hub_showing(&self) -> bool {
+        matches!(
+            self.menu.page,
+            Page::Hub | Page::HubPage(_) | Page::HubTrack(_)
+        )
+    }
+
+    fn open_hub(&mut self, key: String) {
+        self.menu.open_hub(key);
+    }
+
+    fn hub_close(&mut self) {
+        self.menu.hub_close();
+    }
+
+    fn open_pause(&mut self) {
+        self.menu.open(Page::Pause);
+    }
+
+    fn open_seed(&mut self) {
+        self.menu.open(Page::Seed);
+    }
+
+    fn escape(&mut self) -> bool {
+        self.menu.escape()
+    }
+
+    fn close(&mut self) {
+        self.menu.close();
+    }
+
+    fn listening(&self) -> Option<usize> {
+        self.menu.listening
+    }
+
+    fn set_listening(&mut self, row: Option<usize>) {
+        self.menu.listening = row;
+    }
+
+    fn panels(&self) -> &[Panel] {
+        &self.menu.panels
+    }
+
+    fn tick(
+        &mut self,
+        now: std::time::Instant,
+        intro: Option<f32>,
+        clock: (&'static str, &'static str),
+    ) {
+        self.menu.tick_intro(now, intro);
+        self.menu.clock = clock;
+    }
+
+    fn set_hub_time(&mut self, time: terrane_core::sky::WorldTime) {
+        self.menu.hub_time = time;
+    }
+
+    fn frame(
+        &mut self,
+        ctx: &egui::Context,
+        io: crate::game::MenuIo<'_, Self::Settings, Self::Profile>,
+    ) -> Vec<Act> {
+        if !io.glass_ok {
+            self.menu.glass = false;
+        }
+        // The hub shows the player's own profile and bag, moved in for the frame and moved back after.
+        if io.lend {
+            self.menu.hub_profile = std::mem::take(io.profile);
+            self.menu.hub_hud = std::mem::take(io.hud);
+        }
+        let acts = show(ctx, &mut self.menu, io.settings, io.seed);
+        if io.lend {
+            *io.profile = std::mem::take(&mut self.menu.hub_profile);
+            *io.hud = std::mem::take(&mut self.menu.hub_hud);
+        }
+        acts
+    }
+
+    fn hub_button(&self, ctx: &egui::Context, key: &str) {
+        hub_button(ctx, key);
+    }
+
+    fn apply_look(&self, ctx: &egui::Context) {
+        apply_look(ctx);
+    }
+
+    fn capture_menu(&mut self, name: &str) {
+        match preset_page(name) {
+            Some(preset) => {
+                self.menu.open(preset.page);
+                // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
+                self.menu.hover_button = name.split('+').any(|s| s == "hover").then_some("Options");
+                self.menu.tab = preset.tab;
+                self.menu.glass = preset.glass;
+                // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
+                // from TERRANE_MORPH_FROM (`title` or `pause`, default pause).
+                let secs = std::env::var("TERRANE_MORPH_AT")
+                    .ok()
+                    .and_then(|v| v.trim().parse::<f32>().ok());
+                let from = match std::env::var("TERRANE_MORPH_FROM").ok().as_deref() {
+                    Some("title") => Page::Title,
+                    _ => Page::Pause,
+                };
+                self.menu.rehearse_morph(from, preset.page, secs);
+                self.menu.hub_tip = preset_hub_tip(name);
+                self.menu.hub_profile = orvale::hub::sample_profile();
+                self.menu.hub_since = None;
+                self.menu.hub_opened = None;
+                self.menu.hub_pose = preset_hub_pose(name);
+                self.menu.hub_dir = 1.0;
+                self.menu.hub_key = "M".into();
+            }
+            None => self.menu.close(),
+        }
+    }
 }

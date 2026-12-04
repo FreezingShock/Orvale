@@ -14,12 +14,14 @@ use crate::capture::Capture;
 
 /// The title intro's time in a capture when TERRANE_INTRO_AT is not set: the finished intro.
 const CAPTURE_INTRO_TIME: f32 = 9.0;
+use crate::game::{Act, Game, MenuIo};
 use crate::player::Player;
 use crate::render::Gpu;
 use crate::worker::{self, Cmd, Msg};
-use crate::{frame_stats, menu, pacing, seed};
+use crate::{frame_stats, pacing, seed};
 use glam::Vec3;
 use input::Input;
+use orvale::gameplay::profile::Profile;
 use orvale::settings::Settings;
 use std::sync::{mpsc, Arc};
 use std::time::Instant;
@@ -36,7 +38,7 @@ struct App {
     terrain: terrane_core::terrain::Terrain,
     settings: Settings,
     /// Sound out. Silent when no output device could be opened.
-    audio: crate::audio::Audio,
+    audio: orvale::sound::playback::Audio,
     /// Metres walked on the ground since the last footstep sound (in blocks).
     walked: f32,
     gpu: Option<Gpu>,
@@ -74,7 +76,8 @@ struct App {
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
-    menu: menu::Menu,
+    /// What is drawn over the world and what the player asks for in it (see `game`).
+    game: Box<dyn Game<Settings = Settings, Profile = Profile>>,
     /// Set by "Save and quit" in the menu; the loop closes the window on the next turn.
     want_quit: bool,
     /// The player's dwarf: its models, movement effects and sprint bar (see `character.rs`).
@@ -110,7 +113,7 @@ struct App {
 
 /// The window's entry point. The seed comes from the first command-line argument, else the launcher's last world
 /// (seed 7 in capture mode, which must not overwrite the player's last world), then the app starts on it.
-pub fn start_from_args() {
+pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let typed: Option<u64> = std::env::args().nth(1).and_then(|s| s.parse().ok());
     // Capture mode keeps seed 7, the seed its presets were drawn on, and must not overwrite the player's last world.
     let capturing = std::env::var_os("TERRANE_CAPTURE").is_some();
@@ -122,11 +125,11 @@ pub fn start_from_args() {
     if !capturing {
         crate::seed::remember(seed);
     }
-    run(seed);
+    run(seed, game);
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
-pub fn run(seed: u64) {
+pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
     let view = (settings.view_distance, settings.detail_levels);
@@ -136,7 +139,6 @@ pub fn run(seed: u64) {
     let (eye, start_yaw, start_pitch) = orvale::village::spawn_view(ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
-    let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
     let capture = match Capture::from_env(ground) {
         Some(Ok(c)) => Some(c),
         Some(Err(e)) => {
@@ -152,7 +154,7 @@ pub fn run(seed: u64) {
             plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
         },
         vsync: settings.vsync,
-        audio: crate::audio::Audio::open(),
+        audio: orvale::sound::playback::Audio::open(),
         walked: 0.0,
         settings,
         gpu: None,
@@ -180,12 +182,7 @@ pub fn run(seed: u64) {
         item_title: Default::default(),
         triangles: 0,
         capture,
-        // The title screen opens first, except in capture mode, where the preset picks the screen.
-        menu: if capture_on {
-            menu::Menu::default()
-        } else {
-            menu::Menu::title()
-        },
+        game,
         want_quit: false,
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
@@ -202,8 +199,6 @@ pub fn run(seed: u64) {
         toasts: Default::default(),
         world_view: view,
     };
-    // The menus are liquid glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
-    app.menu.glass = menu::wanted_by_env();
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");
     // Capture mode leaves without a close event, so stop the world thread here (a no-op otherwise).
@@ -219,7 +214,7 @@ pub fn run(seed: u64) {
 impl App {
     /// Leave the pause menu and take the mouse back, as a click does.
     fn resume(&mut self) {
-        self.menu.close();
+        self.game.close();
         self.grab(true);
     }
 
@@ -306,9 +301,9 @@ impl App {
         }
     }
 
-    /// Run the pause menu for this frame and act on what the player chose.
+    /// Run the menus for this frame and act on what the player chose.
     fn menu_frame(&mut self) {
-        if !self.menu.open {
+        if !self.game.menu_open() {
             return;
         }
         // The title's intro runs on real time in the game. A capture uses a fixed time: TERRANE_INTRO_AT (seconds)
@@ -319,53 +314,51 @@ impl App {
                 .and_then(|v| v.trim().parse::<f32>().ok())
                 .unwrap_or(CAPTURE_INTRO_TIME)
         });
-        self.menu.tick_intro(std::time::Instant::now(), intro);
         // The pause chips show the live clock: the nearest time choice, and the season.
-        self.menu.clock = (
+        let clock = (
             orvale::seasons::choice(self.sky.time.hour()),
             orvale::seasons::season_name(&self.sky.time),
         );
+        self.game.tick(std::time::Instant::now(), intro, clock);
         let before = self.settings.clone();
         let seed = self.seed;
         let scale = self.settings.gui_scale;
         let Some(gpu) = self.gpu.as_mut() else { return };
-        if !gpu.glass_ok {
-            self.menu.glass = false;
-        }
-        // The Hearthbook shows the player's own profile and bag. Captures keep the sample profile their preset set.
+        let glass_ok = gpu.glass_ok;
+        // The Hearthbook's profile and bag are lent to the game, except in captures, which keep their sample profile.
         let lend = self.capture.is_none();
-        if lend {
-            self.menu.hub_profile = std::mem::take(&mut self.profile);
-            self.menu.hub_hud = std::mem::take(&mut self.hud);
-        }
         let acts = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
-            menu::show(ctx, &mut self.menu, &mut self.settings, seed)
+            let io = MenuIo {
+                seed,
+                settings: &mut self.settings,
+                glass_ok,
+                lend,
+                profile: &mut self.profile,
+                hud: &mut self.hud,
+            };
+            self.game.frame(ctx, io)
         });
-        if lend {
-            self.profile = std::mem::take(&mut self.menu.hub_profile);
-            self.hud = std::mem::take(&mut self.menu.hub_hud);
-        }
         for act in acts {
             match act {
-                menu::Act::Resume => self.resume(),
-                menu::Act::UseSeed(text) => {
+                Act::Resume => self.resume(),
+                Act::UseSeed(text) => {
                     self.set_seed(seed::from_text(&text));
                     self.resume();
                 }
-                menu::Act::RandomSeed => {
+                Act::RandomSeed => {
                     self.set_seed(seed::random());
                     self.resume();
                 }
-                menu::Act::Save => {
+                Act::Save => {
                     let _ = self.to_world.send(Cmd::Save);
                 }
-                menu::Act::SetTime(hour) => self.sky.time.set_hour(hour),
-                menu::Act::SetSeason(season) => {
+                Act::SetTime(hour) => self.sky.time.set_hour(hour),
+                Act::SetSeason(season) => {
                     let day = self.sky.time.day_of_season(&self.sky.cal);
                     self.sky.time.set_season_day(&self.sky.cal, season, day);
                 }
-                menu::Act::Quit => self.want_quit = true,
+                Act::Quit => self.want_quit = true,
             }
         }
         if self.settings != before {
@@ -402,7 +395,8 @@ impl ApplicationHandler for App {
         self.pacer.set_hz(self.hz);
         self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
         if let Some(gpu) = self.gpu.as_ref() {
-            menu::apply_look(gpu.ui.ctx());
+            self.game.apply_look(gpu.ui.ctx());
+            self.game.apply_look(gpu.under.ctx());
         }
         // The saved V-sync setting replaces the default of on. Capture runs turn it off, so their frame
         // times show the work done, not the monitor's refresh. TERRANE_CAPTURE_VSYNC=1 keeps it on.

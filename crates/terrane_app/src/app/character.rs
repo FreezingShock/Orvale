@@ -102,49 +102,64 @@ impl Character {
 }
 
 impl App {
-    /// Effects for what the body did this frame, then step the particles.
-    /// Sounds for the body: a landing, and a footstep each stride while walking on the ground.
+    /// Sounds for the body: a landing, and a footstep each stride while walking on the ground. Nothing is heard
+    /// in the air, while flying (Creative fly and Spectator), or in a capture run.
     pub(super) fn walk_sounds(&mut self, dt: f32) {
-        const STRIDE: f32 = 2.2;
+        // A stride is longer at a sprint, but the feet only come a little faster: about 2.3 steps a second at a
+        // walk and 2.7 at a sprint.
+        const STRIDE_WALK: f32 = 2.0;
+        const STRIDE_SPRINT: f32 = 2.6;
+        // A fall of this many blocks a second lands at full force.
+        const LAND_FULL: f32 = 30.0;
         let b = self.player.body;
-        if b.events & EV_LAND != 0 {
-            self.ground_sound(crate::audio::Kind::Land);
+        let flying = self.player.flying();
+        if b.events & EV_LAND != 0 && !flying {
+            let force = (b.land_speed / LAND_FULL).clamp(0.1, 1.0);
+            let block = self.ground_block();
+            self.play_sound(orvale::sound::landed(block, force));
         }
         let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
-        if b.on_ground && !self.player.flying() && speed > 0.8 {
+        if b.on_ground && !flying && speed > 0.8 {
+            let span = terrane_core::player::SPRINT_SPEED - terrane_core::player::WALK_SPEED;
+            let t = ((speed - terrane_core::player::WALK_SPEED) / span).clamp(0.0, 1.0);
+            let stride = STRIDE_WALK + (STRIDE_SPRINT - STRIDE_WALK) * t;
             self.walked += speed * dt;
-            if self.walked >= STRIDE {
-                self.walked -= STRIDE;
-                self.ground_sound(crate::audio::Kind::Step);
+            if self.walked >= stride {
+                self.walked -= stride;
+                let block = self.ground_block();
+                self.play_sound(orvale::sound::stepped(block, t));
             }
         } else {
             self.walked = 0.0;
         }
     }
 
-    /// Plays a sound for the block the feet stand on.
-    fn ground_sound(&mut self, kind: crate::audio::Kind) {
+    /// The block the feet stand on, or air when there is none.
+    fn ground_block(&mut self) -> u8 {
         let f = self.player.body.feet;
         // The feet rest on the top of the block below, so look just under them.
-        let block = terrane_core::player::Blocks::block(
+        terrane_core::player::Blocks::block(
             &mut self.collision,
             f[0].floor() as i32,
             (f[1] - 0.05).floor() as i32,
             f[2].floor() as i32,
-        );
-        self.block_sound(block, kind);
+        )
     }
 
-    /// Plays one sound for a block: its material decides the sound, the settings decide the level. Nothing plays
-    /// in a capture run, or for air.
-    pub(super) fn block_sound(&mut self, block: u8, kind: crate::audio::Kind) {
-        play_block_sound(
-            &mut self.audio,
-            &self.settings,
-            self.capture.is_some(),
-            block,
-            kind,
-        );
+    /// The sound of a block being put down.
+    pub(super) fn sound_placed(&mut self, block: u8) {
+        self.play_sound(orvale::sound::placed(block));
+    }
+
+    /// Asks for one sound, at the level the settings give. Nothing is asked for in a capture run, or when there is
+    /// no sound (air, or water under a foot). The limits decide whether it plays; the game does not wait for it.
+    pub(super) fn play_sound(&mut self, sound: Option<orvale::sound::Sound>) {
+        if self.capture.is_some() {
+            return;
+        }
+        if let Some(sound) = sound {
+            self.audio.play(sound, self.settings.effects_gain());
+        }
     }
 
     pub(super) fn movement_effects(&mut self, dt: f32) {
@@ -259,7 +274,7 @@ impl App {
             }
         }
         let first = self.player.view == Perspective::First && self.player.blend >= 0.7;
-        if !first || self.menu.open || !self.mode.mode().shows_body() {
+        if !first || self.game.menu_open() || !self.mode.mode().shows_body() {
             return;
         }
         let fov = self.settings.fov_rad() * self.player.fov;
@@ -337,7 +352,7 @@ impl App {
                 (stamina, exhausted)
             }
         };
-        let menu_open = self.menu.open;
+        let menu_open = self.game.menu_open();
         // Egui points to physical pixels: the window's scale factor times the game's menu and HUD size.
         let ppp = self
             .gpu
@@ -800,22 +815,4 @@ mod tests {
             assert!(t > 500 && t < 20_000, "{k:?}: {t} triangles");
         }
     }
-}
-
-/// Plays one sound for a block. Takes the parts it needs rather than the whole app, so a caller that holds
-/// another part of the app (the GPU, say) can still call it. Nothing plays in a capture run, or for air.
-pub(super) fn play_block_sound(
-    audio: &mut crate::audio::Audio,
-    settings: &orvale::settings::Settings,
-    capturing: bool,
-    block: u8,
-    kind: crate::audio::Kind,
-) {
-    if capturing || block == terrane_core::block::AIR {
-        return;
-    }
-    let Some(def) = orvale::blocks::def(block) else {
-        return;
-    };
-    audio.play(def.material, kind, settings.effects_gain());
 }

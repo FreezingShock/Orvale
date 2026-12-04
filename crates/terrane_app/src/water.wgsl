@@ -1,4 +1,4 @@
-// Water surface and seabed props (rocks, seagrass).
+// Water surface, light shafts and glass.
 // Bindings match shader.wgsl: group 0 holds the globals, group 1 the sun's shadow map. Group 2 is the
 // water clock. The sky, fog and shadow functions are copies of shader.wgsl's, so keep them in step.
 // The surface is drawn after the solid world, translucent, with depth writes off.
@@ -249,38 +249,6 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
         return vec4<f32>(mix(seen, UNDER_FOG, 1.0 - exp(-UNDER_DENSITY * length(in.world - g.cam.xyz))), 0.97);
     }
     return vec4<f32>(fog_mix(c, in.world), alpha);
-}
-
-struct PropIn { @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>, @location(2) sway: f32 };
-struct PropOut {
-    @builtin(position) clip: vec4<f32>,
-    @location(0) world: vec3<f32>,
-    @location(1) @interpolate(flat) color: vec4<f32>,
-};
-
-// Seagrass leans with the current. `sway` is 0 at a blade's root and 1 at its tip, so the root stays put.
-@vertex
-fn vs_prop(v: PropIn) -> PropOut {
-    let t = clock.t.x;
-    let lean = v.sway * (0.16 * sin(t * 1.2 + v.pos.x * 0.8 + v.pos.z * 0.5) + 0.05 * sin(t * 2.7 + v.pos.z * 1.9));
-    let p = vec3<f32>(v.pos.x + lean, v.pos.y, v.pos.z + lean * 0.6);
-    var out: PropOut;
-    out.clip = g.view_proj * vec4<f32>(p, 1.0);
-    out.world = p;
-    out.color = v.color;
-    return out;
-}
-
-@fragment
-fn fs_prop(in: PropOut) -> @location(0) vec4<f32> {
-    var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
-    let face = min(u32(in.color.a * 255.0 + 0.5), 5u);
-    let n = normals[face];
-    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z));
-    let lit = in.color.rgb * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n));
-    // Props sit under the water, so they take some of its colour.
-    let under = mix(lit, DEEP * 1.4, 0.12);
-    return vec4<f32>(fog_mix(under, in.world), 1.0);
 }
 
 // Light shafts (roadmap U2): thin sheets of sunlight, added to what is behind them. Drawn only underwater
