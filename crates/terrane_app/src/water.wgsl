@@ -3,45 +3,8 @@
 // water clock. The sky, fog and shadow functions are copies of shader.wgsl's, so keep them in step.
 // The surface is drawn after the solid world, translucent, with depth writes off.
 
-struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32>, rings: array<vec4<f32>, 10> };
+struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32> };
 @group(0) @binding(0) var<uniform> g: Globals;
-
-// Ring crossfade, mirroring terrane_core::lod::keep. Ring l's box is rings[2l].xyz to rings[2l+1].xyz and its
-// chunk size is rings[2l].w. Levels that are not in use are zero boxes, which contain nothing.
-fn ring_lo(l: u32) -> vec3<f32> { return g.rings[2u * l].xyz; }
-fn ring_hi(l: u32) -> vec3<f32> { return g.rings[2u * l + 1u].xyz; }
-fn ring_size(l: u32) -> f32 { return g.rings[2u * l].w; }
-fn ring_inside(l: u32, p: vec3<f32>) -> bool {
-    return all(p >= ring_lo(l)) && all(p < ring_hi(l));
-}
-// Horizontal distance from p to the nearest edge of ring l, inside positive.
-fn ring_inset(l: u32, p: vec3<f32>) -> f32 {
-    let lo = ring_lo(l);
-    let hi = ring_hi(l);
-    return min(min(p.x - lo.x, hi.x - p.x), min(p.z - lo.z, hi.z - p.z));
-}
-// Whether ring `lod` draws the fragment at p, for the threshold t from dither_t. Across the band where a
-// finer ring meets this one, the fine copy keeps the fragment while t is below its fade, then this copy does.
-fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
-    if (lod > 0u) {
-        if (ring_inside(lod - 1u, p) && t < ring_inset(lod - 1u, p) / ring_size(lod)) {
-            return false;
-        }
-    }
-    if (lod + 1u < 5u) {
-        if (ring_inside(lod + 1u, p) && t >= ring_inset(lod, p) / ring_size(lod + 1u)) {
-            return false;
-        }
-    }
-    return true;
-}
-// Ordered 4x4 dither threshold in (0, 1) for this pixel, from the fragment position.
-fn dither_t(frag: vec4<f32>) -> f32 {
-    let x = u32(frag.x) & 3u;
-    let y = u32(frag.y) & 3u;
-    let m = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
-    return (m[y * 4u + x] + 0.5) / 16.0;
-}
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
 
@@ -163,8 +126,6 @@ struct SurfOut {
     @location(6) deep_n: f32,
     // 1 on the outer ring of the shallows: the cell's own seabed is one block down. Flat, so it marks whole cells.
     @location(7) @interpolate(flat) ring: f32,
-    // The level of detail of this cell, for the crossfade. Flat, so the whole cell shares one level.
-    @location(8) @interpolate(flat) lod: f32,
 };
 
 // The colour's red channel carries the seabed depth in blocks (0..255) at this grid corner. Waves are
@@ -182,7 +143,6 @@ fn vs_surface(v: SurfIn) -> SurfOut {
     let lod = floor(af / 8.0);
     var out: SurfOut;
     out.ring = ring_flag;
-    out.lod = lod;
     out.clip = g.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
     out.depth = depth;
@@ -203,9 +163,6 @@ fn hash3(p0: vec3<f32>) -> f32 {
 
 @fragment
 fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
-    if (!ring_keep(u32(in.lod + 0.5), in.world, dither_t(in.clip))) {
-        discard;
-    }
     let t = clock.t.x;
     let fw = fwidth(in.world.x);
     let k = 1.0 - exp(-max(in.depth, 0.0) * DEPTH_FADE);

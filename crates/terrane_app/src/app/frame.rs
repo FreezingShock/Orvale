@@ -93,7 +93,6 @@ impl App {
                     }
                 }
                 Ok(Msg::Solid(p, bits)) => self.collision.insert(p, bits),
-                Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
                 Ok(Msg::Synced(id)) => {
                     if let Some(c) = self.capture.as_mut() {
                         if id == c.sync_id {
@@ -140,7 +139,6 @@ impl App {
             fwd: [fwd.x, fwd.y, fwd.z, 0.0],
             sun: [sun.x, sun.y, sun.z, 0.0],
             light_vp: light_vp.to_cols_array_2d(),
-            rings: gpu.rings,
         };
         // Capture mode: once the world has answered for this pose, let the frame be read back.
         let shooting = match self.capture.as_mut() {
