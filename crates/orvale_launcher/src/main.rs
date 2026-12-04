@@ -7,6 +7,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod process;
+mod single;
 mod ui;
 mod worlds;
 
@@ -42,8 +43,8 @@ const GRIP_CORNER: f32 = 14.0;
 /// The "Your worlds" card. The column's height besides the world rows (the top block, the card's heading and
 /// Continue button, and the How to play button), tight and full spacing; and the height of one saved world. Rows
 /// past what the column has room for are counted in the card's heading as "N more".
-const WORLDS_ROOM_TIGHT: f32 = 450.0;
-const WORLDS_ROOM_FULL: f32 = 490.0;
+const WORLDS_ROOM_TIGHT: f32 = 408.0;
+const WORLDS_ROOM_FULL: f32 = 448.0;
 const WORLD_ROW: f32 = 42.0;
 const WORLDS_MAX: usize = 8;
 const WORLDS_REFRESH: Duration = Duration::from_secs(10);
@@ -113,6 +114,14 @@ const CONTROLS: [(&str, &str); 9] = [
 ];
 
 fn main() -> eframe::Result {
+    // Only one launcher runs at a time. A second one asks the first to show its window, and exits.
+    let lock = match single::claim() {
+        single::Claim::Owner(lock) => lock,
+        single::Claim::Taken => {
+            single::ask_to_raise();
+            return Ok(());
+        }
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Orvale")
@@ -130,9 +139,10 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Orvale",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             apply_theme(&cc.egui_ctx);
-            Ok(Box::new(Launcher::new(&cc.egui_ctx)))
+            single::watch(cc.egui_ctx.clone());
+            Ok(Box::new(Launcher::new(&cc.egui_ctx, lock)))
         }),
     )
 }
@@ -289,12 +299,15 @@ struct Launcher {
     /// The saved worlds, newest first, read from the saves folder and refreshed every `WORLDS_REFRESH`.
     worlds: Vec<worlds::World>,
     worlds_at: Instant,
+    /// The single-instance lock (see `single.rs`). Dropped just before an update restarts the launcher, so the new
+    /// one can take it at once.
+    lock: Option<std::fs::File>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
 }
 
 impl Launcher {
-    fn new(ctx: &egui::Context) -> Self {
+    fn new(ctx: &egui::Context, lock: Option<std::fs::File>) -> Self {
         let settings = Settings::load();
         let root = std::env::current_exe()
             .ok()
@@ -325,6 +338,7 @@ impl Launcher {
             ),
             worlds: worlds::load(),
             worlds_at: Instant::now(),
+            lock,
             tx,
             rx,
         };
@@ -455,10 +469,20 @@ impl Launcher {
             return;
         }
         self.confirmed_at = None;
-        match self.root.clone().map(|root| process::relaunch(&root)) {
-            Some(Ok(())) => ctx.send_viewport_cmd(ViewportCommand::Close),
-            Some(Err(e)) => self.update_error = Some(e),
-            None => {}
+        // Let go of the single-instance lock first, so the new launcher can take it the moment it starts. This
+        // window then closes. If the restart cannot be started, the lock is taken back and this window stays open.
+        let lock = self.lock.take();
+        let Some(root) = self.root.clone() else {
+            self.lock = lock;
+            return;
+        };
+        drop(lock);
+        match process::relaunch(&root) {
+            Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Err(e) => {
+                self.lock = single::reclaim();
+                self.update_error = Some(e);
+            }
         }
     }
 
@@ -607,16 +631,10 @@ impl Launcher {
         }
     }
 
-    /// The left column: the tagline, the icon row, the latest update, the saved worlds and the How to play button.
+    /// The left column: the icon row, the latest update, the saved worlds and the How to play button.
     /// `tight` shortens the gaps for a short window (see `TIGHT_BELOW`); `room` is the column's height.
     fn column(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tight: bool, room: f32) {
-        let (gap, block_gap) = if tight { (8.0, 10.0) } else { (12.0, 14.0) };
-        ui.label(
-            RichText::new(theme::TAGLINE)
-                .size(14.0)
-                .color(color(theme::FAINT)),
-        );
-        ui.add_space(gap);
+        let block_gap = if tight { 10.0 } else { 14.0 };
         self.icon_row(ui, ctx);
         ui.add_space(block_gap);
         self.latest(ui, tight);
@@ -671,16 +689,20 @@ impl Launcher {
                 world_row(ui, world);
             }
             ui.add_space(8.0);
-            let button = egui::Button::new(
-                RichText::new("CONTINUE")
-                    .family(FontFamily::Name("display".into()))
-                    .size(16.0)
-                    .color(color(theme::NIGHT)),
-            )
-            .fill(color(theme::EMBER))
-            .stroke(Stroke::new(1.0, color(theme::STROKE)))
-            .min_size(Vec2::new(ui.available_width(), 34.0));
-            if ui.add_enabled(can_play, button).clicked() {
+            // The same sharp button as How to play, in ember. It does nothing while an update is behind.
+            let response = ui
+                .add_enabled_ui(can_play, |ui| {
+                    ui::sheet_button(
+                        ui,
+                        Id::unique("continue_button"),
+                        "CONTINUE",
+                        ui.available_width(),
+                        theme::EMBER,
+                        theme::NIGHT,
+                    )
+                })
+                .inner;
+            if response.clicked() && can_play {
                 continue_seed = Some(newest);
             }
         });
@@ -693,7 +715,14 @@ impl Launcher {
     /// The How to play button under the worlds card. It opens the controls as a side sheet.
     fn help_button(&mut self, ui: &mut egui::Ui) {
         let id = Id::unique("help_button");
-        let response = ui::sheet_button(ui, id, "How to play", ui.available_width());
+        let response = ui::sheet_button(
+            ui,
+            id,
+            "How to play",
+            ui.available_width(),
+            theme::DUSK,
+            theme::CREAM,
+        );
         if response.clicked() {
             self.sheet = Some(Sheet::Help);
         }
@@ -891,33 +920,44 @@ impl Launcher {
             Pos2::new(right, bottom),
         );
         // The lines in reading order, top to bottom. The flag marks a line that needs attention, which gets the icon.
-        let mut lines: Vec<(RichText, bool)> = Vec::new();
+        let mut lines: Vec<(egui::WidgetText, bool)> = Vec::new();
         if self.confirmed_at.is_some() {
-            lines.push((label("Updated. Reopening...", 20.0, theme::CREAM), false));
+            lines.push((
+                label("Updated. Reopening...", 20.0, theme::CREAM).into(),
+                false,
+            ));
         } else if let Some(run) = &self.running {
-            lines.push((label(run.label, 20.0, theme::EMBER), false));
+            lines.push((label(run.label, 20.0, theme::EMBER).into(), false));
             for line in run.lines.iter().rev().take(2).rev() {
                 lines.push((
-                    RichText::new(line).size(16.0).color(color(theme::MUTED)),
+                    RichText::new(line)
+                        .size(16.0)
+                        .color(color(theme::MUTED))
+                        .into(),
                     false,
                 ));
             }
             let elapsed = format!("{}s elapsed", run.started.elapsed().as_secs());
             lines.push((
-                RichText::new(elapsed).size(16.0).color(color(theme::FAINT)),
+                RichText::new(elapsed)
+                    .size(16.0)
+                    .color(color(theme::FAINT))
+                    .into(),
                 false,
             ));
         } else if self.game_started {
-            lines.push((label("Game is running.", 20.0, theme::CREAM), false));
+            lines.push((label("Game is running.", 20.0, theme::CREAM).into(), false));
         } else {
-            let (text, tone) = status_line(&self.update);
             let attention = matches!(self.update, Status::Behind(_));
-            lines.push((RichText::new(text).size(16.0).color(color(tone)), attention));
+            lines.push((status_job(&self.update).into(), attention));
         }
         if let Some(error) = &self.update_error {
             for line in error.lines().take(3) {
                 lines.push((
-                    RichText::new(line).size(16.0).color(color(theme::ROSE)),
+                    RichText::new(line)
+                        .size(16.0)
+                        .color(color(theme::ROSE))
+                        .into(),
                     false,
                 ));
             }
@@ -1222,10 +1262,10 @@ fn status_line(status: &Status) -> (String, theme::Rgb) {
         Status::UpToDate => ("Up to date with origin/main.".into(), theme::FAINT),
         Status::Behind(n) => (
             format!(
-                "origin/main has {n} new commit{}. Update to play.",
+                "origin/main has {n} new commit{}.",
                 if *n == 1 { "" } else { "s" }
             ),
-            theme::EMBER,
+            theme::CREAM,
         ),
         Status::Offline(reason) => (
             format!("Can't reach origin ({reason}). Playing this build."),
@@ -1240,6 +1280,27 @@ fn status_line(status: &Status) -> (String, theme::Rgb) {
             theme::FAINT,
         ),
     }
+}
+
+/// The status line as a layout. The branch name, origin/main, takes the ember accent wherever the line names it.
+fn status_job(status: &Status) -> egui::text::LayoutJob {
+    use egui::text::{LayoutJob, TextFormat};
+    const BRANCH: &str = "origin/main";
+    let (text, tone) = status_line(status);
+    let format = |c: theme::Rgb| TextFormat {
+        font_id: egui::FontId::new(16.0, FontFamily::Proportional),
+        color: color(c),
+        ..Default::default()
+    };
+    let mut job = LayoutJob::default();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find(BRANCH) {
+        job.append(&rest[..at], 0.0, format(tone));
+        job.append(BRANCH, 0.0, format(theme::EMBER));
+        rest = &rest[at + BRANCH.len()..];
+    }
+    job.append(rest, 0.0, format(tone));
+    job
 }
 
 /// Where the game program is: in the folder the settings name, or beside the launcher when that is empty.
@@ -1414,16 +1475,14 @@ impl Launcher {
                 }
             }
             ui.add_space(gap);
-            let button = egui::Button::new(
-                RichText::new("All updates")
-                    .family(FontFamily::Name("display".into()))
-                    .size(16.0)
-                    .color(color(theme::NIGHT)),
-            )
-            .fill(color(ui::UPDATE_GREEN))
-            .stroke(Stroke::new(1.0, color(theme::STROKE)))
-            .min_size(Vec2::new(ui.available_width(), 34.0));
-            let response = ui.add(button);
+            let response = ui::sheet_button(
+                ui,
+                Id::unique("all_updates"),
+                "All updates",
+                ui.available_width(),
+                ui::UPDATE_GREEN,
+                theme::NIGHT,
+            );
             button_rect = response.rect;
             if response.clicked() {
                 self.sheet = Some(Sheet::Updates);
