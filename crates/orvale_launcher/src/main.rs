@@ -87,8 +87,8 @@ const CONTROLS: [(&str, &str); 6] = [
     ("Shift", "Run"),
     ("Space / C", "Up and down"),
     ("R", "Change camera view"),
-    ("Left click", "Dig"),
-    ("Esc", "Free the mouse"),
+    ("Left click", "Hold to break"),
+    ("Esc", "Pause menu"),
 ];
 
 fn main() -> eframe::Result {

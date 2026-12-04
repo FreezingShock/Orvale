@@ -1,6 +1,7 @@
 //! Orvale's shared pieces: the version, the settings file, and the Orvale look tokens.
 //! The launcher (`orvale_launcher`) and the game (`terrane_app`) both use this crate.
-//! It has no graphics code and no dependencies, so any renderer can use its values.
+//! It has no graphics code. Its one dependency is `terrane_core`, for the fine-voxel types the sprite templates
+//! use, so any renderer can use its values.
 pub mod breaking;
 pub mod character;
 pub mod commands;
