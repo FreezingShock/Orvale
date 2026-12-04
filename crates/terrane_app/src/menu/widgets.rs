@@ -65,15 +65,22 @@ fn focus_ring(painter: &egui::Painter, r: Rect, radius: f32) {
 /// The two rules either side of a button's label. They grow out from the text as `grow` goes from 0 to 1, and
 /// shrink back the same way when the pointer leaves. Each starts solid at the text and fades to nothing at its
 /// outer end. The growth eases in and out, so it starts and stops smoothly.
-fn label_rules(painter: &egui::Painter, body: Rect, text_w: f32, grow: f32, c: theme::Rgb) {
+fn label_rules(
+    painter: &egui::Painter,
+    body: Rect,
+    text_w: f32,
+    grow: f32,
+    lead: f32,
+    c: theme::Rgb,
+) {
     let g = grow.clamp(0.0, 1.0);
     if g <= 0.0 {
         return;
     }
     let g = g * g * (3.0 - 2.0 * g);
     let gap = 10.0;
-    // Stop short of the corner rivets, which sit 7 px in.
-    let reach = ((body.width() - text_w) * 0.5 - gap - 8.0).max(0.0);
+    // Stop short of the corner rivets, which sit 7 px in, and of any icon: `lead` is how far in the rules must stay.
+    let reach = ((body.width() - text_w) * 0.5 - gap - 8.0_f32.max(lead)).max(0.0);
     let len = reach * g;
     let y = body.center().y;
     let cx = body.center().x;
@@ -99,6 +106,79 @@ fn fade_rule(painter: &egui::Painter, a: Pos2, b: Pos2, thickness: f32, c: theme
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// How far along the diagonal a point is: 0 at the top left corner, 1 at the bottom right.
+fn diagonal(rect: Rect, p: Pos2) -> f32 {
+    let x = (p.x - rect.left()) / rect.width().max(1.0);
+    let y = (p.y - rect.top()) / rect.height().max(1.0);
+    ((x + y) * 0.5).clamp(0.0, 1.0)
+}
+
+/// A colour halfway between `c` and `to`, keeping `c`s alpha.
+fn halfway(c: egui::Color32, to: theme::Rgb) -> egui::Color32 {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    let m = |x: u8, y: u8| ((x as u16 + y as u16) / 2) as u8;
+    egui::Color32::from_rgba_unmultiplied(m(r, to[0]), m(g, to[1]), m(b, to[2]), a)
+}
+
+/// The face of a button, tinted from the top left corner. It starts clear there and reaches half the orange
+/// overlay at the bottom right (more on hover). Drawn over the face, under the label.
+fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32) {
+    let top = 0.22 + 0.28 * hot;
+    let col = |p: Pos2| {
+        let a = (diagonal(body, p) * top * 255.0).round() as u8;
+        egui::Color32::from_rgba_unmultiplied(theme::EMBER[0], theme::EMBER[1], theme::EMBER[2], a)
+    };
+    let pts = super::look::chamfer_points(body, chamfer);
+    let n = pts.len() as u32;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(body.center(), col(body.center()));
+    for p in &pts {
+        mesh.colored_vertex(*p, col(*p));
+    }
+    for i in 0..n {
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// The outline of a button as a ring that changes colour from the top left: the button's edge colour there, and
+/// halfway into the orange overlay at the bottom right. The ring is 1.5 points wide.
+fn edge_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, edge: egui::Color32, hot: f32) {
+    let w = 1.5;
+    let outer = super::look::chamfer_points(body, chamfer);
+    let inner = super::look::chamfer_points(body.shrink(w), (chamfer - w).max(0.5));
+    let far = halfway(edge, theme::EMBER);
+    let col = |p: Pos2| {
+        let t = diagonal(body, p);
+        let [r0, g0, b0, a0] = edge.to_srgba_unmultiplied();
+        let [r1, g1, b1, a1] = far.to_srgba_unmultiplied();
+        let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+        let a = mix(a0, a1) as f32 * (0.7 + 0.3 * hot);
+        egui::Color32::from_rgba_unmultiplied(mix(r0, r1), mix(g0, g1), mix(b0, b1), a as u8)
+    };
+    let n = outer.len();
+    let mut mesh = egui::Mesh::default();
+    for i in 0..n {
+        mesh.colored_vertex(outer[i], col(outer[i]));
+        mesh.colored_vertex(inner[i], col(inner[i]));
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (o0, i0, o1, i1) = (
+            2 * i as u32,
+            2 * i as u32 + 1,
+            2 * j as u32,
+            2 * j as u32 + 1,
+        );
+        mesh.add_triangle(o0, o1, i1);
+        mesh.add_triangle(o0, i1, i0);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// Left room for an icon inside a button: the label rules stop short of it. Title buttons draw their icon in it.
+pub const ICON_LEAD: f32 = 50.0;
+
 /// A stone button of the given width. Returns the response; `clicked()` says it was pressed.
 pub fn button(
     ui: &mut Ui,
@@ -107,6 +187,19 @@ pub fn button(
     width: f32,
     enabled: bool,
     force: Option<State>,
+) -> Response {
+    button_lead(ui, label, tone, width, enabled, force, 0.0)
+}
+
+/// A button whose label rules stop `lead` points in from each edge, for a button with an icon.
+pub fn button_lead(
+    ui: &mut Ui,
+    label: &str,
+    tone: Tone,
+    width: f32,
+    enabled: bool,
+    force: Option<State>,
+    lead: f32,
 ) -> Response {
     let sense = if enabled {
         Sense::click()
@@ -187,6 +280,10 @@ pub fn button(
         // Liquid glass: the face is glass, and the label, ember tick and focus ring are drawn as on stone.
         liquid::button(ui, body.intersect(ui.clip_rect()), tone, state, hot);
         let painter = ui.painter();
+        if state != State::Disabled {
+            face_gradient(painter, body, chamfer, hot);
+            edge_gradient(painter, body, chamfer, edge, hot);
+        }
         let text = label.to_uppercase();
         let text_w = painter
             .layout_no_wrap(text.clone(), display_font(theme::SIZE_BUTTON), ink)
@@ -197,6 +294,7 @@ pub fn button(
             body,
             text_w,
             hot,
+            lead,
             if primary { word } else { theme::EMBER },
         );
         painter.text(
@@ -234,6 +332,10 @@ pub fn button(
         );
     }
     chamfer_fill(painter, body, chamfer, fill);
+    if state != State::Disabled {
+        face_gradient(painter, body, chamfer, hot);
+        edge_gradient(painter, body, chamfer, edge, hot);
+    }
     // A lit top edge and a shaded foot, so the face reads as a raised block.
     bevel(painter, body, chamfer, edge, 0.20 + 0.10 * hot);
     // A fine inner line, which brightens on hover, so the face reads as cut stone.
@@ -268,6 +370,7 @@ pub fn button(
         body,
         text_w,
         hot,
+        lead,
         if primary { word } else { theme::EMBER },
     );
     painter.text(
