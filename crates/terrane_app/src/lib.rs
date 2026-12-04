@@ -14,6 +14,7 @@ pub mod capture;
 pub mod chat;
 pub mod cull;
 pub mod frame_stats;
+pub mod game;
 pub mod glass;
 pub mod gpu_cull;
 pub mod gpu_time;
