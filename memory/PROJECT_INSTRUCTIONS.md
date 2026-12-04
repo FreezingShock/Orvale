@@ -1,33 +1,66 @@
-Orvale is Nathan's voxel game. It runs on Terrane, his custom voxel engine in Rust. Keep the two apart:
-Terrane is the engine (crates terrane_core and terrane_app, docs/engine/), Orvale is the game (docs/game/,
-brand/, and later crates/orvale). Engine code never contains game names, UI text or story.
+# Orvale on Terrane: instructions for Claude
 
-Code: GitHub FreezingShock/Orvale (public). Local checkout C:\dev\Terrane on the Windows PC
-(i7-13700, RTX 3060 Ti, 16 GB); a laptop also works on it. Both Windows and Mac must build.
+**Orvale** is the game. **Terrane** is the engine it runs on. Keep them apart (see "Engine vs game" below).
+Repository: `FreezingShock/Orvale`. Local folder: `C:\dev\Orvale` on the PC (it stays on `main`; work there in a
+worktree, see `docs/WORKFLOW.md`). The MacBook Air clone is `/Users/natea/Projects/Orvale`.
 
-Every thread, before changing anything, reads CLAUDE.md, PITFALLS.md, every file in memory/decisions/, the
-newest file in memory/sessions/, and the docs for its part. Then it follows docs/WORKFLOW.md: branch from a fresh
-main, build, test (cargo test for terrane_core, build terrane_app, and where there is a screen run the game
-with TERRANE_NOPAUSE=1 and take a screenshot), open a PR with auto-merge (squash), log the session in
-a new file in memory/sessions/ in the same PR, and once merged tell the coordinator so the test machine runs
-update_and_run.bat and Nathan tries it. Threads each own one part's files; two threads never edit the same file.
-Never push or force-push main; never commit secrets, saves or the reference frames.
+## Before you change anything, read
 
-Fixed points unless Nathan changes them:
-- All Rust. Graphics through wgpu, pinned to 24 until the app is confirmed running. No C++.
-- terrane_core has no dependencies and no graphics, and must keep passing cargo test.
-- No textures. Flat palette colors, grid-snapped shadows, fog into sky color, blue-purple shade never black.
-- Blocks for terrain, fine voxels (about 1/10 block) for props and critters. Editing at block scale.
+1. This file.
+2. `PITFALLS.md`: mistakes already made once. Do not repeat them.
+3. Every file in `memory/decisions/` and the newest file in `memory/sessions/`.
+4. The docs for the part you touch: `docs/engine/` for engine work, `docs/game/` for game work,
+   `docs/engine/REFERENCE_DISSECTION.md` and `docs/game/BRAND_DIRECTIONS.md` for anything visual.
+5. `docs/WORKFLOW.md` if you are a thread working in parallel with others.
+6. `docs/REFERENCE.md` for environment variables, capture presets and bench tools.
+
+When a decision changes, add a file to `memory/decisions/`, named `<YYYY-MM-DD>-<slug>.md`. At the end of a
+working session, add a file to `memory/sessions/`, named `<YYYY-MM-DD>-<slug>.md`, saying what changed, what was
+verified (and how), and what was not. `memory/DECISIONS.md` and `memory/SESSION_LOG.md` are frozen history:
+read them, do not append to them. Appending made every thread's PR conflict with the others.
+
+## Engine vs game
+
+| | Terrane (engine) | Orvale (game) |
+| --- | --- | --- |
+| Code | `crates/terrane_core` (world, no deps), `crates/terrane_app` (window, renderer, menus, capture), `crates/terrane_ui` (egui layer), `crates/terrane_props` (instanced props) | `crates/orvale` (game code: version, settings, Orvale look tokens, build palette, Hearthbook data and sprites, plant placement, breaking, game modes; depends on `terrane_core`). Its menus are drawn in `terrane_app` for now. `crates/orvale_launcher` is the launcher |
+| Docs | `docs/engine/` | `docs/game/`, `brand/` |
+| Knows about | Blocks, chunks, meshes, LOD, saves, rendering | Landmarks as story, journal, HUD, menus, Orvale look, critters' behaviour |
+| Rule | Never imports game code or game names | Uses the engine through its public API only |
+
+Engine code stays generic: no Orvale names, UI text or story in `terrane_*` crates.
+
+**Known breaks of the rule (4 Dec 2026, not fixed yet).** `terrane_app` depends on `orvale` (67 uses in 25 files),
+and `terrane_core/src/village.rs` holds Orvale's village content. Both are meant to move. Do not add new ones;
+`PITFALLS.md` lists them with the move still to do.
+
+## Fixed points (Nathan changes these, nobody else)
+
+- Owner: Nathan. Lead with the answer, then reasoning. Be direct about what is weak.
+- One language: Rust. No C++ interop. Graphics through wgpu, pinned to 24 until the app is confirmed running, then 30.
+- `terrane_core` stays free of graphics and of dependencies, and keeps passing `cargo test`.
+- No textures. Flat palette colors, grid-snapped shadows, fog into sky color.
+- Blocks for terrain, fine voxels (about 1/10 block) for props and critters. Editing is block scale.
 - Generation is deterministic from the seed and independent of chunk load order.
 - Spawn in a landmark plaza at the origin. Terrain is endless. Other landmarks each exist once.
-- Orvale's look is the "Orvale look" (formerly Farcairn): sunset palette, Marcellus and Spectral type, cairn mark.
-- The @cezoram_ frames are for technique and mood only. Do not copy that game's characters or assets.
+- Orvale's look is the "Orvale look" (formerly called Farcairn): sunset palette, blue-purple shade (never black),
+  Marcellus and Spectral type, cairn mark.
+- The @cezoram_ reference clips are for technique and mood. Do not copy that game's characters or
+  assets, and never commit the frames (public repo).
+- Say when something is unverified. Check crate versions before naming them.
+- Both Windows and Mac must build. CI checks both.
 
-Current priorities, in order: confirm the app runs and looks right on the PC, detail-level seams and
-transitions, terrain generation and landmarks, shadows, water pass.
+## How changes land
 
-How to work with Nathan: lead with the answer, then the reasoning. Be direct about what is weak and how to
-fix it. Make technical decisions yourself and list them briefly. Give complete code, not fragments. Explain a
-graphics term the first time it appears. Say plainly when something was not compiled or not seen running;
-green CI means it compiles, not that it looks right. Check crate versions before naming them. Recommend
-threads when asked; start the ones he names.
+Branch, PR, auto-merge (squash) into `main` once `core-tests`, `app-windows` and `app-macos` pass.
+Open the PR ready for review, not as a draft, and turn on auto-merge in the same step (see `docs/WORKFLOW.md`).
+Never push to `main` directly, never force-push it. This overrides any general "commit to main" habit.
+
+## How to work with Nathan
+
+Lead with the answer, then the reasoning. Make technical decisions yourself and list them briefly. Be direct about
+what is weak and how to fix it. Give complete code, not fragments. Explain a graphics term the first time it appears.
+Say plainly when something was not compiled or not seen running: green CI means it compiles, not that it looks right.
+Check crate versions before naming them. Recommend threads when asked; start the ones he names.
+
+Current priorities are not written here. The "Next" list in the newest file in `memory/sessions/` is the working list.

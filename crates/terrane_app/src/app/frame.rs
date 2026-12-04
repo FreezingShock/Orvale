@@ -7,12 +7,18 @@ use crate::menu;
 use crate::render::shadow::shadow_matrix;
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat4, Vec3};
 use orvale::mode::GameMode;
 use std::time::Instant;
 
 /// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
 const TITLE_TURN_RATE: f32 = 0.105;
+/// The title camera: the middle of the plaza, this many blocks above the ground. The cairn's lantern is 10 blocks up,
+/// so the eye sits about 5 blocks above the cairn top.
+const TITLE_EYE_HEIGHT: f32 = 15.0;
+const TITLE_EYE_XZ: f32 = 0.5;
+/// Looking a little down (radians), so the horizon and the treeline sit in the upper part of the frame.
+const TITLE_PITCH: f32 = -0.14;
 use terrane_ui::glass::Panel;
 
 /// The break power of the player's hands: bare hands for now. Tools will raise it.
@@ -49,6 +55,7 @@ impl App {
     /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
     /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
     pub(super) fn frame(&mut self) {
+        let t_frame = Instant::now();
         self.capture_pose();
         self.menu_frame();
         self.toast_frame();
@@ -64,13 +71,18 @@ impl App {
         let (fwd, right, up) = self.frame_view();
         self.build_character_frame();
         let clock = self.wave_clock();
+        let eye = self.camera_eye();
         let Some(gpu) = self.gpu.as_mut() else { return };
         gpu.clock = clock;
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
+        let t_recv = Instant::now();
+        let mut msgs = 0u32;
         for _ in 0..48 {
-            match self.from_world.try_recv() {
-                Ok(Msg::Mesh(p, verts, ranges, extra)) => {
+            let received = self.from_world.try_recv();
+            msgs += received.is_ok() as u32;
+            match received {
+                Ok(Msg::Mesh(p, verts, ranges, extra, lamps)) => {
                     if p.lod <= 1 {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
                     }
@@ -81,6 +93,7 @@ impl App {
                         p,
                         bytemuck::cast_slice(&verts),
                         ranges,
+                        lamps,
                     );
                 }
                 Ok(Msg::Drop(p)) => {
@@ -98,8 +111,7 @@ impl App {
                     let cs = terrane_core::CS as f32;
                     let min = [p.x as f32 * cs, p.y as f32 * cs, p.z as f32 * cs];
                     let max = [min[0] + cs, min[1] + cs, min[2] + cs];
-                    gpu.props
-                        .set_chunk(&gpu.device, [p.x, p.y, p.z], min, max, &props);
+                    gpu.props.queue_chunk([p.x, p.y, p.z], min, max, props);
                 }
                 Ok(Msg::Solid(p, bits)) => self.collision.insert(p, bits),
                 Ok(Msg::Synced(id)) => {
@@ -116,29 +128,45 @@ impl App {
                 Err(_) => break,
             }
         }
+        // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
+        let recv_ms = t_recv.elapsed().as_secs_f32() * 1e3;
+        let t_pump = Instant::now();
+        let pending = gpu
+            .props
+            .pump(&gpu.device, std::time::Duration::from_micros(1500));
+        let pump_ms = t_pump.elapsed().as_secs_f32() * 1e3;
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
-        let view_proj = Mat4::perspective_rh(fov, aspect, NEAR, 9000.0)
-            * Mat4::look_to_rh(self.player.pos, fwd, Vec3::Y);
-        // The light comes from the sun by day and the moon by night (see app/sky.rs). A capture pose may
-        // carry its own sun (the sea presets); it then redraws the depth map every frame.
+        let view_proj =
+            Mat4::perspective_rh(fov, aspect, NEAR, 9000.0) * Mat4::look_to_rh(eye, fwd, Vec3::Y);
+        // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
+        // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
+        // The light comes from the sun by day and the moon by night (see app/sky.rs).
         let sky = self.sky.uniforms(self.settings.cloud_quality, self.seed);
         let sun_override = self.capture.as_ref().and_then(|c| c.sun());
         if sky.light_moved || sun_override.is_some() {
             gpu.shadow_dirty = true;
         }
         let sun = sun_override.map_or(sky.light, |s| Vec3::from_array(s).normalize());
-        let (light_vp, key) = shadow_matrix(self.player.pos, sun);
+        // Night follows the world clock unless a capture pose sets it. Lanterns glow faintly in daylight
+        // (0.2) and at full strength at night (1.0).
+        let night = self
+            .capture
+            .as_ref()
+            .and_then(|c| c.night())
+            .unwrap_or(1.0 - self.sky.time.daylight(&self.sky.cal));
+        let env = [0.2 + 0.8 * night, night, 0.0, 0.0];
+        let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         let g = Globals {
             view_proj: view_proj.to_cols_array_2d(),
             cam: [
-                self.player.pos.x,
-                self.player.pos.y,
-                self.player.pos.z,
+                eye.x,
+                eye.y,
+                eye.z,
                 // 1.0 when the eye is under the water surface (SEA + 1 less the surface drop).
-                if self.player.pos.y < terrane_core::SEA as f32 + 0.88 {
+                if eye.y < terrane_core::SEA as f32 + 0.88 {
                     1.0
                 } else {
                     0.0
@@ -150,6 +178,8 @@ impl App {
             fwd: [fwd.x, fwd.y, fwd.z, gpu.config.height as f32],
             sun: [sun.x, sun.y, sun.z, sky.light_strength],
             light_vp: light_vp.to_cols_array_2d(),
+            lamps: crate::render::pack_lamps(&gpu.pool, self.player.pos),
+            env,
             sky_sun: sky.sky_sun,
             sky_time: sky.sky_time,
             season: sky.season,
@@ -162,12 +192,12 @@ impl App {
                 if c.synced {
                     c.waited += 1;
                 }
-                c.waited >= 3 && !c.noimage
+                c.waited >= 3 && !c.noimage && c.synced && c.hold_done()
             }
             _ => false,
         };
         if let Some(c) = self.capture.as_mut() {
-            if c.noimage && !c.done && c.synced && c.waited >= 33 {
+            if c.noimage && !c.done && c.synced && c.waited >= 33 && c.hold_done() {
                 c.skip();
             }
         }
@@ -199,7 +229,19 @@ impl App {
         }
         self.frames += 1;
         if let Some(fs) = self.frame_stats.as_mut() {
-            fs.tick(now, gpu.pool.chunks.len(), self.triangles);
+            let [acquire, submit, present] = gpu.waits;
+            let total = t_frame.elapsed().as_secs_f32() * 1e3;
+            let parts = crate::frame_stats::Parts {
+                cpu: (total - acquire - present).max(0.0),
+                recv: recv_ms,
+                pump: pump_ms,
+                submit,
+                acquire,
+                present,
+                msgs,
+                pending,
+            };
+            fs.tick(now, gpu.pool.chunks.len(), self.triangles, parts);
         }
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
@@ -210,19 +252,54 @@ impl App {
         }
     }
 
-    /// The view for this frame. On the title screen the camera turns slowly in place over the spawn, so the
-    /// panorama behind the menu is alive; in the game and the pause menu it is the player's own view.
-    /// Only the view turns: the player does not move, and captures use the fixed capture clock.
+    /// Whether the title screen is the open page this frame.
+    fn title_showing(&self) -> bool {
+        self.menu.open && self.menu.page == menu::Page::Title
+    }
+
+    /// The view for this frame. On the title screen the camera stands on top of the spawn cairn and turns slowly
+    /// round it, looking a little down, so the village and the treeline pass by behind the menu. In the game and the
+    /// pause menu it is the player's own view.
     pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
-        let (fwd, _, _) = self.player.view_basis();
-        if !(self.menu.open && self.menu.page == menu::Page::Title) {
-            return self.player.view_basis();
+        if self.title_showing() {
+            self.title_view()
+        } else {
+            self.player.view_basis()
         }
-        let turn = Quat::from_rotation_y(self.wave_clock() * TITLE_TURN_RATE);
-        let fwd = (turn * fwd).normalize_or_zero();
+    }
+
+    /// Where the eye is this frame. On the title screen it is above the cairn at the plaza's centre; in the game it
+    /// is the player's eye.
+    pub(super) fn camera_eye(&self) -> Vec3 {
+        if self.title_showing() {
+            let ground = self.terrain.plan.landmarks[0].ground as f32;
+            Vec3::new(TITLE_EYE_XZ, ground + TITLE_EYE_HEIGHT, TITLE_EYE_XZ)
+        } else {
+            self.player.pos
+        }
+    }
+
+    /// The title's view direction and its right and up vectors. The yaw turns with the wave clock, so a full turn
+    /// takes about a minute in the game. A capture can pin the yaw in degrees with TERRANE_TITLE_YAW.
+    fn title_view(&self) -> (Vec3, Vec3, Vec3) {
+        let (sy, cy) = self.title_yaw().sin_cos();
+        let (sp, cp) = TITLE_PITCH.sin_cos();
+        let fwd = Vec3::new(cy * cp, sp, sy * cp);
         let right = fwd.cross(Vec3::Y).normalize_or_zero();
         let up = right.cross(fwd);
         (fwd, right, up)
+    }
+
+    fn title_yaw(&self) -> f32 {
+        if self.capture.is_some() {
+            let pinned = std::env::var("TERRANE_TITLE_YAW")
+                .ok()
+                .and_then(|v| v.trim().parse::<f32>().ok());
+            if let Some(deg) = pinned {
+                return deg.to_radians();
+            }
+        }
+        self.wave_clock() * TITLE_TURN_RATE
     }
 
     /// Seconds for the water and prop animation. Capture mode uses a fixed time, so a shot is the same
@@ -258,6 +335,14 @@ impl App {
                 c.sync_id += 1;
                 let id = c.sync_id;
                 self.player.set_eye(p.pos);
+                // The first-person hand presets look out of the eye; every other pose is the usual behind view.
+                let first = p.name.starts_with("hand_");
+                self.player.view = if first {
+                    crate::player::Perspective::First
+                } else {
+                    crate::player::Perspective::Behind
+                };
+                self.player.from_view = self.player.view;
                 self.spawn_settle = false; // a capture pose is put exactly where the script says
                 self.player.yaw = p.yaw;
                 self.player.pitch = p.pitch;
@@ -271,6 +356,10 @@ impl App {
                         self.menu.hub_tip = menu::preset_hub_tip(p.name.as_str());
                         self.menu.hub_profile = orvale::hub::sample_profile();
                         self.menu.hub_since = None;
+                        self.menu.hub_opened = None;
+                        self.menu.hub_pose = menu::preset_hub_pose(p.name.as_str());
+                        self.menu.hub_dir = 1.0;
+                        self.menu.hub_key = "M".into();
                     }
                     None => self.menu.close(),
                 }
@@ -304,7 +393,8 @@ impl App {
                         let _ = self.to_world.send(Cmd::Break { eye, dir });
                     }
                     "edit_place" if mode.can_place() => {
-                        let _ = self.to_world.send(Cmd::Place { eye, dir });
+                        let block = self.build_block();
+                        let _ = self.to_world.send(Cmd::Place { eye, dir, block });
                     }
                     _ => {}
                 }

@@ -111,10 +111,11 @@ pub enum Action {
     Sprint,
     View,
     Fly,
+    Hub,
 }
 
 impl Action {
-    pub const ALL: [Action; 9] = [
+    pub const ALL: [Action; 10] = [
         Action::Forward,
         Action::Left,
         Action::Back,
@@ -124,6 +125,7 @@ impl Action {
         Action::Sprint,
         Action::View,
         Action::Fly,
+        Action::Hub,
     ];
 
     /// The row's name on the Controls tab.
@@ -138,6 +140,7 @@ impl Action {
             Action::Sprint => "Run",
             Action::View => "Change camera view",
             Action::Fly => "Fly (Creative)",
+            Action::Hub => "Open the Hearthbook",
         }
     }
 
@@ -149,7 +152,7 @@ impl Action {
 
 /// The key code each action uses, read from the settings. A name that is not bound-able uses the default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Map([KeyCode; 9]);
+pub struct Map([KeyCode; 10]);
 
 impl Map {
     pub fn from_settings(s: &Settings) -> Map {

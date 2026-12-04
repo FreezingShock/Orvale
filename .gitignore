@@ -5,6 +5,8 @@
 *.tmp
 build_log.txt
 launcher_log.txt
+# The desktop shortcut's copy next to Orvale.vbs is made on the PC by tools/make_shortcut.ps1.
+/Orvale.lnk
 
 # Local git worktrees made by Claude sessions live here; they are not part of the repo.
 /.claude/

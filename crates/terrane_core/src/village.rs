@@ -392,7 +392,12 @@ fn wall(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
     let window_col = front && (lx == 1 || lx == h.w - 2);
     let side_window = !front && (lx == 0 || lx == h.w - 1) && lz == h.d / 2;
     if (window_col || side_window) && (dy == 2 || (h.two && dy == 5)) {
-        return if h.lit { Some(B::Lantern) } else { None };
+        // A lit house keeps its lantern in the window; a dark one has glass, set in the timber frame.
+        return if h.lit {
+            Some(B::Lantern)
+        } else {
+            Some(B::Glass)
+        };
     }
     Some(h.walls)
 }

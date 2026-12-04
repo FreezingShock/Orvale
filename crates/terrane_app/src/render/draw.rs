@@ -36,6 +36,7 @@ impl Gpu {
             }
         };
         gpu_time::slow("acquire", t_acquire);
+        self.waits[0] = t_acquire.elapsed().as_secs_f32() * 1e3;
         let redraw_shadow = self.shadow_dirty || self.shadow_key != Some(key);
         let view = frame
             .texture
@@ -161,8 +162,13 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             // cam[3] is 1 while the eye is under the water surface (main.rs sets it), which turns on the light shafts.
-            self.water
-                .draw(&self.queue, &mut pass, self.clock, g.cam[3] > 0.5);
+            self.water.draw(
+                &self.queue,
+                &mut pass,
+                self.clock,
+                g.cam[3] > 0.5,
+                [g.cam[0], g.cam[1], g.cam[2]],
+            );
             // Figures and particles after the water, then falling snow, then the HUD's flat shapes on top.
             self.actors.draw(&mut pass);
             pass.set_bind_group(0, &self.bind, &[]);
@@ -179,6 +185,34 @@ impl Gpu {
                 pass.set_vertex_buffer(0, self.crack_buf.slice(..));
                 pass.draw(0..self.crack_count, 0..1);
             }
+        }
+        // The first-person hand: its own pass, with the depth cleared, so it draws over the finished world and never
+        // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
+        if self.actors.has_hand() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hand"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            self.actors.draw_hand(&mut pass);
         }
         if let Some(t) = self.timer.as_mut() {
             t.resolve(&mut encoder);
@@ -219,6 +253,7 @@ impl Gpu {
         self.queue
             .submit(ui_cmds.into_iter().chain(Some(encoder.finish())));
         gpu_time::slow("submit", t_submit);
+        self.waits[1] = t_submit.elapsed().as_secs_f32() * 1e3;
         let t_timer = Instant::now();
         if let Some(t) = self.timer.as_mut() {
             t.after_submit();
@@ -228,6 +263,7 @@ impl Gpu {
         let t_present = Instant::now();
         frame.present();
         gpu_time::slow("present", t_present);
+        self.waits[2] = t_present.elapsed().as_secs_f32() * 1e3;
         Some(triangles)
     }
 }

@@ -181,10 +181,10 @@ impl App {
         // (season, day, hour). Autumn days 0-23 are days 48-71 of the year.
         let preset = match base {
             "sky_dawn" => Some((2, 12, 6.9)),
-            "sky_noon" | "sky_clouds" => Some((1, 6, 12.5)),
+            "sky_noon" | "sky_clouds" | "noon_village" => Some((1, 6, 12.5)),
             "sky_golden" | "sky_rays" => Some((2, 12, 16.9)),
             "sky_dusk" => Some((2, 12, 17.6)),
-            "sky_night" => Some((2, 4, 23.0)),
+            "sky_night" | "night_village" => Some((2, 4, 23.0)),
             "sky_aurora" => Some((3, 12, 1.0)),
             "season_spring" => Some((0, 12, 13.0)),
             "season_summer" => Some((1, 12, 13.0)),
@@ -744,8 +744,8 @@ mod tests {
 
     #[test]
     fn globals_match_the_shader_struct() {
-        // atmosphere.wgsl's Globals: two mat4 (128 bytes) and 10 vec4 (160 bytes).
-        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 288);
+        // atmosphere.wgsl's Globals: two mat4 (128 bytes), 16 lamps (256) and 11 vec4 (176).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 560);
     }
 
     #[test]

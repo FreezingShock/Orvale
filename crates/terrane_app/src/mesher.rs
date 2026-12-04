@@ -1,7 +1,7 @@
 //! Builds the meshes of a batch of chunks on several threads. The world thread first prepares every chunk the
 //! batch reads (saved edits, the disk cache, generation: `World::prepare`). Then each chunk is meshed, expanded
 //! and packed on its own thread, against the same shared world. Results come back in the batch's order.
-use crate::mesh::{expand, Vertex};
+use crate::mesh::{expand, lamp_points, Vertex};
 use crate::pool::Ranges;
 use crate::{player, water};
 use std::sync::OnceLock;
@@ -38,6 +38,8 @@ pub(crate) struct Built {
     pub(crate) verts: Vec<Vertex>,
     pub(crate) ranges: Ranges,
     pub(crate) extra: water::Extra,
+    /// World positions of the chunk's lanterns (finest level only).
+    pub(crate) lamps: Vec<[f32; 3]>,
     /// Finest chunks only: the solid and water bits, for the player's collision.
     pub(crate) bits: Option<Box<player::Bits>>,
     /// Finest chunks only: the ground plants, from `orvale::placement` checked against the chunk's blocks.
@@ -81,8 +83,10 @@ fn build_one(world: &Shared, pos: ChunkPos, open: [bool; 6], leaf: u8) -> Built 
     let extra = water::Extra {
         water: water::water_vertices(pos, &mesh.water, &mesh.water_corners, &mesh.water_depths),
         props: water::prop_vertices(&seabed::props(world.gen(), pos)),
+        glass: crate::glass::vertices(pos, &mesh.glass),
     };
     let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf);
+    let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props) = if pos.lod == 0 {
         let chunk = world.chunk(pos);
         let props = ground_props(world, pos, &chunk);
@@ -96,6 +100,7 @@ fn build_one(world: &Shared, pos: ChunkPos, open: [bool; 6], leaf: u8) -> Built 
         verts,
         ranges,
         extra,
+        lamps,
         bits,
         props,
     }

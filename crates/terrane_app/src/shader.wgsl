@@ -8,6 +8,13 @@
 const SHADOW_GRID = 4.0;
 
 
+// Ambient occlusion darkens the ambient light toward blue-purple, never black. `ao` 0 is the deepest crease.
+const AO_SHADE = vec3<f32>(0.80, 0.77, 0.88);
+// Lantern light: warm, falls off to nothing at LAMP_REACH blocks. It passes through walls (no shadows yet).
+const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
+const LAMP_REACH = 7.0;
+const LAMP_GAIN = 1.4;
+
 // Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
 const SEA_F = 47.0;
 const UNDER_DENSITY = 0.01;
@@ -50,7 +57,26 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32 };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32 };
+
+// The warm light of the lanterns at this point, facing the surface normal n. Summed over the slots in `lamps`.
+fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var acc = vec3<f32>(0.0);
+    for (var i = 0u; i < 16u; i = i + 1u) {
+        let l = g.lamps[i];
+        if (l.w < 0.5) { continue; }
+        let v = l.xyz - world;
+        let d = length(v);
+        let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
+        // A soft wrap: faces turned away still take a little of the light.
+        let facing = 0.6 * max(dot(n, v / max(d, 0.001)), 0.0) + 0.4;
+        // Smoothstep falloff: full near the lantern, reaching zero at the edge of the pool with no hard ring.
+        let fall = reach * reach * (3.0 - 2.0 * reach);
+        acc = acc + LAMP_COLOR * (fall * facing);
+    }
+    return acc * LAMP_GAIN * g.env.x;
+}
+
 
 @vertex
 fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
@@ -59,6 +85,10 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     out.world = pos;
     out.color = color.rgb;
     out.face = color.a;
+    // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
+    out.ao = f32((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) / 3.0;
+    // The low two bits of blue hold the season mode (see terrane_app::mesh): 0 none, 1 full, 2 winter snow only.
+    out.seasonal = u32(color.b * 255.0 + 0.5) & 3u;
     return out;
 }
 
@@ -76,8 +106,9 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> 
     let albedo = base * brighten * (0.955 + 0.09 * cell);
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
     // Halving that falloff keeps the three-tone faces but lets the step edges read as light turning.
-    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z));
-    let lit = albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n));
+    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * mix(AO_SHADE, vec3<f32>(1.0), in.ao);
+    let lit = albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n))
+        + albedo * lamp_light(in.world, n);
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
@@ -86,8 +117,8 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> 
 // The vertex alpha byte: face in bits 0-2, leaf kind in bits 3-5, and the season mode in bits 6-7.
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
-    let code = u32(in.face * 255.0 + 0.5);
-    return shade(in, code & 7u, vec3<f32>(1.0), (code >> 6u) & 3u, 0.0);
+    // Bits 0-2 are the face; bits 6-7 the occlusion level, read in vs_main. The season mode rides in in.seasonal.
+    return shade(in, u32(in.face * 255.0 + 0.5) & 7u, vec3<f32>(1.0), in.seasonal, 0.0);
 }
 
 // Leaves, the way Minecraft's fancy leaves and bushy-leaf packs do them: no texture, a procedural mask and
@@ -111,10 +142,11 @@ fn leaf_texels(dist: f32) -> f32 {
 
 @fragment
 fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
-    let code = u32(in.face * 255.0 + 0.5);
+    // Bits 0-5 only: the leaf face and kind. Bits 6-7 are the occlusion level.
+    let code = u32(in.face * 255.0 + 0.5) & 63u;
     let face = code & 7u;
     let kind = (code >> 3u) & 7u;
-    let seasonal = (code >> 6u) & 3u;
+    let seasonal = in.seasonal;
     var tint = vec3<f32>(1.0);
     if (kind != 0u) {
         let dist = length(in.world - g.cam.xyz);

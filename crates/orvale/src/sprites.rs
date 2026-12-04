@@ -200,10 +200,18 @@ fn banded_blade(
 /// Tufts spread over the whole 10 x 10 face: a 3 x 3 grid of jittered clumps, each a fan of blades leaning
 /// outward from its centre, plus lone blades in the gaps. `h0..=h1` is the height range.
 fn tufts(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3]) -> Vec<Voxel> {
+    tufts_n(seed, h0, h1, cols, 9)
+}
+
+/// `tufts` with only `keep` of the nine clumps and no lone blades: a sparse plant for clump edges.
+fn tufts_n(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3], keep: u32) -> Vec<Voxel> {
     let mut c = Canvas::new();
     for gz in 0..3i32 {
         for gx in 0..3i32 {
             let r = hash(seed * 7 + gx as u32, seed * 13 + gz as u32 + 3);
+            if keep < 9 && (gx * 3 + gz) as u32 * 5 % 9 >= keep {
+                continue;
+            }
             let cx = (1 + gx * 3 + (r % 3) as i32 - 1).clamp(1, 8);
             let cz = (1 + gz * 3 + ((r >> 4) % 3) as i32 - 1).clamp(1, 8);
             let n = 3 + ((r >> 8) % 3) as i32;
@@ -230,6 +238,9 @@ fn tufts(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3]) -> Vec<Voxel> {
     }
     for z in 0..10i32 {
         for x in 0..10i32 {
+            if keep < 9 {
+                continue;
+            }
             let taken = c
                 .cells
                 .keys()
@@ -245,6 +256,31 @@ fn tufts(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3]) -> Vec<Voxel> {
 
 fn grass_tall() -> Vec<Voxel> {
     tufts(1, 5, 9, [LEAF_D, LEAF, LEAF_L])
+}
+
+fn grass_tall_sparse() -> Vec<Voxel> {
+    tufts_n(11, 6, 9, [LEAF_D, LEAF, LEAF_L], 4)
+}
+
+fn grass_short_sparse() -> Vec<Voxel> {
+    tufts_n(12, 2, 3, [LEAF_D, LEAF, LEAF_L], 2)
+}
+
+fn grass_seed() -> Vec<Voxel> {
+    let mut v = tufts(3, 4, 8, [DRY_D, DRY, DRY_L]);
+    let have: Vec<(u8, u8, u8)> = v.iter().map(|w| (w.x, w.y, w.z)).collect();
+    let tops: Vec<Voxel> = v
+        .iter()
+        .filter(|w| w.y >= 7 && hash(w.x as u32 * 7, w.z as u32 + 31) % 5 == 0)
+        .map(|w| Voxel {
+            y: w.y + 1,
+            rgb: DRY_L,
+            ..*w
+        })
+        .filter(|w| w.y < 10 && !have.contains(&(w.x, w.y, w.z)))
+        .collect();
+    v.extend(tops);
+    v
 }
 
 fn grass_short() -> Vec<Voxel> {
@@ -1104,6 +1140,9 @@ pub fn all() -> Vec<Sprite> {
         s("grass_tall", Grass, grass_tall()),
         s("grass_short", Grass, grass_short()),
         s("grass_dry", Grass, grass_dry()),
+        s("grass_tall_sparse", Grass, grass_tall_sparse()),
+        s("grass_short_sparse", Grass, grass_short_sparse()),
+        s("grass_seed", Grass, grass_seed()),
         s("wheat", Grass, wheat()),
         s("fern", Grass, fern()),
         s("bracken", Grass, bracken()),
@@ -1163,19 +1202,22 @@ pub fn build_library() -> (Library, Vec<(&'static str, u32)>) {
 pub struct Entry {
     pub name: &'static str,
     pub tint: Option<[u8; 3]>,
+    /// Lightness step of a tinted plant: 0 darker, 1 as the ground, 2 lighter.
+    pub step: u8,
     pub voxels: Vec<Voxel>,
     pub grid: u8,
 }
 
 /// Recolours a plant: each voxel keeps its brightness relative to the template's mid green, and takes the hue
 /// of `ground`. Brightness steps stay (dark foot, mid, light tip), so faces still merge.
-fn tinted(voxels: &[Voxel], ground: Rgb) -> Vec<Voxel> {
+fn tinted(voxels: &[Voxel], ground: Rgb, step: u8) -> Vec<Voxel> {
+    let shift = [0.94f32, 1.0, 1.06][step as usize % 3];
     let lum = |c: Rgb| (c[0] as f32 + c[1] as f32 + c[2] as f32) / 3.0;
     let base = lum(LEAF);
     voxels
         .iter()
         .map(|v| {
-            let k = (lum(v.rgb) / base * 1.15).clamp(0.8, 1.5);
+            let k = (lum(v.rgb) / base * 1.15).clamp(0.8, 1.5) * shift;
             let m = |i: usize| (ground[i] as f32 * k).round().clamp(0.0, 255.0) as u8;
             Voxel {
                 rgb: [m(0), m(1), m(2)],
@@ -1194,6 +1236,7 @@ pub fn world_entries() -> Vec<Entry> {
         .map(|s| Entry {
             name: s.name,
             tint: None,
+            step: 1,
             voxels: s.voxels.clone(),
             grid: s.grid,
         })
@@ -1203,12 +1246,15 @@ pub fn world_entries() -> Vec<Entry> {
             .iter()
             .filter(|s| crate::placement::TINTED.contains(&s.name))
         {
-            out.push(Entry {
-                name: s.name,
-                tint: Some(t),
-                voxels: tinted(&s.voxels, t),
-                grid: s.grid,
-            });
+            for step in 0..3u8 {
+                out.push(Entry {
+                    name: s.name,
+                    tint: Some(t),
+                    step,
+                    voxels: tinted(&s.voxels, t, step),
+                    grid: s.grid,
+                });
+            }
         }
     }
     out
@@ -1249,7 +1295,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 41);
+        assert_eq!(all.len(), 44);
     }
 
     #[test]

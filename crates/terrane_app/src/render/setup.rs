@@ -352,6 +352,7 @@ impl Gpu {
             cull_mode,
             calls: 0,
             timer,
+            waits: [0.0; 3],
             present_modes: caps.present_modes,
             props,
             water,

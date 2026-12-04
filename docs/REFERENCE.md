@@ -1,0 +1,103 @@
+# Reference: environment variables, capture presets, bench tools
+
+One page to look things up. Each entry names the code that reads it, so you can check it. Last checked against
+`main` on 4 Dec 2026 (after #162). If an entry here disagrees with the code, the code is right: fix this file.
+
+## Environment variables
+
+Set them in the shell before the app starts. On Windows cmd: `set NAME=value && terrane_app.exe 7`. In PowerShell:
+`$env:NAME = 'value'`. On a Mac or Linux shell: `NAME=value cargo run --release -p terrane_app`.
+
+| Variable | Read by | What it does |
+| --- | --- | --- |
+| `TERRANE_CAPTURE` | `app/mod.rs`, `capture.rs` | Turns on capture mode. Value is `preset:a,b,c` for built-in shots, or a path to a script file. See the capture section. The window stays hidden and no input is sent. |
+| `TERRANE_CAPTURE_NOIMAGE` | `capture.rs` | Times each pose but writes no picture. Use it to time poses before and after a change. |
+| `TERRANE_CAPTURE_HOLD` | `capture.rs` | Seconds to hold each pose after the world answers, drawing every frame without a resync, so the frame log's settle gate can fire (#163). |
+| `TERRANE_CAPTURE_VSYNC` | `app/mod.rs` | Capture runs with vsync off so frame times show the work. Set this to keep vsync on. |
+| `TERRANE_INTRO_AT` | `app/mod.rs` | Title intro time in seconds for a capture. Unset means the finished intro. |
+| `TERRANE_TITLE_YAW` | `app/frame.rs` | Pins the title camera's yaw, in degrees, for a capture. The title camera otherwise turns slowly in place. |
+| `TERRANE_MENU_THEME` | `app/mod.rs`, `menu/mod.rs` | Menus are liquid glass by default. `stone` picks the older stone theme. |
+| `TERRANE_CULL` | `gpu_cull.rs` | Culling mode: `frustum` (default), `cpu`, or `off`. For tests on any machine. |
+| `TERRANE_FRAME_LOG` | `frame_stats.rs` | Path of a file. Writes frame-time percentiles there. Off unless set. |
+| `TERRANE_FRAME_LOG_SETTLED` | `frame_stats.rs` | Set to `1`. Writes nothing until a window with no streaming (`quiet=1`) has passed, so the numbers start after loading. Use it with `TERRANE_FRAME_LOG`. |
+| `TERRANE_GPU_TIME` | `gpu_time.rs` | Times the chunk passes on the GPU and reports slow frame phases. Off unless set. |
+| `TERRANE_MESH_THREADS` | `terrane_app/src/mesher.rs` | Number of threads that mesh chunks. Replaces the default (logical cores minus 2, from 1 to 16). For measuring. |
+| `TERRANE_NO_GEN_CACHE` | `terrane_core/src/gencache.rs` | Turns off the generated-chunk cache under `cache/gen`. Use it to time cold generation. |
+| `TERRANE_NOPAUSE` | `run.bat` | Set to `1` so `run.bat` does not wait at its `pause` line. Needed for automated runs. |
+
+Reading the frame log (`TERRANE_FRAME_LOG` with `TERRANE_FRAME_LOG_SETTLED=1` and `TERRANE_GPU_TIME=1`):
+high `cpu_max` with high `recv_max` or `pump_max` means main-thread streaming work. High `present_max` or
+`submit_max` with low `cpu_max` means the GPU or the driver. Compare settled lines only.
+
+`TERRANE_CAPTURE_HOLD=<seconds>` (`capture.rs`, from #163): holds each capture pose that long after the world
+answers, drawing every frame without a resync, so `TERRANE_FRAME_LOG_SETTLED` can fire. Use it with
+`TERRANE_CAPTURE_NOIMAGE` for a timing run.
+
+## Capture mode
+
+Run from the checkout you are testing, built with `--release`:
+
+```powershell
+$env:TERRANE_CAPTURE = 'preset:spawn,ring_water,far_view,shadow_close'
+.\target\release\terrane_app.exe 7
+```
+
+Pictures go to `captures/` under the working folder (git ignores it). The format is in the header of
+`crates/terrane_app/src/capture.rs`.
+
+Script file lines (`#` starts a comment):
+
+| Line | Meaning |
+| --- | --- |
+| `out <folder>` | Where the PNGs go. Default `captures`. |
+| `seed <n>` | Starts a new world with that seed before the next pose. |
+| `sun x y z` / `sun default` | Sets the sun for the poses after it. |
+| `shot <name> x y z yaw pitch` | One frame, saved as `<folder>/<name>.png`. Yaw and pitch are radians. |
+| `path <name> <steps> x0 y0 z0 yaw0 pitch0 x1 y1 z1 yaw1 pitch1` | A fly-through, interpolated, named `<name>_000` and so on. |
+
+A preset name can carry `+` parts for the menu or the edit, for example `far_view+pause` (see the comment at
+`capture.rs` line 212). Presets are positions on seed 7. A new seed needs its own script.
+
+Built-in presets (from `presets()` and the lists in `capture.rs`):
+
+| Group | Presets |
+| --- | --- |
+| Menus and HUD | `spawn`, `title`, `pause`, `pause_menu`, `options`, `options_controls` (or `options_keys`), `options_sound`, `options_interface`, `seed`, `gallery`, `gallery_sliders`, `mode_switcher`, `mode_toast`, `chat_lines`, `chat_box`, `chat_tp`, `toast_stack`, `toast_burst` |
+| Hearthbook | Open it with `+open<pct>` or `+slide<pct>` on a screen (session notes in `memory/sessions/2026-12-04-hearthbook-hub.md`) |
+| Village and plaza | `plaza`, `stand_plaza`, `village_windows`, `night_village`, `noon_village`, `shadow_close`, `leaves`, `leaves_close`, `dwarf_lineup`, `dwarf_lineup_far`, `dwarf_action`, `dwarf_flight`, `dwarf_third_person`, `dwarf_fly_chase`, `dwarf_walk` (8 frames), `dwarf_run` (8 frames), `near_far` (4 frames) |
+| Edit and breaking | `edit_target`, `edit_break`, `edit_place`, `edit_adventure`, `crack_<n>` (the list has `crack_2`, `crack_5` and `crack_8`; the number sets the break stage, capped at 9) |
+| Far terrain | `far_view`, `desert_far`, `terraces`, `ring_water` |
+| Sea and water | `shore_band`, `waterline`, `sea_high`, `sea_high_noon`, `sea_high_back`, `sea_low`, `shelf_high`, `underwater`, `underwater_up`, `underwater_shafts` |
+| Plants | `plants_meadow`, `plants_forest`, `plants_autumn`, `plants_pine`, `plants_highland`, `plants_steppe`, `plants_desert`, `plants_snow` |
+
+Rule (from `docs/WORKFLOW.md`): a PR that changes how the game looks adds a preset for that feature, runs the
+presets before merging, and checks the pictures. Look at the pictures yourself. Green CI does not show a look.
+
+## Bench and tool binaries
+
+Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
+
+| Binary | Crate | Use |
+| --- | --- | --- |
+| `bench` | `terrane_core` | Generating and meshing the chunks in view, one thread. Same view as the app. Args: `[seed]`. |
+| `parbench` | `terrane_core` | The batched build the app's world thread runs, at several thread counts. Args: `[seed] [threads,...]`, default `1,2,4,6,8,12,16,24`. Checks every run gives the same faces. |
+| `worldmap` | `terrane_core` | Stats and a top-down map of a seed. Args: `[seed] [out dir]`. |
+| `cachebench` | `terrane_core` | Cold and warm chunk cache timings. |
+| `foliagesheet`, `lodsheet`, `treesheet`, `villagesheet` | `terrane_core` | Contact sheets for foliage, levels of detail, trees and the village. |
+| `propbench` | `terrane_props` | Prop layer cost. |
+| `placebench` | `orvale` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
+| `spritebench`, `spritesheet` | `orvale` | Sprite library timing and a sheet of the templates. |
+
+Timing numbers depend on the machine. Record the core count and the seed with any number you quote.
+
+## Tests and builds
+
+| Command | What it checks |
+| --- | --- |
+| `cargo test --release -p terrane_core` | World core. Must pass. |
+| `cargo test --release -p orvale` | Game code, settings file, version, hub, palette, placement. |
+| `cargo test --release -p terrane_app` | Renderer and menus, including headless menu tests and the naga shader parse. |
+| `cargo build --release -p terrane_app` | Builds the game. |
+| `cargo tree -p terrane_app -i wgpu` | Must show wgpu 24.0.5 only. `Cargo.lock` can list 30 as well. |
+| `cargo fmt --all -- --check` | Formatting. Clean on `main`. |
+| `cargo clippy --release -p terrane_core --all-targets` | Lints for the core. Zero warnings on `main`. |

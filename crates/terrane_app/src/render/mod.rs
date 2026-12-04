@@ -19,6 +19,10 @@ pub(crate) struct Globals {
     pub(crate) fwd: [f32; 4],
     pub(crate) sun: [f32; 4],
     pub(crate) light_vp: [[f32; 4]; 4],
+    /// Lanterns nearest the camera, xyz and w 1 for a filled slot. See `pack_lamps`.
+    pub(crate) lamps: [[f32; 4]; LAMP_SLOTS],
+    /// x: lantern light strength, y: night (0 day to 1 night), z and w unused.
+    pub(crate) env: [f32; 4],
     /// The sky's values: the true sun, the clock, the season weights, the moon and the place's tint.
     /// See atmosphere.wgsl for the meaning of each.
     pub(crate) sky_sun: [f32; 4],
@@ -34,6 +38,25 @@ macro_rules! with_atmosphere {
     ($($file:expr),+) => {
         concat!(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/atmosphere.wgsl")), $(include_str!($file)),+)
     };
+}
+
+/// Lantern lights the shaders can sum: the nearest this many to the camera.
+pub(crate) const LAMP_SLOTS: usize = 16;
+
+/// The nearest lanterns to `from` among the finest chunks on screen, in the layout the shaders read.
+pub(crate) fn pack_lamps(pool: &crate::pool::Pool, from: glam::Vec3) -> [[f32; 4]; LAMP_SLOTS] {
+    let mut near: Vec<(f32, [f32; 3])> = pool
+        .chunks
+        .values()
+        .flat_map(|e| e.lamps.iter().copied())
+        .map(|p| ((glam::Vec3::from_array(p) - from).length_squared(), p))
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = [[0.0; 4]; LAMP_SLOTS];
+    for (slot, (_, p)) in out.iter_mut().zip(near) {
+        *slot = [p[0], p[1], p[2], 1.0];
+    }
+    out
 }
 
 /// Detail distances for the ground plants, in blocks: full detail near, half detail and half the plants to `far`,
@@ -133,6 +156,8 @@ pub(crate) struct Gpu {
     pub(crate) calls: u32,
     /// GPU pass timings, from TERRANE_GPU_TIME. None when off or unsupported.
     pub(crate) timer: Option<gpu_time::GpuTimer>,
+    /// Milliseconds of the last draw spent waiting for the display and submitting (acquire, submit, present).
+    pub(crate) waits: [f32; 3],
     pub(crate) present_modes: Vec<wgpu::PresentMode>,
     /// Ground plants (grass, flowers, mushrooms), drawn after the solid world. See `orvale::placement`.
     pub(crate) props: terrane_props::PropLayer,

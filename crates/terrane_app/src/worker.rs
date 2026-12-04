@@ -14,7 +14,8 @@ use terrane_core::{edit, gencache::GenCache, lod, region::RegionStore, world::Wo
 
 /// How far a break or a placement reaches from the eye, in blocks.
 const REACH: f32 = 6.0;
-/// The block a placement puts down. One fixed block until the hotbar picks it.
+/// The block a placement puts down when the command names none (tests use it). The app sends the block it
+/// picked from the build palette (`orvale::palette`).
 const PLACE_BLOCK: u8 = Block::Cobble as u8;
 
 pub(crate) type Aim = ([f32; 3], [f32; 3]);
@@ -35,10 +36,11 @@ pub(crate) enum Cmd {
         eye: [f32; 3],
         dir: [f32; 3],
     },
-    /// Place a block on the face the eye's ray meets.
+    /// Place a block on the face the eye's ray meets. `block` is the block id to put down.
     Place {
         eye: [f32; 3],
         dir: [f32; 3],
+        block: u8,
     },
     /// Where the eye aims, sent each frame while the mouse is captured. `None` hides the target outline.
     Aim(Option<Aim>),
@@ -50,7 +52,8 @@ pub(crate) enum Cmd {
 }
 
 pub(crate) enum Msg {
-    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra),
+    /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
+    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
     Drop(ChunkPos),
     /// The ground plants of a finest-level chunk (an empty list clears it). Sent after its `Solid` and before its
     /// `Mesh`.
@@ -158,8 +161,8 @@ fn worker(
                         aim_moved = true;
                     }
                 }
-                Cmd::Place { eye, dir } => {
-                    if place_block(&mut world, &mut sent, eye, dir) {
+                Cmd::Place { eye, dir, block } => {
+                    if place_block(&mut world, &mut sent, eye, dir, block) {
                         dirty = true;
                         aim_moved = true;
                     }
@@ -256,7 +259,13 @@ fn worker(
                 }
             }
             if tx
-                .send(Msg::Mesh(built.pos, built.verts, built.ranges, built.extra))
+                .send(Msg::Mesh(
+                    built.pos,
+                    built.verts,
+                    built.ranges,
+                    built.extra,
+                    built.lamps,
+                ))
                 .is_err()
             {
                 return;
@@ -321,6 +330,7 @@ fn place_block(
     sent: &mut HashSet<ChunkPos>,
     eye: [f32; 3],
     dir: [f32; 3],
+    block: u8,
 ) -> bool {
     let Some(hit) = edit_hit(world, eye, dir) else {
         return false;
@@ -331,7 +341,7 @@ fn place_block(
     if cell[1] < 1 || overlaps_player(cell, eye) {
         return false;
     }
-    world.set_block(cell[0], cell[1], cell[2], PLACE_BLOCK);
+    world.set_block(cell[0], cell[1], cell[2], block);
     remesh(sent, cell);
     true
 }
@@ -469,7 +479,13 @@ mod edit_tests {
         let mut sent = HashSet::new();
         // Eye 5.5 blocks above the marble's top (y = 251), so the body (feet at 255.0) is clear of the cell at 251.
         let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
-        assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]));
+        assert!(place_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [0.0, -1.0, 0.0],
+            PLACE_BLOCK
+        ));
         assert_eq!(world.get_block(x, 251, z), PLACE_BLOCK);
         assert_eq!(
             world.get_block(x, 250, z),
@@ -487,7 +503,13 @@ mod edit_tests {
         let mut sent = HashSet::new();
         // Eye at 252: the feet (1.5 below) reach 250.5, inside the cell at 251, so the placement is refused.
         let eye = [x as f32 + 0.5, 252.0, z as f32 + 0.5];
-        assert!(!place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]));
+        assert!(!place_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [0.0, -1.0, 0.0],
+            PLACE_BLOCK
+        ));
         assert_eq!(world.get_block(x, 251, z), AIR);
     }
 

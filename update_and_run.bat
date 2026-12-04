@@ -8,6 +8,7 @@ if defined ORVALE_RELAUNCH ping -n 4 127.0.0.1 >nul
 rem Pin the output folder, so a CARGO_TARGET_DIR or cargo config elsewhere on the PC cannot move the exe.
 set "CARGO_TARGET_DIR=%~dp0target"
 set "LAUNCHER=%~dp0target\release\orvale_launcher.exe"
+set "STAMP=%~dp0target\built_head.txt"
 git switch main
 if errorlevel 1 (
   echo Could not switch to main. Commit or stash local changes first.
@@ -18,6 +19,26 @@ if errorlevel 1 (
   echo git pull failed. Local main has diverged from GitHub; ask Claude to sort it out.
   exit /b 1
 )
+rem The build is skipped only when the last successful build was of this exact commit and the launcher is there.
+set "BUILT="
+if exist "%STAMP%" set /p BUILT=<"%STAMP%"
+set "HEAD_NOW="
+for /f %%c in ('git rev-parse HEAD') do set "HEAD_NOW=%%c"
+set "SKIP_BUILD="
+if defined BUILT if "%BUILT%"=="%HEAD_NOW%" if exist "%LAUNCHER%" set "SKIP_BUILD=1"
+if defined SKIP_BUILD (
+  echo Orvale is already up to date. Skipping the build.
+) else (
+  call :build
+  if errorlevel 1 exit /b 1
+)
+rem Refresh the Orvale shortcuts, with the cairn icon. A failure here does not stop the game.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0tools\make_shortcut.ps1" >nul 2>nul
+if errorlevel 1 echo Could not refresh the Orvale shortcut. The game still starts.
+start "" "%LAUNCHER%"
+exit /b 0
+
+:build
 where cargo >nul 2>nul
 if errorlevel 1 (
   echo Rust is not installed. Install it from https://rustup.rs and run this again.
@@ -36,4 +57,6 @@ if not exist "%LAUNCHER%" (
   echo CARGO_TARGET_DIR=%CARGO_TARGET_DIR% >> "%~dp0build_log.txt"
   exit /b 1
 )
-start "" "%LAUNCHER%"
+rem Record the commit this build came from, so the next run can skip the build when nothing changed.
+echo %HEAD_NOW%> "%STAMP%"
+exit /b 0

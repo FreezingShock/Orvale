@@ -23,6 +23,9 @@ struct Globals {
     fwd: vec4<f32>,
     sun: vec4<f32>,
     light_vp: mat4x4<f32>,
+    // Lantern lights (xyz, w 1 when filled) and env: x lantern strength, y night (0 day, 1 night).
+    lamps: array<vec4<f32>, 16>,
+    env: vec4<f32>,
     sky_sun: vec4<f32>,
     sky_time: vec4<f32>,
     season: vec4<f32>,

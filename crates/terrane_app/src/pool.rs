@@ -206,6 +206,8 @@ pub struct Entry {
     pub page: usize,
     pub first: u32,
     pub ranges: Ranges,
+    /// World positions of the chunk's lanterns (finest level only). The frame picks the nearest for the light.
+    pub lamps: Vec<[f32; 3]>,
     /// Record slots of the opaque and leaf parts, when each part is not empty.
     slots: [Option<u32>; 2],
 }
@@ -231,6 +233,7 @@ impl Pool {
         pos: ChunkPos,
         vertices: &[u8],
         ranges: Ranges,
+        lamps: Vec<[f32; 3]>,
     ) {
         self.remove(queue, pos);
         if ranges.total == 0 {
@@ -281,6 +284,7 @@ impl Pool {
                 page,
                 first,
                 ranges,
+                lamps,
                 slots,
             },
         );
