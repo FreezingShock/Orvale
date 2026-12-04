@@ -365,8 +365,20 @@ impl Generator {
                 {
                     continue;
                 }
-                let species =
+                let mut species =
                     tree::choose(c.biome, c.height, rand(seed ^ salt::TREE_SPECIES, gx, gz));
+                // Thin ground (a wood's rim, a sparse grove) grows bushes and saplings among the full trees.
+                // Only broadleaf trees are swapped; spruce, palms and willows keep their shape.
+                if matches!(
+                    species,
+                    tree::Species::Oak
+                        | tree::Species::Birch
+                        | tree::Species::Maple
+                        | tree::Species::Acacia
+                ) && rand(seed ^ salt::TREE_SMALL, gx, gz) < tree::small_share(c.tree_density)
+                {
+                    species = tree::small_species(rand(seed ^ salt::TREE_SMALL_KIND, gx, gz));
+                }
                 // A palm stands on dry sand. Its fronds that would reach over the water are dropped below.
                 if species == tree::Species::Palm && c.height < SEA {
                     continue;

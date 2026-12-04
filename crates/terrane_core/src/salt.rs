@@ -31,6 +31,10 @@ pub const OCEAN_BASIN: u64 = 0x5B;
 pub const ISLAND: u64 = 0x5C;
 pub const WOOD: u64 = 0x90D;
 pub const GROVE: u64 = 0x90E;
+// --- terrain.rs: grass shade (soft patches and drifts of the ground colour) ---
+pub const GRASS_SHADE: u64 = 0x5B0;
+pub const GRASS_FINE: u64 = 0x5B1;
+pub const GRASS_DRIFT: u64 = 0x5B2;
 // --- plan.rs ---
 pub const LANDMARK_RING_ANGLE: u64 = 0xA11;
 pub const LANDMARK_RING_DIST: u64 = 0xB22;
@@ -45,6 +49,9 @@ pub const TREE_SPECIES: u64 = 0x55;
 pub const LANDMARK_TREE_ROLL: u64 = 0x56;
 /// A tree cell's keep roll, separate from the landmark roll so the two are independent.
 pub const TREE_KEEP: u64 = 0x57;
+/// Whether a broadleaf tree cell comes out as a bush or sapling, and which one (`gen::plant_trees`).
+pub const TREE_SMALL: u64 = 0x5B3;
+pub const TREE_SMALL_KIND: u64 = 0x5B4;
 pub const FAR_TREE_ROLL: u64 = 0x7EE;
 pub const FAR_LEAF: u64 = 0x7EF;
 /// Sub-seed handed to a tree's own shape.

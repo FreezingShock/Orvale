@@ -158,7 +158,12 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
                 None,
                 widgets::ICON_LEAD,
             );
-            button_icon(ui.painter(), play.rect, Icon::Play, theme::SHADE);
+            button_icon(
+                ui.painter(),
+                widgets::face_rect(&play),
+                Icon::Play,
+                theme::SHADE,
+            );
             if play.clicked() {
                 acts.push(Act::Resume);
             }
@@ -175,11 +180,16 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
             );
             button_icon(
                 ui.painter(),
-                options.rect.translate(Vec2::splat(1.5)),
+                widgets::face_rect(&options).translate(Vec2::splat(1.5)),
                 Icon::Sliders,
                 theme::SHADE,
             );
-            button_icon(ui.painter(), options.rect, Icon::Sliders, theme::EMBER);
+            button_icon(
+                ui.painter(),
+                widgets::face_rect(&options),
+                Icon::Sliders,
+                theme::EMBER,
+            );
             if options.clicked() {
                 menu.options(Page::Title);
             }
@@ -195,11 +205,16 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
             );
             button_icon(
                 ui.painter(),
-                quit.rect.translate(Vec2::splat(1.5)),
+                widgets::face_rect(&quit).translate(Vec2::splat(1.5)),
                 Icon::Cross,
                 theme::SHADE,
             );
-            button_icon(ui.painter(), quit.rect, Icon::Cross, theme::EMBER);
+            button_icon(
+                ui.painter(),
+                widgets::face_rect(&quit),
+                Icon::Cross,
+                theme::EMBER,
+            );
             if quit.clicked() {
                 acts.push(Act::Quit);
             }

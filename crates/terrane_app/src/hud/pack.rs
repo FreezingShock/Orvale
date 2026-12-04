@@ -37,7 +37,7 @@ const BAG_ROWS: usize = 3;
 const CRAFT_BUTTON: f32 = 44.0;
 /// The side margin, and the top of the gear column, the preview and the crafting grid.
 const MARGIN: f32 = 24.0;
-const TOP_Y: f32 = 84.0;
+const TOP_Y: f32 = 92.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
@@ -49,7 +49,7 @@ const CRAFT_X: f32 = 292.0;
 const ARROW_X: f32 = 412.0;
 const OUT_X: f32 = 470.0;
 /// The top of the bag grid.
-const BAG_Y: f32 = TOP_Y + PREVIEW_H + 22.0;
+const BAG_Y: f32 = TOP_Y + PREVIEW_H + 16.0;
 /// The space kept clear under the Pack for the hotbar on the screen (its height and its margin).
 const HOTBAR_RESERVE: f32 = 96.0;
 /// The space kept clear at the top for the time chip, which sits centred above the Pack.
@@ -61,6 +61,8 @@ pub struct Grid {
     pub slot: f32,
     pub gap: f32,
     pub hotbar_gap: f32,
+    /// Whether each hotbar cell shows its key number.
+    pub key_numbers: bool,
 }
 
 /// The grid the Hearthbook's Storage page draws. Kept as it was, so the Storage page does not move.
@@ -68,6 +70,7 @@ pub const STORAGE_GRID: Grid = Grid {
     slot: 56.0,
     gap: 6.0,
     hotbar_gap: 0.0,
+    key_numbers: true,
 };
 
 /// The grid the Pack draws.
@@ -75,6 +78,7 @@ const PACK_GRID: Grid = Grid {
     slot: SLOT,
     gap: GAP,
     hotbar_gap: HOTBAR_GAP,
+    key_numbers: false,
 };
 
 /// The Pack's rectangle on a screen (egui points): centred across, and centred in the room above the hotbar.
@@ -121,21 +125,21 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 panel(&p, o, W, H);
             }
             p.text(
-                o + vec2(MARGIN, 18.0),
+                o + vec2(MARGIN, 14.0),
                 Align2::LEFT_TOP,
                 "Pack",
                 display(24.0),
                 colour(theme::CREAM),
             );
             p.rect_filled(
-                Rect::from_min_size(o + vec2(MARGIN, 52.0), vec2(40.0, 4.0)),
+                Rect::from_min_size(o + vec2(MARGIN, 46.0), vec2(40.0, 4.0)),
                 0.0,
                 colour(theme::EMBER),
             );
 
             // The crafting button: opens or closes the crafting window beside the Pack.
             let craft_r = Rect::from_min_size(
-                o + vec2(W - CRAFT_BUTTON - MARGIN, 16.0),
+                o + vec2(W - CRAFT_BUTTON - MARGIN, 12.0),
                 vec2(CRAFT_BUTTON, CRAFT_BUTTON),
             );
             let resp = ui.interact(craft_r, Id::new("pack_craft"), Sense::click());
@@ -147,7 +151,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 
             // Gear: one column of four. Three armour pieces and the first accessory; the second accessory is not
             // shown yet.
-            section_label(&p, o + vec2(GEAR_X, TOP_Y - 16.0), "Gear");
+            section_label(&p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear");
             let gear: [Option<Gear>; 4] = [
                 profile.equipment.armour[0].clone(),
                 profile.equipment.armour[1].clone(),
@@ -169,7 +173,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 
             // The 2 by 2 crafting grid. Pick a bag material, then click a cell to place its kind there; a right
             // click clears the cell. The output shows the recipe the cells make from the bag, and a click crafts it.
-            section_label(&p, o + vec2(CRAFT_X, TOP_Y - 16.0), "Crafting");
+            section_label(&p, o + vec2(CRAFT_X, TOP_Y - 28.0), "Crafting");
             for i in 0..4 {
                 let (col, row) = (i % 2, i / 2);
                 let r = Rect::from_min_size(
@@ -228,31 +232,59 @@ fn section_label(p: &Painter, at: Pos2, text: &str) {
         at,
         Align2::LEFT_TOP,
         text,
-        display(14.0),
+        display(18.0),
         colour(theme::FAINT),
     );
 }
 
-/// The arrow from the crafting grid to its output: a flat block arrow with a hard shadow under it, in the sharp look.
+/// The arrow from the crafting grid to its output, drawn as a pixel arrow on a 3 point grid, in the Hearthbook's
+/// sprite style: ember body, a cream top edge, and a hard shadow down and to the right. `#` is a filled pixel.
+const ARROW: [&str; 9] = [
+    "......#....",
+    "......##...",
+    "......###..",
+    "##########.",
+    "###########",
+    "##########.",
+    "......###..",
+    "......##...",
+    "......#....",
+];
+const ARROW_PX: f32 = 3.0;
+
 fn arrow(p: &Painter, centre: Pos2) {
-    let shape = |dy: f32, ink: theme::Rgb| {
-        let at = |x: f32, y: f32| centre + vec2(x, y + dy);
-        Shape::convex_polygon(
-            vec![
-                at(-16.0, -5.0),
-                at(0.0, -5.0),
-                at(0.0, -11.0),
-                at(16.0, 0.0),
-                at(0.0, 11.0),
-                at(0.0, 5.0),
-                at(-16.0, 5.0),
-            ],
-            colour(ink),
-            Stroke::NONE,
+    let cols = ARROW[0].len() as f32;
+    let rows = ARROW.len() as f32;
+    let origin = centre - vec2(cols, rows) * ARROW_PX * 0.5;
+    let filled = |r: usize, x: usize| ARROW[r].as_bytes()[x] == b'#';
+    let px = |x: usize, r: usize, dx: f32, dy: f32| {
+        Rect::from_min_size(
+            origin + vec2(x as f32 * ARROW_PX + dx, r as f32 * ARROW_PX + dy),
+            vec2(ARROW_PX, ARROW_PX),
         )
     };
-    p.add(shape(3.0, theme::NIGHT));
-    p.add(shape(0.0, theme::MUTED));
+    // The hard shadow first, then the body and its lit top edge.
+    for r in 0..ARROW.len() {
+        for x in 0..ARROW[r].len() {
+            if filled(r, x) {
+                p.rect_filled(px(x, r, ARROW_PX, ARROW_PX), 0.0, colour(theme::NIGHT));
+            }
+        }
+    }
+    for r in 0..ARROW.len() {
+        for x in 0..ARROW[r].len() {
+            if !filled(r, x) {
+                continue;
+            }
+            let lit = r == 0 || !filled(r - 1, x);
+            let ink = if lit {
+                theme::FIRST_LIGHT
+            } else {
+                theme::EMBER
+            };
+            p.rect_filled(px(x, r, 0.0, 0.0), 0.0, colour(ink));
+        }
+    }
 }
 
 /// The sharp frame round the dwarf's cutout: an outer line, an inner rule, and an ember tick at the top left.
@@ -339,7 +371,7 @@ fn bag_grid_with(
                     r,
                     stack,
                     col == profile.hotbar.selected(),
-                    Some(col + 1),
+                    g.key_numbers.then_some(col + 1),
                     resp.hovered(),
                 );
             }
@@ -480,7 +512,7 @@ mod tests {
 
     #[test]
     fn the_gear_column_and_the_cutout_end_above_the_bag() {
-        assert!(TOP_Y + PREVIEW_H + 20.0 <= BAG_Y);
+        assert!(TOP_Y + PREVIEW_H + 16.0 <= BAG_Y);
         assert!(MARGIN + BAG_COLS as f32 * (SLOT + GAP) - GAP + MARGIN <= W + 0.5);
     }
 

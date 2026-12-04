@@ -4,8 +4,6 @@ rem Orvale.vbs runs this with no window and shows a message box if it fails.
 rem Run this file directly to see the messages here. Details of a failed build go to build_log.txt.
 rem Exit codes: 0 = started, 3 = started the previous version because the new build failed, 1 = did not start.
 cd /d "%~dp0"
-rem When the launcher restarts itself after an update, give its window a moment to close, so the exe can be rebuilt.
-if defined ORVALE_RELAUNCH ping -n 4 127.0.0.1 >nul
 rem Pin the output folder, so a CARGO_TARGET_DIR or cargo config elsewhere on the PC cannot move the exe.
 set "CARGO_TARGET_DIR=%~dp0target"
 set "LAUNCHER=%~dp0target\release\orvale_launcher.exe"

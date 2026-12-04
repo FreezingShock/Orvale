@@ -19,6 +19,9 @@ const TITLE_EYE_HEIGHT: f32 = 15.0;
 const TITLE_EYE_XZ: f32 = 0.5;
 /// Looking a little down (radians), so the horizon and the treeline sit in the upper part of the frame.
 const TITLE_PITCH: f32 = -0.14;
+/// The view distance (in chunks) the world streams while the title screen is open. The title only shows the plaza
+/// and the land round it, so it loads this many chunks instead of the player's view; the rest streams after Play.
+const TITLE_VIEW_CHUNKS: i32 = 4;
 use terrane_ui::glass::Panel;
 
 /// The break power of the player's hands: bare hands for now. Tools will raise it.
@@ -68,6 +71,7 @@ impl App {
         self.capture_pose();
         self.menu.hub_time = self.sky.time;
         self.menu_frame();
+        self.sync_world_view();
         self.toast_frame();
         self.chat_frame();
         let now = Instant::now();
@@ -76,6 +80,17 @@ impl App {
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
         self.last = now;
+        // The equipped-item title follows the selected hotbar key and the item in it.
+        {
+            let sel = self.profile.hotbar.selected();
+            let name = self
+                .profile
+                .hotbar
+                .binding(sel)
+                .and_then(|s| self.profile.inventory.get(s))
+                .map(held_name);
+            self.item_title.update(dt, sel, name.as_deref());
+        }
         self.update_player(dt);
         {
             let now = self.started.elapsed().as_secs_f32();
@@ -138,6 +153,7 @@ impl App {
                     self.collision.insert(p, bits);
                     self.light.mark_dirty();
                 }
+                Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
                 Ok(Msg::Synced(id)) => {
                     if let Some(c) = self.capture.as_mut() {
                         if id == c.sync_id {
@@ -152,6 +168,13 @@ impl App {
                 Ok(Msg::Broke(block, cell)) => {
                     let now = self.started.elapsed().as_secs_f32();
                     self.hud.broke(block, cell, now);
+                    super::character::play_block_sound(
+                        &mut self.audio,
+                        &self.settings,
+                        self.capture.is_some(),
+                        block,
+                        crate::audio::Kind::Break,
+                    );
                 }
                 Err(_) => break,
             }
@@ -216,6 +239,7 @@ impl App {
             fwd: [fwd.x, fwd.y, fwd.z, gpu.config.height as f32],
             sun: [sun.x, sun.y, sun.z, sky.light_strength],
             light_vp: light_vp.to_cols_array_2d(),
+            rings: gpu.rings,
             lamps: crate::render::pack_lamps(&gpu.pool, self.player.pos),
             env,
             sky_sun: sky.sky_sun,
@@ -289,6 +313,21 @@ impl App {
             gpu.window.set_title(&format!("Orvale {}  |  seed {}  |  {:.0} fps  |  {} chunks  |  {} draws  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", orvale::version::label(), self.seed, fps, gpu.pool.chunks.len(), gpu.calls, self.triangles as f32 / 1e6, self.player.pos.x, self.player.pos.y, self.player.pos.z, sync, self.hz));
             self.frames = 0;
             self.fps_at = now;
+        }
+    }
+
+    /// Tells the world thread which view to stream. The title screen streams a small view round the cairn; the
+    /// game (and the pause menu) stream the player's view. Only a change is sent.
+    fn sync_world_view(&mut self) {
+        let (distance, detail) = (self.settings.view_distance, self.settings.detail_levels);
+        let want = if self.title_showing() {
+            (TITLE_VIEW_CHUNKS.min(distance), detail)
+        } else {
+            (distance, detail)
+        };
+        if want != self.world_view {
+            self.world_view = want;
+            let _ = self.to_world.send(Cmd::View(want));
         }
     }
 
@@ -401,6 +440,7 @@ impl App {
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
                 self.hud.hidden = !p.name.starts_with("hud_");
                 self.fps.capture_on = p.name.starts_with("fps_");
+                self.item_title.pin(p.name.starts_with("hud_title"));
                 if p.name.starts_with("hud_") {
                     self.hud = Default::default();
                     self.profile = crate::hud::fresh_profile();
@@ -473,7 +513,11 @@ impl App {
                 let mode = self.mode.mode();
                 match base {
                     "edit_break" if mode.can_break() => {
-                        let _ = self.to_world.send(Cmd::Break { eye, dir });
+                        let _ = self.to_world.send(Cmd::Break {
+                            eye,
+                            dir,
+                            expect: None,
+                        });
                     }
                     "edit_place" if mode.can_place() => {
                         let block = self.build_block();
@@ -501,40 +545,31 @@ impl App {
         let _ = self.to_world.send(Cmd::Aim(aim));
     }
 
-    /// Holding the left button breaks the aimed block over its hardness in seconds. Creative breaks on the press
-    /// (see `on_click`) and Adventure never breaks. Returns the crack stage to show on the aimed block, or None
-    /// when no break is in progress. A capture preset can show a stage without breaking anything.
+    /// Holding the left button mines the aimed block (see `orvale::mining`): it breaks over its hardness in
+    /// seconds, then the held button goes on to the next block after a short rest, and Creative repeats at a
+    /// steady pace. Returns the crack stage to show on the aimed block, or None when no break is in progress. A
+    /// capture preset can show a stage without breaking anything.
     fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8)> {
+        use orvale::mining::Step;
         let mode = self.mode.mode();
         let holding =
             self.input.mouse_left && self.input.grabbed && !self.menu.open && !self.chat.open;
-        let previewing = self.crack_preview.is_some();
-        let breaking = self
-            .aimed
-            .filter(|_| (holding || previewing) && !mode.instant_break())
-            .and_then(|a| {
-                orvale::breaking::break_seconds(a.id, mode, BREAK_POWER).map(|total| (a, total))
-            });
-        let Some((a, total)) = breaking else {
-            self.mining = None;
-            return None;
-        };
+        let aimed = self.aimed.map(|a| (a.block, a.id));
         if let Some(stage) = self.crack_preview {
-            return Some((a.block, stage));
+            let breaking = aimed.filter(|&(_, id)| {
+                !mode.instant_break()
+                    && orvale::breaking::break_seconds(id, mode, BREAK_POWER).is_some()
+            });
+            return breaking.map(|(cell, _)| (cell, stage));
         }
-        let held = match self.mining {
-            Some((block, t)) if block == a.block => t + dt,
-            _ => dt,
-        };
-        if held >= total {
-            self.mining = None;
-            // One break per press: the next block needs a new press, so a held button does not dig on by itself.
-            self.input.mouse_left = false;
-            self.break_aimed();
-            return None;
+        match self.mining.update(dt, mode, BREAK_POWER, aimed, holding) {
+            Step::Break => {
+                self.break_aimed();
+                None
+            }
+            Step::Crack(stage) => aimed.map(|(cell, _)| (cell, stage)),
+            Step::Idle => None,
         }
-        self.mining = Some((a.block, held));
-        Some((a.block, orvale::breaking::crack_stage(held, total)))
     }
 
     /// The held keys give the body's input, and the body steps against the blocks the world has sent. The
@@ -562,10 +597,13 @@ impl App {
         let frozen = self.menu.open
             || self.capture.is_some()
             || self.spawn_settle
-            || !self.collision.loaded(self.player.body.feet);
+            || !self
+                .collision
+                .loaded(self.player.body.feet, self.player.fall_reach(dt));
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
             self.movement_effects(dt);
+            self.walk_sounds(dt);
         }
         let cell = [
             (self.player.pos.x / 16.0).floor() as i32,
@@ -605,5 +643,17 @@ impl App {
         let facing = (-fwd_h.z).atan2(-fwd_h.x);
         let pose = self.hud.preview.step(self.hud.look_at, facing, now);
         frame.preview_figure(self.character.model(self.character.kind), &pose, feet);
+    }
+}
+
+/// The name the item title shows for a stack in the hotbar: the material's or the gear's name.
+fn held_name(stack: &orvale::gameplay::inventory::Stack) -> String {
+    use orvale::gameplay::inventory::Stack;
+    match stack {
+        Stack::Material { key, .. } => orvale::gameplay::data::material(key)
+            .map_or_else(|| key.to_string(), |m| m.name.to_string()),
+        Stack::Gear(gear) => gear
+            .def()
+            .map_or_else(|| "Gear".to_string(), |d| d.name.to_string()),
     }
 }

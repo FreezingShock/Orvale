@@ -103,12 +103,56 @@ impl Character {
 
 impl App {
     /// Effects for what the body did this frame, then step the particles.
+    /// Sounds for the body: a landing, and a footstep each stride while walking on the ground.
+    pub(super) fn walk_sounds(&mut self, dt: f32) {
+        const STRIDE: f32 = 2.2;
+        let b = self.player.body;
+        if b.events & EV_LAND != 0 {
+            self.ground_sound(crate::audio::Kind::Land);
+        }
+        let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
+        if b.on_ground && !self.player.flying() && speed > 0.8 {
+            self.walked += speed * dt;
+            if self.walked >= STRIDE {
+                self.walked -= STRIDE;
+                self.ground_sound(crate::audio::Kind::Step);
+            }
+        } else {
+            self.walked = 0.0;
+        }
+    }
+
+    /// Plays a sound for the block the feet stand on.
+    fn ground_sound(&mut self, kind: crate::audio::Kind) {
+        let f = self.player.body.feet;
+        // The feet rest on the top of the block below, so look just under them.
+        let block = terrane_core::player::Blocks::block(
+            &mut self.collision,
+            f[0].floor() as i32,
+            (f[1] - 0.05).floor() as i32,
+            f[2].floor() as i32,
+        );
+        self.block_sound(block, kind);
+    }
+
+    /// Plays one sound for a block: its material decides the sound, the settings decide the level. Nothing plays
+    /// in a capture run, or for air.
+    pub(super) fn block_sound(&mut self, block: u8, kind: crate::audio::Kind) {
+        play_block_sound(
+            &mut self.audio,
+            &self.settings,
+            self.capture.is_some(),
+            block,
+            kind,
+        );
+    }
+
     pub(super) fn movement_effects(&mut self, dt: f32) {
         let b = self.player.body;
         let ev = b.events;
         let feet = Vec3::from_array(b.feet);
         // The hand swings while a block is being broken (the mining hold), and keeps its bob and sway.
-        let digging = self.mining.is_some();
+        let digging = self.mining.digging();
         let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
         // The view is first person once the blend has mostly settled into it: the hand rises then.
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
@@ -294,6 +338,12 @@ impl App {
             }
         };
         let menu_open = self.menu.open;
+        // Egui points to physical pixels: the window's scale factor times the game's menu and HUD size.
+        let ppp = self
+            .gpu
+            .as_ref()
+            .map_or(1.0, |g| g.window.scale_factor() as f32)
+            * self.settings.gui_scale;
         // The HUD shows in play, and in capture only on the dwarf showcases.
         if !menu_open && (self.capture.is_none() || showcase.is_some()) {
             let ch = &self.character;
@@ -306,11 +356,13 @@ impl App {
             sprint_bar(
                 &mut frame,
                 screen,
+                ppp,
                 fill,
                 ghost,
                 exhausted,
                 fade,
                 self.character.time,
+                self.item_title.lift(),
             );
             if self.player.third() && self.input.grabbed {
                 crosshair(&mut frame, screen);
@@ -331,14 +383,17 @@ fn rgba(c: [u8; 3], a: f32) -> [u8; 4] {
 
 /// The sprint bar: a slim ember bar low in the middle of the screen, in a dusk frame. It fades out once full,
 /// and turns rose and pulses while the dwarf is out of breath.
+#[allow(clippy::too_many_arguments)]
 fn sprint_bar(
     f: &mut Frame,
     screen: [f32; 2],
+    ppp: f32,
     stamina: f32,
     ghost: f32,
     exhausted: bool,
     fade: f32,
     time: f32,
+    lift: f32,
 ) {
     if fade <= 0.01 {
         return;
@@ -347,7 +402,13 @@ fn sprint_bar(
     let w = 260.0 * scale;
     let h = 10.0 * scale;
     let x0 = (screen[0] - w) * 0.5;
-    let y0 = screen[1] - 84.0 * scale;
+    // Above the hotbar with a clear gap (both measured in egui points, so `ppp` turns them into pixels), and up out
+    // of the item title's way while it shows.
+    let rise = (crate::hud::item_title::HOTBAR_RISE
+        + crate::hud::item_title::BAR_GAP
+        + lift * crate::hud::item_title::LIFT)
+        * ppp;
+    let y0 = screen[1] - rise - h;
     let border = 2.0 * scale;
     // Drop shadow, outline, trough.
     f.rect(
@@ -739,4 +800,22 @@ mod tests {
             assert!(t > 500 && t < 20_000, "{k:?}: {t} triangles");
         }
     }
+}
+
+/// Plays one sound for a block. Takes the parts it needs rather than the whole app, so a caller that holds
+/// another part of the app (the GPU, say) can still call it. Nothing plays in a capture run, or for air.
+pub(super) fn play_block_sound(
+    audio: &mut crate::audio::Audio,
+    settings: &orvale::settings::Settings,
+    capturing: bool,
+    block: u8,
+    kind: crate::audio::Kind,
+) {
+    if capturing || block == terrane_core::block::AIR {
+        return;
+    }
+    let Some(def) = orvale::blocks::def(block) else {
+        return;
+    };
+    audio.play(def.material, kind, settings.effects_gain());
 }

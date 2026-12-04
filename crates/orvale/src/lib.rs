@@ -2,6 +2,7 @@
 //! The launcher (`orvale_launcher`) and the game (`terrane_app`) both use this crate.
 //! It has no graphics code. Its one dependency is `terrane_core`, for the fine-voxel types the sprite templates
 //! use, so any renderer can use its values.
+pub mod blocks;
 pub mod breaking;
 pub mod changelog;
 pub mod character;
@@ -12,6 +13,7 @@ pub mod ground;
 pub mod history;
 pub mod hub;
 pub mod icon;
+pub mod mining;
 pub mod mode;
 pub mod notice;
 pub mod palette;

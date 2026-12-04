@@ -454,6 +454,65 @@ pub fn block_button(
     response
 }
 
+/// A plain link-style button for opening a sheet: square corners, a lined border, and the label in `ink`. Hovering
+/// turns the label and border gold and slides an arrow in from the right, so it reads as clickable. `fill` is the
+/// face at rest (the How to play button uses DUSK; All updates uses its green). Pressing sinks it 1 px. Returns the
+/// response, so the caller can check `clicked()`.
+pub fn sheet_button(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    label: &str,
+    width: f32,
+    fill: theme::Rgb,
+    ink: theme::Rgb,
+) -> Response {
+    const HEIGHT: f32 = 34.0;
+    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let t = ui
+        .ctx()
+        .animate_bool_with_time(id, response.hovered(), 0.16);
+    let pressed = response.is_pointer_button_down_on();
+    let face = rect.translate(Vec2::new(0.0, if pressed { 1.0 } else { 0.0 }));
+    let painter = ui.painter();
+    painter.rect_filled(face, 0.0, mix(fill, theme::HAZE, t));
+    // The outer border turns gold, and a fine inner line stays in the rule colour (the chat box's lined edge).
+    painter.rect_stroke(
+        face,
+        0.0,
+        Stroke::new(1.0, mix(theme::STROKE, theme::EMBER, t)),
+        egui::StrokeKind::Inside,
+    );
+    painter.rect_stroke(
+        face.shrink(3.0),
+        0.0,
+        Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        face.center(),
+        Align2::CENTER_CENTER,
+        label,
+        display(16.0),
+        mix(ink, theme::GLOW, t),
+    );
+    // The arrow: it fades from the fill colour to gold and slides 6 px in as the pointer arrives.
+    let arrow = mix(fill, theme::EMBER, t);
+    let tip_x = face.right() - 14.0 - 6.0 * (1.0 - t);
+    let y = face.center().y;
+    let stroke = Stroke::new(2.0, arrow);
+    painter.line_segment([Pos2::new(tip_x - 10.0, y), Pos2::new(tip_x, y)], stroke);
+    painter.line_segment(
+        [Pos2::new(tip_x - 4.0, y - 4.0), Pos2::new(tip_x, y)],
+        stroke,
+    );
+    painter.line_segment(
+        [Pos2::new(tip_x - 4.0, y + 4.0), Pos2::new(tip_x, y)],
+        stroke,
+    );
+    response
+}
+
 /// A stone progress bar with the percentage in the middle: the update's progress, in the Play button's place.
 pub fn progress_bar(painter: &egui::Painter, rect: Rect, progress: f32) {
     let p = progress.clamp(0.0, 1.0);

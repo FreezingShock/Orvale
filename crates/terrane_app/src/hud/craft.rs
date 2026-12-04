@@ -5,7 +5,7 @@
 
 use super::pack::panel;
 use super::{body, colour, display, Hud};
-use crate::menu::liquid;
+use crate::menu::{liquid, look};
 use egui::{
     pos2, vec2, Align2, Context, Id, Order, Painter, Rect, Sense, Stroke, StrokeKind, TextEdit,
 };
@@ -199,17 +199,27 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
 
 /// The crafting button: an anvil in ember on a well. It is lit while hovered or while the window is open.
 pub fn paint_button(p: &Painter, r: Rect, hovered: bool, open: bool) {
+    // The same sharp, chamfered stone face as the Hearthbook's raised tiles: cut corners, a lit top edge, a
+    // shaded foot, and a double frame (outer line, inner rule).
     let fill = if hovered || open {
         theme::HAZE
     } else {
-        theme::DUSK
+        theme::PANEL
     };
-    p.rect_filled(r, 0.0, colour(fill));
-    p.rect_stroke(
+    let cut = 6.0;
+    look::chamfer_fill(p, r, cut, colour(fill));
+    look::bevel(
+        p,
         r,
-        0.0,
-        Stroke::new(1.0_f32, colour(theme::STROKE)),
-        StrokeKind::Inside,
+        cut,
+        colour(theme::STROKE),
+        if open { 0.4 } else { 0.22 },
+    );
+    look::chamfer_line(
+        p,
+        r.shrink(theme::PANEL_FRAME_INSET),
+        (cut - theme::PANEL_FRAME_INSET).max(1.0),
+        Stroke::new(1.0_f32, colour(theme::RULE)),
     );
     let ink = colour(if open { theme::CREAM } else { theme::EMBER });
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(r.min + vec2(x, y), vec2(w, h));

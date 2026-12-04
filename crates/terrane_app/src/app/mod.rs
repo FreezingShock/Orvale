@@ -35,6 +35,10 @@ struct App {
     /// The ground height function for `seed`, used to keep the camera above the ground.
     terrain: terrane_core::terrain::Terrain,
     settings: Settings,
+    /// Sound out. Silent when no output device could be opened.
+    audio: crate::audio::Audio,
+    /// Metres walked on the ground since the last footstep sound (in blocks).
+    walked: f32,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -65,6 +69,8 @@ struct App {
     frame_stats: Option<frame_stats::FrameStats>,
     /// The FPS counter's smoothed frame time (see `hud/fps.rs`).
     fps: crate::hud::fps::FpsMeter,
+    /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
+    item_title: crate::hud::item_title::ItemTitle,
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
@@ -77,8 +83,9 @@ struct App {
     mode: orvale::mode::ModeLog,
     /// The block the aim meets, as the world thread last reported it.
     aimed: Option<crate::worker::Aimed>,
-    /// A break in progress: the block being broken and how long the button has been held on it.
-    mining: Option<([i32; 3], f32)>,
+    /// The hold-to-mine run: the block being broken, how long the button has been held on it, and the rest
+    /// left before the next target starts (see `orvale::mining`).
+    mining: orvale::mining::Mining,
     /// Capture only: a crack stage to show on the aimed block, without breaking it.
     crack_preview: Option<u8>,
     /// The G quick switcher.
@@ -97,6 +104,25 @@ struct App {
     sky: sky::Sky,
     /// The toasts on screen (see `toast.rs` and `notify.rs`).
     toasts: terrane_core::toast::Stack,
+    /// The view the world thread was last told to stream (see `sync_world_view`).
+    world_view: (i32, u8),
+}
+
+/// The window's entry point. The seed comes from the first command-line argument, else the launcher's last world
+/// (seed 7 in capture mode, which must not overwrite the player's last world), then the app starts on it.
+pub fn start_from_args() {
+    let typed: Option<u64> = std::env::args().nth(1).and_then(|s| s.parse().ok());
+    // Capture mode keeps seed 7, the seed its presets were drawn on, and must not overwrite the player's last world.
+    let capturing = std::env::var_os("TERRANE_CAPTURE").is_some();
+    let seed = match typed {
+        Some(seed) => seed,
+        None if capturing => 7,
+        None => crate::seed::launch(),
+    };
+    if !capturing {
+        crate::seed::remember(seed);
+    }
+    run(seed);
 }
 
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
@@ -126,6 +152,8 @@ pub fn run(seed: u64) {
             plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
         },
         vsync: settings.vsync,
+        audio: crate::audio::Audio::open(),
+        walked: 0.0,
         settings,
         gpu: None,
         to_world,
@@ -149,6 +177,7 @@ pub fn run(seed: u64) {
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
         fps: Default::default(),
+        item_title: Default::default(),
         triangles: 0,
         capture,
         // The title screen opens first, except in capture mode, where the preset picks the screen.
@@ -161,7 +190,7 @@ pub fn run(seed: u64) {
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
         aimed: None,
-        mining: None,
+        mining: orvale::mining::Mining::default(),
         crack_preview: None,
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
@@ -171,6 +200,7 @@ pub fn run(seed: u64) {
         chat: Default::default(),
         sky: Default::default(),
         toasts: Default::default(),
+        world_view: view,
     };
     // The menus are liquid glass unless TERRANE_MENU_THEME=stone asks for the stone theme.
     app.menu.glass = menu::wanted_by_env();
@@ -254,11 +284,6 @@ impl App {
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
-        if now.view_distance != before.view_distance || now.detail_levels != before.detail_levels {
-            let _ = self
-                .to_world
-                .send(Cmd::View((now.view_distance, now.detail_levels)));
-        }
         if now.leaf_quality != before.leaf_quality {
             let _ = self.to_world.send(Cmd::Leaf(now.leaf_quality));
         }

@@ -1,0 +1,226 @@
+//! Orvale's block table: every block's name, colour, hardness, break power and light, by id.
+//!
+//! The engine defines what a definition holds (`terrane_core::registry`). This file is the game's list. A block's
+//! id is its index here, so ids 0 to 41 are the blocks the world already uses (the same bytes as
+//! `terrane_core::block::Block`), and new blocks are added at the end. Never reorder or remove an entry: ids are
+//! stored in saves and in the chunk cache.
+//!
+//! Hardness is in seconds by hand, as the break rules have always been: stone 2.0, wood 1.2, soft ground 0.6.
+//! `None` means the block cannot be broken (marble, water, air).
+use terrane_core::registry::{BlockDef, Material, Registry, Shape, Tool};
+
+/// The first id of a block that is not in the world's original palette. Ids below this are the legacy blocks.
+pub const FIRST_NEW_ID: u8 = 42;
+
+/// Every block, by id. `DEFS[0]` is air.
+pub const DEFS: [BlockDef; 66] = [
+    // Legacy blocks 0 to 41: the names and colours the world has always used. Hardness matches the old rules.
+    BlockDef {
+        solid: false,
+        hardness: None,
+        ..BlockDef::cube("air", [0, 0, 0], 0.0, Material::Stone)
+    }, // 0
+    BlockDef::cube("grass", [75, 179, 58], 0.6, Material::Earth),
+    BlockDef::cube("dirt", [107, 84, 64], 0.6, Material::Earth),
+    BlockDef::cube("sand", [214, 201, 140], 0.6, Material::Sand),
+    BlockDef::cube("stone", [128, 131, 140], 2.0, Material::Stone),
+    BlockDef::cube("dark_stone", [92, 95, 107], 2.0, Material::Stone),
+    BlockDef::cube("snow", [238, 243, 251], 0.6, Material::Earth),
+    BlockDef::cube("path", [140, 123, 102], 0.6, Material::Earth),
+    BlockDef::cube("cobble", [150, 150, 158], 2.0, Material::Stone),
+    BlockDef::cube("plank", [168, 120, 63], 1.2, Material::Wood),
+    BlockDef::cube("trunk", [74, 47, 34], 1.2, Material::Wood),
+    BlockDef::cube("leaf", [63, 154, 52], 0.6, Material::Leaf),
+    BlockDef::cube("light_leaf", [111, 191, 74], 0.6, Material::Leaf),
+    BlockDef::cube("pine_leaf", [31, 90, 51], 0.6, Material::Leaf),
+    BlockDef::cube("autumn_leaf", [217, 112, 42], 0.6, Material::Leaf),
+    BlockDef::cube("gold_leaf", [201, 161, 58], 0.6, Material::Leaf),
+    BlockDef {
+        light: 12,
+        ..BlockDef::cube("lantern", [247, 180, 90], 0.6, Material::Metal)
+    },
+    BlockDef {
+        solid: false,
+        hardness: None,
+        material: Material::Water,
+        ..BlockDef::cube("water", [60, 140, 190], 0.0, Material::Water)
+    },
+    BlockDef {
+        hardness: None,
+        ..BlockDef::cube("marble", [226, 224, 214], 0.0, Material::Stone)
+    },
+    BlockDef::cube("birch", [236, 231, 216], 1.2, Material::Wood),
+    BlockDef::cube("forest_grass", [52, 130, 60], 0.6, Material::Earth),
+    BlockDef::cube("forest_light", [74, 150, 72], 0.6, Material::Earth),
+    BlockDef::cube("olive_grass", [166, 150, 62], 0.6, Material::Earth),
+    BlockDef::cube("olive_light", [188, 172, 84], 0.6, Material::Earth),
+    BlockDef::cube("pine_grass", [34, 84, 64], 0.6, Material::Earth),
+    BlockDef::cube("pine_light", [52, 112, 84], 0.6, Material::Earth),
+    BlockDef::cube("thatch", [196, 152, 84], 1.2, Material::Plant),
+    BlockDef::cube("tile", [168, 84, 58], 2.0, Material::Stone),
+    BlockDef {
+        instabreak: true,
+        ..BlockDef::cube("rose", [186, 66, 98], 0.6, Material::Plant)
+    },
+    BlockDef {
+        instabreak: true,
+        ..BlockDef::cube("wheat", [226, 186, 92], 0.6, Material::Plant)
+    },
+    BlockDef::cube("worn_grass", [120, 150, 70], 0.6, Material::Earth),
+    BlockDef::cube("clay", [158, 142, 126], 0.6, Material::Earth),
+    BlockDef::cube("gravel", [136, 128, 120], 0.6, Material::Earth),
+    BlockDef::cube("glass", [184, 206, 224], 0.3, Material::Glass),
+    BlockDef::cube("palm", [47, 143, 58], 0.6, Material::Leaf),
+    BlockDef::cube("leaf_meadow", [75, 179, 58], 0.6, Material::Leaf),
+    BlockDef::cube("leaf_forest", [52, 130, 60], 0.6, Material::Leaf),
+    BlockDef::cube("leaf_forest_light", [74, 150, 72], 0.6, Material::Leaf),
+    BlockDef::cube("leaf_olive", [166, 150, 62], 0.6, Material::Leaf),
+    BlockDef::cube("leaf_olive_light", [188, 172, 84], 0.6, Material::Leaf),
+    BlockDef::cube("leaf_pine", [34, 84, 64], 0.6, Material::Leaf),
+    BlockDef::cube("leaf_pine_light", [52, 112, 84], 0.6, Material::Leaf),
+    // New blocks, ids 42 and up. Each is a whole cube for now; shapes, glow and tools come in later passes.
+    BlockDef::cube("mossy_cobble", [118, 130, 108], 2.0, Material::Stone), // 42
+    BlockDef::cube("brick", [158, 86, 64], 2.0, Material::Stone),          // 43
+    BlockDef::cube("whitewash", [236, 230, 216], 1.0, Material::Stone),    // 44
+    BlockDef::cube("sandstone", [206, 176, 116], 1.6, Material::Stone),    // 45
+    BlockDef::cube("chiselled_stone", [162, 160, 166], 2.2, Material::Stone), // 46
+    BlockDef::cube("dark_brick", [104, 68, 58], 2.0, Material::Stone),     // 47
+    BlockDef::cube("dark_plank", [92, 60, 40], 1.2, Material::Wood),       // 48
+    BlockDef::cube("timber_frame", [70, 52, 40], 1.4, Material::Wood),     // 49
+    BlockDef::cube("birch_plank", [222, 206, 168], 1.2, Material::Wood),   // 50
+    BlockDef::cube("stripped_trunk", [150, 110, 76], 1.2, Material::Wood), // 51
+    BlockDef::cube("packed_earth", [122, 96, 70], 0.8, Material::Earth),   // 52
+    BlockDef::cube("peat", [70, 54, 44], 0.6, Material::Earth),            // 53
+    // Ores need a tool of a given tier. Power is the tier: 1 wood, 2 stone, 3 iron. Bare hands (power 0) cannot
+    // break them until tools exist.
+    BlockDef {
+        power: 1,
+        tool: Tool::Pick,
+        ..BlockDef::cube("coal_ore", [64, 64, 70], 2.4, Material::Stone)
+    }, // 54
+    BlockDef {
+        power: 2,
+        tool: Tool::Pick,
+        ..BlockDef::cube("iron_ore", [150, 124, 110], 3.0, Material::Stone)
+    }, // 55
+    BlockDef {
+        power: 3,
+        tool: Tool::Pick,
+        ..BlockDef::cube("gold_ore", [204, 176, 70], 3.6, Material::Stone)
+    }, // 56
+    BlockDef {
+        light: 14,
+        ..BlockDef::cube("glow_stone", [255, 196, 110], 1.2, Material::Stone)
+    }, // 57
+    // Plants and light props, ids 58 and up: walk-through, one hit to break. They are table entries only until the
+    // shapes stage draws them and the world places them; nothing places them yet.
+    plant("grass_tuft", [96, 160, 70]),     // 58
+    plant("tall_grass", [84, 150, 64]),     // 59
+    plant("flower_yellow", [240, 200, 70]), // 60
+    plant("flower_blue", [90, 120, 210]),   // 61
+    plant("poppy", [200, 50, 50]),          // 62
+    plant("bush", [60, 110, 50]),           // 63
+    plant("mushroom", [200, 180, 160]),     // 64
+    plant("pebble", [140, 136, 128]),       // 65
+];
+
+/// A walk-through plant or prop: a cross of quads, no collision, broken in one hit.
+const fn plant(name: &'static str, color: [u8; 3]) -> BlockDef {
+    BlockDef {
+        shape: Shape::Cross,
+        solid: false,
+        instabreak: true,
+        ..BlockDef::cube(name, color, 0.0, Material::Plant)
+    }
+}
+
+/// The table as a registry.
+pub const REGISTRY: Registry = Registry::new(&DEFS);
+
+/// The definition for a block id, or `None` past the table.
+pub fn def(id: u8) -> Option<&'static BlockDef> {
+    REGISTRY.get(id)
+}
+
+/// The flat colour a block is drawn in. An id past the table draws magenta, so a missing block is easy to spot.
+pub fn color(id: u8) -> [u8; 3] {
+    def(id).map_or([255, 0, 255], |d| d.color)
+}
+
+/// The shape a block fills its cell with. Only cubes are drawn so far.
+pub fn shape(id: u8) -> Shape {
+    def(id).map_or(Shape::Cube, |d| d.shape)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use terrane_core::block::{Block, COLORS};
+
+    #[test]
+    fn the_table_is_valid() {
+        REGISTRY.validate().expect("block table");
+        assert_eq!(REGISTRY.len(), DEFS.len());
+    }
+
+    #[test]
+    fn legacy_ids_keep_their_colours() {
+        for (i, c) in COLORS.iter().enumerate() {
+            assert_eq!(
+                DEFS[i].color, *c,
+                "colour of id {i} ({}) changed",
+                DEFS[i].name
+            );
+        }
+        assert_eq!(FIRST_NEW_ID as usize, COLORS.len());
+    }
+
+    #[test]
+    fn legacy_names_match_the_block_enum() {
+        assert_eq!(DEFS[Block::Grass as usize].name, "grass");
+        assert_eq!(DEFS[Block::Marble as usize].name, "marble");
+        assert_eq!(DEFS[Block::Water as usize].name, "water");
+        assert_eq!(DEFS[Block::LeafPineLight as usize].name, "leaf_pine_light");
+        assert_eq!(DEFS[Block::Glass as usize].name, "glass");
+    }
+
+    #[test]
+    fn air_and_water_are_not_solid_and_cannot_be_broken() {
+        assert!(!DEFS[Block::Air as usize].solid);
+        assert!(!DEFS[Block::Water as usize].solid);
+        assert_eq!(DEFS[Block::Air as usize].hardness, None);
+        assert_eq!(DEFS[Block::Water as usize].hardness, None);
+        assert_eq!(DEFS[Block::Marble as usize].hardness, None);
+    }
+
+    #[test]
+    fn legacy_hardness_matches_the_old_rules() {
+        let h = |b: Block| DEFS[b as usize].hardness;
+        assert_eq!(h(Block::Glass), Some(0.3));
+        assert_eq!(h(Block::Stone), Some(2.0));
+        assert_eq!(h(Block::Cobble), Some(2.0));
+        assert_eq!(h(Block::Plank), Some(1.2));
+        assert_eq!(h(Block::Thatch), Some(1.2));
+        assert_eq!(h(Block::Grass), Some(0.6));
+        assert_eq!(h(Block::Leaf), Some(0.6));
+    }
+
+    #[test]
+    fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
+        assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
+        assert_eq!(DEFS.len(), 66);
+        let mut names: Vec<&str> = DEFS.iter().map(|d| d.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), DEFS.len());
+    }
+
+    #[test]
+    fn ores_need_a_tool_tier() {
+        let coal = def(REGISTRY.id_of("coal_ore").unwrap()).unwrap();
+        assert_eq!((coal.power, coal.tool), (1, Tool::Pick));
+        assert!(coal.hardness.is_some());
+        assert_eq!(color(0), [0, 0, 0]);
+        assert_eq!(color(200), [255, 0, 255]);
+    }
+}

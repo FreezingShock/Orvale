@@ -15,8 +15,24 @@ fail() {
   exit 1
 }
 
-# When the launcher restarts itself after an update, give its window a moment to close, so the binary can be rebuilt.
-if [ -n "${ORVALE_RELAUNCH:-}" ]; then sleep 3; fi
+# A build that is already running (a second double-click during an update, say) must not start another. The build
+# writes launcher.building in this folder while it runs. If that marker is recent, ask the open launcher to show its
+# window, and stop. A marker more than 20 minutes old is left over from a build that was stopped, so it is ignored.
+BUILDING="$ROOT/launcher.building"
+if [ -n "$(find "$BUILDING" -mmin -20 2>/dev/null)" ]; then
+  if [ "$(uname -s)" = "Darwin" ]; then
+    CONFIG="$HOME/Library/Application Support/Orvale"
+  else
+    CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/orvale"
+  fi
+  mkdir -p "$CONFIG" 2>/dev/null
+  echo raise > "$CONFIG/launcher.raise" 2>/dev/null
+  echo "Orvale is already updating. Its window has been brought forward."
+  exit 0
+fi
+date > "$BUILDING"
+trap 'rm -f "$BUILDING"' EXIT
+
 
 # A Mac started from Finder has a bare PATH, so look where the usual installs put cargo and git.
 PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"

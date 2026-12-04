@@ -7,6 +7,7 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
 mod process;
+mod single;
 mod ui;
 mod worlds;
 
@@ -42,11 +43,16 @@ const GRIP_CORNER: f32 = 14.0;
 /// The "Your worlds" card. The column's height besides the world rows (the top block, the card's heading and
 /// Continue button, and the How to play button), tight and full spacing; and the height of one saved world. Rows
 /// past what the column has room for are counted in the card's heading as "N more".
-const WORLDS_ROOM_TIGHT: f32 = 450.0;
-const WORLDS_ROOM_FULL: f32 = 490.0;
+const WORLDS_ROOM_TIGHT: f32 = 408.0;
+const WORLDS_ROOM_FULL: f32 = 448.0;
 const WORLD_ROW: f32 = 42.0;
 const WORLDS_MAX: usize = 8;
 const WORLDS_REFRESH: Duration = Duration::from_secs(10);
+/// How long an update's restart may take before the old window gives up. A rebuild can take several minutes.
+const HANDOVER_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+/// Once the restart script has ended, how long the new launcher has to show up. A script that opened the previous
+/// version (exit code 3) has already started one, so this only covers the moment it takes to start.
+const HANDOVER_GRACE: Duration = Duration::from_secs(15);
 /// The GitHub link in the icon row.
 const REPO: &str = "https://github.com/FreezingShock/Orvale";
 /// Commits added to the update feed each time the user scrolls near its end.
@@ -113,6 +119,14 @@ const CONTROLS: [(&str, &str); 9] = [
 ];
 
 fn main() -> eframe::Result {
+    // Only one launcher runs at a time. A second one asks the first to show its window, and exits.
+    let lock = match single::claim() {
+        single::Claim::Owner(lock) => lock,
+        single::Claim::Taken => {
+            single::ask_to_raise();
+            return Ok(());
+        }
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Orvale")
@@ -130,9 +144,10 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Orvale",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             apply_theme(&cc.egui_ctx);
-            Ok(Box::new(Launcher::new(&cc.egui_ctx)))
+            single::watch(cc.egui_ctx.clone());
+            Ok(Box::new(Launcher::new(&cc.egui_ctx, lock)))
         }),
     )
 }
@@ -152,6 +167,16 @@ struct Running {
     progress: f32,
     lines: Vec<String>,
     started: Instant,
+}
+
+/// A restart after an update. The old window stays open, showing "Updating", until the new launcher says it is up.
+/// If the restart script ends and no launcher came up, the update failed and the window says so.
+struct Handover {
+    since: Instant,
+    /// The restart script (`Orvale.vbs` or `update_and_run.sh`).
+    script: std::process::Child,
+    /// When the script ended, if it has.
+    ended: Option<Instant>,
 }
 
 /// The slideshow behind the main screen: the decoded screenshots, the one up now, and the one fading out.
@@ -289,12 +314,17 @@ struct Launcher {
     /// The saved worlds, newest first, read from the saves folder and refreshed every `WORLDS_REFRESH`.
     worlds: Vec<worlds::World>,
     worlds_at: Instant,
+    /// The single-instance lock (see `single.rs`). Dropped just before an update restarts the launcher, so the new
+    /// one can take it at once.
+    lock: Option<std::fs::File>,
+    /// Set while an update's restart is under way (see `Handover`).
+    handover: Option<Handover>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
 }
 
 impl Launcher {
-    fn new(ctx: &egui::Context) -> Self {
+    fn new(ctx: &egui::Context, lock: Option<std::fs::File>) -> Self {
         let settings = Settings::load();
         let root = std::env::current_exe()
             .ok()
@@ -325,6 +355,8 @@ impl Launcher {
             ),
             worlds: worlds::load(),
             worlds_at: Instant::now(),
+            lock,
+            handover: None,
             tx,
             rx,
         };
@@ -448,18 +480,72 @@ impl Launcher {
         }
     }
 
-    /// After the confirmation animation: rebuild and reopen the launcher, then close this window.
-    fn finish_confirmation(&mut self, ctx: &egui::Context) {
+    /// After the confirmation animation: start the restart script. This window keeps the lock and stays open, showing
+    /// "Updating", until the new launcher says it is ready (see `check_handover`).
+    fn finish_confirmation(&mut self) {
         let Some(at) = self.confirmed_at else { return };
         if at.elapsed() < Duration::from_millis(1400) {
             return;
         }
         self.confirmed_at = None;
-        match self.root.clone().map(|root| process::relaunch(&root)) {
-            Some(Ok(())) => ctx.send_viewport_cmd(ViewportCommand::Close),
-            Some(Err(e)) => self.update_error = Some(e),
-            None => {}
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        // Clear any "ready" marker left by an earlier restart, so it cannot release the lock early.
+        single::clear_ready();
+        match process::relaunch(&root) {
+            Ok(script) => {
+                self.running = Some(Running {
+                    label: "Updating…",
+                    progress: 1.0,
+                    lines: vec![
+                        "Orvale is rebuilding. This window closes when the new one opens.".into(),
+                    ],
+                    started: Instant::now(),
+                });
+                self.handover = Some(Handover {
+                    since: Instant::now(),
+                    script,
+                    ended: None,
+                });
+            }
+            Err(e) => self.update_error = Some(e),
         }
+    }
+
+    /// While a restart is under way. When the new launcher says it is ready, let go of the lock and close, so it can
+    /// take the lock at once. If the restart script ends with no launcher ready (after `HANDOVER_GRACE`), or the wait
+    /// runs out, keep the lock, stay open, and say so.
+    fn check_handover(&mut self, ctx: &egui::Context) {
+        let Some(handover) = self.handover.as_mut() else {
+            return;
+        };
+        if handover.ended.is_none() && matches!(handover.script.try_wait(), Ok(Some(_))) {
+            handover.ended = Some(Instant::now());
+        }
+        let (since, ended) = (handover.since, handover.ended);
+        if single::is_ready() {
+            self.handover = None;
+            self.running = None;
+            single::release(self.lock.take());
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            return;
+        }
+        let script_gone = ended.is_some_and(|at| at.elapsed() >= HANDOVER_GRACE);
+        let timed_out = since.elapsed() >= HANDOVER_TIMEOUT;
+        if !script_gone && !timed_out {
+            return;
+        }
+        self.handover = None;
+        self.running = None;
+        self.update_error = Some(if timed_out {
+            "The restart took too long. Close this window, then start Orvale again from its shortcut.".into()
+        } else {
+            "Orvale could not restart. Close this window, then start Orvale again. Details are in build_log.txt."
+                .into()
+        });
+        // Ask origin again, as after a failed update.
+        self.start_check();
     }
 
     /// The whole main screen: the slideshow, the top strip, the left column, the carousel controls and the status
@@ -607,16 +693,10 @@ impl Launcher {
         }
     }
 
-    /// The left column: the tagline, the icon row, the latest update, the saved worlds and the How to play button.
+    /// The left column: the icon row, the latest update, the saved worlds and the How to play button.
     /// `tight` shortens the gaps for a short window (see `TIGHT_BELOW`); `room` is the column's height.
     fn column(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, tight: bool, room: f32) {
-        let (gap, block_gap) = if tight { (8.0, 10.0) } else { (12.0, 14.0) };
-        ui.label(
-            RichText::new(theme::TAGLINE)
-                .size(14.0)
-                .color(color(theme::FAINT)),
-        );
-        ui.add_space(gap);
+        let block_gap = if tight { 10.0 } else { 14.0 };
         self.icon_row(ui, ctx);
         ui.add_space(block_gap);
         self.latest(ui, tight);
@@ -671,16 +751,20 @@ impl Launcher {
                 world_row(ui, world);
             }
             ui.add_space(8.0);
-            let button = egui::Button::new(
-                RichText::new("CONTINUE")
-                    .family(FontFamily::Name("display".into()))
-                    .size(16.0)
-                    .color(color(theme::NIGHT)),
-            )
-            .fill(color(theme::EMBER))
-            .stroke(Stroke::new(1.0, color(theme::STROKE)))
-            .min_size(Vec2::new(ui.available_width(), 34.0));
-            if ui.add_enabled(can_play, button).clicked() {
+            // The same sharp button as How to play, in ember. It does nothing while an update is behind.
+            let response = ui
+                .add_enabled_ui(can_play, |ui| {
+                    ui::sheet_button(
+                        ui,
+                        Id::unique("continue_button"),
+                        "CONTINUE",
+                        ui.available_width(),
+                        theme::EMBER,
+                        theme::NIGHT,
+                    )
+                })
+                .inner;
+            if response.clicked() && can_play {
                 continue_seed = Some(newest);
             }
         });
@@ -692,16 +776,16 @@ impl Launcher {
 
     /// The How to play button under the worlds card. It opens the controls as a side sheet.
     fn help_button(&mut self, ui: &mut egui::Ui) {
-        let button = egui::Button::new(
-            RichText::new("How to play")
-                .family(FontFamily::Name("display".into()))
-                .size(16.0)
-                .color(color(theme::CREAM)),
-        )
-        .fill(color(theme::DUSK))
-        .stroke(Stroke::new(1.0, color(theme::STROKE)))
-        .min_size(Vec2::new(ui.available_width(), 34.0));
-        if ui.add(button).clicked() {
+        let id = Id::unique("help_button");
+        let response = ui::sheet_button(
+            ui,
+            id,
+            "How to play",
+            ui.available_width(),
+            theme::DUSK,
+            theme::CREAM,
+        );
+        if response.clicked() {
             self.sheet = Some(Sheet::Help);
         }
     }
@@ -898,33 +982,44 @@ impl Launcher {
             Pos2::new(right, bottom),
         );
         // The lines in reading order, top to bottom. The flag marks a line that needs attention, which gets the icon.
-        let mut lines: Vec<(RichText, bool)> = Vec::new();
+        let mut lines: Vec<(egui::WidgetText, bool)> = Vec::new();
         if self.confirmed_at.is_some() {
-            lines.push((label("Updated. Reopening...", 20.0, theme::CREAM), false));
+            lines.push((
+                label("Updated. Reopening...", 20.0, theme::CREAM).into(),
+                false,
+            ));
         } else if let Some(run) = &self.running {
-            lines.push((label(run.label, 20.0, theme::EMBER), false));
+            lines.push((label(run.label, 20.0, theme::EMBER).into(), false));
             for line in run.lines.iter().rev().take(2).rev() {
                 lines.push((
-                    RichText::new(line).size(16.0).color(color(theme::MUTED)),
+                    RichText::new(line)
+                        .size(16.0)
+                        .color(color(theme::MUTED))
+                        .into(),
                     false,
                 ));
             }
             let elapsed = format!("{}s elapsed", run.started.elapsed().as_secs());
             lines.push((
-                RichText::new(elapsed).size(16.0).color(color(theme::FAINT)),
+                RichText::new(elapsed)
+                    .size(16.0)
+                    .color(color(theme::FAINT))
+                    .into(),
                 false,
             ));
         } else if self.game_started {
-            lines.push((label("Game is running.", 20.0, theme::CREAM), false));
+            lines.push((label("Game is running.", 20.0, theme::CREAM).into(), false));
         } else {
-            let (text, tone) = status_line(&self.update);
             let attention = matches!(self.update, Status::Behind(_));
-            lines.push((RichText::new(text).size(16.0).color(color(tone)), attention));
+            lines.push((status_job(&self.update).into(), attention));
         }
         if let Some(error) = &self.update_error {
             for line in error.lines().take(3) {
                 lines.push((
-                    RichText::new(line).size(16.0).color(color(theme::ROSE)),
+                    RichText::new(line)
+                        .size(16.0)
+                        .color(color(theme::ROSE))
+                        .into(),
                     false,
                 ));
             }
@@ -964,7 +1059,8 @@ impl Launcher {
         let x = COLUMN_X + COLUMN_W + 56.0;
         let caption = self.carousel.caption();
         let painter = ui.painter();
-        // The caption, in capitals on a dark stone plate with an ember tab, so it reads over any screenshot.
+        // The caption, in capitals on a dark stone plate with an ember tab, so it reads over any screenshot. It has the
+        // same square corners and lined border as the buttons, but it is a label only: no hover arrow, no click.
         let galley = painter.layout_no_wrap(
             caption.to_uppercase(),
             ui::display(20.0),
@@ -976,14 +1072,21 @@ impl Launcher {
         );
         painter.rect_filled(
             plate.translate(Vec2::new(0.0, 3.0)),
-            3.0,
+            0.0,
             color(theme::SHADE),
         );
-        painter.rect_filled(plate, 3.0, ui::with_alpha(theme::PANEL, 0.92));
+        painter.rect_filled(plate, 0.0, ui::with_alpha(theme::PANEL, 0.92));
         painter.rect_stroke(
             plate,
-            3.0,
+            0.0,
             Stroke::new(1.0, color(theme::STROKE)),
+            egui::StrokeKind::Inside,
+        );
+        // The fine inner rule line, as on the buttons.
+        painter.rect_stroke(
+            plate.shrink(3.0),
+            0.0,
+            Stroke::new(1.0, ui::with_alpha(theme::RULE, 0.6)),
             egui::StrokeKind::Inside,
         );
         painter.rect_filled(
@@ -1058,7 +1161,8 @@ impl eframe::App for Launcher {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
         let ctx = ui.ctx().clone();
-        self.finish_confirmation(&ctx);
+        self.finish_confirmation();
+        self.check_handover(&ctx);
         let now = ctx.input(|i| i.time);
         self.carousel.advance(now);
         if self.worlds_at.elapsed() >= WORLDS_REFRESH {
@@ -1229,10 +1333,10 @@ fn status_line(status: &Status) -> (String, theme::Rgb) {
         Status::UpToDate => ("Up to date with origin/main.".into(), theme::FAINT),
         Status::Behind(n) => (
             format!(
-                "origin/main has {n} new commit{}. Update to play.",
+                "origin/main has {n} new commit{}.",
                 if *n == 1 { "" } else { "s" }
             ),
-            theme::EMBER,
+            theme::CREAM,
         ),
         Status::Offline(reason) => (
             format!("Can't reach origin ({reason}). Playing this build."),
@@ -1247,6 +1351,27 @@ fn status_line(status: &Status) -> (String, theme::Rgb) {
             theme::FAINT,
         ),
     }
+}
+
+/// The status line as a layout. The branch name, origin/main, takes the ember accent wherever the line names it.
+fn status_job(status: &Status) -> egui::text::LayoutJob {
+    use egui::text::{LayoutJob, TextFormat};
+    const BRANCH: &str = "origin/main";
+    let (text, tone) = status_line(status);
+    let format = |c: theme::Rgb| TextFormat {
+        font_id: egui::FontId::new(16.0, FontFamily::Proportional),
+        color: color(c),
+        ..Default::default()
+    };
+    let mut job = LayoutJob::default();
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find(BRANCH) {
+        job.append(&rest[..at], 0.0, format(tone));
+        job.append(BRANCH, 0.0, format(theme::EMBER));
+        rest = &rest[at + BRANCH.len()..];
+    }
+    job.append(rest, 0.0, format(tone));
+    job
 }
 
 /// Where the game program is: in the folder the settings name, or beside the launcher when that is empty.
@@ -1421,16 +1546,14 @@ impl Launcher {
                 }
             }
             ui.add_space(gap);
-            let button = egui::Button::new(
-                RichText::new("All updates")
-                    .family(FontFamily::Name("display".into()))
-                    .size(16.0)
-                    .color(color(theme::NIGHT)),
-            )
-            .fill(color(ui::UPDATE_GREEN))
-            .stroke(Stroke::new(1.0, color(theme::STROKE)))
-            .min_size(Vec2::new(ui.available_width(), 34.0));
-            let response = ui.add(button);
+            let response = ui::sheet_button(
+                ui,
+                Id::unique("all_updates"),
+                "All updates",
+                ui.available_width(),
+                ui::UPDATE_GREEN,
+                theme::NIGHT,
+            );
             button_rect = response.rect;
             if response.clicked() {
                 self.sheet = Some(Sheet::Updates);

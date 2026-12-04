@@ -2,11 +2,11 @@
 //! for every chunk it meshes; the renderer reads the `Vertex` layout that `pool` expects.
 use crate::ground_color;
 use crate::pool::{self, Ranges};
-use terrane_core::{block::COLORS, mesh::Mesh, ChunkPos};
+use terrane_core::{mesh::Mesh, ChunkPos};
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub(crate) struct Vertex {
+pub struct Vertex {
     pub(crate) pos: [f32; 3],
     pub(crate) color: [u8; 4],
 } // color.a: bits 0-2 the face direction 0..5, bits 3-5 the leaf mode, bits 6-7 the ambient occlusion level 0..3
@@ -58,6 +58,7 @@ pub(crate) fn expand(
     mesh: &Mesh,
     gen: &terrane_core::gen::Generator,
     leaf: u8,
+    color_of: fn(u8) -> [u8; 3],
 ) -> (Vec<Vertex>, Ranges) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
@@ -87,7 +88,7 @@ pub(crate) fn expand(
         if face % 2 == 0 {
             base[d] += 1.0;
         }
-        let rgb = COLORS[block.min(COLORS.len() - 1)];
+        let rgb = color_of(block as u8);
         let grass = ground_color::is_blended(block);
         // Bits 6-7 of the alpha byte: 1 follows the seasons, 2 takes snow in winter only (atmosphere.wgsl).
         let seasonal = season_mode(block);

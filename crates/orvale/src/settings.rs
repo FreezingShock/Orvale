@@ -110,6 +110,12 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// The level of the world's sounds (placing, breaking, walking), from 0 to 1: master times effects.
+    pub fn effects_gain(&self) -> f32 {
+        let level = |v: u8| f32::from(v.min(100)) / 100.0;
+        level(self.master_volume) * level(self.effects_volume)
+    }
+
     /// Read settings from text. Missing or bad lines keep their defaults.
     pub fn from_text(text: &str) -> Settings {
         let mut s = Settings::default();
@@ -410,5 +416,18 @@ mod tests {
             s.keys[1], "KeyA",
             "actions not in the file keep their default"
         );
+    }
+
+    #[test]
+    fn world_sound_level_is_master_times_effects() {
+        let mut s = Settings::default();
+        assert!((s.effects_gain() - 0.64).abs() < 1e-6);
+        s.master_volume = 100;
+        s.effects_volume = 50;
+        assert!((s.effects_gain() - 0.5).abs() < 1e-6);
+        s.effects_volume = 0;
+        assert_eq!(s.effects_gain(), 0.0);
+        s.effects_volume = 250;
+        assert!((s.effects_gain() - 1.0).abs() < 1e-6);
     }
 }

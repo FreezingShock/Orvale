@@ -1,0 +1,36 @@
+//! Terrane window, as a library. A worker thread owns the world and turns chunks into vertices;
+//! the window thread only uploads them and draws. The binary (`src/main.rs`) starts it with
+//! `app::start_from_args`. A game built on Terrane depends on this crate and calls the same entry point
+//! from its own binary.
+//!
+//! Controls: click to capture the mouse, WASD to fly, Space up, C down, Shift fast,
+//! left click to dig, V to toggle vsync. Esc opens the pause menu (Esc again closes it).
+//! F6 starts a new world with a random seed. F7 opens the seed prompt in the pause menu.
+//!
+//! The module map and the per-frame order are in docs/engine/APP_STRUCTURE.md.
+pub mod actor;
+pub mod app;
+pub mod audio;
+pub mod capture;
+pub mod chat;
+pub mod cull;
+pub mod frame_stats;
+pub mod glass;
+pub mod gpu_cull;
+pub mod gpu_time;
+pub mod ground_color;
+pub mod hud;
+pub mod keys;
+pub mod light_grid;
+pub mod memory;
+pub mod menu;
+pub mod mesh;
+pub mod mesher;
+pub mod pacing;
+pub mod player;
+pub mod pool;
+pub mod render;
+pub mod seed;
+pub mod toast;
+pub mod water;
+pub mod worker;

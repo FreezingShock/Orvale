@@ -314,6 +314,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "island_close" => (Vec3::new(-168.0, 58.0, 800.0), 0.0, -0.6),
             // High over the shallow shelf off the beach, where the seabed shows through the water (seed 7).
             "shelf_high" => (Vec3::new(262.0, 100.0, 104.0), 0.0, -0.7),
+            // Over the sea where two levels of detail meet, the water seam of the ring edge (seed 7). The
+            // crossfade band runs through this view, so it shows whether the copies trade places cleanly.
+            "ring_band" => (Vec3::new(340.0, 120.0, 90.0), -0.6, -0.7),
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
             "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
@@ -365,7 +368,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.05,
             ),
             // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
-            "hud_hotbar" | "hud_pack" | "hud_drops" | "hud_craft" => (
+            "hud_hotbar" | "hud_pack" | "hud_drops" | "hud_craft" | "hud_title" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
@@ -389,6 +392,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.3,
             ),
             // Looking up at the sky: the clouds by day, the aurora and the stars by night (seed 7).
+            // The spawn village from the air, north-west of it, looking down at the fields and the orchard (seed 7).
+            "village_aerial" => (Vec3::new(-40.0, ground + 58.0, -40.0), FRAC_PI_4, -0.75),
+            // Raised and pulled back past the hedge, looking down over the south-east wheat rows (seed 7).
+            "village_fields" => (Vec3::new(36.0, ground + 14.0, 34.0), -2.37, -0.70),
+            // Raised and pulled back past the orchard's east side, looking down into the apple rows (seed 7).
+            "village_orchard" => (Vec3::new(34.0, ground + 14.0, -40.0), 2.44, -0.62),
             "sky_clouds" | "sky_aurora" => (Vec3::new(0.0, ground + 30.0, 0.0), 0.6, 0.55),
             // Straight up at the galaxy and aurora at night: checks the sky noise for seams and stripes.
             "night_sky_up" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.2, 1.1),
@@ -404,6 +413,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // Ground plants close up, one per biome, low and looking across the ground (seed 7). The spots come from
             // scanning the generator for each biome's grass (the nearest column found), eye 17 blocks up and 9 back, looking steeply down so tree tops do not hide the ground.
+            // The rim of a wood on seed 7: dense forest to the west, thinning to bushes, saplings and lone trees
+            // as the ground opens to the east (`terrain.rs`, the forest rim). Eye 12 blocks above the ground.
+            "forest_edge" => (Vec3::new(-70.0, 91.6, -226.0), 0.0, -0.15),
+            // The same rim from higher and further back, so the thinning reads across the whole edge.
+            "forest_edge_wide" => (Vec3::new(-40.0, 105.0, -262.0), 0.35, -0.22),
             "plants_meadow" => (Vec3::new(-229.0, 133.0, -229.0), FRAC_PI_4, -0.7),
             "plants_forest" | "plants_winter" => (Vec3::new(91.0, 68.0, -101.0), FRAC_PI_4, -0.75),
             "plants_autumn" | "plants_night" => (Vec3::new(-101.0, 72.0, -101.0), FRAC_PI_4, -0.75),
@@ -436,9 +450,10 @@ fn night_of(base: &str) -> Option<f32> {
 }
 
 /// The sun for a named sea preset, or None for the game's own sun. Directions are not normalized here.
+/// noon_village keeps the game's sun, so its `+h=` hour moves the shadows (a fixed sun there hid that).
 fn sea_sun(base: &str) -> Option<[f32; 3]> {
     match base {
-        "sea_high_noon" | "noon_village" => Some([0.3, 0.9, 0.3]),
+        "sea_high_noon" => Some([0.3, 0.9, 0.3]),
         "sea_high_back" => Some([-0.74, 0.34, -0.42]),
         _ => None,
     }

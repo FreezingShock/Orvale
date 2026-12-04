@@ -127,6 +127,13 @@ pub fn shore_profile(h: f32) -> f32 {
     SEA as f32 + a + (0.5 * a - a) * w
 }
 
+/// Half the width of a landmark trail at (x, z), in blocks. Trails narrow to about 2 blocks near spawn, so
+/// the roads into the spawn village are not wide grey bands, and widen to 5 blocks by 130 blocks out.
+fn trail_half_width(x: f32, z: f32) -> f32 {
+    let d = (x * x + z * z).sqrt();
+    1.0 + 1.5 * smoothstep(60.0, 130.0, d)
+}
+
 impl Terrain {
     pub fn height(&self, x: f32, z: f32) -> (f32, bool) {
         self.shape(x, z, true)
@@ -172,7 +179,7 @@ impl Terrain {
         } else {
             f32::MAX
         };
-        let on_trail = td < 2.5 && h > SEA as f32 + 0.5;
+        let on_trail = td < trail_half_width(x, z) && h > SEA as f32 + 0.5;
         if td < 12.0 {
             let smooth = h - (hills - fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 1)) * 24.0;
             h += (smooth - h) * (1.0 - smoothstep(2.0, 12.0, td));
@@ -379,12 +386,18 @@ impl Terrain {
                     fbm(seed ^ salt::GROVE, xf * 0.009, zf * 0.009, 2),
                 )
             };
+            // The rim of a wood. Moisture draws the forest line, so the stands thin out across a band of
+            // moisture instead of stopping at the biome edge. Inside the band the trees turn into bushes and
+            // saplings (`tree::small_share`), so the edge reads as a thinning wood, not a wall.
+            let rim = smoothstep(0.445, 0.50, moist);
             match biome {
-                Biome::Forest => 0.60 + 0.35 * wood(),
+                Biome::Forest => (0.60 + 0.35 * wood()) * rim,
                 // Autumn is patchier: open glades between thick woods.
-                Biome::Autumn => 0.20 + 0.65 * wood(),
-                Biome::PineForest => 0.80 + 0.15 * wood(),
-                Biome::Meadow => 0.12 + 0.40 * grove(),
+                Biome::Autumn => (0.20 + 0.65 * wood()) * rim,
+                Biome::PineForest => (0.80 + 0.15 * wood()) * rim,
+                // Open meadow: a scatter of bushes and lone trees everywhere (the base), thicker groves on the
+                // grove field, and a few more along the rim beside a wood, fading out away from it.
+                Biome::Meadow => 0.16 + 0.40 * grove() + 0.10 * smoothstep(0.34, 0.45, moist),
                 Biome::Snow => 0.20,
                 // Scattered spruce on high ground, thinning toward bare rock.
                 Biome::Highland => 0.05 + 0.15 * grove(),
@@ -430,13 +443,37 @@ impl Terrain {
                 *m += w * (v as f32 - *m);
             }
         }
+        // Wildflower drifts: in open meadow, soft drifts lean a little toward the warm wheat tone, so the
+        // meadow is not one green. Only the colour changes here; the flowers themselves are plants.
+        // Only open meadow (not wet ground) takes a drift, so the field is skipped where its weight is zero.
+        let drift = if wet < 1.0 {
+            smoothstep(
+                0.58,
+                0.70,
+                fbm(seed ^ salt::GRASS_DRIFT, xf * 0.02, zf * 0.02, 2),
+            ) * (1.0 - wet)
+                * 0.12
+        } else {
+            0.0
+        };
+        let wheat = COLORS[Block::Wheat as usize];
+        for (m, &v) in mix.iter_mut().zip(wheat.iter()) {
+            *m += drift * (v as f32 - *m);
+        }
+        // Soft patches: a slow field lightens or darkens the ground by a few percent, and a finer one adds a
+        // little more tone. Thick woods darken the floor a touch, as leaf litter and shade do. Every shift is
+        // a multiple of the same colour, so the leaves that share it still match the ground.
+        let patch = fbm(seed ^ salt::GRASS_SHADE, xf * 0.03, zf * 0.03, 3) - 0.5;
+        let fine = fbm(seed ^ salt::GRASS_FINE, xf * 0.11, zf * 0.11, 2) - 0.5;
+        let litter = 0.06 * tree_density.clamp(0.0, 1.0);
+        let shade = 1.0 + patch * 0.70 + fine * 0.12 - litter;
         Column {
             height,
             low: height,
             top,
             biome,
             tree_density,
-            grass: mix.map(|v| v.round() as u8),
+            grass: mix.map(|v| (v * shade).round().clamp(0.0, 255.0) as u8),
         }
     }
 }

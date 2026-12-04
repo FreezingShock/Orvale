@@ -65,10 +65,11 @@ Built-in presets (from `presets()` and the lists in `capture.rs`):
 | --- | --- |
 | Menus and HUD | `spawn`, `title`, `pause`, `pause_menu`, `options`, `options_controls` (or `options_keys`), `options_sound`, `options_interface`, `seed`, `gallery`, `gallery_sliders`, `mode_switcher`, `mode_toast`, `chat_lines`, `chat_box`, `chat_tp`, `toast_stack`, `toast_burst` |
 | Hearthbook | Open it with `+open<pct>` or `+slide<pct>` on a screen (session notes in `memory/sessions/2026-12-04-hearthbook-hub.md`) |
-| Village and plaza | `plaza`, `stand_plaza`, `village_windows`, `night_village`, `noon_village`, `shadow_close`, `leaves`, `leaves_close`, `dwarf_lineup`, `dwarf_lineup_far`, `dwarf_action`, `dwarf_flight`, `dwarf_third_person`, `dwarf_fly_chase`, `dwarf_walk` (8 frames), `dwarf_run` (8 frames), `near_far` (4 frames), `hand_idle` and `hand_swing` (first-person hand, idle and mid-swing), `fps_counter` (the spawn view with the FPS counter on) |
+| Village and plaza | `plaza`, `stand_plaza`, `village_windows`, `night_village`, `noon_village`, `shadow_close`, `leaves`, `leaves_close`, `dwarf_lineup`, `dwarf_lineup_far`, `dwarf_action`, `dwarf_flight`, `dwarf_third_person`, `dwarf_fly_chase`, `dwarf_walk` (8 frames), `dwarf_run` (8 frames), `near_far` (4 frames), `hand_idle` and `hand_swing` (first-person hand, idle and mid-swing), `fps_counter` (the spawn view with the FPS counter on), `hud_title` (the hotbar with the equipped-item title shown above it) |
 | Spectator | `spectator_inside` (the eye 2.5 blocks under the plaza paving, inside the terrain; the app sets Spectator for any `spectator_` pose) |
 | Edit and breaking | `edit_target`, `edit_break`, `edit_place`, `edit_adventure`, `crack_<n>` (the list has `crack_2`, `crack_5` and `crack_8`; the number sets the break stage, capped at 9) |
 | Far terrain | `far_view`, `desert_far`, `terraces`, `ring_water` |
+| Forest edge | `forest_edge` (close, the rim of a wood at seed 7 near (-70, -226)), `forest_edge_wide` (the same rim from higher up) |
 | Sea and water | `shore_band`, `waterline`, `sea_high`, `sea_high_noon`, `sea_high_back`, `sea_low`, `shelf_high`, `underwater`, `underwater_up`, `underwater_shafts` |
 | Plants | `plants_meadow`, `plants_forest`, `plants_autumn`, `plants_pine`, `plants_highland`, `plants_steppe`, `plants_desert`, `plants_snow` |
 

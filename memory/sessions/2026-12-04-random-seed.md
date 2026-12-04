@@ -18,5 +18,8 @@
 - Windows and macOS builds: CI only.
 - Title load time is not measured here; that belongs to the title-chunk task.
 
+## Follow-up (4 Dec)
+- Nathan: random seeds only go to 10000. `seed::random()` now returns 0 to `RANDOM_MAX` (10000). The seed test checks 500 picks are in range and vary. Done in `claude/seed-range`.
+
 ## Next
 - Title loads only chunks near the cairn, with the rest streamed after entry. Measure title load time before and after.

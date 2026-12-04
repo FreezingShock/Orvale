@@ -19,6 +19,8 @@ pub(crate) struct Globals {
     pub(crate) fwd: [f32; 4],
     pub(crate) sun: [f32; 4],
     pub(crate) light_vp: [[f32; 4]; 4],
+    /// Each ring's footprint, two vec4 per level: `[lo.xyz, size]` then `[hi.xyz, 0]`. See `pack_rings`.
+    pub(crate) rings: [[f32; 4]; RING_SLOTS * 2],
     /// Lanterns nearest the camera, xyz and w 1 for a filled slot. See `pack_lamps`.
     pub(crate) lamps: [[f32; 4]; LAMP_SLOTS],
     /// x: lantern light strength, y: night (0 day to 1 night), z and w unused.
@@ -42,6 +44,25 @@ macro_rules! with_atmosphere {
     ($($file:expr),+) => {
         concat!(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/atmosphere.wgsl")), $(include_str!($file)),+)
     };
+}
+
+/// Rings the shaders can crossfade. The menu offers up to 6 detail levels, so this is 6. Levels past the ones
+/// in use are zero boxes, which contain nothing. `shader.wgsl` and `water.wgsl` declare the same count as `RINGS`.
+pub(crate) const RING_SLOTS: usize = 6;
+
+/// Packs the ring footprints for `Globals::rings`, in the layout the shaders read.
+pub(crate) fn pack_rings(bounds: &[terrane_core::lod::Bounds]) -> [[f32; 4]; RING_SLOTS * 2] {
+    let mut out = [[0.0; 4]; RING_SLOTS * 2];
+    // Diagnostic: `TERRANE_CROSSFADE=off` sends zero boxes, so the shaders crossfade nothing while the level
+    // still reaches them as the draw instance. Separates the ring boxes from the level path on a real GPU.
+    if std::env::var("TERRANE_CROSSFADE").as_deref() == Ok("off") {
+        return out;
+    }
+    for (l, b) in bounds.iter().take(RING_SLOTS).enumerate() {
+        out[2 * l] = [b.lo[0], b.lo[1], b.lo[2], b.size];
+        out[2 * l + 1] = [b.hi[0], b.hi[1], b.hi[2], 0.0];
+    }
+    out
 }
 
 /// Lantern lights the shaders can sum: the nearest this many to the camera.
@@ -183,6 +204,8 @@ pub(crate) struct Gpu {
     pub(crate) shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
     pub(crate) shadow_dirty: bool,
+    /// The ring footprints for the crossfade, from the last `Msg::Rings`. See `pack_rings`.
+    pub(crate) rings: [[f32; 4]; RING_SLOTS * 2],
     /// The target outline: a line list, drawn after the water. `outline_count` is 0 when there is none.
     pub(crate) outline: wgpu::RenderPipeline,
     pub(crate) outline_buf: wgpu::Buffer,
@@ -302,5 +325,29 @@ impl Gpu {
         self.config.height = h;
         self.surface.configure(&self.device, &self.config);
         self.depth = make_depth(&self.device, &self.config);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RING_SLOTS;
+
+    /// The shaders hard-code the ring count and the size of the `rings` array. Both must follow `RING_SLOTS`,
+    /// or the menu's six detail levels would lose their crossfade (the shader would read past the array).
+    #[test]
+    fn shaders_declare_the_ring_slots() {
+        let count = format!("const RINGS: u32 = {}u;", RING_SLOTS);
+        let array = format!("rings: array<vec4<f32>, {}>", RING_SLOTS * 2);
+        // The ring array is declared once, in the shared atmosphere, which goes in front of both shaders.
+        assert!(
+            include_str!("../atmosphere.wgsl").contains(&array),
+            "missing `{array}`"
+        );
+        for src in [
+            include_str!("../shader.wgsl"),
+            include_str!("../water.wgsl"),
+        ] {
+            assert!(src.contains(&count), "missing `{count}`");
+        }
     }
 }
