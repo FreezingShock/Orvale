@@ -641,7 +641,7 @@ fn hub_view(
                 ui,
                 rect,
                 id,
-                "warps",
+                "resume",
                 "Resume",
                 "Back to the world",
                 None,
@@ -661,7 +661,7 @@ fn hub_view(
                     hint: "Click to open",
                 },
                 Entry::Resume => Tip {
-                    sprite: "warps",
+                    sprite: "resume",
                     name: "Resume".into(),
                     tag: "Close".into(),
                     blurb: "Close the Hearthbook and step back into the world.".into(),
