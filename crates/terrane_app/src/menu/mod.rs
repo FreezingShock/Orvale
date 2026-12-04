@@ -2,6 +2,7 @@
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod gallery;
+mod hub;
 pub(crate) mod liquid;
 pub(crate) mod look;
 mod options;
@@ -30,6 +31,10 @@ pub enum Page {
     /// Every control in every state, in two captures. Reached only through capture presets.
     Gallery,
     GallerySliders,
+    /// The Hearthbook hub (M in the world).
+    Hub,
+    /// One Hearthbook page.
+    HubPage(orvale::hub::Tile),
 }
 
 /// The tabs on the options page, stacked down its left side.
@@ -78,6 +83,10 @@ pub struct Menu {
     pub intro: f32,
     /// When the title came up, for the intro clock.
     intro_since: Option<std::time::Instant>,
+    /// The profile the Hearthbook shows. A fresh one until the game keeps a real profile; captures use a sample.
+    pub hub_profile: orvale::gameplay::profile::Profile,
+    /// Capture presets only: show this Hearthbook tile hovered with its tooltip fully open.
+    pub hub_tip: Option<orvale::hub::Tile>,
 }
 
 impl Menu {
@@ -128,6 +137,14 @@ impl Menu {
                 self.go(Page::Pause);
                 false
             }
+            Page::Hub => {
+                self.close();
+                true
+            }
+            Page::HubPage(_) => {
+                self.go(Page::Hub);
+                false
+            }
         }
     }
 
@@ -138,6 +155,11 @@ impl Menu {
             self.seed_text.clear();
             self.focus_seed = true;
         }
+    }
+
+    /// Open one Hearthbook page.
+    pub fn open_hub_page(&mut self, tile: orvale::hub::Tile) {
+        self.go(Page::HubPage(tile));
     }
 
     /// Open the options page from `back`, which Back returns to.
@@ -181,8 +203,19 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "options_interface" => Some((Page::Options, Tab::Interface)),
         "gallery" => Some((Page::Gallery, Tab::Graphics)),
         "gallery_sliders" => Some((Page::GallerySliders, Tab::Graphics)),
-        _ => None,
+        "hub" | "hub_tip" => Some((Page::Hub, Tab::Graphics)),
+        _ => name
+            .strip_prefix("hub_")
+            .and_then(orvale::hub::Tile::from_key)
+            .map(|t| (Page::HubPage(t), Tab::Graphics)),
     }
+}
+
+/// The Hearthbook tile a capture preset shows with its tooltip open: `spawn+hub_tip` opens Skills's.
+pub fn preset_hub_tip(name: &str) -> Option<orvale::hub::Tile> {
+    name.split('+')
+        .any(|p| p == "hub_tip")
+        .then_some(orvale::hub::Tile::Skills)
 }
 
 /// Draw the menu for this frame and return what the player asked for.
@@ -197,6 +230,11 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         Page::Options => options::show(ctx, menu, settings),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
+        Page::Hub | Page::HubPage(_) => {
+            let profile = std::mem::take(&mut menu.hub_profile);
+            hub::show(ctx, menu, &profile);
+            menu.hub_profile = profile;
+        }
     }
     menu.panels = liquid::end(ctx);
     // Keep every value inside the range the game can draw.

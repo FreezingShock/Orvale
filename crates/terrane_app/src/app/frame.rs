@@ -254,6 +254,8 @@ impl App {
                         self.menu.open(preset.page);
                         self.menu.tab = preset.tab;
                         self.menu.glass = preset.glass;
+                        self.menu.hub_tip = menu::preset_hub_tip(p.name.as_str());
+                        self.menu.hub_profile = orvale::hub::sample_profile();
                     }
                     None => self.menu.close(),
                 }
