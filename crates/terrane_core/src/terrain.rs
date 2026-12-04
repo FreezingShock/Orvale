@@ -124,6 +124,13 @@ pub fn shore_profile(h: f32) -> f32 {
     SEA as f32 + a + (0.5 * a - a) * w
 }
 
+/// Half the width of a landmark trail at (x, z), in blocks. Trails narrow to about 2 blocks near spawn, so
+/// the roads into the spawn village are not wide grey bands, and widen to 5 blocks by 130 blocks out.
+fn trail_half_width(x: f32, z: f32) -> f32 {
+    let d = (x * x + z * z).sqrt();
+    1.0 + 1.5 * smoothstep(60.0, 130.0, d)
+}
+
 impl Terrain {
     pub fn height(&self, x: f32, z: f32) -> (f32, bool) {
         self.shape(x, z, true)
@@ -151,7 +158,7 @@ impl Terrain {
         } else {
             f32::MAX
         };
-        let on_trail = td < 2.5 && h > SEA as f32 + 0.5;
+        let on_trail = td < trail_half_width(x, z) && h > SEA as f32 + 0.5;
         if td < 12.0 {
             let smooth = h - (hills - fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 1)) * 24.0;
             h += (smooth - h) * (1.0 - smoothstep(2.0, 12.0, td));

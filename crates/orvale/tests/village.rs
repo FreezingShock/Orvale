@@ -67,20 +67,32 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
             let low = ground.div_euclid(cell) * cell; // world y of the cell that holds the ground
             let dy_low = low - ground;
             let mut checked = 0;
+            let mut mixed = 0;
             for z0 in (-24..24).step_by(cell as usize) {
                 for x0 in (-24..24).step_by(cell as usize) {
                     let mut blocks = Vec::new();
+                    let mut ground_layer = None;
                     for dz in z0..z0 + cell {
                         for dx in x0..x0 + cell {
                             for dy in dy_low..dy_low + cell {
                                 if let Some(b) = orvale::village::block(dx, dy, dz, seed) {
                                     blocks.push(b);
+                                    if dy == dy_low {
+                                        ground_layer = Some(b);
+                                    }
                                 }
                             }
                         }
                     }
-                    if blocks.is_empty() || blocks.iter().any(|&b| b != B::Cobble && b != B::Marble)
-                    {
+                    if blocks.is_empty() {
+                        continue;
+                    }
+                    let pure = blocks.iter().all(|&b| b == B::Cobble || b == B::Marble);
+                    // A cell with paving on its ground layer but other village blocks above it: the coarse
+                    // level must show one of the blocks that really are in the cell, never air.
+                    let mixed_paving =
+                        !pure && matches!(ground_layer, Some(B::Cobble) | Some(B::Marble));
+                    if !pure && !mixed_paving {
                         continue;
                     }
                     let (cx, cy, cz) = (
@@ -95,16 +107,24 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
                         (z0 - cz * span).div_euclid(cell) as usize,
                     );
                     let got = dense[idx(i, j, k)];
-                    assert!(
-                        got == B::Cobble as u8 || got == B::Marble as u8,
-                        "seed {seed}: the plaza paving cell at ({x0}, {z0}) is {got} at level {lod}"
-                    );
-                    checked += 1;
+                    if pure {
+                        assert!(
+                            got == B::Cobble as u8 || got == B::Marble as u8,
+                            "seed {seed}: the plaza paving cell at ({x0}, {z0}) is {got} at level {lod}"
+                        );
+                        checked += 1;
+                    } else {
+                        assert!(
+                            blocks.iter().any(|&b| b as u8 == got),
+                            "seed {seed}: the mixed paving cell at ({x0}, {z0}) is {got} at level {lod}, not a village block there"
+                        );
+                        mixed += 1;
+                    }
                 }
             }
             assert!(
-                checked > 0,
-                "seed {seed}: no paving-only cell to check at level {lod}"
+                checked + mixed > 0,
+                "seed {seed}: no paving cell to check at level {lod}"
             );
         }
     }
