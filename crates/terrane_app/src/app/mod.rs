@@ -109,11 +109,15 @@ struct App {
     toasts: terrane_core::toast::Stack,
     /// The view the world thread was last told to stream (see `sync_world_view`).
     world_view: (i32, u8),
+    /// Whether the launch timeline was written after the first frame, and after the window first settled.
+    startup_logged: bool,
+    startup_settled: bool,
 }
 
 /// The window's entry point. The seed comes from the first command-line argument, else the launcher's last world
 /// (seed 7 in capture mode, which must not overwrite the player's last world), then the app starts on it.
 pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
+    crate::startup::begin();
     let typed: Option<u64> = std::env::args().nth(1).and_then(|s| s.parse().ok());
     // Capture mode keeps seed 7, the seed its presets were drawn on, and must not overwrite the player's last world.
     let capturing = std::env::var_os("TERRANE_CAPTURE").is_some();
@@ -125,6 +129,7 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
     if !capturing {
         crate::seed::remember(seed);
     }
+    crate::startup::mark("seed");
     run(seed, game);
 }
 
@@ -132,9 +137,11 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
+    crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let (to_world, from_world, world_thread) =
         worker::start_world(seed, view, settings.leaf_quality);
+    crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
     let (eye, start_yaw, start_pitch) = orvale::village::spawn_view(ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
@@ -148,13 +155,18 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         None => None,
     };
     let keymap = crate::keys::Map::from_settings(&settings);
+    crate::startup::mark("plan");
     let mut app = App {
         seed,
         terrain: terrane_core::terrain::Terrain {
             plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
         },
         vsync: settings.vsync,
-        audio: orvale::sound::playback::Audio::open(),
+        audio: {
+            let audio = orvale::sound::playback::Audio::open();
+            crate::startup::mark("audio");
+            audio
+        },
         walked: 0.0,
         settings,
         gpu: None,
@@ -198,7 +210,10 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sky: Default::default(),
         toasts: Default::default(),
         world_view: view,
+        startup_logged: false,
+        startup_settled: false,
     };
+    crate::startup::mark("app_built");
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");
     // Capture mode leaves without a close event, so stop the world thread here (a no-op otherwise).
@@ -391,13 +406,16 @@ impl ApplicationHandler for App {
             .with_fullscreen(fullscreen)
             .with_visible(self.capture.is_none());
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
+        crate::startup::mark("window");
         self.hz = pacing::monitor_hz(&window);
         self.pacer.set_hz(self.hz);
         self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
+        crate::startup::mark("gpu");
         if let Some(gpu) = self.gpu.as_ref() {
             self.game.apply_look(gpu.ui.ctx());
             self.game.apply_look(gpu.under.ctx());
         }
+        crate::startup::mark("look");
         // The saved V-sync setting replaces the default of on. Capture runs turn it off, so their frame
         // times show the work done, not the monitor's refresh. TERRANE_CAPTURE_VSYNC=1 keeps it on.
         let capture_vsync_off =

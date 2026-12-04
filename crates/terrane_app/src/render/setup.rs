@@ -3,13 +3,15 @@
 use super::shadow::SHADOW_SIZE;
 use super::{make_depth, make_pipeline, Globals, Gpu, DEPTH_FORMAT};
 use crate::mesh::Vertex;
-use crate::{gpu_cull, gpu_time, pacing, pool, water};
+use crate::{gpu_cull, gpu_time, pacing, pool, startup, water};
 use std::sync::Arc;
 use terrane_ui::glass::Glass;
 use winit::window::Window;
 
 impl Gpu {
     pub(crate) async fn new(window: Arc<Window>, capture: bool) -> Gpu {
+        // The sprite library is meshed while the adapter, device and shaders are set up (see below).
+        let lib_job = std::thread::spawn(orvale::sprites::world_library);
         let size = window.inner_size();
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let surface = instance
@@ -23,6 +25,8 @@ impl Gpu {
             })
             .await
             .expect("no graphics adapter found");
+        startup::mark("adapter");
+        startup::set_backend(&format!("{:?}", adapter.get_info().backend));
         // Multi-draw is an optional feature. Ask for it only where the culler will use it.
         let cull_mode = gpu_cull::Mode::from_env();
         // Indirect draws also need a non-zero first instance, which carries the level of detail.
@@ -53,6 +57,7 @@ impl Gpu {
             )
             .await
             .expect("request device");
+        startup::mark("device");
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
             .expect("surface not supported");
@@ -77,6 +82,7 @@ impl Gpu {
             label: Some("terrane"),
             source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("../shader.wgsl").into()),
         });
+        startup::mark("shader");
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
             size: std::mem::size_of::<Globals>() as u64,
@@ -210,66 +216,17 @@ impl Gpu {
             multiview: None,
             cache: None,
         });
-        let world_pipeline = make_pipeline(
-            &device,
-            &pipeline_layout,
-            &shader,
-            &targets,
-            "world",
-            "vs_main",
-            "fs_main",
-            &[vertex_layout.clone()],
-            true,
-            wgpu::CompareFunction::Less,
-            // Back faces are culled. Every solid face is wound to face out (see mesh.rs), so a back face is never
-            // a real surface; before this, back faces drew over the water as a flat grey ceiling.
-            Some(wgpu::Face::Back),
-        );
-        let leaf_pipeline = make_pipeline(
-            &device,
-            &pipeline_layout,
-            &shader,
-            &targets,
-            "leaf",
-            "vs_main",
-            "fs_leaf",
-            &[vertex_layout.clone()],
-            true,
-            wgpu::CompareFunction::Less,
-            None,
-        );
-        let sky_pipeline = make_pipeline(
-            &device,
-            &pipeline_layout,
-            &shader,
-            &targets,
-            "sky",
-            "vs_sky",
-            "fs_sky",
-            &[],
-            false,
-            // Drawn after the opaque world at the far plane, so only pixels that show sky pay for it.
-            wgpu::CompareFunction::LessEqual,
-            None,
-        );
+        startup::mark("shadow_pipe");
+        // The sprite library was meshed on its own thread from the top of `new`. Every pipeline and layer below is
+        // its own driver compile, and `Device` is `Sync`, so they are built side by side on scoped threads. Each
+        // result is joined before anything uses it, so the frame never sees a half-built object.
+        let lib = lib_job.join().expect("sprite library thread");
+        startup::mark("library");
         let blend_targets = [Some(wgpu::ColorTargetState {
             format: config.format,
             blend: Some(wgpu::BlendState::ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
         })];
-        let snow_pipeline = make_pipeline(
-            &device,
-            &pipeline_layout,
-            &shader,
-            &blend_targets,
-            "snow",
-            "vs_sky",
-            "fs_snow",
-            &[],
-            false,
-            wgpu::CompareFunction::Always,
-            None,
-        );
         // Target outline and crack lines: line lists, one flat colour each. Position only, no vertex colour.
         let outline_attrs = wgpu::vertex_attr_array![0 => Float32x3];
         let line_pipeline = |label: &str, fragment: &str| {
@@ -308,14 +265,160 @@ impl Gpu {
                 cache: None,
             })
         };
-        let outline = line_pipeline("outline", "fs_outline");
+        let (
+            world_pipeline,
+            leaf_pipeline,
+            sky_pipeline,
+            snow_pipeline,
+            outline,
+            crack,
+            water,
+            actors,
+            mut props,
+            mut sea_props,
+        ) = std::thread::scope(|s| {
+            let world = s.spawn(|| {
+                let p = make_pipeline(
+                    &device,
+                    &pipeline_layout,
+                    &shader,
+                    &targets,
+                    "world",
+                    "vs_main",
+                    "fs_main",
+                    &[vertex_layout.clone()],
+                    true,
+                    wgpu::CompareFunction::Less,
+                    // Back faces are culled. Every solid face is wound to face out (see mesh.rs), so a back face is
+                    // never a real surface; before this, back faces drew over the water as a flat grey ceiling.
+                    Some(wgpu::Face::Back),
+                );
+                startup::mark("world_pipe");
+                p
+            });
+            let leaf = s.spawn(|| {
+                let p = make_pipeline(
+                    &device,
+                    &pipeline_layout,
+                    &shader,
+                    &targets,
+                    "leaf",
+                    "vs_main",
+                    "fs_leaf",
+                    &[vertex_layout.clone()],
+                    true,
+                    wgpu::CompareFunction::Less,
+                    None,
+                );
+                startup::mark("leaf_pipe");
+                p
+            });
+            let sky = s.spawn(|| {
+                let p = make_pipeline(
+                    &device,
+                    &pipeline_layout,
+                    &shader,
+                    &targets,
+                    "sky",
+                    "vs_sky",
+                    "fs_sky",
+                    &[],
+                    false,
+                    // Drawn after the opaque world at the far plane, so only pixels that show sky pay for it.
+                    wgpu::CompareFunction::LessEqual,
+                    None,
+                );
+                startup::mark("sky_pipe");
+                p
+            });
+            let snow = s.spawn(|| {
+                let p = make_pipeline(
+                    &device,
+                    &pipeline_layout,
+                    &shader,
+                    &blend_targets,
+                    "snow",
+                    "vs_sky",
+                    "fs_snow",
+                    &[],
+                    false,
+                    wgpu::CompareFunction::Always,
+                    None,
+                );
+                startup::mark("snow_pipe");
+                p
+            });
+            let outline = s.spawn(|| {
+                let p = line_pipeline("outline", "fs_outline");
+                startup::mark("outline_pipe");
+                p
+            });
+            let crack = s.spawn(|| {
+                let p = line_pipeline("crack", "fs_crack");
+                startup::mark("crack_pipe");
+                p
+            });
+            let props = s.spawn(|| {
+                let layer = terrane_props::PropLayer::new(
+                    &device,
+                    config.format,
+                    DEPTH_FORMAT,
+                    &lib,
+                    include_str!("../atmosphere.wgsl"),
+                    std::mem::size_of::<Globals>(),
+                    &shadow_layout,
+                );
+                startup::mark("props");
+                layer
+            });
+            let sea_props = s.spawn(|| {
+                let layer = terrane_props::PropLayer::new(
+                    &device,
+                    config.format,
+                    DEPTH_FORMAT,
+                    &lib,
+                    include_str!("../atmosphere.wgsl"),
+                    std::mem::size_of::<Globals>(),
+                    &shadow_layout,
+                );
+                startup::mark("sea_props");
+                layer
+            });
+            let water = s.spawn(|| {
+                let renderer =
+                    water::Renderer::new(&device, config.format, &layout, &shadow_layout);
+                startup::mark("water");
+                renderer
+            });
+            let actors = s.spawn(|| {
+                let renderer = crate::actor::Renderer::new(
+                    &device,
+                    config.format,
+                    &pipeline_layout,
+                    DEPTH_FORMAT,
+                );
+                startup::mark("actors");
+                renderer
+            });
+            (
+                world.join().expect("world pipeline thread"),
+                leaf.join().expect("leaf pipeline thread"),
+                sky.join().expect("sky pipeline thread"),
+                snow.join().expect("snow pipeline thread"),
+                outline.join().expect("outline pipeline thread"),
+                crack.join().expect("crack pipeline thread"),
+                water.join().expect("water thread"),
+                actors.join().expect("actor thread"),
+                props.join().expect("prop layer thread"),
+                sea_props.join().expect("sea prop layer thread"),
+            )
+        });
         let outline_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("outline"),
             size: 24 * 12,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let crack = line_pipeline("crack", "fs_crack");
         // 16 segments on each of 6 faces, two points each.
         let crack_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("crack"),
@@ -323,25 +426,7 @@ impl Gpu {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
-        let mut props = terrane_props::PropLayer::new(
-            &device,
-            config.format,
-            DEPTH_FORMAT,
-            &orvale::sprites::world_library(),
-            include_str!("../atmosphere.wgsl"),
-            std::mem::size_of::<Globals>(),
-            &shadow_layout,
-        );
-        let mut sea_props = terrane_props::PropLayer::new(
-            &device,
-            config.format,
-            DEPTH_FORMAT,
-            &orvale::sprites::world_library(),
-            include_str!("../atmosphere.wgsl"),
-            std::mem::size_of::<Globals>(),
-            &shadow_layout,
-        );
+        startup::mark("pipelines");
         let (sway, seasonal) = (
             orvale::sprites::world_sway(),
             orvale::sprites::world_seasonal(),
@@ -356,11 +441,10 @@ impl Gpu {
         let depth = make_depth(&device, &config);
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
-        let actors =
-            crate::actor::Renderer::new(&device, config.format, &pipeline_layout, DEPTH_FORMAT);
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
         let under = terrane_ui::Under::new(&device, config.format);
         let glass = Glass::new(&device, config.format);
+        startup::mark("ui");
         Gpu {
             actors,
             window,

@@ -32,6 +32,7 @@ pub mod player;
 pub mod pool;
 pub mod render;
 pub mod seed;
+pub mod startup;
 pub mod toast;
 pub mod water;
 pub mod worker;
