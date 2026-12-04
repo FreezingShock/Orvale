@@ -452,8 +452,18 @@ impl App {
                         forward,
                         p.name.starts_with("hud_drops"),
                     );
-                    self.hud.pack_open = p.name == "hud_pack" || p.name == "hud_craft";
+                    self.hud.pack_open = matches!(
+                        p.name.as_str(),
+                        "hud_pack" | "hud_craft" | "hud_drag" | "hud_tip" | "hud_tip_gear"
+                    );
                     self.hud.craft_open = p.name == "hud_craft";
+                    // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
+                    self.hud.demo = match p.name.as_str() {
+                        "hud_drag" => Some(crate::hud::Demo::Carry),
+                        "hud_tip" => Some(crate::hud::Demo::Tip),
+                        "hud_tip_gear" => Some(crate::hud::Demo::TipGear),
+                        _ => None,
+                    };
                     // A capture shows the window settled, not partway through its slide.
                     self.hud.craft_t = if self.hud.craft_open { 1.0 } else { 0.0 };
                 }
