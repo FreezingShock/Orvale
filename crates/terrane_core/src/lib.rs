@@ -13,6 +13,7 @@ pub mod fine;
 pub mod foliage;
 pub mod gen;
 pub mod gencache;
+pub mod ids;
 pub mod lod;
 pub mod mesh;
 pub mod noise;
