@@ -14,6 +14,7 @@ pub mod history;
 pub mod hub;
 pub mod icon;
 pub mod item_look;
+pub mod memory;
 pub mod mining;
 pub mod mode;
 pub mod notice;

@@ -10,6 +10,9 @@ orvale = { path = "../orvale" }
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 # Decodes the built-in screenshots for the carousel (already in the lock file through eframe).
 png = "0.18"
+# Reads the machine's total and available RAM for the Memory setting. Version 0.40.4 (published 16 Nov 2026, two
+# weeks before this change), with only the `system` feature so no disk, network or component code is pulled in.
+sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1.12"
