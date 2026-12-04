@@ -86,7 +86,7 @@ const INTERIOR: u64 = ((1u64 << CS) - 1) << 1;
 /// see the tests).
 #[inline]
 fn class_of(b: u8) -> usize {
-    if b == 0 {
+    if b == 0 || crate::block::is_prop_block(b) {
         C_AIR
     } else if b == WATER {
         C_WATER

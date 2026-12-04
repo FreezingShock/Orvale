@@ -110,11 +110,41 @@ impl PlantContent for GroundPlants {
     fn seabed(&self, props: &[seabed::Prop]) -> Vec<Prop> {
         crate::sea_props::fine_props(props)
     }
+
+    fn placed(&self, block: u8) -> Option<u32> {
+        sprites().get(crate::item_look::plant_sprite(block)?, None, 1)
+    }
+}
+
+/// Tells the engine which blocks are plants drawn as sprites (every cross-shaped entry in `blocks::DEFS`), so a
+/// placed plant is a sprite you walk through, not a green cube. Call once before the world is meshed.
+pub fn mark_prop_blocks() {
+    for (id, def) in DEFS.iter().enumerate() {
+        if def.shape == terrane_core::registry::Shape::Cross {
+            terrane_core::block::mark_prop_block(id as u8);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placed_plants_are_walk_through_sprites() {
+        mark_prop_blocks();
+        let tuft = crate::blocks::REGISTRY.id_of("grass_tuft").unwrap();
+        assert!(terrane_core::block::is_prop_block(tuft));
+        assert!(!terrane_core::player::is_solid(tuft));
+        assert!(
+            PLANTS.placed(tuft).is_some(),
+            "a placed tuft draws a sprite"
+        );
+        // Cubes stay cubes.
+        let stone = crate::blocks::REGISTRY.id_of("stone").unwrap();
+        assert!(!terrane_core::block::is_prop_block(stone));
+        assert!(PLANTS.placed(stone).is_none());
+    }
 
     #[test]
     fn every_sprite_the_rules_place_breaks_as_an_instabreak_plant() {

@@ -341,6 +341,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera
             // is in place (run them in order: edit_target,edit_break,edit_place).
             // The first-person hand, standing on the plaza: idle, and mid-swing (the swing is pinned in the app).
+            // Holding grass, a cobble block and the axe from hotbar key 1, west of the plaza tree.
+            "hand_hold_grass" | "hand_hold_block" | "hand_hold_axe" => (
+                Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.3,
+            ),
             "hand_idle" | "hand_swing" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
@@ -353,6 +359,19 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 Vec3::new(0.0, ground - 2.5, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.05,
+            ),
+            // A grass block put on the paving close ahead, then a grass tuft on its top: the aim is steep so the second
+            // placement meets the new block's top face.
+            "edit_place_grass" => (
+                Vec3::new(-5.0, ground + 4.0, 12.5),
+                -std::f32::consts::FRAC_PI_2,
+                -1.25,
+            ),
+            // The grass placed by edit_place_grass (run it first), seen from the side, four blocks back.
+            "place_grass_view" => (
+                Vec3::new(-5.0, ground + 2.2, 15.5),
+                -std::f32::consts::FRAC_PI_2,
+                -0.22,
             ),
             "edit_target" | "edit_break" | "edit_place" | "edit_adventure" | "crack_2"
             | "crack_5" | "crack_8" => (
@@ -374,7 +393,19 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
             ),
+            // The sample drops close up: the same spot, looking down at them, to judge the models and their glow.
+            "hud_drops_close" => (
+                Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.5,
+            ),
             // The four dwarves standing on the plaza facing the camera, close and a little further (seed 7).
+            // The lineup west of the plaza tree, each dwarf holding an item in the right hand.
+            "dwarf_hold" => (
+                Vec3::new(-5.0, ground + 1.9, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
             "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" => (
                 Vec3::new(0.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
