@@ -1,5 +1,5 @@
 //! Typed commands: a table of names and arguments, parsing, and the suggestions the chat box shows
-//! while the player types. Generic engine code: the game supplies the table (see `orvale::commands`).
+//! while the player types. Generic engine code: the game supplies the table (the game's `commands` module).
 //! Plain text in, plain text out. No window, no dependencies, tested by `cargo test`.
 
 use crate::coord::{self, Coord};

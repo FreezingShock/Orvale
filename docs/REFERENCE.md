@@ -65,6 +65,14 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_SHAFTS` | `terrane_app/src/water.rs` | Set to `off` or `0` to leave out the underwater light shafts, so two captures of the same commit can be compared. On by default. |
 | `TERRANE_NO_GEN_CACHE` | `terrane_core/src/gencache.rs` | Turns off the generated-chunk cache under `cache/gen`. Use it to time cold generation. |
 | `TERRANE_NOPAUSE` | `run.bat` | Set to `1` so `run.bat` does not wait at its `pause` line. Needed for automated runs. |
+| `TERRANE_MEMORY_MB` | `terrane_app/src/memory.rs` | Chunk memory budget in MiB, set by the launcher from its Memory setting (clamped to 1024 to 32768). Without it, the machine's own budget applies, and on Windows and Linux that is always the full budget. |
+| `TERRANE_CROSSFADE` | `terrane_app/src/render/mod.rs` | Set to `off` to send no crossfade boxes, so the shaders blend nothing. Diagnostic only. |
+| `TERRANE_ICON_SHEET` | `terrane_app/src/hud/model.rs` | A file path. Writes every item icon into one PNG sheet, for looking at by eye. |
+| `TERRANE_MORPH_FROM` | `orvale_game/src/menu/mod.rs` | `title` or `pause`: the menu a capture's morph starts from. Default `pause`. |
+| `TERRANE_MORPH_AT` | `orvale_game/src/menu/mod.rs` | Seconds into a menu change at which a capture holds the morph still. Unset means at rest. |
+| `ORVALE_THREADS` | `orvale_launcher` (sets it) | The launcher's Worker threads setting. The game does not read it yet (audit 2026-12, finding 20). |
+| `ORVALE_CHEATS` | `orvale_launcher` (sets it) | `1` or `0` from the launcher's Allow cheats setting. The game does not read it yet (audit 2026-12, finding 19). |
+| `ORVALE_RELAUNCH` | `orvale_launcher/src/single.rs` | Set by the launcher when it restarts itself after an update. Internal, not for players. |
 
 Reading the frame log (`TERRANE_FRAME_LOG` with `TERRANE_FRAME_LOG_SETTLED=1` and `TERRANE_GPU_TIME=1`):
 high `cpu_max` with high `recv_max` or `pump_max` means main-thread streaming work. High `present_max` or
@@ -153,4 +161,4 @@ Timing numbers depend on the machine. Record the core count and the seed with an
 | `cargo test --release -p terrane_core --test boundaries` | The engine boundary guard (also part of the test above). Lists the engine files that name the game |
 | `cargo tree -p terrane_app -i wgpu` | Must show wgpu 24.0.5 only. `Cargo.lock` can list 30 as well. |
 | `cargo fmt --all -- --check` | Formatting. Clean on `main`. |
-| `cargo clippy --release -p terrane_core --all-targets` | Lints for the core. Zero warnings on `main`. |
+| `cargo clippy --release -p terrane_core --all-targets` | Lints for the core. Two warnings in `anim.rs` on 4 Dec 2026. Keep it from growing. |
