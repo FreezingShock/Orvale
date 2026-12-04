@@ -685,7 +685,8 @@ impl App {
         }
         let now = self.started.elapsed().as_secs_f32();
         let eye = self.camera_eye();
-        self.hud.draw_drops(frame, now, eye);
+        let (fwd, _, _) = self.player.view_basis();
+        self.hud.draw_drops(frame, now, eye, fwd);
         let (Some(cut), Some(screen)) = (self.hud.preview_rect, self.hud.screen) else {
             return;
         };
