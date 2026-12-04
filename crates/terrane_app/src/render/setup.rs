@@ -299,12 +299,13 @@ impl Gpu {
             mapped_at_creation: false,
         });
         let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
-        let props = terrane_props::PropLayer::new(
+        let mut props = terrane_props::PropLayer::new(
             &device,
             config.format,
             DEPTH_FORMAT,
             &orvale::sprites::world_library(),
         );
+        props.set_sway(orvale::sprites::world_sway());
         let depth = make_depth(&device, &config);
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));

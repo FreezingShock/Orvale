@@ -20,6 +20,14 @@ fn sky(d: vec3<f32>) -> vec3<f32> {
     return mix(HORIZON, ZENITH, pow(t, 0.55)) + SUN_COLOR * pow(s, 5.0) * 0.8;
 }
 
+// Distances, in blocks, over which props thin out. They match the app's detail distances (render/mod.rs).
+const THIN_START = 24.0;
+const THIN_END = 64.0;
+
+fn hash21(p: vec2<f32>) -> f32 {
+    return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.5453);
+}
+
 struct VOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) world: vec3<f32>,
@@ -31,9 +39,32 @@ struct VOut {
 // color: the palette colour, 0..1 per channel (Unorm8x4).
 // origin: the prop's block cell, one per instance.
 @vertex
-fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin: vec3<f32>) -> VOut {
+fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>) -> VOut {
     var out: VOut;
-    let local = vec3<f32>(pos.xyz) / QUANT;
+    let origin = origin4.xyz;
+    var local = vec3<f32>(pos.xyz) / QUANT;
+    // Thinning with distance: each prop has a fixed hash, and the share kept falls from all to a quarter between
+    // THIN_START and THIN_END (horizontal blocks). A prop going out does not blink: it shrinks into the ground over
+    // an eighth of the range, and grows back the same way. The hash is the prop's own, so nothing shimmers as the
+    // camera moves.
+    let d = distance(origin.xz, g.cam.xz);
+    let keep = 1.125 - 0.875 * smoothstep(THIN_START, THIN_END, d);
+    let s = clamp((keep - hash21(origin.xz)) * 8.0, 0.0, 1.0);
+    if (s < 0.02) {
+        out.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+        out.world = origin;
+        out.face = 0u;
+        out.albedo = vec3<f32>(0.0);
+        return out;
+    }
+    local = vec3<f32>(0.5 + (local.x - 0.5) * mix(0.5, 1.0, s), local.y * s, 0.5 + (local.z - 0.5) * mix(0.5, 1.0, s));
+    // Wind: the top of the prop leans, more the higher the vertex is, in steps of a voxel so it moves like
+    // everything else on the grid. g.sun.w carries the clock in seconds.
+    let t = g.sun.w;
+    let gust = sin(t * 1.7 + origin.x * 0.35 + origin.z * 0.23) + 0.5 * sin(t * 3.1 + origin.x * 0.9 - origin.z * 0.6);
+    let lean = origin4.w * local.y * local.y * 0.16 * gust;
+    let step_ = floor(lean * 10.0 + 0.5) / 10.0;
+    local = local + vec3<f32>(step_ * 0.8, 0.0, step_ * 0.6);
     let world = origin + local;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
     out.world = world;

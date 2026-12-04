@@ -173,7 +173,8 @@ impl App {
             right: [right.x, right.y, right.z, tan * aspect],
             up: [up.x, up.y, up.z, tan],
             fwd: [fwd.x, fwd.y, fwd.z, 0.0],
-            sun: [sun.x, sun.y, sun.z, 0.0],
+            // w is the clock in seconds, for the props' wind.
+            sun: [sun.x, sun.y, sun.z, clock],
             light_vp: light_vp.to_cols_array_2d(),
             lamps: crate::render::pack_lamps(&gpu.pool, self.player.pos),
             env,

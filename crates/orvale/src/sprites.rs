@@ -1260,6 +1260,22 @@ pub fn world_entries() -> Vec<Entry> {
     out
 }
 
+/// How far a plant bends in the wind, 0 (stiff) to 1, by sprite name.
+fn sway_of(name: &str) -> f32 {
+    match name {
+        "grass_tall" | "grass_tall_sparse" | "grass_dry" | "grass_seed" | "wheat" | "reeds" => 1.0,
+        "grass_short" | "grass_short_sparse" | "fern" | "bracken" => 0.55,
+        "daisy_white" | "daisy_pink" | "aster" | "poppy_red" | "poppy_orange" | "heather"
+        | "marigold" | "sunflower" => 0.8,
+        _ => 0.0,
+    }
+}
+
+/// The wind sway of every prop in `world_library`, by prop id.
+pub fn world_sway() -> Vec<f32> {
+    world_entries().iter().map(|e| sway_of(e.name)).collect()
+}
+
 /// The world's library: `world_entries` added in order, so entry `i` is prop id `i`.
 pub fn world_library() -> Library {
     let mut lib = Library::new();

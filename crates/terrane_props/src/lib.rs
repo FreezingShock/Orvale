@@ -46,6 +46,8 @@ impl From<Packed> for GpuVert {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct Origin {
     p: [f32; 3],
+    /// How far the prop bends in the wind: 0 stiff, 1 full.
+    sway: f32,
 }
 
 struct Chunk {
@@ -64,6 +66,8 @@ pub struct PropLayer {
     plan: Plan,
     chunks: HashMap<[i32; 3], Chunk>,
     pending: HashMap<[i32; 3], ([f32; 3], [f32; 3], Vec<Prop>)>,
+    /// Wind sway per library prop id. Empty means every prop is stiff.
+    sway: Vec<f32>,
 }
 
 impl PropLayer {
@@ -140,7 +144,7 @@ impl PropLayer {
             push_constant_ranges: &[],
         });
         let vertex_attrs = wgpu::vertex_attr_array![0 => Uint8x4, 1 => Unorm8x4];
-        let origin_attrs = wgpu::vertex_attr_array![2 => Float32x3];
+        let origin_attrs = wgpu::vertex_attr_array![2 => Float32x4];
         let buffers = [
             wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<GpuVert>() as u64,
@@ -195,6 +199,7 @@ impl PropLayer {
             plan: Plan::new(lib),
             chunks: HashMap::new(),
             pending: HashMap::new(),
+            sway: Vec::new(),
         }
     }
 
@@ -227,10 +232,15 @@ impl PropLayer {
         let far_offset = (lay.sorted.len() * std::mem::size_of::<Origin>()) as u64;
         let all: Vec<Prop> = lay.sorted.iter().chain(lay.far.iter()).copied().collect();
         let chunk = Chunk {
-            origins: origin_buffer(device, "props instances", &all),
+            origins: origin_buffer(device, "props instances", &all, &self.sway),
             far_offset,
         };
         self.chunks.insert(key, chunk);
+    }
+
+    /// Sets the wind sway of each library prop, by prop id. Call before chunks are set; chunks already uploaded keep the old values.
+    pub fn set_sway(&mut self, sway: Vec<f32>) {
+        self.sway = sway;
     }
 
     /// Queues a chunk's props to be uploaded by `pump`, so a burst of chunks does not stall one frame.
@@ -309,11 +319,12 @@ impl PropLayer {
     }
 }
 
-fn origin_buffer(device: &wgpu::Device, label: &str, props: &[Prop]) -> wgpu::Buffer {
+fn origin_buffer(device: &wgpu::Device, label: &str, props: &[Prop], sway: &[f32]) -> wgpu::Buffer {
     let origins: Vec<Origin> = props
         .iter()
         .map(|p| Origin {
             p: [p.x as f32, p.y as f32, p.z as f32],
+            sway: sway.get(p.prop as usize).copied().unwrap_or(0.0),
         })
         .collect();
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
