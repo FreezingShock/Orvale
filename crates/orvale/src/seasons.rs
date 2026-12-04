@@ -1,0 +1,129 @@
+//! Orvale's calendar: the four seasons and their names, how long a day lasts, where a new world starts
+//! (an autumn morning, so the first sight is the cozy autumn village), and the words the clock is shown in.
+//! The clock itself is the engine's (`terrane_core::sky`); this file only names and sizes it.
+use terrane_core::sky::{Calendar, WorldTime};
+
+/// The seasons in calendar order. The engine's season 0 is Spring.
+pub const NAMES: [&str; 4] = ["Spring", "Summer", "Autumn", "Winter"];
+/// The season a new world starts in.
+pub const START_SEASON: u32 = 2;
+/// The hour a new world starts at: half past eight in the morning.
+pub const START_HOUR: f64 = 8.5;
+
+/// The quick times on the time panel and in `/time`: name, hour.
+pub const QUICK: [(&str, f64); 4] = [
+    ("morning", 6.5),
+    ("noon", 12.0),
+    ("evening", 17.75),
+    ("night", 22.5),
+];
+
+/// Orvale's calendar: a 24-minute day and 24-day seasons, so a season takes about ten hours of play.
+pub fn calendar() -> Calendar {
+    Calendar {
+        day_seconds: 24.0 * 60.0,
+        season_days: 24,
+        ..Calendar::default()
+    }
+}
+
+/// The moment a new world begins.
+pub fn start() -> WorldTime {
+    WorldTime::at(&calendar(), START_SEASON, 0, START_HOUR)
+}
+
+/// The season named `name` (any case), as its index.
+pub fn by_name(name: &str) -> Option<u32> {
+    NAMES
+        .iter()
+        .position(|n| n.eq_ignore_ascii_case(name))
+        .map(|i| i as u32)
+}
+
+/// A clock reading: "4:48" and "PM".
+pub fn clock(hour: f64) -> (String, &'static str) {
+    let minutes = ((hour.rem_euclid(24.0) * 60.0 + 1e-6).floor() as u32).min(24 * 60 - 1);
+    let (h, m) = (minutes / 60, minutes % 60);
+    let h12 = (h + 11) % 12 + 1;
+    (format!("{h12}:{m:02}"), if h < 12 { "AM" } else { "PM" })
+}
+
+/// The part of the day as a name, for labels and chips: Night, Dawn, Morning, Noon, Afternoon, Dusk, Evening.
+pub fn period(hour: f64) -> &'static str {
+    match hour.rem_euclid(24.0) {
+        h if h < 5.0 => "Night",
+        h if h < 7.5 => "Dawn",
+        h if h < 11.0 => "Morning",
+        h if h < 13.5 => "Noon",
+        h if h < 16.5 => "Afternoon",
+        h if h < 18.5 => "Dusk",
+        h if h < 21.0 => "Evening",
+        _ => "Night",
+    }
+}
+
+/// The current season's name.
+pub fn season_name(t: &WorldTime) -> &'static str {
+    NAMES[t.season(&calendar()) as usize]
+}
+
+/// "Autumn, Day 13": the season and the day within it (counted from 1).
+pub fn date(t: &WorldTime) -> String {
+    let cal = calendar();
+    format!(
+        "{}, Day {}",
+        NAMES[t.season(&cal) as usize],
+        t.day_of_season(&cal) + 1
+    )
+}
+
+/// "Autumn, Day 13, 4:48 PM": the whole reading, for chat lines.
+pub fn reading(t: &WorldTime) -> String {
+    let (c, ampm) = clock(t.hour());
+    format!("{}, {c} {ampm}", date(t))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_world_starts_on_an_autumn_morning() {
+        let t = start();
+        assert_eq!(reading(&t), "Autumn, Day 1, 8:30 AM");
+        // The sun is up.
+        assert!(t.sun_dir(&calendar())[1] > 0.05);
+    }
+
+    #[test]
+    fn clock_reads_twelve_hour_time() {
+        assert_eq!(clock(0.0), ("12:00".to_string(), "AM"));
+        assert_eq!(clock(12.5), ("12:30".to_string(), "PM"));
+        assert_eq!(clock(16.8), ("4:48".to_string(), "PM"));
+        assert_eq!(clock(23.99), ("11:59".to_string(), "PM"));
+    }
+
+    #[test]
+    fn periods_cover_the_day() {
+        assert_eq!(period(6.0), "Dawn");
+        assert_eq!(period(12.0), "Noon");
+        assert_eq!(period(17.6), "Dusk");
+        assert_eq!(period(23.0), "Night");
+        assert_eq!(period(2.0), "Night");
+    }
+
+    #[test]
+    fn season_names_match_any_case() {
+        assert_eq!(by_name("winter"), Some(3));
+        assert_eq!(by_name("AUTUMN"), Some(2));
+        assert_eq!(by_name("fall"), None);
+    }
+
+    #[test]
+    fn quick_times_are_in_order_and_in_the_day() {
+        for w in QUICK.windows(2) {
+            assert!(w[0].1 < w[1].1);
+        }
+        assert!(QUICK.iter().all(|q| (0.0..24.0).contains(&q.1)));
+    }
+}

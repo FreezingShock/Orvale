@@ -22,6 +22,7 @@ pub mod ray;
 pub mod region;
 pub mod salt;
 pub mod seabed;
+pub mod sky;
 pub mod terrain;
 pub mod toast;
 pub mod tree;

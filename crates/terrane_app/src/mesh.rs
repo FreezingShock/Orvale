@@ -89,6 +89,8 @@ pub(crate) fn expand(
         }
         let rgb = COLORS[block.min(COLORS.len() - 1)];
         let grass = ground_color::is_blended(block);
+        // Bits 6-7 of the alpha byte: 1 follows the seasons, 2 takes snow in winter only (atmosphere.wgsl).
+        let seasonal = season_mode(block);
         let mut corner = |a: f32, b: f32| {
             let mut p = base;
             p[u] += w * a;
@@ -101,7 +103,8 @@ pub(crate) fn expand(
             let color = [
                 rgb[0],
                 rgb[1],
-                rgb[2],
+                // The low two bits of blue carry the season mode (at most 3/255 off the palette).
+                (rgb[2] & !3) | seasonal,
                 face as u8 | (mode << 3) | (level << 6),
             ];
             Vertex {
@@ -175,4 +178,52 @@ pub(crate) fn expand(
             total,
         },
     )
+}
+
+/// How a block takes the seasons: 1 for green grass (meadow, forest, pine wood and marsh) and the leaves of the
+/// oak and birch (full recolour); 2 for blocks that keep their colour all year but take snow in winter (the
+/// autumn wood, steppe grass and wheat, worn village grass, pine and willow needles); 0 for everything else
+/// (desert, beach, palms, stone, buildings).
+fn season_mode(block: usize) -> u8 {
+    use terrane_core::block::Block as B;
+    if follows_seasons(block) {
+        return 1;
+    }
+    let winter_only = [
+        B::OliveGrass,
+        B::OliveLight,
+        B::LeafOlive,
+        B::LeafOliveLight,
+        B::AutumnLeaf,
+        B::GoldLeaf,
+        B::WornGrass,
+        B::Wheat,
+        B::LeafPine,
+        B::LeafPineLight,
+    ]
+    .iter()
+    .any(|&b| b as usize == block);
+    if winter_only {
+        2
+    } else {
+        0
+    }
+}
+
+fn follows_seasons(block: usize) -> bool {
+    use terrane_core::block::Block as B;
+    [
+        B::Grass,
+        B::ForestGrass,
+        B::ForestLight,
+        B::PineGrass,
+        B::PineLight,
+        B::Leaf,
+        B::LightLeaf,
+        B::LeafMeadow,
+        B::LeafForest,
+        B::LeafForestLight,
+    ]
+    .iter()
+    .any(|&b| b as usize == block)
 }

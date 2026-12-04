@@ -256,6 +256,8 @@ pub struct Renderer {
     surface: wgpu::RenderPipeline,
     props: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
+    /// False when TERRANE_SHAFTS is off: the light shafts are not drawn (for comparing captures).
+    shafts_on: bool,
     glass: crate::glass::Pass,
     clock: wgpu::Buffer,
     clock_bind: wgpu::BindGroup,
@@ -275,7 +277,7 @@ impl Renderer {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("water.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("water.wgsl").into()),
         });
         let clock_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water clock"),
@@ -401,6 +403,7 @@ impl Renderer {
             surface,
             props,
             shafts,
+            shafts_on: std::env::var("TERRANE_SHAFTS").map_or(true, |v| v != "off" && v != "0"),
             glass,
             clock,
             clock_bind,
@@ -463,7 +466,7 @@ impl Renderer {
         }
         self.glass.draw(pass, cam);
         // Shafts cost nothing from above the surface: skip them entirely unless the eye is under water.
-        if underwater {
+        if underwater && self.shafts_on {
             pass.set_pipeline(&self.shafts);
             for (buffer, count) in self.shaft_chunks.values() {
                 pass.set_vertex_buffer(0, buffer.slice(..));
@@ -498,7 +501,7 @@ mod tests {
 
     #[test]
     fn water_shader_parses_and_validates() {
-        let module = wgpu::naga::front::wgsl::parse_str(include_str!("water.wgsl"))
+        let module = wgpu::naga::front::wgsl::parse_str(crate::with_atmosphere!("water.wgsl"))
             .expect("water.wgsl does not parse");
         wgpu::naga::valid::Validator::new(
             wgpu::naga::valid::ValidationFlags::all(),
