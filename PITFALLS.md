@@ -146,6 +146,11 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   neighbouring faces rarely share a colour and `mesh_greedy` saves only about 7% on sprites. If merging matters more
   than the jitter, change the jitter (per face or per region) rather than expecting the mesher to fix it.
 
+- **Compare captures against a baseline built from the same commit.** On 4 Dec an older binary made a pale ribbon
+  across the meadow and a dither over the water and far hill look new. Both were already on main (b5250f9, and
+  the same frames from #237). Build the baseline from the same commit, then judge. The rendering thread owns the
+  ribbon and the dither. Both were seen only on llvmpipe under Xvfb, so check the PC before calling either a bug.
+
 ## Worldgen and landmarks
 
 - **The spawn ground is forced to at least SEA + 6.** On coastal seeds the land around sits 10 to 19 blocks lower,
