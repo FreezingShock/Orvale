@@ -23,15 +23,15 @@ read them, do not append to them. Appending made every thread's PR conflict with
 
 | | Terrane (engine) | Orvale (game) |
 | --- | --- | --- |
-| Code | `crates/terrane_core` (world, no deps), `crates/terrane_app` (window, renderer, menus, capture), `crates/terrane_ui` (egui layer), `crates/terrane_props` (instanced props) | `crates/orvale` (game code: version, settings, Orvale look tokens, build palette, Hearthbook data and sprites, plant placement, breaking, game modes; depends on `terrane_core`). Its menus are drawn in `terrane_app` for now. `crates/orvale_launcher` is the launcher |
+| Code | `crates/terrane_core` (world, no deps), `crates/terrane_app` (window, renderer, menus, capture), `crates/terrane_ui` (egui layer), `crates/terrane_props` (instanced props) | `crates/orvale` (game code: version, settings, Orvale look tokens, build palette, Hearthbook data and sprites, plant placement, breaking, game modes; depends on `terrane_core`). The game's menus (title, pause, options, Hearthbook) are in `crates/orvale_game/src/menu`; `terrane_app/src/menu` still holds the widgets they draw with. `crates/orvale_game` is the game binary (package `orvale_game`, runs as `terrane_app.exe`). `crates/orvale_launcher` is the launcher |
 | Docs | `docs/engine/` | `docs/game/`, `brand/` |
 | Knows about | Blocks, chunks, meshes, LOD, saves, rendering | Landmarks as story, journal, HUD, menus, Orvale look, critters' behaviour |
 | Rule | Never imports game code or game names | Uses the engine through its public API only |
 
 Engine code stays generic: no Orvale names, UI text or story in `terrane_*` crates.
 
-**Known breaks of the rule (4 Dec 2026, not fixed yet).** `terrane_app` depends on `orvale` (67 uses in 25 files),
-and `terrane_core/src/village.rs` holds Orvale's village content. Both are meant to move. Do not add new ones;
+**Known breaks of the rule (4 Dec 2026, not fixed yet).** `terrane_app` depends on `orvale` (121 uses in 25 files),
+and `terrane_core` still names the spawn village: `terrain.rs` (`village_top`) and `salt.rs` (the `VILLAGE_*` salts). The village module itself moved to `crates/orvale/src/village.rs`. Both breaks are meant to move. Do not add new ones;
 `PITFALLS.md` lists them with the move still to do.
 
 ## Fixed points (Nathan changes these, nobody else)

@@ -42,10 +42,11 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 
 ## Code
 
-- **The engine already imports the game in two places (4 Dec 2026).** `terrane_app` depends on `orvale` (67 uses in
-  25 files: menus, Hearthbook drawing, the mesher's plant pass, the app's switcher). `terrane_core/src/village.rs` is
-  Orvale village content, and its own header says it moves to `crates/orvale`. Do not add a third. Move the menu and
-  game-mode code first, then the village, and check each move with `cargo test --release -p terrane_core`.
+- **The engine already imports the game in two places (4 Dec 2026).** `terrane_app` depends on `orvale` (121 uses in
+  25 files: menus, Hearthbook drawing, the mesher's plant pass, the app's switcher). The village module has moved to
+  `crates/orvale/src/village.rs` (#194), but `terrane_core` still has the spawn village's top block (`terrain.rs`,
+  `village_top`) and its salts (`salt.rs`). Do not add a third. Move the rest of the menu and game-mode code first, then
+  the village's top block and salts, and check each move with `cargo test --release -p terrane_core`.
 - **Plants and props come from the seed and the column, never from neighbours.** `placement.rs` decides each plant
   from its seed and column only, and the tests check the result does not change with load order. A plant pass
   that reads the next chunk breaks that. The edge cleanup for clumped grass was left out for this reason.

@@ -21,7 +21,7 @@ the game or engine, each connected to his PC or his laptop.
 3. **Build it.** Engine code in `terrane_*`, game code kept out of the engine (see `CLAUDE.md`).
 4. **Test it.**
    - `cargo test --release -p terrane_core` must pass.
-   - `cargo build --release -p terrane_app` must build.
+   - `cargo build --release -p orvale_game -p orvale_launcher` must build (the game's binary is `terrane_app`).
    - If on a machine with a GPU: run the capture presets (see "Screenshots" below) and look at the PNGs
      yourself before merging. Say in the PR what you saw. Cloud threads without a GPU say so in the PR
      and rely on the capture run on the PC after merge.
