@@ -91,14 +91,15 @@ fn build_one(
     let mesh = world.mesh(pos, open);
     let extra = water::Extra {
         water: water::water_vertices(pos, &mesh.water, &mesh.water_corners, &mesh.water_depths),
-        props: water::prop_vertices(&seabed::props(world.gen(), pos)),
         glass: crate::glass::vertices(pos, &mesh.glass),
     };
     let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, colors);
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props) = if pos.lod == 0 {
         let chunk = world.chunk(pos);
-        let props = ground_props(world, pos, &chunk, plants);
+        let mut props = ground_props(world, pos, &chunk, plants);
+        // The seabed's rocks and seagrass are drawn by the prop layer too, after the plants.
+        props.extend(plants.seabed(&seabed::props(world.gen(), pos)));
         (Some(player::Bits::from_chunk(&chunk)), Some(props))
     } else {
         (None, None)

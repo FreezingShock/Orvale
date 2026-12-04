@@ -70,6 +70,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("terrain.rs", include_str!("terrain.rs")),
     ("tree.rs", include_str!("tree.rs")),
     ("region.rs", include_str!("region.rs")),
+    ("seabed.rs", include_str!("seabed.rs")),
     ("salt.rs", include_str!("salt.rs")),
 ];
 

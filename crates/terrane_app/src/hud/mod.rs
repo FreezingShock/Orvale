@@ -13,7 +13,6 @@ pub(crate) mod pack;
 pub(crate) mod preview;
 
 use crate::actor::Frame;
-use crate::menu::liquid;
 use crate::menu::look;
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, Painter, Rect, Sense, Stroke,
@@ -30,8 +29,16 @@ use std::f32::consts::FRAC_PI_2;
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
 pub const PICKUP_DELAY: f32 = 0.6;
-/// How near (across the ground, in blocks) the player must be to take a drop.
-pub const PICKUP_RANGE: f32 = 1.5;
+/// How near (across the ground, in blocks) the player must be for a drop to fly to them.
+pub const ATTRACT_RANGE: f32 = 2.5;
+/// How long a drop takes to fly from where it lies into the player, in seconds.
+pub const FLY_TIME: f32 = 0.35;
+/// How high a drop's flight arcs above the straight line, in blocks.
+const ARC_HEIGHT: f32 = 0.7;
+/// After a full bag turns a flying drop away, it waits this long before it may fly again, in seconds.
+const RETRY_DELAY: f32 = 1.0;
+/// The height of the item above the ground when it hovers, in blocks (the draw's resting hover).
+const HOVER: f32 = 0.55;
 /// Most drops kept in the world at once. The oldest go first.
 const DROP_CAP: usize = 256;
 /// The slot colour, the darkest tone under a slot. Blue-purple, never black.
@@ -46,6 +53,29 @@ pub struct Drop {
     pub born: f32,
     /// Shifts this drop's bob and spin, so a row of drops does not move in step.
     phase: f32,
+    /// Set while the item flies to the player.
+    flight: Option<Flight>,
+    /// Until this time on the app clock, the drop may not start a flight (a full bag turned the last one away).
+    retry_at: f32,
+}
+
+/// An item on its way to the player: it leaves `from` along an arc and reaches `to` after `FLY_TIME`. `to` is
+/// updated each frame to the player's centre, so a moving player is followed.
+#[derive(Clone, Copy, Debug)]
+struct Flight {
+    from: Vec3,
+    to: Vec3,
+    start: f32,
+}
+
+impl Flight {
+    /// Where the item is at `now`: a curve that speeds up into the player and rises a little on the way.
+    fn position(&self, now: f32) -> Vec3 {
+        let t = ((now - self.start) / FLY_TIME).clamp(0.0, 1.0);
+        let pull = t * t;
+        let arc = ARC_HEIGHT * (std::f32::consts::PI * t).sin();
+        self.from.lerp(self.to, pull) + Vec3::Y * arc
+    }
 }
 
 /// The HUD's state. The bag, hotbar and equipment are in the `Profile`, which the app owns.
@@ -77,6 +107,8 @@ pub struct Hud {
     pub screen: Option<Rect>,
     /// The Pack's clear cutout, where the dwarf stands, in egui points. Set by the Pack while it is open.
     pub preview_rect: Option<Rect>,
+    /// True while the hotbar is drawn under the glass (the Pack is open and glass is on). Set by the app each frame.
+    pub under_glass: bool,
 }
 
 /// A fresh profile for a new game: hotbar keys 1 to 9 point at bag slots 1 to 9.
@@ -164,6 +196,8 @@ impl Hud {
             ground,
             born: now,
             phase,
+            flight: None,
+            retry_at: 0.0,
         });
     }
 
@@ -184,20 +218,41 @@ impl Hud {
         }
     }
 
-    /// Takes the drops the player stands near, while the bag has room for them. A full bag leaves them.
+    /// Moves the drops near the player into the bag. A drop within `ATTRACT_RANGE` flies to the player's centre
+    /// along a curve and is taken when it arrives. A full bag turns it away, and it lands again.
     pub fn pick_up(&mut self, profile: &mut Profile, feet: Vec3, now: f32) {
-        self.drops.retain(|d| {
+        let centre = feet + Vec3::Y * (terrane_core::player::HEIGHT * 0.5);
+        self.drops.retain_mut(|d| {
             if now - d.born < PICKUP_DELAY {
+                return true;
+            }
+            if let Some(flight) = d.flight.as_mut() {
+                flight.to = centre;
+                if now - flight.start < FLY_TIME {
+                    return true;
+                }
+                if profile.inventory.add_stack(d.stack.clone()).is_ok() {
+                    return false;
+                }
+                d.flight = None;
+                d.retry_at = now + RETRY_DELAY;
+                return true;
+            }
+            if now < d.retry_at {
                 return true;
             }
             let dx = d.ground.x - feet.x;
             let dz = d.ground.z - feet.z;
             let dy = d.ground.y - feet.y;
-            let near = dx * dx + dz * dz <= PICKUP_RANGE * PICKUP_RANGE && dy.abs() <= 2.0;
-            if !near {
-                return true;
+            let near = dx * dx + dz * dz <= ATTRACT_RANGE * ATTRACT_RANGE && dy.abs() <= 2.0;
+            if near {
+                d.flight = Some(Flight {
+                    from: d.ground + Vec3::Y * HOVER,
+                    to: centre,
+                    start: now,
+                });
             }
-            profile.inventory.add_stack(d.stack.clone()).is_err()
+            true
         });
     }
 
@@ -206,10 +261,14 @@ impl Hud {
     pub fn draw_drops(&self, frame: &mut Frame, now: f32) {
         for d in &self.drops {
             let bob = (now * 2.4 + d.phase).sin();
-            let hover = 0.55 + 0.09 * bob;
+            let hover = HOVER + 0.09 * bob;
             let spin = now * 1.8 + d.phase;
             let (s, c) = spin.sin_cos();
-            let base = d.ground + Vec3::Y * hover;
+            // A drop in flight is drawn on its curve; the shadow stays where it lay.
+            let base = match d.flight {
+                Some(f) => f.position(now),
+                None => d.ground + Vec3::Y * hover,
+            };
             let rar = rarity::of(&d.stack);
             let rgb = rar.colour();
             frame.blob(d.ground, 0.22 - 0.03 * (hover - 0.5), 0.4);
@@ -283,27 +342,7 @@ pub fn paint_slot(
                 StrokeKind::Inside,
             );
         }
-        // The icon is centred in its cell, with a hard shadow and a dark outline.
-        let icon = Rect::from_center_size(r.center() - vec2(0.0, 1.0), vec2(32.0, 32.0));
-        p.rect_filled(icon.translate(vec2(0.0, 3.0)), 0.0, colour(SLOT));
-        p.rect_filled(icon, 0.0, colour(model::colour(stack)));
-        p.rect_stroke(
-            icon,
-            0.0,
-            Stroke::new(1.0_f32, colour(theme::NIGHT)),
-            StrokeKind::Outside,
-        );
-        if let Stack::Material { count, .. } = stack {
-            if *count > 1 {
-                p.text(
-                    r.right_bottom() + vec2(-4.0, -2.0),
-                    Align2::RIGHT_BOTTOM,
-                    count.to_string(),
-                    body(14.0),
-                    colour(theme::CREAM),
-                );
-            }
-        }
+        paint_stack(p, r, stack);
     }
     if selected {
         p.rect_stroke(
@@ -328,22 +367,53 @@ pub fn paint_slot(
     }
 }
 
-/// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open,
-/// and the Pack sits above it.
-pub fn hotbar(ctx: &Context, profile: &Profile, tray: bool) {
+/// An item's icon and its stack count, centred in a hotbar or bag cell. The icon has a hard shadow and a dark
+/// outline.
+fn paint_stack(p: &Painter, r: Rect, stack: &Stack) {
+    // The icon is centred in its cell, with a hard shadow and a dark outline.
+    let icon = Rect::from_center_size(r.center() - vec2(0.0, 1.0), vec2(32.0, 32.0));
+    p.rect_filled(icon.translate(vec2(0.0, 3.0)), 0.0, colour(SLOT));
+    p.rect_filled(icon, 0.0, colour(model::colour(stack)));
+    p.rect_stroke(
+        icon,
+        0.0,
+        Stroke::new(1.0_f32, colour(theme::NIGHT)),
+        StrokeKind::Outside,
+    );
+    if let Stack::Material { count, .. } = stack {
+        if *count > 1 {
+            p.text(
+                r.right_bottom() + vec2(-4.0, -2.0),
+                Align2::RIGHT_BOTTOM,
+                count.to_string(),
+                body(14.0),
+                colour(theme::CREAM),
+            );
+        }
+    }
+}
+
+/// The hotbar along the bottom of the screen, with the selected key raised.
+pub fn hotbar(ctx: &Context, profile: &Profile) {
+    hotbar_in(ctx, profile, false);
+}
+
+/// The hotbar drawn under the glass while the Pack is open. It has no outline and no frame, so it blurs with the
+/// rest of the screen, and the raised selected cell is the only sign of the selection.
+pub fn hotbar_under(ctx: &Context, profile: &Profile) {
+    hotbar_in(ctx, profile, true);
+}
+
+fn hotbar_in(ctx: &Context, profile: &Profile, plain: bool) {
     const SLOT_PX: f32 = 56.0;
     const GAP: f32 = 6.0;
     let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
     egui::Area::new(Id::new("hud_hotbar"))
         .anchor(Align2::CENTER_BOTTOM, [0.0, -12.0])
         .interactable(false)
+        .fade_in(false)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(width, SLOT_PX + 8.0), Sense::hover());
-            // While the Pack is open the hotbar is blurred like the rest of the screen: it sits on a glass sheet, the
-            // same as the Pack, with no outline round it. Its slots are drawn sharp on top of the glass.
-            if tray && liquid::on(ui.ctx()) {
-                liquid::sheet(ui.ctx(), rect.expand(8.0));
-            }
             let p = ui.painter();
             let selected = profile.hotbar.selected();
             for k in 0..HOTBAR_SIZE {
@@ -354,9 +424,41 @@ pub fn hotbar(ctx: &Context, profile: &Profile, tray: bool) {
                     .hotbar
                     .binding(k)
                     .and_then(|s| profile.inventory.get(s));
-                paint_slot(p, r, stack, k == selected, Some(k + 1), false);
+                if plain {
+                    paint_slot_plain(p, r, stack, k == selected, Some(k + 1));
+                } else {
+                    paint_slot(p, r, stack, k == selected, Some(k + 1), false);
+                }
             }
         });
+}
+
+/// A hotbar cell under the glass: the well, the item and the key number, with no outline, rarity frame or
+/// selection frame.
+fn paint_slot_plain(
+    p: &Painter,
+    r: Rect,
+    stack: Option<&Stack>,
+    selected: bool,
+    key: Option<usize>,
+) {
+    p.rect_filled(r, 0.0, colour(SLOT));
+    if let Some(stack) = stack {
+        paint_stack(p, r, stack);
+    }
+    if let Some(k) = key {
+        p.text(
+            r.left_top() + vec2(4.0, 2.0),
+            Align2::LEFT_TOP,
+            k.to_string(),
+            body(14.0),
+            colour(if selected {
+                theme::FIRST_LIGHT
+            } else {
+                theme::MUTED
+            }),
+        );
+    }
 }
 
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
@@ -372,7 +474,9 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     });
     hud.screen = Some(screen);
     hud.preview_rect = None;
-    hotbar(ctx, profile, hud.pack_open);
+    if !hud.under_glass {
+        hotbar(ctx, profile);
+    }
     if hud.pack_open {
         pack::show(ctx, hud, profile);
     }
@@ -400,10 +504,17 @@ mod tests {
     }
 
     #[test]
-    fn breaking_stone_drops_nothing() {
+    fn breaking_stone_drops_stone() {
         let mut hud = Hud::default();
         hud.broke(terrane_core::block::Block::Stone as u8, [0, 5, 0], 1.0);
-        assert!(hud.drops.is_empty());
+        assert_eq!(hud.drops.len(), 1);
+        assert_eq!(
+            hud.drops[0].stack,
+            Stack::Material {
+                key: "stone",
+                count: 1
+            }
+        );
     }
 
     #[test]
@@ -411,20 +522,46 @@ mod tests {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
         hud.spawn(oak_log(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
-        // Too soon after landing: left on the ground.
+        // Too soon after landing: left on the ground, not flying.
         hud.pick_up(&mut profile, Vec3::new(10.0, 4.0, 10.0), 0.1);
         assert_eq!(hud.drops.len(), 1);
+        assert!(hud.drops[0].flight.is_none());
         // Out of range: left.
         hud.pick_up(&mut profile, Vec3::new(20.0, 4.0, 10.0), 1.0);
-        assert_eq!(hud.drops.len(), 1);
-        // Near, after the delay: taken into the bag.
+        assert!(hud.drops[0].flight.is_none());
+        // Near, after the delay: it starts to fly, and is taken on arrival.
         hud.pick_up(&mut profile, Vec3::new(10.5, 4.0, 10.0), 1.0);
+        assert!(hud.drops[0].flight.is_some());
+        assert_eq!(profile.inventory.count("oak_log"), 0, "not taken yet");
+        hud.pick_up(
+            &mut profile,
+            Vec3::new(10.5, 4.0, 10.0),
+            1.0 + FLY_TIME + 0.01,
+        );
         assert!(hud.drops.is_empty());
         assert_eq!(profile.inventory.count("oak_log"), 1);
     }
 
     #[test]
-    fn a_full_bag_leaves_the_drop_on_the_ground() {
+    fn a_drop_two_blocks_away_flies_to_the_player_on_an_arc() {
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        hud.spawn(oak_log(1), Vec3::new(10.0, 4.0, 10.0), 0.0);
+        // Two blocks off: inside the attraction range, so it flies.
+        let feet = Vec3::new(12.0, 4.0, 10.0);
+        hud.pick_up(&mut profile, feet, 1.0);
+        let flight = hud.drops[0].flight.expect("it flies");
+        // Halfway, it is above the straight line from where it lay to the player's centre.
+        let mid = flight.position(1.0 + FLY_TIME * 0.5);
+        let straight = flight.from.lerp(flight.to, 0.25);
+        assert!(mid.y > straight.y + 0.1, "the flight arcs");
+        // At arrival it is at the player's centre.
+        let end = flight.position(1.0 + FLY_TIME);
+        assert!((end - (feet + Vec3::Y * 0.9)).length() < 1e-4);
+    }
+
+    #[test]
+    fn a_full_bag_turns_a_flying_drop_away_and_it_waits_to_retry() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
         for slot in 0..orvale::gameplay::inventory::DEFAULT_SLOTS {
@@ -434,7 +571,11 @@ mod tests {
         }
         hud.spawn(oak_log(1), Vec3::new(0.0, 0.0, 0.0), 0.0);
         hud.pick_up(&mut profile, Vec3::ZERO, 5.0);
+        // Arrival: the bag is full, so the drop stays and goes back to the ground.
+        hud.pick_up(&mut profile, Vec3::ZERO, 5.0 + FLY_TIME + 0.01);
         assert_eq!(hud.drops.len(), 1, "a full bag must keep the drop");
+        assert!(hud.drops[0].flight.is_none());
+        assert!(hud.drops[0].retry_at > 5.0 + FLY_TIME);
     }
 
     #[test]
