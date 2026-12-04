@@ -74,7 +74,7 @@ pub(crate) fn build(
         .flat_map(|&(p, open)| World::padding_positions(p, open))
         .collect();
     world.prepare(&reads, threads);
-    let shared = world.shared();
+    let shared = world.shared_for(&reads);
     par_map(jobs, threads, |&(pos, open)| {
         build_one(&shared, pos, open, leaf, plants, colors)
     })

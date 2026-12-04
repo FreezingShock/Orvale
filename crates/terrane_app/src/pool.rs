@@ -6,6 +6,7 @@
 
 use crate::cull::Frustum;
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 use terrane_core::{ChunkPos, CS};
 
 /// Bytes per vertex: `Vertex` in mesh.rs (`Float32x3` then `Unorm8x4`).
@@ -146,13 +147,44 @@ impl SlotAlloc {
     }
 }
 
+/// Whether opaque chunks are drawn nearest first. Off unless `TERRANE_SORT_OPAQUE` is `1` or `on`. Off by default
+/// because coplanar opaque faces then resolve by draw order, and the order changes as the camera moves, so those
+/// pixels can flicker. Turn it on to A/B the gain (see `memory/decisions/2026-12-04-nearest-first-opaque.md`).
+pub fn sort_opaque() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        matches!(
+            std::env::var("TERRANE_SORT_OPAQUE").as_deref(),
+            Ok("1") | Ok("on")
+        )
+    })
+}
+
+/// The draw order of one kind within a page: `rank[s]` is the position of slot `s` in the draws, nearest
+/// first when `sort`. `dist` holds the squared distance of each used slot (infinity for free ones). Slots at
+/// or past `high` keep their own index. The result is a permutation of `0..PAGE_SLOTS`.
+pub fn draw_rank(dist: &[f32], high: usize, sort: bool) -> Vec<u32> {
+    let mut idx: Vec<u32> = (0..high as u32).collect();
+    if sort {
+        idx.sort_by(|&a, &b| dist[a as usize].total_cmp(&dist[b as usize]));
+    }
+    let mut rank: Vec<u32> = (0..PAGE_SLOTS).collect();
+    for (r, &s) in idx.iter().enumerate() {
+        rank[s as usize] = r as u32;
+    }
+    rank
+}
+
 /// One vertex buffer shared by many chunks, with the records the culler reads.
 pub struct Page {
     pub vertices: wgpu::Buffer,
     /// Records for both kinds: opaque at `0..PAGE_SLOTS`, leaves at `PAGE_SLOTS..2 * PAGE_SLOTS`.
     pub records: wgpu::Buffer,
-    /// DrawIndirect entries, same indexing as `records`, written by the culling pass.
+    /// DrawIndirect entries, same indexing as `records`, written by the culling pass. Entry `k * PAGE_SLOTS + r`
+    /// is the `r`-th draw of kind `k` in the page, so the draw order is set by `order`.
     pub args: wgpu::Buffer,
+    /// Per kind, the draw position of each slot (see `draw_rank`), read by the culling pass.
+    pub order: wgpu::Buffer,
     ranges: RangeAlloc,
     slots: [SlotAlloc; 2],
 }
@@ -172,7 +204,14 @@ impl Page {
         let indirect = wgpu::BufferUsages::INDIRECT
             | wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC;
+        let order = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("chunk draw order"),
+            size: records * 4,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         Page {
+            order,
             vertices: buffer(
                 "chunk pool",
                 vertices as u64 * VERTEX_BYTES,
@@ -221,6 +260,9 @@ pub struct Entry {
 pub struct Pool {
     pub pages: Vec<Page>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
+    /// The order the pages are drawn in, per kind: nearest chunk first for opaque when sorting, else page order.
+    /// Set by `write_order`. Leaves keep page order: their holes make some draw orders differ by a few pixels.
+    pub page_order: [Vec<usize>; 2],
 }
 
 impl Pool {
@@ -352,6 +394,44 @@ impl Pool {
     }
 
     /// Chunks drawn on the CPU path: all of them (`frustum` None), or those whose box is in the frustum.
+    /// Sets this frame's draw order: each page's record order for the culler (`Page::order`) and the order of the
+    /// pages. Call once per frame before the culling pass and the draws. Writes identity order when sorting is off.
+    pub fn write_order(&mut self, queue: &wgpu::Queue, cam: [f32; 3]) {
+        let sort = sort_opaque();
+        let kinds = 2;
+        let slots = PAGE_SLOTS as usize;
+        let mut dist = vec![f32::INFINITY; self.pages.len() * kinds * slots];
+        let mut page_dist = vec![f32::INFINITY; self.pages.len()];
+        for e in self.chunks.values() {
+            let d = chunk_dist2(&e.pos, cam);
+            for (k, slot) in e.slots.iter().enumerate() {
+                if let Some(s) = *slot {
+                    dist[(e.page * kinds + k) * slots + s as usize] = d;
+                }
+            }
+            if e.slots[OPAQUE].is_some() {
+                page_dist[e.page] = page_dist[e.page].min(d);
+            }
+        }
+        for (pi, page) in self.pages.iter().enumerate() {
+            let mut ranks = Vec::with_capacity(kinds * slots);
+            for k in 0..kinds {
+                let d = &dist[(pi * kinds + k) * slots..(pi * kinds + k + 1) * slots];
+                ranks.extend(draw_rank(
+                    d,
+                    page.high_water(k) as usize,
+                    sort && k == OPAQUE,
+                ));
+            }
+            queue.write_buffer(&page.order, 0, bytemuck::cast_slice(&ranks));
+        }
+        let mut opaque: Vec<usize> = (0..self.pages.len()).collect();
+        if sort {
+            opaque.sort_by(|&a, &b| page_dist[a].total_cmp(&page_dist[b]));
+        }
+        self.page_order = [opaque, (0..self.pages.len()).collect()];
+    }
+
     pub fn visible<'a>(
         &'a self,
         frustum: Option<&'a Frustum>,
@@ -373,9 +453,14 @@ impl Pool {
         pass: &mut wgpu::RenderPass<'_>,
         frustum: Option<&Frustum>,
         kind: usize,
+        cam: [f32; 3],
     ) -> u32 {
         let mut calls = 0;
-        for e in self.visible(frustum) {
+        let mut list: Vec<&Entry> = self.visible(frustum).collect();
+        if kind == OPAQUE && sort_opaque() {
+            list.sort_by(|a, b| chunk_dist2(&a.pos, cam).total_cmp(&chunk_dist2(&b.pos, cam)));
+        }
+        for e in list {
             let (first, count) = if kind == OPAQUE {
                 (e.first, e.ranges.solid)
             } else {
@@ -397,7 +482,8 @@ impl Pool {
     /// Returns the number of draw calls.
     pub fn draw_indirect(&self, pass: &mut wgpu::RenderPass<'_>, kind: usize) -> u32 {
         let mut calls = 0;
-        for page in &self.pages {
+        for &pi in &self.page_order[kind] {
+            let page = &self.pages[pi];
             let n = page.high_water(kind);
             if n == 0 {
                 continue;
@@ -410,9 +496,39 @@ impl Pool {
     }
 }
 
+/// Squared distance from `cam` to the centre of a chunk, in blocks.
+pub fn chunk_dist2(pos: &ChunkPos, cam: [f32; 3]) -> f32 {
+    let (ox, oy, oz) = pos.origin();
+    let half = CS as f32 * pos.cell() as f32 * 0.5;
+    let d = [
+        ox as f32 + half - cam[0],
+        oy as f32 + half - cam[1],
+        oz as f32 + half - cam[2],
+    ];
+    d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn draw_rank_is_a_permutation_nearest_first() {
+        let mut dist = vec![f32::INFINITY; PAGE_SLOTS as usize];
+        dist[0] = 9.0;
+        dist[1] = 1.0;
+        dist[2] = 4.0;
+        let rank = draw_rank(&dist, 3, true);
+        // Slot 1 is nearest, so it is drawn first; slot 0 is farthest of the three.
+        assert_eq!(rank[1], 0);
+        assert_eq!(rank[2], 1);
+        assert_eq!(rank[0], 2);
+        let mut seen = rank.clone();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..PAGE_SLOTS).collect::<Vec<_>>());
+        // Sorting off keeps slot order.
+        assert_eq!(draw_rank(&dist, 3, false)[..4], [0, 1, 2, 3]);
+    }
 
     #[test]
     fn ranges_are_first_fit_and_join_when_freed() {

@@ -1,5 +1,5 @@
 // GPU view-frustum culling of chunk draws. Driven by gpu_cull.rs.
-// Keep SLOTS equal to 2 * pool::PAGE_SLOTS, and the Record and Params layouts equal to pool.rs and gpu_cull.rs.
+// Keep SLOTS equal to 2 * pool::PAGE_SLOTS (and PAGE to pool::PAGE_SLOTS), and the Record and Params layouts equal to pool.rs and gpu_cull.rs.
 
 struct Record {
     mn: vec3<f32>,
@@ -18,6 +18,10 @@ const SLOTS: u32 = 8192u; // both record kinds: opaque at 0.., leaves at PAGE_SL
 @group(0) @binding(0) var<uniform> P: Params;
 @group(0) @binding(1) var<storage, read> recs: array<Record>;
 @group(0) @binding(2) var<storage, read_write> args: array<vec4<u32>>;
+// Per slot, its position in the draw order of its kind (pool.rs `draw_rank`). Entry `kind * PAGE + rank` is the draw.
+@group(0) @binding(3) var<storage, read> draw_rank: array<u32>;
+
+const PAGE: u32 = 4096u; // pool::PAGE_SLOTS
 
 // True when the box may be inside the frustum. The corner furthest along each plane normal decides.
 fn in_frustum(mn: vec3<f32>, mx: vec3<f32>) -> bool {
@@ -43,5 +47,6 @@ fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
     let r = recs[i];
     let show = r.count > 0u && in_frustum(r.mn, r.mx);
     // The fourth value is the draw's first instance: the level of detail, read by the crossfade in the shaders.
-    args[i] = vec4<u32>(select(0u, r.count, show), 1u, r.first, r.lod);
+    let dst = (i / PAGE) * PAGE + draw_rank[i];
+    args[dst] = vec4<u32>(select(0u, r.count, show), 1u, r.first, r.lod);
 }

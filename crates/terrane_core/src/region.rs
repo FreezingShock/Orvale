@@ -178,6 +178,39 @@ impl RegionStore {
             .and_then(|b| Overrides::decode(b))
     }
 
+    /// The saved edits of every chunk whose position lies in the box `lo..hi` (per axis, `hi` exclusive). Each region
+    /// the box touches is read once. Chunks the player never changed are not returned.
+    pub fn load_edits_in(&mut self, lo: [i32; 3], hi: [i32; 3]) -> Vec<(ChunkPos, Overrides)> {
+        let mut out = Vec::new();
+        if (0..3).any(|a| lo[a] >= hi[a]) {
+            return out;
+        }
+        let first = lo.map(|v| v.div_euclid(16));
+        let last = hi.map(|v| (v - 1).div_euclid(16));
+        for rx in first[0]..=last[0] {
+            for ry in first[1]..=last[1] {
+                for rz in first[2]..=last[2] {
+                    for (&(lx, ly, lz), bytes) in self.region((rx, ry, rz)).iter() {
+                        if bytes.is_empty() {
+                            continue;
+                        }
+                        let p = [
+                            rx * 16 + lx as i32,
+                            ry * 16 + ly as i32,
+                            rz * 16 + lz as i32,
+                        ];
+                        if (0..3).all(|a| p[a] >= lo[a] && p[a] < hi[a]) {
+                            if let Some(ov) = Overrides::decode(bytes) {
+                                out.push((ChunkPos::new(0, p[0], p[1], p[2]), ov));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Write every changed region file. Returns bytes written. A region that fails to write stays dirty, so the
     /// next flush tries again.
     pub fn flush(&mut self) -> io::Result<usize> {

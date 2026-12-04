@@ -304,6 +304,16 @@ pub const fn family_sprite(f: Family) -> &'static str {
     }
 }
 
+/// The hub sprite of a break tool: a pick, an axe, or the paddle for a shovel (there is no shovel sprite yet).
+pub const fn break_sprite(class: terrane_core::registry::Tool) -> &'static str {
+    use terrane_core::registry::Tool;
+    match class {
+        Tool::Pick => "pick",
+        Tool::Axe => "axe",
+        Tool::Shovel | Tool::Hand => "paddle",
+    }
+}
+
 /// The sprite of an action's tool.
 pub const fn action_sprite(a: Action) -> &'static str {
     match a {
@@ -456,7 +466,7 @@ fn worn_talismans(p: &Profile) -> usize {
 
 fn layer_name(l: Layer) -> &'static str {
     match l {
-        Layer::Tool(_) => "Tool",
+        Layer::Tool(_) | Layer::Break(_) => "Tool",
         Layer::Armour(_) => "Armour",
         Layer::Accessory => "Talisman",
     }
@@ -1119,6 +1129,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
             Some(i) => (
                 match i.layer {
                     Layer::Tool(a) => action_sprite(a),
+                    Layer::Break(class) => break_sprite(class),
                     Layer::Armour(_) => "profile",
                     Layer::Accessory => "charm",
                 },
