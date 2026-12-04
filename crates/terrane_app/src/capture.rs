@@ -286,6 +286,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Under the sea in shallow water, looking up and a little ahead, where the light shafts reach down
             // from the surface (seed 7). Shafts only draw underwater, so this view is the check for U2.
             "underwater_shafts" => (Vec3::new(300.0, 44.5, 110.0), 0.0, 0.25),
+            // The cottage east of the plaza (house at x 8, z -24, door toward the plaza), seen from the plaza side
+            // so its front windows show their glass (seed 7). Checks the dark windows and the build palette's glass.
+            "village_windows" => (
+                Vec3::new(8.0, ground + 3.0, -14.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.1,
+            ),
             // Among broadleaf trees west of the village, a few blocks off the canopy, to judge see-through,
             // bushy leaves (seed 7).
             "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),

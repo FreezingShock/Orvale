@@ -69,6 +69,8 @@ struct App {
     character: character::Character,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
     mode: orvale::mode::ModeLog,
+    /// The build palette slot a placement uses (`orvale::palette`). The number keys set it.
+    build_slot: usize,
     /// The block the aim meets, as the world thread last reported it.
     aimed: Option<crate::worker::Aimed>,
     /// A break in progress: the block being broken and how long the button has been held on it.
@@ -146,6 +148,7 @@ pub fn run(seed: u64) {
         want_quit: false,
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
+        build_slot: 0,
         aimed: None,
         mining: None,
         crack_preview: None,

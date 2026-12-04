@@ -12,6 +12,7 @@ mod capture;
 mod chat;
 mod cull;
 mod frame_stats;
+mod glass;
 mod gpu_cull;
 mod gpu_time;
 mod ground_color;

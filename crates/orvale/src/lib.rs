@@ -10,6 +10,7 @@ pub mod hub;
 pub mod icon;
 pub mod mode;
 pub mod notice;
+pub mod palette;
 pub mod placement;
 pub mod settings;
 pub mod sprites;

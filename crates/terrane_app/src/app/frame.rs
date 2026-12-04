@@ -309,7 +309,8 @@ impl App {
                         let _ = self.to_world.send(Cmd::Break { eye, dir });
                     }
                     "edit_place" if mode.can_place() => {
-                        let _ = self.to_world.send(Cmd::Place { eye, dir });
+                        let block = self.build_block();
+                        let _ = self.to_world.send(Cmd::Place { eye, dir, block });
                     }
                     _ => {}
                 }

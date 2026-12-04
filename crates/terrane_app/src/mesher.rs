@@ -83,6 +83,7 @@ fn build_one(world: &Shared, pos: ChunkPos, open: [bool; 6], leaf: u8) -> Built 
     let extra = water::Extra {
         water: water::water_vertices(pos, &mesh.water, &mesh.water_corners, &mesh.water_depths),
         props: water::prop_vertices(&seabed::props(world.gen(), pos)),
+        glass: crate::glass::vertices(pos, &mesh.glass),
     };
     let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf);
     let lamps = lamp_points(pos, &mesh.lamps);

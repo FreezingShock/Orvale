@@ -183,6 +183,17 @@ impl App {
             self.settings.vsync = !self.settings.vsync;
             self.apply_settings(&before);
         }
+        // The number keys pick the build palette slot (1 cobble, 2 glass). Typing in chat is not a pick.
+        if !repeat && !self.menu.open && !self.chat.open {
+            let slot = match code {
+                KeyCode::Digit1 => Some(0),
+                KeyCode::Digit2 => Some(1),
+                _ => None,
+            };
+            if let Some(slot) = slot.filter(|&s| orvale::palette::block(s).is_some()) {
+                self.build_slot = slot;
+            }
+        }
     }
 
     /// Bind `code` to the action at `index` in `Settings::keys`. A key another action already uses moves to
@@ -244,7 +255,13 @@ impl App {
             return;
         }
         let (eye, dir) = self.aim();
-        let _ = self.to_world.send(Cmd::Place { eye, dir });
+        let block = self.build_block();
+        let _ = self.to_world.send(Cmd::Place { eye, dir, block });
+    }
+
+    /// The block the build palette puts down now: the slot the number keys picked (cobble until one is pressed).
+    pub(super) fn build_block(&self) -> u8 {
+        orvale::palette::block(self.build_slot).unwrap_or(terrane_core::block::Block::Cobble) as u8
     }
 
     /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the
