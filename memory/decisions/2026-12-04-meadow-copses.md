@@ -6,11 +6,14 @@
 asked for clustered trees in meadow, the way real copses stand.
 
 **What was decided**
-- A new noise field `copse` (`salt::COPSE`): `smoothstep(0.58, 0.66, fbm(..., xf*0.045, zf*0.045, 2))`, so the blobs are
-  about 20 blocks across and cover roughly a third of meadow.
-- Meadow tree density becomes `0.16 + 0.40 * grove + 0.28 * copse + 0.10 * rim`. Inside a copse the density is high,
+- A new noise field `copse` (`salt::COPSE`): `smoothstep(0.64, 0.72, fbm(..., xf*0.055, zf*0.055, 2))`, so the blobs are
+  about 15 blocks across and cover a small share of meadow.
+- Meadow tree density becomes `0.16 + 0.40 * grove + 0.15 * copse + 0.10 * rim`. Inside a copse the density is high,
   so the 7x7 cells there plant close together, and `tree::small_share` gives full trees, not bushes.
 - The grove field and the rim boost are unchanged. Everything is a pure function of (x, z) and the seed.
+
+**Revised after coordinator review** (weight 0.28 to 0.15, tighter threshold): share above 0.5 is 0.440, against
+0.427 before copses. Mean density 0.423, against 0.400. Share below 0.25 is 0.269, against 0.324.
 
 **Measured** (seed 7, 4-block grid over +-600 blocks, meadow columns only, on origin/main b1cd794, separate build
 directories):

@@ -61,7 +61,7 @@ sunset in the game before settling the exact values.
 - Density is a base value plus a slow noise field, set in `terrain.rs` (`column_with`, the `tree_density` block). Two
   fields decide it: `wood` (thick woods) and `grove` (scattered groves in open ground). Base plus range, by biome:
   forest 0.60 + 0.35 wood; autumn 0.20 + 0.65 wood; pine 0.80 + 0.15 wood; marsh 0.30 + 0.30 wood; meadow 0.16 + 0.40
-  grove + 0.28 copse + 0.10 rim; highland 0.05 + 0.15 grove; steppe 0.04 + 0.16 grove; snow 0.20; sand on the beach 0.05 + 0.25 grove (palms).
+  grove + 0.15 copse + 0.10 rim; highland 0.05 + 0.15 grove; steppe 0.04 + 0.16 grove; snow 0.20; sand on the beach 0.05 + 0.25 grove (palms).
   The old fixed values were replaced by the noise rule (`memory/decisions/2026-11-30-tree-density-noise.md`).
   Trails, steep ground (slope 3 or more) and ocean get none.
 - The rim of a wood: forest, autumn and pine density is multiplied by `smoothstep(0.445, 0.50, moist)`, so stands thin
@@ -69,7 +69,7 @@ sunset in the game before settling the exact values.
   Where density is low (`tree::small_share`), oak, birch, maple and acacia become bushes or saplings more often: 60% at
   density 0.15 or less, none at 0.45 or more. Only the column's own density is read. See
   `memory/decisions/2026-12-04-forest-rim-and-grass-shade.md`.
-- Copses: `copse` is a small noise blob (about 20 blocks across, `salt::COPSE`) in open meadow. Inside one, trees
+- Copses: `copse` is a small noise blob (about 15 blocks across, `salt::COPSE`, threshold 0.64 to 0.72) in open meadow. Inside one, trees
   stand close together (clumps and gaps, not an even scatter). Copses are full trees: the bush swap above is for thin
   ground, so copses rarely get bushes. See `memory/decisions/2026-12-04-meadow-copses.md`.
 - No trees on steep ground, trails, or within 1.15 radii of a landmark. Beaches take palms only, and only on sand.

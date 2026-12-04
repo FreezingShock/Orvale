@@ -394,9 +394,9 @@ impl Terrain {
             // meadow has clumps and gaps instead of an even scatter. Only meadow reads it.
             let copse = || {
                 smoothstep(
-                    0.58,
-                    0.66,
-                    fbm(seed ^ salt::COPSE, xf * 0.045, zf * 0.045, 2),
+                    0.64,
+                    0.72,
+                    fbm(seed ^ salt::COPSE, xf * 0.055, zf * 0.055, 2),
                 )
             };
             match biome {
@@ -408,7 +408,7 @@ impl Terrain {
                 // grove field, copses that clump the trees close together, and a few more along the rim beside
                 // a wood, fading out away from it.
                 Biome::Meadow => {
-                    0.16 + 0.40 * grove() + 0.28 * copse() + 0.10 * smoothstep(0.34, 0.45, moist)
+                    0.16 + 0.40 * grove() + 0.15 * copse() + 0.10 * smoothstep(0.34, 0.45, moist)
                 }
                 Biome::Snow => 0.20,
                 // Scattered spruce on high ground, thinning toward bare rock.
