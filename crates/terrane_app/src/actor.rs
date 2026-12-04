@@ -728,6 +728,32 @@ mod tests {
     }
 
     #[test]
+    fn a_head_twist_is_a_yaw_and_never_rolls_the_head() {
+        // The head's pivot sits at the neck. A point straight above the neck must stay straight above it after the
+        // head turns, or the head would look tilted rather than turned.
+        let mut pivots = [[0.0; 3]; JOINTS];
+        pivots[HEAD] = [0.0, 8.0, 0.0];
+        let m = Model::new(
+            &Rig {
+                parts: vec![],
+                pivots,
+                scale: 0.1,
+            },
+            &[],
+        );
+        for twist in [-0.9f32, -0.3, 0.3, 0.9] {
+            let mut pose = Pose::default();
+            pose.joints[HEAD].twist = twist;
+            let j = m.joints(&pose, Vec3::ZERO)[HEAD];
+            let neck = j.transform_point3(Vec3::new(0.0, 8.0, 0.0));
+            let above = j.transform_point3(Vec3::new(0.0, 9.0, 0.0));
+            let up = above - neck;
+            assert!(up.x.abs() < 1e-5 && up.z.abs() < 1e-5, "twist {twist}: {up:?}");
+            assert!(up.y > 0.0, "twist {twist}: {up:?}");
+        }
+    }
+
+    #[test]
     fn parts_mesh_with_negative_cells_in_the_right_place() {
         let m = Model::new(&rig(), &[]);
         // A column of four cells: 4 sides x 4 + 2 ends = 18 faces, 36 triangles; plus a single cube of 12.
