@@ -107,14 +107,28 @@ struct VOut {
 // pos: x, y, z in 1/QUANT of a block from the prop's block cell, and the face direction 0..5 in w.
 // color: the palette colour, 0..1 per channel (Unorm8x4).
 // origin: the prop's block cell, one per instance.
+// xf: the instance's own placement (Origin::xf). xf.w is 0 for an untransformed prop, so plants keep their exact
+// output; otherwise xf.xy moves it inside its cell, xf.z turns it about the cell's middle, and xf.w scales it, with a
+// negative xf.w mirroring it across x first.
 @vertex
-fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>) -> VOut {
+fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> VOut {
     var out: VOut;
     let origin = origin4.xyz;
     // origin4.w packs the wind sway (0 to 1) and, plus 2, the seasonal flag.
     let seasonal = step(1.5, origin4.w);
     let sway = origin4.w - 2.0 * seasonal;
     var local = vec3<f32>(pos.xyz) / QUANT;
+    var xf_off = vec3<f32>(0.0);
+    if (xf.w != 0.0) {
+        let k = abs(xf.w);
+        let lx = (local.x - 0.5) * select(1.0, -1.0, xf.w < 0.0);
+        let lz = local.z - 0.5;
+        let c = cos(xf.z);
+        let sn = sin(xf.z);
+        local = vec3<f32>(0.5 + (lx * c - lz * sn) * k, local.y * k, 0.5 + (lx * sn + lz * c) * k);
+        xf_off = vec3<f32>(xf.x, 0.0, xf.y);
+    }
+    let anchor = origin + xf_off;
     // Thinning with distance: each prop has a fixed hash, and the share kept falls from all to a quarter between
     // THIN_START and THIN_END (horizontal blocks). A prop going out does not blink: it shrinks into the ground over
     // an eighth of the range, and grows back the same way. The hash is the prop's own, so nothing shimmers as the
@@ -149,14 +163,14 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
         let step_ = floor(lean * 10.0 + 0.5) / 10.0;
         local = local + vec3<f32>(step_ * 0.8, 0.0, step_ * 0.6);
     }
-    let world = origin + local;
+    let world = anchor + local;
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
     out.face = pos.w;
     out.albedo = color.rgb;
     out.seasonal = seasonal;
     out.cell = hash21(origin.xz + 7.0);
-    out.center = origin + vec3<f32>(0.5, 0.2, 0.5);
+    out.center = anchor + vec3<f32>(0.5, 0.2, 0.5);
     return out;
 }
 
