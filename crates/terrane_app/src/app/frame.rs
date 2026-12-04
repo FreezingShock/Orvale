@@ -80,7 +80,10 @@ impl App {
         {
             let now = self.started.elapsed().as_secs_f32();
             let feet = Vec3::from_array(self.player.body.feet);
-            self.hud.pick_up(&mut self.profile, feet, now);
+            // Spectator walks over drops without taking them.
+            if self.mode.mode().can_interact() {
+                self.hud.pick_up(&mut self.profile, feet, now);
+            }
         }
         self.sky_step(dt);
         self.update_aim();
@@ -383,7 +386,7 @@ impl App {
                 let id = c.sync_id;
                 self.player.set_eye(p.pos);
                 // The first-person hand presets look out of the eye; every other pose is the usual behind view.
-                let first = p.name.starts_with("hand_");
+                let first = p.name.starts_with("hand_") || p.name.starts_with("spectator_");
                 self.player.view = if first {
                     crate::player::Perspective::First
                 } else {
@@ -459,12 +462,13 @@ impl App {
                     .map(|s| s.min(9));
                 // Each pose starts from the default mode, so one preset's mode change cannot leak into the next.
                 // The change is quiet (no event), so a reset does not raise a notice in the shot.
-                let want = if base == "edit_adventure" {
-                    GameMode::Adventure
-                } else {
-                    GameMode::default()
+                let want = match base {
+                    "edit_adventure" => GameMode::Adventure,
+                    "spectator_inside" => GameMode::Spectator,
+                    _ => GameMode::default(),
                 };
                 self.mode.reset(want);
+                self.apply_mode_body();
                 let (eye, dir) = self.aim();
                 let mode = self.mode.mode();
                 match base {

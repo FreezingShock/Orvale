@@ -22,6 +22,10 @@ pub const MODES: &[Choice] = &[
         value: "adventure",
         blurb: "Play the world, no block breaking",
     },
+    Choice {
+        value: "spectator",
+        blurb: "Fly through blocks, unseen",
+    },
 ];
 
 const GAMEMODE_ARGS: &[ArgSpec] = &[ArgSpec {
@@ -350,7 +354,7 @@ mod tests {
         let e = parse_line("/gamemode purple").unwrap_err();
         assert_eq!(
             e.message(),
-            "<mode> must be one of creative, survival, adventure, not 'purple'."
+            "<mode> must be one of creative, survival, adventure, spectator, not 'purple'."
         );
     }
 

@@ -340,6 +340,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.3,
             ),
+            // Spectator inside the ground under the plaza: the eye is 2.5 blocks under the paving, in stone, so no block
+            // face shows at the eye and the view is the terrain seen from within (seed 7). The app sets Spectator for
+            // any `spectator_` pose, in first person, with no hand, no body and no hotbar.
+            "spectator_inside" => (
+                Vec3::new(0.0, ground - 2.5, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.05,
+            ),
             "edit_target" | "edit_break" | "edit_place" | "edit_adventure" | "crack_2"
             | "crack_5" | "crack_8" => (
                 Vec3::new(0.0, ground + 4.0, 12.0),

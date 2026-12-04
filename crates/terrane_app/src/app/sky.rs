@@ -166,10 +166,14 @@ impl Sky {
         let sun_light = smooth(-0.02, 0.10, sun.y);
         let moon_bright = 0.3 + 0.7 * (1.0 - (phase - 0.5).abs() * 2.0);
         let moon_light = smooth(0.0, 0.15, moon.y) * (1.0 - sun_light) * 0.9 * moon_bright;
-        let (src, strength) = if sun_light >= moon_light || moon.y <= 0.0 {
-            (sun, sun_light)
+        // The light hands over from the sun to the moon where the two are equally strong. Its strength is
+        // the difference between them, so it fades to nothing at the hand-over and the jump in direction (and
+        // in the shadows) happens while there is no direct light to show it.
+        let moon_light = if moon.y <= 0.0 { 0.0 } else { moon_light };
+        let (src, strength) = if sun_light >= moon_light {
+            (sun, sun_light - moon_light)
         } else {
-            (moon, moon_light)
+            (moon, moon_light - sun_light)
         };
         // Keep the shadow light above MIN_LIGHT_Y, turning about the vertical so it still comes from the
         // body's side of the sky.
@@ -251,7 +255,7 @@ impl App {
         let preset = match base {
             "sky_dawn" => Some((2, 12, 6.9)),
             "sky_noon" | "sky_clouds" | "noon_village" => Some((1, 6, 12.5)),
-            "sky_golden" | "sky_rays" => Some((2, 12, 16.9)),
+            "sky_golden" | "sky_rays" => Some((2, 12, 15.4)),
             "sky_dusk" => Some((2, 12, 17.6)),
             "sky_night" | "night_village" => Some((2, 4, 23.0)),
             "sky_aurora" | "night_sky_up" => Some((3, 12, 1.0)),
@@ -806,6 +810,28 @@ mod tests {
         // atmosphere.wgsl's Globals: two mat4 (128 bytes), 16 lamps (256), 11 vec4 (176), then the lantern
         // occupancy: 256 vec4<u32> (4096) and the grid corner (16).
         assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4672);
+    }
+
+    #[test]
+    fn direct_light_fades_through_the_sun_to_moon_hand_over() {
+        // Walk two moon months minute by minute: wherever the light's direction jumps (the hand-over), its
+        // strength must be close to zero, so the jump cannot be seen.
+        let mut sky = Sky::default();
+        let mut last: Option<(Vec3, f32)> = None;
+        for m in 0..(16 * 24 * 60) {
+            sky.time.days = m as f64 / (24.0 * 60.0);
+            let u = sky.uniforms(1, 7);
+            if let Some((dir, s)) = last {
+                if dir.dot(u.light) < 0.95 {
+                    assert!(
+                        s.max(u.light_strength) < 0.05,
+                        "jump at day {} with strength {s}",
+                        sky.time.days
+                    );
+                }
+            }
+            last = Some((u.light, u.light_strength));
+        }
     }
 
     #[test]

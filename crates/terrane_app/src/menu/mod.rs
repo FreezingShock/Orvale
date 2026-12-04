@@ -67,6 +67,10 @@ pub enum Act {
     /// Use the typed text as the seed (blank means random).
     UseSeed(String),
     RandomSeed,
+    /// Set the world clock to this hour of the day (the time picker).
+    SetTime(f64),
+    /// Set the season, by index 0 to 3 (Spring to Winter), keeping the day within it (the season picker).
+    SetSeason(u32),
     /// Save the world now, and keep playing (Back to Title saves, then the menu goes to the title).
     Save,
     /// Leave the game. The world is saved on the way out.
@@ -89,6 +93,9 @@ pub struct Menu {
     /// A capture preset with `hover` in its name holds the Options button in its hover state, so the hover pose
     /// can be seen without a pointer. The app sets it from the preset.
     pub hover_button: Option<&'static str>,
+    /// The live clock for the pause chips: the time choice nearest the sky clock, and the season name. The app sets
+    /// it each frame.
+    pub clock: (&'static str, &'static str),
     /// The glass panels of the last frame, in draw order. Empty when the menus are closed or stone.
     pub panels: Vec<Panel>,
     /// The Controls row waiting for a new key (its index in `Settings::keys`), or None. The next key pressed
