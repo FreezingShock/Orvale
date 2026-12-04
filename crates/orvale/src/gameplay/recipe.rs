@@ -84,19 +84,28 @@ pub fn matching(query: &str) -> Vec<Recipe> {
         .collect()
 }
 
-/// The recipe the 2 by 2 grid's cells make. The cells must hold exactly the recipe's kinds (order does not
-/// matter, and a kind may fill more than one cell), and the bag must hold each count. `None` when nothing matches.
-pub fn from_grid(cells: &[&str], bag: &Inventory) -> Option<Recipe> {
-    let mut kinds: Vec<&str> = cells.to_vec();
-    kinds.sort_unstable();
-    kinds.dedup();
-    if kinds.is_empty() {
+/// The recipe the 2 by 2 grid makes. The cells hold the materials as counts: each cell is a kind and how many of it,
+/// and a kind in two cells adds up. The totals must match the recipe's counts exactly, so a grid with 3 logs and 1 sap
+/// makes nothing: the Oak Axe needs 8 logs and 2 sap. The bag must also hold each count. `None` when nothing matches.
+pub fn from_grid(cells: &[(&str, u32)], bag: &Inventory) -> Option<Recipe> {
+    let mut totals: Vec<(&str, u32)> = Vec::new();
+    for &(key, n) in cells {
+        if n == 0 {
+            continue;
+        }
+        match totals.iter_mut().find(|(k, _)| *k == key) {
+            Some(total) => total.1 += n,
+            None => totals.push((key, n)),
+        }
+    }
+    if totals.is_empty() {
         return None;
     }
+    totals.sort_unstable();
     all().into_iter().find(|r| {
-        let mut want: Vec<&str> = r.ingredients.iter().map(|(k, _)| *k).collect();
+        let mut want: Vec<(&str, u32)> = r.ingredients.to_vec();
         want.sort_unstable();
-        want == kinds && r.ready(bag)
+        want == totals && r.ready(bag)
     })
 }
 
@@ -210,7 +219,7 @@ mod tests {
     #[test]
     fn two_planks_make_sticks_and_the_grid_finds_them() {
         let bag = bag_with(&[("plank", 2)]);
-        let made = from_grid(&["plank"], &bag).unwrap();
+        let made = from_grid(&[("plank", 2)], &bag).unwrap();
         assert_eq!(made.key, "stick");
         assert_eq!(
             made.output(),
@@ -222,23 +231,36 @@ mod tests {
     }
 
     #[test]
-    fn the_grid_makes_the_axe_from_its_kinds_in_any_order() {
+    fn the_grid_makes_the_axe_from_its_real_counts_in_any_order() {
         let bag = bag_with(&[("oak_log", 8), ("sap", 2)]);
-        let made = from_grid(&["sap", "oak_log", "oak_log", "oak_log"], &bag).unwrap();
+        // 8 logs and 2 sap, split over cells in any order and with a kind in two cells.
+        let made = from_grid(&[("sap", 2), ("oak_log", 5), ("oak_log", 3)], &bag).unwrap();
         assert_eq!(made.key, "oak_axe");
         assert_eq!(made.output(), Stack::Gear(Gear::new("oak_axe")));
     }
 
     #[test]
+    fn the_grid_needs_the_real_counts_not_just_the_kinds() {
+        // The Oak Axe needs 8 logs and 2 sap: 3 logs and 1 sap in the grid makes nothing, even with a full bag.
+        let bag = bag_with(&[("oak_log", 64), ("sap", 9)]);
+        assert!(from_grid(&[("oak_log", 3), ("sap", 1)], &bag).is_none());
+        assert!(from_grid(&[("oak_log", 8), ("sap", 1)], &bag).is_none());
+        assert!(from_grid(&[("oak_log", 8), ("sap", 3)], &bag).is_none());
+        assert!(from_grid(&[("oak_log", 8), ("sap", 2)], &bag).is_some());
+    }
+
+    #[test]
     fn the_grid_needs_the_whole_recipe_in_the_bag() {
         let short = bag_with(&[("oak_log", 1), ("sap", 2)]);
-        assert!(from_grid(&["oak_log", "sap"], &short).is_none());
+        assert!(from_grid(&[("oak_log", 8), ("sap", 2)], &short).is_none());
         assert!(from_grid(&[], &short).is_none());
         // One log alone is the plank recipe, and the bag holds enough for it.
         let bag = bag_with(&[("oak_log", 8), ("sap", 2)]);
-        assert_eq!(from_grid(&["oak_log"], &bag).unwrap().key, "plank");
+        assert_eq!(from_grid(&[("oak_log", 1)], &bag).unwrap().key, "plank");
         // A kind the recipe does not name makes nothing.
-        assert!(from_grid(&["oak_log", "sap", "gem_dust"], &bag).is_none());
+        assert!(from_grid(&[("oak_log", 8), ("sap", 2), ("gem_dust", 1)], &bag).is_none());
+        // A zero count is an empty cell.
+        assert!(from_grid(&[("oak_log", 0)], &bag).is_none());
     }
 
     #[test]
