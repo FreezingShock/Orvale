@@ -180,7 +180,8 @@ pub enum Action {
 }
 
 /// The line the chat shows when a cheat command is typed with Allow cheats off.
-pub const CHEATS_OFF: &str = "Cheats are off. Turn on Allow cheats in the launcher's Settings to use this command.";
+pub const CHEATS_OFF: &str =
+    "Cheats are off. Turn on Allow cheats in the launcher's Settings to use this command.";
 
 impl Action {
     /// Whether this command moves the player, changes the world's clock or seed, or changes the game mode. Those
@@ -365,11 +366,24 @@ mod tests {
 
     #[test]
     fn only_the_world_changing_commands_need_cheats() {
-        for line in ["/gamemode creative", "/tp 1 2 3", "/seed 5", "/time skip", "/time noon", "/season winter"] {
-            assert!(parse_line(line).unwrap().needs_cheats(), "{line} should need cheats");
+        for line in [
+            "/gamemode creative",
+            "/tp 1 2 3",
+            "/seed 5",
+            "/time skip",
+            "/time noon",
+            "/season winter",
+        ] {
+            assert!(
+                parse_line(line).unwrap().needs_cheats(),
+                "{line} should need cheats"
+            );
         }
         for line in ["/seed", "/time", "/help", "/help tp"] {
-            assert!(!parse_line(line).unwrap().needs_cheats(), "{line} should be free");
+            assert!(
+                !parse_line(line).unwrap().needs_cheats(),
+                "{line} should be free"
+            );
         }
     }
 
