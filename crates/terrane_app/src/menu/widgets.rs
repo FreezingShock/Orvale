@@ -62,6 +62,15 @@ fn focus_ring(painter: &egui::Painter, r: Rect, radius: f32) {
     );
 }
 
+/// The colour of a stone button's hover rules: orange at rest, and cream as the face turns orange on hover, so the
+/// rules stay visible on it.
+fn rule_colour(hot: f32) -> theme::Rgb {
+    let t = hot.clamp(0.0, 1.0);
+    let lerp = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+    let (e, c) = (theme::EMBER, theme::CREAM);
+    [lerp(e[0], c[0]), lerp(e[1], c[1]), lerp(e[2], c[2])]
+}
+
 /// The two rules either side of a button's label. They grow out from the text as `grow` goes from 0 to 1, and
 /// shrink back the same way when the pointer leaves. Each starts solid at the text and fades to nothing at its
 /// outer end. The growth eases in and out, so it starts and stops smoothly.
@@ -176,6 +185,9 @@ fn edge_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, edge: egui::
     painter.add(egui::Shape::mesh(mesh));
 }
 
+/// How far down and right the dark shadow under a label sits, in points. A label on the orange hover face needs it.
+const SHADOW_DROP: f32 = 1.5;
+
 /// Left room for an icon inside a button: the label rules stop short of it. Title buttons draw their icon in it.
 pub const ICON_LEAD: f32 = 50.0;
 
@@ -258,7 +270,7 @@ pub fn button_lead(
         ),
         State::Press => (
             alpha(pressed, 1.0),
-            alpha(if primary { word } else { theme::EMBER }, 1.0),
+            alpha(if primary { word } else { rule_colour(hot) }, 1.0),
             mix(theme::STROKE, theme::EMBER_SOFT, 1.0),
         ),
         _ => (
@@ -267,7 +279,7 @@ pub fn button_lead(
             if primary {
                 alpha(word, 1.0)
             } else {
-                mix(word, theme::EMBER, hot)
+                alpha(word, 1.0)
             },
             mix(theme::STROKE, theme::EMBER_SOFT, hot),
         ),
@@ -295,7 +307,14 @@ pub fn button_lead(
             text_w,
             hot,
             lead,
-            if primary { word } else { theme::EMBER },
+            if primary { word } else { rule_colour(hot) },
+        );
+        painter.text(
+            body.center() + Vec2::splat(SHADOW_DROP),
+            Align2::CENTER_CENTER,
+            &text,
+            display_font(theme::SIZE_BUTTON),
+            alpha(theme::SHADE, if primary { 0.0 } else { 0.85 }),
         );
         painter.text(
             body.center(),
@@ -371,7 +390,14 @@ pub fn button_lead(
         text_w,
         hot,
         lead,
-        if primary { word } else { theme::EMBER },
+        if primary { word } else { rule_colour(hot) },
+    );
+    painter.text(
+        body.center() + Vec2::splat(SHADOW_DROP),
+        Align2::CENTER_CENTER,
+        &text,
+        display_font(theme::SIZE_BUTTON),
+        alpha(theme::SHADE, if primary { 0.0 } else { 0.85 }),
     );
     painter.text(
         body.center(),

@@ -15,8 +15,9 @@ someone came this way."
   rocks and seagrass, and underwater light shafts.
 - Walking, flying in Creative, a third-person dwarf (R cycles its views), and saves.
 - Breaking and placing blocks at block scale (see Controls).
-- Three game modes: Survival (the normal game), Creative (builds freely and flies), Adventure (no breaking or
-  placing).
+- Four game modes: Survival (the normal game), Creative (builds freely and flies), Adventure (no breaking or
+  placing), Spectator (flies through blocks as a free camera: no body, no hand, no hotbar, nothing to break,
+  place, pick up or drop; first person only). Spectator is in the G switcher and `/gamemode spectator`.
 
 ## Controls (defaults)
 
