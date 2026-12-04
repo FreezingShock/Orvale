@@ -195,6 +195,8 @@ pub(crate) struct Gpu {
     pub(crate) timer: Option<gpu_time::GpuTimer>,
     /// Milliseconds of the last draw spent waiting for the display and submitting (acquire, submit, present).
     pub(crate) waits: [f32; 3],
+    /// Milliseconds of the last draw's own spans (shadow, world, water, ui), indexed as `frame_stats::SPAN_NAMES`.
+    pub(crate) spans: [f32; crate::frame_stats::SPANS],
     pub(crate) present_modes: Vec<wgpu::PresentMode>,
     /// Ground plants (grass, flowers, mushrooms), drawn after the solid world. See `orvale::placement`.
     pub(crate) props: terrane_props::PropLayer,
