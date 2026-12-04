@@ -339,16 +339,10 @@ pub fn hotbar(ctx: &Context, profile: &Profile, tray: bool) {
         .interactable(false)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(width, SLOT_PX + 8.0), Sense::hover());
-            // While the Pack is open the hotbar sits on the blurred glass too: a clear window behind it, framed sharp.
+            // While the Pack is open the hotbar is blurred like the rest of the screen: it sits on a glass sheet, the
+            // same as the Pack, with no outline round it. Its slots are drawn sharp on top of the glass.
             if tray && liquid::on(ui.ctx()) {
-                let t = rect.expand(8.0);
-                liquid::window(ui.ctx(), t);
-                ui.painter().rect_stroke(
-                    t,
-                    0.0,
-                    Stroke::new(1.0_f32, colour(theme::STROKE)),
-                    StrokeKind::Inside,
-                );
+                liquid::sheet(ui.ctx(), rect.expand(8.0));
             }
             let p = ui.painter();
             let selected = profile.hotbar.selected();
