@@ -119,6 +119,10 @@ Sections (every thread reads **Repo and parallel threads**; the rest by area):
   worktree, or the worktree leaves its branch. It skips the build only when its build stamp equals `HEAD` and the launcher
   exe exists. `update_and_run.sh` has no stamp and always builds.
 - **`main` is protected.** Direct pushes and force pushes are refused. Use a PR with auto-merge.
+- **Two green PRs can still break `main` together.** #283 and #286 each passed CI on their own branch and then broke
+  `main` once both merged (fixed in #288). Merge queue is not available on this user-owned repo. The fix is "Require
+  branches to be up to date" plus `update-open-prs.yml`. Do not merge a PR that is behind `main` by hand, and do not
+  turn the rule off to get a PR through. See `docs/WORKFLOW.md`, section 9.
 - **Open the PR ready, with auto-merge on, in the same step.** A draft left until it turns green sits there, and
   GitHub refuses auto-merge once a PR is already clean. Nathan then has to press merge by hand. Open it ready,
   turn on `gh pr merge --auto --squash` at once, and let the required checks decide.
