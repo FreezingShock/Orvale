@@ -44,3 +44,14 @@ is a ready PR with squash auto-merge on at once. Before a move touches a file wi
 coordinator instead of racing.
 
 **Applies to:** every thread that touches engine or game code.
+
+## Guard updates after S0 (4 Dec 2026)
+
+Three engine files landed on main alongside S0 and named the game, so main's `core-tests` went red. They are listed
+in `KNOWN_BREAKS` until S2 moves them to the game crate:
+
+- `terrane_app/src/app/sky.rs` (#140, calendar and tint tables; S2 folds it into the game's Calendar injection)
+- `terrane_app/src/menu/versions.rs` (#167, title Versions panel)
+- `terrane_app/src/menu/hub_storage.rs` (#179, Hearthbook Storage hook). #184 rewrites it to drop the name; when #184
+  merges, remove this line from `KNOWN_BREAKS` in the same change, or the guard fails the "no longer names the game"
+  check.
