@@ -9,7 +9,7 @@ use terrane_core::anim::{Pose, HEAD};
 /// How tall the dwarf is, in blocks, used to size it in the cutout. A player stands about this tall.
 pub const FIGURE_BLOCKS: f32 = 1.8;
 /// The dwarf's height as a share of the cutout's height. The rest is the margin above its head and below its feet.
-const FIGURE_SHARE: f32 = 0.78;
+const FIGURE_SHARE: f32 = 0.62;
 
 /// Where the dwarf's feet stand so that it sits in the cutout `cut` of the `screen` (both in egui points), as seen
 /// from the eye. `fwd`, `right` and `up` are the camera's unit axes, and `tan_y` is the tangent of half the vertical
@@ -73,9 +73,9 @@ impl Preview {
         let [lx, ly] = look.unwrap_or([0.0, 0.0]);
         let (lx, ly) = (lx.clamp(-1.0, 1.0), ly.clamp(-1.0, 1.0));
         // Screen y grows downward: a pointer above centre (ly < 0) tips the face up, a negative nod.
-        let want_twist = -lx * HEAD_TWIST;
+        let want_twist = lx * HEAD_TWIST;
         let want_nod = ly * HEAD_NOD;
-        let want_body = lx * BODY_TURN;
+        let want_body = -lx * BODY_TURN;
         let ease = |a: f32, b: f32, rate: f32| a + (b - a) * (1.0 - (-rate * dt).exp());
         self.twist = ease(self.twist, want_twist, HEAD_RATE);
         self.nod = ease(self.nod, want_nod, HEAD_RATE);
@@ -137,5 +137,27 @@ mod stage_tests {
             (fill - FIGURE_SHARE).abs() < 0.02,
             "the dwarf fills {fill} of the cutout"
         );
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+
+    #[test]
+    fn the_dwarf_turns_its_head_and_body_toward_the_pointer() {
+        // The figure faces the viewer (facing 0). A pointer on the right turns the head with a positive twist and
+        // the body with a negative turn; the body turns the figure's own right way, which the viewer sees as its left.
+        let mut p = Preview::default();
+        let mut pose = p.step(Some([1.0, 0.0]), 0.0, 0.0);
+        for i in 1..60 {
+            pose = p.step(Some([1.0, 0.0]), 0.0, i as f32 * 0.05);
+        }
+        assert!(
+            pose.joints[HEAD].twist > 0.5,
+            "head twist {}",
+            pose.joints[HEAD].twist
+        );
+        assert!(pose.facing < -0.2, "body facing {}", pose.facing);
     }
 }
