@@ -71,6 +71,8 @@ impl App {
         self.toast_frame();
         self.chat_frame();
         let now = Instant::now();
+        // The raw time between frames feeds the FPS counter; the pacer's step moves the camera.
+        self.fps.tick((now - self.last).as_secs_f32());
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
         self.last = now;
@@ -349,6 +351,16 @@ impl App {
 
     /// Capture mode: put the camera on the next pose of the script and ask the world to say when it has
     /// caught up. A `seed` line in the script starts a new world before its pose.
+    /// Whether the FPS counter shows this frame. In play, Options decides. In capture only the `fps_*` presets show
+    /// it, so every other shot stays as it was.
+    pub(super) fn fps_shown(&self) -> bool {
+        if self.capture.is_some() {
+            self.fps.capture_on
+        } else {
+            self.settings.show_fps
+        }
+    }
+
     fn capture_pose(&mut self) {
         let seed_change = self.capture.as_ref().and_then(|c| {
             if !c.done && !c.posed {
@@ -385,6 +397,7 @@ impl App {
                 // Menu presets show a screen over the start view; every other preset has no menu.
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
                 self.hud.hidden = !p.name.starts_with("hud_");
+                self.fps.capture_on = p.name.starts_with("fps_");
                 if p.name.starts_with("hud_") {
                     self.hud = Default::default();
                     self.profile = crate::hud::fresh_profile();

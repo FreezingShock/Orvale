@@ -232,11 +232,13 @@ impl App {
         let scale = self.settings.gui_scale;
         // The G mode switcher draws in the same egui frame (see `switcher::show`).
         let switcher = self.switcher.view(self.mode.mode(), self.switcher_force());
+        let fps_on = self.fps_shown();
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
         // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
         let toasts = &self.toasts;
+        let fps = &self.fps;
         let sky = &mut self.sky;
         let hub_key = crate::keys::label(&self.settings.keys[crate::keys::Action::Hub.index()]);
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
@@ -247,6 +249,9 @@ impl App {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
+            if fps_on {
+                crate::hud::fps::show(ctx, fps);
+            }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
             crate::menu::hub_button(ctx, &hub_key);

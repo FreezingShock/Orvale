@@ -6,6 +6,7 @@
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
 mod craft;
+pub mod fps;
 mod model;
 pub(crate) mod pack;
 mod preview;

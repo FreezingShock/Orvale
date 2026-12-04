@@ -63,6 +63,8 @@ struct App {
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
     frame_stats: Option<frame_stats::FrameStats>,
+    /// The FPS counter's smoothed frame time (see `hud/fps.rs`).
+    fps: crate::hud::fps::FpsMeter,
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
@@ -146,6 +148,7 @@ pub fn run(seed: u64) {
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
+        fps: Default::default(),
         triangles: 0,
         capture,
         // The title screen opens first, except in capture mode, where the preset picks the screen.
