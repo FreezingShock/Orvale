@@ -1,26 +1,46 @@
-//! The FPS counter: a small plate in the top left corner with the frame rate in gold, and the frame time in
-//! milliseconds beside it. It wears the plate look of the toasts (`toast.rs`): a dark plate with cut corners and a
-//! shadow, a lined border with a gold inner line, numerals in Marcellus and a muted label in Spectral.
+//! The FPS counter: a small plate in the top left corner with the frame rate, and the frame time in milliseconds
+//! beside it. The plate is the shared sharp plate style (`menu/plate.rs`, `plate::panel`), the same one the season
+//! pill wears, so the two read as one set.
 //!
 //! The numbers are smoothed over about half a second, so they read steady instead of flickering every frame.
+//! The caller passes the colours and type sizes in (`Look`), so this file names no game look.
 //! Options > Interface turns the counter on and off (`show_fps`). The `fps_counter` capture preset shows it too.
-use crate::menu::look::{self, body_font, display_font};
+use crate::menu::look::{body_font, display_font};
 use crate::menu::plate;
 use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
-use orvale::theme;
+
+/// An RGB colour, as the game's palette gives them.
+pub type Rgb = [u8; 3];
 
 /// How long a frame takes to fade out of the reading, in seconds. Half a second reads steady and still follows a change.
 const SMOOTH_SECONDS: f32 = 0.5;
 /// Gap from the top-left corner of the screen to the plate, in points.
-const INSET: f32 = 12.0;
-/// Height of the plate, in points.
-const H: f32 = 36.0;
+const INSET: f32 = 16.0;
+/// Height of the plate, in points. The season pill's height, so the two match.
+const H: f32 = 34.0;
 /// Padding inside the plate, at the left and right, in points.
-const PAD: f32 = 14.0;
+const PAD: f32 = 16.0;
 /// Gap between the numerals, the diamond, the label and the frame time, in points.
 const GAP: f32 = 6.0;
 /// Size of the frame-time text, in points.
 const DETAIL_SIZE: f32 = 13.0;
+/// Half the width of the gold diamond, in points.
+const DIAMOND: f32 = 3.0;
+
+/// The colours and type sizes the counter is drawn with. The caller fills them in from the game's look.
+#[derive(Clone, Copy)]
+pub struct Look {
+    /// The frame rate's numerals.
+    pub numeral: Rgb,
+    /// The diamond between the numerals and the label.
+    pub accent: Rgb,
+    /// The label and the frame time.
+    pub muted: Rgb,
+    /// Size of the numerals, in points. The display face.
+    pub numeral_size: f32,
+    /// Size of the label, in points. The body face.
+    pub label_size: f32,
+}
 
 /// The smoothed frame time, kept between frames.
 #[derive(Default)]
@@ -72,13 +92,13 @@ impl FpsMeter {
 }
 
 /// Draw the counter for this frame in the top left corner. Nothing is drawn until a frame has been measured.
-pub fn show(ctx: &Context, meter: &FpsMeter) {
+pub fn show(ctx: &Context, meter: &FpsMeter, look: &Look) {
     if !meter.ready() {
         return;
     }
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("fps")));
-    let num_font = display_font(theme::SIZE_HEADING);
-    let label_font = body_font(theme::SIZE_LABEL);
+    let num_font = display_font(look.numeral_size);
+    let label_font = body_font(look.label_size);
     let detail_font = body_font(DETAIL_SIZE);
 
     // The plate is sized for the widest reading ("000" and "000.0 ms"), so it never changes width from frame to frame.
@@ -89,33 +109,12 @@ pub fn show(ctx: &Context, meter: &FpsMeter) {
     let num_w = plate::measure(&painter, &num, num_font.clone());
     let label_w = plate::measure(&painter, "fps", label_font.clone());
     let detail_slot = plate::measure(&painter, "000.0 ms", detail_font.clone());
-    let mark = GAP * 2.0 + 6.0;
+    let mark = GAP * 2.0 + DIAMOND * 2.0;
     let width = PAD + num_slot + mark + label_w + GAP * 2.0 + detail_slot + PAD;
 
     let screen = ctx.screen_rect();
     let r = Rect::from_min_size(screen.left_top() + Vec2::splat(INSET), Vec2::new(width, H));
-    let c = theme::PANEL_CHAMFER;
-
-    // The toast's layers: a shadow, the plate, the outline, then the gold inner line.
-    look::chamfer_fill(
-        &painter,
-        r.translate(Vec2::new(0.0, 3.0)),
-        c,
-        look::alpha(theme::SHADE, 0.5),
-    );
-    look::chamfer_fill(&painter, r, c, look::alpha(theme::NIGHT, 0.92));
-    look::chamfer_line(
-        &painter,
-        r,
-        c,
-        Stroke::new(1.0_f32, look::alpha(theme::STROKE, 0.8)),
-    );
-    look::chamfer_line(
-        &painter,
-        r.shrink(theme::PANEL_FRAME_INSET),
-        c * 0.6,
-        Stroke::new(1.0_f32, look::alpha(theme::EMBER, 0.45)),
-    );
+    plate::panel(&painter, r, 1.0);
 
     let cy = r.center().y;
     let x_num = r.left() + PAD;
@@ -125,30 +124,30 @@ pub fn show(ctx: &Context, meter: &FpsMeter) {
         Align2::LEFT_CENTER,
         &num,
         num_font,
-        theme::GLOW,
+        look.numeral,
         1.0,
     );
 
-    // A small gold diamond between the numerals and the label, as the toast puts between its tag and text.
-    let x_mark = x_num + num_w + GAP + 3.0;
+    // A small diamond between the numerals and the label, as the toast puts between its tag and text.
+    let x_mark = x_num + num_w + GAP + DIAMOND;
     painter.add(Shape::convex_polygon(
         vec![
-            Pos2::new(x_mark, cy - 3.0),
-            Pos2::new(x_mark + 3.0, cy),
-            Pos2::new(x_mark, cy + 3.0),
-            Pos2::new(x_mark - 3.0, cy),
+            Pos2::new(x_mark, cy - DIAMOND),
+            Pos2::new(x_mark + DIAMOND, cy),
+            Pos2::new(x_mark, cy + DIAMOND),
+            Pos2::new(x_mark - DIAMOND, cy),
         ],
-        look::alpha(theme::EMBER, 1.0),
+        plate::col(look.accent, 1.0),
         Stroke::NONE,
     ));
-    let x_label = x_mark + 3.0 + GAP;
+    let x_label = x_mark + DIAMOND + GAP;
     plate::text(
         &painter,
         Pos2::new(x_label, cy),
         Align2::LEFT_CENTER,
         "fps",
         label_font,
-        theme::MUTED,
+        look.muted,
         1.0,
     );
 
@@ -159,7 +158,7 @@ pub fn show(ctx: &Context, meter: &FpsMeter) {
         Align2::LEFT_CENTER,
         &detail,
         detail_font,
-        theme::MUTED,
+        look.muted,
         1.0,
     );
 }

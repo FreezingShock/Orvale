@@ -30,7 +30,6 @@ const KNOWN_BREAKS: &[&str] = &[
     "terrane_app/src/app/switcher.rs",
     "terrane_app/src/chat.rs",
     "terrane_app/src/hud/craft.rs",
-    "terrane_app/src/hud/fps.rs",
     "terrane_app/src/hud/mod.rs",
     "terrane_app/src/hud/model.rs",
     "terrane_app/src/hud/pack.rs",
