@@ -28,7 +28,7 @@ use std::time::{Duration, Instant};
 const GAME: &str = "terrane_app";
 /// The window: wide enough for a screenshot and a column beside it.
 const WIDTH: f32 = 960.0;
-const HEIGHT: f32 = 620.0;
+const HEIGHT: f32 = 700.0;
 /// The GitHub link in the icon row.
 const REPO: &str = "https://github.com/FreezingShock/Orvale";
 /// Commits added to the update feed each time the user scrolls near its end.
@@ -82,13 +82,16 @@ const SHOTS: [Shot; 5] = [
 ];
 
 /// The how-to-play card: each key, then what it does.
-const CONTROLS: [(&str, &str); 6] = [
+const CONTROLS: [(&str, &str); 9] = [
     ("WASD", "Walk"),
     ("Shift", "Run"),
     ("Space / C", "Up and down"),
     ("R", "Change camera view"),
-    ("Left click", "Dig"),
-    ("Esc", "Free the mouse"),
+    ("Left click", "Hold to break"),
+    ("Right click", "Place a block"),
+    ("1 / 2", "Pick the build block"),
+    ("M", "Open the Hearthbook"),
+    ("Esc", "Pause menu"),
 ];
 
 fn main() -> eframe::Result {

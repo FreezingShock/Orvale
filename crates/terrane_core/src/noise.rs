@@ -31,7 +31,6 @@ fn floor_split(x: f32) -> (f32, i32) {
     }
 }
 
-#[inline]
 pub fn value(seed: u64, x: f32, z: f32) -> f32 {
     let ((xf, xi), (zf, zi)) = (floor_split(x), floor_split(z));
     let (mut fx, mut fz) = (x - xf, z - zf);

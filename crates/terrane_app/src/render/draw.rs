@@ -179,6 +179,34 @@ impl Gpu {
                 pass.draw(0..self.crack_count, 0..1);
             }
         }
+        // The first-person hand: its own pass, with the depth cleared, so it draws over the finished world and never
+        // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
+        if self.actors.has_hand() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("hand"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            self.actors.draw_hand(&mut pass);
+        }
         if let Some(t) = self.timer.as_mut() {
             t.resolve(&mut encoder);
         }

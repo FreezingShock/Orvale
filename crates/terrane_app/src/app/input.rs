@@ -242,6 +242,7 @@ impl App {
         if !self.mode.mode().can_break() {
             return;
         }
+        self.character.hand.strike();
         let (eye, dir) = self.aim();
         let _ = self.to_world.send(Cmd::Break { eye, dir });
     }
@@ -252,6 +253,7 @@ impl App {
         {
             return;
         }
+        self.character.hand.strike();
         let (eye, dir) = self.aim();
         let block = self.build_block();
         let _ = self.to_world.send(Cmd::Place { eye, dir, block });

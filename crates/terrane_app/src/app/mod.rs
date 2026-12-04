@@ -4,6 +4,7 @@
 mod character;
 mod chat_keys;
 mod frame;
+mod hand;
 mod input;
 mod notify;
 mod switcher;

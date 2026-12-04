@@ -27,7 +27,7 @@ switcher and `/gamemode`, in `switcher.rs`), so `ModeChange` is the first kind i
 | `Announcement` | ANNOUNCEMENT | Plain (Ember tag and diamond) | Story beats, world news |
 | `ModeChange` | GAME MODE | Plain | A game mode set or changed |
 | `LevelUp` | LEVEL UP | Gain (Glow tag and diamond) | Level, stat points |
-| `Milestone` | MILESTONE | Gain | First cairn, first night survived, and the like |
+| `Milestone` | MILESTONE | Gain | A first build, a first season, and the like (`notice.rs`). No milestone calls it yet |
 
 A new kind means a new row in `orvale::notice` and in this table. Engine code does not name kinds.
 

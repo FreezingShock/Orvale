@@ -95,6 +95,16 @@ impl Model {
         }
     }
 
+    /// The pivot of `joint` in model units.
+    pub fn pivot(&self, joint: usize) -> Vec3 {
+        self.pivots[joint]
+    }
+
+    /// The size of one model unit in blocks.
+    pub fn unit(&self) -> f32 {
+        self.scale
+    }
+
     #[cfg(test)]
     pub fn triangles(&self) -> usize {
         self.parts.iter().map(|p| p.verts.len() / 3).sum()
@@ -185,12 +195,15 @@ impl Particles {
 pub struct Frame {
     pub world: Vec<Vert>,
     pub screen: Vec<Vert>,
+    /// The first-person hand. It is drawn in its own pass, after the world, with the depth cleared.
+    pub hand: Vec<Vert>,
 }
 
 impl Frame {
     pub fn clear(&mut self) {
         self.world.clear();
         self.screen.clear();
+        self.hand.clear();
     }
 
     /// A figure in `pose` with its feet at `feet`.
@@ -205,6 +218,27 @@ impl Frame {
                     .normalize_or_zero();
                 let kind = if model.glow.contains(&rgb) { GLOW } else { LIT };
                 self.world.push(Vert {
+                    pos: [w.x, w.y, w.z, kind],
+                    nrm: n.to_array(),
+                    rgba: [rgb[0], rgb[1], rgb[2], 255],
+                });
+            }
+        }
+    }
+
+    /// The parts of `model` that hang from `joint`, placed by `m` (model units in, world blocks out), into the hand
+    /// list. Normals go through the inverse transpose, so a matrix with a non-uniform scale still lights each face
+    /// the way it faces.
+    pub fn view_part(&mut self, model: &Model, joint: usize, m: Mat4) {
+        let normal = m.inverse().transpose();
+        for part in model.parts.iter().filter(|p| p.joint == joint) {
+            for &(p, face, rgb) in &part.verts {
+                let w = m.transform_point3(p);
+                let n = normal
+                    .transform_vector3(Vec3::from_array(NORMALS[face as usize]))
+                    .normalize_or_zero();
+                let kind = if model.glow.contains(&rgb) { GLOW } else { LIT };
+                self.hand.push(Vert {
                     pos: [w.x, w.y, w.z, kind],
                     nrm: n.to_array(),
                     rgba: [rgb[0], rgb[1], rgb[2], 255],
@@ -295,6 +329,8 @@ pub struct Renderer {
     buffer: wgpu::Buffer,
     capacity: u64,
     counts: (u32, u32),
+    /// First vertex and count of the first-person hand, after the world and screen shapes.
+    hand: (u32, u32),
 }
 
 const VERT_BYTES: u64 = std::mem::size_of::<Vert>() as u64;
@@ -373,12 +409,13 @@ impl Renderer {
             buffer,
             capacity,
             counts: (0, 0),
+            hand: (0, 0),
         }
     }
 
     /// Copy this frame's triangles to the GPU. The buffer grows when a frame needs more room.
     pub fn upload(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) {
-        let n = (frame.world.len() + frame.screen.len()) as u64;
+        let n = (frame.world.len() + frame.screen.len() + frame.hand.len()) as u64;
         if n * VERT_BYTES > self.capacity {
             self.capacity = (n * VERT_BYTES).next_power_of_two();
             self.buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -398,7 +435,32 @@ impl Renderer {
                 bytemuck::cast_slice(&frame.screen),
             );
         }
+        let hand_at = (frame.world.len() + frame.screen.len()) as u64;
+        if !frame.hand.is_empty() {
+            queue.write_buffer(
+                &self.buffer,
+                hand_at * VERT_BYTES,
+                bytemuck::cast_slice(&frame.hand),
+            );
+        }
         self.counts = (frame.world.len() as u32, frame.screen.len() as u32);
+        self.hand = (hand_at as u32, frame.hand.len() as u32);
+    }
+
+    /// Is there a first-person hand to draw this frame?
+    pub fn has_hand(&self) -> bool {
+        self.hand.1 > 0
+    }
+
+    /// Draw the first-person hand. Call it in its own pass, with the depth cleared and bind groups 0 and 1 set.
+    pub fn draw_hand<'a>(&'a self, pass: &mut wgpu::RenderPass<'a>) {
+        let (first, count) = self.hand;
+        if count == 0 {
+            return;
+        }
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        pass.set_pipeline(&self.world);
+        pass.draw(first..first + count, 0..1);
     }
 
     /// Draw inside a pass whose bind groups 0 and 1 are the world's globals and shadow map.

@@ -184,12 +184,12 @@ impl App {
                 if c.synced {
                     c.waited += 1;
                 }
-                c.waited >= 3 && !c.noimage
+                c.waited >= 3 && !c.noimage && c.synced && c.hold_done()
             }
             _ => false,
         };
         if let Some(c) = self.capture.as_mut() {
-            if c.noimage && !c.done && c.synced && c.waited >= 33 {
+            if c.noimage && !c.done && c.synced && c.waited >= 33 && c.hold_done() {
                 c.skip();
             }
         }
@@ -327,6 +327,14 @@ impl App {
                 c.sync_id += 1;
                 let id = c.sync_id;
                 self.player.set_eye(p.pos);
+                // The first-person hand presets look out of the eye; every other pose is the usual behind view.
+                let first = p.name.starts_with("hand_");
+                self.player.view = if first {
+                    crate::player::Perspective::First
+                } else {
+                    crate::player::Perspective::Behind
+                };
+                self.player.from_view = self.player.view;
                 self.spawn_settle = false; // a capture pose is put exactly where the script says
                 self.player.yaw = p.yaw;
                 self.player.pitch = p.pitch;
