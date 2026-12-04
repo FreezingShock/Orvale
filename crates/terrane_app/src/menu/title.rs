@@ -76,6 +76,9 @@ pub fn backdrop(ctx: &Context, opacity: f32) {
 }
 
 /// The title's content over `rect`: the mark, the wordmark, the tagline, the buttons and the version plate.
+/// The subtitle under the wordmark. Bigger than the body text, so it reads from across the room on a 720 px screen.
+const TAGLINE_SIZE: f32 = 22.0;
+
 fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) {
     let intro = menu.intro;
     let h = rect.height();
@@ -107,21 +110,25 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
         ui.add_space(10.0);
         // The subtitle rises into place and fades in once the rule has grown.
         let (tag, _) = ui.allocate_exact_size(
-            Vec2::new(ui.available_width(), theme::SIZE_BODY * 1.6),
+            Vec2::new(ui.available_width(), TAGLINE_SIZE * 1.6),
             Sense::hover(),
         );
         let slide = ease((intro - TAG_START) / TAG_TIME);
         let at = tag.center() + Vec2::new(0.0, (1.0 - slide) * 12.0);
-        let font = body_font(theme::SIZE_BODY);
-        // A dark halo around the words, so the pale text reads against the bright sky.
+        let font = body_font(TAGLINE_SIZE);
+        // A dark halo around the words, so the pale text reads against the bright sky. It is eight points round
+        // the text, fully opaque, so the words stay clear on the bright horizon.
         let p = ui.painter();
-        let halo = alpha(theme::SHADE, 0.9 * slide);
+        let halo = alpha(theme::SHADE, slide);
         for d in [
-            Vec2::new(-1.5, 0.0),
-            Vec2::new(1.5, 0.0),
-            Vec2::new(0.0, -1.5),
-            Vec2::new(0.0, 1.5),
-            Vec2::new(1.0, 1.0),
+            Vec2::new(-2.0, 0.0),
+            Vec2::new(2.0, 0.0),
+            Vec2::new(0.0, -2.0),
+            Vec2::new(0.0, 2.0),
+            Vec2::new(1.4, 1.4),
+            Vec2::new(-1.4, 1.4),
+            Vec2::new(1.4, -1.4),
+            Vec2::new(-1.4, -1.4),
         ] {
             p.text(
                 at + d,

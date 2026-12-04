@@ -61,7 +61,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, index: usize, opacity: f32, active: 
             ui.add_space(theme::SPACE_XS);
             ui.label(
                 RichText::new(&release.headline)
-                    .size(theme::SIZE_BODY)
+                    .size(theme::SIZE_BUTTON)
                     .color(color(theme::CREAM)),
             );
         });
@@ -76,13 +76,13 @@ pub fn page(ctx: &Context, menu: &mut Menu, index: usize, opacity: f32, active: 
                     ui.horizontal_top(|ui| {
                         ui.label(
                             RichText::new("•")
-                                .size(theme::SIZE_BODY)
+                                .size(theme::SIZE_BUTTON)
                                 .color(color(theme::EMBER)),
                         );
                         ui.add(
                             egui::Label::new(
                                 RichText::new(note)
-                                    .size(theme::SIZE_BODY)
+                                    .size(theme::SIZE_BUTTON)
                                     .color(color(theme::CREAM)),
                             )
                             .wrap(),
