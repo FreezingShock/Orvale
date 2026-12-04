@@ -268,24 +268,26 @@ fn interface(ui: &mut Ui, s: &mut Settings) {
     }
 }
 
-/// A row of choices as text, for a setting with a few named values. The chosen one is gold. The one under the
-/// pointer turns a lighter gold, and the chosen one a darker gold while another is under the pointer. The
-/// others sit in gray. The row never wraps: when the labels are too wide the text gets smaller instead.
-/// Returns the index clicked this frame.
+/// A row of choices as text, for a setting with a few named values. The label sits on the left and the choices on
+/// the right, on one baseline. The chosen one is gold. The one under the pointer turns a lighter gold, and the chosen
+/// one a darker gold while another is under the pointer. The others sit in gray. The row never wraps: when the row is
+/// too wide the choices get smaller first, and then the label is cut short with an ellipsis. Returns the index clicked
+/// this frame.
 fn choice(ui: &mut Ui, label: &str, options: &[&str], selected: usize) -> Option<usize> {
-    ui.label(
-        RichText::new(label)
-            .size(theme::SIZE_BODY)
-            .color(color(theme::CREAM)),
-    );
-    ui.add_space(6.0);
+    let width = ui.available_width();
     let gap = 14.0;
     let pad = 12.0;
+    let height = 36.0;
     let n = options.len() as f32;
-    let width = ui.available_width();
-    // Find the largest text size, down to 12 pt, that keeps the whole row on one line.
+    let label_font = look::body_font(theme::SIZE_BODY);
+    let label_w = ui
+        .painter()
+        .layout_no_wrap(label.to_owned(), label_font.clone(), color(theme::CREAM))
+        .size()
+        .x;
+    // The largest choice text, down to 12 pt, that leaves room for the label beside the choices.
     let mut size = theme::SIZE_BODY;
-    let galleys = loop {
+    let (galleys, choices_w) = loop {
         let font = look::body_font(size);
         let galleys: Vec<_> = options
             .iter()
@@ -294,17 +296,31 @@ fn choice(ui: &mut Ui, label: &str, options: &[&str], selected: usize) -> Option
                     .layout_no_wrap((*o).to_owned(), font.clone(), color(theme::STONE))
             })
             .collect();
-        let need: f32 =
+        let choices_w: f32 =
             galleys.iter().map(|g| g.size().x).sum::<f32>() + n * 2.0 * pad + (n - 1.0) * gap;
-        if need <= width || size <= 12.0 {
-            break galleys;
+        if label_w + gap + choices_w <= width || size <= 12.0 {
+            break (galleys, choices_w);
         }
         size -= 0.5;
     };
-    let height = 36.0;
-    ui.spacing_mut().item_spacing.x = gap;
+    let font = look::body_font(size);
+    let label_room = (width - choices_w - gap).max(0.0);
     let mut cells = Vec::with_capacity(options.len());
     ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(label_room, height),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(label)
+                            .font(label_font.clone())
+                            .color(color(theme::CREAM)),
+                    )
+                    .truncate(),
+                );
+            },
+        );
         for g in &galleys {
             let w = g.size().x + 2.0 * pad;
             cells.push(ui.allocate_exact_size(egui::vec2(w, height), egui::Sense::click()));
@@ -316,7 +332,6 @@ fn choice(ui: &mut Ui, label: &str, options: &[&str], selected: usize) -> Option
         let f = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
         egui::Color32::from_rgb(f(0), f(1), f(2))
     };
-    let font = look::body_font(size);
     for (i, (rect, resp)) in cells.iter().enumerate() {
         if resp.clicked() {
             clicked = Some(i);
