@@ -80,6 +80,9 @@ impl Gpu {
         // in the draw. Culling off draws every chunk.
         let cpu_frustum =
             (self.culler.is_none() && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
+        // Nearest chunks first, so the depth test rejects hidden terrain before it is shaded (pool.rs `sort_opaque`).
+        let eye = [g.cam[0], g.cam[1], g.cam[2]];
+        self.pool.write_order(&self.queue, eye);
         let mut calls = 0;
         if let Some(c) = self.culler.as_mut() {
             c.write_params(&self.queue, frustum);
@@ -114,13 +117,13 @@ impl Gpu {
             pass.set_pipeline(&self.world_pipeline);
             calls += match self.culler {
                 Some(_) => self.pool.draw_indirect(&mut pass, OPAQUE),
-                None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE),
+                None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE, eye),
             };
             // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
             pass.set_pipeline(&self.leaf_pipeline);
             calls += match self.culler {
                 Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
-                None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES),
+                None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
             };
             // Ground plants after the leaves. Their pipeline sets its own bind group, and this pass ends here.
             self.props.write_globals(&self.queue, bytemuck::bytes_of(g));
