@@ -314,6 +314,13 @@ pub fn bar(ctx: &Context, rect: Rect, tint: Tint) {
     panel(ctx, rect, r, 2.0, 0.6, tint, tint);
 }
 
+/// A clear window cut into the glass above it: square corners, no tint, no rim and no bend, so only the blurred
+/// background shows through. Record it after the sheet it sits on. The frame around it is drawn sharp by the caller.
+pub fn window(ctx: &Context, rect: Rect) {
+    let clear: Tint = (theme::NIGHT, 0.0);
+    panel(ctx, rect, 0.0, 0.0, 0.0, clear, clear);
+}
+
 /// The body of a button, in glass. The label and the ember tick are painted by the caller.
 pub fn button(ui: &Ui, face: Rect, tone: Tone, state: State, hot: f32) {
     let (top, bottom) = match (tone, state) {

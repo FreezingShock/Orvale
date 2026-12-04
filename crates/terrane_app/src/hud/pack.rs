@@ -1,12 +1,17 @@
-//! The Pack (E): one panel centred on the screen. The gear row and the 2 by 2 crafting grid sit at the top; below
-//! them the bag and the hotbar are one grid of nine columns: three bag rows, then the hotbar row, with no labels.
-//! The crafting button at the top right opens the crafting window (`craft.rs`). Clicks select a bag slot and bind
-//! it to the selected hotbar key; a right click equips gear; a click on a hotbar cell selects that key.
+//! The Pack (E): one panel of liquid glass, centred above the hotbar. Down the left, the gear slots stand one above
+//! another, and beside them a cutout shows the dwarf. The 2 by 2 crafting grid sits top right with its output beside
+//! it. Below, the bag and the hotbar are one grid of nine columns: three bag rows, a gap, then the hotbar row.
+//! While the Pack is open the world behind it is blurred the way the Hearthbook blurs it, and the hotbar on the screen
+//! stays visible below the Pack.
+//!
+//! The crafting button at the top right opens the crafting window (`craft.rs`). Clicks select a bag slot and bind it
+//! to the selected hotbar key; a right click equips gear; a click on a hotbar cell selects that key.
 
 use super::craft;
 use super::{colour, display, paint_slot, Hud};
+use crate::menu::liquid;
 use egui::{
-    pos2, vec2, Align2, Context, Id, LayerId, Order, Painter, Rect, Sense, Shape, Stroke,
+    pos2, vec2, Align2, Context, Id, LayerId, Order, Painter, Pos2, Rect, Sense, Shape, Stroke,
     StrokeKind,
 };
 use orvale::gameplay::data;
@@ -18,52 +23,119 @@ use orvale::theme;
 
 use super::body;
 
-const W: f32 = 600.0;
-const H: f32 = 508.0;
-const SLOT: f32 = 56.0;
+/// The panel's size in egui points.
+const W: f32 = 546.0;
+const H: f32 = 570.0;
+const SLOT: f32 = 50.0;
 const GAP: f32 = 6.0;
+/// The gap between the bag's last row and the hotbar row, so the hotbar reads as its own row.
+const HOTBAR_GAP: f32 = 14.0;
 /// The bag is three rows of nine; the hotbar is a fourth row of nine below it.
 const BAG_COLS: usize = 9;
 const BAG_ROWS: usize = 3;
 /// The crafting button's square, at the top right of the panel.
 const CRAFT_BUTTON: f32 = 44.0;
-/// Where the grid starts: the gear row is at the top left, the 2 by 2 crafting grid sits beside it.
-const GRID_X: f32 = 372.0;
-const GRID_Y: f32 = 96.0;
-/// The crafting output, to the right of the 2 by 2 grid.
-const OUT_X: f32 = 520.0;
-const OUT_Y: f32 = 127.0;
-/// The top of the bag and hotbar grid.
-const BAG_Y: f32 = 236.0;
+/// The side margin, and the top of the gear column, the preview and the crafting grid.
+const MARGIN: f32 = 24.0;
+const TOP_Y: f32 = 84.0;
+/// The gear column: four slots down the left.
+const GEAR_X: f32 = MARGIN;
+/// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
+const PREVIEW_X: f32 = GEAR_X + SLOT + 14.0;
+const PREVIEW_W: f32 = 172.0;
+const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
+/// The crafting grid, its arrow and the output, to the right.
+const CRAFT_X: f32 = 292.0;
+const ARROW_X: f32 = 412.0;
+const OUT_X: f32 = 470.0;
+/// The top of the bag grid.
+const BAG_Y: f32 = TOP_Y + PREVIEW_H + 22.0;
+/// The space kept clear under the Pack for the hotbar on the screen (its height and its margin).
+const HOTBAR_RESERVE: f32 = 96.0;
+/// The space kept clear at the top for the time chip, which sits centred above the Pack.
+const TOP_CLEAR: f32 = 54.0;
+
+/// How a bag grid is laid out: the size of a slot, the gap between slots, and the extra gap above the hotbar row.
+#[derive(Clone, Copy)]
+pub struct Grid {
+    pub slot: f32,
+    pub gap: f32,
+    pub hotbar_gap: f32,
+}
+
+/// The grid the Hearthbook's Storage page draws. Kept as it was, so the Storage page does not move.
+pub const STORAGE_GRID: Grid = Grid {
+    slot: 56.0,
+    gap: 6.0,
+    hotbar_gap: 0.0,
+};
+
+/// The grid the Pack draws.
+const PACK_GRID: Grid = Grid {
+    slot: SLOT,
+    gap: GAP,
+    hotbar_gap: HOTBAR_GAP,
+};
+
+/// The Pack's rectangle on a screen (egui points): centred across, and centred in the room above the hotbar.
+pub fn panel_rect(screen: Rect) -> Rect {
+    let area_top = screen.top() + TOP_CLEAR;
+    let area_bottom = screen.bottom() - HOTBAR_RESERVE;
+    let top = (area_top + (area_bottom - area_top - H) * 0.5).max(area_top);
+    let left = screen.center().x - W * 0.5;
+    Rect::from_min_size(pos2(left, top), vec2(W, H))
+}
+
+/// The dwarf's cutout inside the Pack, on a screen (egui points).
+pub fn preview_rect(screen: Rect) -> Rect {
+    let o = panel_rect(screen).min;
+    Rect::from_min_size(o + vec2(PREVIEW_X, TOP_Y), vec2(PREVIEW_W, PREVIEW_H))
+}
 
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     let screen = ctx.screen_rect();
-    let o = pos2(screen.center().x - W * 0.5, screen.center().y - H * 0.5);
+    let rect = panel_rect(screen);
+    let o = rect.min;
+    let glass = liquid::on(ctx);
+    let cut = preview_rect(screen);
+    // Without glass the dwarf has no cutout to stand in: the solid panel would cover it. So it is left out.
+    hud.preview_rect = glass.then_some(cut);
     let mut hovered_bag: Option<usize> = None;
+
+    // The glass, in the order it is drawn: the world blurred and dimmed behind the Pack, the sheet, and the clear
+    // cutout on top of the sheet. The hotbar and the Pack's own shapes are drawn over it.
+    if glass {
+        liquid::scrim(ctx, liquid::DIM_TOP, liquid::DIM_BOTTOM);
+        liquid::sheet(ctx, rect);
+        liquid::window(ctx, cut);
+    }
 
     egui::Area::new(Id::new("hud_pack"))
         .fixed_pos(o)
         .order(Order::Middle)
+        .fade_in(false)
         .show(ctx, |ui| {
             ui.set_min_size(vec2(W, H));
             let p = ui.painter().clone();
-            panel(&p, o, W, H);
+            if !glass {
+                panel(&p, o, W, H);
+            }
             p.text(
-                o + vec2(24.0, 18.0),
+                o + vec2(MARGIN, 18.0),
                 Align2::LEFT_TOP,
                 "Pack",
                 display(24.0),
                 colour(theme::CREAM),
             );
             p.rect_filled(
-                Rect::from_min_size(o + vec2(24.0, 52.0), vec2(40.0, 4.0)),
+                Rect::from_min_size(o + vec2(MARGIN, 52.0), vec2(40.0, 4.0)),
                 0.0,
                 colour(theme::EMBER),
             );
 
             // The crafting button: opens or closes the crafting window beside the Pack.
             let craft_r = Rect::from_min_size(
-                o + vec2(W - CRAFT_BUTTON - 24.0, 16.0),
+                o + vec2(W - CRAFT_BUTTON - MARGIN, 16.0),
                 vec2(CRAFT_BUTTON, CRAFT_BUTTON),
             );
             let resp = ui.interact(craft_r, Id::new("pack_craft"), Sense::click());
@@ -73,15 +145,9 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             craft::paint_button(&p, craft_r, resp.hovered(), hud.craft_open);
             resp.on_hover_text("Crafting");
 
-            // Gear: one row of four. Three armour pieces and the first accessory; the second accessory is not
+            // Gear: one column of four. Three armour pieces and the first accessory; the second accessory is not
             // shown yet.
-            p.text(
-                o + vec2(24.0, 76.0),
-                Align2::LEFT_TOP,
-                "Gear",
-                display(14.0),
-                colour(theme::FAINT),
-            );
+            section_label(&p, o + vec2(GEAR_X, TOP_Y - 16.0), "Gear");
             let gear: [Option<Gear>; 4] = [
                 profile.equipment.armour[0].clone(),
                 profile.equipment.armour[1].clone(),
@@ -90,7 +156,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             ];
             for (i, piece) in gear.into_iter().enumerate() {
                 let r = Rect::from_min_size(
-                    o + vec2(24.0 + i as f32 * (SLOT + GAP), GRID_Y),
+                    o + vec2(GEAR_X, TOP_Y + i as f32 * (SLOT + GAP)),
                     vec2(SLOT, SLOT),
                 );
                 let resp = ui.interact(r, Id::new(("gear", i)), Sense::hover());
@@ -98,14 +164,18 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 paint_slot(&p, r, stack.as_ref(), false, None, resp.hovered());
             }
 
+            // The dwarf's cutout: a sharp frame. The glass inside it is clear, and the dwarf is drawn over it.
+            cutout_frame(&p, cut);
+
             // The 2 by 2 crafting grid. Pick a bag material, then click a cell to place its kind there; a right
             // click clears the cell. The output shows the recipe the cells make from the bag, and a click crafts it.
+            section_label(&p, o + vec2(CRAFT_X, TOP_Y - 16.0), "Crafting");
             for i in 0..4 {
                 let (col, row) = (i % 2, i / 2);
                 let r = Rect::from_min_size(
                     o + vec2(
-                        GRID_X + col as f32 * (SLOT + GAP),
-                        GRID_Y + row as f32 * (SLOT + GAP),
+                        CRAFT_X + col as f32 * (SLOT + GAP),
+                        TOP_Y + row as f32 * (SLOT + GAP),
                     ),
                     vec2(SLOT, SLOT),
                 );
@@ -123,18 +193,10 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             }
             let cells: Vec<&str> = hud.grid.iter().flatten().copied().collect();
             let made = craft::match_grid(&cells, &profile.inventory);
-            // An arrow from the grid to the output.
-            let arrow = |dy: f32| o + vec2(488.0, dy);
-            p.add(Shape::convex_polygon(
-                vec![
-                    arrow(OUT_Y + 22.0),
-                    arrow(OUT_Y + 34.0),
-                    o + vec2(506.0, OUT_Y + 28.0),
-                ],
-                colour(theme::FAINT),
-                Stroke::NONE,
-            ));
-            let out = Rect::from_min_size(o + vec2(OUT_X, OUT_Y), vec2(SLOT, SLOT));
+            // The arrow from the grid to the output, centred on the grid.
+            let mid = TOP_Y + (SLOT + GAP + SLOT) * 0.5;
+            arrow(&p, o + vec2(ARROW_X + 16.0, mid));
+            let out = Rect::from_min_size(o + vec2(OUT_X, mid - SLOT * 0.5), vec2(SLOT, SLOT));
             let out_resp = ui.interact(out, Id::new("craft_out"), Sense::click());
             let out_stack = made.map(|d| Stack::Gear(Gear::new(d.key)));
             paint_slot(
@@ -151,32 +213,97 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 }
             }
 
-            hovered_bag = bag_grid(ui, o + vec2(24.0, BAG_Y), hud, profile);
+            hovered_bag = bag_grid_with(ui, o + vec2(MARGIN, BAG_Y), hud, profile, PACK_GRID);
         });
 
-    // The crafting window is always asked: it slides in when open, and sits still while the Pack is open.
-    craft::show(ctx, hud, profile, screen.center().x + W * 0.5);
+    // The crafting window is always asked: it slides in when open, and sits still while the Pack is open. It is
+    // centred on the Pack, beside it.
+    craft::show(ctx, hud, profile, rect);
     bag_tooltip(ctx, profile, hovered_bag);
 }
 
-/// The bag and the hotbar as one grid, drawn from `origin` (its top left): three bag rows of nine, then the
-/// hotbar row with its key numbers. A click on a bag cell selects it and binds it to the selected hotbar key; a
-/// right click equips it; a click on a hotbar cell selects that key. Returns the bag slot under the pointer, so the
-/// caller can show its tooltip. The Pack panel and the Hearthbook's Storage page both draw the bag this way.
+/// A small faint heading above a group, in Spectral's display face.
+fn section_label(p: &Painter, at: Pos2, text: &str) {
+    p.text(
+        at,
+        Align2::LEFT_TOP,
+        text,
+        display(14.0),
+        colour(theme::FAINT),
+    );
+}
+
+/// The arrow from the crafting grid to its output: a flat block arrow with a hard shadow under it, in the sharp look.
+fn arrow(p: &Painter, centre: Pos2) {
+    let shape = |dy: f32, ink: theme::Rgb| {
+        let at = |x: f32, y: f32| centre + vec2(x, y + dy);
+        Shape::convex_polygon(
+            vec![
+                at(-16.0, -5.0),
+                at(0.0, -5.0),
+                at(0.0, -11.0),
+                at(16.0, 0.0),
+                at(0.0, 11.0),
+                at(0.0, 5.0),
+                at(-16.0, 5.0),
+            ],
+            colour(ink),
+            Stroke::NONE,
+        )
+    };
+    p.add(shape(3.0, theme::NIGHT));
+    p.add(shape(0.0, theme::MUTED));
+}
+
+/// The sharp frame round the dwarf's cutout: an outer line, an inner rule, and an ember tick at the top left.
+fn cutout_frame(p: &Painter, cut: Rect) {
+    p.rect_stroke(
+        cut,
+        0.0,
+        Stroke::new(1.0_f32, colour(theme::STROKE)),
+        StrokeKind::Outside,
+    );
+    p.rect_stroke(
+        cut.shrink(4.0),
+        0.0,
+        Stroke::new(1.0_f32, colour(theme::RULE)),
+        StrokeKind::Inside,
+    );
+    p.rect_filled(
+        Rect::from_min_size(cut.min + vec2(4.0, 4.0), vec2(18.0, 3.0)),
+        0.0,
+        colour(theme::EMBER),
+    );
+}
+
+/// The bag and the hotbar as one grid, drawn from `origin` (its top left): three bag rows of nine, then the hotbar
+/// row with its key numbers. A click on a bag cell selects it and binds it to the selected hotbar key; a right click
+/// equips it; a click on a hotbar cell selects that key. Returns the bag slot under the pointer, so the caller can
+/// show its tooltip. The Hearthbook's Storage page draws the bag this way too, with its own grid numbers.
 pub fn bag_grid(
     ui: &mut egui::Ui,
     origin: egui::Pos2,
     hud: &mut Hud,
     profile: &mut Profile,
 ) -> Option<usize> {
+    bag_grid_with(ui, origin, hud, profile, STORAGE_GRID)
+}
+
+/// `bag_grid`, laid out with `g`.
+fn bag_grid_with(
+    ui: &mut egui::Ui,
+    origin: egui::Pos2,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    g: Grid,
+) -> Option<usize> {
     let p = ui.painter().clone();
+    let pitch = g.slot + g.gap;
     let mut hovered_bag = None;
     for row in 0..BAG_ROWS + 1 {
+        let y = row as f32 * pitch + if row == BAG_ROWS { g.hotbar_gap } else { 0.0 };
         for col in 0..BAG_COLS {
-            let r = Rect::from_min_size(
-                origin + vec2(col as f32 * (SLOT + GAP), row as f32 * (SLOT + GAP)),
-                vec2(SLOT, SLOT),
-            );
+            let r = Rect::from_min_size(origin + vec2(col as f32 * pitch, y), vec2(g.slot, g.slot));
             if row < BAG_ROWS {
                 let i = row * BAG_COLS + col;
                 let resp = ui.interact(r, Id::new(("bag", i)), Sense::click());
@@ -229,7 +356,8 @@ pub fn bag_tooltip(ctx: &Context, profile: &Profile, slot: Option<usize>) {
     }
 }
 
-/// The panel: a chamfered fill in the panel colour, a stroke outline, a hard shadow underneath, and an inner rule.
+/// The panel drawn solid, for when there is no glass: a chamfered fill in the panel colour, a stroke outline, a hard
+/// shadow underneath, and an inner rule. The glass sheet replaces it when the glass is on.
 pub(super) fn panel(p: &Painter, o: egui::Pos2, w: f32, h: f32) {
     let c = 6.0;
     let outline = |dy: f32| {
@@ -342,5 +470,50 @@ mod tests {
     #[test]
     fn the_hotbar_row_is_as_wide_as_the_bag_rows() {
         assert_eq!(HOTBAR_SIZE, BAG_COLS);
+    }
+
+    #[test]
+    fn the_hotbar_row_sits_clear_of_the_bag() {
+        // The gap above the hotbar row is larger than the gap between bag rows.
+        assert!(PACK_GRID.hotbar_gap > PACK_GRID.gap * 2.0);
+    }
+
+    #[test]
+    fn the_gear_column_and_the_cutout_end_above_the_bag() {
+        assert!(TOP_Y + PREVIEW_H + 20.0 <= BAG_Y);
+        assert!(MARGIN + BAG_COLS as f32 * (SLOT + GAP) - GAP + MARGIN <= W + 0.5);
+    }
+
+    #[test]
+    fn the_pack_clears_the_hotbar_at_common_sizes() {
+        // The hotbar sits 12 points above the screen's foot and is 64 points tall, so the Pack must end above it.
+        for (w, h) in [
+            (1024.0, 768.0),
+            (1280.0, 720.0),
+            (1366.0, 768.0),
+            (1920.0, 1080.0),
+        ] {
+            let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h));
+            let panel = panel_rect(screen);
+            let hotbar_top = h - 12.0 - 64.0;
+            assert!(
+                panel.top() >= TOP_CLEAR,
+                "{w}x{h}: the panel starts below the time chip"
+            );
+            assert!(
+                panel.bottom() <= hotbar_top,
+                "{w}x{h}: the panel ends at {} and the hotbar starts at {hotbar_top}",
+                panel.bottom()
+            );
+        }
+    }
+
+    #[test]
+    fn the_cutout_sits_inside_the_panel() {
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0));
+        let panel = panel_rect(screen);
+        let cut = preview_rect(screen);
+        assert!(panel.contains(cut.min) && panel.contains(cut.max));
+        assert!(cut.left() >= panel.left() + MARGIN);
     }
 }

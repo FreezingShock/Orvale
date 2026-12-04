@@ -2,7 +2,46 @@
 //! it, nodding and turning, and the body turns a little after. Both ease toward the pointer each frame, so the
 //! motion is smooth and never snaps. It uses the character thread's model and pose (read only).
 
+use egui::{pos2, Pos2, Rect};
+use glam::Vec3;
 use terrane_core::anim::{Pose, HEAD};
+
+/// How tall the dwarf is, in blocks, used to size it in the cutout. A player stands about this tall.
+pub const FIGURE_BLOCKS: f32 = 1.8;
+/// The dwarf's height as a share of the cutout's height. The rest is the margin above its head and below its feet.
+const FIGURE_SHARE: f32 = 0.78;
+
+/// Where the dwarf's feet stand so that it sits in the cutout `cut` of the `screen` (both in egui points), as seen
+/// from the eye. `fwd`, `right` and `up` are the camera's unit axes, and `tan_y` is the tangent of half the vertical
+/// field of view. The dwarf is placed at that depth in the air: it is drawn after the world, so nothing needs to be
+/// under it.
+pub fn stage(
+    eye: Vec3,
+    fwd: Vec3,
+    right: Vec3,
+    up: Vec3,
+    tan_y: f32,
+    cut: Rect,
+    screen: Rect,
+) -> Vec3 {
+    let (nx, ny, depth) = stage_ndc(tan_y, cut, screen);
+    let tan_x = tan_y * screen.width() / screen.height();
+    eye + fwd * depth + right * (nx * tan_x * depth) + up * (ny * tan_y * depth)
+}
+
+/// The depth the dwarf stands at, and the feet's position on screen as normalised device coordinates (x and y each
+/// from -1 to 1, y up). The feet sit a little above the cutout's bottom edge, and the dwarf fills its height.
+fn stage_ndc(tan_y: f32, cut: Rect, screen: Rect) -> (f32, f32, f32) {
+    let share = FIGURE_SHARE * cut.height() / screen.height();
+    let depth = FIGURE_BLOCKS / (2.0 * tan_y * share);
+    let feet: Pos2 = pos2(
+        cut.center().x,
+        cut.max.y - (1.0 - FIGURE_SHARE) * 0.5 * cut.height(),
+    );
+    let nx = (feet.x - screen.min.x) / screen.width() * 2.0 - 1.0;
+    let ny = 1.0 - (feet.y - screen.min.y) / screen.height() * 2.0;
+    (nx, ny, depth)
+}
 
 /// How fast the head catches up with the pointer, per second (exponential ease).
 const HEAD_RATE: f32 = 9.0;
@@ -49,5 +88,54 @@ impl Preview {
         pose.joints[HEAD].twist = self.twist;
         pose.joints[HEAD].swing = self.nod;
         pose
+    }
+}
+
+#[cfg(test)]
+mod stage_tests {
+    use super::*;
+    use egui::{pos2, vec2};
+
+    /// Projects a world point with the camera at the origin looking down -Z, and returns its NDC.
+    fn project(p: Vec3, tan_y: f32, aspect: f32) -> (f32, f32) {
+        let depth = -p.z;
+        (p.x / (depth * tan_y * aspect), p.y / (depth * tan_y))
+    }
+
+    #[test]
+    fn the_dwarf_lands_inside_its_cutout_at_the_right_size() {
+        let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0));
+        let cut = Rect::from_min_size(pos2(500.0, 120.0), vec2(170.0, 226.0));
+        let tan_y = 0.7;
+        let feet = stage(
+            Vec3::ZERO,
+            Vec3::NEG_Z,
+            Vec3::X,
+            Vec3::Y,
+            tan_y,
+            cut,
+            screen,
+        );
+        let aspect = screen.width() / screen.height();
+        // Feet and head, as screen points (y down).
+        let to_pt = |(x, y): (f32, f32)| {
+            pos2(
+                (x + 1.0) * 0.5 * screen.width(),
+                (1.0 - y) * 0.5 * screen.height(),
+            )
+        };
+        let foot = to_pt(project(feet, tan_y, aspect));
+        let head = to_pt(project(feet + Vec3::Y * FIGURE_BLOCKS, tan_y, aspect));
+        assert!(
+            (foot.x - cut.center().x).abs() < 0.5,
+            "centred across: {foot:?}"
+        );
+        assert!(cut.contains(head), "head inside the cutout: {head:?}");
+        assert!(cut.contains(foot), "feet inside the cutout: {foot:?}");
+        let fill = (foot.y - head.y) / cut.height();
+        assert!(
+            (fill - FIGURE_SHARE).abs() < 0.02,
+            "the dwarf fills {fill} of the cutout"
+        );
     }
 }

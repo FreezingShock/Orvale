@@ -5,6 +5,7 @@
 
 use super::pack::panel;
 use super::{body, colour, display, Hud};
+use crate::menu::liquid;
 use egui::{
     pos2, vec2, Align2, Context, Id, Order, Painter, Rect, Sense, Stroke, StrokeKind, TextEdit,
 };
@@ -61,9 +62,9 @@ pub fn match_grid(cells: &[&str], bag: &Inventory) -> Option<&'static ItemDef> {
         })
 }
 
-/// Draws the window to the right of the Pack, whose right edge is at `pack_right`, sliding it in from the right
+/// Draws the window to the right of the Pack, whose rectangle is `pack`, sliding it in from the right
 /// when it opens. Clicking a recipe crafts it. Does nothing while the window is closed.
-pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack_right: f32) {
+pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     // The slide: `craft_t` eases from 0 to 1 while the window is open. Closed, it rests at 0, so the next open slides in.
     if !hud.craft_open {
         hud.craft_t = 0.0;
@@ -77,17 +78,22 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack_right: f32
     }
     let screen = ctx.screen_rect();
     let away = (1.0 - hud.craft_t).powi(3) * SLIDE_PX;
-    let x = (pack_right + GAP + away).min(screen.right() - W - 12.0);
-    let o = pos2(x, screen.center().y - H * 0.5);
+    let x = (pack.right() + GAP + away).min(screen.right() - W - 12.0);
+    let o = pos2(x, pack.center().y - H * 0.5);
     let mut craft: Option<&'static str> = None;
 
     egui::Area::new(Id::new("hud_craft"))
         .fixed_pos(o)
         .order(Order::Middle)
+        .fade_in(false)
         .show(ctx, |ui| {
             ui.set_min_size(vec2(W, H));
             let p = ui.painter().clone();
-            panel(&p, o, W, H);
+            if liquid::on(ctx) {
+                liquid::sheet(ctx, Rect::from_min_size(o, vec2(W, H)));
+            } else {
+                panel(&p, o, W, H);
+            }
             p.text(
                 o + vec2(20.0, 18.0),
                 Align2::LEFT_TOP,
