@@ -207,9 +207,10 @@ Sections (every thread reads **Repo and parallel threads**; the rest by area):
 - **The view is 14 by 6 by 14 chunks, not 13 by 5 by 13.** `lod::select` uses inclusive loops, so each level
   draws one chunk more on the + side and one more up. Comments that say 13 by 13 are wrong. Fix the loop or the
   comment on purpose (`docs/AUDIT_2026-11.md` finding 4). Do not "fix" one side only.
-- **Edits may not show past the finest ring (from code reading, not yet seen in the game).** Levels 1 and up never
-  read the save files, so a dug hole may revert once you walk out of the six-chunk ring. Check it in the game before
-  fixing; the fix belongs to the saves thread, not the renderer.
+- **Edits show at coarse levels only on the corner voxels.** A coarse cell stands for the finest block at its corner,
+  the point the generator samples, so an edit off that corner shows at level 0 only. Coarse chunks read the saves
+  when they load (`World::apply_coarse_edits`); a coarse chunk already on screen is not re-cut when an edit lands
+  in it. Check in the game that a broken block far away stays broken, and that a placed corner block shows.
 
 ## Culling and hidden geometry
 
