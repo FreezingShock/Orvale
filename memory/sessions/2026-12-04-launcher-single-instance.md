@@ -26,22 +26,38 @@ Thread: "Make the launcher resizable" (follow-up asks from Nathan, relayed by th
 ## Not verified
 - Windows and macOS: the lock (`LockFileEx`/`flock` through `try_lock`) is expected to work, but not run. The focus
   request may not raise a window on Windows when another app has focus; the taskbar may only flash.
-- The Windows relaunch goes through `Orvale.vbs` and `update_and_run.bat`. The .bat is the PC thread's file and was
-  not changed; the PC thread should confirm the relaunch still reaches the new launcher after the lock is released.
+- The Windows relaunch goes through `Orvale.vbs` and `update_and_run.bat`. The .bat was changed later (see below); the
+  PC thread should confirm the relaunch still reaches the new launcher after the lock is released.
 - The minimised case of raise is not tested (no window manager in Xvfb).
 
 ## Next
 - The PC thread to run an update end to end once, and check that the restarted launcher opens.
 
-## Later: the restart hands the lock over at once
-- `finish_confirmation` drops the single-instance lock right before `process::relaunch` spawns the new launcher, then
-  closes the window. If the spawn fails, the lock is taken back (`single::reclaim`) and the window stays open.
-- Not verified end to end: the update path needs a rebuild, which the sandbox cannot run. Checked only that the lock
-  is free after the drop and that a second launch exits (Linux).
-- The gap is not all in the launcher. `update_and_run.bat` (PC thread's file) waits `ping -n 4` when
-  `ORVALE_RELAUNCH` is set, then runs `cargo build`. `update_and_run.sh` sleeps 3 s. So the new window appears only
-  after that build, which takes minutes after a code change. Removing the visible gap needs the old window to stay
-  until the new one is up. That is a handoff via a marker file, and needs the PC thread's agreement.
-- Crash or failed rebuild: `update_and_run.bat` restores the previous exe and starts it (exit code 3), so a launcher
-  still opens. If the whole restart chain fails, nothing reopens and the old window has already closed. That
-  fallback lives in the .bat and the sh script, not in this crate.
+## Later: the old window stays open until the new one is up
+- `finish_confirmation` clears the `launcher.up` marker, drops the lock (`single::release`), and starts the restart
+  script (`process::relaunch`, which now returns the child). The old window stays open with "Updating…" in the status
+  block and on the Play slot. The new launcher writes `launcher.up` once its window exists (`single::mark_up`, called
+  in the eframe creation closure). `check_handover` sees the marker and closes the old window.
+- Failure: if the script ends and no marker appears within `HANDOVER_GRACE` (15 s), or `HANDOVER_TIMEOUT` (20 min)
+  passes, the old window takes the lock back (`single::reclaim`) and shows the error. If another launcher holds the
+  lock by then, the old window closes, since that launcher is up.
+- The raise watcher acts only while the process holds the lock (`HOLDING`), so a closing window does not take a raise
+  request meant for the new launcher.
+- `update_and_run.bat` and `update_and_run.sh` no longer wait before rebuilding (`ping -n 4` and `sleep 3` removed).
+  The rename-aside (#195) and the exit-3 fallback are unchanged. The running exe is renamed aside, which Windows allows,
+  as before.
+- Caveat: while the restart runs, the lock is free, so a second double-click of Orvale starts a second build. The
+  window is open the whole time, but the lock is not held. Closing that gap would need a separate build lock.
+
+## Verified (Linux, Xvfb, debug build)
+- After start, `launcher.up` exists in the config folder. A second launch exits with status 0, and the raise file is
+  consumed.
+- Capture of the caption plate at 960 by 700: square corners and the inner rule line, with the ember tab kept.
+- `cargo build`, `cargo clippy -p orvale_launcher` (no warnings in the launcher), `cargo test -p orvale` and
+  `cargo test -p terrane_core --test boundaries`: pass.
+
+## Not verified
+- A real update end to end, on Windows and on Mac. The sandbox cannot run the rebuild, so the handover's close, its
+  error path and the exit-3 fallback have not been seen running. The PC must run one real update after merge.
+- Windows and macOS builds of the launcher. Linux only.
+- A "Updating…" screenshot: the state is only reached after a real update.

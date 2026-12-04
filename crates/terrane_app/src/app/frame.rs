@@ -168,6 +168,13 @@ impl App {
                 Ok(Msg::Broke(block, cell)) => {
                     let now = self.started.elapsed().as_secs_f32();
                     self.hud.broke(block, cell, now);
+                    super::character::play_block_sound(
+                        &mut self.audio,
+                        &self.settings,
+                        self.capture.is_some(),
+                        block,
+                        crate::audio::Kind::Break,
+                    );
                 }
                 Err(_) => break,
             }
@@ -594,6 +601,7 @@ impl App {
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
             self.movement_effects(dt);
+            self.walk_sounds(dt);
         }
         let cell = [
             (self.player.pos.x / 16.0).floor() as i32,

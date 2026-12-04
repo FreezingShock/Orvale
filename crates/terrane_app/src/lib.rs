@@ -10,6 +10,7 @@
 //! The module map and the per-frame order are in docs/engine/APP_STRUCTURE.md.
 pub mod actor;
 pub mod app;
+pub mod audio;
 pub mod capture;
 pub mod chat;
 pub mod cull;

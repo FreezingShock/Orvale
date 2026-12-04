@@ -171,10 +171,10 @@ fn graphics(ui: &mut Ui, s: &mut Settings) {
 
 fn sound(ui: &mut Ui, s: &mut Settings) {
     widgets::heading(ui, "Sound");
-    // The game has no sound yet. The levels save now, so they apply the day sound arrives.
+    // The master and effects levels set the world's sounds (placing, breaking, walking). There is no music yet.
     ui.label(
         RichText::new(
-            "Sound is not in the game yet. These levels are saved and apply once it is added.",
+            "Master and effects levels set the sounds of blocks. Music is not in the game yet.",
         )
         .size(theme::SIZE_CAPTION)
         .color(color(theme::FAINT)),
