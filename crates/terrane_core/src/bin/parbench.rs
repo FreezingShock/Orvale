@@ -46,7 +46,7 @@ fn run(seed: u64, threads: usize, sel: &[ChunkPos], cache: Option<PathBuf>) -> R
         let t0 = Instant::now();
         world.prepare(&reads, threads);
         prepare += t0.elapsed().as_secs_f64();
-        let shared = world.shared();
+        let shared = world.shared_for(&reads);
         let t1 = Instant::now();
         let counts = par_map(&jobs, threads, |&(p, open)| {
             let m = shared.mesh(p, open);

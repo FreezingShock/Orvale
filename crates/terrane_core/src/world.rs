@@ -19,7 +19,8 @@ use std::{
 };
 
 struct Slot {
-    chunk: Chunk,
+    /// Shared with any `Shared` view taken from it. A chunk changed while a view holds it is copied first.
+    chunk: Arc<Chunk>,
     used: u64,
 }
 
@@ -38,7 +39,8 @@ pub struct Stats {
 
 pub struct World {
     pub plan: Arc<WorldPlan>,
-    pub gen: Generator,
+    /// Shared with the views (`Shared`), which mesh on other threads. Derefs to `Generator`.
+    pub gen: Arc<Generator>,
     slots: HashMap<ChunkPos, Slot>,
     bytes: usize,
     pub budget: usize,
@@ -47,7 +49,7 @@ pub struct World {
     gcache: Option<GenCache>,
     /// Every player edit, per level-0 chunk, as a delta over the unedited chunk. Kept whole in memory: it is
     /// small, and eviction never has to write anything. Loaded from `store` the first time a chunk is needed.
-    edits: HashMap<ChunkPos, Overrides>,
+    edits: HashMap<ChunkPos, Arc<Overrides>>,
     /// Chunks whose edits changed since the last `flush`.
     edit_dirty: HashSet<ChunkPos>,
     pub stats: Stats,
@@ -67,7 +69,7 @@ impl World {
         store: Option<RegionStore>,
     ) -> Self {
         Self {
-            gen: Generator::new(plan.clone()),
+            gen: Arc::new(Generator::new(plan.clone())),
             plan,
             slots: HashMap::new(),
             bytes: 0,
@@ -122,7 +124,7 @@ impl World {
             return;
         }
         if let Some(ov) = self.store.as_mut().and_then(|s| s.load_edits(pos)) {
-            self.edits.insert(pos, ov);
+            self.edits.insert(pos, Arc::new(ov));
         }
     }
 
@@ -174,7 +176,7 @@ impl World {
         self.slots.insert(
             pos,
             Slot {
-                chunk,
+                chunk: Arc::new(chunk),
                 used: self.tick,
             },
         );
@@ -231,9 +233,9 @@ impl World {
         self.ensure(p);
         let s = self.slots.get_mut(&p).unwrap();
         let before = s.chunk.bytes();
-        s.chunk.set(i, block);
+        Arc::make_mut(&mut s.chunk).set(i, block);
         self.bytes = self.bytes + s.chunk.bytes() - before;
-        self.edits.entry(p).or_default().set(i, block);
+        Arc::make_mut(self.edits.entry(p).or_default()).set(i, block);
         self.edit_dirty.insert(p);
     }
 
@@ -250,7 +252,7 @@ impl World {
     pub fn remove_plant(&mut self, x: i32, y: i32, z: i32) {
         let (p, i) = Self::locate(x, y, z);
         self.load_edits_for(p);
-        self.edits.entry(p).or_default().remove_plant(i);
+        Arc::make_mut(self.edits.entry(p).or_default()).remove_plant(i);
         self.edit_dirty.insert(p);
     }
 
@@ -331,7 +333,7 @@ impl World {
             self.slots.insert(
                 p,
                 Slot {
-                    chunk: c,
+                    chunk: Arc::new(c),
                     used: self.tick,
                 },
             );
@@ -341,12 +343,33 @@ impl World {
         }
     }
 
-    /// The view that meshing reads, for threads that mesh at once. See `Shared`.
-    pub fn shared(&self) -> Shared<'_> {
+    /// The view that meshing reads, of every chunk and edit the world holds. See `Shared`.
+    pub fn shared(&self) -> Shared {
+        self.snapshot(self.slots.keys().chain(self.edits.keys()).copied())
+    }
+
+    /// The view that meshing reads, holding only the chunks and edits at `positions` (the ones a batch reads, as
+    /// `padding_positions` gives them). Cheap to take, and it does not borrow the world, so it can be read on
+    /// other threads while the world prepares the next batch.
+    pub fn shared_for(&self, positions: &[ChunkPos]) -> Shared {
+        self.snapshot(positions.iter().copied())
+    }
+
+    fn snapshot(&self, positions: impl Iterator<Item = ChunkPos>) -> Shared {
+        let mut chunks = HashMap::new();
+        let mut edits = HashMap::new();
+        for p in positions {
+            if let Some(s) = self.slots.get(&p) {
+                chunks.insert(p, s.chunk.clone());
+            }
+            if let Some(ov) = self.edits.get(&p) {
+                edits.insert(p, ov.clone());
+            }
+        }
         Shared {
-            gen: &self.gen,
-            slots: &self.slots,
-            edits: &self.edits,
+            gen: self.gen.clone(),
+            chunks,
+            edits,
             inner_leaves: self.inner_leaves,
         }
     }
@@ -402,29 +425,29 @@ fn neighbour(pos: ChunkPos, f: usize) -> Option<ChunkPos> {
     (np.y >= 0).then_some(np)
 }
 
-/// The parts of a `World` that meshing reads, borrowed, so several threads can mesh at once. The disk cache and
-/// the save file stay with the world: a chunk read here needs neither, and neither is safe to share between threads.
-/// Every chunk read must have been prepared (`World::prepare`) or be generated here, and its saved edits must be
-/// loaded, which `prepare` does.
-#[derive(Clone, Copy)]
-pub struct Shared<'a> {
-    gen: &'a Generator,
-    slots: &'a HashMap<ChunkPos, Slot>,
-    edits: &'a HashMap<ChunkPos, Overrides>,
+/// The parts of a `World` that meshing reads, as an owned view, so several threads can mesh at once while the world
+/// moves on. It holds `Arc`s to the chunks and edits it was taken from, so taking one copies no chunk. The disk cache
+/// and the save file stay with the world: a chunk read here needs neither, and neither is safe to share between threads.
+/// Every chunk read must be in the view (`World::shared_for` of the batch's padding positions, or `World::shared`), or
+/// be generated here, and its saved edits must be loaded, which `prepare` does.
+#[derive(Clone)]
+pub struct Shared {
+    gen: Arc<Generator>,
+    chunks: HashMap<ChunkPos, Arc<Chunk>>,
+    edits: HashMap<ChunkPos, Arc<Overrides>>,
     inner_leaves: bool,
 }
 
-impl<'a> Shared<'a> {
+impl Shared {
     /// The generator the world uses, for the colour and seabed readers of a mesh.
-    pub fn gen(&self) -> &'a Generator {
-        self.gen
+    pub fn gen(&self) -> &Generator {
+        &self.gen
     }
 
     /// The chunk at `pos`: the memory copy when there is one, otherwise generated and edited here, and not kept.
-    pub fn chunk(&self, pos: ChunkPos) -> Cow<'a, Chunk> {
-        let slots = self.slots;
-        if let Some(s) = slots.get(&pos) {
-            return Cow::Borrowed(&s.chunk);
+    pub fn chunk(&self, pos: ChunkPos) -> Cow<'_, Chunk> {
+        if let Some(c) = self.chunks.get(&pos) {
+            return Cow::Borrowed(c);
         }
         let mut c = self.gen.generate(pos);
         if pos.lod == 0 {
@@ -487,7 +510,7 @@ impl<'a> Shared<'a> {
         let p = self.padded(pos, open);
         // Only water quads read the seabed depth, so a chunk with no water skips the sampling.
         let depth = if p.contains(&WATER) {
-            seabed::water_depths(self.gen, pos)
+            seabed::water_depths(&self.gen, pos)
         } else {
             Vec::new()
         };
