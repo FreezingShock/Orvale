@@ -18,7 +18,7 @@ use orvale::gameplay::rarity;
 use orvale::item_look::{self, Form, Look};
 use orvale::theme;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
 /// Pixels along each edge of a baked icon. Drawn at about 34 points, so it stays sharp on a 2x screen.
@@ -160,7 +160,9 @@ pub fn outline_boxes(bx: &[Bx]) -> (Vec<Bx>, Option<Vec<u8>>) {
         return (bx.to_vec(), None);
     }
     let cell = |v: f32| (v / COARSE).floor() as i32;
+    // `cells` keeps its order; `seen` answers "already there?" in one lookup instead of a scan.
     let mut cells: Vec<[i32; 3]> = Vec::new();
+    let mut seen: HashSet<[i32; 3]> = HashSet::new();
     for b in bx {
         let lo = [
             cell(b.min[0] + 1e-4),
@@ -175,7 +177,7 @@ pub fn outline_boxes(bx: &[Bx]) -> (Vec<Bx>, Option<Vec<u8>>) {
         for x in lo[0]..=hi[0] {
             for y in lo[1]..=hi[1] {
                 for z in lo[2]..=hi[2] {
-                    if !cells.contains(&[x, y, z]) {
+                    if seen.insert([x, y, z]) {
                         cells.push([x, y, z]);
                     }
                 }
@@ -208,6 +210,7 @@ pub fn outline_boxes(bx: &[Bx]) -> (Vec<Bx>, Option<Vec<u8>>) {
         }
     }
     let cells = filled;
+    let filled: HashSet<[i32; 3]> = cells.iter().copied().collect();
     // Whole cells, and for each the faces on the outside of the clump (no filled neighbour that way).
     let dirs = [
         [1, 0, 0],
@@ -223,7 +226,7 @@ pub fn outline_boxes(bx: &[Bx]) -> (Vec<Bx>, Option<Vec<u8>>) {
             let mut m = 0u8;
             for (f, d) in dirs.iter().enumerate() {
                 let n = [c[0] + d[0], c[1] + d[1], c[2] + d[2]];
-                if !cells.contains(&n) {
+                if !filled.contains(&n) {
                     m |= 1 << f;
                 }
             }
