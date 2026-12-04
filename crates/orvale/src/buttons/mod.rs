@@ -15,6 +15,7 @@
 
 pub mod layout;
 pub mod look;
+pub mod perks;
 pub mod save;
 
 /// Seconds between two presses, whatever the input. One shared clock for every button and every input.

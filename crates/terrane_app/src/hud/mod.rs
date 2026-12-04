@@ -304,6 +304,11 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
 impl Hud {
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
     pub fn broke(&mut self, block: u8, cell: [i32; 3], now: f32) {
+        self.broke_n(block, cell, 1, now);
+    }
+
+    /// `broke`, with `count` of the main drop (skill attributes such as Double Ore Chance can make it more than 1).
+    pub fn broke_n(&mut self, block: u8, cell: [i32; 3], count: u32, now: f32) {
         let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
         // Each drop pops out of the block's centre and slides to a spot a little off it, picked from the cell so the
         // same break always scatters the same way. A bonus drop (sap, gem dust) goes the other way.
@@ -313,7 +318,15 @@ impl Hud {
         let angle = (h % 360) as f32 * std::f32::consts::PI / 180.0;
         let off = Vec3::new(angle.cos(), 0.0, angle.sin()) * 0.22;
         if let Some(key) = loot::material_for_block(block, cell) {
-            self.spawn_from(Stack::Material { key, count: 1 }, ground, ground + off, now);
+            self.spawn_from(
+                Stack::Material {
+                    key,
+                    count: count.max(1),
+                },
+                ground,
+                ground + off,
+                now,
+            );
         }
         if let Some(key) = loot::bonus_for_block(block, cell) {
             self.spawn_from(

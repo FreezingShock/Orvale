@@ -905,6 +905,8 @@ pub(crate) struct ButtonLine {
     /// Which plate the feet are on, for the held-down plate.
     standing: Option<usize>,
     pub popups: Vec<Popup>,
+    /// Blocks broken this session, for the extra-drop rolls.
+    breaks: u64,
     /// The world-to-clip matrix of the last frame, for placing popups on screen.
     pub view_proj: glam::Mat4,
     /// Distance from the eye to the pad's middle, for the panel.
@@ -1158,6 +1160,22 @@ impl App {
             frame.blob(o + Vec3::new(c[0], c[1], c[2]), 0.9, 0.35);
         }
     }
+}
+
+/// How many of a broken block's main drop to give: skill attributes (Double Ore, Crop and Log Chance) can add
+/// more. The roll comes from the cell and a running break count (`btn::perks::drop_count`).
+pub(super) fn skill_drop_count(
+    line: &mut ButtonLine,
+    ledger: &btn::Ledger,
+    block: u8,
+    cell: [i32; 3],
+) -> u32 {
+    let Some(perk) = orvale::blocks::def(block).and_then(|d| btn::perks::drop_perk(d.material))
+    else {
+        return 1;
+    };
+    line.breaks = line.breaks.wrapping_add(1);
+    btn::perks::drop_count(ledger.perk(perk), cell, line.breaks)
 }
 
 /// The floating press text and, near the pad, the stat panel. Drawn in the HUD's egui pass.

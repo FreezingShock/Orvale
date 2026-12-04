@@ -62,6 +62,23 @@ and opens at skill level 0, 10, 25 and 50. `buttons::button(skill, tier)` builds
 Each press plays `Sound::Press(i)`: a soft stone thunk under a chime, pitched up the line (A4 pentatonic). A
 refused press plays a dull knock (`Sound::Refused`). Both go through the voice limiter.
 
+## What skills do in play (`buttons::perks`)
+
+Each skill level adds a little of one attribute (placeholder numbers):
+
+| Skill | Attribute | Per level | Effect |
+| --- | --- | --- | --- |
+| Mining | Double Ore Chance | +4% | stone and metal blocks drop extra (there are no ore blocks yet) |
+| Farming | Double Crop Chance | +4% | plants and crops drop extra |
+| Foraging | Foraging Speed | +4% | wood breaks faster |
+| Foraging | Double Log Chance | +2% | wood drops extra logs |
+| Fishing | Fishing Speed | +3% | shown only; fishing is not built |
+| Combat | XP Increase | +2% | shown only; enemies are not built |
+
+Over 100% gives a sure extra plus a chance at one more. Rolls hash the cell and a running break count, so they
+replay the same way and average out to the chance exactly (tested over 20,000 breaks). The attributes show on the
+Hearthbook Profile page and in each skill's tooltip on the Skills page.
+
 ## Not done yet
 
 - Level tracks for the button skills (what each level gives).

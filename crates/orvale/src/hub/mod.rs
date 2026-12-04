@@ -7,6 +7,7 @@
 //! designed content as locked slots with what opens them. Design: `docs/game/HEARTHBOOK.md`.
 pub mod sprites;
 
+use crate::buttons::perks::Perk;
 use crate::buttons::Skill;
 use crate::gameplay::action::Action;
 use crate::gameplay::data;
@@ -184,6 +185,10 @@ impl Slot {
         self.lines.push((k.into(), v.into()));
         self
     }
+    fn lines_from(mut self, rows: impl Iterator<Item = (String, String)>) -> Slot {
+        self.lines.extend(rows);
+        self
+    }
     fn locked(mut self) -> Slot {
         self.locked = true;
         self
@@ -309,6 +314,20 @@ pub const fn family_sprite(f: Family) -> &'static str {
         Family::Clay => "clay",
         Family::Gems => "dust",
         Family::Wool => "wool",
+    }
+}
+
+/// What a skill attribute does, for its slot.
+fn perk_text(perk: Perk) -> &'static str {
+    match perk {
+        Perk::DoubleOre => {
+            "Chance for stone and metal blocks to drop an extra item. Over 100% drops more."
+        }
+        Perk::DoubleCrop => "Chance for crops and plants to drop an extra item.",
+        Perk::ForagingSpeed => "Wood breaks this much faster.",
+        Perk::DoubleLog => "Chance for wood to drop an extra log.",
+        Perk::FishingSpeed => "Fish bite this much sooner. Fishing is coming later.",
+        Perk::XpIncrease => "More XP from enemies. Enemies are coming later.",
     }
 }
 
@@ -685,6 +704,22 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                     .line("XP", label);
                 s.push(if trained { slot } else { slot.locked() });
             }
+            // Skill attributes from the button skills.
+            for perk in Perk::ALL {
+                let mut slot = Slot::new(
+                    skill_sprite(perk.skill()),
+                    perk.short(),
+                    format!("+{:.0}%", p.buttons.perk(perk)),
+                    perk_text(perk),
+                )
+                .line("Attribute", perk.name())
+                .line("From", format!("{} level", perk.skill().name()))
+                .line("Per level", format!("+{:.0}%", perk.per_level()));
+                if !perk.live() {
+                    slot = slot.line("Works", "Once its system is built");
+                }
+                s.push(slot);
+            }
             (
                 vec![
                     level_chip,
@@ -714,6 +749,12 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                     .line("XP to next", format!("{into} / {need}"))
                     .line("Presses", p.buttons.presses[k.index()].to_string())
                     .line(k.stat().name(), p.buttons.stat(k.stat()).to_string())
+                    .lines_from(crate::buttons::perks::Perk::of(k).map(|perk| {
+                        (
+                            perk.name().to_string(),
+                            format!("+{:.0}%", p.buttons.perk(perk)),
+                        )
+                    }))
                     .pips((fill * 5.0) as u32)
                 })
                 .collect();
