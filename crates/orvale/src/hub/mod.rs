@@ -741,7 +741,6 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
         Tile::Recipes => {
             let mut s: Vec<Slot> = recipe::all().iter().map(|r| recipe_slot(r, p)).collect();
             for (sp, n, how) in [
-                ("pick", "Iron Pickaxe", "Iron collection Tier I"),
                 ("sickle", "Honey Sickle", "Honey collection Tier I"),
                 ("rod", "Pearl Rod", "Pearl collection Tier I"),
                 ("wool", "Mossweave Vest", "Wool collection Tier II"),
