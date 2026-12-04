@@ -13,6 +13,7 @@ pub(crate) mod pack;
 pub(crate) mod preview;
 
 use crate::actor::Frame;
+use crate::menu::liquid;
 use crate::menu::look;
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, Painter, Rect, Sense, Stroke,
@@ -259,6 +260,13 @@ pub fn paint_slot(
 ) {
     let well = if hovered { theme::HAZE } else { SLOT };
     p.rect_filled(r, 0.0, colour(well));
+    // A dark inner ring under the outline gives each cell a bevelled edge, the way the Hearthbook's sprites have one.
+    p.rect_stroke(
+        r.shrink(1.0),
+        0.0,
+        Stroke::new(1.0_f32, colour(theme::NIGHT)),
+        StrokeKind::Inside,
+    );
     p.rect_stroke(
         r,
         0.0,
@@ -275,9 +283,16 @@ pub fn paint_slot(
                 StrokeKind::Inside,
             );
         }
-        let icon = Rect::from_min_size(r.min + vec2(11.0, 13.0), vec2(32.0, 32.0));
+        // The icon is centred in its cell, with a hard shadow and a dark outline.
+        let icon = Rect::from_center_size(r.center() - vec2(0.0, 1.0), vec2(32.0, 32.0));
         p.rect_filled(icon.translate(vec2(0.0, 3.0)), 0.0, colour(SLOT));
         p.rect_filled(icon, 0.0, colour(model::colour(stack)));
+        p.rect_stroke(
+            icon,
+            0.0,
+            Stroke::new(1.0_f32, colour(theme::NIGHT)),
+            StrokeKind::Outside,
+        );
         if let Stack::Material { count, .. } = stack {
             if *count > 1 {
                 p.text(
@@ -315,7 +330,7 @@ pub fn paint_slot(
 
 /// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open,
 /// and the Pack sits above it.
-pub fn hotbar(ctx: &Context, profile: &Profile) {
+pub fn hotbar(ctx: &Context, profile: &Profile, tray: bool) {
     const SLOT_PX: f32 = 56.0;
     const GAP: f32 = 6.0;
     let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
@@ -324,6 +339,17 @@ pub fn hotbar(ctx: &Context, profile: &Profile) {
         .interactable(false)
         .show(ctx, |ui| {
             let (rect, _) = ui.allocate_exact_size(vec2(width, SLOT_PX + 8.0), Sense::hover());
+            // While the Pack is open the hotbar sits on the blurred glass too: a clear window behind it, framed sharp.
+            if tray && liquid::on(ui.ctx()) {
+                let t = rect.expand(8.0);
+                liquid::window(ui.ctx(), t);
+                ui.painter().rect_stroke(
+                    t,
+                    0.0,
+                    Stroke::new(1.0_f32, colour(theme::STROKE)),
+                    StrokeKind::Inside,
+                );
+            }
             let p = ui.painter();
             let selected = profile.hotbar.selected();
             for k in 0..HOTBAR_SIZE {
@@ -352,7 +378,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     });
     hud.screen = Some(screen);
     hud.preview_rect = None;
-    hotbar(ctx, profile);
+    hotbar(ctx, profile, hud.pack_open);
     if hud.pack_open {
         pack::show(ctx, hud, profile);
     }
