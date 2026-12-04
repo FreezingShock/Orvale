@@ -15,8 +15,10 @@ the playback could not stay in `terrane_app` once it used the game's sound types
 - Surfaces for footsteps and landings are grass, dirt, stone, wood, sand, snow and gravel. Each block gets its surface
   from its name, or from its material when it has no name of its own (`sound::surface_of`). Water gives no step sound.
   Place and break still use the block's material.
-- The rodio playback is `orvale::sound::playback`, built only with the `playback` feature. `terrane_app` turns it on.
-  The launcher does not, so its build has no audio stack (checked: no rodio in its tree).
+- The rodio playback is `orvale::sound::playback`, real only with orvale's `playback` feature. Without it `Audio` is a
+  silent stub, so orvale and the launcher never build rodio. `terrane_app` has a default-on `audio` feature that turns
+  `playback` on. A headless build (capture, a CI container without ALSA) uses `--no-default-features`: its tree has no
+  alsa-sys, rodio or cpal (checked). The coordinator asked for this after the Linux containers failed to build.
 - The voice limiter (`orvale::sound::limit`) is the only place that decides whether a sound plays. Its limits: a
   cooldown per sound (break and place 0.03 s, step 0.09 s, landing 0.12 s), at most 2 of one sound at once, at most 16
   sounds at once, and a queue of 24 waiting requests whose entries are dropped after 0.15 s.

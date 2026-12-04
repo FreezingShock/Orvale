@@ -7,8 +7,7 @@
 //! A footstep or a landing takes its surface from the block under the feet: grass, dirt, stone, wood, sand, snow
 //! or gravel. A footstep is quieter than a break, a sprint is louder than a walk, and a landing grows with the fall.
 pub mod limit;
-/// The output device, for the game build (`playback` feature). Plays what `sound` makes.
-#[cfg(feature = "playback")]
+/// The output device. Real output with the `playback` feature; a silent stub without it.
 pub mod playback;
 mod synth;
 
