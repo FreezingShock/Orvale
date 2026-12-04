@@ -122,6 +122,7 @@ fn class_rows(p: &[u8], d: usize) -> Vec<[u64; 5]> {
 #[inline]
 fn set_bits(
     cells: &mut [[u16; 8]; CS * CS],
+    occ: &mut [[u32; CS]; 8],
     any: &mut [bool; 8],
     layer: usize,
     bits: u64,
@@ -132,6 +133,7 @@ fn set_bits(
     while m != 0 {
         let a1 = m.trailing_zeros() as usize;
         cells[a1 - 1 + b * CS][layer] = value(a1);
+        occ[layer][b] |= 1 << (a1 - 1);
         any[layer] = true;
         m &= m - 1;
     }
@@ -160,6 +162,8 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
     // One cell per face position in a slice. Every cell is zero between slices: `greedy` clears the cells it
     // consumes, and a layer is only merged when some cell in it is set.
     let mut cells = [[0u16; 8]; CS * CS];
+    // Bit `a` of `occ[layer][b]` is set when `cells[a + b * CS][layer]` is set, so `greedy` visits only those.
+    let mut occ = [[0u32; CS]; 8];
     for (d, &sd) in STRIDE.iter().enumerate() {
         let (u, v) = ((d + 1) % 3, (d + 2) % 3);
         let (su, sv) = (STRIDE[u], STRIDE[v]);
@@ -212,37 +216,90 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
                 };
                 let base = s * sd + t * sv;
                 let voxel = |a1: usize| base + a1 * su;
-                set_bits(&mut cells, &mut any, LAYER_SOLID, solid_up, b, |a1| {
-                    let ci = voxel(a1);
-                    p[ci] as u16 | ao(p, ci, up, su_i, sv_i)
-                });
-                set_bits(&mut cells, &mut any, LAYER_SOLID + 1, solid_dn, b, |a1| {
-                    let ci = voxel(a1);
-                    p[ci] as u16 | ao(p, ci, dn, su_i, sv_i)
-                });
-                set_bits(&mut cells, &mut any, LAYER_LEAF, leaf_up, b, |a1| {
-                    p[voxel(a1)] as u16 | NO_AO
-                });
-                set_bits(&mut cells, &mut any, LAYER_LEAF + 1, leaf_dn, b, |a1| {
-                    p[voxel(a1)] as u16 | NO_AO
-                });
-                set_bits(&mut cells, &mut any, LAYER_INNER, in_up, b, |a1| {
-                    p[voxel(a1)] as u16 | NO_AO
-                });
-                set_bits(&mut cells, &mut any, LAYER_INNER + 1, in_dn, b, |a1| {
-                    p[voxel(a1)] as u16 | NO_AO
-                });
-                set_bits(&mut cells, &mut any, LAYER_GLASS, glass_up, b, |a1| {
-                    p[voxel(a1)] as u16 | NO_AO
-                });
-                set_bits(&mut cells, &mut any, LAYER_GLASS + 1, glass_dn, b, |a1| {
-                    p[voxel(a1)] as u16 | NO_AO
-                });
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_SOLID,
+                    solid_up,
+                    b,
+                    |a1| {
+                        let ci = voxel(a1);
+                        p[ci] as u16 | ao(p, ci, up, su_i, sv_i)
+                    },
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_SOLID + 1,
+                    solid_dn,
+                    b,
+                    |a1| {
+                        let ci = voxel(a1);
+                        p[ci] as u16 | ao(p, ci, dn, su_i, sv_i)
+                    },
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_LEAF,
+                    leaf_up,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_LEAF + 1,
+                    leaf_dn,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_INNER,
+                    in_up,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_INNER + 1,
+                    in_dn,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_GLASS,
+                    glass_up,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_GLASS + 1,
+                    glass_dn,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
             }
             for side in 0..2 {
                 if any[LAYER_SOLID + side] {
                     greedy(
                         &mut cells,
+                        &mut occ,
                         LAYER_SOLID + side,
                         [d, u, v],
                         i,
@@ -253,6 +310,7 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
                 if any[LAYER_LEAF + side] {
                     greedy(
                         &mut cells,
+                        &mut occ,
                         LAYER_LEAF + side,
                         [d, u, v],
                         i,
@@ -263,6 +321,7 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
                 if any[LAYER_INNER + side] {
                     greedy(
                         &mut cells,
+                        &mut occ,
                         LAYER_INNER + side,
                         [d, u, v],
                         i,
@@ -273,6 +332,7 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
                 if any[LAYER_GLASS + side] {
                     greedy(
                         &mut cells,
+                        &mut occ,
                         LAYER_GLASS + side,
                         [d, u, v],
                         i,
@@ -301,6 +361,7 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
 /// `layer` is the byte of `cells` to read, which already includes `side`. Consumed cells are cleared.
 fn greedy(
     cells: &mut [[u16; 8]; CS * CS],
+    occ: &mut [[u32; CS]; 8],
     layer: usize,
     axes: [usize; 3],
     i: usize,
@@ -309,13 +370,10 @@ fn greedy(
 ) {
     let [d, u, v] = axes;
     for b in 0..CS {
-        let mut a = 0;
-        while a < CS {
+        // Each pass takes the lowest set cell left in this row. Cells before it are consumed already.
+        while occ[layer][b] != 0 {
+            let a = occ[layer][b].trailing_zeros() as usize;
             let m = cells[a + b * CS][layer];
-            if m == 0 {
-                a += 1;
-                continue;
-            }
             let mut w = 1;
             while a + w < CS && cells[a + w + b * CS][layer] == m {
                 w += 1;
@@ -329,10 +387,13 @@ fn greedy(
                 }
                 h += 1;
             }
+            // The `w` bits from `a` in the row, for the rows the rectangle covers.
+            let span = (u32::MAX >> (32 - w)) << a;
             for l in 0..h {
                 for k in 0..w {
                     cells[a + k + (b + l) * CS][layer] = 0;
                 }
+                occ[layer][b + l] &= !span;
             }
             let mut o = [0usize; 3];
             o[d] = i;
@@ -342,7 +403,6 @@ fn greedy(
             let block = (m & 0xff) as u8;
             let key = (m >> 8) as u64;
             out.push(pack(o[0], o[1], o[2], w, h, d * 2 + side, block) | key << 48);
-            a += w;
         }
     }
 }
