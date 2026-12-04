@@ -21,6 +21,7 @@ pub mod placement;
 pub mod seasons;
 pub mod settings;
 pub mod sky_look;
+pub mod sound;
 pub mod sprites;
 pub mod theme;
 pub mod update;

@@ -303,6 +303,7 @@ impl App {
             block,
             slot,
         });
+        self.sound_placed(block);
     }
 
     /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the
