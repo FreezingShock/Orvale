@@ -4,7 +4,7 @@
 //!
 //! A `WorldPlan` made with `WorldPlan::new` uses `NO_SPAWN`: the plaza ground with nothing built on it. That is
 //! what the engine's own tests and tools see. Anything that shows the game's world must use `with_spawn`.
-use crate::block::Block;
+use crate::{block::Block, fine::Prop, plan::WorldPlan, terrain::Column, ChunkPos};
 
 /// What the spawn plaza draws above its ground. Every method is a pure function of its arguments, so the content
 /// keeps generation independent of load order (see `gen`).
@@ -39,4 +39,19 @@ impl SpawnContent for NoSpawn {
     fn source(&self) -> &'static str {
         ""
     }
+}
+
+/// The game's ground plants (grass, flowers and similar). The engine asks for the candidates in one finest chunk, and
+/// then checks each against the chunk's blocks itself (`terrane_app::mesher`). Candidates must be a pure function of the
+/// seed, the plan and the columns, so the result never depends on load order (see `gen`).
+pub trait PlantContent: Sync {
+    /// The candidate plants of the chunk at `p`, whose columns are `cols` and whose world heights are `y0..y1`.
+    fn candidates(
+        &self,
+        plan: &WorldPlan,
+        p: ChunkPos,
+        cols: &[Column],
+        y0: i32,
+        y1: i32,
+    ) -> Vec<Prop>;
 }
