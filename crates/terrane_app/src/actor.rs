@@ -293,14 +293,31 @@ impl Frame {
     /// Boxes placed by `m` (model units in, world blocks out) into `layer`, lit like figures or glowing per box.
     /// Normals go through the inverse transpose, so a non-uniform scale still lights each face the way it faces.
     pub fn boxes(&mut self, layer: Layer, m: Mat4, boxes: &[Bx], alpha: u8) {
+        self.boxes_faces(layer, m, boxes, None, alpha);
+    }
+
+    /// `boxes`, drawing for box `i` only the faces set in `faces[i]` (bit `f` for face `f`: +x, -x, +y, -y, +z, -z),
+    /// so faces hidden against a neighbour are not sent. `None` draws every face.
+    pub fn boxes_faces(
+        &mut self,
+        layer: Layer,
+        m: Mat4,
+        boxes: &[Bx],
+        faces: Option<&[u8]>,
+        alpha: u8,
+    ) {
         let normal = m.inverse().transpose();
         let out = match layer {
             Layer::World => &mut self.world,
             Layer::Hand => &mut self.hand,
         };
-        for b in boxes {
+        for (bi, b) in boxes.iter().enumerate() {
             let kind = if b.glow { GLOW } else { LIT };
+            let mask = faces.and_then(|f| f.get(bi).copied()).unwrap_or(0x3F);
             for f in 0..6 {
+                if mask & (1 << f) == 0 {
+                    continue;
+                }
                 let (n, q) = box_face(b, f, 0.0);
                 let n = normal.transform_vector3(n).normalize_or_zero();
                 for i in [0, 1, 2, 0, 2, 3] {

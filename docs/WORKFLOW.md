@@ -1,95 +1,142 @@
 # How work happens on Orvale
 
-Nathan works with a coordinator Claude and many worker threads running in parallel, each on one part of
-the game or engine, each connected to his PC or his laptop.
+Nathan runs a coordinator Claude and several worker threads at once. Each thread owns one part of the game or engine and
+works on Nathan's PC or his MacBook. `CLAUDE.md` holds the rules. `docs/INDEX.md` says what to read for your area. This page
+is the sequence every thread follows, from the first read to the hand-back.
 
-## Starting threads
+## 1. Start
 
-- Nathan names a thread to start, or asks the coordinator to recommend some.
-- A recommended thread is one clear part with its own files: for example "water pass" (shader plus a
-  new render module), "landmark: stone ring" (`gen.rs` landmark function), "journal UI".
-- Two threads never own the same file. When work needs a shared file, one thread does it and the
-  others wait for its merge.
+1. Read `CLAUDE.md`, `PITFALLS.md` (your area, and **Repo and parallel threads**), and the `docs/INDEX.md` row for your area.
+   Find the decisions and sessions for it with `tools/memory_index.sh decisions <keyword>` and `... sessions <keyword>`.
+2. Fetch and check the base. A stale `origin/main` hides merged work.
+   ```sh
+   git fetch origin main
+   git log origin/main -1 --oneline
+   ```
+3. Check which open PRs own your files, before you edit anything:
+   ```sh
+   gh api "repos/FreezingShock/Orvale/pulls?state=open" --jq '.[] | "#\(.number) \(.title)"'
+   ```
+   Two threads never edit the same file. If an open PR owns a file you need, tell the coordinator and wait for its merge
+   or a freeze window it names. Ask before you rebase someone else's branch.
+4. Branch from `origin/main`: `git switch -c <part>-<short-name> origin/main`. On the PC, use a worktree (section 7).
+   In a cloud session, use the branch the session names.
 
-## Every thread, every time
+## 2. Build and test
 
-1. **Read first**: `CLAUDE.md`, `PITFALLS.md`, every file in `memory/decisions/`, the newest file in
-   `memory/sessions/`, and the docs for its part (`docs/engine/` or `docs/game/`, plus
-   `docs/engine/REFERENCE_DISSECTION.md` and `docs/game/BRAND_DIRECTIONS.md` for anything visual).
-2. **Branch from a fresh main**: `git fetch origin main`, check `git log origin/main -1`, then
-   `git switch -c <part>-<short-name> origin/main`. A stale `origin/main` hides merged work (see `PITFALLS.md`).
-3. **Build it.** Engine code in `terrane_*`, game code kept out of the engine (see `CLAUDE.md`).
-4. **Test it.**
-   - `cargo test --release -p terrane_core` must pass.
-   - `cargo build --release -p orvale_game -p orvale_launcher` must build (the game's binary is `terrane_app`).
-   - If on a machine with a GPU: run the capture presets (see "Screenshots" below) and look at the PNGs
-     yourself before merging. Say in the PR what you saw. Cloud threads without a GPU say so in the PR
-     and rely on the capture run on the PC after merge.
-   - Say plainly what was not seen running.
-5. **Merge**: push, open the PR **ready for review (not a draft)**, and turn on squash auto-merge in the same
-   step, while the checks are still running: `gh pr create --fill` then `gh pr merge --auto --squash`.
-   The `main` ruleset is active and requires `core-tests`, `app-windows` and `app-macos`, squash only.
-   Auto-merge then merges by itself once those pass, so there is no need to wait and watch. It does not
-   merge before they pass. Why not wait for green first: GitHub refuses to turn on auto-merge once a PR is
-   already clean, and a draft left until it is green sits there until someone presses merge by hand.
-   Docs-only PRs skip the two app builds, which counts as passing (see `docs/GITHUB_SETUP.md`).
-   If CI fails, fix it on the same branch.
-   - In a cloud session where GitHub's GraphQL API is refused, `gh pr create` and `gh pr merge` do not work.
-     Use REST instead: `gh api repos/FreezingShock/Orvale/pulls -f title=... -f head=<branch> -f base=main -f body=...`,
-     then `gh api -X PUT repos/FreezingShock/Orvale/pulls/<n>/ccr/auto_merge -f merge_method=squash`.
-6. **Log**: add a new file `memory/sessions/<YYYY-MM-DD>-<slug>.md` in the same PR, with the sections
-   Made / Verified / Not verified / Next (what changed, how it was verified, what was not). If a decision
-   changed, add a file to `memory/decisions/<YYYY-MM-DD>-<slug>.md` with a status line (Decided, Temporary,
-   Planned or Superseded). Never append to `memory/SESSION_LOG.md` or `memory/DECISIONS.md`: they are frozen
-   history, and every append conflicts with another thread's append.
-7. **Hand back**: once merged, message the coordinator (or the thread on the machine Nathan will test
-   on) with the PR link and one line on what to look at. That machine runs `update_and_run.bat`,
-   which pulls `main` and starts the game, and Nathan tries it.
+Run what the change touches. CI runs the same commands on every PR.
 
-## Screenshots: capture mode
+| What changed | Run |
+| --- | --- |
+| Any Rust | `cargo fmt --all -- --check`. `cargo test --release -p terrane_core` (this includes the boundary guard, `tests/boundaries.rs`) |
+| `terrane_core` (world, generation, meshing, LOD, saves) | The test above. For a change that must not change the world, compare the digests for seeds 7, 2026 and 1 before and after: `cargo run --release -p orvale --bin digest`. Equal lines mean the world did not change. A new biome also needs `gencache.rs` and the four places in PITFALLS |
+| `crates/orvale` (rules, data, village, placement, palette) | `cargo test --release -p orvale` |
+| Game or launcher code, or `terrane_app` | `cargo build --release -p orvale_game -p orvale_launcher --locked`. This is CI's command. It builds the game exe (`terrane_app.exe`) and the launcher. `cargo build -p terrane_app` builds only the library. Also `cargo test --release -p terrane_app` |
+| Linux without ALSA | Add `--no-default-features` to the app build and test (PITFALLS, Build and run) |
+| Anything the eye judges | Section 3 |
+| Docs only | Nothing to build. CI skips the two app builds on a docs-only PR |
 
-Take screenshots without showing the game. Capture mode draws chosen camera poses to PNG files and then
-exits. The window stays hidden and no keys or mouse input is sent, so it never takes focus from whatever
-Nathan is doing.
+Keep clippy on the core clean: `cargo clippy --release -p terrane_core --all-targets`. `PITFALLS.md` records two warnings reported on 4 Dec, so check the count before you claim zero. Lint fixes go in their own PR.
 
-```powershell
-$env:TERRANE_CAPTURE = 'preset:spawn,ring_water,far_view,shadow_close'
-.\target\release\terrane_app.exe 7
-```
+Say what you ran. "Compiles on Linux, core tests pass" is a complete report. Do not write "works" for anything you did not
+see running.
 
-- Built-in presets are in `presets()` in `crates/terrane_app/src/capture.rs`. PNGs go to `captures/`
-  under the working folder (git ignores that folder).
-- For a custom view, write a script file and set `TERRANE_CAPTURE` to its path. The format is at the top
-  of `capture.rs`: `shot <name> x y z yaw pitch`, or `path <name> <steps> ...` for a fly-through.
-- Build with `--release` from the checkout you are testing.
-- Presets are positions on seed 7, the default seed. A new seed needs its own script.
-- Every variable, preset and bench tool is listed in `docs/REFERENCE.md`.
-- Never send keystrokes or clicks to Nathan's PC. Use capture mode, which needs no input.
-- Headless captures run on a software renderer (Mesa lavapipe under Xvfb on Linux). They miss bugs that
-  only the PC's GPU shows: the LOD crossfade (#142) broke the plaza views only on the PC and was reverted in
-  #145. So any render change also needs the PC's capture run after merge, and the PR says so.
+## 3. Screenshots: visual changes
 
-**Standing rule.** Every PR that changes how the game looks adds a preset for that feature (a new name in
-`presets()` with its position, yaw and pitch), runs the presets before merging, and looks at the images.
-Each visual feature gets a preset so its look can be checked again later.
+- Every PR that changes how the game looks adds a capture preset for that look: a name in `presets()` in
+  `crates/terrane_app/src/capture.rs`, with its position, yaw and pitch. Run the presets and look at the PNGs yourself
+  before merge. Say in the PR what you saw.
+- Capture mode draws the poses to PNG and exits. It hides the window and sends no keys, so it never takes focus from
+  Nathan. Never send keystrokes or clicks to Nathan's PC.
+  ```powershell
+  $env:TERRANE_CAPTURE = 'preset:spawn,ring_water,far_view,shadow_close'
+  .\target\release\terrane_app.exe 7
+  ```
+  Pictures go to `captures/`. `docs/REFERENCE.md` lists every preset, variable and script line.
+- Headless captures run on a software renderer (Mesa lavapipe under Xvfb on Linux). They miss GPU-only bugs. The LOD
+  crossfade (#142) broke the plaza views only on the PC and was reverted in #145. So a render change also needs the PC's
+  capture run after merge, and the PR must say so.
+- For timing, use `TERRANE_CAPTURE_HOLD` with `TERRANE_FRAME_LOG_SETTLED=1`, so the numbers start after loading. Compare
+  captures against a baseline built from the same commit. An old binary once made a ribbon look new.
+- Post the screenshots in the hand-back message (six at most per post), so Nathan sees them without digging.
+
+## 4. Commit, push and open the PR
+
+1. Write the session log and any decision log first (section 6), so the PR is complete when it opens.
+2. Commit. The message says what changed and why. Do not name the model in commits or PR text.
+3. Push: `git push -u origin <branch>`. Retry network errors up to four times with backoff.
+4. Open the PR **ready for review, not as a draft**, and turn on squash auto-merge in the same step, while the checks are
+   still running. The `main` ruleset requires `core-tests`, `app-windows` and `app-macos`. Auto-merge waits for them and
+   does not merge before they pass.
+   - On a machine where `gh` works: `gh pr create --fill`, then `gh pr merge <n> --auto --squash`.
+   - In a cloud session, GitHub's GraphQL API is refused, so `gh pr create` and `gh pr merge` fail. Use REST:
+     ```sh
+     gh api repos/FreezingShock/Orvale/pulls -f title="<title>" -f head=<branch> -f base=main -f body="$(cat pr.md)"
+     gh api -X PUT repos/FreezingShock/Orvale/pulls/<n>/ccr/auto_merge -f merge_method=squash
+     ```
+5. Check that auto-merge took. A PR that is already clean cannot take it, so a turn-on that fails means the PR needs a look:
+   ```sh
+   gh api repos/FreezingShock/Orvale/pulls/<n> --jq '{state, merged, auto_merge: (.auto_merge != null)}'
+   ```
+6. If a required check fails, fix it on the same branch and push. Do not disable or skip a test to get green.
+7. Before you describe a PR as open or merged, check its number with the call above, or read `git log origin/main`. A
+   coordinator note once listed #163 as merged while it was open.
+
+Why not wait for green first: a draft left until it passes sits there until someone presses merge by hand, and GitHub
+will not turn on auto-merge for a PR that is already clean.
+
+CI detail: a docs-only PR (every file under `docs/`, `memory/`, `brand/`, or a top-level `*.md`) skips the two app builds, and
+a skipped job counts as passing. Any other file builds everything. The rule lives in the `changes` job of `ci.yml`. Never put
+`paths-ignore` on the whole workflow, or the required checks never report and auto-merge waits forever.
+
+## 5. After merge
+
+- GitHub deletes the head branch on merge. If a cloud session's branch delete is refused by the proxy, leave it and say so.
+- A bug found after your PR merged: do not push to the merged branch, because the fix lands nowhere. Open a follow-up PR
+  from a fresh `origin/main`.
+- Hand back: message the coordinator with the PR link, one line on what to look at on which machine, and the screenshots.
+  The PC then runs `update_and_run.bat`, which pulls `main`, builds and starts the game. Nathan says what he saw.
+  Render changes need the PC run before anyone calls them checked.
+
+## 6. Logs
+
+Each PR adds its own files. Nothing shared is appended to.
+
+- **Session:** `memory/sessions/<YYYY-MM-DD>-<slug>.md`, with the sections **Made**, **Verified** (and how), **Not verified**
+  and **Next**. Keep it as short as the facts allow. Next is the list the next thread for this area reads.
+- **Decision:** `memory/decisions/<YYYY-MM-DD>-<slug>.md`, with a title line and a `Status:` line: Decided, Temporary,
+  Planned or Superseded. Change an old decision by writing a new file that supersedes it, and changing only the old file's
+  status line.
+- **Frozen, never edit:** `memory/DECISIONS.md`, `memory/SESSION_LOG.md`.
+- **Consolidation:** session logs from before 4 Dec 2026 are in `memory/sessions/archive/`. Once a week or so, move the older
+  top-level logs into `archive/` in a docs-only PR. Rename only, and fix the links to them. The `tools/memory_index.sh`
+  listing covers both folders.
+
+## 7. Machines and worktrees
+
+| Machine | Folder | Rule |
+| --- | --- | --- |
+| Windows PC: i7-13700, RTX 3060 Ti, 16 GB | `C:\dev\Orvale` | The capture station's checkout. It stays on `main`. Run `update_and_run.bat` only here |
+| Windows PC, a thread's work | `C:\dev\orvale-<slug>` | A worktree: `git worktree add C:\dev\orvale-<slug> -b <branch> origin/main`. Never switch the branch of `C:\dev\Orvale` |
+| MacBook Air | `/Users/natea/Projects/Orvale` | Must also build. Use `./update_and_run.sh` (or `Orvale.command`) |
+
+`update_and_run.bat` runs `git switch main` in whatever folder it is in, so do not run it inside a worktree. It skips the
+build only when its build stamp equals `HEAD` and the launcher exe exists. `update_and_run.sh` has no stamp and always builds.
+
+Threads cannot send keystrokes to the PC. Verification there is capture mode, or Nathan running the game.
+
+## 8. Parallel threads
+
+- One part per thread, with its own files. The shared files are where threads collide: `crates/terrane_app/src/app/mod.rs`,
+  `render/mod.rs`, `worker.rs`, the `lib.rs` and `main.rs` files, `block.rs`, `menu/mod.rs`, every `Cargo.toml`, and the
+  docs `PITFALLS.md`, `docs/REFERENCE.md` and `CLAUDE.md`. Keep a change to a shared file small and say so in the PR.
+- A conflict in a `lib.rs`, `main.rs` or `mod.rs` list (`mod` and `pub use` lines) is the usual parallel-thread failure.
+  Rebase on `origin/main`, keep both sets of lines, and rebuild before you push. Do not take one side silently.
+- Add lines to `PITFALLS.md` in the section for your area, so two threads rarely touch the same lines. On a conflict,
+  keep both.
+- A PR that sits open for days goes stale. Its thread rebases it or the coordinator closes it. Do not leave a PR as a draft.
 
 ## Branch strategy
 
-**One long-lived branch: `main`.** Every thread works on a short branch and merges by PR with
-auto-merge. `main` stays always-buildable because the required checks gate every merge.
-
-An `integration` branch is not used now. It adds a second merge step and a branch that drifts, which
-costs more than it saves for one person. Revisit only if `main` breaks often despite CI, or if several
-threads need to combine half-finished parts before any of them is playable. If adopted: threads PR into
-`integration`, a daily PR from `integration` to `main`, and the same ruleset applied to both.
-
-## Machines
-
-| Machine | Use |
-| --- | --- |
-| PC: Windows, i7-13700, RTX 3060 Ti, 16 GB, folder `C:\dev\Orvale` | Main build, test and capture machine |
-| MacBook Air, folder `/Users/natea/Projects/Orvale` | Must also build; CI's `app-macos` job checks macOS on every PR. On a Mac use `./update_and_run.sh` (or `Orvale.command`) instead of the .bat |
-
-**PC checkout rule.** `C:\dev\Orvale` is the capture station's checkout and stays on `main`. A thread that
-works on the PC does it in its own git worktree, for example `C:\dev\orvale-<slug>`, and never switches the
-main checkout's branch. The capture station runs the presets from `main` after each merge.
+One long-lived branch: `main`. Threads use short branches and merge by PR with auto-merge. `main` stays buildable because
+the required checks gate every merge. An `integration` branch is not used. Revisit only if `main` breaks often despite CI.

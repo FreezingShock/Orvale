@@ -1,12 +1,52 @@
 # Reference: environment variables, capture presets, bench tools
 
-One page to look things up. Each entry names the code that reads it, so you can check it. Last checked against
-`main` on 4 Dec 2026 (after #162). If an entry here disagrees with the code, the code is right: fix this file.
+One page to look things up. Each entry names the code that reads it, so you can check it. Last checked 4 Dec 2026
+against `main` at `c9f59b6` (#259). The numbers table and the file paths in the sections below were checked in the
+workflow overhaul. The environment-variable and preset tables were not re-checked line by line. If an entry here
+disagrees with the code, the code is right: fix this file in your PR.
+
+## Where the numbers are
+
+| What | Where |
+| --- | --- |
+| Default view distance (6 chunks) and detail levels (5) | `Settings::default` in `crates/orvale/src/settings.rs`. Ranges: view 2 to 12, levels 3 to 6 |
+| Shadow map size (4096), reach (300 blocks), sun direction | `crates/terrane_app/src/render/shadow.rs` (`SHADOW_SIZE`, `SHADOW_REACH`, `SUN`) |
+| Shadow grid (4 blocks) | `SHADOW_GRID` in `crates/terrane_app/src/shader.wgsl` and `water.wgsl` (the shade is duplicated; see PITFALLS) |
+| Sky, fog and atmosphere | `crates/terrane_app/src/atmosphere.wgsl` (`FOG_DENSITY` and the sky terms). Shared by `shader.wgsl`, `water.wgsl` and the actor shader |
+| Lantern reach | `LAMP_REACH` in `crates/terrane_app/src/shader.wgsl` |
+| Land shape | `base_height` in `crates/terrane_core/src/terrain.rs` |
+| Biome rules and tree density | `column_with` and `grass_for` in the same file |
+| Landmark list and ring distances | `UNIQUE` in `crates/terrane_core/src/plan.rs` (rings at about 600 and 1,300 blocks) |
+| Landmark shapes | `landmark_block` in `crates/terrane_core/src/gen.rs` |
+| Spawn village (moved out of the engine, S1) | `crates/orvale/src/village.rs`; the engine gets it through `SpawnContent` (`terrane_core/src/content.rs`) |
+| Block colours | `crates/terrane_core/src/block.rs` |
+| Tree species, choice, reach | `crates/terrane_core/src/tree.rs` (`choose`, `MAX_REACH` 6, `MAX_HEIGHT` 18) |
+| Chunk size | `CS` (32 blocks) in `crates/terrane_core/src/lib.rs` |
+| Ground plants | `crates/orvale/src/placement.rs` (rules per biome), `sprites.rs` (templates), `ground.rs` (`PLANTS`) |
+| Breaking times and crack stages | `crates/orvale/src/breaking.rs` (`break_seconds`, `crack_stage`) |
+| Game modes | `crates/orvale/src/mode.rs` |
+| Default keys | `DEFAULT_KEYS` in `crates/orvale/src/settings.rs` |
+| Build palette (1 cobble, 2 glass) | `crates/orvale/src/palette.rs` (`SLOTS`) |
+| Hearthbook data | `crates/orvale/src/hub/` |
+
+Fallback copy (do not use blindly): `backups/app_v1/` holds `main.rs` and `shader.wgsl` from before the `terrane_app`
+module split (3 Dec). Copying them over the current files would not match the modules now in `crates/terrane_app/src/`.
+
+## Online artifacts (in Nathan's Claude account; not re-checked in the overhaul)
+
+- Orvale look UI mockups (title, HUD, map and journal, settings): https://claude.ai/artifact/R8GCnFbw9AtmAX51skpFPs.
+  Copies in `brand/ui-mockups/`, summary in `docs/game/GAME.md`.
+- Hearthbook mockup (main screen layout, 4 Dec): https://claude.ai/artifact/8FVLh2FzAXXd8HvtbyK6Sy.
+- Stat and gear loop: https://claude.ai/artifact/14qsSTzbUFaatDso8SLWkm (design doc PR #95 is a draft for Nathan).
+- Voxel Style Lab (browser study of the full look): source copy in `reference/style-lab/`.
+- Voxel Engine Blueprint (the long-form design doc): short form in `docs/engine/ENGINE_NOTES.md`.
+- Voxel game brand directions: copies in `brand/`.
+- Missing from the reference pack (30 Nov, not re-checked): the clips "Download (8)" and "Download (9)", including the water wheel.
 
 ## Environment variables
 
 Set them in the shell before the app starts. On Windows cmd: `set NAME=value && terrane_app.exe 7`. In PowerShell:
-`$env:NAME = 'value'`. On a Mac or Linux shell: `NAME=value cargo run --release -p orvale_game`.
+`$env:NAME = 'value'`. On a Mac or Linux shell: `NAME=value cargo run --release -p terrane_app`.
 
 | Variable | Read by | What it does |
 | --- | --- | --- |
@@ -98,8 +138,17 @@ Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
 | `propbench` | `terrane_props` | Prop layer cost. |
 | `placebench` | `orvale` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
 | `spritebench`, `spritesheet` | `orvale` | Sprite library timing and a sheet of the templates. |
+| `digest` | `orvale` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
 
 Timing numbers depend on the machine. Record the core count and the seed with any number you quote.
+
+## Tools (`tools/`)
+
+| Tool | Use |
+| --- | --- |
+| `tools/memory_index.sh decisions [keyword]` | Lists decision files: file, status, title. Keyword matches the name or any line |
+| `tools/memory_index.sh sessions [keyword]` | Lists session logs, newest first, archive included: file, title |
+| `tools/make_shortcut.ps1` | Refreshes the Orvale desktop shortcut with the cairn icon. `update_and_run.bat` runs it |
 
 ## Tests and builds
 
@@ -108,8 +157,8 @@ Timing numbers depend on the machine. Record the core count and the seed with an
 | `cargo test --release -p terrane_core` | World core. Must pass. |
 | `cargo test --release -p orvale` | Game code, settings file, version, hub, palette, placement. |
 | `cargo test --release -p terrane_app` | Renderer and menus, including headless menu tests and the naga shader parse. |
-| `cargo test --release -p orvale_launcher -p orvale_game -p terrane_ui -p terrane_props` | Launcher, game menus, UI and props tests. Run by hand on Linux and Windows; CI builds these crates but does not run these tests (audit 2026-12). |
-| `cargo build --release -p orvale_game -p orvale_launcher` | Builds the game (its binary is `terrane_app`, the package is `orvale_game`) and the launcher. `cargo build -p terrane_app` builds only the engine library. |
+| `cargo build --release -p orvale_game -p orvale_launcher --locked` | Builds the game exe (`terrane_app.exe`) and the launcher. This is CI's command. `-p terrane_app` alone builds only the library. |
+| `cargo test --release -p terrane_core --test boundaries` | The engine boundary guard (also part of the test above). Lists the engine files that name the game |
 | `cargo tree -p terrane_app -i wgpu` | Must show wgpu 24.0.5 only. `Cargo.lock` can list 30 as well. |
 | `cargo fmt --all -- --check` | Formatting. Clean on `main`. |
-| `cargo clippy --release -p terrane_core --all-targets` | Lints for the core. Two warnings in `anim.rs` on 4 Dec 2026 (see PITFALLS). Keep it from growing. |
+| `cargo clippy --release -p terrane_core --all-targets` | Lints for the core. Two warnings in `anim.rs` on 4 Dec 2026. Keep it from growing. |

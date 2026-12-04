@@ -28,7 +28,7 @@ and the animations have not been watched live. M opens it in the world; Esc step
 collection tiers (15) and gear worn (20); 100 XP per level (`HEARTH_XP_PER_LEVEL`). All numbers are placeholders.
 
 Code: data, sprites and page content in `crates/orvale/src/hub/` (no drawing, tested); drawing in
-`crates/terrane_app/src/menu/hub.rs`. Systems not built yet (quests, companions, waystones, heirlooms, the
+`crates/orvale_game/src/menu/hub.rs`. Systems not built yet (quests, companions, waystones, heirlooms, the
 calendar clock) show their designed content as locked slots. There is no live player profile yet, so the
 game shows a fresh one; captures use a sample. Capture presets: `spawn+hub`, `spawn+hub_<page>`,
 `spawn+hub_track_<skill>`, with `+tipN` to open slot N's tooltip or `+tiphead` for the header icon (see

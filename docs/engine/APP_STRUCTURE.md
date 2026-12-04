@@ -1,5 +1,11 @@
 # App structure (`crates/terrane_app`)
 
+> **Partly stale (checked 4 Dec 2026).** The module map below is from before the engine-game split. The menus
+> (`menu/`, the Hearthbook, the title and pause screens) and the game binary moved to `crates/orvale_game` (menu
+> files in `crates/orvale_game/src/menu/`). `terrane_app` is becoming a library with a `Game` trait (S2, see
+> `memory/decisions/2026-12-04-engine-game-split.md`). The threads and the frame order are still current. Fix the
+> module map in the PR that moves a file.
+
 The app is the window, the renderer and the glue between them. It was one 1,760-line `main.rs` until
 the split on 3 Dec 2026; this file is the map of what is now where, and of the seams gameplay plugs into.
 Checked against `main` at `7a5296f` (4 Dec 2026).
