@@ -149,20 +149,44 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
             3.0 * slot + 2.0 * theme::SPACE_S + 2.0 * PANEL_PAD,
         );
         look::panel_box(ui, panel, PANEL_PAD, |ui| {
-            let play = widgets::button(ui, "Play", Tone::Primary, BUTTON_WIDTH, true, None);
+            let play = widgets::button_lead(
+                ui,
+                "Play",
+                Tone::Primary,
+                BUTTON_WIDTH,
+                true,
+                None,
+                widgets::ICON_LEAD,
+            );
             button_icon(ui.painter(), play.rect, Icon::Play, theme::SHADE);
             if play.clicked() {
                 acts.push(Act::Resume);
             }
             ui.add_space(theme::SPACE_S);
-            let options = widgets::button(ui, "Options", Tone::Stone, BUTTON_WIDTH, true, None);
-            button_icon(ui.painter(), options.rect, Icon::Sliders, theme::CREAM);
+            let options = widgets::button_lead(
+                ui,
+                "Options",
+                Tone::Stone,
+                BUTTON_WIDTH,
+                true,
+                None,
+                widgets::ICON_LEAD,
+            );
+            button_icon(ui.painter(), options.rect, Icon::Sliders, theme::EMBER);
             if options.clicked() {
                 menu.options(Page::Title);
             }
             ui.add_space(theme::SPACE_S);
-            let quit = widgets::button(ui, "Quit", Tone::Stone, BUTTON_WIDTH, true, None);
-            button_icon(ui.painter(), quit.rect, Icon::Cross, theme::CREAM);
+            let quit = widgets::button_lead(
+                ui,
+                "Quit",
+                Tone::Stone,
+                BUTTON_WIDTH,
+                true,
+                None,
+                widgets::ICON_LEAD,
+            );
+            button_icon(ui.painter(), quit.rect, Icon::Cross, theme::EMBER);
             if quit.clicked() {
                 acts.push(Act::Quit);
             }
@@ -321,9 +345,12 @@ enum Icon {
 }
 
 /// Draw `icon` at the left of a button's face, centred on its height, so it reads before the label.
+/// Where a title button's icon sits, from its left edge. The label rules stop `widgets::ICON_LEAD` in, so they clear it.
+const ICON_X: f32 = 26.0;
+
 fn button_icon(painter: &egui::Painter, button: Rect, icon: Icon, ink: theme::Rgb) {
     let c = Color32::from_rgb(ink[0], ink[1], ink[2]);
-    let x = button.left() + 30.0;
+    let x = button.left() + ICON_X;
     let y = button.center().y;
     match icon {
         Icon::Play => {
