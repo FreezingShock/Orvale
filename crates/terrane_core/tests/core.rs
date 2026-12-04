@@ -6,7 +6,7 @@ use terrane_core::{
     mesh::{mesh_padded, pidx, P},
     plan::{Kind, WorldPlan},
     region::{decode, encode, RegionStore},
-    tree::{grow, Tree, MAX_HEIGHT, MAX_REACH, SPECIES},
+    tree::{grow, Species, Tree, MAX_HEIGHT, MAX_REACH, SPECIES},
     world::World,
     ChunkPos, CS, CS3,
 };
@@ -222,8 +222,14 @@ fn every_species_grows_within_its_reach_and_is_stable() {
         grow(&t, &mut |x, y, z, blk| b.push((x, y, z, blk as u8)));
         assert_eq!(a, b, "{species:?} is not stable");
         let wood_count = a.iter().filter(|v| wood.contains(&v.3)).count();
-        assert!(wood_count >= 4, "{species:?} has no trunk");
-        assert!(a.len() - wood_count > 15, "{species:?} has too few leaves");
+        // Bushes and saplings are small on purpose: a stub or a thin stem, and a smaller tuft of leaves.
+        let small = matches!(species, Species::Bush | Species::Sapling);
+        let (min_wood, min_leaves) = if small { (1, 8) } else { (4, 15) };
+        assert!(wood_count >= min_wood, "{species:?} has no trunk");
+        assert!(
+            a.len() - wood_count > min_leaves,
+            "{species:?} has too few leaves"
+        );
         for &(x, y, z, _) in &a {
             assert!(
                 (x - t.x).abs() <= MAX_REACH && (z - t.z).abs() <= MAX_REACH,

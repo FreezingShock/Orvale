@@ -69,6 +69,7 @@ Built-in presets (from `presets()` and the lists in `capture.rs`):
 | Spectator | `spectator_inside` (the eye 2.5 blocks under the plaza paving, inside the terrain; the app sets Spectator for any `spectator_` pose) |
 | Edit and breaking | `edit_target`, `edit_break`, `edit_place`, `edit_adventure`, `crack_<n>` (the list has `crack_2`, `crack_5` and `crack_8`; the number sets the break stage, capped at 9) |
 | Far terrain | `far_view`, `desert_far`, `terraces`, `ring_water` |
+| Forest edge | `forest_edge` (close, the rim of a wood at seed 7 near (-70, -226)), `forest_edge_wide` (the same rim from higher up) |
 | Sea and water | `shore_band`, `waterline`, `sea_high`, `sea_high_noon`, `sea_high_back`, `sea_low`, `shelf_high`, `underwater`, `underwater_up`, `underwater_shafts` |
 | Plants | `plants_meadow`, `plants_forest`, `plants_autumn`, `plants_pine`, `plants_highland`, `plants_steppe`, `plants_desert`, `plants_snow` |
 
