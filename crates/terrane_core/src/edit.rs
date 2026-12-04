@@ -7,31 +7,51 @@
 //! - When the generator changes, an edit still sits on the new terrain. A whole-chunk save would keep the old
 //!   terrain around the edit.
 use crate::{chunk::Chunk, ChunkPos, CS, CS3};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// Bytes per entry in an encoded delta: a u16 voxel index, then the block id.
+/// Bytes per entry in an encoded delta: a u16 voxel index, then the block id (or `PLANT_GONE`).
 const ENTRY: usize = 3;
 
-/// The blocks a player has put in one chunk. Keyed by voxel index (see `chunk::idx`), so each voxel has one
-/// entry and the last edit to it wins.
+/// The marker that says a generated plant at this voxel was removed, rather than a block. Never a block id: the
+/// block table is far shorter than 255 entries.
+pub const PLANT_GONE: u8 = 255;
+
+/// The blocks a player has put in one chunk, and the generated plants the player has removed from it. Keyed by
+/// voxel index (see `chunk::idx`), so each voxel has one block entry and the last edit to it wins.
+///
+/// A removed plant is a separate record from the block at its voxel: placing a block on a removed plant's cell and
+/// breaking it again leaves the plant gone.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Overrides {
     cells: BTreeMap<u16, u8>,
+    plants: BTreeSet<u16>,
 }
 
 impl Overrides {
     pub fn is_empty(&self) -> bool {
-        self.cells.is_empty()
+        self.cells.is_empty() && self.plants.is_empty()
     }
 
     pub fn len(&self) -> usize {
-        self.cells.len()
+        self.cells.len() + self.plants.len()
     }
 
     /// Record that voxel `i` of the chunk is now `block`.
     pub fn set(&mut self, i: usize, block: u8) {
         debug_assert!(i < CS3);
+        debug_assert!(block != PLANT_GONE, "PLANT_GONE is a marker, not a block");
         self.cells.insert(i as u16, block);
+    }
+
+    /// Record that the generated plant at voxel `i` is removed. It stays removed until the chunk is regenerated.
+    pub fn remove_plant(&mut self, i: usize) {
+        debug_assert!(i < CS3);
+        self.plants.insert(i as u16);
+    }
+
+    /// Whether the generated plant at voxel `i` was removed by the player.
+    pub fn plant_removed(&self, i: usize) -> bool {
+        self.plants.contains(&(i as u16))
     }
 
     /// The edited block at voxel `i`, if the player changed it.
@@ -53,10 +73,14 @@ impl Overrides {
     }
 
     pub fn encode(&self) -> Vec<u8> {
-        let mut o = Vec::with_capacity(self.cells.len() * ENTRY);
+        let mut o = Vec::with_capacity(self.len() * ENTRY);
         for (&i, &b) in &self.cells {
             o.extend(i.to_le_bytes());
             o.push(b);
+        }
+        for &i in &self.plants {
+            o.extend(i.to_le_bytes());
+            o.push(PLANT_GONE);
         }
         o
     }
@@ -67,14 +91,19 @@ impl Overrides {
             return None;
         }
         let mut cells = BTreeMap::new();
+        let mut plants = BTreeSet::new();
         for e in b.chunks_exact(ENTRY) {
             let i = u16::from_le_bytes([e[0], e[1]]);
             if i as usize >= CS3 {
                 return None;
             }
-            cells.insert(i, e[2]);
+            if e[2] == PLANT_GONE {
+                plants.insert(i);
+            } else {
+                cells.insert(i, e[2]);
+            }
         }
-        Some(Self { cells })
+        Some(Self { cells, plants })
     }
 }
 
@@ -99,4 +128,32 @@ pub fn touched(x: i32, y: i32, z: i32) -> Vec<ChunkPos> {
         out.push(ChunkPos::new(0, p[0], p[1], p[2]));
     }
     out
+}
+
+#[cfg(test)]
+mod plant_tests {
+    use super::*;
+
+    #[test]
+    fn a_removed_plant_survives_a_round_trip_with_a_block_on_its_cell() {
+        let mut ov = Overrides::default();
+        ov.remove_plant(5);
+        // A block placed on the removed plant's cell does not bring the plant back.
+        ov.set(5, 7);
+        ov.remove_plant(9);
+        let back = Overrides::decode(&ov.encode()).expect("decodes");
+        assert_eq!(back, ov);
+        assert!(back.plant_removed(5) && back.plant_removed(9));
+        assert!(!back.plant_removed(6));
+        assert_eq!(back.get(5), Some(7));
+        assert_eq!(back.len(), 3);
+    }
+
+    #[test]
+    fn a_save_with_no_plant_records_still_decodes() {
+        // The format before plant removals: index 1 (little endian), block 3.
+        let ov = Overrides::decode(&[1, 0, 3]).expect("decodes");
+        assert_eq!(ov.get(1), Some(3));
+        assert!(!ov.plant_removed(1));
+    }
 }

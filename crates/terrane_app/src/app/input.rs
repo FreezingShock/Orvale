@@ -275,7 +275,8 @@ impl App {
         }
         self.character.hand.strike();
         let (eye, dir) = self.aim();
-        let _ = self.to_world.send(Cmd::Break { eye, dir });
+        let expect = self.aimed.map(|a| a.block);
+        let _ = self.to_world.send(Cmd::Break { eye, dir, expect });
     }
 
     /// The right mouse button went down. While the mouse is captured it places a block on the aimed face.

@@ -506,7 +506,11 @@ impl App {
                 let mode = self.mode.mode();
                 match base {
                     "edit_break" if mode.can_break() => {
-                        let _ = self.to_world.send(Cmd::Break { eye, dir });
+                        let _ = self.to_world.send(Cmd::Break {
+                            eye,
+                            dir,
+                            expect: None,
+                        });
                     }
                     "edit_place" if mode.can_place() => {
                         let block = self.build_block();

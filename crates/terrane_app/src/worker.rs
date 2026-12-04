@@ -31,10 +31,12 @@ pub(crate) enum Cmd {
     Camera([i32; 3]),
     /// Leaf quality 0 to 3 (see `Settings::leaf_quality`).
     Leaf(u8),
-    /// Break the block the eye's ray meets: that one block becomes air.
+    /// Break the target the eye's ray meets: a block becomes air, or a generated plant is removed. `expect` is the
+    /// cell the app aimed at last: when the target has moved on (a plant just went, the aim lags), nothing breaks.
     Break {
         eye: [f32; 3],
         dir: [f32; 3],
+        expect: Option<[i32; 3]>,
     },
     /// Place a block on the face the eye's ray meets. `block` is the block id to put down.
     Place {
@@ -179,8 +181,10 @@ fn worker(
                     let _ = world.flush();
                     return;
                 }
-                Cmd::Break { eye, dir } => {
-                    if let Some((block, cell)) = break_block(&mut world, &mut sent, eye, dir) {
+                Cmd::Break { eye, dir, expect } => {
+                    if let Some((block, cell)) =
+                        break_block(&mut world, &mut sent, eye, dir, expect)
+                    {
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Broke(block, cell));
@@ -201,10 +205,7 @@ fn worker(
         if aim_moved {
             aim_moved = false;
             let now = aim.and_then(|(eye, dir)| {
-                edit_hit(&mut world, eye, dir).map(|h| Aimed {
-                    block: h.block,
-                    id: h.id,
-                })
+                aim_target(&mut world, eye, dir).map(|(cell, id)| Aimed { block: cell, id })
             });
             if now != target {
                 target = now;
@@ -343,14 +344,39 @@ fn edit_hit(world: &mut World, eye: [f32; 3], dir: [f32; 3]) -> Option<Hit> {
     ray::cast(world, eye, dir, REACH).filter(|h| h.block[1] >= 1 && h.normal != [0; 3])
 }
 
-/// Break the block under the aim: that one block becomes air. Returns the block that was there and its cell,
-/// or `None` when there was nothing to break.
+/// What the aim meets, as its cell and registry id: a generated plant in front of the first solid block, else that
+/// block. None when the eye starts inside a block (no face to aim at) or nothing is in reach.
+fn aim_target(world: &mut World, eye: [f32; 3], dir: [f32; 3]) -> Option<([i32; 3], u8)> {
+    let cast = ray::cast(world, eye, dir, REACH);
+    if matches!(cast, Some(h) if h.normal == [0; 3]) {
+        return None;
+    }
+    let reach = cast.map_or(REACH, |h| h.distance);
+    if let Some(plant) = orvale::ground::plant_along(world, eye, dir, reach) {
+        return Some(plant);
+    }
+    edit_hit(world, eye, dir).map(|h| (h.block, h.id))
+}
+
+/// Break the target under the aim. A generated plant is removed (its cell is air, and the removal is saved as an
+/// edit). A block becomes air. Returns what was broken and its cell, or `None` when there was nothing to break, or
+/// when `expect` names a different cell than the aim now meets.
 fn break_block(
     world: &mut World,
     sent: &mut HashSet<ChunkPos>,
     eye: [f32; 3],
     dir: [f32; 3],
+    expect: Option<[i32; 3]>,
 ) -> Option<(u8, [i32; 3])> {
+    let (cell, id) = aim_target(world, eye, dir)?;
+    if expect.is_some_and(|e| e != cell) {
+        return None;
+    }
+    if world.get_block(cell[0], cell[1], cell[2]) == AIR {
+        world.remove_plant(cell[0], cell[1], cell[2]);
+        remesh(sent, cell);
+        return Some((id, cell));
+    }
     let Some(hit) = edit_hit(world, eye, dir) else {
         return None;
     };
@@ -502,7 +528,7 @@ mod edit_tests {
         let chunk = ChunkPos::new(0, 0, 7, 0);
         sent.insert(chunk);
         let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]).is_some());
+        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], None).is_some());
         assert_eq!(world.get_block(x, 250, z), AIR, "the aimed block is gone");
         assert_eq!(
             world.get_block(x, 249, z),
@@ -564,7 +590,7 @@ mod edit_tests {
         // Eye at 250.5 is inside the marble: no face is entered, so nothing is aimed at and nothing breaks.
         let eye = [x as f32 + 0.5, 250.5, z as f32 + 0.5];
         assert!(edit_hit(&mut world, eye, [0.0, 1.0, 0.0]).is_none());
-        assert!(break_block(&mut world, &mut HashSet::new(), eye, [0.0, 1.0, 0.0]).is_none());
+        assert!(break_block(&mut world, &mut HashSet::new(), eye, [0.0, 1.0, 0.0], None).is_none());
         assert_eq!(world.get_block(x, 250, z), Block::Stone as u8);
     }
 
@@ -599,7 +625,7 @@ mod edit_tests {
             world.set_block(cx, 250, z, AIR);
         }
         let eye = [27.5, 250.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0]).is_some());
+        assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0], None).is_some());
         assert!(!sent.contains(&neighbour));
     }
 
@@ -611,7 +637,7 @@ mod edit_tests {
         world.set_block(x, 250, z, Block::Marble as u8);
         let mut sent: HashSet<ChunkPos> = HashSet::new();
         let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]).is_none());
+        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], None).is_none());
         assert_eq!(
             world.get_block(x, 250, z),
             Block::Marble as u8,

@@ -237,6 +237,23 @@ impl World {
         self.edit_dirty.insert(p);
     }
 
+    /// Whether the player removed the generated plant at this cell. The cell's block is not read: a plant sits in
+    /// air, and the record outlives any block placed there.
+    pub fn plant_removed(&mut self, x: i32, y: i32, z: i32) -> bool {
+        let (p, i) = Self::locate(x, y, z);
+        self.load_edits_for(p);
+        self.edits.get(&p).is_some_and(|ov| ov.plant_removed(i))
+    }
+
+    /// Remove the generated plant at this cell. The record is kept as an edit, written on `flush`, and the chunk's
+    /// props are meshed again without it. The block grid does not change.
+    pub fn remove_plant(&mut self, x: i32, y: i32, z: i32) {
+        let (p, i) = Self::locate(x, y, z);
+        self.load_edits_for(p);
+        self.edits.entry(p).or_default().remove_plant(i);
+        self.edit_dirty.insert(p);
+    }
+
     /// Highest solid block in a column, searching down from `from`.
     pub fn surface_y(&mut self, x: i32, z: i32, from: i32) -> i32 {
         let mut y = from;
@@ -406,6 +423,12 @@ impl<'a> Shared<'a> {
             }
         }
         Cow::Owned(c)
+    }
+
+    /// Whether the player removed the generated plant at voxel `i` of the level-0 chunk `pos`. Its edits must be
+    /// loaded, which `World::prepare` does for every chunk it reads.
+    pub fn plant_removed(&self, pos: ChunkPos, i: usize) -> bool {
+        self.edits.get(&pos).is_some_and(|ov| ov.plant_removed(i))
     }
 
     /// `World::padded` for shared reads.
