@@ -387,7 +387,11 @@ impl ApplicationHandler for App {
                 )
                 .ok(),
             )
-            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+            .with_inner_size({
+                // TERRANE_CAPTURE_SIZE picks another size for a capture run (see capture::window_size).
+                let (w, h) = crate::capture::window_size().unwrap_or((1280.0, 720.0));
+                winit::dpi::LogicalSize::new(w, h)
+            })
             .with_fullscreen(fullscreen)
             .with_visible(self.capture.is_none());
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));

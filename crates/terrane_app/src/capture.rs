@@ -59,6 +59,14 @@ pub struct Capture {
     held_since: Option<std::time::Instant>,
 }
 
+/// The window's size in points for a capture run, from TERRANE_CAPTURE_SIZE=WxH (for example 1440x900). None when
+/// unset, so the window keeps its default size. Layout works in points, so a Mac's logical size tests its screen.
+pub fn window_size() -> Option<(f64, f64)> {
+    let v = std::env::var("TERRANE_CAPTURE_SIZE").ok()?;
+    let (w, h) = v.split_once(['x', 'X'])?;
+    Some((w.trim().parse().ok()?, h.trim().parse().ok()?))
+}
+
 impl Capture {
     /// None when TERRANE_CAPTURE is not set. `ground` is the height of the spawn plaza.
     pub fn from_env(ground: f32) -> Option<Result<Capture, String>> {
@@ -369,7 +377,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
             "hud_hotbar" | "hud_pack" | "hud_drops" | "hud_craft" | "hud_title" | "hud_drag"
-            | "hud_tip" | "hud_tip_gear" => (
+            | "hud_tip" | "hud_tip_gear" | "hud_chat_box" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,

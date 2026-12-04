@@ -306,9 +306,11 @@ impl App {
 
     /// Capture presets for the chat. `chat_lines` shows the log alone; `chat_box` opens the box on the
     /// command list; `chat_tp` opens it on `/tp ` to show the coordinate examples. All put a few lines in
-    /// the log first, written a couple of seconds before the shot.
+    /// the log first, written a couple of seconds before the shot. `hud_chat_box` is `chat_box` over the HUD:
+    /// only the `hud_*` presets draw the hotbar, so the chat's place beside it can be checked.
     pub(super) fn chat_preset(&mut self, name: &str) {
         let base = name.split('+').next().unwrap_or(name);
+        let base = base.strip_prefix("hud_").unwrap_or(base);
         if base != "chat_lines" && base != "chat_box" && base != "chat_tp" {
             return;
         }
