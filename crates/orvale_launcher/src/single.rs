@@ -31,21 +31,33 @@ fn lock_path() -> Option<PathBuf> {
     settings::config_dir().map(|dir| dir.join(LOCK))
 }
 
-/// Take the lock, or report that another launcher has it.
-pub fn claim() -> Claim {
-    let Some(path) = lock_path() else {
-        return Claim::Owner(None);
-    };
+/// Open the lock file, creating the config folder if needed. None if there is no config folder or it cannot be opened.
+fn open_lock() -> Option<File> {
+    let path = lock_path()?;
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let Ok(file) = OpenOptions::new()
+    OpenOptions::new()
         .create(true)
         .read(true)
         .write(true)
         .truncate(false)
         .open(&path)
-    else {
+        .ok()
+}
+
+/// Take the lock back once, without waiting. Used when a restart that released it failed to start.
+pub fn reclaim() -> Option<File> {
+    let file = open_lock()?;
+    file.try_lock().ok().map(|()| file)
+}
+
+/// Take the lock, or report that another launcher has it.
+pub fn claim() -> Claim {
+    if lock_path().is_none() {
+        return Claim::Owner(None);
+    }
+    let Some(file) = open_lock() else {
         return Claim::Owner(None);
     };
     let relaunch = std::env::var_os("ORVALE_RELAUNCH").is_some();

@@ -32,3 +32,16 @@ Thread: "Make the launcher resizable" (follow-up asks from Nathan, relayed by th
 
 ## Next
 - The PC thread to run an update end to end once, and check that the restarted launcher opens.
+
+## Later: the restart hands the lock over at once
+- `finish_confirmation` drops the single-instance lock right before `process::relaunch` spawns the new launcher, then
+  closes the window. If the spawn fails, the lock is taken back (`single::reclaim`) and the window stays open.
+- Not verified end to end: the update path needs a rebuild, which the sandbox cannot run. Checked only that the lock
+  is free after the drop and that a second launch exits (Linux).
+- The gap is not all in the launcher. `update_and_run.bat` (PC thread's file) waits `ping -n 4` when
+  `ORVALE_RELAUNCH` is set, then runs `cargo build`. `update_and_run.sh` sleeps 3 s. So the new window appears only
+  after that build, which takes minutes after a code change. Removing the visible gap needs the old window to stay
+  until the new one is up. That is a handoff via a marker file, and needs the PC thread's agreement.
+- Crash or failed rebuild: `update_and_run.bat` restores the previous exe and starts it (exit code 3), so a launcher
+  still opens. If the whole restart chain fails, nothing reopens and the old window has already closed. That
+  fallback lives in the .bat and the sh script, not in this crate.

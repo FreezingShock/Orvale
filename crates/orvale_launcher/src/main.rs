@@ -115,7 +115,7 @@ const CONTROLS: [(&str, &str); 9] = [
 
 fn main() -> eframe::Result {
     // Only one launcher runs at a time. A second one asks the first to show its window, and exits.
-    let _lock = match single::claim() {
+    let lock = match single::claim() {
         single::Claim::Owner(lock) => lock,
         single::Claim::Taken => {
             single::ask_to_raise();
@@ -139,10 +139,10 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Orvale",
         options,
-        Box::new(|cc| {
+        Box::new(move |cc| {
             apply_theme(&cc.egui_ctx);
             single::watch(cc.egui_ctx.clone());
-            Ok(Box::new(Launcher::new(&cc.egui_ctx)))
+            Ok(Box::new(Launcher::new(&cc.egui_ctx, lock)))
         }),
     )
 }
@@ -299,12 +299,15 @@ struct Launcher {
     /// The saved worlds, newest first, read from the saves folder and refreshed every `WORLDS_REFRESH`.
     worlds: Vec<worlds::World>,
     worlds_at: Instant,
+    /// The single-instance lock (see `single.rs`). Dropped just before an update restarts the launcher, so the new
+    /// one can take it at once.
+    lock: Option<std::fs::File>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
 }
 
 impl Launcher {
-    fn new(ctx: &egui::Context) -> Self {
+    fn new(ctx: &egui::Context, lock: Option<std::fs::File>) -> Self {
         let settings = Settings::load();
         let root = std::env::current_exe()
             .ok()
@@ -335,6 +338,7 @@ impl Launcher {
             ),
             worlds: worlds::load(),
             worlds_at: Instant::now(),
+            lock,
             tx,
             rx,
         };
@@ -465,10 +469,20 @@ impl Launcher {
             return;
         }
         self.confirmed_at = None;
-        match self.root.clone().map(|root| process::relaunch(&root)) {
-            Some(Ok(())) => ctx.send_viewport_cmd(ViewportCommand::Close),
-            Some(Err(e)) => self.update_error = Some(e),
-            None => {}
+        // Let go of the single-instance lock first, so the new launcher can take it the moment it starts. This
+        // window then closes. If the restart cannot be started, the lock is taken back and this window stays open.
+        let lock = self.lock.take();
+        let Some(root) = self.root.clone() else {
+            self.lock = lock;
+            return;
+        };
+        drop(lock);
+        match process::relaunch(&root) {
+            Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Err(e) => {
+                self.lock = single::reclaim();
+                self.update_error = Some(e);
+            }
         }
     }
 
