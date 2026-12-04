@@ -1,0 +1,592 @@
+//! The player: the eye the camera sits on, the body that walks, swims and falls, and the look (yaw and pitch).
+//!
+//! The body's physics is `terrane_core::player`. It needs the blocks around it, and those live on the world
+//! thread. So the world thread sends the solid and water bits of every finest-level chunk it meshes
+//! (`Msg::Solid`), and the body steps against those bits here. That keeps the physics off the world thread and
+//! adds no round trip per frame. A chunk the body has not received yet counts as solid, and the body waits
+//! until the chunk under its feet has arrived (see `App::update_player`).
+use glam::Vec3;
+use std::collections::HashMap;
+use terrane_core::{
+    anim::{Animator, Motion, Pose},
+    block::{Block, AIR},
+    camera::{Follow, Orbit},
+    chunk::{idx, Chunk},
+    mesh::occludes,
+    player::{
+        is_solid, Blocks, Input as BodyInput, EV_AIR_JUMP, EV_JUMP, EV_LAND, EYE_HEIGHT,
+        HALF_WIDTH, SPRINT_SPEED,
+    },
+    ChunkPos, CS, CS3,
+};
+
+/// The top of the generated world, in blocks. Everything above is sky.
+const TOP: i32 = terrane_core::WORLD_CHUNKS_Y * CS as i32;
+
+/// The gap kept from the body's edges when working out which cells its footprint covers.
+const EPS: f32 = 1e-4;
+
+/// Radians of turn per mouse count at a sensitivity of 1.0 (see `Settings::mouse_sensitivity`).
+const LOOK_PER_COUNT: f32 = 0.0022;
+/// Pitch limit in radians, just short of straight up and down.
+const PITCH_LIMIT: f32 = 1.5;
+
+/// `u64` words in one chunk's bit array: one bit per cell.
+const WORDS: usize = CS3 / 64;
+const STONE: u8 = Block::Stone as u8;
+const WATER: u8 = Block::Water as u8;
+
+/// Which cells of one finest-level chunk are solid, which are water and which block lantern light, one bit per
+/// cell in `idx` order. `occ` is the mesher's occlusion rule (see `terrane_core::mesh::occludes`): leaves, glass
+/// and water let light through.
+pub(crate) struct Bits {
+    solid: [u64; WORDS],
+    water: [u64; WORDS],
+    occ: [u64; WORDS],
+}
+
+impl Bits {
+    /// Read a chunk's cells into bits. Runs on the world thread, once per chunk it meshes.
+    pub(crate) fn from_chunk(chunk: &Chunk) -> Box<Bits> {
+        let mut bits = Box::new(Bits {
+            solid: [0; WORDS],
+            water: [0; WORDS],
+            occ: [0; WORDS],
+        });
+        for i in 0..CS3 {
+            let id = chunk.get(i);
+            if is_solid(id) {
+                bits.solid[i / 64] |= 1 << (i % 64);
+            } else if id == WATER {
+                bits.water[i / 64] |= 1 << (i % 64);
+            }
+            if occludes(id) {
+                bits.occ[i / 64] |= 1 << (i % 64);
+            }
+        }
+        bits
+    }
+
+    fn bit(words: &[u64; WORDS], i: usize) -> bool {
+        words[i / 64] & (1 << (i % 64)) != 0
+    }
+}
+
+/// The blocks the body can see: the bits of every finest-level chunk the world has sent so far.
+#[derive(Default)]
+pub(crate) struct Collision {
+    chunks: HashMap<ChunkPos, Box<Bits>>,
+    /// While flying, a chunk that has not arrived reads as air, so flight is never stopped by the loading edge.
+    pub(crate) unloaded_air: bool,
+}
+
+impl Collision {
+    pub(crate) fn insert(&mut self, pos: ChunkPos, bits: Box<Bits>) {
+        self.chunks.insert(pos, bits);
+    }
+
+    pub(crate) fn remove(&mut self, pos: ChunkPos) {
+        self.chunks.remove(&pos);
+    }
+
+    /// Does the block at (x, y, z) stop lantern light? A chunk that has not arrived counts as open. Used by
+    /// `light_grid` to pack the occupancy the shaders test against.
+    pub(crate) fn occludes_at(&self, x: i32, y: i32, z: i32) -> bool {
+        let (pos, i) = locate(x, y, z);
+        self.chunks
+            .get(&pos)
+            .is_some_and(|bits| Bits::bit(&bits.occ, i))
+    }
+
+    /// Has the finest-level chunk that holds `feet` arrived? The body does not move until it has.
+    pub(crate) fn loaded(&self, feet: [f32; 3]) -> bool {
+        if feet[1] >= TOP as f32 || self.unloaded_air {
+            return true;
+        }
+        let (pos, _) = locate(
+            feet[0].floor() as i32,
+            feet[1].floor() as i32,
+            feet[2].floor() as i32,
+        );
+        self.chunks.contains_key(&pos)
+    }
+
+    /// The height the feet would stand at if the body were set down with its feet at `feet`: the top of the
+    /// highest solid block under any cell its footprint covers, from the feet's height down to y = 0. None while
+    /// a chunk on the way has not arrived, so the answer is not known yet.
+    pub(crate) fn ground_under(&self, feet: [f32; 3]) -> Option<f32> {
+        let from = feet[1].floor() as i32;
+        let lo = |v: f32| (v - HALF_WIDTH + EPS).floor() as i32;
+        let hi = |v: f32| (v + HALF_WIDTH - EPS).floor() as i32;
+        let mut top: Option<i32> = None;
+        for x in lo(feet[0])..=hi(feet[0]) {
+            for z in lo(feet[2])..=hi(feet[2]) {
+                let column = self.column_top(x, from, z)?;
+                top = Some(top.map_or(column, |t| t.max(column)));
+            }
+        }
+        // A column with no solid block down to y = 0 has the world floor under it, at y = 0.
+        Some(top.unwrap_or(-1) as f32 + 1.0)
+    }
+
+    /// The highest solid cell in column (x, z) at or below `from`, or -1 when there is none down to y = 0. None when
+    /// a chunk on the way has not arrived.
+    fn column_top(&self, x: i32, from: i32, z: i32) -> Option<i32> {
+        for y in (0..=from).rev() {
+            let (pos, i) = locate(x, y, z);
+            let bits = self.chunks.get(&pos)?;
+            if Bits::bit(&bits.solid, i) {
+                return Some(y);
+            }
+        }
+        Some(-1)
+    }
+}
+
+/// The finest-level chunk holding block (x, y, z), and the cell's index inside it.
+fn locate(x: i32, y: i32, z: i32) -> (ChunkPos, usize) {
+    let c = CS as i32;
+    (
+        ChunkPos::new(0, x.div_euclid(c), y.div_euclid(c), z.div_euclid(c)),
+        idx(
+            x.rem_euclid(c) as usize,
+            y.rem_euclid(c) as usize,
+            z.rem_euclid(c) as usize,
+        ),
+    )
+}
+
+impl Blocks for Collision {
+    /// The core only asks whether a block is solid, water or neither, so the answer is one stone or water
+    /// block id, or air. A chunk that has not arrived is stone: the body does not fall into unloaded ground.
+    fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+        let (pos, i) = locate(x, y, z);
+        match self.chunks.get(&pos) {
+            // Above the world's top nothing is ever generated: open sky, so flight has no ceiling.
+            None if y >= TOP => AIR,
+            None if self.unloaded_air => AIR,
+            None => STONE,
+            Some(bits) if Bits::bit(&bits.solid, i) => STONE,
+            Some(bits) if Bits::bit(&bits.water, i) => WATER,
+            Some(_) => AIR,
+        }
+    }
+}
+
+/// The eye's position, yaw (around the Y axis) and pitch (up and down), in blocks and radians, plus the body.
+pub struct Player {
+    /// The eye, where the camera is. It equals `body.eye()` after each step.
+    pub pos: Vec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    /// The body the eye rides on. `fly` on it switches between walking and free flight.
+    pub body: terrane_core::player::Player,
+    /// Which perspective the camera is in, the one it is leaving, and how far the change has got (0..1).
+    pub view: Perspective,
+    pub from_view: Perspective,
+    pub blend: f32,
+    /// Where an interrupted change started from: offset from the head, yaw, pitch and view width.
+    from_here: Option<(Vec3, f32, f32, f32)>,
+    /// The camera's look direction this frame (it differs from `forward` in the front view).
+    pub look: Vec3,
+    /// The camera rigs behind and in front of the figure, and the field-of-view factor asked for this frame.
+    pub orbit: Orbit,
+    pub orbit_front: Orbit,
+    pub fov: f32,
+    /// The figure's procedural animation and this frame's pose.
+    pub anim: Animator,
+    pub pose: Pose,
+}
+
+/// The three camera perspectives, cycled with R.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Perspective {
+    /// Behind and over the shoulder (the default).
+    Behind,
+    /// From the body's eye.
+    First,
+    /// In front, looking back at the figure.
+    Front,
+}
+
+impl Perspective {
+    pub fn next(self) -> Perspective {
+        match self {
+            Perspective::Behind => Perspective::First,
+            Perspective::First => Perspective::Front,
+            Perspective::Front => Perspective::Behind,
+        }
+    }
+}
+
+/// Seconds a change of perspective takes.
+const VIEW_BLEND_TIME: f32 = 0.35;
+
+/// The camera orbits this far above the feet: just over the figure's head.
+pub const PIVOT_HEIGHT: f32 = 1.55;
+
+/// The body's feet for an eye at `eye`.
+fn feet_of(eye: Vec3) -> [f32; 3] {
+    [eye.x, eye.y - EYE_HEIGHT, eye.z]
+}
+
+impl Player {
+    /// A player with its eye at `eye` looking along `yaw` and `pitch`, standing (not flying).
+    pub fn new(eye: Vec3, yaw: f32, pitch: f32) -> Player {
+        Player {
+            pos: eye,
+            yaw,
+            pitch,
+            body: terrane_core::player::Player::new(feet_of(eye)),
+            view: Perspective::Behind,
+            from_view: Perspective::Behind,
+            blend: 1.0,
+            from_here: None,
+            look: Vec3::X,
+            orbit: Orbit::default(),
+            orbit_front: Orbit::default(),
+            fov: 1.0,
+            anim: Animator::new(yaw),
+            pose: Pose::default(),
+        }
+    }
+
+    /// Put the eye at `eye` and stop the body there: no velocity, not on the ground. Used when the seed
+    /// changes and when a capture run puts the camera on a pose. The fly setting is kept.
+    pub fn set_eye(&mut self, eye: Vec3) {
+        self.pos = eye;
+        self.body.feet = feet_of(eye);
+        self.body.vel = [0.0; 3];
+        self.body.on_ground = false;
+        self.body.in_water = false;
+        self.orbit.reset();
+        self.orbit_front.reset();
+        self.blend = 1.0;
+        self.look = self.forward();
+    }
+
+    /// Move to the next perspective, easing from wherever the camera is now.
+    pub fn cycle_view(&mut self) {
+        // Pressed again mid-change: start the new change from where the camera is now, not from a view spot,
+        // so the camera never jumps. Kept relative to the head so it still follows a moving body.
+        self.from_here = (self.blend < 1.0).then(|| {
+            let f = self.body.feet;
+            let pivot = Vec3::new(f[0], f[1] + PIVOT_HEIGHT, f[2]);
+            (
+                self.pos - pivot,
+                self.look.z.atan2(self.look.x),
+                self.look.y.clamp(-1.0, 1.0).asin(),
+                self.fov,
+            )
+        });
+        self.from_view = self.view;
+        self.view = self.view.next();
+        self.blend = 0.0;
+    }
+
+    /// Is the figure drawn? Not in first person, once the change into it is mostly done. Flying keeps the figure.
+    pub fn figure_visible(&self) -> bool {
+        !(self.view == Perspective::First && self.blend > 0.7)
+    }
+
+    /// Is the camera behind or in front of the figure (not at the eye)?
+    pub fn third(&self) -> bool {
+        self.view != Perspective::First
+    }
+
+    /// Stand the body with its feet at `feet_y`, not moving: used once the ground under the spawn has arrived.
+    pub fn place_on_ground(&mut self, feet_y: f32) {
+        self.body.feet[1] = feet_y;
+        self.body.vel = [0.0; 3];
+        self.body.on_ground = true;
+        self.body.in_water = false;
+        self.pos = Vec3::from_array(self.body.eye());
+        self.look = self.forward();
+    }
+
+    /// Advance the body by `dt` seconds against the loaded blocks, then animate the figure and place the camera.
+    pub fn step(&mut self, blocks: &mut Collision, input: BodyInput, dt: f32) {
+        self.body.step(blocks, input, dt);
+        self.animate(dt, input.speed);
+        self.place_camera(blocks, dt, input.speed);
+    }
+
+    /// Feed this frame's movement to the animator.
+    pub fn animate(&mut self, dt: f32, speed_mult: f32) {
+        let b = &self.body;
+        let ev = b.events;
+        let motion = Motion {
+            vel: b.vel,
+            on_ground: b.on_ground,
+            in_water: b.in_water,
+            sprinting: b.sprinting,
+            sliding: b.sliding,
+            crouching: b.crouching,
+            flying: b.fly,
+            mantle: b.mantle_progress(),
+            air_jump: ev & EV_AIR_JUMP != 0,
+            jump: ev & EV_JUMP != 0,
+            landed: (ev & EV_LAND != 0).then_some(b.land_speed),
+            look_yaw: self.anim.facing,
+            run_speed: SPRINT_SPEED * speed_mult.max(0.1),
+            // The dwarf's hips are 0.4 blocks up (orvale::character::PIVOTS).
+            leg: 0.4,
+        };
+        self.pose = self.anim.update(&motion, dt);
+    }
+
+    /// Put the camera for this frame: each perspective's spot, eased between the old and new one after R.
+    pub fn place_camera(&mut self, blocks: &mut Collision, dt: f32, speed_mult: f32) {
+        self.blend = (self.blend + dt / VIEW_BLEND_TIME).min(1.0);
+        if self.blend >= 1.0 {
+            self.from_here = None;
+        }
+        let (fwd, right, _) = self.basis();
+        let f = self.body.feet;
+        let run = SPRINT_SPEED * speed_mult.max(0.1);
+        let mut speed = self.body.ground_speed() / run;
+        if self.body.sliding {
+            speed += 0.3;
+        }
+        let pivot = [f[0], f[1] + PIVOT_HEIGHT, f[2]];
+        // Both rigs run every frame, so a change starts from a camera that is already settled.
+        let behind = self.orbit.update(
+            blocks,
+            Follow {
+                pivot,
+                fwd: fwd.to_array(),
+                right: right.to_array(),
+                speed,
+                smooth_y: !self.body.fly,
+            },
+            dt,
+        );
+        let front = self.orbit_front.update(
+            blocks,
+            Follow {
+                pivot,
+                fwd: (-fwd).to_array(),
+                right: (-right).to_array(),
+                speed: speed * 0.5,
+                smooth_y: !self.body.fly,
+            },
+            dt,
+        );
+        let spot = |v: Perspective| -> (Vec3, f32, f32, f32) {
+            match v {
+                Perspective::First => {
+                    (Vec3::from_array(self.body.eye()), self.yaw, self.pitch, 1.0)
+                }
+                Perspective::Behind => (
+                    Vec3::from_array(behind.eye),
+                    self.yaw,
+                    self.pitch,
+                    behind.fov,
+                ),
+                Perspective::Front => (
+                    Vec3::from_array(front.eye),
+                    self.yaw + std::f32::consts::PI,
+                    -self.pitch,
+                    front.fov,
+                ),
+            }
+        };
+        let view = self.view;
+        let (to_eye, to_yaw, to_pitch, to_fov) = spot(view);
+        let (eye, yaw, pitch, fov) = if self.blend >= 1.0 {
+            (to_eye, to_yaw, to_pitch, to_fov)
+        } else {
+            let (a_eye, a_yaw, a_pitch, a_fov) = match self.from_here {
+                Some((off, y, p, fv)) => (Vec3::from_array(pivot) + off, y, p, fv),
+                None => spot(self.from_view),
+            };
+            // Smootherstep: no jolt at the start or the end of the change.
+            let b = self.blend;
+            let t = b * b * b * (b * (b * 6.0 - 15.0) + 10.0);
+            let dyaw = (to_yaw - a_yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+                - std::f32::consts::PI;
+            (
+                a_eye.lerp(to_eye, t),
+                a_yaw + dyaw * t,
+                a_pitch + (to_pitch - a_pitch) * t,
+                a_fov + (to_fov - a_fov) * t,
+            )
+        };
+        self.pos = eye;
+        self.look = Vec3::new(
+            yaw.cos() * pitch.cos(),
+            pitch.sin(),
+            yaw.sin() * pitch.cos(),
+        )
+        .normalize();
+        self.fov = fov * (1.0 + 0.3 * self.body.fly_boost);
+    }
+
+    /// The camera's forward, right and up (the look direction, which the front view turns around).
+    pub fn view_basis(&self) -> (Vec3, Vec3, Vec3) {
+        let fwd = self.look;
+        let right = fwd.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(fwd);
+        (fwd, right, up)
+    }
+
+    /// Switch between walking and flying.
+    pub fn toggle_fly(&mut self) {
+        self.body.toggle_fly();
+    }
+
+    /// Pass through blocks while flying (no collision). Set by the mode that lets the body go anywhere.
+    pub fn set_noclip(&mut self, on: bool) {
+        self.body.noclip = on;
+    }
+
+    /// Jump to a perspective at once, with no easing, when the mode takes the old one away.
+    pub fn snap_view(&mut self, v: Perspective) {
+        self.view = v;
+        self.from_view = v;
+        self.from_here = None;
+        self.blend = 1.0;
+    }
+
+    /// Is the body flying (no gravity, no collision)?
+    pub fn flying(&self) -> bool {
+        self.body.fly
+    }
+
+    /// The unit direction the eye looks in.
+    pub fn forward(&self) -> Vec3 {
+        Vec3::new(
+            self.yaw.cos() * self.pitch.cos(),
+            self.pitch.sin(),
+            self.yaw.sin() * self.pitch.cos(),
+        )
+        .normalize()
+    }
+
+    /// Forward, right and up as unit vectors. Right is level with the ground; up is perpendicular to both.
+    pub fn basis(&self) -> (Vec3, Vec3, Vec3) {
+        let fwd = self.forward();
+        let right = fwd.cross(Vec3::Y).normalize();
+        let up = right.cross(fwd);
+        (fwd, right, up)
+    }
+
+    /// Turn by one mouse motion (`dx`, `dy` in counts). `sensitivity` is the settings' multiplier.
+    pub fn look(&mut self, dx: f64, dy: f64, sensitivity: f32) {
+        let look = LOOK_PER_COUNT * sensitivity;
+        self.yaw += dx as f32 * look;
+        self.pitch = (self.pitch - dy as f32 * look).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collision_reads_solid_and_water_bits_by_cell() {
+        let mut chunk = Chunk::uniform(AIR);
+        chunk.set(idx(1, 2, 3), STONE);
+        chunk.set(idx(4, 5, 6), WATER);
+        let mut c = Collision::default();
+        c.insert(ChunkPos::new(0, 0, 0, 0), Bits::from_chunk(&chunk));
+        assert_eq!(c.block(1, 2, 3), STONE);
+        assert_eq!(c.block(4, 5, 6), WATER);
+        assert_eq!(c.block(0, 0, 0), AIR);
+        // The next chunk over has not arrived: it reads as stone, so the body does not fall into it.
+        assert_eq!(c.block(40, 0, 0), STONE);
+    }
+
+    #[test]
+    fn a_chunk_at_negative_coordinates_maps_to_the_right_cell() {
+        let mut chunk = Chunk::uniform(AIR);
+        // Block (-1, -1, -1) is the last cell of chunk (-1, -1, -1).
+        chunk.set(idx(31, 31, 31), STONE);
+        let mut c = Collision::default();
+        c.insert(ChunkPos::new(0, -1, -1, -1), Bits::from_chunk(&chunk));
+        assert_eq!(c.block(-1, -1, -1), STONE);
+        assert_eq!(c.block(-2, -1, -1), AIR); // same chunk, the neighbouring cell
+        assert_eq!(c.block(-33, -1, -1), STONE); // chunk (-2, -1, -1) has not arrived
+        assert!(c.loaded([-0.5, -0.5, -0.5]));
+        assert!(!c.loaded([-40.0, 0.0, 0.0]));
+    }
+
+    #[test]
+    fn the_body_falls_onto_the_real_ground_at_spawn() {
+        // Real terrain for seed 7: load the finest chunks in the column under the spawn view, feed their bits to
+        // the body the way the world thread does, and let the body fall from the spawn eye.
+        let seed = 7;
+        let ground = terrane_core::plan::WorldPlan::new(seed).landmarks[0].ground;
+        let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
+        let mut world = terrane_core::world::World::with_plan(
+            std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
+                seed,
+                &orvale::village::SPAWN,
+            )),
+            256 << 20,
+            None,
+        );
+        let mut collision = Collision::default();
+        let g = ground as i32;
+        let (cy_lo, cy_hi) = ((g - 40).max(0).div_euclid(32), (g + 20).div_euclid(32));
+        for cy in cy_lo..=cy_hi {
+            let p = ChunkPos::new(0, -1, cy, -1);
+            let bits = Bits::from_chunk(world.chunk(p));
+            collision.insert(p, bits);
+        }
+        let mut p = Player::new(Vec3::from_array(eye), yaw, pitch);
+        let start = p.body.feet[1];
+        let settle = collision
+            .ground_under(p.body.feet)
+            .expect("spawn column is loaded");
+        let input = BodyInput::default();
+        for _ in 0..(4.0 * 60.0) as usize {
+            p.step(&mut collision, input, 1.0 / 60.0);
+        }
+        assert!(
+            p.body.on_ground,
+            "the body did not land: feet at {}",
+            p.body.feet[1]
+        );
+        assert!(
+            start - p.body.feet[1] > 2.0,
+            "the body barely fell: {start} to {}",
+            p.body.feet[1]
+        );
+        // The height `ground_under` gives for the spawn is where the fall really ends, so the set-down agrees.
+        assert!(
+            (p.body.feet[1] - settle).abs() < 0.01,
+            "the fall ends at {} but ground_under says {settle}",
+            p.body.feet[1]
+        );
+        // The cell under the feet is in a loaded chunk, so the landing is on real terrain, not on the
+        // placeholder that unloaded chunks read as.
+        let below = p.body.feet[1].floor() as i32 - 1;
+        assert!(collision.loaded([p.body.feet[0], below as f32 + 0.5, p.body.feet[2]]));
+    }
+
+    #[test]
+    fn ground_under_is_the_top_of_the_highest_solid_cell_in_the_footprint() {
+        // Stone at (2, 5, 2) and a taller one at (3, 9, 2). A body at x 2.9 has its footprint (x 2.6 to 3.2) over
+        // cells 2 and 3, so the taller block sets the ground: its top, at 10.
+        let mut chunk = Chunk::uniform(AIR);
+        chunk.set(idx(2, 5, 2), STONE);
+        chunk.set(idx(3, 9, 2), STONE);
+        let mut c = Collision::default();
+        c.insert(ChunkPos::new(0, 0, 0, 0), Bits::from_chunk(&chunk));
+        assert_eq!(c.ground_under([2.9, 20.0, 2.5]), Some(10.0));
+        // At x 2.1 the footprint (1.8 to 2.4) covers cells 1 and 2 only, so the lower stone sets the ground: 6.
+        assert_eq!(c.ground_under([2.1, 20.0, 2.5]), Some(6.0));
+        // A chunk on the way is missing: not known yet.
+        assert_eq!(c.ground_under([40.5, 20.0, 2.5]), None);
+    }
+
+    #[test]
+    fn set_eye_puts_the_body_one_eye_height_below_it() {
+        let mut p = Player::new(Vec3::new(1.0, 20.0, 2.0), 0.0, 0.0);
+        assert_eq!(p.body.feet, [1.0, 20.0 - EYE_HEIGHT, 2.0]);
+        p.set_eye(Vec3::new(5.0, 10.0, 6.0));
+        assert_eq!(p.pos, Vec3::new(5.0, 10.0, 6.0));
+        assert_eq!(p.body.feet, [5.0, 10.0 - EYE_HEIGHT, 6.0]);
+    }
+}

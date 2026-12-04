@@ -1,0 +1,45 @@
+// GPU view-frustum culling of chunk draws. Driven by gpu_cull.rs.
+// Keep SLOTS equal to 2 * pool::PAGE_SLOTS, and the Record and Params layouts equal to pool.rs and gpu_cull.rs.
+
+struct Record {
+    mn: vec3<f32>,
+    first: u32,
+    mx: vec3<f32>,
+    count: u32,
+}
+
+struct Params {
+    planes: array<vec4<f32>, 6>,
+}
+
+const SLOTS: u32 = 8192u; // both record kinds: opaque at 0.., leaves at PAGE_SLOTS..
+
+@group(0) @binding(0) var<uniform> P: Params;
+@group(0) @binding(1) var<storage, read> recs: array<Record>;
+@group(0) @binding(2) var<storage, read_write> args: array<vec4<u32>>;
+
+// True when the box may be inside the frustum. The corner furthest along each plane normal decides.
+fn in_frustum(mn: vec3<f32>, mx: vec3<f32>) -> bool {
+    for (var i = 0u; i < 6u; i++) {
+        let pl = P.planes[i];
+        let p = vec3<f32>(
+            select(mn.x, mx.x, pl.x >= 0.0),
+            select(mn.y, mx.y, pl.y >= 0.0),
+            select(mn.z, mx.z, pl.z >= 0.0));
+        if (dot(pl.xyz, p) + pl.w < 0.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+@compute @workgroup_size(64)
+fn cull(@builtin(global_invocation_id) id: vec3<u32>) {
+    let i = id.x;
+    if (i >= SLOTS) {
+        return;
+    }
+    let r = recs[i];
+    let show = r.count > 0u && in_frustum(r.mn, r.mx);
+    args[i] = vec4<u32>(select(0u, r.count, show), 1u, r.first, 0u);
+}

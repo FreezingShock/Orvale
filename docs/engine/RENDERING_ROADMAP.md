@@ -1,35 +1,55 @@
 # Rendering roadmap: transparency, detailed sprites, underwater
 
-Status: **Planned.** This file is the design and the work split. Nothing in it is built yet. Each section
-below is meant to run as its own thread, with its own files and a brief that stands on its own. Read
+Status (4 Dec 2026, read from `main` at `7a5296f`). "Not seen on the PC GPU" means the result was checked only
+headless or under software Vulkan (Xvfb and lavapipe in capture mode), or not at all.
+
+| Section | State |
+| --- | --- |
+| S1 pass split, S2 bench counts, S3 glass block and quads | Built in `terrane_core`: `Mesh.quads` (opaque), `Mesh.cutout`, `Mesh.glass`, `Mesh.water`. `bench` prints the cutout and glass counts. `tests/budget.rs` holds the fine-voxel template budget. Glass is a block (`Block::Glass`). |
+| S4 leaf cutout | Built: `fs_leaf` in `shader.wgsl`, `leaf_pipeline` in `render/setup.rs`. Leaf modes in `mesh.rs`: holes (1), holes in an inner face (2), two bushy shells (3, 4). Not seen on the PC GPU. |
+| S5 glass renderer | Built (#149): `glass.rs` `Pass` draws glass chunks farthest first; `vs_glass` and `fs_glass` are in `water.wgsl`, and `water.rs` calls the pass. Dark village houses have glass windows (`village.rs`), so glass shows in the game. Not seen on the PC GPU. The old draft #55 is open but superseded by #149. |
+| S6 detailed sprites | Built and wired (#151, #155): templates and placement in `crates/orvale` (`sprites.rs`, `placement.rs`), `PropLayer` created in `render/setup.rs`, drawn with `PROP_LOD` (28 and 64 blocks). Not seen on the PC GPU. |
+| S11 seabed props | Not started. `water.rs` still has its own `PropVertex` pipeline. Open PR #59 is the attempt. |
+| U1 underwater fog and tint | Built: `under_mix` in `shader.wgsl` and `water.wgsl`, the `cam.w` flag. Not seen on the PC GPU. |
+| U2 light shafts | Built (#146, merged): `water.rs` `shaft_vertices`, 12 per chunk at LOD 0 and 1, drawn only under water. Tuned after a PC capture (#149). Not seen running on the PC GPU. See `memory/decisions/2026-12-04-light-shafts.md`. |
+| U3 caustics | First cut in `water.wgsl` (`CAUSTIC` 0.3), on the shallow floor near the coast, quantized to quarter blocks. Not the `shader.wgsl` `fs_main` spec. Not seen on the PC GPU. |
+| U4 surface from below | First cut in `water.wgsl` (`fs_surface`, the Snell window, `cos = 1 / 1.33`). Not seen on the PC GPU. |
+| Smooth lighting (not a roadmap section; #150, #157) | Ambient occlusion per face corner in `terrane_core` `mesh.rs` (bits 48 to 55 of the quad; vertex alpha bits 6 and 7 in the app). Lantern light from up to 16 lanterns (`shader.wgsl` `lamp_light`). Not seen on the PC GPU. |
+| LOD crossfade | **Reverted.** #142 merged, then #145 reverted it: plaza views regressed on the PC, and the bug showed only on the PC GPU. The re-land is open as draft PR #148. It is not on main. Lesson: headless captures did not show the regression, so a LOD change needs a PC capture of the plaza before it merges. |
+| Sky (day-night, seasons, atmosphere) | Not on main. #140 (dynamic sky) and #81 (atmosphere) are open. Night is a constant from the capture presets only (`night_village`). |
+| Ocean basins | Not on main. #88 is open. |
+
+Each section below is meant to run as its own thread, with its own files and a brief that stands on its own. Read
 `CLAUDE.md`, `PITFALLS.md`, `docs/WORKFLOW.md` and `docs/engine/FINE_VOXELS.md` before starting any section.
 
-Every cost figure here is an estimate from reading the code. Nothing has been measured or seen on a GPU.
-Each section says how to measure its cost.
+Every cost figure here is an estimate from reading the code. Nothing has been measured on a PC GPU. Each section says
+how to measure its cost.
 
 **Priority (30 Nov, from Nate): underwater first.** Order: U1 depth fog and tint, U2 light shafts from the
 surface, U3 caustics on the seabed, U4 the surface seen from below. Then S1 to S6 and S11, in the order of section 3.
-Underwater does not wait for the `main.rs` split. Its only `main.rs` change is one line that sets `Globals.cam.w`.
+U1, U2 and their `main.rs` hook (the `cam.w` flag) are in. The rest is in the table above.
 
-## 1. Where things stand (read from the code at `2db3759`)
+## 1. Where things stand (read from the code at `7a5296f`, 4 Dec)
 
-- **Solid world** (`shader.wgsl`, `world_pipeline`): one opaque pass. Greedy-merged quads, 16 bytes per
-  vertex (`Float32x3` position, `Unorm8x4` colour with the face direction in alpha). Leaves are ordinary
-  solid blocks: `Leaf`, `LightLeaf`, `PineLeaf`, `AutumnLeaf`, `GoldLeaf` in `block.rs`. Solid faces are
-  dropped between two solid blocks (`mesh.rs` `is_open`: only air and water let a face through).
-- **Water** (`water.rs`, `water.wgsl`): one translucent surface quad per column, `ALPHA_BLENDING`, depth
-  write off. Seabed props use their own fine-voxel pipeline inside `water.rs` (`PropVertex`, 20 bytes,
-  `REPLACE` blend).
-- **Fine voxels** (`terrane_core::fine`, `terrane_props`): built and tested (PR #18), not yet drawn. The
-  app does not create a `PropLayer` because it waits for the `main.rs` split.
-- **Culling is off** everywhere. `make_pipeline` uses `PrimitiveState::default()`, so back faces are drawn.
-  Anything that looks solid from outside also shows its far side through holes.
-- **No glass block.** No underwater handling: the camera uses the same fog and no tint when below
-  `SEA` (47, `terrane_core/src/lib.rs`).
-- **Blocks** are one byte each, `COLORS` has 31 entries. Adding a block means a new variant and a new
+- **Solid world** (`shader.wgsl`, `world_pipeline`): one opaque pass with greedy-merged quads, 16 bytes per vertex
+  (`Float32x3` position, `Unorm8x4` colour with the face direction in alpha, leaf mode in bits 3 to 5, occlusion
+  in bits 6 to 7). Leaves are a separate cutout pass (`leaf_pipeline`), not solid blocks. Glass and water have their
+  own lists.
+- **Ambient occlusion** ignores air, water, glass and leaves as occluders (`mesh.rs` `ao`). Leaves neither occlude nor
+  receive it.
+- **Water** (`water.rs`, `water.wgsl`): one translucent surface quad per column, `ALPHA_BLENDING`, depth write off.
+  Then glass (`glass::Pass`), then light shafts under water. Seabed props use their own `PropVertex` pipeline in
+  `water.rs` (`REPLACE` blend). S11 would move them.
+- **Fine voxels** (`terrane_core::fine`, `terrane_props`): drawn. The app creates a `PropLayer` in `render/setup.rs`,
+  and draws ground plants after the leaves (`render/draw.rs`). See FINE_VOXELS.md.
+- **Culling:** GPU or CPU frustum culling is on by default (`gpu_cull.rs`, `TERRANE_CULL=off` or `cpu` changes it). The
+  pipelines use `PrimitiveState::default()`, so back faces are drawn: nothing is back-face culled.
+- **Under water:** `cam.w` is 1 when the eye is under the surface. The shaders switch to `under_mix` (fog and tint).
+- **Blocks** are one byte each. `COLORS` in `block.rs` has 42 entries. Adding a block means a new variant and a new
   `COLORS` entry.
-- **Pass order** in `main.rs` `render`: shadow pass (lod 0 and 1 only), then the main pass: sky, world, water
-  (props, then surface).
+- **Pass order** (`render/draw.rs`): shadow pass (two finest levels only), then sky, opaque world, leaves, ground
+  plants, water (surface, then glass, then shafts under water), figures and the outline, the liquid-glass blur if a
+  menu is open, the pause menu.
 
 ## 2. Decisions in this roadmap
 
@@ -45,26 +65,27 @@ Underwater does not wait for the `main.rs` split. Its only `main.rs` change is o
 
 ## 3. Dependency map
 
+*The plan as written on 30 Nov. For what is built, see the status table at the top.*
+
 ```
 S1 pass split (terrane_core mesh.rs)  ─┬─> S3 glass block + glass quads ──┐
                                        ├─> S4 leaf cutout (renderer) ────┤
                                        └─────────────────────────────────┼─> S5 glass renderer
 S2 bench counters + vertex budgets (no deps)                              │
                                                                            │
-main.rs split (pending, another thread) ──> S4, S5, S6 wiring, S7 camera call
-S6 sprite templates (crates/orvale, no deps) ──> S6 wiring (needs split) ──> S11 seabed props onto terrane_props
+main.rs split (done 3 Dec) ──> S4, S5, S6 wiring, S7 camera call
+S6 sprite templates (crates/orvale, no deps) ──> S6 wiring ──> S11 seabed props onto terrane_props
 U1 underwater state + depth fog (water.wgsl, shader.wgsl fog branch via seams thread, one main.rs line) ──> U2 light shafts, U4 surface from below
 U3 caustics (shader.wgsl fs_main block, after seams thread)  (independent of the rest except the seams merge)
 ```
 
-**Can start now:** U1 (its one `main.rs` line is `Globals.cam.w`; the split thread absorbs it if the split lands
-first), S1, S2, S6 (library content only). U3 once the seams thread's shader change has merged.
-
-**Wait for the `main.rs` split:** the wiring half of S4, S5, S6, S7.
+**Can start now:** U1, S1, S2, S6 (library content only). U3 once the seams thread's shader change has merged.
 
 ---
 
 ## Section S1: pass split in the mesher (foundation)
+
+**Status (4 Dec): built.** `Mesh` has `quads` (opaque), `cutout`, `glass` and `water`.
 
 **Goal.** `Mesh` gives four lists instead of two: `solid` (opaque), `cutout` (leaf faces), `glass`
 (empty until S3) and `water`. The renderer still draws the same picture, because `cutout` is drawn with
@@ -99,6 +120,8 @@ and after and record the chunks per second in the session log. The change should
 
 ## Section S2: measuring before and after
 
+**Status (4 Dec): built.** `bench` prints the per-list counts. The template budget test is in `tests/budget.rs`.
+
 **Goal.** `bench` reports numbers that the other sections can compare against: quads and vertices per list,
 and the time to mesh a view. This is item 1 of `docs/engine/PERFORMANCE.md`, scoped to rendering.
 
@@ -117,6 +140,8 @@ and the time to mesh a view. This is item 1 of `docs/engine/PERFORMANCE.md`, sco
 
 ## Section S3: glass block and glass quads
 
+**Status (4 Dec): built.** `Block::Glass` exists, the mesher emits glass quads, and dark village houses use glass in their windows (`village.rs`). The build palette places it (slot 2, keys 1 and 2).
+
 **Goal.** A `Glass` block that is solid for the player and the world, but gives a glass list in the mesher.
 
 **Owns:** `crates/terrane_core/src/block.rs` (add `Glass` as the last variant, add one `COLORS` entry, so
@@ -134,16 +159,20 @@ merged.
 5. Tests: a single glass pane gives 2 quads (front and back, with culling off), a glass cube's interior gives 0.
 
 **Not in S3:** rendering (S5), shadows (glass casts none), placement in worldgen (a village or landmark
-owner does that later, through its own brief).
+owner does that later, through its own brief). The village placement is done (`village.rs`).
 
 ---
 
 ## Section S4: leaf cutout (renderer)
 
+**Status (4 Dec): built.** The cutout is in `shader.wgsl` (`fs_leaf`) and `render/setup.rs` (`leaf_pipeline`). Bushy shells and inner holes are also in (leaf modes 2 to 4). The shadow mask hand-off (H-S below) is open.
+
 **Goal.** Leaves show holes at the fine-voxel scale, with no extra triangles.
 
 **Owns:** new files `crates/terrane_app/src/leaves.rs` and `crates/terrane_app/src/leaves.wgsl`. The `main.rs`
 wiring waits for the split. The shadow pass change is a hand-off to the shadows thread (item H-S).
+
+*Built differently from the brief: the leaf shader is `fs_leaf` in `shader.wgsl`, not a separate `leaves.wgsl`.*
 
 **Shader rules (in `leaves.wgsl`).**
 1. Copy `sky`, `fog`, `shadow` and the `Globals` struct from `shader.wgsl`. WGSL has no include, and the
@@ -163,9 +192,9 @@ leaf pixels (estimate; measure with a GPU timer or by toggling the mask in a cap
 
 **Hand-off H-S (shadows thread).** Leaf faces should cast shadows with the same mask, so the shadow holes
 match the canopy. Ask the shadows thread to add a shadow variant that takes the mask. Until then, leaves cast
-solid shadows. Name this in the PR.
+solid shadows. Name this in the PR. *Not checked on 4 Dec.*
 
-**Verify:** `terrane_props`-style naga test: parse and validate `leaves.wgsl` with naga 24 in a test in
+**Verify:** `terrane_props`-style naga test: parse and validate the leaf shader with naga 24 in a test in
 `terrane_app` (dev-dependency only). Build. Capture at near, mid and far distance with the existing
 capture-mode presets (`docs/WORKFLOW.md`). The PC thread looks at the captures.
 
@@ -173,9 +202,13 @@ capture-mode presets (`docs/WORKFLOW.md`). The PC thread looks at the captures.
 
 ## Section S5: glass renderer
 
+**Status (4 Dec): built (#149), not seen on the PC GPU.** The pass is `glass::Pass`, in `glass.rs`. The shader functions are `vs_glass` and `fs_glass` in `water.wgsl`. `water.rs` calls the pass.
+
 **Goal.** Glass panes draw in a sorted translucent pass.
 
 **Owns:** new files `crates/terrane_app/src/glass.rs` and `glass.wgsl`. Wiring waits for the split and for S3.
+
+*Built as: `glass.rs` for the pass and vertices, with the shader in `water.wgsl`. The alpha is a Fresnel term from 0.3 to 0.7 (`fs_glass`), in line with brief item 1.*
 
 **Brief.**
 1. Shader: copy the fog and sky from `shader.wgsl`. Output is the glass colour at alpha 0.35, plus a sky-coloured
@@ -185,24 +218,25 @@ capture-mode presets (`docs/WORKFLOW.md`). The PC thread looks at the captures.
 3. Ordering: each frame, sort chunks back to front by the distance from the camera to each chunk's box, the same
    `distance_to_box` already in `terrane_core::fine`. Inside a chunk, sort quads by distance to the camera only when
    the chunk has fewer than 2,000 glass quads. Above that, keep the mesh order and accept the error.
+   *Built: chunks are sorted; quads inside a chunk are not sorted.*
 4. CPU cost: a sort of a few thousand keys per frame. Measure it with `Instant` around the sort.
 5. Glass is drawn with culling off, so both sides show.
 
 **Verify:** naga test, build, capture a view with a glass wall in front of a plaza or a glass block cluster.
-The PC checks the order by looking for a wrong layer.
+The PC checks the order by looking for a wrong layer. The `village_windows` preset is the check for the village glass.
 
 ---
 
 ## Section S6: detailed sprites through `terrane_props`
 
+**Status (4 Dec): wired (#151, #155), not seen on the PC GPU.** See FINE_VOXELS.md, "Wired in the game".
+
 **Goal.** Flowers, ferns, grass tufts, and later village props and critters are fine-voxel templates in
 `terrane_props`, drawn from the library.
 
 **Owns:**
-- Sprite data: new `crates/orvale/src/sprites.rs` (game data). `crates/orvale/Cargo.toml` gets
-  `terrane_core = { path = "../terrane_core" }` (the only new dependency; say so in the PR).
-- Wiring: `main.rs`, after the split (`PropLayer::new`, `write_globals`, `set_chunk`, `draw` as in
-  `docs/engine/FINE_VOXELS.md` "Wiring").
+- Sprite data: `crates/orvale/src/sprites.rs` (game data). `crates/orvale/Cargo.toml` depends on `terrane_core` for the fine-voxel types.
+- Wiring: `render/setup.rs`, `render/draw.rs`, `app/frame.rs` (done after the split).
 
 **Brief.**
 1. Templates follow `docs/game/FOLIAGE.md` silhouettes (the game's own spec). Each template is a list of
@@ -213,12 +247,14 @@ The PC checks the order by looking for a wrong layer.
 4. Do not change `terrane_props` drawing code in this section. Its owner is the props work; send changes through
    that thread.
 
-**Verify:** `cargo test --release -p orvale` (a template-count and budget test), build. Capture the spawn plaza
-after wiring (PC).
+**Verify:** `cargo test --release -p orvale` (a template-count and budget test), build. Capture the `plants_*` presets
+(PC). Shadows on props and sway are not done.
 
 ---
 
 ## Section U1: underwater state and depth fog (priority 1)
+
+**Status (4 Dec): built.** `under_mix` is in `shader.wgsl`, `water.wgsl` and `actor.wgsl`, and the `cam.w` flag is set in the app. Not seen on the PC GPU.
 
 **Goal.** Underwater the view turns to murk. Fog thickens with distance and with depth, so the seabed fades to a
 deep blue-teal within about 40 to 60 blocks, and the far terrace edges blur out instead of reading clear. The
@@ -237,6 +273,7 @@ write in `main.rs` (absorbed by the split if it lands first). `shader.wgsl` fog 
    below the surface, so the deep seabed darkens faster than the shallow sand. Start at `UNDER_DENSITY = 0.03` per
    block and tune on captures. The fog colour is a deep blue-teal, about (0.10, 0.34, 0.42), which stays far from
    black. Decided (30 Nov): teal fog and water tint. Lit surfaces keep the blue-purple shade, never black (`CLAUDE.md`).
+   *Built: the fog colour is `UNDER_FOG` (0.10, 0.34, 0.42) in `water.wgsl`.*
 3. The seabed is opaque, so its fog is in `shader.wgsl` `fs_main`, the seams thread's file. Add the fog branch as a
    hand-off (H-SE) with the exact snippet, or land it after their merge. Water and props are in `water.wgsl`, owned
    by this section.
@@ -246,6 +283,8 @@ write in `main.rs` (absorbed by the split if it lands first). `shader.wgsl` fog 
 ---
 
 ## Section U4: surface seen from below (priority 4)
+
+**Status (4 Dec): first cut built** in `water.wgsl` (`fs_surface`, the Snell window). Not seen on the PC GPU.
 
 **Goal.** Looking up from underwater, the surface reads as a bright band with a clear window of sky. The window
 has a sharp edge.
@@ -266,6 +305,8 @@ has a sharp edge.
 ---
 
 ## Section U3: caustics on the seabed (priority 3)
+
+**Status (4 Dec): first cut built** in `water.wgsl`, not in `shader.wgsl` `fs_main` as the brief says. It is a `CAUSTIC` term (0.3) on the shallow floor, within a few blocks of the coast, on quarter-block cells. Not seen on the PC GPU.
 
 **Goal.** Blocky light patterns on the seabed, on the seabed blocks under the water. The reference shows
 "blocky caustics" (`REFERENCE_DISSECTION.md` water row), so the pattern snaps to the block grid.
@@ -290,6 +331,8 @@ thread's file. Do this only after the seams thread's change has merged, or as a 
 
 ## Section U2: light shafts from the surface (priority 2)
 
+**Status (4 Dec): built (#146, merged).** `water.rs` `shaft_vertices` and `ShaftVertex`; `water.wgsl` `vs_shaft` and `fs_shaft`. Drawn only when the eye is under water. Not seen running on the PC GPU.
+
 **Goal.** Sun shafts reaching down from the surface in shallow water, seen from underneath.
 
 **Owns:** `water.rs` (a shaft list per chunk), `water.wgsl` (an additive shaft pipeline). Depends on U1 (the `cam.w`
@@ -299,9 +342,13 @@ flag). Shafts draw only when the camera is underwater, so they cost nothing from
 `CLAUDE.md`). Each is a thin vertical quad angled toward the sun, drawn with additive blending and depth write off.
 Keep the count per chunk under 64. Do not use screen-space god rays: they need a full-screen ray march.
 
+*Built: 12 shafts per chunk, placed by a hash of the chunk origin (not the seed, since the renderer does not get the seed; see `memory/decisions/2026-12-04-light-shafts.md`).*
+
 ---
 
 ## Section S11: move seabed props onto `terrane_props`
+
+**Status (4 Dec): not started.** `water.rs` still has its own `PropVertex` pipeline. Open PR #59 is the attempt (its status is its own).
 
 **Goal.** One fine-voxel path, not two. `water.rs` currently has its own `PropVertex` pipeline for rocks and seagrass.
 
@@ -318,10 +365,10 @@ tip), so it needs an animation field in `terrane_props`. Add that in `terrane_pr
 
 | ID | To | Item |
 | --- | --- | --- |
-| H-S | shadows thread | Leaf and glass shadow variants. Leaves cast the same mask (S4). Glass casts none. |
-| H-W | water thread | U1 `water.wgsl` fog; U2 shafts; U4 surface from below. |
+| H-S | shadows thread | Leaf and glass shadow variants. Leaves cast the same mask (S4). Glass casts none. *Open; leaves cast solid shadows as far as checked.* |
+| H-W | water thread | U1 `water.wgsl` fog (done); U2 shafts (done); U4 surface from below (first cut). |
 | H-SE | seams thread | U3 caustic block and U1 seabed fog branch in `shader.wgsl` `fs_main` (a few lines, reading `g.cam.w`). Sequence after their merge. |
-| H-M | `main.rs` split thread | Wiring points: leaves pass (S4), glass pass (S5), `PropLayer` (S6), camera height call (S7). |
+| H-M | `main.rs` split thread | Done 3 Dec. The wiring points are now in `render/draw.rs` and `app/frame.rs`: leaves pass (S4), glass pass (S5), `PropLayer` (S6), camera height call (S7, not checked). |
 
 ## 5. Rejected or deferred, with reasons
 
@@ -335,14 +382,14 @@ tip), so it needs an animation field in `terrane_props`. Add that in `terrane_pr
 
 ## 6. Open questions for Nate
 
-1. Leaves as holes (D1), or keep leaves solid and only add the detail through props? Holes are the recommendation;
-   it changes how trees look from every distance.
+1. Leaves as holes (D1), or keep leaves solid and only add the detail through props? *Built: holes (the cutout), with bushy shells.*
 2. Underwater colour: decided (30 Nov). Teal fog and water tint, blue-purple shade on lit surfaces, never black.
    No question for Nate.
-3. Glass: should it show a faint sky reflection at grazing angles (S5, recommended), or stay flat?
+3. Glass: should it show a faint sky reflection at grazing angles (S5, recommended), or stay flat? *Built: a Fresnel term, 0.3 to 0.7.*
 
 ## 7. Not verified
 
 - All costs are reading estimates. The exposed-face count assumes 40% fill.
-- No section has been compiled or seen running. Every PR must say so.
+- No section has been seen on a PC GPU. The 4 Dec PRs were checked headless or under software Vulkan only.
 - The 48.6 degree critical angle is the standard value for water (refractive index 1.33), not from a project source.
+- The leaf-to-leaf face rule in S1 and the shadow hand-off in S4 were not re-checked on 4 Dec.

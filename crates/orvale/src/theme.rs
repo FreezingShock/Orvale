@@ -15,6 +15,12 @@ pub const PANEL: Rgb = [0x2A, 0x2F, 0x43];
 pub const DUSK: Rgb = [0x3B, 0x35, 0x50];
 /// Hovered controls.
 pub const HAZE: Rgb = [0x3A, 0x3F, 0x6B];
+/// Brighter haze for a pressed or selected control.
+pub const HAZE_HI: Rgb = [0x4A, 0x50, 0x86];
+/// A panel's lit top band, a step above `PANEL`.
+pub const PANEL_HI: Rgb = [0x32, 0x38, 0x52];
+/// Deep shade for stepped shadows and the underside of raised surfaces. Blue-purple, darker than `NIGHT`.
+pub const SHADE: Rgb = [0x16, 0x1A, 0x2C];
 /// Dividers and decorative rules. Too faint to outline a control: use `STROKE` for that.
 pub const RULE: Rgb = [0x4A, 0x4F, 0x68];
 /// Outlines of controls, slider tracks and toggles. At least 3:1 on `NIGHT` and `PANEL`.
@@ -52,6 +58,19 @@ pub const STONE_LIGHT: Rgb = [0xB9, 0xB3, 0xC4];
 pub const SLATE: Rgb = [0x6B, 0x5A, 0x6E];
 /// Rose stone, for a caption accent. Text on `NIGHT` only at large sizes (3.7:1).
 pub const ROSE: Rgb = [0x9A, 0x6F, 0x7A];
+
+// ---- Rarity: the name colour and glow of an item. Common is a stone; the rest keep the blue-purple shade behind them ----
+
+/// Common items: the light stone.
+pub const RARITY_COMMON: Rgb = STONE_LIGHT;
+/// Uncommon: a moss green.
+pub const RARITY_UNCOMMON: Rgb = [0x9C, 0xC2, 0x7E];
+/// Rare: a sky blue.
+pub const RARITY_RARE: Rgb = [0x7F, 0xB8, 0xE0];
+/// Epic: a lilac.
+pub const RARITY_EPIC: Rgb = [0xC4, 0x9A, 0xE0];
+/// Legendary: the ember accent.
+pub const RARITY_LEGENDARY: Rgb = EMBER;
 
 // ---- Type: sizes in pixels ----
 // Marcellus for titles, buttons and labels. Spectral for everything else. Nothing on screen is smaller
@@ -97,7 +116,7 @@ pub const CAIRN: [(u8, u8, u8, u8, Rgb); 5] = [
     (5, 0, 3, 3, EMBER),
 ];
 
-/// The detailed cairn for the title screen and large sizes (48 px and up). Drawn on a 16 by 16 grid, the same
+/// The detailed cairn for the title screen and large sizes (48 px and up). Geometry from `brand/logo/build_logo.py` (MARK16). Drawn on a 16 by 16 grid, the same
 /// (x, y, width, height, colour) form as `CAIRN`. Each stone is a body with a lit top edge and a dark underside,
 /// and the top edges are shorter than the stones, so the corners look chipped by hand. The sun is carved: a warm
 /// square with a glowing centre. A ground line sits under it. Use `CAIRN` below 48 px, where this detail blurs.
@@ -115,14 +134,14 @@ pub const CAIRN_DETAILED: &[(u8, u8, u8, u8, Rgb)] = &[
     (4, 6, 8, 3, STONE),
     (5, 6, 6, 1, STONE_LIGHT),
     (4, 8, 8, 1, SLATE),
-    // Top stone.
-    (6, 3, 5, 3, STONE_LIGHT),
-    (7, 3, 3, 1, CREAM),
-    (6, 5, 5, 1, SLATE),
-    // Carved sun, to the right of the stack.
-    (11, 0, 4, 4, EMBER),
-    (12, 1, 2, 2, GLOW),
-    // Ground.
+    // Top stone: centred on x = 8, six wide to match the step.
+    (5, 3, 6, 3, STONE_LIGHT),
+    (6, 3, 4, 1, CREAM),
+    (5, 5, 6, 1, SLATE),
+    // Carved sun, one unit clear of the stack, with a warm core.
+    (12, 0, 4, 4, EMBER),
+    (13, 1, 2, 2, GLOW),
+    // Ground line.
     (0, 15, 16, 1, RULE),
 ];
 
@@ -156,6 +175,21 @@ pub const SLIDER_GRAB_PAD: f32 = 22.0;
 pub const SLIDER_TICK_STEP: f32 = 0.1;
 /// Height of a tick mark, in pixels, drawn in `RULE`.
 pub const SLIDER_TICK_H: f32 = 6.0;
+
+// ---- Depth: hard, stepped shadows, never blurred ----
+// A raised surface sits on a `SHADE` shape moved down by a fixed step. A hovered control lifts by `LIFT`, so its
+// gap to the shadow grows; a pressed one sinks by `BUTTON_PRESS_DROP`, so the gap closes. Nothing is blurred.
+
+/// How far a control's shadow sits below its face, in pixels.
+pub const SHADOW_STEP: f32 = 5.0;
+/// How far a panel's shadow sits below it, in pixels.
+pub const PANEL_SHADOW: f32 = 8.0;
+/// How far a hovered control rises off its shadow, in pixels.
+pub const LIFT: f32 = 2.0;
+/// Height of the lit band at the top of a raised face, in pixels (drawn in a light tint).
+pub const TOP_LIGHT_H: f32 = 1.0;
+/// Height of the shaded band at the foot of a raised face, in pixels (drawn in `SHADE`).
+pub const UNDER_SHADE_H: f32 = 2.0;
 
 // ---- Blank space: spacing between things, in pixels ----
 // Spaces separate groups of controls. The empty field is `NIGHT`, a panel is `PANEL` with its frame, and a
@@ -255,8 +289,19 @@ mod tests {
     }
 
     #[test]
+    fn shade_is_darker_than_night() {
+        let sum = |c: Rgb| c.iter().map(|v| *v as u32).sum::<u32>();
+        assert!(
+            sum(SHADE) < sum(NIGHT),
+            "SHADE must sit under NIGHT for stepped shadows"
+        );
+    }
+
+    #[test]
     fn shades_are_blue_purple_never_black() {
-        for c in [NIGHT, PANEL, DUSK, HAZE, RULE, STROKE] {
+        for c in [
+            NIGHT, PANEL, PANEL_HI, DUSK, HAZE, HAZE_HI, RULE, STROKE, SHADE,
+        ] {
             assert!(c[2] > c[0] && c[2] > c[1], "{c:?} is not blue-purple");
         }
     }

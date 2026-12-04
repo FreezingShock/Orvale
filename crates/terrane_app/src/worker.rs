@@ -1,0 +1,602 @@
+//! The world thread. It owns the `World`, follows the camera, meshes the chunks in view and sends them to
+//! the render side. Commands come in on a channel (`Cmd`); finished chunks go back as `Msg`.
+//! Breaking and placing blocks happen here too, because the world is only ever changed on this thread.
+use crate::mesh::Vertex;
+use crate::pool::Ranges;
+use crate::{memory, mesher, water};
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+use terrane_core::block::{Block, AIR};
+use terrane_core::player::{EYE_HEIGHT, HALF_WIDTH, HEIGHT};
+use terrane_core::ray::{self, Hit};
+use terrane_core::{edit, gencache::GenCache, lod, region::RegionStore, world::World, ChunkPos};
+
+/// How far a break or a placement reaches from the eye, in blocks.
+const REACH: f32 = 6.0;
+/// The block a placement puts down when the command names none (tests use it). The app sends the block it
+/// picked from the build palette (`orvale::palette`).
+pub(crate) const PLACE_BLOCK: u8 = Block::Cobble as u8;
+
+pub(crate) type Aim = ([f32; 3], [f32; 3]);
+
+/// The block the aim meets: where it is, and its id, which the game's hardness rules read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Aimed {
+    pub(crate) block: [i32; 3],
+    pub(crate) id: u8,
+}
+
+pub(crate) enum Cmd {
+    Camera([i32; 3]),
+    /// Leaf quality 0 to 3 (see `Settings::leaf_quality`).
+    Leaf(u8),
+    /// Break the block the eye's ray meets: that one block becomes air.
+    Break {
+        eye: [f32; 3],
+        dir: [f32; 3],
+    },
+    /// Place a block on the face the eye's ray meets. `block` is the block id to put down.
+    Place {
+        eye: [f32; 3],
+        dir: [f32; 3],
+        block: u8,
+    },
+    /// Where the eye aims, sent each frame while the mouse is captured. `None` hides the target outline.
+    Aim(Option<Aim>),
+    /// Capture mode: answer with `Msg::Synced(id)` once every chunk asked for so far is sent.
+    Sync(u64),
+    /// New view distance and detail levels, from the settings menu.
+    View((i32, u8)),
+    /// Write every changed chunk to the saves now, and keep the world running.
+    Save,
+    Quit,
+}
+
+pub(crate) enum Msg {
+    /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
+    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
+    Drop(ChunkPos),
+    /// The ground plants of a finest-level chunk (an empty list clears it). Sent after its `Solid` and before its
+    /// `Mesh`.
+    Props(ChunkPos, Vec<terrane_core::fine::Prop>),
+    /// The solid and water bits of a finest-level chunk, for the player's collision. Sent before its `Mesh`.
+    Solid(ChunkPos, Box<crate::player::Bits>),
+    Synced(u64),
+    /// The block the aim meets, within reach. Sent only when it changes.
+    Target(Option<Aimed>),
+    /// A block was broken: its id and cell. The HUD turns it into a drop.
+    Broke(u8, [i32; 3]),
+}
+
+/// Start the world thread for `seed`. Returns its channels and handle.
+pub(crate) fn start_world(
+    seed: u64,
+    view: (i32, u8),
+    leaf: u8,
+) -> (
+    mpsc::Sender<Cmd>,
+    mpsc::Receiver<Msg>,
+    std::thread::JoinHandle<()>,
+) {
+    let (to_world, world_rx) = mpsc::channel();
+    let (world_tx, from_world) = mpsc::channel();
+    let thread = std::thread::Builder::new()
+        .name("world".into())
+        .spawn(move || worker(seed, view, leaf, world_rx, world_tx))
+        .expect("start world thread");
+    (to_world, from_world, thread)
+}
+
+/// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
+/// `view` is (chunks each way per level, detail levels) from the settings file.
+fn worker(
+    seed: u64,
+    mut view: (i32, u8),
+    mut leaf: u8,
+    rx: mpsc::Receiver<Cmd>,
+    tx: mpsc::Sender<Msg>,
+) {
+    let store = RegionStore::open(format!("saves/seed_{seed}")).ok();
+    let budget = memory::budget();
+    if budget.low_memory {
+        eprintln!(
+            "8 GB or less of memory: keeping {} MB of chunks in memory",
+            budget.world_bytes >> 20
+        );
+    }
+    let mut world = World::with_plan(
+        std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
+            seed,
+            &orvale::village::SPAWN,
+        )),
+        budget.world_bytes,
+        store,
+    )
+    .with_gen_cache(GenCache::open_default(
+        seed,
+        terrane_core::content::SpawnContent::source(&orvale::village::SPAWN),
+    ));
+    world.inner_leaves = leaf >= 3;
+    // Chunks are meshed on this many threads per batch (see `mesher`).
+    let threads = mesher::threads();
+    let mut cam = [0i32, 64, 0];
+    let mut sent: HashSet<ChunkPos> = HashSet::new();
+    let mut wanted: HashSet<ChunkPos> = HashSet::new(); // every chunk the current view draws
+    let mut masks: HashMap<ChunkPos, [bool; 6]> = HashMap::new(); // faces each sent chunk was meshed with
+    let mut queue: Vec<ChunkPos> = Vec::new();
+    let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
+    let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
+    let mut dirty = true;
+    let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
+    let mut last_save = Instant::now();
+    let mut sync: Option<u64> = None;
+    let mut aim: Option<Aim> = None;
+    let mut target: Option<Aimed> = None; // the block last reported to the UI
+    let mut aim_moved = false; // the aim or the world changed, so the target must be found again
+    loop {
+        let first = if queue.is_empty() && !dirty {
+            match rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(c) => Some(c),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            None
+        };
+        let mut cmds: Vec<Cmd> = first.into_iter().collect();
+        cmds.extend(rx.try_iter());
+        for c in cmds {
+            match c {
+                Cmd::Camera(p) => {
+                    cam = p;
+                    dirty = true;
+                }
+                Cmd::Sync(id) => sync = Some(id),
+                Cmd::View(v) => {
+                    view = v;
+                    dirty = true;
+                }
+                Cmd::Leaf(q) => {
+                    // Every chunk is drawn again with the new leaf quality.
+                    leaf = q;
+                    world.inner_leaves = q >= 3;
+                    sent.clear();
+                    masks.clear();
+                    dirty = true;
+                }
+                Cmd::Save => {
+                    if let Err(e) = world.flush() {
+                        eprintln!("save failed: {e}");
+                    }
+                }
+                Cmd::Quit => {
+                    let _ = world.flush();
+                    return;
+                }
+                Cmd::Break { eye, dir } => {
+                    if let Some((block, cell)) = break_block(&mut world, &mut sent, eye, dir) {
+                        dirty = true;
+                        aim_moved = true;
+                        let _ = tx.send(Msg::Broke(block, cell));
+                    }
+                }
+                Cmd::Place { eye, dir, block } => {
+                    if place_block(&mut world, &mut sent, eye, dir, block) {
+                        dirty = true;
+                        aim_moved = true;
+                    }
+                }
+                Cmd::Aim(a) => {
+                    aim = a;
+                    aim_moved = true;
+                }
+            }
+        }
+        if aim_moved {
+            aim_moved = false;
+            let now = aim.and_then(|(eye, dir)| {
+                edit_hit(&mut world, eye, dir).map(|h| Aimed {
+                    block: h.block,
+                    id: h.id,
+                })
+            });
+            if now != target {
+                target = now;
+                if tx.send(Msg::Target(now)).is_err() {
+                    return;
+                }
+            }
+        }
+        // Save edits every 30 seconds, not only on quit, so a crash loses at most that much.
+        if last_save.elapsed() >= Duration::from_secs(30) {
+            last_save = Instant::now();
+            if let Err(e) = world.flush() {
+                eprintln!("save failed: {e}");
+            }
+        }
+        if dirty {
+            dirty = false;
+            let selection = hold.select((cam[0], cam[1], cam[2]), view.0, view.1);
+            wanted = selection.iter().copied().collect();
+            // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
+            // until every chunk that covers the same ground has been meshed and sent, so no holes open.
+            sent.retain(|p| {
+                if wanted.contains(p) {
+                    true
+                } else {
+                    stale.push(*p);
+                    false
+                }
+            });
+            stale.retain(|p| {
+                if wanted.contains(p) {
+                    sent.insert(*p);
+                    false
+                } else {
+                    true
+                }
+            });
+            // A chunk's side walls depend on whether its neighbours are drawn at the same level.
+            // When a neighbour changes level, the chunk is meshed again with the new walls.
+            let changed: Vec<ChunkPos> = sent
+                .iter()
+                .copied()
+                .filter(|p| masks.get(p) != Some(&lod::open_faces(&wanted, *p)))
+                .collect();
+            for p in changed {
+                sent.remove(&p);
+            }
+            // Build order: the ground under the camera, then the coarsest rings first so the horizon fills
+            // early, then finer rings nearest first (`lod::load_order`). `pop` takes from the end, so reverse.
+            let pending: Vec<ChunkPos> = selection
+                .into_iter()
+                .filter(|p| !sent.contains(p))
+                .collect();
+            queue = lod::load_order((cam[0], cam[1], cam[2]), pending);
+            queue.reverse();
+            queued = queue.iter().copied().collect();
+        }
+        // One batch: the chunks are prepared and meshed on several threads, then sent in the order they were taken.
+        let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
+        while batch.len() < mesher::batch_size(threads) {
+            let Some(p) = queue.pop() else { break };
+            queued.remove(&p);
+            batch.push((p, lod::open_faces(&wanted, p)));
+        }
+        for built in mesher::build(&mut world, &batch, leaf, threads, &orvale::ground::PLANTS) {
+            sent.insert(built.pos);
+            masks.insert(built.pos, built.open);
+            // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
+            if let Some(bits) = built.bits {
+                if tx.send(Msg::Solid(built.pos, bits)).is_err() {
+                    return;
+                }
+            }
+            if let Some(props) = built.props {
+                if tx.send(Msg::Props(built.pos, props)).is_err() {
+                    return;
+                }
+            }
+            if tx
+                .send(Msg::Mesh(
+                    built.pos,
+                    built.verts,
+                    built.ranges,
+                    built.extra,
+                    built.lamps,
+                ))
+                .is_err()
+            {
+                return;
+            }
+        }
+        if !stale.is_empty() {
+            let top = queued.iter().map(|p| p.lod).max();
+            let mut dropped: Vec<ChunkPos> = Vec::new();
+            stale.retain(|s| {
+                if top.is_some_and(|t| covered(*s, &queued, t)) {
+                    true
+                } else {
+                    dropped.push(*s);
+                    false
+                }
+            });
+            for s in dropped {
+                masks.remove(&s);
+                let _ = tx.send(Msg::Drop(s));
+            }
+        }
+        if let Some(id) = sync {
+            if queue.is_empty() && stale.is_empty() && !dirty {
+                let _ = tx.send(Msg::Synced(id));
+                sync = None;
+            }
+        }
+    }
+}
+
+/// The block the eye's aim meets, within reach, at or above y = 1 (the bottom layer is not editable).
+/// Water and air are passed through, so this is a solid block or nothing. An eye that starts inside a block
+/// has no face to aim at, so it is no target: breaking would otherwise remove the block the eye is stuck in.
+fn edit_hit(world: &mut World, eye: [f32; 3], dir: [f32; 3]) -> Option<Hit> {
+    ray::cast(world, eye, dir, REACH).filter(|h| h.block[1] >= 1 && h.normal != [0; 3])
+}
+
+/// Break the block under the aim: that one block becomes air. Returns the block that was there and its cell,
+/// or `None` when there was nothing to break.
+fn break_block(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    eye: [f32; 3],
+    dir: [f32; 3],
+) -> Option<(u8, [i32; 3])> {
+    let Some(hit) = edit_hit(world, eye, dir) else {
+        return None;
+    };
+    // The game's rules decide what cannot be broken (landmark stonework); the engine only knows the blocks.
+    if !orvale::breaking::breakable(hit.id) {
+        return None;
+    }
+    let [x, y, z] = hit.block;
+    let was = world.get_block(x, y, z);
+    world.set_block(x, y, z, AIR);
+    remesh(sent, hit.block);
+    Some((was, hit.block))
+}
+
+/// Place a block on the face the aim meets. Refused when the aim began inside a block, when the cell is
+/// below y = 1, or when the cell would hold the player's own body. Returns true when a block was placed.
+fn place_block(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    block: u8,
+) -> bool {
+    let Some(hit) = edit_hit(world, eye, dir) else {
+        return false;
+    };
+    let Some(cell) = hit.cell_in_front() else {
+        return false;
+    };
+    if cell[1] < 1 || overlaps_player(cell, eye) {
+        return false;
+    }
+    world.set_block(cell[0], cell[1], cell[2], block);
+    remesh(sent, cell);
+    true
+}
+
+/// Whether the cell overlaps the player's body: a `HALF_WIDTH` square from the feet up to `HEIGHT`, with the eye
+/// `EYE_HEIGHT` above the feet. The sizes come from the player module, so they stay in step with the body.
+fn overlaps_player(cell: [i32; 3], eye: [f32; 3]) -> bool {
+    let feet = [eye[0], eye[1] - EYE_HEIGHT, eye[2]];
+    let c = cell.map(|v| v as f32);
+    let overlap = |lo: f32, hi: f32, at: f32| at < hi && at + 1.0 > lo;
+    overlap(feet[0] - HALF_WIDTH, feet[0] + HALF_WIDTH, c[0])
+        && overlap(feet[1], feet[1] + HEIGHT, c[1])
+        && overlap(feet[2] - HALF_WIDTH, feet[2] + HALF_WIDTH, c[2])
+}
+
+/// Take the chunks a change at `block` can affect out of `sent`, so the next pass meshes them again.
+fn remesh(sent: &mut HashSet<ChunkPos>, block: [i32; 3]) {
+    for p in edit::touched(block[0], block[1], block[2]) {
+        sent.remove(&p);
+    }
+}
+
+/// True when a chunk in `queued` covers some of the ground `s` covers. Each level's cells are aligned
+/// to the level below, so the only candidates are the one coarser chunk that contains `s` and the finer
+/// cells inside `s`. `top` is the coarsest level in `queued`. This replaces a scan of the whole queue
+/// for every stale chunk, which was quadratic.
+fn covered(s: ChunkPos, queued: &HashSet<ChunkPos>, top: u8) -> bool {
+    for lod in 0..=top {
+        if lod >= s.lod {
+            let f = 1i32 << (lod - s.lod);
+            let p = ChunkPos::new(lod, s.x.div_euclid(f), s.y.div_euclid(f), s.z.div_euclid(f));
+            if queued.contains(&p) {
+                return true;
+            }
+        } else {
+            let f = 1i32 << (s.lod - lod);
+            for x in s.x * f..(s.x + 1) * f {
+                for y in s.y * f..(s.y + 1) * f {
+                    for z in s.z * f..(s.z + 1) * f {
+                        if queued.contains(&ChunkPos::new(lod, x, y, z)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use terrane_core::CS;
+
+    /// The box test the worker used before `covered`. Kept here to check the new code against it.
+    fn overlaps(a: &ChunkPos, b: &ChunkPos) -> bool {
+        let (ax, ay, az) = a.origin();
+        let s = CS as i32 * a.cell();
+        let (bx, by, bz) = b.origin();
+        let t = CS as i32 * b.cell();
+        ax < bx + t && bx < ax + s && ay < by + t && by < ay + s && az < bz + t && bz < az + s
+    }
+
+    #[test]
+    fn covered_matches_the_box_test() {
+        let mut seed = 1u64;
+        let mut rnd = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let pos = |rnd: &mut dyn FnMut(u64) -> u64| {
+            ChunkPos::new(
+                rnd(4) as u8,
+                rnd(12) as i32 - 6,
+                rnd(4) as i32 - 2,
+                rnd(12) as i32 - 6,
+            )
+        };
+        for _ in 0..300 {
+            let n = rnd(30) as usize;
+            let queued: Vec<ChunkPos> = (0..n).map(|_| pos(&mut rnd)).collect();
+            let set: HashSet<ChunkPos> = queued.iter().copied().collect();
+            let top = set.iter().map(|p| p.lod).max();
+            for _ in 0..60 {
+                let s = pos(&mut rnd);
+                let want = queued.iter().any(|q| overlaps(&s, q));
+                let got = top.is_some_and(|t| covered(s, &set, t));
+                assert_eq!(want, got, "stale {s:?} against queued {queued:?}");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod edit_tests {
+    use super::*;
+
+    /// Air from y 240 to 262 in one column, so the scene around a test block is known.
+    fn clear(world: &mut World, x: i32, z: i32) {
+        for y in 240..=262 {
+            world.set_block(x, y, z, AIR);
+        }
+    }
+
+    #[test]
+    fn a_break_takes_out_one_block_and_remeshes_its_chunk() {
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (5, 5);
+        clear(&mut world, x, z);
+        world.set_block(x, 250, z, Block::Stone as u8);
+        world.set_block(x, 249, z, Block::Stone as u8);
+        let mut sent: HashSet<ChunkPos> = HashSet::new();
+        let chunk = ChunkPos::new(0, 0, 7, 0);
+        sent.insert(chunk);
+        let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
+        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]).is_some());
+        assert_eq!(world.get_block(x, 250, z), AIR, "the aimed block is gone");
+        assert_eq!(
+            world.get_block(x, 249, z),
+            Block::Stone as u8,
+            "only one block"
+        );
+        assert!(!sent.contains(&chunk), "its chunk is meshed again");
+    }
+
+    #[test]
+    fn a_place_goes_on_the_face_that_is_aimed_at() {
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (7, 7);
+        clear(&mut world, x, z);
+        world.set_block(x, 250, z, Block::Stone as u8);
+        let mut sent = HashSet::new();
+        // Eye 5.5 blocks above the marble's top (y = 251), so the body (feet at 255.0) is clear of the cell at 251.
+        let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
+        assert!(place_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [0.0, -1.0, 0.0],
+            PLACE_BLOCK
+        ));
+        assert_eq!(world.get_block(x, 251, z), PLACE_BLOCK);
+        assert_eq!(
+            world.get_block(x, 250, z),
+            Block::Stone as u8,
+            "the aimed block stays"
+        );
+    }
+
+    #[test]
+    fn a_place_inside_the_players_own_body_is_refused() {
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (9, 9);
+        clear(&mut world, x, z);
+        world.set_block(x, 250, z, Block::Stone as u8);
+        let mut sent = HashSet::new();
+        // Eye at 252: the feet (1.5 below) reach 250.5, inside the cell at 251, so the placement is refused.
+        let eye = [x as f32 + 0.5, 252.0, z as f32 + 0.5];
+        assert!(!place_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [0.0, -1.0, 0.0],
+            PLACE_BLOCK
+        ));
+        assert_eq!(world.get_block(x, 251, z), AIR);
+    }
+
+    #[test]
+    fn an_eye_inside_a_block_has_no_target() {
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (13, 13);
+        clear(&mut world, x, z);
+        world.set_block(x, 250, z, Block::Stone as u8);
+        // Eye at 250.5 is inside the marble: no face is entered, so nothing is aimed at and nothing breaks.
+        let eye = [x as f32 + 0.5, 250.5, z as f32 + 0.5];
+        assert!(edit_hit(&mut world, eye, [0.0, 1.0, 0.0]).is_none());
+        assert!(break_block(&mut world, &mut HashSet::new(), eye, [0.0, 1.0, 0.0]).is_none());
+        assert_eq!(world.get_block(x, 250, z), Block::Stone as u8);
+    }
+
+    #[test]
+    fn the_aim_reaches_six_blocks_and_no_further() {
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (11, 11);
+        clear(&mut world, x, z);
+        world.set_block(x, 250, z, Block::Stone as u8);
+        let down = [0.0, -1.0, 0.0];
+        // Top of the marble is y = 251. Eye at 256.5 is 5.5 away, in reach; eye at 258.0 is 7 away, not.
+        assert_eq!(
+            edit_hit(&mut world, [x as f32 + 0.5, 256.5, z as f32 + 0.5], down).map(|h| h.block),
+            Some([x, 250, z])
+        );
+        assert!(edit_hit(&mut world, [x as f32 + 0.5, 258.0, z as f32 + 0.5], down).is_none());
+    }
+
+    #[test]
+    fn a_place_on_a_chunk_edge_remeshes_the_neighbour_too() {
+        let mut world = World::new(5, 1 << 28, None);
+        // Block at x=31 is the last cell of chunk 0 and touches chunk 1 across the face.
+        let (x, z) = (31, 4);
+        clear(&mut world, x, z);
+        clear(&mut world, x + 1, z);
+        world.set_block(x, 250, z, Block::Stone as u8);
+        let mut sent: HashSet<ChunkPos> = HashSet::new();
+        let neighbour = ChunkPos::new(0, 1, 7, 0);
+        sent.insert(neighbour);
+        // Look sideways along +x from x = 27.5: the cells 27 to 30 are cleared so the aim reaches the marble at 31.
+        for cx in 27..=30 {
+            world.set_block(cx, 250, z, AIR);
+        }
+        let eye = [27.5, 250.5, z as f32 + 0.5];
+        assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0]).is_some());
+        assert!(!sent.contains(&neighbour));
+    }
+
+    #[test]
+    fn unbreakable_marble_is_not_broken() {
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (5, 5);
+        clear(&mut world, x, z);
+        world.set_block(x, 250, z, Block::Marble as u8);
+        let mut sent: HashSet<ChunkPos> = HashSet::new();
+        let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
+        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0]).is_none());
+        assert_eq!(
+            world.get_block(x, 250, z),
+            Block::Marble as u8,
+            "marble stays"
+        );
+        assert!(sent.is_empty(), "nothing changed, so nothing is remeshed");
+    }
+}

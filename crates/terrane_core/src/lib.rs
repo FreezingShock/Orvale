@@ -1,7 +1,14 @@
 //! Terrane world core. Everything here is plain data and math: no window, no GPU.
 //! The renderer (wgpu, later) only consumes the packed quads that `mesh` produces.
+pub mod anim;
 pub mod block;
+pub mod camera;
+pub mod chat;
 pub mod chunk;
+pub mod command;
+pub mod content;
+pub mod coord;
+pub mod edit;
 pub mod fine;
 pub mod foliage;
 pub mod gen;
@@ -9,13 +16,17 @@ pub mod gencache;
 pub mod lod;
 pub mod mesh;
 pub mod noise;
+pub mod par;
 pub mod plan;
+pub mod player;
+pub mod ray;
 pub mod region;
 pub mod salt;
 pub mod seabed;
+pub mod sky;
 pub mod terrain;
+pub mod toast;
 pub mod tree;
-pub mod village;
 pub mod world;
 
 /// Blocks per chunk edge. Every level of detail uses 32^3 cells; coarser levels use bigger cells.
@@ -30,7 +41,7 @@ pub const WORLD_CHUNKS_Y: i32 = 10;
 
 /// Which chunk, at which level of detail. At `lod` L one cell is 2^L blocks wide,
 /// so the chunk covers 32 * 2^L blocks per edge. x, y, z count chunks of that size.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 pub struct ChunkPos {
     pub lod: u8,
     pub x: i32,

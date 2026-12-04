@@ -1,0 +1,57 @@
+//! The spawn landmark's content, supplied from outside the engine. The engine knows where the spawn plaza is and how
+//! its ground is flattened (`plan`, `gen`, `terrain`). What the plaza is built from (its buildings, paths and
+//! lanterns) is game content and lives in the game crate, which passes it in through `WorldPlan::with_spawn`.
+//!
+//! A `WorldPlan` made with `WorldPlan::new` uses `NO_SPAWN`: the plaza ground with nothing built on it. That is
+//! what the engine's own tests and tools see. Anything that shows the game's world must use `with_spawn`.
+use crate::{block::Block, fine::Prop, plan::WorldPlan, terrain::Column, ChunkPos};
+
+/// What the spawn plaza draws above its ground. Every method is a pure function of its arguments, so the content
+/// keeps generation independent of load order (see `gen`).
+pub trait SpawnContent: Sync {
+    /// The highest block above the plaza ground that the content draws. Nothing is drawn above it.
+    fn height(&self) -> i32;
+    /// The block at an offset from spawn, `dy` up from the plaza ground, or None where the content leaves it alone.
+    fn block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<Block>;
+    /// The top block of a column at an offset from spawn, or None where the content leaves the ground alone.
+    fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<Block>;
+    /// The content's own source text. It is hashed into the generated-chunk cache's version, so changing the
+    /// content clears the cache. Content with no source returns an empty string.
+    fn source(&self) -> &'static str;
+}
+
+/// The empty plaza: no buildings, no paving, no lanterns.
+pub struct NoSpawn;
+
+/// The one value of `NoSpawn`, borrowed by `WorldPlan::new`.
+pub static NO_SPAWN: NoSpawn = NoSpawn;
+
+impl SpawnContent for NoSpawn {
+    fn height(&self) -> i32 {
+        0
+    }
+    fn block(&self, _dx: i32, _dy: i32, _dz: i32, _seed: u64) -> Option<Block> {
+        None
+    }
+    fn surface(&self, _dx: i32, _dz: i32, _seed: u64) -> Option<Block> {
+        None
+    }
+    fn source(&self) -> &'static str {
+        ""
+    }
+}
+
+/// The game's ground plants (grass, flowers and similar). The engine asks for the candidates in one finest chunk, and
+/// then checks each against the chunk's blocks itself (`terrane_app::mesher`). Candidates must be a pure function of the
+/// seed, the plan and the columns, so the result never depends on load order (see `gen`).
+pub trait PlantContent: Sync {
+    /// The candidate plants of the chunk at `p`, whose columns are `cols` and whose world heights are `y0..y1`.
+    fn candidates(
+        &self,
+        plan: &WorldPlan,
+        p: ChunkPos,
+        cols: &[Column],
+        y0: i32,
+        y1: i32,
+    ) -> Vec<Prop>;
+}

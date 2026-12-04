@@ -33,13 +33,9 @@ const SHEET_BOTTOM: Tint = ([0x1E, 0x22, 0x33], 0.78);
 pub const DIM_TOP: Tint = ([0x1E, 0x22, 0x33], 0.38);
 pub const DIM_BOTTOM: Tint = ([0x3B, 0x35, 0x50], 0.50);
 
-/// The title screen: the sunset tint, night at the top and ember at the foot.
-pub const SUNSET_TOP: Tint = ([0x1E, 0x22, 0x33], 0.20);
-pub const SUNSET_BOTTOM: Tint = (theme::EMBER_SOFT, 0.42);
-
-/// The theme the environment asks for. `TERRANE_MENU_THEME=glass` turns glass on for the whole run.
+/// Whether the menus are glass. Glass is the default: `TERRANE_MENU_THEME=stone` turns it off for the whole run.
 pub fn wanted_by_env() -> bool {
-    std::env::var("TERRANE_MENU_THEME").is_ok_and(|v| v.trim().eq_ignore_ascii_case("glass"))
+    !std::env::var("TERRANE_MENU_THEME").is_ok_and(|v| v.trim().eq_ignore_ascii_case("stone"))
 }
 
 /// True when the menus are drawn as glass this frame.
@@ -62,15 +58,132 @@ pub fn end(ctx: &Context) -> Vec<Panel> {
         .unwrap_or_default()
 }
 
+const LAYER: &str = "liquid_layer";
+
+/// Draw the next panels as one page layer: `opacity` fades their tint, and `scale` shrinks or grows them about the
+/// centre of the screen, the same way the layer's egui content is scaled (see `pause::panel`). Outside a layer both
+/// are 1. The blur itself cannot be faded from the menu side, so a fading glass panel loses its tint and size but
+/// keeps a faint blur until it is gone.
+pub fn set_layer(ctx: &Context, opacity: f32, scale: f32) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(LAYER), (opacity, scale)));
+}
+
+/// Leave the page layer: panels draw as they always did.
+pub fn clear_layer(ctx: &Context) {
+    set_layer(ctx, 1.0, 1.0);
+    set_gate(ctx, true, true);
+    set_morph(ctx, None);
+}
+
+const GATE: &str = "liquid_gate";
+const MORPH: &str = "liquid_morph";
+const LAST_SHEET: &str = "liquid_last_sheet";
+
+/// Set which glass the next page layer may draw. `sheets` is the big panel behind a page; `small` is the glass
+/// under its buttons, bars and tabs. A morph draws one sheet only, so the page that is leaving draws neither.
+pub fn set_gate(ctx: &Context, sheets: bool, small: bool) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(GATE), (sheets, small)));
+}
+
+/// Which glass the current layer may draw, as (sheets, small). Everything is allowed outside a layer.
+fn gate(ctx: &Context) -> (bool, bool) {
+    ctx.data(|d| d.get_temp::<(bool, bool)>(Id::new(GATE)))
+        .unwrap_or((true, true))
+}
+
+/// The morph's progress while one page replaces another, 0 at the old page and 1 at the new one. None when the
+/// layers are not morphing, so each sheet is drawn where it is.
+pub fn set_morph(ctx: &Context, progress: Option<f32>) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(MORPH), progress));
+}
+
+fn morph(ctx: &Context) -> Option<f32> {
+    ctx.data(|d| d.get_temp::<Option<f32>>(Id::new(MORPH)))
+        .flatten()
+}
+
+/// The last sheet that was drawn while nothing was morphing. A morph starts from it.
+fn last_sheet(ctx: &Context) -> Option<Rect> {
+    ctx.data(|d| d.get_temp::<Option<Rect>>(Id::new(LAST_SHEET)))
+        .flatten()
+}
+
+/// The rect a sheet is drawn at. While a morph runs, one sheet moves from the last settled sheet's rect to this
+/// page's rect, so its blur moves with it and it never doubles. Otherwise it is `rect`, remembered for the next morph.
+fn sheet_rect(ctx: &Context, rect: Rect) -> Rect {
+    match morph(ctx) {
+        Some(p) => match last_sheet(ctx) {
+            Some(from) => {
+                let mix = |a: f32, b: f32| a + (b - a) * p;
+                Rect::from_min_max(
+                    egui::Pos2::new(mix(from.min.x, rect.min.x), mix(from.min.y, rect.min.y)),
+                    egui::Pos2::new(mix(from.max.x, rect.max.x), mix(from.max.y, rect.max.y)),
+                )
+            }
+            None => rect,
+        },
+        None => {
+            ctx.data_mut(|d| d.insert_temp(Id::new(LAST_SHEET), Some(rect)));
+            rect
+        }
+    }
+}
+
+/// The page layer's (opacity, scale), set by `set_layer`.
+pub fn layer(ctx: &Context) -> (f32, f32) {
+    ctx.data(|d| d.get_temp::<(f32, f32)>(Id::new(LAYER)))
+        .unwrap_or((1.0, 1.0))
+}
+
+/// Fit a panel to the page layer it is drawn in. The scale is about the screen's centre, in pixels.
+fn in_layer(ctx: &Context, mut p: Panel) -> Panel {
+    let (opacity, scale) = layer(ctx);
+    p.tint_top[3] *= opacity;
+    p.tint_bottom[3] *= opacity;
+    if scale != 1.0 && !p.scrim {
+        let ppp = ctx.pixels_per_point();
+        let c = ctx.screen_rect().center();
+        let (cx, cy) = (c.x * ppp, c.y * ppp);
+        p.rect[0] = cx + (p.rect[0] - cx) * scale;
+        p.rect[1] = cy + (p.rect[1] - cy) * scale;
+        p.rect[2] *= scale;
+        p.rect[3] *= scale;
+        p.radius *= scale;
+        p.refract *= scale;
+    }
+    p
+}
+
 fn push(ctx: &Context, panel: Panel) {
+    let panel = in_layer(ctx, panel);
     ctx.data_mut(|d| {
         d.get_temp_mut_or_default::<Vec<Panel>>(Id::new(SINK))
             .push(panel)
     });
 }
 
-/// A glass panel over `rect` (in points). `refract` and `rim` are in points and 0 to 1.
+/// A small glass piece over `rect` (in points): a button, bar or tab. It is drawn only where the layer's gate allows.
 fn panel(ctx: &Context, rect: Rect, radius: f32, refract: f32, rim: f32, top: Tint, bottom: Tint) {
+    if !gate(ctx).1 {
+        return;
+    }
+    panel_at(ctx, rect, radius, refract, rim, top, bottom);
+}
+
+/// A glass panel over `rect` (in points). `refract` and `rim` are in points and 0 to 1.
+fn panel_at(
+    ctx: &Context,
+    rect: Rect,
+    radius: f32,
+    refract: f32,
+    rim: f32,
+    top: Tint,
+    bottom: Tint,
+) {
+    // A rect clipped away to nothing has no glass to draw; a negative size would also break the radius clamp.
+    if !rect.is_positive() {
+        return;
+    }
     let ppp = ctx.pixels_per_point();
     push(
         ctx,
@@ -144,34 +257,47 @@ pub fn reserve(ctx: &Context) -> usize {
 
 /// Fill the place `reserve` gave with a sheet over `rect`.
 pub fn sheet_at(ctx: &Context, index: usize, rect: Rect) {
+    // A layer that may not draw its sheet leaves the placeholder empty, which draws nothing.
+    if !gate(ctx).0 {
+        return;
+    }
+    let rect = sheet_rect(ctx, rect);
     let ppp = ctx.pixels_per_point();
     let (top, bottom) = (tint4(SHEET_TOP), tint4(SHEET_BOTTOM));
+    let fitted = in_layer(
+        ctx,
+        Panel {
+            rect: [
+                rect.min.x * ppp,
+                rect.min.y * ppp,
+                rect.width() * ppp,
+                rect.height() * ppp,
+            ],
+            radius: PANEL_RADIUS * ppp,
+            refract: PANEL_REFRACT * ppp,
+            rim: 1.0,
+            tint_top: top,
+            tint_bottom: bottom,
+            scrim: false,
+        },
+    );
     ctx.data_mut(|d| {
         if let Some(p) = d
             .get_temp_mut_or_default::<Vec<Panel>>(Id::new(SINK))
             .get_mut(index)
         {
-            *p = Panel {
-                rect: [
-                    rect.min.x * ppp,
-                    rect.min.y * ppp,
-                    rect.width() * ppp,
-                    rect.height() * ppp,
-                ],
-                radius: PANEL_RADIUS * ppp,
-                refract: PANEL_REFRACT * ppp,
-                rim: 1.0,
-                tint_top: top,
-                tint_bottom: bottom,
-                scrim: false,
-            };
+            *p = fitted;
         }
     });
 }
 
 /// A menu panel (the pause, seed and options sheets).
 pub fn sheet(ctx: &Context, rect: Rect) {
-    panel(
+    if !gate(ctx).0 {
+        return;
+    }
+    let rect = sheet_rect(ctx, rect);
+    panel_at(
         ctx,
         rect,
         PANEL_RADIUS,
@@ -186,6 +312,13 @@ pub fn sheet(ctx: &Context, rect: Rect) {
 pub fn bar(ctx: &Context, rect: Rect, tint: Tint) {
     let r = rect.height() * 0.5;
     panel(ctx, rect, r, 2.0, 0.6, tint, tint);
+}
+
+/// A clear window cut into the glass above it: square corners, no tint, no rim and no bend, so only the blurred
+/// background shows through. Record it after the sheet it sits on. The frame around it is drawn sharp by the caller.
+pub fn window(ctx: &Context, rect: Rect) {
+    let clear: Tint = (theme::NIGHT, 0.0);
+    panel(ctx, rect, 0.0, 0.0, 0.0, clear, clear);
 }
 
 /// The body of a button, in glass. The label and the ember tick are painted by the caller.

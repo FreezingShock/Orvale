@@ -83,30 +83,36 @@ fn main() {
     let t = Instant::now();
     let mut quads = 0usize;
     let mut sum = Counts::default();
+    // Extra quads by leaf quality: [0] unused, [1] base (solid+cutout), [2] + first shell, [3] + second shell, inner.
+    let mut by_quality = [0usize; 4];
     let mut per_chunk: Vec<(ChunkPos, Counts)> = Vec::with_capacity(selection.len());
     let drawn: std::collections::HashSet<ChunkPos> = selection.iter().copied().collect();
     for &p in &selection {
         let m = world.mesh_seams(p, lod::open_faces(&drawn, p));
         quads += m.quads.len();
+        // Bushy layers `expand` adds in the finest ring: the first shell skips downward faces, the second takes
+        // about half of the rest (see `shell2_wanted` in the app).
+        let (mut shell1, mut shell2) = (0, 0);
+        if p.lod == 0 {
+            for &q in &m.cutout {
+                if (q >> 28) & 7 != 3 {
+                    shell1 += 1;
+                    if ((q ^ (q >> 7) ^ (q >> 13)) & 1) == 0 {
+                        shell2 += 1;
+                    }
+                }
+            }
+        }
+        by_quality[1] += m.quads.len() + m.cutout.len();
+        by_quality[2] += shell1;
+        by_quality[3] += shell2 + m.inner.len();
         let c = Counts {
             solid: m.quads.len(),
             cutout: m.cutout.len(),
             inner: m.inner.len(),
-            shell: match p.lod {
-                0 => {
-                    m.cutout.len()
-                        + m.cutout
-                            .iter()
-                            .filter(|&&q| {
-                                (q >> 28) & 7 != 3 && ((q ^ (q >> 7) ^ (q >> 13)) & 1) == 0
-                            })
-                            .count()
-                }
-                _ => 0,
-            },
+            shell: if p.lod == 0 { shell1 + shell2 } else { 0 },
             glass: m.glass.len(),
             water: m.water.len(),
-            ..Counts::default()
         };
         sum.add(&c);
         per_chunk.push((p, c));
@@ -125,6 +131,12 @@ fn main() {
     // Render budget: quads and bytes per list, at 6 vertices of 16 bytes per quad (what `expand` writes).
     println!("\nrender budget, whole view:");
     print_counts("view total", &sum);
+    let (q1, q2, q3) = (
+        by_quality[1] + sum.water + sum.glass,
+        by_quality[1] + by_quality[2] + sum.water + sum.glass,
+        by_quality[1] + by_quality[2] + by_quality[3] + sum.water + sum.glass,
+    );
+    println!("quads by leaf quality: fast {q1}  balanced {q2}  fancy {q3}");
     println!("\nrender budget, per chunk:");
     let n = per_chunk.len().max(1);
     print_counts(

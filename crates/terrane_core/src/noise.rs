@@ -15,12 +15,27 @@ pub fn hash(seed: u64, x: i32, z: i32) -> u32 {
 pub fn rand(seed: u64, x: i32, z: i32) -> f32 {
     hash(seed, x, z) as f32 / u32::MAX as f32
 }
+/// `x.floor()` as a float and as an integer, in one step. The library `floor` is a software call on the
+/// default x86-64 target (no SSE4.1 round instruction), and noise calls it four times per sample, so the
+/// common case uses a truncating cast instead. Both forms give exactly `x.floor()` for |x| < 2^23; larger
+/// values, infinities and NaN take the library path, so the answer never differs.
+#[inline]
+fn floor_split(x: f32) -> (f32, i32) {
+    if x.abs() < 8_388_608.0 {
+        let t = x as i32;
+        let f = if (t as f32) > x { t - 1 } else { t };
+        (f as f32, f)
+    } else {
+        let f = x.floor();
+        (f, f as i32)
+    }
+}
+
 pub fn value(seed: u64, x: f32, z: f32) -> f32 {
-    let (xi, zi) = (x.floor(), z.floor());
-    let (mut fx, mut fz) = (x - xi, z - zi);
+    let ((xf, xi), (zf, zi)) = (floor_split(x), floor_split(z));
+    let (mut fx, mut fz) = (x - xf, z - zf);
     fx = fx * fx * (3.0 - 2.0 * fx);
     fz = fz * fz * (3.0 - 2.0 * fz);
-    let (xi, zi) = (xi as i32, zi as i32);
     let (a, b, c, d) = (
         rand(seed, xi, zi),
         rand(seed, xi + 1, zi),
@@ -49,7 +64,7 @@ pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
 /// patches come out round and irregular with no visible grid. Use it where patches should read as
 /// natural shapes; `fbm` is the cheaper choice for terrain height.
 pub fn perlin(seed: u64, x: f32, z: f32) -> f32 {
-    let (xi, zi) = (x.floor() as i32, z.floor() as i32);
+    let ((_, xi), (_, zi)) = (floor_split(x), floor_split(z));
     let (fx, fz) = (x - xi as f32, z - zi as f32);
     let grad = |ix: i32, iz: i32, dx: f32, dz: f32| {
         let a = rand(seed ^ crate::salt::PERLIN_GRADIENT, ix, iz) * std::f32::consts::TAU;

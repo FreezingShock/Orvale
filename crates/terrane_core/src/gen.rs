@@ -3,6 +3,7 @@
 use crate::{
     block::Block as B,
     chunk::{idx, Chunk},
+    content::SpawnContent,
     noise::rand,
     plan::{Kind, Landmark, WorldPlan},
     salt,
@@ -19,19 +20,38 @@ use std::{
 type ColumnMap = HashMap<(u8, i32, i32), Arc<Vec<Column>>>;
 /// Tree-candidate columns by block (x, z). Chunks stacked above one another ask for the same cells.
 const TREE_CACHE_CELLS: usize = 1 << 16;
+/// The tree cache is split into this many locks, so threads that plant trees at once do not queue on one.
+const TREE_SHARDS: usize = 16;
 /// The view needs about 845 column sets (13x13 per level, 5 levels). 2048 holds it with room to move, about 24 MB at the cap.
 const COLUMN_CACHE_SETS: usize = 2048;
+/// The lowest whole-block ground in the 3x3 window of `hs` centred on (`i`, `k`). `hs` is the padded
+/// grid of ground heights (row length `n`), so the window is always inside it.
+fn window_low(hs: &[(f32, bool)], n: usize, i: usize, k: usize) -> i32 {
+    let mut low = i32::MAX;
+    for b in k - 1..=k + 1 {
+        for a in i - 1..=i + 1 {
+            low = low.min(hs[a + b * n].0.floor() as i32);
+        }
+    }
+    low
+}
+/// The index in a chunk's dense cells of block (`i`, `j`, `k`), or `None` when it lies outside the chunk.
+fn in_chunk(i: i32, j: i32, k: i32) -> Option<usize> {
+    let inside = |v: i32| (0..CS as i32).contains(&v);
+    (inside(i) && inside(j) && inside(k)).then(|| idx(i as usize, j as usize, k as usize))
+}
 pub struct Generator {
     pub terrain: Terrain,
     columns: Mutex<ColumnMap>,
-    tree_cols: Mutex<HashMap<(i32, i32), Column>>,
+    /// Exact ground under tree candidates, split across `TREE_SHARDS` locks by position (see `tree_column`).
+    tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
 }
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
         Self {
             terrain: Terrain { plan },
             columns: Mutex::new(HashMap::new()),
-            tree_cols: Mutex::new(HashMap::new()),
+            tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
         }
     }
     /// The 32x32 columns under a chunk. Shared by every chunk stacked above the same ground.
@@ -84,12 +104,7 @@ impl Generator {
             const NEAR_SEA: i32 = 12;
             for k in 1..=CS {
                 for i in 1..=CS {
-                    let mut near = i32::MAX;
-                    for b in k - 1..=k + 1 {
-                        for a in i - 1..=i + 1 {
-                            near = near.min(hs[a + b * n].0.floor() as i32);
-                        }
-                    }
+                    let near = window_low(&hs, n, i, k);
                     let col = (i - 1) + (k - 1) * CS;
                     if !(SEA - NEAR_SEA..=SEA + NEAR_SEA).contains(&near) {
                         cols[col].low = near;
@@ -109,23 +124,22 @@ impl Generator {
         } else if cell > 2 {
             for k in 1..=CS {
                 for i in 1..=CS {
-                    let mut low = i32::MAX;
-                    for b in k - 1..=k + 1 {
-                        for a in i - 1..=i + 1 {
-                            low = low.min(hs[a + b * n].0.floor() as i32);
-                        }
-                    }
-                    cols[(i - 1) + (k - 1) * CS].low = low;
+                    cols[(i - 1) + (k - 1) * CS].low = window_low(&hs, n, i, k);
                 }
             }
         }
         let cols = Arc::new(cols);
+        self.put_columns(lod, cx, cz, cols.clone());
+        cols
+    }
+    /// Stores a column set, clearing the whole cache first when it is full. Cheap and rare: the view
+    /// needs far fewer sets than the cap, so the clear only happens when the view moves a long way.
+    fn put_columns(&self, lod: u8, cx: i32, cz: i32, cols: Arc<Vec<Column>>) {
         let mut map = self.columns.lock().unwrap();
         if map.len() > COLUMN_CACHE_SETS {
             map.clear();
         }
-        map.insert((lod, cx, cz), cols.clone());
-        cols
+        map.insert((lod, cx, cz), cols);
     }
     /// Whether the column set under chunk footprint (`lod`, `cx`, `cz`) is already in memory.
     pub fn has_columns(&self, lod: u8, cx: i32, cz: i32) -> bool {
@@ -133,11 +147,7 @@ impl Generator {
     }
     /// Puts a column set that was computed earlier (the disk cache has it) in memory, as `columns` would.
     pub fn insert_columns(&self, lod: u8, cx: i32, cz: i32, cols: Vec<Column>) {
-        let mut map = self.columns.lock().unwrap();
-        if map.len() > COLUMN_CACHE_SETS {
-            map.clear();
-        }
-        map.insert((lod, cx, cz), Arc::new(cols));
+        self.put_columns(lod, cx, cz, Arc::new(cols));
     }
     pub fn generate(&self, pos: ChunkPos) -> Chunk {
         self.build(pos, true)
@@ -217,12 +227,12 @@ impl Generator {
                     for j in 0..CS {
                         let y0 = oy + j as i32 * cell - lm.ground as i32;
                         let b = if spawn {
-                            if y0 > crate::village::HEIGHT || y0 + cell <= 0 {
+                            if y0 > plan.spawn.height() || y0 + cell <= 0 {
                                 continue;
                             }
-                            landmark_cell(lm.kind, x0, y0, z0, cell, plan.seed)
+                            landmark_cell(lm.kind, x0, y0, z0, cell, plan.seed, plan.spawn)
                         } else {
-                            landmark_block(lm.kind, dx, y0 + cell / 2, dz, plan.seed)
+                            landmark_block(lm.kind, dx, y0 + cell / 2, dz, plan.seed, plan.spawn)
                         };
                         if let Some(b) = b {
                             d[idx(i, j, k)] = b as u8;
@@ -238,8 +248,6 @@ impl Generator {
         }
         Chunk::from_dense(&d)
     }
-    /// The exact ground under a tree candidate, cached. Trees are only planted at levels 0 to 2, so
-    /// their base height matches block for block across those levels.
     /// True when every fine column under the cell that holds (x, z) is above the water. Cells are
     /// aligned to the level's grid, so each level asks the same question about the same ground.
     fn cell_is_dry(&self, x: i32, z: i32, cell: i32) -> bool {
@@ -254,13 +262,19 @@ impl Generator {
         })
     }
 
+    /// The exact ground under a tree candidate, cached. Trees are only planted at levels 0 to 2, so
+    /// their base height matches block for block across those levels.
     fn tree_column(&self, x: i32, z: i32) -> Column {
-        if let Some(c) = self.tree_cols.lock().unwrap().get(&(x, z)) {
+        // The shard depends only on the position, so a cell always lives in the same shard.
+        let h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77);
+        let shard = &self.tree_cols[(h >> 28) as usize % TREE_SHARDS];
+        if let Some(c) = shard.lock().unwrap().get(&(x, z)) {
             return *c;
         }
         let c = self.terrain.column(x, z, 0);
-        let mut map = self.tree_cols.lock().unwrap();
-        if map.len() >= TREE_CACHE_CELLS {
+        let mut map = shard.lock().unwrap();
+        // Each shard holds its share of the whole cache's cap.
+        if map.len() >= TREE_CACHE_CELLS / TREE_SHARDS {
             map.clear();
         }
         map.insert((x, z), c);
@@ -371,40 +385,22 @@ impl Generator {
                     if tree.species == tree::Species::Palm && !self.cell_is_dry(x, z, cell) {
                         return;
                     }
+                    // The cell (at level 0 the block itself) under this block, inside this chunk.
+                    let Some(a) = in_chunk(
+                        (x - ox).div_euclid(cell),
+                        (y - oy).div_euclid(cell),
+                        (z - oz).div_euclid(cell),
+                    ) else {
+                        return;
+                    };
                     if cell == 1 {
-                        let (i, j, k) = (x - ox, y - oy, z - oz);
-                        if i >= 0
-                            && j >= 0
-                            && k >= 0
-                            && (i as usize) < CS
-                            && (j as usize) < CS
-                            && (k as usize) < CS
-                        {
-                            let a = idx(i as usize, j as usize, k as usize);
-                            if d[a] == 0 || tree::is_wood(b) {
-                                d[a] = b as u8;
-                            }
+                        if d[a] == 0 || tree::is_wood(b) {
+                            d[a] = b as u8;
                         }
-                    } else {
+                    } else if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
                         // Coarse cell under this block. A leaf takes a cell over the wood in it, so a trunk
                         // stays hidden inside its canopy at every level; wood shows only where no leaf reaches.
-                        let (i, j, k) = (
-                            (x - ox).div_euclid(cell),
-                            (y - oy).div_euclid(cell),
-                            (z - oz).div_euclid(cell),
-                        );
-                        if i >= 0
-                            && j >= 0
-                            && k >= 0
-                            && (i as usize) < CS
-                            && (j as usize) < CS
-                            && (k as usize) < CS
-                        {
-                            let a = idx(i as usize, j as usize, k as usize);
-                            if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
-                                over[a] = b;
-                            }
-                        }
+                        over[a] = b;
                     }
                 });
             }
@@ -470,11 +466,19 @@ impl Generator {
 /// cell's cube, from the corner at offset (`x0`, `y0`, `z0`). One sample per cell would miss anything
 /// thinner than the cell, such as a one-block wall or the paving at most heights, so a coarse level
 /// would lose the village. At level 0 the cell is one block and this is a single sample.
-fn landmark_cell(kind: Kind, x0: i32, y0: i32, z0: i32, cell: i32, seed: u64) -> Option<B> {
+fn landmark_cell(
+    kind: Kind,
+    x0: i32,
+    y0: i32,
+    z0: i32,
+    cell: i32,
+    seed: u64,
+    spawn: &dyn SpawnContent,
+) -> Option<B> {
     for dy in (y0..y0 + cell).rev() {
         for dz in z0..z0 + cell {
             for dx in x0..x0 + cell {
-                if let Some(b) = landmark_block(kind, dx, dy, dz, seed) {
+                if let Some(b) = landmark_block(kind, dx, dy, dz, seed, spawn) {
                     return Some(b);
                 }
             }
@@ -485,7 +489,14 @@ fn landmark_cell(kind: Kind, x0: i32, y0: i32, z0: i32, cell: i32, seed: u64) ->
 
 /// The shape of each landmark as a function: given an offset from its centre at ground level,
 /// which block is there? Works at any level of detail because it can be sampled at any spacing.
-pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+pub fn landmark_block(
+    kind: Kind,
+    dx: i32,
+    dy: i32,
+    dz: i32,
+    seed: u64,
+    spawn: &dyn SpawnContent,
+) -> Option<B> {
     let r = ((dx * dx + dz * dz) as f32).sqrt();
     let y = dy as f32;
     let sq = dx.abs().max(dz.abs());
@@ -494,7 +505,7 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
         a - a.floor()
     };
     match kind {
-        Kind::SpawnPlaza => crate::village::block(dx, dy, dz, seed),
+        Kind::SpawnPlaza => spawn.block(dx, dy, dz, seed),
         Kind::WatchTower => {
             if (1..=3).contains(&dy) && r <= 8.0 {
                 return Some(B::Cobble);

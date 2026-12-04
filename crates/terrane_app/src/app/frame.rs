@@ -1,0 +1,609 @@
+//! One frame of the app: the capture script's pose, the pause menu, the player, the world's finished
+//! chunks, the camera and sun matrices, the draw, and the capture save and title bar.
+use super::App;
+use crate::capture::Shot;
+use crate::cull;
+use crate::menu;
+use crate::render::shadow::shadow_matrix;
+use crate::render::Globals;
+use crate::worker::{Cmd, Msg};
+use glam::{Mat4, Vec3};
+use orvale::mode::GameMode;
+use std::time::Instant;
+
+/// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
+const TITLE_TURN_RATE: f32 = 0.105;
+/// The title camera: the middle of the plaza, this many blocks above the ground. The cairn's lantern is 10 blocks up,
+/// so the eye sits about 5 blocks above the cairn top.
+const TITLE_EYE_HEIGHT: f32 = 15.0;
+const TITLE_EYE_XZ: f32 = 0.5;
+/// Looking a little down (radians), so the horizon and the treeline sit in the upper part of the frame.
+const TITLE_PITCH: f32 = -0.14;
+use terrane_ui::glass::Panel;
+
+/// The break power of the player's hands: bare hands for now. Tools will raise it.
+const BREAK_POWER: f32 = 0.0;
+
+/// Whether the aim and the target outline are live in this mode: only when a block can be broken or placed.
+pub(crate) fn aim_live(mode: GameMode) -> bool {
+    mode.can_break() || mode.can_place()
+}
+
+#[cfg(test)]
+mod aim_tests {
+    use super::*;
+
+    #[test]
+    fn adventure_has_no_aim() {
+        assert!(!aim_live(GameMode::Adventure));
+    }
+
+    #[test]
+    fn survival_and_creative_aim() {
+        assert!(aim_live(GameMode::Survival));
+        assert!(aim_live(GameMode::Creative));
+    }
+}
+
+/// The wave clock during capture: fixed, so the water looks the same on every run.
+const CAPTURE_WAVE_TIME: f32 = 12.0;
+/// The near clip plane, in blocks. Smaller than the body's half width (0.3), so an eye pressed against a wall does
+/// not see into the block in front of it.
+const NEAR: f32 = 0.1;
+
+/// `spot` with its height set to the ground under it: the top of the highest solid block in its cell, so an item
+/// or a figure set down there stands on the terrain and not inside a block. Keeps the height it had while the
+/// chunk under it has not arrived.
+pub(super) fn floor_of(collision: &crate::player::Collision, spot: Vec3) -> Vec3 {
+    let cell = [spot.x.floor() + 0.5, spot.y + 6.0, spot.z.floor() + 0.5];
+    let y = collision.ground_under(cell).unwrap_or(spot.y);
+    Vec3::new(spot.x, y, spot.z)
+}
+
+impl App {
+    /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
+    /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
+    pub(super) fn frame(&mut self) {
+        let t_frame = Instant::now();
+        self.capture_pose();
+        self.menu.hub_time = self.sky.time;
+        self.menu_frame();
+        self.toast_frame();
+        self.chat_frame();
+        let now = Instant::now();
+        // The raw time between frames feeds the FPS counter; the pacer's step moves the camera.
+        self.fps.tick((now - self.last).as_secs_f32());
+        // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
+        let dt = self.pacer.step((now - self.last).as_secs_f32());
+        self.last = now;
+        self.update_player(dt);
+        {
+            let now = self.started.elapsed().as_secs_f32();
+            let feet = Vec3::from_array(self.player.body.feet);
+            // Spectator walks over drops without taking them.
+            if self.mode.mode().can_interact() {
+                self.hud.pick_up(&mut self.profile, feet, now);
+            }
+        }
+        self.sky_step(dt);
+        self.update_aim();
+        let crack = self.update_mining(dt);
+        let (fwd, right, up) = self.frame_view();
+        self.build_character_frame();
+        let clock = self.wave_clock();
+        let eye = self.camera_eye();
+        let Some(gpu) = self.gpu.as_mut() else { return };
+        gpu.clock = clock;
+        gpu.set_cracks(crack);
+        // Take finished chunks from the world thread, a limited number per frame so frames stay even.
+        let t_recv = Instant::now();
+        let mut msgs = 0u32;
+        for _ in 0..48 {
+            let received = self.from_world.try_recv();
+            msgs += received.is_ok() as u32;
+            match received {
+                Ok(Msg::Mesh(p, verts, ranges, extra, lamps)) => {
+                    if p.lod <= 1 {
+                        gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
+                    }
+                    gpu.water.upload(&gpu.device, p, &extra);
+                    gpu.pool.insert(
+                        &gpu.device,
+                        &gpu.queue,
+                        p,
+                        bytemuck::cast_slice(&verts),
+                        ranges,
+                        lamps,
+                    );
+                }
+                Ok(Msg::Drop(p)) => {
+                    if p.lod <= 1 {
+                        gpu.shadow_dirty = true;
+                    }
+                    gpu.pool.remove(&gpu.queue, p);
+                    gpu.water.remove(p);
+                    if p.lod == 0 {
+                        self.collision.remove(p);
+                        self.light.mark_dirty();
+                        gpu.props.remove_chunk([p.x, p.y, p.z]);
+                    }
+                }
+                Ok(Msg::Props(p, props)) => {
+                    let cs = terrane_core::CS as f32;
+                    let min = [p.x as f32 * cs, p.y as f32 * cs, p.z as f32 * cs];
+                    let max = [min[0] + cs, min[1] + cs, min[2] + cs];
+                    gpu.props.queue_chunk([p.x, p.y, p.z], min, max, props);
+                }
+                Ok(Msg::Solid(p, bits)) => {
+                    self.collision.insert(p, bits);
+                    self.light.mark_dirty();
+                }
+                Ok(Msg::Synced(id)) => {
+                    if let Some(c) = self.capture.as_mut() {
+                        if id == c.sync_id {
+                            c.synced = true;
+                        }
+                    }
+                }
+                Ok(Msg::Target(target)) => {
+                    self.aimed = target;
+                    gpu.set_outline(target.map(|a| a.block));
+                }
+                Ok(Msg::Broke(block, cell)) => {
+                    let now = self.started.elapsed().as_secs_f32();
+                    self.hud.broke(block, cell, now);
+                }
+                Err(_) => break,
+            }
+        }
+        // A capture's sample drops go down once the terrain under them has arrived: the capture waits for `synced`.
+        if self.capture.as_ref().is_none_or(|c| c.synced) {
+            if let Some((eye, forward)) = self.hud.demo_drops.take() {
+                let collision = &self.collision;
+                crate::hud::spawn_demo(&mut self.hud, eye, forward, |spot| {
+                    floor_of(collision, spot)
+                });
+            }
+        }
+        // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
+        let recv_ms = t_recv.elapsed().as_secs_f32() * 1e3;
+        let t_pump = Instant::now();
+        let pending = gpu
+            .props
+            .pump(&gpu.device, std::time::Duration::from_micros(1500));
+        let pump_ms = t_pump.elapsed().as_secs_f32() * 1e3;
+        let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
+        let fov = self.settings.fov_rad() * self.player.fov;
+        let tan = (fov / 2.0).tan();
+        let view_proj =
+            Mat4::perspective_rh(fov, aspect, NEAR, 9000.0) * Mat4::look_to_rh(eye, fwd, Vec3::Y);
+        // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
+        // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
+        // The light comes from the sun by day and the moon by night (see app/sky.rs).
+        let sky = self.sky.uniforms(self.settings.cloud_quality, self.seed);
+        let sun_override = self.capture.as_ref().and_then(|c| c.sun());
+        if sky.light_moved || sun_override.is_some() {
+            gpu.shadow_dirty = true;
+        }
+        let sun = sun_override.map_or(sky.light, |s| Vec3::from_array(s).normalize());
+        // Night follows the world clock unless a capture pose sets it. Lanterns glow faintly in daylight
+        // (0.2) and at full strength at night (1.0).
+        let night = self
+            .capture
+            .as_ref()
+            .and_then(|c| c.night())
+            .unwrap_or(1.0 - self.sky.time.daylight(&self.sky.cal));
+        let env = [0.2 + 0.8 * night, night, 0.0, 0.0];
+        let (light_vp, key) = shadow_matrix(eye, sun);
+        let frustum = cull::Frustum::new(view_proj);
+        self.light.update(&self.collision, eye);
+        let g = Globals {
+            view_proj: view_proj.to_cols_array_2d(),
+            cam: [
+                eye.x,
+                eye.y,
+                eye.z,
+                // 1.0 when the eye is under the water surface (SEA + 1 less the surface drop).
+                if eye.y < terrane_core::SEA as f32 + 0.88 {
+                    1.0
+                } else {
+                    0.0
+                },
+            ],
+            right: [right.x, right.y, right.z, tan * aspect],
+            up: [up.x, up.y, up.z, tan],
+            // fwd.w is the viewport height in pixels, so the sky keeps stars and flakes a fixed size.
+            fwd: [fwd.x, fwd.y, fwd.z, gpu.config.height as f32],
+            sun: [sun.x, sun.y, sun.z, sky.light_strength],
+            light_vp: light_vp.to_cols_array_2d(),
+            lamps: crate::render::pack_lamps(&gpu.pool, self.player.pos),
+            env,
+            sky_sun: sky.sky_sun,
+            sky_time: sky.sky_time,
+            season: sky.season,
+            moon: sky.moon,
+            tint: sky.tint,
+            occ: *self.light.bits,
+            grid: self.light.origin(),
+        };
+        // Capture mode: once the world has answered for this pose, let the frame be read back.
+        let shooting = match self.capture.as_mut() {
+            Some(c) if !c.done && c.posed => {
+                if c.synced {
+                    c.waited += 1;
+                }
+                c.waited >= 3 && !c.noimage && c.synced && c.hold_done()
+            }
+            _ => false,
+        };
+        if let Some(c) = self.capture.as_mut() {
+            if c.noimage && !c.done && c.synced && c.waited >= 33 && c.hold_done() {
+                c.skip();
+            }
+        }
+        let bgra = matches!(
+            gpu.config.format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        );
+        let shot =
+            shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
+        // The glass panels of this frame's menu, if the menu is open.
+        let panels: &[Panel] = if self.menu.open {
+            &self.menu.panels
+        } else {
+            &self.hud_panels
+        };
+        let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
+            return;
+        };
+        self.triangles = triangles;
+        if let (Some(shot), Some(c)) = (shot.as_ref(), self.capture.as_mut()) {
+            let rgba = shot.read(&gpu.device);
+            match c.save(&rgba, shot.width, shot.height) {
+                Ok(path) => eprintln!("saved {}", path.display()),
+                Err(e) => {
+                    eprintln!("capture failed: {e}");
+                    c.done = true;
+                }
+            }
+        }
+        self.frames += 1;
+        if let Some(fs) = self.frame_stats.as_mut() {
+            let [acquire, submit, present] = gpu.waits;
+            let total = t_frame.elapsed().as_secs_f32() * 1e3;
+            let parts = crate::frame_stats::Parts {
+                cpu: (total - acquire - present).max(0.0),
+                recv: recv_ms,
+                pump: pump_ms,
+                submit,
+                acquire,
+                present,
+                msgs,
+                pending,
+            };
+            fs.tick(now, gpu.pool.chunks.len(), self.triangles, parts);
+        }
+        if (now - self.fps_at).as_secs_f32() >= 0.5 {
+            let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
+            let sync = if self.vsync { "on" } else { "off" };
+            gpu.window.set_title(&format!("Orvale {}  |  seed {}  |  {:.0} fps  |  {} chunks  |  {} draws  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", orvale::version::label(), self.seed, fps, gpu.pool.chunks.len(), gpu.calls, self.triangles as f32 / 1e6, self.player.pos.x, self.player.pos.y, self.player.pos.z, sync, self.hz));
+            self.frames = 0;
+            self.fps_at = now;
+        }
+    }
+
+    /// Whether the title screen is the open page this frame.
+    fn title_showing(&self) -> bool {
+        self.menu.open && self.menu.page == menu::Page::Title
+    }
+
+    /// The view for this frame. On the title screen the camera stands on top of the spawn cairn and turns slowly
+    /// round it, looking a little down, so the village and the treeline pass by behind the menu. In the game and the
+    /// pause menu it is the player's own view.
+    pub(super) fn frame_view(&self) -> (Vec3, Vec3, Vec3) {
+        if self.title_showing() {
+            self.title_view()
+        } else {
+            self.player.view_basis()
+        }
+    }
+
+    /// Where the eye is this frame. On the title screen it is above the cairn at the plaza's centre; in the game it
+    /// is the player's eye.
+    pub(super) fn camera_eye(&self) -> Vec3 {
+        if self.title_showing() {
+            let ground = self.terrain.plan.landmarks[0].ground as f32;
+            Vec3::new(TITLE_EYE_XZ, ground + TITLE_EYE_HEIGHT, TITLE_EYE_XZ)
+        } else {
+            self.player.pos
+        }
+    }
+
+    /// The title's view direction and its right and up vectors. The yaw turns with the wave clock, so a full turn
+    /// takes about a minute in the game. A capture can pin the yaw in degrees with TERRANE_TITLE_YAW.
+    fn title_view(&self) -> (Vec3, Vec3, Vec3) {
+        let (sy, cy) = self.title_yaw().sin_cos();
+        let (sp, cp) = TITLE_PITCH.sin_cos();
+        let fwd = Vec3::new(cy * cp, sp, sy * cp);
+        let right = fwd.cross(Vec3::Y).normalize_or_zero();
+        let up = right.cross(fwd);
+        (fwd, right, up)
+    }
+
+    fn title_yaw(&self) -> f32 {
+        if self.capture.is_some() {
+            let pinned = std::env::var("TERRANE_TITLE_YAW")
+                .ok()
+                .and_then(|v| v.trim().parse::<f32>().ok());
+            if let Some(deg) = pinned {
+                return deg.to_radians();
+            }
+        }
+        self.wave_clock() * TITLE_TURN_RATE
+    }
+
+    /// Seconds for the water and prop animation. Capture mode uses a fixed time, so a shot is the same
+    /// picture on every run; the game uses real time.
+    pub(super) fn wave_clock(&self) -> f32 {
+        if self.capture.is_some() {
+            CAPTURE_WAVE_TIME
+        } else {
+            self.started.elapsed().as_secs_f32()
+        }
+    }
+
+    /// Capture mode: put the camera on the next pose of the script and ask the world to say when it has
+    /// caught up. A `seed` line in the script starts a new world before its pose.
+    /// Whether the FPS counter shows this frame. In play, Options decides. In capture only the `fps_*` presets show
+    /// it, so every other shot stays as it was.
+    pub(super) fn fps_shown(&self) -> bool {
+        if self.capture.is_some() {
+            self.fps.capture_on
+        } else {
+            self.settings.show_fps
+        }
+    }
+
+    fn capture_pose(&mut self) {
+        let seed_change = self.capture.as_ref().and_then(|c| {
+            if !c.done && !c.posed {
+                c.current().seed
+            } else {
+                None
+            }
+        });
+        if let Some(seed) = seed_change {
+            self.set_seed(seed);
+        }
+        // Capture mode: put the camera on the next pose and ask the world to say when it has caught up.
+        if let Some(c) = self.capture.as_mut() {
+            if !c.done && !c.posed {
+                let p = c.current().clone();
+                c.posed = true;
+                c.synced = false;
+                c.waited = 0;
+                c.sync_id += 1;
+                let id = c.sync_id;
+                self.player.set_eye(p.pos);
+                // The first-person hand presets look out of the eye; every other pose is the usual behind view.
+                let first = p.name.starts_with("hand_") || p.name.starts_with("spectator_");
+                self.player.view = if first {
+                    crate::player::Perspective::First
+                } else {
+                    crate::player::Perspective::Behind
+                };
+                self.player.from_view = self.player.view;
+                self.spawn_settle = false; // a capture pose is put exactly where the script says
+                self.player.yaw = p.yaw;
+                self.player.pitch = p.pitch;
+                self.player.look = self.player.forward();
+                // Menu presets show a screen over the start view; every other preset has no menu.
+                // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
+                self.hud.hidden = !p.name.starts_with("hud_");
+                self.fps.capture_on = p.name.starts_with("fps_");
+                if p.name.starts_with("hud_") {
+                    self.hud = Default::default();
+                    self.profile = crate::hud::fresh_profile();
+                    let (forward, _, _) = self.player.view_basis();
+                    crate::hud::demo(
+                        &mut self.hud,
+                        &mut self.profile,
+                        self.player.pos,
+                        forward,
+                        p.name.starts_with("hud_drops"),
+                    );
+                    self.hud.pack_open = p.name == "hud_pack" || p.name == "hud_craft";
+                    self.hud.craft_open = p.name == "hud_craft";
+                    // A capture shows the window settled, not partway through its slide.
+                    self.hud.craft_t = if self.hud.craft_open { 1.0 } else { 0.0 };
+                }
+                match menu::preset_page(p.name.as_str()) {
+                    Some(preset) => {
+                        self.menu.open(preset.page);
+                        // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
+                        self.menu.hover_button =
+                            p.name.split('+').any(|s| s == "hover").then_some("Options");
+                        self.menu.tab = preset.tab;
+                        self.menu.glass = preset.glass;
+                        // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
+                        // from TERRANE_MORPH_FROM (`title` or `pause`, default pause).
+                        let secs = std::env::var("TERRANE_MORPH_AT")
+                            .ok()
+                            .and_then(|v| v.trim().parse::<f32>().ok());
+                        let from = match std::env::var("TERRANE_MORPH_FROM").ok().as_deref() {
+                            Some("title") => menu::Page::Title,
+                            _ => menu::Page::Pause,
+                        };
+                        self.menu.rehearse_morph(from, preset.page, secs);
+                        self.menu.hub_tip = menu::preset_hub_tip(p.name.as_str());
+                        self.menu.hub_profile = orvale::hub::sample_profile();
+                        self.menu.hub_since = None;
+                        self.menu.hub_opened = None;
+                        self.menu.hub_pose = menu::preset_hub_pose(p.name.as_str());
+                        self.menu.hub_dir = 1.0;
+                        self.menu.hub_key = "M".into();
+                    }
+                    None => self.menu.close(),
+                }
+                self.chat_preset(p.name.as_str());
+                self.toast_preset(p.name.as_str());
+                self.sky_preset(p.name.as_str());
+                self.mode_toast_preset(p.name.as_str());
+                let _ = self.to_world.send(Cmd::Camera([
+                    p.pos.x as i32,
+                    p.pos.y as i32,
+                    p.pos.z as i32,
+                ]));
+                // The edit poses act on the aimed block once the camera is in place, so the shot shows the result.
+                let base = p.name.split('+').next().unwrap_or("");
+                self.crack_preview = base
+                    .strip_prefix("crack_")
+                    .and_then(|s| s.parse::<u8>().ok())
+                    .map(|s| s.min(9));
+                // Each pose starts from the default mode, so one preset's mode change cannot leak into the next.
+                // The change is quiet (no event), so a reset does not raise a notice in the shot.
+                let want = match base {
+                    "edit_adventure" => GameMode::Adventure,
+                    "spectator_inside" => GameMode::Spectator,
+                    _ => GameMode::default(),
+                };
+                self.mode.reset(want);
+                self.apply_mode_body();
+                let (eye, dir) = self.aim();
+                let mode = self.mode.mode();
+                match base {
+                    "edit_break" if mode.can_break() => {
+                        let _ = self.to_world.send(Cmd::Break { eye, dir });
+                    }
+                    "edit_place" if mode.can_place() => {
+                        let block = self.build_block();
+                        let _ = self.to_world.send(Cmd::Place { eye, dir, block });
+                    }
+                    _ => {}
+                }
+                let _ = self.to_world.send(Cmd::Sync(id));
+            }
+        }
+    }
+
+    /// Tell the world thread where the eye aims, every frame, so it can name the block under the crosshair.
+    /// Nothing is aimed while the pause menu is open, or while the mouse is free outside capture mode.
+    fn update_aim(&mut self) {
+        // A capture pose has no mouse grab, so it aims too (unless its menu is open).
+        let aim = if self.menu.open
+            || (!self.input.grabbed && self.capture.is_none())
+            || !aim_live(self.mode.mode())
+        {
+            None
+        } else {
+            Some(self.aim())
+        };
+        let _ = self.to_world.send(Cmd::Aim(aim));
+    }
+
+    /// Holding the left button breaks the aimed block over its hardness in seconds. Creative breaks on the press
+    /// (see `on_click`) and Adventure never breaks. Returns the crack stage to show on the aimed block, or None
+    /// when no break is in progress. A capture preset can show a stage without breaking anything.
+    fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8)> {
+        let mode = self.mode.mode();
+        let holding =
+            self.input.mouse_left && self.input.grabbed && !self.menu.open && !self.chat.open;
+        let previewing = self.crack_preview.is_some();
+        let breaking = self
+            .aimed
+            .filter(|_| (holding || previewing) && !mode.instant_break())
+            .and_then(|a| {
+                orvale::breaking::break_seconds(a.id, mode, BREAK_POWER).map(|total| (a, total))
+            });
+        let Some((a, total)) = breaking else {
+            self.mining = None;
+            return None;
+        };
+        if let Some(stage) = self.crack_preview {
+            return Some((a.block, stage));
+        }
+        let held = match self.mining {
+            Some((block, t)) if block == a.block => t + dt,
+            _ => dt,
+        };
+        if held >= total {
+            self.mining = None;
+            // One break per press: the next block needs a new press, so a held button does not dig on by itself.
+            self.input.mouse_left = false;
+            self.break_aimed();
+            return None;
+        }
+        self.mining = Some((a.block, held));
+        Some((a.block, orvale::breaking::crack_stage(held, total)))
+    }
+
+    /// The held keys give the body's input, and the body steps against the blocks the world has sent. The
+    /// world is told when the eye enters a new 16-block cell so it loads the chunks around it.
+    fn update_player(&mut self, dt: f32) {
+        let (fwd, right, _) = self.player.basis();
+        let mut input = self.input.body(fwd, right, self.player.flying());
+        input.speed = self.character.speed;
+        self.switcher_step(dt);
+        self.collision.unloaded_air = self.player.flying();
+        if !self.mode.mode().uses_stamina() {
+            self.player.body.stamina = 1.0;
+            self.player.body.exhausted = false;
+        }
+        // At the spawn the body starts above the plaza. Once the ground under its footprint has arrived, it is set
+        // down on that ground, with no fall.
+        if self.spawn_settle && self.capture.is_none() {
+            if let Some(feet_y) = self.collision.ground_under(self.player.body.feet) {
+                self.player.place_on_ground(feet_y);
+                self.spawn_settle = false;
+            }
+        }
+        // The body holds still while the pause menu is open, during a capture run (which puts the camera on its
+        // own poses), until it is set down on the spawn ground, and until the chunk under its feet has arrived.
+        let frozen = self.menu.open
+            || self.capture.is_some()
+            || self.spawn_settle
+            || !self.collision.loaded(self.player.body.feet);
+        if !frozen {
+            self.player.step(&mut self.collision, input, dt);
+            self.movement_effects(dt);
+        }
+        let cell = [
+            (self.player.pos.x / 16.0).floor() as i32,
+            (self.player.pos.y / 16.0).floor() as i32,
+            (self.player.pos.z / 16.0).floor() as i32,
+        ];
+        if cell != self.last_cell {
+            self.last_cell = cell;
+            let _ = self.to_world.send(Cmd::Camera([
+                self.player.pos.x as i32,
+                self.player.pos.y as i32,
+                self.player.pos.z as i32,
+            ]));
+        }
+    }
+
+    /// The HUD's world parts for this frame: the drops, and while the Pack is open, the dwarf preview. The preview
+    /// stands in the Pack's clear cutout, turned to face the camera, and is drawn after the liquid glass so it stays
+    /// sharp (see `Frame::preview_figure`).
+    pub(super) fn hud_draw(&mut self, frame: &mut crate::actor::Frame) {
+        if self.hud.hidden {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f32();
+        self.hud.draw_drops(frame, now);
+        let (Some(cut), Some(screen)) = (self.hud.preview_rect, self.hud.screen) else {
+            return;
+        };
+        if !self.hud.pack_open {
+            return;
+        }
+        let (fwd, right, up) = self.player.view_basis();
+        let tan_y = (self.settings.fov_rad() * self.player.fov / 2.0).tan();
+        let feet = crate::hud::preview::stage(self.player.pos, fwd, right, up, tan_y, cut, screen);
+        // The dwarf faces the camera.
+        let fwd_h = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
+        let facing = (-fwd_h.z).atan2(-fwd_h.x);
+        let pose = self.hud.preview.step(self.hud.look_at, facing, now);
+        frame.preview_figure(self.character.model(self.character.kind), &pose, feet);
+    }
+}

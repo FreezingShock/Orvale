@@ -34,6 +34,8 @@ const PINK: Rgb = [0xE0, 0x8F, 0xA8];
 const HEATHER: Rgb = [0xB0, 0x70, 0xA8];
 const VIOLET: Rgb = [0x8A, 0x70, 0xC8];
 const LILAC: Rgb = [0xB9, 0xA2, 0xE0];
+const CORN: Rgb = [0x6E, 0x86, 0xD6];
+const CORN_L: Rgb = [0x9A, 0xB0, 0xEA];
 const DUSK: Rgb = [0x3B, 0x35, 0x50];
 const NIGHT: Rgb = [0x2A, 0x27, 0x40];
 const SLATE: Rgb = [0x6B, 0x5A, 0x6E];
@@ -171,16 +173,6 @@ impl Canvas {
     }
 }
 
-/// One grass-like blade: `h` tall from (x, z), leaning `lean` cells (dx, dz) over its upper half.
-fn blade(c: &mut Canvas, x: i32, z: i32, h: i32, lean: (i32, i32), dark: Rgb, light: Rgb) {
-    for i in 0..h {
-        let up = i >= h / 2;
-        let (bx, bz) = if up { (x + lean.0, z + lean.1) } else { (x, z) };
-        let t = i as f32 / (h - 1).max(1) as f32;
-        c.set(bx.clamp(0, 9), i, bz.clamp(0, 9), mix(dark, light, t));
-    }
-}
-
 /// One blade in three colour bands (dark foot, mid, light tip), so each band merges into one face.
 /// `lean` is the direction the upper part bends; `arch` adds a second step for the top third.
 fn banded_blade(
@@ -210,10 +202,18 @@ fn banded_blade(
 /// Tufts spread over the whole 10 x 10 face: a 3 x 3 grid of jittered clumps, each a fan of blades leaning
 /// outward from its centre, plus lone blades in the gaps. `h0..=h1` is the height range.
 fn tufts(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3]) -> Vec<Voxel> {
+    tufts_n(seed, h0, h1, cols, 9)
+}
+
+/// `tufts` with only `keep` of the nine clumps and no lone blades: a sparse plant for clump edges.
+fn tufts_n(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3], keep: u32) -> Vec<Voxel> {
     let mut c = Canvas::new();
     for gz in 0..3i32 {
         for gx in 0..3i32 {
             let r = hash(seed * 7 + gx as u32, seed * 13 + gz as u32 + 3);
+            if keep < 9 && (gx * 3 + gz) as u32 * 5 % 9 >= keep {
+                continue;
+            }
             let cx = (1 + gx * 3 + (r % 3) as i32 - 1).clamp(1, 8);
             let cz = (1 + gz * 3 + ((r >> 4) % 3) as i32 - 1).clamp(1, 8);
             let n = 3 + ((r >> 8) % 3) as i32;
@@ -240,6 +240,9 @@ fn tufts(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3]) -> Vec<Voxel> {
     }
     for z in 0..10i32 {
         for x in 0..10i32 {
+            if keep < 9 {
+                continue;
+            }
             let taken = c
                 .cells
                 .keys()
@@ -255,6 +258,31 @@ fn tufts(seed: u32, h0: i32, h1: i32, cols: [Rgb; 3]) -> Vec<Voxel> {
 
 fn grass_tall() -> Vec<Voxel> {
     tufts(1, 5, 9, [LEAF_D, LEAF, LEAF_L])
+}
+
+fn grass_tall_sparse() -> Vec<Voxel> {
+    tufts_n(11, 6, 9, [LEAF_D, LEAF, LEAF_L], 4)
+}
+
+fn grass_short_sparse() -> Vec<Voxel> {
+    tufts_n(12, 2, 3, [LEAF_D, LEAF, LEAF_L], 2)
+}
+
+fn grass_seed() -> Vec<Voxel> {
+    let mut v = tufts(3, 4, 8, [DRY_D, DRY, DRY_L]);
+    let have: Vec<(u8, u8, u8)> = v.iter().map(|w| (w.x, w.y, w.z)).collect();
+    let tops: Vec<Voxel> = v
+        .iter()
+        .filter(|w| w.y >= 7 && hash(w.x as u32 * 7, w.z as u32 + 31) % 5 == 0)
+        .map(|w| Voxel {
+            y: w.y + 1,
+            rgb: DRY_L,
+            ..*w
+        })
+        .filter(|w| w.y < 10 && !have.contains(&(w.x, w.y, w.z)))
+        .collect();
+    v.extend(tops);
+    v
 }
 
 fn grass_short() -> Vec<Voxel> {
@@ -438,6 +466,82 @@ fn heather() -> Vec<Voxel> {
             }
         }
     }
+    c.done()
+}
+
+fn cornflower() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    stem(&mut c, 4, 4, 5);
+    c.fill((3, 5), (6, 6), (3, 5), CORN);
+    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
+        c.set(4 + dx, 6, 4 + dz, CORN_L);
+    }
+    c.set(4, 7, 4, DUSK);
+    c.done()
+}
+
+fn lavender() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for &(x, z, h) in &[(4, 4, 9), (2, 5, 7), (6, 3, 7), (5, 6, 6)] {
+        c.column(x, z, 0, h - 4, LEAF_D);
+        for y in (h - 4)..=h {
+            c.set(x, y, z, if y % 2 == 0 { VIOLET } else { LILAC });
+        }
+    }
+    c.done()
+}
+
+fn buttercup() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    stem(&mut c, 4, 4, 3);
+    c.fill((3, 5), (4, 4), (3, 5), GOLD);
+    c.set(4, 4, 4, ORANGE);
+    for &(dx, dz) in &[(2, 0), (-2, 0), (0, 2), (0, -2)] {
+        c.set(4 + dx, 4, 4 + dz, GOLD);
+    }
+    c.set(1, 0, 6, LEAF);
+    c.set(1, 1, 6, GOLD);
+    c.set(7, 0, 2, LEAF);
+    c.set(7, 1, 2, GOLD);
+    c.done()
+}
+
+fn foxglove() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    c.column(4, 4, 0, 9, LEAF);
+    c.set(4, 0, 4, LEAF_D);
+    c.set(3, 1, 4, LEAF_L);
+    c.set(5, 1, 4, LEAF_L);
+    for y in 3..=9 {
+        let col = if y % 2 == 0 { HEATHER } else { PINK };
+        c.set(5, y, 4, col);
+        if y < 8 {
+            c.set(3, y, 4, mix(col, WHITE, 0.15));
+        }
+    }
+    c.set(4, 9, 4, PINK);
+    c.done()
+}
+
+fn clover() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    for &(x, z) in &[(2, 2), (6, 3), (3, 6), (7, 7), (5, 5)] {
+        c.fill((x - 1, x), (0, 0), (z - 1, z), LEAF);
+        c.set(x, 1, z, LEAF_L);
+    }
+    for &(x, z, col) in &[(2, 2, WHITE), (6, 3, PINK), (3, 6, WHITE), (7, 7, PINK)] {
+        c.column(x, z, 0, 2, LEAF);
+        c.set(x, 3, z, col);
+    }
+    c.done()
+}
+
+fn yarrow() -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    stem(&mut c, 4, 4, 6);
+    c.fill((2, 6), (7, 7), (2, 6), CREAM);
+    c.fill((3, 5), (8, 8), (3, 5), WHITE);
+    c.set(4, 8, 4, GOLD);
     c.done()
 }
 
@@ -1114,6 +1218,9 @@ pub fn all() -> Vec<Sprite> {
         s("grass_tall", Grass, grass_tall()),
         s("grass_short", Grass, grass_short()),
         s("grass_dry", Grass, grass_dry()),
+        s("grass_tall_sparse", Grass, grass_tall_sparse()),
+        s("grass_short_sparse", Grass, grass_short_sparse()),
+        s("grass_seed", Grass, grass_seed()),
         s("wheat", Grass, wheat()),
         s("fern", Grass, fern()),
         s("bracken", Grass, bracken()),
@@ -1126,6 +1233,12 @@ pub fn all() -> Vec<Sprite> {
         s("poppy_orange", Flower, poppy(ORANGE)),
         s("heather", Flower, heather()),
         s("sunflower", Flower, sunflower()),
+        s("cornflower", Flower, cornflower()),
+        s("lavender", Flower, lavender()),
+        s("buttercup", Flower, buttercup()),
+        s("foxglove", Flower, foxglove()),
+        s("clover", Flower, clover()),
+        s("yarrow", Flower, yarrow()),
         s("mushroom_red", Fungus, mushroom_red()),
         s("mushroom_brown", Fungus, mushroom_brown()),
         s("pumpkin", Debris, pumpkin()),
@@ -1168,6 +1281,100 @@ pub fn build_library() -> (Library, Vec<(&'static str, u32)>) {
     (lib, ids)
 }
 
+/// One entry of the world's sprite library: a template, and the ground colour it is tinted to (None for
+/// the untinted original).
+pub struct Entry {
+    pub name: &'static str,
+    pub tint: Option<[u8; 3]>,
+    /// Lightness step of a tinted plant: 0 darker, 1 as the ground, 2 lighter.
+    pub step: u8,
+    pub voxels: Vec<Voxel>,
+    pub grid: u8,
+}
+
+/// Recolours a plant: each voxel keeps its brightness relative to the template's mid green, and takes the hue
+/// of `ground`. Brightness steps stay (dark foot, mid, light tip), so faces still merge.
+fn tinted(voxels: &[Voxel], ground: Rgb, step: u8) -> Vec<Voxel> {
+    let shift = [0.94f32, 1.0, 1.06][step as usize % 3];
+    let lum = |c: Rgb| (c[0] as f32 + c[1] as f32 + c[2] as f32) / 3.0;
+    let base = lum(LEAF);
+    voxels
+        .iter()
+        .map(|v| {
+            let k = (lum(v.rgb) / base * 1.15).clamp(0.8, 1.5) * shift;
+            let m = |i: usize| (ground[i] as f32 * k).round().clamp(0.0, 255.0) as u8;
+            Voxel {
+                rgb: [m(0), m(1), m(2)],
+                ..*v
+            }
+        })
+        .collect()
+}
+
+/// Everything the world draws, in library order: the templates, then the grassy ones again in each biome's
+/// ground colour (`placement::TINTED`, `placement::tints`). The index in this list is the prop id.
+pub fn world_entries() -> Vec<Entry> {
+    let base = all();
+    let mut out: Vec<Entry> = base
+        .iter()
+        .map(|s| Entry {
+            name: s.name,
+            tint: None,
+            step: 1,
+            voxels: s.voxels.clone(),
+            grid: s.grid,
+        })
+        .collect();
+    for t in crate::placement::tints() {
+        for s in base
+            .iter()
+            .filter(|s| crate::placement::TINTED.contains(&s.name))
+        {
+            for step in 0..3u8 {
+                out.push(Entry {
+                    name: s.name,
+                    tint: Some(t),
+                    step,
+                    voxels: tinted(&s.voxels, t, step),
+                    grid: s.grid,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// How far a plant bends in the wind, 0 (stiff) to 1, by sprite name.
+fn sway_of(name: &str) -> f32 {
+    match name {
+        "grass_tall" | "grass_tall_sparse" | "grass_dry" | "grass_seed" | "wheat" | "reeds" => 1.0,
+        "grass_short" | "grass_short_sparse" | "fern" | "bracken" => 0.55,
+        "daisy_white" | "daisy_pink" | "aster" | "poppy_red" | "poppy_orange" | "heather"
+        | "marigold" | "sunflower" => 0.8,
+        _ => 0.0,
+    }
+}
+
+/// The wind sway of every prop in `world_library`, by prop id.
+pub fn world_sway() -> Vec<f32> {
+    world_entries().iter().map(|e| sway_of(e.name)).collect()
+}
+
+/// Whether each prop in `world_library` takes the season's colours (the biome-tinted grasses and ferns, like the
+/// ground they grow on), by prop id.
+pub fn world_seasonal() -> Vec<bool> {
+    world_entries().iter().map(|e| e.tint.is_some()).collect()
+}
+
+/// The world's library: `world_entries` added in order, so entry `i` is prop id `i`.
+pub fn world_library() -> Library {
+    let mut lib = Library::new();
+    for e in world_entries() {
+        lib.add(&e.voxels, e.grid);
+    }
+    lib
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1194,7 +1401,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 41);
+        assert_eq!(all.len(), 50);
     }
 
     #[test]

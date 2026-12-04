@@ -1,0 +1,84 @@
+//! Notices in the app: the call the game makes to show a toast, the frame that moves and draws the stack,
+//! and the capture presets. The rules are in `terrane_core::toast`, the kinds in `orvale::notice`, and the
+//! drawing in `crate::toast`.
+use super::App;
+use orvale::notice::Kind;
+use terrane_core::chat::Kind as ChatKind;
+
+impl App {
+    /// Show a notice: a short toast at the top of the screen. `detail` is the longer breakdown. When there is
+    /// one, it also goes to the chat, and the toast says so.
+    pub(crate) fn notify(&mut self, kind: Kind, text: &str, detail: Option<&str>) {
+        let now = self.wave_clock();
+        self.notify_at(kind, text, detail, now);
+    }
+
+    /// `notify` at a given time on the app's clock. Presets use it to place toasts in the past.
+    pub(super) fn notify_at(&mut self, kind: Kind, text: &str, detail: Option<&str>, now: f32) {
+        self.toasts
+            .push(kind.tag(), text, kind.tone(), detail.is_some(), now);
+        if let Some(detail) = detail {
+            self.chat.log.push(ChatKind::System, detail, now);
+        }
+    }
+
+    /// The toasts' clock: move the stack on every frame. It is drawn in the chat's egui pass (`chat_frame`),
+    /// which the menus skip, so the stack keeps running while a menu is open but is not drawn until it closes.
+    pub(super) fn toast_frame(&mut self) {
+        let now = self.wave_clock();
+        self.toasts.update(now);
+    }
+
+    /// Capture presets. `toast_stack` shows four notices in a row, so the oldest is leaving fast as the newest
+    /// arrives. `toast_burst` drops twelve at once, so the cap of three shows.
+    pub(super) fn toast_preset(&mut self, name: &str) {
+        let base = name.split('+').next().unwrap_or(name);
+        if base != "toast_stack" && base != "toast_burst" {
+            return;
+        }
+        let now = self.wave_clock();
+        self.toasts = Default::default();
+        if base == "toast_stack" {
+            self.notify_at(
+                Kind::Announcement,
+                "Night is coming to Orvale",
+                None,
+                now - 2.2,
+            );
+            self.notify_at(
+                Kind::LevelUp,
+                "Level 4 reached",
+                Some("Level 4: you have 2 stat points to spend. Health is up by 2."),
+                now - 1.6,
+            );
+            self.notify_at(
+                Kind::Milestone,
+                "First cairn built",
+                Some("A cairn on the path to the mill. It stays."),
+                now - 1.0,
+            );
+            self.notify_at(
+                Kind::ModeChange,
+                "Game mode set to Survival",
+                None,
+                now - 0.25,
+            );
+        } else {
+            for i in 0..12 {
+                let kind = [
+                    Kind::Announcement,
+                    Kind::LevelUp,
+                    Kind::Milestone,
+                    Kind::ModeChange,
+                ][i % 4];
+                self.notify_at(
+                    kind,
+                    &format!("Notice {}", i + 1),
+                    None,
+                    now - 0.3 + i as f32 * 0.01,
+                );
+            }
+        }
+        self.toasts.update(now);
+    }
+}

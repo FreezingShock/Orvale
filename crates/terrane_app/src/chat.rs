@@ -1,0 +1,354 @@
+//! The chat: the lines in the bottom-left corner and the command box under them, drawn with egui over
+//! the world. The rules are in `terrane_core::chat` and `terrane_core::command`; the keys and the
+//! commands are in `app/chat_keys.rs`. This file only lays the chat out. The pieces (bevelled plates,
+//! rows, the footer, the caret) are the plate style in `menu/plate.rs`, documented in `docs/game/`.
+//!
+//! Layout follows the mockup the team picked (A, Hearth Log): lines stack above the box, the box sits
+//! on the bottom edge, and the suggestion list rises above the box.
+use crate::menu::look::{body_font, display_font};
+use crate::menu::plate::{self, col, Item};
+use egui::{Align2, Color32, Context, Id, LayerId, Order, Pos2, Rect, Vec2};
+use orvale::theme::{self, Rgb};
+use terrane_core::chat::{alpha, Kind, Line, Log, Typing};
+use terrane_core::command::{self, Suggestion};
+
+/// The chat's state, held by the app.
+#[derive(Default)]
+pub struct Chat {
+    /// The box is open and takes the keys.
+    pub open: bool,
+    pub log: Log,
+    pub typing: Typing,
+}
+
+/// Sizes of the tag and the message, in points.
+const TAG_SIZE: f32 = 14.0;
+const BODY_SIZE: f32 = 16.0;
+/// Gap between the tag and the message.
+const TAG_GAP: f32 = 7.0;
+/// Cap height of the body face as a share of its size. Used to centre the plate on the letters.
+const CAP_RATIO: f32 = 0.66;
+/// Padding above the cap band and below the baseline, in points.
+const PAD_Y: f32 = 5.0;
+/// Opacity of a line's plate over the world, as a fade (0 to 1).
+const PLATE_FADE: f32 = 0.72;
+
+/// Lines shown at most, newest at the bottom.
+const MAX_LINES: usize = 8;
+/// Height of the command box.
+const BOX_H: f32 = 44.0;
+/// Gap from the screen edge to the box and the lines.
+const EDGE: f32 = 24.0;
+/// Gap between stacked pieces.
+const GAP: f32 = 8.0;
+
+/// Draw the chat for this frame. `now` is the app's clock, the same one the lines were written on.
+/// `instant` skips the open and close motion, so a capture shows the settled state.
+pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
+    let target = chat.open;
+    let secs = if instant {
+        0.0
+    } else if target {
+        0.16
+    } else {
+        0.12
+    };
+    // Eased from 0 (closed) to 1 (open): ease-out, cubic.
+    let t = ctx.animate_bool_with_time(Id::new("chat-box"), target, secs);
+    let e = 1.0 - (1.0 - t).powi(3);
+
+    let screen = ctx.screen_rect();
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("chat")));
+    let width = (screen.width() - 2.0 * EDGE).clamp(160.0, 600.0);
+    // The box rests on the bottom edge. It slides up into place as it opens.
+    let rest = Rect::from_min_size(
+        Pos2::new(EDGE, screen.bottom() - EDGE - BOX_H),
+        Vec2::new(width, BOX_H),
+    );
+    let box_rect = rest.translate(Vec2::new(0.0, (1.0 - e) * GAP));
+
+    let suggestions = if chat.open {
+        command::suggest(&chat.typing.text, orvale::commands::SPECS)
+    } else {
+        Vec::new()
+    };
+    let mut above = rest.top() - GAP;
+    if !suggestions.is_empty() && e > 0.0 {
+        let rows = suggestions.len().min(plate::MAX_ROWS);
+        let h = rows as f32 * plate::ROW + plate::FOOTER;
+        let panel = Rect::from_min_size(Pos2::new(EDGE, above - h), Vec2::new(width, h));
+        draw_suggestions(&painter, panel, &suggestions, chat.typing.selected, e);
+        above = panel.top() - GAP;
+    }
+
+    // The lines, newest at the bottom. While the box is open every line stays readable, as in Minecraft;
+    // otherwise each one fades in, holds and fades out (see `terrane_core::chat::alpha`).
+    let mut y = above;
+    let lines: Vec<&Line> = chat.log.recent(MAX_LINES).collect();
+    for line in lines.iter().rev() {
+        let a = if chat.open { 1.0 } else { alpha(now - line.at) };
+        if a <= 0.0 {
+            continue;
+        }
+        let max_w = (width - 24.0).min(560.0);
+        // The tag and the message are two galleys, so each keeps its own font size. Both are placed by
+        // their first baseline, so the small caps tag and the message sit on one line.
+        let tag = painter.layout_no_wrap(
+            tag_text(line.kind).to_string(),
+            display_font(TAG_SIZE),
+            Color32::WHITE,
+        );
+        let text_w = (max_w - tag.size().x - TAG_GAP).max(120.0);
+        let text = painter.layout(
+            line.text.clone(),
+            body_font(BODY_SIZE),
+            Color32::WHITE,
+            text_w,
+        );
+        // The plate is centred on the cap band of the message, not on the line box, so the padding above and
+        // below the letters is the same. Descenders hang into the bottom padding.
+        let cap = CAP_RATIO * BODY_SIZE;
+        let first = baseline(&text);
+        let last = last_baseline(&text);
+        let top_rel = first - cap - PAD_Y;
+        let bottom_rel = last + PAD_Y;
+        let plate_h = bottom_rel - top_rel;
+        let plate_rect = Rect::from_min_size(
+            Pos2::new(EDGE, y - plate_h),
+            Vec2::new(
+                10.0 + tag.size().x + TAG_GAP + text.size().x + 10.0,
+                plate_h,
+            ),
+        );
+        if plate_rect.top() < screen.top() + EDGE {
+            break;
+        }
+        plate::fill_bevel(
+            &painter,
+            plate_rect,
+            plate::BEVEL_SMALL,
+            col(theme::NIGHT, PLATE_FADE * a),
+        );
+        if line.kind == Kind::Error {
+            painter.rect_filled(
+                Rect::from_min_size(plate_rect.min, Vec2::new(plate::BAR, plate_rect.height())),
+                0.0,
+                col(theme::ROSE, a),
+            );
+        }
+        let text_pos = Pos2::new(
+            plate_rect.left() + 10.0 + tag.size().x + TAG_GAP,
+            plate_rect.top() - top_rel,
+        );
+        let baseline_y = text_pos.y + first;
+        let tag_pos = Pos2::new(plate_rect.left() + 10.0, baseline_y - baseline(&tag));
+        painter.galley_with_override_text_color(tag_pos, tag, col(tag_color(line.kind), a));
+        painter.galley_with_override_text_color(text_pos, text, col(theme::CREAM, a));
+        y = plate_rect.top() - 4.0;
+    }
+
+    if e > 0.0 {
+        draw_box(&painter, box_rect, &chat.typing, &suggestions, e);
+    }
+}
+
+/// The tag shown before a line, in Marcellus capitals.
+fn tag_text(kind: Kind) -> &'static str {
+    match kind {
+        Kind::System => "SYSTEM",
+        Kind::Command => "COMMAND",
+        Kind::Error => "ERROR",
+        Kind::Player => "YOU",
+    }
+}
+
+fn tag_color(kind: Kind) -> Rgb {
+    match kind {
+        Kind::System => theme::GLOW,
+        Kind::Command => theme::FAINT,
+        Kind::Error => theme::CREAM,
+        Kind::Player => theme::MUTED,
+    }
+}
+
+/// Height from the top of a galley to the baseline of its first line, in points. egui places each glyph
+/// on its baseline, so this is exact for the font it was laid out in.
+fn baseline(g: &egui::Galley) -> f32 {
+    g.rows
+        .first()
+        .and_then(|r| r.glyphs.first())
+        .map_or(g.size().y, |gl| gl.pos.y)
+}
+
+/// Height from the top of a galley to the baseline of its last line.
+fn last_baseline(g: &egui::Galley) -> f32 {
+    g.rows
+        .last()
+        .and_then(|r| r.glyphs.first())
+        .map_or(g.size().y, |gl| gl.pos.y)
+}
+
+/// The command box: the typed text, a caret, the autofill in faint text after it, and the Tab key badge.
+fn draw_box(
+    painter: &egui::Painter,
+    rect: Rect,
+    typing: &Typing,
+    suggestions: &[Suggestion],
+    e: f32,
+) {
+    plate::well(painter, rect, e);
+
+    let mid_y = rect.center().y;
+    let x0 = rect.left() + 14.0;
+    let font = body_font(18.0);
+    if typing.text.is_empty() {
+        plate::text(
+            painter,
+            Pos2::new(x0, mid_y),
+            Align2::LEFT_CENTER,
+            "Say something, or type / for commands",
+            font,
+            theme::FAINT,
+            e,
+        );
+        plate::caret(painter, Pos2::new(x0, mid_y), e);
+        return;
+    }
+    let typed = plate::text(
+        painter,
+        Pos2::new(x0, mid_y),
+        Align2::LEFT_CENTER,
+        &typing.text,
+        font.clone(),
+        theme::CREAM,
+        e,
+    );
+    let caret_x = typed.right() + 2.0;
+    plate::caret(painter, Pos2::new(caret_x, mid_y), e);
+
+    // Autofill: the selected suggestion, past what is typed, in faint text. Tab takes it.
+    if let Some(sel) = suggestions.get(typing.selected.min(suggestions.len().saturating_sub(1))) {
+        let typed_len = typing.text.len();
+        let starts = sel
+            .insert
+            .get(..typed_len)
+            .is_some_and(|p| p.eq_ignore_ascii_case(&typing.text));
+        if starts {
+            if let Some(rest) = sel.insert.get(typed_len..).filter(|r| !r.is_empty()) {
+                plate::text(
+                    painter,
+                    Pos2::new(caret_x + 2.0, mid_y),
+                    Align2::LEFT_CENTER,
+                    rest,
+                    font,
+                    theme::STONE,
+                    e,
+                );
+            }
+        }
+        // The Tab key badge, on the right, while a suggestion is there to take.
+        plate::key_badge(painter, Pos2::new(rect.right() - 36.0, mid_y), "TAB", e);
+    }
+}
+
+/// The suggestion list above the box: one row per suggestion, the chosen row in Haze with the gold bar,
+/// then the key hints. Long lists scroll to keep the chosen row in view.
+fn draw_suggestions(
+    painter: &egui::Painter,
+    rect: Rect,
+    suggestions: &[Suggestion],
+    selected: usize,
+    e: f32,
+) {
+    let selected = selected.min(suggestions.len() - 1);
+    let start = plate::window_start(selected, suggestions.len());
+    let shown = suggestions.len().min(plate::MAX_ROWS);
+    let items: Vec<Item> = suggestions[start..start + shown]
+        .iter()
+        .map(|s| Item {
+            label: &s.label,
+            hint: &s.hint,
+        })
+        .collect();
+
+    plate::panel(painter, rect, e);
+    plate::rows(painter, rect, &items, selected - start, e);
+    let footer = Rect::from_min_size(
+        Pos2::new(rect.left(), rect.top() + shown as f32 * plate::ROW),
+        Vec2::new(rect.width(), plate::FOOTER),
+    );
+    plate::footer(
+        painter,
+        footer,
+        "Tab complete · ↑ ↓ choose · Enter run · Esc close",
+        e,
+    );
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    use egui::{Pos2 as P, RawInput, Vec2 as V};
+    use std::time::Instant;
+
+    /// Headless draw cost of the chat: each frame runs through egui and is tessellated, as the window does.
+    /// The clock moves on every frame so lines fade as they do in play. Prints the average per frame.
+    /// Run: `cargo test --release -p terrane_app chat_draw_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn chat_draw_cost() {
+        let ctx = Context::default();
+        crate::menu::look::apply(&ctx);
+        let mut chat = Chat::default();
+        let lines = [
+            (
+                Kind::System,
+                "Welcome to the world. T chats, / starts a command.",
+            ),
+            (Kind::Command, "/seed 2026"),
+            (Kind::System, "Seed set to 2026. Nearby chunks reload."),
+            (Kind::System, "Teleported to 0 47 0."),
+            (
+                Kind::Error,
+                "Unknown command /gamemod. Did you mean /gamemode?",
+            ),
+            (Kind::System, "Game mode set to Survival."),
+            (Kind::Player, "anyone up for a walk to the mill?"),
+            (Kind::System, "Game mode set to Creative."),
+        ];
+        for (i, (kind, text)) in lines.iter().enumerate() {
+            chat.log.push(*kind, *text, i as f32);
+        }
+        let scenes: [(&str, bool, &str); 2] = [
+            ("lines fading", false, ""),
+            ("box open with suggestions", true, "/tp ~"),
+        ];
+        for (name, open, typed) in scenes {
+            chat.open = open;
+            chat.typing.open(typed);
+            let frames = 300;
+            let (mut run, mut tess) = (0.0f64, 0.0f64);
+            for f in 0..frames + 10 {
+                let now = 6.0 + f as f32 * (1.0 / 60.0);
+                let input = RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(P::ZERO, V::new(1280.0, 720.0))),
+                    ..Default::default()
+                };
+                let t0 = Instant::now();
+                let out = ctx.run(input, |ctx| show(ctx, &chat, now, true));
+                let t1 = Instant::now();
+                let _ = ctx.tessellate(out.shapes, out.pixels_per_point);
+                let t2 = Instant::now();
+                if f >= 10 {
+                    run += (t1 - t0).as_secs_f64();
+                    tess += (t2 - t1).as_secs_f64();
+                }
+            }
+            println!(
+                "chat_draw_cost {name}: run {:.3} ms, tessellate {:.3} ms per frame",
+                run * 1000.0 / frames as f64,
+                tess * 1000.0 / frames as f64
+            );
+        }
+    }
+}

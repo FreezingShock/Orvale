@@ -5,6 +5,9 @@
 //!   TERRANE_CAPTURE=preset:spawn,far_view,shadow_close,ring_water   built-in shots, into ./captures
 //!   TERRANE_CAPTURE=shots.txt                                       a script file, see below
 //!
+//! TERRANE_CAPTURE_HOLD=<seconds> holds each pose that long after the world has answered, drawing every frame
+//! without a resync, so TERRANE_FRAME_LOG_SETTLED can fire. Combine with TERRANE_CAPTURE_NOIMAGE for a timing run.
+//!
 //! Script lines ('#' starts a comment). Yaw and pitch are radians, as the app uses them:
 //!   out <folder>                                   where the PNGs go (default ./captures)
 //!   shot <name> <x> <y> <z> <yaw> <pitch>          one frame, saved as <folder>/<name>.png
@@ -24,6 +27,12 @@ pub struct Pose {
     pub pos: Vec3,
     pub yaw: f32,
     pub pitch: f32,
+    /// A `seed <n>` line before this pose starts a new world with that seed first.
+    pub seed: Option<u64>,
+    /// The sun direction for this pose, when it is not the game's sun (a `sun x y z` line, or a sun preset).
+    pub sun: Option<[f32; 3]>,
+    /// Night for this pose, 0 (day) to 1 (night), when the night preset sets it. None keeps the game's own time.
+    pub night: Option<f32>,
 }
 
 /// The poses still to draw, and where the app is in drawing them.
@@ -42,6 +51,12 @@ pub struct Capture {
     pub waited: u32,
     /// Every pose has been saved.
     pub done: bool,
+    /// TERRANE_CAPTURE_NOIMAGE is set: poses are timed but no picture is taken or written.
+    pub noimage: bool,
+    /// TERRANE_CAPTURE_HOLD=<seconds>: keep drawing each pose this long after the world has answered, before the
+    /// shot or the skip. The pose is not resynced, so the frame log's settle gate (see frame_stats.rs) can fire.
+    hold: Option<std::time::Duration>,
+    held_since: Option<std::time::Instant>,
 }
 
 impl Capture {
@@ -64,11 +79,44 @@ impl Capture {
             sync_id: 0,
             synced: false,
             waited: 0,
+            noimage: std::env::var_os("TERRANE_CAPTURE_NOIMAGE").is_some(),
+            hold: std::env::var("TERRANE_CAPTURE_HOLD")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|s| *s > 0.0)
+                .map(std::time::Duration::from_secs_f32),
+            held_since: None,
         }
+    }
+
+    /// True once the pose has been held for TERRANE_CAPTURE_HOLD seconds since the world answered (always true
+    /// when no hold is set). Call it only while `synced`.
+    pub fn hold_done(&mut self) -> bool {
+        let Some(hold) = self.hold else { return true };
+        self.held_since
+            .get_or_insert_with(std::time::Instant::now)
+            .elapsed()
+            >= hold
     }
 
     pub fn current(&self) -> &Pose {
         &self.poses[self.next]
+    }
+
+    /// The night of the pose being drawn, or None to keep the game's own time of day.
+    pub fn night(&self) -> Option<f32> {
+        if self.done {
+            return None;
+        }
+        self.poses.get(self.next)?.night
+    }
+
+    /// The sun override of the pose being drawn, or None to keep the game's sun.
+    pub fn sun(&self) -> Option<[f32; 3]> {
+        if self.done {
+            return None;
+        }
+        self.poses.get(self.next)?.sun
     }
 
     /// Save the frame just drawn for the current pose and move to the next one.
@@ -80,8 +128,19 @@ impl Capture {
         self.posed = false;
         self.synced = false;
         self.waited = 0;
+        self.held_since = None;
         self.done = self.next >= self.poses.len();
         Ok(path)
+    }
+
+    /// Move to the next pose without writing a picture. Used by TERRANE_CAPTURE_NOIMAGE timing runs.
+    pub fn skip(&mut self) {
+        self.next += 1;
+        self.posed = false;
+        self.synced = false;
+        self.waited = 0;
+        self.held_since = None;
+        self.done = self.next >= self.poses.len();
     }
 }
 
@@ -177,11 +236,55 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
     for name in list.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         // A name is a pose, then optional '+' parts for the menu: far_view+pause+glass.
         let base = name.split('+').next().unwrap_or(name);
+        // A short fly-through high over the plaza toward the horizon, to check distant surfaces for depth
+        // flicker (the near plane is 0.1 blocks). Four frames, near_far_0 to near_far_3 (seed 7).
+        // Eight frames of one dwarf walking or running in place, seen from the side, one full stride cycle
+        // (dwarf_walk_0..7, dwarf_run_0..7), to judge the gait frame by frame (seed 7).
+        if base == "dwarf_walk" || base == "dwarf_run" {
+            for i in 0..8 {
+                out.push(Pose {
+                    name: format!("{base}_{i}"),
+                    pos: Vec3::new(0.0, ground + 2.4, 12.0),
+                    yaw: -std::f32::consts::FRAC_PI_2,
+                    pitch: -0.32,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        if base == "near_far" {
+            for i in 0..4 {
+                let t = i as f32 / 3.0;
+                out.push(Pose {
+                    name: format!("near_far_{i}"),
+                    pos: Vec3::new(-52.0 + 120.0 * t, ground + 90.0, -52.0 + 120.0 * t),
+                    yaw: FRAC_PI_4,
+                    pitch: -0.12,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         let (pos, yaw, pitch) = match base {
             // The start view, the same one the app opens on (village::spawn_view).
-            "spawn" | "pause_menu" | "pause" | "title" | "options" | "options_controls"
-            | "seed" | "gallery" | "gallery_sliders" => {
-                let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+            "spawn" | "mode_switcher" | "mode_toast" | "pause_menu" | "pause" | "title"
+            | "options" | "options_controls" | "options_keys" | "options_sound"
+            | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
+            | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
+            | "noon_village" | "time" | "season" | "versions" | "hub" | "hub_recipes"
+            | "hub_storage" | "fps_counter" => {
+                let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
+                (Vec3::from_array(eye), yaw, pitch)
+            }
+            // The sky and season views share the start view; their own arm keeps this list from conflicting.
+            "time_panel" | "season_spring" | "season_summer" | "season_autumn"
+            | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
+            | "sky_night" => {
+                let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
             // Inland desert, looking east across the straw ground toward the coast (seed 7).
@@ -198,21 +301,115 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "shore_band" => (Vec3::new(248.0, 56.0, 96.0), 0.0, -0.40),
             // Along the beach, looking out at the foam line and the waves (seed 7).
             "waterline" => (Vec3::new(262.0, 58.0, 110.0), -0.5, -0.35),
+            // Over the open sea, high up, looking out at the water (seed 7). The box that casts the sun's shadows
+            // reaches 300 blocks from the camera, so these frames show where the shadow box and the rings end.
+            // The three sun presets differ only in the sun: the game's low sun, a high noon sun, and a low sun
+            // from behind the camera.
+            "sea_high" | "sea_high_noon" | "sea_high_back" => {
+                (Vec3::new(330.0, 150.0, 110.0), 0.0, -0.6)
+            }
+            // The same open sea from lower down, inside the nearest rings (seed 7), at the game's sun.
+            "sea_low" => (Vec3::new(300.0, 60.0, 110.0), 0.0, -0.3),
+            // High over the shallow shelf off the beach, where the seabed shows through the water (seed 7).
+            "shelf_high" => (Vec3::new(262.0, 100.0, 104.0), 0.0, -0.7),
             // Under the sea, looking along the seabed, to judge the depth fog and tint (seed 7).
             "underwater" => (Vec3::new(300.0, 46.0, 110.0), 0.0, -0.05),
             // Under the sea, looking up at the surface (seed 7).
             "underwater_up" => (Vec3::new(330.0, 44.5, 110.0), 0.0, 0.7),
+            // Under the sea in shallow water, looking up and a little ahead, where the light shafts reach down
+            // from the surface (seed 7). Shafts only draw underwater, so this view is the check for U2.
+            "underwater_shafts" => (Vec3::new(300.0, 44.5, 110.0), 0.0, 0.25),
+            // The cottage east of the plaza (house at x 8, z -24, door toward the plaza), seen from the plaza side
+            // so its front windows show their glass (seed 7). Checks the dark windows and the build palette's glass.
+            "village_windows" => (
+                Vec3::new(8.0, ground + 3.0, -14.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.1,
+            ),
             // Among broadleaf trees west of the village, a few blocks off the canopy, to judge see-through,
             // bushy leaves (seed 7).
             "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),
             // Right up at one canopy, holes and tufts at full size (seed 7).
             "leaves_close" => (Vec3::new(-214.0, 76.0, 82.0), 0.0, -0.05),
+            // On the plaza at eye height, looking steeply down at the paving about 3 blocks ahead, inside reach: the
+            // target outline.
+            // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera
+            // is in place (run them in order: edit_target,edit_break,edit_place).
+            // The first-person hand, standing on the plaza: idle, and mid-swing (the swing is pinned in the app).
+            "hand_idle" | "hand_swing" => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.3,
+            ),
+            // Spectator inside the ground under the plaza: the eye is 2.5 blocks under the paving, in stone, so no block
+            // face shows at the eye and the view is the terrain seen from within (seed 7). The app sets Spectator for
+            // any `spectator_` pose, in first person, with no hand, no body and no hotbar.
+            "spectator_inside" => (
+                Vec3::new(0.0, ground - 2.5, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.05,
+            ),
+            "edit_target" | "edit_break" | "edit_place" | "edit_adventure" | "crack_2"
+            | "crack_5" | "crack_8" => (
+                Vec3::new(0.0, ground + 4.0, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.9,
+            ),
+            // Standing on the plaza at body height, facing the village. Put here by hand, so this checks the eye
+            // height and the look, not the fall (seed 7).
+            "stand_plaza" => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.05,
+            ),
+            // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
+            "hud_hotbar" | "hud_pack" | "hud_drops" | "hud_craft" => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
+            // The four dwarves standing on the plaza facing the camera, close and a little further (seed 7).
+            "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" => (
+                Vec3::new(0.0, ground + 1.9, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
+            // The play view: a sprinting dwarf from the third-person camera's spot, with the sprint bar (seed 7).
+            "dwarf_third_person" => (
+                Vec3::new(0.0, ground + crate::player::PIVOT_HEIGHT + 0.3, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
+            // Fast flight seen from the chase camera, high over the village (seed 7).
+            "dwarf_fly_chase" => (
+                Vec3::new(0.0, ground + 40.0, 60.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.3,
+            ),
+            // Looking up at the sky: the clouds by day, the aurora and the stars by night (seed 7).
+            "sky_clouds" | "sky_aurora" => (Vec3::new(0.0, ground + 30.0, 0.0), 0.6, 0.55),
+            // Straight up at the galaxy and aurora at night: checks the sky noise for seams and stripes.
+            "night_sky_up" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.2, 1.1),
+            // Toward the low afternoon sun in the south west, to judge the sun shafts at cloud edges (seed 7).
+            "sky_rays" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.4, 0.12),
+            // A wide look over the woods west of the village, to judge the season colours (seed 7).
+            "season_woods" => (Vec3::new(-150.0, 110.0, 60.0), 0.3, -0.3),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.55,
             ),
+            // Ground plants close up, one per biome, low and looking across the ground (seed 7). The spots come from
+            // scanning the generator for each biome's grass (the nearest column found), eye 17 blocks up and 9 back, looking steeply down so tree tops do not hide the ground.
+            "plants_meadow" => (Vec3::new(-229.0, 133.0, -229.0), FRAC_PI_4, -0.7),
+            "plants_forest" | "plants_winter" => (Vec3::new(91.0, 68.0, -101.0), FRAC_PI_4, -0.75),
+            "plants_autumn" | "plants_night" => (Vec3::new(-101.0, 72.0, -101.0), FRAC_PI_4, -0.75),
+            "plants_pine" => (Vec3::new(-129.0, 105.0, -293.0), FRAC_PI_4, -0.75),
+            "plants_highland" => (Vec3::new(-261.0, 158.0, -261.0), FRAC_PI_4, -0.75),
+            "plants_steppe" => (Vec3::new(139.0, 71.0, -133.0), FRAC_PI_4, -0.75),
+            "plants_desert" => (Vec3::new(175.0, 73.0, -157.0), FRAC_PI_4, -0.75),
+            "plants_snow" => (Vec3::new(-485.0, 122.0, 483.0), FRAC_PI_4, -0.75),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
@@ -220,9 +417,29 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             pos,
             yaw,
             pitch,
+            seed: None,
+            sun: sea_sun(base),
+            night: night_of(base),
         });
     }
     Ok(out)
+}
+
+/// The night for a named preset: the village at full night, lanterns lit. None keeps the game's time of day.
+fn night_of(base: &str) -> Option<f32> {
+    match base {
+        "night_village" => Some(1.0),
+        _ => None,
+    }
+}
+
+/// The sun for a named sea preset, or None for the game's own sun. Directions are not normalized here.
+fn sea_sun(base: &str) -> Option<[f32; 3]> {
+    match base {
+        "sea_high_noon" | "noon_village" => Some([0.3, 0.9, 0.3]),
+        "sea_high_back" => Some([-0.74, 0.34, -0.42]),
+        _ => None,
+    }
 }
 
 /// Read a script file into poses and the output folder.
@@ -230,6 +447,9 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
     let mut poses = Vec::new();
     let mut out = PathBuf::from("captures");
+    let mut pending_seed: Option<u64> = None;
+    // Set by a `sun` line; every shot after it uses that sun until the next `sun` line.
+    let mut cur_sun: Option<[f32; 3]> = None;
     for (n, raw) in text.lines().enumerate() {
         let line = raw.split('#').next().unwrap_or("").trim();
         if line.is_empty() {
@@ -239,6 +459,24 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
         let mut t = line.split_whitespace();
         match t.next() {
             Some("out") => out = PathBuf::from(t.next().ok_or_else(|| at("out needs a folder"))?),
+            Some("sun") => {
+                cur_sun = match t.next() {
+                    Some("default") => None,
+                    Some(tok) => {
+                        let mut all = std::iter::once(tok).chain(t.by_ref());
+                        let v = nums(&mut all, 3).map_err(|e| at(&e))?;
+                        Some([v[0], v[1], v[2]])
+                    }
+                    None => return Err(at("sun needs x y z, or 'default'")),
+                };
+            }
+            Some("seed") => {
+                let tok = t.next().ok_or_else(|| at("seed needs a number"))?;
+                pending_seed = Some(
+                    tok.parse::<u64>()
+                        .map_err(|_| at(&format!("'{tok}' is not a seed")))?,
+                );
+            }
             Some("shot") => {
                 let name = t.next().ok_or_else(|| at("shot needs a name"))?.to_string();
                 let v = nums(&mut t, 5).map_err(|e| at(&e))?;
@@ -247,6 +485,9 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
                     pos: Vec3::new(v[0], v[1], v[2]),
                     yaw: v[3],
                     pitch: v[4],
+                    seed: pending_seed.take(),
+                    sun: cur_sun,
+                    night: None,
                 });
             }
             Some("path") => {
@@ -271,6 +512,9 @@ fn script(path: &str) -> Result<(Vec<Pose>, PathBuf), String> {
                         pos: Vec3::new(lerp(0), lerp(1), lerp(2)),
                         yaw: lerp(3),
                         pitch: lerp(4),
+                        seed: if i == 0 { pending_seed.take() } else { None },
+                        sun: cur_sun,
+                        night: None,
                     });
                 }
             }

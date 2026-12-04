@@ -1,11 +1,12 @@
 # World generation: how the world is made
 
-Status: audit and plan, 30 Nov 2026. Written by the "Expand biomes, terrain and landmarks" thread.
+Status: audit and plan, 30 Nov 2026. Written by the "Expand biomes, terrain and landmarks" thread. Checked against
+`main` at `7a5296f` (4 Dec 2026) where a line says so. The baseline numbers are from 30 Nov.
 Numbers come from `bench 7` and `worldmap 7` on the Linux build container (release, one thread), not the PC.
 
 ## Pipeline
 
-1. **Plan** (`plan.rs`): from the seed, place the spawn plaza at the origin and 7 unique landmarks in two rings
+1. **Plan** (`plan.rs`): from the seed, place the spawn plaza at the origin and 7 unique landmarks (`UNIQUE`) in two rings
    (3 at about 600 blocks, 4 at about 1300). Each slot tries 24 candidate sites and keeps the one that suits the
    landmark's `score` (ground height only). Trails link each landmark to its nearest closer neighbour.
 2. **Height** (`terrain.rs::base_parts`, `shape`): continents (`cont`, 4 octaves) set the sea-to-land level, hills
@@ -16,7 +17,11 @@ Numbers come from `bench 7` and `worldmap 7` on the Linux build container (relea
    grass, seabed patches); tree density per biome; grass colour blended from four biomes' grass colours.
 4. **Chunk** (`gen.rs`): columns for a 32x32 footprint are cached per (level, x, z). Chunks fill stone, dirt and
    water from the columns, then landmark blocks, then trees (levels 0 to 2) or a far-forest carpet (levels 3 and up).
-   Seabed props and foliage sit on top (`seabed.rs`, `foliage.rs`, `village.rs`).
+   Seabed props and foliage sit on top (`seabed.rs`, `foliage.rs`, `village.rs`). Dark village houses have glass in their
+   front and side windows (`Block::Glass`, `village.rs`); lit houses keep a lantern in the window. Nothing else places glass.
+5. **Caches** (4 Dec): the column cache holds 2,048 sets (`COLUMN_CACHE_SETS`). The tree-column cache is 16 shards
+   (`TREE_SHARDS`, #154). Generated chunks are also kept on disk (`gencache.rs`, 8 x 8 x 8 chunks to a file), a cache
+   of unedited terrain only: player edits live in `region.rs` and take priority.
 
 Everything is a pure function of the seed and position. `tests/load_order.rs` and `tests/gencache.rs` guard that.
 
@@ -25,24 +30,25 @@ Everything is a pure function of the seed and position. `tests/load_order.rs` an
 Every noise field is `seed ^ SALT`, with a salt named in `crates/terrane_core/src/salt.rs`. Fields inside one
 feature add `fbm` octave offsets (`i * 7919`), so a salt only has to differ from the others in its feature.
 
-Found in the audit, kept unchanged in PR 1 so the world stays identical:
+Found in the audit, and their state on 4 Dec:
 
-- `LANDMARK_TREE_ROLL` (0x56) is used for two rolls: the landmark forest edge at block (x, z) and a tree cell's
-  keep roll at grid cell (gx, gz). The same integers give the same roll, so the two are correlated.
-- `VILLAGE_ROCK` and `FOLIAGE_PATCH` are both 0xF10.
+- `LANDMARK_TREE_ROLL` (0x56) was used for two rolls: the landmark forest edge at block (x, z) and a tree cell's
+  keep roll at grid cell (gx, gz). **Fixed.** The tree keep roll now uses `TREE_KEEP` (0x57, `gen.rs`). `LANDMARK_TREE_ROLL`
+  is used only for the landmark forest edge.
+- `VILLAGE_ROCK` (0xF10) and `FOLIAGE_PATCH` were both 0xF10. **Fixed.** `FOLIAGE_PATCH` is 0xF17.
 
-Both are fixed in the seed-scheme change (a separate PR), because fixing them changes trees and foliage everywhere.
-Changing the scheme (for example a hashed sub-seed per feature name) changes every world; that needs Nathan's OK.
+Both were fixed in the biomes change, since fixing them changes trees and foliage everywhere. Changing the scheme itself
+(for example a hashed sub-seed per feature name) changes every world; that still needs Nathan's OK and is not done.
 
 ## Dead code removed (PR 1)
 
-- `terrain::BIOME_COUNT`: unused.
-- `Chunk::is_uniform`: unused.
+- `terrain::BIOME_COUNT`: unused. Removed.
+- `Chunk::is_uniform`: unused. Removed.
 
-Nothing else public in `terrane_core` is referenced only once. Clippy has 2 warnings left in this crate, in
+Nothing else public in `terrane_core` is referenced only once. Clippy had 2 warnings left in this crate, in
 `plan.rs` and `bin/bench.rs`, both older than this thread.
 
-## Baseline (PR 1, seed 7)
+## Baseline (PR 1, seed 7, 30 Nov)
 
 | Measure | Value |
 | --- | --- |
@@ -52,6 +58,7 @@ Nothing else public in `terrane_core` is referenced only once. Clippy has 2 warn
 | `worldmap 7` biome share | Ocean 22%, Beach 8%, Meadow 28%, Forest 12%, PineForest 9%, Autumn 3%, Desert 3%, Snow 15% |
 
 Level 4 (16-block cells) costs about 8 times level 0 per chunk, so the far view is where generation time goes.
+Since then the meshing is batched on several threads (`mesher.rs`, #147, #152); see PERFORMANCE.md for the 4 Dec numbers.
 
 ## Regression check
 
@@ -65,7 +72,7 @@ PR 1 changes no output. It was checked by:
 
 1. **Biomes are too alike.** Meadow, Forest and Autumn differ mostly by tree density and a grass tint. There is no
    bare high ground, no wet lowland, and no dry grassland apart from Desert. Snow is chosen by temperature, so
-   mountains show as snow or grass with no rock.
+   mountains show as snow or grass with no rock. *PR 2 added highland, marsh and steppe (below), which covers part of this.*
 2. **Mountains are only height.** Ridged noise raises land up to 120 blocks, but the surface does not change with
    it beyond "above 90 is dark stone" on steep slopes.
 3. **Oceans were flat.** (Done in PR 3: basins sink up to 12 blocks with shelves between, and a few islands rise from
@@ -73,11 +80,11 @@ PR 1 changes no output. It was checked by:
 4. **Landmarks ignore terrain features.** Each slot is a fixed ring sector, the choice is by ground height only,
    and no landmark is placed near a ridge. Watch towers and obelisks want high ground but score it only up to 120.
 5. **Far generation is the cost.** `shape()` loops over every landmark and `trail_distance` over every route on
-   each call; `base_parts` runs nine fbm calls. Level 4 chunks cost 7.4 ms each.
+   each call; `base_parts` runs nine fbm calls. Level 4 chunks cost 7.4 ms each (30 Nov).
 
 ## Biomes after PR 2
 
-Eleven biomes. The three new ones use blocks the palette already has, so no block was added:
+Eleven biomes (the `Biome` enum has 11 variants on 4 Dec). The three new ones use blocks the palette already has, so no block was added:
 
 - **Highland**: above 70 blocks, dry (moisture under 0.45), and not snow. Stone scree patches on WornGrass, spruce scattered thinly.
 - **Marsh**: under 12 blocks above the sea on wet, gently sloped ground. PineGrass with clay mud patches, willow stands.
@@ -94,14 +101,15 @@ scale or a rule that keeps clay near the water would read better.
 
 ## Plan (PRs in order)
 
-1. **Audit, seed registry, dead code** (this PR). Output identical.
-2. **Biomes** (done in PR 2): highland, marsh and steppe, with shared salts fixed.
-3. **Terrain** (PR 3, partly): ocean basins, shelves and islands are in. Valleys were tried and dropped: carving them from
+1. **Audit, seed registry, dead code** (PR 1). Output identical. Done.
+2. **Biomes** (PR 2): highland, marsh and steppe, with shared salts fixed. Done.
+3. **Terrain** (PR 3, #88, open on the branch): ocean basins, shelves and islands. Valleys were tried and dropped: carving them from
    value-noise contours made closed rings across the ranges. Valleys need a flow-based method (erosion-style), a later decision.
 4. **Landmarks**: place by terrain (watch towers and obelisks near ridges, lighthouse at a cape, ring in a valley),
-   with a random choice among several sites per slot. Each stays unique. Changes the world.
-5. **Seed scheme**: decide with Nathan whether to move to hashed per-feature sub-seeds (the collisions are fixed in PR 2).
+   with a random choice among several sites per slot. Each stays unique. Changes the world. Not started.
+5. **Seed scheme**: decide with Nathan whether to move to hashed per-feature sub-seeds (the collisions are fixed in PR 2). Not decided.
 6. **Speed**: profile level 4, cache per-landmark bounds, cut fbm calls in `base_parts`. Each change must keep the
-   bench at or below the baseline above.
+   bench at or below the baseline above. *Partly done on 4 Dec, output unchanged: batched meshing (#147, #152), sharded tree
+   cache (#154), bit-identical chunk, water and noise changes (#162). Level-4 cost and the fbm count are not re-measured.*
 
 Every PR that changes the world reports the bench numbers, a `worldmap` for the seed, and captures.

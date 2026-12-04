@@ -1,57 +1,397 @@
-//! The title screen: the sunset over the spawn plaza, the cairn, the wordmark, and three stone buttons.
+//! The title screen: the sunset over the spawn plaza, the logo mark, the wordmark with a stepped shadow, and
+//! three stone buttons on a raised panel.
 use super::liquid;
-use super::look::{body_font, color, display, sunset};
+use super::look::{self, alpha, body_font, color, sunset};
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
-use egui::{Align2, Context, Pos2, RichText, Sense, Vec2};
+use egui::{Align2, Color32, Context, Pos2, Rect, Sense, Stroke, Vec2};
 use orvale::{theme, version};
 
 /// Where the horizon sits on the screen, as a fraction of the height.
 const HORIZON: f32 = 0.60;
+/// The tint over the panorama on the title screen in glass. It is light and not blurred, so the spawn view
+/// stays sharp and reads through it.
+const PANORAMA_TOP: liquid::Tint = ([0x1E, 0x22, 0x33], 0.10);
+const PANORAMA_BOTTOM: liquid::Tint = (theme::EMBER_SOFT, 0.18);
+/// The intro: when each part of the opening starts, in seconds from the title coming up.
+const TYPE_START: f32 = 0.35;
+/// Seconds between two letters of the wordmark.
+const TYPE_STEP: f32 = 0.12;
+const RULE_START: f32 = 1.25;
+const RULE_TIME: f32 = 0.7;
+const TAG_START: f32 = 1.9;
+const TAG_TIME: f32 = 0.8;
+const WORD: &str = "ORVALE";
+/// The version plate's colours, the same as the launcher's: gold number, gray dot, lifted gray commit id.
+const VERSION_NUMBER: theme::Rgb = theme::EMBER;
+const VERSION_ID: theme::Rgb = [0x9A, 0xA0, 0xB6];
+const VERSION_DOT: theme::Rgb = [0x80, 0x84, 0x9A];
+const PLATE_H: f32 = 30.0;
+const PLATE_PAD: f32 = 12.0;
+/// How much of the sunset covers the panorama in stone (0 is none, 1 is all).
+const PANORAMA_STONE: f32 = 0.38;
 /// The width of the stacked buttons.
 const BUTTON_WIDTH: f32 = 300.0;
+/// The padding between the button panel's frame and its buttons.
+const PANEL_PAD: f32 = 24.0;
 
-pub fn show(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>) {
-    egui::CentralPanel::default()
-        .frame(egui::Frame::NONE)
+/// The title as a layer of the menu morph (see `pause::show`): its content sits over the panorama and fades and
+/// grows with the layer. Clicking the version plate opens the Versions cards.
+pub fn page(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>, opacity: f32, active: bool) {
+    let screen = ctx.screen_rect();
+    let shown = egui::Area::new(egui::Id::new("title_page"))
+        .fixed_pos(screen.min)
+        .order(egui::Order::Foreground)
         .show(ctx, |ui| {
-            let rect = ui.max_rect();
-            if liquid::on(ui.ctx()) {
-                liquid::scrim(ui.ctx(), liquid::SUNSET_TOP, liquid::SUNSET_BOTTOM);
-            } else {
-                sunset(ui.painter(), rect, HORIZON, 0.94);
+            ui.set_clip_rect(screen);
+            ui.multiply_opacity(opacity);
+            if !active {
+                ui.disable();
             }
-            let h = rect.height();
-            ui.vertical_centered(|ui| {
-                ui.add_space(h * 0.08);
-                let (mark, _) = ui.allocate_exact_size(Vec2::splat(104.0), Sense::hover());
-                super::look::cairn(ui.painter(), mark);
-                ui.add_space(10.0);
-                ui.label(display("ORVALE", theme::SIZE_TITLE, theme::CREAM));
-                ui.label(
-                    RichText::new(theme::TAGLINE)
-                        .size(theme::SIZE_BODY)
-                        .color(color(theme::CREAM)),
-                );
-                ui.add_space(h * 0.24);
-                if widgets::button(ui, "Play", Tone::Primary, BUTTON_WIDTH, true, None).clicked() {
-                    acts.push(Act::Resume);
-                }
-                ui.add_space(10.0);
-                if widgets::button(ui, "Options", Tone::Stone, BUTTON_WIDTH, true, None).clicked() {
-                    menu.options(Page::Title);
-                }
-                ui.add_space(10.0);
-                if widgets::button(ui, "Quit", Tone::Stone, BUTTON_WIDTH, true, None).clicked() {
-                    acts.push(Act::Quit);
-                }
+            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(screen), |ui| {
+                content(ui, menu, acts, screen);
             });
-            ui.painter().text(
-                Pos2::new(rect.left() + 22.0, rect.bottom() - 18.0),
-                Align2::LEFT_BOTTOM,
-                version::label(),
-                body_font(theme::SIZE_CAPTION),
-                color(theme::FAINT),
-            );
         });
+    // The title scales about the screen's centre, as the pause panels do.
+    let (_, scale) = liquid::layer(ctx);
+    ctx.set_transform_layer(
+        shown.response.layer_id,
+        egui::emath::TSTransform::new(screen.center().to_vec2() * (1.0 - scale), scale),
+    );
+    ctx.move_to_top(shown.response.layer_id);
+}
+
+/// The panorama over the whole screen, at `opacity`. It sits behind the morph's pages.
+pub fn backdrop(ctx: &Context, opacity: f32) {
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("title_panorama"))
+        .fixed_pos(screen.min)
+        .order(egui::Order::Background)
+        .interactable(false)
+        .show(ctx, |ui| {
+            ui.multiply_opacity(opacity);
+            ui.set_min_size(screen.size());
+            panorama(ui, screen);
+        });
+}
+
+/// The title's content over `rect`: the mark, the wordmark, the tagline, the buttons and the version plate.
+fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) {
+    let intro = menu.intro;
+    let h = rect.height();
+    ui.vertical_centered(|ui| {
+        ui.add_space(h * 0.06);
+        let (mark, _) = ui.allocate_exact_size(Vec2::splat(132.0), Sense::hover());
+        look::logo_mark(ui.painter(), mark);
+        ui.add_space(12.0);
+        // The wordmark types in one letter at a time, then the short ember rule grows out from its middle.
+        let (word, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 72.0), Sense::hover());
+        typed_word(ui, word, intro);
+        let (ornament, _) =
+            ui.allocate_exact_size(Vec2::new(theme::ORNAMENT_RULE_W * 2.0, 4.0), Sense::hover());
+        let grow = ease((intro - RULE_START) / RULE_TIME);
+        let rule = Rect::from_center_size(
+            ornament.center(),
+            Vec2::new(ornament.width() * grow, ornament.height()),
+        );
+        if rule.width() >= 0.5 {
+            let p = ui.painter();
+            p.rect_filled(
+                rule.translate(Vec2::new(0.0, 3.0)),
+                0.0,
+                color(theme::SHADE),
+            );
+            p.rect_filled(rule, 0.0, color(theme::EMBER));
+        }
+        ui.add_space(10.0);
+        // The subtitle rises into place and fades in once the rule has grown.
+        let (tag, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), theme::SIZE_BODY * 1.6),
+            Sense::hover(),
+        );
+        let slide = ease((intro - TAG_START) / TAG_TIME);
+        let at = tag.center() + Vec2::new(0.0, (1.0 - slide) * 12.0);
+        let font = body_font(theme::SIZE_BODY);
+        // A dark halo around the words, so the pale text reads against the bright sky.
+        let p = ui.painter();
+        let halo = alpha(theme::SHADE, 0.9 * slide);
+        for d in [
+            Vec2::new(-1.5, 0.0),
+            Vec2::new(1.5, 0.0),
+            Vec2::new(0.0, -1.5),
+            Vec2::new(0.0, 1.5),
+            Vec2::new(1.0, 1.0),
+        ] {
+            p.text(
+                at + d,
+                Align2::CENTER_CENTER,
+                theme::TAGLINE,
+                font.clone(),
+                halo,
+            );
+        }
+        p.text(
+            at,
+            Align2::CENTER_CENTER,
+            theme::TAGLINE,
+            font,
+            alpha(theme::CREAM, slide),
+        );
+        if intro < TAG_START + TAG_TIME {
+            ui.ctx().request_repaint();
+        }
+        ui.add_space(h * 0.14);
+        // Three buttons, each with its lift and shadow, then the gaps and the panel padding.
+        let slot = theme::LIFT + theme::BUTTON_HEIGHT + theme::SHADOW_STEP;
+        let panel = Vec2::new(
+            BUTTON_WIDTH + 2.0 * PANEL_PAD,
+            3.0 * slot + 2.0 * theme::SPACE_S + 2.0 * PANEL_PAD,
+        );
+        look::panel_box(ui, panel, PANEL_PAD, |ui| {
+            let play = widgets::button_lead(
+                ui,
+                "Play",
+                Tone::Primary,
+                BUTTON_WIDTH,
+                true,
+                None,
+                widgets::ICON_LEAD,
+            );
+            button_icon(ui.painter(), play.rect, Icon::Play, theme::SHADE);
+            if play.clicked() {
+                acts.push(Act::Resume);
+            }
+            ui.add_space(theme::SPACE_S);
+            let force = (menu.hover_button == Some("Options")).then_some(widgets::State::Hover);
+            let options = widgets::button_lead(
+                ui,
+                "Options",
+                Tone::Stone,
+                BUTTON_WIDTH,
+                true,
+                force,
+                widgets::ICON_LEAD,
+            );
+            button_icon(
+                ui.painter(),
+                options.rect.translate(Vec2::splat(1.5)),
+                Icon::Sliders,
+                theme::SHADE,
+            );
+            button_icon(ui.painter(), options.rect, Icon::Sliders, theme::EMBER);
+            if options.clicked() {
+                menu.options(Page::Title);
+            }
+            ui.add_space(theme::SPACE_S);
+            let quit = widgets::button_lead(
+                ui,
+                "Quit",
+                Tone::Stone,
+                BUTTON_WIDTH,
+                true,
+                None,
+                widgets::ICON_LEAD,
+            );
+            button_icon(
+                ui.painter(),
+                quit.rect.translate(Vec2::splat(1.5)),
+                Icon::Cross,
+                theme::SHADE,
+            );
+            button_icon(ui.painter(), quit.rect, Icon::Cross, theme::EMBER);
+            if quit.clicked() {
+                acts.push(Act::Quit);
+            }
+        });
+    });
+    version_plate(ui, rect, menu);
+}
+
+/// The panorama behind the title. In liquid glass it is a light tint with no blur, so the spawn view stays
+/// sharp; only the button panel blurs what is behind it. In stone it is the sunset.
+fn panorama(ui: &egui::Ui, rect: Rect) {
+    if liquid::on(ui.ctx()) {
+        tint(ui.painter(), rect, PANORAMA_TOP, PANORAMA_BOTTOM);
+    } else {
+        sunset(ui.painter(), rect, HORIZON, PANORAMA_STONE);
+    }
+}
+
+/// A vertical gradient of two tints over `rect`, drawn as one mesh. Nothing is blurred.
+fn tint(painter: &egui::Painter, rect: Rect, top: liquid::Tint, bottom: liquid::Tint) {
+    let rgba = |(c, a): liquid::Tint| {
+        Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (a * 255.0).round() as u8)
+    };
+    let (t, b) = (rgba(top), rgba(bottom));
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(rect.left_top(), t);
+    mesh.colored_vertex(rect.right_top(), t);
+    mesh.colored_vertex(rect.right_bottom(), b);
+    mesh.colored_vertex(rect.left_bottom(), b);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// The wordmark as far as the intro has typed it. The whole word is measured first, so the letters that are
+/// there keep their places while the rest arrive, and a caret blinks after the last one.
+fn typed_word(ui: &egui::Ui, word: Rect, intro: f32) {
+    let font = look::display_font(theme::SIZE_TITLE);
+    let count = WORD.chars().count();
+    let typed = ((intro - TYPE_START) / TYPE_STEP)
+        .floor()
+        .clamp(0.0, count as f32) as usize;
+    let shown: String = WORD.chars().take(typed).collect();
+    let width = |text: &str| {
+        ui.fonts(|f| {
+            f.layout_no_wrap(text.to_owned(), font.clone(), color(theme::CREAM))
+                .size()
+                .x
+        })
+    };
+    let left = word.center().x - width(WORD) / 2.0;
+    let painter = ui.painter();
+    if typed > 0 {
+        look::shadowed_text(
+            painter,
+            Pos2::new(left, word.center().y),
+            Align2::LEFT_CENTER,
+            &shown,
+            font.clone(),
+            theme::CREAM,
+            5.0,
+        );
+    }
+    if typed < count {
+        // The caret blinks twice a second while the word is still typing.
+        if ((intro * 2.0).floor() as i32) % 2 == 0 {
+            let cap = theme::SIZE_TITLE * 0.72;
+            let x = left + width(&shown) + 4.0;
+            let caret = Rect::from_center_size(Pos2::new(x, word.center().y), Vec2::new(4.0, cap));
+            painter.rect_filled(caret, 0.0, color(theme::EMBER));
+        }
+    }
+}
+
+/// Ease out: fast at first, slowing into place. `t` runs from 0 to 1 and is clamped at both ends.
+fn ease(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+}
+
+/// The version in the bottom-left corner, in the launcher's colours: the number in gold, a gray dot, and the
+/// commit id in lifted gray. It sits on a glass sheet in glass, and on a stone plate in stone.
+/// The version plate in the bottom left. Clicking it opens the Versions cards.
+fn version_plate(ui: &mut egui::Ui, rect: Rect, menu: &mut Menu) {
+    let ctx = ui.ctx().clone();
+    let font = body_font(theme::SIZE_CAPTION);
+    let version = version::label();
+    let mut pieces = Vec::new();
+    for (i, part) in version.split('·').enumerate() {
+        if i > 0 {
+            pieces.push(layout(ui, "·", &font, VERSION_DOT));
+        }
+        let ink = if i == 0 { VERSION_NUMBER } else { VERSION_ID };
+        pieces.push(layout(ui, part, &font, ink));
+    }
+    let width: f32 = pieces.iter().map(|g| g.size().x).sum();
+    let plate = Rect::from_min_size(
+        Pos2::new(rect.left() + 18.0, rect.bottom() - 14.0 - PLATE_H),
+        Vec2::new(width + 2.0 * PLATE_PAD, PLATE_H),
+    );
+    let hit = ui.interact(plate, egui::Id::new("version_plate"), Sense::click());
+    if hit.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if hit.clicked() {
+        menu.open_versions();
+    }
+    if liquid::on(&ctx) {
+        liquid::sheet(&ctx, plate);
+    } else {
+        let painter = ui.painter();
+        painter.rect_filled(
+            plate.translate(Vec2::new(0.0, 2.0)),
+            3.0,
+            color(theme::SHADE),
+        );
+        painter.rect_filled(plate, 3.0, color(theme::PANEL));
+        painter.rect_stroke(
+            plate,
+            3.0,
+            Stroke::new(1.0_f32, color(theme::STROKE)),
+            egui::StrokeKind::Inside,
+        );
+    }
+    let painter = ui.painter();
+    let mut x = plate.left() + PLATE_PAD;
+    for galley in pieces {
+        let size = galley.size();
+        painter.galley(
+            Pos2::new(x, plate.center().y - size.y / 2.0),
+            galley,
+            color(VERSION_ID),
+        );
+        x += size.x;
+    }
+}
+
+/// One piece of the version text, laid out in `ink`.
+fn layout(
+    ui: &egui::Ui,
+    text: &str,
+    font: &egui::FontId,
+    ink: theme::Rgb,
+) -> std::sync::Arc<egui::Galley> {
+    ui.fonts(|f| f.layout_no_wrap(text.to_owned(), font.clone(), color(ink)))
+}
+
+/// The icon on a title button. Each one is drawn with lines and shapes, in the button's own colour.
+#[derive(Clone, Copy)]
+enum Icon {
+    /// A right-pointing triangle: start the game.
+    Play,
+    /// Three slider tracks with knobs: the options.
+    Sliders,
+    /// A cross: quit.
+    Cross,
+}
+
+/// Draw `icon` at the left of a button's face, centred on its height, so it reads before the label.
+/// Where a title button's icon sits, from its left edge. The label rules stop `widgets::ICON_LEAD` in, so they clear it.
+const ICON_X: f32 = 26.0;
+
+fn button_icon(painter: &egui::Painter, button: Rect, icon: Icon, ink: theme::Rgb) {
+    let c = Color32::from_rgb(ink[0], ink[1], ink[2]);
+    let x = button.left() + ICON_X;
+    let y = button.center().y;
+    match icon {
+        Icon::Play => {
+            let r = 9.0;
+            painter.add(egui::Shape::convex_polygon(
+                vec![
+                    Pos2::new(x - r * 0.6, y - r),
+                    Pos2::new(x + r, y),
+                    Pos2::new(x - r * 0.6, y + r),
+                ],
+                c,
+                Stroke::NONE,
+            ));
+        }
+        Icon::Sliders => {
+            for (dy, knob) in [(-7.0, 0.3), (0.0, 0.7), (7.0, 0.5)] {
+                painter.line_segment(
+                    [Pos2::new(x - 9.0, y + dy), Pos2::new(x + 9.0, y + dy)],
+                    Stroke::new(1.5_f32, c),
+                );
+                painter.circle_filled(Pos2::new(x - 9.0 + 18.0 * knob, y + dy), 2.8, c);
+            }
+        }
+        Icon::Cross => {
+            let r = 7.5;
+            let stroke = Stroke::new(2.0_f32, c);
+            painter.line_segment([Pos2::new(x - r, y - r), Pos2::new(x + r, y + r)], stroke);
+            painter.line_segment([Pos2::new(x - r, y + r), Pos2::new(x + r, y - r)], stroke);
+        }
+    }
 }

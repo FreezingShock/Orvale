@@ -1,0 +1,859 @@
+//! The day, the night and the seasons in the app: the world clock and how it moves, what the sky shader is
+//! told each frame, which light casts the shadows (the sun by day, the moon by night), the time panel (Y),
+//! the date and time label, and the `/time` and `/season` commands. The clock is the engine's
+//! (`terrane_core::sky`); Orvale's calendar and season names come from `orvale::seasons`.
+use super::App;
+use egui::{
+    epaint::Mesh, Align2, Color32, Context, CornerRadius, FontFamily, FontId, Id, LayerId, Order,
+    Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
+};
+use glam::Vec3;
+use orvale::{seasons, theme, theme::Rgb};
+use terrane_core::sky::{Calendar, WorldTime};
+
+/// Seconds between looks at the biome under the camera (it changes slowly).
+const BIOME_EVERY: f32 = 0.5;
+/// The shadow map is redrawn when the light turns by more than about 1 / LIGHT_STEPS radian.
+const LIGHT_STEPS: f32 = 150.0;
+/// The lowest the light may stand for shadows. A lower sun would stretch shadows across the whole map; the
+/// light's colour still follows the true sun, so the evening looks right.
+const MIN_LIGHT_Y: f32 = 0.14;
+
+/// The clock and everything the sky needs from the app.
+pub(crate) struct Sky {
+    pub(crate) time: WorldTime,
+    pub(crate) cal: Calendar,
+    /// Clock speed: 1 is normal.
+    pub(crate) speed: f64,
+    /// The time panel is open (Y). It frees the mouse.
+    pub(crate) panel: bool,
+    /// The biome tint, eased toward the biome under the camera.
+    tint: [f32; 4],
+    tint_target: [f32; 4],
+    biome_in: f32,
+    /// Real seconds, wrapped, for twinkle, wind and aurora ripples.
+    clock: f32,
+    /// The quantised light direction the shadow map was last drawn for.
+    light_step: Option<[i32; 3]>,
+    /// Capture runs hold a fixed time and a fixed wind, so a shot is the same picture on every run.
+    pub(crate) frozen: bool,
+    /// The seed whose saved time `time` belongs to, and real seconds since the time was last written.
+    saved_for: Option<u64>,
+    since_save: f32,
+}
+
+/// How often the world time is written to its save, in real seconds.
+const SAVE_EVERY: f32 = 10.0;
+
+/// The world time's save file, next to the world's region files.
+fn time_file(seed: u64) -> std::path::PathBuf {
+    std::path::PathBuf::from(format!("saves/seed_{seed}/time.txt"))
+}
+
+impl Sky {
+    /// Writes the time for the seed it belongs to. Errors are printed, never fatal.
+    fn save_time(&mut self) {
+        let Some(seed) = self.saved_for else { return };
+        let path = time_file(seed);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Err(e) = std::fs::write(&path, self.time.to_text()) {
+            eprintln!("world time not saved: {e}");
+        }
+        self.since_save = 0.0;
+    }
+    /// Follows the world's seed: saves the old world's time, then loads the new one's (a new world starts on
+    /// the calendar's first morning). Every `SAVE_EVERY` seconds the time is written again.
+    fn keep_saved(&mut self, seed: u64, dt: f32) {
+        if self.frozen {
+            return;
+        }
+        if self.saved_for != Some(seed) {
+            self.save_time();
+            self.saved_for = Some(seed);
+            self.time = std::fs::read_to_string(time_file(seed))
+                .ok()
+                .and_then(|t| WorldTime::from_text(&t))
+                .unwrap_or_else(seasons::start);
+            self.since_save = 0.0;
+        }
+        self.since_save += dt;
+        if self.since_save >= SAVE_EVERY {
+            self.save_time();
+        }
+    }
+}
+
+impl Drop for Sky {
+    fn drop(&mut self) {
+        if !self.frozen {
+            self.save_time();
+        }
+    }
+}
+
+impl Default for Sky {
+    fn default() -> Self {
+        Sky {
+            time: seasons::start(),
+            cal: seasons::calendar(),
+            speed: 1.0,
+            panel: false,
+            tint: [1.0; 4],
+            tint_target: [1.0; 4],
+            biome_in: 0.0,
+            clock: 0.0,
+            light_step: None,
+            frozen: false,
+            saved_for: None,
+            since_save: 0.0,
+        }
+    }
+}
+
+/// What the shaders get for this frame (see atmosphere.wgsl for the meaning of each).
+pub(crate) struct SkyUniforms {
+    /// Direction the shadows and direct light come from (normalised) and that light's strength.
+    pub(crate) light: Vec3,
+    pub(crate) light_strength: f32,
+    pub(crate) sky_sun: [f32; 4],
+    pub(crate) sky_time: [f32; 4],
+    pub(crate) season: [f32; 4],
+    pub(crate) moon: [f32; 4],
+    pub(crate) tint: [f32; 4],
+    /// True when the light turned enough that the shadow map must be redrawn.
+    pub(crate) light_moved: bool,
+}
+
+impl Sky {
+    /// Moves the clock on. `running` is false while the game is paused.
+    pub(crate) fn step(&mut self, dt: f32, running: bool) {
+        if self.frozen {
+            self.clock = 40.0;
+        } else {
+            self.clock = (self.clock + dt) % 10_000.0;
+        }
+        if running && !self.frozen {
+            self.time.advance(&self.cal, dt as f64, self.speed);
+        }
+        let ease = 1.0 - (-dt * 0.8).exp();
+        for i in 0..4 {
+            self.tint[i] +=
+                (self.tint_target[i] - self.tint[i]) * if self.frozen { 1.0 } else { ease };
+        }
+    }
+
+    /// Looks at the biome under the camera now and then, and eases the sky tint toward it.
+    pub(crate) fn watch_biome(
+        &mut self,
+        dt: f32,
+        at: impl FnOnce() -> terrane_core::terrain::Biome,
+    ) {
+        self.biome_in -= dt;
+        if self.biome_in <= 0.0 || self.frozen {
+            self.biome_in = BIOME_EVERY;
+            self.tint_target = orvale::sky_look::tint(at());
+        }
+    }
+
+    /// This frame's sky values. `quality` is the cloud quality, `seed` the world seed (the stars and the
+    /// weather are placed from it).
+    pub(crate) fn uniforms(&mut self, quality: u8, seed: u64) -> SkyUniforms {
+        let sun = Vec3::from_array(self.time.sun_dir(&self.cal));
+        let moon = Vec3::from_array(self.time.moon_dir(&self.cal));
+        let phase = self.time.moon_phase(&self.cal) as f32;
+        let sun_light = smooth(-0.02, 0.10, sun.y);
+        let moon_bright = 0.3 + 0.7 * (1.0 - (phase - 0.5).abs() * 2.0);
+        let moon_light = smooth(0.0, 0.15, moon.y) * (1.0 - sun_light) * 0.9 * moon_bright;
+        // The light hands over from the sun to the moon where the two are equally strong. Its strength is
+        // the difference between them, so it fades to nothing at the hand-over and the jump in direction (and
+        // in the shadows) happens while there is no direct light to show it.
+        let moon_light = if moon.y <= 0.0 { 0.0 } else { moon_light };
+        let (src, strength) = if sun_light >= moon_light {
+            (sun, sun_light - moon_light)
+        } else {
+            (moon, moon_light - sun_light)
+        };
+        // Keep the shadow light above MIN_LIGHT_Y, turning about the vertical so it still comes from the
+        // body's side of the sky.
+        let flat = Vec3::new(src.x, 0.0, src.z).normalize_or(Vec3::X);
+        let y = src.y.max(MIN_LIGHT_Y);
+        let smooth_light = (flat * (1.0 - y * y).sqrt() + Vec3::Y * y).normalize();
+        let scaled = smooth_light * LIGHT_STEPS;
+        // Up rounds up, so the stepped light never sinks below the floor.
+        let step = Vec3::new(scaled.x.round(), scaled.y.ceil() + 1.0, scaled.z.round())
+            .as_ivec3()
+            .to_array();
+        // The shadow map is redrawn only when this step changes, so the light the frame uses must be the
+        // stepped one too. With the smooth light, the shadow matrix moved every frame against a depth map
+        // drawn for an older light, and shadows crept longer, then snapped back at each redraw.
+        let light =
+            (Vec3::new(step[0] as f32, step[1] as f32, step[2] as f32)).normalize_or(smooth_light);
+        let light_moved = self.light_step != Some(step);
+        self.light_step = Some(step);
+        // Days wrap at a whole number of years so the f32 keeps its precision; the year is what the sky uses.
+        let year = self.cal.year_days() as f64;
+        let days = (self.time.days % (year * 50.0)) as f32;
+        let seed_off = ((seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 40) % 997) as f32;
+        SkyUniforms {
+            light,
+            light_strength: strength,
+            sky_sun: [sun.x, sun.y, sun.z, quality.min(2) as f32],
+            sky_time: [self.time.hour() as f32, days, self.clock, seed_off],
+            season: self.time.season_weights(&self.cal),
+            moon: [moon.x, moon.y, moon.z, phase],
+            tint: self.tint,
+            light_moved,
+        }
+    }
+
+    /// Season (0-3) and day (0-based) shown on the panel.
+    fn date(&self) -> (u32, u32) {
+        (
+            self.time.season(&self.cal),
+            self.time.day_of_season(&self.cal),
+        )
+    }
+}
+
+fn smooth(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+impl App {
+    /// Y: open or close the time panel. It frees the mouse while open.
+    pub(super) fn toggle_time_panel(&mut self) {
+        self.sky.panel = !self.sky.panel;
+        let open = self.sky.panel;
+        self.grab(!open);
+    }
+
+    /// The world clock's frame step: the game time stands still while the menus are open.
+    pub(super) fn sky_step(&mut self, dt: f32) {
+        let running = !self.menu.open;
+        // Capture runs set `frozen` before the first frame, so they never read or write the save.
+        if self.capture.is_none() {
+            self.sky.keep_saved(self.seed, dt);
+        }
+        self.sky.step(dt, running);
+        let terrain = &self.terrain;
+        let p = self.player.pos;
+        self.sky
+            .watch_biome(dt, || terrain.column(p.x as i32, p.z as i32, 0).biome);
+    }
+
+    /// Capture presets for the sky. Each sets the clock before its shot; `+h=<hour>` and `+d=<day of year>`
+    /// override the preset's own time, so any view can be taken at any time:
+    ///   sky_dawn, sky_noon, sky_golden, sky_dusk, sky_night, sky_aurora, sky_clouds, sky_rays,
+    ///   season_spring, season_summer, season_autumn, season_winter, time_panel, plants_night, plants_winter
+    pub(super) fn sky_preset(&mut self, name: &str) {
+        let mut parts = name.split('+');
+        let base = parts.next().unwrap_or(name);
+        // (season, day, hour). Autumn days 0-23 are days 48-71 of the year.
+        let preset = match base {
+            "sky_dawn" => Some((2, 12, 6.9)),
+            "sky_noon" | "sky_clouds" | "noon_village" => Some((1, 6, 12.5)),
+            "sky_golden" | "sky_rays" => Some((2, 12, 15.4)),
+            "sky_dusk" => Some((2, 12, 17.6)),
+            "sky_night" | "night_village" => Some((2, 4, 23.0)),
+            "sky_aurora" | "night_sky_up" => Some((3, 12, 1.0)),
+            "season_spring" => Some((0, 12, 13.0)),
+            "season_summer" => Some((1, 12, 13.0)),
+            "season_autumn" => Some((2, 12, 13.0)),
+            "season_winter" | "plants_winter" => Some((3, 12, 13.0)),
+            "plants_night" => Some((2, 4, 23.0)),
+            "time_panel" => Some((2, 12, 16.8)),
+            _ => None,
+        };
+        // Every capture holds its clock still; the default is the start of a new world.
+        self.sky.frozen = true;
+        self.sky.time = seasons::start();
+        if let Some((s, d, h)) = preset {
+            self.sky.time = WorldTime::at(&self.sky.cal, s, d, h);
+        }
+        for part in parts {
+            if let Some(h) = part.strip_prefix("h=").and_then(|v| v.parse::<f64>().ok()) {
+                self.sky.time.set_hour(h);
+            }
+            if let Some(d) = part.strip_prefix("d=").and_then(|v| v.parse::<f64>().ok()) {
+                let hour = self.sky.time.hour();
+                self.sky.time.days = d.floor() + hour / 24.0;
+            }
+        }
+        self.sky.panel = base == "time_panel";
+    }
+
+    /// Lines for the chat after a time or season change.
+    pub(super) fn time_reading(&self) -> String {
+        seasons::reading(&self.sky.time)
+    }
+
+    /// The date and time label (top right) and, when open, the time panel. Runs inside the chat's egui pass.
+    pub(super) fn sky_ui(ctx: &Context, sky: &mut Sky) {
+        hud(ctx, sky);
+        if sky.panel {
+            panel(ctx, sky);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- drawing
+
+fn col(c: Rgb) -> Color32 {
+    Color32::from_rgb(c[0], c[1], c[2])
+}
+fn col_a(c: Rgb, a: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8)
+}
+fn display(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("display".into()))
+}
+fn body(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Proportional)
+}
+
+/// The little pill in the top right: season icon, season, day and time.
+fn hud(ctx: &Context, sky: &Sky) {
+    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("sky-hud")));
+    let screen = ctx.screen_rect();
+    let (season, day) = sky.date();
+    let (clock, ampm) = seasons::clock(sky.time.hour());
+    let name = seasons::NAMES[season as usize];
+    let rest = format!("Day {}  ·  {clock} {ampm}", day + 1);
+    let name_g = painter.layout_no_wrap(name.to_string(), display(16.0), col(theme::EMBER));
+    let rest_g = painter.layout_no_wrap(rest, body(15.0), col(theme::CREAM));
+    let w = 16.0 + 18.0 + 8.0 + name_g.size().x + 12.0 + rest_g.size().x + 16.0;
+    let h = 34.0;
+    let r = Rect::from_min_size(
+        Pos2::new(screen.center().x - w * 0.5, screen.top() + 16.0),
+        Vec2::new(w, h),
+    );
+    // The sharp plate style, the same panel the FPS counter wears (menu/plate.rs).
+    crate::menu::plate::panel(&painter, r, 1.0);
+    let icon = Rect::from_center_size(
+        Pos2::new(r.left() + 16.0 + 9.0, r.center().y),
+        Vec2::splat(18.0),
+    );
+    season_icon(&painter, icon, season, col(theme::EMBER));
+    let x = icon.right() + 8.0;
+    painter.galley(
+        Pos2::new(x, r.center().y - name_g.size().y / 2.0),
+        name_g.clone(),
+        col(theme::EMBER),
+    );
+    painter.galley(
+        Pos2::new(
+            x + name_g.size().x + 12.0,
+            r.center().y - rest_g.size().y / 2.0,
+        ),
+        rest_g,
+        col(theme::CREAM),
+    );
+}
+
+/// The time panel: a big clock, five quick buttons, the day slider, the seasons and the days.
+fn panel(ctx: &Context, sky: &mut Sky) {
+    const W: f32 = 340.0;
+    egui::Area::new(Id::new("time-panel"))
+        .order(Order::Foreground)
+        .anchor(Align2::LEFT_BOTTOM, Vec2::new(16.0, -16.0))
+        .show(ctx, |ui| {
+            let frame = egui::Frame::new()
+                .fill(col_a(theme::PANEL, 0.94))
+                .stroke(Stroke::new(1.0_f32, col(theme::STROKE)))
+                .corner_radius(CornerRadius::same(14))
+                .inner_margin(egui::Margin::same(14));
+            frame.show(ui, |ui| {
+                ui.set_width(W - 28.0);
+                ui.spacing_mut().item_spacing = Vec2::new(6.0, 10.0);
+                clock_row(ui, sky);
+                quick_row(ui, sky);
+                day_slider(ui, sky);
+                season_row(ui, sky);
+                day_grid(ui, sky);
+                let (r, _) =
+                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0), Sense::hover());
+                ui.painter().text(
+                    r.left_center(),
+                    Align2::LEFT_CENTER,
+                    "Y closes  ·  /time and /season work in chat",
+                    body(13.0),
+                    col(theme::FAINT),
+                );
+            });
+        });
+}
+
+fn clock_row(ui: &mut egui::Ui, sky: &Sky) {
+    let (r, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 44.0), Sense::hover());
+    let p = ui.painter();
+    let (clock, ampm) = seasons::clock(sky.time.hour());
+    let g = p.layout_no_wrap(clock, display(40.0), col(theme::CREAM));
+    let gw = g.size().x;
+    p.galley(
+        Pos2::new(r.left(), r.bottom() - g.size().y),
+        g,
+        col(theme::CREAM),
+    );
+    p.text(
+        Pos2::new(r.left() + gw + 6.0, r.bottom() - 6.0),
+        Align2::LEFT_BOTTOM,
+        ampm,
+        display(16.0),
+        col(theme::EMBER),
+    );
+    p.text(
+        Pos2::new(r.right(), r.bottom() - 6.0),
+        Align2::RIGHT_BOTTOM,
+        seasons::date(&sky.time),
+        body(15.0),
+        col(theme::MUTED),
+    );
+}
+
+/// A square-ish button with a painted icon. Returns true when clicked.
+fn icon_button(
+    ui: &mut egui::Ui,
+    size: Vec2,
+    on: bool,
+    tip: &str,
+    draw: impl FnOnce(&egui::Painter, Rect, Color32),
+) -> bool {
+    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+    let p = ui.painter();
+    let fill = if on {
+        col(theme::EMBER)
+    } else if resp.is_pointer_button_down_on() {
+        col(theme::EMBER_PRESSED)
+    } else if resp.hovered() {
+        col(theme::HAZE)
+    } else {
+        col(theme::DUSK)
+    };
+    let ink = if on || resp.is_pointer_button_down_on() {
+        col(theme::NIGHT)
+    } else {
+        col(theme::CREAM)
+    };
+    p.rect(
+        r,
+        CornerRadius::same(10),
+        fill,
+        Stroke::new(1.0_f32, col(theme::STROKE)),
+        StrokeKind::Inside,
+    );
+    draw(p, r, ink);
+    let clicked = resp.clicked();
+    resp.on_hover_text(tip);
+    clicked
+}
+
+fn quick_row(ui: &mut egui::Ui, sky: &mut Sky) {
+    let w = (ui.available_width() - 4.0 * 6.0) / 5.0;
+    ui.horizontal(|ui| {
+        for (i, &(name, hour)) in seasons::QUICK.iter().enumerate() {
+            let tip = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
+            if icon_button(ui, Vec2::new(w, 44.0), false, &tip, |p, r, c| {
+                quick_icon(p, r, i, c)
+            }) {
+                sky.time.skip_to_hour(hour);
+            }
+        }
+        if icon_button(ui, Vec2::new(w, 44.0), false, "Skip to tomorrow", skip_icon) {
+            sky.time.days += 1.0;
+        }
+    });
+}
+
+/// The time slider: a track painted with the day's own colours, and a sun or moon thumb.
+fn day_slider(ui: &mut egui::Ui, sky: &mut Sky) {
+    let (outer, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), 40.0),
+        Sense::click_and_drag(),
+    );
+    let track = outer.shrink2(Vec2::new(18.0, 5.0));
+    if let Some(pos) = resp.interact_pointer_pos() {
+        if resp.dragged() || resp.clicked() {
+            let h = ((pos.x - track.left()) / track.width()).clamp(0.0, 0.9999) * 24.0;
+            sky.time.set_hour(h as f64);
+        }
+    }
+    let p = ui.painter();
+    // Colour stops across the day: night, dawn, day, golden hour, dusk, night.
+    let stops: [(f32, Rgb); 9] = [
+        (0.0, [0x1B, 0x1E, 0x3A]),
+        (0.20, [0x2C, 0x2A, 0x55]),
+        (0.26, [0xE5, 0x8A, 0x5A]),
+        (0.34, [0x9B, 0xC0, 0xEA]),
+        (0.50, [0x7F, 0xB0, 0xEC]),
+        (0.66, [0x9B, 0xC0, 0xEA]),
+        (0.73, [0xF5, 0x9A, 0x55]),
+        (0.80, [0x3B, 0x2E, 0x5E]),
+        (1.0, [0x1B, 0x1E, 0x3A]),
+    ];
+    let inner = track.shrink(1.0);
+    let mut mesh = Mesh::default();
+    for (t, c) in stops {
+        let x = inner.left() + inner.width() * t;
+        mesh.colored_vertex(Pos2::new(x, inner.top()), col(c));
+        mesh.colored_vertex(Pos2::new(x, inner.bottom()), col(c));
+    }
+    for i in 0..(stops.len() as u32 - 1) {
+        let a = i * 2;
+        mesh.add_triangle(a, a + 1, a + 2);
+        mesh.add_triangle(a + 1, a + 3, a + 2);
+    }
+    p.add(Shape::mesh(mesh));
+    p.rect_stroke(
+        track,
+        CornerRadius::same(6),
+        Stroke::new(1.0_f32, col(theme::STROKE)),
+        StrokeKind::Outside,
+    );
+    // Hour ticks every six hours.
+    for k in 1..4 {
+        let x = track.left() + track.width() * k as f32 / 4.0;
+        p.line_segment(
+            [
+                Pos2::new(x, track.bottom() - 5.0),
+                Pos2::new(x, track.bottom() - 1.0),
+            ],
+            Stroke::new(1.0_f32, col_a(theme::CREAM, 0.5)),
+        );
+    }
+    let hour = sky.time.hour() as f32;
+    let c = Pos2::new(track.left() + track.width() * hour / 24.0, track.center().y);
+    p.circle(
+        c,
+        17.0,
+        col(theme::CREAM),
+        Stroke::new(2.0_f32, col(theme::NIGHT)),
+    );
+    let icon = Rect::from_center_size(c, Vec2::splat(20.0));
+    if (5.5..19.0).contains(&hour) {
+        sun_icon(p, icon, col(theme::EMBER_PRESSED));
+    } else {
+        moon_icon(p, icon, col(theme::EMBER_PRESSED));
+    }
+    resp.on_hover_text("Drag to set the time");
+}
+
+fn season_row(ui: &mut egui::Ui, sky: &mut Sky) {
+    let (season, day) = sky.date();
+    let w = (ui.available_width() - 3.0 * 6.0) / 4.0;
+    ui.horizontal(|ui| {
+        for (i, name) in seasons::NAMES.iter().enumerate() {
+            let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 54.0), Sense::click());
+            let on = i as u32 == season;
+            let p = ui.painter();
+            let fill = if on {
+                col(theme::EMBER)
+            } else if resp.hovered() {
+                col(theme::HAZE)
+            } else {
+                col(theme::DUSK)
+            };
+            let ink = if on {
+                col(theme::NIGHT)
+            } else {
+                col(theme::CREAM)
+            };
+            p.rect(
+                r,
+                CornerRadius::same(10),
+                fill,
+                Stroke::new(1.0_f32, col(theme::STROKE)),
+                StrokeKind::Inside,
+            );
+            season_icon(
+                p,
+                Rect::from_center_size(r.center() - Vec2::new(0.0, 9.0), Vec2::splat(20.0)),
+                i as u32,
+                ink,
+            );
+            p.text(
+                r.center() + Vec2::new(0.0, 13.0),
+                Align2::CENTER_CENTER,
+                *name,
+                body(13.0),
+                ink,
+            );
+            if resp.clicked() {
+                sky.time.set_season_day(&sky.cal, i as u32, day);
+            }
+        }
+    });
+}
+
+fn day_grid(ui: &mut egui::Ui, sky: &mut Sky) {
+    let (season, day) = sky.date();
+    let n = sky.cal.season_days;
+    let cols = 12;
+    let gap = 4.0;
+    let w = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
+    let rows = n.div_ceil(cols);
+    for row in 0..rows {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for c in 0..cols {
+                let d = row * cols + c;
+                if d >= n {
+                    break;
+                }
+                let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::click());
+                let on = d == day;
+                let p = ui.painter();
+                let fill = if on {
+                    col(theme::EMBER)
+                } else if resp.hovered() {
+                    col(theme::HAZE)
+                } else {
+                    col_a(theme::DUSK, 0.6)
+                };
+                p.rect(
+                    r,
+                    CornerRadius::same(5),
+                    fill,
+                    Stroke::new(1.0_f32, col_a(theme::STROKE, 0.7)),
+                    StrokeKind::Inside,
+                );
+                p.text(
+                    r.center(),
+                    Align2::CENTER_CENTER,
+                    format!("{}", d + 1),
+                    body(11.5),
+                    if on {
+                        col(theme::NIGHT)
+                    } else {
+                        col(theme::MUTED)
+                    },
+                );
+                if resp.clicked() {
+                    sky.time.set_season_day(&sky.cal, season, d);
+                }
+            }
+        });
+    }
+}
+
+// ---------------------------------------------------------------- icons (drawn, no images)
+
+fn sun_icon(p: &egui::Painter, r: Rect, c: Color32) {
+    let ctr = r.center();
+    let s = r.width() / 24.0;
+    p.circle_filled(ctr, 4.2 * s, c);
+    for k in 0..8 {
+        let a = k as f32 * std::f32::consts::TAU / 8.0;
+        let d = Vec2::new(a.cos(), a.sin());
+        p.line_segment(
+            [ctr + d * 7.0 * s, ctr + d * 10.0 * s],
+            Stroke::new(2.0 * s, c),
+        );
+    }
+}
+
+fn moon_icon(p: &egui::Painter, r: Rect, c: Color32) {
+    // A crescent: the lit disc, then a disc of the background shape cut by drawing the outline as a path.
+    let ctr = r.center();
+    let s = r.width() / 24.0;
+    let mut pts = Vec::new();
+    let (r1, r2) = (8.0 * s, 6.5 * s);
+    let off = Vec2::new(4.0 * s, -3.0 * s);
+    for i in 0..=24 {
+        let a = std::f32::consts::FRAC_PI_4 * 0.2 + i as f32 / 24.0 * (std::f32::consts::TAU - 0.9);
+        let a = a + 0.9;
+        pts.push(ctr + Vec2::new(a.cos(), a.sin()) * r1);
+    }
+    for i in (0..=24).rev() {
+        let a = 0.9
+            + std::f32::consts::FRAC_PI_4 * 0.2
+            + i as f32 / 24.0 * (std::f32::consts::TAU - 0.9);
+        pts.push(ctr + off + Vec2::new(a.cos(), a.sin()) * r2);
+    }
+    p.add(Shape::line(pts, Stroke::new(2.0 * s, c)));
+}
+
+fn horizon_icon(p: &egui::Painter, r: Rect, c: Color32, up: bool) {
+    let s = r.width() / 24.0;
+    let ctr = r.center() + Vec2::new(0.0, 3.0 * s);
+    let st = Stroke::new(2.0 * s, c);
+    p.line_segment(
+        [
+            ctr + Vec2::new(-9.0, 4.0) * s,
+            ctr + Vec2::new(9.0, 4.0) * s,
+        ],
+        st,
+    );
+    let mut arc = Vec::new();
+    for i in 0..=12 {
+        let a = std::f32::consts::PI + i as f32 / 12.0 * std::f32::consts::PI;
+        arc.push(
+            ctr + Vec2::new(4.0, 0.0) * s + Vec2::new(a.cos(), a.sin()) * 5.0 * s
+                - Vec2::new(4.0, -4.0) * s,
+        );
+    }
+    p.add(Shape::line(arc, st));
+    let (a, b) = if up { (-3.0, -10.0) } else { (-10.0, -3.0) };
+    p.line_segment(
+        [ctr + Vec2::new(0.0, a) * s, ctr + Vec2::new(0.0, b) * s],
+        st,
+    );
+    let tip = ctr + Vec2::new(0.0, b) * s;
+    let dir = if up { 1.0 } else { -1.0 };
+    p.line_segment([tip, tip + Vec2::new(-2.5, 2.5 * dir) * s], st);
+    p.line_segment([tip, tip + Vec2::new(2.5, 2.5 * dir) * s], st);
+}
+
+fn quick_icon(p: &egui::Painter, r: Rect, i: usize, c: Color32) {
+    let r = Rect::from_center_size(r.center(), Vec2::splat(22.0));
+    match i {
+        0 => horizon_icon(p, r, c, true),
+        1 => sun_icon(p, r, c),
+        2 => horizon_icon(p, r, c, false),
+        _ => moon_icon(p, r, c),
+    }
+}
+
+fn skip_icon(p: &egui::Painter, r: Rect, c: Color32) {
+    let ctr = r.center();
+    for dx in [-5.0, 4.0] {
+        let x = ctr.x + dx;
+        p.add(Shape::convex_polygon(
+            vec![
+                Pos2::new(x - 4.0, ctr.y - 7.0),
+                Pos2::new(x + 5.0, ctr.y),
+                Pos2::new(x - 4.0, ctr.y + 7.0),
+            ],
+            c,
+            Stroke::NONE,
+        ));
+    }
+}
+
+/// Sprout, sun, maple leaf, snowflake.
+fn season_icon(p: &egui::Painter, r: Rect, season: u32, c: Color32) {
+    let ctr = r.center();
+    let s = r.width() / 24.0;
+    let st = Stroke::new(1.8 * s, c);
+    match season {
+        0 => {
+            p.line_segment(
+                [
+                    ctr + Vec2::new(0.0, 9.0) * s,
+                    ctr + Vec2::new(0.0, -1.0) * s,
+                ],
+                st,
+            );
+            p.add(Shape::convex_polygon(
+                vec![
+                    ctr + Vec2::new(0.0, -1.0) * s,
+                    ctr + Vec2::new(4.0, -8.0) * s,
+                    ctr + Vec2::new(9.0, -8.0) * s,
+                    ctr + Vec2::new(6.0, -2.0) * s,
+                ],
+                c,
+                Stroke::NONE,
+            ));
+            p.add(Shape::convex_polygon(
+                vec![
+                    ctr + Vec2::new(0.0, 2.0) * s,
+                    ctr + Vec2::new(-6.0, 1.0) * s,
+                    ctr + Vec2::new(-8.0, -4.0) * s,
+                    ctr + Vec2::new(-3.0, -3.0) * s,
+                ],
+                c,
+                Stroke::NONE,
+            ));
+        }
+        1 => sun_icon(p, r, c),
+        2 => {
+            // A sharp five-point star: straight edges and a small inner radius, to match the sharp plate.
+            let mut pts = Vec::new();
+            for k in 0..10 {
+                let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::TAU / 10.0;
+                let rad = if k % 2 == 0 { 9.5 } else { 3.6 };
+                pts.push(ctr + Vec2::new(a.cos(), a.sin()) * rad * s);
+            }
+            // The star is concave, so it is filled as triangles from its centre.
+            for k in 0..10 {
+                p.add(Shape::convex_polygon(
+                    vec![ctr, pts[k], pts[(k + 1) % 10]],
+                    c,
+                    Stroke::NONE,
+                ));
+            }
+        }
+        _ => {
+            for k in 0..3 {
+                let a = k as f32 * std::f32::consts::PI / 3.0 + std::f32::consts::FRAC_PI_2;
+                let d = Vec2::new(a.cos(), a.sin()) * 10.0 * s;
+                p.line_segment([ctr - d, ctr + d], st);
+                for end in [d, -d] {
+                    let tip = ctr + end * 0.65;
+                    let n = Vec2::new(-end.y, end.x).normalized() * 3.0 * s;
+                    let back = -end.normalized() * 3.0 * s;
+                    p.line_segment([tip, tip + back + n], st);
+                    p.line_segment([tip, tip + back - n], st);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn globals_match_the_shader_struct() {
+        // atmosphere.wgsl's Globals: two mat4 (128 bytes), 16 lamps (256), 11 vec4 (176), then the lantern
+        // occupancy: 256 vec4<u32> (4096) and the grid corner (16).
+        assert_eq!(std::mem::size_of::<crate::render::Globals>(), 4672);
+    }
+
+    #[test]
+    fn direct_light_fades_through_the_sun_to_moon_hand_over() {
+        // Walk two moon months minute by minute: wherever the light's direction jumps (the hand-over), its
+        // strength must be close to zero, so the jump cannot be seen.
+        let mut sky = Sky::default();
+        let mut last: Option<(Vec3, f32)> = None;
+        for m in 0..(16 * 24 * 60) {
+            sky.time.days = m as f64 / (24.0 * 60.0);
+            let u = sky.uniforms(1, 7);
+            if let Some((dir, s)) = last {
+                if dir.dot(u.light) < 0.95 {
+                    assert!(
+                        s.max(u.light_strength) < 0.05,
+                        "jump at day {} with strength {s}",
+                        sky.time.days
+                    );
+                }
+            }
+            last = Some((u.light, u.light_strength));
+        }
+    }
+
+    #[test]
+    fn the_light_never_drops_below_the_shadow_floor() {
+        let mut sky = Sky::default();
+        for i in 0..200 {
+            sky.time.days = i as f64 * 0.13;
+            let u = sky.uniforms(2, 7);
+            assert!(u.light.y >= MIN_LIGHT_Y - 1e-4);
+            assert!((u.light.length() - 1.0).abs() < 1e-4);
+            assert!((0.0..=1.0).contains(&u.light_strength));
+        }
+    }
+
+    #[test]
+    fn night_light_is_the_moon() {
+        let mut sky = Sky::default();
+        // Full moon at midnight: the moon is up and the sun is down.
+        sky.time.days = 4.0;
+        let u = sky.uniforms(2, 7);
+        assert!(u.sky_sun[1] < 0.0);
+        assert!(u.light_strength > 0.2);
+    }
+}

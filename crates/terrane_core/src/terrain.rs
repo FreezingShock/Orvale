@@ -138,7 +138,10 @@ impl Terrain {
         // It fades out toward the shore, so the coastline and everything above the sea stay put.
         // Max change keeps h below SEA, so relief never turns a dip into dry land.
         let sea_w = 1.0 - smoothstep(SEA as f32 - 8.0, SEA as f32 - 1.0, h);
-        h += (fbm(seed ^ salt::SEA_FLOOR, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
+        // Above the fade `sea_w` is exactly 0, so the relief would add nothing and is not sampled.
+        if sea_w > 0.0 {
+            h += (fbm(seed ^ salt::SEA_FLOOR, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
+        }
         // Deep ocean: basins sink up to 12 blocks, leaving shelves between them, and a few islands rise
         // from the deepest water. `deep` is 0 at the shore and 1 well out to sea, so the coastline stays put.
         let deep = 1.0 - smoothstep(SEA as f32 - 10.0, SEA as f32 - 4.0, h);
@@ -161,7 +164,7 @@ impl Terrain {
         h = shore_profile(h);
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
         let td = if trails {
-            self.plan.trail_distance(x, z)
+            self.plan.trail_distance_within(x, z, 12.0)
         } else {
             f32::MAX
         };
@@ -174,11 +177,12 @@ impl Terrain {
         for lm in &self.plan.landmarks {
             let (dx, dz) = (x - lm.x as f32, z - lm.z as f32);
             let outer = lm.kind.blend_outer();
-            let reach = lm.radius * outer;
+            // The box is 20% wider than the blend, because a rim can sit 18% out (see `rim_distance`).
+            let reach = lm.radius * outer * 1.2;
             if dx.abs() > reach || dz.abs() > reach {
                 continue;
             }
-            let d = (dx * dx + dz * dz).sqrt() / lm.radius;
+            let d = lm.rim_distance(x, z) / lm.radius;
             let w = 1.0 - smoothstep(lm.kind.blend_flat(), outer, d);
             h += (lm.ground - h) * w;
         }
@@ -191,11 +195,11 @@ impl Terrain {
         let spawn_lm = &self.plan.landmarks[0];
         let spawn = spawn_lm.ground as i32;
         let pad = spawn_lm.radius * spawn_lm.kind.blend_flat();
-        let far = ((x * x + z * z) as f32).sqrt() > pad;
+        let far = spawn_lm.rim_distance(x as f32, z as f32) > pad;
         if (height - spawn).abs() > 2 || far {
             return top;
         }
-        crate::village::surface(x, z, self.plan.seed).unwrap_or(top)
+        self.plan.spawn.surface(x, z, self.plan.seed).unwrap_or(top)
     }
     pub fn column(&self, x: i32, z: i32, slope: i32) -> Column {
         let (h, t) = self.height(x as f32, z as f32);
@@ -351,37 +355,42 @@ impl Terrain {
         };
         // The spawn plaza's paving and paths, set on the column itself so every level of detail shows them.
         let top = self.village_top(x, z, height, top);
-        let tree_density = if on_trail || slope >= 3 {
+        // Only the biomes that plant trees sample the stand fields, so underwater and bare ground skip them.
+        let tree_density = if on_trail || slope >= 3 || biome == Biome::Ocean {
             0.0
         } else {
             // Two slow noise fields decide the stands: `wood` makes thick woods and `grove` makes
             // scattered groves in open meadow. Both are functions of (x, z) only, so every chunk agrees.
-            let wood = smoothstep(
-                0.42,
-                0.60,
-                fbm(seed ^ salt::WOOD, xf * 0.0045, zf * 0.0045, 3),
-            );
-            let grove = smoothstep(
-                0.50,
-                0.62,
-                fbm(seed ^ salt::GROVE, xf * 0.009, zf * 0.009, 2),
-            );
+            let wood = || {
+                smoothstep(
+                    0.42,
+                    0.60,
+                    fbm(seed ^ salt::WOOD, xf * 0.0045, zf * 0.0045, 3),
+                )
+            };
+            let grove = || {
+                smoothstep(
+                    0.50,
+                    0.62,
+                    fbm(seed ^ salt::GROVE, xf * 0.009, zf * 0.009, 2),
+                )
+            };
             match biome {
-                Biome::Forest => 0.60 + 0.35 * wood,
+                Biome::Forest => 0.60 + 0.35 * wood(),
                 // Autumn is patchier: open glades between thick woods.
-                Biome::Autumn => 0.20 + 0.65 * wood,
-                Biome::PineForest => 0.80 + 0.15 * wood,
-                Biome::Meadow => 0.12 + 0.40 * grove,
+                Biome::Autumn => 0.20 + 0.65 * wood(),
+                Biome::PineForest => 0.80 + 0.15 * wood(),
+                Biome::Meadow => 0.12 + 0.40 * grove(),
                 Biome::Snow => 0.20,
                 // Scattered spruce on high ground, thinning toward bare rock.
-                Biome::Highland => 0.05 + 0.15 * grove,
+                Biome::Highland => 0.05 + 0.15 * grove(),
                 // Willow stands in the wet lowland, thicker in the wood fields.
-                Biome::Marsh => 0.30 + 0.30 * wood,
+                Biome::Marsh => 0.30 + 0.30 * wood(),
                 // Lone acacias on the dry grass.
-                Biome::Steppe => 0.04 + 0.16 * grove,
+                Biome::Steppe => 0.04 + 0.16 * grove(),
                 // Palm groves on the shore, thinning to single palms.
                 // Palms need sand under them; beach grass gets none.
-                Biome::Beach if top == Block::Sand => 0.05 + 0.25 * grove,
+                Biome::Beach if top == Block::Sand => 0.05 + 0.25 * grove(),
                 _ => 0.0,
             }
         };

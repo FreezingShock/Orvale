@@ -1,0 +1,392 @@
+//! Building the GPU: the adapter and device, the surface, the buffers and shadow map, and every pipeline.
+//! Runs once per window (and again only if the window is rebuilt).
+use super::shadow::SHADOW_SIZE;
+use super::{make_depth, make_pipeline, Globals, Gpu, DEPTH_FORMAT};
+use crate::mesh::Vertex;
+use crate::{gpu_cull, gpu_time, pacing, pool, water};
+use std::sync::Arc;
+use terrane_ui::glass::Glass;
+use winit::window::Window;
+
+impl Gpu {
+    pub(crate) async fn new(window: Arc<Window>, capture: bool) -> Gpu {
+        let size = window.inner_size();
+        let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+        let surface = instance
+            .create_surface(window.clone())
+            .expect("create surface");
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: Some(&surface),
+                force_fallback_adapter: false,
+            })
+            .await
+            .expect("no graphics adapter found");
+        // Multi-draw is an optional feature. Ask for it only where the culler will use it.
+        let cull_mode = gpu_cull::Mode::from_env();
+        let gpu_cull = gpu_cull::use_gpu(
+            cull_mode,
+            adapter
+                .features()
+                .contains(wgpu::Features::MULTI_DRAW_INDIRECT),
+            adapter.get_info().backend,
+        );
+        let timing =
+            gpu_time::enabled(adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY));
+        let mut features = if gpu_cull {
+            wgpu::Features::MULTI_DRAW_INDIRECT
+        } else {
+            wgpu::Features::empty()
+        };
+        if timing {
+            features |= wgpu::Features::TIMESTAMP_QUERY;
+        }
+        let (device, queue) = adapter
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    required_features: features,
+                    ..Default::default()
+                },
+                None,
+            )
+            .await
+            .expect("request device");
+        let mut config = surface
+            .get_default_config(&adapter, size.width.max(1), size.height.max(1))
+            .expect("surface not supported");
+        // Colors are authored as final screen values, so pick a format that does not re-encode them.
+        let caps = surface.get_capabilities(&adapter);
+        // Capture mode copies each frame out of the surface, and the glass menu copies it to blur it.
+        let can_copy = caps.usages.contains(wgpu::TextureUsages::COPY_SRC);
+        if capture {
+            assert!(can_copy, "this surface cannot be read back for capture");
+        }
+        if can_copy {
+            config.usage |= wgpu::TextureUsages::COPY_SRC;
+        }
+        if let Some(f) = caps.formats.iter().copied().find(|f| !f.is_srgb()) {
+            config.format = f;
+        }
+        // Vsync on by default: each frame waits for the monitor's refresh, so nothing tears.
+        config.present_mode = pacing::present_mode(true, &caps.present_modes);
+        surface.configure(&device, &config);
+
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("terrane"),
+            source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("../shader.wgsl").into()),
+        });
+        let globals = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("globals"),
+            size: std::mem::size_of::<Globals>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals.as_entire_binding(),
+            }],
+        });
+        // Shadow map: the scene's depth as seen from the sun.
+        let shadow_view = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("shadow"),
+                size: wgpu::Extent3d {
+                    width: SHADOW_SIZE,
+                    height: SHADOW_SIZE,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: DEPTH_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let shadow_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("shadow"),
+            compare: Some(wgpu::CompareFunction::LessEqual),
+            ..Default::default()
+        });
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: None,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
+            ],
+        });
+        let shadow_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &shadow_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+            ],
+        });
+        let shadow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[&layout],
+                push_constant_ranges: &[],
+            });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[&layout, &shadow_layout],
+            push_constant_ranges: &[],
+        });
+        let targets = [Some(wgpu::ColorTargetState {
+            format: config.format,
+            blend: Some(wgpu::BlendState::REPLACE),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Unorm8x4];
+        let vertex_layout = wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &attributes,
+        };
+        let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("shadow"),
+            layout: Some(&shadow_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow"),
+                buffers: &[vertex_layout.clone()],
+                compilation_options: Default::default(),
+            },
+            fragment: None,
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: DEPTH_FORMAT,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: Default::default(),
+                bias: wgpu::DepthBiasState {
+                    constant: 2,
+                    slope_scale: 2.0,
+                    clamp: 0.0,
+                },
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let world_pipeline = make_pipeline(
+            &device,
+            &pipeline_layout,
+            &shader,
+            &targets,
+            "world",
+            "vs_main",
+            "fs_main",
+            &[vertex_layout.clone()],
+            true,
+            wgpu::CompareFunction::Less,
+            // Back faces are culled. Every solid face is wound to face out (see mesh.rs), so a back face is never
+            // a real surface; before this, back faces drew over the water as a flat grey ceiling.
+            Some(wgpu::Face::Back),
+        );
+        let leaf_pipeline = make_pipeline(
+            &device,
+            &pipeline_layout,
+            &shader,
+            &targets,
+            "leaf",
+            "vs_main",
+            "fs_leaf",
+            &[vertex_layout.clone()],
+            true,
+            wgpu::CompareFunction::Less,
+            None,
+        );
+        let sky_pipeline = make_pipeline(
+            &device,
+            &pipeline_layout,
+            &shader,
+            &targets,
+            "sky",
+            "vs_sky",
+            "fs_sky",
+            &[],
+            false,
+            // Drawn after the opaque world at the far plane, so only pixels that show sky pay for it.
+            wgpu::CompareFunction::LessEqual,
+            None,
+        );
+        let blend_targets = [Some(wgpu::ColorTargetState {
+            format: config.format,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let snow_pipeline = make_pipeline(
+            &device,
+            &pipeline_layout,
+            &shader,
+            &blend_targets,
+            "snow",
+            "vs_sky",
+            "fs_snow",
+            &[],
+            false,
+            wgpu::CompareFunction::Always,
+            None,
+        );
+        // Target outline and crack lines: line lists, one flat colour each. Position only, no vertex colour.
+        let outline_attrs = wgpu::vertex_attr_array![0 => Float32x3];
+        let line_pipeline = |label: &str, fragment: &str| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs_outline"),
+                    buffers: &[wgpu::VertexBufferLayout {
+                        array_stride: 12,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &outline_attrs,
+                    }],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some(fragment),
+                    targets: &targets,
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::LineList,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: false,
+                    depth_compare: wgpu::CompareFunction::LessEqual,
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview: None,
+                cache: None,
+            })
+        };
+        let outline = line_pipeline("outline", "fs_outline");
+        let outline_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("outline"),
+            size: 24 * 12,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let crack = line_pipeline("crack", "fs_crack");
+        // 16 segments on each of 6 faces, two points each.
+        let crack_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("crack"),
+            size: 6 * 16 * 2 * 12,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
+        let mut props = terrane_props::PropLayer::new(
+            &device,
+            config.format,
+            DEPTH_FORMAT,
+            &orvale::sprites::world_library(),
+            include_str!("../atmosphere.wgsl"),
+            std::mem::size_of::<Globals>(),
+            &shadow_layout,
+        );
+        let (sway, seasonal) = (
+            orvale::sprites::world_sway(),
+            orvale::sprites::world_seasonal(),
+        );
+        let traits: Vec<terrane_props::PropTraits> = sway
+            .iter()
+            .zip(&seasonal)
+            .map(|(&sway, &seasonal)| terrane_props::PropTraits { sway, seasonal })
+            .collect();
+        props.set_traits(&traits);
+        let depth = make_depth(&device, &config);
+        let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
+        let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
+        let actors =
+            crate::actor::Renderer::new(&device, config.format, &pipeline_layout, DEPTH_FORMAT);
+        let ui = terrane_ui::Ui::new(&window, &device, config.format);
+        let glass = Glass::new(&device, config.format);
+        Gpu {
+            actors,
+            window,
+            surface,
+            device,
+            queue,
+            config,
+            depth,
+            world_pipeline,
+            leaf_pipeline,
+            sky_pipeline,
+            snow_pipeline,
+            globals,
+            bind,
+            shadow_view,
+            shadow_bind,
+            shadow_pipeline,
+            pool: pool::Pool::new(),
+            culler,
+            cull_mode,
+            calls: 0,
+            timer,
+            waits: [0.0; 3],
+            present_modes: caps.present_modes,
+            props,
+            water,
+            ui,
+            glass,
+            glass_ok: can_copy,
+            shadow_key: None,
+            shadow_dirty: true,
+            outline,
+            outline_buf,
+            outline_count: 0,
+            crack,
+            crack_buf,
+            crack_count: 0,
+            clock: 0.0,
+        }
+    }
+}

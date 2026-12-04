@@ -7,13 +7,35 @@
 //! where `dy` 0 is the top block of the ground. Blocks only: props are block-sized until the engine has
 //! a fine-voxel layer (see docs/engine/ENGINE_NOTES.md).
 //!
-//! This is Orvale content on the engine's landmark hook. It sits in `terrane_core` for now, the same way
-//! the tree species do; it moves to `crates/orvale` when that crate exists (docs/game/GAME.md).
-use crate::{
+//! This is Orvale content: the spawn plaza that the engine gives its ground. The engine receives it through
+//! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
+use terrane_core::{
     block::Block as B,
+    content::SpawnContent,
     noise::{fbm, rand},
     salt,
 };
+
+/// The spawn plaza's content, for `WorldPlan::with_spawn`.
+pub static SPAWN: Spawn = Spawn;
+
+/// The village as the spawn plaza's `SpawnContent`. It forwards to the free functions below.
+pub struct Spawn;
+
+impl SpawnContent for Spawn {
+    fn height(&self) -> i32 {
+        HEIGHT
+    }
+    fn block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+        block(dx, dy, dz, seed)
+    }
+    fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<B> {
+        surface(dx, dz, seed)
+    }
+    fn source(&self) -> &'static str {
+        include_str!("village.rs")
+    }
+}
 
 /// Radius of the stone disc around the cairn. Past it, paths and grass take over.
 const DISC: f32 = 13.0;
@@ -213,10 +235,10 @@ pub fn surface(dx: i32, dz: i32, seed: u64) -> Option<B> {
     ground(dx, 0, dz, seed)
 }
 
-/// Where the spawn camera starts: on the flat plaza, south-west of the cairn and looking at it.
-/// Returns the eye position, and the yaw and pitch (radians) that look at the cairn.
+/// Where the spawn camera starts: in the middle of the village, a few blocks south-west of the cairn on the
+/// flat plaza, looking at the cairn. Returns the eye position, and the yaw and pitch (radians) that look at it.
 pub fn spawn_view(ground: f32) -> ([f32; 3], f32, f32) {
-    let eye = [-27.0f32, ground + 14.0, -27.0];
+    let eye = [-4.0f32, ground + 14.0, -4.0];
     let target = [0.0f32, ground + 4.0, 0.0];
     let (dx, dy, dz) = (target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
     let yaw = dz.atan2(dx);
@@ -265,14 +287,22 @@ impl House {
 }
 
 /// The stacked stone cairn at the centre. Its lantern on top is the landmark's marker.
+/// The cairn's six stepped tiers (layers 4 to 9), bottom to top: (half-width in blocks, largest |dx| + |dz|).
+/// The corner limit cuts the corners of the wide tiers, and leaves the top tiers as full squares: a cut top
+/// tier would stick out single-block arms, which read as spikes. See `cairn`.
+const CAIRN_TIERS: [(i32, i32); 6] = [(3, 5), (3, 5), (2, 3), (2, 3), (1, 2), (1, 2)];
+
 fn cairn(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let r = ((dx * dx + dz * dz) as f32).sqrt();
     if (1..=3).contains(&dy) && r < 4.5 {
         return Some(B::Marble);
     }
     if (4..=9).contains(&dy) {
-        let rr = 3.4 - (dy - 4) as f32 * 0.45;
-        if r < rr {
+        // Each pair of layers steps in by one block, so every step is a flat ledge. The wide tiers have their
+        // corners cut, so the diagonal sight lines into the plaza stay open. The old round tiers left
+        // single-block spikes at the rim.
+        let (half, corner) = CAIRN_TIERS[(dy - 4) as usize];
+        if dx.abs().max(dz.abs()) <= half && dx.abs() + dz.abs() <= corner {
             return Some(
                 if rand(seed ^ salt::VILLAGE_CAIRN, dx + dy * 7, dz - dy * 5) < 0.5 {
                     B::Stone
@@ -392,7 +422,12 @@ fn wall(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
     let window_col = front && (lx == 1 || lx == h.w - 2);
     let side_window = !front && (lx == 0 || lx == h.w - 1) && lz == h.d / 2;
     if (window_col || side_window) && (dy == 2 || (h.two && dy == 5)) {
-        return if h.lit { Some(B::Lantern) } else { None };
+        // A lit house keeps its lantern in the window; a dark one has glass, set in the timber frame.
+        return if h.lit {
+            Some(B::Lantern)
+        } else {
+            Some(B::Glass)
+        };
     }
     Some(h.walls)
 }
@@ -515,6 +550,21 @@ fn fence(dx: i32, dy: i32, dz: i32, a: (i32, i32), b: (i32, i32)) -> Option<B> {
     None
 }
 
+/// Where the stone disc's edge lies in the direction of (dx, dz), in blocks from the cairn. A plain circle
+/// read as a stamp, so the edge wanders: three slow waves in the angle, with phases drawn from the seed so
+/// each world's village differs, and a per-column jitter so the marble ring is not one smooth curve.
+/// Only a function of the offset and the seed, so every chunk agrees.
+fn disc_edge(dx: i32, dz: i32, seed: u64) -> f32 {
+    let a = (dz as f32).atan2(dx as f32);
+    // Phase keys sit at x = i32::MAX, far outside any village block, so they never share a column's jitter.
+    let phase = |k: i32| rand(seed ^ salt::VILLAGE_STONE_EDGE, i32::MAX, k) * std::f32::consts::TAU;
+    let wave = 0.55 * (3.0 * a + phase(1)).sin()
+        + 0.35 * (5.0 * a + phase(2)).sin()
+        + 0.2 * (9.0 * a + phase(3)).sin();
+    let jitter = rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz) - 0.5;
+    DISC + 0.9 * wave + 0.5 * jitter
+}
+
 /// Ground level outside the buildings: the stone disc with its marble ring, stone and dirt paths,
 /// and trodden grass beside the dirt paths.
 fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
@@ -522,8 +572,9 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         return None;
     }
     let r = ((dx * dx + dz * dz) as f32).sqrt();
-    if r < DISC {
-        return Some(if r > DISC - 1.4 { B::Marble } else { B::Cobble });
+    let edge = disc_edge(dx, dz, seed);
+    if r < edge {
+        return Some(if r > edge - 1.4 { B::Marble } else { B::Cobble });
     }
     if let Some((d, stone)) = nearest_path(dx, dz, seed) {
         if d < 1.1 {

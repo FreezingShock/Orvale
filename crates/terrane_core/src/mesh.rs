@@ -9,10 +9,19 @@ use crate::{
     CS,
 };
 pub const P: usize = CS + 2; // padded edge: the chunk plus one cell of each neighbour
+/// Padded index step along x, y and z (see `pidx`).
+const STRIDE: [usize; 3] = [1, P * P, P];
 /// Block id of water. Kept as a constant so the hot loops compare bytes.
 pub const WATER: u8 = Block::Water as u8;
+/// Block id of a lantern: the one block that gives off light.
+pub const LANTERN: u8 = Block::Lantern as u8;
+/// Layers of a mesh cell (see `mesh_padded_opts`). Each layer holds two bytes: +d, then -d.
+const LAYER_SOLID: usize = 0;
+const LAYER_LEAF: usize = 2;
+const LAYER_INNER: usize = 4;
+const LAYER_GLASS: usize = 6;
 pub struct Mesh {
-    /// Opaque solid faces, greedy-merged. Drawn opaque.
+    /// Opaque solid faces, greedy-merged. Drawn opaque. Each carries its ambient occlusion key (bits 48-55).
     pub quads: Vec<u64>,
     /// Leaf faces, greedy-merged, same packing as `quads`. Leaves merge only with the same leaf block.
     pub cutout: Vec<u64>,
@@ -24,15 +33,23 @@ pub struct Mesh {
     pub glass: Vec<u64>,
     /** faces before merging, for comparison */
     pub faces: u32,
-    /// Water faces, one per cell. Drawn translucent, with the depth in bits 40-47.
+    /// Water faces, one per cell. Drawn translucent. Bits 40-47 hold the depth at the cell's low corner.
     pub water: Vec<u64>,
     /// One u32 per water quad, same order as `water`: for each of the cell's four corners (index
     /// dx + 2 dz), bits 4c..4c+3 count the land cells around that corner and bits 16+4c..16+4c+3 count
     /// the deeper-water cells. See `corner_counts`.
     pub water_corners: Vec<u32>,
+    /// Lanterns in this chunk: chunk-local cell coordinates (0 to CS - 1), for the warm light the renderer adds
+    /// around them. Only the chunk's own cells count, never the padding.
+    pub lamps: Vec<[u8; 3]>,
+    /// One u32 per water quad, same order as `water`: the depth in blocks at each of the four corners, a byte
+    /// per corner (corner c in bits 8c..8c+7, with c = dx + 2 dz). The corners are grid points, so each level
+    /// reads the same depth where two levels meet.
+    pub water_depths: Vec<u32>,
 }
 /// Bits: x 0-5, y 6-11, z 12-17, width-1 18-22, height-1 23-27, face 28-30, block 32-39.
 /// Water quads also use bits 40-47 for the depth of the seabed under them, in blocks.
+/// Solid, leaf and inner quads use bits 48-55 for the ambient occlusion key (see `ao`).
 #[inline]
 pub fn pack(x: usize, y: usize, z: usize, w: usize, h: usize, face: usize, block: u8) -> u64 {
     x as u64
@@ -51,191 +68,381 @@ pub fn pidx(x: usize, y: usize, z: usize) -> usize {
 pub fn mesh_padded(p: &[u8]) -> Mesh {
     mesh_padded_depth(p, &[])
 }
-/// `depth` holds one byte per column of the chunk, indexed x + z * CS, in blocks of water above the
-/// seabed. Missing entries count as depth 0.
+/// `depth` holds one byte per grid corner of the chunk, indexed x + z * (CS + 1), in blocks of water above
+/// the seabed (see `seabed::water_depths`). Missing entries count as depth 0.
 pub fn mesh_padded_depth(p: &[u8], depth: &[u8]) -> Mesh {
     mesh_padded_opts(p, depth, false)
 }
-/// As `mesh_padded_depth`. With `inner_leaves` the faces between neighbouring leaf blocks are kept, in
-/// `Mesh::inner`, so holes in the outer leaves show more leaves behind them (see-through canopies).
+/// Block classes for the bit-mask mesher. Each padded voxel has exactly one (see `class_of`).
+const C_AIR: usize = 0;
+const C_WATER: usize = 1;
+const C_GLASS: usize = 2;
+const C_LEAF: usize = 3;
+const C_SOLID: usize = 4;
+/// Interior bits of a padded row: the chunk's own cells, which sit at padded coordinates 1 to CS.
+const INTERIOR: u64 = ((1u64 << CS) - 1) << 1;
+
+/// The class of a block. Glass is checked before leaves, as the face rules do (`is_leaf(GLASS)` is false,
+/// see the tests).
+#[inline]
+fn class_of(b: u8) -> usize {
+    if b == 0 {
+        C_AIR
+    } else if b == WATER {
+        C_WATER
+    } else if b == GLASS {
+        C_GLASS
+    } else if is_leaf(b) {
+        C_LEAF
+    } else {
+        C_SOLID
+    }
+}
+
+/// The padded grid as rows along axis `d`. Row `s * P + t`, with `s` the padded coordinate along `d` and `t`
+/// along the second in-plane axis, holds for each class a bit per padded coordinate `a` along the first
+/// in-plane axis, set when that voxel has the class.
+fn class_rows(p: &[u8], d: usize) -> Vec<[u64; 5]> {
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    let (sd, su, sv) = (STRIDE[d], STRIDE[u], STRIDE[v]);
+    let mut rows = vec![[0u64; 5]; P * P];
+    for s in 0..P {
+        for t in 0..P {
+            let row = &mut rows[s * P + t];
+            for a in 0..P {
+                row[class_of(p[s * sd + a * su + t * sv])] |= 1u64 << a;
+            }
+        }
+    }
+    rows
+}
+
+/// Sets the cell of each bit in `bits` (padded coordinate `a1` along the first in-plane axis, cell row `b`)
+/// to `value(a1)` on `layer`, and marks the layer as used for this slice.
+#[inline]
+fn set_bits(
+    cells: &mut [[u16; 8]; CS * CS],
+    occ: &mut [[u32; CS]; 8],
+    any: &mut [bool; 8],
+    layer: usize,
+    bits: u64,
+    b: usize,
+    mut value: impl FnMut(usize) -> u16,
+) {
+    let mut m = bits;
+    while m != 0 {
+        let a1 = m.trailing_zeros() as usize;
+        cells[a1 - 1 + b * CS][layer] = value(a1);
+        occ[layer][b] |= 1 << (a1 - 1);
+        any[layer] = true;
+        m &= m - 1;
+    }
+}
+
+/// `mesh_padded_depth` with the seabed depth and the inner-leaf option (see `mesh_padded_depth`). Faces are
+/// found with bit masks over whole rows (see `class_rows`), then merged by `greedy` in the same order as the
+/// per-voxel rules, so the output is the same.
 pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
     let mut quads = Vec::new();
     let mut cutout = Vec::new();
     let mut inner = Vec::new();
     let mut glass = Vec::new();
     let mut faces = 0u32;
-    // masks[0]: faces toward +d (even face index); masks[1]: toward -d (odd face index).
-    // Both sides come from one read of each voxel and its two neighbours along the axis.
-    // `lm` is the same for leaf faces, which go to the cutout list.
-    let mut masks = [[0u8; CS * CS]; 2];
-    let mut lm = [[0u8; CS * CS]; 2];
-    let mut li = [[0u8; CS * CS]; 2];
-    let mut gm = [[0u8; CS * CS]; 2];
-    for d in 0..3 {
-        let (u, v) = ((d + 1) % 3, (d + 2) % 3);
-        for i in 0..CS {
-            let mut any = [false; 2];
-            let mut any_leaf = [false; 2];
-            let mut any_inner = [false; 2];
-            let mut any_glass = [false; 2];
-            for b in 0..CS {
-                for a in 0..CS {
-                    let mut c = [0usize; 3];
-                    c[d] = i + 1;
-                    c[u] = a + 1;
-                    c[v] = b + 1;
-                    let k = a + b * CS;
-                    let m = p[pidx(c[0], c[1], c[2])];
-                    // Water is meshed on its own; solid faces are drawn wherever air or water is beside them.
-                    if m == 0 || m == WATER {
-                        masks[0][k] = 0;
-                        masks[1][k] = 0;
-                        lm[0][k] = 0;
-                        lm[1][k] = 0;
-                        li[0][k] = 0;
-                        li[1][k] = 0;
-                        gm[0][k] = 0;
-                        gm[1][k] = 0;
-                        continue;
-                    }
-                    let (mut up, mut dn) = (c, c);
-                    up[d] += 1;
-                    dn[d] -= 1;
-                    let nu = p[pidx(up[0], up[1], up[2])];
-                    let nd = p[pidx(dn[0], dn[1], dn[2])];
-                    if m == GLASS {
-                        // A glass face shows against air, water and any block that is not glass. Glass to
-                        // glass is hidden. Against water the glass face is kept and the water pass draws
-                        // after it, so the water is seen through the glass.
-                        let open_up = nu != GLASS;
-                        let open_dn = nd != GLASS;
-                        masks[0][k] = 0;
-                        masks[1][k] = 0;
-                        lm[0][k] = 0;
-                        lm[1][k] = 0;
-                        li[0][k] = 0;
-                        li[1][k] = 0;
-                        gm[0][k] = if open_up { m } else { 0 };
-                        gm[1][k] = if open_dn { m } else { 0 };
-                        any_glass[0] |= open_up;
-                        any_glass[1] |= open_dn;
-                        faces += open_up as u32 + open_dn as u32;
-                    } else if is_leaf(m) {
-                        // A leaf face shows against air, water and any non-leaf block. Leaf to leaf is hidden.
-                        let open_up = is_open(nu) || !is_leaf(nu);
-                        let open_dn = is_open(nd) || !is_leaf(nd);
-                        masks[0][k] = 0;
-                        masks[1][k] = 0;
-                        lm[0][k] = if open_up { m } else { 0 };
-                        lm[1][k] = if open_dn { m } else { 0 };
-                        // Toward another leaf: kept in its own list when see-through canopies are on.
-                        // Only the first two layers of a canopy: deeper leaves are never seen through the holes.
-                        let deep = |mut c: [usize; 3], step: isize| {
-                            let n = c[d] as isize + step;
-                            if n < 0 || n >= P as isize {
-                                return false;
-                            }
-                            c[d] = n as usize;
-                            is_leaf(p[pidx(c[0], c[1], c[2])])
-                        };
-                        let in_up = inner_leaves && !open_up && is_leaf(nu) && !deep(up, 1);
-                        let in_dn = inner_leaves && !open_dn && is_leaf(nd) && !deep(dn, -1);
-                        li[0][k] = if in_up { m } else { 0 };
-                        li[1][k] = if in_dn { m } else { 0 };
-                        any_inner[0] |= in_up;
-                        any_inner[1] |= in_dn;
-                        gm[0][k] = 0;
-                        gm[1][k] = 0;
-                        any_leaf[0] |= open_up;
-                        any_leaf[1] |= open_dn;
-                        faces += open_up as u32 + open_dn as u32;
-                    } else {
-                        let open_up = is_open(nu);
-                        let open_dn = is_open(nd);
-                        masks[0][k] = if open_up { m } else { 0 };
-                        masks[1][k] = if open_dn { m } else { 0 };
-                        lm[0][k] = 0;
-                        lm[1][k] = 0;
-                        li[0][k] = 0;
-                        li[1][k] = 0;
-                        gm[0][k] = 0;
-                        gm[1][k] = 0;
-                        any[0] |= open_up;
-                        any[1] |= open_dn;
-                        faces += open_up as u32 + open_dn as u32;
-                    }
-                }
-            }
-            for side in 0..2 {
-                if any[side] {
-                    greedy(&mut masks[side], [d, u, v], i, side, &mut quads);
-                }
-                if any_leaf[side] {
-                    greedy(&mut lm[side], [d, u, v], i, side, &mut cutout);
-                }
-                if any_inner[side] {
-                    greedy(&mut li[side], [d, u, v], i, side, &mut inner);
-                }
-                if any_glass[side] {
-                    greedy(&mut gm[side], [d, u, v], i, side, &mut glass);
+    // Lanterns in the order the padded loops find them: x, then z, then y.
+    let mut lamps = Vec::new();
+    for i in 0..CS {
+        for b in 0..CS {
+            for a in 0..CS {
+                if p[pidx(i + 1, a + 1, b + 1)] == LANTERN {
+                    lamps.push([i as u8, a as u8, b as u8]);
                 }
             }
         }
     }
-    let (water, water_corners) = water_quads(p, depth);
+    // One cell per face position in a slice. Every cell is zero between slices: `greedy` clears the cells it
+    // consumes, and a layer is only merged when some cell in it is set.
+    let mut cells = [[0u16; 8]; CS * CS];
+    // Bit `a` of `occ[layer][b]` is set when `cells[a + b * CS][layer]` is set, so `greedy` visits only those.
+    let mut occ = [[0u32; CS]; 8];
+    for (d, &sd) in STRIDE.iter().enumerate() {
+        let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+        let (su, sv) = (STRIDE[u], STRIDE[v]);
+        let (up, dn) = (sd as isize, -(sd as isize));
+        let (su_i, sv_i) = (su as isize, sv as isize);
+        let rows = class_rows(p, d);
+        for i in 0..CS {
+            let s = i + 1;
+            let mut any = [false; 8];
+            for b in 0..CS {
+                let t = b + 1;
+                let r = rows[s * P + t];
+                let n_up = rows[(s + 1) * P + t];
+                let n_dn = rows[(s - 1) * P + t];
+                // Two cells out along d, for the inner-leaf test. Past the padding it counts as air.
+                let n_up2 = if s + 2 < P {
+                    rows[(s + 2) * P + t]
+                } else {
+                    [0; 5]
+                };
+                let n_dn2 = if s >= 2 {
+                    rows[(s - 2) * P + t]
+                } else {
+                    [0; 5]
+                };
+                // A neighbour that lets light through: air, water or glass.
+                let open = |n: &[u64; 5]| n[C_AIR] | n[C_WATER] | n[C_GLASS];
+                let (leaf, glass_v, solid) = (r[C_LEAF], r[C_GLASS], r[C_SOLID]);
+                // Solid faces show against open neighbours, leaf faces against non-leaf ones, glass faces
+                // against non-glass ones. Same rules as the per-voxel code.
+                let solid_up = solid & open(&n_up) & INTERIOR;
+                let solid_dn = solid & open(&n_dn) & INTERIOR;
+                let leaf_up = leaf & !n_up[C_LEAF] & INTERIOR;
+                let leaf_dn = leaf & !n_dn[C_LEAF] & INTERIOR;
+                let glass_up = glass_v & !n_up[C_GLASS] & INTERIOR;
+                let glass_dn = glass_v & !n_dn[C_GLASS] & INTERIOR;
+                faces += solid_up.count_ones()
+                    + solid_dn.count_ones()
+                    + leaf_up.count_ones()
+                    + leaf_dn.count_ones()
+                    + glass_up.count_ones()
+                    + glass_dn.count_ones();
+                let (in_up, in_dn) = if inner_leaves {
+                    (
+                        leaf & n_up[C_LEAF] & !n_up2[C_LEAF] & INTERIOR,
+                        leaf & n_dn[C_LEAF] & !n_dn2[C_LEAF] & INTERIOR,
+                    )
+                } else {
+                    (0, 0)
+                };
+                let base = s * sd + t * sv;
+                let voxel = |a1: usize| base + a1 * su;
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_SOLID,
+                    solid_up,
+                    b,
+                    |a1| {
+                        let ci = voxel(a1);
+                        p[ci] as u16 | ao(p, ci, up, su_i, sv_i)
+                    },
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_SOLID + 1,
+                    solid_dn,
+                    b,
+                    |a1| {
+                        let ci = voxel(a1);
+                        p[ci] as u16 | ao(p, ci, dn, su_i, sv_i)
+                    },
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_LEAF,
+                    leaf_up,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_LEAF + 1,
+                    leaf_dn,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_INNER,
+                    in_up,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_INNER + 1,
+                    in_dn,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_GLASS,
+                    glass_up,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+                set_bits(
+                    &mut cells,
+                    &mut occ,
+                    &mut any,
+                    LAYER_GLASS + 1,
+                    glass_dn,
+                    b,
+                    |a1| p[voxel(a1)] as u16 | NO_AO,
+                );
+            }
+            for side in 0..2 {
+                if any[LAYER_SOLID + side] {
+                    greedy(
+                        &mut cells,
+                        &mut occ,
+                        LAYER_SOLID + side,
+                        [d, u, v],
+                        i,
+                        side,
+                        &mut quads,
+                    );
+                }
+                if any[LAYER_LEAF + side] {
+                    greedy(
+                        &mut cells,
+                        &mut occ,
+                        LAYER_LEAF + side,
+                        [d, u, v],
+                        i,
+                        side,
+                        &mut cutout,
+                    );
+                }
+                if any[LAYER_INNER + side] {
+                    greedy(
+                        &mut cells,
+                        &mut occ,
+                        LAYER_INNER + side,
+                        [d, u, v],
+                        i,
+                        side,
+                        &mut inner,
+                    );
+                }
+                if any[LAYER_GLASS + side] {
+                    greedy(
+                        &mut cells,
+                        &mut occ,
+                        LAYER_GLASS + side,
+                        [d, u, v],
+                        i,
+                        side,
+                        &mut glass,
+                    );
+                }
+            }
+        }
+    }
+    let (water, water_corners, water_depths) = water_quads(p, depth);
     Mesh {
         quads,
         cutout,
         inner,
         glass,
         faces,
+        lamps,
         water,
         water_corners,
+        water_depths,
     }
 }
-/// Merge one slice mask into rectangles. `axes` is [d, u, v]; `i` the slice along d; `side` 0 (+d) or 1 (-d).
-fn greedy(mask: &mut [u8; CS * CS], axes: [usize; 3], i: usize, side: usize, out: &mut Vec<u64>) {
+
+/// Merge one layer of a slice into rectangles. `axes` is [d, u, v]; `i` the slice along d; `side` 0 (+d) or 1 (-d).
+/// `layer` is the byte of `cells` to read, which already includes `side`. Consumed cells are cleared.
+fn greedy(
+    cells: &mut [[u16; 8]; CS * CS],
+    occ: &mut [[u32; CS]; 8],
+    layer: usize,
+    axes: [usize; 3],
+    i: usize,
+    side: usize,
+    out: &mut Vec<u64>,
+) {
     let [d, u, v] = axes;
     for b in 0..CS {
-        let mut a = 0;
-        while a < CS {
-            let m = mask[a + b * CS];
-            if m == 0 {
-                a += 1;
-                continue;
-            }
+        // Each pass takes the lowest set cell left in this row. Cells before it are consumed already.
+        while occ[layer][b] != 0 {
+            let a = occ[layer][b].trailing_zeros() as usize;
+            let m = cells[a + b * CS][layer];
             let mut w = 1;
-            while a + w < CS && mask[a + w + b * CS] == m {
+            while a + w < CS && cells[a + w + b * CS][layer] == m {
                 w += 1;
             }
             let mut h = 1;
             'grow: while b + h < CS {
                 for k in 0..w {
-                    if mask[a + k + (b + h) * CS] != m {
+                    if cells[a + k + (b + h) * CS][layer] != m {
                         break 'grow;
                     }
                 }
                 h += 1;
             }
+            // The `w` bits from `a` in the row, for the rows the rectangle covers.
+            let span = (u32::MAX >> (32 - w)) << a;
             for l in 0..h {
                 for k in 0..w {
-                    mask[a + k + (b + l) * CS] = 0;
+                    cells[a + k + (b + l) * CS][layer] = 0;
                 }
+                occ[layer][b + l] &= !span;
             }
             let mut o = [0usize; 3];
             o[d] = i;
             o[u] = a;
             o[v] = b;
-            out.push(pack(o[0], o[1], o[2], w, h, d * 2 + side, m));
-            a += w;
+            // The low byte is the block; the high byte is the occlusion key, stored at bits 48-55 of the quad.
+            let block = (m & 0xff) as u8;
+            let key = (m >> 8) as u64;
+            out.push(pack(o[0], o[1], o[2], w, h, d * 2 + side, block) | key << 48);
         }
     }
 }
-/// A solid face is drawn when the cell beside it is air, water or glass (it must show through the glass).
+/// Ambient occlusion for one face, as a key in the high byte of a cell (see `face_key` and `pack`).
+/// `NO_AO` is the key with every corner fully lit, used for glass and leaves.
+const NO_AO: u16 = 0xFF << 8;
+
+/// Whether a block darkens the faces beside it. Air, water, glass and leaves let light through. Leaves are
+/// left out on purpose: canopies would split most of the terrain's merged faces (about 45% more quads).
 #[inline]
-fn is_open(b: u8) -> bool {
-    b == 0 || b == WATER || b == GLASS
+pub fn occludes(b: u8) -> bool {
+    b != 0 && b != WATER && b != GLASS && !is_leaf(b)
 }
+
+/// Occlusion key for the face at padded index `ci` whose outside cell sits at `off` (`up` or `dn`).
+/// For each of the face's four corners, the usual voxel rule: 3 when no neighbour blocks light there,
+/// down to 0 in a deep crease. The two in-plane neighbours of a corner (`s1`, `s2`) and the one diagonal
+/// (`c`) are read from the layer outside the face. Corners are numbered `ca + 2 cb` (u first), two bits each.
+#[inline]
+fn ao(p: &[u8], ci: usize, off: isize, su: isize, sv: isize) -> u16 {
+    let o = ci as isize + off;
+    let mut key = 0u16;
+    for cb in 0..2isize {
+        for ca in 0..2isize {
+            let du = if ca == 0 { -su } else { su };
+            let dv = if cb == 0 { -sv } else { sv };
+            let s1 = occludes(p[(o + du) as usize]);
+            let s2 = occludes(p[(o + dv) as usize]);
+            let c = occludes(p[(o + du + dv) as usize]);
+            let level = if s1 && s2 {
+                0
+            } else {
+                3 - (s1 as u16 + s2 as u16 + c as u16)
+            };
+            key |= level << (2 * (ca + 2 * cb));
+        }
+    }
+    key << 8
+}
+
 /// Land and deeper-water counts around one grid corner of a water cell. The corner is shared by four
 /// cells: the water cell and its neighbours toward the corner. Land is solid at the water's own level,
 /// not the seabed beneath it (the seabed under water is solid too, and would flag every step). A cell
@@ -258,27 +465,26 @@ fn corner_counts(p: &[u8], gx: usize, yp: usize, gz: usize) -> (u32, u32) {
     (land, deeper)
 }
 
-/// One quad per water face that touches air. Each carries the depth of its column in bits 40-47.
-/// The second vector holds the packed corner counts for each cell (see `Mesh::water_corners`).
-fn water_quads(p: &[u8], depth: &[u8]) -> (Vec<u64>, Vec<u32>) {
+/// One quad per water face that touches air. Bits 40-47 carry the depth at the cell's low corner. The second
+/// vector holds the packed corner counts for each cell (see `Mesh::water_corners`), and the third the depth
+/// at each of its four corners (see `Mesh::water_depths`).
+fn water_quads(p: &[u8], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
     let mut out = Vec::new();
     let mut corners = Vec::new();
+    let mut depths = Vec::new();
+    let n = CS + 1;
+    let depth_at = |gx: usize, gz: usize| depth.get(gx + gz * n).copied().unwrap_or(0) as u32;
     for y in 0..CS {
         for z in 0..CS {
             for x in 0..CS {
                 if p[pidx(x + 1, y + 1, z + 1)] != WATER {
                     continue;
                 }
-                let dq = depth.get(x + z * CS).copied().unwrap_or(0) as u64;
-                // Corner c = dx + 2 dz is the grid point (x + dx, z + dz) in chunk coordinates.
-                let yp = y + 1;
-                let mut packed = 0u32;
-                for c in 0..4usize {
-                    let (dx, dz) = (c & 1, c >> 1);
-                    let (land, deeper) = corner_counts(p, x + dx, yp, z + dz);
-                    packed |= (land << (4 * c)) | (deeper << (16 + 4 * c));
-                }
-                for face in 0..6 {
+                // Only the faces that touch air make quads. Most water cells touch none, so the corner work
+                // below runs for the few that do.
+                let mut exposed = [false; 6];
+                let mut any = false;
+                for (face, open) in exposed.iter_mut().enumerate() {
                     let d = face / 2;
                     let mut n = [x + 1, y + 1, z + 1];
                     if face % 2 == 0 {
@@ -286,21 +492,46 @@ fn water_quads(p: &[u8], depth: &[u8]) -> (Vec<u64>, Vec<u32>) {
                     } else {
                         n[d] -= 1;
                     }
-                    if p[pidx(n[0], n[1], n[2])] != 0 {
+                    *open = p[pidx(n[0], n[1], n[2])] == 0;
+                    any |= *open;
+                }
+                if !any {
+                    continue;
+                }
+                let dq = depth_at(x, z) as u64;
+                // Corner c = dx + 2 dz is the grid point (x + dx, z + dz) in chunk coordinates.
+                let yp = y + 1;
+                let mut packed = 0u32;
+                let mut at_corner = 0u32;
+                for c in 0..4usize {
+                    let (dx, dz) = (c & 1, c >> 1);
+                    let (land, deeper) = corner_counts(p, x + dx, yp, z + dz);
+                    packed |= (land << (4 * c)) | (deeper << (16 + 4 * c));
+                    at_corner |= depth_at(x + dx, z + dz) << (8 * c);
+                }
+                for (face, &open) in exposed.iter().enumerate() {
+                    if !open {
                         continue;
                     }
                     out.push(pack(x, y, z, 1, 1, face, WATER) | dq << 40);
                     corners.push(packed);
+                    depths.push(at_corner);
                 }
             }
         }
     }
-    (out, corners)
+    (out, corners, depths)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The class rules assume glass is never a leaf, so a glass voxel is glass and not a leaf.
+    #[test]
+    fn glass_is_not_a_leaf() {
+        assert!(!is_leaf(GLASS));
+    }
 
     /// A stone floor at y = 1 with a layer of water at y = 2 over the whole chunk.
     fn floor_and_water() -> Vec<u8> {
@@ -314,7 +545,7 @@ mod tests {
         p
     }
     /// Corner counts of the water quads at one cell (position bits only; the face is ignored).
-    fn corners_at(m: &(Vec<u64>, Vec<u32>), x: u64, y: u64, z: u64) -> Vec<u32> {
+    fn corners_at(m: &(Vec<u64>, Vec<u32>, Vec<u32>), x: u64, y: u64, z: u64) -> Vec<u32> {
         let at = (x & 63) | (y & 63) << 6 | (z & 63) << 12;
         m.0.iter()
             .zip(m.1.iter())
@@ -342,7 +573,7 @@ mod tests {
                 }
             }
         }
-        let depth = vec![1u8; CS * CS];
+        let depth = vec![1u8; (CS + 1) * (CS + 1)];
         let m = water_quads(&p, &depth);
         // Chunk cell (6, 2, 5) has the seabed step on its -x side, and only water beside it.
         let cell = corners_at(&m, 6, 2, 5);
@@ -369,7 +600,7 @@ mod tests {
                 }
             }
         }
-        let depth = vec![1u8; CS * CS];
+        let depth = vec![1u8; (CS + 1) * (CS + 1)];
         let m = water_quads(&p, &depth);
         // Chunk cell (5, 2, 5) is the last depth-1 column. Its +x corners (c = 1 and 3) touch two
         // deeper cells each; its -x corners touch none.
@@ -397,7 +628,7 @@ mod tests {
             }
         }
         p[pidx(11, 2, 11)] = Block::Stone as u8;
-        let depth = vec![1u8; CS * CS];
+        let depth = vec![1u8; (CS + 1) * (CS + 1)];
         let m = water_quads(&p, &depth);
         // Chunk cell (9, 1, 10) has the stone on its +x side: the two corners on that side see one land
         // cell each, and the two on the -x side see none.
@@ -424,7 +655,7 @@ mod tests {
 
     #[test]
     fn water_is_meshed_apart_and_the_seabed_shows_through() {
-        let depth = vec![3u8; CS * CS];
+        let depth = vec![3u8; (CS + 1) * (CS + 1)];
         let m = mesh_padded_depth(&floor_and_water(), &depth);
         // Solid: the stone top is drawn under the water, one full square.
         let stone_top: u64 = m
@@ -447,6 +678,42 @@ mod tests {
     fn plain_mesh_has_depth_zero() {
         let m = mesh_padded(&floor_and_water());
         assert!(m.water.iter().all(|&q| (q >> 40) & 255 == 0));
+        assert!(m.water_depths.iter().all(|&d| d == 0));
+    }
+
+    #[test]
+    fn each_water_quad_carries_the_depth_at_its_four_corners() {
+        // Depth rises with x, so the four corners of a cell differ: corner c is at grid point (x + dx, z + dz).
+        let n = CS + 1;
+        let depth: Vec<u8> = (0..n * n).map(|i| (i % n) as u8 + 1).collect();
+        let m = mesh_padded_depth(&floor_and_water(), &depth);
+        let at = |x: u64, y: u64, z: u64| {
+            let key = (x & 63) | (y & 63) << 6 | (z & 63) << 12;
+            m.water
+                .iter()
+                .zip(m.water_depths.iter())
+                .filter(|(&q, _)| (q & 0x3FFFF) == key)
+                .map(|(_, &d)| d)
+                .collect::<Vec<u32>>()
+        };
+        let quads = at(5, 1, 7);
+        assert!(
+            !quads.is_empty(),
+            "the water top of cell (5, 1, 7) is meshed"
+        );
+        for d in quads {
+            for c in 0..4u32 {
+                let dx = c & 1;
+                assert_eq!((d >> (8 * c)) & 255, 6 + dx, "corner {c}");
+            }
+        }
+        // The same grid point gives the same depth whichever cell asks for it.
+        let a = at(5, 1, 7)[0];
+        let b = at(4, 1, 7)[0];
+        // Cell 5's corner 0 (5, 7) is cell 4's corner 1.
+        assert_eq!(a & 255, (b >> 8) & 255);
+        // Cell 5's corner 2 (5, 8) is cell 4's corner 3.
+        assert_eq!((a >> 16) & 255, (b >> 24) & 255);
     }
 
     fn total(v: &[u64]) -> u64 {
@@ -587,5 +854,98 @@ mod tests {
         assert!(m.quads.iter().any(|&q| face(q) == 1));
         // Glass casts no shadow and leaves nothing in the cutout list.
         assert!(m.cutout.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod ao_tests {
+    use super::*;
+    use crate::block::Block;
+
+    const STONE: u8 = Block::Stone as u8;
+
+    /// Occlusion levels (0 dark to 3 open) of a quad's four corners, in corner order ca + 2 cb.
+    fn levels(q: u64) -> [u8; 4] {
+        let key = (q >> 48) & 0xff;
+        [0, 1, 2, 3].map(|c| ((key >> (2 * c)) & 3) as u8)
+    }
+
+    /// The top face (+y) of the stone at padded (5, 5, 5), which is chunk-local (4, 4, 4).
+    fn top_face_of(m: &Mesh) -> u64 {
+        *m.quads
+            .iter()
+            .find(|&&q| {
+                (q >> 28) & 7 == 2
+                    && (q >> 32) & 255 == STONE as u64
+                    && q & 63 == 4
+                    && (q >> 6) & 63 == 4
+                    && (q >> 12) & 63 == 4
+            })
+            .expect("top face of the stone")
+    }
+
+    #[test]
+    fn a_lone_block_has_no_occlusion() {
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = STONE;
+        let m = mesh_padded(&p);
+        assert!(m.quads.iter().all(|&q| levels(q) == [3, 3, 3, 3]));
+    }
+
+    #[test]
+    fn a_block_diagonal_above_darkens_the_two_corners_beside_it() {
+        // Stone at (6, 6, 5) sits beside the top face's outside cell (5, 6, 5), on the +x side.
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = STONE;
+        p[pidx(6, 6, 5)] = STONE;
+        let m = mesh_padded(&p);
+        // Corners with cb = 1 (the +x edge) lose one level: 3, 3, 2, 2.
+        assert_eq!(levels(top_face_of(&m)), [3, 3, 2, 2]);
+    }
+
+    #[test]
+    fn a_crease_is_fully_dark_at_its_inner_corner() {
+        // Stone on both the +x and +z sides above the face: the corner between them is fully occluded.
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = STONE;
+        p[pidx(6, 6, 5)] = STONE;
+        p[pidx(5, 6, 6)] = STONE;
+        let m = mesh_padded(&p);
+        assert_eq!(levels(top_face_of(&m)), [3, 2, 2, 0]);
+    }
+
+    #[test]
+    fn lanterns_are_listed_in_chunk_cells() {
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(3, 4, 5)] = LANTERN; // chunk-local (2, 3, 4)
+        p[pidx(20, 1, 20)] = LANTERN; // chunk-local (19, 0, 19)
+        let m = mesh_padded(&p);
+        assert_eq!(m.lamps, vec![[2, 3, 4], [19, 0, 19]]);
+    }
+
+    #[test]
+    fn faces_with_the_same_occlusion_still_merge() {
+        // A row of two stones on a floor: their top faces share every corner level, so they merge into one quad.
+        let mut p = vec![0u8; P * P * P];
+        for x in 1..=CS {
+            for z in 1..=CS {
+                p[pidx(x, 1, z)] = STONE;
+            }
+        }
+        p[pidx(5, 2, 5)] = STONE;
+        p[pidx(6, 2, 5)] = STONE;
+        let m = mesh_padded(&p);
+        // The two stones are chunk-local (4, 1, 4) and (5, 1, 4). Their top faces share one quad of area 2.
+        let covers = m.quads.iter().any(|&q| {
+            let (w, h) = (((q >> 18) & 31) + 1, ((q >> 23) & 31) + 1);
+            (q >> 28) & 7 == 2
+                && (q >> 32) & 255 == STONE as u64
+                && (q & 63, (q >> 6) & 63, (q >> 12) & 63) == (4, 1, 4)
+                && w * h == 2
+        });
+        assert!(
+            covers,
+            "two stones with equal occlusion merge into one quad"
+        );
     }
 }

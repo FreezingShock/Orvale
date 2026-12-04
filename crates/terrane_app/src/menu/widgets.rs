@@ -3,7 +3,9 @@
 //! `docs/game/ORVALE_LOOK.md`). `force` shows a control in a given state without pointer input;
 //! the gallery uses it to capture every state headless.
 use super::liquid;
-use super::look::{alpha, chamfer_fill, chamfer_line, color, display, display_font, mix, rule};
+use super::look::{
+    alpha, bevel, chamfer_fill, chamfer_line, color, display, display_font, mix, rule,
+};
 use egui::{Align2, Key, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2};
 use orvale::theme;
 
@@ -60,6 +62,140 @@ fn focus_ring(painter: &egui::Painter, r: Rect, radius: f32) {
     );
 }
 
+/// The colour of a stone button's hover rules: orange at rest, and cream as the face turns orange on hover, so the
+/// rules stay visible on it.
+fn rule_colour(hot: f32) -> theme::Rgb {
+    let t = hot.clamp(0.0, 1.0);
+    let lerp = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+    let (e, c) = (theme::EMBER, theme::CREAM);
+    [lerp(e[0], c[0]), lerp(e[1], c[1]), lerp(e[2], c[2])]
+}
+
+/// The two rules either side of a button's label. They grow out from the text as `grow` goes from 0 to 1, and
+/// shrink back the same way when the pointer leaves. Each starts solid at the text and fades to nothing at its
+/// outer end. The growth eases in and out, so it starts and stops smoothly.
+fn label_rules(
+    painter: &egui::Painter,
+    body: Rect,
+    text_w: f32,
+    grow: f32,
+    lead: f32,
+    c: theme::Rgb,
+) {
+    let g = grow.clamp(0.0, 1.0);
+    if g <= 0.0 {
+        return;
+    }
+    let g = g * g * (3.0 - 2.0 * g);
+    let gap = 10.0;
+    // Stop short of the corner rivets, which sit 7 px in, and of any icon: `lead` is how far in the rules must stay.
+    let reach = ((body.width() - text_w) * 0.5 - gap - 8.0_f32.max(lead)).max(0.0);
+    let len = reach * g;
+    let y = body.center().y;
+    let cx = body.center().x;
+    for dir in [-1.0_f32, 1.0] {
+        let inner = cx + dir * (text_w * 0.5 + gap);
+        let outer = inner + dir * len;
+        fade_rule(painter, Pos2::new(inner, y), Pos2::new(outer, y), 2.0, c);
+    }
+}
+
+/// A horizontal rule from `a` to `b`, `thickness` tall, solid at `a` and transparent at `b`.
+fn fade_rule(painter: &egui::Painter, a: Pos2, b: Pos2, thickness: f32, c: theme::Rgb) {
+    let col =
+        |t: f32| egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (t * 255.0).round() as u8);
+    let h = thickness * 0.5;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(Pos2::new(a.x, a.y - h), col(1.0));
+    mesh.colored_vertex(Pos2::new(b.x, b.y - h), col(0.0));
+    mesh.colored_vertex(Pos2::new(b.x, b.y + h), col(0.0));
+    mesh.colored_vertex(Pos2::new(a.x, a.y + h), col(1.0));
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// How far along the diagonal a point is: 0 at the top left corner, 1 at the bottom right.
+fn diagonal(rect: Rect, p: Pos2) -> f32 {
+    let x = (p.x - rect.left()) / rect.width().max(1.0);
+    let y = (p.y - rect.top()) / rect.height().max(1.0);
+    ((x + y) * 0.5).clamp(0.0, 1.0)
+}
+
+/// A colour halfway between `c` and `to`, keeping `c`s alpha.
+fn halfway(c: egui::Color32, to: theme::Rgb) -> egui::Color32 {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    let m = |x: u8, y: u8| ((x as u16 + y as u16) / 2) as u8;
+    egui::Color32::from_rgba_unmultiplied(m(r, to[0]), m(g, to[1]), m(b, to[2]), a)
+}
+
+/// The face of a button, tinted from the top left corner. It starts clear there and reaches half the orange
+/// overlay at the bottom right (more on hover). Drawn over the face, under the label. A secondary button uses a
+/// lighter tint: over dark glass the full amount turns the face muddy brown, so it keeps only a faint warm corner.
+fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32, primary: bool) {
+    let top = if primary {
+        0.22 + 0.28 * hot
+    } else {
+        0.10 + 0.22 * hot
+    };
+    let col = |p: Pos2| {
+        let a = (diagonal(body, p) * top * 255.0).round() as u8;
+        egui::Color32::from_rgba_unmultiplied(theme::EMBER[0], theme::EMBER[1], theme::EMBER[2], a)
+    };
+    let pts = super::look::chamfer_points(body, chamfer);
+    let n = pts.len() as u32;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(body.center(), col(body.center()));
+    for p in &pts {
+        mesh.colored_vertex(*p, col(*p));
+    }
+    for i in 0..n {
+        mesh.add_triangle(0, 1 + i, 1 + (i + 1) % n);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// The outline of a button as a ring that changes colour from the top left: the button's edge colour there, and
+/// halfway into the orange overlay at the bottom right. The ring is 1.5 points wide.
+fn edge_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, edge: egui::Color32, hot: f32) {
+    let w = 1.5;
+    let outer = super::look::chamfer_points(body, chamfer);
+    let inner = super::look::chamfer_points(body.shrink(w), (chamfer - w).max(0.5));
+    let far = halfway(edge, theme::EMBER);
+    let col = |p: Pos2| {
+        let t = diagonal(body, p);
+        let [r0, g0, b0, a0] = edge.to_srgba_unmultiplied();
+        let [r1, g1, b1, a1] = far.to_srgba_unmultiplied();
+        let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+        let a = mix(a0, a1) as f32 * (0.7 + 0.3 * hot);
+        egui::Color32::from_rgba_unmultiplied(mix(r0, r1), mix(g0, g1), mix(b0, b1), a as u8)
+    };
+    let n = outer.len();
+    let mut mesh = egui::Mesh::default();
+    for i in 0..n {
+        mesh.colored_vertex(outer[i], col(outer[i]));
+        mesh.colored_vertex(inner[i], col(inner[i]));
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        let (o0, i0, o1, i1) = (
+            2 * i as u32,
+            2 * i as u32 + 1,
+            2 * j as u32,
+            2 * j as u32 + 1,
+        );
+        mesh.add_triangle(o0, o1, i1);
+        mesh.add_triangle(o0, i1, i0);
+    }
+    painter.add(egui::Shape::mesh(mesh));
+}
+
+/// How far down and right the dark shadow under a label sits, in points. A label on the orange hover face needs it.
+const SHADOW_DROP: f32 = 1.5;
+
+/// Left room for an icon inside a button: the label rules stop short of it. Title buttons draw their icon in it.
+pub const ICON_LEAD: f32 = 50.0;
+
 /// A stone button of the given width. Returns the response; `clicked()` says it was pressed.
 pub fn button(
     ui: &mut Ui,
@@ -69,12 +205,27 @@ pub fn button(
     enabled: bool,
     force: Option<State>,
 ) -> Response {
+    button_lead(ui, label, tone, width, enabled, force, 0.0)
+}
+
+/// A button whose label rules stop `lead` points in from each edge, for a button with an icon.
+pub fn button_lead(
+    ui: &mut Ui,
+    label: &str,
+    tone: Tone,
+    width: f32,
+    enabled: bool,
+    force: Option<State>,
+    lead: f32,
+) -> Response {
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, theme::BUTTON_HEIGHT), sense);
+    // The slot holds the face, its lift and its shadow, so a hover never pushes the layout.
+    let slot_h = theme::LIFT + theme::BUTTON_HEIGHT + theme::SHADOW_STEP;
+    let (slot, resp) = ui.allocate_exact_size(Vec2::new(width, slot_h), sense);
     let state = state_of(&resp, enabled, force);
     let forced = force.is_some();
     let hot = hot_amount(
@@ -94,15 +245,23 @@ pub fn button(
     let chamfer = theme::BUTTON_CHAMFER;
     // A primary button stands on a darker step: the face is shorter by that step, and the step shows below it.
     let primary = tone == Tone::Primary;
-    let face = if primary {
-        Rect::from_min_max(rect.min, rect.max - Vec2::new(0.0, theme::BUTTON_STEP))
-    } else {
-        rect
-    };
+    // The resting face sits `LIFT` below the top of the slot, so a hover can rise without leaving it.
+    let base = Rect::from_min_size(
+        slot.min + Vec2::new(0.0, theme::LIFT),
+        Vec2::new(width, theme::BUTTON_HEIGHT),
+    );
+    // Only a hover lifts; a press sinks. Each is its own animation, so the two never cancel out.
+    let lift = hot_amount(
+        ui,
+        resp.id.with("lift"),
+        state == State::Hover,
+        forced,
+        theme::MOTION_HOVER_MS,
+    );
     let (rest, over, pressed, word) = match tone {
         Tone::Primary => (
             theme::EMBER,
-            theme::FIRST_LIGHT,
+            theme::GLOW,
             theme::EMBER_PRESSED,
             theme::NIGHT,
         ),
@@ -116,33 +275,56 @@ pub fn button(
         ),
         State::Press => (
             alpha(pressed, 1.0),
-            alpha(if primary { word } else { theme::EMBER }, 1.0),
+            alpha(if primary { word } else { rule_colour(hot) }, 1.0),
             mix(theme::STROKE, theme::EMBER_SOFT, 1.0),
         ),
         _ => (
             mix(rest, over, hot),
-            alpha(word, 1.0),
+            // Stone labels turn orange on hover. A primary label keeps its dark ink on its orange face.
+            if primary {
+                alpha(word, 1.0)
+            } else {
+                alpha(word, 1.0)
+            },
             mix(theme::STROKE, theme::EMBER_SOFT, hot),
         ),
     };
-    let body = face.translate(Vec2::new(0.0, sink * theme::BUTTON_PRESS_DROP));
+    let body = base.translate(Vec2::new(
+        0.0,
+        sink * theme::BUTTON_PRESS_DROP - lift * theme::LIFT,
+    ));
     if liquid::on(ui.ctx()) {
         // Liquid glass: the face is glass, and the label, ember tick and focus ring are drawn as on stone.
-        liquid::button(ui, body, tone, state, hot);
+        liquid::button(ui, body.intersect(ui.clip_rect()), tone, state, hot);
         let painter = ui.painter();
-        if !primary && hot > 0.0 {
-            let h = body.height() * 0.55 * hot;
-            let c = body.left_center();
-            painter.rect_filled(
-                Rect::from_center_size(Pos2::new(c.x + 1.5, c.y), Vec2::new(3.0, h)),
-                1.5,
-                alpha(theme::EMBER, hot),
-            );
+        if state != State::Disabled {
+            face_gradient(painter, body, chamfer, hot, primary);
+            edge_gradient(painter, body, chamfer, edge, hot);
         }
+        let text = label.to_uppercase();
+        let text_w = painter
+            .layout_no_wrap(text.clone(), display_font(theme::SIZE_BUTTON), ink)
+            .size()
+            .x;
+        label_rules(
+            painter,
+            body,
+            text_w,
+            hot,
+            lead,
+            if primary { word } else { rule_colour(hot) },
+        );
+        painter.text(
+            body.center() + Vec2::splat(SHADOW_DROP),
+            Align2::CENTER_CENTER,
+            &text,
+            display_font(theme::SIZE_BUTTON),
+            alpha(theme::SHADE, if primary { 0.0 } else { 0.85 }),
+        );
         painter.text(
             body.center(),
             Align2::CENTER_CENTER,
-            label.to_uppercase(),
+            text,
             display_font(theme::SIZE_BUTTON),
             ink,
         );
@@ -152,19 +334,34 @@ pub fn button(
         return resp;
     }
     let painter = ui.painter();
+    // The hard shadow, stepped below the resting face. A disabled control casts a shorter one.
+    let drop = if state == State::Disabled {
+        theme::SHADOW_STEP * 0.4
+    } else {
+        theme::SHADOW_STEP
+    };
+    chamfer_fill(
+        painter,
+        base.translate(Vec2::new(0.0, drop)),
+        chamfer,
+        alpha(theme::SHADE, 1.0),
+    );
     if primary && state != State::Disabled {
-        chamfer_fill(painter, rect, chamfer, alpha(theme::EMBER_PRESSED, 1.0));
+        // The darker step under Play, which the face sits on and sinks onto when pressed.
+        chamfer_fill(
+            painter,
+            body.translate(Vec2::new(0.0, theme::BUTTON_STEP)),
+            chamfer,
+            alpha(theme::EMBER_PRESSED, 1.0),
+        );
     }
     chamfer_fill(painter, body, chamfer, fill);
-    // A dark lip along the bottom edge, so the face reads as raised.
-    painter.line_segment(
-        [
-            body.left_bottom() + Vec2::new(chamfer, -1.0),
-            body.right_bottom() + Vec2::new(-chamfer, -1.0),
-        ],
-        Stroke::new(1.0_f32, alpha(theme::NIGHT, 0.35)),
-    );
-    chamfer_line(painter, body, chamfer, Stroke::new(1.0_f32, edge));
+    if state != State::Disabled {
+        face_gradient(painter, body, chamfer, hot, primary);
+        edge_gradient(painter, body, chamfer, edge, hot);
+    }
+    // A lit top edge and a shaded foot, so the face reads as a raised block.
+    bevel(painter, body, chamfer, edge, 0.20 + 0.10 * hot);
     // A fine inner line, which brightens on hover, so the face reads as cut stone.
     chamfer_line(
         painter,
@@ -187,28 +384,30 @@ pub fn button(
     ] {
         painter.circle_filled(p, 1.8, rivet);
     }
-    // Light along the top edge, as on a stone face.
-    painter.line_segment(
-        [
-            body.left_top() + Vec2::new(chamfer + 2.0, 1.0),
-            body.right_top() + Vec2::new(-(chamfer + 2.0), 1.0),
-        ],
-        Stroke::new(1.0_f32, alpha(theme::CREAM, 0.18)),
+    let text = label.to_uppercase();
+    let text_w = painter
+        .layout_no_wrap(text.clone(), display_font(theme::SIZE_BUTTON), ink)
+        .size()
+        .x;
+    label_rules(
+        painter,
+        body,
+        text_w,
+        hot,
+        lead,
+        if primary { word } else { rule_colour(hot) },
     );
-    if !primary && hot > 0.0 {
-        // An ember tick on the left edge, growing in on hover.
-        let h = body.height() * 0.55 * hot;
-        let c = body.left_center();
-        painter.rect_filled(
-            Rect::from_center_size(Pos2::new(c.x + 1.5, c.y), Vec2::new(3.0, h)),
-            1.5,
-            alpha(theme::EMBER, hot),
-        );
-    }
+    painter.text(
+        body.center() + Vec2::splat(SHADOW_DROP),
+        Align2::CENTER_CENTER,
+        &text,
+        display_font(theme::SIZE_BUTTON),
+        alpha(theme::SHADE, if primary { 0.0 } else { 0.85 }),
+    );
     painter.text(
         body.center(),
         Align2::CENTER_CENTER,
-        label.to_uppercase(),
+        text,
         display_font(theme::SIZE_BUTTON),
         ink,
     );
@@ -263,9 +462,24 @@ pub fn toggle(ui: &mut Ui, label: &str, value: &mut bool, force: Option<State>) 
     );
     let edge = mix(theme::STROKE, theme::EMBER_SOFT, hot);
     if liquid::on(ui.ctx()) {
-        liquid::bar(ui.ctx(), track, liquid::track_tint(t));
+        liquid::bar(
+            ui.ctx(),
+            track.intersect(ui.clip_rect()),
+            liquid::track_tint(t),
+        );
     } else {
-        painter.rect_filled(track, 13.0, mix(theme::DUSK, theme::EMBER, t));
+        // The track is cut into the panel: a lit lip above the hole, a stepped shadow under the rim.
+        painter.rect_filled(
+            track.translate(Vec2::new(0.0, 2.0)),
+            13.0,
+            alpha(theme::SHADE, 1.0),
+        );
+        painter.rect_filled(track, 13.0, mix(theme::SHADE, theme::EMBER, t));
+        painter.rect_filled(
+            track.shrink(2.0),
+            11.0,
+            mix(theme::DUSK, theme::EMBER_SOFT, t),
+        );
         painter.rect_stroke(
             track,
             13.0,
@@ -277,6 +491,9 @@ pub fn toggle(ui: &mut Ui, label: &str, value: &mut bool, force: Option<State>) 
     let knob = Pos2::new(knob_x, track.center().y);
     if hot > 0.0 {
         painter.circle_filled(knob, 17.0, alpha(theme::EMBER, 0.20 * hot));
+    }
+    if !liquid::on(ui.ctx()) {
+        painter.circle_filled(knob + Vec2::new(0.0, 2.5), 10.0, alpha(theme::SHADE, 1.0));
     }
     painter.circle_filled(knob, 10.0, mix(theme::MUTED, theme::NIGHT, t));
     if resp.has_focus() {
@@ -400,10 +617,24 @@ pub fn slider(
     // Rail: dusk, filled up to the knob in ember.
     let filled = Rect::from_min_max(track.min, Pos2::new(knob_x, track.max.y));
     if liquid::on(ui.ctx()) {
-        liquid::bar(ui.ctx(), track, liquid::track_tint(0.0));
-        liquid::bar(ui.ctx(), filled, (theme::EMBER, 0.78));
+        liquid::bar(
+            ui.ctx(),
+            track.intersect(ui.clip_rect()),
+            liquid::track_tint(0.0),
+        );
+        liquid::bar(
+            ui.ctx(),
+            filled.intersect(ui.clip_rect()),
+            (theme::EMBER, 0.78),
+        );
     } else {
-        painter.rect_filled(track, 2.0, alpha(theme::DUSK, 1.0));
+        // The rail is a groove cut into the panel: a stepped shadow under its lip, then the dark bed.
+        painter.rect_filled(
+            track.translate(Vec2::new(0.0, 2.0)),
+            2.0,
+            alpha(theme::SHADE, 1.0),
+        );
+        painter.rect_filled(track, 2.0, alpha(theme::SHADE, 1.0));
         painter.rect_stroke(
             track,
             2.0,
@@ -411,6 +642,11 @@ pub fn slider(
             egui::StrokeKind::Inside,
         );
         painter.rect_filled(filled, 2.0, alpha(theme::EMBER, 1.0));
+        // A lit lip along the top of the filled part.
+        painter.line_segment(
+            [filled.left_top(), Pos2::new(knob_x, track.top())],
+            Stroke::new(1.0_f32, alpha(theme::FIRST_LIGHT, 0.45)),
+        );
     }
     // The knob is a small stone: cream face, ember underside. It grows while the pointer is on it.
     let size = theme::SLIDER_KNOB + (theme::SLIDER_KNOB_ACTIVE - theme::SLIDER_KNOB) * hot;
@@ -421,8 +657,20 @@ pub fn slider(
     if hot > 0.0 {
         painter.circle_filled(knob.center(), size * 0.6, alpha(theme::EMBER, 0.18 * hot));
     }
+    if !liquid::on(ui.ctx()) {
+        chamfer_fill(
+            painter,
+            knob.translate(Vec2::new(0.0, 3.0)),
+            3.0,
+            alpha(theme::SHADE, 1.0),
+        );
+    }
     if liquid::on(ui.ctx()) {
-        liquid::bar(ui.ctx(), knob, (theme::CREAM, 0.80));
+        liquid::bar(
+            ui.ctx(),
+            knob.intersect(ui.clip_rect()),
+            (theme::CREAM, 0.80),
+        );
     } else {
         chamfer_fill(painter, knob, 3.0, alpha(theme::CREAM, 1.0));
     }
@@ -454,17 +702,30 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bo
     );
     let hovered = force == Some(State::Hover) || resp.hovered();
     let painter = ui.painter();
+    if hovered && !selected && !liquid::on(ui.ctx()) {
+        chamfer_fill(painter, rect, 4.0, alpha(theme::HAZE, 0.45));
+    }
     if selected {
         if liquid::on(ui.ctx()) {
-            liquid::tab(ui.ctx(), rect);
+            liquid::tab(ui.ctx(), rect.intersect(ui.clip_rect()));
         } else {
-            painter.rect_filled(rect, 4.0, alpha(theme::DUSK, 0.7));
+            // A raised tab: a stepped shadow under it, a lit top edge, and the dusk face.
+            painter.rect_filled(
+                rect.translate(Vec2::new(0.0, 3.0)),
+                4.0,
+                alpha(theme::SHADE, 1.0),
+            );
+            chamfer_fill(painter, rect, 4.0, alpha(theme::DUSK, 1.0));
+            bevel(painter, rect, 4.0, alpha(theme::STROKE, 1.0), 0.20);
         }
-        painter.rect_filled(
-            Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())),
-            1.5,
+        // The gold stripe is the tab's own outline cut to 3 px, so it bends round the chamfered corners.
+        let stripe =
+            super::look::clip_left(&super::look::chamfer_points(rect, 4.0), rect.left() + 3.0);
+        painter.add(egui::Shape::convex_polygon(
+            stripe,
             alpha(theme::EMBER, 1.0),
-        );
+            egui::Stroke::NONE,
+        ));
     }
     let text = if selected {
         theme::EMBER
