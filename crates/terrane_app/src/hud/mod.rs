@@ -153,7 +153,10 @@ pub struct Hud {
     /// The bag slot selected in the Pack; Q drops from it while the Pack is open.
     pub selected: usize,
     /// Where the Pack's head-look points, from -1 to 1 on each axis, or `None` when the pointer is off the window.
-    pub look_at: Option<[f32; 2]>,
+    /// Where the pointer is, in egui points, while the HUD is shown. The Pack's dwarf turns toward it.
+    pub pointer: Option<egui::Pos2>,
+    /// A pointer position for a capture, as fractions of the screen. Set by the capture presets, not by the player.
+    pub demo_pointer: Option<[f32; 2]>,
     pub preview: preview::Preview,
     /// Hides the HUD. Set in capture mode for every preset that is not a `hud_*` one, so the scenery shots stay as they were.
     pub hidden: bool,
@@ -751,17 +754,31 @@ fn paint_slot_plain(
     }
 }
 
+/// Where the pointer sits for a `hud_look_*` capture, as fractions of the screen. Only the capture presets use it: a
+/// real pointer is read from the window.
+pub fn demo_look(name: &str) -> Option<[f32; 2]> {
+    Some(match name {
+        "hud_look_head" => [0.42, 0.27],
+        "hud_look_left" => [0.04, 0.5],
+        "hud_look_right" => [0.96, 0.5],
+        "hud_look_up" => [0.42, 0.03],
+        "hud_look_down" => [0.42, 0.97],
+        _ => return None,
+    })
+}
+
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
 /// buttons change the profile directly (select, bind, equip, craft); the app reads `hud.pack_open` to know the
 /// mouse is free.
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     let screen = ctx.screen_rect();
-    hud.look_at = ctx.input(|i| i.pointer.hover_pos()).map(|p| {
-        [
-            (p.x / screen.width()) * 2.0 - 1.0,
-            (p.y / screen.height()) * 2.0 - 1.0,
-        ]
-    });
+    hud.pointer = match hud.demo_pointer {
+        Some([fx, fy]) => Some(egui::pos2(
+            screen.min.x + fx * screen.width(),
+            screen.min.y + fy * screen.height(),
+        )),
+        None => ctx.input(|i| i.pointer.hover_pos()),
+    };
     hud.screen = Some(screen);
     hud.preview_rect = None;
     hud.slots.clear();
@@ -1587,8 +1604,13 @@ mod tests {
     #[test]
     fn the_preview_eases_toward_the_pointer_without_snapping() {
         let mut p = preview::Preview::default();
-        let first = p.step(Some([1.0, 0.0]), 0.0, 0.0);
-        let later = p.step(Some([1.0, 0.0]), 0.0, 0.05);
+        let aim = preview::Aim {
+            body: 0.0,
+            twist: 0.9,
+            nod: 0.0,
+        };
+        let first = p.step(aim, 0.0, 0.0);
+        let later = p.step(aim, 0.0, 0.05);
         let head = |pose: &terrane_core::anim::Pose| pose.joints[terrane_core::anim::HEAD].twist;
         assert!(
             head(&first).abs() < 0.9,

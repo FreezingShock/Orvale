@@ -494,15 +494,17 @@ impl App {
                         forward,
                         p.name.starts_with("hud_drops"),
                     );
-                    self.hud.pack_open = matches!(
-                        p.name.as_str(),
-                        "hud_pack"
-                            | "hud_craft"
-                            | "hud_grid"
-                            | "hud_drag"
-                            | "hud_tip"
-                            | "hud_tip_gear"
-                    );
+                    self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
+                    self.hud.pack_open = crate::hud::demo_look(p.name.as_str()).is_some()
+                        || matches!(
+                            p.name.as_str(),
+                            "hud_pack"
+                                | "hud_craft"
+                                | "hud_grid"
+                                | "hud_drag"
+                                | "hud_tip"
+                                | "hud_tip_gear"
+                        );
                     // The grid preset holds a log in the first cell, so the output shows the plank recipe.
                     if p.name == "hud_grid" {
                         self.hud.grid = [Some("oak_log"), None, None, None];
@@ -693,13 +695,29 @@ impl App {
         if !self.hud.pack_open {
             return;
         }
+        // A window with no size has no screen to place the dwarf on.
+        if screen.width() < 1.0 || screen.height() < 1.0 {
+            return;
+        }
+        use crate::hud::preview;
         let (fwd, right, up) = self.player.view_basis();
         let tan_y = (self.settings.fov_rad() * self.player.fov / 2.0).tan();
-        let feet = crate::hud::preview::stage(self.player.pos, fwd, right, up, tan_y, cut, screen);
-        // The dwarf faces the camera.
+        let eye = self.player.pos;
+        let feet = preview::stage(eye, fwd, right, up, tan_y, cut, screen);
+        let head = preview::head_of(feet);
+        // The dwarf faces the camera: its facing is the camera's, turned round.
         let fwd_h = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
         let facing = (-fwd_h.z).atan2(-fwd_h.x);
-        let pose = self.hud.preview.step(self.hud.look_at, facing, now);
+        // It looks at the point the pointer picks, at the head's depth, so the head and that point are equally far.
+        let aim = match self.hud.pointer {
+            Some(at) => {
+                let depth = (head - eye).dot(fwd).max(0.1);
+                let target = preview::point_at(eye, fwd, right, up, tan_y, screen, at, depth);
+                preview::aim(head, target, facing)
+            }
+            None => preview::Aim::default(),
+        };
+        let pose = self.hud.preview.step(aim, facing, now);
         frame.preview_figure(self.character.model(self.character.kind), &pose, feet);
     }
 }
