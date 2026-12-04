@@ -163,14 +163,21 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
                 acts.push(Act::Resume);
             }
             ui.add_space(theme::SPACE_S);
+            let force = (menu.hover_button == Some("Options")).then_some(widgets::State::Hover);
             let options = widgets::button_lead(
                 ui,
                 "Options",
                 Tone::Stone,
                 BUTTON_WIDTH,
                 true,
-                None,
+                force,
                 widgets::ICON_LEAD,
+            );
+            button_icon(
+                ui.painter(),
+                options.rect.translate(Vec2::splat(1.5)),
+                Icon::Sliders,
+                theme::SHADE,
             );
             button_icon(ui.painter(), options.rect, Icon::Sliders, theme::EMBER);
             if options.clicked() {
@@ -185,6 +192,12 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
                 true,
                 None,
                 widgets::ICON_LEAD,
+            );
+            button_icon(
+                ui.painter(),
+                quit.rect.translate(Vec2::splat(1.5)),
+                Icon::Cross,
+                theme::SHADE,
             );
             button_icon(ui.painter(), quit.rect, Icon::Cross, theme::EMBER);
             if quit.clicked() {

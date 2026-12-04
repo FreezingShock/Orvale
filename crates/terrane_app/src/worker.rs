@@ -264,7 +264,7 @@ fn worker(
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
         }
-        for built in mesher::build(&mut world, &batch, leaf, threads) {
+        for built in mesher::build(&mut world, &batch, leaf, threads, &orvale::ground::PLANTS) {
             sent.insert(built.pos);
             masks.insert(built.pos, built.open);
             // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
