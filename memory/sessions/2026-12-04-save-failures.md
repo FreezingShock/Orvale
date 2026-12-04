@@ -10,7 +10,8 @@ Thread: "Fix silent save failures" (coordinator relay, 18:24Z: save items after 
 - The app shows one toast, "World not saved", with the reason in the chat, and says it tries again every 30 seconds.
   It does not repeat the toast on each retry. When a save writes again it says "World saved again".
 - Quit (window close and "Save and quit") now waits for the world to save. If the save fails, the window stays open
-  and the toast says so. Quitting again retries.
+  and the toast says so. Quitting again closes the game without saving, after a "Closing without saving" notice, so a
+  read-only or full disk cannot trap the player.
 - A seed change waits for the old world to save. If that fails, the seed does not change, so no edit is dropped.
 - The Save button in the pause menu reports a failure the same way. Its success is still silent, as before.
 - The world thread no longer exits on a failed quit save; the `Cmd::Save` command now answers with the result.
