@@ -299,14 +299,39 @@ impl Ledger {
 
     /// Skill level from XP: level n needs 25 * n * (n + 1) / 2 XP in total (25, 75, 150, ...).
     pub fn skill_level(&self, s: Skill) -> u32 {
+        level_for(self.skill_xp[s.index()])
+    }
+
+    /// Level, XP into it, and XP the next level needs, for the Skills page.
+    pub fn skill_progress(&self, s: Skill) -> (u32, u64, u64) {
         let xp = self.skill_xp[s.index()];
-        let mut n = 0u32;
-        while n < 1000 && 25 * (n as u64 + 1) * (n as u64 + 2) / 2 <= xp {
-            n += 1;
-        }
-        n
+        let n = level_for(xp);
+        let lo = xp_for(n);
+        (n, xp - lo, xp_for(n + 1) - lo)
+    }
+
+    /// The six skill levels added up.
+    pub fn total_level(&self) -> u32 {
+        Skill::ALL.iter().map(|&s| self.skill_level(s)).sum()
     }
 }
+
+/// Total skill XP that reaches level `n`.
+pub const fn xp_for(n: u32) -> u64 {
+    25 * n as u64 * (n as u64 + 1) / 2
+}
+
+/// The level a total of skill XP reaches. Capped at `MAX_SKILL_LEVEL`.
+pub fn level_for(xp: u64) -> u32 {
+    let mut n = 0u32;
+    while n < MAX_SKILL_LEVEL && xp_for(n + 1) <= xp {
+        n += 1;
+    }
+    n
+}
+
+/// The highest skill level.
+pub const MAX_SKILL_LEVEL: u32 = 100;
 
 /// The one press clock. Every input asks it; it lets at most one press through per `COOLDOWN`.
 ///
@@ -609,5 +634,9 @@ mod tests {
         assert_eq!(l.skill_level(Skill::General), 1);
         l.skill_xp[0] = 75;
         assert_eq!(l.skill_level(Skill::General), 2);
+        l.skill_xp[0] = 100;
+        assert_eq!(l.skill_progress(Skill::General), (2, 25, 75));
+        l.skill_xp[0] = u64::MAX;
+        assert_eq!(l.skill_level(Skill::General), MAX_SKILL_LEVEL);
     }
 }

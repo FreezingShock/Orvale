@@ -892,7 +892,6 @@ pub(crate) struct Popup {
 /// press effects. The ledger is saved in the player save.
 #[derive(Default)]
 pub(crate) struct ButtonLine {
-    pub ledger: btn::Ledger,
     presser: btn::Presser,
     /// The seed whose ledger is loaded, and its plaza ground.
     seed: Option<u64>,
@@ -997,7 +996,7 @@ impl App {
             let t = self.started.elapsed().as_secs_f32();
             let line = &mut self.buttons;
             line.near = true;
-            line.ledger = btn::Ledger {
+            self.profile.buttons = btn::Ledger {
                 stats: [37, 12, 4, 2, 1, 0],
                 skill_xp: [140, 60, 20, 8, 5, 0],
                 presses: [0; 6],
@@ -1032,7 +1031,7 @@ impl App {
         let t = self.started.elapsed().as_secs_f32();
         let line = &mut self.buttons;
         line.popups.retain(|p| t - p.born < POPUP_LIFE);
-        let Some(out) = inputs.press(now, &mut line.presser, &mut line.ledger) else {
+        let Some(out) = inputs.press(now, &mut line.presser, &mut self.profile.buttons) else {
             return;
         };
         match out {
@@ -1158,7 +1157,7 @@ impl App {
 }
 
 /// The floating press text and, near the pad, the stat panel. Drawn in the HUD's egui pass.
-pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, t: f32) {
+pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, ledger: &btn::Ledger, t: f32) {
     use egui::{Align2, Color32, FontFamily, FontId, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
     let painter = ctx.layer_painter(LayerId::new(Order::Background, Id::new("button-line")));
     let screen = ctx.screen_rect();
@@ -1245,14 +1244,14 @@ pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, t: f32) {
         fg.text(
             Pos2::new(r.right() - 64.0, y),
             Align2::RIGHT_TOP,
-            line.ledger.stat(s.stat()).to_string(),
+            ledger.stat(s.stat()).to_string(),
             display(16.0),
             rgb(c),
         );
         fg.text(
             Pos2::new(r.right() - 14.0, y + 2.0),
             Align2::RIGHT_TOP,
-            format!("{} {}", &s.name()[..3], line.ledger.skill_level(*s)),
+            format!("{} {}", &s.name()[..3], ledger.skill_level(*s)),
             display(13.0),
             rgb(theme::MUTED),
         );

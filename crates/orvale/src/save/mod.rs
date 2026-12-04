@@ -46,8 +46,6 @@ pub struct Snapshot {
     pub profile: Profile,
     /// The 2 by 2 crafting grid: the material key in each cell, if any.
     pub grid: [Option<&'static str>; 4],
-    /// The button line's stats, skill XP and press counts (see `crate::buttons`).
-    pub buttons: crate::buttons::Ledger,
 }
 
 /// What reading a world's player save found.

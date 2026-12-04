@@ -582,14 +582,13 @@ impl App {
             Some(snapshot) => self.apply_snapshot(*snapshot),
             None => {
                 self.profile = crate::hud::fresh_profile();
-                self.buttons.ledger = Default::default();
                 self.mode.reset(GameMode::default());
                 self.hud.grid = [None; 4];
             }
         }
         // Button stats from before they moved into the player save (#285) come across once.
-        if self.buttons.ledger == Default::default() {
-            self.buttons.ledger = orvale::buttons::save::load(seed);
+        if self.profile.buttons == Default::default() {
+            self.profile.buttons = orvale::buttons::save::load(seed);
         }
         let now = self.wave_clock();
         for note in notes {
@@ -601,7 +600,6 @@ impl App {
     /// save names one, the pose.
     fn apply_snapshot(&mut self, s: Snapshot) {
         self.profile = s.profile;
-        self.buttons.ledger = s.buttons;
         self.mode.reset(s.mode);
         self.hud.grid = s.grid;
         if let Some(pose) = s.pose {
@@ -630,7 +628,6 @@ impl App {
             }),
             profile: self.profile.clone(),
             grid: self.hud.grid,
-            buttons: self.buttons.ledger.clone(),
         }
     }
 

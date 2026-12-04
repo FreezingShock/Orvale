@@ -296,7 +296,7 @@ impl App {
             App::sky_ui(ctx, sky);
             game.hub_button(ctx, &hub_key);
             if line_show {
-                super::character::buttons_ui(ctx, line, line_t);
+                super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
             // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
             // starts its own record, and drawn first, so the switcher's panels still come last.

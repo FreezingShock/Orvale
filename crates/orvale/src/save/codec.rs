@@ -145,7 +145,7 @@ pub fn encode_body(s: &Snapshot) -> String {
         let _ = writeln!(o, "grid {i} {}", cell.unwrap_or(NONE));
     }
     // Button lines: `button stat.grain=4`. Older versions skip the unknown first word, so no version bump.
-    for line in crate::buttons::save::to_text(&s.buttons).lines() {
+    for line in crate::buttons::save::to_text(&s.profile.buttons).lines() {
         let _ = writeln!(o, "button {line}");
     }
     o.push_str("end\n");
@@ -311,6 +311,7 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
         }
     }
     r.profile.restore_progress(&r.xp, r.press, r.streak);
+    r.profile.buttons = crate::buttons::save::from_text(&r.buttons);
     let pose = r.eye.zip(r.look).map(|(eye, (yaw, pitch))| Pose {
         eye,
         yaw,
@@ -343,7 +344,6 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
             pose,
             profile: r.profile,
             grid: r.grid,
-            buttons: crate::buttons::save::from_text(&r.buttons),
         },
         saved_at: r.saved_at.unwrap_or(0),
         notes,
@@ -582,6 +582,11 @@ pub(crate) mod tests {
         xp[0] = 123.5;
         xp[2] = 0.25;
         profile.restore_progress(&xp, [7, 1, 0, 0, 0, 2], 4);
+        profile.buttons = crate::buttons::Ledger {
+            stats: [40, 3, 1, 0, 0, 0],
+            skill_xp: [90, 12, 3, 0, 0, 0],
+            presses: [90, 6, 1, 0, 0, 0],
+        };
         Snapshot {
             seed: 2026,
             mode: GameMode::ALL[1],
@@ -593,11 +598,6 @@ pub(crate) mod tests {
             }),
             profile,
             grid: [Some("oak_log"), None, None, None],
-            buttons: crate::buttons::Ledger {
-                stats: [40, 3, 1, 0, 0, 0],
-                skill_xp: [90, 12, 3, 0, 0, 0],
-                presses: [90, 6, 1, 0, 0, 0],
-            },
         }
     }
 
