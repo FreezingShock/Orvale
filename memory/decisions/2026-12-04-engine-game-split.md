@@ -78,3 +78,22 @@ New baseline (`cargo run --release -p orvale --bin digest`):
 - seed 7: `5dc541ee561c63fc`
 - seed 2026: `34de49f0c5a1376a`
 - seed 1: `4421469debf37ec2`
+
+## S3 done: plant rules come from the game (4 Dec 2026)
+
+`terrane_app/src/mesher.rs` no longer names the game. The plant candidates come from `terrane_core::content::PlantContent`,
+which the game implements (`crates/orvale/src/ground.rs`, `orvale::ground::PLANTS`). The engine still checks each candidate
+against the chunk's blocks. `worker.rs` passes the plants into `mesher::build`. `mesher.rs` came off `KNOWN_BREAKS`.
+
+## S2 sketch: small moves, one module per PR
+
+Each move needs only a short freeze on its own files. Order: first the files nobody touches, then the ones behind open work.
+
+1. `terrane_app/src/app/sky.rs` (calendar and tint tables) into orvale, injected as a `SkyContent` in the engine.
+2. `terrane_app/src/hud/{model,pack,craft}.rs` (pure data and model code) into orvale.
+3. `menu/versions.rs` and `menu/gallery.rs` (game text and cards) into `orvale_game`.
+4. `menu/hub*.rs`, `menu/pause.rs`, `menu/title.rs`, `menu/options.rs` into `orvale_game`, behind the `Game` trait.
+5. `app/character.rs`, `app/switcher.rs`, `app/input.rs`, `app/chat_keys.rs`, `app/notify.rs`, `app/frame.rs`, `app/hand.rs`
+   into `orvale_game`.
+6. `terrane_app` becomes a library with `Game`, and the `terrane_app` binary moves to `orvale_game`. `update_and_run.bat`
+   and the launcher are checked before the binary is renamed.
