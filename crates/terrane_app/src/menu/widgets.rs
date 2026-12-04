@@ -62,6 +62,43 @@ fn focus_ring(painter: &egui::Painter, r: Rect, radius: f32) {
     );
 }
 
+/// The two rules either side of a button's label. They grow out from the text as `grow` goes from 0 to 1, and
+/// shrink back the same way when the pointer leaves. Each starts solid at the text and fades to nothing at its
+/// outer end. The growth eases in and out, so it starts and stops smoothly.
+fn label_rules(painter: &egui::Painter, body: Rect, text_w: f32, grow: f32, c: theme::Rgb) {
+    let g = grow.clamp(0.0, 1.0);
+    if g <= 0.0 {
+        return;
+    }
+    let g = g * g * (3.0 - 2.0 * g);
+    let gap = 10.0;
+    // Stop short of the corner rivets, which sit 7 px in.
+    let reach = ((body.width() - text_w) * 0.5 - gap - 8.0).max(0.0);
+    let len = reach * g;
+    let y = body.center().y;
+    let cx = body.center().x;
+    for dir in [-1.0_f32, 1.0] {
+        let inner = cx + dir * (text_w * 0.5 + gap);
+        let outer = inner + dir * len;
+        fade_rule(painter, Pos2::new(inner, y), Pos2::new(outer, y), 2.0, c);
+    }
+}
+
+/// A horizontal rule from `a` to `b`, `thickness` tall, solid at `a` and transparent at `b`.
+fn fade_rule(painter: &egui::Painter, a: Pos2, b: Pos2, thickness: f32, c: theme::Rgb) {
+    let col =
+        |t: f32| egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (t * 255.0).round() as u8);
+    let h = thickness * 0.5;
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(Pos2::new(a.x, a.y - h), col(1.0));
+    mesh.colored_vertex(Pos2::new(b.x, b.y - h), col(0.0));
+    mesh.colored_vertex(Pos2::new(b.x, b.y + h), col(0.0));
+    mesh.colored_vertex(Pos2::new(a.x, a.y + h), col(1.0));
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(egui::Shape::mesh(mesh));
+}
+
 /// A stone button of the given width. Returns the response; `clicked()` says it was pressed.
 pub fn button(
     ui: &mut Ui,
@@ -133,7 +170,12 @@ pub fn button(
         ),
         _ => (
             mix(rest, over, hot),
-            alpha(word, 1.0),
+            // Stone labels turn orange on hover. A primary label keeps its dark ink on its orange face.
+            if primary {
+                alpha(word, 1.0)
+            } else {
+                mix(word, theme::EMBER, hot)
+            },
             mix(theme::STROKE, theme::EMBER_SOFT, hot),
         ),
     };
@@ -145,19 +187,22 @@ pub fn button(
         // Liquid glass: the face is glass, and the label, ember tick and focus ring are drawn as on stone.
         liquid::button(ui, body.intersect(ui.clip_rect()), tone, state, hot);
         let painter = ui.painter();
-        if !primary && hot > 0.0 {
-            let h = body.height() * 0.55 * hot;
-            let c = body.left_center();
-            painter.rect_filled(
-                Rect::from_center_size(Pos2::new(c.x + 1.5, c.y), Vec2::new(3.0, h)),
-                1.5,
-                alpha(theme::EMBER, hot),
-            );
-        }
+        let text = label.to_uppercase();
+        let text_w = painter
+            .layout_no_wrap(text.clone(), display_font(theme::SIZE_BUTTON), ink)
+            .size()
+            .x;
+        label_rules(
+            painter,
+            body,
+            text_w,
+            hot,
+            if primary { word } else { theme::EMBER },
+        );
         painter.text(
             body.center(),
             Align2::CENTER_CENTER,
-            label.to_uppercase(),
+            text,
             display_font(theme::SIZE_BUTTON),
             ink,
         );
@@ -213,20 +258,22 @@ pub fn button(
     ] {
         painter.circle_filled(p, 1.8, rivet);
     }
-    if !primary && hot > 0.0 {
-        // An ember tick on the left edge, growing in on hover.
-        let h = body.height() * 0.55 * hot;
-        let c = body.left_center();
-        painter.rect_filled(
-            Rect::from_center_size(Pos2::new(c.x + 1.5, c.y), Vec2::new(3.0, h)),
-            1.5,
-            alpha(theme::EMBER, hot),
-        );
-    }
+    let text = label.to_uppercase();
+    let text_w = painter
+        .layout_no_wrap(text.clone(), display_font(theme::SIZE_BUTTON), ink)
+        .size()
+        .x;
+    label_rules(
+        painter,
+        body,
+        text_w,
+        hot,
+        if primary { word } else { theme::EMBER },
+    );
     painter.text(
         body.center(),
         Align2::CENTER_CENTER,
-        label.to_uppercase(),
+        text,
         display_font(theme::SIZE_BUTTON),
         ink,
     );
