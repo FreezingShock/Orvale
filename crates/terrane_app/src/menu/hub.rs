@@ -1420,7 +1420,10 @@ pub fn hud_button(ctx: &Context, key: &str) {
     let screen = ctx.screen_rect();
     let size = 52.0;
     let rect = Rect::from_min_size(
-        Pos2::new(screen.right() - size - 20.0, screen.top() + 18.0),
+        Pos2::new(
+            screen.right() - size - 24.0,
+            screen.bottom() - size - DROP - 28.0 - 24.0,
+        ),
         Vec2::splat(size),
     );
     egui::Area::new(Id::new("hub_hud"))
