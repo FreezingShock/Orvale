@@ -550,6 +550,21 @@ fn fence(dx: i32, dy: i32, dz: i32, a: (i32, i32), b: (i32, i32)) -> Option<B> {
     None
 }
 
+/// Where the stone disc's edge lies in the direction of (dx, dz), in blocks from the cairn. A plain circle
+/// read as a stamp, so the edge wanders: three slow waves in the angle, with phases drawn from the seed so
+/// each world's village differs, and a per-column jitter so the marble ring is not one smooth curve.
+/// Only a function of the offset and the seed, so every chunk agrees.
+fn disc_edge(dx: i32, dz: i32, seed: u64) -> f32 {
+    let a = (dz as f32).atan2(dx as f32);
+    // Phase keys sit at x = i32::MAX, far outside any village block, so they never share a column's jitter.
+    let phase = |k: i32| rand(seed ^ salt::VILLAGE_STONE_EDGE, i32::MAX, k) * std::f32::consts::TAU;
+    let wave = 0.55 * (3.0 * a + phase(1)).sin()
+        + 0.35 * (5.0 * a + phase(2)).sin()
+        + 0.2 * (9.0 * a + phase(3)).sin();
+    let jitter = rand(seed ^ salt::VILLAGE_STONE_EDGE, dx, dz) - 0.5;
+    DISC + 0.9 * wave + 0.5 * jitter
+}
+
 /// Ground level outside the buildings: the stone disc with its marble ring, stone and dirt paths,
 /// and trodden grass beside the dirt paths.
 fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
@@ -557,8 +572,9 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         return None;
     }
     let r = ((dx * dx + dz * dz) as f32).sqrt();
-    if r < DISC {
-        return Some(if r > DISC - 1.4 { B::Marble } else { B::Cobble });
+    let edge = disc_edge(dx, dz, seed);
+    if r < edge {
+        return Some(if r > edge - 1.4 { B::Marble } else { B::Cobble });
     }
     if let Some((d, stone)) = nearest_path(dx, dz, seed) {
         if d < 1.1 {
