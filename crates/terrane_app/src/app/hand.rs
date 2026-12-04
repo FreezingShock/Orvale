@@ -3,8 +3,8 @@
 //! person, a walk bob that softens at a sprint, an idle sway, and a swing when a block is broken or placed.
 //! `character.rs` drives it; `actor.rs` puts its triangles in their own pass.
 //!
-//! The view copy. The hand is drawn from its own copy of the arm (`view_arm`), with a chunkier fist and a view scale
-//! (`VIEW_SCALE`). Only this copy changes: the third-person figure reads `orvale::character::dwarf` as before.
+//! One size. The hand is the third-person arm at its own size: no changed fist and no view scale, so the whole hand
+//! reads at one size.
 //!
 //! The narrow view. The hand is built as if seen through a narrower lens than the game's (`HAND_FOV_DEG`), which
 //! reads flatter and does not stretch at the screen edge. It is not a second projection matrix. Its points are
@@ -16,17 +16,14 @@
 
 use glam::{Mat4, Vec3, Vec4};
 use orvale::character::{dwarf, Kind};
-use std::collections::BTreeMap;
 use std::f32::consts::PI;
-use terrane_core::anim::{Cell, Part, Rig, ARM_R};
+use terrane_core::anim::ARM_R;
 use terrane_core::player::SPRINT_SPEED;
 
 use crate::actor::{Frame, Model};
 
 /// The vertical field of view the hand is drawn in, in degrees. The game's own view is wider (about 70).
 pub(crate) const HAND_FOV_DEG: f32 = 55.0;
-/// Size of the view copy's arm against the third-person arm. Only the first-person hand is scaled.
-const VIEW_SCALE: f32 = 1.2;
 /// Seconds for one swing, from its first move back to rest.
 const SWING_SECONDS: f32 = 0.34;
 /// Seconds for the hand to rise into place when the view switches into first person.
@@ -67,7 +64,7 @@ impl Hand {
             time: 0.0,
             arms: Kind::ALL
                 .iter()
-                .map(|&k| (k, Model::new(&view_arm(k), &[])))
+                .map(|&k| (k, Model::new(&dwarf(k), &[])))
                 .collect(),
         }
     }
@@ -200,7 +197,7 @@ impl Hand {
         Mat4::from_translation(SHOULDER + lift + sway + bob)
             * turn
             * hold()
-            * Mat4::from_scale(Vec3::splat(model.unit() * VIEW_SCALE))
+            * Mat4::from_scale(Vec3::splat(model.unit()))
             * Mat4::from_translation(-pivot)
     }
 }
@@ -209,54 +206,6 @@ impl Hand {
 fn smooth(x: f32) -> f32 {
     let x = x.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
-}
-
-/// The arm the first-person hand is drawn with: the dwarf's right arm, with a chunkier fist. The fist is the arm's
-/// lowest layer; it is widened by one voxel on each side in x and z, and gains a layer one voxel down. The new voxels
-/// take the colour of the nearest voxel in the lowest layer. This is a view copy: `dwarf()` is not changed.
-fn view_arm(kind: Kind) -> Rig {
-    let base = dwarf(kind);
-    let Some(arm) = base.parts.iter().find(|p| p.joint == ARM_R) else {
-        return base;
-    };
-    let mut cells: BTreeMap<[i16; 3], [u8; 3]> = arm.cells.iter().map(|c| (c.p, c.rgb)).collect();
-    let low = cells.keys().map(|p| p[1]).min().unwrap_or(0);
-    let bottom: Vec<([i16; 3], [u8; 3])> = cells
-        .iter()
-        .filter(|(p, _)| p[1] == low)
-        .map(|(p, c)| (*p, *c))
-        .collect();
-    if bottom.is_empty() {
-        return base;
-    }
-    let x0 = bottom.iter().map(|(p, _)| p[0]).min().unwrap_or(0);
-    let x1 = bottom.iter().map(|(p, _)| p[0]).max().unwrap_or(0);
-    let z0 = bottom.iter().map(|(p, _)| p[2]).min().unwrap_or(0);
-    let z1 = bottom.iter().map(|(p, _)| p[2]).max().unwrap_or(0);
-    for y in [low - 1, low] {
-        for x in x0 - 1..=x1 + 1 {
-            for z in z0 - 1..=z1 + 1 {
-                if cells.contains_key(&[x, y, z]) {
-                    continue;
-                }
-                // The nearest lowest-layer voxel supplies the colour.
-                let rgb = bottom
-                    .iter()
-                    .min_by_key(|(p, _)| (p[0] - x).abs() + (p[2] - z).abs())
-                    .map(|(_, c)| *c)
-                    .unwrap_or([0, 0, 0]);
-                cells.insert([x, y, z], rgb);
-            }
-        }
-    }
-    Rig {
-        parts: vec![Part {
-            joint: ARM_R,
-            cells: cells.into_iter().map(|(p, rgb)| Cell { p, rgb }).collect(),
-        }],
-        pivots: base.pivots,
-        scale: base.scale,
-    }
 }
 
 /// Turns the arm's model axes into the hand's view axes. The model's down-the-arm runs from the shoulder toward the
@@ -368,29 +317,17 @@ mod tests {
     }
 
     #[test]
-    fn the_view_fist_is_chunkier_and_the_third_person_arm_is_unchanged() {
-        let view = view_arm(Kind::Delver);
-        let third = dwarf(Kind::Delver);
-        let count = |r: &Rig| -> usize {
-            r.parts
-                .iter()
-                .filter(|p| p.joint == ARM_R)
-                .map(|p| p.cells.len())
-                .sum()
-        };
-        assert!(
-            count(&view) > count(&third),
-            "the view fist should have more voxels"
+    fn the_hand_is_the_third_person_arm_at_one_size() {
+        // No changed fist and no view scale: the hand's model is the figure's own arm, at the figure's unit.
+        let hand = Hand::new();
+        let arm = hand.arm(Kind::Delver);
+        let third = Model::new(&dwarf(Kind::Delver), &[]);
+        assert_eq!(
+            arm.triangles(),
+            third.triangles(),
+            "the hand's arm changed size or shape"
         );
-        // The third-person rig is built from the same source as before: its arm is still 3 by 1 by 3 at the fist.
-        let fist: Vec<_> = third
-            .parts
-            .iter()
-            .filter(|p| p.joint == ARM_R)
-            .flat_map(|p| p.cells.iter())
-            .filter(|c| c.p[1] == 4)
-            .collect();
-        assert_eq!(fist.len(), 9, "the third-person fist changed");
+        assert_eq!(arm.unit(), dwarf(Kind::Delver).scale);
     }
 
     #[test]

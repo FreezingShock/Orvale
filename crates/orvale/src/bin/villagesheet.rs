@@ -1,10 +1,11 @@
 //! Draws the spawn village from the generator's own output, to PNG files: an oblique view and a top-down map.
 //! A dev tool, like `treesheet`: no window, no input, no GPU. Flat shading, no textures.
 //! Usage: cargo run --release -p terrane_core --bin villagesheet -- [seed] [output folder] [half-width in blocks]
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, sync::Arc};
 /// Four corners of a face, in blocks.
 type Quad = [(f32, f32, f32); 4];
 
+use orvale::village::SPAWN;
 use terrane_core::{
     block::{Block as B, COLORS},
     plan::WorldPlan,
@@ -26,9 +27,9 @@ fn main() -> std::io::Result<()> {
     );
     let half: i32 = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(60);
     fs::create_dir_all(&out)?;
-    let plan = WorldPlan::new(seed);
+    let plan = WorldPlan::with_spawn(seed, &SPAWN);
     let ground = plan.landmarks[0].ground as i32;
-    let mut world = World::new(seed, 1 << 28, None);
+    let mut world = World::with_plan(Arc::new(WorldPlan::with_spawn(seed, &SPAWN)), 1 << 28, None);
 
     // Sample the window once. A voxel is drawn when it is solid and has air on its +x, +y or +z side,
     // which is every face the oblique view can see.
