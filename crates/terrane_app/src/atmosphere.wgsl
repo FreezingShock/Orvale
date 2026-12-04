@@ -98,12 +98,13 @@ fn night_amount() -> f32 { return 1.0 - smoothstep(-0.20, 0.02, g.sky_sun.y); }
 // How bright the moon is: full moon 1, new moon 0.3 (there is always some light at night).
 fn moon_bright() -> f32 { return 0.3 + 0.7 * (1.0 - abs(g.moon.w - 0.5) * 2.0); }
 
-// Colour of the direct light in `g.sun`: warm low sun, white high sun, cool moonlight. Summer sun is a
-// little brighter and winter's a little dimmer.
+// Colour of the direct light in `g.sun`: warm low sun, a softer warm high sun, cool moonlight. A high sun
+// strikes top faces head on, so it is dimmer and warmer than a white sun would be: that keeps midday inside
+// the sunset palette instead of washing pale stone to white. Summer is a little brighter, winter dimmer.
 fn light_color() -> vec3<f32> {
     let s = g.sky_sun.y;
-    let sun = mix(vec3<f32>(1.00, 0.62, 0.36), vec3<f32>(1.00, 0.94, 0.84), smoothstep(0.04, 0.55, s))
-        * (1.0 + 0.12 * g.season.y - 0.08 * g.season.w);
+    let sun = mix(vec3<f32>(1.00, 0.62, 0.36), vec3<f32>(0.80, 0.66, 0.50), smoothstep(0.04, 0.70, s))
+        * (1.0 + 0.06 * g.season.y - 0.06 * g.season.w);
     let moon = vec3<f32>(0.42, 0.46, 0.78) * 0.45 * moon_bright();
     return mix(moon, sun, smoothstep(-0.04, 0.06, s)) * g.sun.w;
 }
@@ -111,7 +112,7 @@ fn light_color() -> vec3<f32> {
 fn ambient_sky() -> vec3<f32> {
     let day = daylight();
     let golden = 1.0 - smoothstep(0.05, 0.45, g.sky_sun.y);
-    var a = mix(vec3<f32>(0.50, 0.52, 0.72), vec3<f32>(0.56, 0.50, 0.64), golden);
+    var a = mix(vec3<f32>(0.46, 0.45, 0.64), vec3<f32>(0.56, 0.50, 0.64), golden);
     a = mix(SHADE * 1.15, a, day);
     return a * g.tint.xyz;
 }
