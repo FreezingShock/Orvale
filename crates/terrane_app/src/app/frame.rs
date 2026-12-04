@@ -67,12 +67,17 @@ impl App {
     /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
+        let mut lap = crate::frame_stats::Lap::start();
         self.capture_pose();
         self.game.set_hub_time(self.sky.time);
         self.menu_frame();
+        lap.end(crate::frame_stats::MENU);
         self.sync_world_view();
+        lap.end(crate::frame_stats::WORLD);
         self.toast_frame();
+        lap.end(crate::frame_stats::TOAST);
         self.chat_frame();
+        lap.end(crate::frame_stats::CHAT);
         let now = Instant::now();
         // The raw time between frames feeds the FPS counter; the pacer's step moves the camera.
         self.fps.tick((now - self.last).as_secs_f32());
@@ -100,12 +105,15 @@ impl App {
             }
         }
         self.sky_step(dt);
+        lap.end(crate::frame_stats::PLAYER);
         self.update_aim();
         let crack = self.update_mining(dt);
+        lap.end(crate::frame_stats::AIM);
         let (fwd, right, up) = self.frame_view();
         self.build_character_frame();
         let clock = self.wave_clock();
         let eye = self.camera_eye();
+        lap.end(crate::frame_stats::CHARACTER);
         // Save news from the world thread, which the loop below queues. Notices need the whole app, so they are
         // said here, before the GPU is borrowed.
         for news in std::mem::take(&mut self.save_news) {
@@ -248,6 +256,7 @@ impl App {
                 .sea_props
                 .pump(&gpu.device, std::time::Duration::from_micros(1500));
         let pump_ms = t_pump.elapsed().as_secs_f32() * 1e3;
+        lap.reset(); // recv and pump have their own fields
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
@@ -303,6 +312,7 @@ impl App {
             occ: *self.light.bits,
             grid: self.light.origin(),
         };
+        lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
         let shooting = match self.capture.as_mut() {
             Some(c) if !c.done && c.posed => {
@@ -324,6 +334,7 @@ impl App {
         );
         let shot =
             shooting.then(|| Shot::new(&gpu.device, gpu.config.width, gpu.config.height, bgra));
+        lap.end(crate::frame_stats::UNIFORMS);
         // The glass panels of this frame's menu, if the menu is open.
         let panels: &[Panel] = if self.game.menu_open() {
             self.game.panels()
@@ -334,6 +345,12 @@ impl App {
             return;
         };
         self.triangles = triangles;
+        // The draw's own spans come from inside `draw`; the time since the last mark is the draw's share.
+        let mut spans = lap.ms;
+        for (s, &d) in spans.iter_mut().zip(gpu.spans.iter()) {
+            *s += d;
+        }
+        lap.reset();
         if let (Some(shot), Some(c)) = (shot.as_ref(), self.capture.as_mut()) {
             let rgba = shot.read(&gpu.device);
             match c.save(&rgba, shot.width, shot.height) {
@@ -344,6 +361,8 @@ impl App {
                 }
             }
         }
+        lap.end(crate::frame_stats::READBACK);
+        spans[crate::frame_stats::READBACK] += lap.ms[crate::frame_stats::READBACK];
         self.frames += 1;
         if let Some(fs) = self.frame_stats.as_mut() {
             let [acquire, submit, present] = gpu.waits;
@@ -357,6 +376,7 @@ impl App {
                 present,
                 msgs,
                 pending,
+                spans,
             };
             fs.tick(now, gpu.pool.chunks.len(), self.triangles, parts);
         }
@@ -478,7 +498,9 @@ impl App {
                 let id = c.sync_id;
                 self.player.set_eye(p.pos);
                 // The first-person hand presets look out of the eye; every other pose is the usual behind view.
-                let first = p.name.starts_with("hand_") || p.name.starts_with("spectator_");
+                let first = p.name.starts_with("hand_")
+                    || p.name.starts_with("spectator_")
+                    || p.name.starts_with("item_");
                 self.player.view = if first {
                     crate::player::Perspective::First
                 } else {
@@ -491,7 +513,7 @@ impl App {
                 self.player.look = self.player.forward();
                 // Menu presets show a screen over the start view; every other preset has no menu.
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
-                self.hud.hidden = !p.name.starts_with("hud_");
+                self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
                 self.fps.capture_on = p.name.starts_with("fps_");
                 self.item_title.pin(p.name.starts_with("hud_title"));
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
@@ -561,8 +583,12 @@ impl App {
                 self.apply_mode_body();
                 let (eye, dir) = self.aim();
                 let mode = self.mode.mode();
+                // The item pose starts with no drops from an earlier pose, so its only drop is its own break's.
+                if base == "item_feel" {
+                    self.hud = Default::default();
+                }
                 match base {
-                    "edit_break" if mode.can_break() => {
+                    "edit_break" | "item_feel" if mode.can_break() => {
                         let _ = self.to_world.send(Cmd::Break {
                             eye,
                             dir,
