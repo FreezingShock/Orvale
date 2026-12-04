@@ -165,6 +165,28 @@ impl App {
                     self.aimed = target;
                     gpu.set_outline(target.map(|a| a.block));
                 }
+                Ok(Msg::Placed(block, _cell, slot)) => {
+                    // The world has put the block down. Survival takes one unit from the stack it came from, if that
+                    // slot still holds the same block (the player may have moved on in the meantime).
+                    if let Some(slot) = slot {
+                        let same = self
+                            .profile
+                            .inventory
+                            .get(slot)
+                            .and_then(orvale::gameplay::inventory::placed_block)
+                            == Some(block);
+                        if same {
+                            let _ = self.profile.inventory.take_one(slot);
+                        }
+                    }
+                    super::character::play_block_sound(
+                        &mut self.audio,
+                        &self.settings,
+                        self.capture.is_some(),
+                        block,
+                        crate::audio::Kind::Place,
+                    );
+                }
                 Ok(Msg::Broke(block, cell)) => {
                     let now = self.started.elapsed().as_secs_f32();
                     self.hud.broke(block, cell, now);
@@ -520,8 +542,13 @@ impl App {
                         });
                     }
                     "edit_place" if mode.can_place() => {
-                        let block = self.build_block();
-                        let _ = self.to_world.send(Cmd::Place { eye, dir, block });
+                        // A capture puts cobble down without using a stack, so the shot does not depend on the hotbar.
+                        let _ = self.to_world.send(Cmd::Place {
+                            eye,
+                            dir,
+                            block: crate::worker::PLACE_BLOCK,
+                            slot: None,
+                        });
                     }
                     _ => {}
                 }
@@ -647,11 +674,24 @@ impl App {
 }
 
 /// The name the item title shows for a stack in the hotbar: the material's or the gear's name.
+/// A block's key as a display name: its first letter capitalised and its underscores turned to spaces.
+fn block_title(key: &str) -> String {
+    let spaced = key.replace('_', " ");
+    let mut chars = spaced.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 fn held_name(stack: &orvale::gameplay::inventory::Stack) -> String {
     use orvale::gameplay::inventory::Stack;
     match stack {
-        Stack::Material { key, .. } => orvale::gameplay::data::material(key)
-            .map_or_else(|| key.to_string(), |m| m.name.to_string()),
+        Stack::Material { key, .. } => orvale::gameplay::data::material(key).map_or_else(
+            // A block stack has no material row: its key is the block's name, shown as a title ("cobble" is "Cobble").
+            || block_title(key),
+            |m| m.name.to_string(),
+        ),
         Stack::Gear(gear) => gear
             .def()
             .map_or_else(|| "Gear".to_string(), |d| d.name.to_string()),
