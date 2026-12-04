@@ -200,6 +200,11 @@ Sections (every thread reads **Repo and parallel threads**; the rest by area):
   a chunk, so a new module that `gen.rs` reaches must be added there. `tests/gencache.rs` fails if one is missing. Colour
   edits in `block.rs` also clear it (colours share the file); a cold load then costs about 2.5x a warm one for that run.
 
+- **A per-thread cache of noise corners is not faster (4 Dec 2026).** A direct-mapped cache of the four lattice values per
+  cell hit 95% of the time on a column set and was still no faster: the thread-local lookup costs about what the four hashes
+  do. Each `value` call is bound by 64-bit multiplies, not by memory. For a real gain, compute the corners once per column
+  set and pass them down, rather than looking them up per call (`memory/sessions/2026-12-04-speed-terrain-noise.md`).
+
 ## Found in the 30 Nov 2026 audit
 
 - **A stale `origin/main` hides merged work.** The audit read docs that were 36 commits behind the remote.
