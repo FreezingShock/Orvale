@@ -74,7 +74,7 @@ impl Gpu {
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("terrane"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shader.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("../shader.wgsl").into()),
         });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("globals"),
@@ -243,6 +243,24 @@ impl Gpu {
             "fs_sky",
             &[],
             false,
+            // Drawn after the opaque world at the far plane, so only pixels that show sky pay for it.
+            wgpu::CompareFunction::LessEqual,
+        );
+        let blend_targets = [Some(wgpu::ColorTargetState {
+            format: config.format,
+            blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        })];
+        let snow_pipeline = make_pipeline(
+            &device,
+            &pipeline_layout,
+            &shader,
+            &blend_targets,
+            "snow",
+            "vs_sky",
+            "fs_snow",
+            &[],
+            false,
             wgpu::CompareFunction::Always,
         );
         // Target outline and crack lines: line lists, one flat colour each. Position only, no vertex colour.
@@ -299,12 +317,13 @@ impl Gpu {
             mapped_at_creation: false,
         });
         let water = water::Renderer::new(&device, config.format, &layout, &shadow_layout);
-        let props = terrane_props::PropLayer::new(
+        let mut props = terrane_props::PropLayer::new(
             &device,
             config.format,
             DEPTH_FORMAT,
             &orvale::sprites::world_library(),
         );
+        props.set_sway(orvale::sprites::world_sway());
         let depth = make_depth(&device, &config);
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
@@ -323,6 +342,7 @@ impl Gpu {
             world_pipeline,
             leaf_pipeline,
             sky_pipeline,
+            snow_pipeline,
             globals,
             bind,
             shadow_view,

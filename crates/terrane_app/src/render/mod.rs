@@ -23,10 +23,25 @@ pub(crate) struct Globals {
     pub(crate) lamps: [[f32; 4]; LAMP_SLOTS],
     /// x: lantern light strength, y: night (0 day to 1 night), z and w unused.
     pub(crate) env: [f32; 4],
+    /// The sky's values: the true sun, the clock, the season weights, the moon and the place's tint.
+    /// See atmosphere.wgsl for the meaning of each.
+    pub(crate) sky_sun: [f32; 4],
+    pub(crate) sky_time: [f32; 4],
+    pub(crate) season: [f32; 4],
+    pub(crate) moon: [f32; 4],
+    pub(crate) tint: [f32; 4],
     /// Which blocks around the camera stop lantern light, one bit per block. See `light_grid`.
     pub(crate) occ: [[u32; 4]; crate::light_grid::WORDS],
     /// xyz: the block at the corner of `occ`. w unused.
     pub(crate) grid: [f32; 4],
+}
+
+/// The shared atmosphere (globals, sky, light, fog) goes in front of every world shader: WGSL has no include.
+#[macro_export]
+macro_rules! with_atmosphere {
+    ($($file:expr),+) => {
+        concat!(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/atmosphere.wgsl")), $(include_str!($file)),+)
+    };
 }
 
 /// Lantern lights the shaders can sum: the nearest this many to the camera.
@@ -129,6 +144,8 @@ pub(crate) struct Gpu {
     /// Leaves: the same vertices, with holes cut by `fs_leaf`. Drawn after the opaque world.
     pub(crate) leaf_pipeline: wgpu::RenderPipeline,
     pub(crate) sky_pipeline: wgpu::RenderPipeline,
+    /// Falling snow over the world in winter, alpha blended after the water.
+    pub(crate) snow_pipeline: wgpu::RenderPipeline,
     pub(crate) globals: wgpu::Buffer,
     pub(crate) bind: wgpu::BindGroup,
     pub(crate) shadow_view: wgpu::TextureView,

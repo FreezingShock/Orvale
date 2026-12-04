@@ -345,7 +345,7 @@ impl Renderer {
     ) -> Renderer {
         let source = format!(
             "{}\n{}",
-            include_str!("shader.wgsl"),
+            crate::with_atmosphere!("shader.wgsl"),
             include_str!("actor.wgsl")
         );
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -589,7 +589,7 @@ mod tests {
     fn the_shader_parses_and_validates() {
         let src = format!(
             "{}\n{}",
-            include_str!("shader.wgsl"),
+            crate::with_atmosphere!("shader.wgsl"),
             include_str!("actor.wgsl")
         );
         let module = naga::front::wgsl::parse_str(&src).expect("actor shader does not parse");

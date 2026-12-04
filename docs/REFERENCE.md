@@ -22,6 +22,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_FRAME_LOG_SETTLED` | `frame_stats.rs` | Set to `1`. Writes nothing until a window with no streaming (`quiet=1`) has passed, so the numbers start after loading. Use it with `TERRANE_FRAME_LOG`. |
 | `TERRANE_GPU_TIME` | `gpu_time.rs` | Times the chunk passes on the GPU and reports slow frame phases. Off unless set. |
 | `TERRANE_MESH_THREADS` | `terrane_app/src/mesher.rs` | Number of threads that mesh chunks. Replaces the default (logical cores minus 2, from 1 to 16). For measuring. |
+| `TERRANE_SHAFTS` | `terrane_app/src/water.rs` | Set to `off` or `0` to leave out the underwater light shafts, so two captures of the same commit can be compared. On by default. |
 | `TERRANE_NO_GEN_CACHE` | `terrane_core/src/gencache.rs` | Turns off the generated-chunk cache under `cache/gen`. Use it to time cold generation. |
 | `TERRANE_NOPAUSE` | `run.bat` | Set to `1` so `run.bat` does not wait at its `pause` line. Needed for automated runs. |
 
@@ -64,7 +65,7 @@ Built-in presets (from `presets()` and the lists in `capture.rs`):
 | --- | --- |
 | Menus and HUD | `spawn`, `title`, `pause`, `pause_menu`, `options`, `options_controls` (or `options_keys`), `options_sound`, `options_interface`, `seed`, `gallery`, `gallery_sliders`, `mode_switcher`, `mode_toast`, `chat_lines`, `chat_box`, `chat_tp`, `toast_stack`, `toast_burst` |
 | Hearthbook | Open it with `+open<pct>` or `+slide<pct>` on a screen (session notes in `memory/sessions/2026-12-04-hearthbook-hub.md`) |
-| Village and plaza | `plaza`, `stand_plaza`, `village_windows`, `night_village`, `noon_village`, `shadow_close`, `leaves`, `leaves_close`, `dwarf_lineup`, `dwarf_lineup_far`, `dwarf_action`, `dwarf_flight`, `dwarf_third_person`, `dwarf_fly_chase`, `dwarf_walk` (8 frames), `dwarf_run` (8 frames), `near_far` (4 frames) |
+| Village and plaza | `plaza`, `stand_plaza`, `village_windows`, `night_village`, `noon_village`, `shadow_close`, `leaves`, `leaves_close`, `dwarf_lineup`, `dwarf_lineup_far`, `dwarf_action`, `dwarf_flight`, `dwarf_third_person`, `dwarf_fly_chase`, `dwarf_walk` (8 frames), `dwarf_run` (8 frames), `near_far` (4 frames), `hand_idle` and `hand_swing` (first-person hand, idle and mid-swing) |
 | Edit and breaking | `edit_target`, `edit_break`, `edit_place`, `edit_adventure`, `crack_<n>` (the list has `crack_2`, `crack_5` and `crack_8`; the number sets the break stage, capped at 9) |
 | Far terrain | `far_view`, `desert_far`, `terraces`, `ring_water` |
 | Sea and water | `shore_band`, `waterline`, `sea_high`, `sea_high_noon`, `sea_high_back`, `sea_low`, `shelf_high`, `underwater`, `underwater_up`, `underwater_shafts` |

@@ -34,6 +34,10 @@ const PERIODS: [&str; 6] = [
 ];
 const SEASONS: [&str; 4] = ["Spring", "Summer", "Autumn", "Winter"];
 
+/// Every chip's text is white, so the names read the same on each colour family. The shadow under the text is what
+/// keeps it clear against the lighter plates.
+const CHIP_INK: Rgb = [0xFF, 0xFF, 0xFF];
+
 /// A chip's colour family. Its fill, border and text are all drawn from one hue, so a chip reads as one colour.
 #[derive(Clone, Copy)]
 struct Family {
@@ -46,19 +50,19 @@ fn season_family(name: &str) -> Family {
     match name {
         "Spring" => Family {
             base: [0x8F, 0xC2, 0x7A],
-            ink: [0xEE, 0xF8, 0xE2],
+            ink: CHIP_INK,
         },
         "Summer" => Family {
             base: [0xE9, 0xB8, 0x4A],
-            ink: [0x3A, 0x2A, 0x10],
+            ink: CHIP_INK,
         },
         "Autumn" => Family {
             base: [0xC8, 0x5E, 0x2C],
-            ink: [0xFF, 0xE6, 0xC8],
+            ink: CHIP_INK,
         },
         _ => Family {
             base: [0x7E, 0x9C, 0xCC],
-            ink: [0xE6, 0xEF, 0xFB],
+            ink: CHIP_INK,
         },
     }
 }
@@ -68,27 +72,27 @@ fn period_family(name: &str) -> Family {
     match name {
         "Morning" => Family {
             base: [0xF2, 0xA8, 0x8A],
-            ink: [0x3B, 0x1F, 0x1A],
+            ink: CHIP_INK,
         },
         "Noon" => Family {
             base: [0xF5, 0xD8, 0x6A],
-            ink: [0x3A, 0x30, 0x0E],
+            ink: CHIP_INK,
         },
         "Afternoon" => Family {
             base: [0xE0, 0x96, 0x46],
-            ink: [0x3A, 0x22, 0x08],
+            ink: CHIP_INK,
         },
         "Evening" => Family {
             base: [0x9C, 0x5E, 0x8E],
-            ink: [0xFB, 0xE4, 0xEE],
+            ink: CHIP_INK,
         },
         "Night" => Family {
             base: [0x3F, 0x4E, 0x80],
-            ink: [0xD9, 0xE0, 0xF6],
+            ink: CHIP_INK,
         },
         _ => Family {
             base: [0x1C, 0x21, 0x3E],
-            ink: [0xB8, 0xC0, 0xE6],
+            ink: CHIP_INK,
         },
     }
 }
@@ -246,7 +250,7 @@ fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response 
 fn chips(ui: &mut Ui, menu: &mut Menu, seed: u64) {
     let seed_fam = Family {
         base: theme::DUSK,
-        ink: theme::CREAM,
+        ink: CHIP_INK,
     };
     ui.vertical_centered(|ui| {
         ui.horizontal(|ui| {
@@ -311,7 +315,7 @@ fn pause_page(
         header(ui);
         ui.add_space(theme::SPACE_M);
         chips(ui, menu, seed);
-        ui.add_space(theme::SPACE_SECTION);
+        ui.add_space(theme::SPACE_L);
         let w = ui.available_width();
         if widgets::button(ui, "Resume", Tone::Primary, w, true, None).clicked() {
             acts.push(Act::Resume);
