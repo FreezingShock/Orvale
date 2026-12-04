@@ -1357,13 +1357,17 @@ fn sway_of(name: &str) -> f32 {
 
 /// The wind sway of every prop in `world_library`, by prop id.
 pub fn world_sway() -> Vec<f32> {
-    world_entries().iter().map(|e| sway_of(e.name)).collect()
+    let mut out: Vec<f32> = world_entries().iter().map(|e| sway_of(e.name)).collect();
+    out.extend(crate::sea_props::sways());
+    out
 }
 
 /// Whether each prop in `world_library` takes the season's colours (the biome-tinted grasses and ferns, like the
 /// ground they grow on), by prop id.
 pub fn world_seasonal() -> Vec<bool> {
-    world_entries().iter().map(|e| e.tint.is_some()).collect()
+    let mut out: Vec<bool> = world_entries().iter().map(|e| e.tint.is_some()).collect();
+    out.extend(std::iter::repeat(false).take(crate::sea_props::forms().len()));
+    out
 }
 
 /// The world's library: `world_entries` added in order, so entry `i` is prop id `i`.
@@ -1371,6 +1375,10 @@ pub fn world_library() -> Library {
     let mut lib = Library::new();
     for e in world_entries() {
         lib.add(&e.voxels, e.grid);
+    }
+    // The seabed's pool follows the sprites, so its ids come after every sprite id (`sea_props::first_id`).
+    for f in crate::sea_props::forms() {
+        lib.add_box(&f.voxels, crate::sea_props::BOX, crate::sea_props::GRID);
     }
     lib
 }

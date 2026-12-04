@@ -140,13 +140,29 @@ impl App {
                         self.collision.remove(p);
                         self.light.mark_dirty();
                         gpu.props.remove_chunk([p.x, p.y, p.z]);
+                        gpu.sea_props.remove_chunk([p.x, p.y, p.z]);
                     }
                 }
                 Ok(Msg::Props(p, props)) => {
                     let cs = terrane_core::CS as f32;
-                    let min = [p.x as f32 * cs, p.y as f32 * cs, p.z as f32 * cs];
-                    let max = [min[0] + cs, min[1] + cs, min[2] + cs];
-                    gpu.props.queue_chunk([p.x, p.y, p.z], min, max, props);
+                    // A seabed rock or seagrass can reach past its own cell (about two blocks across, and up to
+                    // 2.3 blocks tall), so the chunk's box is padded for culling. Plants never need it, but it costs them nothing.
+                    const PAD: f32 = 3.0;
+                    let min = [
+                        p.x as f32 * cs - PAD,
+                        p.y as f32 * cs - PAD,
+                        p.z as f32 * cs - PAD,
+                    ];
+                    let max = [
+                        min[0] + cs + 2.0 * PAD,
+                        min[1] + cs + 2.0 * PAD,
+                        min[2] + cs + 2.0 * PAD,
+                    ];
+                    // Props at or below sea level are the seabed's; they go to the sea layer, which reaches farther.
+                    let (sea, plants): (Vec<_>, Vec<_>) =
+                        props.into_iter().partition(|q| q.y <= terrane_core::SEA);
+                    gpu.props.queue_chunk([p.x, p.y, p.z], min, max, plants);
+                    gpu.sea_props.queue_chunk([p.x, p.y, p.z], min, max, sea);
                 }
                 Ok(Msg::Solid(p, bits)) => {
                     self.collision.insert(p, bits);
@@ -211,7 +227,10 @@ impl App {
         let t_pump = Instant::now();
         let pending = gpu
             .props
-            .pump(&gpu.device, std::time::Duration::from_micros(1500));
+            .pump(&gpu.device, std::time::Duration::from_micros(1500))
+            + gpu
+                .sea_props
+                .pump(&gpu.device, std::time::Duration::from_micros(1500));
         let pump_ms = t_pump.elapsed().as_secs_f32() * 1e3;
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
