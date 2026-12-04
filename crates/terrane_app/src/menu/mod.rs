@@ -86,6 +86,9 @@ pub struct Menu {
     /// Draw the menus as liquid glass instead of stone (see `liquid`). Set from the environment
     /// (`TERRANE_MENU_THEME=glass`) or by a capture preset with `+glass`.
     pub glass: bool,
+    /// A capture preset with `hover` in its name holds the Options button in its hover state, so the hover pose
+    /// can be seen without a pointer. The app sets it from the preset.
+    pub hover_button: Option<&'static str>,
     /// The glass panels of the last frame, in draw order. Empty when the menus are closed or stone.
     pub panels: Vec<Panel>,
     /// The Controls row waiting for a new key (its index in `Settings::keys`), or None. The next key pressed
