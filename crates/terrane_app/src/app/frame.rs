@@ -168,13 +168,12 @@ impl App {
                 Ok(Msg::Broke(block, cell)) => {
                     let now = self.started.elapsed().as_secs_f32();
                     self.hud.broke(block, cell, now);
-                    super::character::play_block_sound(
-                        &mut self.audio,
-                        &self.settings,
-                        self.capture.is_some(),
-                        block,
-                        crate::audio::Kind::Break,
-                    );
+                    // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
+                    if self.capture.is_none() {
+                        if let Some(sound) = orvale::sound::broke(block) {
+                            self.audio.play(sound, self.settings.effects_gain());
+                        }
+                    }
                 }
                 Err(_) => break,
             }
@@ -603,6 +602,8 @@ impl App {
             self.movement_effects(dt);
             self.walk_sounds(dt);
         }
+        // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
+        self.audio.tick();
         let cell = [
             (self.player.pos.x / 16.0).floor() as i32,
             (self.player.pos.y / 16.0).floor() as i32,

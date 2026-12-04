@@ -293,7 +293,7 @@ impl App {
         let (eye, dir) = self.aim();
         let block = self.build_block();
         let _ = self.to_world.send(Cmd::Place { eye, dir, block });
-        self.block_sound(block, crate::audio::Kind::Place);
+        self.sound_placed(block);
     }
 
     /// The block a placement puts down. The hotbar owns keys 1 to 9 now, so the old 1 cobble / 2 glass palette
