@@ -22,8 +22,9 @@ use wgpu::util::DeviceExt;
 
 pub use plan::{Cost, Plan};
 
-/// Bytes of the globals uniform: the first fields of the block shader's Globals, up to and including sky_time.
-pub const GLOBALS_BYTES: usize = 512;
+/// Bytes of the globals uniform: the whole of the block shader's Globals (512 bytes of camera and lights, then
+/// the sky, the lanterns' occupancy cube). `write_globals` checks the length.
+pub const GLOBALS_BYTES: usize = 4672;
 
 /// One vertex as the GPU reads it: 8 bytes. `pos` is x, y, z in 1/QUANT block and the face direction 0..5.
 #[repr(C)]

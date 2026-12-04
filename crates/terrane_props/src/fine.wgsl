@@ -1,7 +1,8 @@
 // Fine-voxel props: flat palette colours, face shading, fog into the sky colour, the same look as the block
 // shader. Props do not take shadows yet; the block shader's shadow map can be bound later if they need it.
 // Globals has the same layout as the block shader's, so the caller writes one buffer for both.
-struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32>, lamps: array<vec4<f32>, 16>, env: vec4<f32>, sky_sun: vec4<f32>, sky_time: vec4<f32> };
+// lamps and env: the lantern lights and their strength; occ and grid: which blocks stop lantern light (light_grid.rs).
+struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32>, lamps: array<vec4<f32>, 16>, env: vec4<f32>, sky_sun: vec4<f32>, sky_time: vec4<f32>, season: vec4<f32>, moon: vec4<f32>, tint: vec4<f32>, occ: array<vec4<u32>, 256>, grid: vec4<f32> };
 @group(0) @binding(0) var<uniform> g: Globals;
 
 // Farcairn golden hour, as in the block shader.
@@ -73,13 +74,60 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
     return out;
 }
 
+// Lantern light, as in the block shader (shader.wgsl): warm, falls off at LAMP_REACH blocks, and walls stop it.
+// Keep these in step with shader.wgsl; the occupancy cube layout is light_grid.rs.
+const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
+const LAMP_REACH = 7.0;
+const LAMP_GAIN = 1.4;
+const LAMP_SAMPLES = 8u;
+const OCC_SIDE = 32;
+
+// 1.0 when the block cell at `cell` stops lantern light, 0.0 when it is open or outside the cube.
+fn occupied(cell: vec3<f32>) -> f32 {
+    let p = vec3<i32>(floor(cell - g.grid.xyz));
+    if (any(p < vec3<i32>(0)) || any(p >= vec3<i32>(OCC_SIDE))) { return 0.0; }
+    let i = u32(p.x) + u32(p.y) * 32u + u32(p.z) * 1024u;
+    let bit = i & 127u;
+    return f32((g.occ[i >> 7u][bit >> 5u] >> (bit & 31u)) & 1u);
+}
+
+// The share of the light from lantern `lamp` that reaches `start` unblocked, 0 to 1.
+fn lamp_visible(start: vec3<f32>, lamp: vec3<f32>) -> f32 {
+    let seg = lamp - start;
+    let len = max(length(seg), 0.001);
+    let run = max(len - 1.0, 0.0) / len;
+    var blocked = 0.0;
+    for (var k = 0u; k < LAMP_SAMPLES; k = k + 1u) {
+        let t = (f32(k) + 0.5) / f32(LAMP_SAMPLES) * run;
+        blocked = blocked + occupied(start + seg * t);
+    }
+    return 1.0 - blocked / f32(LAMP_SAMPLES);
+}
+
+fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var acc = vec3<f32>(0.0);
+    for (var i = 0u; i < 16u; i = i + 1u) {
+        let l = g.lamps[i];
+        if (l.w < 0.5) { continue; }
+        let v = l.xyz - world;
+        let d = length(v);
+        let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
+        let fall = reach * reach * (3.0 - 2.0 * reach);
+        if (fall <= 0.0) { continue; }
+        let facing = 0.6 * max(dot(n, v / max(d, 0.001)), 0.0) + 0.4;
+        let seen = lamp_visible(floor(world + n * 0.05) + vec3<f32>(0.5), l.xyz);
+        acc = acc + LAMP_COLOR * (fall * facing * seen);
+    }
+    return acc * LAMP_GAIN * g.env.x;
+}
+
 @fragment
 fn fs_prop(in: VOut) -> @location(0) vec4<f32> {
     var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
     let n = normals[min(in.face, 5u)];
     let albedo = in.albedo;
     let ambient = mix(AMBIENT_GROUND, AMBIENT_SKY, n.y * 0.5 + 0.5) * (1.0 - 0.07 * abs(n.x) - 0.15 * abs(n.z));
-    let lit = albedo * (ambient + SUN_COLOR * max(dot(n, g.sun.xyz), 0.0) * 0.85);
+    let lit = albedo * (ambient + SUN_COLOR * max(dot(n, g.sun.xyz), 0.0) * 0.85) + albedo * lamp_light(in.world, n);
     let v = in.world - g.cam.xyz;
     let dist = length(v);
     var dir = v / dist;

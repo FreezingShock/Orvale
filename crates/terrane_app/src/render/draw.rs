@@ -122,7 +122,7 @@ impl Gpu {
             // Ground plants after the leaves. Their pipeline sets its own bind group, and this pass ends here.
             self.props.write_globals(
                 &self.queue,
-                &bytemuck::bytes_of(g)[..terrane_props::GLOBALS_BYTES],
+                bytemuck::bytes_of(g),
             );
             self.props.draw(
                 &mut pass,
