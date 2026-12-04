@@ -2,10 +2,15 @@
 //! doubles the cell size and the distance covered, for about the same number of chunks.
 use crate::{ChunkPos, CS, WORLD_CHUNKS_Y};
 use std::collections::HashSet;
+/// The smallest ring radius, in chunks, that `keep` can crossfade correctly. Below it, a band can overlap
+/// the next one, so some fragments are drawn twice and others not at all. Checked by `keep_draws_each_fragment_once`:
+/// radius 4 fails from some camera spots, radius 6 never did. A smaller setting is raised to this.
+pub const MIN_RADIUS: i32 = 6;
+
 /// Chunks to show for a camera at block position `cam`. `radius` is in chunks and must be even.
-/// With radius 6 and 5 levels the view reaches about 3,000 blocks.
+/// With radius 6 and 5 levels the view reaches about 3,000 blocks. A smaller radius is raised to `MIN_RADIUS`.
 pub fn select(cam: (i32, i32, i32), radius: i32, levels: u8) -> Vec<ChunkPos> {
-    rings(&snapped(cam, levels), radius, levels)
+    rings(&snapped(cam, levels), radius.max(MIN_RADIUS), levels)
 }
 
 /// Ring centres for a camera at `cam`, one per level, in that level's chunk units. Each is the
@@ -38,6 +43,7 @@ pub struct Bounds {
 
 /// The footprint of each ring for the given centres (see `snapped`), one entry per level.
 pub fn bounds(centers: &[[i32; 3]], radius: i32) -> Vec<Bounds> {
+    let radius = radius.max(MIN_RADIUS);
     centers
         .iter()
         .enumerate()
@@ -163,6 +169,7 @@ pub struct Hold {
 impl Hold {
     /// Chunks to show for `cam`, keeping the previous centres while the camera stays inside the band.
     pub fn select(&mut self, cam: (i32, i32, i32), radius: i32, levels: u8) -> Vec<ChunkPos> {
+        let radius = radius.max(MIN_RADIUS);
         let fresh = snapped(cam, levels);
         if self.centers.len() != fresh.len() {
             self.centers = fresh;
@@ -266,6 +273,57 @@ mod tests {
             }
         }
         (covering, drawn)
+    }
+
+    /// For a fragment at `p` and any threshold, exactly one selected chunk draws it. Checked at the
+    /// smallest radius the view can use, from camera spots that are off the snapped grid.
+    #[test]
+    fn keep_draws_each_fragment_once() {
+        let mut seed = 99u64;
+        let mut rnd = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let mut hold = Hold::default();
+        let mut cam = (37i32, 70i32, -41i32);
+        for _ in 0..40 {
+            cam.0 += rnd(301) as i32 - 150;
+            cam.2 += rnd(301) as i32 - 150;
+            let sel = hold.select(cam, 2, 6);
+            let b = hold.bounds(2);
+            for _ in 0..300 {
+                let p = [
+                    (cam.0 as i64 + rnd(600) as i64 - 300) as f32 + 0.3,
+                    cam.1 as f32 + 0.5,
+                    (cam.2 as i64 + rnd(600) as i64 - 300) as f32 + 0.7,
+                ];
+                for t in [0.05f32, 0.35, 0.7, 0.95] {
+                    let drawn = sel
+                        .iter()
+                        .filter(|c| {
+                            let (ox, oy, oz) = c.origin();
+                            let s = (CS as i32 * c.cell()) as f32;
+                            let o = [ox as f32, oy as f32, oz as f32];
+                            (0..3).all(|a| p[a] >= o[a] && p[a] < o[a] + s)
+                                && keep(&b, c.lod as usize, p, t)
+                        })
+                        .count();
+                    assert_eq!(drawn, 1, "point {p:?} threshold {t} with camera {cam:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_radius_below_the_minimum_is_raised() {
+        let cam = (1234, 70, -987);
+        assert_eq!(select(cam, 2, 5), select(cam, MIN_RADIUS, 5));
+        assert_eq!(
+            Hold::default().select(cam, 2, 5),
+            select(cam, MIN_RADIUS, 5)
+        );
     }
 
     #[test]
