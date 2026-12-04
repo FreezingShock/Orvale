@@ -388,8 +388,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
             "hud_hotbar" | "hud_pack" | "hud_look_head" | "hud_look_left" | "hud_look_right"
-            | "hud_look_up" | "hud_look_down" | "hud_drops" | "hud_craft" | "hud_grid" | "hud_title"
-            | "hud_drag" | "hud_tip" | "hud_tip_gear" => (
+            | "hud_look_up" | "hud_look_down" | "hud_drops" | "hud_craft" | "hud_grid"
+            | "hud_title" | "hud_drag" | "hud_tip" | "hud_tip_gear" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,

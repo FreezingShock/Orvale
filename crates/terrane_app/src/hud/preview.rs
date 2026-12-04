@@ -260,7 +260,10 @@ mod turn_tests {
             Vec3::new(0.0, 0.0, 0.2),
         ] {
             let a = aim(head(), head() + off, BASE);
-            assert!(a.body.abs() < 1e-6 && a.twist.abs() < 1e-6, "{off:?}: {a:?}");
+            assert!(
+                a.body.abs() < 1e-6 && a.twist.abs() < 1e-6,
+                "{off:?}: {a:?}"
+            );
             assert!(a.nod.abs() < 1e-6, "{off:?}: nod {}", a.nod);
         }
     }

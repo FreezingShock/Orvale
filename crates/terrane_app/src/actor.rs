@@ -748,7 +748,10 @@ mod tests {
             let neck = j.transform_point3(Vec3::new(0.0, 8.0, 0.0));
             let above = j.transform_point3(Vec3::new(0.0, 9.0, 0.0));
             let up = above - neck;
-            assert!(up.x.abs() < 1e-5 && up.z.abs() < 1e-5, "twist {twist}: {up:?}");
+            assert!(
+                up.x.abs() < 1e-5 && up.z.abs() < 1e-5,
+                "twist {twist}: {up:?}"
+            );
             assert!(up.y > 0.0, "twist {twist}: {up:?}");
         }
     }
