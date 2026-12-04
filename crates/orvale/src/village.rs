@@ -287,14 +287,22 @@ impl House {
 }
 
 /// The stacked stone cairn at the centre. Its lantern on top is the landmark's marker.
+/// The cairn's six stepped tiers (layers 4 to 9), bottom to top: (half-width in blocks, largest |dx| + |dz|).
+/// The corner limit cuts the corners of the wide tiers, and leaves the top tiers as full squares: a cut top
+/// tier would stick out single-block arms, which read as spikes. See `cairn`.
+const CAIRN_TIERS: [(i32, i32); 6] = [(3, 5), (3, 5), (2, 3), (2, 3), (1, 2), (1, 2)];
+
 fn cairn(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let r = ((dx * dx + dz * dz) as f32).sqrt();
     if (1..=3).contains(&dy) && r < 4.5 {
         return Some(B::Marble);
     }
     if (4..=9).contains(&dy) {
-        let rr = 3.4 - (dy - 4) as f32 * 0.45;
-        if r < rr {
+        // Each pair of layers steps in by one block, so every step is a flat ledge. The wide tiers have their
+        // corners cut, so the diagonal sight lines into the plaza stay open. The old round tiers left
+        // single-block spikes at the rim.
+        let (half, corner) = CAIRN_TIERS[(dy - 4) as usize];
+        if dx.abs().max(dz.abs()) <= half && dx.abs() + dz.abs() <= corner {
             return Some(
                 if rand(seed ^ salt::VILLAGE_CAIRN, dx + dy * 7, dz - dy * 5) < 0.5 {
                     B::Stone

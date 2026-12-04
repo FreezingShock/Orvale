@@ -12,6 +12,7 @@ use terrane_core::{
     block::{Block, AIR},
     camera::{Follow, Orbit},
     chunk::{idx, Chunk},
+    mesh::occludes,
     player::{
         is_solid, Blocks, Input as BodyInput, EV_AIR_JUMP, EV_JUMP, EV_LAND, EYE_HEIGHT,
         HALF_WIDTH, SPRINT_SPEED,
@@ -35,10 +36,13 @@ const WORDS: usize = CS3 / 64;
 const STONE: u8 = Block::Stone as u8;
 const WATER: u8 = Block::Water as u8;
 
-/// Which cells of one finest-level chunk are solid and which are water, one bit per cell in `idx` order.
+/// Which cells of one finest-level chunk are solid, which are water and which block lantern light, one bit per
+/// cell in `idx` order. `occ` is the mesher's occlusion rule (see `terrane_core::mesh::occludes`): leaves, glass
+/// and water let light through.
 pub(crate) struct Bits {
     solid: [u64; WORDS],
     water: [u64; WORDS],
+    occ: [u64; WORDS],
 }
 
 impl Bits {
@@ -47,6 +51,7 @@ impl Bits {
         let mut bits = Box::new(Bits {
             solid: [0; WORDS],
             water: [0; WORDS],
+            occ: [0; WORDS],
         });
         for i in 0..CS3 {
             let id = chunk.get(i);
@@ -54,6 +59,9 @@ impl Bits {
                 bits.solid[i / 64] |= 1 << (i % 64);
             } else if id == WATER {
                 bits.water[i / 64] |= 1 << (i % 64);
+            }
+            if occludes(id) {
+                bits.occ[i / 64] |= 1 << (i % 64);
             }
         }
         bits
@@ -79,6 +87,15 @@ impl Collision {
 
     pub(crate) fn remove(&mut self, pos: ChunkPos) {
         self.chunks.remove(&pos);
+    }
+
+    /// Does the block at (x, y, z) stop lantern light? A chunk that has not arrived counts as open. Used by
+    /// `light_grid` to pack the occupancy the shaders test against.
+    pub(crate) fn occludes_at(&self, x: i32, y: i32, z: i32) -> bool {
+        let (pos, i) = locate(x, y, z);
+        self.chunks
+            .get(&pos)
+            .is_some_and(|bits| Bits::bit(&bits.occ, i))
     }
 
     /// Has the finest-level chunk that holds `feet` arrived? The body does not move until it has.

@@ -30,6 +30,10 @@ pub(crate) struct Globals {
     pub(crate) season: [f32; 4],
     pub(crate) moon: [f32; 4],
     pub(crate) tint: [f32; 4],
+    /// Which blocks around the camera stop lantern light, one bit per block. See `light_grid`.
+    pub(crate) occ: [[u32; 4]; crate::light_grid::WORDS],
+    /// xyz: the block at the corner of `occ`. w unused.
+    pub(crate) grid: [f32; 4],
 }
 
 /// The shared atmosphere (globals, sky, light, fog) goes in front of every world shader: WGSL has no include.

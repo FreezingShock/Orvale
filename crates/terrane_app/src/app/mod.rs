@@ -48,6 +48,8 @@ struct App {
     input: Input,
     /// The solid and water bits of the chunks near the player, sent by the world thread (see `player.rs`).
     collision: crate::player::Collision,
+    /// The blocks around the camera that stop lantern light, packed for the shaders. See `light_grid`.
+    light: crate::light_grid::LightGrid,
     /// True until the body is set down on the ground under the spawn (see `App::update_player`).
     spawn_settle: bool,
     last: Instant,
@@ -134,6 +136,7 @@ pub fn run(seed: u64) {
             ..Default::default()
         },
         collision: Default::default(),
+        light: Default::default(),
         spawn_settle: true,
         last: Instant::now(),
         started: Instant::now(),
@@ -221,6 +224,7 @@ impl App {
         self.player.pitch = pitch;
         // The new world's chunks are not here yet; the body waits for the chunk under its feet.
         self.collision = Default::default();
+        self.light.mark_dirty();
         self.spawn_settle = true;
         let view = (self.settings.view_distance, self.settings.detail_levels);
         let (to_world, from_world, thread) =
@@ -315,6 +319,9 @@ impl App {
                 menu::Act::RandomSeed => {
                     self.set_seed(seed::random());
                     self.resume();
+                }
+                menu::Act::Save => {
+                    let _ = self.to_world.send(Cmd::Save);
                 }
                 menu::Act::Quit => self.want_quit = true,
             }

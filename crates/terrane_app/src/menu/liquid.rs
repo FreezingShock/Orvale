@@ -71,6 +71,62 @@ pub fn set_layer(ctx: &Context, opacity: f32, scale: f32) {
 /// Leave the page layer: panels draw as they always did.
 pub fn clear_layer(ctx: &Context) {
     set_layer(ctx, 1.0, 1.0);
+    set_gate(ctx, true, true);
+    set_morph(ctx, None);
+}
+
+const GATE: &str = "liquid_gate";
+const MORPH: &str = "liquid_morph";
+const LAST_SHEET: &str = "liquid_last_sheet";
+
+/// Set which glass the next page layer may draw. `sheets` is the big panel behind a page; `small` is the glass
+/// under its buttons, bars and tabs. A morph draws one sheet only, so the page that is leaving draws neither.
+pub fn set_gate(ctx: &Context, sheets: bool, small: bool) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(GATE), (sheets, small)));
+}
+
+/// Which glass the current layer may draw, as (sheets, small). Everything is allowed outside a layer.
+fn gate(ctx: &Context) -> (bool, bool) {
+    ctx.data(|d| d.get_temp::<(bool, bool)>(Id::new(GATE)))
+        .unwrap_or((true, true))
+}
+
+/// The morph's progress while one page replaces another, 0 at the old page and 1 at the new one. None when the
+/// layers are not morphing, so each sheet is drawn where it is.
+pub fn set_morph(ctx: &Context, progress: Option<f32>) {
+    ctx.data_mut(|d| d.insert_temp(Id::new(MORPH), progress));
+}
+
+fn morph(ctx: &Context) -> Option<f32> {
+    ctx.data(|d| d.get_temp::<Option<f32>>(Id::new(MORPH)))
+        .flatten()
+}
+
+/// The last sheet that was drawn while nothing was morphing. A morph starts from it.
+fn last_sheet(ctx: &Context) -> Option<Rect> {
+    ctx.data(|d| d.get_temp::<Option<Rect>>(Id::new(LAST_SHEET)))
+        .flatten()
+}
+
+/// The rect a sheet is drawn at. While a morph runs, one sheet moves from the last settled sheet's rect to this
+/// page's rect, so its blur moves with it and it never doubles. Otherwise it is `rect`, remembered for the next morph.
+fn sheet_rect(ctx: &Context, rect: Rect) -> Rect {
+    match morph(ctx) {
+        Some(p) => match last_sheet(ctx) {
+            Some(from) => {
+                let mix = |a: f32, b: f32| a + (b - a) * p;
+                Rect::from_min_max(
+                    egui::Pos2::new(mix(from.min.x, rect.min.x), mix(from.min.y, rect.min.y)),
+                    egui::Pos2::new(mix(from.max.x, rect.max.x), mix(from.max.y, rect.max.y)),
+                )
+            }
+            None => rect,
+        },
+        None => {
+            ctx.data_mut(|d| d.insert_temp(Id::new(LAST_SHEET), Some(rect)));
+            rect
+        }
+    }
 }
 
 /// The page layer's (opacity, scale), set by `set_layer`.
@@ -106,8 +162,24 @@ fn push(ctx: &Context, panel: Panel) {
     });
 }
 
-/// A glass panel over `rect` (in points). `refract` and `rim` are in points and 0 to 1.
+/// A small glass piece over `rect` (in points): a button, bar or tab. It is drawn only where the layer's gate allows.
 fn panel(ctx: &Context, rect: Rect, radius: f32, refract: f32, rim: f32, top: Tint, bottom: Tint) {
+    if !gate(ctx).1 {
+        return;
+    }
+    panel_at(ctx, rect, radius, refract, rim, top, bottom);
+}
+
+/// A glass panel over `rect` (in points). `refract` and `rim` are in points and 0 to 1.
+fn panel_at(
+    ctx: &Context,
+    rect: Rect,
+    radius: f32,
+    refract: f32,
+    rim: f32,
+    top: Tint,
+    bottom: Tint,
+) {
     // A rect clipped away to nothing has no glass to draw; a negative size would also break the radius clamp.
     if !rect.is_positive() {
         return;
@@ -185,6 +257,11 @@ pub fn reserve(ctx: &Context) -> usize {
 
 /// Fill the place `reserve` gave with a sheet over `rect`.
 pub fn sheet_at(ctx: &Context, index: usize, rect: Rect) {
+    // A layer that may not draw its sheet leaves the placeholder empty, which draws nothing.
+    if !gate(ctx).0 {
+        return;
+    }
+    let rect = sheet_rect(ctx, rect);
     let ppp = ctx.pixels_per_point();
     let (top, bottom) = (tint4(SHEET_TOP), tint4(SHEET_BOTTOM));
     let fitted = in_layer(
@@ -216,7 +293,11 @@ pub fn sheet_at(ctx: &Context, index: usize, rect: Rect) {
 
 /// A menu panel (the pause, seed and options sheets).
 pub fn sheet(ctx: &Context, rect: Rect) {
-    panel(
+    if !gate(ctx).0 {
+        return;
+    }
+    let rect = sheet_rect(ctx, rect);
+    panel_at(
         ctx,
         rect,
         PANEL_RADIUS,

@@ -48,6 +48,8 @@ pub(crate) enum Cmd {
     Sync(u64),
     /// New view distance and detail levels, from the settings menu.
     View((i32, u8)),
+    /// Write every changed chunk to the saves now, and keep the world running.
+    Save,
     Quit,
 }
 
@@ -162,6 +164,11 @@ fn worker(
                     sent.clear();
                     masks.clear();
                     dirty = true;
+                }
+                Cmd::Save => {
+                    if let Err(e) = world.flush() {
+                        eprintln!("save failed: {e}");
+                    }
                 }
                 Cmd::Quit => {
                     let _ = world.flush();
