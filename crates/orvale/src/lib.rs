@@ -5,6 +5,7 @@
 pub mod breaking;
 pub mod changelog;
 pub mod character;
+pub mod character_fx;
 pub mod commands;
 pub mod gameplay;
 pub mod ground;
