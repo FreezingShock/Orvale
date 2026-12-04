@@ -141,6 +141,7 @@ impl App {
                         self.collision.remove(p);
                         self.light.mark_dirty();
                         gpu.props.remove_chunk([p.x, p.y, p.z]);
+                        gpu.sea_props.remove_chunk([p.x, p.y, p.z]);
                     }
                 }
                 Ok(Msg::Props(p, props)) => {
@@ -158,7 +159,11 @@ impl App {
                         min[1] + cs + 2.0 * PAD,
                         min[2] + cs + 2.0 * PAD,
                     ];
-                    gpu.props.queue_chunk([p.x, p.y, p.z], min, max, props);
+                    // Props at or below sea level are the seabed's; they go to the sea layer, which reaches farther.
+                    let (sea, plants): (Vec<_>, Vec<_>) =
+                        props.into_iter().partition(|q| q.y <= terrane_core::SEA);
+                    gpu.props.queue_chunk([p.x, p.y, p.z], min, max, plants);
+                    gpu.sea_props.queue_chunk([p.x, p.y, p.z], min, max, sea);
                 }
                 Ok(Msg::Solid(p, bits)) => {
                     self.collision.insert(p, bits);
@@ -204,7 +209,10 @@ impl App {
         let t_pump = Instant::now();
         let pending = gpu
             .props
-            .pump(&gpu.device, std::time::Duration::from_micros(1500));
+            .pump(&gpu.device, std::time::Duration::from_micros(1500))
+            + gpu
+                .sea_props
+                .pump(&gpu.device, std::time::Duration::from_micros(1500));
         let pump_ms = t_pump.elapsed().as_secs_f32() * 1e3;
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;

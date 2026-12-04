@@ -333,6 +333,15 @@ impl Gpu {
             std::mem::size_of::<Globals>(),
             &shadow_layout,
         );
+        let mut sea_props = terrane_props::PropLayer::new(
+            &device,
+            config.format,
+            DEPTH_FORMAT,
+            &orvale::sprites::world_library(),
+            include_str!("../atmosphere.wgsl"),
+            std::mem::size_of::<Globals>(),
+            &shadow_layout,
+        );
         let (sway, seasonal) = (
             orvale::sprites::world_sway(),
             orvale::sprites::world_seasonal(),
@@ -343,6 +352,7 @@ impl Gpu {
             .map(|(&sway, &seasonal)| terrane_props::PropTraits { sway, seasonal })
             .collect();
         props.set_traits(&traits);
+        sea_props.set_traits(&traits);
         let depth = make_depth(&device, &config);
         let culler = gpu_cull.then(|| gpu_cull::Culler::new(&device));
         let timer = timing.then(|| gpu_time::GpuTimer::new(&device, &queue));
@@ -375,6 +385,7 @@ impl Gpu {
             waits: [0.0; 3],
             present_modes: caps.present_modes,
             props,
+            sea_props,
             water,
             ui,
             glass,
