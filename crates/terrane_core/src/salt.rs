@@ -31,6 +31,9 @@ pub const OCEAN_BASIN: u64 = 0x5B;
 pub const ISLAND: u64 = 0x5C;
 pub const WOOD: u64 = 0x90D;
 pub const GROVE: u64 = 0x90E;
+// --- terrain.rs: spawn ring relief (rolling ground past the spawn pad) ---
+pub const SPAWN_RING_HILLS: u64 = 0x5B6;
+pub const SPAWN_RING_MICRO: u64 = 0x5B7;
 // --- terrain.rs: grass shade (soft patches and drifts of the ground colour) ---
 pub const GRASS_SHADE: u64 = 0x5B0;
 pub const GRASS_FINE: u64 = 0x5B1;
