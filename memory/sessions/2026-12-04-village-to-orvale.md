@@ -33,3 +33,11 @@
 - S2 moves `terrane_app`'s game code, including `capture.rs`'s start pose and `app/sky.rs`.
 - The lighting thread (cairn steps) and the rendering thread (plaza edge) edit `village.rs`, which now lives at
   `crates/orvale/src/village.rs`. Rebase onto it; re-check the digests against the new baseline if their change alters blocks.
+
+## Rebase onto #191 and #183 (later the same day)
+
+- Merged origin/main (through #190 to #192). #191's cairn change followed the move into `crates/orvale/src/village.rs`.
+- Digest: with the cairn hunk reverted, the digests equal the pre-S1 baseline, so #191 is the only block change.
+  New baseline: seed 7 `5dc541ee561c63fc`, seed 2026 `34de49f0c5a1376a`, seed 1 `4421469debf37ec2`.
+- Re-verified on the merged tree: boundary guard, `terrane_core` and `orvale` test suites, `terrane_app` and launcher builds, fmt.
+- Not seen running; the cairn and lantern looks still need the PC's capture check.
