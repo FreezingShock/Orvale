@@ -23,9 +23,25 @@ const S_ROLL: u64 = 0x0F1A_7002;
 const S_PICK: u64 = 0x0F1A_7003;
 const S_FLOWER_FIELD: u64 = 0x0F1A_7004;
 const S_FLOWER_ROLL: u64 = 0x0F1A_7005;
+const S_COVER: u64 = 0x0F1A_7006;
+const S_CLUMP_X: u64 = 0x0F1A_7007;
+const S_CLUMP_Z: u64 = 0x0F1A_7008;
+const S_FILL: u64 = 0x0F1A_7009;
+const S_KIND: u64 = 0x0F1A_700A;
+const S_OWN_KIND: u64 = 0x0F1A_700B;
+const S_STEP: u64 = 0x0F1A_700C;
+
+/// Clump grid cell size in blocks.
+const CLUMP: f32 = 6.0;
 
 /// Sprites drawn in their biome's ground colour.
-pub const TINTED: [&str; 3] = ["grass_tall", "grass_short", "fern"];
+pub const TINTED: [&str; 5] = [
+    "grass_tall",
+    "grass_short",
+    "grass_tall_sparse",
+    "grass_short_sparse",
+    "fern",
+];
 
 /// Every biome that can have ground plants, to build the tinted sprite set.
 pub const BIOMES: [Biome; 10] = [
@@ -63,6 +79,8 @@ pub fn tints() -> Vec<[u8; 3]> {
 pub struct Placed {
     pub name: &'static str,
     pub tint: Option<[u8; 3]>,
+    /// Lightness step of a tinted plant, 0 to 2 (1 when untinted).
+    pub step: u8,
 }
 
 type Mix = &'static [(&'static str, u32)];
@@ -70,8 +88,10 @@ type Mix = &'static [(&'static str, u32)];
 struct Rules {
     /// Chance per ground column inside a patch, 0 to 1. Each plant covers its whole block face.
     density: f32,
-    /// How open the patches are: the noise value where plants start. Lower means more ground is planted.
+    /// Where the cover field starts to plant: higher means less ground planted.
     patch_lo: f32,
+    /// Range of a clump's fill (share of its blocks that get a plant).
+    fill: (f32, f32),
     mix: Mix,
     /// Chance of a flower, inside flower patches.
     flowers: f32,
@@ -81,10 +101,11 @@ struct Rules {
 fn rules(biome: Biome) -> Option<Rules> {
     Some(match biome {
         Biome::Meadow => Rules {
-            density: 0.80,
-            patch_lo: 0.36,
+            density: 1.0,
+            patch_lo: 0.46,
+            fill: (0.25, 0.90),
             mix: &[("grass_tall", 42), ("grass_short", 58)],
-            flowers: 0.55,
+            flowers: 0.30,
             flower_mix: &[
                 ("daisy_white", 20),
                 ("daisy_pink", 16),
@@ -97,8 +118,9 @@ fn rules(biome: Biome) -> Option<Rules> {
             ],
         },
         Biome::Forest => Rules {
-            density: 0.65,
-            patch_lo: 0.38,
+            density: 0.9,
+            patch_lo: 0.48,
+            fill: (0.20, 0.85),
             mix: &[
                 ("fern", 25),
                 ("grass_short", 28),
@@ -110,8 +132,9 @@ fn rules(biome: Biome) -> Option<Rules> {
             flower_mix: &[("aster", 60), ("daisy_white", 40)],
         },
         Biome::Autumn => Rules {
-            density: 0.60,
-            patch_lo: 0.38,
+            density: 0.9,
+            patch_lo: 0.48,
+            fill: (0.20, 0.85),
             mix: &[
                 ("bracken", 28),
                 ("grass_short", 26),
@@ -125,8 +148,9 @@ fn rules(biome: Biome) -> Option<Rules> {
             flower_mix: &[("marigold", 50), ("aster", 30), ("heather", 20)],
         },
         Biome::PineForest => Rules {
-            density: 0.50,
-            patch_lo: 0.40,
+            density: 0.8,
+            patch_lo: 0.5,
+            fill: (0.20, 0.70),
             mix: &[
                 ("fern", 38),
                 ("grass_short", 28),
@@ -138,8 +162,9 @@ fn rules(biome: Biome) -> Option<Rules> {
             flower_mix: &[],
         },
         Biome::Highland => Rules {
-            density: 0.32,
-            patch_lo: 0.42,
+            density: 0.7,
+            patch_lo: 0.52,
+            fill: (0.15, 0.60),
             mix: &[
                 ("grass_short", 38),
                 ("grass_tall", 12),
@@ -150,8 +175,9 @@ fn rules(biome: Biome) -> Option<Rules> {
             flower_mix: &[("heather", 80), ("aster", 20)],
         },
         Biome::Marsh => Rules {
-            density: 0.80,
-            patch_lo: 0.34,
+            density: 1.0,
+            patch_lo: 0.42,
+            fill: (0.40, 0.95),
             mix: &[
                 ("reeds", 30),
                 ("grass_tall", 46),
@@ -162,10 +188,12 @@ fn rules(biome: Biome) -> Option<Rules> {
             flower_mix: &[],
         },
         Biome::Steppe => Rules {
-            density: 0.50,
-            patch_lo: 0.40,
+            density: 0.9,
+            patch_lo: 0.47,
+            fill: (0.20, 0.80),
             mix: &[
-                ("grass_dry", 38),
+                ("grass_dry", 24),
+                ("grass_seed", 14),
                 ("wheat", 18),
                 ("grass_short", 22),
                 ("grass_tall", 22),
@@ -175,22 +203,25 @@ fn rules(biome: Biome) -> Option<Rules> {
         },
         // Mostly bare: a scatter of dry tufts so the ground is not dead.
         Biome::Desert => Rules {
-            density: 0.07,
-            patch_lo: 0.40,
+            density: 0.3,
+            patch_lo: 0.46,
+            fill: (0.10, 0.35),
             mix: &[("grass_dry", 100)],
             flowers: 0.0,
             flower_mix: &[],
         },
         Biome::Snow => Rules {
-            density: 0.05,
-            patch_lo: 0.40,
+            density: 0.3,
+            patch_lo: 0.46,
+            fill: (0.10, 0.35),
             mix: &[("grass_dry", 100)],
             flowers: 0.0,
             flower_mix: &[],
         },
         Biome::Beach => Rules {
-            density: 0.07,
-            patch_lo: 0.40,
+            density: 0.3,
+            patch_lo: 0.46,
+            fill: (0.10, 0.35),
             mix: &[("grass_dry", 100)],
             flowers: 0.0,
             flower_mix: &[],
@@ -211,16 +242,49 @@ fn pick(mix: Mix, r: u32) -> &'static str {
     mix[0].0
 }
 
+/// The clump a block belongs to: the nearest of the jittered points in the 3 x 3 cells around it. Returns the
+/// clump's cell, and the distance from the block to its point.
+fn clump_of(seed: u64, x: i32, z: i32) -> ((i32, i32), f32) {
+    let (fx, fz) = (x as f32 + 0.5, z as f32 + 0.5);
+    let (ci, cj) = ((fx / CLUMP).floor() as i32, (fz / CLUMP).floor() as i32);
+    let mut best = ((ci, cj), f32::MAX);
+    for j in cj - 1..=cj + 1 {
+        for i in ci - 1..=ci + 1 {
+            let px = (i as f32 + rand(seed ^ S_CLUMP_X, i, j)) * CLUMP;
+            let pz = (j as f32 + rand(seed ^ S_CLUMP_Z, i, j)) * CLUMP;
+            let d = (px - fx).powi(2) + (pz - fz).powi(2);
+            if d < best.1 {
+                best = ((i, j), d);
+            }
+        }
+    }
+    (best.0, best.1.sqrt())
+}
+
+/// The thin version of a dense grass, for clump edges and sparse clumps.
+fn sparse(name: &'static str) -> &'static str {
+    match name {
+        "grass_tall" => "grass_tall_sparse",
+        "grass_short" => "grass_short_sparse",
+        n => n,
+    }
+}
+
 /// What grows on the ground of one column, if anything. `x` and `z` are the column's world block coordinates.
 /// Nothing grows on water, on trails, paving or stone, or inside a landmark.
+///
+/// Plants come in clumps: a cover field decides where grass grows at all, a jittered grid of clumps (6 blocks)
+/// gives each its own fill, kind and lightness, and thin variants sit at clump edges and in sparse clumps.
 pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<Placed> {
     if c.height <= SEA + 1 || c.top != grass_for(c.biome) {
         return None;
     }
     let rules = rules(c.biome)?;
+    // Trees shade the ground: fewer plants under them.
+    let density = rules.density * (1.0 - 0.6 * c.tree_density.clamp(0.0, 1.0));
     // The cheapest test first: one hash decides most columns before any noise is read.
     let roll = rand(seed ^ S_ROLL, x, z);
-    if roll >= rules.density {
+    if roll >= density * rules.fill.1 {
         return None;
     }
     if plan
@@ -231,35 +295,53 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
         return None;
     }
     let (fx, fz) = (x as f32, z as f32);
-    // Patches: the field is near 0.5 on average; plants thin out as it falls below `patch_lo`.
-    let patch = smoothstep(
+    let cover = smoothstep(
         rules.patch_lo,
         rules.patch_lo + 0.16,
-        fbm(seed ^ S_PATCH, fx * 0.045, fz * 0.045, 2),
+        fbm(seed ^ S_COVER, fx * 0.05, fz * 0.05, 3),
     );
-    if roll >= rules.density * patch {
+    if roll >= density * rules.fill.1 * cover {
         return None;
     }
-    let name = if rules.flowers > 0.0
+    let ((ci, cj), dist) = clump_of(seed, x, z);
+    let fill = rules.fill.0 + (rules.fill.1 - rules.fill.0) * rand(seed ^ S_FILL, ci, cj);
+    if roll >= density * cover * fill {
+        return None;
+    }
+    let flower = rules.flowers > 0.0
         && rand(seed ^ S_FLOWER_ROLL, x, z)
             < rules.flowers
                 * smoothstep(
                     0.55,
                     0.66,
                     fbm(seed ^ S_FLOWER_FIELD, fx * 0.09, fz * 0.09, 2),
-                )
-    {
+                );
+    let name = if flower {
         pick(rules.flower_mix, hash(seed ^ S_PICK, x, z))
+    } else if rand(seed ^ S_OWN_KIND, x, z) < 0.8 {
+        pick(rules.mix, hash(seed ^ S_KIND, ci, cj))
     } else {
         pick(rules.mix, hash(seed ^ S_PICK, x, z))
     };
-    let tint = TINTED.contains(&name).then(|| ground_tint(c.biome));
-    Some(Placed { name, tint })
+    let name =
+        if !flower && (fill < rules.fill.0 + 0.4 * (rules.fill.1 - rules.fill.0) || dist > 2.4) {
+            sparse(name)
+        } else {
+            name
+        };
+    let tinted = TINTED.contains(&name);
+    let step = if tinted {
+        (hash(seed ^ S_STEP, ci, cj) % 3) as u8
+    } else {
+        1
+    };
+    let tint = tinted.then(|| ground_tint(c.biome));
+    Some(Placed { name, tint, step })
 }
 
 /// Finds a sprite's library id from its name and tint.
 pub struct SpriteIndex {
-    ids: HashMap<(&'static str, Option<[u8; 3]>), u32>,
+    ids: HashMap<(&'static str, Option<[u8; 3]>, u8), u32>,
 }
 
 impl SpriteIndex {
@@ -267,12 +349,12 @@ impl SpriteIndex {
         let ids = crate::sprites::world_entries()
             .iter()
             .enumerate()
-            .map(|(i, e)| ((e.name, e.tint), i as u32))
+            .map(|(i, e)| ((e.name, e.tint, e.step), i as u32))
             .collect();
         Self { ids }
     }
-    pub fn get(&self, name: &'static str, tint: Option<[u8; 3]>) -> Option<u32> {
-        self.ids.get(&(name, tint)).copied()
+    pub fn get(&self, name: &'static str, tint: Option<[u8; 3]>, step: u8) -> Option<u32> {
+        self.ids.get(&(name, tint, step)).copied()
     }
 }
 
@@ -305,7 +387,7 @@ pub fn chunk_props(
             }
             let (x, z) = (cx * CS as i32 + i as i32, cz * CS as i32 + k as i32);
             if let Some(p) = place(seed, plan, x, z, c) {
-                if let Some(id) = index.get(p.name, p.tint) {
+                if let Some(id) = index.get(p.name, p.tint, p.step) {
                     out.push(Prop { x, y, z, prop: id });
                 }
             }
@@ -361,10 +443,10 @@ mod tests {
     fn desert_snow_and_beach_are_mostly_bare_and_meadow_is_not() {
         let total = |b| counts(b).values().sum::<u32>() as f32 / 40_000.0;
         for b in [Biome::Desert, Biome::Snow, Biome::Beach] {
-            assert!(total(b) < 0.08, "{b:?} covered {}", total(b));
+            assert!(total(b) < 0.06, "{b:?} covered {}", total(b));
         }
         assert!(
-            total(Biome::Meadow) > 0.3,
+            total(Biome::Meadow) > 0.15 && total(Biome::Meadow) < 0.40,
             "meadow covered {}",
             total(Biome::Meadow)
         );
@@ -437,8 +519,36 @@ mod tests {
         for b in BIOMES {
             for (name, _) in counts(b) {
                 let tint = TINTED.contains(&name).then(|| ground_tint(b));
-                assert!(idx.get(name, tint).is_some(), "{b:?} {name}");
+                assert!(
+                    idx.get(name, tint, 0).is_some() || idx.get(name, tint, 1).is_some(),
+                    "{b:?} {name}"
+                );
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod cover_report {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn report() {
+        let plan = WorldPlan::new(7);
+        for b in BIOMES {
+            let c = Column {
+                height: SEA + 10,
+                low: SEA + 10,
+                top: grass_for(b),
+                biome: b,
+                tree_density: 0.0,
+                grass: ground_tint(b),
+            };
+            let n = (4000..4300)
+                .flat_map(|z| (4000..4300).map(move |x| (x, z)))
+                .filter(|&(x, z)| place(7, &plan, x, z, &c).is_some())
+                .count();
+            println!("{b:?} {:.1}%", n as f32 / 900.0);
         }
     }
 }

@@ -98,8 +98,7 @@ impl App {
                     let cs = terrane_core::CS as f32;
                     let min = [p.x as f32 * cs, p.y as f32 * cs, p.z as f32 * cs];
                     let max = [min[0] + cs, min[1] + cs, min[2] + cs];
-                    gpu.props
-                        .set_chunk(&gpu.device, [p.x, p.y, p.z], min, max, &props);
+                    gpu.props.queue_chunk([p.x, p.y, p.z], min, max, props);
                 }
                 Ok(Msg::Solid(p, bits)) => self.collision.insert(p, bits),
                 Ok(Msg::Synced(id)) => {
@@ -116,6 +115,9 @@ impl App {
                 Err(_) => break,
             }
         }
+        // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
+        gpu.props
+            .pump(&gpu.device, std::time::Duration::from_micros(1500));
         let aspect = gpu.config.width as f32 / gpu.config.height.max(1) as f32;
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
