@@ -435,6 +435,19 @@ impl Player {
         self.body.toggle_fly();
     }
 
+    /// Pass through blocks while flying (no collision). Set by the mode that lets the body go anywhere.
+    pub fn set_noclip(&mut self, on: bool) {
+        self.body.noclip = on;
+    }
+
+    /// Jump to a perspective at once, with no easing, when the mode takes the old one away.
+    pub fn snap_view(&mut self, v: Perspective) {
+        self.view = v;
+        self.from_view = v;
+        self.from_here = None;
+        self.blend = 1.0;
+    }
+
     /// Is the body flying (no gravity, no collision)?
     pub fn flying(&self) -> bool {
         self.body.fly

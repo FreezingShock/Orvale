@@ -1,25 +1,33 @@
 //! Game modes: what the player may do. Survival is the normal game; Creative builds freely and flies; Adventure
-//! explores a world it cannot change. Other parts read `GameMode` to gate their own actions (block breaking reads
+//! explores a world it cannot change; Spectator flies through blocks as a free camera, with no body, hand or hotbar
+//! and nothing to interact with. Other parts read `GameMode` to gate their own actions (block breaking reads
 //! `can_break` and `instant_break`), and `ModeLog` carries a "game mode changed" event for the chat to show.
 
-/// The three modes.
+/// The four modes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum GameMode {
     #[default]
     Survival,
     Creative,
     Adventure,
+    Spectator,
 }
 
 impl GameMode {
     /// In the order the quick switcher shows them.
-    pub const ALL: [GameMode; 3] = [GameMode::Survival, GameMode::Creative, GameMode::Adventure];
+    pub const ALL: [GameMode; 4] = [
+        GameMode::Survival,
+        GameMode::Creative,
+        GameMode::Adventure,
+        GameMode::Spectator,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             GameMode::Survival => "Survival",
             GameMode::Creative => "Creative",
             GameMode::Adventure => "Adventure",
+            GameMode::Spectator => "Spectator",
         }
     }
 
@@ -29,6 +37,7 @@ impl GameMode {
             GameMode::Survival => "Stay alive.",
             GameMode::Creative => "Create.",
             GameMode::Adventure => "No touching.",
+            GameMode::Spectator => "Fly through walls.",
         }
     }
 
@@ -38,6 +47,7 @@ impl GameMode {
             GameMode::Survival => "survival",
             GameMode::Creative => "creative",
             GameMode::Adventure => "adventure",
+            GameMode::Spectator => "spectator",
         }
     }
 
@@ -55,7 +65,7 @@ impl GameMode {
 
     /// May blocks be broken at all?
     pub fn can_break(self) -> bool {
-        self != GameMode::Adventure
+        !matches!(self, GameMode::Adventure | GameMode::Spectator)
     }
 
     /// Does a block break on the first hit, with no mining time?
@@ -65,17 +75,37 @@ impl GameMode {
 
     /// May blocks be placed?
     pub fn can_place(self) -> bool {
-        self != GameMode::Adventure
+        !matches!(self, GameMode::Adventure | GameMode::Spectator)
     }
 
-    /// May the player fly (F)?
+    /// May the player fly (F)? Spectator always flies, see `flight_locked`.
     pub fn can_fly(self) -> bool {
-        self == GameMode::Creative
+        matches!(self, GameMode::Creative | GameMode::Spectator)
+    }
+
+    /// Is flight fixed on, so F and a double tap of jump do nothing? Only Spectator: its body never walks.
+    pub fn flight_locked(self) -> bool {
+        self == GameMode::Spectator
+    }
+
+    /// Does the body fly through blocks (no collision)? Only Spectator.
+    pub fn no_clip(self) -> bool {
+        self == GameMode::Spectator
+    }
+
+    /// May the player use the world (pick up drops, open the Pack, drop items)? Not in Spectator.
+    pub fn can_interact(self) -> bool {
+        self != GameMode::Spectator
+    }
+
+    /// Is the player's own body drawn, with its hand and hotbar? Not in Spectator, which is only a camera.
+    pub fn shows_body(self) -> bool {
+        self != GameMode::Spectator
     }
 
     /// Does sprinting cost stamina?
     pub fn uses_stamina(self) -> bool {
-        self != GameMode::Creative
+        !matches!(self, GameMode::Creative | GameMode::Spectator)
     }
 }
 
@@ -148,6 +178,18 @@ mod tests {
     }
 
     #[test]
+    fn spectator_flies_through_blocks_and_touches_nothing() {
+        let s = GameMode::Spectator;
+        assert!(s.can_fly() && s.flight_locked() && s.no_clip());
+        assert!(!s.can_break() && !s.can_place() && !s.instant_break());
+        assert!(!s.can_interact() && !s.shows_body() && !s.uses_stamina());
+        // The other modes keep their bodies, walk on the ground and stay solid.
+        for m in [GameMode::Survival, GameMode::Creative, GameMode::Adventure] {
+            assert!(m.shows_body() && m.can_interact() && !m.no_clip() && !m.flight_locked());
+        }
+    }
+
+    #[test]
     fn reset_changes_mode_without_an_event() {
         let mut log = ModeLog::new(GameMode::Survival);
         log.reset(GameMode::Adventure);
@@ -171,6 +213,7 @@ mod tests {
         for m in GameMode::ALL {
             assert_eq!(GameMode::from_key(m.key()), Some(m));
         }
-        assert_eq!(GameMode::Adventure.next(), GameMode::Survival);
+        assert_eq!(GameMode::Adventure.next(), GameMode::Spectator);
+        assert_eq!(GameMode::Spectator.next(), GameMode::Survival);
     }
 }

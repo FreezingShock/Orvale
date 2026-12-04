@@ -240,7 +240,8 @@ impl App {
         let sky = &mut self.sky;
         let hub_key = crate::keys::label(&self.settings.keys[crate::keys::Action::Hub.index()]);
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
-        let hud_on = !self.hud.hidden;
+        // Spectator has no hotbar: the bar is hidden, and only the Pack (closed there) would draw its own row.
+        let hud_on = !self.hud.hidden && self.mode.mode().shows_body();
         let hud = &mut self.hud;
         let profile = &mut self.profile;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {

@@ -237,7 +237,7 @@ impl App {
             }
         }
         let first = self.player.view == Perspective::First && self.player.blend >= 0.7;
-        if !first || self.menu.open {
+        if !first || self.menu.open || !self.mode.mode().shows_body() {
             return;
         }
         let fov = self.settings.fov_rad() * self.player.fov;
@@ -290,7 +290,9 @@ impl App {
             None => {
                 let body = &self.player.body;
                 // Capture shots are free-camera views: the player's own figure is never in them.
-                let visible = self.player.figure_visible() && self.capture.is_none();
+                let visible = self.player.figure_visible()
+                    && self.capture.is_none()
+                    && self.mode.mode().shows_body();
                 if visible {
                     let feet = Vec3::from_array(body.feet);
                     frame.figure(
