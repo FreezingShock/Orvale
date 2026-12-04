@@ -39,7 +39,12 @@ not confirmed.
 
 ## Verified
 - `cargo fmt --all -- --check`: clean.
-- `cargo test --release -p terrane_app`: 76 passed, 2 ignored.
+- `cargo test --release -p terrane_app`: 94 passed, 2 ignored (after merging main).
+- `cargo test --release -p terrane_core`: 133 unit tests pass. One guard test fails: `boundaries.rs`
+  `engine_crates_do_not_name_the_game_outside_known_breaks` lists `hud/{craft,mod,model,pack}.rs`,
+  `menu/{hub_storage,versions}.rs` and `app/sky.rs`. Those files came in with main, not with this branch, and this
+  branch adds no game names to engine code. The failure predates this PR and needs its own fix (move them, or record
+  the breaks in `memory/decisions/`).
 - Headless captures on the final build: `underwater_shafts` (no grey, no slivers; the seabed and plants show),
   `village_windows` (solid walls and glass, no holes), `plaza` (solid terrain and village, no holes).
 
