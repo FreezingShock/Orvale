@@ -22,9 +22,13 @@ use crate::{frame_stats, pacing, seed};
 use glam::Vec3;
 use input::Input;
 use orvale::gameplay::profile::Profile;
+use orvale::mode::GameMode;
+use orvale::notice::Kind;
+use orvale::save::{Pose, Snapshot, Start};
 use orvale::settings::Settings;
 use std::sync::{mpsc, Arc};
 use std::time::Instant;
+use terrane_core::chat::Kind as ChatKind;
 use terrane_core::plan::WorldPlan;
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
@@ -97,6 +101,8 @@ struct App {
     hud: crate::hud::Hud,
     /// The bag, hotbar and equipment the HUD and the Pack use.
     profile: orvale::gameplay::profile::Profile,
+    /// Writes the player's save for the open world (see `persist.rs`).
+    save: orvale::save::Saver,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
     /// When Space was last pressed, for the double tap that toggles flight.
@@ -194,6 +200,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
         profile: crate::hud::fresh_profile(),
+        save: orvale::save::Saver::new(orvale::save::SAVES),
         hud_panels: Vec::new(),
         last_space: None,
         chat: Default::default(),
@@ -202,6 +209,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         world_view: view,
         buttons: Default::default(),
     };
+    // The player saved for this world (a capture run keeps its sample player and writes nothing).
+    app.load_player(seed);
+    let _ = app
+        .to_world
+        .send(Cmd::Camera(app.player.pos.to_array().map(|v| v as i32)));
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");
     // Capture mode leaves without a close event, so stop the world thread here (a no-op otherwise).
@@ -221,8 +233,9 @@ impl App {
         self.grab(true);
     }
 
-    /// Stop the world thread. It saves every changed chunk before it returns.
+    /// Stop the world thread. It saves every changed chunk before it returns, and the player is saved first.
     fn shutdown(&mut self) {
+        self.save_player();
         self.buttons.flush();
         let _ = self.to_world.send(Cmd::Quit);
         if let Some(t) = self.world_thread.take() {
@@ -244,6 +257,8 @@ impl App {
 
     /// Start a new world for `seed` at the plaza. The old world is saved first, in the background.
     fn set_seed(&mut self, seed: u64) {
+        // The old world's player is saved before the seed changes.
+        self.save_player();
         self.retire_world();
         // The next launch opens this world. Capture mode changes seeds for its presets and keeps the saved one.
         if self.capture.is_none() {
@@ -262,6 +277,8 @@ impl App {
         self.collision = Default::default();
         self.light.mark_dirty();
         self.spawn_settle = true;
+        // The new world's own player (a new world starts a new player at its spawn).
+        self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
         let (to_world, from_world, thread) =
             worker::start_world(seed, view, self.settings.leaf_quality);
@@ -355,6 +372,7 @@ impl App {
                     self.resume();
                 }
                 Act::Save => {
+                    self.save_player();
                     let _ = self.to_world.send(Cmd::Save);
                 }
                 Act::SetTime(hour) => self.sky.time.set_hour(hour),
@@ -381,6 +399,16 @@ impl ApplicationHandler for App {
             .fullscreen
             .then(|| winit::window::Fullscreen::Borderless(None));
         // Capture mode never shows the window: it draws offscreen-style and exits.
+        // A capture draws at TERRANE_CAPTURE_SIZE when set (exact pixels), else at the usual 1280x720 window.
+        let size: winit::dpi::Size = match self
+            .capture
+            .is_some()
+            .then(crate::capture::size_from_env)
+            .flatten()
+        {
+            Some((w, h)) => winit::dpi::PhysicalSize::new(w, h).into(),
+            None => winit::dpi::LogicalSize::new(1280.0, 720.0).into(),
+        };
         let attrs = Window::default_attributes()
             .with_title(format!("Orvale {}", orvale::version::label()))
             .with_window_icon(
@@ -391,7 +419,7 @@ impl ApplicationHandler for App {
                 )
                 .ok(),
             )
-            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+            .with_inner_size(size)
             .with_fullscreen(fullscreen)
             .with_visible(self.capture.is_none());
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
@@ -493,6 +521,7 @@ impl ApplicationHandler for App {
             event_loop.exit();
             return;
         }
+        self.autosave();
         if self.capture.is_some() {
             // A hidden window gets no paint events, so capture mode draws from here and keeps polling.
             event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
@@ -500,6 +529,133 @@ impl ApplicationHandler for App {
         }
         if let Some(gpu) = &self.gpu {
             gpu.window.request_redraw();
+        }
+    }
+}
+
+/// The player's save, as the window holds it: loaded per world and written when the player leaves a world or
+/// every `AUTOSAVE_EVERY`. A capture run never reads or writes a save, so its presets stay the same whatever the
+/// player has saved. (Kept in this file, a known break of the engine rule: see `KNOWN_BREAKS` in the boundaries test.)
+impl App {
+    /// Reads the player for `seed` into the window and says what was recovered in the chat. A world with no save
+    /// starts a new player where the caller put the camera. Each world has its own bag and progress.
+    pub(super) fn load_player(&mut self, seed: u64) {
+        self.hud.drops.clear();
+        if self.capture.is_some() {
+            self.save.open(false);
+            return;
+        }
+        let start = orvale::save::start(std::path::Path::new(orvale::save::SAVES), seed);
+        self.save.open(!matches!(start, Start::Newer { .. }));
+        let (restored, notes) = match start {
+            Start::New => (None, Vec::new()),
+            Start::Restored { snapshot, notes } => (Some(snapshot), notes),
+            Start::Newer { version } => {
+                let detail = format!(
+                    "This world's player save is format {version}, which this version of Orvale cannot read. \
+                     Progress made here is not saved until you update Orvale."
+                );
+                self.notify(
+                    Kind::Announcement,
+                    "This world was saved by a newer Orvale",
+                    Some(&detail),
+                );
+                (None, Vec::new())
+            }
+            Start::Damaged { kept, notes } => {
+                let mut detail = notes.join(" ");
+                match kept {
+                    Some(path) => detail.push_str(&format!(
+                        " The damaged file was kept at {}. A new player was started.",
+                        path.display()
+                    )),
+                    None => detail.push_str(" A new player was started."),
+                }
+                self.notify(
+                    Kind::Announcement,
+                    "Your player save could not be read",
+                    Some(&detail),
+                );
+                (None, Vec::new())
+            }
+        };
+        match restored {
+            Some(snapshot) => self.apply_snapshot(*snapshot),
+            None => {
+                self.profile = crate::hud::fresh_profile();
+                self.mode.reset(GameMode::default());
+                self.hud.grid = [None; 4];
+            }
+        }
+        let now = self.wave_clock();
+        for note in notes {
+            self.chat.log.push(ChatKind::System, &note, now);
+        }
+    }
+
+    /// Puts a saved player into the window: bag, hotbar, equipment, progress, mode, crafting grid and, when the
+    /// save names one, the pose.
+    fn apply_snapshot(&mut self, s: Snapshot) {
+        self.profile = s.profile;
+        self.mode.reset(s.mode);
+        self.hud.grid = s.grid;
+        if let Some(pose) = s.pose {
+            self.player.set_eye(Vec3::from(pose.eye));
+            self.player.yaw = pose.yaw;
+            self.player.pitch = pose.pitch;
+            if pose.flying && self.mode.mode().can_fly() && !self.player.flying() {
+                self.player.toggle_fly();
+            }
+            // A walking player is set down on the ground under them once the chunk arrives, as at spawn.
+            self.spawn_settle = !self.player.flying();
+        }
+    }
+
+    /// The player as the window holds it now.
+    fn player_snapshot(&self) -> Snapshot {
+        let p = &self.player;
+        Snapshot {
+            seed: self.seed,
+            mode: self.mode.mode(),
+            pose: Some(Pose {
+                eye: p.pos.to_array(),
+                yaw: p.yaw,
+                pitch: p.pitch,
+                flying: p.flying(),
+            }),
+            profile: self.profile.clone(),
+            grid: self.hud.grid,
+        }
+    }
+
+    /// Writes the player for the open world if anything changed. A failed write is shown once, and the next
+    /// autosave tries again.
+    pub(super) fn save_player(&mut self) {
+        if !self.save.writable() {
+            return;
+        }
+        let snapshot = self.player_snapshot();
+        let was_failing = self.save.failing();
+        if let Err(e) = self.save.save(&snapshot) {
+            eprintln!("player not saved: {e}");
+            if !was_failing {
+                let detail = format!(
+                    "Saving this world failed ({e}). Orvale will keep trying every 30 seconds. Check that the \
+                     saves folder is writable and has free space."
+                );
+                self.notify(
+                    Kind::Announcement,
+                    "Your progress could not be saved",
+                    Some(&detail),
+                );
+            }
+        }
+    }
+
+    /// Saves the player if the autosave interval has passed.
+    pub(super) fn autosave(&mut self) {
+        if self.save.autosave_due() {
+            self.save_player();
         }
     }
 }

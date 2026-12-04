@@ -58,7 +58,8 @@ impl Sky {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Err(e) = std::fs::write(&path, self.time.to_text()) {
+        // Written whole or not at all: the launcher reads this clock for its worlds panel.
+        if let Err(e) = orvale::save::store::write_atomic(&path, self.time.to_text().as_bytes()) {
             eprintln!("world time not saved: {e}");
         }
         self.since_save = 0.0;
