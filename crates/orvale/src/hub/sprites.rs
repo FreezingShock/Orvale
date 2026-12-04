@@ -236,6 +236,23 @@ pub const SPRITES: &[(&str, Sprite)] = &[
         ],
     ),
     (
+        "resume",
+        [
+            "..ssssssss..",
+            ".sSSSSSSSSs.",
+            ".sGGGWwddSs.",
+            ".sGGGWwddSs.",
+            ".sGfGWwddSs.",
+            ".sGGGWwydSs.",
+            ".sGGGWwddSs.",
+            ".sGfGWwddSs.",
+            ".sGGGWwddSs.",
+            ".sGGGWwddSs.",
+            "sssggssssssS",
+            "..gGGg......",
+        ],
+    ),
+    (
         "warps",
         [
             "....ssss....",
