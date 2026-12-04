@@ -28,7 +28,7 @@ fn finest_box(pos: ChunkPos) -> ([i32; 3], [i32; 3]) {
 
 /// The edits in memory for finest chunks in `lo..hi`.
 fn live_edits_in(
-    edits: &HashMap<ChunkPos, Overrides>,
+    edits: &HashMap<ChunkPos, Arc<Overrides>>,
     lo: [i32; 3],
     hi: [i32; 3],
 ) -> Vec<(ChunkPos, &Overrides)> {
@@ -38,7 +38,7 @@ fn live_edits_in(
             let c = [p.x, p.y, p.z];
             (0..3).all(|a| c[a] >= lo[a] && c[a] < hi[a])
         })
-        .map(|(p, o)| (*p, o))
+        .map(|(p, o)| (*p, o.as_ref()))
         .collect()
 }
 
@@ -580,7 +580,7 @@ impl Shared {
         } else {
             // Memory only, like the level-0 case above: the saved edits load with the chunk in `ensure`.
             let (lo, hi) = finest_box(pos);
-            coarse_overlay(pos, &mut c, &live_edits_in(self.edits, lo, hi));
+            coarse_overlay(pos, &mut c, &live_edits_in(&self.edits, lo, hi));
         }
         Cow::Owned(c)
     }
