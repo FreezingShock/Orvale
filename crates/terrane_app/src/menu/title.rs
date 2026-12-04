@@ -163,13 +163,14 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
                 acts.push(Act::Resume);
             }
             ui.add_space(theme::SPACE_S);
+            let force = (menu.hover_button == Some("Options")).then_some(widgets::State::Hover);
             let options = widgets::button_lead(
                 ui,
                 "Options",
                 Tone::Stone,
                 BUTTON_WIDTH,
                 true,
-                None,
+                force,
                 widgets::ICON_LEAD,
             );
             button_icon(ui.painter(), options.rect, Icon::Sliders, theme::EMBER);
