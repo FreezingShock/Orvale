@@ -59,6 +59,19 @@ pub const SLATE: Rgb = [0x6B, 0x5A, 0x6E];
 /// Rose stone, for a caption accent. Text on `NIGHT` only at large sizes (3.7:1).
 pub const ROSE: Rgb = [0x9A, 0x6F, 0x7A];
 
+// ---- Rarity: the name colour and glow of an item. Common is a stone; the rest keep the blue-purple shade behind them ----
+
+/// Common items: the light stone.
+pub const RARITY_COMMON: Rgb = STONE_LIGHT;
+/// Uncommon: a moss green.
+pub const RARITY_UNCOMMON: Rgb = [0x9C, 0xC2, 0x7E];
+/// Rare: a sky blue.
+pub const RARITY_RARE: Rgb = [0x7F, 0xB8, 0xE0];
+/// Epic: a lilac.
+pub const RARITY_EPIC: Rgb = [0xC4, 0x9A, 0xE0];
+/// Legendary: the ember accent.
+pub const RARITY_LEGENDARY: Rgb = EMBER;
+
 // ---- Type: sizes in pixels ----
 // Marcellus for titles, buttons and labels. Spectral for everything else. Nothing on screen is smaller
 // than `MIN_TEXT`.
