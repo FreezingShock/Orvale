@@ -2,9 +2,9 @@
 //! world, or liquid glass. The four pages share one morph (see `morph`): each is a layer that fades and scales in and
 //! out, so a change between them flows instead of cutting.
 use super::liquid;
-use super::options;
 use super::look::{self, alpha, body_font, color, mix};
 use super::morph::Layer;
+use super::options;
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::emath::TSTransform;
@@ -20,7 +20,14 @@ const PANEL_WIDTH: f32 = 420.0;
 const STUB_TIME: &str = "Evening";
 const STUB_SEASON: &str = "Autumn";
 /// The choices the pickers offer, in order.
-const PERIODS: [&str; 6] = ["Morning", "Noon", "Afternoon", "Evening", "Night", "Midnight"];
+const PERIODS: [&str; 6] = [
+    "Morning",
+    "Noon",
+    "Afternoon",
+    "Evening",
+    "Night",
+    "Midnight",
+];
 const SEASONS: [&str; 4] = ["Spring", "Summer", "Autumn", "Winter"];
 
 /// A chip's colour family. Its fill, border and text are all drawn from one hue, so a chip reads as one colour.
@@ -153,9 +160,9 @@ fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response 
         .layout_no_wrap(text.to_owned(), font, color(fam.ink));
     let size = Vec2::new(galley.size().x + 2.0 * CHIP_PAD, CHIP_H);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
-    let hot = ui
-        .ctx()
-        .animate_bool_with_time(resp.id.with("hot"), resp.hovered() || selected, 0.12);
+    let hot =
+        ui.ctx()
+            .animate_bool_with_time(resp.id.with("hot"), resp.hovered() || selected, 0.12);
     let ctx = ui.ctx().clone();
     if liquid::on(&ctx) {
         // The glass sheet sits under the colour, so the chip reads as tinted glass.

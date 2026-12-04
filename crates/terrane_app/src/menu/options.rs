@@ -27,7 +27,8 @@ const KEY_WIDTH: f32 = 170.0;
 pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, active: bool) {
     let screen = ctx.screen_rect();
     let width = PAGE_WIDTH.min(screen.width() - 64.0);
-    let page = egui::Rect::from_center_size(screen.center(), egui::vec2(width, screen.height() - 64.0));
+    let page =
+        egui::Rect::from_center_size(screen.center(), egui::vec2(width, screen.height() - 64.0));
     let shown = egui::Area::new(egui::Id::new("options_page"))
         .fixed_pos(page.min)
         .order(egui::Order::Foreground)

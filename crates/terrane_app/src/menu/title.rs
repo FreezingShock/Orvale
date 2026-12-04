@@ -89,7 +89,13 @@ pub fn show(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>) {
                     Vec2::new(0.0, 1.5),
                     Vec2::new(1.0, 1.0),
                 ] {
-                    p.text(at + d, Align2::CENTER_CENTER, theme::TAGLINE, font.clone(), halo);
+                    p.text(
+                        at + d,
+                        Align2::CENTER_CENTER,
+                        theme::TAGLINE,
+                        font.clone(),
+                        halo,
+                    );
                 }
                 p.text(
                     at,

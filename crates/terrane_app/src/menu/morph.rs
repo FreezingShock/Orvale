@@ -108,7 +108,9 @@ impl Morph {
 
     /// True when only the current page is on screen, at rest.
     pub fn settled(&self) -> bool {
-        self.layers.len() == 1 && self.layers[0].target >= 1.0 && (self.layers[0].value - 1.0).abs() < 1e-3
+        self.layers.len() == 1
+            && self.layers[0].target >= 1.0
+            && (self.layers[0].value - 1.0).abs() < 1e-3
     }
 }
 
@@ -117,7 +119,12 @@ mod tests {
     use super::*;
     use orvale::hub::Tile;
 
-    const PAGES: [Page; 4] = [Page::Pause, Page::Seed, Page::Hub, Page::HubPage(Tile::Skills)];
+    const PAGES: [Page; 4] = [
+        Page::Pause,
+        Page::Seed,
+        Page::Hub,
+        Page::HubPage(Tile::Skills),
+    ];
 
     fn settle(m: &mut Morph) {
         for _ in 0..600 {
@@ -149,12 +156,20 @@ mod tests {
         let mut m = resting(Page::Pause);
         m.go(Page::Seed);
         m.step(0.1);
-        let seed_before = m.layers().iter().find(|l| l.page == Page::Seed).unwrap().value;
+        let seed_before = m
+            .layers()
+            .iter()
+            .find(|l| l.page == Page::Seed)
+            .unwrap()
+            .value;
         assert!(seed_before > 0.0 && seed_before < 1.0);
         // Going back to Pause mid-fade must not restart Seed or snap Pause to 0.
         m.go(Page::Pause);
         let pause = m.layers().iter().find(|l| l.page == Page::Pause).unwrap();
-        assert!(pause.value > 0.0, "Pause restarted from 0 instead of continuing");
+        assert!(
+            pause.value > 0.0,
+            "Pause restarted from 0 instead of continuing"
+        );
         assert_eq!(pause.target, 1.0);
         let seed = m.layers().iter().find(|l| l.page == Page::Seed).unwrap();
         assert_eq!(seed.target, 0.0);
@@ -182,7 +197,11 @@ mod tests {
             }
             let dt = (next() % 100) as f32 / 1000.0; // 0 to 0.1 s
             m.step(dt);
-            assert!(m.layers().len() <= PAGES.len(), "layers piled up: {:?}", m.layers());
+            assert!(
+                m.layers().len() <= PAGES.len(),
+                "layers piled up: {:?}",
+                m.layers()
+            );
             assert_eq!(m.layers().iter().filter(|l| l.target >= 1.0).count(), 1);
             assert_eq!(m.current(), Some(last));
             for l in m.layers() {
