@@ -7,8 +7,9 @@
 - `crates/terrane_app/src/hud/mod.rs`: `BAR_SLOT`, `BAR_GAP`, `BAR_LIFT` are the one source for the bar's size and lift (the two draw functions read them). `hotbar_rect(screen)` gives the bar's footprint.
 - `crates/terrane_app/src/chat.rs`: `rest_rect` puts the box beside the bar (its width is the room left, capped at 600), or above the bar when the room is under 300 points. `stack_width` gives the lines and suggestions the full chat width, since they sit above the bar's top edge. Four tests check the layout at eleven window sizes, including the Mac logical sizes.
 - `crates/terrane_app/src/app/chat_keys.rs`, `crates/terrane_app/src/capture.rs`: a `hud_chat_box` capture preset (the chat over the HUD). Captures hide the HUD for any preset not starting with `hud_` (`app/frame.rs`), so the old `chat_box` shot never showed the hotbar.
-- `crates/terrane_app/src/capture.rs`, `crates/terrane_app/src/app/mod.rs`: `TERRANE_CAPTURE_SIZE=WxH` sets the capture window's size in points (default 1280x720).
-- `docs/REFERENCE.md`: the new env var and preset.
+- `TERRANE_CAPTURE_SIZE`: my version was dropped in the merge with main, which already had `size_from_env` (capture.rs) doing the same job. Main's version is what ships.
+- `hud_chat_box` sits in main's new HUD spot (z -14, the open paving), beside the hotbar.
+- `docs/REFERENCE.md`: the preset row. The size row is main's.
 
 ## Verified
 

@@ -9,7 +9,7 @@
 //! `slow` prints any frame phase (surface acquire, submit, present, the timer) that takes over 50 ms. It
 //! exists to find a stall on a machine where the frame hangs for about a second.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
@@ -67,6 +67,8 @@ struct Slot {
     ready: Arc<AtomicBool>,
     /// True from the frame the slot is resolved into until its values are read back.
     busy: bool,
+    /// Which passes wrote their timestamps in the frame this slot holds (bit `p` for pass `p`).
+    ran: u32,
 }
 
 /// Start and end timestamps for the chunk passes, read back without stalling the frame.
@@ -82,6 +84,8 @@ pub struct GpuTimer {
     samples: [Vec<f64>; PASSES + 1],
     /// Frames whose timestamps could not be taken because every staging slot was still in use.
     skipped: u32,
+    /// Passes that were recorded with timestamps this frame (bit `p` for pass `p`). Cleared by `resolve`.
+    ran: AtomicU32,
 }
 
 impl GpuTimer {
@@ -107,6 +111,7 @@ impl GpuTimer {
                 }),
                 ready: Arc::new(AtomicBool::new(false)),
                 busy: false,
+                ran: 0,
             })
             .collect();
         GpuTimer {
@@ -117,11 +122,13 @@ impl GpuTimer {
             pending: None,
             samples: std::array::from_fn(|_| Vec::with_capacity(WINDOW)),
             skipped: 0,
+            ran: AtomicU32::new(0),
         }
     }
 
     /// Timestamps for a compute pass `pass` (one of the constants above).
     pub fn compute(&self, pass: u32) -> wgpu::ComputePassTimestampWrites<'_> {
+        self.mark(pass);
         wgpu::ComputePassTimestampWrites {
             query_set: &self.set,
             beginning_of_pass_write_index: Some(2 * pass),
@@ -131,6 +138,7 @@ impl GpuTimer {
 
     /// Timestamps for a render pass `pass`.
     pub fn render(&self, pass: u32) -> wgpu::RenderPassTimestampWrites<'_> {
+        self.mark(pass);
         wgpu::RenderPassTimestampWrites {
             query_set: &self.set,
             beginning_of_pass_write_index: Some(2 * pass),
@@ -138,9 +146,15 @@ impl GpuTimer {
         }
     }
 
+    /// Notes that `pass` was recorded with timestamps this frame.
+    fn mark(&self, pass: u32) {
+        self.ran.fetch_or(1 << pass, Ordering::Relaxed);
+    }
+
     /// Copies this frame's timestamps into a free staging slot. Call once, after the last timed pass and
     /// before the frame's encoder is finished.
     pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder) {
+        let ran = self.ran.swap(0, Ordering::Relaxed);
         let Some(i) = self.slots.iter().position(|s| !s.busy) else {
             self.skipped += 1;
             self.pending = None;
@@ -149,6 +163,7 @@ impl GpuTimer {
         encoder.resolve_query_set(&self.set, 0..QUERIES, &self.resolve, 0);
         encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.slots[i].buf, 0, BYTES);
         self.slots[i].busy = true;
+        self.slots[i].ran = ran;
         self.pending = Some(i);
     }
 
@@ -179,18 +194,16 @@ impl GpuTimer {
             let ms = {
                 let view = slot.buf.slice(..).get_mapped_range();
                 let t: &[u64] = bytemuck::cast_slice(&view);
-                let mut ms = [0.0f64; PASSES + 1];
-                for (p, m) in ms.iter_mut().take(PASSES).enumerate() {
-                    *m = (t[2 * p + 1].saturating_sub(t[2 * p])) as f64 * self.period_ns / 1e6;
-                }
-                ms[PASSES] = (t[2 * PASSES - 1].saturating_sub(t[0])) as f64 * self.period_ns / 1e6;
-                ms
+                pass_ms(slot.ran, t, self.period_ns)
             };
             slot.buf.unmap();
             slot.busy = false;
             slot.ready.store(false, Ordering::SeqCst);
             for (p, &m) in ms.iter().enumerate() {
-                self.samples[p].push(m);
+                // A pass that did not run this frame has no timestamps, so it adds no sample.
+                if !m.is_nan() {
+                    self.samples[p].push(m);
+                }
             }
             due |= self.samples[PASSES].len() >= WINDOW;
         }
@@ -203,10 +216,10 @@ impl GpuTimer {
         let mut line = String::from("gpu ms (median of 60):");
         for (p, name) in NAMES.iter().enumerate() {
             let m = median(&mut self.samples[p]);
-            line.push_str(&format!(" {name} {m:.3} |"));
+            line.push_str(&format!(" {name} {} |", fmt_ms(m)));
         }
         let total = median(&mut self.samples[PASSES]);
-        line.push_str(&format!(" total {total:.3}"));
+        line.push_str(&format!(" total {}", fmt_ms(total)));
         if self.skipped > 0 {
             line.push_str(&format!(" ({} frames not timed)", self.skipped));
             self.skipped = 0;
@@ -216,6 +229,39 @@ impl GpuTimer {
             s.clear();
         }
     }
+}
+
+/// Milliseconds to three decimals, or "-" when no frame produced a sample (a pass that never ran).
+fn fmt_ms(ms: f64) -> String {
+    if ms.is_nan() {
+        "-".to_string()
+    } else {
+        format!("{ms:.3}")
+    }
+}
+
+/// Milliseconds for each timed pass, and the whole timed span last, from one slot's timestamps.
+///
+/// `ran` holds bit `p` for each pass `p` that was recorded this frame. A pass that did not run (the cull pass
+/// when the GPU culler is off) has stale or zero timestamps, so it is NaN and it is left out of the span. The
+/// span runs from the earliest start to the latest end among the passes that ran. It is NaN when none ran.
+fn pass_ms(ran: u32, t: &[u64], period_ns: f64) -> [f64; PASSES + 1] {
+    let mut ms = [f64::NAN; PASSES + 1];
+    let mut start = u64::MAX;
+    let mut end = 0u64;
+    for p in 0..PASSES {
+        if ran & (1 << p) == 0 {
+            continue;
+        }
+        let (s, e) = (t[2 * p], t[2 * p + 1]);
+        ms[p] = e.saturating_sub(s) as f64 * period_ns / 1e6;
+        start = start.min(s);
+        end = end.max(e);
+    }
+    if ran & ((1 << PASSES) - 1) != 0 {
+        ms[PASSES] = end.saturating_sub(start) as f64 * period_ns / 1e6;
+    }
+    ms
 }
 
 /// Median of `v`, which it sorts. NaN when empty.
@@ -241,6 +287,26 @@ mod tests {
         assert_eq!(median(&mut [3.0, 1.0, 2.0]), 2.0);
         assert_eq!(median(&mut [4.0, 1.0, 3.0, 2.0]), 2.5);
         assert!(median(&mut []).is_nan());
+    }
+
+    #[test]
+    fn total_leaves_out_a_pass_that_did_not_run() {
+        // The cull pass (0, 1) did not run, so its slots still hold zero. Main is 1 ms, water is 0.5 ms, and
+        // the timer ticks in 1 ns. The total must be main's start to water's end, not water's end from zero.
+        let t = [0, 0, 5_000_000, 6_000_000, 6_000_000, 6_500_000];
+        let ms = pass_ms(0b110, &t, 1.0);
+        assert!(ms[0].is_nan());
+        assert!((ms[1] - 1.0).abs() < 1e-9);
+        assert!((ms[2] - 0.5).abs() < 1e-9);
+        assert!((ms[PASSES] - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn total_spans_every_pass_when_all_run() {
+        let t = [1_000, 2_000, 3_000, 4_000, 4_500, 6_000];
+        let ms = pass_ms(0b111, &t, 1.0);
+        assert!((ms[PASSES] - 5_000.0 / 1e6).abs() < 1e-12);
+        assert!(pass_ms(0, &t, 1.0)[PASSES].is_nan());
     }
 
     #[test]
