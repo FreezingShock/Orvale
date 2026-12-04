@@ -30,6 +30,9 @@ pub fn break_seconds(id: u8, mode: GameMode, power: f32) -> Option<f32> {
     if power < f32::from(def.power) {
         return None;
     }
+    if def.instant {
+        return Some(0.0);
+    }
     def.hardness.map(|h| h / (1.0 + power.max(0.0)))
 }
 
@@ -102,6 +105,18 @@ mod tests {
         assert!(break_seconds(gold, GameMode::Survival, 3.0).is_some());
         // Creative still breaks an ore at once, as it breaks any block.
         assert_eq!(break_seconds(gold, GameMode::Creative, 0.0), Some(0.0));
+    }
+
+    #[test]
+    fn instant_plants_break_at_once_in_survival_and_stone_is_still_timed() {
+        let rose = crate::blocks::REGISTRY.id_of("rose").unwrap();
+        assert_eq!(break_seconds(rose, GameMode::Survival, 0.0), Some(0.0));
+        assert!(breakable(rose));
+        assert_eq!(
+            break_seconds(id(Block::Stone), GameMode::Survival, 0.0),
+            Some(2.0)
+        );
+        assert_eq!(break_seconds(rose, GameMode::Adventure, 0.0), None);
     }
 
     #[test]

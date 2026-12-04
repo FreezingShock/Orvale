@@ -67,6 +67,9 @@ pub struct BlockDef {
     /// Light it gives off, 0 (none) to 15 (brightest).
     pub light: u8,
     pub material: Material,
+    /// Breaks in one hit, whatever its hardness and tool: plants and other light props. A held break button does not
+    /// stop on it; it carries on to the next block the aim sweeps over (the break loop in the game reads this).
+    pub instant: bool,
 }
 
 impl BlockDef {
@@ -87,6 +90,7 @@ impl BlockDef {
             tool: Tool::Hand,
             light: 0,
             material,
+            instant: false,
         }
     }
 }

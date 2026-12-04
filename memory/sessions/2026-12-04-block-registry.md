@@ -36,3 +36,20 @@
 ## Next
 - Stage 2 (shapes) in the mesher. Stage 3 (items, hotbar, icons, in-hand) waits for the hotbar (#118).
 - Stage 4 needs an audio decision (no audio crate in the repo yet).
+
+## Rebase onto main and CI fixes (same PR)
+- main moved on (S3 plant rules, #201). Merged `origin/main` into this branch (merge, not rebase). The merged tree
+  failed `core-tests`: `mesher.rs` named the game again through the colour lookup, and main had already taken it off
+  `KNOWN_BREAKS`. Fixed by passing the colour function from `worker.rs` (which already passes `orvale::ground::PLANTS`)
+  through `mesher::build` and `build_one`, to `mesh::expand`. `mesher.rs` and `mesh.rs` no longer name the game.
+- Digests re-checked against origin/main (run in a worktree of main, same machine): seed 7 `da4a870b81285606`,
+  seed 2026 `53335dcd9f5d22fc`, seed 1 `ef19324e933a98a1`. Identical on this branch and on main, so the block
+  change does not move the world. (The S1 values in older notes are out of date after the later landmark and plant work.)
+
+## Instant-break class
+- `BlockDef.instant` (default false). `break_seconds` returns `Some(0.0)` for an instant block in Survival, so one
+  hit breaks it. Adventure still breaks nothing. Rose and wheat are instant (they are the only plant blocks in the table).
+- Not done here: the held-button loop that keeps breaking each instant block swept over. That belongs to the
+  "Keep mining while left click is held" thread, which reads `def.instant`.
+- Ground props (grass, flowers, bushes from `orvale::ground`) are not block ids, so they have no registry entry yet.
+  They get entries when they become blocks (the shapes stage).

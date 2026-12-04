@@ -58,8 +58,14 @@ pub const DEFS: [BlockDef; 58] = [
     BlockDef::cube("pine_light", [52, 112, 84], 0.6, Material::Earth),
     BlockDef::cube("thatch", [196, 152, 84], 1.2, Material::Plant),
     BlockDef::cube("tile", [168, 84, 58], 2.0, Material::Stone),
-    BlockDef::cube("rose", [186, 66, 98], 0.6, Material::Plant),
-    BlockDef::cube("wheat", [226, 186, 92], 0.6, Material::Plant),
+    BlockDef {
+        instant: true,
+        ..BlockDef::cube("rose", [186, 66, 98], 0.6, Material::Plant)
+    },
+    BlockDef {
+        instant: true,
+        ..BlockDef::cube("wheat", [226, 186, 92], 0.6, Material::Plant)
+    },
     BlockDef::cube("worn_grass", [120, 150, 70], 0.6, Material::Earth),
     BlockDef::cube("clay", [158, 142, 126], 0.6, Material::Earth),
     BlockDef::cube("gravel", [136, 128, 120], 0.6, Material::Earth),

@@ -67,6 +67,7 @@ pub(crate) fn build(
     leaf: u8,
     threads: usize,
     plants: &dyn PlantContent,
+    colors: fn(u8) -> [u8; 3],
 ) -> Vec<Built> {
     let reads: Vec<ChunkPos> = jobs
         .iter()
@@ -75,7 +76,7 @@ pub(crate) fn build(
     world.prepare(&reads, threads);
     let shared = world.shared();
     par_map(jobs, threads, |&(pos, open)| {
-        build_one(&shared, pos, open, leaf, plants)
+        build_one(&shared, pos, open, leaf, plants, colors)
     })
 }
 
@@ -85,6 +86,7 @@ fn build_one(
     open: [bool; 6],
     leaf: u8,
     plants: &dyn PlantContent,
+    colors: fn(u8) -> [u8; 3],
 ) -> Built {
     let mesh = world.mesh(pos, open);
     let extra = water::Extra {
@@ -92,7 +94,7 @@ fn build_one(
         props: water::prop_vertices(&seabed::props(world.gen(), pos)),
         glass: crate::glass::vertices(pos, &mesh.glass),
     };
-    let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, orvale::blocks::color);
+    let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, colors);
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props) = if pos.lod == 0 {
         let chunk = world.chunk(pos);
