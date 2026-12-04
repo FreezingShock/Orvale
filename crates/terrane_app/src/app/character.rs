@@ -132,7 +132,9 @@ impl App {
         // The hand swings while a block is being broken (the mining hold), and keeps its bob and sway.
         let digging = self.mining.is_some();
         let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
-        self.character.hand.update(dt, digging, speed);
+        // The view is first person once the blend has mostly settled into it: the hand rises then.
+        let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
+        self.character.hand.update(dt, digging, speed, ready);
         let ch = &mut self.character;
         ch.time += dt;
         if ev & EV_JUMP != 0 {
@@ -229,6 +231,7 @@ impl App {
             if !name.starts_with("hand_") {
                 return;
             }
+            self.character.hand.settle();
             if name.starts_with("hand_swing") {
                 self.character.hand.pin(0.45);
             }
@@ -239,10 +242,10 @@ impl App {
         }
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
-        let model = self.character.model(self.character.kind);
+        let kind = self.character.kind;
         self.character.hand.build(
             frame,
-            model,
+            kind,
             self.player.anim.phase,
             self.player.pos,
             self.player.view_basis(),
@@ -333,6 +336,8 @@ impl App {
                 crosshair(&mut frame, screen);
             }
         }
+        // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
+        self.hud_draw(&mut frame);
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.actors.upload(&gpu.device, &gpu.queue, &frame);
         }

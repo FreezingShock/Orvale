@@ -4,7 +4,7 @@ use super::App;
 use crate::capture::Shot;
 use crate::cull;
 use crate::menu;
-use crate::render::shadow::{shadow_matrix, SUN};
+use crate::render::shadow::shadow_matrix;
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
 use glam::{Mat4, Vec3};
@@ -51,6 +51,15 @@ const CAPTURE_WAVE_TIME: f32 = 12.0;
 /// not see into the block in front of it.
 const NEAR: f32 = 0.1;
 
+/// `spot` with its height set to the ground under it: the top of the highest solid block in its cell, so an item
+/// or a figure set down there stands on the terrain and not inside a block. Keeps the height it had while the
+/// chunk under it has not arrived.
+pub(super) fn floor_of(collision: &crate::player::Collision, spot: Vec3) -> Vec3 {
+    let cell = [spot.x.floor() + 0.5, spot.y + 6.0, spot.z.floor() + 0.5];
+    let y = collision.ground_under(cell).unwrap_or(spot.y);
+    Vec3::new(spot.x, y, spot.z)
+}
+
 impl App {
     /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
     /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
@@ -65,6 +74,12 @@ impl App {
         let dt = self.pacer.step((now - self.last).as_secs_f32());
         self.last = now;
         self.update_player(dt);
+        {
+            let now = self.started.elapsed().as_secs_f32();
+            let feet = Vec3::from_array(self.player.body.feet);
+            self.hud.pick_up(&mut self.profile, feet, now);
+        }
+        self.sky_step(dt);
         self.update_aim();
         let crack = self.update_mining(dt);
         let (fwd, right, up) = self.frame_view();
@@ -124,7 +139,20 @@ impl App {
                     self.aimed = target;
                     gpu.set_outline(target.map(|a| a.block));
                 }
+                Ok(Msg::Broke(block, cell)) => {
+                    let now = self.started.elapsed().as_secs_f32();
+                    self.hud.broke(block, cell, now);
+                }
                 Err(_) => break,
+            }
+        }
+        // A capture's sample drops go down once the terrain under them has arrived: the capture waits for `synced`.
+        if self.capture.as_ref().is_none_or(|c| c.synced) {
+            if let Some((eye, forward)) = self.hud.demo_drops.take() {
+                let collision = &self.collision;
+                crate::hud::spawn_demo(&mut self.hud, eye, forward, |spot| {
+                    floor_of(collision, spot)
+                });
             }
         }
         // Prop buffers upload on a time budget, so a burst of chunks cannot stall one frame.
@@ -141,20 +169,21 @@ impl App {
             Mat4::perspective_rh(fov, aspect, NEAR, 9000.0) * Mat4::look_to_rh(eye, fwd, Vec3::Y);
         // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
+        // The light comes from the sun by day and the moon by night (see app/sky.rs).
+        let sky = self.sky.uniforms(self.settings.cloud_quality, self.seed);
         let sun_override = self.capture.as_ref().and_then(|c| c.sun());
-        if sun_override.is_some() {
+        if sky.light_moved || sun_override.is_some() {
             gpu.shadow_dirty = true;
         }
-        let sun = Vec3::from_array(sun_override.unwrap_or(SUN)).normalize();
-        // Night is the game's own time of day unless a capture pose sets it. Lanterns glow faintly in
-        // daylight (0.2) and at full strength at night (1.0). The sky thread will drive night from the world clock.
-        let night = self.capture.as_ref().and_then(|c| c.night());
-        let env = [
-            if night.is_some() { 1.0 } else { 0.2 },
-            night.unwrap_or(0.0),
-            0.0,
-            0.0,
-        ];
+        let sun = sun_override.map_or(sky.light, |s| Vec3::from_array(s).normalize());
+        // Night follows the world clock unless a capture pose sets it. Lanterns glow faintly in daylight
+        // (0.2) and at full strength at night (1.0).
+        let night = self
+            .capture
+            .as_ref()
+            .and_then(|c| c.night())
+            .unwrap_or(1.0 - self.sky.time.daylight(&self.sky.cal));
+        let env = [0.2 + 0.8 * night, night, 0.0, 0.0];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         let g = Globals {
@@ -172,11 +201,17 @@ impl App {
             ],
             right: [right.x, right.y, right.z, tan * aspect],
             up: [up.x, up.y, up.z, tan],
-            fwd: [fwd.x, fwd.y, fwd.z, 0.0],
-            sun: [sun.x, sun.y, sun.z, 0.0],
+            // fwd.w is the viewport height in pixels, so the sky keeps stars and flakes a fixed size.
+            fwd: [fwd.x, fwd.y, fwd.z, gpu.config.height as f32],
+            sun: [sun.x, sun.y, sun.z, sky.light_strength],
             light_vp: light_vp.to_cols_array_2d(),
             lamps: crate::render::pack_lamps(&gpu.pool, self.player.pos),
             env,
+            sky_sun: sky.sky_sun,
+            sky_time: sky.sky_time,
+            season: sky.season,
+            moon: sky.moon,
+            tint: sky.tint,
         };
         // Capture mode: once the world has answered for this pose, let the frame be read back.
         let shooting = match self.capture.as_mut() {
@@ -340,6 +375,24 @@ impl App {
                 self.player.pitch = p.pitch;
                 self.player.look = self.player.forward();
                 // Menu presets show a screen over the start view; every other preset has no menu.
+                // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
+                self.hud.hidden = !p.name.starts_with("hud_");
+                if p.name.starts_with("hud_") {
+                    self.hud = Default::default();
+                    self.profile = crate::hud::fresh_profile();
+                    let (forward, _, _) = self.player.view_basis();
+                    crate::hud::demo(
+                        &mut self.hud,
+                        &mut self.profile,
+                        self.player.pos,
+                        forward,
+                        p.name.starts_with("hud_drops"),
+                    );
+                    self.hud.pack_open = p.name == "hud_pack" || p.name == "hud_craft";
+                    self.hud.craft_open = p.name == "hud_craft";
+                    // A capture shows the window settled, not partway through its slide.
+                    self.hud.craft_t = if self.hud.craft_open { 1.0 } else { 0.0 };
+                }
                 match menu::preset_page(p.name.as_str()) {
                     Some(preset) => {
                         self.menu.open(preset.page);
@@ -367,6 +420,7 @@ impl App {
                 }
                 self.chat_preset(p.name.as_str());
                 self.toast_preset(p.name.as_str());
+                self.sky_preset(p.name.as_str());
                 self.mode_toast_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([
                     p.pos.x as i32,
@@ -498,5 +552,29 @@ impl App {
                 self.player.pos.z as i32,
             ]));
         }
+    }
+
+    /// The HUD's world parts for this frame: the drops, and while the Pack is open, the dwarf preview to the
+    /// right of the panel, standing a little ahead of the camera and turning to the pointer.
+    pub(super) fn hud_draw(&mut self, frame: &mut crate::actor::Frame) {
+        if self.hud.hidden {
+            return;
+        }
+        let now = self.started.elapsed().as_secs_f32();
+        self.hud.draw_drops(frame, now);
+        if !self.hud.pack_open {
+            return;
+        }
+        let (fwd, right, _) = self.player.view_basis();
+        let fwd_h = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
+        let right_h = Vec3::new(right.x, 0.0, right.z).normalize_or_zero();
+        let feet = Vec3::from_array(self.player.body.feet);
+        // Five and a half blocks ahead and 3.3 to the left: clear of the centred Pack panel and of the crafting window,
+        // which takes the right side. At a size the eye reads as a figure.
+        let anchor = floor_of(&self.collision, feet + fwd_h * 5.5 - right_h * 3.3);
+        // The dwarf faces the camera.
+        let facing = (-fwd_h.z).atan2(-fwd_h.x);
+        let pose = self.hud.preview.step(self.hud.look_at, facing, now);
+        frame.figure(self.character.model(self.character.kind), &pose, anchor);
     }
 }

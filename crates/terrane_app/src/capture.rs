@@ -279,6 +279,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
+            // The sky and season views share the start view; their own arm keeps this list from conflicting.
+            "time_panel" | "season_spring" | "season_summer" | "season_autumn"
+            | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
+            | "sky_night" => {
+                let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+                (Vec3::from_array(eye), yaw, pitch)
+            }
             // Inland desert, looking east across the straw ground toward the coast (seed 7).
             "desert_far" => (Vec3::new(180.0, 130.0, -90.0), 0.1, -0.3),
             // Stepped ground on the desert edge, close and looking down (seed 7).
@@ -346,6 +353,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.05,
             ),
+            // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
+            "hud_hotbar" | "hud_pack" | "hud_drops" | "hud_craft" => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
             // The four dwarves standing on the plaza facing the camera, close and a little further (seed 7).
             "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" => (
                 Vec3::new(0.0, ground + 1.9, 12.0),
@@ -364,6 +377,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.3,
             ),
+            // Looking up at the sky: the clouds by day, the aurora and the stars by night (seed 7).
+            "sky_clouds" | "sky_aurora" => (Vec3::new(0.0, ground + 30.0, 0.0), 0.6, 0.55),
+            // Toward the low afternoon sun in the south west, to judge the sun shafts at cloud edges (seed 7).
+            "sky_rays" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.4, 0.12),
+            // A wide look over the woods west of the village, to judge the season colours (seed 7).
+            "season_woods" => (Vec3::new(-150.0, 110.0, 60.0), 0.3, -0.3),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),

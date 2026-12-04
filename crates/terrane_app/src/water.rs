@@ -277,7 +277,7 @@ impl Renderer {
     ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("water"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("water.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(crate::with_atmosphere!("water.wgsl").into()),
         });
         let clock_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("water clock"),
@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn water_shader_parses_and_validates() {
-        let module = wgpu::naga::front::wgsl::parse_str(include_str!("water.wgsl"))
+        let module = wgpu::naga::front::wgsl::parse_str(crate::with_atmosphere!("water.wgsl"))
             .expect("water.wgsl does not parse");
         wgpu::naga::valid::Validator::new(
             wgpu::naga::valid::ValidationFlags::all(),
