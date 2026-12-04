@@ -247,7 +247,7 @@ impl App {
     /// Capture presets for the sky. Each sets the clock before its shot; `+h=<hour>` and `+d=<day of year>`
     /// override the preset's own time, so any view can be taken at any time:
     ///   sky_dawn, sky_noon, sky_golden, sky_dusk, sky_night, sky_aurora, sky_clouds, sky_rays,
-    ///   season_spring, season_summer, season_autumn, season_winter, time_panel
+    ///   season_spring, season_summer, season_autumn, season_winter, time_panel, plants_night, plants_winter
     pub(super) fn sky_preset(&mut self, name: &str) {
         let mut parts = name.split('+');
         let base = parts.next().unwrap_or(name);
@@ -262,7 +262,8 @@ impl App {
             "season_spring" => Some((0, 12, 13.0)),
             "season_summer" => Some((1, 12, 13.0)),
             "season_autumn" => Some((2, 12, 13.0)),
-            "season_winter" => Some((3, 12, 13.0)),
+            "season_winter" | "plants_winter" => Some((3, 12, 13.0)),
+            "plants_night" => Some((2, 4, 23.0)),
             "time_panel" => Some((2, 12, 16.8)),
             _ => None,
         };
