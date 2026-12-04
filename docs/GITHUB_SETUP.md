@@ -72,15 +72,20 @@ Repository → **Settings** (needs the owner account):
 
 ## Day to day
 
-    git switch main
-    git pull
-    git switch -c <short-branch-name>
+    git fetch origin main
+    git switch -c <short-branch-name> origin/main
     # change, commit
     git push -u origin <short-branch-name>
     gh pr create --fill
-    gh pr merge --auto --squash
+    gh pr merge <n> --auto --squash
+    gh api repos/FreezingShock/Orvale/pulls/<n> --jq '{state, merged, auto_merge: (.auto_merge != null)}'
 
 After the merge GitHub deletes the branch. `git switch main && git pull` brings the local checkout back in line.
+
+Cloud sessions cannot use the GraphQL API that `gh pr create` and `gh pr merge` need. There, use the REST routes in
+`docs/WORKFLOW.md`, section 4: `gh api repos/FreezingShock/Orvale/pulls ...` to open the PR, and
+`gh api -X PUT repos/FreezingShock/Orvale/pulls/<n>/ccr/auto_merge -f merge_method=squash` to turn auto-merge on.
+The last command above shows whether the PR is merged and whether auto-merge is on.
 
 ## Memory log conflicts
 

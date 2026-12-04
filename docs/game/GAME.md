@@ -41,7 +41,7 @@ Options > Controls.
 | Right mouse | Place the palette block (keys 1 and 2 choose it) |
 
 Breaking draws crack stages (#124, #128). Whether they show on every face was not checked in this pass; the headless
-captures only showed the top face (`memory/sessions/2026-12-03-breaking-system.md`).
+captures only showed the top face (`memory/sessions/archive/2026-12-03-breaking-system.md`).
 
 Chat commands: `/tp x y z` takes Minecraft-style coordinates (`~` counts from the feet, `^` along the view), and
 `/gamemode` sets the mode.

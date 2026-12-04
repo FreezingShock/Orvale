@@ -3,7 +3,7 @@
 The plaza at the origin is where the game starts. It is the one landmark you can walk into from
 the first frame, so it has to look like somewhere people live.
 
-Code: `crates/terrane_core/src/village.rs` (the content), `plan.rs` (`Kind::blend_outer`,
+Code: `crates/orvale/src/village.rs` (the content; it moved out of `terrane_core` in S1), `plan.rs` (`Kind::blend_outer`,
 `Kind::clear_radius`, `Landmark::tree_allowed`), `terrain.rs` (the ground blend, one loop), `gen.rs`
 (`landmark_block` hands `SpawnPlaza` to the village; tree candidates ask `tree_allowed`).
 Offline pictures: `cargo run --release -p terrane_core --bin villagesheet -- <seed> <folder> [half-width]`
@@ -27,7 +27,7 @@ writes an oblique view and a top-down map from the generator's own blocks.
 Every door faces the plaza. Each house has a dirt or stone path from the disc's edge to its door.
 Dirt paths have a band of trodden grass beside them (`WornGrass`).
 
-The disc's outer 1.4 blocks are marble on purpose (`village.rs`, `DISC - 1.4`). Unlit houses have glass in their window
+The disc's outer 1.4 blocks are marble on purpose (`crates/orvale/src/village.rs`, `DISC - 1.4`). Unlit houses have glass in their window
 spots; lit houses keep a lantern there.
 
 Props: lantern posts (8, a trunk of three with a lantern on top), barrels, a bench, a cart,
@@ -45,7 +45,7 @@ a hay stack, two flower beds (roses and wheat), and low fences (birch posts, pla
 ## Spawn view
 
 The player starts at `village::spawn_view`: 4 blocks west and 4 blocks north of the cairn (x -4, z -4), 14 blocks above
-the plaza's ground, looking at the cairn 4 blocks up. The comment at `village.rs` line 216 says south-west; the numbers
+the plaza's ground, looking at the cairn 4 blocks up. The comment at `crates/orvale/src/village.rs` line 216 says south-west; the numbers
 are the truth. The sight line is inside the flat plaza, and a test walks it to make sure no block is in the way
 (`spawn_view_is_clear_and_the_paving_shows_at_every_level`). The title screen uses a different camera (`GAME.md`).
 
