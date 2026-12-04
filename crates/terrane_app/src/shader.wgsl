@@ -19,13 +19,13 @@ const AMBIENT_GROUND = vec3<f32>(0.42, 0.38, 0.50);
 const FOG_DENSITY = 0.00075;
 
 // Ambient occlusion darkens the ambient light toward blue-purple, never black. `ao` 0 is the deepest crease.
-const AO_SHADE = vec3<f32>(0.60, 0.56, 0.76);
+const AO_SHADE = vec3<f32>(0.80, 0.77, 0.88);
 // Night turns the ambient light toward blue-purple as well.
 const NIGHT_TINT = vec3<f32>(0.46, 0.46, 0.80);
 // Lantern light: warm, falls off to nothing at LAMP_REACH blocks. It passes through walls (no shadows yet).
-const LAMP_COLOR = vec3<f32>(1.00, 0.56, 0.24);
-const LAMP_REACH = 11.0;
-const LAMP_GAIN = 1.8;
+const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
+const LAMP_REACH = 7.0;
+const LAMP_GAIN = 1.4;
 
 // Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
 const SEA_F = 47.0;
@@ -87,7 +87,9 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
         // A soft wrap: faces turned away still take a little of the light.
         let facing = 0.6 * max(dot(n, v / max(d, 0.001)), 0.0) + 0.4;
-        acc = acc + LAMP_COLOR * (reach * reach * facing);
+        // Smoothstep falloff: full near the lantern, reaching zero at the edge of the pool with no hard ring.
+        let fall = reach * reach * (3.0 - 2.0 * reach);
+        acc = acc + LAMP_COLOR * (fall * facing);
     }
     return acc * LAMP_GAIN * g.env.x;
 }
