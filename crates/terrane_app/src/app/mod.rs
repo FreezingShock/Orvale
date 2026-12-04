@@ -104,6 +104,23 @@ struct App {
     world_view: (i32, u8),
 }
 
+/// The window's entry point. The seed comes from the first command-line argument, else the launcher's last world
+/// (seed 7 in capture mode, which must not overwrite the player's last world), then the app starts on it.
+pub fn start_from_args() {
+    let typed: Option<u64> = std::env::args().nth(1).and_then(|s| s.parse().ok());
+    // Capture mode keeps seed 7, the seed its presets were drawn on, and must not overwrite the player's last world.
+    let capturing = std::env::var_os("TERRANE_CAPTURE").is_some();
+    let seed = match typed {
+        Some(seed) => seed,
+        None if capturing => 7,
+        None => crate::seed::launch(),
+    };
+    if !capturing {
+        crate::seed::remember(seed);
+    }
+    run(seed);
+}
+
 /// Start the app on `seed` and run the event loop until the window closes (or the capture script ends).
 pub fn run(seed: u64) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
