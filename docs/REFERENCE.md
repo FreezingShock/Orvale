@@ -22,6 +22,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_FRAME_LOG_SETTLED` | `frame_stats.rs` | Set to `1`. Writes nothing until a window with no streaming (`quiet=1`) has passed, so the numbers start after loading. Use it with `TERRANE_FRAME_LOG`. |
 | `TERRANE_GPU_TIME` | `gpu_time.rs` | Times the chunk passes on the GPU and reports slow frame phases. Off unless set. |
 | `TERRANE_MESH_THREADS` | `terrane_app/src/mesher.rs` | Number of threads that mesh chunks. Replaces the default (logical cores minus 2, from 1 to 16). For measuring. |
+| `TERRANE_SHAFTS` | `terrane_app/src/water.rs` | Set to `off` or `0` to leave out the underwater light shafts, so two captures of the same commit can be compared. On by default. |
 | `TERRANE_NO_GEN_CACHE` | `terrane_core/src/gencache.rs` | Turns off the generated-chunk cache under `cache/gen`. Use it to time cold generation. |
 | `TERRANE_NOPAUSE` | `run.bat` | Set to `1` so `run.bat` does not wait at its `pause` line. Needed for automated runs. |
 
