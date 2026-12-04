@@ -1,5 +1,6 @@
 //! World seeds from what the player types. Pure functions, so they are tested without a window.
 
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -35,9 +36,80 @@ pub fn random() -> u64 {
     z ^ (z >> 31)
 }
 
+/// The file in the saves folder that names the world Orvale opens: the seed of the last world played.
+const LAST_WORLD: &str = "last_world.txt";
+
+/// The seed Orvale opens with when no seed is typed: the last world played. A folder from before random
+/// seeds (`seed_7`, the old default) counts too, so an old save still opens. With neither, a random seed.
+pub fn launch_in(saves: &Path) -> u64 {
+    let last = std::fs::read_to_string(saves.join(LAST_WORLD))
+        .ok()
+        .and_then(|text| text.trim().parse::<u64>().ok());
+    if let Some(seed) = last {
+        return seed;
+    }
+    if saves.join("seed_7").is_dir() {
+        return 7;
+    }
+    random()
+}
+
+/// Writes `seed` as the last world played, so the next launch opens it.
+pub fn remember_in(saves: &Path, seed: u64) -> std::io::Result<()> {
+    std::fs::create_dir_all(saves)?;
+    std::fs::write(saves.join(LAST_WORLD), format!("{seed}\n"))
+}
+
+/// `launch_in` for the game's own saves folder, `saves/` next to the working directory.
+pub fn launch() -> u64 {
+    launch_in(Path::new(SAVES))
+}
+
+/// `remember_in` for the game's own saves folder. A failed write is printed, never fatal.
+pub fn remember(seed: u64) {
+    if let Err(e) = remember_in(Path::new(SAVES), seed) {
+        eprintln!("could not remember the world seed: {e}");
+    }
+}
+
+/// The saves folder: one `seed_<n>` folder per world, next to this file.
+const SAVES: &str = "saves";
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fresh folder under the system temp dir, named for the test so parallel tests do not share it.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("orvale_seed_{}_{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn launch_opens_the_last_world_played() {
+        let dir = scratch("last");
+        remember_in(&dir, 424_242).unwrap();
+        assert_eq!(launch_in(&dir), 424_242);
+        remember_in(&dir, 9).unwrap();
+        assert_eq!(launch_in(&dir), 9);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_old_seed_7_save_still_opens() {
+        let dir = scratch("old");
+        std::fs::create_dir_all(dir.join("seed_7")).unwrap();
+        assert_eq!(launch_in(&dir), 7);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_fresh_folder_gets_a_random_world() {
+        let dir = scratch("fresh");
+        assert_ne!(launch_in(&dir), 7);
+        assert_ne!(launch_in(&dir), launch_in(&dir));
+    }
 
     #[test]
     fn numbers_are_the_seed() {
