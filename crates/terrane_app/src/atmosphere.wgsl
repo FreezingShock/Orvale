@@ -135,7 +135,7 @@ fn light_color() -> vec3<f32> {
         * (1.0 + 0.06 * g.season.y - 0.06 * g.season.w);
     // Morning and evening: a warmer gold sun, whatever its height. The clock decides, so it still reads as
     // morning at 8:30 when the sun is not yet low.
-    sun = mix(sun, vec3<f32>(1.00, 0.74, 0.46) * (1.0 + 0.06 * g.season.y - 0.06 * g.season.w), low_light() * 0.7);
+    sun = mix(sun, vec3<f32>(1.00, 0.74, 0.46) * (1.0 + 0.06 * g.season.y - 0.06 * g.season.w), low_light() * 0.5);
     let moon = vec3<f32>(0.42, 0.46, 0.78) * 0.45 * moon_bright();
     return mix(moon, sun, smoothstep(-0.04, 0.06, s)) * g.sun.w;
 }
@@ -145,7 +145,7 @@ fn ambient_sky() -> vec3<f32> {
     let golden = 1.0 - smoothstep(0.05, 0.45, g.sky_sun.y);
     var a = mix(vec3<f32>(0.46, 0.45, 0.64), vec3<f32>(0.56, 0.50, 0.64), golden);
     // In the morning and evening the sky light is a gold mauve, still well clear of black.
-    a = mix(a, vec3<f32>(0.62, 0.50, 0.58), low_light() * 0.5);
+    a = mix(a, vec3<f32>(0.62, 0.50, 0.58), low_light() * 0.3);
     a = mix(SHADE * 1.15, a, day);
     return a * g.tint.xyz;
 }
@@ -231,10 +231,10 @@ fn sky_fog(lit: vec3<f32>, world: vec3<f32>) -> vec3<f32> {
     var dir = v / dist;
     dir.y = max(dir.y, 0.02) * 0.35;
     let fog = 1.0 - exp(-pow(dist * FOG_DENSITY * g.tint.w, 1.35));
-    // Valley mist: in the morning, low ground far off fills with mist that burns off by late morning. It is
-    // the sky colour too, so it reads as haze, not as a grey wall. Higher ground stays clear.
-    let low = 1.0 - smoothstep(MIST_BASE + 6.0, MIST_BASE + 34.0, world.y);
-    let mist = morning_light() * 0.6 * low * smoothstep(12.0, 70.0, dist);
+    // Valley mist: in the morning, only the low ground far off takes a little mist, which burns off by late morning.
+    // It is the sky colour, so it reads as haze. Higher ground and near ground stay clear, so the far view keeps its colour.
+    let low = 1.0 - smoothstep(MIST_BASE + 4.0, MIST_BASE + 14.0, world.y);
+    let mist = morning_light() * 0.14 * low * smoothstep(50.0, 160.0, dist);
     return mix(lit, sky_color(normalize(dir)), 1.0 - (1.0 - fog) * (1.0 - mist));
 }
 
