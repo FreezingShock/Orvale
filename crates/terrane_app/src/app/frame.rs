@@ -345,13 +345,16 @@ impl App {
                         self.menu.open(preset.page);
                         self.menu.tab = preset.tab;
                         self.menu.glass = preset.glass;
-                        // TERRANE_MORPH_AT (seconds) holds the change from the pause menu at that point in it.
-                        if let Some(secs) = std::env::var("TERRANE_MORPH_AT")
+                        // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
+                        // from TERRANE_MORPH_FROM (`title` or `pause`, default pause).
+                        let secs = std::env::var("TERRANE_MORPH_AT")
                             .ok()
-                            .and_then(|v| v.trim().parse::<f32>().ok())
-                        {
-                            self.menu.rehearse_morph(preset.page, secs);
-                        }
+                            .and_then(|v| v.trim().parse::<f32>().ok());
+                        let from = match std::env::var("TERRANE_MORPH_FROM").ok().as_deref() {
+                            Some("title") => menu::Page::Title,
+                            _ => menu::Page::Pause,
+                        };
+                        self.menu.rehearse_morph(from, preset.page, secs);
                         self.menu.hub_tip = menu::preset_hub_tip(p.name.as_str());
                         self.menu.hub_profile = orvale::hub::sample_profile();
                         self.menu.hub_since = None;
