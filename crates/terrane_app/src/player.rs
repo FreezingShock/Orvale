@@ -74,7 +74,7 @@ impl Bits {
 
 /// The blocks the body can see: the bits of every finest-level chunk the world has sent so far.
 #[derive(Default)]
-pub(crate) struct Collision {
+pub struct Collision {
     chunks: HashMap<ChunkPos, Box<Bits>>,
     /// While flying, a chunk that has not arrived reads as air, so flight is never stopped by the loading edge.
     pub(crate) unloaded_air: bool,
