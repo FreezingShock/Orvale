@@ -379,6 +379,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             // Looking up at the sky: the clouds by day, the aurora and the stars by night (seed 7).
             "sky_clouds" | "sky_aurora" => (Vec3::new(0.0, ground + 30.0, 0.0), 0.6, 0.55),
+            // Straight up at the galaxy and aurora at night: checks the sky noise for seams and stripes.
+            "night_sky_up" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.2, 1.1),
             // Toward the low afternoon sun in the south west, to judge the sun shafts at cloud edges (seed 7).
             "sky_rays" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.4, 0.12),
             // A wide look over the woods west of the village, to judge the season colours (seed 7).

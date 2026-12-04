@@ -96,6 +96,10 @@ pub struct Menu {
     intro_since: Option<std::time::Instant>,
     /// The profile the Hearthbook shows. A fresh one until the game keeps a real profile; captures use a sample.
     pub hub_profile: orvale::gameplay::profile::Profile,
+    /// The HUD state (bag selection), lent by the app while the menu is open, for the Storage page's bag.
+    pub hub_hud: crate::hud::Hud,
+    /// The world clock, copied in each frame, for the Calendar page.
+    pub hub_time: terrane_core::sky::WorldTime,
     /// Capture presets only: show this slot hovered with its tooltip fully open (its index in the
     /// page's grid; `hub::HEAD_ICON` is the page icon in the header).
     pub hub_tip: Option<usize>,
@@ -368,9 +372,12 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
         Page::Hub | Page::HubPage(_) | Page::HubTrack(_) => {
-            let profile = std::mem::take(&mut menu.hub_profile);
-            let act = hub::show(ctx, menu, &profile);
+            let mut profile = std::mem::take(&mut menu.hub_profile);
+            let mut hud = std::mem::take(&mut menu.hub_hud);
+            orvale::hub::set_now(menu.hub_time);
+            let act = hub::show(ctx, menu, &mut profile, &mut hud);
             menu.hub_profile = profile;
+            menu.hub_hud = hud;
             match act {
                 hub::HubAct::Options => menu.options(Page::Hub),
                 hub::HubAct::Resume => acts.push(Act::Resume),

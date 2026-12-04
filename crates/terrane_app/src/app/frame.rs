@@ -66,6 +66,7 @@ impl App {
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
         self.capture_pose();
+        self.menu.hub_time = self.sky.time;
         self.menu_frame();
         self.toast_frame();
         self.chat_frame();

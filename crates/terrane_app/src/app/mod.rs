@@ -291,10 +291,20 @@ impl App {
         if !gpu.glass_ok {
             self.menu.glass = false;
         }
+        // The Hearthbook shows the player's own profile and bag. Captures keep the sample profile their preset set.
+        let lend = self.capture.is_none();
+        if lend {
+            self.menu.hub_profile = std::mem::take(&mut self.profile);
+            self.menu.hub_hud = std::mem::take(&mut self.hud);
+        }
         let acts = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             menu::show(ctx, &mut self.menu, &mut self.settings, seed)
         });
+        if lend {
+            self.profile = std::mem::take(&mut self.menu.hub_profile);
+            self.hud = std::mem::take(&mut self.menu.hub_hud);
+        }
         for act in acts {
             match act {
                 menu::Act::Resume => self.resume(),
