@@ -1,6 +1,7 @@
 # 2026-12-04: a new install opens a random world, and Orvale remembers the last one
 
 ## Decision
+- Random seeds run from 0 to 10000 inclusive (`seed::RANDOM_MAX`), set by Nathan on 4 Dec. Every random pick goes through `seed::random()`: a new install, F6, a blank seed in the pause menu, and the Change Seed random option.
 - With no seed typed on the command line, Orvale opens the last world played. The pointer is `saves/last_world.txt`,
   one decimal seed. Each world's chunks stay in `saves/seed_<n>/`, so the seed is already in the save folder's name.
 - A folder `saves/seed_7` with no pointer file counts as the last world (so an old save still opens).
