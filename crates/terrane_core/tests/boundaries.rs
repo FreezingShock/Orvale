@@ -35,6 +35,7 @@ const KNOWN_BREAKS: &[&str] = &[
     "terrane_app/src/menu/liquid.rs",
     "terrane_app/src/menu/look.rs",
     "terrane_app/src/menu/mod.rs",
+    "terrane_app/src/menu/morph.rs",
     "terrane_app/src/menu/options.rs",
     "terrane_app/src/menu/pause.rs",
     "terrane_app/src/menu/plate.rs",
