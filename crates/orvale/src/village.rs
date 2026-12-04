@@ -263,6 +263,18 @@ const LANTERNS: [(i32, i32); 13] = [
     (-11, 15),
     (-2, -27),
 ];
+/// Lone trees in the open ground inside the village ring: a trunk of three and a canopy, six blocks tall.
+/// Each sits clear of the fields, houses and roads, and within 40 blocks of spawn.
+const LONE_TREES: [(i32, i32); 8] = [
+    (-34, 0),
+    (-36, 16),
+    (-18, 33),
+    (4, 33),
+    (34, 10),
+    (-12, -34),
+    (6, -36),
+    (38, 0),
+];
 /// Barrels: a trunk two blocks high.
 const BARRELS: [(i32, i32); 5] = [(-16, -4), (-15, -4), (-5, -26), (-4, -25), (2, 17)];
 /// Flower beds, inclusive rectangles at dy 1: x0, x1, z0, z1.
@@ -443,6 +455,9 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         if let Some(b) = house(h, dx, dy, dz) {
             return Some(b);
         }
+    }
+    if let Some(b) = lone_tree(dx, dy, dz, seed) {
+        return Some(b);
     }
     if let Some(b) = market(dx, dy, dz) {
         return Some(b);
@@ -649,6 +664,30 @@ fn tower(wall: i32, dy: i32, x: i32, z: i32) -> Option<B> {
         5 => centre.then_some(B::Lantern),
         _ => None,
     }
+}
+
+/// The lone trees: a trunk of three under a round canopy of autumn leaves, one per entry of `LONE_TREES`.
+fn lone_tree(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+    for &(cx, cz) in LONE_TREES.iter() {
+        let (ox, oz) = (dx - cx, dz - cz);
+        if ox.abs() > 1 || oz.abs() > 1 {
+            continue;
+        }
+        if ox == 0 && oz == 0 && (1..=3).contains(&dy) {
+            return Some(B::Trunk);
+        }
+        let leaf = match rand(seed ^ salt::VILLAGE_ROCK, dx, dz) {
+            r if r < 0.4 => B::AutumnLeaf,
+            r if r < 0.8 => B::GoldLeaf,
+            _ => B::LightLeaf,
+        };
+        match dy {
+            4 => return Some(leaf),
+            5 if ox.abs() + oz.abs() <= 1 => return Some(leaf),
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The market: a striped awning on four posts, with a plank counter and a lantern under it.

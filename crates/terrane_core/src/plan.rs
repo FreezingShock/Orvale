@@ -81,7 +81,9 @@ impl Kind {
     /// Trees are never planted closer than this to the landmark's centre.
     pub fn clear_radius(self) -> f32 {
         match self {
-            Kind::SpawnPlaza => 56.0,
+            // Trees start 52 rim-blocks out (about 44 real blocks at the widest wander), just past the village's farthest
+            // field, so a trunk never grows into a village block.
+            Kind::SpawnPlaza => 52.0,
             _ => self.radius() * 1.15,
         }
     }
@@ -116,7 +118,7 @@ impl Landmark {
         d / (1.0 + 0.16 * wave)
     }
     /// Whether a tree candidate at (x, z) may be planted. `roll` is a hash in [0, 1) for this candidate.
-    /// The spawn plaza thins its forest edge over 30 blocks past its clearing, so the treeline is not a wall.
+    /// The spawn plaza thins its forest edge over 22 blocks past its clearing, so the treeline is not a wall.
     pub fn tree_allowed(&self, x: i32, z: i32, roll: f32) -> bool {
         let d = self.rim_distance(x as f32, z as f32);
         let clear = self.kind.clear_radius();
@@ -124,7 +126,7 @@ impl Landmark {
             return false;
         }
         if self.kind == Kind::SpawnPlaza {
-            return roll < smoothstep(clear, clear + 30.0, d);
+            return roll < smoothstep(clear, clear + 22.0, d);
         }
         true
     }
