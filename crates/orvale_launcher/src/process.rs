@@ -223,10 +223,11 @@ fn run_streamed(
     }
 }
 
-/// Start the helper that rebuilds the launcher and opens it again, after this window has closed.
-/// It is the same script as the first start (`Orvale.vbs` on Windows, `update_and_run.sh` elsewhere), told
-/// to wait a moment first so this window is gone before the launcher is rebuilt.
-pub fn relaunch(root: &Path) -> Result<(), String> {
+/// Start the helper that rebuilds the launcher and opens it again. The window that started it stays open until the
+/// new launcher is up (see `single::is_up`), so the helper is not asked to wait. The helper is the same script as
+/// the first start (`Orvale.vbs` on Windows, `update_and_run.sh` elsewhere). The returned child lets the caller see
+/// when the script has ended.
+pub fn relaunch(root: &Path) -> Result<std::process::Child, String> {
     let mut cmd = if cfg!(windows) {
         let mut c = Command::new("wscript.exe");
         c.arg("//B").arg("//Nologo").arg(root.join("Orvale.vbs"));
@@ -243,6 +244,5 @@ pub fn relaunch(root: &Path) -> Result<(), String> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map(|_| ())
         .map_err(|e| format!("could not restart the launcher: {e}"))
 }

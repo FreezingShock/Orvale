@@ -12,4 +12,8 @@ asks the first to show its window (a `launcher.raise` request file, watched on a
 - A relaunch after an update sets `ORVALE_RELAUNCH`, and waits up to 10 s for the lock, because the old launcher is
   still closing when the new one starts.
 - Keep `process::relaunch` setting that variable. Removing it makes an update restart give up and close the window.
-- The Windows `update_and_run.bat` is owned by the PC thread. This decision does not change it.
+- The old window does not close when it starts the restart. It stays open ("Updating…") until the new launcher writes
+  `launcher.up`, then closes. If the restart fails, it takes the lock back and shows the error. Do not close it
+  right after the spawn again.
+- `update_and_run.bat` and `update_and_run.sh` must not wait for the old window to close (the marker does that job).
+  The rename-aside and the exit-3 fallback in the .bat stay as they are.

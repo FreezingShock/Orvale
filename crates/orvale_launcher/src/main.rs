@@ -48,6 +48,11 @@ const WORLDS_ROOM_FULL: f32 = 448.0;
 const WORLD_ROW: f32 = 42.0;
 const WORLDS_MAX: usize = 8;
 const WORLDS_REFRESH: Duration = Duration::from_secs(10);
+/// How long an update's restart may take before the old window gives up. A rebuild can take several minutes.
+const HANDOVER_TIMEOUT: Duration = Duration::from_secs(20 * 60);
+/// Once the restart script has ended, how long the new launcher has to show up. A script that opened the previous
+/// version (exit code 3) has already started one, so this only covers the moment it takes to start.
+const HANDOVER_GRACE: Duration = Duration::from_secs(15);
 /// The GitHub link in the icon row.
 const REPO: &str = "https://github.com/FreezingShock/Orvale";
 /// Commits added to the update feed each time the user scrolls near its end.
@@ -142,6 +147,8 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             apply_theme(&cc.egui_ctx);
             single::watch(cc.egui_ctx.clone());
+            // The window exists now, so this launcher is up. A window that restarted it may close.
+            single::mark_up();
             Ok(Box::new(Launcher::new(&cc.egui_ctx, lock)))
         }),
     )
@@ -162,6 +169,16 @@ struct Running {
     progress: f32,
     lines: Vec<String>,
     started: Instant,
+}
+
+/// A restart after an update. The old window stays open, showing "Updating", until the new launcher says it is up.
+/// If the restart script ends and no launcher came up, the update failed and the window says so.
+struct Handover {
+    since: Instant,
+    /// The restart script (`Orvale.vbs` or `update_and_run.sh`).
+    script: std::process::Child,
+    /// When the script ended, if it has.
+    ended: Option<Instant>,
 }
 
 /// The slideshow behind the main screen: the decoded screenshots, the one up now, and the one fading out.
@@ -302,6 +319,8 @@ struct Launcher {
     /// The single-instance lock (see `single.rs`). Dropped just before an update restarts the launcher, so the new
     /// one can take it at once.
     lock: Option<std::fs::File>,
+    /// Set while an update's restart is under way (see `Handover`).
+    handover: Option<Handover>,
     tx: Sender<Event>,
     rx: Receiver<Event>,
 }
@@ -339,6 +358,7 @@ impl Launcher {
             worlds: worlds::load(),
             worlds_at: Instant::now(),
             lock,
+            handover: None,
             tx,
             rx,
         };
@@ -462,27 +482,79 @@ impl Launcher {
         }
     }
 
-    /// After the confirmation animation: rebuild and reopen the launcher, then close this window.
-    fn finish_confirmation(&mut self, ctx: &egui::Context) {
+    /// After the confirmation animation: start the restart script. This window stays open, showing "Updating", until
+    /// the new launcher is up (see `check_handover`).
+    fn finish_confirmation(&mut self) {
         let Some(at) = self.confirmed_at else { return };
         if at.elapsed() < Duration::from_millis(1400) {
             return;
         }
         self.confirmed_at = None;
-        // Let go of the single-instance lock first, so the new launcher can take it the moment it starts. This
-        // window then closes. If the restart cannot be started, the lock is taken back and this window stays open.
-        let lock = self.lock.take();
         let Some(root) = self.root.clone() else {
-            self.lock = lock;
             return;
         };
-        drop(lock);
+        // Clear any old "up" marker, then let go of the lock, so the new launcher can take it the moment it starts.
+        single::clear_up();
+        single::release(self.lock.take());
         match process::relaunch(&root) {
-            Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
+            Ok(script) => {
+                self.running = Some(Running {
+                    label: "Updating…",
+                    progress: 1.0,
+                    lines: vec![
+                        "Orvale is restarting. This window closes when the new one opens.".into(),
+                    ],
+                    started: Instant::now(),
+                });
+                self.handover = Some(Handover {
+                    since: Instant::now(),
+                    script,
+                    ended: None,
+                });
+            }
             Err(e) => {
                 self.lock = single::reclaim();
                 self.update_error = Some(e);
             }
+        }
+    }
+
+    /// While a restart is under way: close this window once the new launcher is up. If the restart script has ended
+    /// and no launcher came up (after `HANDOVER_GRACE`), or the wait runs out, take the lock back and say so here.
+    fn check_handover(&mut self, ctx: &egui::Context) {
+        let Some(handover) = self.handover.as_mut() else {
+            return;
+        };
+        if handover.ended.is_none() && matches!(handover.script.try_wait(), Ok(Some(_))) {
+            handover.ended = Some(Instant::now());
+        }
+        let (since, ended) = (handover.since, handover.ended);
+        if single::is_up() {
+            self.handover = None;
+            self.running = None;
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            return;
+        }
+        let script_gone = ended.is_some_and(|at| at.elapsed() >= HANDOVER_GRACE);
+        let timed_out = since.elapsed() >= HANDOVER_TIMEOUT;
+        if !script_gone && !timed_out {
+            return;
+        }
+        self.handover = None;
+        self.running = None;
+        match single::reclaim() {
+            Some(lock) => {
+                self.lock = Some(lock);
+                self.update_error = Some(if timed_out {
+                    "The restart took too long. Start Orvale again from its shortcut.".into()
+                } else {
+                    "Orvale could not restart. The details are in build_log.txt.".into()
+                });
+                // Still behind or not, ask origin again, as after a failed update.
+                self.start_check();
+            }
+            // Another launcher holds the lock, so it is up. This window has nothing left to do.
+            None => ctx.send_viewport_cmd(ViewportCommand::Close),
         }
     }
 
@@ -997,7 +1069,8 @@ impl Launcher {
         let x = COLUMN_X + COLUMN_W + 56.0;
         let caption = self.carousel.caption();
         let painter = ui.painter();
-        // The caption, in capitals on a dark stone plate with an ember tab, so it reads over any screenshot.
+        // The caption, in capitals on a dark stone plate with an ember tab, so it reads over any screenshot. It has the
+        // same square corners and lined border as the buttons, but it is a label only: no hover arrow, no click.
         let galley = painter.layout_no_wrap(
             caption.to_uppercase(),
             ui::display(20.0),
@@ -1009,14 +1082,21 @@ impl Launcher {
         );
         painter.rect_filled(
             plate.translate(Vec2::new(0.0, 3.0)),
-            3.0,
+            0.0,
             color(theme::SHADE),
         );
-        painter.rect_filled(plate, 3.0, ui::with_alpha(theme::PANEL, 0.92));
+        painter.rect_filled(plate, 0.0, ui::with_alpha(theme::PANEL, 0.92));
         painter.rect_stroke(
             plate,
-            3.0,
+            0.0,
             Stroke::new(1.0, color(theme::STROKE)),
+            egui::StrokeKind::Inside,
+        );
+        // The fine inner rule line, as on the buttons.
+        painter.rect_stroke(
+            plate.shrink(3.0),
+            0.0,
+            Stroke::new(1.0, ui::with_alpha(theme::RULE, 0.6)),
             egui::StrokeKind::Inside,
         );
         painter.rect_filled(
@@ -1091,7 +1171,8 @@ impl eframe::App for Launcher {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.drain_events();
         let ctx = ui.ctx().clone();
-        self.finish_confirmation(&ctx);
+        self.finish_confirmation();
+        self.check_handover(&ctx);
         let now = ctx.input(|i| i.time);
         self.carousel.advance(now);
         if self.worlds_at.elapsed() >= WORLDS_REFRESH {
