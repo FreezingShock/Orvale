@@ -1,5 +1,7 @@
 //! Items: materials, the gear layers (tools, armour, accessories) that stats and effects come from, and crafting.
 
+use terrane_core::registry::Tool;
+
 use super::action::Action;
 use super::data;
 use super::effect::Effect;
@@ -37,6 +39,10 @@ impl Armour {
 pub enum Layer {
     /// One tool per action. Its power sets the damage of each press of that action.
     Tool(Action),
+    /// A pickaxe, axe or shovel: it breaks blocks of its class faster, and the blocks that need a tier of that
+    /// class, at its tier (`ItemDef::tier`). It lives in the bag and the hotbar, and is never worn. `Tool::Hand` is
+    /// not a break tool.
+    Break(Tool),
     Armour(Armour),
     /// Two slots. Accessories carry the custom effects.
     Accessory,

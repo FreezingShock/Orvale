@@ -413,7 +413,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
             ),
-            "hud_pack" | "hud_craft" | "hud_grid" | "hud_drag" | "hud_tip" | "hud_tip_gear" => (
+            "hud_pack" | "hud_craft" | "hud_grid" | "hud_drag" | "hud_tip" | "hud_tip_gear"
+            | "hud_tools" | "hud_tip_tool" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,

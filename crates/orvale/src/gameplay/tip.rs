@@ -48,6 +48,14 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     if let Layer::Tool(action) = def.layer {
         tags.push(action.name().to_uppercase());
     }
+    if let Layer::Break(class) = def.layer {
+        let speed = crate::breaking::SPEED_PER_TIER * f32::from(def.tier);
+        lines.push(format!(
+            "Faster on {} blocks: {speed:.0}x",
+            breaks_word(class)
+        ));
+        tags.push(breaks_word(class).to_uppercase());
+    }
     if let Some(prefix) = gear.prefix {
         let name = data::PREFIXES
             .iter()
@@ -105,5 +113,16 @@ mod tests {
         let c = content(&Stack::Gear(axe)).unwrap();
         assert!(c.tags.iter().any(|t| t == "SWIFT"));
         assert_eq!(c.footer, "UNCOMMON AXE");
+    }
+}
+
+/// The kind of block a break tool is faster on, in plain words for the tooltip.
+fn breaks_word(class: terrane_core::registry::Tool) -> &'static str {
+    use terrane_core::registry::Tool;
+    match class {
+        Tool::Pick => "stone",
+        Tool::Axe => "wood",
+        Tool::Shovel => "earth",
+        Tool::Hand => "any",
     }
 }

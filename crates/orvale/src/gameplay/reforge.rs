@@ -88,6 +88,10 @@ pub fn reforge_with_roll(
     roll: u32,
 ) -> Result<&'static str, ReforgeError> {
     let def = gear.def().ok_or(ReforgeError::UnknownItem)?;
+    // A break tool has no reforge yet: its prefixes would act on press tools and charms only.
+    if matches!(def.layer, Layer::Break(_)) {
+        return Err(ReforgeError::NoPrefix);
+    }
     let prefix = pick_prefix(def.layer, roll).ok_or(ReforgeError::NoPrefix)?;
     inventory
         .take_all(def.reforge_cost)

@@ -7,7 +7,7 @@
 //! progress, and releasing the button or aiming at nothing stops the run. The game's rules (hardness, modes) stay
 //! in `breaking`; this module only decides when a break happens.
 use crate::blocks;
-use crate::breaking::break_seconds;
+use crate::breaking::{break_seconds, Held};
 use crate::mode::GameMode;
 
 /// The rest after a break before the next target starts, in Survival (seconds).
@@ -67,7 +67,7 @@ impl Mining {
         &mut self,
         dt: f32,
         mode: GameMode,
-        power: f32,
+        held: Held,
         aimed: Option<([i32; 3], u8)>,
         holding: bool,
     ) -> Step {
@@ -76,7 +76,7 @@ impl Mining {
         let target = match (holding, aimed) {
             // An instabreak block has no mining time, and it ignores the rest: a sweep goes on at once.
             (true, Some((cell, _))) if instabreak && mode.can_break() => Some((cell, 0.0)),
-            (true, Some((cell, id))) => break_seconds(id, mode, power).map(|total| (cell, total)),
+            (true, Some((cell, id))) => break_seconds(id, mode, held).map(|total| (cell, total)),
             _ => None,
         };
         let Some((cell, total)) = target else {
@@ -129,7 +129,7 @@ mod tests {
         aimed: Option<([i32; 3], u8)>,
     ) -> usize {
         (0..frames)
-            .filter(|_| m.update(DT, mode, 0.0, aimed, true) == Step::Break)
+            .filter(|_| m.update(DT, mode, Held::HAND, aimed, true) == Step::Break)
             .count()
     }
 
@@ -137,7 +137,7 @@ mod tests {
     fn holding_on_stone_breaks_after_its_hardness_and_no_sooner() {
         let mut m = Mining::default();
         let stone = Some(([1, 5, 1], id(Block::Stone)));
-        let total = break_seconds(id(Block::Stone), GameMode::Survival, 0.0).unwrap();
+        let total = break_seconds(id(Block::Stone), GameMode::Survival, Held::HAND).unwrap();
         let before = (total / DT) as usize - 2;
         assert_eq!(breaks_over(&mut m, before, GameMode::Survival, stone), 0);
         assert_eq!(breaks_over(&mut m, 4, GameMode::Survival, stone), 1);
@@ -149,7 +149,7 @@ mod tests {
         let first = ([1, 5, 1], id(Block::Dirt));
         let second = ([1, 4, 1], id(Block::Dirt));
         // Break the first block: it takes its hardness, then the rest starts.
-        let total = break_seconds(id(Block::Dirt), GameMode::Survival, 0.0).unwrap();
+        let total = break_seconds(id(Block::Dirt), GameMode::Survival, Held::HAND).unwrap();
         let frames = (total / DT).ceil() as usize + 1;
         assert_eq!(
             breaks_over(&mut m, frames, GameMode::Survival, Some(first)),
@@ -171,13 +171,13 @@ mod tests {
     #[test]
     fn moving_the_aim_resets_progress() {
         let mut m = Mining::default();
-        let total = break_seconds(id(Block::Stone), GameMode::Survival, 0.0).unwrap();
+        let total = break_seconds(id(Block::Stone), GameMode::Survival, Held::HAND).unwrap();
         // Half way through one stone...
         for _ in 0..((total / DT) as usize / 2) {
             m.update(
                 DT,
                 GameMode::Survival,
-                0.0,
+                Held::HAND,
                 Some(([0, 5, 0], id(Block::Stone))),
                 true,
             );
@@ -191,12 +191,12 @@ mod tests {
     fn releasing_the_button_stops_the_run() {
         let mut m = Mining::default();
         let stone = Some(([2, 5, 2], id(Block::Stone)));
-        let total = break_seconds(id(Block::Stone), GameMode::Survival, 0.0).unwrap();
+        let total = break_seconds(id(Block::Stone), GameMode::Survival, Held::HAND).unwrap();
         for _ in 0..((total / DT) as usize / 2) {
-            m.update(DT, GameMode::Survival, 0.0, stone, true);
+            m.update(DT, GameMode::Survival, Held::HAND, stone, true);
         }
         assert_eq!(
-            m.update(DT, GameMode::Survival, 0.0, stone, false),
+            m.update(DT, GameMode::Survival, Held::HAND, stone, false),
             Step::Idle
         );
         assert!(!m.digging());
@@ -231,7 +231,7 @@ mod tests {
         let mut m = Mining::default();
         let stone = Some(([5, 5, 5], id(Block::Stone)));
         // Break a stone in Survival: the rest starts.
-        let total = break_seconds(id(Block::Stone), GameMode::Survival, 0.0).unwrap();
+        let total = break_seconds(id(Block::Stone), GameMode::Survival, Held::HAND).unwrap();
         assert_eq!(
             breaks_over(&mut m, (total / DT) as usize + 4, GameMode::Survival, stone),
             1

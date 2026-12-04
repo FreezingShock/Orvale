@@ -856,6 +856,8 @@ pub enum Demo {
     Tip,
     /// The tooltip of the reforged axe in bag slot 4: tier, action and prefix tags.
     TipGear,
+    /// The tooltip of the stone pickaxe in bag slot 6: a break tool's speed on its blocks.
+    TipTool,
 }
 
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
@@ -958,6 +960,28 @@ fn show_demo_tip(hud: &mut Hud, profile: &Profile, screen: Rect, bag: usize) {
     }
 }
 
+/// Fills bag slots 5 to 13 with the nine break tools (a pickaxe, axe and shovel at each of three tiers), and holds
+/// the wood pickaxe on hotbar key 1. Only the `hud_tools` and `hud_tip_tool` captures call this.
+pub fn tools_demo(hud: &mut Hud, profile: &mut Profile) {
+    const TOOLS: [&str; 9] = [
+        "wood_pickaxe",
+        "stone_pickaxe",
+        "iron_pickaxe",
+        "wood_axe",
+        "stone_axe",
+        "iron_axe",
+        "wood_shovel",
+        "stone_shovel",
+        "iron_shovel",
+    ];
+    for key in TOOLS {
+        let _ = profile.inventory.add_gear(Gear::new(key));
+    }
+    profile.hotbar.bind(0, 5);
+    profile.hotbar.select(0);
+    hud.selected = 5;
+}
+
 pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
     match hud.demo {
         // The carried stack persists in `hud.drag`, so the demo starts it once.
@@ -984,6 +1008,7 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         // The tooltip is cleared every frame, so the demo sets it again every frame.
         Some(Demo::Tip) => show_demo_tip(hud, profile, screen, 3),
         Some(Demo::TipGear) => show_demo_tip(hud, profile, screen, 4),
+        Some(Demo::TipTool) => show_demo_tip(hud, profile, screen, 6),
         _ => {}
     }
 }
