@@ -14,6 +14,8 @@ Read this first. It says which files are live, which are frozen, and which repea
 | `DECISIONS.md` | **Frozen.** Do not append | Decisions before one-file-per-decision | History only |
 | `SESSION_LOG.md` | **Frozen.** Do not append | Session logs before one-file-per-session | History only |
 
+Environment variables, capture presets and bench tools are in `../docs/REFERENCE.md`, not here.
+
 Rules that keep this folder merge-friendly:
 
 - Add a new file for each session and each decision, in the same PR as the change. Never edit a shared log.

@@ -1,6 +1,7 @@
 # Brand directions (the look is now the Orvale look, then called Farcairn; Terrane for the engine, 29 Nov 2026)
 
 Renamed 30 Nov 2026: the game's look is the Orvale look (`ORVALE_LOOK.md`). The old name is kept in this table as history.
+The tokens are in `crates/orvale/src/theme.rs`. The rules and the menu styles are in `ORVALE_LOOK.md` and `PLATE_STYLE.md`.
 
 Replaces Plinky. Names were checked with one web search each and showed no existing game or
 engine. That is not a trademark search.
