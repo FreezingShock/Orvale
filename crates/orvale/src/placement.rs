@@ -30,6 +30,11 @@ const S_KIND: u64 = 0x0F1A_700A;
 const S_OWN_KIND: u64 = 0x0F1A_700B;
 const S_STEP: u64 = 0x0F1A_700C;
 
+const S_RING: u64 = 0x0F1A_700D;
+/// Where the bare ring around a trail starts to thin and ends, in blocks from its centre line.
+const TRAIL_RING_START: f32 = 2.5;
+const TRAIL_RING_END: f32 = 4.5;
+
 /// Clump grid cell size in blocks.
 const CLUMP: f32 = 6.0;
 
@@ -114,6 +119,11 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("heather", 12),
                 ("marigold", 8),
                 ("sunflower", 6),
+                ("cornflower", 12),
+                ("buttercup", 12),
+                ("clover", 10),
+                ("yarrow", 8),
+                ("lavender", 8),
             ],
         },
         Biome::Forest => Rules {
@@ -128,7 +138,12 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("mushroom_brown", 9),
             ],
             flowers: 0.08,
-            flower_mix: &[("aster", 60), ("daisy_white", 40)],
+            flower_mix: &[
+                ("aster", 40),
+                ("daisy_white", 25),
+                ("foxglove", 20),
+                ("cornflower", 15),
+            ],
         },
         Biome::Autumn => Rules {
             density: 0.9,
@@ -144,7 +159,12 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("pumpkin", 3),
             ],
             flowers: 0.30,
-            flower_mix: &[("marigold", 50), ("aster", 30), ("heather", 20)],
+            flower_mix: &[
+                ("marigold", 40),
+                ("aster", 25),
+                ("heather", 15),
+                ("yarrow", 20),
+            ],
         },
         Biome::PineForest => Rules {
             density: 0.8,
@@ -171,7 +191,12 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("pebbles", 25),
             ],
             flowers: 0.25,
-            flower_mix: &[("heather", 80), ("aster", 20)],
+            flower_mix: &[
+                ("heather", 60),
+                ("aster", 10),
+                ("lavender", 15),
+                ("yarrow", 15),
+            ],
         },
         Biome::Marsh => Rules {
             density: 1.0,
@@ -183,8 +208,8 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("grass_short", 14),
                 ("fern", 10),
             ],
-            flowers: 0.0,
-            flower_mix: &[],
+            flowers: 0.15,
+            flower_mix: &[("buttercup", 70), ("yarrow", 30)],
         },
         Biome::Steppe => Rules {
             density: 0.9,
@@ -198,7 +223,13 @@ fn rules(biome: Biome) -> Option<Rules> {
                 ("grass_tall", 22),
             ],
             flowers: 0.15,
-            flower_mix: &[("poppy_red", 50), ("poppy_orange", 30), ("marigold", 20)],
+            flower_mix: &[
+                ("poppy_red", 35),
+                ("poppy_orange", 20),
+                ("marigold", 15),
+                ("cornflower", 15),
+                ("yarrow", 15),
+            ],
         },
         // Mostly bare: a scatter of dry tufts so the ground is not dead.
         Biome::Desert => Rules {
@@ -290,6 +321,15 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
         .landmarks
         .iter()
         .any(|l| ((x - l.x).pow(2) + (z - l.z).pow(2)) as f32 <= (l.radius * 1.15).powi(2))
+    {
+        return None;
+    }
+    // A bare ring around trails: plants thin out between 2.5 blocks (the path's edge) and 4.5 from its centre line.
+    // Only the column's own position is used, so it is load-order independent. Village paving is not rung (that
+    // needs neighbouring blocks).
+    let td = plan.trail_distance_within(x as f32, z as f32, TRAIL_RING_END);
+    if td < TRAIL_RING_END
+        && rand(seed ^ S_RING, x, z) >= smoothstep(TRAIL_RING_START, TRAIL_RING_END, td)
     {
         return None;
     }
@@ -462,6 +502,12 @@ mod tests {
             "heather",
             "marigold",
             "sunflower",
+            "cornflower",
+            "lavender",
+            "buttercup",
+            "foxglove",
+            "clover",
+            "yarrow",
         ];
         let n = |b| {
             counts(b)
@@ -471,7 +517,7 @@ mod tests {
                 .sum::<u32>()
         };
         assert!(n(Biome::Meadow) > 0);
-        for b in [Biome::Desert, Biome::PineForest, Biome::Marsh, Biome::Snow] {
+        for b in [Biome::Desert, Biome::PineForest, Biome::Snow, Biome::Beach] {
             assert_eq!(n(b), 0, "{b:?}");
         }
     }
