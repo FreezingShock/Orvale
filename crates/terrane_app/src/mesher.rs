@@ -85,7 +85,7 @@ fn build_one(world: &Shared, pos: ChunkPos, open: [bool; 6], leaf: u8) -> Built 
         props: water::prop_vertices(&seabed::props(world.gen(), pos)),
         glass: crate::glass::vertices(pos, &mesh.glass),
     };
-    let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf);
+    let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, orvale::blocks::color);
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props) = if pos.lod == 0 {
         let chunk = world.chunk(pos);

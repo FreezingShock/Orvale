@@ -21,6 +21,7 @@ pub mod plan;
 pub mod player;
 pub mod ray;
 pub mod region;
+pub mod registry;
 pub mod salt;
 pub mod seabed;
 pub mod sky;
