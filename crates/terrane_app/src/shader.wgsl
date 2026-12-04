@@ -1,6 +1,46 @@
 // Terrane look, first pass: flat palette colors, three-tone faces, fog that takes the sky's color.
 // Shadows are looked up at a world position snapped to a sub-block grid, which makes their edges square.
 // The globals, the sky, the light colours and the fog come from atmosphere.wgsl, which is put in front of this file.
+
+// Detail levels that can crossfade. Must equal RING_SLOTS in render/mod.rs.
+const RINGS: u32 = 6u;
+
+// Ring crossfade, mirroring terrane_core::lod::keep. Ring l's box is rings[2l].xyz to rings[2l+1].xyz and its
+// chunk size is rings[2l].w. Levels that are not in use are zero boxes, which contain nothing.
+fn ring_lo(l: u32) -> vec3<f32> { return g.rings[2u * l].xyz; }
+fn ring_hi(l: u32) -> vec3<f32> { return g.rings[2u * l + 1u].xyz; }
+fn ring_size(l: u32) -> f32 { return g.rings[2u * l].w; }
+fn ring_inside(l: u32, p: vec3<f32>) -> bool {
+    return all(p >= ring_lo(l)) && all(p < ring_hi(l));
+}
+// Horizontal distance from p to the nearest edge of ring l, inside positive.
+fn ring_inset(l: u32, p: vec3<f32>) -> f32 {
+    let lo = ring_lo(l);
+    let hi = ring_hi(l);
+    return min(min(p.x - lo.x, hi.x - p.x), min(p.z - lo.z, hi.z - p.z));
+}
+// Whether ring `lod` draws the fragment at p, for the threshold t from dither_t. Across the band where a
+// finer ring meets this one, the fine copy keeps the fragment while t is below its fade, then this copy does.
+fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
+    if (lod > 0u) {
+        if (ring_inside(lod - 1u, p) && t < ring_inset(lod - 1u, p) / ring_size(lod)) {
+            return false;
+        }
+    }
+    if (lod + 1u < RINGS) {
+        if (ring_inside(lod + 1u, p) && t >= ring_inset(lod, p) / ring_size(lod + 1u)) {
+            return false;
+        }
+    }
+    return true;
+}
+// Ordered 4x4 dither threshold in (0, 1) for this pixel, from the fragment position.
+fn dither_t(frag: vec4<f32>) -> f32 {
+    let x = u32(frag.x) & 3u;
+    let y = u32(frag.y) & 3u;
+    let m = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+    return (m[y * 4u + x] + 0.5) / 16.0;
+}
 @group(1) @binding(0) var shadow_map: texture_depth_2d;
 @group(1) @binding(1) var shadow_cmp: sampler_comparison;
 
@@ -61,7 +101,7 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32 };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32 };
 
 // 1.0 when the block cell at `cell` (in world block units) stops lantern light, 0.0 when it is open. Cells
 // outside the occupancy cube are open: lanterns past its edge light as they did before the cube existed.
@@ -112,12 +152,14 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 
 
 @vertex
-fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
+fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
     out.clip = g.view_proj * vec4<f32>(pos, 1.0);
     out.world = pos;
     out.color = color.rgb;
     out.face = color.a;
+    // The draw's instance is the chunk's level of detail (see Pool::draw_visible).
+    out.lod = f32(inst);
     // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
     out.ao = f32((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) / 3.0;
     // The low two bits of blue hold the season mode (see terrane_app::mesh): 0 none, 1 full, 2 winter snow only.
@@ -150,6 +192,9 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> 
 // The vertex alpha byte: face in bits 0-2, leaf kind in bits 3-5, and the season mode in bits 6-7.
 @fragment
 fn fs_main(in: VOut) -> @location(0) vec4<f32> {
+    if (!ring_keep(u32(in.lod + 0.5), in.world, dither_t(in.clip))) {
+        discard;
+    }
     // Bits 0-2 are the face; bits 6-7 the occlusion level, read in vs_main. The season mode rides in in.seasonal.
     return shade(in, u32(in.face * 255.0 + 0.5) & 7u, vec3<f32>(1.0), in.seasonal, 0.0);
 }

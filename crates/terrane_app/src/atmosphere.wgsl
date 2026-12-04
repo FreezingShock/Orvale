@@ -23,6 +23,8 @@ struct Globals {
     fwd: vec4<f32>,
     sun: vec4<f32>,
     light_vp: mat4x4<f32>,
+    // Each ring's footprint, two vec4 per level: rings[2l] is `lo.xyz, size` and rings[2l+1] is `hi.xyz, 0`.
+    rings: array<vec4<f32>, 12>,
     // Lantern lights (xyz, w 1 when filled) and env: x lantern strength, y night (0 day, 1 night).
     lamps: array<vec4<f32>, 16>,
     env: vec4<f32>,

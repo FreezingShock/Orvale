@@ -25,17 +25,18 @@ impl Gpu {
             .expect("no graphics adapter found");
         // Multi-draw is an optional feature. Ask for it only where the culler will use it.
         let cull_mode = gpu_cull::Mode::from_env();
-        let gpu_cull = gpu_cull::use_gpu(
-            cull_mode,
-            adapter
+        // Indirect draws also need a non-zero first instance, which carries the level of detail.
+        let indirect = adapter
+            .features()
+            .contains(wgpu::Features::MULTI_DRAW_INDIRECT)
+            && adapter
                 .features()
-                .contains(wgpu::Features::MULTI_DRAW_INDIRECT),
-            adapter.get_info().backend,
-        );
+                .contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
+        let gpu_cull = gpu_cull::use_gpu(cull_mode, indirect, adapter.get_info().backend);
         let timing =
             gpu_time::enabled(adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY));
         let mut features = if gpu_cull {
-            wgpu::Features::MULTI_DRAW_INDIRECT
+            wgpu::Features::MULTI_DRAW_INDIRECT | wgpu::Features::INDIRECT_FIRST_INSTANCE
         } else {
             wgpu::Features::empty()
         };
@@ -380,6 +381,7 @@ impl Gpu {
             glass_ok: can_copy,
             shadow_key: None,
             shadow_dirty: true,
+            rings: [[0.0; 4]; super::RING_SLOTS * 2],
             outline,
             outline_buf,
             outline_count: 0,

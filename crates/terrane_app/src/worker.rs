@@ -65,6 +65,8 @@ pub(crate) enum Msg {
     Synced(u64),
     /// The block the aim meets, within reach. Sent only when it changes.
     Target(Option<Aimed>),
+    /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
+    Rings(Vec<terrane_core::lod::Bounds>),
     /// A block was broken: its id and cell. The HUD turns it into a drop.
     Broke(u8, [i32; 3]),
 }
@@ -129,6 +131,9 @@ fn worker(
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
+                                         // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
+                                         // crossfade never switches while the old chunks it was drawn against are still the ones shown.
+    let mut rings_due: Option<Vec<lod::Bounds>> = None;
     let mut last_save = Instant::now();
     let mut sync: Option<u64> = None;
     let mut aim: Option<Aim> = None;
@@ -218,6 +223,7 @@ fn worker(
         if dirty {
             dirty = false;
             let selection = hold.select((cam[0], cam[1], cam[2]), view.0, view.1);
+            rings_due = Some(hold.bounds(view.0));
             wanted = selection.iter().copied().collect();
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
@@ -312,6 +318,13 @@ fn worker(
             for s in dropped {
                 masks.remove(&s);
                 let _ = tx.send(Msg::Drop(s));
+            }
+        }
+        if queue.is_empty() && stale.is_empty() {
+            if let Some(b) = rings_due.take() {
+                if tx.send(Msg::Rings(b)).is_err() {
+                    return;
+                }
             }
         }
         if let Some(id) = sync {

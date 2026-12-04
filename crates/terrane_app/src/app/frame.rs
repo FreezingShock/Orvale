@@ -138,6 +138,7 @@ impl App {
                     self.collision.insert(p, bits);
                     self.light.mark_dirty();
                 }
+                Ok(Msg::Rings(bounds)) => gpu.rings = crate::render::pack_rings(&bounds),
                 Ok(Msg::Synced(id)) => {
                     if let Some(c) = self.capture.as_mut() {
                         if id == c.sync_id {
@@ -216,6 +217,7 @@ impl App {
             fwd: [fwd.x, fwd.y, fwd.z, gpu.config.height as f32],
             sun: [sun.x, sun.y, sun.z, sky.light_strength],
             light_vp: light_vp.to_cols_array_2d(),
+            rings: gpu.rings,
             lamps: crate::render::pack_lamps(&gpu.pool, self.player.pos),
             env,
             sky_sun: sky.sky_sun,
