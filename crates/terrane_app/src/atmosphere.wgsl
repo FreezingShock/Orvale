@@ -353,7 +353,8 @@ fn moon_disc(d: vec3<f32>) -> Moon {
         out.col = mix(vec3<f32>(0.20, 0.20, 0.38), vec3<f32>(0.98, 0.95, 0.86) * maria, l);
         out.a = smoothstep(r, r * 0.92, x);
     }
-    let halo = exp(-x * x * 600.0) * 0.18 + exp(-x * x * 40.0) * 0.05;
+    // Glow in three layers: a bright rim hugging the disc, a soft corona, and a wide faint wash of moonlit sky.
+    let halo = exp(-x * x * 2400.0) * 0.60 + exp(-x * x * 250.0) * 0.40 + exp(-x * x * 14.0) * 0.16;
     out.col += vec3<f32>(0.6, 0.62, 0.85) * halo * moon_bright() * (1.0 - out.a);
     return out;
 }
