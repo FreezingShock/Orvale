@@ -5,6 +5,14 @@ use terrane_core::sky::{Calendar, WorldTime};
 
 /// The seasons in calendar order. The engine's season 0 is Spring.
 pub const NAMES: [&str; 4] = ["Spring", "Summer", "Autumn", "Winter"];
+/// Each season's colour, in the order of `NAMES`: spring green, summer gold, autumn rust, winter icy blue. The
+/// pause menu's season chip and the season pill both read it, so they always match.
+pub const COLOURS: [[u8; 3]; 4] = [
+    [0x8F, 0xC2, 0x7A],
+    [0xE9, 0xB8, 0x4A],
+    [0xC8, 0x5E, 0x2C],
+    [0x7E, 0x9C, 0xCC],
+];
 /// The season a new world starts in.
 pub const START_SEASON: u32 = 2;
 /// The hour a new world starts at: half past eight in the morning.

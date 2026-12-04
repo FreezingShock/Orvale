@@ -322,7 +322,9 @@ fn hud(ctx: &Context, sky: &Sky) {
     let (clock, ampm) = seasons::clock(sky.time.hour());
     let name = seasons::NAMES[season as usize];
     let rest = format!("Day {}  ·  {clock} {ampm}", day + 1);
-    let name_g = painter.layout_no_wrap(name.to_string(), display(16.0), col(theme::EMBER));
+    // The season's colour, shared with the pause menu's season chip (`seasons::COLOURS`).
+    let season_colour = seasons::COLOURS[season as usize];
+    let name_g = painter.layout_no_wrap(name.to_string(), display(16.0), col(season_colour));
     let rest_g = painter.layout_no_wrap(rest, body(15.0), col(theme::CREAM));
     let w = 16.0 + 18.0 + 8.0 + name_g.size().x + 12.0 + rest_g.size().x + 16.0;
     let h = 34.0;
@@ -336,12 +338,12 @@ fn hud(ctx: &Context, sky: &Sky) {
         Pos2::new(r.left() + 16.0 + 9.0, r.center().y),
         Vec2::splat(18.0),
     );
-    season_icon(&painter, icon, season, col(theme::EMBER));
+    season_icon(&painter, icon, season, col(season_colour));
     let x = icon.right() + 8.0;
     painter.galley(
         Pos2::new(x, r.center().y - name_g.size().y / 2.0),
         name_g.clone(),
-        col(theme::EMBER),
+        col(season_colour),
     );
     painter.galley(
         Pos2::new(
