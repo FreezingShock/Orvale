@@ -458,7 +458,7 @@ pub fn chunk_props(
             let (x, z) = (cx * CS as i32 + i as i32, cz * CS as i32 + k as i32);
             if let Some(p) = place(seed, plan, x, z, c) {
                 if let Some(id) = index.get(p.name, p.tint, p.step) {
-                    out.push(Prop { x, y, z, prop: id });
+                    out.push(Prop::at(x, y, z, id));
                 }
             }
         }

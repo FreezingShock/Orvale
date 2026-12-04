@@ -17,7 +17,7 @@ pub mod plan;
 
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
-use terrane_core::fine::{mesh_index, Library, Lod, Packed, Prop};
+use terrane_core::fine::{mesh_index, Library, Lod, Packed, Place, Prop};
 use wgpu::util::DeviceExt;
 
 pub use plan::{Cost, Plan};
@@ -353,14 +353,25 @@ impl PropLayer {
     }
 }
 
-/// One instance per prop: its cell, its traits, and no placement (`xf` is zero, so the shader leaves it alone).
+/// One instance per prop: its cell, its traits, and its placement. A prop at the identity placement gets `xf` of
+/// zero, so the shader skips its transform and draws it exactly as before. Any other placement sends
+/// `[dx, dz, turn, scale]`, which `fine.wgsl` reads as the offset, turn and size (negative scale mirrors).
 fn origin_values(props: &[Prop], traits: &[f32]) -> Vec<Origin> {
     props
         .iter()
-        .map(|p| Origin {
-            p: [p.x as f32, p.y as f32, p.z as f32],
-            traits: traits.get(p.prop as usize).copied().unwrap_or(0.0),
-            xf: [0.0; 4],
+        .map(|p| {
+            let place = p.place;
+            debug_assert!(place.scale != 0.0, "a prop needs a non-zero scale");
+            let xf = if place == Place::IDENTITY {
+                [0.0; 4]
+            } else {
+                [place.dx, place.dz, place.turn, place.scale]
+            };
+            Origin {
+                p: [p.x as f32, p.y as f32, p.z as f32],
+                traits: traits.get(p.prop as usize).copied().unwrap_or(0.0),
+                xf,
+            }
         })
         .collect()
 }
@@ -381,7 +392,7 @@ fn origin_buffer(
 
 #[cfg(test)]
 mod tests {
-    use terrane_core::fine::QUANT;
+    use terrane_core::fine::{Prop, QUANT};
 
     /// The shader must parse and validate with the naga that wgpu 24 uses. No GPU needed.
     #[test]
@@ -423,17 +434,41 @@ mod tests {
         // The shader reads the instance as two vec4s (locations 2 and 3). An untransformed prop has xf.w = 0, so
         // `vs_prop` skips its transform and a plant draws exactly as it did before the placement was added.
         assert_eq!(std::mem::size_of::<super::Origin>(), 32);
-        let o = super::origin_values(
-            &[terrane_core::fine::Prop {
-                x: 3,
-                y: 4,
-                z: 5,
-                prop: 0,
-            }],
-            &[0.5],
-        );
+        let o = super::origin_values(&[Prop::at(3, 4, 5, 0)], &[0.5]);
         assert_eq!(o[0].xf, [0.0; 4]);
         assert_eq!(o[0].p, [3.0, 4.0, 5.0]);
         assert_eq!(o[0].traits, 0.5);
+    }
+
+    #[test]
+    fn placed_prop_sends_its_offset_turn_and_scale() {
+        // Two props in one cell, one moved and turned, one mirrored: each keeps its own placement.
+        let a = Prop {
+            place: terrane_core::fine::Place {
+                dx: 0.25,
+                dz: 0.75,
+                turn: 1.5,
+                scale: 0.8,
+            },
+            ..Prop::at(7, 0, 9, 0)
+        };
+        let b = Prop {
+            place: terrane_core::fine::Place {
+                dx: 0.5,
+                dz: 0.5,
+                turn: 0.0,
+                scale: -1.0,
+            },
+            ..Prop::at(7, 0, 9, 0)
+        };
+        let o = super::origin_values(&[a, b], &[0.0]);
+        assert_eq!(o[0].p, [7.0, 0.0, 9.0]);
+        assert_eq!(o[0].xf, [0.25, 0.75, 1.5, 0.8]);
+        assert_eq!(o[1].xf, [0.5, 0.5, 0.0, -1.0]);
+        // The identity is the only placement that leaves the shader's transform off.
+        assert_eq!(
+            super::origin_values(&[Prop::at(0, 0, 0, 0)], &[0.0])[0].xf,
+            [0.0; 4]
+        );
     }
 }

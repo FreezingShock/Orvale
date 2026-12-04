@@ -301,13 +301,58 @@ pub fn mesh_index(prop: u32, far: bool) -> usize {
     prop as usize * 2 + far as usize
 }
 
-/// One library prop placed at a block cell. The prop's origin is the corner of that cell.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Where a prop sits inside its block cell, and how it is turned and sized. The default (`IDENTITY`) draws the
+/// prop at the cell corner, untouched, which is how plants have always been drawn.
+///
+/// `dx` and `dz` move the prop in blocks from the cell corner, so several props can share a cell and sit off the
+/// grid. `turn` is in radians about the cell's middle. `scale` is a size factor about the cell's middle, where 1 is
+/// normal size and a negative value mirrors the prop across x first. A scale of 0 is not a size; it is rejected
+/// where the placement is sent to the GPU.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Place {
+    pub dx: f32,
+    pub dz: f32,
+    pub turn: f32,
+    pub scale: f32,
+}
+
+impl Place {
+    /// No offset, no turn, normal size, not mirrored.
+    pub const IDENTITY: Place = Place {
+        dx: 0.0,
+        dz: 0.0,
+        turn: 0.0,
+        scale: 1.0,
+    };
+}
+
+impl Default for Place {
+    fn default() -> Self {
+        Place::IDENTITY
+    }
+}
+
+/// One library prop placed at a block cell. The prop's origin is the corner of that cell, moved by `place`.
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Prop {
     pub x: i32,
     pub y: i32,
     pub z: i32,
     pub prop: u32,
+    pub place: Place,
+}
+
+impl Prop {
+    /// A prop at the corner of its cell with no placement, as plants are placed.
+    pub fn at(x: i32, y: i32, z: i32, prop: u32) -> Prop {
+        Prop {
+            x,
+            y,
+            z,
+            prop,
+            place: Place::IDENTITY,
+        }
+    }
 }
 
 /// Distances in blocks: full detail inside `near`, half detail out to `far`, nothing beyond.

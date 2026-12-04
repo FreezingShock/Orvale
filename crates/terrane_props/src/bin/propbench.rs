@@ -61,12 +61,7 @@ fn main() {
                 .map(|_| {
                     let px = min[0] as i32 + (lcg(&mut s) % 8) as i32;
                     let pz = min[2] as i32 + (lcg(&mut s) % 8) as i32;
-                    Prop {
-                        x: px,
-                        y: 0,
-                        z: pz,
-                        prop: ids[(lcg(&mut s) % 4) as usize],
-                    }
+                    Prop::at(px, 0, pz, ids[(lcg(&mut s) % 4) as usize])
                 })
                 .collect();
             let lay = terrane_props::plan::layout(&props);
