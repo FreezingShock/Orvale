@@ -140,7 +140,11 @@ impl WorldTime {
     /// Unit direction toward the sun. x is east, y is up, z is south. Below the horizon y < 0.
     pub fn sun_dir(&self, cal: &Calendar) -> [f32; 3] {
         let h = TAU * (self.hour() / 24.0) - core::f64::consts::PI; // 0 at noon
-        orbit(cal.latitude, self.declination(cal), h)
+        let dec = self.declination(cal);
+        low_mornings(
+            orbit(cal.latitude, dec, h),
+            orbit(cal.latitude, dec, 0.0)[1],
+        )
     }
     /// Moon phase, 0.0 to 1.0: 0 new, 0.5 full.
     pub fn moon_phase(&self, cal: &Calendar) -> f64 {
@@ -172,6 +176,23 @@ fn orbit(lat: f64, dec: f64, h: f64) -> [f32; 3] {
     ]
 }
 
+/// How strongly the sun's height above the horizon is bent toward the horizon, away from noon. The sky reads
+/// best with long golden mornings and evenings, so the sun lingers low: at 7:00 it stands at about a fifth of
+/// its noon height instead of two fifths. Sunrise, sunset and noon are unchanged.
+pub const LOW_SUN_POWER: f32 = 2.0;
+
+/// Bends a sun direction's height: `y' = noon * (y / noon)^LOW_SUN_POWER` for a sun above the horizon,
+/// keeping its compass direction. Below the horizon it is left alone.
+fn low_mornings(v: [f32; 3], noon: f32) -> [f32; 3] {
+    if v[1] <= 0.0 || noon <= 0.0 {
+        return v;
+    }
+    let y = noon * (v[1] / noon).min(1.0).powf(LOW_SUN_POWER);
+    let flat = (v[0] * v[0] + v[2] * v[2]).sqrt().max(1e-6);
+    let k = (1.0 - y * y).max(0.0).sqrt() / flat;
+    [v[0] * k, y, v[2] * k]
+}
+
 fn smooth(a: f32, b: f32, x: f32) -> f32 {
     let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -195,6 +216,21 @@ mod tests {
             assert!(night[1] < -0.3, "season {season} midnight sun {night:?}");
             // Noon sun is due south (+z) at this latitude.
             assert!(noon[2] > 0.0 && noon[0].abs() < 1e-3);
+        }
+    }
+
+    #[test]
+    fn mornings_and_evenings_stay_low() {
+        let c = cal();
+        for season in 0..4 {
+            let noon = WorldTime::at(&c, season, 12, 12.0).sun_dir(&c)[1];
+            let seven = WorldTime::at(&c, season, 12, 7.0).sun_dir(&c)[1];
+            let five = WorldTime::at(&c, season, 12, 17.0).sun_dir(&c)[1];
+            assert!(
+                seven < noon * 0.35,
+                "season {season}: 7:00 {seven}, noon {noon}"
+            );
+            assert!((seven - five).abs() < 0.02, "mirrored: {seven} vs {five}");
         }
     }
 
