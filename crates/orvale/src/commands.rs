@@ -179,6 +179,25 @@ pub enum Action {
     Season { season: u32, day: u32 },
 }
 
+/// The line the chat shows when a cheat command is typed with Allow cheats off.
+pub const CHEATS_OFF: &str = "Cheats are off. Turn on Allow cheats in the launcher's Settings to use this command.";
+
+impl Action {
+    /// Whether this command moves the player, changes the world's clock or seed, or changes the game mode. Those
+    /// need Allow cheats (`Settings::cheats`). Showing the seed, the time and help are always allowed.
+    pub fn needs_cheats(&self) -> bool {
+        matches!(
+            self,
+            Action::GameMode(_)
+                | Action::Teleport(_)
+                | Action::SetSeed(_)
+                | Action::SkipToHour(_)
+                | Action::SkipDay
+                | Action::Season { .. }
+        )
+    }
+}
+
 /// Parse a typed line into what it asks for. Errors carry the text the chat shows.
 pub fn parse_line(line: &str) -> Result<Action, Error> {
     let parsed = parse(line, SPECS)?;
@@ -342,6 +361,16 @@ mod tests {
             parse_line("/season spring 99"),
             Ok(Action::Season { season: 0, day: 23 })
         );
+    }
+
+    #[test]
+    fn only_the_world_changing_commands_need_cheats() {
+        for line in ["/gamemode creative", "/tp 1 2 3", "/seed 5", "/time skip", "/time noon", "/season winter"] {
+            assert!(parse_line(line).unwrap().needs_cheats(), "{line} should need cheats");
+        }
+        for line in ["/seed", "/time", "/help", "/help tp"] {
+            assert!(!parse_line(line).unwrap().needs_cheats(), "{line} should be free");
+        }
     }
 
     #[test]
