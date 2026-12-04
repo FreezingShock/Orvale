@@ -22,8 +22,8 @@ use wgpu::util::DeviceExt;
 
 pub use plan::{Cost, Plan};
 
-/// Bytes of the globals uniform: the block shader's Globals (view_proj, cam, right, up, fwd, sun, light_vp).
-pub const GLOBALS_BYTES: usize = 208;
+/// Bytes of the globals uniform: the first fields of the block shader's Globals, up to and including sky_time.
+pub const GLOBALS_BYTES: usize = 512;
 
 /// One vertex as the GPU reads it: 8 bytes. `pos` is x, y, z in 1/QUANT block and the face direction 0..5.
 #[repr(C)]

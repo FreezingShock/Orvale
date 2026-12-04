@@ -5,6 +5,8 @@ use super::liquid;
 use super::look::{self, alpha, body_font, color, mix};
 use super::morph::Layer;
 use super::options;
+use super::title;
+use super::versions;
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::emath::TSTransform;
@@ -32,6 +34,10 @@ const PERIODS: [&str; 6] = [
 ];
 const SEASONS: [&str; 4] = ["Spring", "Summer", "Autumn", "Winter"];
 
+/// Every chip's text is white, so the names read the same on each colour family. The shadow under the text is what
+/// keeps it clear against the lighter plates.
+const CHIP_INK: Rgb = [0xFF, 0xFF, 0xFF];
+
 /// A chip's colour family. Its fill, border and text are all drawn from one hue, so a chip reads as one colour.
 #[derive(Clone, Copy)]
 struct Family {
@@ -44,19 +50,19 @@ fn season_family(name: &str) -> Family {
     match name {
         "Spring" => Family {
             base: [0x8F, 0xC2, 0x7A],
-            ink: [0xEE, 0xF8, 0xE2],
+            ink: CHIP_INK,
         },
         "Summer" => Family {
             base: [0xE9, 0xB8, 0x4A],
-            ink: [0x3A, 0x2A, 0x10],
+            ink: CHIP_INK,
         },
         "Autumn" => Family {
             base: [0xC8, 0x5E, 0x2C],
-            ink: [0xFF, 0xE6, 0xC8],
+            ink: CHIP_INK,
         },
         _ => Family {
             base: [0x7E, 0x9C, 0xCC],
-            ink: [0xE6, 0xEF, 0xFB],
+            ink: CHIP_INK,
         },
     }
 }
@@ -66,27 +72,27 @@ fn period_family(name: &str) -> Family {
     match name {
         "Morning" => Family {
             base: [0xF2, 0xA8, 0x8A],
-            ink: [0x3B, 0x1F, 0x1A],
+            ink: CHIP_INK,
         },
         "Noon" => Family {
             base: [0xF5, 0xD8, 0x6A],
-            ink: [0x3A, 0x30, 0x0E],
+            ink: CHIP_INK,
         },
         "Afternoon" => Family {
             base: [0xE0, 0x96, 0x46],
-            ink: [0x3A, 0x22, 0x08],
+            ink: CHIP_INK,
         },
         "Evening" => Family {
             base: [0x9C, 0x5E, 0x8E],
-            ink: [0xFB, 0xE4, 0xEE],
+            ink: CHIP_INK,
         },
         "Night" => Family {
             base: [0x3F, 0x4E, 0x80],
-            ink: [0xD9, 0xE0, 0xF6],
+            ink: CHIP_INK,
         },
         _ => Family {
             base: [0x1C, 0x21, 0x3E],
-            ink: [0xB8, 0xC0, 0xE6],
+            ink: CHIP_INK,
         },
     }
 }
@@ -96,20 +102,47 @@ const CHIP_H: f32 = 48.0;
 const CHIP_PAD: f32 = 28.0;
 const CHIP_CHAMFER: f32 = 5.0;
 
-/// The dimmed world behind the panel.
-fn backdrop(ctx: &Context) {
-    if liquid::on(ctx) {
-        liquid::scrim(ctx, liquid::DIM_TOP, liquid::DIM_BOTTOM);
+/// The backdrop behind the morph. While a title layer is showing (or leaving), the title's panorama is drawn and
+/// the dim fades in as it goes; otherwise the world is dimmed, as the pause menu always has.
+fn backdrop(ctx: &Context, layers: &[Layer]) {
+    let title = layers
+        .iter()
+        .filter(|l| l.page == Page::Title)
+        .map(Layer::opacity)
+        .fold(0.0_f32, f32::max);
+    if title > 0.002 {
+        title::backdrop(ctx, title);
+    }
+    let dim = 1.0 - title;
+    if dim <= 0.002 {
         return;
     }
-    egui::CentralPanel::default()
-        .frame(egui::Frame::NONE)
-        .show(ctx, |ui| look::dim(ui.painter(), ui.max_rect(), 0.86));
+    if liquid::on(ctx) {
+        liquid::set_layer(ctx, dim, 1.0);
+        liquid::scrim(ctx, liquid::DIM_TOP, liquid::DIM_BOTTOM);
+    } else {
+        let screen = ctx.screen_rect();
+        egui::Area::new(Id::new("dim_backdrop"))
+            .fixed_pos(screen.min)
+            .order(Order::Middle)
+            .interactable(false)
+            .show(ctx, |ui| {
+                ui.set_min_size(screen.size());
+                look::dim(ui.painter(), screen, 0.86 * dim);
+            });
+    }
 }
 
 /// A panel of `PANEL_WIDTH`, centred on the screen, drawn at `opacity` and scaled by the layer's scale. Only the
 /// current page (`active`) takes input. In glass the panel's sheet fades and shrinks with the layer (see `liquid`).
-fn panel(ctx: &Context, id: &str, opacity: f32, active: bool, add: impl FnOnce(&mut Ui)) {
+pub(super) fn panel(
+    ctx: &Context,
+    id: &str,
+    width: f32,
+    opacity: f32,
+    active: bool,
+    add: impl FnOnce(&mut Ui),
+) {
     let (_, scale) = liquid::layer(ctx);
     let shown = Area::new(Id::new(id))
         .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
@@ -120,7 +153,7 @@ fn panel(ctx: &Context, id: &str, opacity: f32, active: bool, add: impl FnOnce(&
                 ui.disable();
             }
             // The shadow, face and double frame go behind the content (see `look::panel_frame`).
-            look::panel_frame(ui, PANEL_WIDTH, 24.0, add);
+            look::panel_frame(ui, width, 24.0, add);
         });
     // The panel is centred, so it scales about the screen's centre.
     let centre = ctx.screen_rect().center();
@@ -133,7 +166,7 @@ fn panel(ctx: &Context, id: &str, opacity: f32, active: bool, add: impl FnOnce(&
 }
 
 /// The mark, the name over an ember ornament rule, and the tagline. It sits at the top of the panel.
-fn header(ui: &mut Ui) {
+pub(super) fn header(ui: &mut Ui) {
     // The horizontal lockup, then the ember ornament rule and the tagline.
     let (row, _) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 52.0), egui::Sense::hover());
@@ -217,7 +250,7 @@ fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response 
 fn chips(ui: &mut Ui, menu: &mut Menu, seed: u64) {
     let seed_fam = Family {
         base: theme::DUSK,
-        ink: theme::CREAM,
+        ink: CHIP_INK,
     };
     ui.vertical_centered(|ui| {
         ui.horizontal(|ui| {
@@ -245,8 +278,8 @@ pub fn show(
     acts: &mut Vec<Act>,
 ) {
     liquid::clear_layer(ctx);
-    backdrop(ctx);
     let layers: Vec<Layer> = menu.morph.layers().to_vec();
+    backdrop(ctx, &layers);
     for layer in layers {
         let opacity = layer.opacity();
         if opacity <= 0.002 {
@@ -255,6 +288,8 @@ pub fn show(
         liquid::set_layer(ctx, opacity, layer.scale());
         let active = layer.active();
         match layer.page {
+            Page::Title => title::page(ctx, menu, acts, opacity, active),
+            Page::Release(i) => versions::page(ctx, menu, i, opacity, active),
             Page::Options => options::page(ctx, menu, settings, opacity, active),
             Page::Seed => seed_page(ctx, menu, opacity, active, acts),
             Page::Time => picker(ctx, menu, Picker::Time, opacity, active),
@@ -276,11 +311,11 @@ fn pause_page(
     active: bool,
     acts: &mut Vec<Act>,
 ) {
-    panel(ctx, "pause_panel", opacity, active, |ui| {
+    panel(ctx, "pause_panel", PANEL_WIDTH, opacity, active, |ui| {
         header(ui);
         ui.add_space(theme::SPACE_M);
         chips(ui, menu, seed);
-        ui.add_space(theme::SPACE_SECTION);
+        ui.add_space(theme::SPACE_L);
         let w = ui.available_width();
         if widgets::button(ui, "Resume", Tone::Primary, w, true, None).clicked() {
             acts.push(Act::Resume);
@@ -327,7 +362,7 @@ fn picker(ctx: &Context, menu: &mut Menu, which: Picker, opacity: f32, active: b
                 season_family,
             ),
         };
-    panel(ctx, id, opacity, active, |ui| {
+    panel(ctx, id, PANEL_WIDTH, opacity, active, |ui| {
         header(ui);
         ui.add_space(theme::SPACE_M);
         ui.vertical_centered(|ui| {
@@ -364,7 +399,7 @@ fn picker(ctx: &Context, menu: &mut Menu, which: Picker, opacity: f32, active: b
 }
 
 fn seed_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &mut Vec<Act>) {
-    panel(ctx, "seed_panel", opacity, active, |ui| {
+    panel(ctx, "seed_panel", PANEL_WIDTH, opacity, active, |ui| {
         header(ui);
         ui.add_space(theme::SPACE_SECTION);
         ui.label(

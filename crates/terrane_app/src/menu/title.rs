@@ -35,108 +35,140 @@ const BUTTON_WIDTH: f32 = 300.0;
 /// The padding between the button panel's frame and its buttons.
 const PANEL_PAD: f32 = 24.0;
 
-pub fn show(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>) {
-    egui::CentralPanel::default()
-        .frame(egui::Frame::NONE)
+/// The title as a layer of the menu morph (see `pause::show`): its content sits over the panorama and fades and
+/// grows with the layer. Clicking the version plate opens the Versions cards.
+pub fn page(ctx: &Context, menu: &mut Menu, acts: &mut Vec<Act>, opacity: f32, active: bool) {
+    let screen = ctx.screen_rect();
+    let shown = egui::Area::new(egui::Id::new("title_page"))
+        .fixed_pos(screen.min)
+        .order(egui::Order::Foreground)
         .show(ctx, |ui| {
-            let rect = ui.max_rect();
-            panorama(ui, rect);
-            let intro = menu.intro;
-            let h = rect.height();
-            ui.vertical_centered(|ui| {
-                ui.add_space(h * 0.06);
-                let (mark, _) = ui.allocate_exact_size(Vec2::splat(132.0), Sense::hover());
-                look::logo_mark(ui.painter(), mark);
-                ui.add_space(12.0);
-                // The wordmark types in one letter at a time, then the short ember rule grows out from its middle.
-                let (word, _) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 72.0), Sense::hover());
-                typed_word(ui, word, intro);
-                let (ornament, _) = ui.allocate_exact_size(
-                    Vec2::new(theme::ORNAMENT_RULE_W * 2.0, 4.0),
-                    Sense::hover(),
-                );
-                let grow = ease((intro - RULE_START) / RULE_TIME);
-                let rule = Rect::from_center_size(
-                    ornament.center(),
-                    Vec2::new(ornament.width() * grow, ornament.height()),
-                );
-                if rule.width() >= 0.5 {
-                    let p = ui.painter();
-                    p.rect_filled(
-                        rule.translate(Vec2::new(0.0, 3.0)),
-                        0.0,
-                        color(theme::SHADE),
-                    );
-                    p.rect_filled(rule, 0.0, color(theme::EMBER));
-                }
-                ui.add_space(10.0);
-                // The subtitle rises into place and fades in once the rule has grown.
-                let (tag, _) = ui.allocate_exact_size(
-                    Vec2::new(ui.available_width(), theme::SIZE_BODY * 1.6),
-                    Sense::hover(),
-                );
-                let slide = ease((intro - TAG_START) / TAG_TIME);
-                let at = tag.center() + Vec2::new(0.0, (1.0 - slide) * 12.0);
-                let font = body_font(theme::SIZE_BODY);
-                // A dark halo around the words, so the pale text reads against the bright sky.
-                let p = ui.painter();
-                let halo = alpha(theme::SHADE, 0.9 * slide);
-                for d in [
-                    Vec2::new(-1.5, 0.0),
-                    Vec2::new(1.5, 0.0),
-                    Vec2::new(0.0, -1.5),
-                    Vec2::new(0.0, 1.5),
-                    Vec2::new(1.0, 1.0),
-                ] {
-                    p.text(
-                        at + d,
-                        Align2::CENTER_CENTER,
-                        theme::TAGLINE,
-                        font.clone(),
-                        halo,
-                    );
-                }
-                p.text(
-                    at,
-                    Align2::CENTER_CENTER,
-                    theme::TAGLINE,
-                    font,
-                    alpha(theme::CREAM, slide),
-                );
-                if intro < TAG_START + TAG_TIME {
-                    ui.ctx().request_repaint();
-                }
-                ui.add_space(h * 0.14);
-                // Three buttons, each with its lift and shadow, then the gaps and the panel padding.
-                let slot = theme::LIFT + theme::BUTTON_HEIGHT + theme::SHADOW_STEP;
-                let panel = Vec2::new(
-                    BUTTON_WIDTH + 2.0 * PANEL_PAD,
-                    3.0 * slot + 2.0 * theme::SPACE_S + 2.0 * PANEL_PAD,
-                );
-                look::panel_box(ui, panel, PANEL_PAD, |ui| {
-                    let play = widgets::button(ui, "Play", Tone::Primary, BUTTON_WIDTH, true, None);
-                    button_icon(ui.painter(), play.rect, Icon::Play, theme::SHADE);
-                    if play.clicked() {
-                        acts.push(Act::Resume);
-                    }
-                    ui.add_space(theme::SPACE_S);
-                    let options =
-                        widgets::button(ui, "Options", Tone::Stone, BUTTON_WIDTH, true, None);
-                    button_icon(ui.painter(), options.rect, Icon::Sliders, theme::CREAM);
-                    if options.clicked() {
-                        menu.options(Page::Title);
-                    }
-                    ui.add_space(theme::SPACE_S);
-                    let quit = widgets::button(ui, "Quit", Tone::Stone, BUTTON_WIDTH, true, None);
-                    button_icon(ui.painter(), quit.rect, Icon::Cross, theme::CREAM);
-                    if quit.clicked() {
-                        acts.push(Act::Quit);
-                    }
-                });
+            ui.set_clip_rect(screen);
+            ui.multiply_opacity(opacity);
+            if !active {
+                ui.disable();
+            }
+            ui.allocate_new_ui(egui::UiBuilder::new().max_rect(screen), |ui| {
+                content(ui, menu, acts, screen);
             });
-            version_plate(ui, rect);
         });
+    // The title scales about the screen's centre, as the pause panels do.
+    let (_, scale) = liquid::layer(ctx);
+    ctx.set_transform_layer(
+        shown.response.layer_id,
+        egui::emath::TSTransform::new(screen.center().to_vec2() * (1.0 - scale), scale),
+    );
+    ctx.move_to_top(shown.response.layer_id);
+}
+
+/// The panorama over the whole screen, at `opacity`. It sits behind the morph's pages.
+pub fn backdrop(ctx: &Context, opacity: f32) {
+    let screen = ctx.screen_rect();
+    egui::Area::new(egui::Id::new("title_panorama"))
+        .fixed_pos(screen.min)
+        .order(egui::Order::Background)
+        .interactable(false)
+        .show(ctx, |ui| {
+            ui.multiply_opacity(opacity);
+            ui.set_min_size(screen.size());
+            panorama(ui, screen);
+        });
+}
+
+/// The title's content over `rect`: the mark, the wordmark, the tagline, the buttons and the version plate.
+fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) {
+    let intro = menu.intro;
+    let h = rect.height();
+    ui.vertical_centered(|ui| {
+        ui.add_space(h * 0.06);
+        let (mark, _) = ui.allocate_exact_size(Vec2::splat(132.0), Sense::hover());
+        look::logo_mark(ui.painter(), mark);
+        ui.add_space(12.0);
+        // The wordmark types in one letter at a time, then the short ember rule grows out from its middle.
+        let (word, _) =
+            ui.allocate_exact_size(Vec2::new(ui.available_width(), 72.0), Sense::hover());
+        typed_word(ui, word, intro);
+        let (ornament, _) =
+            ui.allocate_exact_size(Vec2::new(theme::ORNAMENT_RULE_W * 2.0, 4.0), Sense::hover());
+        let grow = ease((intro - RULE_START) / RULE_TIME);
+        let rule = Rect::from_center_size(
+            ornament.center(),
+            Vec2::new(ornament.width() * grow, ornament.height()),
+        );
+        if rule.width() >= 0.5 {
+            let p = ui.painter();
+            p.rect_filled(
+                rule.translate(Vec2::new(0.0, 3.0)),
+                0.0,
+                color(theme::SHADE),
+            );
+            p.rect_filled(rule, 0.0, color(theme::EMBER));
+        }
+        ui.add_space(10.0);
+        // The subtitle rises into place and fades in once the rule has grown.
+        let (tag, _) = ui.allocate_exact_size(
+            Vec2::new(ui.available_width(), theme::SIZE_BODY * 1.6),
+            Sense::hover(),
+        );
+        let slide = ease((intro - TAG_START) / TAG_TIME);
+        let at = tag.center() + Vec2::new(0.0, (1.0 - slide) * 12.0);
+        let font = body_font(theme::SIZE_BODY);
+        // A dark halo around the words, so the pale text reads against the bright sky.
+        let p = ui.painter();
+        let halo = alpha(theme::SHADE, 0.9 * slide);
+        for d in [
+            Vec2::new(-1.5, 0.0),
+            Vec2::new(1.5, 0.0),
+            Vec2::new(0.0, -1.5),
+            Vec2::new(0.0, 1.5),
+            Vec2::new(1.0, 1.0),
+        ] {
+            p.text(
+                at + d,
+                Align2::CENTER_CENTER,
+                theme::TAGLINE,
+                font.clone(),
+                halo,
+            );
+        }
+        p.text(
+            at,
+            Align2::CENTER_CENTER,
+            theme::TAGLINE,
+            font,
+            alpha(theme::CREAM, slide),
+        );
+        if intro < TAG_START + TAG_TIME {
+            ui.ctx().request_repaint();
+        }
+        ui.add_space(h * 0.14);
+        // Three buttons, each with its lift and shadow, then the gaps and the panel padding.
+        let slot = theme::LIFT + theme::BUTTON_HEIGHT + theme::SHADOW_STEP;
+        let panel = Vec2::new(
+            BUTTON_WIDTH + 2.0 * PANEL_PAD,
+            3.0 * slot + 2.0 * theme::SPACE_S + 2.0 * PANEL_PAD,
+        );
+        look::panel_box(ui, panel, PANEL_PAD, |ui| {
+            let play = widgets::button(ui, "Play", Tone::Primary, BUTTON_WIDTH, true, None);
+            button_icon(ui.painter(), play.rect, Icon::Play, theme::SHADE);
+            if play.clicked() {
+                acts.push(Act::Resume);
+            }
+            ui.add_space(theme::SPACE_S);
+            let options = widgets::button(ui, "Options", Tone::Stone, BUTTON_WIDTH, true, None);
+            button_icon(ui.painter(), options.rect, Icon::Sliders, theme::CREAM);
+            if options.clicked() {
+                menu.options(Page::Title);
+            }
+            ui.add_space(theme::SPACE_S);
+            let quit = widgets::button(ui, "Quit", Tone::Stone, BUTTON_WIDTH, true, None);
+            button_icon(ui.painter(), quit.rect, Icon::Cross, theme::CREAM);
+            if quit.clicked() {
+                acts.push(Act::Quit);
+            }
+        });
+    });
+    version_plate(ui, rect, menu);
 }
 
 /// The panorama behind the title. In liquid glass it is a light tint with no blur, so the spawn view stays
@@ -212,7 +244,8 @@ fn ease(t: f32) -> f32 {
 
 /// The version in the bottom-left corner, in the launcher's colours: the number in gold, a gray dot, and the
 /// commit id in lifted gray. It sits on a glass sheet in glass, and on a stone plate in stone.
-fn version_plate(ui: &mut egui::Ui, rect: Rect) {
+/// The version plate in the bottom left. Clicking it opens the Versions cards.
+fn version_plate(ui: &mut egui::Ui, rect: Rect, menu: &mut Menu) {
     let ctx = ui.ctx().clone();
     let font = body_font(theme::SIZE_CAPTION);
     let version = version::label();
@@ -229,6 +262,13 @@ fn version_plate(ui: &mut egui::Ui, rect: Rect) {
         Pos2::new(rect.left() + 18.0, rect.bottom() - 14.0 - PLATE_H),
         Vec2::new(width + 2.0 * PLATE_PAD, PLATE_H),
     );
+    let hit = ui.interact(plate, egui::Id::new("version_plate"), Sense::click());
+    if hit.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if hit.clicked() {
+        menu.open_versions();
+    }
     if liquid::on(&ctx) {
         liquid::sheet(&ctx, plate);
     } else {

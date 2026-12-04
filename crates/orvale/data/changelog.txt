@@ -1,0 +1,39 @@
+# Orvale patch notes, shown on the title screen's Versions cards. Newest release first.
+# A release starts with "## version | date | headline". Each "- " line under it is one note, in plain language:
+# what a player would notice. Edit this file to add a release; no code changes are needed.
+
+## 0.1.0 | 4 Dec 2026 | The Hearthbook and the light
+- Press M for the Hearthbook, a central menu with your profile, skills, collections, quests and more. Its pages turn and open with animation.
+- Pause menu transitions are liquid: Options, Seed and the time and season pages fade and grow in and out, and can be changed quickly without glitching.
+- Seed, time and season are chips in the pause menu. The time and season pickers are in place; they will set the sky once the day clock is in.
+- Smooth lighting: soft shade in the corners of blocks, and warm lanterns that glow at night.
+- Glass blocks, and see-through leaves that stay bushy at every distance.
+- The title camera stands on the cairn and turns slowly in a full circle.
+- Versions: click the version in the bottom left of the title screen to read these notes, one card per release. Arrow keys or the buttons move between cards.
+- The world loads faster, on several threads at once.
+
+## 0.0.4 | 3 Dec 2026 | Playing the world
+- Walk, jump, swim and fly through the village, with a third-person dwarf who animates as you move.
+- Break and place blocks. Hold to break, and cracks show how far a block has gone. Some blocks cannot be broken.
+- Switch game modes with G. Creative flies with no height limit, and blocks break in one touch. In Adventure, blocks cannot be broken.
+- Options has tabs, working Controls, and keys you can rebind.
+- Liquid glass menus are the default. The Orvale look covers the title, the menus and the launcher.
+- Chat lines and a command box. /tp takes Minecraft-style coordinates.
+
+## 0.0.3 | 1 Dec 2026 | Faster drawing
+- The graphics card does more of the work of drawing the world, so far fewer parts are sent for drawing that the camera cannot see.
+- Slow frames can be traced with a frame-time log.
+
+## 0.0.2 | 30 Nov 2026 | The look and the land
+- The Orvale look: sunset colours, the cairn mark, and the Marcellus and Spectral type.
+- New biomes: highlands, marshes and steppe, alongside the desert and the coast.
+- Trees come in six species, with thick woods, groves and coastal palms.
+- Water has foam along the shore, a teal tint underwater, and a gentle shoreline.
+- Leaf quality is a setting, from solid to fancy.
+- Liquid glass menus, first shown behind a switch.
+
+## 0.0.1 | 30 Nov 2026 | The first village
+- The game starts in a village plaza with buildings, paths and props, and the land runs on in every direction.
+- Each seed makes its own world, and the same seed always gives the same world.
+- The world saves every 30 seconds, and the pause menu (Esc) lets you change seed.
+- A launcher checks for updates and has a settings sheet. Mac and Windows both have launchers.

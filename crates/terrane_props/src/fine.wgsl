@@ -1,7 +1,7 @@
 // Fine-voxel props: flat palette colours, face shading, fog into the sky colour, the same look as the block
 // shader. Props do not take shadows yet; the block shader's shadow map can be bound later if they need it.
 // Globals has the same layout as the block shader's, so the caller writes one buffer for both.
-struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32> };
+struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32>, lamps: array<vec4<f32>, 16>, env: vec4<f32>, sky_sun: vec4<f32>, sky_time: vec4<f32> };
 @group(0) @binding(0) var<uniform> g: Globals;
 
 // Farcairn golden hour, as in the block shader.
@@ -59,8 +59,8 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
     }
     local = vec3<f32>(0.5 + (local.x - 0.5) * mix(0.5, 1.0, s), local.y * s, 0.5 + (local.z - 0.5) * mix(0.5, 1.0, s));
     // Wind: the top of the prop leans, more the higher the vertex is, in steps of a voxel so it moves like
-    // everything else on the grid. g.sun.w carries the clock in seconds.
-    let t = g.sun.w;
+    // everything else on the grid. g.sky_time.z is real-time seconds (wrapped).
+    let t = g.sky_time.z;
     let gust = sin(t * 1.7 + origin.x * 0.35 + origin.z * 0.23) + 0.5 * sin(t * 3.1 + origin.x * 0.9 - origin.z * 0.6);
     let lean = origin4.w * local.y * local.y * 0.16 * gust;
     let step_ = floor(lean * 10.0 + 0.5) / 10.0;
