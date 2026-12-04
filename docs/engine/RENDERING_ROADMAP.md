@@ -6,11 +6,11 @@ Status (4 Dec 2026, read from `main` at `9d9091c`):
 | --- | --- |
 | S1 pass split, S2 bench counts, S3 glass block and quads | Built in `terrane_core` (`Mesh.cutout`, `Mesh.glass`). |
 | S4 leaf cutout | Built: `fs_leaf` in `shader.wgsl`, `leaf_pipeline` in `render/setup.rs`. |
-| S5 glass renderer | Not started. The app does not upload `Mesh.glass`, and worldgen places no glass. |
+| S5 glass renderer | Built 4 Dec in `glass.rs` (vertices from `Mesh.glass` in `mesher.rs`, pass in `water.rs`, shaders in `water.wgsl`). Not seen running. Worldgen still places no glass, so nothing shows yet. |
 | S6 detailed sprites | Templates in `crates/orvale/src/sprites.rs`, `terrane_props` built. Not wired: the app creates no `PropLayer`. |
 | S11 seabed props | Not started. `water.rs` still has its own prop pipeline. |
 | U1 underwater fog and tint | Built (`under_mix`, `cam.w`). |
-| U2 light shafts | Built 4 Dec, not seen running. See `memory/decisions/2026-12-04-light-shafts.md`. |
+| U2 light shafts | Built 4 Dec (PR #146, merged), not seen running. See `memory/decisions/2026-12-04-light-shafts.md`. |
 | U3 caustics | A caustic term exists in `water.wgsl`. Not checked against the spec above (it is in `water.wgsl`, not `shader.wgsl`). |
 | U4 surface from below | First cut in `water.wgsl` (`fs_surface`, Snell window). |
 

@@ -284,6 +284,39 @@ fn vs_shaft(v: ShaftIn) -> ShaftOut {
     return out;
 }
 
+// Glass (roadmap S5): translucent panes. The tint comes from the glass block's colour; the face sets the normal.
+// At grazing angles the pane turns more reflective and shows the sky, so the glass catches light at an angle.
+struct GlassIn { @location(0) pos: vec3<f32>, @location(1) color: vec4<f32> };
+struct GlassOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) world: vec3<f32>,
+    @location(1) @interpolate(flat) tint: vec3<f32>,
+    @location(2) @interpolate(flat) face: u32,
+};
+
+@vertex
+fn vs_glass(v: GlassIn) -> GlassOut {
+    var out: GlassOut;
+    out.clip = g.view_proj * vec4<f32>(v.pos, 1.0);
+    out.world = v.pos;
+    out.tint = v.color.rgb;
+    out.face = min(u32(v.color.a * 255.0 + 0.5), 5u);
+    return out;
+}
+
+@fragment
+fn fs_glass(i: GlassOut) -> @location(0) vec4<f32> {
+    var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
+    let n = normals[i.face];
+    let view = normalize(g.cam.xyz - i.world);
+    let fres = pow(1.0 - max(dot(view, n), 0.0), 3.0);
+    let lit = i.tint * (0.75 + 0.25 * max(dot(n, g.sun.xyz), 0.0));
+    let seen = sky(reflect(-view, n));
+    let col = mix(lit, seen, 0.5 * fres);
+    let alpha = mix(0.3, 0.7, fres);
+    return vec4<f32>(fog_mix(col, i.world), alpha);
+}
+
 @fragment
 fn fs_shaft(in: ShaftOut) -> @location(0) vec4<f32> {
     let side = 1.0 - abs(in.p.x);

@@ -148,8 +148,13 @@ impl Gpu {
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             // cam[3] is 1 while the eye is under the water surface (main.rs sets it), which turns on the light shafts.
-            self.water
-                .draw(&self.queue, &mut pass, self.clock, g.cam[3] > 0.5);
+            self.water.draw(
+                &self.queue,
+                &mut pass,
+                self.clock,
+                g.cam[3] > 0.5,
+                [g.cam[0], g.cam[1], g.cam[2]],
+            );
             // Figures and particles after the water, then the HUD's flat shapes on top.
             self.actors.draw(&mut pass);
             if self.outline_count > 0 {
