@@ -35,6 +35,10 @@ const S_RING: u64 = 0x0F1A_700D;
 const TRAIL_RING_START: f32 = 2.5;
 const TRAIL_RING_END: f32 = 4.5;
 
+/// Distances from the origin, in blocks, between which the spawn's lusher ground fades out.
+const LUSH_START: f32 = 60.0;
+const LUSH_END: f32 = 220.0;
+
 /// Clump grid cell size in blocks.
 const CLUMP: f32 = 6.0;
 
@@ -94,6 +98,10 @@ struct Rules {
     density: f32,
     /// Where the cover field starts to plant: higher means less ground planted.
     patch_lo: f32,
+    /// Where flower drifts start in the flower field (0 to 1): lower means bigger, more frequent drifts.
+    flower_lo: f32,
+    /// Lowering of `patch_lo` at the spawn, falling to nothing by `LUSH_END` blocks: lusher ground near home.
+    lush: f32,
     /// Range of a clump's fill (share of its blocks that get a plant).
     fill: (f32, f32),
     mix: Mix,
@@ -106,10 +114,12 @@ fn rules(biome: Biome) -> Option<Rules> {
     Some(match biome {
         Biome::Meadow => Rules {
             density: 1.0,
-            patch_lo: 0.46,
-            fill: (0.25, 0.90),
-            mix: &[("grass_tall", 42), ("grass_short", 58)],
-            flowers: 0.30,
+            patch_lo: 0.39,
+            flower_lo: 0.44,
+            lush: 0.10,
+            fill: (0.45, 0.95),
+            mix: &[("grass_tall", 58), ("grass_short", 42)],
+            flowers: 0.55,
             flower_mix: &[
                 ("daisy_white", 20),
                 ("daisy_pink", 16),
@@ -129,6 +139,8 @@ fn rules(biome: Biome) -> Option<Rules> {
         Biome::Forest => Rules {
             density: 0.9,
             patch_lo: 0.48,
+            flower_lo: 0.55,
+            lush: 0.0,
             fill: (0.20, 0.85),
             mix: &[
                 ("fern", 25),
@@ -148,6 +160,8 @@ fn rules(biome: Biome) -> Option<Rules> {
         Biome::Autumn => Rules {
             density: 0.9,
             patch_lo: 0.48,
+            flower_lo: 0.55,
+            lush: 0.0,
             fill: (0.20, 0.85),
             mix: &[
                 ("bracken", 28),
@@ -169,6 +183,8 @@ fn rules(biome: Biome) -> Option<Rules> {
         Biome::PineForest => Rules {
             density: 0.8,
             patch_lo: 0.5,
+            flower_lo: 0.55,
+            lush: 0.0,
             fill: (0.20, 0.70),
             mix: &[
                 ("fern", 38),
@@ -183,6 +199,8 @@ fn rules(biome: Biome) -> Option<Rules> {
         Biome::Highland => Rules {
             density: 0.7,
             patch_lo: 0.52,
+            flower_lo: 0.55,
+            lush: 0.0,
             fill: (0.15, 0.60),
             mix: &[
                 ("grass_short", 38),
@@ -201,6 +219,8 @@ fn rules(biome: Biome) -> Option<Rules> {
         Biome::Marsh => Rules {
             density: 1.0,
             patch_lo: 0.42,
+            flower_lo: 0.55,
+            lush: 0.06,
             fill: (0.40, 0.95),
             mix: &[
                 ("reeds", 30),
@@ -214,6 +234,8 @@ fn rules(biome: Biome) -> Option<Rules> {
         Biome::Steppe => Rules {
             density: 0.9,
             patch_lo: 0.47,
+            flower_lo: 0.55,
+            lush: 0.06,
             fill: (0.20, 0.80),
             mix: &[
                 ("grass_dry", 24),
@@ -235,6 +257,8 @@ fn rules(biome: Biome) -> Option<Rules> {
         Biome::Desert => Rules {
             density: 0.3,
             patch_lo: 0.46,
+            flower_lo: 0.55,
+            lush: 0.0,
             fill: (0.10, 0.35),
             mix: &[("grass_dry", 100)],
             flowers: 0.0,
@@ -243,6 +267,8 @@ fn rules(biome: Biome) -> Option<Rules> {
         Biome::Snow => Rules {
             density: 0.3,
             patch_lo: 0.46,
+            flower_lo: 0.55,
+            lush: 0.0,
             fill: (0.10, 0.35),
             mix: &[("grass_dry", 100)],
             flowers: 0.0,
@@ -251,6 +277,8 @@ fn rules(biome: Biome) -> Option<Rules> {
         Biome::Beach => Rules {
             density: 0.3,
             patch_lo: 0.46,
+            flower_lo: 0.55,
+            lush: 0.0,
             fill: (0.10, 0.35),
             mix: &[("grass_dry", 100)],
             flowers: 0.0,
@@ -334,9 +362,12 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
         return None;
     }
     let (fx, fz) = (x as f32, z as f32);
+    // Lusher near the spawn: the cover starts lower there and the effect fades out by LUSH_END blocks.
+    let home = 1.0 - smoothstep(LUSH_START, LUSH_END, ((x * x + z * z) as f32).sqrt());
+    let patch_lo = rules.patch_lo - rules.lush * home;
     let cover = smoothstep(
-        rules.patch_lo,
-        rules.patch_lo + 0.16,
+        patch_lo,
+        patch_lo + 0.16,
         fbm(seed ^ S_COVER, fx * 0.05, fz * 0.05, 3),
     );
     if roll >= density * rules.fill.1 * cover {
@@ -351,8 +382,8 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
         && rand(seed ^ S_FLOWER_ROLL, x, z)
             < rules.flowers
                 * smoothstep(
-                    0.55,
-                    0.66,
+                    rules.flower_lo,
+                    rules.flower_lo + 0.11,
                     fbm(seed ^ S_FLOWER_FIELD, fx * 0.09, fz * 0.09, 2),
                 );
     let name = if flower {
@@ -485,7 +516,7 @@ mod tests {
             assert!(total(b) < 0.06, "{b:?} covered {}", total(b));
         }
         assert!(
-            total(Biome::Meadow) > 0.15 && total(Biome::Meadow) < 0.40,
+            total(Biome::Meadow) > 0.30 && total(Biome::Meadow) < 0.55,
             "meadow covered {}",
             total(Biome::Meadow)
         );
