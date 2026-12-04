@@ -12,7 +12,7 @@
 
 ## Verified
 
-- `cargo test -p terrane_app`: 113 pass, 4 of them new. `cargo test -p terrane_core --test boundaries` passes. `cargo fmt --all -- --check` passes.
+- `cargo test -p terrane_app`: 115 pass after merging main, 4 of them new. `cargo test -p terrane_core --test boundaries` passes. `cargo fmt --all -- --check` passes.
 - Headless captures with `TERRANE_CAPTURE=preset:hud_chat_box` at 1440x900, 1280x800, 1512x982, 1024x768 and 1920x1080, run under Xvfb with the lavapipe software Vulkan driver. At 1440x900 the box ends at 432pt and slot 1 starts at 444pt. At 1024x768 the box sits above the bar.
 - An earlier pass put the lines at the box's width. At 1440x900 that squeezed `/gamemode adventure` into its own description, so the lines and suggestions were given the full width again. The recapture shows the rows clean.
 
