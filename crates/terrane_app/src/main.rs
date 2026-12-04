@@ -17,6 +17,7 @@ mod gpu_cull;
 mod gpu_time;
 mod ground_color;
 mod keys;
+mod light_grid;
 mod memory;
 mod menu;
 mod mesh;

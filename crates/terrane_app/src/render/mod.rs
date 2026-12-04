@@ -23,6 +23,10 @@ pub(crate) struct Globals {
     pub(crate) lamps: [[f32; 4]; LAMP_SLOTS],
     /// x: lantern light strength, y: night (0 day to 1 night), z and w unused.
     pub(crate) env: [f32; 4],
+    /// Which blocks around the camera stop lantern light, one bit per block. See `light_grid`.
+    pub(crate) occ: [[u32; 4]; crate::light_grid::WORDS],
+    /// xyz: the block at the corner of `occ`. w unused.
+    pub(crate) grid: [f32; 4],
 }
 
 /// Lantern lights the shaders can sum: the nearest this many to the camera.
