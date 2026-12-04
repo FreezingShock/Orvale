@@ -3,7 +3,9 @@
 // water clock. The sky, fog and shadow functions are copies of shader.wgsl's, so keep them in step.
 // The surface is drawn after the solid world, translucent, with depth writes off.
 
-struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32>, rings: array<vec4<f32>, 10> };
+struct Globals { view_proj: mat4x4<f32>, cam: vec4<f32>, right: vec4<f32>, up: vec4<f32>, fwd: vec4<f32>, sun: vec4<f32>, light_vp: mat4x4<f32>, rings: array<vec4<f32>, 12> };
+// Detail levels that can crossfade. Must equal RING_SLOTS in render/mod.rs.
+const RINGS: u32 = 6u;
 @group(0) @binding(0) var<uniform> g: Globals;
 
 // Ring crossfade, mirroring terrane_core::lod::keep. Ring l's box is rings[2l].xyz to rings[2l+1].xyz and its
@@ -28,7 +30,7 @@ fn ring_keep(lod: u32, p: vec3<f32>, t: f32) -> bool {
             return false;
         }
     }
-    if (lod + 1u < 5u) {
+    if (lod + 1u < RINGS) {
         if (ring_inside(lod + 1u, p) && t >= ring_inset(lod, p) / ring_size(lod + 1u)) {
             return false;
         }
