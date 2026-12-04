@@ -310,6 +310,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             // The same open sea from lower down, inside the nearest rings (seed 7), at the game's sun.
             "sea_low" => (Vec3::new(300.0, 60.0, 110.0), 0.0, -0.3),
+            // Close above a small island in the deep bay, seed 7 at (-168, 776). Looks down onto it from 25 blocks.
+            "island_close" => (Vec3::new(-168.0, 58.0, 800.0), 0.0, -0.6),
             // High over the shallow shelf off the beach, where the seabed shows through the water (seed 7).
             "shelf_high" => (Vec3::new(262.0, 100.0, 104.0), 0.0, -0.7),
             // Over the sea where two levels of detail meet, the water seam of the ring edge (seed 7). The
