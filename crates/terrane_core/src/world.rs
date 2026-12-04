@@ -56,8 +56,16 @@ pub struct World {
 }
 
 impl World {
+    /// A world with the empty spawn plaza (see `content`). The game uses `with_plan` with its own content.
     pub fn new(seed: u64, budget_bytes: usize, store: Option<RegionStore>) -> Self {
-        let plan = Arc::new(WorldPlan::new(seed));
+        Self::with_plan(Arc::new(WorldPlan::new(seed)), budget_bytes, store)
+    }
+    /// A world over a given plan, for the game's content (`WorldPlan::with_spawn`).
+    pub fn with_plan(
+        plan: Arc<WorldPlan>,
+        budget_bytes: usize,
+        store: Option<RegionStore>,
+    ) -> Self {
         Self {
             gen: Generator::new(plan.clone()),
             plan,

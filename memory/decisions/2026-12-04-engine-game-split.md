@@ -61,3 +61,10 @@ in `KNOWN_BREAKS` until S2 moves them to the game crate:
 #118 (hotbar, Pack and craft) landed `terrane_app/src/hud/{craft,mod,model,pack}.rs`, which import `orvale`. They are
 listed in `KNOWN_BREAKS` until S2 moves them to the game crate. `terrane_app/src/app/input.rs` no longer names the game,
 so it came off the list.
+
+## S1 done (4 Dec 2026)
+
+The spawn village is in `crates/orvale/src/village.rs`. `terrane_core` gets its content through `SpawnContent`
+(`content.rs`) via `WorldPlan::with_spawn` and `World::with_plan`. The engine's own `WorldPlan::new` and `World::new` use an
+empty plaza, which is what the engine's tests see. Session log: `memory/sessions/2026-12-04-village-to-orvale.md`.
+`hub_storage.rs` came off `KNOWN_BREAKS` (#184 fixed it). `capture.rs` went on, for its start pose, until S2.

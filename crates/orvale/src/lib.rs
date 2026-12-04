@@ -21,3 +21,4 @@ pub mod sprites;
 pub mod theme;
 pub mod update;
 pub mod version;
+pub mod village;

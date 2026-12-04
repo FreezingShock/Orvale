@@ -51,7 +51,7 @@ fn main() {
 
     // 2. Cold cache: the folder is empty, so every chunk is generated and stored.
     let mut w = World::new(seed, BUDGET, None)
-        .with_gen_cache(Some(GenCache::open(&dir, seed).expect("cache folder")));
+        .with_gen_cache(Some(GenCache::open(&dir, seed, "").expect("cache folder")));
     let (q_cold, t_cold) = mesh_view(&mut w, &sel);
     report("cold cache: generate, store, mesh", sel.len(), t_cold);
     let t_flush = Instant::now();
@@ -64,7 +64,7 @@ fn main() {
 
     // 3. Warm cache: a new world reads the stored chunks instead of generating them. Twice, to show
     //    that the second read is not a fluke of the first.
-    let disk = GenCache::open(&dir, seed)
+    let disk = GenCache::open(&dir, seed, "")
         .expect("cache folder")
         .disk_bytes();
     let per_chunk = disk as f64 / generated as f64;
@@ -75,7 +75,7 @@ fn main() {
     );
     for run in 1..=2 {
         let mut w = World::new(seed, BUDGET, None)
-            .with_gen_cache(Some(GenCache::open(&dir, seed).expect("cache folder")));
+            .with_gen_cache(Some(GenCache::open(&dir, seed, "").expect("cache folder")));
         let (q_warm, t_warm) = mesh_view(&mut w, &sel);
         report(&format!("warm cache #{run}: read, mesh"), sel.len(), t_warm);
         let cs = w.gen_cache().map(|c| c.stats).unwrap_or_default();

@@ -181,7 +181,7 @@ impl Terrain {
         if (height - spawn).abs() > 2 || far {
             return top;
         }
-        crate::village::surface(x, z, self.plan.seed).unwrap_or(top)
+        self.plan.spawn.surface(x, z, self.plan.seed).unwrap_or(top)
     }
     pub fn column(&self, x: i32, z: i32, slope: i32) -> Column {
         let (h, t) = self.height(x as f32, z as f32);
