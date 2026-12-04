@@ -66,8 +66,10 @@ see running.
 2. Commit. The message says what changed and why. Do not name the model in commits or PR text.
 3. Push: `git push -u origin <branch>`. Retry network errors up to four times with backoff.
 4. Open the PR **ready for review, not as a draft**, and turn on squash auto-merge in the same step, while the checks are
-   still running. The `main` ruleset requires `core-tests`, `app-windows` and `app-macos`. Auto-merge waits for them and
-   does not merge before they pass.
+   still running. The `main` ruleset requires `core-tests`, `app-windows` and `app-macos`, and requires the PR to contain
+   the latest `main`. Auto-merge waits for all of that and does not merge before it passes. A PR that falls behind main
+   is brought up to date by `update-open-prs.yml` (section 9), not by you, so do not merge `main` into your branch by hand
+   unless the workflow's run failed for that PR.
    - On a machine where `gh` works: `gh pr create --fill`, then `gh pr merge <n> --auto --squash`.
    - In a cloud session, GitHub's GraphQL API is refused, so `gh pr create` and `gh pr merge` fail. Use REST:
      ```sh
@@ -134,7 +136,38 @@ Threads cannot send keystrokes to the PC. Verification there is capture mode, or
   Rebase on `origin/main`, keep both sets of lines, and rebuild before you push. Do not take one side silently.
 - Add lines to `PITFALLS.md` in the section for your area, so two threads rarely touch the same lines. On a conflict,
   keep both.
-- A PR that sits open for days goes stale. Its thread rebases it or the coordinator closes it. Do not leave a PR as a draft.
+- A PR that sits open for days goes stale. `update-open-prs.yml` keeps an auto-merge PR current with `main` after each merge,
+  but it cannot resolve a conflict. A PR with a conflict is rebased by its thread, or the coordinator closes it. Do not leave a PR as a draft.
+
+## 9. Up to date with main: why, and the one-time setup
+
+**Why.** Two PRs can each pass CI on their own branch and still break `main` once both are merged. That happened on 4 Dec
+2026 with #283 and #286, and #288 fixed it. Requiring each PR to contain the latest `main` closes the gap: the checks
+then test the exact code that will land. Merge queue would do the same job, but GitHub offers it only for
+organization-owned repositories, and this one belongs to a user account. So the repo uses the up-to-date rule instead.
+
+**What runs.** `.github/workflows/update-open-prs.yml` runs after every push to `main`. For each open, non-draft PR with
+auto-merge on, it merges `main` into the PR branch. The new head commit starts `core-tests`, `app-windows` and
+`app-macos` again, and auto-merge lands the PR once they pass against the new `main`. A PR that conflicts with `main`
+cannot be updated by the workflow. Its run then reports an error naming the PR, and that PR needs a rebase by its thread.
+
+**Setup, once, by Nathan.** Do these in this order. Turning the rule on before the secret exists would leave every open
+PR waiting with nothing to update it.
+
+1. **Make the token.** GitHub → your profile picture → **Settings** → **Developer settings** → **Personal access tokens** →
+   **Fine-grained tokens** → **Generate new token**.
+   - Resource owner: `FreezingShock`. Repository access: **Only select repositories** → `FreezingShock/Orvale`.
+   - Repository permissions: **Contents** → Read and write. **Pull requests** → Read and write. Leave the rest as is.
+   - Expiration: a year is fine. Note the date. When it expires, the workflow fails with a clear error and this step repeats.
+2. **Save the secret.** Repository → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**.
+   Name: `UPDATE_BRANCH_TOKEN`. Value: the token.
+3. **Merge this PR, then run the workflow once.** After the PR lands, open **Actions** → **Update open PRs with main** →
+   **Run workflow** → branch `main`. Every open auto-merge PR is updated. Check the log says each one was updated or was
+   already current.
+4. **Turn the rule on.** Repository → **Settings** → **Rules** → **Rulesets** → `main` → under **Require status checks to
+   pass**, tick **Require branches to be up to date before merging** → **Save changes**. Do this only after step 3 is green.
+
+If a PR is stuck after this, check the **Update open PRs with main** run for that PR number first.
 
 ## Branch strategy
 
