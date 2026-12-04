@@ -10,6 +10,7 @@ mod options;
 mod pause;
 pub(crate) mod plate;
 mod title;
+mod versions;
 mod widgets;
 
 pub use liquid::wanted_by_env;
@@ -32,6 +33,9 @@ pub enum Page {
     /// The time-of-day picker and the season picker, opened from the pause chips.
     Time,
     Season,
+    /// One Versions card: the release at this index in `orvale::changelog` (0 is the newest). Opened from the
+    /// version plate on the title screen.
+    Release(usize),
     /// Every control in every state, in two captures. Reached only through capture presets.
     Gallery,
     GallerySliders,
@@ -142,6 +146,9 @@ impl Menu {
         self.open = false;
         self.hub_closing = None;
         self.page = Page::Pause;
+        // The next open fades in from nothing, rather than resuming a page that was leaving.
+        self.morph = morph::Morph::default();
+        self.morph_last = None;
     }
 
     /// Esc inside the menus: step back a page, or close them from the pause page.
@@ -160,6 +167,10 @@ impl Menu {
             }
             Page::Seed | Page::Time | Page::Season => {
                 self.go(Page::Pause);
+                false
+            }
+            Page::Release(_) => {
+                self.go(Page::Title);
                 false
             }
             Page::Hub => {
@@ -215,6 +226,12 @@ impl Menu {
         self.hub_dir = dir;
     }
 
+    /// Open the Versions cards from the title screen, newest first. Back returns to the title.
+    pub fn open_versions(&mut self) {
+        self.back = Page::Title;
+        self.go(Page::Release(0));
+    }
+
     /// Open the options page from `back`, which Back returns to.
     fn options(&mut self, back: Page) {
         self.back = back;
@@ -240,15 +257,21 @@ impl Menu {
         }
     }
 
-    /// Capture presets only: show the change from the pause menu to `to`, `secs` into it, and hold that frame.
-    pub fn rehearse_morph(&mut self, to: Page, secs: f32) {
+    /// Capture presets only: hold the morph still on `to`. With `secs`, show the change from `from` to `to`, that many
+    /// seconds into it (a mid-transition frame); without, show `to` at rest.
+    pub fn rehearse_morph(&mut self, from: Page, to: Page, secs: Option<f32>) {
         let mut m = morph::Morph::default();
-        m.go(Page::Pause);
+        m.go(match secs {
+            Some(_) => from,
+            None => to,
+        });
         for _ in 0..600 {
             m.step(1.0 / 60.0);
         }
-        m.go(to);
-        m.step(secs);
+        if let Some(secs) = secs {
+            m.go(to);
+            m.step(secs);
+        }
         self.morph = m;
         self.morph_frozen = true;
     }
@@ -258,7 +281,13 @@ impl Menu {
 fn morphs(page: Page) -> bool {
     matches!(
         page,
-        Page::Pause | Page::Options | Page::Seed | Page::Time | Page::Season
+        Page::Title
+            | Page::Pause
+            | Page::Options
+            | Page::Seed
+            | Page::Time
+            | Page::Season
+            | Page::Release(_)
     )
 }
 
@@ -291,6 +320,7 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "pause" | "pause_menu" => Some((Page::Pause, Tab::Graphics)),
         "seed" => Some((Page::Seed, Tab::Graphics)),
         "time" => Some((Page::Time, Tab::Graphics)),
+        "versions" => Some((Page::Release(0), Tab::Graphics)),
         "season" => Some((Page::Season, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
         "options_sound" => Some((Page::Options, Tab::Sound)),
@@ -327,10 +357,13 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
     menu.step_morph();
     liquid::begin(ctx, menu.glass);
     match menu.page {
-        Page::Title => title::show(ctx, menu, &mut acts),
-        Page::Pause | Page::Options | Page::Seed | Page::Time | Page::Season => {
-            pause::show(ctx, menu, settings, seed, &mut acts)
-        }
+        Page::Title
+        | Page::Pause
+        | Page::Options
+        | Page::Seed
+        | Page::Time
+        | Page::Season
+        | Page::Release(_) => pause::show(ctx, menu, settings, seed, &mut acts),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
         Page::Hub | Page::HubPage(_) | Page::HubTrack(_) => {

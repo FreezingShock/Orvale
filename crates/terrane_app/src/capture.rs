@@ -275,9 +275,14 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options" | "options_controls" | "options_keys" | "options_sound"
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
-            | "noon_village" | "time" | "season" | "time_panel" | "season_spring"
-            | "season_summer" | "season_autumn" | "season_winter" | "sky_dawn" | "sky_noon"
-            | "sky_golden" | "sky_dusk" | "sky_night" => {
+            | "noon_village" | "time" | "season" | "versions" => {
+                let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
+                (Vec3::from_array(eye), yaw, pitch)
+            }
+            // The sky and season views share the start view; their own arm keeps this list from conflicting.
+            "time_panel" | "season_spring" | "season_summer" | "season_autumn"
+            | "season_winter" | "sky_dawn" | "sky_noon" | "sky_golden" | "sky_dusk"
+            | "sky_night" => {
                 let (eye, yaw, pitch) = terrane_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
