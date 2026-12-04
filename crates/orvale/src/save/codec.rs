@@ -1,0 +1,786 @@
+//! The text format of a player save, its checksum, and its version rules.
+//!
+//! A save is plain text, so a person can read it, and each line names one thing, so a new item, stat or field can
+//! be added without breaking an old save. The file starts with three header lines, then the body:
+//!
+//! ```text
+//! ORVALE-SAVE 1        format version (the number after the name)
+//! crc 1f2e3d4c         CRC-32 of every byte after this line, in hex
+//! saved 1765000000     when it was written, Unix seconds
+//! seed 2026            ...then the body, one fact per line, ending with `end`
+//! ```
+//!
+//! Body lines (every key is a stable name; `-` means none):
+//!
+//! - `seed <n>`, `mode <key>`, `slots <n>`
+//! - `eye <x> <y> <z>`, `look <yaw> <pitch>`, `flying <0|1>`: where the player is (absent: spawn view)
+//! - `bag <slot> material <key> <count>` or `bag <slot> gear <item> <prefix|->`
+//! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
+//! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
+//! - `xp <stat key> <xp>`, `press <action key> <count>`, `streak <count>`
+//! - `grid <cell 0-3> <material key|->`
+//!
+//! Reading is forgiving on purpose: an unknown first word is skipped (a newer minor line), a missing line takes its
+//! default, and an item this build does not have is dropped and named in the notes. Only a bad header, a bad
+//! checksum, or a missing `seed` or `end` makes the whole file unreadable.
+//!
+//! Changing the format: bump `VERSION`, add one step to `MIGRATIONS` that rewrites the old lines into the new
+//! ones, and never edit a step that has shipped. Old files then load through the chain.
+use super::{Pose, Snapshot};
+use crate::gameplay::{
+    action::Action,
+    data,
+    inventory::{Hotbar, Inventory, Stack, DEFAULT_SLOTS, HOTBAR_SIZE, STACK_LIMIT},
+    item::{Armour, Gear},
+    profile::Profile,
+};
+use crate::mode::GameMode;
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+
+pub const MAGIC: &str = "ORVALE-SAVE";
+/// The version this build writes. Files with a higher number are refused (and never overwritten).
+pub const VERSION: u32 = 1;
+
+/// One migration step: rewrites the body lines from one version to the next.
+pub type Step = fn(&mut Vec<String>);
+
+/// `MIGRATIONS[v - 1]` takes version `v` to `v + 1`. Version 1 is the first versioned format, so there are none yet.
+/// Its length must stay `VERSION - 1` (a test checks it).
+pub const MIGRATIONS: &[Step] = &[];
+
+/// Keys that were renamed: the old key, then the key it became. Reading maps the old one to the new.
+const ALIASES: &[(&str, &str)] = &[];
+
+/// Most bag slots a save may name, so a damaged header cannot ask for a huge bag.
+const MAX_SLOTS: usize = 512;
+
+const NONE: &str = "-";
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum DecodeError {
+    /// Not readable: the text says why.
+    Corrupt(String),
+    /// Written by a newer Orvale, with this format version.
+    Newer(u32),
+}
+
+/// A save that read back, with what was recovered on the way.
+#[derive(Debug, PartialEq)]
+pub struct Decoded {
+    pub snapshot: Snapshot,
+    pub saved_at: u64,
+    /// Plain-language notes for the player (for example, items this build no longer has). Empty when all was well.
+    pub notes: Vec<String>,
+}
+
+fn corrupt(why: &str) -> DecodeError {
+    DecodeError::Corrupt(why.to_owned())
+}
+
+/// Writes a whole save file for `snapshot`, stamped with `saved_at` (Unix seconds).
+pub fn encode(snapshot: &Snapshot, saved_at: u64) -> Vec<u8> {
+    let content = format!("saved {saved_at}\n{}", encode_body(snapshot));
+    format!(
+        "{MAGIC} {VERSION}\ncrc {:08x}\n{content}",
+        crc32(content.as_bytes())
+    )
+    .into_bytes()
+}
+
+/// The body lines of a save, without the header. Two equal bodies mean the same player state.
+pub fn encode_body(s: &Snapshot) -> String {
+    let mut o = String::new();
+    let _ = writeln!(o, "seed {}", s.seed);
+    let _ = writeln!(o, "mode {}", s.mode.key());
+    if let Some(p) = s.pose {
+        let _ = writeln!(o, "eye {} {} {}", p.eye[0], p.eye[1], p.eye[2]);
+        let _ = writeln!(o, "look {} {}", p.yaw, p.pitch);
+        let _ = writeln!(o, "flying {}", u8::from(p.flying));
+    }
+    let bag = s.profile.inventory.slots();
+    let _ = writeln!(o, "slots {}", bag.len());
+    for (i, stack) in bag.iter().enumerate() {
+        match stack {
+            Some(Stack::Material { key, count }) => {
+                let _ = writeln!(o, "bag {i} material {key} {count}");
+            }
+            Some(Stack::Gear(gear)) => {
+                let _ = writeln!(o, "bag {i} gear {} {}", gear.item, prefix_key(gear));
+            }
+            None => {}
+        }
+    }
+    let hotbar = &s.profile.hotbar;
+    for key in 0..HOTBAR_SIZE {
+        let slot = hotbar
+            .binding(key)
+            .map_or(NONE.to_owned(), |slot| slot.to_string());
+        let _ = writeln!(o, "hotbar {key} {slot}");
+    }
+    let _ = writeln!(o, "selected {}", hotbar.selected());
+    let eq = &s.profile.equipment;
+    for (action, gear) in Action::ALL.iter().zip(&eq.tools) {
+        write_gear(&mut o, "tool", action.key(), gear.as_ref());
+    }
+    for (armour, gear) in Armour::ALL.iter().zip(&eq.armour) {
+        write_gear(&mut o, "armour", armour_key(*armour), gear.as_ref());
+    }
+    for (i, gear) in eq.accessories.iter().enumerate() {
+        write_gear(&mut o, "accessory", &i.to_string(), gear.as_ref());
+    }
+    for (i, xp) in s.profile.xp_by_index().iter().enumerate() {
+        if *xp != 0.0 {
+            if let Some(stat) = data::STATS.get(i) {
+                let _ = writeln!(o, "xp {} {xp}", stat.key);
+            }
+        }
+    }
+    let counts = s.profile.press_counts();
+    for action in Action::ALL {
+        let _ = writeln!(o, "press {} {}", action.key(), counts[action.index()]);
+    }
+    let _ = writeln!(o, "streak {}", s.profile.streak().count());
+    for (i, cell) in s.grid.iter().enumerate() {
+        let _ = writeln!(o, "grid {i} {}", cell.unwrap_or(NONE));
+    }
+    o.push_str("end\n");
+    o
+}
+
+fn write_gear(o: &mut String, group: &str, name: &str, gear: Option<&Gear>) {
+    if let Some(gear) = gear {
+        let _ = writeln!(o, "equip {group} {name} {} {}", gear.item, prefix_key(gear));
+    }
+}
+
+fn prefix_key(gear: &Gear) -> &'static str {
+    gear.prefix.unwrap_or(NONE)
+}
+
+fn armour_key(armour: Armour) -> &'static str {
+    match armour {
+        Armour::Cloak => "cloak",
+        Armour::Vest => "vest",
+        Armour::Boots => "boots",
+    }
+}
+
+/// Reads a whole save file: header, checksum, migrations, then the body.
+pub fn decode(bytes: &[u8]) -> Result<Decoded, DecodeError> {
+    let text = std::str::from_utf8(bytes).map_err(|_| corrupt("the file is not text"))?;
+    let (head, rest) = text
+        .split_once('\n')
+        .ok_or_else(|| corrupt("the file is empty or cut short"))?;
+    let version = head
+        .strip_prefix(MAGIC)
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .filter(|v| *v >= 1)
+        .ok_or_else(|| corrupt("it is not an Orvale save"))?;
+    if version > VERSION {
+        return Err(DecodeError::Newer(version));
+    }
+    let (crc_line, content) = rest
+        .split_once('\n')
+        .ok_or_else(|| corrupt("the file is cut short"))?;
+    let stored = crc_line
+        .strip_prefix("crc ")
+        .and_then(|h| u32::from_str_radix(h.trim(), 16).ok())
+        .ok_or_else(|| corrupt("the checksum line is missing"))?;
+    if crc32(content.as_bytes()) != stored {
+        return Err(corrupt(
+            "the checksum does not match, so the file was damaged or cut short",
+        ));
+    }
+    let mut lines: Vec<String> = content.lines().map(str::to_owned).collect();
+    upgrade(&mut lines, version, MIGRATIONS);
+    read_body(&lines)
+}
+
+/// Runs the migration steps that take a file from `from` up to the current version.
+pub fn upgrade(lines: &mut Vec<String>, from: u32, steps: &[Step]) {
+    for step in steps.iter().skip(from.max(1) as usize - 1) {
+        step(lines);
+    }
+}
+
+/// CRC-32 (the zip and PNG polynomial). Catches a flipped bit or a cut-short file.
+pub fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in data {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+fn armour_from(key: &str) -> Option<Armour> {
+    Armour::ALL.iter().copied().find(|a| armour_key(*a) == key)
+}
+
+fn tokens(line: &str) -> Vec<&str> {
+    line.split_whitespace().collect()
+}
+
+fn finite(v: f32) -> Option<f32> {
+    v.is_finite().then_some(v)
+}
+
+/// The item key a file names, after any rename. `None` when this build has no such key.
+fn resolve(key: &str) -> &str {
+    ALIASES
+        .iter()
+        .find(|(old, _)| *old == key)
+        .map_or(key, |(_, new)| new)
+}
+
+/// Everything read from the body, filled in line by line.
+struct Reader {
+    seed: Option<u64>,
+    saved_at: Option<u64>,
+    mode: GameMode,
+    eye: Option<[f32; 3]>,
+    look: Option<(f32, f32)>,
+    flying: bool,
+    profile: Profile,
+    hotbar_seen: bool,
+    xp: Vec<f64>,
+    press: [u32; 6],
+    streak: u32,
+    grid: [Option<&'static str>; 4],
+    /// Keys this build does not have, to name in the notes.
+    dropped: BTreeSet<String>,
+    /// Known lines whose values would not parse.
+    bad_lines: usize,
+    unknown_mode: Option<String>,
+}
+
+fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
+    if lines.last().map(String::as_str) != Some("end") {
+        return Err(corrupt("the save ends early"));
+    }
+    // The bag size comes first, because the bag lines need it. Never smaller than a new player's bag.
+    let bag = lines
+        .iter()
+        .find_map(|l| match tokens(l).as_slice() {
+            ["slots", n] => n.parse::<usize>().ok(),
+            _ => None,
+        })
+        .unwrap_or(DEFAULT_SLOTS)
+        .clamp(DEFAULT_SLOTS, MAX_SLOTS);
+    let mut profile = Profile::new();
+    profile.inventory = Inventory::new(bag);
+    profile.hotbar = Hotbar::default();
+    let mut r = Reader {
+        seed: None,
+        saved_at: None,
+        mode: GameMode::default(),
+        eye: None,
+        look: None,
+        flying: false,
+        profile,
+        hotbar_seen: false,
+        xp: vec![0.0; data::STATS.len()],
+        press: [0; 6],
+        streak: 0,
+        grid: [None; 4],
+        dropped: BTreeSet::new(),
+        bad_lines: 0,
+        unknown_mode: None,
+    };
+    for line in lines {
+        if !r.line(&tokens(line), bag) {
+            r.bad_lines += 1;
+        }
+    }
+    let seed = r.seed.ok_or_else(|| corrupt("it names no world"))?;
+    if !r.hotbar_seen {
+        // A save with no hotbar lines predates them: bind the keys as a new player's are.
+        for key in 0..HOTBAR_SIZE {
+            r.profile.hotbar.bind(key, key);
+        }
+    }
+    r.profile.restore_progress(&r.xp, r.press, r.streak);
+    let pose = r.eye.zip(r.look).map(|(eye, (yaw, pitch))| Pose {
+        eye,
+        yaw,
+        pitch,
+        flying: r.flying,
+    });
+    let mut notes = Vec::new();
+    if !r.dropped.is_empty() {
+        let names: Vec<&str> = r.dropped.iter().map(String::as_str).collect();
+        notes.push(format!(
+            "Some saved things are not in this version of Orvale, so they were removed: {}.",
+            names.join(", ")
+        ));
+    }
+    if let Some(mode) = &r.unknown_mode {
+        notes.push(format!(
+            "The game mode \"{mode}\" is not known, so Survival was used."
+        ));
+    }
+    if r.bad_lines > 0 {
+        notes.push(format!(
+            "{} line(s) of the save could not be read and were skipped.",
+            r.bad_lines
+        ));
+    }
+    Ok(Decoded {
+        snapshot: Snapshot {
+            seed,
+            mode: r.mode,
+            pose,
+            profile: r.profile,
+            grid: r.grid,
+        },
+        saved_at: r.saved_at.unwrap_or(0),
+        notes,
+    })
+}
+
+impl Reader {
+    /// Applies one body line. False when the line is one this version knows but its values do not parse.
+    /// Unknown first words are skipped and count as read.
+    fn line(&mut self, t: &[&str], bag: usize) -> bool {
+        match t {
+            [] | ["end"] | ["slots", _] => true,
+            ["saved", at] => self.set(at.parse().ok(), |r, v| r.saved_at = Some(v)),
+            ["seed", v] => self.set(v.parse().ok(), |r, v| r.seed = Some(v)),
+            ["mode", key] => {
+                match GameMode::from_key(key) {
+                    Some(mode) => self.mode = mode,
+                    None => self.unknown_mode = Some((*key).to_owned()),
+                }
+                true
+            }
+            ["eye", x, y, z] => {
+                let eye = [x.parse(), y.parse(), z.parse()];
+                match eye {
+                    [Ok(x), Ok(y), Ok(z)] => {
+                        let v = [finite(x), finite(y), finite(z)];
+                        if let [Some(x), Some(y), Some(z)] = v {
+                            self.eye = Some([x, y, z]);
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    _ => false,
+                }
+            }
+            ["look", yaw, pitch] => match (yaw.parse::<f32>(), pitch.parse::<f32>()) {
+                (Ok(yaw), Ok(pitch)) => match (finite(yaw), finite(pitch)) {
+                    (Some(yaw), Some(pitch)) => {
+                        self.look = Some((yaw, pitch));
+                        true
+                    }
+                    _ => false,
+                },
+                _ => false,
+            },
+            ["flying", v] => {
+                self.flying = *v == "1";
+                true
+            }
+            ["bag", slot, "material", key, count] => self.bag_material(slot, key, count, bag),
+            ["bag", slot, "gear", item, prefix] => self.bag_gear(slot, item, prefix, bag),
+            ["hotbar", key, slot] => {
+                self.hotbar_seen = true;
+                match (key.parse::<usize>(), slot.parse::<usize>()) {
+                    (Ok(key), Ok(slot)) => self.profile.hotbar.bind(key, slot),
+                    (Ok(_), Err(_)) if *slot == NONE => true,
+                    _ => false,
+                }
+            }
+            ["selected", key] => self.set(key.parse().ok(), |r, k| {
+                r.profile.hotbar.select(k);
+            }),
+            ["equip", group, name, item, prefix] => self.equip(group, name, item, prefix),
+            ["xp", key, xp] => match (data::stat_index(resolve(key)), xp.parse::<f64>()) {
+                (Some(i), Ok(v)) if v.is_finite() && v >= 0.0 => {
+                    self.xp[i] = v;
+                    true
+                }
+                (None, _) => {
+                    self.dropped.insert((*key).to_owned());
+                    true
+                }
+                _ => false,
+            },
+            ["press", key, n] => match (
+                Action::ALL.iter().find(|a| a.key() == *key),
+                n.parse::<u32>(),
+            ) {
+                (Some(action), Ok(n)) => {
+                    self.press[action.index()] = n;
+                    true
+                }
+                (None, _) => true,
+                _ => false,
+            },
+            ["streak", n] => self.set(n.parse().ok(), |r, n| r.streak = n),
+            ["grid", cell, key] => match cell.parse::<usize>() {
+                Ok(i) if i < self.grid.len() => {
+                    if *key == NONE {
+                        self.grid[i] = None;
+                    } else {
+                        match data::material(resolve(key)) {
+                            Some(def) => self.grid[i] = Some(def.key),
+                            None => {
+                                self.dropped.insert((*key).to_owned());
+                            }
+                        }
+                    }
+                    true
+                }
+                _ => false,
+            },
+            // A word this version does not know: a line from a newer minor change. Skip it.
+            _ => true,
+        }
+    }
+
+    /// Runs `apply` when the value parsed. Returns false when it did not.
+    fn set<T>(&mut self, value: Option<T>, apply: impl FnOnce(&mut Self, T)) -> bool {
+        match value {
+            Some(v) => {
+                apply(self, v);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn bag_material(&mut self, slot: &str, key: &str, count: &str, bag: usize) -> bool {
+        let (Ok(slot), Ok(count)) = (slot.parse::<usize>(), count.parse::<u32>()) else {
+            return false;
+        };
+        if slot >= bag || count == 0 {
+            return false;
+        }
+        match data::material(resolve(key)) {
+            Some(def) => {
+                let stack = Stack::Material {
+                    key: def.key,
+                    count: count.min(STACK_LIMIT),
+                };
+                self.profile.inventory.set_slot(slot, Some(stack));
+            }
+            None => {
+                self.dropped.insert(key.to_owned());
+            }
+        }
+        true
+    }
+
+    fn bag_gear(&mut self, slot: &str, item: &str, prefix: &str, bag: usize) -> bool {
+        let Ok(slot) = slot.parse::<usize>() else {
+            return false;
+        };
+        if slot >= bag {
+            return false;
+        }
+        match self.gear(item, prefix) {
+            Some(gear) => self
+                .profile
+                .inventory
+                .set_slot(slot, Some(Stack::Gear(gear))),
+            None => {
+                self.dropped.insert(item.to_owned());
+            }
+        }
+        true
+    }
+
+    fn equip(&mut self, group: &str, name: &str, item: &str, prefix: &str) -> bool {
+        let Some(gear) = self.gear(item, prefix) else {
+            // The item itself is gone from this build: nothing to wear, which is not a damaged line.
+            self.dropped.insert(item.to_owned());
+            return true;
+        };
+        let target = match group {
+            "tool" => Action::ALL
+                .iter()
+                .position(|a| a.key() == name)
+                .map(|i| &mut self.profile.equipment.tools[i]),
+            "armour" => armour_from(name).map(|a| &mut self.profile.equipment.armour[a.index()]),
+            "accessory" => name
+                .parse::<usize>()
+                .ok()
+                .filter(|i| *i < 2)
+                .map(|i| &mut self.profile.equipment.accessories[i]),
+            _ => return true,
+        };
+        match target {
+            Some(slot) => {
+                *slot = Some(gear);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A gear piece from its item and prefix keys. `None` when the item is not in this build. An unknown prefix
+    /// drops only the prefix, and is named in the notes.
+    fn gear(&mut self, item: &str, prefix: &str) -> Option<Gear> {
+        let def = data::item(resolve(item))?;
+        let prefix = if prefix == NONE {
+            None
+        } else {
+            match data::prefix(resolve(prefix)) {
+                Some(p) => Some(p.key),
+                None => {
+                    self.dropped.insert(prefix.to_owned());
+                    None
+                }
+            }
+        };
+        Some(Gear {
+            item: def.key,
+            prefix,
+        })
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::gameplay::profile::Profile;
+
+    /// A rich player: bag, hotbar, gear, XP, presses, a streak, a crafting grid, a pose and a game mode.
+    pub fn sample() -> Snapshot {
+        let mut profile = Profile::new();
+        profile.inventory.add_material("oak_log", 64).unwrap();
+        profile.inventory.add_material("sap", 5).unwrap();
+        let axe = Gear {
+            item: "oak_axe",
+            prefix: Some("swift"),
+        };
+        profile.inventory.add_gear(axe.clone()).unwrap();
+        profile.hotbar.bind(0, 0);
+        profile.hotbar.bind(3, 27 - 1);
+        profile.hotbar.select(3);
+        profile.equipment.tools[Action::Chop.index()] = Some(axe);
+        let mut xp = vec![0.0; data::STATS.len()];
+        xp[0] = 123.5;
+        xp[2] = 0.25;
+        profile.restore_progress(&xp, [7, 1, 0, 0, 0, 2], 4);
+        Snapshot {
+            seed: 2026,
+            mode: GameMode::ALL[1],
+            pose: Some(Pose {
+                eye: [10.5, 64.0, -3.25],
+                yaw: 1.2,
+                pitch: -0.3,
+                flying: true,
+            }),
+            profile,
+            grid: [Some("oak_log"), None, None, None],
+        }
+    }
+
+    /// Wraps a body in a valid header, so a test can check the body rules alone.
+    fn frame(body: &str) -> Vec<u8> {
+        let content = format!("saved 1\n{body}");
+        format!(
+            "{MAGIC} {VERSION}\ncrc {:08x}\n{content}",
+            crc32(content.as_bytes())
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn round_trip_gives_back_the_same_player() {
+        let s = sample();
+        let bytes = encode(&s, 1_765_000_000);
+        let back = decode(&bytes).expect("reads back");
+        assert_eq!(back.snapshot, s);
+        assert_eq!(back.saved_at, 1_765_000_000);
+        assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn the_body_is_the_same_every_time() {
+        let s = sample();
+        assert_eq!(encode_body(&s), encode_body(&s.clone()));
+    }
+
+    #[test]
+    fn a_flipped_byte_is_caught_by_the_checksum() {
+        let mut bytes = encode(&sample(), 1);
+        let at = bytes.len() - 20;
+        bytes[at] ^= 0x01;
+        assert!(matches!(decode(&bytes), Err(DecodeError::Corrupt(_))));
+    }
+
+    #[test]
+    fn a_cut_short_file_is_refused() {
+        let bytes = encode(&sample(), 1);
+        for cut in [0, 5, 30, bytes.len() / 2, bytes.len() - 4] {
+            assert!(decode(&bytes[..cut]).is_err(), "cut at {cut} should fail");
+        }
+    }
+
+    #[test]
+    fn a_newer_version_is_refused_not_misread() {
+        let text = String::from_utf8(encode(&sample(), 1)).unwrap();
+        let newer = text.replacen("ORVALE-SAVE 1", "ORVALE-SAVE 2", 1);
+        assert_eq!(decode(newer.as_bytes()), Err(DecodeError::Newer(2)));
+    }
+
+    #[test]
+    fn a_file_that_is_not_a_save_is_refused() {
+        assert!(decode(b"hello there\n").is_err());
+        assert!(decode(&[0xff, 0xfe, 0x00]).is_err());
+    }
+
+    #[test]
+    fn a_save_with_no_world_is_refused() {
+        assert!(decode(&frame("mode survival\nend\n")).is_err());
+    }
+
+    #[test]
+    fn a_save_that_ends_early_is_refused_even_with_a_good_checksum() {
+        assert!(decode(&frame("seed 7\nmode survival\n")).is_err());
+    }
+
+    #[test]
+    fn missing_lines_take_their_defaults() {
+        // A save with only a seed: no pose, no hotbar lines, nothing in the bag.
+        let back = decode(&frame("seed 7\nend\n")).unwrap();
+        assert_eq!(back.snapshot.seed, 7);
+        assert_eq!(back.snapshot.pose, None);
+        assert_eq!(back.snapshot.mode, GameMode::default());
+        assert_eq!(back.snapshot.profile.inventory.slots().len(), DEFAULT_SLOTS);
+        assert_eq!(back.snapshot.profile.hotbar.binding(4), Some(4));
+    }
+
+    #[test]
+    fn unknown_lines_are_skipped_and_do_not_count_as_damage() {
+        let back = decode(&frame("seed 7\nfuture_thing 1 2 3\nend\n")).unwrap();
+        assert_eq!(back.snapshot.seed, 7);
+        assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn an_item_this_build_lacks_is_dropped_and_named() {
+        let back = decode(&frame(
+            "seed 7\nslots 27\nbag 0 material moon_dust 9\nbag 1 gear dragon_sword -\nbag 2 material oak_log 3\nend\n",
+        ))
+        .unwrap();
+        let bag = back.snapshot.profile.inventory.slots();
+        assert_eq!(bag[0], None);
+        assert_eq!(bag[1], None);
+        assert_eq!(
+            bag[2],
+            Some(Stack::Material {
+                key: "oak_log",
+                count: 3
+            })
+        );
+        assert_eq!(back.notes.len(), 1);
+        assert!(back.notes[0].contains("moon_dust"));
+        assert!(back.notes[0].contains("dragon_sword"));
+    }
+
+    #[test]
+    fn an_unknown_prefix_keeps_the_gear_and_drops_only_the_prefix() {
+        let back = decode(&frame(
+            "seed 7\nbag 0 gear oak_axe mythic\nequip tool chop oak_axe mythic\nend\n",
+        ))
+        .unwrap();
+        let Some(Stack::Gear(g)) = back.snapshot.profile.inventory.get(0) else {
+            panic!("the axe should stay");
+        };
+        assert_eq!(g.item, "oak_axe");
+        assert_eq!(g.prefix, None);
+        assert!(back.notes[0].contains("mythic"));
+    }
+
+    #[test]
+    fn a_bad_value_skips_that_line_and_says_so() {
+        let stat = data::STATS[0].key;
+        let body = format!("seed 7\nxp {stat} lots\nstreak 2\nend\n");
+        let back = decode(&frame(&body)).unwrap();
+        assert_eq!(back.snapshot.profile.streak().count(), 2);
+        assert!(back.notes.iter().any(|n| n.contains("1 line")));
+    }
+
+    #[test]
+    fn a_stack_is_capped_at_the_stack_limit() {
+        let back = decode(&frame("seed 7\nbag 4 material oak_log 500\nend\n")).unwrap();
+        assert_eq!(
+            back.snapshot.profile.inventory.get(4),
+            Some(&Stack::Material {
+                key: "oak_log",
+                count: STACK_LIMIT
+            })
+        );
+    }
+
+    #[test]
+    fn a_larger_bag_in_the_file_is_kept_whole() {
+        let s = sample();
+        let mut big = s.clone();
+        big.profile.inventory = Inventory::new(40);
+        big.profile.inventory.set_slot(
+            35,
+            Some(Stack::Material {
+                key: "sap",
+                count: 2,
+            }),
+        );
+        let back = decode(&encode(&big, 1)).unwrap();
+        assert_eq!(back.snapshot.profile.inventory.slots().len(), 40);
+        assert_eq!(
+            back.snapshot.profile.inventory.get(35),
+            big.profile.inventory.get(35)
+        );
+    }
+
+    #[test]
+    fn a_mode_this_build_lacks_falls_back_to_survival() {
+        let back = decode(&frame("seed 7\nmode hardcore\nend\n")).unwrap();
+        assert_eq!(back.snapshot.mode, GameMode::Survival);
+        assert!(back.notes[0].contains("hardcore"));
+    }
+
+    #[test]
+    fn every_action_and_armour_piece_has_a_stable_key() {
+        let keys: Vec<&str> = Action::ALL.iter().map(|a| a.key()).collect();
+        assert_eq!(keys, ["chop", "mine", "forage", "fish", "fight", "craft"]);
+        for armour in Armour::ALL {
+            assert_eq!(armour_from(armour_key(armour)), Some(armour));
+        }
+    }
+
+    #[test]
+    fn the_migration_chain_runs_in_order_from_the_file_version() {
+        // `Step` is `fn(&mut Vec<String>)`, so the test steps take the Vec the real ones do.
+        #[allow(clippy::ptr_arg)]
+        fn to_two(lines: &mut Vec<String>) {
+            for l in lines.iter_mut() {
+                *l = l.replace("moss ", "lichen ");
+            }
+        }
+        fn to_three(lines: &mut Vec<String>) {
+            lines.push("note migrated".to_owned());
+        }
+        let steps: &[Step] = &[to_two, to_three];
+        let mut lines = vec!["moss 1".to_owned()];
+        upgrade(&mut lines, 1, steps);
+        assert_eq!(lines, ["lichen 1", "note migrated"]);
+        let mut from_two = vec!["moss 1".to_owned()];
+        upgrade(&mut from_two, 2, steps);
+        assert_eq!(from_two, ["moss 1", "note migrated"]);
+    }
+
+    #[test]
+    fn there_is_one_migration_step_per_version_gap() {
+        assert_eq!(MIGRATIONS.len() as u32, VERSION - 1);
+    }
+}
