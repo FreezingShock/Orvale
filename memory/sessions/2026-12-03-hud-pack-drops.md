@@ -62,3 +62,25 @@
 - The second accessory slot, a tool row, and the Stats tab are not built.
 - The preview is a world-space figure. It can be hidden by buildings and moves with the camera; a screen-space render
   would need an offscreen target, which is a larger change.
+
+## Merged with main and integrated (4 Dec)
+- Merged origin/main into the branch (merge commit 8dab058). Conflicts were in character.rs, frame.rs, input.rs,
+  app/mod.rs, main.rs, menu/mod.rs and worker.rs. Each was resolved by keeping main's behaviour and adding the HUD hooks.
+- The HUD now draws inside chat's single egui pass (chat_keys.rs), so the frame runs one egui pass, not two.
+- Keys 1 and 2 no longer set the build palette (cobble and glass). Digits 1 to 9 select hotbar keys only. Placement
+  uses `worker::PLACE_BLOCK` (cobble) until hotbar items carry blocks; glass becomes an item later.
+- `hud::pack::bag_grid` and `bag_tooltip` are public to the crate, so the Hearthbook Storage page can draw the real bag.
+  The Pack output is unchanged (checked with the hud_pack capture).
+- Hearthbook wiring is not done here: the hub files belong to the hub thread. It is asked to call these from the
+  Storage page.
+
+## Verified in this session
+- `cargo build --release -p terrane_app`: no warnings.
+- `cargo test -p terrane_core -p orvale -p terrane_app`: all pass (core 122 with 1 ignored, orvale 124, terrane_app 83
+  with 2 ignored).
+- Headless capture `hud_pack`: layout as before the merge. Image was checked by eye in the capture folder, not on the PC.
+
+## Still open
+- CI on the pushed head was running when this was written. Read the result before marking the PR ready.
+- Gear art: after #120 merges, the Pack and dropped gear switch to `gear_art::icon` and `gear_art::model`.
+- Hearthbook wiring (see above).
