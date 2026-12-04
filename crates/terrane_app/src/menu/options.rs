@@ -21,21 +21,24 @@ const HEADER_HEIGHT: f32 = 56.0 + 1.0 + 16.0 + 4.0;
 /// Width of the key buttons on the Controls tab.
 const KEY_WIDTH: f32 = 170.0;
 
-pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
-    egui::CentralPanel::default()
-        .frame(egui::Frame::NONE)
+/// The options page, drawn as one layer of the pause morph (see `pause::show`), so it fades and grows in and out
+/// with the other pages. `opacity` fades it and `active` says whether it takes input. The dimmed world behind it is
+/// drawn by the morph too.
+pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, active: bool) {
+    let screen = ctx.screen_rect();
+    let width = PAGE_WIDTH.min(screen.width() - 64.0);
+    let page =
+        egui::Rect::from_center_size(screen.center(), egui::vec2(width, screen.height() - 64.0));
+    let shown = egui::Area::new(egui::Id::new("options_page"))
+        .fixed_pos(page.min)
+        .order(egui::Order::Foreground)
         .show(ctx, |ui| {
-            let rect = ui.max_rect();
-            if liquid::on(ui.ctx()) {
-                liquid::scrim(ui.ctx(), liquid::DIM_TOP, liquid::DIM_BOTTOM);
-            } else {
-                look::dim(ui.painter(), rect, 0.90);
+            // Nothing on this page may draw outside the panel, so the page is clipped to it.
+            ui.set_clip_rect(page);
+            ui.multiply_opacity(opacity);
+            if !active {
+                ui.disable();
             }
-            let width = PAGE_WIDTH.min(rect.width() - 64.0);
-            let page = egui::Rect::from_center_size(
-                rect.center(),
-                egui::vec2(width, rect.height() - 64.0),
-            );
             if liquid::on(ui.ctx()) {
                 // The settings sit on one glass sheet, so the text stays readable over the blur.
                 liquid::sheet(ui.ctx(), page);
@@ -46,8 +49,6 @@ pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
             ui.allocate_new_ui(
                 egui::UiBuilder::new().max_rect(page.shrink(PAGE_PAD)),
                 |ui| {
-                    // Nothing on this page may draw outside the panel, so the page is clipped to it.
-                    ui.set_clip_rect(page);
                     // Everything below the header stays inside the panel: the rail and the scrolling settings are capped to it.
                     let body_h = page.shrink(PAGE_PAD).height() - HEADER_HEIGHT;
                     header(ui);
@@ -74,6 +75,13 @@ pub fn show(ctx: &Context, menu: &mut Menu, s: &mut Settings) {
                 },
             );
         });
+    // Scale about the screen's centre, as the pause panels do (see `pause::panel`).
+    let (_, scale) = liquid::layer(ctx);
+    ctx.set_transform_layer(
+        shown.response.layer_id,
+        egui::emath::TSTransform::new(screen.center().to_vec2() * (1.0 - scale), scale),
+    );
+    ctx.move_to_top(shown.response.layer_id);
 }
 
 fn header(ui: &mut Ui) {
