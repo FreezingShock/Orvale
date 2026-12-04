@@ -53,7 +53,14 @@ pub enum Sound {
     Step { surface: Surface, loud: f32 },
     /// A landing on `surface`. `force` runs from 0 (a short drop) to 1 (a long fall).
     Land { surface: Surface, force: f32 },
+    /// A button press: a soft stone thunk under a chime pitched per button (0 to 5, `buttons::Skill::index`).
+    Press(u8),
+    /// A press the player could not pay for: a dull low knock, no chime.
+    Refused,
 }
+
+/// The chime of each button, low to high along the line: a major pentatonic run from A4.
+const PRESS_HZ: [f32; 6] = [440.0, 493.9, 554.4, 659.3, 740.0, 880.0];
 
 /// Largest multiplier on a sound's length (its decay) for each kind, before the random stretch of 15%.
 const MAX_DECAY_K: f32 = 1.5;
@@ -70,6 +77,8 @@ impl Sound {
             Sound::Break(m) => 16 + material_index(m),
             Sound::Step { surface, .. } => 32 + surface as usize,
             Sound::Land { surface, .. } => 48 + surface as usize,
+            Sound::Press(i) => 64 + (i as usize).min(5),
+            Sound::Refused => 70,
         }
     }
 
@@ -79,6 +88,7 @@ impl Sound {
             Sound::Place(_) => 0.7,
             Sound::Break(_) | Sound::Step { .. } => 1.0,
             Sound::Land { .. } => MAX_DECAY_K,
+            Sound::Press(_) | Sound::Refused => 1.0,
         };
         synth::tail(&self.parts()) * decay_k * SPREAD
     }
@@ -98,6 +108,45 @@ impl Sound {
                 });
                 parts
             }
+            Sound::Press(i) => {
+                let hz = PRESS_HZ[(i as usize).min(5)];
+                vec![
+                    Part::Noise {
+                        gain: 0.35,
+                        decay: 0.02,
+                        cutoff: 900.0,
+                        high: false,
+                    },
+                    Part::Tone {
+                        hz: 110.0,
+                        gain: 0.35,
+                        decay: 0.03,
+                    },
+                    Part::Tone {
+                        hz,
+                        gain: 0.28,
+                        decay: 0.09,
+                    },
+                    Part::Tone {
+                        hz: hz * 1.5,
+                        gain: 0.12,
+                        decay: 0.07,
+                    },
+                ]
+            }
+            Sound::Refused => vec![
+                Part::Tone {
+                    hz: 92.0,
+                    gain: 0.4,
+                    decay: 0.05,
+                },
+                Part::Noise {
+                    gain: 0.2,
+                    decay: 0.03,
+                    cutoff: 500.0,
+                    high: false,
+                },
+            ],
         }
     }
 }
@@ -111,6 +160,8 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Break(_) => (1.0, 1.0),
         Sound::Step { loud, .. } => (STEP_LEVEL * (0.7 + 0.3 * loud), 1.0),
         Sound::Land { force, .. } => (0.45 + 0.55 * force, 0.9 + 0.6 * force),
+        Sound::Press(_) => (0.5, 1.0),
+        Sound::Refused => (0.4, 1.0),
     };
     render(&parts, &mut rng, gain, decay)
 }
@@ -432,6 +483,21 @@ fn step_parts(s: Surface) -> Vec<Part> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn press_sounds_are_short_clean_and_distinct() {
+        let mut keys = std::collections::HashSet::new();
+        for i in 0..6u8 {
+            let snd = Sound::Press(i);
+            let c = clip(snd, 7);
+            assert!(!c.is_empty() && c.iter().all(|v| v.is_finite() && v.abs() <= 1.0));
+            assert!(snd.length() < 0.8, "a press must end before the next one");
+            assert!(keys.insert(snd.key()));
+        }
+        assert!(keys.insert(Sound::Refused.key()));
+        assert!(keys.iter().all(|&k| k < limit::KEYS));
+    }
+
     use super::*;
     use crate::blocks::DEFS;
 

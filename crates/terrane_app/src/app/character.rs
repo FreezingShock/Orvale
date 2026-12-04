@@ -1040,6 +1040,8 @@ impl App {
                 gained,
                 spent,
             } => {
+                self.play_sound(Some(orvale::sound::Sound::Press(skill.index() as u8)));
+                let line = &mut self.buttons;
                 let i = skill.index();
                 line.last_press[i] = Some(now);
                 let c = layout::model_centre(i);
@@ -1077,6 +1079,8 @@ impl App {
                 have,
                 stat,
             } => {
+                self.play_sound(Some(orvale::sound::Sound::Refused));
+                let line = &mut self.buttons;
                 let c = layout::model_centre(skill.index());
                 line.popups.push(Popup {
                     at: o + Vec3::new(c[0], c[1] + 2.4, c[2]),
