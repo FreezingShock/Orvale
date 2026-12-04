@@ -233,7 +233,7 @@ fn worker(
         }
         // One batch: the chunks are prepared and meshed on several threads, then sent in the order they were taken.
         let mut batch: Vec<(ChunkPos, [bool; 6])> = Vec::new();
-        while batch.len() < mesher::BATCH {
+        while batch.len() < mesher::batch_size(threads) {
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
