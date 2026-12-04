@@ -67,6 +67,8 @@ pub enum Act {
     /// Use the typed text as the seed (blank means random).
     UseSeed(String),
     RandomSeed,
+    /// Save the world now, and keep playing (Back to Title saves, then the menu goes to the title).
+    Save,
     /// Leave the game. The world is saved on the way out.
     Quit,
 }
