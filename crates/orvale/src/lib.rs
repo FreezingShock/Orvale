@@ -13,6 +13,7 @@ pub mod ground;
 pub mod history;
 pub mod hub;
 pub mod icon;
+pub mod ids;
 pub mod item_look;
 pub mod memory;
 pub mod mining;
