@@ -275,7 +275,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options" | "options_controls" | "options_keys" | "options_sound"
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
-            | "noon_village" | "time" | "season" | "versions" => {
+            | "noon_village" | "time" | "season" | "versions" | "hub" | "hub_recipes"
+            | "hub_storage" | "fps_counter" => {
                 let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }

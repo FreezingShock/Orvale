@@ -274,6 +274,8 @@ fn interface(ui: &mut Ui, s: &mut Settings) {
     ) {
         s.gui_scale = v as f32;
     }
+    ui.add_space(10.0);
+    widgets::toggle(ui, "FPS counter", &mut s.show_fps, None);
 }
 
 /// A row of choices as text, for a setting with a few named values. The label sits on the left and the choices on
