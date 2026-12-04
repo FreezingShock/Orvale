@@ -12,8 +12,12 @@ asks the first to show its window (a `launcher.raise` request file, watched on a
 - A relaunch after an update sets `ORVALE_RELAUNCH`, and waits up to 10 s for the lock, because the old launcher is
   still closing when the new one starts.
 - Keep `process::relaunch` setting that variable. Removing it makes an update restart give up and close the window.
-- The old window does not close when it starts the restart. It stays open ("Updating…") until the new launcher writes
-  `launcher.up`, then closes. If the restart fails, it takes the lock back and shows the error. Do not close it
-  right after the spawn again.
-- `update_and_run.bat` and `update_and_run.sh` must not wait for the old window to close (the marker does that job).
-  The rename-aside and the exit-3 fallback in the .bat stay as they are.
+- The old window keeps the lock through the rebuild. A launch during a rebuild raises its "Updating…" window and
+  starts nothing. The new launcher writes `launcher.ready` before it takes the lock. The old window releases the lock
+  and closes on seeing it. Do not let go earlier, or a second copy can start during the rebuild.
+- Every update entry point is guarded against a second build: `Orvale.vbs` on Windows and `update_and_run.sh` on Mac
+  and Linux. Each sees the `launcher.building` marker in the Orvale folder and raises the open window instead of
+  building. A marker older than 20 minutes is ignored. The guard lives in the script, not the lock, because a double-
+  click runs the script and never reaches the launcher.
+- `update_and_run.bat` must not wait for the old window to close (the ready marker does that job). The rename-aside
+  and the exit-3 fallback in the .bat stay as they are.
