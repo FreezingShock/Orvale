@@ -76,6 +76,17 @@ impl App {
         // A smoothed step, so each frame moves the camera the same distance (see pacing.rs).
         let dt = self.pacer.step((now - self.last).as_secs_f32());
         self.last = now;
+        // The equipped-item title follows the selected hotbar key and the item in it.
+        {
+            let sel = self.profile.hotbar.selected();
+            let name = self
+                .profile
+                .hotbar
+                .binding(sel)
+                .and_then(|s| self.profile.inventory.get(s))
+                .map(held_name);
+            self.item_title.update(dt, sel, name.as_deref());
+        }
         self.update_player(dt);
         {
             let now = self.started.elapsed().as_secs_f32();
@@ -403,6 +414,7 @@ impl App {
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
                 self.hud.hidden = !p.name.starts_with("hud_");
                 self.fps.capture_on = p.name.starts_with("fps_");
+                self.item_title.pin(p.name.starts_with("hud_title"));
                 if p.name.starts_with("hud_") {
                     self.hud = Default::default();
                     self.profile = crate::hud::fresh_profile();
@@ -598,5 +610,17 @@ impl App {
         let facing = (-fwd_h.z).atan2(-fwd_h.x);
         let pose = self.hud.preview.step(self.hud.look_at, facing, now);
         frame.preview_figure(self.character.model(self.character.kind), &pose, feet);
+    }
+}
+
+/// The name the item title shows for a stack in the hotbar: the material's or the gear's name.
+fn held_name(stack: &orvale::gameplay::inventory::Stack) -> String {
+    use orvale::gameplay::inventory::Stack;
+    match stack {
+        Stack::Material { key, .. } => orvale::gameplay::data::material(key)
+            .map_or_else(|| key.to_string(), |m| m.name.to_string()),
+        Stack::Gear(gear) => gear
+            .def()
+            .map_or_else(|| "Gear".to_string(), |d| d.name.to_string()),
     }
 }

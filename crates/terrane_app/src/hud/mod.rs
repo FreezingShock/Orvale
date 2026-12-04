@@ -7,6 +7,7 @@
 
 mod craft;
 pub mod fps;
+pub mod item_title;
 mod model;
 pub(crate) mod pack;
 pub(crate) mod preview;

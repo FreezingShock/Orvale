@@ -212,6 +212,34 @@ impl Gpu {
             pass.set_bind_group(1, &self.shadow_bind, &[]);
             self.actors.draw_hand(&mut pass);
         }
+        // The flat screen shapes (the sprint bar, the crosshair, the item title's plate): after the hand, so the HUD
+        // draws over it. Same attachments, with the depth kept.
+        if self.actors.has_screen() {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("screen"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_bind_group(0, &self.bind, &[]);
+            pass.set_bind_group(1, &self.shadow_bind, &[]);
+            self.actors.draw_screen(&mut pass);
+        }
         if let Some(t) = self.timer.as_mut() {
             t.resolve(&mut encoder);
         }
