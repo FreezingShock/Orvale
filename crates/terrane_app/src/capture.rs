@@ -310,6 +310,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             // The same open sea from lower down, inside the nearest rings (seed 7), at the game's sun.
             "sea_low" => (Vec3::new(300.0, 60.0, 110.0), 0.0, -0.3),
+            // Close above a small island in the deep bay, seed 7 at (-168, 776). Looks down onto it from 25 blocks.
+            "island_close" => (Vec3::new(-168.0, 58.0, 800.0), 0.0, -0.6),
             // High over the shallow shelf off the beach, where the seabed shows through the water (seed 7).
             "shelf_high" => (Vec3::new(262.0, 100.0, 104.0), 0.0, -0.7),
             // Over the sea where two levels of detail meet, the water seam of the ring edge (seed 7). The
@@ -392,18 +394,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Looking up at the sky: the clouds by day, the aurora and the stars by night (seed 7).
             // The spawn village from the air, north-west of it, looking down at the fields and the orchard (seed 7).
             "village_aerial" => (Vec3::new(-40.0, ground + 58.0, -40.0), FRAC_PI_4, -0.75),
-            // Ground level on the south-east road at the wheat field's gate, looking across the rows (seed 7).
-            "village_fields" => (
-                Vec3::new(14.0, ground + terrane_core::player::EYE_HEIGHT, 21.0),
-                0.35,
-                -0.12,
-            ),
-            // Ground level on the north road at the orchard gate, looking into the orchard (seed 7).
-            "village_orchard" => (
-                Vec3::new(12.0, ground + terrane_core::player::EYE_HEIGHT, -22.0),
-                -0.72,
-                -0.12,
-            ),
+            // Raised and pulled back past the hedge, looking down over the south-east wheat rows (seed 7).
+            "village_fields" => (Vec3::new(36.0, ground + 14.0, 34.0), -2.37, -0.70),
+            // Raised and pulled back past the orchard's east side, looking down into the apple rows (seed 7).
+            "village_orchard" => (Vec3::new(34.0, ground + 14.0, -40.0), 2.44, -0.62),
             "sky_clouds" | "sky_aurora" => (Vec3::new(0.0, ground + 30.0, 0.0), 0.6, 0.55),
             // Straight up at the galaxy and aurora at night: checks the sky noise for seams and stripes.
             "night_sky_up" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.2, 1.1),

@@ -275,7 +275,9 @@ impl App {
         let _ = self.to_world.send(Cmd::Break { eye, dir, expect });
     }
 
-    /// The right mouse button went down. While the mouse is captured it places a block on the aimed face.
+    /// The right mouse button went down. While the mouse is captured it puts the block held in the selected hotbar
+    /// key on the aimed face. Empty hands and items that are not blocks place nothing. The stack is used up by one
+    /// when the world confirms the block is down (see `frame`), except in Creative, which builds freely.
     pub(super) fn on_place(&mut self) {
         if self.game.menu_open()
             || self.chat.open
@@ -285,17 +287,18 @@ impl App {
         {
             return;
         }
+        let Some((slot, block)) = self.profile.hotbar.held_block(&self.profile.inventory) else {
+            return;
+        };
         self.character.hand.strike();
         let (eye, dir) = self.aim();
-        let block = self.build_block();
-        let _ = self.to_world.send(Cmd::Place { eye, dir, block });
-        self.block_sound(block, crate::audio::Kind::Place);
-    }
-
-    /// The block a placement puts down. The hotbar owns keys 1 to 9 now, so the old 1 cobble / 2 glass palette
-    /// is gone; cobble stays the placed block until hotbar items carry blocks of their own.
-    pub(super) fn build_block(&self) -> u8 {
-        crate::worker::PLACE_BLOCK
+        let slot = self.mode.mode().stocks_blocks().then_some(slot);
+        let _ = self.to_world.send(Cmd::Place {
+            eye,
+            dir,
+            block,
+            slot,
+        });
     }
 
     /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the

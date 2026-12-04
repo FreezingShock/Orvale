@@ -251,6 +251,15 @@ impl Gpu {
             } else {
                 Some(&frustum)
             });
+        // The under layer (the hotbar while the Pack is open) is drawn before the glass, so the glass blurs it
+        // with the world. Its command buffers go to the queue ahead of the encoder, like the UI's.
+        let under_cmds = self.under.paint(
+            &self.device,
+            &self.queue,
+            &mut encoder,
+            &view,
+            [self.config.width, self.config.height],
+        );
         if self.glass_ok && !panels.is_empty() {
             // Liquid glass: blur the finished world, then draw the glass panels over it.
             let size = [self.config.width, self.config.height];
@@ -303,8 +312,12 @@ impl Gpu {
             shot.record(&mut encoder, &frame.texture);
         }
         let t_submit = Instant::now();
-        self.queue
-            .submit(ui_cmds.into_iter().chain(Some(encoder.finish())));
+        self.queue.submit(
+            under_cmds
+                .into_iter()
+                .chain(ui_cmds)
+                .chain(Some(encoder.finish())),
+        );
         gpu_time::slow("submit", t_submit);
         self.waits[1] = t_submit.elapsed().as_secs_f32() * 1e3;
         let t_timer = Instant::now();

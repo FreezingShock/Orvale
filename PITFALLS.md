@@ -21,6 +21,8 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
 - **Linux test container needs two packages to see a window**: `libxkbcommon-x11-0` (or the launcher panics on
   start) and `mesa-vulkan-drivers` (or the game fails at surface creation). Run under `xvfb-run` and take the
   shot with `import -window root`. Software Vulkan is not the PC's GPU, so judge looks only roughly.
+- **A Linux container needs ALSA headers for `terrane_app` tests.** `cargo test -p terrane_app` fails in `alsa-sys`
+  without `libasound2-dev`, `pkg-config` and `libudev-dev`. Install them with `apt-get`, after `apt-get update`.
 - **`Cargo.lock` lists wgpu 30 next to wgpu 24.** Optional dependencies get locked even when nothing builds them.
   Check what is built with `cargo tree -p terrane_app -i wgpu` (must show 24.0.5 only), not with the lock.
 - **A timing without its machine is not a result.** Every number needs the core count, the seed and whether it
@@ -55,6 +57,16 @@ Things that already went wrong, or nearly did. Read before starting. Add to it w
   whole-repo reformat into a feature PR; do it as its own PR.
 - **Clippy on `terrane_core` was clean on 3 Dec 2026, and two warnings in `anim.rs` were reported on 4 Dec** (from the animation work, not yet fixed; check before you claim zero). The old count of 23 is gone. Keep it at zero;
   check with `cargo clippy --release -p terrane_core --all-targets`. Lint fixes still belong in a small PR of their own.
+
+- **A tiny move at a large coordinate can vanish from the sweep (4 Dec 2026).** A remainder sub-step of about 1e-8 s
+  at y = 10 rounds `feet - d` back to 10, so the cell range came out empty: a body resting on the floor read as airborne
+  and showed its falling pose. `sweep` now clamps the range so it always checks the cell it touches. Test
+  `standing_still_stays_grounded_over_any_frame_length`.
+- **Chunks are 32 blocks (`CS`), not 16.** A test that places a chunk by hand must use `CS` for its row sizes. Check
+  `terrane_core/src/lib.rs` before writing the offsets.
+- **Easing the camera's height lags a fall and snaps past its cutoff.** The ease trails a fall by speed / 18 blocks,
+  which passes the 3-block snap cutoff at about 54 blocks per second, so the camera jolted every frame. The height ease is
+  for steps on the ground only (`Player::eases_height`).
 
 ## Repo and parallel threads
 

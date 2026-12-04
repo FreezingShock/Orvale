@@ -196,6 +196,8 @@ pub(crate) struct Gpu {
     pub(crate) actors: crate::actor::Renderer,
     /// The egui layer for the pause menu, drawn over the world.
     pub(crate) ui: terrane_ui::Ui,
+    /// The egui layer under the glass: the hotbar while the Pack is open, blurred with the world.
+    pub(crate) under: terrane_ui::Under,
     /// Liquid glass menus: blurs the world and draws the panels (see `terrane_ui::glass`).
     pub(crate) glass: Glass,
     /// The surface can be copied, so the glass menu can blur the frame. False falls back to stone.

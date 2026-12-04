@@ -246,3 +246,70 @@ pub fn relaunch(root: &Path) -> Result<std::process::Child, String> {
         .spawn()
         .map_err(|e| format!("could not restart the launcher: {e}"))
 }
+
+/// The argument that tells a launcher to wait for a game to close, and then open again (see `spawn_reopen`).
+const REOPEN_ARG: &str = "--reopen-after";
+
+/// Start a launcher that waits until the game with process id `game` has closed, then opens again. It is this program
+/// run with `REOPEN_ARG`, so it has no window while it waits. It takes the single-instance lock only once the game
+/// has gone, so the usual rules apply: if a launcher is already open by then, it raises that one and exits.
+pub fn spawn_reopen(game: u32) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("Could not find the launcher: {e}"))?;
+    let mut cmd = Command::new(exe);
+    cmd.arg(REOPEN_ARG)
+        .arg(game.to_string())
+        // A plain start, even if this launcher was itself restarted after an update: it must not hand over a lock.
+        .env_remove("ORVALE_RELAUNCH")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    quiet(&mut cmd)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("Could not set up the launcher to reopen after the game: {e}"))
+}
+
+/// The process id of the game to wait for, if this launcher was started by `spawn_reopen`.
+pub fn reopen_after() -> Option<u32> {
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == REOPEN_ARG {
+            return args.next()?.parse().ok();
+        }
+    }
+    None
+}
+
+/// Wait until the process `pid` has ended, checking twice a second.
+pub fn wait_until_exited(pid: u32) {
+    while is_running(pid) {
+        thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// Whether a process with this id is running. If the check cannot run, it answers no, so nothing waits forever.
+#[cfg(windows)]
+fn is_running(pid: u32) -> bool {
+    let mut cmd = Command::new("tasklist");
+    cmd.args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"]);
+    let Ok(out) = quiet(&mut cmd).output() else {
+        return false;
+    };
+    // Each row is "image","pid",...: the second field is the id.
+    String::from_utf8_lossy(&out.stdout).lines().any(|row| {
+        row.split(',')
+            .nth(1)
+            .is_some_and(|field| field.trim_matches('"') == pid.to_string())
+    })
+}
+
+#[cfg(not(windows))]
+fn is_running(pid: u32) -> bool {
+    Command::new("kill")
+        .arg("-0")
+        .arg(pid.to_string())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
