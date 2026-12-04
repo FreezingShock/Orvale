@@ -403,6 +403,7 @@ impl ApplicationHandler for App {
         self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
         if let Some(gpu) = self.gpu.as_ref() {
             menu::apply_look(gpu.ui.ctx());
+            menu::apply_look(gpu.under.ctx());
         }
         // The saved V-sync setting replaces the default of on. Capture runs turn it off, so their frame
         // times show the work done, not the monitor's refresh. TERRANE_CAPTURE_VSYNC=1 keeps it on.
