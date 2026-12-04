@@ -29,8 +29,9 @@ pub const SPRINT_SPEED: f32 = 7.0;
 /// How fast the walking speed builds (on ground) and changes (in the air), in blocks per second squared.
 pub const GROUND_ACCEL: f32 = 40.0;
 pub const AIR_ACCEL: f32 = 8.0;
-/// Fastest the body can fall.
-pub const MAX_FALL: f32 = 55.0;
+/// The speed a fall levels off at, in blocks per second. A fall speeds up more slowly the faster it goes (see
+/// `gravity_step`), so it approaches this speed instead of hitting a hard cap. Never exceeded.
+pub const MAX_FALL: f32 = 60.0;
 /// Walking through water is slower by this factor.
 pub const WATER_SPEED_FACTOR: f32 = 0.6;
 /// Swimming speeds in blocks per second: up while jump is held, down while sneak is held, and the slow
@@ -125,6 +126,20 @@ const WATER: u8 = Block::Water as u8;
 /// Jump launch speed that reaches `JUMP_HEIGHT` under `GRAVITY` (v = sqrt(2gh)).
 pub fn jump_speed() -> f32 {
     (2.0 * GRAVITY * JUMP_HEIGHT).sqrt()
+}
+
+/// Vertical velocity (blocks per second, negative is down) after `h` seconds of gravity alone.
+///
+/// Rising or still, gravity is a plain pull. Falling, the speed follows dv/dt = g (1 - v² / V²), where V is
+/// `MAX_FALL`: the fall keeps speeding up, more slowly as it nears V, and levels off there. The exact solution
+/// is v' = V·tanh(atanh(v / V) + g·h / V), so the result never overshoots V and the step size barely matters.
+pub fn gravity_step(vy: f32, h: f32) -> f32 {
+    if vy >= 0.0 {
+        return vy - GRAVITY * h;
+    }
+    // Clamped just under 1 so atanh stays finite; a fall never reaches V exactly.
+    let r = (-vy / MAX_FALL).min(0.999);
+    -MAX_FALL * (r.atanh() + GRAVITY * h / MAX_FALL).tanh()
 }
 
 /// What the body reads from the world. `World` implements it; tests use their own grid.
@@ -530,7 +545,7 @@ impl Player {
             }
             self.events |= EV_AIR_JUMP;
         } else {
-            self.vel[1] = (self.vel[1] - GRAVITY * h).max(-MAX_FALL);
+            self.vel[1] = gravity_step(self.vel[1], h);
         }
         let before = [prev[0], prev_y, prev[2]];
         let d = [0, 1, 2].map(|i| 0.5 * (before[i] + self.vel[i]) * h);
@@ -699,10 +714,14 @@ fn sweep(world: &mut impl Blocks, feet: [f32; 3], axis: usize, d: f32) -> (f32, 
     let (lo, hi) = bounds(feet);
     let (a, b) = cells(feet);
     // The cells the body passes through along this axis: from its leading face to the end of the move.
+    // A move too small to change the float (a sub-ulp step at rest, say, at y = 10) still checks the cell it
+    // touches. Without the `min`/`max` the range came out empty, so a resting body read as airborne.
     let (from, to) = if sign > 0.0 {
-        (hi[axis].floor() as i32, (hi[axis] + d).ceil() as i32 - 1)
+        let from = hi[axis].floor() as i32;
+        (from, ((hi[axis] + d).ceil() as i32 - 1).max(from))
     } else {
-        ((lo[axis] + d).floor() as i32, lo[axis].ceil() as i32 - 1)
+        let to = lo[axis].ceil() as i32 - 1;
+        (((lo[axis] + d).floor() as i32).min(to), to)
     };
     let mut r = [(a[0], b[0]), (a[1], b[1]), (a[2], b[2])];
     r[axis] = (from, to);
@@ -1188,9 +1207,9 @@ mod tests {
     }
 
     #[test]
-    fn a_thin_floor_stops_a_fall_at_full_speed() {
-        // One block of floor (y = 9 only), nothing under it. From 60 blocks up the body reaches MAX_FALL
-        // (about 0.9 blocks per substep). It must still stop on the top face, not pass through.
+    fn a_thin_floor_stops_a_fall_from_a_long_drop() {
+        // One block of floor (y = 9 only), nothing under it. From 60 blocks up the body lands at about 45
+        // blocks per second. It must still stop on the top face, not pass through.
         let mut w = Grid(|_, y, _| if y == 9 { STONE } else { AIR });
         let mut p = walk(0.5, 60.0, 0.5);
         run(&mut p, &mut w, Input::default(), 3.0);
@@ -1200,6 +1219,99 @@ mod tests {
             p.feet[1]
         );
         assert!(p.on_ground);
+    }
+
+    #[test]
+    fn gravity_step_matches_plain_gravity_when_rising_or_still() {
+        // Rising and still bodies feel the same pull as before: a plain subtraction per step.
+        for vy in [0.0_f32, 4.0, 9.0] {
+            let got = gravity_step(vy, DT);
+            assert!(
+                (got - (vy - GRAVITY * DT)).abs() < 1e-6,
+                "vy {vy}: got {got}"
+            );
+        }
+    }
+
+    #[test]
+    fn falling_speed_levels_off_below_max_fall_without_a_hard_cap() {
+        // Speed up from rest over a long fall. It must never pass MAX_FALL, must keep rising, and the speed
+        // gained each step must shrink smoothly as it nears the cap. A hard cap would instead jump from a
+        // steady gain straight to zero gain.
+        let mut v = 0.0_f32;
+        let mut last_gain = f32::MAX;
+        for _ in 0..(12.0 / DT) as usize {
+            let next = -gravity_step(-v, DT);
+            let gain = next - v;
+            assert!(next <= MAX_FALL, "passed the cap: {next}");
+            assert!(gain >= 0.0, "fall slowed down: {gain}");
+            assert!(
+                gain <= last_gain + 1e-4,
+                "gain grew again at speed {next}: {gain} after {last_gain}"
+            );
+            last_gain = gain;
+            v = next;
+        }
+        assert!(
+            v > 0.99 * MAX_FALL,
+            "did not level off near {MAX_FALL}: {v}"
+        );
+        // Gain just before the cap is small but not zero, so the fall is still speeding up there.
+        assert!(gravity_step(-0.95 * MAX_FALL, DT) < -0.95 * MAX_FALL);
+    }
+
+    #[test]
+    fn standing_still_stays_grounded_over_any_frame_length() {
+        // Frames are split into 1/60 s steps with a short remainder. A remainder far smaller than one float step
+        // at y = 10 used to leave the body airborne while it stood on the floor, which the character showed as
+        // its falling pose. It must stay grounded at every frame length.
+        let mut w = floor();
+        let mut p = walk(0.5, 12.0, 0.5);
+        run(&mut p, &mut w, Input::default(), 2.0);
+        assert!(p.on_ground);
+        for frame in [0.1, DT + 1e-7, 0.123_456, 1e-6, 1e-9] {
+            for _ in 0..50 {
+                p.step(&mut w, Input::default(), frame);
+                assert!(p.on_ground, "lost the ground at frame {frame}");
+                assert!(
+                    (p.feet[1] - 10.0).abs() < 1e-4,
+                    "sank or rose at frame {frame}: {}",
+                    p.feet[1]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_fast_fall_lands_exactly_on_the_surface() {
+        // Thin floor (stone at y = 9, top at 10), dropped from 240 blocks: the body reaches about 59 blocks
+        // per second before it lands. It must stop exactly on the top face at any sub-block offset and at
+        // both a fixed step and a long frame, never inside the floor or above it.
+        for frame in [DT, 0.1] {
+            for offset in [0.0_f32, 0.13, 0.5, 0.97] {
+                let mut w = Grid(|_, y, _| if y == 9 { STONE } else { AIR });
+                let mut p = walk(0.5, 240.0 + offset, 0.5);
+                let mut top_speed = 0.0_f32;
+                let mut frames = 0;
+                while !p.on_ground && frames < (30.0 / frame) as usize {
+                    p.step(&mut w, Input::default(), frame);
+                    top_speed = top_speed.max(-p.vel[1]);
+                    frames += 1;
+                }
+                let ctx = format!("frame {frame}, offset {offset}");
+                assert!(p.on_ground, "never landed ({ctx}): feet at {}", p.feet[1]);
+                assert!(
+                    (p.feet[1] - 10.0).abs() < 1e-4,
+                    "not on the surface ({ctx}): feet at {}",
+                    p.feet[1]
+                );
+                assert_eq!(p.vel[1], 0.0, "still moving down on landing ({ctx})");
+                assert!(
+                    top_speed > 0.9 * MAX_FALL,
+                    "never got close to full speed ({ctx}): {top_speed}"
+                );
+            }
+        }
     }
 
     #[test]

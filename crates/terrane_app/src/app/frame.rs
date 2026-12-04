@@ -567,7 +567,9 @@ impl App {
         let frozen = self.menu.open
             || self.capture.is_some()
             || self.spawn_settle
-            || !self.collision.loaded(self.player.body.feet);
+            || !self
+                .collision
+                .loaded(self.player.body.feet, self.player.fall_reach(dt));
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
             self.movement_effects(dt);
