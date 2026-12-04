@@ -213,6 +213,10 @@ impl App {
     /// Start a new world for `seed` at the plaza. The old world is saved first, in the background.
     fn set_seed(&mut self, seed: u64) {
         self.retire_world();
+        // The next launch opens this world. Capture mode changes seeds for its presets and keeps the saved one.
+        if self.capture.is_none() {
+            crate::seed::remember(seed);
+        }
         self.seed = seed;
         self.terrain = terrane_core::terrain::Terrain {
             plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
