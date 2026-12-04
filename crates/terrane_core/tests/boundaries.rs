@@ -28,6 +28,7 @@ const KNOWN_BREAKS: &[&str] = &[
     "terrane_app/src/app/notify.rs",
     "terrane_app/src/app/sky.rs",
     "terrane_app/src/app/switcher.rs",
+    "terrane_app/src/capture.rs",
     "terrane_app/src/chat.rs",
     "terrane_app/src/hud/craft.rs",
     "terrane_app/src/hud/mod.rs",
@@ -54,7 +55,6 @@ const KNOWN_BREAKS: &[&str] = &[
     "terrane_app/src/toast.rs",
     "terrane_app/src/worker.rs",
     "terrane_core/src/command.rs",
-    "terrane_core/src/village.rs",
 ];
 
 /// This file names the game in its own text, so the scan skips it.

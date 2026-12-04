@@ -62,12 +62,12 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("lib.rs", include_str!("lib.rs")),
     ("block.rs", include_str!("block.rs")),
     ("chunk.rs", include_str!("chunk.rs")),
+    ("content.rs", include_str!("content.rs")),
     ("gen.rs", include_str!("gen.rs")),
     ("noise.rs", include_str!("noise.rs")),
     ("plan.rs", include_str!("plan.rs")),
     ("terrain.rs", include_str!("terrain.rs")),
     ("tree.rs", include_str!("tree.rs")),
-    ("village.rs", include_str!("village.rs")),
     ("region.rs", include_str!("region.rs")),
     ("salt.rs", include_str!("salt.rs")),
 ];
@@ -411,9 +411,15 @@ fn writer(
 impl GenCache {
     /// Opens (and creates) the cache for one seed under `base`. Deletes folders left by other generator
     /// versions. Fails only if the folders or the writer thread cannot be created.
-    pub fn open(base: impl AsRef<Path>, seed: u64) -> io::Result<Self> {
+    /// `spawn_source` is the spawn content's `SpawnContent::source` (`""` for the engine alone), so a change to the content
+    /// starts a new cache folder too.
+    pub fn open(base: impl AsRef<Path>, seed: u64, spawn_source: &str) -> io::Result<Self> {
         let base = base.as_ref().to_path_buf();
-        let version = generator_version();
+        let mut version = generator_version();
+        for &b in spawn_source.as_bytes() {
+            version ^= b as u64;
+            version = version.wrapping_mul(0x0100_0000_01b3);
+        }
         let root = base.join(format!("v{version:016x}"));
         fs::create_dir_all(&root)?;
         for e in fs::read_dir(&base)?.flatten() {
@@ -456,11 +462,11 @@ impl GenCache {
 
     /// The app's cache: `cache/gen` under the working folder. None when `TERRANE_NO_GEN_CACHE` is set
     /// (for comparing cold and warm loads) or the folder cannot be created.
-    pub fn open_default(seed: u64) -> Option<Self> {
+    pub fn open_default(seed: u64, spawn_source: &str) -> Option<Self> {
         if std::env::var_os("TERRANE_NO_GEN_CACHE").is_some() {
             return None;
         }
-        Self::open(DEFAULT_DIR, seed).ok()
+        Self::open(DEFAULT_DIR, seed, spawn_source).ok()
     }
 
     /// The folder this cache writes into.

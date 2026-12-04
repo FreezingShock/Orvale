@@ -61,3 +61,20 @@ in `KNOWN_BREAKS` until S2 moves them to the game crate:
 #118 (hotbar, Pack and craft) landed `terrane_app/src/hud/{craft,mod,model,pack}.rs`, which import `orvale`. They are
 listed in `KNOWN_BREAKS` until S2 moves them to the game crate. `terrane_app/src/app/input.rs` no longer names the game,
 so it came off the list.
+
+## S1 done (4 Dec 2026)
+
+The spawn village is in `crates/orvale/src/village.rs`. `terrane_core` gets its content through `SpawnContent`
+(`content.rs`) via `WorldPlan::with_spawn` and `World::with_plan`. The engine's own `WorldPlan::new` and `World::new` use an
+empty plaza, which is what the engine's tests see. Session log: `memory/sessions/2026-12-04-village-to-orvale.md`.
+`hub_storage.rs` came off `KNOWN_BREAKS` (#184 fixed it). `capture.rs` went on, for its start pose, until S2.
+
+## Digest baseline after #191 (cairn steps), 4 Dec 2026
+
+The cairn change (#191, `CAIRN_TIERS`) changes blocks, so the S1 baseline moved. Checked: with the #191 hunk reverted,
+the digests equal the pre-S1 baseline, so #191 is the only block change. #183 (lantern occlusion) changes no blocks.
+New baseline (`cargo run --release -p orvale --bin digest`):
+
+- seed 7: `5dc541ee561c63fc`
+- seed 2026: `34de49f0c5a1376a`
+- seed 1: `4421469debf37ec2`

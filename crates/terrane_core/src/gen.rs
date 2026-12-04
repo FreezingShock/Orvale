@@ -3,6 +3,7 @@
 use crate::{
     block::Block as B,
     chunk::{idx, Chunk},
+    content::SpawnContent,
     noise::rand,
     plan::{Kind, Landmark, WorldPlan},
     salt,
@@ -226,12 +227,12 @@ impl Generator {
                     for j in 0..CS {
                         let y0 = oy + j as i32 * cell - lm.ground as i32;
                         let b = if spawn {
-                            if y0 > crate::village::HEIGHT || y0 + cell <= 0 {
+                            if y0 > plan.spawn.height() || y0 + cell <= 0 {
                                 continue;
                             }
-                            landmark_cell(lm.kind, x0, y0, z0, cell, plan.seed)
+                            landmark_cell(lm.kind, x0, y0, z0, cell, plan.seed, plan.spawn)
                         } else {
-                            landmark_block(lm.kind, dx, y0 + cell / 2, dz, plan.seed)
+                            landmark_block(lm.kind, dx, y0 + cell / 2, dz, plan.seed, plan.spawn)
                         };
                         if let Some(b) = b {
                             d[idx(i, j, k)] = b as u8;
@@ -465,11 +466,19 @@ impl Generator {
 /// cell's cube, from the corner at offset (`x0`, `y0`, `z0`). One sample per cell would miss anything
 /// thinner than the cell, such as a one-block wall or the paving at most heights, so a coarse level
 /// would lose the village. At level 0 the cell is one block and this is a single sample.
-fn landmark_cell(kind: Kind, x0: i32, y0: i32, z0: i32, cell: i32, seed: u64) -> Option<B> {
+fn landmark_cell(
+    kind: Kind,
+    x0: i32,
+    y0: i32,
+    z0: i32,
+    cell: i32,
+    seed: u64,
+    spawn: &dyn SpawnContent,
+) -> Option<B> {
     for dy in (y0..y0 + cell).rev() {
         for dz in z0..z0 + cell {
             for dx in x0..x0 + cell {
-                if let Some(b) = landmark_block(kind, dx, dy, dz, seed) {
+                if let Some(b) = landmark_block(kind, dx, dy, dz, seed, spawn) {
                     return Some(b);
                 }
             }
@@ -480,7 +489,14 @@ fn landmark_cell(kind: Kind, x0: i32, y0: i32, z0: i32, cell: i32, seed: u64) ->
 
 /// The shape of each landmark as a function: given an offset from its centre at ground level,
 /// which block is there? Works at any level of detail because it can be sampled at any spacing.
-pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
+pub fn landmark_block(
+    kind: Kind,
+    dx: i32,
+    dy: i32,
+    dz: i32,
+    seed: u64,
+    spawn: &dyn SpawnContent,
+) -> Option<B> {
     let r = ((dx * dx + dz * dz) as f32).sqrt();
     let y = dy as f32;
     let sq = dx.abs().max(dz.abs());
@@ -489,7 +505,7 @@ pub fn landmark_block(kind: Kind, dx: i32, dy: i32, dz: i32, seed: u64) -> Optio
         a - a.floor()
     };
     match kind {
-        Kind::SpawnPlaza => crate::village::block(dx, dy, dz, seed),
+        Kind::SpawnPlaza => spawn.block(dx, dy, dz, seed),
         Kind::WatchTower => {
             if (1..=3).contains(&dy) && r <= 8.0 {
                 return Some(B::Cobble);

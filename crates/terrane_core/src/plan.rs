@@ -1,6 +1,12 @@
 //! The world plan: a tiny description of the whole world, computed once from the seed
 //! before any chunk exists. Chunks consult it, so they can be built in any order and still agree.
-use crate::{noise::*, salt, terrain::base_height, SEA};
+use crate::{
+    content::{SpawnContent, NO_SPAWN},
+    noise::*,
+    salt,
+    terrain::base_height,
+    SEA,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -39,6 +45,8 @@ pub struct Landmark {
 const WANDER_REACH: f32 = 44.0;
 pub struct WorldPlan {
     pub seed: u64,
+    /// The spawn plaza's content (see `content`). `new` leaves it empty; `with_spawn` sets the game's.
+    pub spawn: &'static dyn SpawnContent,
     pub landmarks: Vec<Landmark>,
     /** pairs of landmark indices joined by a trail */
     pub routes: Vec<(usize, usize)>,
@@ -178,8 +186,16 @@ impl WorldPlan {
         }
         Self {
             seed,
+            spawn: &NO_SPAWN,
             landmarks,
             routes,
+        }
+    }
+    /// The same plan with the game's spawn content. The plan itself does not depend on the content.
+    pub fn with_spawn(seed: u64, spawn: &'static dyn SpawnContent) -> Self {
+        Self {
+            spawn,
+            ..Self::new(seed)
         }
     }
     /// `trail_distance`, answered only where it can matter: the exact value when it is under `limit`,
