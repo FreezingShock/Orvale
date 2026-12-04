@@ -36,6 +36,7 @@ impl Gpu {
             }
         };
         gpu_time::slow("acquire", t_acquire);
+        self.waits[0] = t_acquire.elapsed().as_secs_f32() * 1e3;
         let redraw_shadow = self.shadow_dirty || self.shadow_key != Some(key);
         let view = frame
             .texture
@@ -217,6 +218,7 @@ impl Gpu {
         self.queue
             .submit(ui_cmds.into_iter().chain(Some(encoder.finish())));
         gpu_time::slow("submit", t_submit);
+        self.waits[1] = t_submit.elapsed().as_secs_f32() * 1e3;
         let t_timer = Instant::now();
         if let Some(t) = self.timer.as_mut() {
             t.after_submit();
@@ -226,6 +228,7 @@ impl Gpu {
         let t_present = Instant::now();
         frame.present();
         gpu_time::slow("present", t_present);
+        self.waits[2] = t_present.elapsed().as_secs_f32() * 1e3;
         Some(triangles)
     }
 }
