@@ -437,6 +437,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "sky_rays" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.4, 0.12),
             // A wide look over the woods west of the village, to judge the season colours (seed 7).
             "season_woods" => (Vec3::new(-150.0, 110.0, 60.0), 0.3, -0.3),
+            // West of the plaza, looking east across the rolling ground past the village's farms (seed 7).
+            "spawn_ring" => (Vec3::new(-95.0, ground + 18.0, -40.0), 0.4, -0.17),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
