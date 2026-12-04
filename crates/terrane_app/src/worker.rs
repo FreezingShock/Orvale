@@ -50,7 +50,8 @@ pub(crate) enum Cmd {
 }
 
 pub(crate) enum Msg {
-    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra),
+    /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
+    Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
     Drop(ChunkPos),
     /// The ground plants of a finest-level chunk (an empty list clears it). Sent after its `Solid` and before its
     /// `Mesh`.
@@ -256,7 +257,13 @@ fn worker(
                 }
             }
             if tx
-                .send(Msg::Mesh(built.pos, built.verts, built.ranges, built.extra))
+                .send(Msg::Mesh(
+                    built.pos,
+                    built.verts,
+                    built.ranges,
+                    built.extra,
+                    built.lamps,
+                ))
                 .is_err()
             {
                 return;
