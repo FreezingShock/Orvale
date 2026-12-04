@@ -4,11 +4,15 @@
 use crate::mesh::{expand, Vertex};
 use crate::pool::Ranges;
 use crate::{player, water};
+use std::sync::OnceLock;
 use terrane_core::{
+    block::AIR,
+    chunk::{idx, Chunk},
+    fine::Prop,
     par::par_map,
     seabed,
     world::{Shared, World},
-    ChunkPos,
+    ChunkPos, CS,
 };
 
 /// Chunks in one batch. The world thread handles its commands between batches, so a batch is the most a
@@ -28,6 +32,8 @@ pub(crate) struct Built {
     pub(crate) extra: water::Extra,
     /// Finest chunks only: the solid and water bits, for the player's collision.
     pub(crate) bits: Option<Box<player::Bits>>,
+    /// Finest chunks only: the ground plants, from `orvale::placement` checked against the chunk's blocks.
+    pub(crate) props: Option<Vec<Prop>>,
 }
 
 /// Threads for a batch: the logical cores less two, at least one and at most `MAX_THREADS`.
@@ -61,7 +67,13 @@ fn build_one(world: &Shared, pos: ChunkPos, open: [bool; 6], leaf: u8) -> Built 
         props: water::prop_vertices(&seabed::props(world.gen(), pos)),
     };
     let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf);
-    let bits = (pos.lod == 0).then(|| player::Bits::from_chunk(&world.chunk(pos)));
+    let (bits, props) = if pos.lod == 0 {
+        let chunk = world.chunk(pos);
+        let props = ground_props(world, pos, &chunk);
+        (Some(player::Bits::from_chunk(&chunk)), Some(props))
+    } else {
+        (None, None)
+    };
     Built {
         pos,
         open,
@@ -69,5 +81,35 @@ fn build_one(world: &Shared, pos: ChunkPos, open: [bool; 6], leaf: u8) -> Built 
         ranges,
         extra,
         bits,
+        props,
     }
+}
+
+/// The sprite ids, built once and shared by the mesher threads.
+fn sprites() -> &'static orvale::placement::SpriteIndex {
+    static INDEX: OnceLock<orvale::placement::SpriteIndex> = OnceLock::new();
+    INDEX.get_or_init(orvale::placement::SpriteIndex::new)
+}
+
+/// The ground plants of one finest chunk: `orvale::placement` picks them from the generator's level-0 columns,
+/// then each one is checked against the blocks, so a plant whose cell was built on, or whose ground was dug away,
+/// is dropped. A plant on the chunk's lowest layer is not checked against the chunk below (that would read it).
+fn ground_props(world: &Shared, p: ChunkPos, chunk: &Chunk) -> Vec<Prop> {
+    let cs = CS as i32;
+    let gen = world.gen();
+    let cols = gen.columns(0, p.x, p.z);
+    let (y0, y1) = (p.y * cs, p.y * cs + cs);
+    let plan = &gen.terrain.plan;
+    let mut props =
+        orvale::placement::chunk_props(plan.seed, plan, p.x, p.z, &cols, y0, y1, sprites());
+    props.retain(|pr| {
+        let (lx, ly, lz) = (
+            (pr.x - p.x * cs) as usize,
+            (pr.y - y0) as usize,
+            (pr.z - p.z * cs) as usize,
+        );
+        let at = |y: usize| chunk.get(idx(lx, y, lz));
+        at(ly) == AIR && (ly == 0 || at(ly - 1) != AIR)
+    });
+    props
 }
