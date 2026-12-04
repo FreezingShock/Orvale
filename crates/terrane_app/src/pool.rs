@@ -8,6 +8,7 @@ use crate::cull::Frustum;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use terrane_core::{ChunkPos, CS};
+use wgpu::util::DeviceExt;
 
 /// Bytes per vertex: `Vertex` in mesh.rs (`Float32x3` then `Unorm8x4`).
 pub const VERTEX_BYTES: u64 = 16;
@@ -175,6 +176,12 @@ pub fn draw_rank(dist: &[f32], high: usize, sort: bool) -> Vec<u32> {
     rank
 }
 
+/// The record order of a page with sorting off: `draw_rank` unsorted for each kind, one after the other. That is
+/// `0..PAGE_SLOTS` twice, so `Page::new` writes it once and `write_order` skips it on unsorted frames.
+pub fn identity_order() -> Vec<u32> {
+    (0..2 * PAGE_SLOTS).map(|i| i % PAGE_SLOTS).collect()
+}
+
 /// One vertex buffer shared by many chunks, with the records the culler reads.
 pub struct Page {
     pub vertices: wgpu::Buffer,
@@ -204,11 +211,11 @@ impl Page {
         let indirect = wgpu::BufferUsages::INDIRECT
             | wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC;
-        let order = device.create_buffer(&wgpu::BufferDescriptor {
+        // The identity order, so an unsorted frame never has to write it (see `write_order`).
+        let order = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("chunk draw order"),
-            size: records * 4,
+            contents: bytemuck::cast_slice(&identity_order()),
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
         });
         Page {
             order,
@@ -395,38 +402,35 @@ impl Pool {
 
     /// Chunks drawn on the CPU path: all of them (`frustum` None), or those whose box is in the frustum.
     /// Sets this frame's draw order: each page's record order for the culler (`Page::order`) and the order of the
-    /// pages. Call once per frame before the culling pass and the draws. Writes identity order when sorting is off.
+    /// pages. Call once per frame before the culling pass and the draws.
+    /// With sorting off the record order is the identity, which `Page::new` writes once, so nothing is written here.
     pub fn write_order(&mut self, queue: &wgpu::Queue, cam: [f32; 3]) {
         let sort = sort_opaque();
         let kinds = 2;
         let slots = PAGE_SLOTS as usize;
-        let mut dist = vec![f32::INFINITY; self.pages.len() * kinds * slots];
-        let mut page_dist = vec![f32::INFINITY; self.pages.len()];
-        for e in self.chunks.values() {
-            let d = chunk_dist2(&e.pos, cam);
-            for (k, slot) in e.slots.iter().enumerate() {
-                if let Some(s) = *slot {
-                    dist[(e.page * kinds + k) * slots + s as usize] = d;
-                }
-            }
-            if e.slots[OPAQUE].is_some() {
-                page_dist[e.page] = page_dist[e.page].min(d);
-            }
-        }
-        for (pi, page) in self.pages.iter().enumerate() {
-            let mut ranks = Vec::with_capacity(kinds * slots);
-            for k in 0..kinds {
-                let d = &dist[(pi * kinds + k) * slots..(pi * kinds + k + 1) * slots];
-                ranks.extend(draw_rank(
-                    d,
-                    page.high_water(k) as usize,
-                    sort && k == OPAQUE,
-                ));
-            }
-            queue.write_buffer(&page.order, 0, bytemuck::cast_slice(&ranks));
-        }
         let mut opaque: Vec<usize> = (0..self.pages.len()).collect();
         if sort {
+            let mut dist = vec![f32::INFINITY; self.pages.len() * kinds * slots];
+            let mut page_dist = vec![f32::INFINITY; self.pages.len()];
+            for e in self.chunks.values() {
+                let d = chunk_dist2(&e.pos, cam);
+                for (k, slot) in e.slots.iter().enumerate() {
+                    if let Some(s) = *slot {
+                        dist[(e.page * kinds + k) * slots + s as usize] = d;
+                    }
+                }
+                if e.slots[OPAQUE].is_some() {
+                    page_dist[e.page] = page_dist[e.page].min(d);
+                }
+            }
+            for (pi, page) in self.pages.iter().enumerate() {
+                let mut ranks = Vec::with_capacity(kinds * slots);
+                for k in 0..kinds {
+                    let d = &dist[(pi * kinds + k) * slots..(pi * kinds + k + 1) * slots];
+                    ranks.extend(draw_rank(d, page.high_water(k) as usize, k == OPAQUE));
+                }
+                queue.write_buffer(&page.order, 0, bytemuck::cast_slice(&ranks));
+            }
             opaque.sort_by(|&a, &b| page_dist[a].total_cmp(&page_dist[b]));
         }
         self.page_order = [opaque, (0..self.pages.len()).collect()];
@@ -528,6 +532,19 @@ mod tests {
         assert_eq!(seen, (0..PAGE_SLOTS).collect::<Vec<_>>());
         // Sorting off keeps slot order.
         assert_eq!(draw_rank(&dist, 3, false)[..4], [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn identity_order_is_what_an_unsorted_frame_would_write() {
+        // Whatever the used count, an unsorted frame writes the identity for each kind, so the buffer written once
+        // at page creation is the one every unsorted frame would have written.
+        let free = vec![f32::INFINITY; PAGE_SLOTS as usize];
+        for high in [0usize, 1, 17, PAGE_SLOTS as usize] {
+            // `write_order` builds an unsorted frame as the opaque ranks then the leaf ranks.
+            let mut frame = draw_rank(&free, high, false);
+            frame.extend(draw_rank(&free, high, false));
+            assert_eq!(frame, identity_order(), "high {high}");
+        }
     }
 
     #[test]

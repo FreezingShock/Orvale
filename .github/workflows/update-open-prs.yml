@@ -1,0 +1,73 @@
+name: Update open PRs with main
+
+# Why this exists: the main ruleset requires each PR to contain the latest main ("Require branches to be
+# up to date"). That is what stops two PRs that each pass alone from breaking main together. Auto-merge
+# then waits until a PR is current. When another PR lands, every open PR falls behind, and nothing
+# updates it by itself. So after each push to main, this workflow merges main into every open, non-draft
+# PR that has auto-merge on. Each update starts the required checks again on the new head, and the PR
+# merges only when they pass against the current main.
+#
+# Needs the secret UPDATE_BRANCH_TOKEN: a fine-grained personal access token for this repository only,
+# with Contents: read and write and Pull requests: read and write. It must be a personal token, not the
+# default GITHUB_TOKEN: a push made with GITHUB_TOKEN does not start new workflow runs, so the required
+# checks would never report on the updated head. Setup steps: docs/WORKFLOW.md, section 9.
+#
+# There is no pull_request trigger here, so pull requests from forks never receive the secret.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-open-prs
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: update-open-prs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Merge main into each open auto-merge PR
+        env:
+          GH_TOKEN: ${{ secrets.UPDATE_BRANCH_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret UPDATE_BRANCH_TOKEN is not set. Add it as described in docs/WORKFLOW.md, section 9."
+            exit 1
+          fi
+
+          list="$RUNNER_TEMP/open-prs.txt"
+          if ! gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" \
+                --jq '.[] | select(.draft == false and .auto_merge != null) | "\(.number) \(.head.sha)"' \
+                > "$list"; then
+            echo "::error::Could not list open pull requests."
+            exit 1
+          fi
+
+          if [ ! -s "$list" ]; then
+            echo "No open pull requests have auto-merge on. Nothing to update."
+            exit 0
+          fi
+
+          failed=0
+          while read -r number sha; do
+            if out=$(gh api -X PUT "repos/$REPO/pulls/$number/update-branch" \
+                  -f expected_head_sha="$sha" 2>&1); then
+              echo "#$number: merged main into the branch. Its checks run again on the new head."
+            elif printf '%s' "$out" | grep -qi "up to date"; then
+              echo "#$number: already has the latest main."
+            elif printf '%s' "$out" | grep -qi "expected head sha"; then
+              echo "#$number: was pushed to while this ran. The next run covers it."
+            else
+              echo "::error::#$number: could not update the branch. It likely has a conflict with main and needs a rebase. Detail: $out"
+              failed=1
+            fi
+          done < "$list"
+
+          exit $failed
