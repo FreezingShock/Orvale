@@ -155,6 +155,23 @@ impl App {
                 self.last_space = Some(now);
             }
         }
+        // M opens the Hearthbook, the central game menu; M again closes it.
+        if code == KeyCode::KeyM && !repeat {
+            if !self.menu.open {
+                self.menu.hub_tip = None;
+                self.menu.open(menu::Page::Hub);
+                self.menu.hub_since = Some(std::time::Instant::now());
+                self.menu.hub_dir = 1.0;
+                self.grab(false);
+                return;
+            } else if matches!(
+                self.menu.page,
+                menu::Page::Hub | menu::Page::HubPage(_) | menu::Page::HubTrack(_)
+            ) {
+                self.resume();
+                return;
+            }
+        }
         if code == KeyCode::KeyG && !repeat && !self.menu.open {
             self.switcher.press(self.mode.mode());
         }
