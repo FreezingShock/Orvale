@@ -642,16 +642,33 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
     }
 }
 
+/// The hotbar's cell size, the gap between cells, and how far its foot sits above the screen's foot, in points.
+/// The bar and the chat's layout both read them, so the chat can keep clear of the bar.
+pub const BAR_SLOT: f32 = 56.0;
+pub const BAR_GAP: f32 = 6.0;
+pub const BAR_LIFT: f32 = 12.0;
+
+/// Where the hotbar sits on the screen: centred along the bottom, as `hotbar` and `hotbar_under` anchor it.
+pub fn hotbar_rect(screen: Rect) -> Rect {
+    let width = HOTBAR_SIZE as f32 * BAR_SLOT + (HOTBAR_SIZE as f32 - 1.0) * BAR_GAP;
+    let height = BAR_SLOT + 8.0;
+    let bottom = screen.bottom() - BAR_LIFT;
+    Rect::from_min_max(
+        pos2(screen.center().x - width / 2.0, bottom - height),
+        pos2(screen.center().x + width / 2.0, bottom),
+    )
+}
+
 /// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open,
 /// and the Pack sits above it. Its cells are drop targets and show tooltips while the Pack is open.
 pub fn hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
-    const SLOT_PX: f32 = 56.0;
-    const GAP: f32 = 6.0;
+    const SLOT_PX: f32 = BAR_SLOT;
+    const GAP: f32 = BAR_GAP;
     let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
     let tray = hud.pack_open;
     let pointer = ctx.input(|i| i.pointer.latest_pos());
     egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -12.0])
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
@@ -699,11 +716,11 @@ pub fn hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
 /// rest of the screen, and the raised selected cell is the only sign of the selection. It is not a drop target: the
 /// Pack's own hotbar row takes drops while the Pack is open.
 pub fn hotbar_under(ctx: &Context, profile: &Profile) {
-    const SLOT_PX: f32 = 56.0;
-    const GAP: f32 = 6.0;
+    const SLOT_PX: f32 = BAR_SLOT;
+    const GAP: f32 = BAR_GAP;
     let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
     egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -12.0])
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
