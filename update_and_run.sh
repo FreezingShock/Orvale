@@ -3,9 +3,15 @@
 # Orvale.command and update_and_run.command run this. The launcher runs it again after an update, with
 # ORVALE_RELAUNCH set. A failure prints the reason here and, on a Mac, shows a dialog. The build's output
 # goes to build_log.txt in this folder.
+# Exit codes: 0 = started, 3 = started the previous version because the new build failed, 1 = did not start.
 cd "$(dirname "$0")" || exit 1
 ROOT="$PWD"
 LOG="$ROOT/build_log.txt"
+LAUNCHER="$ROOT/target/release/orvale_launcher"
+GAME="$ROOT/target/release/terrane_app"
+# Holds the commit the last successful build came from, so the next run can skip a build when nothing changed.
+STAMP="$ROOT/target/built_head.txt"
+FALLBACK=""
 
 fail() {
   echo "$1"
@@ -54,16 +60,56 @@ fi
 if ! git pull --ff-only; then
   fail "git pull failed. Local main has diverged from GitHub; ask Claude to sort it out."
 fi
+HEAD_NOW="$(git rev-parse HEAD)"
 
-echo "Building Orvale. The first build downloads crates and takes a few minutes..."
-if ! cargo build --release -p orvale_launcher -p orvale_game > "$LOG" 2>&1; then
-  fail "BUILD FAILED. The errors are in build_log.txt in the Orvale folder."
+# The first source file under crates/ (or the workspace manifests) that is newer than the game, if any. A successful
+# build always relinks the game, so a newer source means cargo left an old game in place. That game is never started.
+newer_source() {
+  find "$ROOT/crates" "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" -type f \
+    \( -name '*.rs' -o -name '*.toml' -o -name '*.wgsl' -o -name '*.lock' \) -newer "$GAME" 2>/dev/null | head -1
+}
+
+# The build is skipped only when the last successful build was of this exact commit, both programs are there, and
+# no source has changed since the game was built.
+up_to_date() {
+  [ -x "$LAUNCHER" ] && [ -x "$GAME" ] && [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$HEAD_NOW" ] \
+    && [ -z "$(newer_source)" ]
+}
+
+build() {
+  echo "Building Orvale. The first build downloads crates and takes a few minutes..."
+  cargo build --release -p orvale_launcher -p orvale_game > "$LOG" 2>&1
+}
+
+if up_to_date; then
+  echo "Orvale is already up to date. Skipping the build."
+elif build; then
+  if [ ! -x "$LAUNCHER" ]; then
+    echo "Launcher missing after build: $LAUNCHER" >> "$LOG"
+    fail "The build finished but the launcher is missing. Details are in build_log.txt."
+  fi
+  if [ ! -x "$GAME" ]; then
+    echo "Game missing after build: $GAME" >> "$LOG"
+    fail "The build finished but the game is missing. Details are in build_log.txt."
+  fi
+  if [ -n "$(newer_source)" ]; then
+    echo "Game not rebuilt: $(newer_source) is newer than $GAME" >> "$LOG"
+    fail "The build finished but the game was not rebuilt from the latest sources. Details are in build_log.txt."
+  fi
+  echo "$HEAD_NOW" > "$STAMP"
+else
+  # The old programs are left in place when a build fails, so the last good version can still be started.
+  if [ -x "$LAUNCHER" ] && [ -x "$GAME" ]; then
+    FALLBACK=1
+    echo "BUILD FAILED. Starting the previous version of Orvale. The errors are in build_log.txt."
+  else
+    fail "BUILD FAILED. The errors are in build_log.txt in the Orvale folder."
+  fi
 fi
 
-LAUNCHER="$ROOT/target/release/orvale_launcher"
-if [ ! -x "$LAUNCHER" ]; then
-  echo "Launcher missing after build: $LAUNCHER" >> "$LOG"
-  fail "The build finished but the launcher is missing. Details are in build_log.txt."
+if [ -n "$FALLBACK" ] && command -v osascript >/dev/null 2>&1; then
+  # Shown without waiting, so the launcher is not held up by the dialog.
+  osascript -e "display alert \"Orvale started the previous version\" message \"The new build failed. The errors are in build_log.txt in the Orvale folder.\"" >/dev/null 2>&1 &
 fi
 
 # Start the launcher with its output in launcher_log.txt. The old version sent that to /dev/null, so a launcher
@@ -78,3 +124,7 @@ if ! kill -0 "$PID" 2>/dev/null; then
   fail "The launcher quit straight after it started (exit code $status). Its output is in launcher_log.txt in the Orvale folder."
 fi
 echo "Orvale launcher is running (process $PID). Its output goes to launcher_log.txt."
+if [ -n "$FALLBACK" ]; then
+  exit 3
+fi
+exit 0
