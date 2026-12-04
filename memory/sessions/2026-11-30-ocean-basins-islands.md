@@ -21,6 +21,13 @@
 - `bench 7`: generate 2.55 s (main 2.45 to 2.52 s on this machine; within noise). Deep columns now run 6 extra fbm
   calls, so PR 6 has to pay that back.
 
+## PC verdict and cost
+- PC load bench (parbench 7, medians at 16 / 22 threads, same main): main 0.324 / 0.312 s, this PR 0.335 / 0.320 s,
+  this PR with deep forced to 0 0.326 / 0.311 s. The ocean terms cost about 3%, the rest of the branch costs nothing.
+- Accepted by the coordinator as the price of oceans and islands. Auto-merge turned on after this.
+- Follow-up idea (not done): island noise only on shelf depths, to save the calls in the deepest water. Would change
+  the islands and needs a new PC verdict. Recorded in `memory/decisions/2026-11-30-ocean-cost-accepted.md`.
+
 ## Not verified
 - Not captured on a GPU. The PC verdict was on the earlier islands (3-octave fbm); the island shapes changed
   with the one-octave noise, so the PC needs to look again.
