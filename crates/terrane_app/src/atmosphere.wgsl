@@ -31,6 +31,9 @@ struct Globals {
     season: vec4<f32>,
     moon: vec4<f32>,
     tint: vec4<f32>,
+    // Which blocks stop lantern light: one bit per block in a 32-block cube whose corner is grid.xyz (light_grid.rs).
+    occ: array<vec4<u32>, 256>,
+    grid: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 

@@ -10,10 +10,14 @@ const SHADOW_GRID = 4.0;
 
 // Ambient occlusion darkens the ambient light toward blue-purple, never black. `ao` 0 is the deepest crease.
 const AO_SHADE = vec3<f32>(0.80, 0.77, 0.88);
-// Lantern light: warm, falls off to nothing at LAMP_REACH blocks. It passes through walls (no shadows yet).
+// Lantern light: warm, falls off to nothing at LAMP_REACH blocks. Walls stop it: each lantern is tested along
+// LAMP_SAMPLES points on the way to the surface (see `lamp_visible`).
 const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
 const LAMP_REACH = 7.0;
 const LAMP_GAIN = 1.4;
+const LAMP_SAMPLES = 8u;
+// The occupancy cube is this many blocks on each side (light_grid::SIDE).
+const OCC_SIDE = 32;
 
 // Underwater (g.cam.w > 0.5): depth fog and a teal tint. Same function in water.wgsl; keep them in step.
 const SEA_F = 47.0;
@@ -59,7 +63,32 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
 
 struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32 };
 
+// 1.0 when the block cell at `cell` (in world block units) stops lantern light, 0.0 when it is open. Cells
+// outside the occupancy cube are open: lanterns past its edge light as they did before the cube existed.
+fn occupied(cell: vec3<f32>) -> f32 {
+    let p = vec3<i32>(floor(cell - g.grid.xyz));
+    if (any(p < vec3<i32>(0)) || any(p >= vec3<i32>(OCC_SIDE))) { return 0.0; }
+    let i = u32(p.x) + u32(p.y) * 32u + u32(p.z) * 1024u;
+    let bit = i & 127u;
+    return f32((g.occ[i >> 7u][bit >> 5u] >> (bit & 31u)) & 1u);
+}
+
+// The share of the light from lantern `lamp` that reaches `start` unblocked, 0 to 1. It samples the path up to
+// one block short of the lantern, which is the lantern's own block.
+fn lamp_visible(start: vec3<f32>, lamp: vec3<f32>) -> f32 {
+    let seg = lamp - start;
+    let len = max(length(seg), 0.001);
+    let run = max(len - 1.0, 0.0) / len;
+    var blocked = 0.0;
+    for (var k = 0u; k < LAMP_SAMPLES; k = k + 1u) {
+        let t = (f32(k) + 0.5) / f32(LAMP_SAMPLES) * run;
+        blocked = blocked + occupied(start + seg * t);
+    }
+    return 1.0 - blocked / f32(LAMP_SAMPLES);
+}
+
 // The warm light of the lanterns at this point, facing the surface normal n. Summed over the slots in `lamps`.
+// Each lantern's share is cut by the walls between it and the surface.
 fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var acc = vec3<f32>(0.0);
     for (var i = 0u; i < 16u; i = i + 1u) {
@@ -68,11 +97,15 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         let v = l.xyz - world;
         let d = length(v);
         let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
-        // A soft wrap: faces turned away still take a little of the light.
-        let facing = 0.6 * max(dot(n, v / max(d, 0.001)), 0.0) + 0.4;
         // Smoothstep falloff: full near the lantern, reaching zero at the edge of the pool with no hard ring.
         let fall = reach * reach * (3.0 - 2.0 * reach);
-        acc = acc + LAMP_COLOR * (fall * facing);
+        if (fall <= 0.0) { continue; }
+        // A soft wrap: faces turned away still take a little of the light.
+        let facing = 0.6 * max(dot(n, v / max(d, 0.001)), 0.0) + 0.4;
+        // Start from the centre of the air cell in front of the face, so every face of a block shares one answer
+        // and the edges of a shadowed area follow the block grid (no curved bands from sampling).
+        let seen = lamp_visible(floor(world + n * 0.05) + vec3<f32>(0.5), l.xyz);
+        acc = acc + LAMP_COLOR * (fall * facing * seen);
     }
     return acc * LAMP_GAIN * g.env.x;
 }
