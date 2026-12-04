@@ -93,7 +93,10 @@ impl Capture {
     /// when no hold is set). Call it only while `synced`.
     pub fn hold_done(&mut self) -> bool {
         let Some(hold) = self.hold else { return true };
-        self.held_since.get_or_insert_with(std::time::Instant::now).elapsed() >= hold
+        self.held_since
+            .get_or_insert_with(std::time::Instant::now)
+            .elapsed()
+            >= hold
     }
 
     pub fn current(&self) -> &Pose {
