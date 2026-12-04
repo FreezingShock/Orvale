@@ -8,7 +8,7 @@
 mod craft;
 pub mod fps;
 pub mod item_title;
-mod model;
+pub mod model;
 pub mod pack;
 pub(crate) mod preview;
 
@@ -28,7 +28,6 @@ use orvale::gameplay::rarity::{self, Rarity};
 use orvale::gameplay::slots::{self, Slot};
 use orvale::gameplay::tip;
 use orvale::theme::{self, Rgb};
-use std::f32::consts::FRAC_PI_2;
 use terrane_core::spring;
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
@@ -163,7 +162,23 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
 
     let _ = profile.equip(5);
     let _ = profile.equip(6);
+    // Blocks and a plant, so the hotbar and the Pack show block and plant icons beside the gear.
+    let _ = profile.inventory.add_material("grass_tuft", 12);
+    let _ = profile.inventory.add_material("cobble", 32);
+    let _ = profile.inventory.add_material("grass", 16);
     hud.demo_drops = drops.then_some((eye, forward));
+}
+
+/// Puts one item on hotbar key 1 and selects it, for the `hand_hold_*` captures: `grass` a grass tuft, `block` a
+/// cobble block, `axe` the oak axe.
+pub fn demo_hold(profile: &mut Profile, what: &str) {
+    let _ = match what {
+        "grass" => profile.inventory.add_material("grass_tuft", 8),
+        "block" => profile.inventory.add_material("cobble", 8),
+        _ => profile.inventory.add_gear(Gear::new("oak_axe")).map(|_| ()),
+    };
+    profile.hotbar.bind(0, 0);
+    profile.hotbar.select(0);
 }
 
 /// Puts the sample drops ahead of the eye, each on the ground `floor` gives under it. The app calls this once the
@@ -190,6 +205,22 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
         0.0,
     );
     hud.spawn(Stack::Gear(Gear::new("hearth_cloak")), at(2.8, 1.1), 0.0);
+    hud.spawn(
+        Stack::Material {
+            key: "grass_tuft",
+            count: 1,
+        },
+        at(3.4, -0.5),
+        0.0,
+    );
+    hud.spawn(
+        Stack::Material {
+            key: "grass",
+            count: 1,
+        },
+        at(3.6, 0.8),
+        0.0,
+    );
 }
 
 impl Hud {
@@ -272,39 +303,20 @@ impl Hud {
         });
     }
 
-    /// Adds this frame's drops to the actor frame: each a small spinning model that hovers and bobs, a glow
-    /// ring in its rarity colour, and a soft shadow on the ground under it.
-    pub fn draw_drops(&self, frame: &mut Frame, now: f32) {
+    /// Adds this frame's drops to the actor frame: each the item's own model spinning, hovering and bobbing, with a
+    /// rim in its rarity colour and a halo and ground pool in its own colour, seen from `eye` (see `model::draw_drop`).
+    pub fn draw_drops(&self, frame: &mut Frame, now: f32, eye: Vec3) {
         for d in &self.drops {
             let bob = (now * 2.4 + d.phase).sin();
             let hover = HOVER + 0.09 * bob;
             let spin = now * 1.8 + d.phase;
-            let (s, c) = spin.sin_cos();
             // A drop in flight is drawn on its curve; the shadow stays where it lay.
             let base = match d.flight {
                 Some(f) => f.position(now),
                 None => d.ground + Vec3::Y * hover,
             };
-            let rar = rarity::of(&d.stack);
-            let rgb = rar.colour();
             frame.blob(d.ground, 0.22 - 0.03 * (hover - 0.5), 0.4);
-            for (off, colour) in model::voxels(&d.stack) {
-                let x = off[0] * c - off[2] * s;
-                let z = off[0] * s + off[2] * c;
-                frame.cube(
-                    base + Vec3::new(x, off[1], z),
-                    model::CUBE,
-                    colour,
-                    255,
-                    true,
-                );
-            }
-            // Sparkles on a ring, turning the other way, in the rarity colour.
-            for i in 0..4 {
-                let a = -spin + i as f32 * FRAC_PI_2;
-                let p = base + Vec3::new(a.cos() * 0.3, 0.0, a.sin() * 0.3);
-                frame.cube(p, 0.06, rgb, 255, true);
-            }
+            model::draw_drop(frame, &d.stack, base, spin, eye, d.ground);
         }
     }
 }
@@ -402,14 +414,7 @@ pub fn paint_slot_scaled(
 fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
     // The icon is centred in its cell, with a hard shadow and a dark outline.
     let icon = Rect::from_center_size(r.center() - vec2(0.0, 1.0), vec2(32.0, 32.0) * scale);
-    p.rect_filled(icon.translate(vec2(0.0, 3.0)), 0.0, colour(SLOT));
-    p.rect_filled(icon, 0.0, colour(model::colour(stack)));
-    p.rect_stroke(
-        icon,
-        0.0,
-        Stroke::new(1.0_f32, colour(theme::NIGHT)),
-        StrokeKind::Outside,
-    );
+    model::paint_icon(p, icon.expand(2.0 * scale), stack);
     if let Stack::Material { count, .. } = stack {
         if *count > 1 {
             p.text(
@@ -923,11 +928,7 @@ fn paint_ghost(ctx: &Context, d: &Drag) {
         ));
     }
     let icon = 16.0 * scale;
-    p.add(Shape::convex_polygon(
-        square(centre, icon, d.tilt),
-        colour(model::colour(&d.stack)),
-        Stroke::new(1.0_f32, colour(theme::NIGHT)),
-    ));
+    model::paint_icon_turned(&p, centre, icon + 2.0 * scale, d.tilt, &d.stack);
     if let Stack::Material { count, .. } = d.stack {
         if count > 1 {
             p.text(

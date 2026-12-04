@@ -1,87 +1,332 @@
-//! The small voxel models of dropped items. Each is a few cubes in block units, centred on the item's
-//! middle. A material is a cluster of cubes in its colour. Gear is a shape per layer: a tool is an axe,
-//! armour a plate, an accessory a gem. Every cube glows in its item's rarity colour (see `hud::Drop`).
+//! Every item's look, in the three places it shows: the icon in a bag or hotbar slot, the model spinning on the
+//! ground as a drop, and the model held in the hand. All three come from one model per item (`orvale::item_look`),
+//! so the grass in the hotbar is the grass on the ground is the grass in the fist.
+//!
+//! - Icons are baked once per item on the CPU (`icon_bake`) at 64 pixels and kept as egui textures. A block is seen
+//!   from above at the classic three-quarter angle; a plant nearly side on, so its outline reads; a tool lies along
+//!   the diagonal.
+//! - A drop is the model at about a third of a block, with a rim in its rarity colour (`Frame::hull`), a fainter halo
+//!   in its own colour outside that, and a pool of its own colour on the ground under it.
+//! - A held item hangs from the fist of the right arm, first person and third, by a grip per kind of item.
 
+use crate::actor::{Bx, Frame, Layer};
+use crate::icon_bake::{self, View};
+use egui::{Color32, Context, Mesh, Painter, Pos2, Rect, TextureHandle, TextureOptions};
+use glam::{Mat4, Vec3};
 use orvale::gameplay::inventory::Stack;
-use orvale::gameplay::item::Layer;
+use orvale::gameplay::rarity;
+use orvale::item_look::{self, Form, Look};
+use orvale::theme;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
 
-/// Edge of one model cube, in blocks: a tenth of a block, the fine-voxel scale.
-pub const CUBE: f32 = 0.1;
+/// Pixels along each edge of a baked icon. Drawn at about 34 points, so it stays sharp on a 2x screen.
+pub const ICON_PX: usize = 64;
 
-pub type Voxel = ([f32; 3], [u8; 3]);
-
-const WOOD: [u8; 3] = [0x8A, 0x6A, 0x4F];
-const IRON: [u8; 3] = [0x9A, 0xA3, 0xB5];
-const PLATE: [u8; 3] = [0x6B, 0x5A, 0x6E];
-const GOLD: [u8; 3] = [0xD9, 0xA4, 0x41];
-
-/// The colour a stack shows in a bag slot and on the model's base.
+/// The colour a stack shows where a model cannot be drawn, and the colour of its glow.
 pub fn colour(stack: &Stack) -> [u8; 3] {
+    item_look::of(stack).glow
+}
+
+/// The cache key of a stack's look: its material key, or its gear key.
+fn key(stack: &Stack) -> String {
     match stack {
-        Stack::Material { key, .. } => match *key {
-            "oak_log" => WOOD,
-            "sap" => GOLD,
-            "sapling" => [0x7F, 0xA8, 0x65],
-            "gem_dust" => [0x9F, 0xD6, 0xE8],
-            // A block item is drawn in its block's colour.
-            _ => orvale::gameplay::inventory::item_block(key).map_or(IRON, orvale::blocks::color),
+        Stack::Material { key, .. } => format!("m:{key}"),
+        Stack::Gear(g) => format!("g:{}", g.item),
+    }
+}
+
+/// A look's boxes, as the renderer and the icon baker take them.
+pub fn boxes(look: &Look) -> Vec<Bx> {
+    look.pieces
+        .iter()
+        .map(|p| Bx {
+            min: p.min,
+            max: p.max,
+            rgb: p.rgb,
+            glow: p.glow,
+        })
+        .collect()
+}
+
+/// How an icon looks at its item.
+pub fn view(form: Form) -> View {
+    match form {
+        Form::Block => View {
+            yaw: FRAC_PI_4,
+            pitch: 0.55,
+            roll: 0.0,
+            fill: 0.86,
         },
-        Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
-            Some(Layer::Tool(_)) => WOOD,
-            Some(Layer::Armour(_)) => PLATE,
-            Some(Layer::Accessory) => GOLD,
-            None => IRON,
+        Form::Plant => View {
+            yaw: 0.55,
+            pitch: 0.22,
+            roll: 0.0,
+            fill: 0.94,
+        },
+        Form::Tool => View {
+            yaw: 0.25,
+            pitch: 0.12,
+            roll: -FRAC_PI_4,
+            fill: 0.98,
+        },
+        Form::Small => View {
+            yaw: 0.6,
+            pitch: 0.45,
+            roll: 0.0,
+            fill: 0.84,
         },
     }
 }
 
-/// The cubes of a stack's model, offsets from the centre in blocks.
-pub fn voxels(stack: &Stack) -> Vec<Voxel> {
-    let c = colour(stack);
-    match stack {
-        Stack::Material { .. } => {
-            let h = CUBE * 0.6;
-            let mut v = Vec::with_capacity(8);
-            for y in [-h, h] {
-                for z in [-h, h] {
-                    for x in [-h, h] {
-                        v.push(([x, y, z], c));
-                    }
-                }
-            }
-            v
+/// A stack's icon as RGBA pixels, `ICON_PX` square.
+pub fn icon_pixels(stack: &Stack) -> Vec<u8> {
+    let look = item_look::of(stack);
+    icon_bake::bake(&boxes(&look), ICON_PX, view(look.form), Some(theme::NIGHT))
+}
+
+thread_local! {
+    static ICONS: RefCell<HashMap<String, TextureHandle>> = RefCell::new(HashMap::new());
+}
+
+/// A stack's icon texture, baked the first time it is asked for and kept.
+pub fn texture(ctx: &Context, stack: &Stack) -> TextureHandle {
+    let k = key(stack);
+    ICONS.with(|cache| {
+        if let Some(t) = cache.borrow().get(&k) {
+            return t.clone();
         }
-        Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
-            Some(Layer::Tool(_)) => {
-                // Handle up the middle, a three-cube head across the top.
-                let mut v: Vec<Voxel> = [-0.1, -0.03, 0.04, 0.11]
-                    .iter()
-                    .map(|&y| ([0.0, y, 0.0], WOOD))
-                    .collect();
-                for x in [-CUBE, 0.0, CUBE] {
-                    v.push(([x, 0.14, 0.0], IRON));
-                }
-                v
-            }
-            Some(Layer::Armour(_)) => {
-                let mut v = Vec::with_capacity(6);
-                for x in [-0.06, 0.06] {
-                    for y in [-0.1, 0.0, 0.1] {
-                        v.push(([x, y, 0.0], PLATE));
+        let px = icon_pixels(stack);
+        let image = egui::ColorImage::from_rgba_unmultiplied([ICON_PX, ICON_PX], &px);
+        let t = ctx.load_texture(format!("item-{k}"), image, TextureOptions::LINEAR);
+        cache.borrow_mut().insert(k, t.clone());
+        t
+    })
+}
+
+/// Paints a stack's icon into `rect`.
+pub fn paint_icon(p: &Painter, rect: Rect, stack: &Stack) {
+    let t = texture(p.ctx(), stack);
+    p.image(
+        t.id(),
+        rect,
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+        Color32::WHITE,
+    );
+}
+
+/// Paints a stack's icon centred at `centre`, `half` points from the middle to an edge, turned by `tilt` radians.
+pub fn paint_icon_turned(p: &Painter, centre: Pos2, half: f32, tilt: f32, stack: &Stack) {
+    let t = texture(p.ctx(), stack);
+    let (s, c) = tilt.sin_cos();
+    let corner = |x: f32, y: f32| centre + egui::vec2(x * c - y * s, x * s + y * c) * half;
+    let mut mesh = Mesh::with_texture(t.id());
+    let uv = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
+    let at = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    for i in 0..4 {
+        mesh.vertices.push(egui::epaint::Vertex {
+            pos: corner(at[i].0, at[i].1),
+            uv: Pos2::new(uv[i].0, uv[i].1),
+            color: Color32::WHITE,
+        });
+    }
+    mesh.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+    p.add(egui::Shape::mesh(mesh));
+}
+
+/// How big a drop is drawn, in blocks per model block (a model is about one block across).
+fn drop_size(form: Form) -> f32 {
+    match form {
+        Form::Block => 0.3,
+        Form::Plant => 0.48,
+        Form::Tool => 0.5,
+        Form::Small => 0.4,
+    }
+}
+
+/// Width of the rarity rim round a drop, in blocks.
+const RIM: f32 = 0.022;
+/// Width of the halo of the item's own colour outside the rim, in blocks.
+const HALO: f32 = 0.06;
+
+/// Edge of a cell of the outline's coarse grid, in model blocks.
+const COARSE: f32 = 0.2;
+
+/// The boxes the outline is grown from. A model of many small pieces (a plant's blades) is first merged into a coarse
+/// grid, one box per occupied cell, so the rim runs round the clump instead of caging every blade.
+pub fn outline_boxes(bx: &[Bx]) -> Vec<Bx> {
+    if bx.len() <= 24 {
+        return bx.to_vec();
+    }
+    let cell = |v: f32| (v / COARSE).floor() as i32;
+    let mut cells: Vec<[i32; 3]> = Vec::new();
+    for b in bx {
+        let lo = [
+            cell(b.min[0] + 1e-4),
+            cell(b.min[1] + 1e-4),
+            cell(b.min[2] + 1e-4),
+        ];
+        let hi = [
+            cell(b.max[0] - 1e-4),
+            cell(b.max[1] - 1e-4),
+            cell(b.max[2] - 1e-4),
+        ];
+        for x in lo[0]..=hi[0] {
+            for y in lo[1]..=hi[1] {
+                for z in lo[2]..=hi[2] {
+                    if !cells.contains(&[x, y, z]) {
+                        cells.push([x, y, z]);
                     }
                 }
-                v
             }
-            Some(Layer::Accessory) => vec![
-                ([0.0, 0.12, 0.0], GOLD),
-                ([0.0, -0.12, 0.0], GOLD),
-                ([-0.1, 0.0, 0.0], GOLD),
-                ([0.1, 0.0, 0.0], GOLD),
-                ([0.0, 0.0, 0.0], [0xF7, 0xB4, 0x5A]),
-            ],
-            None => vec![([0.0, 0.0, 0.0], IRON)],
-        },
+        }
     }
+    // Each coarse cell is trimmed to the pieces inside it, so the rim hugs the model rather than the grid.
+    cells
+        .iter()
+        .filter_map(|c| {
+            let lo = c.map(|v| v as f32 * COARSE);
+            let mut min = [f32::MAX; 3];
+            let mut max = [f32::MIN; 3];
+            for b in bx {
+                let inside = (0..3).all(|i| b.max[i] > lo[i] && b.min[i] < lo[i] + COARSE);
+                if inside {
+                    for i in 0..3 {
+                        min[i] = min[i].min(b.min[i].max(lo[i]));
+                        max[i] = max[i].max(b.max[i].min(lo[i] + COARSE));
+                    }
+                }
+            }
+            (min[0] < max[0]).then_some(Bx {
+                min,
+                max,
+                rgb: [0; 3],
+                glow: false,
+            })
+        })
+        .collect()
+}
+
+/// Draws one drop: its model at `at` turned by `spin`, its rarity rim and own-colour halo as seen from `eye`, and a
+/// pool of its own colour on the ground at `ground`. `lift` is how far it hovers (the pool fades as it rises).
+pub fn draw_drop(frame: &mut Frame, stack: &Stack, at: Vec3, spin: f32, eye: Vec3, ground: Vec3) {
+    let look = item_look::of(stack);
+    let size = drop_size(look.form);
+    let bx = boxes(&look);
+    // A tool lies tipped over on its side, a little tilted, as if dropped; everything else stands.
+    let lay = if look.form == Form::Tool {
+        Mat4::from_rotation_z(FRAC_PI_2 * 0.8)
+    } else {
+        Mat4::IDENTITY
+    };
+    let m = Mat4::from_translation(at)
+        * Mat4::from_rotation_y(spin)
+        * Mat4::from_scale(Vec3::splat(size))
+        * lay;
+    frame.boxes(Layer::World, m, &bx, 255);
+    let rar = rarity::of(stack).colour();
+    let shell = outline_boxes(&bx);
+    // The shell's own boxes, drawn clear: they write depth and no colour, so the rim behind a see-through model (the
+    // gaps between grass blades) is hidden, and only the rim past the model's outer edge shows.
+    frame.boxes(Layer::World, m, &shell, 0);
+    frame.hull(Layer::World, m, &shell, RIM / size, eye, rar, 220);
+    frame.hull(Layer::World, m, &shell, HALO / size, eye, look.glow, 55);
+    let lift = (at.y - ground.y).max(0.0);
+    frame.pool(ground, 0.42, look.glow, 0.5 / (1.0 + 2.0 * lift));
+}
+
+/// Where the fist holds an item, in the arm's model units: just under the fist of the right arm (`orvale::character`
+/// builds the arm 3 wide from x -7, with the fist at y 4).
+pub const GRIP: Vec3 = Vec3::new(-5.5, 3.7, 0.5);
+
+/// A turn whose y axis is `y` and whose x axis is as near `x_hint` as it can be, both in the same frame.
+fn aim(y: Vec3, x_hint: Vec3) -> Mat4 {
+    let y = y.normalize();
+    let x = (x_hint - y * x_hint.dot(y)).normalize();
+    let z = x.cross(y);
+    Mat4::from_cols(
+        x.extend(0.0),
+        y.extend(0.0),
+        z.extend(0.0),
+        Vec3::ZERO.extend(1.0),
+    )
+}
+
+/// How an item sits in the fist of the third-person figure, in blocks, in the arm's model axes: y up the arm (which
+/// hangs down at rest), z forward (the face's side), x to the figure's left.
+fn grip_third(form: Form) -> Mat4 {
+    match form {
+        // A block rests in the palm, a quarter of a block, turned so two sides show.
+        Form::Block => {
+            Mat4::from_translation(Vec3::new(0.0, -0.1, 0.1))
+                * Mat4::from_rotation_y(0.5)
+                * Mat4::from_scale(Vec3::splat(0.25))
+        }
+        // A plant is held by its stem, pointing forward and up out of the fist.
+        Form::Plant => {
+            aim(Vec3::new(0.0, 0.35, 1.0), Vec3::X)
+                * Mat4::from_translation(Vec3::new(0.0, 0.16, 0.0))
+                * Mat4::from_scale(Vec3::splat(0.4))
+        }
+        // A tool is held low on its handle, its head forward and up.
+        Form::Tool => {
+            aim(Vec3::new(0.0, 0.45, 1.0), Vec3::Y)
+                * Mat4::from_scale(Vec3::splat(0.6))
+                * Mat4::from_translation(Vec3::new(0.0, 0.28, 0.0))
+        }
+        Form::Small => {
+            Mat4::from_translation(Vec3::new(0.0, -0.1, 0.1)) * Mat4::from_scale(Vec3::splat(0.3))
+        }
+    }
+}
+
+/// How an item sits in the first-person fist, posed in the hand's view axes (x right, y up, z forward), in blocks.
+/// `to_arm` turns view axes into the arm's (`hand::view_to_arm`).
+fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
+    let view = match form {
+        // A block sits on the knuckles, turned so its top and two sides show.
+        Form::Block => {
+            Mat4::from_translation(Vec3::new(-0.06, 0.22, 0.14))
+                * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
+                * Mat4::from_scale(Vec3::splat(0.25))
+        }
+        // A plant stands up out of the fist, leaning away and a little to the left.
+        Form::Plant => {
+            aim(Vec3::new(-0.25, 1.0, 0.35), Vec3::new(1.0, 0.0, 0.3))
+                * Mat4::from_translation(Vec3::new(0.0, 0.17, 0.0))
+                * Mat4::from_scale(Vec3::splat(0.4))
+        }
+        // A tool points up and away to the left, its head at the top and its blade turned outward.
+        Form::Tool => {
+            aim(Vec3::new(-0.4, 0.85, 0.45), Vec3::new(-1.0, 0.0, 0.25))
+                * Mat4::from_scale(Vec3::splat(0.58))
+                * Mat4::from_translation(Vec3::new(0.0, 0.3, 0.0))
+        }
+        Form::Small => {
+            Mat4::from_translation(Vec3::new(0.0, 0.05, 0.03))
+                * aim(Vec3::Y, Vec3::new(1.0, 0.0, 0.6))
+                * Mat4::from_scale(Vec3::splat(0.3))
+        }
+    };
+    to_arm * view
+}
+
+/// Draws a held item. `arm` is the right arm's matrix (arm model units in, world blocks out) and `unit` blocks per
+/// model unit. `first` is `Some(view_to_arm)` for the first-person hand (its own pass), `None` for a figure.
+pub fn draw_held(frame: &mut Frame, stack: &Stack, arm: Mat4, unit: f32, first: Option<Mat4>) {
+    let look = item_look::of(stack);
+    let grip = match first {
+        Some(to_arm) => grip_first(look.form, to_arm),
+        None => grip_third(look.form),
+    };
+    let m = arm * Mat4::from_translation(GRIP) * Mat4::from_scale(Vec3::splat(1.0 / unit)) * grip;
+    let layer = if first.is_some() {
+        Layer::Hand
+    } else {
+        Layer::World
+    };
+    frame.boxes(layer, m, &boxes(&look), 255);
 }
 
 #[cfg(test)]
@@ -89,19 +334,88 @@ mod tests {
     use super::*;
     use orvale::gameplay::item::Gear;
 
+    fn mat(key: &'static str) -> Stack {
+        Stack::Material { key, count: 1 }
+    }
+
     #[test]
-    fn every_kind_has_a_model() {
-        let stacks = [
-            Stack::Material {
-                key: "oak_log",
-                count: 1,
-            },
+    fn every_kind_has_an_icon() {
+        for s in [
+            mat("oak_log"),
+            mat("grass_tuft"),
+            mat("stone"),
             Stack::Gear(Gear::new("oak_axe")),
             Stack::Gear(Gear::new("hearth_cloak")),
             Stack::Gear(Gear::new("seedling_charm")),
-        ];
-        for s in &stacks {
-            assert!(!voxels(s).is_empty());
+        ] {
+            let px = icon_pixels(&s);
+            let drawn = px.chunks(4).filter(|p| p[3] > 0).count();
+            assert!(drawn > ICON_PX * ICON_PX / 10, "{s:?} draws {drawn} pixels");
         }
+    }
+
+    /// The grass icon is mostly green, has clear sky between its blades (not a filled square), and is taller than
+    /// its foot is wide.
+    #[test]
+    fn grass_icon_is_a_tuft() {
+        let px = icon_pixels(&mat("grass_tuft"));
+        let mut green = 0;
+        let mut drawn = 0;
+        for p in px.chunks(4).filter(|p| p[3] > 200) {
+            drawn += 1;
+            if p[1] > p[0] && p[1] > p[2] {
+                green += 1;
+            }
+        }
+        assert!(green * 2 > drawn, "green {green} of {drawn}");
+        // Not a filled square: well under the whole picture is drawn.
+        assert!(drawn < ICON_PX * ICON_PX / 2, "drawn {drawn}");
+    }
+
+    /// Writes every item's icon into one sheet when `TERRANE_ICON_SHEET` names a file, for looking at by eye.
+    #[test]
+    fn icon_sheet() {
+        let Ok(path) = std::env::var("TERRANE_ICON_SHEET") else {
+            return;
+        };
+        let mut stacks: Vec<Stack> = orvale::blocks::DEFS
+            .iter()
+            .filter(|d| orvale::gameplay::inventory::item_block(d.name).is_some())
+            .map(|d| mat(d.name))
+            .collect();
+        for k in ["oak_log", "sap", "gem_dust", "sapling"] {
+            stacks.push(mat(k));
+        }
+        for g in ["oak_axe", "hearth_cloak", "seedling_charm"] {
+            stacks.push(Stack::Gear(Gear::new(g)));
+        }
+        let cols = 10;
+        let cell = ICON_PX + 8;
+        let rows = stacks.len().div_ceil(cols);
+        let (w, h) = (cols * cell, rows * cell);
+        let mut img = vec![0u8; w * h * 4];
+        for px in img.chunks_mut(4) {
+            px.copy_from_slice(&[0x2A, 0x2F, 0x43, 255]);
+        }
+        for (i, s) in stacks.iter().enumerate() {
+            let icon = icon_pixels(s);
+            let (ox, oy) = ((i % cols) * cell + 4, (i / cols) * cell + 4);
+            for y in 0..ICON_PX {
+                for x in 0..ICON_PX {
+                    let src = &icon[(y * ICON_PX + x) * 4..][..4];
+                    let a = src[3] as u32;
+                    let o = ((oy + y) * w + ox + x) * 4;
+                    for c in 0..3 {
+                        img[o + c] =
+                            ((src[c] as u32 * a + img[o + c] as u32 * (255 - a)) / 255) as u8;
+                    }
+                }
+            }
+        }
+        let file = std::fs::File::create(&path).unwrap();
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&img).unwrap();
     }
 }

@@ -88,6 +88,8 @@ pub(crate) fn start_world(
     mpsc::Receiver<Msg>,
     std::thread::JoinHandle<()>,
 ) {
+    // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
+    orvale::ground::mark_prop_blocks();
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
     let thread = std::thread::Builder::new()

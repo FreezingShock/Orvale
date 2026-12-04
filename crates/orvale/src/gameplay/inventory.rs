@@ -16,10 +16,19 @@ pub fn item_block(key: &str) -> Option<u8> {
     (id != AIR && def.material != Material::Water).then_some(id)
 }
 
-/// The block a bag stack puts down. `None` for gear, for an ingredient material, and for an empty slot.
+/// The block an ingredient that is not itself a block puts down: a log goes down as a trunk block.
+fn placed_as(key: &str) -> Option<u8> {
+    match key {
+        "oak_log" => blocks::REGISTRY.id_of("trunk"),
+        _ => None,
+    }
+}
+
+/// The block a bag stack puts down. `None` for gear, for an ingredient with no block form (sap, gem dust, sapling),
+/// and for an empty slot.
 pub fn placed_block(stack: &Stack) -> Option<u8> {
     match stack {
-        Stack::Material { key, .. } => item_block(key),
+        Stack::Material { key, .. } => item_block(key).or_else(|| placed_as(key)),
         Stack::Gear(_) => None,
     }
 }
@@ -354,7 +363,7 @@ mod tests {
     }
 
     #[test]
-    fn placed_block_reads_only_a_block_stack() {
+    fn placed_block_reads_block_stacks_and_logs() {
         use terrane_core::block::Block;
         let block = Stack::Material {
             key: "cobble",
@@ -365,7 +374,13 @@ mod tests {
             key: "oak_log",
             count: 3,
         };
-        assert_eq!(placed_block(&log), None);
+        // A log has no block of its own name, but goes down as a trunk.
+        assert_eq!(placed_block(&log), Some(Block::Trunk as u8));
+        let sap = Stack::Material {
+            key: "sap",
+            count: 1,
+        };
+        assert_eq!(placed_block(&sap), None);
     }
 
     #[test]

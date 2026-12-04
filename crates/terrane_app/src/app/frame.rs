@@ -478,6 +478,11 @@ impl App {
                 self.hud.hidden = !p.name.starts_with("hud_");
                 self.fps.capture_on = p.name.starts_with("fps_");
                 self.item_title.pin(p.name.starts_with("hud_title"));
+                // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
+                if let Some(what) = p.name.strip_prefix("hand_hold_") {
+                    self.profile = crate::hud::fresh_profile();
+                    crate::hud::demo_hold(&mut self.profile, what);
+                }
                 if p.name.starts_with("hud_") {
                     self.hud = Default::default();
                     self.profile = crate::hud::fresh_profile();
@@ -538,6 +543,19 @@ impl App {
                             dir,
                             expect: None,
                         });
+                    }
+                    "edit_place_grass" if mode.can_place() => {
+                        // A grass block on the paving, then a grass tuft on its top: the same aim meets each in turn.
+                        for key in ["grass", "grass_tuft"] {
+                            if let Some(block) = orvale::blocks::REGISTRY.id_of(key) {
+                                let _ = self.to_world.send(Cmd::Place {
+                                    eye,
+                                    dir,
+                                    block,
+                                    slot: None,
+                                });
+                            }
+                        }
                     }
                     "edit_place" if mode.can_place() => {
                         // A capture puts cobble down without using a stack, so the shot does not depend on the hotbar.
@@ -657,7 +675,8 @@ impl App {
             return;
         }
         let now = self.started.elapsed().as_secs_f32();
-        self.hud.draw_drops(frame, now);
+        let eye = self.camera_eye();
+        self.hud.draw_drops(frame, now, eye);
         let (Some(cut), Some(screen)) = (self.hud.preview_rect, self.hud.screen) else {
             return;
         };
