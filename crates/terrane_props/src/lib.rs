@@ -45,6 +45,10 @@ struct Origin {
     p: [f32; 3],
     /// `PropTraits::packed`: the wind sway, plus 2 when the prop follows the seasons.
     traits: f32,
+    /// The instance's own placement, read by `vs_prop`: [0] and [1] move it inside its cell (x and z), [2] is the
+    /// turn in radians about the cell's middle, and [3] the scale, negated to mirror across x. [3] is 0 for an
+    /// untransformed prop (every plant), so the shader skips the transform and the output stays exactly as before.
+    xf: [f32; 4],
 }
 
 /// What a library prop does in the world, besides being drawn.
@@ -165,7 +169,7 @@ impl PropLayer {
             push_constant_ranges: &[],
         });
         let vertex_attrs = wgpu::vertex_attr_array![0 => Uint8x4, 1 => Unorm8x4];
-        let origin_attrs = wgpu::vertex_attr_array![2 => Float32x4];
+        let origin_attrs = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4];
         let buffers = [
             wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<GpuVert>() as u64,
@@ -349,19 +353,25 @@ impl PropLayer {
     }
 }
 
+/// One instance per prop: its cell, its traits, and no placement (`xf` is zero, so the shader leaves it alone).
+fn origin_values(props: &[Prop], traits: &[f32]) -> Vec<Origin> {
+    props
+        .iter()
+        .map(|p| Origin {
+            p: [p.x as f32, p.y as f32, p.z as f32],
+            traits: traits.get(p.prop as usize).copied().unwrap_or(0.0),
+            xf: [0.0; 4],
+        })
+        .collect()
+}
+
 fn origin_buffer(
     device: &wgpu::Device,
     label: &str,
     props: &[Prop],
     traits: &[f32],
 ) -> wgpu::Buffer {
-    let origins: Vec<Origin> = props
-        .iter()
-        .map(|p| Origin {
-            p: [p.x as f32, p.y as f32, p.z as f32],
-            traits: traits.get(p.prop as usize).copied().unwrap_or(0.0),
-        })
-        .collect();
+    let origins = origin_values(props, traits);
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
         contents: bytemuck::cast_slice(&origins),
@@ -406,5 +416,24 @@ mod tests {
                 assert_eq!((p * QUANT).round() / QUANT, p);
             }
         }
+    }
+
+    #[test]
+    fn origin_is_two_vec4s_and_an_untransformed_prop_has_no_placement() {
+        // The shader reads the instance as two vec4s (locations 2 and 3). An untransformed prop has xf.w = 0, so
+        // `vs_prop` skips its transform and a plant draws exactly as it did before the placement was added.
+        assert_eq!(std::mem::size_of::<super::Origin>(), 32);
+        let o = super::origin_values(
+            &[terrane_core::fine::Prop {
+                x: 3,
+                y: 4,
+                z: 5,
+                prop: 0,
+            }],
+            &[0.5],
+        );
+        assert_eq!(o[0].xf, [0.0; 4]);
+        assert_eq!(o[0].p, [3.0, 4.0, 5.0]);
+        assert_eq!(o[0].traits, 0.5);
     }
 }
