@@ -109,6 +109,11 @@ pub fn reading(t: &WorldTime) -> String {
     format!("{}, {c} {ampm}", date(t))
 }
 
+/// The reading of a saved world's clock, from the text of its `time.txt`. None if the text is not a time.
+pub fn saved_reading(text: &str) -> Option<String> {
+    WorldTime::from_text(text).map(|t| reading(&t))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +124,17 @@ mod tests {
         assert_eq!(reading(&t), "Autumn, Day 1, 8:30 AM");
         // The sun is up.
         assert!(t.sun_dir(&calendar())[1] > 0.05);
+    }
+
+    #[test]
+    fn a_saved_clock_reads_back_as_chat_reads_it() {
+        let text = start().to_text();
+        assert_eq!(
+            saved_reading(&text).as_deref(),
+            Some("Autumn, Day 1, 8:30 AM")
+        );
+        assert_eq!(saved_reading(""), None);
+        assert_eq!(saved_reading("not a time"), None);
     }
 
     #[test]
