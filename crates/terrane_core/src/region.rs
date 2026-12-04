@@ -21,6 +21,8 @@ pub struct RegionStore {
     dir: PathBuf,
     regions: HashMap<RKey, RegionChunks>,
     dirty: HashSet<RKey>,
+    /// Regions whose file exists but could not be read. They are not written until a later read succeeds.
+    unreadable: HashSet<RKey>,
 }
 
 fn split(p: ChunkPos) -> (RKey, (u8, u8, u8)) {
@@ -118,6 +120,7 @@ impl RegionStore {
             dir,
             regions: HashMap::new(),
             dirty: HashSet::new(),
+            unreadable: HashSet::new(),
         })
     }
 
@@ -127,9 +130,17 @@ impl RegionStore {
 
     fn region(&mut self, r: RKey) -> &mut RegionChunks {
         if !self.regions.contains_key(&r) {
-            let map = fs::read(self.path(r))
-                .map(|b| parse(&b))
-                .unwrap_or_default();
+            let map = match fs::read(self.path(r)) {
+                Ok(b) => parse(&b),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => HashMap::new(),
+                Err(e) => {
+                    // The file exists but cannot be read (a scanner holds it, say). Its saved edits are not
+                    // known, so it is kept out of every write until `flush` can read it again.
+                    eprintln!("save file {:?} could not be read: {e}", self.path(r));
+                    self.unreadable.insert(r);
+                    HashMap::new()
+                }
+            };
             self.regions.insert(r, map);
         }
         self.regions.get_mut(&r).unwrap()
@@ -138,9 +149,17 @@ impl RegionStore {
     /// Store the edits of one chunk. An empty delta removes the chunk from the save.
     pub fn save_edits(&mut self, pos: ChunkPos, edits: &Overrides) {
         let (r, l) = split(pos);
-        let map = self.region(r);
+        self.region(r);
+        let blocked = self.unreadable.contains(&r);
+        let map = self.regions.get_mut(&r).unwrap();
         let changed = if edits.is_empty() {
-            map.remove(&l).is_some()
+            if blocked {
+                // Keep a marker, so the saved edits of this chunk are not merged back in by `flush`.
+                map.insert(l, Vec::new());
+                true
+            } else {
+                map.remove(&l).is_some()
+            }
         } else {
             map.insert(l, edits.encode());
             true
@@ -153,20 +172,35 @@ impl RegionStore {
     /// The saved edits of one chunk, or None when the player never changed it.
     pub fn load_edits(&mut self, pos: ChunkPos) -> Option<Overrides> {
         let (r, l) = split(pos);
-        self.region(r).get(&l).and_then(|b| Overrides::decode(b))
+        self.region(r)
+            .get(&l)
+            .filter(|b| !b.is_empty())
+            .and_then(|b| Overrides::decode(b))
     }
 
     /// Write every changed region file. Returns bytes written. A region that fails to write stays dirty, so the
     /// next flush tries again.
     pub fn flush(&mut self) -> io::Result<usize> {
         let mut total = 0;
+        let mut failed = None;
         let changed: Vec<RKey> = self.dirty.iter().copied().collect();
         for r in changed {
+            if self.unreadable.contains(&r) && !self.reread(r) {
+                failed = Some(io::Error::other(format!(
+                    "save file {:?} could not be read, so its edits were not written",
+                    self.path(r)
+                )));
+                continue;
+            }
             let map = &self.regions[&r];
-            let mut o = MAGIC.to_vec();
-            o.extend((map.len() as u32).to_le_bytes());
-            let mut keys: Vec<_> = map.keys().copied().collect();
+            let mut keys: Vec<_> = map
+                .iter()
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(k, _)| *k)
+                .collect();
             keys.sort_unstable();
+            let mut o = MAGIC.to_vec();
+            o.extend((keys.len() as u32).to_le_bytes());
             for k in keys {
                 let v = &map[&k];
                 o.extend([k.0, k.1, k.2]);
@@ -179,6 +213,25 @@ impl RegionStore {
             fs::rename(tmp, self.path(r))?;
             self.dirty.remove(&r);
         } // write then rename, so a crash never leaves half a file
-        Ok(total)
+        match failed {
+            Some(e) => Err(e),
+            None => Ok(total),
+        }
+    }
+
+    /// Reads a region that could not be read before, and merges its saved edits under this session's: a chunk
+    /// edited or removed this session keeps that result. True when the region can be written now.
+    fn reread(&mut self, r: RKey) -> bool {
+        let saved = match fs::read(self.path(r)) {
+            Ok(bytes) => parse(&bytes),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => HashMap::new(),
+            Err(_) => return false,
+        };
+        let map = self.regions.entry(r).or_default();
+        for (k, v) in saved {
+            map.entry(k).or_insert(v);
+        }
+        self.unreadable.remove(&r);
+        true
     }
 }

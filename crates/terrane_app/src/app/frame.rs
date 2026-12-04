@@ -459,7 +459,9 @@ impl App {
                 let id = c.sync_id;
                 self.player.set_eye(p.pos);
                 // The first-person hand presets look out of the eye; every other pose is the usual behind view.
-                let first = p.name.starts_with("hand_") || p.name.starts_with("spectator_");
+                let first = p.name.starts_with("hand_")
+                    || p.name.starts_with("spectator_")
+                    || p.name.starts_with("item_");
                 self.player.view = if first {
                     crate::player::Perspective::First
                 } else {
@@ -472,7 +474,7 @@ impl App {
                 self.player.look = self.player.forward();
                 // Menu presets show a screen over the start view; every other preset has no menu.
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
-                self.hud.hidden = !p.name.starts_with("hud_");
+                self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
                 self.fps.capture_on = p.name.starts_with("fps_");
                 self.item_title.pin(p.name.starts_with("hud_title"));
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
@@ -548,8 +550,12 @@ impl App {
                 self.apply_mode_body();
                 let (eye, dir) = self.aim();
                 let mode = self.mode.mode();
+                // The item pose starts with no drops from an earlier pose, so its only drop is its own break's.
+                if base == "item_feel" {
+                    self.hud = Default::default();
+                }
                 match base {
-                    "edit_break" if mode.can_break() => {
+                    "edit_break" | "item_feel" if mode.can_break() => {
                         let _ = self.to_world.send(Cmd::Break {
                             eye,
                             dir,

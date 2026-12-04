@@ -114,6 +114,21 @@ impl Profile {
         &self.stat_xp
     }
 
+    /// Presses of each action so far, in `Action::ALL` order.
+    pub fn press_counts(&self) -> [u32; 6] {
+        self.press_counts
+    }
+
+    /// Puts back saved progress on a new profile: XP for each stat in `data::STATS` order, the press counts and
+    /// the Perfect streak. Only the save loader calls this. A slice shorter than the stat list leaves the rest at zero.
+    pub fn restore_progress(&mut self, stat_xp: &[f64], press_counts: [u32; 6], streak: u32) {
+        for (slot, xp) in self.stat_xp.iter_mut().zip(stat_xp) {
+            *slot = *xp;
+        }
+        self.press_counts = press_counts;
+        self.streak = Streak::from_count(streak);
+    }
+
     pub fn streak(&self) -> Streak {
         self.streak
     }

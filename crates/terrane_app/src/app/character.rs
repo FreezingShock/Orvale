@@ -265,11 +265,11 @@ impl App {
             .filter(|c| !c.done)
             .map(|c| c.current().name.clone());
         if let Some(name) = &shot {
-            if !name.starts_with("hand_") {
+            if !(name.starts_with("hand_") || name.starts_with("item_")) {
                 return;
             }
             self.character.hand.settle();
-            if name.starts_with("hand_swing") {
+            if name.starts_with("hand_swing") || name.starts_with("item_") {
                 self.character.hand.pin(0.45);
             }
         }
