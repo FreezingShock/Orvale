@@ -11,6 +11,8 @@ pub(crate) const SHADOW_TEXEL: f32 = 2.0 * SHADOW_REACH / SHADOW_SIZE as f32;
 pub(crate) const SHADOW_STEP: i32 = 16;
 /// Blocks the shadow depth range reaches either side of the box centre, along the sun.
 pub(crate) const SHADOW_DEPTH: f32 = 700.0;
+/// A fixed sun for the shadow tests (the game takes the light from the clock, see app/sky.rs).
+#[cfg(test)]
 pub(crate) const SUN: [f32; 3] = [0.74, 0.34, 0.42];
 
 /// The light's view and projection for the shadow map, and the integer key of its snapped box.

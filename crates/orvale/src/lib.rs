@@ -3,6 +3,7 @@
 //! It has no graphics code. Its one dependency is `terrane_core`, for the fine-voxel types the sprite templates
 //! use, so any renderer can use its values.
 pub mod breaking;
+pub mod changelog;
 pub mod character;
 pub mod commands;
 pub mod gameplay;
@@ -13,7 +14,9 @@ pub mod mode;
 pub mod notice;
 pub mod palette;
 pub mod placement;
+pub mod seasons;
 pub mod settings;
+pub mod sky_look;
 pub mod sprites;
 pub mod theme;
 pub mod update;
