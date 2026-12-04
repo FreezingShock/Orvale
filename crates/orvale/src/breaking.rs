@@ -1,34 +1,15 @@
 //! How blocks are broken: how long each one takes by hand, which blocks cannot be broken at all, and how the
 //! game mode and break power change the time. The engine only knows block ids; the rules live here, in the game.
 //!
-//! Break power is a plain number for now. Bare hands are 0, so a block takes its full hardness. Tools will add
-//! power later and shorten the time with `1 + power`. Tiers, which decide whether a tool can break a block at
-//! all, are not in yet.
+//! Each block's hardness and break power come from its entry in `blocks::DEFS`. Break power is a plain number:
+//! bare hands are 0, so a block takes its full hardness. A block that needs more power than the player has is not
+//! broken at all (ores need a tier). Tools will add power later and shorten the time with `1 + power`.
+use crate::blocks;
 use crate::mode::GameMode;
-use terrane_core::block::Block;
-
-/// The blocks that cannot be broken at all: the landmark stonework that keeps the village as it was.
-const UNBREAKABLE: [Block; 1] = [Block::Marble];
 
 /// Seconds to break a block by hand, before break power. None for a block that cannot be broken.
 pub fn hardness(id: u8) -> Option<f32> {
-    let is = |b: Block| id == b as u8;
-    if UNBREAKABLE.iter().any(|&b| is(b)) {
-        return None;
-    }
-    let secs = if is(Block::Air) || is(Block::Water) {
-        return None;
-    } else if is(Block::Glass) {
-        0.3
-    } else if is(Block::Stone) || is(Block::DarkStone) || is(Block::Cobble) || is(Block::Tile) {
-        2.0
-    } else if is(Block::Plank) || is(Block::Trunk) || is(Block::Birch) || is(Block::Thatch) {
-        1.2
-    } else {
-        // Ground, sand, snow, leaves, clay, gravel and the plants: soft enough to break quickly by hand.
-        0.6
-    };
-    Some(secs)
+    blocks::def(id).and_then(|d| d.hardness)
 }
 
 /// Whether the game lets this block be broken at all.
@@ -45,7 +26,14 @@ pub fn break_seconds(id: u8, mode: GameMode, power: f32) -> Option<f32> {
     if mode.instant_break() {
         return Some(0.0);
     }
-    hardness(id).map(|h| h / (1.0 + power.max(0.0)))
+    let def = blocks::def(id)?;
+    if power < f32::from(def.power) {
+        return None;
+    }
+    if def.instant {
+        return Some(0.0);
+    }
+    def.hardness.map(|h| h / (1.0 + power.max(0.0)))
 }
 
 /// Which of the ten crack stages (0 to 9) a break in progress shows: `progress` of `total` seconds held.
@@ -59,6 +47,7 @@ pub fn crack_stage(progress: f32, total: f32) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use terrane_core::block::Block;
 
     fn id(b: Block) -> u8 {
         b as u8
@@ -104,6 +93,37 @@ mod tests {
             break_seconds(id(Block::Marble), GameMode::Survival, 9.0),
             None
         );
+    }
+
+    #[test]
+    fn ores_need_their_tier_before_they_break() {
+        let coal = crate::blocks::REGISTRY.id_of("coal_ore").unwrap();
+        let gold = crate::blocks::REGISTRY.id_of("gold_ore").unwrap();
+        assert_eq!(break_seconds(coal, GameMode::Survival, 0.0), None);
+        assert!(break_seconds(coal, GameMode::Survival, 1.0).is_some());
+        assert_eq!(break_seconds(gold, GameMode::Survival, 2.0), None);
+        assert!(break_seconds(gold, GameMode::Survival, 3.0).is_some());
+        // Creative still breaks an ore at once, as it breaks any block.
+        assert_eq!(break_seconds(gold, GameMode::Creative, 0.0), Some(0.0));
+    }
+
+    #[test]
+    fn instant_plants_break_at_once_in_survival_and_stone_is_still_timed() {
+        let rose = crate::blocks::REGISTRY.id_of("rose").unwrap();
+        assert_eq!(break_seconds(rose, GameMode::Survival, 0.0), Some(0.0));
+        assert!(breakable(rose));
+        assert_eq!(
+            break_seconds(id(Block::Stone), GameMode::Survival, 0.0),
+            Some(2.0)
+        );
+        assert_eq!(break_seconds(rose, GameMode::Adventure, 0.0), None);
+    }
+
+    #[test]
+    fn new_stone_is_hand_breakable() {
+        let brick = crate::blocks::REGISTRY.id_of("brick").unwrap();
+        assert_eq!(hardness(brick), Some(2.0));
+        assert!(break_seconds(brick, GameMode::Survival, 0.0).is_some());
     }
 
     #[test]

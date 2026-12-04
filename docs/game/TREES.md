@@ -21,6 +21,8 @@ Seven species. Each is a silhouette plus two leaf blocks and a wood block.
 | Acacia | Trunk that bends by one block, flat umbrella canopy | Leaf, LightLeaf, wood: Trunk | Meadow |
 | Willow | Dome of leaves with strands hanging down to two to four blocks below the rim | Leaf, LightLeaf strands, wood: Trunk | Lowland forest near water (ground up to 4 blocks above sea level) |
 | Palm | Trunk leaning one way, stepping sideways at heights 3 and 5. Eight drooping fronds from the top: straight ones reach three blocks, diagonals two | Palm (new block, #2f8f3a, drawn as cutout leaves), wood: Trunk | Sand on the shore, just above the water; groves where the grove field is high |
+| Bush | Round shrub on a stub of one or two blocks, close to the ground | biome leaves, wood: Trunk | Forest edges and thin groves (replaces some oak, birch, maple and acacia) |
+| Sapling | Thin stem of two or three blocks with a small leafy tuft | biome leaves, wood: Trunk | Forest edges and thin groves (replaces some oak, birch, maple and acacia) |
 
 Choice by biome (`tree::choose`): pine forest and snow get spruce; autumn 70% maple, 30% birch;
 forest 45% willow on lowland ground (up to 4 blocks above sea level), otherwise 72% oak and the rest birch; meadow 60%
@@ -62,6 +64,11 @@ sunset in the game before settling the exact values.
   grove; highland 0.05 + 0.15 grove; steppe 0.04 + 0.16 grove; snow 0.20; sand on the beach 0.05 + 0.25 grove (palms).
   The old fixed values were replaced by the noise rule (`memory/decisions/2026-11-30-tree-density-noise.md`).
   Trails, steep ground (slope 3 or more) and ocean get none.
+- The rim of a wood: forest, autumn and pine density is multiplied by `smoothstep(0.445, 0.50, moist)`, so stands thin
+  across the moisture band that draws the forest line. Meadow beside a wood gains up to 0.10 density for lone trees.
+  Where density is low (`tree::small_share`), oak, birch, maple and acacia become bushes or saplings more often: 60% at
+  density 0.15 or less, none at 0.45 or more. Only the column's own density is read. See
+  `memory/decisions/2026-12-04-forest-rim-and-grass-shade.md`.
 - No trees on steep ground, trails, or within 1.15 radii of a landmark. Beaches take palms only, and only on sand.
 - Trees grow up to 6 blocks sideways and 18 blocks up (`MAX_REACH`, `MAX_HEIGHT`). Planting scans
   that margin around each chunk, so a canopy is never cut at a chunk edge.

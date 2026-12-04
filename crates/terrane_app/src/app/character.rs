@@ -108,7 +108,7 @@ impl App {
         let ev = b.events;
         let feet = Vec3::from_array(b.feet);
         // The hand swings while a block is being broken (the mining hold), and keeps its bob and sway.
-        let digging = self.mining.is_some();
+        let digging = self.mining.digging();
         let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
         // The view is first person once the blend has mostly settled into it: the hand rises then.
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;

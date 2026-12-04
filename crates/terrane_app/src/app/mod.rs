@@ -63,6 +63,8 @@ struct App {
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
     frame_stats: Option<frame_stats::FrameStats>,
+    /// The FPS counter's smoothed frame time (see `hud/fps.rs`).
+    fps: crate::hud::fps::FpsMeter,
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
@@ -75,8 +77,9 @@ struct App {
     mode: orvale::mode::ModeLog,
     /// The block the aim meets, as the world thread last reported it.
     aimed: Option<crate::worker::Aimed>,
-    /// A break in progress: the block being broken and how long the button has been held on it.
-    mining: Option<([i32; 3], f32)>,
+    /// The hold-to-mine run: the block being broken, how long the button has been held on it, and the rest
+    /// left before the next target starts (see `orvale::mining`).
+    mining: orvale::mining::Mining,
     /// Capture only: a crack stage to show on the aimed block, without breaking it.
     crack_preview: Option<u8>,
     /// The G quick switcher.
@@ -146,6 +149,7 @@ pub fn run(seed: u64) {
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
+        fps: Default::default(),
         triangles: 0,
         capture,
         // The title screen opens first, except in capture mode, where the preset picks the screen.
@@ -158,7 +162,7 @@ pub fn run(seed: u64) {
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
         aimed: None,
-        mining: None,
+        mining: orvale::mining::Mining::default(),
         crack_preview: None,
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
@@ -213,6 +217,10 @@ impl App {
     /// Start a new world for `seed` at the plaza. The old world is saved first, in the background.
     fn set_seed(&mut self, seed: u64) {
         self.retire_world();
+        // The next launch opens this world. Capture mode changes seeds for its presets and keeps the saved one.
+        if self.capture.is_none() {
+            crate::seed::remember(seed);
+        }
         self.seed = seed;
         self.terrain = terrane_core::terrain::Terrain {
             plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),

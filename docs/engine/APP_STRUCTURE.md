@@ -20,7 +20,7 @@ Engine code only: no Orvale names, UI text or story here (see `CLAUDE.md`).
 
 | File | Owns |
 | --- | --- |
-| `main.rs` | Module list and `main()`: reads the seed (default 7), calls `app::run`. |
+| `main.rs` | Module list and `main()`: reads the seed (a typed number, else the last world played, else a random seed; capture mode uses 7), calls `app::run`. |
 | `app/mod.rs` | `App` (all app state), `run()` (start the world, build the app, run the event loop), seed changes, settings, `menu_frame`, the winit event handler. |
 | `app/frame.rs` | `App::frame` (one frame, in order), `frame_view`, `capture_pose` (capture-mode camera), `update_player` (the player's step), the `Msg` drain, the title bar. |
 | `app/input.rs` | `Input` (held keys, mouse capture), `Input::body` (the body's movement input), and the control handlers `on_key`, `on_click`, `on_look`, `grab`. |
