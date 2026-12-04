@@ -351,6 +351,24 @@ fn water_quads(p: &[u8], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
                 if p[pidx(x + 1, y + 1, z + 1)] != WATER {
                     continue;
                 }
+                // Only the faces that touch air make quads. Most water cells touch none, so the corner work
+                // below runs for the few that do.
+                let mut exposed = [false; 6];
+                let mut any = false;
+                for (face, open) in exposed.iter_mut().enumerate() {
+                    let d = face / 2;
+                    let mut n = [x + 1, y + 1, z + 1];
+                    if face % 2 == 0 {
+                        n[d] += 1;
+                    } else {
+                        n[d] -= 1;
+                    }
+                    *open = p[pidx(n[0], n[1], n[2])] == 0;
+                    any |= *open;
+                }
+                if !any {
+                    continue;
+                }
                 let dq = depth_at(x, z) as u64;
                 // Corner c = dx + 2 dz is the grid point (x + dx, z + dz) in chunk coordinates.
                 let yp = y + 1;
@@ -362,15 +380,8 @@ fn water_quads(p: &[u8], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
                     packed |= (land << (4 * c)) | (deeper << (16 + 4 * c));
                     at_corner |= depth_at(x + dx, z + dz) << (8 * c);
                 }
-                for face in 0..6 {
-                    let d = face / 2;
-                    let mut n = [x + 1, y + 1, z + 1];
-                    if face % 2 == 0 {
-                        n[d] += 1;
-                    } else {
-                        n[d] -= 1;
-                    }
-                    if p[pidx(n[0], n[1], n[2])] != 0 {
+                for (face, &open) in exposed.iter().enumerate() {
+                    if !open {
                         continue;
                     }
                     out.push(pack(x, y, z, 1, 1, face, WATER) | dq << 40);
