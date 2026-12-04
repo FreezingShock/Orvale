@@ -97,3 +97,9 @@ Each move needs only a short freeze on its own files. Order: first the files nob
    into `orvale_game`.
 6. `terrane_app` becomes a library with `Game`, and the `terrane_app` binary moves to `orvale_game`. `update_and_run.bat`
    and the launcher are checked before the binary is renamed.
+
+## Game seam, first module (4 Dec 2026)
+
+The dwarf's dust and spark effects are game content. They now produce `orvale::character_fx::Spec` values, and the
+engine turns them into its own particles. This is the first module of the seam, and the freeze covered only the
+character files; player movement was left alone.
