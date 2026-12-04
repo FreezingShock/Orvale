@@ -68,21 +68,48 @@ enum Entry {
 
 /// The hub's cells after the big Level slot, left to right.
 const HUB: [Entry; 14] = [
+    // Row under the Level slot.
     Entry::Tile(Tile::Profile),
     Entry::Tile(Tile::Skills),
     Entry::Tile(Tile::Collections),
     Entry::Tile(Tile::Recipes),
     Entry::Tile(Tile::Quests),
-    Entry::Tile(Tile::Calendar),
-    Entry::Tile(Tile::Warps),
-    Entry::Tile(Tile::Crafting),
     Entry::Tile(Tile::Storage),
+    // Middle row: Companions and Talismans, Workbench in the centre, Heirlooms and Calendar.
     Entry::Tile(Tile::Pets),
     Entry::Tile(Tile::Talismans),
+    Entry::Tile(Tile::Crafting),
     Entry::Tile(Tile::Prestige),
-    Entry::Options,
+    Entry::Tile(Tile::Calendar),
+    // Bottom row, after a blank row.
     Entry::Resume,
+    Entry::Options,
+    Entry::Tile(Tile::Warps),
 ];
+/// How many hub entries sit on each row under the Level slot.
+const HUB_ROWS: [usize; 3] = [6, 5, 3];
+/// Height of the big Level slot, and of the blank row above the bottom row.
+const BIG_H: f32 = 112.0;
+const BLANK_H: f32 = 44.0;
+const HUB_CONTENT_H: f32 = BIG_H + 3.0 * CELL + 3.0 * GAP + BLANK_H + DROP;
+
+/// Top-left corner of every hub cell under the Level slot, in `HUB` order: each row centred, a blank row before the last.
+fn hub_cell_mins(inner: Rect) -> Vec<Pos2> {
+    let cx = inner.center().x;
+    let mut out = Vec::with_capacity(HUB.len());
+    let mut y = inner.top() + HEAD_H + 22.0 + BIG_H + GAP;
+    for (r, &n) in HUB_ROWS.iter().enumerate() {
+        if r == HUB_ROWS.len() - 1 {
+            y += BLANK_H;
+        }
+        let x0 = cx - (n as f32 * CELL + (n as f32 - 1.0) * GAP) / 2.0;
+        for c in 0..n {
+            out.push(Pos2::new(x0 + c as f32 * (CELL + GAP), y));
+        }
+        y += CELL + GAP;
+    }
+    out
+}
 
 /// What a tooltip shows.
 struct Tip {
@@ -132,7 +159,7 @@ pub fn show(ctx: &Context, menu: &mut Menu, profile: &Profile) -> HubAct {
         ctx.request_repaint();
     }
     let content_h = match menu.page {
-        Page::Hub => 3.0 * CELL + 2.0 * GAP + DROP,
+        Page::Hub => HUB_CONTENT_H,
         Page::HubPage(tile) => {
             let n = hub::page(tile, profile).slots.len();
             let rows = n.div_ceil(COLS) as f32;
@@ -510,18 +537,22 @@ fn hub_view(
         theme::CREAM,
         1.0,
     );
-    hints(
-        &p,
+    let key = menu.hub_key.clone();
+    if key_hints(
+        ui,
         Pos2::new(inner.right(), mark.center().y),
-        &format!("{} close   Esc back", menu.hub_key),
-    );
-    let grid_w = COLS as f32 * CELL + (COLS as f32 - 1.0) * GAP;
-    let origin = Pos2::new(inner.center().x - grid_w / 2.0, inner.top() + HEAD_H + 22.0);
-    let at =
-        |c: usize, r: usize| origin + Vec2::new(c as f32 * (CELL + GAP), r as f32 * (CELL + GAP));
+        &[(&key, "Close"), ("Esc", "Back")],
+    )
+    .is_some()
+    {
+        menu.hub_close();
+    }
+    let top = inner.top() + HEAD_H + 22.0;
+    let cx = inner.center().x;
+    let row_w = |n: usize| n as f32 * CELL + (n as f32 - 1.0) * GAP;
 
-    // The big Level slot: two by two.
-    let big = Rect::from_min_size(at(0, 0), Vec2::splat(2.0 * CELL + GAP));
+    // The big Level slot, centred on its own row: the hearth on the left, level and progress on the right.
+    let big = Rect::from_center_size(Pos2::new(cx, top + BIG_H / 2.0), Vec2::new(row_w(3), BIG_H));
     let id = Id::new("hub_level");
     let (resp, hot, on) = hover(ui, id, big, menu.hub_tip == Some(0));
     let face = raised(
@@ -537,31 +568,31 @@ fn hub_view(
     sprite(
         &p,
         "level",
-        Pos2::new(face.center().x - s / 2.0, face.top() + 22.0),
+        Pos2::new(face.left() + 26.0, face.center().y - s / 2.0),
         PX_BIG,
         false,
     );
     let h = hub::hearth_level(profile);
+    let tx = face.left() + 26.0 + s + 24.0;
+    let tw = face.right() - 26.0 - tx;
+    let tcx = tx + tw / 2.0;
     plate::text(
         &p,
-        Pos2::new(face.center().x, face.top() + 22.0 + s + 20.0),
+        Pos2::new(tcx, face.center().y - 22.0),
         Align2::CENTER_CENTER,
         &format!("Hearth Level {}", h.level),
-        display_font(22.0),
+        display_font(24.0),
         if on { theme::GLOW } else { theme::CREAM },
         1.0,
     );
     bar(
         &p,
-        Rect::from_center_size(
-            Pos2::new(face.center().x, face.top() + 22.0 + s + 46.0),
-            Vec2::new(face.width() * 0.72, 12.0),
-        ),
+        Rect::from_center_size(Pos2::new(tcx, face.center().y + 4.0), Vec2::new(tw, 12.0)),
         h.into as f32 / hub::HEARTH_XP_PER_LEVEL as f32,
     );
     plate::text(
         &p,
-        Pos2::new(face.center().x, face.top() + 22.0 + s + 68.0),
+        Pos2::new(tcx, face.center().y + 26.0),
         Align2::CENTER_CENTER,
         &hub::badge(Tile::Level, profile),
         body_font(13.0),
@@ -575,13 +606,11 @@ fn hub_view(
         menu.open_hub_page(Tile::Level);
     }
 
-    // The rest fill the cells the big slot leaves, left to right.
-    let mut cells = (0..3)
-        .flat_map(|r| (0..COLS).map(move |c| (c, r)))
-        .filter(|&(c, r)| !(c < 2 && r < 2));
+    // The rows under it, each centred; a blank row before the last.
+    let mut cells = hub_cell_mins(inner).into_iter();
     for (i, e) in HUB.iter().enumerate() {
-        let Some((c, r)) = cells.next() else { break };
-        let rect = Rect::from_min_size(at(c, r), Vec2::splat(CELL));
+        let Some(at) = cells.next() else { break };
+        let rect = Rect::from_min_size(at, Vec2::splat(CELL));
         let index = i + 1;
         let forced = menu.hub_tip == Some(index);
         let id = Id::new(("hub_cell", index));
@@ -663,16 +692,74 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
     }
 }
 
-fn hints(p: &Painter, right: Pos2, text: &str) {
-    plate::text(
-        p,
-        right,
-        Align2::RIGHT_CENTER,
-        text,
-        body_font(theme::SIZE_LABEL),
-        theme::FAINT,
-        1.0,
-    );
+/// Key hints, right-aligned on `right`: each a bevelled keycap showing the current binding, then a muted label.
+/// A hint lights on hover, sinks when pressed, and returns its index when clicked.
+fn key_hints(ui: &mut Ui, right: Pos2, hints: &[(&str, &str)]) -> Option<usize> {
+    let p = ui.painter().clone();
+    let cap_font = display_font(14.0);
+    let label_font = body_font(theme::SIZE_LABEL);
+    let mut x = right.x;
+    let mut clicked = None;
+    for (i, (key, label)) in hints.iter().enumerate().rev() {
+        let lw = plate::measure(&p, label, label_font.clone());
+        let cw = (plate::measure(&p, key, cap_font.clone()) + 16.0).max(26.0);
+        let w = cw + 7.0 + lw;
+        let hit = Rect::from_min_max(
+            Pos2::new(x - w, right.y - 13.0),
+            Pos2::new(x, right.y + 13.0),
+        );
+        let resp = ui.interact(hit, Id::new(("hub_key_hint", i)), Sense::click());
+        let hot = resp.hovered();
+        let down = resp.is_pointer_button_down_on();
+        let sink = if down { 1.5 } else { 0.0 };
+        let cap = Rect::from_min_size(
+            Pos2::new(hit.left(), right.y - 11.0 + sink),
+            Vec2::new(cw, 22.0),
+        );
+        if !down {
+            plate::fill_bevel(
+                &p,
+                cap.translate(Vec2::new(0.0, 2.0)),
+                4.0,
+                look::alpha(theme::SHADE, 0.6),
+            );
+        }
+        plate::fill_bevel(
+            &p,
+            cap,
+            4.0,
+            look::alpha(theme::NIGHT, if hot { 0.95 } else { 0.8 }),
+        );
+        plate::stroke_bevel(
+            &p,
+            cap,
+            4.0,
+            look::alpha(if hot { theme::EMBER } else { theme::STROKE }, 0.9),
+        );
+        plate::text(
+            &p,
+            cap.center(),
+            Align2::CENTER_CENTER,
+            key,
+            cap_font.clone(),
+            if hot { theme::GLOW } else { theme::CREAM },
+            1.0,
+        );
+        plate::text(
+            &p,
+            Pos2::new(cap.right() + 7.0, right.y),
+            Align2::LEFT_CENTER,
+            label,
+            label_font.clone(),
+            if hot { theme::CREAM } else { theme::FAINT },
+            1.0,
+        );
+        if resp.clicked() {
+            clicked = Some(i);
+        }
+        x -= w + 16.0;
+    }
+    clicked
 }
 
 /// A page's header: the back chip, the page icon (hoverable), the title and the chips. Returns the page icon's rect.
@@ -1354,24 +1441,14 @@ mod tests {
 
     /// The centre of every hub cell, in the same order as `HUB`, after the big Level slot.
     fn hub_cells(size: Vec2) -> Vec<Pos2> {
-        let h = PAD * 2.0 + HEAD_H + 22.0 + 3.0 * CELL + 2.0 * GAP + DROP + 28.0;
+        let h = PAD * 2.0 + HEAD_H + 22.0 + HUB_CONTENT_H + 28.0;
         let sheet = Rect::from_center_size(
             (size / 2.0).to_pos2(),
             Vec2::new(SHEET_W, h).min(size - Vec2::splat(24.0)),
         );
-        let inner = sheet.shrink(PAD);
-        let grid_w = COLS as f32 * CELL + (COLS as f32 - 1.0) * GAP;
-        let origin = Pos2::new(inner.center().x - grid_w / 2.0, inner.top() + HEAD_H + 22.0);
-        (0..3)
-            .flat_map(|r| (0..COLS).map(move |c| (c, r)))
-            .filter(|&(c, r)| !(c < 2 && r < 2))
-            .map(|(c, r)| {
-                origin
-                    + Vec2::new(
-                        c as f32 * (CELL + GAP) + CELL / 2.0,
-                        r as f32 * (CELL + GAP) + CELL / 2.0,
-                    )
-            })
+        hub_cell_mins(sheet.shrink(PAD))
+            .into_iter()
+            .map(|m| m + Vec2::splat(CELL / 2.0))
             .collect()
     }
 
