@@ -19,11 +19,11 @@ asked for clustered trees in meadow, the way real copses stand.
 directories):
 - Mean meadow density 0.400 to 0.461. Share of meadow columns above 0.5: 0.427 to 0.490. Share below 0.25: 0.324 to 0.238.
 - The copse field was tried at 0.56 to 0.66 with weight 0.35 (mean 0.48, too dense) and at 0.62 to 0.70 with 0.30
-  (mean 0.45, copses too sparse to show). The chosen 0.58 to 0.66 with 0.28 is the middle.
+  (mean 0.45, copses too sparse to show). (These were the first pass, with weight 0.28 and threshold 0.58 to 0.66.)
 
 **Trade-off to judge on the PC:** half of meadow columns are now above 0.5 density, which reads as woodland. Much of
 that was already true inside the grove field. Copses add to it. If the PC look shows open meadow too closed in, the
-first knob is the copse weight (0.28), then the copse threshold.
+first knob is the copse weight (now 0.15), then the copse threshold.
 
 **Alternatives considered**
 - Copses from the grove field alone (raise the grove multiplier): the grove field is about 110 blocks, so that makes

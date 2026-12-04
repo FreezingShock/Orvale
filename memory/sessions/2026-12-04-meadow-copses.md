@@ -1,15 +1,17 @@
 # 2026-12-04: copses in open meadow
 
 Made
-- terrain.rs, `column_with`: a `copse` field (`fbm` at 0.045, smoothstep 0.58 to 0.66). Meadow density is now
-  `0.16 + 0.40 * grove + 0.28 * copse + 0.10 * rim`. Copses are small clumps of close trees, not an even scatter.
+- terrain.rs, `column_with`: a `copse` field (`fbm` at 0.055, smoothstep 0.64 to 0.72). Meadow density is now
+  `0.16 + 0.40 * grove + 0.15 * copse + 0.10 * rim`. Weight lowered from 0.28 after coordinator review. Copses are small clumps of close trees, not an even scatter.
 - salt.rs: `COPSE = 0x5B5`.
 - docs/game/TREES.md: meadow formula and a copses bullet.
 - PITFALLS.md: the pale ribbon and the water dither in the spawn captures are on main, not new code. Compare
   captures against a baseline built from the same commit.
 - Decision: memory/decisions/2026-12-04-meadow-copses.md.
 
-Verified
+Verified (the probe and bench numbers below are from the 0.28 build unless marked)
+- Final 0.15 build: probe share above 0.5 is 0.440 (before copses 0.427), mean 0.423 (before 0.400), below 0.25 0.269
+  (before 0.324). `cargo test --release -p terrane_core` passes (exit 0). Auto-merge is off on the PR until the PC has looked.
 - `cargo test --release -p terrane_core`: all suites pass (exit 0).
 - Density probe, seed 7, meadow columns, on origin/main b1cd794 vs this branch (separate build dirs): mean 0.400 to
   0.461; above 0.5 0.427 to 0.490; below 0.25 0.324 to 0.238. The probe is temporary and not committed.
