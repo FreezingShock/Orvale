@@ -31,8 +31,12 @@ pub enum Kind {
     Prefix,
     /// A player action, the skill a press trains (chop, mine and so on).
     Action,
-    /// A prop or critter sprite template.
-    Sprite,
+    /// A sound the game plays: a block put down or broken, a footstep, a landing.
+    Sound,
+    /// A prop: a plant, flower, mushroom or debris sprite template.
+    Prop,
+    /// A critter: an animal sprite template.
+    Critter,
 }
 
 impl Kind {
@@ -44,7 +48,9 @@ impl Kind {
             Kind::Stat => "stat",
             Kind::Prefix => "prefix",
             Kind::Action => "action",
-            Kind::Sprite => "sprite",
+            Kind::Sound => "sound",
+            Kind::Prop => "prop",
+            Kind::Critter => "critter",
         }
     }
 }
@@ -67,25 +73,40 @@ impl Entry {
 pub const SHARED: &[(&str, Kind, Kind, &str)] = &[(
     "wheat",
     Kind::Block,
-    Kind::Sprite,
-    "the wheat block is the plant the ground draws with the wheat sprite (ground.rs)",
+    Kind::Prop,
+    "the wheat block is the plant the ground draws with the wheat prop (ground.rs)",
 )];
 
 fn build() -> Vec<Entry> {
-    let mut out = Vec::new();
-    let mut add = |kind: Kind, names: &mut dyn Iterator<Item = &'static str>| {
+    fn push(out: &mut Vec<Entry>, kind: Kind, names: impl Iterator<Item = &'static str>) {
         out.extend(names.map(|name| Entry { kind, name }));
-    };
-    add(Kind::Block, &mut crate::ids::BLOCK_NAMES.iter().copied());
-    add(Kind::Material, &mut data::MATERIALS.iter().map(|m| m.key));
-    add(Kind::Gear, &mut data::ITEMS.iter().map(|i| i.key));
-    add(Kind::Stat, &mut data::STATS.iter().map(|s| s.key));
-    add(Kind::Prefix, &mut data::PREFIXES.iter().map(|p| p.key));
-    add(Kind::Action, &mut Action::ALL.iter().map(|a| a.key()));
-    add(
-        Kind::Sprite,
-        &mut sprites::all().into_iter().map(|s| s.name),
+    }
+    let mut out = Vec::new();
+    push(
+        &mut out,
+        Kind::Block,
+        crate::ids::BLOCK_NAMES.iter().copied(),
     );
+    push(
+        &mut out,
+        Kind::Material,
+        data::MATERIALS.iter().map(|m| m.key),
+    );
+    push(&mut out, Kind::Gear, data::ITEMS.iter().map(|i| i.key));
+    push(&mut out, Kind::Stat, data::STATS.iter().map(|s| s.key));
+    push(&mut out, Kind::Prefix, data::PREFIXES.iter().map(|p| p.key));
+    push(&mut out, Kind::Action, Action::ALL.iter().map(|a| a.key()));
+    push(&mut out, Kind::Sound, crate::sound::names());
+    for sprite in sprites::all() {
+        let kind = match sprite.kind {
+            sprites::Kind::Critter => Kind::Critter,
+            _ => Kind::Prop,
+        };
+        out.push(Entry {
+            kind,
+            name: sprite.name,
+        });
+    }
     out
 }
 
@@ -184,7 +205,9 @@ mod tests {
             Kind::Stat,
             Kind::Prefix,
             Kind::Action,
-            Kind::Sprite,
+            Kind::Sound,
+            Kind::Prop,
+            Kind::Critter,
         ] {
             assert!(
                 all().iter().any(|e| e.kind == kind),
@@ -215,7 +238,7 @@ mod tests {
         );
         assert_eq!(
             describe("wheat").as_deref(),
-            Some("orvale:wheat (block), orvale:wheat (sprite)")
+            Some("orvale:wheat (block), orvale:wheat (prop)")
         );
         assert_eq!(describe("nothing_here"), None);
     }

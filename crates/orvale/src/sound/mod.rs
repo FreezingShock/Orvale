@@ -173,6 +173,71 @@ fn material_of(block: u8) -> Option<Material> {
     crate::blocks::def(block).map(|d| d.material)
 }
 
+/// Each sound's catalogue name, by index: a block put down or broken, by material (the order of `material_index`),
+/// and a footstep or landing, by surface (the order of `Surface::ALL`).
+const PLACE_NAMES: [&str; 9] = [
+    "place_stone",
+    "place_wood",
+    "place_earth",
+    "place_sand",
+    "place_leaf",
+    "place_glass",
+    "place_plant",
+    "place_water",
+    "place_metal",
+];
+const BREAK_NAMES: [&str; 9] = [
+    "break_stone",
+    "break_wood",
+    "break_earth",
+    "break_sand",
+    "break_leaf",
+    "break_glass",
+    "break_plant",
+    "break_water",
+    "break_metal",
+];
+const STEP_NAMES: [&str; 7] = [
+    "step_grass",
+    "step_dirt",
+    "step_stone",
+    "step_wood",
+    "step_sand",
+    "step_snow",
+    "step_gravel",
+];
+const LAND_NAMES: [&str; 7] = [
+    "land_grass",
+    "land_dirt",
+    "land_stone",
+    "land_wood",
+    "land_sand",
+    "land_snow",
+    "land_gravel",
+];
+
+/// Every sound's catalogue name, in one list.
+pub fn names() -> impl Iterator<Item = &'static str> {
+    PLACE_NAMES
+        .iter()
+        .chain(&BREAK_NAMES)
+        .chain(&STEP_NAMES)
+        .chain(&LAND_NAMES)
+        .copied()
+}
+
+impl Sound {
+    /// This sound's catalogue name, such as `place_stone` or `step_grass`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Sound::Place(m) => PLACE_NAMES[material_index(m)],
+            Sound::Break(m) => BREAK_NAMES[material_index(m)],
+            Sound::Step { surface, .. } => STEP_NAMES[surface as usize],
+            Sound::Land { surface, .. } => LAND_NAMES[surface as usize],
+        }
+    }
+}
+
 fn material_index(m: Material) -> usize {
     match m {
         Material::Stone => 0,
@@ -432,6 +497,16 @@ fn step_parts(s: Surface) -> Vec<Part> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sound_names_are_unique_and_cover_every_sound() {
+        let all: Vec<&str> = super::names().collect();
+        let mut sorted = all.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), all.len(), "a sound name is repeated");
+        assert_eq!(all.len(), 9 + 9 + 7 + 7);
+    }
+
     use super::*;
     use crate::blocks::DEFS;
 
