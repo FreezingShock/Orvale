@@ -13,6 +13,9 @@ use terrane_core::ray::{self, Hit};
 use terrane_core::registry::{Material, Shape};
 use terrane_core::{edit, gencache::GenCache, lod, region::RegionStore, world::World, ChunkPos};
 
+/// The chunk size as the column lookup needs it.
+const CS_I: i32 = terrane_core::CS as i32;
+
 /// How far a break or a placement reaches from the eye, in blocks.
 const REACH: f32 = 6.0;
 /// The block a placement puts down when the command names none (tests use it). The app sends the block it
@@ -20,6 +23,15 @@ const REACH: f32 = 6.0;
 pub(crate) const PLACE_BLOCK: u8 = Block::Cobble as u8;
 
 pub(crate) type Aim = ([f32; 3], [f32; 3]);
+
+/// What the debug overlay reads from the world thread, sent about four times a second: the world's memory, the
+/// chunks waiting to be meshed, and the biome of the column the eye is over.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct WorldStats {
+    pub(crate) memory: usize,
+    pub(crate) queued: usize,
+    pub(crate) biome: Option<terrane_core::terrain::Biome>,
+}
 
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +83,8 @@ pub(crate) enum Msg {
     Synced(u64),
     /// The block the aim meets, within reach. Sent only when it changes.
     Target(Option<Aimed>),
+    /// What the debug overlay shows of the world (see `WorldStats`), sent about four times a second.
+    Stats(WorldStats),
     /// The ring footprints of the selection now fully on screen, for the crossfade in the shaders.
     Rings(Vec<terrane_core::lod::Bounds>),
     /// A block was broken: its id and cell. The HUD turns it into a drop.
@@ -178,6 +192,7 @@ fn worker(
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
     let mut rings_due: Option<Vec<lod::Bounds>> = None;
     let mut last_save = Instant::now();
+    let mut last_stats = Instant::now();
     let mut failing = false; // the last save failed, so the app has been told
     let mut sync: Option<u64> = None;
     let mut aim: Option<Aim> = None;
@@ -272,6 +287,28 @@ fn worker(
         }
         // Save edits every 30 seconds, not only on quit, so a crash loses at most that much. A failed save is the
         // retry too: the changes are still in memory, and the next attempt writes them.
+        // The debug overlay's numbers from the world: memory, the mesh queue and the biome under the eye.
+        if last_stats.elapsed() >= Duration::from_millis(250) {
+            last_stats = Instant::now();
+            // An empty snapshot only carries the generator, so the stats never copy the loaded chunks.
+            let column = world.shared_for(&[]).gen().columns(
+                0,
+                cam[0].div_euclid(CS_I),
+                cam[2].div_euclid(CS_I),
+            );
+            let (lx, lz) = (
+                cam[0].rem_euclid(CS_I) as usize,
+                cam[2].rem_euclid(CS_I) as usize,
+            );
+            let stats = WorldStats {
+                memory: world.memory(),
+                queued: queue.len(),
+                biome: column.get(lz * terrane_core::CS + lx).map(|c| c.biome),
+            };
+            if tx.send(Msg::Stats(stats)).is_err() {
+                return;
+            }
+        }
         if last_save.elapsed() >= Duration::from_secs(30) {
             last_save = Instant::now();
             let _ = save_world(&mut world, &tx, &mut failing);

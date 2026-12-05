@@ -204,6 +204,7 @@ impl App {
                     self.aimed = target;
                     gpu.set_outline(target.map(|a| a.block));
                 }
+                Ok(Msg::Stats(stats)) => self.world_stats = stats,
                 Ok(Msg::Placed(block, _cell, slot)) => {
                     // The world has put the block down. Survival takes one unit from the stack it came from, if that
                     // slot still holds the same block (the player may have moved on in the meantime).
@@ -526,7 +527,7 @@ impl App {
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
                 self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
                 self.fps.capture_on = p.name.starts_with("fps_");
-                self.fps.expanded = p.name == "fps_debug";
+                self.fps.expanded = p.name == "fps_debug" || p.name == "fps_aim";
                 self.item_title.pin(p.name.starts_with("hud_title"));
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
                 if let Some(what) = p.name.strip_prefix("hand_hold_") {
