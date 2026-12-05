@@ -2972,6 +2972,7 @@ dependencies = [
  "orvale",
  "png",
  "pollster",
+ "sysinfo",
  "terrane_core",
  "terrane_props",
  "terrane_ui",

@@ -8,6 +8,7 @@
 use crate::hud::fps::{self, FpsMeter, Look};
 use crate::menu::look::body_font;
 use crate::menu::plate;
+use crate::ram::RamUse;
 use egui::{Align2, Context, Id, LayerId, Order, Painter, Pos2, Rect, Stroke, Vec2};
 use terrane_core::CS;
 
@@ -82,6 +83,10 @@ pub struct Info {
     pub memory: usize,
     /// Chunks waiting to be meshed.
     pub queued: usize,
+    /// The app's resident memory and the machine's total RAM (see `ram::RamMeter`).
+    pub ram: RamUse,
+    /// The launcher's Memory setting in MiB, or None when the game runs without one (a run from a terminal).
+    pub budget_mb: Option<u32>,
 }
 
 /// The block cell a point is in: the floor on each axis.
@@ -194,11 +199,83 @@ pub fn rows(info: &Info, meter: &FpsMeter) -> Vec<Row> {
         ),
         line("Mesh queue", info.queued.to_string()),
     ]);
+    // The app's RAM: what it holds now, against the launcher's budget and against the whole machine.
+    out.push(Row::Divider);
+    out.extend([
+        line("RAM", ram_text(info.ram.process)),
+        line("Of budget", budget_text(info.ram.process, info.budget_mb)),
+        line("Of system", system_text(info.ram.process, info.ram.total)),
+    ]);
     // A trailing divider with nothing after it is noise, so none is kept at the end.
     while out.last() == Some(&Row::Divider) {
         out.pop();
     }
     out
+}
+
+const MIB: u64 = 1 << 20;
+const GIB: u64 = 1 << 30;
+
+/// A count with a comma every three digits: 1234567 becomes "1,234,567".
+pub fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let groups: Vec<&str> = digits
+        .as_bytes()
+        .rchunks(3)
+        .rev()
+        .map(|g| std::str::from_utf8(g).unwrap_or(""))
+        .collect();
+    groups.join(",")
+}
+
+/// Bytes as MiB, with the GB equivalent: "1,234 MiB (1.21 GB)". GB here is 1024 MiB, the unit the Memory slider uses.
+/// "-" when the OS did not report the number.
+pub fn ram_text(bytes: u64) -> String {
+    if bytes == 0 {
+        return "-".to_string();
+    }
+    format!(
+        "{} MiB ({:.2} GB)",
+        thousands((bytes + MIB / 2) / MIB),
+        bytes as f64 / GIB as f64
+    )
+}
+
+/// `part` as a share of `whole`, to one decimal place: "30.1%". "-" when the whole is not known.
+pub fn percent_text(part: u64, whole: u64) -> String {
+    if whole == 0 {
+        return "-".to_string();
+    }
+    format!("{:.1}%", part as f64 / whole as f64 * 100.0)
+}
+
+/// The app's RAM against the launcher's Memory budget: "30.1% of 4,096 MiB (4.00 GB)". "not set" with no budget.
+pub fn budget_text(process: u64, budget_mb: Option<u32>) -> String {
+    match budget_mb {
+        Some(mb) if process > 0 => {
+            let budget = mb as u64 * MIB;
+            format!(
+                "{} of {} MiB ({:.2} GB)",
+                percent_text(process, budget),
+                thousands(mb as u64),
+                mb as f64 / 1024.0
+            )
+        }
+        Some(_) => "-".to_string(),
+        None => "not set".to_string(),
+    }
+}
+
+/// The app's RAM against the whole machine: "7.3% of 16.00 GB".
+pub fn system_text(process: u64, total: u64) -> String {
+    if process == 0 || total == 0 {
+        return "-".to_string();
+    }
+    format!(
+        "{} of {:.2} GB",
+        percent_text(process, total),
+        total as f64 / GIB as f64
+    )
 }
 
 /// The panel's height with every row in, in points: the padding, the lines and the dividers.
@@ -444,7 +521,7 @@ mod tests {
     fn groups_are_split_by_dividers_and_never_end_on_one() {
         let list = rows(&info([0.0, 0.0, 0.0]), &FpsMeter::default());
         let dividers = list.iter().filter(|r| **r == Row::Divider).count();
-        assert_eq!(dividers, 3, "four groups, three dividers");
+        assert_eq!(dividers, 4, "five groups, four dividers");
         assert!(matches!(list.last(), Some(Row::Line(..))));
         assert!(matches!(list.first(), Some(Row::Line(..))));
     }
@@ -498,5 +575,56 @@ mod tests {
         let list = lines(&rows(&i, &FpsMeter::default()));
         let yaw = list.iter().find(|(l, _)| *l == "Yaw").unwrap();
         assert_eq!(yaw.1, "270°");
+    }
+}
+
+#[cfg(test)]
+mod ram_tests {
+    use super::*;
+
+    #[test]
+    fn memory_is_shown_in_mib_with_the_gb_equivalent_and_thousands() {
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1234), "1,234");
+        assert_eq!(thousands(1234567), "1,234,567");
+        assert_eq!(ram_text(1234 * MIB), "1,234 MiB (1.21 GB)");
+        assert_eq!(ram_text(0), "-", "no reading shows a dash, not zero");
+    }
+
+    #[test]
+    fn the_budget_and_the_system_each_show_a_share() {
+        assert_eq!(
+            budget_text(1234 * MIB, Some(4096)),
+            "30.1% of 4,096 MiB (4.00 GB)"
+        );
+        assert_eq!(budget_text(1234 * MIB, None), "not set");
+        assert_eq!(budget_text(0, Some(4096)), "-");
+        assert_eq!(system_text(1200 * MIB, 16 * GIB), "7.3% of 16.00 GB");
+        assert_eq!(system_text(0, 16 * GIB), "-");
+    }
+
+    #[test]
+    fn the_ram_group_sits_after_the_run_rows_behind_a_divider() {
+        let info = Info {
+            ram: RamUse {
+                process: 1234 * MIB,
+                total: 16 * GIB,
+            },
+            budget_mb: Some(4096),
+            ..Info::default()
+        };
+        let meter = FpsMeter::default();
+        let list = rows(&info, &meter);
+        let at = list
+            .iter()
+            .position(|r| matches!(r, Row::Line("RAM", _)))
+            .expect("a RAM row");
+        assert_eq!(list[at - 1], Row::Divider);
+        assert!(matches!(&list[at], Row::Line(_, v) if v == "1,234 MiB (1.21 GB)"));
+        assert!(
+            matches!(&list[at + 1], Row::Line("Of budget", v) if v == "30.1% of 4,096 MiB (4.00 GB)")
+        );
+        assert!(matches!(&list[at + 2], Row::Line("Of system", v) if v == "7.5% of 16.00 GB"));
     }
 }

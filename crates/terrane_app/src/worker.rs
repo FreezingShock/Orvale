@@ -31,6 +31,8 @@ pub(crate) struct WorldStats {
     pub(crate) memory: usize,
     pub(crate) queued: usize,
     pub(crate) biome: Option<terrane_core::terrain::Biome>,
+    /// The app's resident memory and the machine's total RAM (see `ram::RamMeter`).
+    pub(crate) ram: crate::ram::RamUse,
 }
 
 /// The block the aim meets: where it is, and its id, which the game's hardness rules read.
@@ -193,6 +195,7 @@ fn worker(
     let mut rings_due: Option<Vec<lod::Bounds>> = None;
     let mut last_save = Instant::now();
     let mut last_stats = Instant::now();
+    let mut ram = crate::ram::RamMeter::new();
     let mut failing = false; // the last save failed, so the app has been told
     let mut sync: Option<u64> = None;
     let mut aim: Option<Aim> = None;
@@ -304,6 +307,7 @@ fn worker(
                 memory: world.memory(),
                 queued: queue.len(),
                 biome: column.get(lz * terrane_core::CS + lx).map(|c| c.biome),
+                ram: ram.read(),
             };
             if tx.send(Msg::Stats(stats)).is_err() {
                 return;
