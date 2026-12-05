@@ -201,18 +201,21 @@ mod tests {
     fn the_gear_recipes_are_the_items_with_a_recipe() {
         let gear_items = data::ITEMS.iter().filter(|i| !i.recipe.is_empty()).count();
         assert_eq!(gear().len(), gear_items);
-        assert_eq!(recipe("oak_axe").makes, Makes::Gear("oak_axe"));
         assert_eq!(
-            recipe("oak_axe").ingredients,
-            data::item("oak_axe").unwrap().recipe
+            recipe("orvale:oak_axe").makes,
+            Makes::Gear("orvale:oak_axe")
+        );
+        assert_eq!(
+            recipe("orvale:oak_axe").ingredients,
+            data::item("orvale:oak_axe").unwrap().recipe
         );
     }
 
     #[test]
     fn a_log_makes_planks() {
-        let mut bag = bag_with(&[("oak_log", 1)]);
+        let mut bag = bag_with(&[("orvale:oak_log", 1)]);
         craft(&recipe("plank"), &mut bag).unwrap();
-        assert_eq!(bag.count("oak_log"), 0);
+        assert_eq!(bag.count("orvale:oak_log"), 0);
         assert_eq!(bag.count("plank"), 4);
     }
 
@@ -220,11 +223,11 @@ mod tests {
     fn two_planks_make_sticks_and_the_grid_finds_them() {
         let bag = bag_with(&[("plank", 2)]);
         let made = from_grid(&[("plank", 2)], &bag).unwrap();
-        assert_eq!(made.key, "stick");
+        assert_eq!(made.key, "orvale:stick");
         assert_eq!(
             made.output(),
             Stack::Material {
-                key: "stick",
+                key: "orvale:stick",
                 count: 4
             }
         );
@@ -232,50 +235,69 @@ mod tests {
 
     #[test]
     fn the_grid_makes_the_axe_from_its_real_counts_in_any_order() {
-        let bag = bag_with(&[("oak_log", 8), ("sap", 2)]);
+        let bag = bag_with(&[("orvale:oak_log", 8), ("orvale:sap", 2)]);
         // 8 logs and 2 sap, split over cells in any order and with a kind in two cells.
-        let made = from_grid(&[("sap", 2), ("oak_log", 5), ("oak_log", 3)], &bag).unwrap();
-        assert_eq!(made.key, "oak_axe");
-        assert_eq!(made.output(), Stack::Gear(Gear::new("oak_axe")));
+        let made = from_grid(
+            &[
+                ("orvale:sap", 2),
+                ("orvale:oak_log", 5),
+                ("orvale:oak_log", 3),
+            ],
+            &bag,
+        )
+        .unwrap();
+        assert_eq!(made.key, "orvale:oak_axe");
+        assert_eq!(made.output(), Stack::Gear(Gear::new("orvale:oak_axe")));
     }
 
     #[test]
     fn the_grid_needs_the_real_counts_not_just_the_kinds() {
         // The Oak Axe needs 8 logs and 2 sap: 3 logs and 1 sap in the grid makes nothing, even with a full bag.
-        let bag = bag_with(&[("oak_log", 64), ("sap", 9)]);
-        assert!(from_grid(&[("oak_log", 3), ("sap", 1)], &bag).is_none());
-        assert!(from_grid(&[("oak_log", 8), ("sap", 1)], &bag).is_none());
-        assert!(from_grid(&[("oak_log", 8), ("sap", 3)], &bag).is_none());
-        assert!(from_grid(&[("oak_log", 8), ("sap", 2)], &bag).is_some());
+        let bag = bag_with(&[("orvale:oak_log", 64), ("orvale:sap", 9)]);
+        assert!(from_grid(&[("orvale:oak_log", 3), ("orvale:sap", 1)], &bag).is_none());
+        assert!(from_grid(&[("orvale:oak_log", 8), ("orvale:sap", 1)], &bag).is_none());
+        assert!(from_grid(&[("orvale:oak_log", 8), ("orvale:sap", 3)], &bag).is_none());
+        assert!(from_grid(&[("orvale:oak_log", 8), ("orvale:sap", 2)], &bag).is_some());
     }
 
     #[test]
     fn the_grid_needs_the_whole_recipe_in_the_bag() {
-        let short = bag_with(&[("oak_log", 1), ("sap", 2)]);
-        assert!(from_grid(&[("oak_log", 8), ("sap", 2)], &short).is_none());
+        let short = bag_with(&[("orvale:oak_log", 1), ("orvale:sap", 2)]);
+        assert!(from_grid(&[("orvale:oak_log", 8), ("orvale:sap", 2)], &short).is_none());
         assert!(from_grid(&[], &short).is_none());
         // One log alone is the plank recipe, and the bag holds enough for it.
-        let bag = bag_with(&[("oak_log", 8), ("sap", 2)]);
-        assert_eq!(from_grid(&[("oak_log", 1)], &bag).unwrap().key, "plank");
+        let bag = bag_with(&[("orvale:oak_log", 8), ("orvale:sap", 2)]);
+        assert_eq!(
+            from_grid(&[("orvale:oak_log", 1)], &bag).unwrap().key,
+            "plank"
+        );
         // A kind the recipe does not name makes nothing.
-        assert!(from_grid(&[("oak_log", 8), ("sap", 2), ("gem_dust", 1)], &bag).is_none());
+        assert!(from_grid(
+            &[
+                ("orvale:oak_log", 8),
+                ("orvale:sap", 2),
+                ("orvale:gem_dust", 1)
+            ],
+            &bag
+        )
+        .is_none());
         // A zero count is an empty cell.
-        assert!(from_grid(&[("oak_log", 0)], &bag).is_none());
+        assert!(from_grid(&[("orvale:oak_log", 0)], &bag).is_none());
     }
 
     #[test]
     fn a_craft_needs_room_for_its_result() {
         // One slot holds the logs. Taking them frees the slot for the planks, so the craft fits.
         let mut bag = Inventory::new(1);
-        bag.add_material("oak_log", 1).unwrap();
+        bag.add_material("orvale:oak_log", 1).unwrap();
         assert_eq!(craft(&recipe("plank"), &mut bag), Ok(()));
         assert_eq!(bag.count("plank"), 4);
 
         // Two logs leave one in the slot, so there is no room for the planks: nothing changes.
         let mut full = Inventory::new(1);
-        full.add_material("oak_log", 2).unwrap();
+        full.add_material("orvale:oak_log", 2).unwrap();
         assert_eq!(craft(&recipe("plank"), &mut full), Err(InvError::Full));
-        assert_eq!(full.count("oak_log"), 2);
+        assert_eq!(full.count("orvale:oak_log"), 2);
         assert_eq!(full.count("plank"), 0);
     }
 
@@ -283,7 +305,7 @@ mod tests {
     fn a_short_item_recipe_takes_nothing() {
         let mut bag = bag_with(&[("plank", 1)]);
         assert_eq!(
-            craft(&recipe("stick"), &mut bag),
+            craft(&recipe("orvale:stick"), &mut bag),
             Err(InvError::NotEnough("plank"))
         );
         assert_eq!(bag.count("plank"), 1);
@@ -292,14 +314,14 @@ mod tests {
     #[test]
     fn matching_finds_by_name_and_by_ingredient() {
         assert_eq!(matching("").len(), all().len());
-        assert!(matching("plank").iter().any(|r| r.key == "stick"));
+        assert!(matching("plank").iter().any(|r| r.key == "orvale:stick"));
         assert!(matching("Stone").iter().any(|r| r.key == "chiselled_stone"));
         assert!(matching("no such thing").is_empty());
     }
 
     #[test]
     fn kind_names_read_for_a_player() {
-        assert_eq!(kind_name("oak_log"), "Oak Log");
+        assert_eq!(kind_name("orvale:oak_log"), "Oak Log");
         assert_eq!(kind_name("chiselled_stone"), "Chiselled stone");
         assert_eq!(kind_name("air"), "air");
     }

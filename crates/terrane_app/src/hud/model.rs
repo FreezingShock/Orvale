@@ -555,12 +555,12 @@ mod tests {
     #[test]
     fn every_kind_has_an_icon() {
         for s in [
-            mat("oak_log"),
+            mat("orvale:oak_log"),
             mat("grass_tuft"),
             mat("stone"),
-            Stack::Gear(Gear::new("oak_axe")),
-            Stack::Gear(Gear::new("hearth_cloak")),
-            Stack::Gear(Gear::new("seedling_charm")),
+            Stack::Gear(Gear::new("orvale:oak_axe")),
+            Stack::Gear(Gear::new("orvale:hearth_cloak")),
+            Stack::Gear(Gear::new("orvale:seedling_charm")),
         ] {
             let px = icon_pixels(&s);
             let drawn = px.chunks(4).filter(|p| p[3] > 0).count();
@@ -597,10 +597,19 @@ mod tests {
             .filter(|d| orvale::gameplay::inventory::item_block(d.name).is_some())
             .map(|d| mat(d.name))
             .collect();
-        for k in ["oak_log", "sap", "gem_dust", "sapling"] {
+        for k in [
+            "orvale:oak_log",
+            "orvale:sap",
+            "orvale:gem_dust",
+            "orvale:sapling",
+        ] {
             stacks.push(mat(k));
         }
-        for g in ["oak_axe", "hearth_cloak", "seedling_charm"] {
+        for g in [
+            "orvale:oak_axe",
+            "orvale:hearth_cloak",
+            "orvale:seedling_charm",
+        ] {
             stacks.push(Stack::Gear(Gear::new(g)));
         }
         let cols = 10;

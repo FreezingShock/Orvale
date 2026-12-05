@@ -91,18 +91,18 @@ mod tests {
     #[test]
     fn the_footer_is_rarity_then_kind_in_caps() {
         let dust = Stack::Material {
-            key: "gem_dust",
+            key: "orvale:gem_dust",
             count: 3,
         };
         assert_eq!(content(&dust).unwrap().footer, "RARE BLOCK");
-        let axe = Stack::Gear(Gear::new("oak_axe"));
+        let axe = Stack::Gear(Gear::new("orvale:oak_axe"));
         assert_eq!(content(&axe).unwrap().footer, "COMMON AXE");
     }
 
     #[test]
     fn no_tooltip_shows_a_stack_count() {
         let log = Stack::Material {
-            key: "oak_log",
+            key: "orvale:oak_log",
             count: 64,
         };
         let c = content(&log).unwrap();
@@ -119,8 +119,8 @@ mod tests {
 
     #[test]
     fn a_reforged_tool_lists_its_prefix_as_a_tag() {
-        let mut axe = Gear::new("oak_axe");
-        axe.prefix = Some("swift");
+        let mut axe = Gear::new("orvale:oak_axe");
+        axe.prefix = Some("orvale:swift");
         let c = content(&Stack::Gear(axe)).unwrap();
         assert!(c.tags.iter().any(|t| t == "SWIFT"));
         assert_eq!(c.footer, "UNCOMMON AXE");

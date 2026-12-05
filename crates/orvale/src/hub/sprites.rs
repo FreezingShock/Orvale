@@ -423,7 +423,7 @@ pub const SPRITES: &[(&str, Sprite)] = &[
         ],
     ),
     (
-        "sap",
+        "orvale:sap",
         [
             ".....g......",
             ".....gg.....",
@@ -440,7 +440,7 @@ pub const SPRITES: &[(&str, Sprite)] = &[
         ],
     ),
     (
-        "sapling",
+        "orvale:sapling",
         [
             ".....L......",
             "....LlL.....",

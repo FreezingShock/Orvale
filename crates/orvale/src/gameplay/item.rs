@@ -7,7 +7,7 @@ use super::data;
 use super::effect::Effect;
 use super::inventory::{InvError, Inventory};
 
-/// A material and how many of it, for example `("oak_log", 8)`.
+/// A material and how many of it, for example `("orvale:oak_log", 8)`.
 pub type Cost = (&'static str, u32);
 
 /// A material, as data. Its family is the stat line it belongs to.
@@ -73,7 +73,9 @@ pub struct Gear {
 }
 
 impl Gear {
+    /// A new piece of gear. The key is stored as the table has it (canonical), so a bare name still matches.
     pub fn new(item: &'static str) -> Self {
+        let item = data::item(item).map_or(item, |def| def.key);
         Self { item, prefix: None }
     }
 
@@ -105,22 +107,28 @@ mod tests {
     #[test]
     fn craft_takes_the_recipe_and_gives_gear() {
         let mut bag = Inventory::new(4);
-        bag.add_material("oak_log", 8).unwrap();
-        bag.add_material("sap", 2).unwrap();
-        let slot = craft("oak_axe", &mut bag).unwrap();
-        assert_eq!(bag.count("oak_log"), 0);
-        assert_eq!(bag.count("sap"), 0);
-        assert_eq!(bag.get(slot), Some(&Stack::Gear(Gear::new("oak_axe"))));
+        bag.add_material("orvale:oak_log", 8).unwrap();
+        bag.add_material("orvale:sap", 2).unwrap();
+        let slot = craft("orvale:oak_axe", &mut bag).unwrap();
+        assert_eq!(bag.count("orvale:oak_log"), 0);
+        assert_eq!(bag.count("orvale:sap"), 0);
+        assert_eq!(
+            bag.get(slot),
+            Some(&Stack::Gear(Gear::new("orvale:oak_axe")))
+        );
     }
 
     #[test]
     fn short_recipe_takes_nothing() {
         let mut bag = Inventory::new(4);
-        bag.add_material("oak_log", 8).unwrap();
-        bag.add_material("sap", 1).unwrap();
-        assert_eq!(craft("oak_axe", &mut bag), Err(InvError::NotEnough("sap")));
+        bag.add_material("orvale:oak_log", 8).unwrap();
+        bag.add_material("orvale:sap", 1).unwrap();
         assert_eq!(
-            bag.count("oak_log"),
+            craft("orvale:oak_axe", &mut bag),
+            Err(InvError::NotEnough("orvale:sap"))
+        );
+        assert_eq!(
+            bag.count("orvale:oak_log"),
             8,
             "logs must not be spent on a failed craft"
         );
@@ -130,23 +138,23 @@ mod tests {
     fn craft_needs_a_slot_the_recipe_does_not_free() {
         // Both slots hold recipe materials that do not empty them (99 logs, 5 sap), so no room for the axe.
         let mut bag = Inventory::new(2);
-        bag.add_material("oak_log", 99).unwrap();
-        bag.add_material("sap", 5).unwrap();
-        assert_eq!(craft("oak_axe", &mut bag), Err(InvError::Full));
-        assert_eq!(bag.count("oak_log"), 99);
-        assert_eq!(bag.count("sap"), 5);
+        bag.add_material("orvale:oak_log", 99).unwrap();
+        bag.add_material("orvale:sap", 5).unwrap();
+        assert_eq!(craft("orvale:oak_axe", &mut bag), Err(InvError::Full));
+        assert_eq!(bag.count("orvale:oak_log"), 99);
+        assert_eq!(bag.count("orvale:sap"), 5);
     }
 
     #[test]
     fn craft_may_reuse_a_slot_its_recipe_empties() {
         // The bag is full, but the recipe uses up all 2 sap, which frees slot 1 for the axe.
         let mut bag = Inventory::new(2);
-        bag.add_material("oak_log", 99).unwrap();
-        bag.add_material("sap", 2).unwrap();
-        let slot = craft("oak_axe", &mut bag).unwrap();
+        bag.add_material("orvale:oak_log", 99).unwrap();
+        bag.add_material("orvale:sap", 2).unwrap();
+        let slot = craft("orvale:oak_axe", &mut bag).unwrap();
         assert_eq!(slot, 1);
-        assert_eq!(bag.count("sap"), 0);
-        assert_eq!(bag.count("oak_log"), 91);
+        assert_eq!(bag.count("orvale:sap"), 0);
+        assert_eq!(bag.count("orvale:oak_log"), 91);
     }
 
     #[test]

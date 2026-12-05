@@ -133,7 +133,7 @@ mod tests {
             Effect::EveryNthPress {
                 action: Action::Chop,
                 n: 10,
-                drop: "sapling",
+                drop: "orvale:sapling",
             },
             0,
         );

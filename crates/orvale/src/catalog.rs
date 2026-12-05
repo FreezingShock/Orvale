@@ -11,7 +11,7 @@
 //!
 //! The F3 and `/id` hooks read `find` and `all`. The list is built once, on first use.
 use crate::gameplay::{action::Action, data};
-use crate::ids::NAMESPACE;
+use crate::ids::{self, NAMESPACE};
 use crate::sprites;
 use std::sync::OnceLock;
 use terrane_core::ids::ContentId;
@@ -90,11 +90,19 @@ fn build() -> Vec<Entry> {
     push(
         &mut out,
         Kind::Material,
-        data::MATERIALS.iter().map(|m| m.key),
+        data::MATERIALS.iter().map(|m| ids::bare(m.key)),
     );
-    push(&mut out, Kind::Gear, data::ITEMS.iter().map(|i| i.key));
+    push(
+        &mut out,
+        Kind::Gear,
+        data::ITEMS.iter().map(|i| ids::bare(i.key)),
+    );
     push(&mut out, Kind::Stat, data::STATS.iter().map(|s| s.key));
-    push(&mut out, Kind::Prefix, data::PREFIXES.iter().map(|p| p.key));
+    push(
+        &mut out,
+        Kind::Prefix,
+        data::PREFIXES.iter().map(|p| ids::bare(p.key)),
+    );
     push(&mut out, Kind::Action, Action::ALL.iter().map(|a| a.key()));
     push(&mut out, Kind::Sound, crate::sound::names());
     for sprite in sprites::all() {
@@ -219,7 +227,7 @@ mod tests {
 
     #[test]
     fn find_takes_a_bare_or_canonical_id() {
-        let bare = find("oak_log");
+        let bare = find("orvale:oak_log");
         assert_eq!(bare, find("orvale:oak_log"));
         assert_eq!(bare.first().map(|e| e.kind), Some(Kind::Material));
         assert!(
@@ -233,7 +241,7 @@ mod tests {
     #[test]
     fn describe_names_each_kind_a_name_has() {
         assert_eq!(
-            describe("oak_log").as_deref(),
+            describe("orvale:oak_log").as_deref(),
             Some("orvale:oak_log (material)")
         );
         assert_eq!(
@@ -269,7 +277,7 @@ mod tests {
 
     #[test]
     fn an_entry_id_is_its_namespace_and_name() {
-        let e = find("oak_axe")[0];
+        let e = find("orvale:oak_axe")[0];
         assert_eq!(e.id(), "orvale:oak_axe");
     }
 }

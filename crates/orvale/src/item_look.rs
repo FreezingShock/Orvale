@@ -403,7 +403,7 @@ pub fn block_look(id: u8) -> Look {
 /// The model of an ingredient material that is not a block.
 fn material_look(key: &str) -> Option<Look> {
     Some(match key {
-        "oak_log" => Look {
+        "orvale:oak_log" => Look {
             // A short log lying along x: bark, with cut ends.
             pieces: vec![
                 boxed([0.0; 3], [0.9, 0.42, 0.42], BARK),
@@ -415,7 +415,7 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Small,
             glow: WOOD,
         },
-        "stick" => Look {
+        "orvale:stick" => Look {
             // A thin stick with a knot and a twig, lying on the diagonal when shown as an icon.
             pieces: vec![
                 boxed([0.0, 0.0, 0.0], [0.08, 0.9, 0.08], [0xA8, 0x7B, 0x4B]),
@@ -425,7 +425,7 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
-        "sap" => Look {
+        "orvale:sap" => Look {
             // A drop: wide at the foot, narrow at the top, with a highlight.
             pieces: vec![
                 boxed([0.0, -0.2, 0.0], [0.44, 0.24, 0.44], SAP),
@@ -437,7 +437,7 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Small,
             glow: SAP,
         },
-        "gem_dust" => {
+        "orvale:gem_dust" => {
             // A small heap of bright grains.
             let mut pieces = vec![
                 boxed([0.0, -0.3, 0.0], [0.6, 0.1, 0.6], GEM),
@@ -453,7 +453,7 @@ fn material_look(key: &str) -> Option<Look> {
                 glow: GEM,
             }
         }
-        "sapling" => {
+        "orvale:sapling" => {
             // A stem with three leaf clusters.
             let mut pieces = vec![boxed([0.0, -0.2, 0.0], [0.08, 0.6, 0.08], STEM)];
             for &(c, s, rgb) in &[
@@ -631,8 +631,8 @@ mod tests {
 
     #[test]
     fn a_break_tool_glows_in_its_tiers_metal_and_has_a_model() {
-        let wood = of(&Stack::Gear(Gear::new("wood_pickaxe")));
-        let iron = of(&Stack::Gear(Gear::new("iron_shovel")));
+        let wood = of(&Stack::Gear(Gear::new("orvale:wood_pickaxe")));
+        let iron = of(&Stack::Gear(Gear::new("orvale:iron_shovel")));
         assert_eq!(wood.glow, WOOD_LIGHT);
         assert_eq!(iron.glow, IRON);
         assert!(!iron.pieces.is_empty());
@@ -684,11 +684,21 @@ mod tests {
     #[test]
     fn materials_and_gear_have_models() {
         for key in [
-            "oak_log", "stick", "sap", "gem_dust", "sapling", "stone", "grass",
+            "orvale:oak_log",
+            "orvale:stick",
+            "orvale:sap",
+            "orvale:gem_dust",
+            "orvale:sapling",
+            "stone",
+            "grass",
         ] {
             assert!(!of_key(key).pieces.is_empty(), "{key}");
         }
-        for key in ["oak_axe", "hearth_cloak", "seedling_charm"] {
+        for key in [
+            "orvale:oak_axe",
+            "orvale:hearth_cloak",
+            "orvale:seedling_charm",
+        ] {
             assert!(!of(&Stack::Gear(Gear::new(key))).pieces.is_empty(), "{key}");
         }
     }

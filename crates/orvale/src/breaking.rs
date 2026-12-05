@@ -149,31 +149,50 @@ mod tests {
             Some(2.0)
         );
         // A wood pickaxe is tier 1 (2x) and a stone pickaxe tier 2 (4x) on stone.
-        let wood_pick = break_seconds(stone, GameMode::Survival, tool("wood_pickaxe")).unwrap();
+        let wood_pick =
+            break_seconds(stone, GameMode::Survival, tool("orvale:wood_pickaxe")).unwrap();
         assert!((wood_pick - 1.0).abs() < 1e-6);
-        let stone_pick = break_seconds(stone, GameMode::Survival, tool("stone_pickaxe")).unwrap();
+        let stone_pick =
+            break_seconds(stone, GameMode::Survival, tool("orvale:stone_pickaxe")).unwrap();
         assert!((stone_pick - 0.5).abs() < 1e-6);
         // An axe is no faster on stone than bare hands.
         assert_eq!(
-            break_seconds(stone, GameMode::Survival, tool("wood_axe")),
+            break_seconds(stone, GameMode::Survival, tool("orvale:wood_axe")),
             Some(2.0)
         );
         assert_eq!(
-            break_seconds(id(Block::Marble), GameMode::Survival, tool("iron_pickaxe")),
+            break_seconds(
+                id(Block::Marble),
+                GameMode::Survival,
+                tool("orvale:iron_pickaxe")
+            ),
             None
         );
     }
 
     #[test]
     fn an_axe_breaks_wood_and_a_shovel_breaks_earth_faster() {
-        let trunk = break_seconds(id(Block::Trunk), GameMode::Survival, tool("wood_axe")).unwrap();
+        let trunk = break_seconds(
+            id(Block::Trunk),
+            GameMode::Survival,
+            tool("orvale:wood_axe"),
+        )
+        .unwrap();
         assert!((trunk - 0.6).abs() < 1e-6, "trunk 1.2 s at 2x, got {trunk}");
-        let dirt =
-            break_seconds(id(Block::Dirt), GameMode::Survival, tool("stone_shovel")).unwrap();
+        let dirt = break_seconds(
+            id(Block::Dirt),
+            GameMode::Survival,
+            tool("orvale:stone_shovel"),
+        )
+        .unwrap();
         assert!((dirt - 0.15).abs() < 1e-6, "dirt 0.6 s at 4x, got {dirt}");
         // A pickaxe is no use on dirt.
         assert_eq!(
-            break_seconds(id(Block::Dirt), GameMode::Survival, tool("iron_pickaxe")),
+            break_seconds(
+                id(Block::Dirt),
+                GameMode::Survival,
+                tool("orvale:iron_pickaxe")
+            ),
             Some(0.6)
         );
     }
@@ -186,25 +205,25 @@ mod tests {
         // Coal needs a wood pickaxe or better. Bare hands, or an axe or shovel, cannot break it.
         assert_eq!(break_seconds(coal, GameMode::Survival, Held::HAND), None);
         assert_eq!(
-            break_seconds(coal, GameMode::Survival, tool("wood_axe")),
+            break_seconds(coal, GameMode::Survival, tool("orvale:wood_axe")),
             None
         );
         assert_eq!(
-            break_seconds(coal, GameMode::Survival, tool("wood_shovel")),
+            break_seconds(coal, GameMode::Survival, tool("orvale:wood_shovel")),
             None
         );
-        assert!(break_seconds(coal, GameMode::Survival, tool("wood_pickaxe")).is_some());
+        assert!(break_seconds(coal, GameMode::Survival, tool("orvale:wood_pickaxe")).is_some());
         // Iron needs stone, gold needs iron.
         assert_eq!(
-            break_seconds(iron, GameMode::Survival, tool("wood_pickaxe")),
+            break_seconds(iron, GameMode::Survival, tool("orvale:wood_pickaxe")),
             None
         );
-        assert!(break_seconds(iron, GameMode::Survival, tool("stone_pickaxe")).is_some());
+        assert!(break_seconds(iron, GameMode::Survival, tool("orvale:stone_pickaxe")).is_some());
         assert_eq!(
-            break_seconds(gold, GameMode::Survival, tool("stone_pickaxe")),
+            break_seconds(gold, GameMode::Survival, tool("orvale:stone_pickaxe")),
             None
         );
-        assert!(break_seconds(gold, GameMode::Survival, tool("iron_pickaxe")).is_some());
+        assert!(break_seconds(gold, GameMode::Survival, tool("orvale:iron_pickaxe")).is_some());
         // Creative still breaks an ore at once, as it breaks any block.
         assert_eq!(
             break_seconds(gold, GameMode::Creative, Held::HAND),
@@ -238,14 +257,14 @@ mod tests {
     fn only_a_break_tool_in_the_hand_is_a_held_tool() {
         assert_eq!(held(None), Held::HAND);
         let stack = Stack::Material {
-            key: "oak_log",
+            key: "orvale:oak_log",
             count: 3,
         };
         assert_eq!(held(Some(&stack)), Held::HAND);
         // The Oak Axe is a Chop press tool, not a break tool.
-        assert_eq!(tool("oak_axe"), Held::HAND);
-        assert_eq!(tool("wood_pickaxe").tier, 1);
-        assert_eq!(tool("iron_shovel").tier, 3);
+        assert_eq!(tool("orvale:oak_axe"), Held::HAND);
+        assert_eq!(tool("orvale:wood_pickaxe").tier, 1);
+        assert_eq!(tool("orvale:iron_shovel").tier, 3);
     }
 
     #[test]

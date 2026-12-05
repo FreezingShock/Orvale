@@ -98,7 +98,7 @@ const fn names_of<const N: usize>(defs: &[BlockDef; N]) -> [&'static str; N] {
 /// The name of each block in `blocks::DEFS`, in id order.
 pub const BLOCK_NAMES: [&str; 66] = names_of(&blocks::DEFS);
 
-/// The game's blocks as a name table: `BLOCKS.id_of("oak_log")` and `BLOCKS.canonical_of(id)`.
+/// The game's blocks as a name table: `BLOCKS.id_of("grass")` and `BLOCKS.canonical_of(id)`.
 pub const BLOCKS: Names = Names::new(NAMESPACE, &BLOCK_NAMES);
 
 /// The block table as text: every name in id order, one per line. The gencache folds it into its version, so a
@@ -118,6 +118,16 @@ pub const BLOCK_IDS: BlockIds = BlockIds {
     table: BLOCKS,
     legacy: &LEGACY_BLOCKS_V1,
 };
+
+/// A key without its namespace: `orvale:oak_log` gives `oak_log`, and a bare name gives itself.
+pub fn bare(key: &str) -> &str {
+    key.strip_prefix("orvale:").unwrap_or(key)
+}
+
+/// Whether a table's key and a key a caller asks for name the same content. `orvale:oak_log` and `oak_log` do.
+pub fn same_key(table: &str, asked: &str) -> bool {
+    bare(table) == bare(asked)
+}
 
 /// Whether a key names something a recipe, a yield or a drop can use: a material, an item, or a block.
 pub fn resolves(key: &str) -> bool {

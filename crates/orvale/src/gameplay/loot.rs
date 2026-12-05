@@ -11,10 +11,10 @@ use terrane_core::registry::Material;
 /// Sap and gem dust are the ingredients of the oak axe and the charms, so these two are how the chain starts.
 pub fn bonus_for_block(block: u8, cell: [i32; 3]) -> Option<&'static str> {
     if block == Block::Trunk as u8 {
-        return one_in(cell, 4, 0x5bd1_e995).then_some("sap");
+        return one_in(cell, 4, 0x5bd1_e995).then_some("orvale:sap");
     }
     if blocks::REGISTRY.id_of("glow_stone") == Some(block) {
-        return one_in(cell, 3, 0x2545_f491).then_some("gem_dust");
+        return one_in(cell, 3, 0x2545_f491).then_some("orvale:gem_dust");
     }
     None
 }
@@ -32,14 +32,14 @@ fn one_in(cell: [i32; 3], n: u32, salt: u32) -> bool {
 /// sapling in one of four cells, chosen from the cell so the same block always gives the same answer.
 pub fn material_for_block(block: u8, cell: [i32; 3]) -> Option<&'static str> {
     if block == Block::Trunk as u8 {
-        return Some("oak_log");
+        return Some("orvale:oak_log");
     }
     let def = blocks::def(block)?;
     if def.material == Material::Leaf {
         let h = cell[0].wrapping_mul(73_856_093)
             ^ cell[1].wrapping_mul(19_349_663)
             ^ cell[2].wrapping_mul(83_492_791);
-        return (h as u32).is_multiple_of(4).then_some("sapling");
+        return (h as u32).is_multiple_of(4).then_some("orvale:sapling");
     }
     // Any other block drops itself, if it is an item (air and water are not).
     item_block(def.name).map(|_| def.name)
@@ -53,7 +53,7 @@ mod tests {
     fn wood_gives_logs_and_stone_gives_itself() {
         assert_eq!(
             material_for_block(Block::Trunk as u8, [1, 2, 3]),
-            Some("oak_log")
+            Some("orvale:oak_log")
         );
         assert_eq!(
             material_for_block(Block::Stone as u8, [1, 2, 3]),
@@ -82,10 +82,10 @@ mod tests {
             let def = blocks::def(id).expect("the table has this id");
             let drop = material_for_block(id, [0, 5, 0]);
             if id == Block::Trunk as u8 {
-                assert_eq!(drop, Some("oak_log"), "{} gives its log", def.name);
+                assert_eq!(drop, Some("orvale:oak_log"), "{} gives its log", def.name);
             } else if def.material == Material::Leaf {
                 assert!(
-                    matches!(drop, None | Some("sapling")),
+                    matches!(drop, None | Some("orvale:sapling")),
                     "{} gives a sapling or nothing, not {drop:?}",
                     def.name
                 );
@@ -119,7 +119,7 @@ mod tests {
         );
         let glow = blocks::REGISTRY.id_of("glow_stone").unwrap();
         let dust = (0..400)
-            .filter(|&x| bonus_for_block(glow, [x, 5, 9]) == Some("gem_dust"))
+            .filter(|&x| bonus_for_block(glow, [x, 5, 9]) == Some("orvale:gem_dust"))
             .count();
         assert!(
             (80..200).contains(&dust),
