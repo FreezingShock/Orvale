@@ -372,6 +372,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),
             // Right up at one canopy, holes and tufts at full size (seed 7).
             "leaves_close" => (Vec3::new(-214.0, 76.0, 82.0), 0.0, -0.05),
+            // The same broadleaf canopy from the middle distance, about 40 blocks back: the volumetric clouds
+            // still read as bushes, not a mass (seed 7).
+            "leaves_mid" => (Vec3::new(-170.0, 88.0, 50.0), 0.45, -0.12),
+            // From far off, past the volumetric distance: the texel holes take over (seed 7).
+            "leaves_far" => (Vec3::new(-110.0, 104.0, 10.0), 0.45, -0.18),
             // On the plaza at eye height, looking steeply down at the paving about 3 blocks ahead, inside reach: the
             // target outline.
             // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera
