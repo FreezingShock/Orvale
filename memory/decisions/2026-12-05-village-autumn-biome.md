@@ -1,7 +1,7 @@
 # The spawn village takes the autumn biome for every seed
 
-**Status: Planned** (5 Dec 2026, from `docs/plans/world-immersion.md` item W1). Not built. Waits for Nathan's OK, because
-it changes the world for existing seeds.
+**Status: Decided** (5 Dec 2026, from `docs/plans/world-immersion.md` item W1). Nathan approved it for every seed. Not
+built yet; it changes the world for existing seeds.
 
 **Why:** The spawn village has no biome of its own. It takes whatever the noise gives the origin, so seed 7 spawns on
 marsh, seed 2026 on snow at height 191, and seed 1 in desert (measured on `origin/main` at `812bb7f`). The seasons rule
