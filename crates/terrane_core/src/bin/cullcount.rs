@@ -270,7 +270,7 @@ fn main() {
             look: [1.0, -0.3, 1.0],
         },
         Pose {
-            name: "village_windows",
+            name: "cottage_windows",
             cam: (8, g + 3, -14),
             look: [1.0, 0.0, 0.0],
         },
