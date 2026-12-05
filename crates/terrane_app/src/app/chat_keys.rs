@@ -238,8 +238,14 @@ impl App {
         let target = self.aimed.as_ref().map(|a| Target {
             cell: a.block,
             id: a.id,
-            name: orvale::blocks::def(a.id)
-                .map_or_else(|| "unknown".to_string(), |d| d.name.to_string()),
+            // The catalogue gives the namespaced id and the kind, such as "orvale:gold_leaf (block)".
+            name: orvale::blocks::def(a.id).map_or_else(
+                || format!("unknown (id {})", a.id),
+                |d| {
+                    orvale::catalog::describe(d.name)
+                        .unwrap_or_else(|| format!("{} (id {})", d.name, a.id))
+                },
+            ),
         });
         readout::Info {
             feet: self.player.body.feet,
