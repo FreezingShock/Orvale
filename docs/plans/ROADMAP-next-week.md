@@ -65,7 +65,6 @@ Each wave can run in parallel. A later wave starts when the earlier one has merg
 | 2 | `W07-crafting-recipes.md` | Crafting and Recipe Book | `orvale/src/gameplay/recipe.rs`, `gameplay/data.rs`, `terrane_app/src/hud/craft.rs` | W03 results |
 | 2 | `W08-sounds.md` | Sounds: chimes, pickup, craft | `orvale/src/sound/*` | Nothing |
 | 3 | `W09-hearthbook.md` | Hearthbook skills and layout | `orvale/src/hub/*`, `docs/game/HEARTHBOOK.md` | W02 and W06 |
-| 3 | `W10-village-life.md` | Small village-life details | `orvale/src/village.rs`, new `orvale/src/village_life.rs` | Nothing |
 | 3 | `W11-plant-stall.md` | Plant stall near crops (0.8 to 1.6 s) | `terrane_props/*`, `orvale/src/placement.rs` | W03 (the PC run that shows it) |
 | 3 | `W12-overdraw-ab.md` | Overdraw A/B with `cullcount` | `terrane_core/src/bin/cullcount.rs`, a toggle in `terrane_app/src/render/` | #284 merged |
 | 4 | `W13-oak-chain.md` | First slice of the stat and gear loop: the Oak chain | `orvale/src/gameplay/reforge.rs`, `gameplay/stat.rs` (after W05) | #95 merged, Nate's sign-off, W05 merged |
@@ -85,9 +84,21 @@ until that plan is approved.
 
 ## 6. Decisions Nate needs to make (a few, not many)
 
-1. **Tiers for the button hub** (W02). The plan gives a proposed set of thresholds. Nate picks one.
-2. **Which village-life details to add** (W10). The plan proposes three cheap ones. Nate confirms or swaps.
-3. **Stat and gear sign-off** (W13). The design doc is #95. Nate approves it before any code.
+Answered by Nate on 5 Dec, so these are settled:
+
+- **Force the autumn village biome at spawn for every seed.** Spawn is currently marsh, snow or desert on some seeds.
+- **Rain in spring: yes.** No snow tint on desert and steppe in winter.
+- **Music: open.** Off by default, one autumn loop first. Nate is not sure yet.
+- **Version tag on every merge to main** (for the launcher news panel): yes.
+- **Quality presets: three.**
+- **Tool tier does not change swing speed.**
+- **Villagers are ambient only, not saved.** The village will change heavily, so W10 (village life) is dropped.
+
+Still open:
+
+1. **Button hub tier thresholds** (W02). The proposed numbers are not yet approved.
+2. **Stat and gear sign-off** (W13). The design doc is #95. Nate approves it before any code.
+3. **Stat model** now follows the button line: 6 skills, each with many stats (`docs/plans/skill-stats.md`, PR #335). Needs reconciling with W05 and W13 once merged.
 
 ## 7. Cost notes
 
