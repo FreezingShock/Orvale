@@ -14,11 +14,14 @@ const _: () = assert!(std::mem::size_of::<Vertex>() as u64 == pool::VERTEX_BYTES
 
 /// How the leaf pass treats a face. Carried in the vertex alpha above the face number (bits 3 and up),
 /// read again by `fs_leaf` in shader.wgsl: 0 solid, 1 holes in the face, 2 holes in an inner face,
-/// 3 a bushy shell standing off the face, 4 a second, sparser shell farther out.
+/// 3 a bushy shell standing off the face, 4 a second, sparser shell farther out, 5 a volumetric leaf face
+/// (a cloud of voxels inside the block, near rings), 6 a volumetric inner face (the same, between two leaves).
 const LEAF_HOLES: u8 = 1;
 const LEAF_INNER: u8 = 2;
 const LEAF_SHELL: u8 = 3;
 const LEAF_SHELL2: u8 = 4;
+const LEAF_VOLUME: u8 = 5;
+const LEAF_VOLUME_INNER: u8 = 6;
 /// How far a bushy shell stands out from its leaf face, and how far it reaches past the face's edges (blocks).
 const SHELL_OUT: f32 = 0.3;
 const SHELL_GROW: f32 = 0.3;
@@ -52,7 +55,7 @@ pub(crate) fn lamp_points(pos: ChunkPos, lamps: &[[u8; 3]]) -> Vec<[f32; 3]> {
 }
 
 /// Unpack the mesher's rectangles into triangles in world space. Opaque first, then the leaf pass:
-/// outer leaves, inner leaves, bushy shells (the finest ring only, see `world::mesh_seams`).
+/// outer leaves, inner leaves, and at quality 3 the bushy shells (the finest ring only, see `world::mesh_seams`).
 pub(crate) fn expand(
     pos: ChunkPos,
     mesh: &Mesh,
@@ -63,9 +66,13 @@ pub(crate) fn expand(
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
-    // Holes apply at every level; inner faces and shells are the finest ring only (they cost quads).
-    // `leaf` is the leaf quality: 0 solid, 1 holes, 2 holes + shell, 3 adds the second shell and inner faces.
-    let bushy = pos.lod == 0 && leaf >= 2;
+    // Holes apply at every level. The finest ring gets volumetric leaves at quality 2 and up: each leaf block is a
+    // cloud drawn inside its own cube (see `fs_leaf`), so its outer and inner faces are the only leaf geometry. Shells
+    // are the flat panels this replaces, so they stay only at quality 3 (fancy), which also keeps them off the
+    // coarser rings.
+    // `leaf` is the leaf quality: 0 solid, 1 holes, 2 volumetric leaves, 3 adds the flat shells as well.
+    let volume = pos.lod == 0 && leaf >= 2;
+    let shells = pos.lod == 0 && leaf >= 3;
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
     // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and
@@ -153,30 +160,33 @@ pub(crate) fn expand(
         emit(&mut out, q, 0, 0.0, 0.0);
     }
     let solid = out.len() as u32;
+    let outer_mode = if volume {
+        LEAF_VOLUME
+    } else if leaf >= 1 {
+        LEAF_HOLES
+    } else {
+        0
+    };
     for &q in &mesh.cutout {
-        emit(
-            &mut out,
-            q,
-            if leaf >= 1 { LEAF_HOLES } else { 0 },
-            0.0,
-            0.0,
-        );
+        emit(&mut out, q, outer_mode, 0.0, 0.0);
     }
     let shadow = out.len() as u32;
+    let inner_mode = if volume {
+        LEAF_VOLUME_INNER
+    } else {
+        LEAF_INNER
+    };
     for &q in &mesh.inner {
-        emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
+        emit(&mut out, q, inner_mode, 0.0, 0.0);
     }
-    if bushy {
+    if shells {
         // Never under the canopy: nobody sees a shell hanging below a face that looks down.
         for &q in mesh.cutout.iter().filter(|&&q| (q >> 28) & 7 != 3) {
             emit(&mut out, q, LEAF_SHELL, SHELL_OUT, SHELL_GROW);
         }
-        // The sparser outer shell goes on the sun-facing and side faces only (not under the canopy), and only
-        // the finest ring: it is the most expensive layer and the least seen.
-        if leaf >= 3 {
-            for &q in mesh.cutout.iter().filter(|&&q| shell2_wanted(q)) {
-                emit(&mut out, q, LEAF_SHELL2, SHELL2_OUT, SHELL2_GROW);
-            }
+        // The sparser outer shell goes on the sun-facing and side faces only (not under the canopy).
+        for &q in mesh.cutout.iter().filter(|&&q| shell2_wanted(q)) {
+            emit(&mut out, q, LEAF_SHELL2, SHELL2_OUT, SHELL2_GROW);
         }
     }
     let total = out.len() as u32;
