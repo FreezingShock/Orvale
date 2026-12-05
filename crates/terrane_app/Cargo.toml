@@ -18,6 +18,7 @@ pollster = "0.4"
 glam = "0.29"
 bytemuck = { version = "1", features = ["derive"] }
 png = "0.18.1"
+sysinfo = { version = "0.40.4", default-features = false, features = ["system"] }
 
 [features]
 # Game sound through the output device (rodio, which needs ALSA on Linux). On by default. A headless build (capture,
