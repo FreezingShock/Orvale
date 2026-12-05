@@ -236,8 +236,10 @@ fn finite(v: f32) -> Option<f32> {
     v.is_finite().then_some(v)
 }
 
-/// The item key a file names, after any rename. `None` when this build has no such key.
+/// The item key a file names, after any rename. A canonical `orvale:` id names the same key as the bare one, so
+/// a file written either way reads the same. `None` when this build has no such key.
 fn resolve(key: &str) -> &str {
+    let key = key.strip_prefix("orvale:").unwrap_or(key);
     ALIASES
         .iter()
         .find(|(old, _)| *old == key)
@@ -731,6 +733,23 @@ pub(crate) mod tests {
         let back = decode(&frame(&body)).unwrap();
         assert_eq!(back.snapshot.profile.streak().count(), 2);
         assert!(back.notes.iter().any(|n| n.contains("1 line")));
+    }
+
+    #[test]
+    fn a_canonical_orvale_id_reads_the_same_as_the_bare_key() {
+        let bare = decode(&frame("seed 7\nbag 4 material oak_log 5\nend\n")).unwrap();
+        let canonical = decode(&frame("seed 7\nbag 4 material orvale:oak_log 5\nend\n")).unwrap();
+        assert_eq!(
+            canonical.snapshot.profile.inventory.get(4),
+            bare.snapshot.profile.inventory.get(4)
+        );
+        assert_eq!(
+            canonical.snapshot.profile.inventory.get(4),
+            Some(&Stack::Material {
+                key: "oak_log",
+                count: 5
+            })
+        );
     }
 
     #[test]
