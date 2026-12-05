@@ -8,6 +8,9 @@ use orvale::{
     theme,
 };
 use terrane_core::chat::Kind;
+
+/// Seconds between samples of the top right readout: four a second.
+const READOUT_INTERVAL: f32 = 0.25;
 use terrane_core::command::{self, Suggestion};
 use terrane_core::coord;
 use terrane_core::player::EYE_HEIGHT;
@@ -224,6 +227,47 @@ impl App {
     }
 
     /// The chat's frame: draw it over the world when the menus are closed. The menus draw their own frame.
+    /// One sample of the top right readout, read from the app's state: where the player is, what the aim meets,
+    /// and how the frame and the renderer went. Called about four times a second (see `readout_shown`).
+    fn sample_readout(&self) -> crate::hud::readout::Info {
+        use crate::hud::readout::{self, Target};
+        let (draws, chunks_drawn) = self
+            .gpu
+            .as_ref()
+            .map_or((0, 0), |g| (g.calls, g.pool.chunks.len()));
+        let target = self.aimed.as_ref().map(|a| Target {
+            cell: a.block,
+            id: a.id,
+            name: orvale::blocks::def(a.id)
+                .map_or_else(|| "unknown".to_string(), |d| d.name.to_string()),
+        });
+        readout::Info {
+            feet: self.player.body.feet,
+            vel: self.player.body.vel,
+            yaw: self.player.yaw,
+            pitch: self.player.pitch,
+            state: readout::state(
+                self.player.body.fly,
+                self.player.body.in_water,
+                self.player.body.on_ground,
+            ),
+            mode: self.mode.mode().name(),
+            season: orvale::seasons::season_name(&self.sky.time),
+            clock: {
+                let (clock, ampm) = orvale::seasons::clock(self.sky.time.hour());
+                format!("{clock} {ampm}")
+            },
+            seed: self.seed,
+            target,
+            draws,
+            chunks_drawn,
+            triangles_m: self.triangles as f32 / 1e6,
+            view_chunks: self.settings.view_distance,
+            worker_threads: self.settings.worker_threads,
+            version: orvale::version::label(),
+        }
+    }
+
     pub(super) fn chat_frame(&mut self) {
         let now = self.wave_clock();
         // Mode changes from any source (/gamemode, the G switcher) become system lines, in order.
@@ -239,25 +283,13 @@ impl App {
         // The G mode switcher draws in the same egui frame (see `switcher::show`).
         let switcher = self.switcher.view(self.mode.mode(), self.switcher_force());
         let fps_on = self.fps_shown();
-        // The top right readout: the player's position, facing and the world's state, for the coordinate plate and F3.
-        let readout = crate::hud::readout::Info {
-            feet: self.player.body.feet,
-            vel: self.player.body.vel,
-            yaw: self.player.yaw,
-            pitch: self.player.pitch,
-            state: crate::hud::readout::state(
-                self.player.body.fly,
-                self.player.body.in_water,
-                self.player.body.on_ground,
-            ),
-            mode: self.mode.mode().name(),
-            season: orvale::seasons::season_name(&self.sky.time),
-            clock: {
-                let (clock, ampm) = orvale::seasons::clock(self.sky.time.hour());
-                format!("{clock} {ampm}")
-            },
-            seed: self.seed,
-        };
+        // The top right readout is sampled four times a second. The text is laid out from the last sample.
+        // A capture samples every frame, so the picture shows the frame it was taken from.
+        if self.capture.is_some() || now >= self.readout_next {
+            self.readout_next = now + READOUT_INTERVAL;
+            self.readout_shown = self.sample_readout();
+        }
+        let readout = &self.readout_shown;
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
@@ -306,7 +338,7 @@ impl App {
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             if fps_on {
-                crate::hud::readout::show(ctx, fps, &fps_look, &readout);
+                crate::hud::readout::show(ctx, fps, &fps_look, readout);
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);

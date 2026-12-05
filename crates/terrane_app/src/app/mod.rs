@@ -75,6 +75,10 @@ struct App {
     frame_stats: Option<frame_stats::FrameStats>,
     /// The FPS counter's smoothed frame time (see `hud/fps.rs`).
     fps: crate::hud::fps::FpsMeter,
+    /// The top right readout as of the last sample, and when the next one is due (see `chat_keys.rs`). Sampled four
+    /// times a second, so the text is not rebuilt every frame.
+    readout_shown: crate::hud::readout::Info,
+    readout_next: f32,
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
     item_title: crate::hud::item_title::ItemTitle,
     triangles: u32,
@@ -203,6 +207,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
         fps: Default::default(),
+        readout_shown: Default::default(),
+        readout_next: 0.0,
         item_title: Default::default(),
         triangles: 0,
         capture,
