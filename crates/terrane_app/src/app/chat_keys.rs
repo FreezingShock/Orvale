@@ -299,6 +299,7 @@ impl App {
             self.readout_shown = self.sample_readout();
         }
         let readout = &self.readout_shown;
+        self.fps.animate(now);
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
@@ -354,6 +355,8 @@ impl App {
             crate::toast::show(ctx, toasts, now);
             if fps_on {
                 crate::hud::readout::show(ctx, fps, &fps_look, readout);
+            } else {
+                crate::hud::readout::clear_bottom(ctx);
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
