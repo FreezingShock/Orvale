@@ -171,7 +171,11 @@ pub(crate) fn expand(
         emit(&mut out, q, outer_mode, 0.0, 0.0);
     }
     let shadow = out.len() as u32;
-    let inner_mode = if volume { LEAF_VOLUME_INNER } else { LEAF_INNER };
+    let inner_mode = if volume {
+        LEAF_VOLUME_INNER
+    } else {
+        LEAF_INNER
+    };
     for &q in &mesh.inner {
         emit(&mut out, q, inner_mode, 0.0, 0.0);
     }

@@ -377,6 +377,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "leaves_mid" => (Vec3::new(-170.0, 88.0, 50.0), 0.45, -0.12),
             // From far off, past the volumetric distance: the texel holes take over (seed 7).
             "leaves_far" => (Vec3::new(-110.0, 104.0, 10.0), 0.45, -0.18),
+            // Close-up checks (5 Dec): 1 to 4 blocks from a canopy. Into the leaves, the edge against the sky, and
+            // from under the canopy looking up (seed 7).
+            "leaves_into" => (Vec3::new(-209.0, 76.0, 82.0), 1.5708, 0.0),
+            "leaves_edge" => (Vec3::new(-210.0, 74.0, 84.0), 0.5, 0.15),
+            "leaves_under" => (Vec3::new(-210.0, 72.0, 80.0), 0.0, 0.5),
             // On the plaza at eye height, looking steeply down at the paving about 3 blocks ahead, inside reach: the
             // target outline.
             // edit_break breaks the aimed block and edit_place puts one back on the face it looks at, once the camera

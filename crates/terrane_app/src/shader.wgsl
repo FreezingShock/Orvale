@@ -242,7 +242,9 @@ fn leaf_voxel_on(v: vec3<f32>) -> bool {
     let l = (v - b * VOX + vec3<f32>(0.5)) / VOX - vec3<f32>(0.5);
     let r = length(l) * 2.0;
     let clump = hash3(floor(v * 0.5) + vec3<f32>(5.1));
-    let fill = mix(0.92, 0.12, smoothstep(0.30, 1.45, r)) * (0.55 + 0.7 * clump);
+    // Fill falls to nothing at the cube's edges, so the cloud's outline is a rounded ball inside the block and
+    // not the square face of the cube (the close-up fix, 5 Dec).
+    let fill = mix(0.95, 0.0, smoothstep(0.35, 1.0, r)) * (0.6 + 0.6 * clump);
     return hash3(v + vec3<f32>(0.37)) < fill;
 }
 
