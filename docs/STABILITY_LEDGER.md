@@ -4,13 +4,13 @@ Running list for the standing thread "Lead stability, speed and audits". One row
 happened to it. Findings come from `docs/AUDIT_2026-12.md` and from each PR's own reading. Update a row in the PR that
 changes it. Rows marked **Handed off** belong to a thread's files; do not edit those files from here.
 
-Last updated: 4 Dec 2026. Rows 2 (#296, merged) and 10 (this PR). The F3 readout (#301) is not a ledger item; the coordinator gave it to another thread.
+Last updated: 5 Dec 2026 (row 3 checked against main). Rows 2 (#296, merged) and 10 (this PR). The F3 readout (#301) is not a ledger item; the coordinator gave it to another thread.
 
 | # | Area | Finding | Where | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Saves | An unreadable save file is kept out of writes, so saved edits in its region are not overwritten. The audit's P1 is **already fixed on main**: the `unreadable` set and `reread` are in `region.rs`. | `region.rs` | Fixed on main; the audit's text is stale |
 | 2 | Saves | A damaged save file (wrong header, cut short) lost its unread tail on the next write, and the file's own bytes were gone | `region.rs` `parse`, `flush` | **Fixed here**: the damaged file's bytes are copied to `.damaged` (`.damaged.1`, ... for more) before the rewrite. Test: `region::tests` |
-| 3 | Saves | A failed save on quit is dropped with `let _ = world.flush()` | `worker.rs` `Cmd::Quit` | Open, waiting: `worker.rs` is in #290 |
+| 3 | Saves | A failed save on quit is dropped with `let _ = save_world(...)` in the worker's `Cmd::Quit` | `worker.rs` `Cmd::Quit` | **Resolved on main, no code change**: `App::shutdown()` saves and waits for the result first (`save_world_now`). A failure refuses the first quit and says so; a second quit closes and says that edits are lost. `set_seed()` saves before it changes seed. The worker's own save on `Quit` is a redundant second try, and its error only goes to a channel nobody reads |
 | 4 | Saves | Saved edits load only at level 0, so a dug hole can revert past the finest ring (audit P1 #3) | `world.rs` ~121, ~420 | Open, needs an in-game check before a fix |
 | 5 | Menus | Stone button labels do not turn orange on hover (both branches of the colour are the same) | `menu/widgets.rs` 289-295 | Open: a visual change, needs the PC |
 | 6 | Launch | GPU start-up panics with no message when there is no adapter, surface or device | `render/setup.rs` | Open (renderer) |
