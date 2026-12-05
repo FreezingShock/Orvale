@@ -64,6 +64,11 @@ impl Overrides {
         self.cells.iter().map(|(&i, &b)| (i as usize, b))
     }
 
+    /// The plants the player removed, as voxel indices in order.
+    pub fn removed_plants(&self) -> impl Iterator<Item = usize> + '_ {
+        self.plants.iter().map(|&i| i as usize)
+    }
+
     /// Write the edits over an unedited chunk.
     pub fn apply(&self, chunk: &mut Chunk) {
         if self.cells.is_empty() {

@@ -132,7 +132,7 @@ fn worker(
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
 ) {
-    let store = RegionStore::open(format!("saves/seed_{seed}")).ok();
+    let store = RegionStore::open_with(format!("saves/seed_{seed}"), orvale::ids::BLOCK_IDS).ok();
     let budget = memory::budget();
     if budget.low_memory {
         eprintln!(
