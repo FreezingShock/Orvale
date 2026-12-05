@@ -54,14 +54,13 @@ they say PC. Anything not run is marked *not verified*.
 
 | Order | Item | Why this place | Blocks on |
 | --- | --- | --- | --- |
-| 1 | W1 Autumn village biome | The first thing Nathan sees, and it is wrong for two of three test seeds | Nathan's OK on the world change |
+| 1 | W1 Autumn village biome | Approved by Nathan (5 Dec). The first thing he sees | Nothing |
 | 2 | R1 Plant stall, R2 overdraw A/B | Open GPU questions since 4 Dec, and they block the grass work | PC run |
 | 3 | G1 Grass density | Visible on every meadow; stale numbers need a re-measure first | R2 for the cost check |
-| 4 | S1 Weather, S2 winter ground tint | Biggest jump in immersion for the least world change | Season rules from Nathan (S2) |
-| 5 | A1 Ambient beds | Cheap, no world change, makes the biomes feel different | Nothing |
-| 6 | V1 Village life | Smoke, lanterns, leaves; small props on top of S1 | S1 for falling leaves |
-| 7 | W2 Landmarks by terrain | Changes the world; needs the digest review | W1 merged, to keep the digest diff readable |
-| 8 | A3 Music | Large job; needs a decision on whether Nathan wants music at all | Nathan's decision |
+| 4 | S1 Weather (rain in spring, snow in winter) | Biggest jump in immersion for the least world change | Nothing |
+| 5 | A1 Ambient beds (villagers ambient only) | Cheap, no world change, makes the biomes feel different | Nothing |
+| 6 | W2 Landmarks by terrain | Changes the world; needs the digest review | W1 merged, to keep the digest diff readable |
+| 7 | A3 Music (open, low priority) | Nathan is undecided. Only one autumn loop, off by default, if he wants it later | Nathan's decision |
 | later | W3 marsh fix, W4 valleys | Small or deferred (WORLDGEN.md) | Nothing / a flow-based method decision |
 
 The "Lead stability, speed and audits" thread works on R items in parallel. Before a R item starts, check the open PR list
@@ -69,7 +68,7 @@ for the files it touches, so two threads do not edit `world.rs`, `render/mod.rs`
 
 ## 3. Worldgen
 
-### W1. Force the autumn village biome at spawn (decision: recommended yes)
+### W1. Force the autumn village biome at spawn (approved by Nathan, 5 Dec)
 
 - **What.** Every column inside the spawn plaza's flat pad is biome **Autumn** (grass `OliveGrass`, autumn trees), and
   the biome change feathers out over about 16 blocks past the pad, so the grass colour does not show a hard edge.
@@ -89,9 +88,8 @@ for the files it touches, so two threads do not edit `world.rs`, `render/mod.rs`
   (56 blocks) and the feather ring; check that by diffing the digest of a 96-block window. Captures: `spawn` and
   `spawn_far` presets on seeds 2026 and 1, which are the two that spawn on snow and desert today.
 - **Owned files.** `terrain.rs`, `gencache.rs` (the source list only), `tests/core.rs`.
-- **Decision for Nathan.** Accept the world change for every existing seed (the spawn of an existing save does not move,
-  since the save keeps its edits and cached chunks are rebuilt from the new rule). Recommendation: yes, because seeds 2026
-  and 1 show snow and desert at spawn today.
+- **Decision.** Approved for every seed. The village will change heavily, so expect more spawn-area changes later. A
+  saved world keeps its edits; cached chunks are rebuilt from the new rule.
 
 ### W2. Landmarks placed by terrain (WORLDGEN.md plan item 4)
 
@@ -157,20 +155,7 @@ Waves and lapping on the beach and marsh edge, listed in A1. No separate file.
   `orvale/src/weather.rs`). Captures `weather_rain`, `weather_snow`, `weather_leaves` at fixed clock times. PC GPU run.
 - **Owned files.** `orvale/src/weather.rs`, `terrane_app/src/weather.rs` (new), a one-line addition to `render/mod.rs`
   and `app/sky.rs` (fog input only). Those two shared files are the collision risk; check the open PRs first.
-- **Decision for Nathan.** Whether rain occurs in spring at all (recommended: yes, about one day in three).
-
-### S2. Winter ground tint (season rule)
-
-- **What.** In winter, ground above sea level and below 90 blocks takes a pale snow tint, as a shader uniform on the
-  grass colour. No world edit, no re-mesh. Snow biomes already show snow.
-- **How (files).** `shader.wgsl` (a `season_snow` uniform), `ground_color.rs` (the per-biome grass colour). The biome
-  colour still comes from the table; only the uniform changes.
-- **Look.** Flat pale tint, grid-snapped as the shadows are. Seasons recolour only green-grass biomes, so desert and
-  steppe stay as they are unless Nathan says otherwise.
-- **Perf budget.** A uniform, zero CPU cost beyond the existing one.
-- **Acceptance.** Captures `season_winter_spawn`, `season_autumn_spawn` at the same position. Check that the spawn plaza
-  still reads as paving in winter.
-- **Owned files.** `shader.wgsl`, `ground_color.rs`. Decision needed on steppe and desert.
+- **Decision.** Rain in spring is approved (Nathan, 5 Dec).
 
 ## 6. Ambient sound and music
 
@@ -191,41 +176,21 @@ Waves and lapping on the beach and marsh edge, listed in A1. No separate file.
   `limit.rs`. Nathan listens on the PC at dusk in marsh and in meadow.
 - **Owned files.** `sound/ambient.rs` (new), `sound/mod.rs` (one `mod` line), `sound/playback.rs` (mixer hook).
 
-### A2. Village sounds (bells, lanterns, smoke)
-
-Bell on each full hour in the village (a struck tone with a 3-second decay), a soft lantern hum at night within
-7 blocks of a lantern (`LAMP_REACH`), and the crackle of chimney smoke in V1. Same files as A1.
-
-### A3. Music (decision first)
+### A3. Music (open, low priority)
 
 - **What.** A slow procedural loop per season, a pad plus sparse notes, rendered in Rust at load. Off by default until
   Nathan says otherwise.
-- **Decision for Nathan.** Does Orvale want music at all? If yes, the first step is one loop (autumn) and one
-  settings toggle. The rule "All Rust" holds (procedural, not files).
+- **Decision.** Nathan has not decided (5 Dec: "music I don't get"). Leave it off the schedule. If he wants it later,
+  the first step is one autumn loop and one settings toggle, off by default. "All Rust" holds (procedural, not files).
 - **Perf budget.** Rendered once per season change, not per frame; under 2% of one core while playing.
 - **Acceptance.** Loop length is a whole number of bars and the first and last sample match (no click). Nathan listens.
 - **Owned files.** `sound/music.rs` (new), `sound/mod.rs`.
 
-## 7. Village life (visuals)
+## 7. Village life
 
-### V1. Chimney smoke, lantern ignition, swaying grass
-
-- **What.** Each lit house (`village.rs` lit houses) gives a thin column of smoke, flat grey-blue, rising and drifting
-  with the wind; lanterns come on at dusk and go out at dawn, with a short ramp of the light pool; grass and leaves sway
-  with a shader time term (amplitude 1 voxel at the top, zero at the root).
-- **How (files).** Smoke: `terrane_app/src/weather.rs` (the same instanced quad path as S1, one more particle kind).
-  Lantern ignition: `orvale/src/village.rs` for the state, `shader.wgsl` for the ramp (`LAMP_REACH`). Sway: `actor.wgsl`
-  or the prop shader; the sway term is a vertex-shader addition, no CPU work.
-- **Look.** Smoke is 2 to 4 blocks tall, in palette grey-blue, fading by a step (no alpha ramp).
-- **Perf budget.** Smoke: at most 40 live puffs in view. Sway: under 0.2 ms GPU more than today, checked on the PC.
-- **Acceptance.** Captures `village_dusk` and `village_dawn`; two captures one second apart show smoke moved and sway visible.
-  The pools are still not judged on the PC GPU (VILLAGE.md Open), so the PC check is needed.
-- **Owned files.** `orvale/src/village.rs` (state only), `terrane_app/src/weather.rs` (smoke, shared with S1; do S1 first).
-
-### V2. Villagers and critters
-
-Owned by the animation and characters thread. This plan names the hooks only: a villager's idle spot near a
-house, and the bell in A2 as a cue. No file here.
+Dropped for now (Nathan, 5 Dec): the village will change heavily, so chimney smoke, lantern ignition and sway wait.
+Villagers are ambient only (Nathan's answer), which means no villager AI and no villager items in this plan. The
+ambient beds in A1 are the only sound that the village needs from this plan.
 
 ## 8. Grass and detail props
 
@@ -266,7 +231,7 @@ house, and the bell in A2 as a cue. No file here.
 - **How (files).** `render/mod.rs` (a toggle, one branch), `shader.wgsl` (debug colour mode).
 - **Acceptance.** Frame log at `plants_meadow` with and without the toggle on the PC, same commit. Recorded numbers,
   not a guess.
-- **Owned files.** `render/mod.rs` (shared: keep the diff small), `shader.wgsl` (shared with S2; land R2 first or after S2).
+- **Owned files.** `render/mod.rs` (shared: keep the diff small), `shader.wgsl` (shared with the sky thread; land R2 first or after it).
 
 ### R3. Shadow map: texel snapping and culling (PERFORMANCE item 4)
 
@@ -294,24 +259,23 @@ texture. Do it after G1 so the two changes can be measured apart.
 | W3 | `terrain.rs` | same as W1 |
 | WA1 | `water.rs`, `water.wgsl` | U1 thread |
 | S1 | `orvale/src/weather.rs`, `terrane_app/src/weather.rs` (new), `render/mod.rs` (one line), `app/sky.rs` (fog input) | `render/mod.rs`, `app/sky.rs` |
-| S2 | `shader.wgsl`, `ground_color.rs` | `shader.wgsl` |
-| A1, A2 | `sound/ambient.rs` (new), `sound/mod.rs`, `sound/playback.rs` | none |
+| A1 | `sound/ambient.rs` (new), `sound/mod.rs`, `sound/playback.rs` | none |
 | A3 | `sound/music.rs` (new), `sound/mod.rs` | none |
-| V1 | `village.rs` (state), `terrane_app/src/weather.rs` (after S1) | `village.rs` |
 | G1 | `placement.rs`, `sprites.rs` | `sprites.rs` (sprite thread) |
 | R1 | `frame_stats.rs`, `world.rs` (later) | `world.rs` (stability thread) |
-| R2 | `render/mod.rs`, `shader.wgsl` | same as S1 and S2 |
+| R2 | `render/mod.rs`, `shader.wgsl` | same as S1 (`render/mod.rs`) and the sky thread (`shader.wgsl`) |
 | R5 | `placement.rs`, `terrane_props/src/lib.rs` | after G1 |
 
 Not owned here: launcher, menus, animation and characters, systems and mechanics, ROADMAP.
 
-## 11. Decisions for Nathan
+## 11. Decisions (answered by Nathan, 5 Dec)
 
-1. **W1**: force the autumn village biome at spawn for every seed (recommended yes). Changes the world for seeds 2026 and 1.
-2. **S1**: rain in spring at all (recommended yes).
-3. **S2**: winter snow tint on steppe and desert too (recommended no).
-4. **A3**: music at all, and whether it is on by default (recommended: off by default, one loop first).
-5. **G1**: the target meadow cover, 22 to 28%, against the denser #228 (his call).
+1. **W1** force the autumn village biome at spawn for every seed: yes.
+2. **S1** rain in spring: yes.
+3. **S2** winter snow tint on desert and steppe: no (item removed).
+4. **A3** music: undecided. Open, low priority, off the schedule.
+5. **G1** meadow cover target: still open. Nathan's answer was not recorded for this item.
+6. **Village life**: dropped for now, since the village will change heavily. Villagers are ambient only.
 
 ## 12. Not verified
 
