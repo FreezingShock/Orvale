@@ -17,6 +17,10 @@
 - Confirmed merge queue is limited to organization-owned repos. Read GitHub's "Managing a merge queue" page. The repo
   owner type is `User` (from `gh api repos/FreezingShock/Orvale`).
 - Parsed the new workflow with PyYAML (keys and `push: branches: [main]` present) and syntax-checked its shell script with `bash -n`.
+- First live run (5 Dec 2026 01:03 UTC, manual `workflow_dispatch` on `main`, run 47458763955): the token authenticated.
+  #284 and #274 were updated and their checks restarted. #285 was already current, and GitHub replied 422
+  "There are no new commits on the base branch." The first version matched only "up to date", so it reported an error
+  and failed the run. A follow-up fix adds "no new commits" to the match.
 
 ## Not verified
 - The workflow has not run on GitHub. The `update-branch` call and its "already up to date" and "expected head sha"
