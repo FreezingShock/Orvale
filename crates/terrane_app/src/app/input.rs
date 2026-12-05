@@ -306,7 +306,8 @@ impl App {
             block,
             slot,
         });
-        self.sound_placed(block);
+        // The place sound plays when the world confirms the block is down (see `frame`), not here: a click with
+        // nothing in reach sends the swing only.
     }
 
     /// Where the body's eye is and which way the player faces, as the world thread wants it. This is the
