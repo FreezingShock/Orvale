@@ -41,11 +41,11 @@ impl Rarity {
 
 /// The rarity of each material (the bag's blocks). A material not listed here is Common.
 pub const MATERIAL_RARITY: &[(&str, Rarity)] = &[
-    ("oak_log", Rarity::Common),
-    ("sap", Rarity::Common),
-    ("stick", Rarity::Common),
-    ("sapling", Rarity::Uncommon),
-    ("gem_dust", Rarity::Rare),
+    ("orvale:oak_log", Rarity::Common),
+    ("orvale:sap", Rarity::Common),
+    ("orvale:stick", Rarity::Common),
+    ("orvale:sapling", Rarity::Uncommon),
+    ("orvale:gem_dust", Rarity::Rare),
 ];
 
 /// The rarity of one material by its key.
@@ -81,10 +81,10 @@ mod tests {
 
     #[test]
     fn gear_climbs_with_tier_and_prefix() {
-        let plain = Gear::new("oak_axe");
+        let plain = Gear::new("orvale:oak_axe");
         assert_eq!(of(&Stack::Gear(plain.clone())), Rarity::Common);
         let mut swift = plain;
-        swift.prefix = Some("swift");
+        swift.prefix = Some("orvale:swift");
         assert_eq!(of(&Stack::Gear(swift)), Rarity::Uncommon);
     }
 
@@ -92,14 +92,14 @@ mod tests {
     fn materials_have_their_listed_rarity() {
         assert_eq!(
             of(&Stack::Material {
-                key: "oak_log",
+                key: "orvale:oak_log",
                 count: 9
             }),
             Rarity::Common
         );
         assert_eq!(
             of(&Stack::Material {
-                key: "gem_dust",
+                key: "orvale:gem_dust",
                 count: 1
             }),
             Rarity::Rare

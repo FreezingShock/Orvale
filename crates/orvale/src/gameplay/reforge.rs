@@ -88,6 +88,10 @@ pub fn reforge_with_roll(
     roll: u32,
 ) -> Result<&'static str, ReforgeError> {
     let def = gear.def().ok_or(ReforgeError::UnknownItem)?;
+    // A break tool has no reforge yet: its prefixes would act on press tools and charms only.
+    if matches!(def.layer, Layer::Break(_)) {
+        return Err(ReforgeError::NoPrefix);
+    }
     let prefix = pick_prefix(def.layer, roll).ok_or(ReforgeError::NoPrefix)?;
     inventory
         .take_all(def.reforge_cost)
@@ -119,8 +123,8 @@ mod tests {
 
     fn bag_with_reforge_materials() -> Inventory {
         let mut bag = Inventory::new(4);
-        bag.add_material("gem_dust", 1).unwrap();
-        bag.add_material("oak_log", 3).unwrap();
+        bag.add_material("orvale:gem_dust", 1).unwrap();
+        bag.add_material("orvale:oak_log", 3).unwrap();
         bag
     }
 
@@ -128,9 +132,9 @@ mod tests {
     fn swift_and_keen_split_the_tool_wheel() {
         let tool = Layer::Tool(Action::Chop);
         assert_eq!(total_weight(tool), 26);
-        assert_eq!(pick_prefix(tool, 0).map(|p| p.key), Some("swift"));
-        assert_eq!(pick_prefix(tool, 13).map(|p| p.key), Some("swift"));
-        assert_eq!(pick_prefix(tool, 14).map(|p| p.key), Some("keen"));
+        assert_eq!(pick_prefix(tool, 0).map(|p| p.key), Some("orvale:swift"));
+        assert_eq!(pick_prefix(tool, 13).map(|p| p.key), Some("orvale:swift"));
+        assert_eq!(pick_prefix(tool, 14).map(|p| p.key), Some("orvale:keen"));
         assert_eq!(pick_prefix(tool, 26), None);
     }
 
@@ -138,12 +142,12 @@ mod tests {
     fn tool_speed_does_not_roll_on_armour() {
         let cloak = Layer::Armour(Armour::Cloak);
         assert_eq!(total_weight(cloak), 12, "only Keen can roll on armour");
-        assert_eq!(pick_prefix(cloak, 0).map(|p| p.key), Some("keen"));
+        assert_eq!(pick_prefix(cloak, 0).map(|p| p.key), Some("orvale:keen"));
     }
 
     #[test]
     fn tier_two_sits_halfway() {
-        let swift = data::prefix("swift").unwrap();
+        let swift = data::prefix("orvale:swift").unwrap();
         assert!((swift.value(1) - 0.15).abs() < 1e-6);
         assert!((swift.value(2) - 0.225).abs() < 1e-6);
         assert!((swift.value(3) - 0.30).abs() < 1e-6);
@@ -152,25 +156,25 @@ mod tests {
     #[test]
     fn reforge_pays_the_cost_and_sets_the_prefix() {
         let mut bag = bag_with_reforge_materials();
-        let mut axe = Gear::new("oak_axe");
+        let mut axe = Gear::new("orvale:oak_axe");
         let key = reforge_with_roll(&mut axe, &mut bag, 0).unwrap();
-        assert_eq!(key, "swift");
-        assert_eq!(axe.prefix, Some("swift"));
-        assert_eq!(bag.count("gem_dust"), 0);
-        assert_eq!(bag.count("oak_log"), 0);
+        assert_eq!(key, "orvale:swift");
+        assert_eq!(axe.prefix, Some("orvale:swift"));
+        assert_eq!(bag.count("orvale:gem_dust"), 0);
+        assert_eq!(bag.count("orvale:oak_log"), 0);
     }
 
     #[test]
     fn short_reforge_changes_nothing() {
         let mut bag = Inventory::new(4);
-        bag.add_material("oak_log", 3).unwrap();
-        let mut axe = Gear::new("oak_axe");
+        bag.add_material("orvale:oak_log", 3).unwrap();
+        let mut axe = Gear::new("orvale:oak_axe");
         assert_eq!(
             reforge_with_roll(&mut axe, &mut bag, 0),
-            Err(ReforgeError::Cost(InvError::NotEnough("gem_dust")))
+            Err(ReforgeError::Cost(InvError::NotEnough("orvale:gem_dust")))
         );
         assert_eq!(axe.prefix, None);
-        assert_eq!(bag.count("oak_log"), 3);
+        assert_eq!(bag.count("orvale:oak_log"), 3);
     }
 
     #[test]
@@ -181,7 +185,7 @@ mod tests {
         let mut rng = Rng::new(1234);
         let trials = 20_000;
         let swift = (0..trials)
-            .filter(|_| pick_prefix(layer, rng.below(total)).map(|p| p.key) == Some("swift"))
+            .filter(|_| pick_prefix(layer, rng.below(total)).map(|p| p.key) == Some("orvale:swift"))
             .count();
         let share = swift as f64 / f64::from(trials);
         assert!((0.51..0.57).contains(&share), "Swift share was {share}");
@@ -189,8 +193,8 @@ mod tests {
 
     #[test]
     fn random_reforge_replays_from_its_seed() {
-        let mut first = Gear::new("oak_axe");
-        let mut second = Gear::new("oak_axe");
+        let mut first = Gear::new("orvale:oak_axe");
+        let mut second = Gear::new("orvale:oak_axe");
         let mut bag_a = bag_with_reforge_materials();
         let mut bag_b = bag_with_reforge_materials();
         reforge(&mut first, &mut bag_a, &mut Rng::new(77)).unwrap();

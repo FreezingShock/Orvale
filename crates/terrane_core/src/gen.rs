@@ -13,7 +13,7 @@ use crate::{
 };
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 /// Column sets by (lod, chunk x, chunk z). Each set is the 32x32 columns under one chunk footprint.
@@ -40,6 +40,38 @@ fn in_chunk(i: i32, j: i32, k: i32) -> Option<usize> {
     let inside = |v: i32| (0..CS as i32).contains(&v);
     (inside(i) && inside(j) && inside(k)).then(|| idx(i as usize, j as usize, k as usize))
 }
+
+/// Locks one of the caches. A cache entry is written whole (an insert or a clear), so a thread that panicked while
+/// holding the lock cannot leave one half-written. The data is still good, so the lock is taken back, rather than
+/// letting one poisoned lock panic every later generation.
+trait LockCache<T> {
+    fn lock_cache(&self) -> MutexGuard<'_, T>;
+}
+
+impl<T> LockCache<T> for Mutex<T> {
+    fn lock_cache(&self) -> MutexGuard<'_, T> {
+        self.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn a_cache_lock_poisoned_by_a_panic_is_still_usable() {
+        let m = Arc::new(Mutex::new(7));
+        let held = m.clone();
+        let _ = std::thread::spawn(move || {
+            let _g = held.lock().unwrap();
+            panic!("a worker panics while it holds the cache");
+        })
+        .join();
+        assert!(m.is_poisoned());
+        assert_eq!(*m.lock_cache(), 7);
+    }
+}
+
 pub struct Generator {
     pub terrain: Terrain,
     columns: Mutex<ColumnMap>,
@@ -56,7 +88,7 @@ impl Generator {
     }
     /// The 32x32 columns under a chunk. Shared by every chunk stacked above the same ground.
     pub fn columns(&self, lod: u8, cx: i32, cz: i32) -> Arc<Vec<Column>> {
-        if let Some(c) = self.columns.lock().unwrap().get(&(lod, cx, cz)) {
+        if let Some(c) = self.columns.lock_cache().get(&(lod, cx, cz)) {
             return c.clone();
         }
         let cell = 1i32 << lod;
@@ -135,7 +167,7 @@ impl Generator {
     /// Stores a column set, clearing the whole cache first when it is full. Cheap and rare: the view
     /// needs far fewer sets than the cap, so the clear only happens when the view moves a long way.
     fn put_columns(&self, lod: u8, cx: i32, cz: i32, cols: Arc<Vec<Column>>) {
-        let mut map = self.columns.lock().unwrap();
+        let mut map = self.columns.lock_cache();
         if map.len() > COLUMN_CACHE_SETS {
             map.clear();
         }
@@ -143,7 +175,7 @@ impl Generator {
     }
     /// Whether the column set under chunk footprint (`lod`, `cx`, `cz`) is already in memory.
     pub fn has_columns(&self, lod: u8, cx: i32, cz: i32) -> bool {
-        self.columns.lock().unwrap().contains_key(&(lod, cx, cz))
+        self.columns.lock_cache().contains_key(&(lod, cx, cz))
     }
     /// Puts a column set that was computed earlier (the disk cache has it) in memory, as `columns` would.
     pub fn insert_columns(&self, lod: u8, cx: i32, cz: i32, cols: Vec<Column>) {
@@ -268,11 +300,11 @@ impl Generator {
         // The shard depends only on the position, so a cell always lives in the same shard.
         let h = (x as u32).wrapping_mul(0x9E37_79B1) ^ (z as u32).wrapping_mul(0x85EB_CA77);
         let shard = &self.tree_cols[(h >> 28) as usize % TREE_SHARDS];
-        if let Some(c) = shard.lock().unwrap().get(&(x, z)) {
+        if let Some(c) = shard.lock_cache().get(&(x, z)) {
             return *c;
         }
         let c = self.terrain.column(x, z, 0);
-        let mut map = shard.lock().unwrap();
+        let mut map = shard.lock_cache();
         // Each shard holds its share of the whole cache's cap.
         if map.len() >= TREE_CACHE_CELLS / TREE_SHARDS {
             map.clear();

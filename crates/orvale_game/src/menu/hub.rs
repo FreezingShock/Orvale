@@ -457,6 +457,8 @@ fn slot(
         look_.locked,
     );
     let fade = if look_.locked { 0.55 } else { 1.0 };
+    // A slot on a squeezed page (see `page_view`) is smaller than CELL, so its words shrink with it.
+    let fit = (rect.width() / CELL).clamp(0.8, 1.0);
     let name_c = if on && !look_.locked {
         theme::GLOW
     } else {
@@ -467,7 +469,7 @@ fn slot(
         Pos2::new(face.center().x, face.top() + 10.0 + s + 9.0),
         Align2::CENTER_CENTER,
         name,
-        display_font(13.5),
+        display_font(13.5 * fit),
         name_c,
         fade,
     );
@@ -476,7 +478,7 @@ fn slot(
         Pos2::new(face.center().x, face.top() + 10.0 + s + 25.0),
         Align2::CENTER_CENTER,
         small,
-        body_font(12.5),
+        body_font(12.5 * fit),
         theme::FAINT,
         fade,
     );
@@ -662,7 +664,7 @@ fn hub_view(
                 id,
                 "resume",
                 "Resume",
-                "Back to the world",
+                "Back to game",
                 None,
                 Look::default(),
                 forced,
@@ -955,19 +957,31 @@ fn page_view(
     }
     let n = view.slots.len();
     let rows = n.div_ceil(COLS);
+    // A page taller than the sheet's room (a 1280x720 window fits three rows of slots) shrinks its cells and row
+    // gaps together, so the last row stays on the sheet. A page that fits keeps the full size (k = 1).
+    let note_h = if view.note.is_some() { 34.0 } else { 0.0 };
+    let room = inner.bottom() - top - DROP - note_h;
+    let natural = rows as f32 * CELL + (rows as f32 - 1.0).max(0.0) * ROW_GAP;
+    let k = if natural > room {
+        (room / natural).clamp(0.7, 1.0)
+    } else {
+        1.0
+    };
+    let cell = CELL * k;
+    let row_gap = ROW_GAP * k;
     for r in 0..rows {
         let in_row = (n - r * COLS).min(COLS);
-        let row_w = in_row as f32 * CELL + (in_row as f32 - 1.0) * GAP;
+        let row_w = in_row as f32 * cell + (in_row as f32 - 1.0) * GAP;
         let x0 = inner.center().x - row_w / 2.0;
         for c in 0..in_row {
             let i = r * COLS + c;
             let s = &view.slots[i];
             let rect = Rect::from_min_size(
                 Pos2::new(
-                    x0 + c as f32 * (CELL + GAP),
-                    top + r as f32 * (CELL + ROW_GAP),
+                    x0 + c as f32 * (cell + GAP),
+                    top + r as f32 * (cell + row_gap),
                 ),
-                Vec2::splat(CELL),
+                Vec2::splat(cell),
             );
             let look_ = Look {
                 gold: s.lit,
@@ -996,7 +1010,7 @@ fn page_view(
         }
     }
     if let Some(note) = view.note {
-        let y = top + rows as f32 * (CELL + ROW_GAP) - ROW_GAP + DROP + 18.0;
+        let y = top + rows as f32 * (cell + row_gap) - row_gap + DROP + 18.0;
         plate::text(
             ui.painter(),
             Pos2::new(inner.center().x, y),

@@ -11,6 +11,7 @@ pub mod item_title;
 pub mod model;
 pub mod pack;
 pub(crate) mod preview;
+pub mod readout;
 
 use crate::actor::Frame;
 use crate::menu::liquid;
@@ -153,7 +154,10 @@ pub struct Hud {
     /// The bag slot selected in the Pack; Q drops from it while the Pack is open.
     pub selected: usize,
     /// Where the Pack's head-look points, from -1 to 1 on each axis, or `None` when the pointer is off the window.
-    pub look_at: Option<[f32; 2]>,
+    /// Where the pointer is, in egui points, while the HUD is shown. The Pack's dwarf turns toward it.
+    pub pointer: Option<egui::Pos2>,
+    /// A pointer position for a capture, as fractions of the screen. Set by the capture presets, not by the player.
+    pub demo_pointer: Option<[f32; 2]>,
     pub preview: preview::Preview,
     /// Hides the HUD. Set in capture mode for every preset that is not a `hud_*` one, so the scenery shots stay as they were.
     pub hidden: bool,
@@ -171,8 +175,8 @@ pub struct Hud {
     pub craft_failed: bool,
     /// How far the crafting window's recipe list is scrolled, in points from its top.
     pub craft_scroll: f32,
-    /// The 2 by 2 crafting grid: the material kind placed in each cell, `None` when empty.
-    pub grid: [Option<&'static str>; 4],
+    /// The 2 by 2 crafting grid: the material kind and count placed in each cell, `None` when empty.
+    pub grid: [Option<(&'static str, u32)>; 4],
     /// The screen this frame, in egui points. Set by `show`.
     pub screen: Option<Rect>,
     /// The Pack's clear cutout, where the dwarf stands, in egui points. Set by the Pack while it is open.
@@ -206,22 +210,24 @@ pub fn fresh_profile() -> Profile {
 /// the charm, and, when `drops` is set, three drops on the ground ahead of the eye. `floor` gives the ground under a
 /// spot, so the drops land on the terrain. Only the capture scripts call this.
 pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drops: bool) {
-    let _ = profile.inventory.add_material("oak_log", 64);
-    let _ = profile.inventory.add_material("sap", 9);
-    let _ = profile.inventory.add_material("sapling", 4);
-    let _ = profile.inventory.add_material("gem_dust", 2);
-    let mut axe = Gear::new("oak_axe");
-    axe.prefix = Some("swift");
+    let _ = profile.inventory.add_material("orvale:oak_log", 64);
+    let _ = profile.inventory.add_material("orvale:sap", 9);
+    let _ = profile.inventory.add_material("orvale:sapling", 4);
+    let _ = profile.inventory.add_material("orvale:gem_dust", 2);
+    let mut axe = Gear::new("orvale:oak_axe");
+    axe.prefix = Some("orvale:swift");
     let _ = profile.inventory.add_gear(axe);
-    let _ = profile.inventory.add_gear(Gear::new("hearth_cloak"));
-    let _ = profile.inventory.add_gear(Gear::new("seedling_charm"));
+    let _ = profile.inventory.add_gear(Gear::new("orvale:hearth_cloak"));
+    let _ = profile
+        .inventory
+        .add_gear(Gear::new("orvale:seedling_charm"));
     // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and charm are worn.
-    // Three logs and some sap in the 2 by 2 grid, so the output shows the axe the bag can make.
+    // Eight logs and two sap in the 2 by 2 grid, the axe's real counts, so the output shows the axe the bag can make.
     hud.grid = [
-        Some("oak_log"),
-        Some("oak_log"),
-        Some("oak_log"),
-        Some("sap"),
+        Some(("orvale:oak_log", 8)),
+        Some(("orvale:sap", 2)),
+        None,
+        None,
     ];
     profile.hotbar.bind(2, 4);
     profile.hotbar.select(2);
@@ -233,6 +239,20 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     let _ = profile.inventory.add_material("grass_tuft", 12);
     let _ = profile.inventory.add_material("cobble", 32);
     let _ = profile.inventory.add_material("grass", 16);
+    // The storage rows start after the hotbar's slots, so they hold their own stacks, not the hotbar's.
+    for (k, (key, count)) in [
+        ("orvale:oak_log", 40),
+        ("orvale:gem_dust", 12),
+        ("orvale:sapling", 20),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let slot = HOTBAR_SIZE + k * 3;
+        profile
+            .inventory
+            .set_slot(slot, Some(Stack::Material { key, count }));
+    }
     hud.demo_drops = drops.then_some((eye, forward));
 }
 
@@ -242,7 +262,10 @@ pub fn demo_hold(profile: &mut Profile, what: &str) {
     let _ = match what {
         "grass" => profile.inventory.add_material("grass_tuft", 8),
         "block" => profile.inventory.add_material("cobble", 8),
-        _ => profile.inventory.add_gear(Gear::new("oak_axe")).map(|_| ()),
+        _ => profile
+            .inventory
+            .add_gear(Gear::new("orvale:oak_axe"))
+            .map(|_| ()),
     };
     profile.hotbar.bind(0, 0);
     profile.hotbar.select(0);
@@ -257,7 +280,7 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
     let at = |along: f32, across: f32| floor(ground + ahead * along + side * across);
     hud.spawn(
         Stack::Material {
-            key: "oak_log",
+            key: "orvale:oak_log",
             count: 1,
         },
         at(3.0, -1.0),
@@ -265,13 +288,17 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
     );
     hud.spawn(
         Stack::Material {
-            key: "gem_dust",
+            key: "orvale:gem_dust",
             count: 1,
         },
         at(3.2, 0.0),
         0.0,
     );
-    hud.spawn(Stack::Gear(Gear::new("hearth_cloak")), at(2.8, 1.1), 0.0);
+    hud.spawn(
+        Stack::Gear(Gear::new("orvale:hearth_cloak")),
+        at(2.8, 1.1),
+        0.0,
+    );
     // A heap of cobble: three drops close together, which merge into one stack of three.
     for k in 0..3 {
         hud.spawn(
@@ -642,16 +669,33 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
     }
 }
 
+/// The hotbar's cell size, the gap between cells, and how far its foot sits above the screen's foot, in points.
+/// The bar and the chat's layout both read them, so the chat can keep clear of the bar.
+pub const BAR_SLOT: f32 = 56.0;
+pub const BAR_GAP: f32 = 6.0;
+pub const BAR_LIFT: f32 = 12.0;
+
+/// Where the hotbar sits on the screen: centred along the bottom, as `hotbar` and `hotbar_under` anchor it.
+pub fn hotbar_rect(screen: Rect) -> Rect {
+    let width = HOTBAR_SIZE as f32 * BAR_SLOT + (HOTBAR_SIZE as f32 - 1.0) * BAR_GAP;
+    let height = BAR_SLOT + 8.0;
+    let bottom = screen.bottom() - BAR_LIFT;
+    Rect::from_min_max(
+        pos2(screen.center().x - width / 2.0, bottom - height),
+        pos2(screen.center().x + width / 2.0, bottom),
+    )
+}
+
 /// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open,
 /// and the Pack sits above it. Its cells are drop targets and show tooltips while the Pack is open.
 pub fn hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
-    const SLOT_PX: f32 = 56.0;
-    const GAP: f32 = 6.0;
+    const SLOT_PX: f32 = BAR_SLOT;
+    const GAP: f32 = BAR_GAP;
     let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
     let tray = hud.pack_open;
     let pointer = ctx.input(|i| i.pointer.latest_pos());
     egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -12.0])
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
@@ -699,11 +743,11 @@ pub fn hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
 /// rest of the screen, and the raised selected cell is the only sign of the selection. It is not a drop target: the
 /// Pack's own hotbar row takes drops while the Pack is open.
 pub fn hotbar_under(ctx: &Context, profile: &Profile) {
-    const SLOT_PX: f32 = 56.0;
-    const GAP: f32 = 6.0;
+    const SLOT_PX: f32 = BAR_SLOT;
+    const GAP: f32 = BAR_GAP;
     let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
     egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -12.0])
+        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
@@ -751,17 +795,31 @@ fn paint_slot_plain(
     }
 }
 
+/// Where the pointer sits for a `hud_look_*` capture, as fractions of the screen. Only the capture presets use it: a
+/// real pointer is read from the window.
+pub fn demo_look(name: &str) -> Option<[f32; 2]> {
+    Some(match name {
+        "hud_look_head" => [0.42, 0.27],
+        "hud_look_left" => [0.04, 0.5],
+        "hud_look_right" => [0.96, 0.5],
+        "hud_look_up" => [0.42, 0.03],
+        "hud_look_down" => [0.42, 0.97],
+        _ => return None,
+    })
+}
+
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
 /// buttons change the profile directly (select, bind, equip, craft); the app reads `hud.pack_open` to know the
 /// mouse is free.
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     let screen = ctx.screen_rect();
-    hud.look_at = ctx.input(|i| i.pointer.hover_pos()).map(|p| {
-        [
-            (p.x / screen.width()) * 2.0 - 1.0,
-            (p.y / screen.height()) * 2.0 - 1.0,
-        ]
-    });
+    hud.pointer = match hud.demo_pointer {
+        Some([fx, fy]) => Some(egui::pos2(
+            screen.min.x + fx * screen.width(),
+            screen.min.y + fy * screen.height(),
+        )),
+        None => ctx.input(|i| i.pointer.hover_pos()),
+    };
     hud.screen = Some(screen);
     hud.preview_rect = None;
     hud.slots.clear();
@@ -856,6 +914,8 @@ pub enum Demo {
     Tip,
     /// The tooltip of the reforged axe in bag slot 4: tier, action and prefix tags.
     TipGear,
+    /// The tooltip of the stone pickaxe in bag slot 6: a break tool's speed on its blocks.
+    TipTool,
 }
 
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
@@ -958,6 +1018,28 @@ fn show_demo_tip(hud: &mut Hud, profile: &Profile, screen: Rect, bag: usize) {
     }
 }
 
+/// Fills bag slots 5 to 13 with the nine break tools (a pickaxe, axe and shovel at each of three tiers), and holds
+/// the wood pickaxe on hotbar key 1. Only the `hud_tools` and `hud_tip_tool` captures call this.
+pub fn tools_demo(hud: &mut Hud, profile: &mut Profile) {
+    const TOOLS: [&str; 9] = [
+        "orvale:wood_pickaxe",
+        "orvale:stone_pickaxe",
+        "orvale:iron_pickaxe",
+        "orvale:wood_axe",
+        "orvale:stone_axe",
+        "orvale:iron_axe",
+        "orvale:wood_shovel",
+        "orvale:stone_shovel",
+        "orvale:iron_shovel",
+    ];
+    for key in TOOLS {
+        let _ = profile.inventory.add_gear(Gear::new(key));
+    }
+    profile.hotbar.bind(0, 5);
+    profile.hotbar.select(0);
+    hud.selected = 5;
+}
+
 pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
     match hud.demo {
         // The carried stack persists in `hud.drag`, so the demo starts it once.
@@ -984,6 +1066,7 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         // The tooltip is cleared every frame, so the demo sets it again every frame.
         Some(Demo::Tip) => show_demo_tip(hud, profile, screen, 3),
         Some(Demo::TipGear) => show_demo_tip(hud, profile, screen, 4),
+        Some(Demo::TipTool) => show_demo_tip(hud, profile, screen, 6),
         _ => {}
     }
 }
@@ -1315,9 +1398,28 @@ mod tests {
 
     fn oak_log(count: u32) -> Stack {
         Stack::Material {
-            key: "oak_log",
+            key: "orvale:oak_log",
             count,
         }
+    }
+
+    #[test]
+    fn the_storage_rows_are_slots_after_the_hotbar() {
+        let profile = fresh_profile();
+        // The hotbar keys point at the first nine bag slots, and no storage slot is one of them.
+        for key in 0..HOTBAR_SIZE {
+            assert_eq!(profile.hotbar.binding(key), Some(key));
+        }
+        assert_eq!(
+            profile.inventory.slots().len(),
+            orvale::gameplay::inventory::DEFAULT_SLOTS
+        );
+        // The demo's storage stacks sit past the hotbar, so the storage row does not repeat the hotbar row.
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        demo(&mut hud, &mut profile, Vec3::ZERO, Vec3::Z, false);
+        assert!(profile.inventory.get(HOTBAR_SIZE).is_some());
+        assert_ne!(profile.inventory.get(HOTBAR_SIZE), profile.inventory.get(0));
     }
 
     #[test]
@@ -1344,7 +1446,7 @@ mod tests {
         hud.spawn(oak_log(1), Vec3::new(5.0, 4.0, 0.0), 0.0);
         hud.spawn(
             Stack::Material {
-                key: "sap",
+                key: "orvale:sap",
                 count: 1,
             },
             Vec3::new(0.3, 4.0, 0.3),
@@ -1366,12 +1468,12 @@ mod tests {
         hud.spawn(oak_log(60), Vec3::ZERO, 0.0);
         hud.spawn(oak_log(60), Vec3::new(0.2, 0.0, 0.0), 0.0);
         hud.spawn(
-            Stack::Gear(Gear::new("oak_axe")),
+            Stack::Gear(Gear::new("orvale:oak_axe")),
             Vec3::new(3.0, 0.0, 0.0),
             0.0,
         );
         hud.spawn(
-            Stack::Gear(Gear::new("oak_axe")),
+            Stack::Gear(Gear::new("orvale:oak_axe")),
             Vec3::new(3.2, 0.0, 0.0),
             0.0,
         );
@@ -1415,12 +1517,12 @@ mod tests {
         let keys = [
             "grass_tuft",
             "cobble",
-            "oak_log",
-            "sap",
+            "orvale:oak_log",
+            "orvale:sap",
             "grass",
             "poppy",
-            "gem_dust",
-            "sapling",
+            "orvale:gem_dust",
+            "orvale:sapling",
         ];
         let mut hud = Hud::default();
         for i in 0..DROP_CAP {
@@ -1477,14 +1579,18 @@ mod tests {
         // Near, after the delay: it starts to fly, and is taken on arrival.
         hud.pick_up(&mut profile, Vec3::new(10.5, 4.0, 10.0), 1.0);
         assert!(hud.drops[0].flight.is_some());
-        assert_eq!(profile.inventory.count("oak_log"), 0, "not taken yet");
+        assert_eq!(
+            profile.inventory.count("orvale:oak_log"),
+            0,
+            "not taken yet"
+        );
         hud.pick_up(
             &mut profile,
             Vec3::new(10.5, 4.0, 10.0),
             1.0 + FLY_TIME + 0.01,
         );
         assert!(hud.drops.is_empty());
-        assert_eq!(profile.inventory.count("oak_log"), 1);
+        assert_eq!(profile.inventory.count("orvale:oak_log"), 1);
     }
 
     #[test]
@@ -1555,7 +1661,7 @@ mod tests {
         for slot in 0..orvale::gameplay::inventory::DEFAULT_SLOTS {
             profile
                 .inventory
-                .set_slot(slot, Some(Stack::Gear(Gear::new("oak_axe"))));
+                .set_slot(slot, Some(Stack::Gear(Gear::new("orvale:oak_axe"))));
         }
         hud.spawn(oak_log(1), Vec3::new(0.0, 0.0, 0.0), 0.0);
         hud.pick_up(&mut profile, Vec3::ZERO, 5.0);
@@ -1570,7 +1676,7 @@ mod tests {
     fn dropping_a_slot_takes_one_unit_and_places_it_ahead() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
-        profile.inventory.add_material("oak_log", 5).unwrap();
+        profile.inventory.add_material("orvale:oak_log", 5).unwrap();
         hud.drop_slot(
             &mut profile,
             0,
@@ -1579,7 +1685,7 @@ mod tests {
             3.0,
             |spot| spot,
         );
-        assert_eq!(profile.inventory.count("oak_log"), 4);
+        assert_eq!(profile.inventory.count("orvale:oak_log"), 4);
         assert_eq!(hud.drops.len(), 1);
         assert_eq!(hud.drops[0].ground, Vec3::new(0.0, 2.0, 1.1));
     }
@@ -1587,8 +1693,13 @@ mod tests {
     #[test]
     fn the_preview_eases_toward_the_pointer_without_snapping() {
         let mut p = preview::Preview::default();
-        let first = p.step(Some([1.0, 0.0]), 0.0, 0.0);
-        let later = p.step(Some([1.0, 0.0]), 0.0, 0.05);
+        let aim = preview::Aim {
+            body: 0.0,
+            twist: 0.9,
+            nod: 0.0,
+        };
+        let first = p.step(aim, 0.0, 0.0);
+        let later = p.step(aim, 0.0, 0.05);
         let head = |pose: &terrane_core::anim::Pose| pose.joints[terrane_core::anim::HEAD].twist;
         assert!(
             head(&first).abs() < 0.9,

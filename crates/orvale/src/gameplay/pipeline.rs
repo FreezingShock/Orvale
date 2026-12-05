@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn gear_levels_count_toward_the_stat_level() {
         let mut p = Profile::new();
-        p.equipment.armour[Armour::Cloak.index()] = Some(Gear::new("hearth_cloak"));
+        p.equipment.armour[Armour::Cloak.index()] = Some(Gear::new("orvale:hearth_cloak"));
         let levels = stat_levels(&p);
         let padding = data::stat_index("padding").unwrap();
         assert_eq!(levels[padding], 2, "untrained (0) plus 2 from the cloak");

@@ -14,7 +14,7 @@ The findings below are the audit as written on 30 Nov. The table is the current 
 | 2. Stale-chunk check | **Done.** `covered` replaces the scan; checked against the box test. | `worker.rs` `covered` |
 | 3. Worker pool | **Done for meshing** (#147, #152). Each batch is prepared on the world thread, then meshed on up to 16 threads from one shared read-only view. Generation runs in parallel too (`World::prepare`). Saves stay on the world thread. **Open:** `prepare` still reads the generated-chunk cache serially. | `mesher.rs`, `World::prepare`, `par.rs` |
 | 4. Shadow map | **Done** for light-space snapping (`SHADOW_TEXEL`), culling against the sun box (`chunk_in_light`), redraw only when the key changes (`shadow_key`), and casting from the two finest levels only. **Open:** the box moves in 16-texel steps (2.34 blocks), so the map is redrawn each time it steps while walking. The 4096 size is unchecked on the PC. | `render/shadow.rs`, `render/draw.rs` |
-| 5. Saves | **Part 1 done:** flush every 30 s and on quit (`worker.rs`). A failed edit write keeps the edit marked as changed: `World::flush` returns before it clears the flag. **Part 2 open:** `RegionStore::flush` rewrites the whole region file, then renames it into place. Not re-checked: whether the in-memory region maps are ever dropped. | `worker.rs`, `world.rs` `flush`, `region.rs` `flush` |
+| 5. Saves | **Part 1 done:** flush every 30 s and on quit (`worker.rs`). A failed edit write keeps the edit marked as changed: `World::flush` returns before it clears the flag. **Part 2 done:** `RegionStore::flush` appends the changed chunks to the region file as a batch (`TRN5`), and rewrites it whole only to compact (see Write cost). Not re-checked: whether the in-memory region maps are ever dropped. | `worker.rs`, `world.rs` `flush`, `region.rs` `flush` |
 | 6. Column cache | **Done in part.** The cap is 2,048 sets (`COLUMN_CACHE_SETS`), still cleared when full. The tree-column cache is 16 shards (`TREE_SHARDS`, #154), so threads do not queue on one lock. The per-tree-cell `column` calls remain. | `gen.rs` |
 | 7. Smaller items | **Seam walls done** (`open_faces` in `lod.rs`, only at level boundaries). **Buffer pool done** (`pool.rs`: one buffer shared by many chunks). **Open:** `to_dense()` is still called per chunk in `World::padded`. #162 made `to_dense` and the water faces faster without changing output. The visibility-mask pass count: not re-checked. | `lod.rs`, `pool.rs`, `world.rs` |
 
@@ -123,8 +123,9 @@ Each has the file and the reason. "Expected" is a reading of the code, not a mea
 
 - **Correctness.** Done in part: `World::flush` runs every 30 s and on quit (`worker.rs`). A failed write keeps the edit
   marked as changed, so it is retried.
-- **Write cost.** Open. `RegionStore::flush` rewrites the whole region file (16 x 16 x 16 chunks) for any change inside
-  it. Fix: an append-only log per region with a small index, or a sector table. Writes would then cost the changed chunks.
+- **Write cost.** Done (`TRN5`, `region.rs`). A flush appends one batch with the changed chunks, so a one-chunk change
+  writes about 800 bytes instead of the 311 KB region, and the file is written whole again once it holds more than twice
+  its chunks. Measured with `regionbench` (decision `memory/decisions/2026-12-05-region-trn5.md`).
 - **Compression.** The whole-chunk codec is run-length coded over the packed indices. The region files hold per-chunk
   edit deltas, not compressed chunks. No compression crate is in the tree.
 - **Load cost.** A region file is read whole and parsed on first touch, on the world thread.

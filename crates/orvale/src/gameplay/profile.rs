@@ -34,6 +34,7 @@ impl Equipment {
         let slot: &mut Option<Gear> = match def.layer {
             super::item::Layer::Tool(action) => &mut self.tools[action.index()],
             super::item::Layer::Armour(piece) => &mut self.armour[piece.index()],
+            super::item::Layer::Break(_) => return Err(EquipError::NotWearable),
             super::item::Layer::Accessory => {
                 match self.accessories.iter().position(|s| s.is_none()) {
                     Some(i) => &mut self.accessories[i],
@@ -53,6 +54,8 @@ pub enum EquipError {
     /// The bag slot holds materials, not gear.
     NotGear,
     UnknownItem,
+    /// A break tool (pickaxe, axe, shovel) is held in the hand, not worn.
+    NotWearable,
 }
 
 /// What one press did.
@@ -109,6 +112,21 @@ impl Profile {
     /// Raw XP per stat, in `data::STATS` order.
     pub fn xp_by_index(&self) -> &[f64] {
         &self.stat_xp
+    }
+
+    /// Presses of each action so far, in `Action::ALL` order.
+    pub fn press_counts(&self) -> [u32; 6] {
+        self.press_counts
+    }
+
+    /// Puts back saved progress on a new profile: XP for each stat in `data::STATS` order, the press counts and
+    /// the Perfect streak. Only the save loader calls this. A slice shorter than the stat list leaves the rest at zero.
+    pub fn restore_progress(&mut self, stat_xp: &[f64], press_counts: [u32; 6], streak: u32) {
+        for (slot, xp) in self.stat_xp.iter_mut().zip(stat_xp) {
+            *slot = *xp;
+        }
+        self.press_counts = press_counts;
+        self.streak = Streak::from_count(streak);
     }
 
     pub fn streak(&self) -> Streak {
@@ -291,9 +309,9 @@ mod tests {
     fn oak_chain_from_bare_hands_to_swift_axe() {
         let mut p = Profile::new();
         p.set_level("grain", 10);
-        p.inventory.add_material("oak_log", 20).unwrap();
-        p.inventory.add_material("sap", 2).unwrap();
-        p.inventory.add_material("gem_dust", 1).unwrap();
+        p.inventory.add_material("orvale:oak_log", 20).unwrap();
+        p.inventory.add_material("orvale:sap", 2).unwrap();
+        p.inventory.add_material("orvale:gem_dust", 1).unwrap();
         let mut rng = Rng::new(7);
         let chop = Action::Chop.index();
 
@@ -302,8 +320,12 @@ mod tests {
         assert_eq!(bare, 22);
 
         // 2. Craft and equip an Oak Axe: power 4 × 1.10 = 4.4, so 6 presses.
-        let slot = craft("oak_axe", &mut p.inventory).unwrap();
-        assert_eq!(p.inventory.count("sap"), 0, "the recipe used the two Sap");
+        let slot = craft("orvale:oak_axe", &mut p.inventory).unwrap();
+        assert_eq!(
+            p.inventory.count("orvale:sap"),
+            0,
+            "the recipe used the two Sap"
+        );
         p.equip(slot).unwrap();
         assert!(near(f64::from(p.derived().press_power[chop]), 4.4));
         let (axe, _) = fell_tree(&mut p, OAK_TREE_HP, &mut rng);
@@ -314,8 +336,8 @@ mod tests {
         //    checks the speed value that a time model will read.
         let gear = p.equipment.tools[chop].as_mut().unwrap();
         let prefix = reforge_with_roll(gear, &mut p.inventory, 0).unwrap();
-        assert_eq!(prefix, "swift");
-        assert_eq!(p.inventory.count("gem_dust"), 0);
+        assert_eq!(prefix, "orvale:swift");
+        assert_eq!(p.inventory.count("orvale:gem_dust"), 0);
         let d = p.derived();
         assert!(near(f64::from(d.action_speed[chop]), 1.15));
         assert!(near(f64::from(d.press_power[chop]), 4.4));
@@ -340,20 +362,20 @@ mod tests {
     #[test]
     fn seedling_charm_drops_a_sapling_every_tenth_chop() {
         let mut p = Profile::new();
-        p.inventory.add_material("oak_log", 10).unwrap();
-        p.inventory.add_material("gem_dust", 1).unwrap();
-        let slot = craft("seedling_charm", &mut p.inventory).unwrap();
+        p.inventory.add_material("orvale:oak_log", 10).unwrap();
+        p.inventory.add_material("orvale:gem_dust", 1).unwrap();
+        let slot = craft("orvale:seedling_charm", &mut p.inventory).unwrap();
         p.equip(slot).unwrap();
         let mut rng = Rng::new(3);
         for n in 1..=20 {
             let report = p.press(Action::Chop, 0.0, false, &mut rng);
             if n % 10 == 0 {
-                assert_eq!(report.drops, vec!["sapling"], "press {n}");
+                assert_eq!(report.drops, vec!["orvale:sapling"], "press {n}");
             } else {
                 assert!(report.drops.is_empty(), "press {n}");
             }
         }
-        assert_eq!(p.inventory.count("sapling"), 2);
+        assert_eq!(p.inventory.count("orvale:sapling"), 2);
     }
 
     #[test]
@@ -394,18 +416,18 @@ mod tests {
         for _ in 0..1_000 {
             p.press(Action::Chop, 20.0, false, &mut rng);
         }
-        let logs = p.inventory.count("oak_log");
+        let logs = p.inventory.count("orvale:oak_log");
         assert!((430..=570).contains(&logs), "logs were {logs}");
     }
 
     #[test]
     fn equip_refuses_materials_and_empty_slots() {
         let mut p = Profile::new();
-        p.inventory.add_material("sap", 1).unwrap();
+        p.inventory.add_material("orvale:sap", 1).unwrap();
         assert_eq!(p.equip(0), Err(EquipError::NotGear));
         assert_eq!(p.equip(5), Err(EquipError::Empty));
         assert_eq!(
-            p.inventory.count("sap"),
+            p.inventory.count("orvale:sap"),
             1,
             "a refused equip changes nothing"
         );
@@ -414,17 +436,17 @@ mod tests {
     #[test]
     fn a_third_accessory_displaces_the_first_back_into_the_bag() {
         let mut p = Profile::new();
-        p.inventory.add_material("oak_log", 10).unwrap();
-        p.inventory.add_material("gem_dust", 3).unwrap();
-        let first = craft("seedling_charm", &mut p.inventory).unwrap();
-        let second = craft("seedling_charm", &mut p.inventory).unwrap();
-        let third = craft("seedling_charm", &mut p.inventory).unwrap();
+        p.inventory.add_material("orvale:oak_log", 10).unwrap();
+        p.inventory.add_material("orvale:gem_dust", 3).unwrap();
+        let first = craft("orvale:seedling_charm", &mut p.inventory).unwrap();
+        let second = craft("orvale:seedling_charm", &mut p.inventory).unwrap();
+        let third = craft("orvale:seedling_charm", &mut p.inventory).unwrap();
         p.equip(first).unwrap();
         p.equip(second).unwrap();
         p.equip(third).unwrap();
         assert_eq!(
             p.inventory.get(third),
-            Some(&Stack::Gear(Gear::new("seedling_charm")))
+            Some(&Stack::Gear(Gear::new("orvale:seedling_charm")))
         );
         assert_eq!(p.equipment.accessories.iter().flatten().count(), 2);
     }
@@ -432,9 +454,9 @@ mod tests {
     #[test]
     fn armour_goes_to_its_own_slot() {
         let mut p = Profile::new();
-        p.inventory.add_material("sap", 4).unwrap();
-        p.inventory.add_material("oak_log", 4).unwrap();
-        let slot = craft("hearth_cloak", &mut p.inventory).unwrap();
+        p.inventory.add_material("orvale:sap", 4).unwrap();
+        p.inventory.add_material("orvale:oak_log", 4).unwrap();
+        let slot = craft("orvale:hearth_cloak", &mut p.inventory).unwrap();
         p.equip(slot).unwrap();
         assert!(p.equipment.armour[Armour::Cloak.index()].is_some());
     }
@@ -443,8 +465,8 @@ mod tests {
     fn short_craft_error_is_reported() {
         let mut p = Profile::new();
         assert_eq!(
-            craft("oak_axe", &mut p.inventory),
-            Err(InvError::NotEnough("oak_log"))
+            craft("orvale:oak_axe", &mut p.inventory),
+            Err(InvError::NotEnough("orvale:oak_log"))
         );
     }
 

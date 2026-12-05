@@ -68,6 +68,7 @@ pub const KEYS: &[(&str, KeyCode)] = &[
     ("Comma", KeyCode::Comma),
     ("Period", KeyCode::Period),
     ("Slash", KeyCode::Slash),
+    ("F3", KeyCode::F3),
 ];
 
 /// The code for a key name, or None for a name that cannot be bound.
@@ -112,10 +113,11 @@ pub enum Action {
     View,
     Fly,
     Hub,
+    Info,
 }
 
 impl Action {
-    pub const ALL: [Action; 10] = [
+    pub const ALL: [Action; 11] = [
         Action::Forward,
         Action::Left,
         Action::Back,
@@ -126,6 +128,7 @@ impl Action {
         Action::View,
         Action::Fly,
         Action::Hub,
+        Action::Info,
     ];
 
     /// The row's name on the Controls tab.
@@ -141,6 +144,7 @@ impl Action {
             Action::View => "Change camera view",
             Action::Fly => "Fly (Creative)",
             Action::Hub => "Open the Hearthbook",
+            Action::Info => "Show the debug info (F3)",
         }
     }
 
@@ -152,7 +156,7 @@ impl Action {
 
 /// The key code each action uses, read from the settings. A name that is not bound-able uses the default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Map([KeyCode; 10]);
+pub struct Map([KeyCode; 11]);
 
 impl Map {
     pub fn from_settings(s: &Settings) -> Map {

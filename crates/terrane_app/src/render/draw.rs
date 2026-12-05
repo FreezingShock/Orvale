@@ -26,6 +26,7 @@ impl Gpu {
     ) -> Option<u32> {
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
+        let mut lap = crate::frame_stats::Lap::start();
         let t_acquire = Instant::now();
         let frame = match self.surface.get_current_texture() {
             Ok(f) => f,
@@ -37,6 +38,7 @@ impl Gpu {
         };
         gpu_time::slow("acquire", t_acquire);
         self.waits[0] = t_acquire.elapsed().as_secs_f32() * 1e3;
+        lap.reset(); // the display wait is in `waits`, not in a span
         let redraw_shadow = self.shadow_dirty || self.shadow_key != Some(key);
         let view = frame
             .texture
@@ -73,10 +75,14 @@ impl Gpu {
                 pass.draw(e.first..e.first + e.ranges.shadow, 0..1);
             }
         }
+        lap.end(crate::frame_stats::SHADOW);
         // The GPU culler sets each chunk's draw from the frustum. On the CPU path the frustum test runs
         // in the draw. Culling off draws every chunk.
         let cpu_frustum =
             (self.culler.is_none() && self.cull_mode != gpu_cull::Mode::Off).then_some(frustum);
+        // Nearest chunks first, so the depth test rejects hidden terrain before it is shaded (pool.rs `sort_opaque`).
+        let eye = [g.cam[0], g.cam[1], g.cam[2]];
+        self.pool.write_order(&self.queue, eye);
         let mut calls = 0;
         if let Some(c) = self.culler.as_mut() {
             c.write_params(&self.queue, frustum);
@@ -111,13 +117,13 @@ impl Gpu {
             pass.set_pipeline(&self.world_pipeline);
             calls += match self.culler {
                 Some(_) => self.pool.draw_indirect(&mut pass, OPAQUE),
-                None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE),
+                None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE, eye),
             };
             // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
             pass.set_pipeline(&self.leaf_pipeline);
             calls += match self.culler {
                 Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
-                None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES),
+                None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
             };
             // Ground plants after the leaves. Their pipeline sets its own bind group, and this pass ends here.
             self.props.write_globals(&self.queue, bytemuck::bytes_of(g));
@@ -142,6 +148,7 @@ impl Gpu {
             pass.set_pipeline(&self.sky_pipeline);
             pass.draw(0..3, 0..1);
         }
+        lap.end(crate::frame_stats::WORLD_DRAW);
         // Water comes last so it blends over all the opaque world.
         {
             let timing = self.timer.as_ref().map(|t| t.render(gpu_time::WATER));
@@ -193,6 +200,7 @@ impl Gpu {
                 pass.draw(0..self.crack_count, 0..1);
             }
         }
+        lap.end(crate::frame_stats::WATER);
         // The first-person hand: its own pass, with the depth cleared, so it draws over the finished world and never
         // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
         if self.actors.has_hand() {
@@ -320,6 +328,8 @@ impl Gpu {
         if let Some(shot) = shot {
             shot.record(&mut encoder, &frame.texture);
         }
+        lap.end(crate::frame_stats::UI);
+        self.spans = lap.ms;
         let t_submit = Instant::now();
         self.queue.submit(
             under_cmds
