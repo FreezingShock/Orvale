@@ -87,23 +87,20 @@ pub fn icon_pixels(stack: &Stack) -> Vec<u8> {
     icon_bake::bake(&boxes(&look), ICON_PX, view(look.form), Some(theme::NIGHT))
 }
 
-thread_local! {
-    static ICONS: RefCell<HashMap<String, TextureHandle>> = RefCell::new(HashMap::new());
-}
-
-/// A stack's icon texture, baked the first time it is asked for and kept.
+/// A stack's icon texture, baked the first time it is asked for and kept in its egui context. Each context has its own
+/// texture ids, so the handle is kept there and not in a process-wide cache: a handle from one context can name a
+/// different texture in another.
 pub fn texture(ctx: &Context, stack: &Stack) -> TextureHandle {
     let k = key(stack);
-    ICONS.with(|cache| {
-        if let Some(t) = cache.borrow().get(&k) {
-            return t.clone();
-        }
-        let px = icon_pixels(stack);
-        let image = egui::ColorImage::from_rgba_unmultiplied([ICON_PX, ICON_PX], &px);
-        let t = ctx.load_texture(format!("item-{k}"), image, TextureOptions::LINEAR);
-        cache.borrow_mut().insert(k, t.clone());
-        t
-    })
+    let id = egui::Id::new(("item-icon", k.as_str()));
+    if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return t;
+    }
+    let px = icon_pixels(stack);
+    let image = egui::ColorImage::from_rgba_unmultiplied([ICON_PX, ICON_PX], &px);
+    let t = ctx.load_texture(format!("item-{k}"), image, TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    t
 }
 
 /// Paints a stack's icon into `rect`.
