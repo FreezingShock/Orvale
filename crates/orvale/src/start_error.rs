@@ -43,9 +43,13 @@ pub fn clear() {
 /// Install the panic hook that records every panic, on any thread, and then runs the hook that was there before, so
 /// the console still shows the panic. A panic the engine catches still writes the file; it is removed on a normal quit.
 pub fn install_panic_hook() {
-    let Some(file) = path() else {
-        return;
-    };
+    if let Some(file) = path() {
+        install_panic_hook_at(file);
+    }
+}
+
+/// `install_panic_hook`, writing to `file`. Split out so a test can point it at its own file.
+fn install_panic_hook_at(file: PathBuf) {
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
         let reason = if let Some(s) = info.payload().downcast_ref::<&str>() {
@@ -92,18 +96,12 @@ mod tests {
     }
 
     #[test]
-    fn a_panic_on_another_thread_is_recorded_in_the_settings_folder() {
-        let dir = scratch("hook").parent().unwrap().to_path_buf();
-        // Set before the hook is installed, so the hook writes into this folder.
-        // The settings folder is read from XDG_CONFIG_HOME on Linux, so the test writes into its own folder.
-        std::env::set_var("XDG_CONFIG_HOME", &dir);
-        install_panic_hook();
+    fn a_panic_on_another_thread_is_recorded() {
+        // The hook is pointed at the test's own file, so the test does not touch the real settings folder or the
+        // environment (Windows reads APPDATA, not XDG_CONFIG_HOME).
+        let file = scratch("hook");
+        install_panic_hook_at(file.clone());
         let _ = std::thread::spawn(|| panic!("the test panic")).join();
-        let file = path().expect("a settings folder");
-        assert!(
-            file.starts_with(&dir),
-            "the file is in the test folder: {file:?}"
-        );
         let text = take_from(&file).expect("the panic is recorded");
         assert!(text.starts_with("the test panic"), "recorded: {text}");
         assert!(
