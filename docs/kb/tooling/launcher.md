@@ -1,0 +1,78 @@
+# The launcher (`orvale_launcher`)
+
+## Purpose
+
+The first window the player sees. It shows the latest update, a carousel of real screenshots, the saved worlds, the
+settings sheets, and one round Play (or Update) button. It keeps the checkout up to date with `origin/main` (git and
+cargo), builds the game when needed, starts the game with the right environment variables, and reopens itself when the
+game closes. It is a windows-subsystem program on Windows, so it never shows a console window.
+
+## Key files and entry points
+
+- `crates/orvale_launcher/src/main.rs` (about 2,040 lines): `main()` (eframe window, borderless and resizable, min 960 x 640),
+  `App` with `new`, `start_check`, `save`, `play(ctx, seed)`, `begin_update`, `drain_events`, `finish_confirmation`,
+  `check_handover`, `check_game_exit`. Layout: `title_strip`, `column`, `worlds_card`, `icon_row`, `play_slot`,
+  `status_block`, `carousel_controls`, `latest`, `sheets`. Settings body: `settings_body` (memory slider in MiB, worker
+  threads, and the rest). RAM reading: `read_ram`.
+- `crates/orvale_launcher/src/process.rs`: running git, cargo and the helper scripts without a console window.
+  `quiet(cmd)` hides the child's window on Windows. `check(root, tx)` fetches `origin/main` and counts commits behind.
+  `update(root, tx)` pulls and builds, streaming progress (`run_streamed`, `stage`). `relaunch`, `spawn_reopen`,
+  `reopen_after`, `wait_until_exited`, `is_running`.
+- `crates/orvale_launcher/src/single.rs`: one launcher at a time. An exclusive lock on `launcher.lock` in the config folder,
+  owned by the OS (ends with the process, no stale lock). A second launcher is refused (confirm the exact behaviour in `single.rs`).
+- `crates/orvale_launcher/src/worlds.rs`: `load()` lists `saves/seed_<n>/` with each world's `time.txt`; `ago(played)` for
+  "played 3 days ago". Read-only: the game writes these.
+- `crates/orvale_launcher/src/ui.rs`: the drawn parts: the cairn mark, the round action button, the progress ring, the
+  confirmation tick, small icons. Colours from `orvale::theme`.
+- Shared logic in `crates/orvale/src/`: `update.rs` (`status_from_count`, `repo_root`, `is_compiling_line`,
+  `build_fraction`, `locks_play`, the checkout and build-stamp decisions), `history.rs` (`parse_log`, `split_pr`, the
+  feed cache at `cache_path`, `load_cache`, `save_cache`), `version.rs` (`label()`: version plus the short git hash, `+`
+  when the tree has changes), `memory.rs` (the Memory setting's maths from the RAM the launcher reads), `settings.rs`
+  (the settings file, see `game/player-save-and-settings.md`), `start_error.rs` (`last_error.txt`, shown by the launcher).
+
+## Data flow
+
+Start -> `single` lock -> `settings::load` -> `start_check` (`process::check`, in a thread) -> `Status` (up to date,
+behind, locked). Play: `play(ctx, seed)` -> if behind, the update must run first (`update` locks Play when the checkout is
+behind origin). The game starts with environment variables from the settings: `TERRANE_MEMORY_MB` from the Memory setting,
+`TERRANE_MESH_THREADS` from the worker threads setting (0 means automatic). When the game exits, `check_game_exit` and
+`check_handover` decide whether to reopen the launcher (`reopen_after`, `spawn_reopen`).
+
+## Invariants and gotchas
+
+- The update is required to play when the checkout is behind `origin/main` (project decision). The launcher does not let a
+  player play an out-of-date build.
+- The launcher runs `git` and `cargo` in the checkout that holds its own executable (`repo_root`). On the PC, that is
+  `C:\dev\Orvale`, which stays on `main`. Never run the launcher's update inside a worktree; `update_and_run.bat` switches
+  branches (`docs/WORKFLOW.md`, section 7).
+- Errors show in the launcher window, not in a console. `build_log.txt` has the build output (PITFALLS, "Build and run").
+- Only one launcher runs at a time, by the OS lock. Do not replace the lock with a file-existence check.
+- The feed shows even when origin cannot be reached (`history` cache).
+- The carousel shows real screenshots (`carousel_controls` and `paint` in `main.rs`). Keep the set in step with the look.
+- Orvale names and text are game content in a tooling crate. That is allowed (the boundary rule covers engine crates only).
+
+## Performance mechanisms and toggles
+
+- The feed and status come from a background thread (`process::check`) and the cache, so the window does not wait on the
+  network.
+- Build progress is a fraction of compiled crates (`build_fraction`), read from the streamed output.
+- Settings: `memory_mb` (Memory slider, MiB), `worker_threads`, `close_on_play`, `auto_update`, `check_updates`,
+  `update_channel`.
+
+## How to test
+
+- `cargo test --release -p orvale_launcher` and `cargo test --release -p orvale` (the CI platform jobs run both on Windows and
+  macOS, with `--locked`). Pure logic has tests in `update.rs`, `history.rs`, `memory.rs`, `version.rs`; the launcher's
+  `main.rs` has its own (`finds_the_checkout_above_the_exe` etc.).
+- `cargo build --release -p orvale_game -p orvale_launcher --locked` must succeed on both platforms.
+- Visual: the PC run of `update_and_run.bat` after a merge, and Nathan's screenshot. The launcher has no capture preset.
+
+## Related decisions
+
+- `memory/decisions/2026-11-30-launcher-settings-version.md`: the launcher, settings file, version and theme.
+- `memory/decisions/2026-11-30-launcher-redesign.md` (status not set in the file): one round button, sheets, cached feed.
+- `memory/decisions/2026-12-03-memory-setting-bounds-chunks.md`
+- `memory/decisions/2026-12-04-single-launcher.md`
+- `memory/decisions/2026-12-04-reopen-after-game.md`
+- `memory/decisions/2026-12-04-pc-checkout-on-main.md`
+- `docs/GITHUB_SETUP.md` and `docs/WORKFLOW.md` section 7 (machines).

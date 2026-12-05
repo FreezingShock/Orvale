@@ -1,0 +1,77 @@
+# HUD: hotbar, Pack, crafting window, drops, item titles, readout
+
+## Purpose
+
+What the player sees on top of the world while playing: the hotbar, the Pack (bag, gear, crafting grid and the dwarf
+preview), the crafting window, dropped items on the ground and how they are picked up, the name of the held item, the
+FPS plate and the F3 debug readout, and the item models drawn as icons, drops and held items. HUD logic that is pure (what
+a slot may hold, what a recipe needs) lives in `orvale::gameplay`; this module only draws and handles pointer input.
+
+## Key files and entry points
+
+App (`crates/terrane_app/src/hud/`):
+- `mod.rs` (about 1,700 lines): `Hud` (the per-session HUD state: drops, drags, animations, pick-up), `Drop` (a dropped
+  stack on the ground), `show` (per frame), `hotbar` and `hotbar_under`, `hotbar_rect`, `paint_slot`, `paint_slot_scaled`,
+  `update` (the animation and input step), `show_tip`, `draw_drops` (3D drops through `actor::Frame`), `broke` and
+  `spawn_from` (what a break leaves), `merge_drops`, `pick_up`, `drop_slot`. `Phase`, `Drag`, `Demo` are its state types.
+- `pack.rs` (about 570 lines): the Pack (E). `show`, `panel_rect`, `bag_centre`, `preview_rect`, `bag_grid` (the grid used
+  by the Pack and the Hearthbook's Storage page), `bag_tooltip`, `Grid`. The panel is liquid glass with a clear cutout for
+  the dwarf (`preview.rs`).
+- `craft.rs`: the crafting window. Opened from the Pack's crafting button. A search bar filters `recipe::all()`. A click
+  crafts from the bag (`craft`). `show`, `paint_button`.
+- `preview.rs`: the dwarf shown in the Pack. The head follows the pointer; the body turns a little after.
+- `readout.rs`: the top-right debug readout. The coordinate plate is on top by default; F3 opens the larger panel. Pure
+  helpers: `block_of`, `chunk_of`, `speed`, `state`, `coords`, `rows`. `show(ctx, meter, look, info)`.
+- `fps.rs`: the FPS plate (`FpsMeter`), with frame time in milliseconds, in the shared plate style.
+- `item_title.rs`: the name of the selected hotbar item, shown when the selection changes, then faded. `ItemTitle::update`,
+  `lift` (moves the sprint bar out of the way), `pin`.
+- `model.rs`: every item's look in three places, from one model per item (`orvale::item_look`): the icon (`icon_pixels`,
+  `texture`, `paint_icon`), the spinning drop (`drop_mesh`), and the held model (`view`, `boxes`). `colour` for a stack.
+
+Game data (`crates/orvale/src/`): `gameplay/slots.rs` (what a drop may do, `apply`, `source_stack`, `bag_of`),
+`gameplay/inventory.rs` (bag and hotbar), `gameplay/recipe.rs` (recipes; `from_grid`, `craft`, `matching`),
+`gameplay/tip.rs` (tooltip text), `gameplay/kind.rs` (the caps footer), `gameplay/rarity.rs` (name colour and glow),
+`item_look.rs` (the model boxes).
+
+## Data flow
+
+Input (pointer and keys, `app/input.rs`) -> `hud::show` (egui widgets, which call `orvale::gameplay::slots::apply` to move
+stacks) -> `Profile` changes. Breaking a block (`hud::Hud::broke`) or dropping a stack (`spawn`) creates a `Drop`; each
+frame `update` moves drops (gravity, a spring from `terrane_core::spring`) and `pick_up` takes any drop near the feet into
+the bag. Drawing: egui for the 2D panels; `draw_drops` and the held model use `actor::Frame` for 3D boxes.
+
+## Invariants and gotchas
+
+- The drop rules are pure. The HUD asks `slots` what may move where; the HUD does not decide rules itself.
+- Each item has one model; icon, drop and held item come from it, so they always agree (decision 2026-12-04, item models).
+- The item title's lift shares space with the sprint bar; change both together.
+- Items on the ground are not saved (see `game/player-save-and-settings.md`).
+- The F3 readout and the FPS plate are both top-left in Nate's current direction (5 Dec). Check the readout's `show`
+  before you change its placement.
+- Crafting previews should require the real counts (Nate approved 4 Dec). A recipe needs a drop source for each
+  ingredient (PITFALLS, "Code").
+- `hud/` names the game (it is on `KNOWN_BREAKS`). New HUD text and rules go in `orvale` where they can, not here.
+
+## Performance mechanisms and toggles
+
+- Icons: `icon_bake.rs` draws a box model to a small image on the CPU. The drop mesh is shared through an `Rc`
+  (`drop_mesh`). Whether icon textures are cached per kind is inferred; check `model.rs::texture` before relying on it.
+- Drops merge (`merge_drops`). Per the 4 Dec project notes, far drops are culled (#262); confirm in `draw_drops`.
+- `TERRANE_ICON_SHEET=<file>` writes every item icon into one sheet for review (`model.rs`).
+
+## How to test
+
+- `cargo test --release -p orvale` covers the gameplay rules: `slots`, `inventory`, `recipe`, `tip`, `rarity`, `item_look`
+  (each has tests; find them with `grep -rn "#\[test\]" crates/orvale/src/gameplay`).
+- `cargo test --release -p terrane_app` covers `hud/` helpers (readout rows, item title, preview).
+- Look: capture `hud_chat_box`, `hud_drops_close`, `hud_tip_tool`, `fps_debug`, `fps_aim`, `item_feel`
+  (`rendering/capture-and-profiling.md`). Drops and feel need a run.
+
+## Related decisions
+
+- `memory/decisions/2026-12-03-hud-pack-drops.md`: hotbar, Pack and item drops.
+- `memory/decisions/2026-12-04-item-models.md`, `2026-12-04-item-rarity-and-tooltips.md`
+- `memory/decisions/2026-12-04-crafting-recipes.md`: one recipe list for the grid, the window and the Recipe Book.
+- `memory/decisions/2026-12-04-chat-beside-hotbar.md`
+- `memory/decisions/2026-12-04-pack-glass-cutout.md`
+- `memory/decisions/2026-12-04-item-feel-tuning.md` (Temporary)
