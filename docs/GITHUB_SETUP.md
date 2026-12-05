@@ -46,8 +46,9 @@ PR and auto-merge waits forever.
 - Pull requests: squash merge only (merge commits and rebase merging are off).
 - Ruleset `main` (id 28364572): **active**. Targets the default branch. Blocks deletion and non-fast-forward
   pushes. Requires a pull request with 0 approvals, squash only. Requires status checks `core-tests`,
-  `app-windows` and `app-macos` (source: GitHub Actions). "Require branches up to date" is still **off** until
-  Nathan turns it on as the last step of `docs/WORKFLOW.md`, section 9. Update this line when he does.
+  `app-windows` and `app-macos` (source: GitHub Actions). "Require branches up to date" is **on** (set by Nathan
+  on 5 Dec 2026, after the token, secret and workflow run in `docs/WORKFLOW.md`, section 9). The update workflow
+  keeps open auto-merge PRs current with `main`.
 - Threads can enable auto-merge straight after opening a PR. It merges once the three checks pass and the
   PR contains the latest `main`. It does not merge before then, so a red PR stays open.
 
