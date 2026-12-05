@@ -879,8 +879,6 @@ const LINE_DRAW: f32 = 160.0;
 const LINE_PANEL: f32 = 18.0;
 /// Seconds a floating "+1 Grain" stays up.
 const POPUP_LIFE: f32 = 1.1;
-/// Seconds between saves while presses keep coming.
-const SAVE_EVERY: f64 = 3.0;
 
 /// A floating line of text over a button after a press.
 pub(crate) struct Popup {
@@ -891,10 +889,9 @@ pub(crate) struct Popup {
 }
 
 /// The button line's state on the window side: the ledger and the one press clock, the click latch, and the
-/// press effects. The ledger is saved per world seed.
+/// press effects. The ledger is saved in the player save.
 #[derive(Default)]
 pub(crate) struct ButtonLine {
-    pub ledger: btn::Ledger,
     presser: btn::Presser,
     /// The seed whose ledger is loaded, and its plaza ground.
     seed: Option<u64>,
@@ -908,8 +905,8 @@ pub(crate) struct ButtonLine {
     /// Which plate the feet are on, for the held-down plate.
     standing: Option<usize>,
     pub popups: Vec<Popup>,
-    dirty: bool,
-    saved_at: f64,
+    /// Blocks broken this session, for the extra-drop rolls.
+    breaks: u64,
     /// The world-to-clip matrix of the last frame, for placing popups on screen.
     pub view_proj: glam::Mat4,
     /// Distance from the eye to the pad's middle, for the panel.
@@ -919,16 +916,6 @@ pub(crate) struct ButtonLine {
 impl ButtonLine {
     fn origin(&self) -> Vec3 {
         Vec3::new(0.0, self.ground, 0.0)
-    }
-
-    /// Write the ledger now if it changed. Called on a timer, on a seed change and on quit.
-    pub fn flush(&mut self) {
-        if let (true, Some(seed)) = (self.dirty, self.seed) {
-            if let Err(e) = btn::save::save(seed, &self.ledger) {
-                eprintln!("button save: {e}");
-            }
-            self.dirty = false;
-        }
     }
 }
 
@@ -943,22 +930,13 @@ impl App {
         if self.buttons.seed == Some(self.seed) {
             return;
         }
-        self.buttons.flush();
+        // The ledger itself comes from the player save (`load_player`); only the world's place changes here.
         let ground = terrane_core::plan::WorldPlan::new(self.seed).landmarks[0].ground;
-        // Captures never read or write the player's files.
-        let ledger = if self.capture.is_some() {
-            btn::Ledger::default()
-        } else {
-            btn::save::load(self.seed)
-        };
-        let view_proj = self.buttons.view_proj;
-        self.buttons = ButtonLine {
-            ledger,
-            seed: Some(self.seed),
-            ground,
-            view_proj,
-            ..Default::default()
-        };
+        let line = &mut self.buttons;
+        line.seed = Some(self.seed);
+        line.ground = ground;
+        line.last_press = [None; 6];
+        line.popups.clear();
     }
 
     /// The button the aim points at, within reach, unless a block is closer.
@@ -1020,7 +998,7 @@ impl App {
             let t = self.started.elapsed().as_secs_f32();
             let line = &mut self.buttons;
             line.near = true;
-            line.ledger = btn::Ledger {
+            self.profile.buttons = btn::Ledger {
                 stats: [37, 12, 4, 2, 1, 0],
                 skill_xp: [140, 60, 20, 8, 5, 0],
                 presses: [0; 6],
@@ -1055,11 +1033,7 @@ impl App {
         let t = self.started.elapsed().as_secs_f32();
         let line = &mut self.buttons;
         line.popups.retain(|p| t - p.born < POPUP_LIFE);
-        if line.dirty && now - line.saved_at > SAVE_EVERY {
-            line.saved_at = now;
-            line.flush();
-        }
-        let Some(out) = inputs.press(now, &mut line.presser, &mut line.ledger) else {
+        let Some(out) = inputs.press(now, &mut line.presser, &mut self.profile.buttons) else {
             return;
         };
         match out {
@@ -1068,9 +1042,10 @@ impl App {
                 gained,
                 spent,
             } => {
+                self.play_sound(Some(orvale::sound::Sound::Press(skill.index() as u8)));
+                let line = &mut self.buttons;
                 let i = skill.index();
                 line.last_press[i] = Some(now);
-                line.dirty = true;
                 let c = layout::model_centre(i);
                 let at = o + Vec3::new(c[0], c[1] + 2.4, c[2]);
                 let mut text = format!("+{gained} {}", skill.stat().name());
@@ -1106,6 +1081,8 @@ impl App {
                 have,
                 stat,
             } => {
+                self.play_sound(Some(orvale::sound::Sound::Refused));
+                let line = &mut self.buttons;
                 let c = layout::model_centre(skill.index());
                 line.popups.push(Popup {
                     at: o + Vec3::new(c[0], c[1] + 2.4, c[2]),
@@ -1185,8 +1162,24 @@ impl App {
     }
 }
 
+/// How many of a broken block's main drop to give: skill attributes (Double Ore, Crop and Log Chance) can add
+/// more. The roll comes from the cell and a running break count (`btn::perks::drop_count`).
+pub(super) fn skill_drop_count(
+    line: &mut ButtonLine,
+    ledger: &btn::Ledger,
+    block: u8,
+    cell: [i32; 3],
+) -> u32 {
+    let Some(perk) = orvale::blocks::def(block).and_then(|d| btn::perks::drop_perk(d.material))
+    else {
+        return 1;
+    };
+    line.breaks = line.breaks.wrapping_add(1);
+    btn::perks::drop_count(ledger.perk(perk), cell, line.breaks)
+}
+
 /// The floating press text and, near the pad, the stat panel. Drawn in the HUD's egui pass.
-pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, t: f32) {
+pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, ledger: &btn::Ledger, t: f32) {
     use egui::{Align2, Color32, FontFamily, FontId, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
     let painter = ctx.layer_painter(LayerId::new(Order::Background, Id::new("button-line")));
     let screen = ctx.screen_rect();
@@ -1273,14 +1266,14 @@ pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, t: f32) {
         fg.text(
             Pos2::new(r.right() - 64.0, y),
             Align2::RIGHT_TOP,
-            line.ledger.stat(s.stat()).to_string(),
+            ledger.stat(s.stat()).to_string(),
             display(16.0),
             rgb(c),
         );
         fg.text(
             Pos2::new(r.right() - 14.0, y + 2.0),
             Align2::RIGHT_TOP,
-            format!("{} {}", &s.name()[..3], line.ledger.skill_level(*s)),
+            format!("{} {}", &s.name()[..3], ledger.skill_level(*s)),
             display(13.0),
             rgb(theme::MUTED),
         );

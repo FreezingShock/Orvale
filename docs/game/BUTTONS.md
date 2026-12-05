@@ -19,7 +19,8 @@ Left to right as you stand on the plates (west to east):
 
 Each button spends the stat of the button before it. A press you cannot pay for is refused, changes nothing, and
 shows "Need 5 Grain (have 2)". Numbers are placeholders in `buttons::BASE`. Skill level n needs
-25 * n * (n + 1) / 2 XP.
+25 * n * (n + 1) / 2 XP, up to level 100. The Hearthbook Skills page shows the six button skills, and each
+skill level adds 10 Hearth XP.
 
 ## Stats and attributes
 
@@ -46,12 +47,40 @@ skill level on the right of the screen.
 
 ## Saving
 
-`<config>/buttons/<seed>.txt`, one file per world, `key=value` lines. Written at most every 3 s while presses
-come in, on a seed change and on quit, through a temporary file. Captures never read or write it.
+In the world's player save (`saves/seed_<n>/player.sav`) as `button` lines, written with the rest of the player
+(every 30 s, on Back to Title, on quit and before a seed change). See `docs/game/SAVES.md`. A ledger from the old
+per-seed file (`<config>/buttons/<seed>.txt`, used only by #285) is read once when the save has no button lines.
+
+## Tiers (groundwork)
+
+`buttons::TIERS` holds four tiers (placeholders): tier n multiplies gain and XP by 5^(n-1) and cost by 4^(n-1),
+and opens at skill level 0, 10, 25 and 50. `buttons::button(skill, tier)` builds a tier's button and
+`Ledger::tier_open` checks it. Only tier 1 stands in the world; the later rows need a layout and models.
+
+## Sound
+
+Each press plays `Sound::Press(i)`: a soft stone thunk under a chime, pitched up the line (A4 pentatonic). A
+refused press plays a dull knock (`Sound::Refused`). Both go through the voice limiter.
+
+## What skills do in play (`buttons::perks`)
+
+Each skill level adds a little of one attribute (placeholder numbers):
+
+| Skill | Attribute | Per level | Effect |
+| --- | --- | --- | --- |
+| Mining | Double Ore Chance | +4% | stone and metal blocks drop extra (there are no ore blocks yet) |
+| Farming | Double Crop Chance | +4% | plants and crops drop extra |
+| Foraging | Foraging Speed | +4% | wood breaks faster |
+| Foraging | Double Log Chance | +2% | wood drops extra logs |
+| Fishing | Fishing Speed | +3% | shown only; fishing is not built |
+| Combat | XP Increase | +2% | shown only; enemies are not built |
+
+Over 100% gives a sure extra plus a chance at one more. Rolls hash the cell and a running break count, so they
+replay the same way and average out to the chance exactly (tested over 20,000 breaks). The attributes show on the
+Hearthbook Profile page and in each skill's tooltip on the Skills page.
 
 ## Not done yet
 
-- Hearthbook Skills page and Hearth Level do not read button XP yet.
-- No upgrades or second-tier buttons.
-- No press sound.
+- Level tracks for the button skills (what each level gives).
+- Tier 2+ buttons in the world.
 - The stats do nothing in play yet (the existing gameplay `Profile` stats are separate).

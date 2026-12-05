@@ -7,6 +7,8 @@
 //! designed content as locked slots with what opens them. Design: `docs/game/HEARTHBOOK.md`.
 pub mod sprites;
 
+use crate::buttons::perks::Perk;
+use crate::buttons::Skill;
 use crate::gameplay::action::Action;
 use crate::gameplay::data;
 use crate::gameplay::inventory::{item_block, Stack};
@@ -183,6 +185,10 @@ impl Slot {
         self.lines.push((k.into(), v.into()));
         self
     }
+    fn lines_from(mut self, rows: impl Iterator<Item = (String, String)>) -> Slot {
+        self.lines.extend(rows);
+        self
+    }
     fn locked(mut self) -> Slot {
         self.locked = true;
         self
@@ -217,7 +223,7 @@ pub struct HearthLevel {
     pub into: u32,
 }
 
-fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u32); 4] {
+fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u32); 5] {
     let stat_levels: u32 = p
         .xp_by_index()
         .iter()
@@ -232,7 +238,14 @@ fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u3
         .map(|m| collection_tier(p.inventory.count(m.key)).0)
         .sum();
     let gear = p.equipment.iter().count() as u32;
+    let button_levels = p.buttons.total_level();
     [
+        (
+            "skills",
+            "Skill levels",
+            "10 per level in a button skill",
+            button_levels * 10,
+        ),
         (
             "skills",
             "Stat levels",
@@ -304,6 +317,32 @@ pub const fn family_sprite(f: Family) -> &'static str {
     }
 }
 
+/// What a skill attribute does, for its slot.
+fn perk_text(perk: Perk) -> &'static str {
+    match perk {
+        Perk::DoubleOre => {
+            "Chance for stone and metal blocks to drop an extra item. Over 100% drops more."
+        }
+        Perk::DoubleCrop => "Chance for crops and plants to drop an extra item.",
+        Perk::ForagingSpeed => "Wood breaks this much faster.",
+        Perk::DoubleLog => "Chance for wood to drop an extra log.",
+        Perk::FishingSpeed => "Fish bite this much sooner. Fishing is coming later.",
+        Perk::XpIncrease => "More XP from enemies. Enemies are coming later.",
+    }
+}
+
+/// The sprite of a button skill.
+pub const fn skill_sprite(s: Skill) -> &'static str {
+    match s {
+        Skill::General => "dust",
+        Skill::Farming => "sickle",
+        Skill::Foraging => "axe",
+        Skill::Mining => "pick",
+        Skill::Combat => "blade",
+        Skill::Fishing => "rod",
+    }
+}
+
 /// The hub sprite of a break tool: a pick, an axe, or the paddle for a shovel (there is no shovel sprite yet).
 pub const fn break_sprite(class: terrane_core::registry::Tool) -> &'static str {
     use terrane_core::registry::Tool;
@@ -326,13 +365,6 @@ pub const fn action_sprite(a: Action) -> &'static str {
     }
 }
 
-fn family_of(a: Action) -> Family {
-    Family::ALL
-        .into_iter()
-        .find(|f| f.trained_by() == Some(a))
-        .unwrap_or(Family::Gems)
-}
-
 /// A skill's total XP: the summed XP of the stats it trains.
 fn skill_xp(p: &Profile, a: Action) -> f64 {
     data::STATS
@@ -345,13 +377,6 @@ fn skill_xp(p: &Profile, a: Action) -> f64 {
 
 pub fn skill_level(p: &Profile, a: Action) -> u32 {
     stat::level_from_xp(skill_xp(p, a))
-}
-
-/// Whether any starter stat trains this skill yet. Skills with none are shown locked.
-fn skill_open(a: Action) -> bool {
-    data::STATS
-        .iter()
-        .any(|s| s.trained_by == TrainedBy::Press(a))
 }
 
 /// Seeds this profile would earn at the next harvest: one per 10 stat levels above 20, summed.
@@ -374,10 +399,7 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
             )
         }
         Tile::Profile => format!("Hearth Level {}", hearth_level(p).level),
-        Tile::Skills => format!(
-            "Total Lv {}",
-            Action::ALL.iter().map(|&a| skill_level(p, a)).sum::<u32>()
-        ),
+        Tile::Skills => format!("Total Lv {}", p.buttons.total_level()),
         Tile::Collections => {
             let found = data::MATERIALS
                 .iter()
@@ -420,15 +442,15 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
             v("Season", "Autumn".into()),
         ],
         Tile::Skills => {
-            let best = Action::ALL
+            let best = Skill::ALL
                 .iter()
-                .max_by_key(|&&a| skill_level(p, a))
+                .max_by_key(|&&s| p.buttons.skill_level(s))
                 .copied()
-                .unwrap_or(Action::Chop);
+                .unwrap_or(Skill::General);
             vec![
                 v(
                     "Highest",
-                    format!("{} {}", best.name(), skill_level(p, best)),
+                    format!("{} {}", best.name(), p.buttons.skill_level(best)),
                 ),
                 v("Skills", "6".into()),
             ]
@@ -685,6 +707,22 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                     .line("XP", label);
                 s.push(if trained { slot } else { slot.locked() });
             }
+            // Skill attributes from the button skills.
+            for perk in Perk::ALL {
+                let mut slot = Slot::new(
+                    skill_sprite(perk.skill()),
+                    perk.short(),
+                    format!("+{:.0}%", p.buttons.perk(perk)),
+                    perk_text(perk),
+                )
+                .line("Attribute", perk.name())
+                .line("From", format!("{} level", perk.skill().name()))
+                .line("Per level", format!("+{:.0}%", perk.per_level()));
+                if !perk.live() {
+                    slot = slot.line("Works", "Once its system is built");
+                }
+                s.push(slot);
+            }
             (
                 vec![
                     level_chip,
@@ -695,34 +733,40 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             )
         }
         Tile::Skills => {
-            let s = Action::ALL
+            let s = Skill::ALL
                 .iter()
-                .map(|&a| {
-                    let (lvl, fill, label) = progress(skill_xp(p, a));
-                    let fam = family_of(a);
-                    let mut slot = Slot::new(
-                        action_sprite(a),
-                        a.name(),
+                .map(|&k| {
+                    let (lvl, into, need) = p.buttons.skill_progress(k);
+                    let fill = into as f32 / need.max(1) as f32;
+                    Slot::new(
+                        skill_sprite(k),
+                        k.name(),
                         format!("Lv {lvl}"),
-                        format!("Trains the {} family.", fam.name()),
+                        format!(
+                            "Press the {} button by the plaza. Each press gives +1 {}.",
+                            k.name(),
+                            k.stat().name()
+                        ),
                     )
                     .line("Level", lvl.to_string())
-                    .line("XP to next", label)
-                    .pips((fill * 5.0) as u32);
-                    if skill_open(a) {
-                        slot.opens = Some(a);
-                    } else {
-                        slot = slot.line("Opens", "Not built yet").locked();
-                    }
-                    slot
+                    .line("XP to next", format!("{into} / {need}"))
+                    .line("Presses", p.buttons.presses[k.index()].to_string())
+                    .line(k.stat().name(), p.buttons.stat(k.stat()).to_string())
+                    .lines_from(crate::buttons::perks::Perk::of(k).map(|perk| {
+                        (
+                            perk.name().to_string(),
+                            format!("+{:.0}%", p.buttons.perk(perk)),
+                        )
+                    }))
+                    .pips((fill * 5.0) as u32)
                 })
                 .collect();
-            note = Some("Click a skill to see every level and what it gives.");
-            let total: u32 = Action::ALL.iter().map(|&a| skill_level(p, a)).sum();
+            note = Some("Press the six buttons beside the plaza to train these skills.");
+            let total = p.buttons.total_level();
             (
                 vec![
                     ("Total level", total.to_string()),
-                    ("Max", stat::MAX_LEVEL.to_string()),
+                    ("Max", crate::buttons::MAX_SKILL_LEVEL.to_string()),
                 ],
                 s,
             )
@@ -1322,6 +1366,11 @@ pub fn sample_profile() -> Profile {
     let _ = p.inventory.add_material("orvale:oak_log", 64);
     let _ = p.inventory.add_material("orvale:sap", 12);
     let _ = p.inventory.add_material("orvale:gem_dust", 3);
+    p.buttons = crate::buttons::Ledger {
+        stats: [212, 41, 9, 3, 1, 0],
+        skill_xp: [480, 260, 96, 40, 15, 0],
+        presses: [480, 130, 32, 10, 3, 0],
+    };
     p
 }
 
@@ -1395,8 +1444,8 @@ pub fn hero(tile: Tile, p: &Profile) -> Hero {
         }
         Tile::Profile => (format!("Hearth Level {}", hearth_level(p).level), None),
         Tile::Skills => {
-            let sum: u32 = Action::ALL.iter().map(|&a| skill_level(p, a)).sum();
-            let max = Action::ALL.len() as u32 * 99;
+            let sum = p.buttons.total_level();
+            let max = Skill::ALL.len() as u32 * crate::buttons::MAX_SKILL_LEVEL;
             (format!("Total Level {sum}"), Some(sum as f32 / max as f32))
         }
         Tile::Collections | Tile::Talismans | Tile::Pets | Tile::Recipes => {

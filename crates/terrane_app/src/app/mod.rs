@@ -270,7 +270,6 @@ impl App {
     /// the window then stays open with the changes still in memory, and quitting again retries the save.
     fn shutdown(&mut self) -> bool {
         self.save_player();
-        self.buttons.flush();
         if let Err(e) = self.save_world_now() {
             if !self.quit_refused {
                 // The first refusal. A second quit with the save still failing closes anyway, so a read-only or
@@ -697,6 +696,10 @@ impl App {
                 self.mode.reset(GameMode::default());
                 self.hud.grid = [None; 4];
             }
+        }
+        // Button stats from before they moved into the player save (#285) come across once.
+        if self.profile.buttons == Default::default() {
+            self.profile.buttons = orvale::buttons::save::load(seed);
         }
         let now = self.wave_clock();
         for note in notes {
