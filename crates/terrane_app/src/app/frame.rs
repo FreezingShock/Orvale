@@ -512,6 +512,7 @@ impl App {
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
                 self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
                 self.fps.capture_on = p.name.starts_with("fps_");
+                self.fps.expanded = p.name == "fps_debug";
                 self.item_title.pin(p.name.starts_with("hud_title"));
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
                 if let Some(what) = p.name.strip_prefix("hand_hold_") {
@@ -543,9 +544,9 @@ impl App {
                             | "hud_tools"
                             | "hud_tip_tool"
                     );
-                    // The grid preset holds a log in the first cell, so the output shows the plank recipe.
+                    // The grid preset holds one log in the first cell, so the output shows the plank recipe.
                     if p.name == "hud_grid" {
-                        self.hud.grid = [Some("oak_log"), None, None, None];
+                        self.hud.grid = [Some(("oak_log", 1)), None, None, None];
                     }
                     self.hud.craft_open = p.name == "hud_craft";
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.

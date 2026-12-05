@@ -11,6 +11,7 @@ pub mod item_title;
 pub mod model;
 pub mod pack;
 pub(crate) mod preview;
+pub mod readout;
 
 use crate::actor::Frame;
 use crate::menu::liquid;
@@ -171,8 +172,8 @@ pub struct Hud {
     pub craft_failed: bool,
     /// How far the crafting window's recipe list is scrolled, in points from its top.
     pub craft_scroll: f32,
-    /// The 2 by 2 crafting grid: the material kind placed in each cell, `None` when empty.
-    pub grid: [Option<&'static str>; 4],
+    /// The 2 by 2 crafting grid: the material kind and count placed in each cell, `None` when empty.
+    pub grid: [Option<(&'static str, u32)>; 4],
     /// The screen this frame, in egui points. Set by `show`.
     pub screen: Option<Rect>,
     /// The Pack's clear cutout, where the dwarf stands, in egui points. Set by the Pack while it is open.
@@ -216,13 +217,8 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     let _ = profile.inventory.add_gear(Gear::new("hearth_cloak"));
     let _ = profile.inventory.add_gear(Gear::new("seedling_charm"));
     // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and charm are worn.
-    // Three logs and some sap in the 2 by 2 grid, so the output shows the axe the bag can make.
-    hud.grid = [
-        Some("oak_log"),
-        Some("oak_log"),
-        Some("oak_log"),
-        Some("sap"),
-    ];
+    // Eight logs and two sap in the 2 by 2 grid, the axe's real counts, so the output shows the axe the bag can make.
+    hud.grid = [Some(("oak_log", 8)), Some(("sap", 2)), None, None];
     profile.hotbar.bind(2, 4);
     profile.hotbar.select(2);
     hud.selected = 4;

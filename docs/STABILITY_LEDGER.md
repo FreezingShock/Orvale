@@ -1,0 +1,21 @@
+# Stability ledger
+
+Running list for the standing thread "Lead stability, speed and audits". One row per finding: what it is, where, and what
+happened to it. Findings come from `docs/AUDIT_2026-12.md` and from each PR's own reading. Update a row in the PR that
+changes it. Rows marked **Handed off** belong to a thread's files; do not edit those files from here.
+
+Last updated: 4 Dec 2026. Rows 2 (#296, merged) and 10 (this PR). The F3 readout (#301) is not a ledger item; the coordinator gave it to another thread.
+
+| # | Area | Finding | Where | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Saves | An unreadable save file is kept out of writes, so saved edits in its region are not overwritten. The audit's P1 is **already fixed on main**: the `unreadable` set and `reread` are in `region.rs`. | `region.rs` | Fixed on main; the audit's text is stale |
+| 2 | Saves | A damaged save file (wrong header, cut short) lost its unread tail on the next write, and the file's own bytes were gone | `region.rs` `parse`, `flush` | **Fixed here**: the damaged file's bytes are copied to `.damaged` (`.damaged.1`, ... for more) before the rewrite. Test: `region::tests` |
+| 3 | Saves | A failed save on quit is dropped with `let _ = world.flush()` | `worker.rs` `Cmd::Quit` | Open, waiting: `worker.rs` is in #290 |
+| 4 | Saves | Saved edits load only at level 0, so a dug hole can revert past the finest ring (audit P1 #3) | `world.rs` ~121, ~420 | Open, needs an in-game check before a fix |
+| 5 | Menus | Stone button labels do not turn orange on hover (both branches of the colour are the same) | `menu/widgets.rs` 289-295 | Open: a visual change, needs the PC |
+| 6 | Launch | GPU start-up panics with no message when there is no adapter, surface or device | `render/setup.rs` | Open (renderer) |
+| 7 | Launch | Off Windows and Linux, the game's own RAM read returns nothing, so a terminal run uses the full budget | `terrane_app/src/memory.rs` | Open |
+| 8 | Engine | Boundary guard checks only for the word "orvale"; village and item names pass it | `tests/boundaries.rs` | Open: a rule decision for Nate |
+| 9 | Settings | The launcher's "Allow cheats" and "Worker threads" settings are never read by the game | `orvale_launcher/src/main.rs` | Open: Nate's call (gate or remove) |
+| 10 | Cache | The column cache and tree shards used `lock().unwrap()`, so a poisoned lock would panic every later generation. No code path panics while holding them, so this is defensive only | `gen.rs` | **Fixed here**: `lock_cache()` takes the lock back after a poison. Test: `gen::lock_tests` |
+| 11 | CI | No tests run on Windows or macOS; clippy lints only `terrane_core` | `.github/workflows/ci.yml` | Open: Nate's call |

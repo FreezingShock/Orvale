@@ -1,23 +1,22 @@
-//! The FPS counter: a small plate in the top left corner with the frame rate, and the frame time in milliseconds
+//! The FPS counter: a small plate in the top right corner with the frame rate, and the frame time in milliseconds
 //! beside it. The plate is the shared sharp plate style (`menu/plate.rs`, `plate::panel`), the same one the season
-//! pill wears, so the two read as one set.
+//! pill wears, so the two read as one set. `hud/readout.rs` stacks the player's coordinates above it and the F3 panel
+//! below it; this file draws only the plate.
 //!
 //! The numbers are smoothed over about half a second, so they read steady instead of flickering every frame.
 //! The caller passes the colours and type sizes in (`Look`), so this file names no game look.
-//! Options > Interface turns the counter on and off (`show_fps`). The `fps_counter` capture preset shows it too.
+//! Options > Interface turns the counter on and off (`show_fps`). The `fps_*` capture presets show it too.
 use crate::menu::look::{body_font, display_font};
 use crate::menu::plate;
-use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
+use egui::{Align2, Painter, Pos2, Rect, Shape, Stroke};
 
 /// An RGB colour, as the game's palette gives them.
 pub type Rgb = [u8; 3];
 
 /// How long a frame takes to fade out of the reading, in seconds. Half a second reads steady and still follows a change.
 const SMOOTH_SECONDS: f32 = 0.5;
-/// Gap from the top-left corner of the screen to the plate, in points.
-const INSET: f32 = 16.0;
 /// Height of the plate, in points. The season pill's height, so the two match.
-const H: f32 = 34.0;
+pub const H: f32 = 34.0;
 /// Padding inside the plate, at the left and right, in points.
 const PAD: f32 = 16.0;
 /// Gap between the numerals, the diamond, the label and the frame time, in points.
@@ -51,9 +50,16 @@ pub struct FpsMeter {
     primed: bool,
     /// Set by the app in capture mode: true only for the `fps_*` presets, so every other shot stays as it was.
     pub capture_on: bool,
+    /// The F3 panel is open. F3 toggles it; it starts closed.
+    pub expanded: bool,
 }
 
 impl FpsMeter {
+    /// F3: open or close the expanded debug panel.
+    pub fn toggle_expanded(&mut self) {
+        self.expanded = !self.expanded;
+    }
+
     /// Add one frame that took `dt` seconds. A zero, negative or non-finite step is skipped, so a bad clock
     /// reading never shows as a dead or infinite frame rate.
     pub fn tick(&mut self, dt: f32) {
@@ -91,35 +97,39 @@ impl FpsMeter {
     }
 }
 
-/// Draw the counter for this frame in the top left corner. Nothing is drawn until a frame has been measured.
-pub fn show(ctx: &Context, meter: &FpsMeter, look: &Look) {
+/// Width of the plate, in points. It is sized for the widest reading ("000" and "000.0 ms"), so it never changes
+/// width from frame to frame. The plate is right-aligned by its caller.
+pub fn plate_width(painter: &Painter, look: &Look) -> f32 {
+    let num_font = display_font(look.numeral_size);
+    let label_font = body_font(look.label_size);
+    let detail_font = body_font(DETAIL_SIZE);
+    let num_slot = plate::measure(painter, "000", num_font);
+    let label_w = plate::measure(painter, "fps", label_font);
+    let detail_slot = plate::measure(painter, "000.0 ms", detail_font);
+    let mark = GAP * 2.0 + DIAMOND * 2.0;
+    PAD + num_slot + mark + label_w + GAP * 2.0 + detail_slot + PAD
+}
+
+/// Paint the plate into `r`. Nothing is drawn until a frame has been measured.
+pub fn paint(painter: &Painter, r: Rect, meter: &FpsMeter, look: &Look) {
     if !meter.ready() {
         return;
     }
-    let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("fps")));
     let num_font = display_font(look.numeral_size);
     let label_font = body_font(look.label_size);
     let detail_font = body_font(DETAIL_SIZE);
 
-    // The plate is sized for the widest reading ("000" and "000.0 ms"), so it never changes width from frame to frame.
-    // Inside it, the numerals, the diamond and the label sit tight together, and the frame time follows the label.
+    // Inside the plate, the numerals, the diamond and the label sit tight together, and the frame time follows the label.
     let num = format!("{:.0}", meter.fps());
     let detail = format!("{:.1} ms", meter.frame_ms());
-    let num_slot = plate::measure(&painter, "000", num_font.clone());
-    let num_w = plate::measure(&painter, &num, num_font.clone());
-    let label_w = plate::measure(&painter, "fps", label_font.clone());
-    let detail_slot = plate::measure(&painter, "000.0 ms", detail_font.clone());
-    let mark = GAP * 2.0 + DIAMOND * 2.0;
-    let width = PAD + num_slot + mark + label_w + GAP * 2.0 + detail_slot + PAD;
-
-    let screen = ctx.screen_rect();
-    let r = Rect::from_min_size(screen.left_top() + Vec2::splat(INSET), Vec2::new(width, H));
-    plate::panel(&painter, r, 1.0);
+    let num_w = plate::measure(painter, &num, num_font.clone());
+    let label_w = plate::measure(painter, "fps", label_font.clone());
+    plate::panel(painter, r, 1.0);
 
     let cy = r.center().y;
     let x_num = r.left() + PAD;
     plate::text(
-        &painter,
+        painter,
         Pos2::new(x_num, cy),
         Align2::LEFT_CENTER,
         &num,
@@ -142,7 +152,7 @@ pub fn show(ctx: &Context, meter: &FpsMeter, look: &Look) {
     ));
     let x_label = x_mark + DIAMOND + GAP;
     plate::text(
-        &painter,
+        painter,
         Pos2::new(x_label, cy),
         Align2::LEFT_CENTER,
         "fps",
@@ -153,7 +163,7 @@ pub fn show(ctx: &Context, meter: &FpsMeter, look: &Look) {
 
     let x_detail = x_label + label_w + GAP * 2.0;
     plate::text(
-        &painter,
+        painter,
         Pos2::new(x_detail, cy),
         Align2::LEFT_CENTER,
         &detail,
@@ -212,6 +222,16 @@ mod tests {
         }
         m.tick(0.1);
         assert!(m.fps() < 60.0 && m.fps() > 25.0, "fps was {}", m.fps());
+    }
+
+    #[test]
+    fn f3_toggles_the_expanded_panel_and_starts_closed() {
+        let mut m = FpsMeter::default();
+        assert!(!m.expanded);
+        m.toggle_expanded();
+        assert!(m.expanded);
+        m.toggle_expanded();
+        assert!(!m.expanded);
     }
 
     #[test]

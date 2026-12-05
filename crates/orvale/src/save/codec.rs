@@ -18,7 +18,7 @@
 //! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
 //! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
 //! - `xp <stat key> <xp>`, `press <action key> <count>`, `streak <count>`
-//! - `grid <cell 0-3> <material key|->`
+//! - `grid <cell 0-3> <material key|-> <count>`: the count is optional on read (a line without one is 1)
 //!
 //! Reading is forgiving on purpose: an unknown first word is skipped (a newer minor line), a missing line takes its
 //! default, and an item this build does not have is dropped and named in the notes. Only a bad header, a bad
@@ -142,7 +142,14 @@ pub fn encode_body(s: &Snapshot) -> String {
     }
     let _ = writeln!(o, "streak {}", s.profile.streak().count());
     for (i, cell) in s.grid.iter().enumerate() {
-        let _ = writeln!(o, "grid {i} {}", cell.unwrap_or(NONE));
+        match cell {
+            Some((key, n)) => {
+                let _ = writeln!(o, "grid {i} {key} {n}");
+            }
+            None => {
+                let _ = writeln!(o, "grid {i} {NONE}");
+            }
+        }
     }
     o.push_str("end\n");
     o
@@ -250,7 +257,7 @@ struct Reader {
     xp: Vec<f64>,
     press: [u32; 6],
     streak: u32,
-    grid: [Option<&'static str>; 4],
+    grid: [Option<(&'static str, u32)>; 4],
     /// Keys this build does not have, to name in the notes.
     dropped: BTreeSet<String>,
     /// Known lines whose values would not parse.
@@ -423,22 +430,29 @@ impl Reader {
                 _ => false,
             },
             ["streak", n] => self.set(n.parse().ok(), |r, n| r.streak = n),
-            ["grid", cell, key] => match cell.parse::<usize>() {
-                Ok(i) if i < self.grid.len() => {
-                    if *key == NONE {
-                        self.grid[i] = None;
-                    } else {
-                        match data::material(resolve(key)) {
-                            Some(def) => self.grid[i] = Some(def.key),
-                            None => {
-                                self.dropped.insert((*key).to_owned());
+            ["grid", cell, key, rest @ ..] => {
+                let count = match rest {
+                    [] => Some(1),
+                    [n] => n.parse::<u32>().ok().filter(|n| (1..=64).contains(n)),
+                    _ => None,
+                };
+                match (cell.parse::<usize>(), count) {
+                    (Ok(i), Some(n)) if i < self.grid.len() => {
+                        if *key == NONE {
+                            self.grid[i] = None;
+                        } else {
+                            match data::material(resolve(key)) {
+                                Some(def) => self.grid[i] = Some((def.key, n)),
+                                None => {
+                                    self.dropped.insert((*key).to_owned());
+                                }
                             }
                         }
+                        true
                     }
-                    true
+                    _ => false,
                 }
-                _ => false,
-            },
+            }
             // A word this version does not know: a line from a newer minor change. Skip it.
             _ => true,
         }
@@ -579,7 +593,7 @@ pub(crate) mod tests {
                 flying: true,
             }),
             profile,
-            grid: [Some("oak_log"), None, None, None],
+            grid: [Some(("oak_log", 8)), Some(("sap", 2)), None, None],
         }
     }
 
@@ -601,6 +615,15 @@ pub(crate) mod tests {
         assert_eq!(back.snapshot, s);
         assert_eq!(back.saved_at, 1_765_000_000);
         assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn a_grid_line_without_a_count_reads_as_one() {
+        // Saves from before the counts wrote `grid <cell> <key>`: the count defaults to 1.
+        let body = "seed 7\ngrid 0 oak_log\nend\n";
+        let back = decode(&frame(&body)).expect("reads back");
+        assert_eq!(back.snapshot.grid[0], Some(("oak_log", 1)));
+        assert_eq!(back.snapshot.grid[1], None);
     }
 
     #[test]
