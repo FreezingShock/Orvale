@@ -42,10 +42,16 @@ impl Chunk {
                 data: vec![],
             };
         }
+        // `per` is only known at run time, so `i / per` would be a real division for every block. Fill
+        // one packed word at a time instead: the same bits land in the same places.
         let per = 64 / bits as usize;
         let mut data = vec![0u64; CS3.div_ceil(per)];
-        for (i, &b) in dense.iter().enumerate() {
-            data[i / per] |= (slot[b as usize] as u64) << ((i % per) * bits as usize);
+        for (word, run) in data.iter_mut().zip(dense.chunks(per)) {
+            let mut w = 0u64;
+            for (j, &b) in run.iter().enumerate() {
+                w |= (slot[b as usize] as u64) << (j * bits as usize);
+            }
+            *word = w;
         }
         Self {
             palette,
