@@ -306,6 +306,20 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
+            // The skill button line on its pad east of the plaza: the whole row, then two buttons close up.
+            // Seen from the plates' side (south), so the chain reads left to right: General first, Fishing last.
+            "button_line" => (
+                Vec3::new(26.0, ground + 9.0, 10.5),
+                -std::f32::consts::FRAC_PI_2,
+                -0.55,
+            ),
+            // Farming mid-press, with its popup, and the stat panel.
+            "button_close" => (
+                Vec3::new(20.5, ground + 3.8, 8.6),
+                -std::f32::consts::FRAC_PI_2,
+                -0.22,
+            ),
+            "button_plaza" => (Vec3::new(2.0, ground + 8.0, -8.0), 0.35, -0.22),
             // Inland desert, looking east across the straw ground toward the coast (seed 7).
             "desert_far" => (Vec3::new(180.0, 130.0, -90.0), 0.1, -0.3),
             // Stepped ground on the desert edge, close and looking down (seed 7).
