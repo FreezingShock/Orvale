@@ -28,6 +28,7 @@ pub mod settings;
 pub mod sky_look;
 pub mod sound;
 pub mod sprites;
+pub mod start_error;
 pub mod theme;
 pub mod update;
 pub mod version;
