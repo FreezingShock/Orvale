@@ -19,7 +19,7 @@ pub fn item_block(key: &str) -> Option<u8> {
 /// The block an ingredient that is not itself a block puts down: a log goes down as a trunk block.
 fn placed_as(key: &str) -> Option<u8> {
     match key {
-        "oak_log" => blocks::REGISTRY.id_of("trunk"),
+        "orvale:oak_log" => blocks::REGISTRY.id_of("trunk"),
         _ => None,
     }
 }
@@ -305,36 +305,36 @@ mod tests {
     #[test]
     fn materials_stack_up_to_the_limit_then_spill() {
         let mut bag = Inventory::new(3);
-        bag.add_material("oak_log", 150).unwrap();
-        assert_eq!(bag.count("oak_log"), 150);
+        bag.add_material("orvale:oak_log", 150).unwrap();
+        assert_eq!(bag.count("orvale:oak_log"), 150);
         assert_eq!(bag.free_slots(), 1);
-        bag.add_material("oak_log", 10).unwrap();
-        assert_eq!(bag.count("oak_log"), 160);
+        bag.add_material("orvale:oak_log", 10).unwrap();
+        assert_eq!(bag.count("orvale:oak_log"), 160);
     }
 
     #[test]
     fn full_bag_refuses_all_of_it() {
         let mut bag = Inventory::new(1);
-        bag.add_material("oak_log", 99).unwrap();
-        assert_eq!(bag.add_material("sap", 1), Err(InvError::Full));
-        assert_eq!(bag.count("sap"), 0, "a refused add must add nothing");
+        bag.add_material("orvale:oak_log", 99).unwrap();
+        assert_eq!(bag.add_material("orvale:sap", 1), Err(InvError::Full));
+        assert_eq!(bag.count("orvale:sap"), 0, "a refused add must add nothing");
     }
 
     #[test]
     fn take_removes_across_stacks_and_frees_empty_slots() {
         let mut bag = Inventory::new(3);
-        bag.add_material("oak_log", 150).unwrap();
-        bag.take_material("oak_log", 120).unwrap();
-        assert_eq!(bag.count("oak_log"), 30);
+        bag.add_material("orvale:oak_log", 150).unwrap();
+        bag.take_material("orvale:oak_log", 120).unwrap();
+        assert_eq!(bag.count("orvale:oak_log"), 30);
         assert_eq!(bag.free_slots(), 2);
     }
 
     #[test]
     fn take_refuses_when_short() {
         let mut bag = Inventory::new(2);
-        bag.add_material("sap", 3).unwrap();
-        assert_eq!(bag.take_material("sap", 4), Err(InvError::NotEnough("sap")));
-        assert_eq!(bag.count("sap"), 3);
+        bag.add_material("orvale:sap", 3).unwrap();
+        assert_eq!(bag.take_material("orvale:sap", 4), Err(InvError::NotEnough("orvale:sap")));
+        assert_eq!(bag.count("orvale:sap"), 3);
     }
 
     #[test]
@@ -356,7 +356,7 @@ mod tests {
         );
         assert_eq!(item_block("air"), None);
         assert_eq!(item_block("water"), None);
-        assert_eq!(item_block("oak_log"), None, "an ingredient is not a block");
+        assert_eq!(item_block("orvale:oak_log"), None, "an ingredient is not a block");
         assert_eq!(item_block("moon_rock"), None);
         let mut bag = Inventory::new(2);
         assert_eq!(bag.add_material("cobble", 120), Ok(()));
@@ -373,13 +373,13 @@ mod tests {
         };
         assert_eq!(placed_block(&block), Some(Block::Cobble as u8));
         let log = Stack::Material {
-            key: "oak_log",
+            key: "orvale:oak_log",
             count: 3,
         };
         // A log has no block of its own name, but goes down as a trunk.
         assert_eq!(placed_block(&log), Some(Block::Trunk as u8));
         let sap = Stack::Material {
-            key: "sap",
+            key: "orvale:sap",
             count: 1,
         };
         assert_eq!(placed_block(&sap), None);
@@ -388,22 +388,22 @@ mod tests {
     #[test]
     fn take_all_is_all_or_nothing() {
         let mut bag = Inventory::new(2);
-        bag.add_material("oak_log", 3).unwrap();
-        let costs: &[Cost] = &[("oak_log", 3), ("gem_dust", 1)];
+        bag.add_material("orvale:oak_log", 3).unwrap();
+        let costs: &[Cost] = &[("orvale:oak_log", 3), ("orvale:gem_dust", 1)];
         assert!(!bag.has_all(costs));
-        assert_eq!(bag.take_all(costs), Err(InvError::NotEnough("gem_dust")));
-        assert_eq!(bag.count("oak_log"), 3);
+        assert_eq!(bag.take_all(costs), Err(InvError::NotEnough("orvale:gem_dust")));
+        assert_eq!(bag.count("orvale:oak_log"), 3);
     }
 
     #[test]
     fn take_all_checks_a_repeated_key_as_one_total() {
         // Each line passes on its own (4 logs, 3 needed twice), but together they need 6.
         let mut bag = Inventory::new(2);
-        bag.add_material("oak_log", 4).unwrap();
-        let costs: &[Cost] = &[("oak_log", 3), ("oak_log", 3)];
-        assert_eq!(bag.take_all(costs), Err(InvError::NotEnough("oak_log")));
+        bag.add_material("orvale:oak_log", 4).unwrap();
+        let costs: &[Cost] = &[("orvale:oak_log", 3), ("orvale:oak_log", 3)];
+        assert_eq!(bag.take_all(costs), Err(InvError::NotEnough("orvale:oak_log")));
         assert_eq!(
-            bag.count("oak_log"),
+            bag.count("orvale:oak_log"),
             4,
             "a refused take must remove nothing"
         );
@@ -412,28 +412,28 @@ mod tests {
     #[test]
     fn adds_top_up_partial_stacks_before_opening_a_new_slot() {
         let mut bag = Inventory::new(3);
-        bag.add_material("oak_log", 50).unwrap();
-        bag.add_material("sap", 1).unwrap();
-        bag.add_material("oak_log", 60).unwrap();
+        bag.add_material("orvale:oak_log", 50).unwrap();
+        bag.add_material("orvale:sap", 1).unwrap();
+        bag.add_material("orvale:oak_log", 60).unwrap();
         // 50 + 49 fill slot 0 to 99; the other 11 open the first empty slot, which is slot 2.
         assert_eq!(
             bag.get(0),
             Some(&Stack::Material {
-                key: "oak_log",
+                key: "orvale:oak_log",
                 count: 99
             })
         );
         assert_eq!(
             bag.get(1),
             Some(&Stack::Material {
-                key: "sap",
+                key: "orvale:sap",
                 count: 1
             })
         );
         assert_eq!(
             bag.get(2),
             Some(&Stack::Material {
-                key: "oak_log",
+                key: "orvale:oak_log",
                 count: 11
             })
         );
@@ -442,19 +442,19 @@ mod tests {
     #[test]
     fn hotbar_points_at_nothing_once_its_slot_is_emptied() {
         let mut bag = Inventory::new(2);
-        bag.add_material("sap", 1).unwrap();
+        bag.add_material("orvale:sap", 1).unwrap();
         let mut hotbar = Hotbar::default();
         hotbar.bind(0, 0);
         hotbar.select(0);
         assert!(hotbar.selected_stack(&bag).is_some());
-        bag.take_material("sap", 1).unwrap();
+        bag.take_material("orvale:sap", 1).unwrap();
         assert_eq!(hotbar.selected_stack(&bag), None);
     }
 
     #[test]
     fn hotbar_selects_a_bag_slot() {
         let mut bag = Inventory::new(4);
-        bag.add_material("sap", 1).unwrap();
+        bag.add_material("orvale:sap", 1).unwrap();
         let mut hotbar = Hotbar::default();
         assert!(hotbar.bind(2, 0));
         assert!(hotbar.select(2));

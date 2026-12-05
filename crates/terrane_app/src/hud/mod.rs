@@ -210,18 +210,18 @@ pub fn fresh_profile() -> Profile {
 /// the charm, and, when `drops` is set, three drops on the ground ahead of the eye. `floor` gives the ground under a
 /// spot, so the drops land on the terrain. Only the capture scripts call this.
 pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drops: bool) {
-    let _ = profile.inventory.add_material("oak_log", 64);
-    let _ = profile.inventory.add_material("sap", 9);
-    let _ = profile.inventory.add_material("sapling", 4);
-    let _ = profile.inventory.add_material("gem_dust", 2);
-    let mut axe = Gear::new("oak_axe");
-    axe.prefix = Some("swift");
+    let _ = profile.inventory.add_material("orvale:oak_log", 64);
+    let _ = profile.inventory.add_material("orvale:sap", 9);
+    let _ = profile.inventory.add_material("orvale:sapling", 4);
+    let _ = profile.inventory.add_material("orvale:gem_dust", 2);
+    let mut axe = Gear::new("orvale:oak_axe");
+    axe.prefix = Some("orvale:swift");
     let _ = profile.inventory.add_gear(axe);
-    let _ = profile.inventory.add_gear(Gear::new("hearth_cloak"));
-    let _ = profile.inventory.add_gear(Gear::new("seedling_charm"));
+    let _ = profile.inventory.add_gear(Gear::new("orvale:hearth_cloak"));
+    let _ = profile.inventory.add_gear(Gear::new("orvale:seedling_charm"));
     // The axe sits in bag slot 4: hotbar key 3 points there. The cloak and charm are worn.
     // Eight logs and two sap in the 2 by 2 grid, the axe's real counts, so the output shows the axe the bag can make.
-    hud.grid = [Some(("oak_log", 8)), Some(("sap", 2)), None, None];
+    hud.grid = [Some(("orvale:oak_log", 8)), Some(("orvale:sap", 2)), None, None];
     profile.hotbar.bind(2, 4);
     profile.hotbar.select(2);
     hud.selected = 4;
@@ -233,7 +233,7 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     let _ = profile.inventory.add_material("cobble", 32);
     let _ = profile.inventory.add_material("grass", 16);
     // The storage rows start after the hotbar's slots, so they hold their own stacks, not the hotbar's.
-    for (k, (key, count)) in [("oak_log", 40), ("gem_dust", 12), ("sapling", 20)]
+    for (k, (key, count)) in [("orvale:oak_log", 40), ("orvale:gem_dust", 12), ("orvale:sapling", 20)]
         .into_iter()
         .enumerate()
     {
@@ -251,7 +251,7 @@ pub fn demo_hold(profile: &mut Profile, what: &str) {
     let _ = match what {
         "grass" => profile.inventory.add_material("grass_tuft", 8),
         "block" => profile.inventory.add_material("cobble", 8),
-        _ => profile.inventory.add_gear(Gear::new("oak_axe")).map(|_| ()),
+        _ => profile.inventory.add_gear(Gear::new("orvale:oak_axe")).map(|_| ()),
     };
     profile.hotbar.bind(0, 0);
     profile.hotbar.select(0);
@@ -266,7 +266,7 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
     let at = |along: f32, across: f32| floor(ground + ahead * along + side * across);
     hud.spawn(
         Stack::Material {
-            key: "oak_log",
+            key: "orvale:oak_log",
             count: 1,
         },
         at(3.0, -1.0),
@@ -274,13 +274,13 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
     );
     hud.spawn(
         Stack::Material {
-            key: "gem_dust",
+            key: "orvale:gem_dust",
             count: 1,
         },
         at(3.2, 0.0),
         0.0,
     );
-    hud.spawn(Stack::Gear(Gear::new("hearth_cloak")), at(2.8, 1.1), 0.0);
+    hud.spawn(Stack::Gear(Gear::new("orvale:hearth_cloak")), at(2.8, 1.1), 0.0);
     // A heap of cobble: three drops close together, which merge into one stack of three.
     for k in 0..3 {
         hud.spawn(
@@ -1004,15 +1004,15 @@ fn show_demo_tip(hud: &mut Hud, profile: &Profile, screen: Rect, bag: usize) {
 /// the wood pickaxe on hotbar key 1. Only the `hud_tools` and `hud_tip_tool` captures call this.
 pub fn tools_demo(hud: &mut Hud, profile: &mut Profile) {
     const TOOLS: [&str; 9] = [
-        "wood_pickaxe",
-        "stone_pickaxe",
-        "iron_pickaxe",
-        "wood_axe",
-        "stone_axe",
-        "iron_axe",
-        "wood_shovel",
-        "stone_shovel",
-        "iron_shovel",
+        "orvale:wood_pickaxe",
+        "orvale:stone_pickaxe",
+        "orvale:iron_pickaxe",
+        "orvale:wood_axe",
+        "orvale:stone_axe",
+        "orvale:iron_axe",
+        "orvale:wood_shovel",
+        "orvale:stone_shovel",
+        "orvale:iron_shovel",
     ];
     for key in TOOLS {
         let _ = profile.inventory.add_gear(Gear::new(key));
@@ -1380,7 +1380,7 @@ mod tests {
 
     fn oak_log(count: u32) -> Stack {
         Stack::Material {
-            key: "oak_log",
+            key: "orvale:oak_log",
             count,
         }
     }
@@ -1428,7 +1428,7 @@ mod tests {
         hud.spawn(oak_log(1), Vec3::new(5.0, 4.0, 0.0), 0.0);
         hud.spawn(
             Stack::Material {
-                key: "sap",
+                key: "orvale:sap",
                 count: 1,
             },
             Vec3::new(0.3, 4.0, 0.3),
@@ -1450,12 +1450,12 @@ mod tests {
         hud.spawn(oak_log(60), Vec3::ZERO, 0.0);
         hud.spawn(oak_log(60), Vec3::new(0.2, 0.0, 0.0), 0.0);
         hud.spawn(
-            Stack::Gear(Gear::new("oak_axe")),
+            Stack::Gear(Gear::new("orvale:oak_axe")),
             Vec3::new(3.0, 0.0, 0.0),
             0.0,
         );
         hud.spawn(
-            Stack::Gear(Gear::new("oak_axe")),
+            Stack::Gear(Gear::new("orvale:oak_axe")),
             Vec3::new(3.2, 0.0, 0.0),
             0.0,
         );
@@ -1499,12 +1499,12 @@ mod tests {
         let keys = [
             "grass_tuft",
             "cobble",
-            "oak_log",
-            "sap",
+            "orvale:oak_log",
+            "orvale:sap",
             "grass",
             "poppy",
-            "gem_dust",
-            "sapling",
+            "orvale:gem_dust",
+            "orvale:sapling",
         ];
         let mut hud = Hud::default();
         for i in 0..DROP_CAP {
@@ -1561,14 +1561,14 @@ mod tests {
         // Near, after the delay: it starts to fly, and is taken on arrival.
         hud.pick_up(&mut profile, Vec3::new(10.5, 4.0, 10.0), 1.0);
         assert!(hud.drops[0].flight.is_some());
-        assert_eq!(profile.inventory.count("oak_log"), 0, "not taken yet");
+        assert_eq!(profile.inventory.count("orvale:oak_log"), 0, "not taken yet");
         hud.pick_up(
             &mut profile,
             Vec3::new(10.5, 4.0, 10.0),
             1.0 + FLY_TIME + 0.01,
         );
         assert!(hud.drops.is_empty());
-        assert_eq!(profile.inventory.count("oak_log"), 1);
+        assert_eq!(profile.inventory.count("orvale:oak_log"), 1);
     }
 
     #[test]
@@ -1639,7 +1639,7 @@ mod tests {
         for slot in 0..orvale::gameplay::inventory::DEFAULT_SLOTS {
             profile
                 .inventory
-                .set_slot(slot, Some(Stack::Gear(Gear::new("oak_axe"))));
+                .set_slot(slot, Some(Stack::Gear(Gear::new("orvale:oak_axe"))));
         }
         hud.spawn(oak_log(1), Vec3::new(0.0, 0.0, 0.0), 0.0);
         hud.pick_up(&mut profile, Vec3::ZERO, 5.0);
@@ -1654,7 +1654,7 @@ mod tests {
     fn dropping_a_slot_takes_one_unit_and_places_it_ahead() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
-        profile.inventory.add_material("oak_log", 5).unwrap();
+        profile.inventory.add_material("orvale:oak_log", 5).unwrap();
         hud.drop_slot(
             &mut profile,
             0,
@@ -1663,7 +1663,7 @@ mod tests {
             3.0,
             |spot| spot,
         );
-        assert_eq!(profile.inventory.count("oak_log"), 4);
+        assert_eq!(profile.inventory.count("orvale:oak_log"), 4);
         assert_eq!(hud.drops.len(), 1);
         assert_eq!(hud.drops[0].ground, Vec3::new(0.0, 2.0, 1.1));
     }

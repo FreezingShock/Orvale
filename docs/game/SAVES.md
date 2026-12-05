@@ -36,7 +36,7 @@ settings (those are in `settings.txt` in the config folder).
 Plain text. Four header lines, then one fact per line, ending with `end`:
 
 ```text
-ORVALE-SAVE 1
+ORVALE-SAVE 2
 crc 1f2e3d4c
 saved 1765000000
 seed 2026
@@ -49,8 +49,10 @@ end
 - `ORVALE-SAVE <n>` is the format version. A file with a higher number is refused and never overwritten, so an
   older Orvale cannot damage a newer save.
 - `crc` is CRC-32 of every byte after that line. A flipped bit or a cut-short file fails it.
-- Item, material, stat, prefix and action keys are stable strings (`oak_axe`, `swift`, `chop`), never list
-  positions, so adding an item never shifts an old save.
+- Item, material, stat, prefix and action keys are stable strings, never list positions, so adding an item never
+  shifts an old save. Materials, gear and prefixes are written with the `orvale:` namespace (`orvale:oak_axe`,
+  `orvale:swift`). Version 1 saves wrote them bare (`oak_axe`); they still load, and the version 1 to 2 step adds
+  the namespace when it reads them. Stat and action keys (`chop`, `grain`) stay bare until their own stage.
 - `-` means "none" wherever a key may be absent.
 
 The full list of lines is in the doc comment at the top of `crates/orvale/src/save/codec.rs`.
