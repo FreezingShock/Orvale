@@ -171,7 +171,7 @@ fn worker(
             orvale::ids::table_source()
         ),
     ));
-    world.inner_leaves = leaf >= 3;
+    world.inner_leaves = leaf >= 2;
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
     // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).
@@ -234,7 +234,7 @@ fn worker(
                 Cmd::Leaf(q) => {
                     // Every chunk is drawn again with the new leaf quality.
                     leaf = q;
-                    world.inner_leaves = q >= 3;
+                    world.inner_leaves = q >= 2;
                     sent.clear();
                     masks.clear();
                     dirty = true;
