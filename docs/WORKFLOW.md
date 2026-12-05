@@ -37,8 +37,8 @@ Run what the change touches. CI runs the same commands on every PR.
 | What changed | Run |
 | --- | --- |
 | Any Rust | `cargo fmt --all -- --check`. `cargo test --release -p terrane_core` (this includes the boundary guard, `tests/boundaries.rs`) |
-| `terrane_core` (world, generation, meshing, LOD, saves) | The test above. For a change that must not change the world, compare the digests for seeds 7, 2026 and 1 before and after: `cargo run --release -p orvale --bin digest`. Equal lines mean the world did not change. A new biome also needs `gencache.rs` and the four places in `docs/pitfalls/worldgen.md` |
-| `crates/orvale` (rules, data, village, placement, palette) | `cargo test --release -p orvale` |
+| `terrane_core` (world, generation, meshing, LOD, saves) | The test above. For a change that must not change the world, compare the digests for seeds 7, 2026 and 1 before and after: `cargo run --release -p orvale_core --bin digest`. Equal lines mean the world did not change. A new biome also needs `gencache.rs` and the four places in `docs/pitfalls/worldgen.md` |
+| `crates/orvale_core` (rules, data, village, placement, palette) | `cargo test --release -p orvale_core` |
 | Game or launcher code, or `terrane_app` | `cargo build --release -p orvale_game -p orvale_launcher --locked`. This is CI's command. It builds the game exe (`terrane_app.exe`) and the launcher. `cargo build -p terrane_app` builds only the library. Also `cargo test --release -p terrane_app` |
 | Linux without ALSA | Add `--no-default-features` to the app build and test (`docs/pitfalls/build-and-run.md`) |
 | Anything the eye judges | Section 3 |
@@ -87,7 +87,7 @@ a skipped job counts as passing. The rule lives in the `changes` job of `ci.yml`
 - A bug found after your PR merged: do not push to the merged branch, because the fix lands nowhere. Open a follow-up PR
   from a fresh `origin/main`.
 - Hand back: message the coordinator with the PR link, one line on what to look at on which machine, and the screenshots.
-  The PC then runs `update_and_run.bat`, which pulls `main`, builds and starts the game. Nathan says what he saw.
+  The PC then runs `scripts/update_and_run.bat`, which pulls `main`, builds and starts the game. Nathan says what he saw.
   Render changes need the PC run before anyone calls them checked.
 
 ## 6. Logs
@@ -99,7 +99,7 @@ Each PR adds its own files. Nothing shared is appended to.
 - **Decision:** `memory/decisions/<YYYY-MM-DD>-<slug>.md`, with a title line and a `Status:` line: Decided, Temporary,
   Planned or Superseded. Change an old decision by writing a new file that supersedes it, and changing only the old file's
   status line.
-- **Frozen, never edit:** `memory/DECISIONS.md`, `memory/SESSION_LOG.md`.
+- **Frozen, never edit:** `memory/archive/DECISIONS.md`, `memory/archive/SESSION_LOG.md`.
 - **Archive:** `memory/sessions/` keeps only the last two days of logs at the top level. Older ones go to `memory/sessions/archive/`
   in a docs-only PR: rename only, and fix the links to them (`grep -rl 'memory/sessions/<date>'`). `tools/memory_index.sh sessions`
   lists both folders, so archiving costs nothing when you search.
@@ -123,7 +123,7 @@ in different lanes rarely collide. The shared files are where they do.
 | Items, breaking, crafting | `orvale/src/gameplay/`, `breaking.rs`, `mining.rs`, `catalog.rs`, `item_look.rs` | `ids.rs`, `blocks.rs` |
 | Village and spawn | `orvale/src/village.rs`, `sea_props.rs`, `seasons.rs`, `ground.rs` | none |
 | Sound | `orvale/src/sound/` | `settings.rs` |
-| Launcher and updater | `crates/orvale_launcher/`, `orvale/src/update.rs`, `update_and_run.*`, `run.bat` | none |
+| Launcher and updater | `crates/orvale_launcher/`, `orvale/src/update.rs`, `update_and_run.*`, `scripts/run.bat` | none |
 | Tooling, CI, docs | `.github/`, `tools/`, `docs/`, `memory/`, `PITFALLS.md`, `CLAUDE.md` | `ci.yml`, `CLAUDE.md`, `PITFALLS.md` |
 
 Rules that keep lanes apart:

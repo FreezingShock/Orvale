@@ -1,7 +1,7 @@
 # 2026-11-30: audit of engine, renderer and workflow (thread "Audit engine and workflow for speedups")
 
 ## Made
-- `docs/AUDIT_2026-11.md`: ranked findings (top 10 with impact, effort and owner area), gaps in the stack,
+- `docs/audits/AUDIT_2026-11.md`: ranked findings (top 10 with impact, effort and owner area), gaps in the stack,
   workflow and memory notes, and eight proposed threads with the files each one owns and what blocks it.
 - `docs/engine/PERFORMANCE.md`: a status block at the top. Items 2, 4 (mostly), 5 (part 1), 6 (cap) and 7 (seams)
   are done on main; the body is kept as history.

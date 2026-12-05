@@ -1,8 +1,8 @@
 //! Notices in the app: the call the game makes to show a toast, the frame that moves and draws the stack,
-//! and the capture presets. The rules are in `terrane_core::toast`, the kinds in `orvale::notice`, and the
+//! and the capture presets. The rules are in `terrane_core::toast`, the kinds in `orvale_core::notice`, and the
 //! drawing in `crate::toast`.
 use super::App;
-use orvale::notice::Kind;
+use orvale_core::notice::Kind;
 use terrane_core::chat::Kind as ChatKind;
 
 impl App {

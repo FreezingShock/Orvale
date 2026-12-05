@@ -4,7 +4,7 @@
 //!
 //! The launcher starts the game in its own working folder, so the saves are read from the same place.
 
-use orvale::seasons;
+use orvale_core::seasons;
 use std::time::{Duration, SystemTime};
 
 /// The folder the game keeps its worlds in, relative to the working folder.

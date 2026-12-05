@@ -12,7 +12,7 @@
   budget) and `memory_mb_from_env`. `budget()` uses it when TERRANE_MEMORY_MB is set. Without it, unchanged.
 - `crates/orvale/src/settings.rs`: the memory clamp uses the new constants (one line). `lib.rs`: `pub mod memory`.
 - Cargo.lock: sysinfo 0.40.4 pinned (cargo would take 0.40.5, published three days before this change).
-- Decision: `memory/decisions/2026-12-03-memory-setting-bounds-chunks.md`.
+- Decision: `memory/decisions/2026/2026-12-03-memory-setting-bounds-chunks.md`.
 
 ## Measured (Linux container, 4 vCPU, 16 GB, headless, `TERRANE_CAPTURE` presets with NOIMAGE, software Vulkan)
 - Idle (`spawn` preset, settled): 633 and 657 MiB RSS over two runs. Recorded 657.

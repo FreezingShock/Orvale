@@ -3,7 +3,7 @@
 ## Made
 - `tools/make_shortcut.ps1` creates or refreshes `Orvale.lnk` next to `Orvale.vbs` and on the desktop. Each one runs `wscript.exe "<folder>\Orvale.vbs"` with `brand/icon/orvale.ico`.
 - The icon is the existing `brand/icon/orvale.ico` (16, 24, 32, 48, 64, 128 and 256 px, from the cairn mark). No new icon file was made.
-- `update_and_run.bat` now:
+- `scripts/update_and_run.bat` now:
   - Skips the cargo build when the last successful build was of the same commit (recorded in `target/built_head.txt`) and the launcher is there.
   - Calls `tools/make_shortcut.ps1` before starting the launcher. A failure there is reported but does not stop the game.
   - Keeps the build in a `:build` subroutine, with the same messages and build log as before.

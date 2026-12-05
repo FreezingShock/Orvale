@@ -7,7 +7,7 @@ use crate::render::shadow::shadow_matrix;
 use crate::render::Globals;
 use crate::worker::{Cmd, Msg};
 use glam::{Mat4, Vec3};
-use orvale::mode::GameMode;
+use orvale_core::mode::GameMode;
 use std::time::Instant;
 
 /// How fast the title screen's camera turns, in radians per second (about one turn in a minute).
@@ -214,14 +214,14 @@ impl App {
                             .profile
                             .inventory
                             .get(slot)
-                            .and_then(orvale::gameplay::inventory::placed_block)
+                            .and_then(orvale_core::gameplay::inventory::placed_block)
                             == Some(block);
                         if same {
                             let _ = self.profile.inventory.take_one(slot);
                         }
                     }
                     if self.capture.is_none() {
-                        if let Some(sound) = orvale::sound::placed(block) {
+                        if let Some(sound) = orvale_core::sound::placed(block) {
                             self.audio.play(sound, self.settings.effects_gain());
                         }
                     }
@@ -237,7 +237,7 @@ impl App {
                     self.hud.broke_n(block, cell, count, now);
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
-                        if let Some(sound) = orvale::sound::broke(block) {
+                        if let Some(sound) = orvale_core::sound::broke(block) {
                             self.audio.play(sound, self.settings.effects_gain());
                         }
                     }
@@ -403,7 +403,7 @@ impl App {
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
             let sync = if self.vsync { "on" } else { "off" };
-            gpu.window.set_title(&format!("Orvale {}  |  seed {}  |  {:.0} fps  |  {} chunks  |  {} draws  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", orvale::version::label(), self.seed, fps, gpu.pool.chunks.len(), gpu.calls, self.triangles as f32 / 1e6, self.player.pos.x, self.player.pos.y, self.player.pos.z, sync, self.hz));
+            gpu.window.set_title(&format!("Orvale {}  |  seed {}  |  {:.0} fps  |  {} chunks  |  {} draws  |  {:.2} M triangles  |  x {:.0}  y {:.0}  z {:.0}  |  vsync {} at {:.0} Hz", orvale_core::version::label(), self.seed, fps, gpu.pool.chunks.len(), gpu.calls, self.triangles as f32 / 1e6, self.player.pos.x, self.player.pos.y, self.player.pos.z, sync, self.hz));
             self.frames = 0;
             self.fps_at = now;
         }
@@ -628,7 +628,7 @@ impl App {
                     "edit_place_grass" if mode.can_place() => {
                         // A grass block on the paving, then a grass tuft on its top: the same aim meets each in turn.
                         for key in ["grass", "grass_tuft"] {
-                            if let Some(block) = orvale::blocks::REGISTRY.id_of(key) {
+                            if let Some(block) = orvale_core::blocks::REGISTRY.id_of(key) {
                                 let _ = self.to_world.send(Cmd::Place {
                                     eye,
                                     dir,
@@ -669,12 +669,12 @@ impl App {
         let _ = self.to_world.send(Cmd::Aim(aim));
     }
 
-    /// Holding the left button mines the aimed block (see `orvale::mining`): it breaks over its hardness in
+    /// Holding the left button mines the aimed block (see `orvale_core::mining`): it breaks over its hardness in
     /// seconds, then the held button goes on to the next block after a short rest, and Creative repeats at a
     /// steady pace. Returns the crack stage to show on the aimed block, or None when no break is in progress. A
     /// capture preset can show a stage without breaking anything.
     fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8)> {
-        use orvale::mining::Step;
+        use orvale_core::mining::Step;
         let mode = self.mode.mode();
         let holding = self.input.mouse_left
             && self.input.grabbed
@@ -682,11 +682,13 @@ impl App {
             && !self.chat.open;
         let aimed = self.aimed.map(|a| (a.block, a.id));
         // What the selected hotbar stack breaks with: a break tool in the hand, or bare hands.
-        let held =
-            orvale::breaking::held(self.profile.hotbar.selected_stack(&self.profile.inventory));
+        let held = orvale_core::breaking::held(
+            self.profile.hotbar.selected_stack(&self.profile.inventory),
+        );
         if let Some(stage) = self.crack_preview {
             let breaking = aimed.filter(|&(_, id)| {
-                !mode.instant_break() && orvale::breaking::break_seconds(id, mode, held).is_some()
+                !mode.instant_break()
+                    && orvale_core::breaking::break_seconds(id, mode, held).is_some()
             });
             return breaking.map(|(cell, _)| (cell, stage));
         }
@@ -806,10 +808,10 @@ fn block_title(key: &str) -> String {
     }
 }
 
-fn held_name(stack: &orvale::gameplay::inventory::Stack) -> String {
-    use orvale::gameplay::inventory::Stack;
+fn held_name(stack: &orvale_core::gameplay::inventory::Stack) -> String {
+    use orvale_core::gameplay::inventory::Stack;
     match stack {
-        Stack::Material { key, .. } => orvale::gameplay::data::material(key).map_or_else(
+        Stack::Material { key, .. } => orvale_core::gameplay::data::material(key).map_or_else(
             // A block stack has no material row: its key is the block's name, shown as a title ("cobble" is "Cobble").
             || block_title(key),
             |m| m.name.to_string(),

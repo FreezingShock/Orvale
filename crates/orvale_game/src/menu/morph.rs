@@ -117,7 +117,7 @@ impl Morph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orvale::hub::Tile;
+    use orvale_core::hub::Tile;
 
     const PAGES: [Page; 4] = [
         Page::Pause,

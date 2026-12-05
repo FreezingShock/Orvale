@@ -14,7 +14,7 @@
 //! Held items: the selected hotbar stack hangs from the fist (`arm_matrix` with `hud::model::draw_held`).
 
 use glam::{Mat4, Vec3, Vec4};
-use orvale::character::{dwarf, Kind};
+use orvale_core::character::{dwarf, Kind};
 use terrane_core::anim::ARM_R;
 use terrane_core::player::SPRINT_SPEED;
 

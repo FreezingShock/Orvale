@@ -25,12 +25,12 @@ Read this when your change is visual, or when you work on the PC or the Mac. The
 
 | Machine | Folder | Rule |
 | --- | --- | --- |
-| Windows PC: i7-13700, RTX 3060 Ti, 16 GB | `C:\dev\Orvale` | The capture station's checkout. It stays on `main`. Run `update_and_run.bat` only here |
+| Windows PC: i7-13700, RTX 3060 Ti, 16 GB | `C:\dev\Orvale` | The capture station's checkout. It stays on `main`. Run `scripts/update_and_run.bat` only here |
 | Windows PC, a thread's work | `C:\dev\orvale-<slug>` | A worktree: `git worktree add C:\dev\orvale-<slug> -b <branch> origin/main`. Never switch the branch of `C:\dev\Orvale` |
 | MacBook Air | `/Users/natea/Projects/Orvale` | Must also build. Use `./update_and_run.sh` (or `Orvale.command`) |
 
-`update_and_run.bat` runs `git switch main` in whatever folder it is in, so do not run it inside a worktree. It skips the
-build only when its build stamp equals `HEAD` and the launcher exe exists. `update_and_run.sh` has no stamp and always builds.
+`scripts/update_and_run.bat` runs `git switch main` in whatever folder it is in, so do not run it inside a worktree. It skips the
+build only when its build stamp equals `HEAD` and the launcher exe exists. `scripts/update_and_run.sh` has no stamp and always builds.
 
 Threads cannot send keystrokes to the PC. Verification there is capture mode, or Nathan running the game.
 

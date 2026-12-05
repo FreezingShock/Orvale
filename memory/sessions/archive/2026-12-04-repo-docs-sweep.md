@@ -21,8 +21,8 @@ based on `origin/main` at bf47ca0 (after #163 and #166).
   underwater shafts, smooth lighting, frame log, mesh threads, batch loading, tree-cache shards, bit-identical speedups.
 - `memory/HANDOFF.md`, `memory/PROJECT_MEMORY.md`, `memory/PROJECT_INSTRUCTIONS.md`, `memory/README.md`: were stale
   (30 Nov state, `C:\dev\Terrane`, 8 biomes). HANDOFF is now a 4 Dec summary pointing at the newest sessions and
-  decisions. `memory/DECISIONS.md` and `memory/SESSION_LOG.md` were not touched.
-- `memory/decisions/2026-12-04-ready-prs-auto-merge.md`, `memory/decisions/2026-12-04-pc-checkout-on-main.md`.
+  decisions. `memory/archive/DECISIONS.md` and `memory/archive/SESSION_LOG.md` were not touched.
+- `memory/decisions/2026/2026-12-04-ready-prs-auto-merge.md`, `memory/decisions/2026/2026-12-04-pc-checkout-on-main.md`.
 
 ## Verified
 - Each claim was checked against the source by grep at 7a5296f, and the PR states were checked through the REST API.

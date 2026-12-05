@@ -7,7 +7,7 @@ use super::look::{
     alpha, bevel, chamfer_fill, chamfer_line, color, display, display_font, mix, rule,
 };
 use egui::{Align2, Key, Pos2, Rect, Response, Sense, Stroke, Ui, Vec2};
-use orvale::theme;
+use orvale_core::theme;
 
 /// What a control looks like right now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

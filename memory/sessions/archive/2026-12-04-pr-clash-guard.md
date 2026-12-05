@@ -8,7 +8,7 @@
 - `docs/GITHUB_SETUP.md`: merge-queue paragraph, ruleset line, ruleset step and secrets step now match the new rule.
   The ruleset line still says the up-to-date option is **off** until Nathan turns it on.
 - `PITFALLS.md`: one bullet in "Repo and parallel threads" about green PRs breaking `main` together.
-- `memory/decisions/2026-12-04-pr-current-with-main.md`: decision, and why merge queue was not chosen.
+- `memory/decisions/2026/2026-12-04-pr-current-with-main.md`: decision, and why merge queue was not chosen.
 
 ## Verified (and how)
 - Checked the cause from the git log: #283 and #286 merged as separate commits and #288 fixed `main`.

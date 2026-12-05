@@ -14,7 +14,7 @@
 - `app/frame.rs`: a capture pose sets the First view for `hand_` presets and the Behind view for every other pose.
 - `capture.rs`: presets `hand_idle` and `hand_swing` (seed 7, the plaza, eye height, pitch -0.3). `hand_swing` pins the
   swing at 0.45.
-- Decision: `memory/decisions/2026-12-04-first-person-hand-remap.md`.
+- Decision: `memory/decisions/2026/2026-12-04-first-person-hand-remap.md`.
 
 ## Verified
 - `cargo test --release -p terrane_core -p terrane_app`: all pass (71 core, 122 app). Five new tests in `app::hand`:

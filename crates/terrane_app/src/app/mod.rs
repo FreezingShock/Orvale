@@ -21,11 +21,11 @@ use crate::worker::{self, Cmd, Msg};
 use crate::{frame_stats, pacing, seed};
 use glam::Vec3;
 use input::Input;
-use orvale::gameplay::profile::Profile;
-use orvale::mode::GameMode;
-use orvale::notice::Kind;
-use orvale::save::{Pose, Snapshot, Start};
-use orvale::settings::Settings;
+use orvale_core::gameplay::profile::Profile;
+use orvale_core::mode::GameMode;
+use orvale_core::notice::Kind;
+use orvale_core::save::{Pose, Snapshot, Start};
+use orvale_core::settings::Settings;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use terrane_core::chat::Kind as ChatKind;
@@ -42,7 +42,7 @@ struct App {
     terrain: terrane_core::terrain::Terrain,
     settings: Settings,
     /// Sound out. Silent when no output device could be opened.
-    audio: orvale::sound::playback::Audio,
+    audio: orvale_core::sound::playback::Audio,
     /// Metres walked on the ground since the last footstep sound (in blocks).
     walked: f32,
     gpu: Option<Gpu>,
@@ -99,12 +99,12 @@ struct App {
     /// The player's dwarf: its models, movement effects and sprint bar (see `character.rs`).
     character: character::Character,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
-    mode: orvale::mode::ModeLog,
+    mode: orvale_core::mode::ModeLog,
     /// The block the aim meets, as the world thread last reported it.
     aimed: Option<crate::worker::Aimed>,
     /// The hold-to-mine run: the block being broken, how long the button has been held on it, and the rest
-    /// left before the next target starts (see `orvale::mining`).
-    mining: orvale::mining::Mining,
+    /// left before the next target starts (see `orvale_core::mining`).
+    mining: orvale_core::mining::Mining,
     /// Capture only: a crack stage to show on the aimed block, without breaking it.
     crack_preview: Option<u8>,
     /// The G quick switcher.
@@ -112,9 +112,9 @@ struct App {
     /// Dropped items and the Pack's open state (see `hud`).
     hud: crate::hud::Hud,
     /// The bag, hotbar and equipment the HUD and the Pack use.
-    profile: orvale::gameplay::profile::Profile,
+    profile: orvale_core::gameplay::profile::Profile,
     /// Writes the player's save for the open world (see `persist.rs`).
-    save: orvale::save::Saver,
+    save: orvale_core::save::Saver,
     /// Glass panels of the HUD's egui frame (the mode switcher), drawn when the menus are closed.
     hud_panels: Vec<terrane_ui::glass::Panel>,
     /// When Space was last pressed, for the double tap that toggles flight.
@@ -163,7 +163,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         worker::start_world(seed, view, settings.leaf_quality);
     crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
-    let (eye, start_yaw, start_pitch) = orvale::village::spawn_view(ground);
+    let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
     let _ = to_world.send(Cmd::Camera([pos.x as i32, pos.y as i32, pos.z as i32]));
     let capture = match Capture::from_env(ground) {
@@ -179,11 +179,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     let mut app = App {
         seed,
         terrain: terrane_core::terrain::Terrain {
-            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
+            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
         },
         vsync: settings.vsync,
         audio: {
-            let audio = orvale::sound::playback::Audio::open();
+            let audio = orvale_core::sound::playback::Audio::open();
             crate::startup::mark("audio");
             audio
         },
@@ -223,14 +223,14 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         quit_refused: false,
         save_news: Vec::new(),
         character: character::Character::new(),
-        mode: orvale::mode::ModeLog::default(),
+        mode: orvale_core::mode::ModeLog::default(),
         aimed: None,
-        mining: orvale::mining::Mining::default(),
+        mining: orvale_core::mining::Mining::default(),
         crack_preview: None,
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
         profile: crate::hud::fresh_profile(),
-        save: orvale::save::Saver::new(orvale::save::SAVES),
+        save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),
         last_space: None,
         chat: Default::default(),
@@ -364,10 +364,10 @@ impl App {
         }
         self.seed = seed;
         self.terrain = terrane_core::terrain::Terrain {
-            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
+            plan: Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
         };
         let ground = WorldPlan::new(seed).landmarks[0].ground;
-        let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
+        let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
         self.player.set_eye(Vec3::new(eye[0], eye[1], eye[2]));
         self.player.yaw = yaw;
         self.player.pitch = pitch;
@@ -435,8 +435,8 @@ impl App {
         });
         // The pause chips show the live clock: the nearest time choice, and the season.
         let clock = (
-            orvale::seasons::choice(self.sky.time.hour()),
-            orvale::seasons::season_name(&self.sky.time),
+            orvale_core::seasons::choice(self.sky.time.hour()),
+            orvale_core::seasons::season_name(&self.sky.time),
         );
         self.game.tick(std::time::Instant::now(), intro, clock);
         let before = self.settings.clone();
@@ -513,12 +513,12 @@ impl ApplicationHandler for App {
             None => winit::dpi::LogicalSize::new(1280.0, 720.0).into(),
         };
         let attrs = Window::default_attributes()
-            .with_title(format!("Orvale {}", orvale::version::label()))
+            .with_title(format!("Orvale {}", orvale_core::version::label()))
             .with_window_icon(
                 winit::window::Icon::from_rgba(
-                    orvale::icon::RGBA.to_vec(),
-                    orvale::icon::SIZE,
-                    orvale::icon::SIZE,
+                    orvale_core::icon::RGBA.to_vec(),
+                    orvale_core::icon::SIZE,
+                    orvale_core::icon::SIZE,
                 )
                 .ok(),
             )
@@ -655,7 +655,7 @@ impl App {
             self.save.open(false);
             return;
         }
-        let start = orvale::save::start(std::path::Path::new(orvale::save::SAVES), seed);
+        let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
         let (restored, notes) = match start {
             Start::New => (None, Vec::new()),
@@ -699,7 +699,7 @@ impl App {
         }
         // Button stats from before they moved into the player save (#285) come across once.
         if self.profile.buttons == Default::default() {
-            self.profile.buttons = orvale::buttons::save::load(seed);
+            self.profile.buttons = orvale_core::buttons::save::load(seed);
         }
         let now = self.wave_clock();
         for note in notes {

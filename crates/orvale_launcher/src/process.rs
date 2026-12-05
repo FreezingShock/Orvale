@@ -1,8 +1,8 @@
 //! Running git, cargo and the helper scripts from the launcher, without ever showing a console window.
 //! The launcher is a windows-subsystem program, so any console child it starts would get a window of its
 //! own unless it is told not to. Every child goes through `quiet`.
-use orvale::history::{self, Commit};
-use orvale::update::{self, Status};
+use orvale_core::history::{self, Commit};
+use orvale_core::update::{self, Status};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -225,7 +225,7 @@ fn run_streamed(
 
 /// Start the helper that rebuilds the launcher and opens it again. The window that started it keeps the lock until
 /// the new launcher says it is ready (see `single::is_ready`), so the helper is not asked to wait. The helper is the same script as
-/// the first start (`Orvale.vbs` on Windows, `update_and_run.sh` elsewhere). The returned child lets the caller see
+/// the first start (`Orvale.vbs` on Windows, `scripts/update_and_run.sh` elsewhere). The returned child lets the caller see
 /// when the script has ended.
 pub fn relaunch(root: &Path) -> Result<std::process::Child, String> {
     let mut cmd = if cfg!(windows) {
@@ -235,7 +235,7 @@ pub fn relaunch(root: &Path) -> Result<std::process::Child, String> {
         c
     } else {
         let mut c = Command::new("sh");
-        c.arg(root.join("update_and_run.sh"));
+        c.arg(root.join("scripts").join("update_and_run.sh"));
         c
     };
     cmd.env("ORVALE_RELAUNCH", "1")

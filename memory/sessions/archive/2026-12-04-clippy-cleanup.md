@@ -1,6 +1,6 @@
 # Session: clippy cleanup, core and orvale (4 Dec 2026)
 
-Thread: "Audit code after today's merges", Finding 7 of `docs/AUDIT_2026-12-merges.md`. Coordinator asked for the clippy cleanup as its own PR.
+Thread: "Audit code after today's merges", Finding 7 of `docs/audits/AUDIT_2026-12-merges.md`. Coordinator asked for the clippy cleanup as its own PR.
 
 ## Made
 
@@ -26,4 +26,4 @@ Thread: "Audit code after today's merges", Finding 7 of `docs/AUDIT_2026-12-merg
 
 ## Next
 
-- Findings 1 and 6 of `docs/AUDIT_2026-12-merges.md`, after #76 and #290 land.
+- Findings 1 and 6 of `docs/audits/AUDIT_2026-12-merges.md`, after #76 and #290 land.

@@ -1,6 +1,6 @@
 //! The game's HUD: the hotbar, the Pack (E), dropped items and pickup.
 //!
-//! Game code, so it lives in the app and not in the engine. It reads `orvale::gameplay` for the bag, the hotbar
+//! Game code, so it lives in the app and not in the engine. It reads `orvale_core::gameplay` for the bag, the hotbar
 //! and rarity, draws the hotbar and the Pack with egui (`show`), and draws drops and the player preview as
 //! figures and cubes (`draw_drops`, `draw_preview`). Nothing here touches the world directly: a block that
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
@@ -21,14 +21,14 @@ use egui::{
     Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
 use glam::Vec3;
-use orvale::gameplay::inventory::{Stack, HOTBAR_SIZE};
-use orvale::gameplay::item::Gear;
-use orvale::gameplay::loot;
-use orvale::gameplay::profile::Profile;
-use orvale::gameplay::rarity::{self, Rarity};
-use orvale::gameplay::slots::{self, Slot};
-use orvale::gameplay::tip;
-use orvale::theme::{self, Rgb};
+use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
+use orvale_core::gameplay::item::Gear;
+use orvale_core::gameplay::loot;
+use orvale_core::gameplay::profile::Profile;
+use orvale_core::gameplay::rarity::{self, Rarity};
+use orvale_core::gameplay::slots::{self, Slot};
+use orvale_core::gameplay::tip;
+use orvale_core::theme::{self, Rgb};
 use terrane_core::spring;
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
@@ -405,7 +405,7 @@ impl Hud {
                     continue;
                 }
                 let total = count + c2;
-                if total > orvale::gameplay::inventory::STACK_LIMIT {
+                if total > orvale_core::gameplay::inventory::STACK_LIMIT {
                     continue;
                 }
                 // The older drop (lower index) keeps its place and takes the count.
@@ -858,7 +858,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     }
 }
 
-// ---- Dragging and tooltips: the drawing (the rules are in orvale::gameplay::slots and tip) ----
+// ---- Dragging and tooltips: the drawing (the rules are in orvale_core::gameplay::slots and tip) ----
 
 /// Seconds the ghost takes to come off its slot.
 const LIFT_TIME: f32 = 0.14;
@@ -1407,7 +1407,7 @@ fn text_width(ctx: &Context, text: &str) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orvale::gameplay::item::Gear;
+    use orvale_core::gameplay::item::Gear;
 
     fn oak_log(count: u32) -> Stack {
         Stack::Material {
@@ -1425,7 +1425,7 @@ mod tests {
         }
         assert_eq!(
             profile.inventory.slots().len(),
-            orvale::gameplay::inventory::DEFAULT_SLOTS
+            orvale_core::gameplay::inventory::DEFAULT_SLOTS
         );
         // The demo's storage stacks sit past the hotbar, so the storage row does not repeat the hotbar row.
         let mut hud = Hud::default();
@@ -1671,7 +1671,7 @@ mod tests {
     fn a_full_bag_turns_a_flying_drop_away_and_it_waits_to_retry() {
         let mut hud = Hud::default();
         let mut profile = fresh_profile();
-        for slot in 0..orvale::gameplay::inventory::DEFAULT_SLOTS {
+        for slot in 0..orvale_core::gameplay::inventory::DEFAULT_SLOTS {
             profile
                 .inventory
                 .set_slot(slot, Some(Stack::Gear(Gear::new("orvale:oak_axe"))));

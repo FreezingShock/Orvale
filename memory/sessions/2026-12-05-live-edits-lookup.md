@@ -1,6 +1,6 @@
 # Session: look up in-memory edits per box for coarse chunks (5 Dec 2026)
 
-Thread: "Audit code after today's merges", Finding 1 of `docs/AUDIT_2026-12-merges.md`. Coordinator asked for it now: #76 (the draft that also touched `world.rs`) is abandoned, last updated 30 Nov, with merge conflicts.
+Thread: "Audit code after today's merges", Finding 1 of `docs/audits/AUDIT_2026-12-merges.md`. Coordinator asked for it now: #76 (the draft that also touched `world.rs`) is abandoned, last updated 30 Nov, with merge conflicts.
 
 ## Made
 

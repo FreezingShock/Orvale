@@ -1,7 +1,7 @@
 # Session: launcher no longer fails when the exe is running
 
 ## Made
-- `update_and_run.bat`: before cargo builds, the running `orvale_launcher.exe` and `terrane_app.exe` are renamed to `*.old.exe`. Windows lets a running exe be renamed but not overwritten or deleted, so cargo can now write new copies under the usual names. The `*.old.exe` copies are deleted at the next update.
+- `scripts/update_and_run.bat`: before cargo builds, the running `orvale_launcher.exe` and `terrane_app.exe` are renamed to `*.old.exe`. Windows lets a running exe be renamed but not overwritten or deleted, so cargo can now write new copies under the usual names. The `*.old.exe` copies are deleted at the next update.
 - If the build fails and an older exe exists, the old copies are moved back and that version is started. The script exits with code 3, and says so in the console and in `build_log.txt`.
 - `Orvale.vbs`: exit code 3 shows an information box ("Orvale started the previous version, because the new build failed"). Any other non-zero code still shows the "did not start" box.
 

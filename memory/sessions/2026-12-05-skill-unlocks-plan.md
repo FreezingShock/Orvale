@@ -3,7 +3,7 @@
 ## Made
 - `docs/plans/skill-stats.md`: new section 1c (button tiers by skill level, grouped stat-row unlocks), talisman rule now
   counts from the Pack, a talisman slot or the hub talisman bag with no slot limit, Double chances with no cap.
-- `memory/decisions/2026-12-05-skill-unlocks-and-caps.md`.
+- `memory/decisions/2026/2026-12-05-skill-unlocks-and-caps.md`.
 
 ## Verified
 - Re-read the skill XP curve in `docs/game/BUTTONS.md` (25 × n × (n + 1) / 2) and checked the level values in 1c.

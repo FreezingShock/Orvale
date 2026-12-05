@@ -19,7 +19,7 @@
 - `crates/terrane_app/src/water.rs`: `clear()` for a seed change (one method, small shared-file change).
 - `crates/terrane_app/src/capture.rs`: the `pause_menu` preset (same pose as `spawn`) opens the menu in capture mode.
 - `README.md`: controls for the menu and seed keys.
-- Decision: `memory/decisions/2026-11-30-in-game-text-egui.md`.
+- Decision: `memory/decisions/2026/2026-11-30-in-game-text-egui.md`.
 
 ## Verified
 - `cargo test --release -p terrane_core`: all pass.

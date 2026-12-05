@@ -70,7 +70,7 @@ A `Msg::Drop` frees the chunk's ranges and slot.
 
 ## Related decisions
 
-- `memory/decisions/2026-12-04-parallel-batch-mesh.md`, `2026-12-04-mesh-thread-scale.md`
-- `memory/decisions/2026-12-04-smooth-lighting.md`
-- `memory/decisions/2026-11-30-coarse-first-build-order.md`
+- `memory/decisions/2026/2026-12-04-parallel-batch-mesh.md`, `2026-12-04-mesh-thread-scale.md`
+- `memory/decisions/2026/2026-12-04-smooth-lighting.md`
+- `memory/decisions/2026/2026-11-30-coarse-first-build-order.md`
 - `docs/engine/PERFORMANCE.md`, findings 1 and 3 (vertex size, one core). Finding 1 describes the older, larger layout.

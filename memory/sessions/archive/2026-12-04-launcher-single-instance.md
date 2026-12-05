@@ -14,7 +14,7 @@ Thread: "Make the launcher resizable" (follow-up asks from Nathan, relayed by th
   "All updates" (keeps its label colour, since gold on green is hard to read).
 - The status line sets the branch name, `origin/main`, in the ember accent (`status_job`). Its text is now cream, so
   the accent shows; the attention icon stays ember.
-- `memory/decisions/2026-12-04-single-launcher.md`.
+- `memory/decisions/2026/2026-12-04-single-launcher.md`.
 
 ## Verified
 - Linux, Xvfb: a second launch exits in about 12 ms with status 0, and the first window stays up; the raise file is
@@ -26,7 +26,7 @@ Thread: "Make the launcher resizable" (follow-up asks from Nathan, relayed by th
 ## Not verified
 - Windows and macOS: the lock (`LockFileEx`/`flock` through `try_lock`) is expected to work, but not run. The focus
   request may not raise a window on Windows when another app has focus; the taskbar may only flash.
-- The Windows relaunch goes through `Orvale.vbs` and `update_and_run.bat`. The .bat was changed later (see below); the
+- The Windows relaunch goes through `Orvale.vbs` and `scripts/update_and_run.bat`. The .bat was changed later (see below); the
   PC thread should confirm the relaunch still reaches the new launcher after the lock is released.
 - The minimised case of raise is not tested (no window manager in Xvfb).
 
@@ -43,7 +43,7 @@ Thread: "Make the launcher resizable" (follow-up asks from Nathan, relayed by th
   lock by then, the old window closes, since that launcher is up.
 - The raise watcher acts only while the process holds the lock (`HOLDING`), so a closing window does not take a raise
   request meant for the new launcher.
-- `update_and_run.bat` and `update_and_run.sh` no longer wait before rebuilding (`ping -n 4` and `sleep 3` removed).
+- `scripts/update_and_run.bat` and `scripts/update_and_run.sh` no longer wait before rebuilding (`ping -n 4` and `sleep 3` removed).
   The rename-aside (#195) and the exit-3 fallback are unchanged. The running exe is renamed aside, which Windows allows,
   as before.
 - Caveat: while the restart runs, the lock is free, so a second double-click of Orvale starts a second build. The

@@ -6,7 +6,7 @@
   and `append_only(legacy, current)`, the check that a table only grows at the end. It reuses
   `registry::valid_name`. It names no game and no block.
 - `crates/terrane_core/src/lib.rs`: `pub mod ids;` (one line).
-- Decision: `memory/decisions/2026-12-04-content-ids.md` (S0, merged as #297) stays the design.
+- Decision: `memory/decisions/2026/2026-12-04-content-ids.md` (S0, merged as #297) stays the design.
 
 ## Verified (how)
 - Linux, 4 cores (not the PC): `cargo test --release -p terrane_core` passes (163 lib tests, the boundary guard

@@ -8,7 +8,7 @@
 //! lay the text out again: egui's galley cache keys on the colour, and a fade would miss it every frame.
 use super::look::{body_font, display_font};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
-use orvale::theme::{self, Rgb};
+use orvale_core::theme::{self, Rgb};
 
 /// Bevel of a small piece: the command box and the key badge, in points.
 pub const BEVEL_SMALL: f32 = 4.0;

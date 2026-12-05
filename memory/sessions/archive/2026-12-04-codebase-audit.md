@@ -4,7 +4,7 @@ Thread: "Audit the whole codebase" (Nate). Read from `origin/main` at `c9f59b6` 
 
 ## Made
 
-- `docs/AUDIT_2026-12.md`: the audit. 20 findings, ranked (P1 to P3), with file and line for each, and an owner
+- `docs/audits/AUDIT_2026-12.md`: the audit. 20 findings, ranked (P1 to P3), with file and line for each, and an owner
   or "not fixed" status. Lists what was run, what was read, and what was not verified.
 - Boundary: `terrane_core/src/command.rs` no longer names the game in its header comment, so it is removed from
   `KNOWN_BREAKS` in `terrane_core/tests/boundaries.rs` (27 entries down to 26).
@@ -18,7 +18,7 @@ Thread: "Audit the whole codebase" (Nate). Read from `origin/main` at `c9f59b6` 
   - `CLAUDE.md` and `PITFALLS.md`: known-break count 67 to 121 uses in 25 files; the village module has moved,
     and `terrane_core` still holds the village's top block and salts; the menus are in `orvale_game`.
     The fixed points were not touched.
-  - `docs/AUDIT_2026-11.md`: status note at the top (not edited otherwise).
+  - `docs/audits/AUDIT_2026-11.md`: status note at the top (not edited otherwise).
 
 ## Verified
 

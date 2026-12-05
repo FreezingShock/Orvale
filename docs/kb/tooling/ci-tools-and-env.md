@@ -13,10 +13,10 @@ Required checks for `main` (the ruleset): `core-tests`, `app-windows`, `app-maco
 - **changes**: decides whether code changed. Docs-only PRs are those where every file matches `^(docs/|memory/|brand/|[^/]+\.md$)`.
   Its output `code` is `false` only for docs-only PRs. Other values, including empty, mean "build everything".
 - **core-tests** (Linux, needs no GPU): `cargo test --release -p terrane_core` (this runs the boundary guard), `cargo test
-  --release -p orvale` (settings file and version), a check that `terrane_core` has no dependencies (`cargo tree`), and
+  --release -p orvale_core` (settings file and version), a check that `terrane_core` has no dependencies (`cargo tree`), and
   `cargo run --release -p terrane_core --bin worldmap -- 7 ci-maps` (the world map from seed 7 runs).
 - **app-windows** and **app-macos**: `cargo build --release -p orvale_game -p orvale_launcher --locked`, then `cargo test
-  --release -p orvale -p orvale_launcher --locked`. Skipped for docs-only PRs (a skipped job counts as passing).
+  --release -p orvale_core -p orvale_launcher --locked`. Skipped for docs-only PRs (a skipped job counts as passing).
 - **lint**: `cargo fmt --all -- --check` and `cargo clippy -p terrane_core --release --all-targets`. `continue-on-error: true`.
   Clippy and rustfmt debt is still being cleared, so a red lint does not block merge. Run both yourself before a PR.
 - Never add `paths-ignore` to the whole workflow: the required checks would never report (PITFALLS, "Repo and parallel threads").
@@ -37,15 +37,15 @@ naming the PR. Setup and the one-time steps are in `docs/workflow/update-rule-se
 ## Scripts and tools
 
 Repository root:
-- `update_and_run.bat` (Windows, the PC): `git switch main` in its folder, pulls, builds unless the build stamp equals `HEAD`
+- `scripts/update_and_run.bat` (Windows, the PC): `git switch main` in its folder, pulls, builds unless the build stamp equals `HEAD`
   and the launcher exists, then starts the launcher. Run only in `C:\dev\Orvale`, never a worktree.
-- `update_and_run.sh` and `update_and_run.command` (macOS and Linux): pull and build (no stamp, always builds).
-- `Orvale.command` (macOS double-click), `Orvale.vbs` and `run.bat` (Windows starters; `run.bat` ends in `pause`, so set
+- `scripts/update_and_run.sh` and `scripts/update_and_run.command` (macOS and Linux): pull and build (no stamp, always builds).
+- `Orvale.command` (macOS double-click), `Orvale.vbs` and `scripts/run.bat` (Windows starters; `scripts/run.bat` ends in `pause`, so set
   `TERRANE_NOPAUSE=1` for automated runs).
 - `tools/memory_index.sh decisions|sessions <keyword>`: lists decision and session logs, one line each, so you find the few
   that touch your area. `tools/make_shortcut.ps1`: a Windows shortcut helper.
 - `brand/`: logos and the look mockups (`Orvale-look.dc.html`, `Terrane.dc.html`, icon sets).
-- `maps/`, `reference/`, `backups/app_v1/` (frozen, do not copy back), `Cargo.lock`, `README.md`.
+- `reference/`, `Cargo.lock`, `README.md`.
 
 Developer binaries (run with `cargo run --release -p <crate> --bin <name> -- <args>`):
 
@@ -88,7 +88,7 @@ Set on the command line or by the launcher. Grouped by use. The capture variable
 | `TERRANE_MENU_THEME` | `menu/liquid.rs` | `glass` for liquid-glass menus (default stone) |
 | `TERRANE_ICON_SHEET` | `hud/model.rs` | File path; writes all item icons into one sheet |
 | `TERRANE_TITLE_YAW`, `TERRANE_INTRO_AT`, `TERRANE_MORPH_AT`, `TERRANE_MORPH_FROM` | menu and title code | Timing and angle for title and menu captures (read the source for units) |
-| `TERRANE_NOPAUSE` | `run.bat` | Skip its final `pause` |
+| `TERRANE_NOPAUSE` | `scripts/run.bat` | Skip its final `pause` |
 
 The full list with every preset and script line is `docs/REFERENCE.md`. When you add a variable, add it to that file, to
 the table above, and to the file that reads it.
@@ -102,8 +102,8 @@ the table above, and to the file that reads it.
 
 ## Related decisions
 
-- `memory/decisions/2026-12-04-ready-prs-auto-merge.md`: open PRs ready, with squash auto-merge on at once.
-- `memory/decisions/2026-12-04-pr-current-with-main.md`: PRs must contain the latest `main`.
-- `memory/decisions/2026-12-04-workflow-overhaul.md`: the read map, the search tool and archived session logs.
-- `memory/decisions/2026-12-04-engine-game-split.md`: the boundary guard's plan (planned).
+- `memory/decisions/2026/2026-12-04-ready-prs-auto-merge.md`: open PRs ready, with squash auto-merge on at once.
+- `memory/decisions/2026/2026-12-04-pr-current-with-main.md`: PRs must contain the latest `main`.
+- `memory/decisions/2026/2026-12-04-workflow-overhaul.md`: the read map, the search tool and archived session logs.
+- `memory/decisions/2026/2026-12-04-engine-game-split.md`: the boundary guard's plan (planned).
 - `docs/WORKFLOW.md` and `docs/GITHUB_SETUP.md`.

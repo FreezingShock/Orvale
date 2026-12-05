@@ -4,7 +4,7 @@
 - `crates/terrane_core/src/player.rs`: the body (AABB against blocks, gravity, jump, swim, step up one block,
   fly toggle). It reads blocks through a `Blocks` trait, which `World` implements.
 - `lib.rs`: one line, `pub mod player;`.
-- `memory/decisions/2026-12-03-player-physics.md`: the constants and what each one means.
+- `memory/decisions/2026/2026-12-03-player-physics.md`: the constants and what each one means.
 - Nothing in `terrane_app`. `main.rs` was not touched, per the instruction to wait for the main.rs split.
 
 ## Verified

@@ -3,7 +3,7 @@
 use super::App;
 use crate::chat::Chat;
 use glam::Vec3;
-use orvale::{
+use orvale_core::{
     commands::{self, Action},
     theme,
 };
@@ -239,10 +239,10 @@ impl App {
             cell: a.block,
             id: a.id,
             // The catalogue gives the namespaced id and the kind, such as "orvale:gold_leaf (block)".
-            name: orvale::blocks::def(a.id).map_or_else(
+            name: orvale_core::blocks::def(a.id).map_or_else(
                 || format!("unknown (id {})", a.id),
                 |d| {
-                    orvale::catalog::describe(d.name)
+                    orvale_core::catalog::describe(d.name)
                         .unwrap_or_else(|| format!("{} (id {})", d.name, a.id))
                 },
             ),
@@ -258,9 +258,9 @@ impl App {
                 self.player.body.on_ground,
             ),
             mode: self.mode.mode().name(),
-            season: orvale::seasons::season_name(&self.sky.time),
+            season: orvale_core::seasons::season_name(&self.sky.time),
             clock: {
-                let (clock, ampm) = orvale::seasons::clock(self.sky.time.hour());
+                let (clock, ampm) = orvale_core::seasons::clock(self.sky.time.hour());
                 format!("{clock} {ampm}")
             },
             seed: self.seed,
@@ -270,8 +270,8 @@ impl App {
             triangles_m: self.triangles as f32 / 1e6,
             view_chunks: self.settings.view_distance,
             worker_threads: self.settings.worker_threads,
-            version: orvale::version::label(),
-            biome: self.world_stats.biome.map(orvale::biome_names::name),
+            version: orvale_core::version::label(),
+            biome: self.world_stats.biome.map(orvale_core::biome_names::name),
             memory: self.world_stats.memory,
             queued: self.world_stats.queued,
             ram: self.world_stats.ram,

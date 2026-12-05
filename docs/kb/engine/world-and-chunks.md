@@ -66,11 +66,11 @@ chunks. Player edits are kept as deltas over the generated chunk, never as whole
   `tests/load_order.rs`, `tests/edits.rs`, `tests/region_edits_in.rs`.
 - `cargo run --release -p terrane_core --bin bench -- 7` and `--bin parbench` before and after a change to chunk
   handling. Write the seed and core count down.
-- A change that must not change the world: compare `cargo run --release -p orvale --bin digest` before and after.
+- A change that must not change the world: compare `cargo run --release -p orvale_core --bin digest` before and after.
 
 ## Related decisions
 
-- `memory/decisions/2026-12-03-edit-deltas.md`: saves hold player edits as a delta over the seed.
-- `memory/decisions/2026-12-04-coarse-edits.md`: saved edits show at coarse levels on their corner voxels.
-- `memory/decisions/2026-12-04-plant-removal-record.md`: removed plants are a marker in the chunk's edit delta.
+- `memory/decisions/2026/2026-12-03-edit-deltas.md`: saves hold player edits as a delta over the seed.
+- `memory/decisions/2026/2026-12-04-coarse-edits.md`: saved edits show at coarse levels on their corner voxels.
+- `memory/decisions/2026/2026-12-04-plant-removal-record.md`: removed plants are a marker in the chunk's edit delta.
 - Read also `docs/engine/ENGINE_NOTES.md` and `docs/engine/PERFORMANCE.md`.

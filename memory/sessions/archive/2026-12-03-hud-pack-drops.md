@@ -13,7 +13,7 @@
   demo); `app/input.rs` (E, Q, 1 to 9, Esc in the Pack, scroll, click guards); `app/character.rs` (one line,
   `hud_draw`, before the actor upload); `menu/mod.rs` (`look` made `pub(crate)`); `main.rs` (`mod hud`).
 - Capture presets `hud_hotbar`, `hud_pack`, `hud_drops` in `capture.rs`.
-- Decision: `memory/decisions/2026-12-03-hud-pack-drops.md`.
+- Decision: `memory/decisions/2026/2026-12-03-hud-pack-drops.md`.
 
 ## Bugs found while capturing, and fixed
 - Drops and the Pack preview were set down at the player's feet height. Where the terrain is a block higher, they sat

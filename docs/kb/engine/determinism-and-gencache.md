@@ -20,7 +20,7 @@ run, and the cache knows when its contents are out of date. This file says how e
     `sync`, `set_disk_cap`. `DISK_CAP` = 512 MiB. `DEFAULT_DIR` = `cache/gen`.
   - `encode_chunk` (the record codec, which reuses `region::encode`).
 - `crates/terrane_core/src/world.rs`: `World::with_gen_cache` attaches the cache. `ensure` reads from it first.
-- `crates/orvale/src/bin/digest.rs`: the digest tool. Prints one line per seed over the chunks around spawn at three
+- `crates/orvale_core/src/bin/digest.rs`: the digest tool. Prints one line per seed over the chunks around spawn at three
   levels of detail.
 
 ## Data flow
@@ -55,13 +55,13 @@ A cache directory is keyed by `generator_version`, then by seed (`v<hex version>
 ## How to test
 
 - `cargo test --release -p terrane_core`: `tests/gencache.rs`, `tests/load_order.rs`, `tests/salt.rs`, `tests/noise.rs`.
-- `cargo run --release -p orvale --bin digest`: run before and after a change that must not change the world. Equal
+- `cargo run --release -p orvale_core --bin digest`: run before and after a change that must not change the world. Equal
   lines mean equal worlds. A difference is either intended (say so in the PR) or a bug.
 - `cargo run --release -p terrane_core --bin cachebench -- 7` for cache work.
 
 ## Related decisions
 
-- `memory/decisions/2026-11-30-chunk-disk-cache.md`: generated chunks cached on disk, keyed by seed and generator hash.
-- `memory/decisions/2026-11-30-column-cache-writer-thread.md`
-- `memory/decisions/2026-11-30-named-salts.md`
-- `memory/decisions/2026-12-05-digest-baseline-buttons.md`: an example of a digest baseline moving on purpose.
+- `memory/decisions/2026/2026-11-30-chunk-disk-cache.md`: generated chunks cached on disk, keyed by seed and generator hash.
+- `memory/decisions/2026/2026-11-30-column-cache-writer-thread.md`
+- `memory/decisions/2026/2026-11-30-named-salts.md`
+- `memory/decisions/2026/2026-12-05-digest-baseline-buttons.md`: an example of a digest baseline moving on purpose.

@@ -26,7 +26,7 @@ The findings below are the audit as written on 30 Nov. The table is the current 
   cache: 1.08 s on 1 thread, 0.34 s on 4. The face checksum was the same at every thread count.
 - **PC, thread scaling.** The PC has 24 logical cores. Before #154 a `parbench` run gave a total of 272 ms at 22 threads.
   The rerun after #154 is pending. The cap of 16 threads is a reading, not a measurement above 4 cores: the PC's
-  `parbench` run sets it (`memory/decisions/2026-12-04-mesh-thread-scale.md`).
+  `parbench` run sets it (`memory/decisions/2026/2026-12-04-mesh-thread-scale.md`).
 - **Placement** (#151, #155). About 6.5 microseconds per chunk before clumped grass, 6.9 after (`placebench`, Linux box).
 - **Bit-identical speedups** (#162): `to_dense`, water faces and the noise sampler. Output checked on seeds 7, 2026 and 1
   with a digest over every chunk's blocks and every quad, in order.
@@ -42,7 +42,7 @@ The findings below are the audit as written on 30 Nov. The table is the current 
   batch pipeline at each count and checks every run gives the same faces. Expand, water and collision are not timed.
 - **Whole-view counts** (`terrane_core` bin): `cargo run --release -p terrane_core --bin bench -- 7`. Prints the quads
   of each list (solid, cutout, inner, shell, glass, water) and the vertices and MiB for the view.
-- **Placement** (`orvale` bin): `cargo run --release -p orvale --bin placebench`.
+- **Placement** (`orvale` bin): `cargo run --release -p orvale_core --bin placebench`.
 - **Thread count for the app:** `TERRANE_MESH_THREADS=<n>`.
 - **Frame log** (`terrane_app`): `TERRANE_FRAME_LOG=<file>` writes one line per window. Add
   `TERRANE_FRAME_LOG_SETTLED=1` to write nothing until the first quiet window (`quiet=1`: no world messages, no chunk
@@ -125,7 +125,7 @@ Each has the file and the reason. "Expected" is a reading of the code, not a mea
   marked as changed, so it is retried.
 - **Write cost.** Done (`TRN5`, `region.rs`). A flush appends one batch with the changed chunks, so a one-chunk change
   writes about 800 bytes instead of the 311 KB region, and the file is written whole again once it holds more than twice
-  its chunks. Measured with `regionbench` (decision `memory/decisions/2026-12-05-region-trn5.md`).
+  its chunks. Measured with `regionbench` (decision `memory/decisions/2026/2026-12-05-region-trn5.md`).
 - **Compression.** The whole-chunk codec is run-length coded over the packed indices. The region files hold per-chunk
   edit deltas, not compressed chunks. No compression crate is in the tree.
 - **Load cost.** A region file is read whole and parsed on first touch, on the world thread.

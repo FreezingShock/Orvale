@@ -4,7 +4,7 @@
 - Wrote `docs/plans/world-immersion.md`: worldgen, water, sky and weather, ambient sound and music, village life, grass
   density, rendering performance. Each item gives what, how (files), look, perf budget, acceptance and owned files, plus
   a priority order and five decisions for Nathan.
-- Added `memory/decisions/2026-12-05-village-autumn-biome.md` (Planned).
+- Added `memory/decisions/2026/2026-12-05-village-autumn-biome.md` (Planned).
 
 ## Verified
 - Spawn biome for seeds 7, 2026 and 1 with a throwaway probe outside the repo (path dependency on `terrane_core`,

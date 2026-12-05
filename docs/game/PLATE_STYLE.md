@@ -25,7 +25,7 @@ toasts (`toast.rs`) and the contents of the Hearthbook (`menu/hub.rs`) use it to
 
 ## Colours and contrast
 
-All colours are Orvale tokens in `orvale::theme`. Contrast against the plate's own fills, measured as WCAG
+All colours are Orvale tokens in `orvale_core::theme`. Contrast against the plate's own fills, measured as WCAG
 ratios (AA for body text needs 4.5 to 1):
 
 | Text | Colour | On PANEL | On HAZE | On SHADE |

@@ -62,16 +62,16 @@ the `main.rs` split (3 Dec). See "Wiring" below.
 
 Ground plants are drawn through `PropLayer`. The pieces:
 
-- `orvale::placement` (game rules, no GPU): `place` picks the plant for one world column from the seed, the biome and
+- `orvale_core::placement` (game rules, no GPU): `place` picks the plant for one world column from the seed, the biome and
   noise fields; `chunk_props` does one chunk column; `rules()` gives each biome's rules. Every biome with ground has grass
   and tall grass. Grass is clumped (#155): a cover field (3 octaves, 0.05) times a jittered 6-block clump grid, with one
   of three lightness steps per clump. Flowers come in their own patches in meadow, autumn, forest, steppe and highland, capped
   at 0.30 cover. Desert, snow and beach keep a thin scatter of dry tufts. Measured cover on seed 7, flat grass: meadow 24.4%,
   marsh 35.2%, forest and autumn 17.8%, steppe 18.1%, pine 11.8%, highland 7.5%, desert, snow and beach 2.9%.
 - Grass, tall grass, short grass, ferns and the steppe grass seed are tinted to the biome's ground colour, in three
-  lightness steps (`orvale::sprites::world_entries`, `world_library`).
+  lightness steps (`orvale_core::sprites::world_entries`, `world_library`).
 - `mesher.rs` `build_one` (finest level, level 0 only): checks each plant's cell is still air and its ground block is still
   there, and returns the list in `Built::props`. The worker sends `Msg::Props` after `Msg::Solid` and before `Msg::Mesh`.
 - Capture presets `plants_<biome>` at seed 7: meadow, forest, autumn, pine, highland, steppe, desert, snow. Marsh has none
   (the nearest marsh is under the village).
-- `cargo run --release -p orvale --bin placebench` times placement: about 6.9 microseconds per chunk (6.5 before the clumping).
+- `cargo run --release -p orvale_core --bin placebench` times placement: about 6.9 microseconds per chunk (6.5 before the clumping).

@@ -7,7 +7,7 @@ out the same from any chunk, in any load order (the same rule as trees).
 
 Two layers. The game uses the first; the second is the older engine prototype.
 
-- **Game (current):** `crates/orvale/src/placement.rs` decides which plant grows where, and `crates/orvale/src/sprites.rs`
+- **Game (current):** `crates/orvale_core/src/placement.rs` decides which plant grows where, and `crates/orvale_core/src/sprites.rs`
   holds the sprite templates (10 x 10 x 10 fine voxels, one tenth of a block each). `terrane_app` draws the plants after
   the solid world (`crates/terrane_app/src/render/mod.rs`, `render/draw.rs`).
 - **Engine prototype:** `crates/terrane_core/src/foliage.rs` has five plant kinds (tall grass, short grass, fern, daisy,

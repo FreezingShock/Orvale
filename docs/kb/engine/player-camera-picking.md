@@ -55,8 +55,8 @@ world thread (`Cmd::Break`, `Cmd::Place`, and `Msg::Target`).
 
 ## Related decisions
 
-- `memory/decisions/2026-12-03-player-physics.md`: body units and feel.
-- `memory/decisions/2026-12-03-player-collision-data.md`: the world thread sends the bits, the UI steps the body.
-- `memory/decisions/2026-12-04-fall-physics.md`: falls level off, wait for their chunks, and the camera eases height only on
+- `memory/decisions/2026/2026-12-03-player-physics.md`: body units and feel.
+- `memory/decisions/2026/2026-12-03-player-collision-data.md`: the world thread sends the bits, the UI steps the body.
+- `memory/decisions/2026/2026-12-04-fall-physics.md`: falls level off, wait for their chunks, and the camera eases height only on
   the ground.
-- `memory/decisions/2026-12-03-third-person-dwarf.md`: the third-person view and the figure (game content, see `game/character-and-sound.md`).
+- `memory/decisions/2026/2026-12-03-third-person-dwarf.md`: the third-person view and the figure (game content, see `game/character-and-sound.md`).

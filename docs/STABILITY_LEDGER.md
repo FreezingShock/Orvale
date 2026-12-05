@@ -1,7 +1,7 @@
 # Stability ledger
 
 Running list for the standing thread "Lead stability, speed and audits". One row per finding: what it is, where, and what
-happened to it. Findings come from `docs/AUDIT_2026-12.md` and from each PR's own reading. Update a row in the PR that
+happened to it. Findings come from `docs/audits/AUDIT_2026-12.md` and from each PR's own reading. Update a row in the PR that
 changes it. Rows marked **Handed off** belong to a thread's files; do not edit those files from here.
 
 Last updated: 5 Dec 2026 (row 3 checked against main). Rows 2 (#296, merged) and 10 (this PR). The F3 readout (#301) is not a ledger item; the coordinator gave it to another thread.

@@ -8,7 +8,7 @@
 //! engine stays free of it.
 use super::widgets::{State, Tone};
 use egui::{Context, Id, Rect, Ui};
-use orvale::theme::{self, Rgb};
+use orvale_core::theme::{self, Rgb};
 use terrane_ui::glass::Panel;
 
 /// A tint: colour and how much of it covers the blur, 0 to 1.

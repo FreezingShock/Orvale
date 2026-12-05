@@ -3,7 +3,7 @@
 > **Partly stale (checked 4 Dec 2026).** The module map below is from before the engine-game split. The menus
 > (`menu/`, the Hearthbook, the title and pause screens) and the game binary moved to `crates/orvale_game` (menu
 > files in `crates/orvale_game/src/menu/`). `terrane_app` is becoming a library with a `Game` trait (S2, see
-> `memory/decisions/2026-12-04-engine-game-split.md`). The threads and the frame order are still current. Fix the
+> `memory/decisions/2026/2026-12-04-engine-game-split.md`). The threads and the frame order are still current. Fix the
 > module map in the PR that moves a file.
 
 The app is the window, the renderer and the glue between them. It was one 1,760-line `main.rs` until
@@ -83,7 +83,7 @@ Gameplay should go in these places, and nowhere else, so the engine stays generi
   jump or fly up, C sneak or fly down, Shift sprint). Add a control to one of these; do not read `KeyCode` in other
   files. The number keys 1 and 2 pick the build palette slot (`Input`, outside chat and menus).
 - **Block editing:** `on_click` sends `Cmd::Break { eye, dir }`, and a placement sends `Cmd::Place { eye, dir, block }`
-  with the block from the build palette (`orvale::palette`). The world thread does the edit in `worker::break_block`
+  with the block from the build palette (`orvale_core::palette`). The world thread does the edit in `worker::break_block`
   or `place_block`. The `World` is owned by the world thread, so an edit must be a `Cmd` handled there, never a direct
   change from the UI thread. An edit must also clear the chunks it touched from `sent`, as `remesh` does, or they will
   not re-mesh.

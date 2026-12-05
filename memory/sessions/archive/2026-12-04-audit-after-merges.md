@@ -1,11 +1,11 @@
 # Session: audit after the 4 Dec merges
 
-Thread: "Audit code after today's merges" (coordinator relay, 22:30Z: audit main for problems today's merges introduced, fix real issues in small PRs, list findings by severity). Base `origin/main` at `7022992` (#289). Branch `claude/project-thread-i6h52m`. Report: `docs/AUDIT_2026-12-merges.md`.
+Thread: "Audit code after today's merges" (coordinator relay, 22:30Z: audit main for problems today's merges introduced, fix real issues in small PRs, list findings by severity). Base `origin/main` at `7022992` (#289). Branch `claude/project-thread-i6h52m`. Report: `docs/audits/AUDIT_2026-12-merges.md`.
 
 ## Made
 
 - `crates/terrane_core/tests/region_edits_in.rs`: five tests for `RegionStore::load_edits_in`, the saved half of the coarse-edit path from #283 (negative coordinates, region edges, exclusive upper bound, all three axes, empty and backwards boxes, cleared chunks, reopen after flush). No code changed; all pass.
-- `docs/AUDIT_2026-12-merges.md`: eight findings ranked by severity, what was checked and found fine, and hand-offs.
+- `docs/audits/AUDIT_2026-12-merges.md`: eight findings ranked by severity, what was checked and found fine, and hand-offs.
 
 ## Verified
 

@@ -27,11 +27,11 @@ Each row: the files to read for that area (in addition to the four above), the d
 | Saves and settings | `docs/kb/engine/saves.md`, `docs/kb/game/player-save-and-settings.md`, `docs/game/SAVES.md` | save, region, settings | Core tests; save round-trip tests in `orvale` |
 | Spawn village, plaza, seasons, sea | `docs/kb/game/village-seasons-sea.md`, `docs/game/VILLAGE.md`, `docs/pitfalls/worldgen.md` | village, spawn, plaza, season, sea | Digests if the world must not change; `spawn` and `plaza` presets |
 | Menus, Hearthbook, HUD, toasts, chat | `docs/kb/app/menus-and-glass.md`, `docs/kb/app/hud-pack-readout.md`, `docs/kb/app/hearthbook.md`, `docs/game/HEARTHBOOK.md`, `docs/game/TOASTS.md`, `docs/game/PLATE_STYLE.md` | menu, hearthbook, hud, pack, chat, toast | Menu presets; `cargo test --release -p terrane_app` |
-| Breaking, items, crafting, modes | `docs/kb/game/breaking-modes-mining.md`, `docs/kb/game/items-recipes-loot.md`, `docs/pitfalls/items-and-recipes.md`, `docs/game/GAME.md` | breaking, item, craft, recipe, mode, loot | `cargo test --release -p orvale`; every recipe ingredient needs a drop source |
-| Stats and buttons | `docs/kb/game/stats-and-buttons.md`, `docs/game/BUTTONS.md` | stat, button, skill | `cargo test --release -p orvale` |
+| Breaking, items, crafting, modes | `docs/kb/game/breaking-modes-mining.md`, `docs/kb/game/items-recipes-loot.md`, `docs/pitfalls/items-and-recipes.md`, `docs/game/GAME.md` | breaking, item, craft, recipe, mode, loot | `cargo test --release -p orvale_core`; every recipe ingredient needs a drop source |
+| Stats and buttons | `docs/kb/game/stats-and-buttons.md`, `docs/game/BUTTONS.md` | stat, button, skill | `cargo test --release -p orvale_core` |
 | Player, character, dwarf, sound | `docs/kb/game/character-and-sound.md`, `docs/kb/engine/player-camera-picking.md`, `docs/pitfalls/engine-world-lod-player.md` | player, dwarf, sound, footstep | Character capture presets; sound is not heard by CI |
 | Window loop, input, threads | `docs/kb/app/window-loop-and-threads.md`, `docs/engine/APP_STRUCTURE.md` | loop, input, thread, pacing | `cargo test --release -p terrane_app`; frame log settled |
-| Launcher and updater | `docs/kb/tooling/launcher.md`, `docs/workflow/screenshots-and-machines.md` (machines) | launcher | Build the launcher; PC run of `update_and_run.bat` after merge |
+| Launcher and updater | `docs/kb/tooling/launcher.md`, `docs/workflow/screenshots-and-machines.md` (machines) | launcher | Build the launcher; PC run of `scripts/update_and_run.bat` after merge |
 | Engine and game boundary | `docs/engine/APP_STRUCTURE.md`, `docs/kb/tooling/ci-tools-and-env.md` | engine-game-split, game-seam, menus-to-orvale-game | `core-tests` runs the boundary guard (`crates/terrane_core/tests/boundaries.rs`) |
 | Look, palette, brand | `docs/game/ORVALE_LOOK.md`, `docs/game/BRAND_DIRECTIONS.md`, `docs/pitfalls/look-and-rendering.md`, `brand/` | orvale-look, rustic-look, palette | Capture presets; the Orvale look, never "Farcairn" in new text |
 | Workflow, CI, GitHub | `docs/WORKFLOW.md`, `docs/workflow/update-rule-setup.md`, `docs/GITHUB_SETUP.md`, `docs/kb/tooling/ci-tools-and-env.md` | ready-prs-auto-merge, pc-checkout-on-main, workflow, up-to-date | Docs-only PRs skip the app builds; check the required checks at the end |
@@ -50,9 +50,8 @@ Read the matching files. Do not read the whole folder. Session logs older than t
 ## Reference and history
 
 - `docs/REFERENCE.md`: every `TERRANE_*` variable, capture preset, bench tool and constant. Read it when you need a name.
-- `memory/DECISIONS.md` and `memory/SESSION_LOG.md`: frozen history. Read, never append.
-- `docs/AUDIT_*.md`: audits. They record what was found on their date, not the current state.
-- `backups/app_v1/`: a copy from before the `terrane_app` module split. Do not copy it back over the current files.
-- The engine-game split has stages S0 to S5 (`memory/decisions/2026-12-04-engine-game-split.md`). The live list of files
+- `memory/archive/DECISIONS.md` and `memory/archive/SESSION_LOG.md`: frozen history. Read, never append.
+- `docs/audits/AUDIT_*.md`: audits. They record what was found on their date, not the current state.
+- The engine-game split has stages S0 to S5 (`memory/decisions/2026/2026-12-04-engine-game-split.md`). The live list of files
   that still name the game is `KNOWN_BREAKS` in `crates/terrane_core/tests/boundaries.rs`.
 - Priorities are not kept in this repo. Ask the coordinator, or read the Next section of the newest session log for your area.

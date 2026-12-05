@@ -13,7 +13,7 @@ Made
 - capture.rs: presets `forest_edge` and `forest_edge_wide` (seed 7, rim of a wood about 230 blocks south-west of spawn).
 - tests/core.rs: the species test allows bushes and saplings one trunk block and 8 leaves, instead of 4 and 15. The
   species import now includes `Species`.
-- Decision: memory/decisions/2026-12-04-forest-rim-and-grass-shade.md.
+- Decision: memory/decisions/2026/2026-12-04-forest-rim-and-grass-shade.md.
 
 Verified
 - `cargo test --release -p terrane_core`: all suites pass, including `grass_color_changes_gently_across_biome_borders`

@@ -9,9 +9,9 @@ use crate::menu::{liquid, look};
 use egui::{
     pos2, vec2, Align2, Context, Id, Order, Painter, Rect, Sense, Stroke, StrokeKind, TextEdit,
 };
-use orvale::gameplay::profile::Profile;
-use orvale::gameplay::recipe::{self, Recipe};
-use orvale::theme;
+use orvale_core::gameplay::profile::Profile;
+use orvale_core::gameplay::recipe::{self, Recipe};
+use orvale_core::theme;
 
 const W: f32 = 300.0;
 const H: f32 = 380.0;

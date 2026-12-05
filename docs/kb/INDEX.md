@@ -63,7 +63,7 @@ orvale_launcher  the launcher window                                            
 ```
 
 Note: `terrane_app` depends on `orvale`, so it still names the game in about 27 files. The list is `KNOWN_BREAKS` in
-`crates/terrane_core/tests/boundaries.rs`. The split is planned in `memory/decisions/2026-12-04-engine-game-split.md`.
+`crates/terrane_core/tests/boundaries.rs`. The split is planned in `memory/decisions/2026/2026-12-04-engine-game-split.md`.
 
 ## Fast facts every thread uses
 

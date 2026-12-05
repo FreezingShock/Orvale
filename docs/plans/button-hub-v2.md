@@ -1,7 +1,7 @@
 # Button hub v2: one-piece shrines, tooltips, stats sidebar
 
 Status: plan, not built. Follows the playtest of the button line (PR #285, #325).
-Owner area: `crates/orvale/src/buttons/`, button glue in `crates/terrane_app/src/app/character.rs`.
+Owner area: `crates/orvale_core/src/buttons/`, button glue in `crates/terrane_app/src/app/character.rs`.
 
 ## What the playtest said
 
@@ -111,11 +111,11 @@ Sections, top to bottom:
 
 | File | Change |
 | --- | --- |
-| `crates/orvale/src/buttons/layout.rs` | Dais rows, no plinth blocks, new `standing` height, new `hit_box`. |
-| `crates/orvale/src/buttons/look.rs` | Dais, posts, lintel, sigil, rim light; new pose (sway, face player, sparks, refused shake). |
-| `crates/orvale/src/buttons/sidebar.rs` (new) | Pure data for the sidebar and tooltip: rows, deltas, affordability, tier badges. Tested. |
+| `crates/orvale_core/src/buttons/layout.rs` | Dais rows, no plinth blocks, new `standing` height, new `hit_box`. |
+| `crates/orvale_core/src/buttons/look.rs` | Dais, posts, lintel, sigil, rim light; new pose (sway, face player, sparks, refused shake). |
+| `crates/orvale_core/src/buttons/sidebar.rs` (new) | Pure data for the sidebar and tooltip: rows, deltas, affordability, tier badges. Tested. |
 | `crates/terrane_app/src/app/character.rs` | Draw tooltip and sidebar from `sidebar.rs`; remove the old panel. Already a known break, so no new break. |
-| `crates/orvale/src/settings` | "Stats sidebar" key binding (K). |
+| `crates/orvale_core/src/settings` | "Stats sidebar" key binding (K). |
 | `crates/terrane_app/src/app/capture.rs` | Presets `button_shrine`, `button_tooltip`, `button_sidebar`, `button_sidebar_f3`. |
 | `docs/game/BUTTONS.md` | Update to the shrine and sidebar. |
 

@@ -16,7 +16,7 @@
 - `crates/terrane_core/src/region.rs`: a region file that exists but fails to read is not rewritten; its edits wait in
   memory and merge back when it reads (`reread`). A cleared chunk leaves a marker so the merge does not bring it back.
 - `crates/terrane_core/tests/region_read.rs`: three tests for that.
-- `docs/game/SAVES.md`, `memory/decisions/2026-12-04-player-saves.md`.
+- `docs/game/SAVES.md`, `memory/decisions/2026/2026-12-04-player-saves.md`.
 
 ## Verified
 - `cargo test -p orvale`: 251 passed (33 of them new in `save::`).

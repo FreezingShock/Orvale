@@ -14,16 +14,16 @@ Items are numbered L (launcher) and D (developer tooling). Each has a size: S (u
   widgets: stone sliders, block buttons, gears, chevrons, the sunset background. `process.rs` runs `git` for status and
   update, and streams the output. `single.rs` keeps one launcher open. `worlds.rs` lists the saves folder.
 - Window: 960 x 700 start, 960 x 640 minimum. `REPO` points at the GitHub repo. Handover to the game waits up to 20 minutes.
-- Settings live in `crates/orvale/src/settings.rs` (`vsync`, `fullscreen`, `fov_deg`, `view_distance`, `detail_levels`,
+- Settings live in `crates/orvale_core/src/settings.rs` (`vsync`, `fullscreen`, `fov_deg`, `view_distance`, `detail_levels`,
   `mouse_sensitivity`, and the rest). That file is owned by the game thread, not the launcher.
-- Crash path: `orvale_game` calls `orvale::start_error::install_panic_hook()` and writes `last_error.txt`. The launcher
+- Crash path: `orvale_game` calls `orvale_core::start_error::install_panic_hook()` and writes `last_error.txt`. The launcher
   reads it only for a leftover error at start.
 - Benches in `crates/terrane_core/src/bin/`: `bench`, `parbench`, `regionbench`, `cachebench`, `worldmap`, `foliagesheet`,
-  `lodsheet`, `treesheet`. `docs/INDEX.md` also names `propbench` and `orvale::digest` (`cargo run --release -p orvale --bin digest`).
+  `lodsheet`, `treesheet`. `docs/INDEX.md` also names `propbench` and `orvale_core::digest` (`cargo run --release -p orvale_core --bin digest`).
 - Capture presets: `presets()` in `crates/terrane_app/src/capture.rs`. Driven by `TERRANE_CAPTURE`.
 - CI (`.github/workflows/ci.yml`): jobs `changes`, `core-tests`, `app-windows`, `app-macos`, `lint`. Digests are **not** run in
   CI. The app jobs build with `cargo build --release -p orvale_game -p orvale_launcher --locked`.
-- Scripts: `update_and_run.bat` (stamp check, `git switch main`, pull, build, run), `update_and_run.sh` (no stamp, always
+- Scripts: `scripts/update_and_run.bat` (stamp check, `git switch main`, pull, build, run), `scripts/update_and_run.sh` (no stamp, always
   builds), `Orvale.command`, `Orvale.vbs`, `tools/memory_index.sh`, `tools/make_shortcut.ps1`.
 
 ## Launcher
@@ -53,13 +53,13 @@ Items are numbered L (launcher) and D (developer tooling). Each has a size: S (u
 ### L3. Quality presets on the settings sheet (M)
 - **Add:** three buttons above the sliders: Low, Balanced, High (decided 5 Dec: three presets). Each sets `view_distance`, `detail_levels`, `vsync` and
   `fov_deg` to a fixed set. Changing any slider afterwards shows "Custom".
-- **How:** the preset table lives in `crates/orvale/src/settings.rs` (game-owned), and the launcher only reads it. Ask
+- **How:** the preset table lives in `crates/orvale_core/src/settings.rs` (game-owned), and the launcher only reads it. Ask
   the menus thread to add `Settings::preset(Quality) -> Settings` and a `matches_preset()` check, then wire the buttons in
   `settings_body`. Use the same numbers as the bench table in `docs/engine/PERFORMANCE.md`; do not invent new ones.
 - **Look:** a row of three `block_button`s, the active one gold, the others grey, one line like the option rows in the
   game menus.
 - **Test:** unit test that each preset is inside the slider ranges (for example `view_distance` even, 2 to 12).
-- **Owns:** `main.rs` `settings_body`. Shared: `crates/orvale/src/settings.rs` (game thread; coordinate first).
+- **Owns:** `main.rs` `settings_body`. Shared: `crates/orvale_core/src/settings.rs` (game thread; coordinate first).
 
 ### L4. Crash report card (M)
 - **Add:** when `last_error.txt` exists at start, show a card "Last run stopped" with the reason (first 6 lines), the
@@ -114,20 +114,20 @@ Items are numbered L (launcher) and D (developer tooling). Each has a size: S (u
 - **Owns:** `main.rs` (`SHOTS`), new `assets/shots/`. Depends on D2.
 
 ### L10. Mac parity for the launcher (S)
-- **Add:** the same version line, backup, and crash card on macOS. Check `Orvale.command` and `update_and_run.command` use
+- **Add:** the same version line, backup, and crash card on macOS. Check `Orvale.command` and `scripts/update_and_run.command` use
   the same update path as the Windows script (D1).
 - **Owns:** `process.rs` (platform branches only), `*.command`.
 
 ## Developer tooling
 
 ### D1. Stamp and worktree guard for the shell updater (S)
-- **Problem:** `update_and_run.sh` has no build stamp, so it always rebuilds (slow). `update_and_run.bat` runs
+- **Problem:** `scripts/update_and_run.sh` has no build stamp, so it always rebuilds (slow). `scripts/update_and_run.bat` runs
   `git switch main`, so it breaks inside a worktree.
 - **Add:** a stamp equal to `git rev-parse HEAD` in `target/`, the same as the `.bat`. Refuse to run when `git rev-parse
   --git-dir` points into `worktrees/`, with a message saying to run it from the main checkout.
 - **Test:** run it twice on a clean clone (second run must skip the build); run it inside a worktree (must refuse).
-  Record both outputs in the PR. Run on Mac (`update_and_run.sh`) and, by the coordinator, on the PC.
-- **Owns:** `update_and_run.sh`, `update_and_run.bat` (guard only), `update_and_run.command`.
+  Record both outputs in the PR. Run on Mac (`scripts/update_and_run.sh`) and, by the coordinator, on the PC.
+- **Owns:** `scripts/update_and_run.sh`, `scripts/update_and_run.bat` (guard only), `scripts/update_and_run.command`.
 
 ### D2. One command for captures and a contact sheet (M)
 - **Problem:** capture runs produce loose PNGs. Reviewing a run means opening each file.
@@ -143,7 +143,7 @@ Items are numbered L (launcher) and D (developer tooling). Each has a size: S (u
 
 ### D3. Digest check in CI (S)
 - **Problem:** the rule "the world must not change" is checked by hand. CI does not run the digest.
-- **Add:** a `core-tests` step that runs `cargo run --release -p orvale --bin digest` and diffs it against
+- **Add:** a `core-tests` step that runs `cargo run --release -p orvale_core --bin digest` and diffs it against
   `docs/engine/DIGESTS.txt` (committed, seeds 7, 2026, 1). A change in output fails the job unless the PR also updates
   that file and says why.
 - **How:** check first that the digest runs in CI time (measure in a PR). Put the expected file under `docs/engine/`, so
@@ -240,10 +240,10 @@ Thread model: Haiku 5.5 high, the default, for every item here. Nothing in this 
 | --- | --- |
 | Launcher | `crates/orvale_launcher/**`, `*.command`, `update_and_run.*` (D1 is the one exception, done first) |
 | Devtools | `tools/**`, `.github/workflows/ci.yml`, `.github/workflows/tag-merge.yml` (D11), `.github/pull_request_template.md`, `docs/perf/`, `docs/engine/DIGESTS.txt` |
-| Game (menus or systems) | `crates/orvale/src/settings.rs`, `crates/orvale_game/**`, `crates/terrane_app/src/capture.rs` (read only here) |
+| Game (menus or systems) | `crates/orvale_core/src/settings.rs`, `crates/orvale_game/**`, `crates/terrane_app/src/capture.rs` (read only here) |
 | Engine (world) | `crates/terrane_core/src/bin/*` (bench bins) |
 
-Shared, edit only in a small PR and say so: `crates/orvale/src/settings.rs`, `ci.yml`, `PITFALLS.md`.
+Shared, edit only in a small PR and say so: `crates/orvale_core/src/settings.rs`, `ci.yml`, `PITFALLS.md`.
 
 ## Decisions I made (say if you want a different one)
 
@@ -269,7 +269,7 @@ None for the launcher and tooling plan. Both questions raised on 5 Dec are answe
 ## Verified for this plan
 
 - Read `docs/INDEX.md`, `docs/WORKFLOW.md`, `docs/plans/stability-next.md`, the launcher outline (function and type list),
-  `ci.yml` job names and steps, `update_and_run.bat`, the bench bin list, and the `Settings` struct.
+  `ci.yml` job names and steps, `scripts/update_and_run.bat`, the bench bin list, and the `Settings` struct.
 - Not read in full: `ui.rs` bodies, `process.rs` bodies, the capture preset list, `docs/engine/PERFORMANCE.md`. Item
   details that depend on them (exact function bodies, preset numbers, the digest runtime) are marked as checks to do in
   the owning thread before coding.

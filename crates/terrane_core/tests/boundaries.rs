@@ -102,7 +102,7 @@ fn engine_crates_do_not_name_the_game_outside_known_breaks() {
     assert!(
         new.is_empty(),
         "engine files that name the game and are not in KNOWN_BREAKS: {new:?}. \
-         Move the game code to crates/orvale (or the game crate), or write the break up in memory/decisions/ first."
+         Move the game code to crates/orvale_core (or the game crate), or write the break up in memory/decisions/ first."
     );
 
     let fixed: Vec<&str> = KNOWN_BREAKS
@@ -128,7 +128,7 @@ const GAME_WORDS: &[&str] = &[
     "farcairn",
 ];
 
-/// The S2 work list (`memory/decisions/2026-12-04-engine-game-split.md`): engine files outside `KNOWN_BREAKS` that use a
+/// The S2 work list (`memory/decisions/2026/2026-12-04-engine-game-split.md`): engine files outside `KNOWN_BREAKS` that use a
 /// game name from `GAME_WORDS`, as (file, word). They are tracked, not known breaks: a new pair fails the test, and a pair
 /// that no longer matches must come off this list. Each line goes when its move lands.
 const S2_TRACKED: &[(&str, &str)] = &[

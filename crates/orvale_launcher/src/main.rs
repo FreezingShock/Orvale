@@ -15,11 +15,11 @@ use eframe::egui::{
     self, Color32, FontData, FontFamily, Id, Order, Pos2, Rect, RichText, Sense, Stroke, Vec2,
     ViewportCommand,
 };
-use orvale::history::{self, Commit};
-use orvale::memory as sizing;
-use orvale::settings::Settings;
-use orvale::update::{self, Status};
-use orvale::{theme, version};
+use orvale_core::history::{self, Commit};
+use orvale_core::memory as sizing;
+use orvale_core::settings::Settings;
+use orvale_core::update::{self, Status};
+use orvale_core::{theme, version};
 use process::Event;
 use std::path::PathBuf;
 use std::process::Command;
@@ -140,9 +140,9 @@ fn main() -> eframe::Result {
             .with_resizable(true)
             .with_decorations(false)
             .with_icon(std::sync::Arc::new(egui::IconData {
-                rgba: orvale::icon::RGBA.to_vec(),
-                width: orvale::icon::SIZE,
-                height: orvale::icon::SIZE,
+                rgba: orvale_core::icon::RGBA.to_vec(),
+                width: orvale_core::icon::SIZE,
+                height: orvale_core::icon::SIZE,
             })),
         ..Default::default()
     };
@@ -178,7 +178,7 @@ struct Running {
 /// If the restart script ends and no launcher came up, the update failed and the window says so.
 struct Handover {
     since: Instant,
-    /// The restart script (`Orvale.vbs` or `update_and_run.sh`).
+    /// The restart script (`Orvale.vbs` or `scripts/update_and_run.sh`).
     script: std::process::Child,
     /// When the script ended, if it has.
     ended: Option<Instant>,
@@ -354,10 +354,10 @@ struct Launcher {
     rx: Receiver<Event>,
 }
 
-/// The reason the game recorded on its last crash, read and deleted (see `orvale::start_error`). Shown as the
+/// The reason the game recorded on its last crash, read and deleted (see `orvale_core::start_error`). Shown as the
 /// launcher's error line, so the player sees why the game stopped.
 fn leftover_error() -> Option<String> {
-    let reason = orvale::start_error::take_from(&orvale::start_error::path()?)?;
+    let reason = orvale_core::start_error::take_from(&orvale_core::start_error::path()?)?;
     Some(format!("The game stopped with an error. {reason}"))
 }
 
@@ -394,7 +394,7 @@ impl Launcher {
             root,
             running: None,
             confirmed_at: None,
-            // A crash the game recorded on its last run, shown once (see `orvale::start_error`).
+            // A crash the game recorded on its last run, shown once (see `orvale_core::start_error`).
             update_error: leftover_error(),
             feed: history::load_cache(),
             feed_shown: PAGE,
@@ -407,8 +407,11 @@ impl Launcher {
             brand: ctx.load_texture(
                 "brand",
                 egui::ColorImage::from_rgba_unmultiplied(
-                    [orvale::icon::SIZE as usize, orvale::icon::SIZE as usize],
-                    orvale::icon::RGBA,
+                    [
+                        orvale_core::icon::SIZE as usize,
+                        orvale_core::icon::SIZE as usize,
+                    ],
+                    orvale_core::icon::RGBA,
                 ),
                 egui::TextureOptions::LINEAR,
             ),

@@ -150,7 +150,7 @@ impl SlotAlloc {
 
 /// Whether opaque chunks are drawn nearest first. Off unless `TERRANE_SORT_OPAQUE` is `1` or `on`. Off by default
 /// because coplanar opaque faces then resolve by draw order, and the order changes as the camera moves, so those
-/// pixels can flicker. Turn it on to A/B the gain (see `memory/decisions/2026-12-04-nearest-first-opaque.md`).
+/// pixels can flicker. Turn it on to A/B the gain (see `memory/decisions/2026/2026-12-04-nearest-first-opaque.md`).
 pub fn sort_opaque() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {

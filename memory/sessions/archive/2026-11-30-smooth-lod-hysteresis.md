@@ -7,7 +7,7 @@ Made
 - `main.rs` worker: `hold.select(...)` replaces `lod::select(...)` in the dirty path (2 lines, the only app change).
 - `lod.rs` tests: `hold_matches_select_on_its_first_frame`, `jitter_across_a_boundary_keeps_the_rings`,
   `ring_moves_once_the_camera_leaves_the_band`, `hold_keeps_rings_nested_on_a_random_walk`.
-- `memory/decisions/2026-11-30-lod-transitions.md`: geomorphing rejected for voxels; dither crossfade chosen and assigned here.
+- `memory/decisions/2026/2026-11-30-lod-transitions.md`: geomorphing rejected for voxels; dither crossfade chosen and assigned here.
 
 Verified
 - `cargo test --release -p terrane_core`: all pass (22 unit tests in lod and the rest, including `lod_rings_nest_without_overlap_or_gaps`).

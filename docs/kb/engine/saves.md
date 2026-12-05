@@ -71,8 +71,8 @@ Flush: `World::flush` -> `RegionStore::save_edits` for each dirty chunk -> `flus
 
 ## Related decisions
 
-- `memory/decisions/2026-12-03-edit-deltas.md`
-- `memory/decisions/2026-12-05-region-trn5.md`, `2026-12-05-region-names-trn4.md`, `2026-12-05-region-palette.md`
-- `memory/decisions/2026-12-04-plant-removal-record.md`
-- `memory/decisions/2026-12-04-coarse-edits.md`
+- `memory/decisions/2026/2026-12-03-edit-deltas.md`
+- `memory/decisions/2026/2026-12-05-region-trn5.md`, `2026-12-05-region-names-trn4.md`, `2026-12-05-region-palette.md`
+- `memory/decisions/2026/2026-12-04-plant-removal-record.md`
+- `memory/decisions/2026/2026-12-04-coarse-edits.md`
 - Also `docs/game/SAVES.md` (the player file) and `docs/engine/PERFORMANCE.md` (save costs).

@@ -12,7 +12,7 @@
   - `profile.rs`: `Profile` with `press`, `equip`, and `set_level`.
   - `data.rs`: the starter tables.
 - `crates/orvale/src/lib.rs`: `pub mod gameplay;`.
-- Decision: `memory/decisions/2026-12-03-gameplay-core-model.md`.
+- Decision: `memory/decisions/2026/2026-12-03-gameplay-core-model.md`.
 
 ## Verified
 - `cargo test -p orvale --offline`: 84 passed, 0 failed after the review pass (run on Linux, rustc 1.97).

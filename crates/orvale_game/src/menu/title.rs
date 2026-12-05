@@ -5,7 +5,7 @@ use super::look::{self, alpha, body_font, color, sunset};
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::{Align2, Color32, Context, Pos2, Rect, Sense, Stroke, Vec2};
-use orvale::{theme, version};
+use orvale_core::{theme, version};
 
 /// Where the horizon sits on the screen, as a fraction of the height.
 const HORIZON: f32 = 0.60;

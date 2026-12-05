@@ -13,8 +13,8 @@ use egui::emath::TSTransform;
 use egui::{
     Align2, Area, Context, Id, Margin, Order, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2,
 };
-use orvale::settings::Settings;
-use orvale::theme::{self, Rgb};
+use orvale_core::settings::Settings;
+use orvale_core::theme::{self, Rgb};
 
 /// Wide enough that the tagline sits on one line at caption size.
 const PANEL_WIDTH: f32 = 420.0;
@@ -45,12 +45,12 @@ struct Family {
 
 /// The season's colour, from the calendar's table (`seasons::COLOURS`), shared with the season pill.
 fn season_family(name: &str) -> Family {
-    let i = orvale::seasons::NAMES
+    let i = orvale_core::seasons::NAMES
         .iter()
         .position(|n| *n == name)
         .unwrap_or(3);
     Family {
-        base: orvale::seasons::COLOURS[i],
+        base: orvale_core::seasons::COLOURS[i],
         ink: CHIP_INK,
     }
 }
@@ -428,7 +428,7 @@ fn picker(
                             match which {
                                 Picker::Time => {
                                     if let Some((_, hour)) =
-                                        orvale::seasons::CHOICES.iter().find(|c| c.0 == *o)
+                                        orvale_core::seasons::CHOICES.iter().find(|c| c.0 == *o)
                                     {
                                         acts.push(Act::SetTime(*hour));
                                     }

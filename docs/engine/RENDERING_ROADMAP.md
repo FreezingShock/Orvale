@@ -8,10 +8,10 @@ headless or under software Vulkan (Xvfb and lavapipe in capture mode), or not at
 | S1 pass split, S2 bench counts, S3 glass block and quads | Built in `terrane_core`: `Mesh.quads` (opaque), `Mesh.cutout`, `Mesh.glass`, `Mesh.water`. `bench` prints the cutout and glass counts. `tests/budget.rs` holds the fine-voxel template budget. Glass is a block (`Block::Glass`). |
 | S4 leaf cutout | Built: `fs_leaf` in `shader.wgsl`, `leaf_pipeline` in `render/setup.rs`. Leaf modes in `mesh.rs`: holes (1), holes in an inner face (2), two bushy shells (3, 4). Not seen on the PC GPU. |
 | S5 glass renderer | Built (#149): `glass.rs` `Pass` draws glass chunks farthest first; `vs_glass` and `fs_glass` are in `water.wgsl`, and `water.rs` calls the pass. Dark village houses have glass windows (`village.rs`), so glass shows in the game. Not seen on the PC GPU. The old draft #55 is open but superseded by #149. |
-| S6 detailed sprites | Built and wired (#151, #155): templates and placement in `crates/orvale` (`sprites.rs`, `placement.rs`), `PropLayer` created in `render/setup.rs`, drawn with `PROP_LOD` (28 and 64 blocks). Not seen on the PC GPU. |
+| S6 detailed sprites | Built and wired (#151, #155): templates and placement in `crates/orvale_core` (`sprites.rs`, `placement.rs`), `PropLayer` created in `render/setup.rs`, drawn with `PROP_LOD` (28 and 64 blocks). Not seen on the PC GPU. |
 | S11 seabed props | Not started. `water.rs` still has its own `PropVertex` pipeline. Open PR #59 is the attempt. |
 | U1 underwater fog and tint | Built: `under_mix` in `shader.wgsl` and `water.wgsl`, the `cam.w` flag. Not seen on the PC GPU. |
-| U2 light shafts | Built (#146, merged): `water.rs` `shaft_vertices`, 12 per chunk at LOD 0 and 1, drawn only under water. Tuned after a PC capture (#149). Not seen running on the PC GPU. See `memory/decisions/2026-12-04-light-shafts.md`. |
+| U2 light shafts | Built (#146, merged): `water.rs` `shaft_vertices`, 12 per chunk at LOD 0 and 1, drawn only under water. Tuned after a PC capture (#149). Not seen running on the PC GPU. See `memory/decisions/2026/2026-12-04-light-shafts.md`. |
 | U3 caustics | First cut in `water.wgsl` (`CAUSTIC` 0.3), on the shallow floor near the coast, quantized to quarter blocks. Not the `shader.wgsl` `fs_main` spec. Not seen on the PC GPU. |
 | U4 surface from below | First cut in `water.wgsl` (`fs_surface`, the Snell window, `cos = 1 / 1.33`). Not seen on the PC GPU. |
 | Smooth lighting (not a roadmap section; #150, #157) | Ambient occlusion per face corner in `terrane_core` `mesh.rs` (bits 48 to 55 of the quad; vertex alpha bits 6 and 7 in the app). Lantern light from up to 16 lanterns (`shader.wgsl` `lamp_light`). Not seen on the PC GPU. |
@@ -60,7 +60,7 @@ U1, U2 and their `main.rs` hook (the `cam.w` flag) are in. The rest is in the ta
 | D3 | **Glass: a real translucent pass.** Its own list and its own shader, drawn after the opaque world, back to front per chunk, depth write off. | Glass is a few planar quads, so sorting is cheap. Sorted blending is the simplest correct option for this count. |
 | D4 | **No OIT (order-independent transparency).** | It needs extra render targets and a resolve pass. Not needed while glass is sparse. Revisit only if sorted glass shows errors on the PC. |
 | D5 | **Underwater: fog, tint, a surface-from-below band, and caustics.** No refraction, no planar reflections. | Refraction needs a full-frame copy each frame. Planar reflection needs a second scene pass. Both cost more than the look is worth right now. |
-| D6 | **Sprites: fine-voxel templates through `terrane_props`.** Game sprite data goes in `crates/orvale`, not in `terrane_core`. | `terrane_props` already instances templates per chunk. Game data belongs to the game, per `CLAUDE.md`. |
+| D6 | **Sprites: fine-voxel templates through `terrane_props`.** Game sprite data goes in `crates/orvale_core`, not in `terrane_core`. | `terrane_props` already instances templates per chunk. Game data belongs to the game, per `CLAUDE.md`. |
 | D7 | **Pass split first.** `mesh.rs` emits separate lists (opaque, cutout, glass, water). Nothing draws differently until the new passes exist. | Every visual section needs it, and it can be done with no GPU and no `main.rs` edit. |
 
 ## 3. Dependency map
@@ -74,7 +74,7 @@ S1 pass split (terrane_core mesh.rs)  ─┬─> S3 glass block + glass quads �
 S2 bench counters + vertex budgets (no deps)                              │
                                                                            │
 main.rs split (done 3 Dec) ──> S4, S5, S6 wiring, S7 camera call
-S6 sprite templates (crates/orvale, no deps) ──> S6 wiring ──> S11 seabed props onto terrane_props
+S6 sprite templates (crates/orvale_core, no deps) ──> S6 wiring ──> S11 seabed props onto terrane_props
 U1 underwater state + depth fog (water.wgsl, shader.wgsl fog branch via seams thread, one main.rs line) ──> U2 light shafts, U4 surface from below
 U3 caustics (shader.wgsl fs_main block, after seams thread)  (independent of the rest except the seams merge)
 ```
@@ -235,7 +235,7 @@ The PC checks the order by looking for a wrong layer. The `village_windows` pres
 `terrane_props`, drawn from the library.
 
 **Owns:**
-- Sprite data: `crates/orvale/src/sprites.rs` (game data). `crates/orvale/Cargo.toml` depends on `terrane_core` for the fine-voxel types.
+- Sprite data: `crates/orvale_core/src/sprites.rs` (game data). `crates/orvale_core/Cargo.toml` depends on `terrane_core` for the fine-voxel types.
 - Wiring: `render/setup.rs`, `render/draw.rs`, `app/frame.rs` (done after the split).
 
 **Brief.**
@@ -247,7 +247,7 @@ The PC checks the order by looking for a wrong layer. The `village_windows` pres
 4. Do not change `terrane_props` drawing code in this section. Its owner is the props work; send changes through
    that thread.
 
-**Verify:** `cargo test --release -p orvale` (a template-count and budget test), build. Capture the `plants_*` presets
+**Verify:** `cargo test --release -p orvale_core` (a template-count and budget test), build. Capture the `plants_*` presets
 (PC). Shadows on props and sway are not done.
 
 ---
@@ -342,7 +342,7 @@ flag). Shafts draw only when the camera is underwater, so they cost nothing from
 `CLAUDE.md`). Each is a thin vertical quad angled toward the sun, drawn with additive blending and depth write off.
 Keep the count per chunk under 64. Do not use screen-space god rays: they need a full-screen ray march.
 
-*Built: 12 shafts per chunk, placed by a hash of the chunk origin (not the seed, since the renderer does not get the seed; see `memory/decisions/2026-12-04-light-shafts.md`).*
+*Built: 12 shafts per chunk, placed by a hash of the chunk origin (not the seed, since the renderer does not get the seed; see `memory/decisions/2026/2026-12-04-light-shafts.md`).*
 
 ---
 

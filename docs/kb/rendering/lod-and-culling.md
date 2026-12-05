@@ -74,10 +74,10 @@ Per frame: frustum (CPU or GPU) -> draw list per page -> multi-draw indirect. Fr
 
 ## Related decisions
 
-- `memory/decisions/2026-11-30-lod-transitions.md`: hysteresis now, dither crossfade next, no geomorphing.
-- `memory/decisions/2026-12-03-lod-crossfade.md`: each ring keeps its fragments across the band.
-- `memory/decisions/2026-12-04-crossfade-radius-and-leaves.md`: radius floor 6, no crossfade on leaves.
-- `memory/decisions/2026-11-30-frustum-not-cave-culling.md`, `2026-12-01-cull-default-frustum.md`
-- `memory/decisions/2026-11-30-gpu-driven-culling.md`, `2026-11-30-coarse-first-build-order.md`
-- `memory/decisions/2026-12-04-nearest-first-opaque.md`
+- `memory/decisions/2026/2026-11-30-lod-transitions.md`: hysteresis now, dither crossfade next, no geomorphing.
+- `memory/decisions/2026/2026-12-03-lod-crossfade.md`: each ring keeps its fragments across the band.
+- `memory/decisions/2026/2026-12-04-crossfade-radius-and-leaves.md`: radius floor 6, no crossfade on leaves.
+- `memory/decisions/2026/2026-11-30-frustum-not-cave-culling.md`, `2026-12-01-cull-default-frustum.md`
+- `memory/decisions/2026/2026-11-30-gpu-driven-culling.md`, `2026-11-30-coarse-first-build-order.md`
+- `memory/decisions/2026/2026-12-04-nearest-first-opaque.md`
 - `docs/engine/RENDERING_ROADMAP.md` (the S and U items).

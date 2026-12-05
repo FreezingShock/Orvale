@@ -26,7 +26,7 @@
   this PR with deep forced to 0 0.326 / 0.311 s. The ocean terms cost about 3%, the rest of the branch costs nothing.
 - Accepted by the coordinator as the price of oceans and islands. Auto-merge turned on after this.
 - Follow-up idea (not done): island noise only on shelf depths, to save the calls in the deepest water. Would change
-  the islands and needs a new PC verdict. Recorded in `memory/decisions/2026-11-30-ocean-cost-accepted.md`.
+  the islands and needs a new PC verdict. Recorded in `memory/decisions/2026/2026-11-30-ocean-cost-accepted.md`.
 
 ## Not verified
 - Not captured on a GPU. The PC verdict was on the earlier islands (3-octave fbm); the island shapes changed

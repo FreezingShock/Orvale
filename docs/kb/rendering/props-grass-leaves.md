@@ -32,7 +32,7 @@ Engine app (`crates/terrane_app/src/`):
 - Seabed rocks and seagrass are drawn by the prop layer, not by `water.rs` (module doc of `water.rs`).
 - Leaves: `mesh.rs` leaf modes (see `meshing-and-pool.md`) and `shader.wgsl` `fs_leaf`.
 
-Game (`crates/orvale/src/`, for context only):
+Game (`crates/orvale_core/src/`, for context only):
 - `placement.rs`: `place(seed, plan, x, z, column)` and `chunk_props`: which plant goes where, using Orvale's rules over
   the engine's sprites. `ground.rs`: the sprite ids and the `PlantContent` entry point. `sprites.rs`: the templates.
 
@@ -62,7 +62,7 @@ Grass colour: `Generator` columns carry `grass: [u8; 3]` -> `ground_color` corne
 - Distance bands from `fine::band` (near 40, far 90 blocks). Culled outside the far band without touching the GPU.
 - Shared library buffers: one vertex and one index buffer for all meshes. Quads are 8 bytes per vertex.
 - Upload budget: `PropLayer::pump` spends at most about 1.5 ms per frame (`frame.rs` and `PROP_LOD` in `render/mod.rs`).
-- Measure: `cargo run --release -p terrane_props --bin propbench`; `cargo run --release -p orvale --bin placebench -- 7`
+- Measure: `cargo run --release -p terrane_props --bin propbench`; `cargo run --release -p orvale_core --bin placebench -- 7`
   (placement cost per chunk); `--bin spritebench` (sprite meshes).
 - The grass research and density probes are in project files, not in the repo. The spec numbers are in the coordinator's
   notes (`/mnt/project-files/grass-research/grass-spec.md`, outside this repository). Check that file before retuning
@@ -71,16 +71,16 @@ Grass colour: `Generator` columns carry `grass: [u8; 3]` -> `ground_color` corne
 ## How to test
 
 - `cargo test -p terrane_props` (plan tests), `cargo test --release -p terrane_core --test fine` and `--test foliage`.
-- `cargo test --release -p orvale` (placement and sprite tests, including `tests/village.rs` for landmark props).
+- `cargo test --release -p orvale_core` (placement and sprite tests, including `tests/village.rs` for landmark props).
 - Look at the plants: capture presets such as `plants_meadow` and `plants_pine` (the full list is in
   `rendering/capture-and-profiling.md`. Look at them yourself, and compare against a baseline built from the same commit.
 
 ## Related decisions
 
-- `memory/decisions/2026-11-30-flying-grid-twentieth.md`, `2026-11-30-prop-vertex-layout.md`
-- `memory/decisions/2026-11-30-biome-blend.md`
-- `memory/decisions/2026-12-04-forest-rim-and-grass-shade.md`
-- `memory/decisions/2026-12-04-meadow-scatter.md`, `2026-12-04-meadow-copses.md`
-- `memory/decisions/2026-12-04-item-models.md` (the same sprite language, for items)
+- `memory/decisions/2026/2026-11-30-flying-grid-twentieth.md`, `2026-11-30-prop-vertex-layout.md`
+- `memory/decisions/2026/2026-11-30-biome-blend.md`
+- `memory/decisions/2026/2026-12-04-forest-rim-and-grass-shade.md`
+- `memory/decisions/2026/2026-12-04-meadow-scatter.md`, `2026-12-04-meadow-copses.md`
+- `memory/decisions/2026/2026-12-04-item-models.md` (the same sprite language, for items)
 - `docs/game/FOLIAGE.md` (game-side plant rules, game content)
 - `docs/engine/FINE_VOXELS.md` (the fine-voxel design)

@@ -12,7 +12,7 @@ path = "src/main.rs"
 terrane_app = { path = "../terrane_app" }
 terrane_core = { path = "../terrane_core" }
 terrane_ui = { path = "../terrane_ui" }
-orvale = { path = "../orvale" }
+orvale_core = { path = "../orvale_core" }
 # Must match terrane_app: the menus pass egui contexts across the crate boundary.
 egui = "0.31.1"
 

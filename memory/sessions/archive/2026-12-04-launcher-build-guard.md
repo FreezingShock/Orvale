@@ -19,11 +19,11 @@ in a separate PR, with the .vbs guard and a 20-minute stale timeout.
   creation closure.
 - `Orvale.vbs` (Windows): before it runs the update, it checks `launcher.building` in the Orvale folder. If the marker
   is under 20 minutes old, it writes `launcher.raise` to `%APPDATA%\Orvale` and exits. Otherwise it writes a fresh
-  marker, runs `update_and_run.bat`, and deletes the marker. A marker older than 20 minutes is ignored and replaced.
-- `update_and_run.sh` (Mac and Linux): the same guard, using the same marker in the Orvale folder and the
+  marker, runs `scripts/update_and_run.bat`, and deletes the marker. A marker older than 20 minutes is ignored and replaced.
+- `scripts/update_and_run.sh` (Mac and Linux): the same guard, using the same marker in the Orvale folder and the
   config folder for the raise request (`~/Library/Application Support/Orvale` on Mac, `$XDG_CONFIG_HOME/orvale` or
   `~/.config/orvale` elsewhere). The script removes the marker on exit with a trap, so every path clears it.
-- `update_and_run.bat` is unchanged. The guard sits in the .vbs, which every Windows start goes through, including
+- `scripts/update_and_run.bat` is unchanged. The guard sits in the .vbs, which every Windows start goes through, including
   the relaunch.
 
 ## Verified

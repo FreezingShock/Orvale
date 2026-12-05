@@ -1,14 +1,14 @@
 //! The day, the night and the seasons in the app: the world clock and how it moves, what the sky shader is
 //! told each frame, which light casts the shadows (the sun by day, the moon by night), the time panel (Y),
 //! the date and time label, and the `/time` and `/season` commands. The clock is the engine's
-//! (`terrane_core::sky`); Orvale's calendar and season names come from `orvale::seasons`.
+//! (`terrane_core::sky`); Orvale's calendar and season names come from `orvale_core::seasons`.
 use super::App;
 use egui::{
     epaint::Mesh, Align2, Color32, Context, CornerRadius, FontFamily, FontId, Id, LayerId, Order,
     Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
 };
 use glam::Vec3;
-use orvale::{seasons, theme, theme::Rgb};
+use orvale_core::{seasons, theme, theme::Rgb};
 use terrane_core::sky::{Calendar, WorldTime};
 
 /// Seconds between looks at the biome under the camera (it changes slowly).
@@ -59,7 +59,9 @@ impl Sky {
             let _ = std::fs::create_dir_all(dir);
         }
         // Written whole or not at all: the launcher reads this clock for its worlds panel.
-        if let Err(e) = orvale::save::store::write_atomic(&path, self.time.to_text().as_bytes()) {
+        if let Err(e) =
+            orvale_core::save::store::write_atomic(&path, self.time.to_text().as_bytes())
+        {
             eprintln!("world time not saved: {e}");
         }
         self.since_save = 0.0;
@@ -154,7 +156,7 @@ impl Sky {
         self.biome_in -= dt;
         if self.biome_in <= 0.0 || self.frozen {
             self.biome_in = BIOME_EVERY;
-            self.tint_target = orvale::sky_look::tint(at());
+            self.tint_target = orvale_core::sky_look::tint(at());
         }
     }
 

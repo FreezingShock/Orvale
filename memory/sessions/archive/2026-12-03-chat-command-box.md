@@ -11,7 +11,7 @@
 - `terrane_app`: chat drawing, key handling (T, /, typing, Tab, arrows, Backspace, Enter, Esc), commands run against
   the player and the seed. Hooks: window key handling, frame order (chat drawn when the menus are closed), clicks
   ignored while the box is open, capture presets `chat_lines` and `chat_box`.
-- Decision: memory/decisions/2026-12-03-chat-command-box.md
+- Decision: memory/decisions/2026/2026-12-03-chat-command-box.md
 
 ## Verified
 - `cargo test --release -p terrane_core --lib`: 85 passed (new tests cover parsing, suggestions, errors, fades,

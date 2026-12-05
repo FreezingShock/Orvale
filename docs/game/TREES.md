@@ -6,7 +6,7 @@ cell of ground, so a tree that crosses a chunk edge comes out the same from both
 Code: `crates/terrane_core/src/tree.rs` (species, shapes, `grow`) and `gen.rs` (`plant_trees`,
 `far_carpet`). The generic machinery is in the engine crate; which species appear where, and their
 colors, is the theme described here. (Worldgen calls the tree code directly, so the species table
-lives in `terrane_core` for now. `crates/orvale` exists, but the species table has not moved there yet; that is a follow-up.)
+lives in `terrane_core` for now. `crates/orvale_core` exists, but the species table has not moved there yet; that is a follow-up.)
 
 ## Species
 
@@ -62,16 +62,16 @@ sunset in the game before settling the exact values.
   fields decide it: `wood` (thick woods) and `grove` (scattered groves in open ground). Base plus range, by biome:
   forest 0.60 + 0.35 wood; autumn 0.20 + 0.65 wood; pine 0.80 + 0.15 wood; marsh 0.30 + 0.30 wood; meadow 0.16 + 0.40
   grove + 0.15 copse + 0.10 rim; highland 0.05 + 0.15 grove; steppe 0.04 + 0.16 grove; snow 0.20; sand on the beach 0.05 + 0.25 grove (palms).
-  The old fixed values were replaced by the noise rule (`memory/decisions/2026-11-30-tree-density-noise.md`).
+  The old fixed values were replaced by the noise rule (`memory/decisions/2026/2026-11-30-tree-density-noise.md`).
   Trails, steep ground (slope 3 or more) and ocean get none.
 - The rim of a wood: forest, autumn and pine density is multiplied by `smoothstep(0.445, 0.50, moist)`, so stands thin
   across the moisture band that draws the forest line. Meadow beside a wood gains up to 0.10 density for lone trees.
   Where density is low (`tree::small_share`), oak, birch, maple and acacia become bushes or saplings more often: 60% at
   density 0.15 or less, none at 0.45 or more. Only the column's own density is read. See
-  `memory/decisions/2026-12-04-forest-rim-and-grass-shade.md`.
+  `memory/decisions/2026/2026-12-04-forest-rim-and-grass-shade.md`.
 - Copses: `copse` is a small noise blob (about 15 blocks across, `salt::COPSE`, threshold 0.64 to 0.72) in open meadow. Inside one, trees
   stand close together (clumps and gaps, not an even scatter). Copses are full trees: the bush swap above is for thin
-  ground, so copses rarely get bushes. See `memory/decisions/2026-12-04-meadow-copses.md`.
+  ground, so copses rarely get bushes. See `memory/decisions/2026/2026-12-04-meadow-copses.md`.
 - No trees on steep ground, trails, or within 1.15 radii of a landmark. Beaches take palms only, and only on sand.
 - Trees grow up to 6 blocks sideways and 18 blocks up (`MAX_REACH`, `MAX_HEIGHT`). Planting scans
   that margin around each chunk, so a canopy is never cut at a chunk edge.

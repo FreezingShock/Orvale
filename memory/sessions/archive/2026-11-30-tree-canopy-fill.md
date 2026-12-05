@@ -3,7 +3,7 @@
 ## Made
 - `crates/terrane_core/src/gen.rs` `plant_trees`: after the leaves-win pass, wood cells with leaves on enough sides
   become leaf (three for trunk wood, two for birch). Coarse levels only.
-  Decision: `memory/decisions/2026-11-30-canopy-fill-wood-inside-leaves.md`.
+  Decision: `memory/decisions/2026/2026-11-30-canopy-fill-wood-inside-leaves.md`.
 - `cargo fmt` clean.
 
 ## Verified

@@ -1,7 +1,7 @@
 # The button line
 
 The base of the button simulator: six skill buttons in a line on a paved pad just east of the spawn plaza.
-Code: `crates/orvale/src/buttons/` (rules, layout, looks, save). Window glue: `terrane_app/src/app/character.rs`
+Code: `crates/orvale_core/src/buttons/` (rules, layout, looks, save). Window glue: `terrane_app/src/app/character.rs`
 (the `ButtonLine` section), with one call each in `frame.rs`, `input.rs`, `chat_keys.rs` and `mod.rs`.
 
 ## The six buttons

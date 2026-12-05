@@ -3,7 +3,7 @@
 ## Made
 - `crates/terrane_core/src/gen.rs` `plant_trees`: coarse cells (level 1 and 2) get a per-chunk `over` layer.
   A leaf takes a cell over wood in it; wood only where no leaf reaches. The layer merges into air at the end.
-  Level 0 path unchanged. See `memory/decisions/2026-11-30-coarse-canopy-leaves-win.md`.
+  Level 0 path unchanged. See `memory/decisions/2026/2026-11-30-coarse-canopy-leaves-win.md`.
 - `cargo fmt` clean.
 
 ## Verified

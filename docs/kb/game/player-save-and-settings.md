@@ -9,7 +9,7 @@ leaves the old file or the new one, never half of each.
 
 ## Key files and entry points
 
-Player save (`crates/orvale/src/save/`):
+Player save (`crates/orvale_core/src/save/`):
 - `mod.rs`: the save folder and the start decision. `SAVES` = `"saves"`. `AUTOSAVE_EVERY` = 30 seconds. `world_dir(root, seed)`
   gives `saves/seed_<n>/`. `Pose` (eye, yaw, pitch, flying). `Snapshot` (everything the player file holds). `Start` (what
   to do when a world opens: `New`, `Restored { snapshot, notes }`, `Newer { version }`, `Damaged { ... }`). `start(root,
@@ -19,7 +19,7 @@ Player save (`crates/orvale/src/save/`):
 - `store.rs`: the files. `write_atomic` (temporary file, sync, rename), `write_player`, `read_one`, `set_aside` (moves a
   damaged file aside), `world_dir`. Keeps the last good save as `player.sav.bak`.
 
-Settings (`crates/orvale/src/settings.rs`):
+Settings (`crates/orvale_core/src/settings.rs`):
 - `Settings` with `from_text`, `to_text`, `clamped`, `fov_rad`, `load`, `save`. One `key = value` per line. Unknown keys
   are ignored, a bad value takes its default, a missing file means defaults. Every value is clamped to a range the game can
   draw (module doc).
@@ -30,7 +30,7 @@ Settings (`crates/orvale/src/settings.rs`):
 - `config_dir()`: Windows `%APPDATA%\Orvale`; macOS `~/Library/Application Support/Orvale`; elsewhere
   `$XDG_CONFIG_HOME/orvale` or `~/.config/orvale`.
 
-Button ledger (`crates/orvale/src/buttons/save.rs`): `buttons/<seed>.txt` in the config folder. `key=value` lines. Unknown
+Button ledger (`crates/orvale_core/src/buttons/save.rs`): `buttons/<seed>.txt` in the config folder. `key=value` lines. Unknown
 lines skipped; missing ones stay zero.
 
 Other config-folder files (from module headers): `launcher.lock` (single launcher, `orvale_launcher/src/single.rs`),
@@ -85,17 +85,17 @@ Settings: the game writes changes into the lent `Settings`; the window notices a
 
 ## How to test
 
-- `cargo test --release -p orvale`: `save/codec.rs` (round trip, checksum, migrations, forward refusal), `save/store.rs`
+- `cargo test --release -p orvale_core`: `save/codec.rs` (round trip, checksum, migrations, forward refusal), `save/store.rs`
   (atomic write, set-aside), `settings.rs` (defaults, clamping, unknown keys), `buttons/save.rs`. Find them with
-  `grep -rn "#\[test\]" crates/orvale/src/save crates/orvale/src/settings.rs`.
+  `grep -rn "#\[test\]" crates/orvale_core/src/save crates/orvale_core/src/settings.rs`.
 - The `codec.rs` tests include `sample()` (a full snapshot) for round trips.
-- Launch checks: the launcher and game on the PC (`update_and_run.bat`) after a save-format change.
+- Launch checks: the launcher and game on the PC (`scripts/update_and_run.bat`) after a save-format change.
 
 ## Related decisions
 
-- `memory/decisions/2026-12-04-player-saves.md`: the player is saved per world, in a versioned text file.
-- `memory/decisions/2026-12-05-literal-rename.md`: the `orvale:` namespace on saved keys.
-- `memory/decisions/2026-12-05-content-catalog.md`
-- `memory/decisions/2026-12-04-single-launcher.md`
-- `memory/decisions/2026-12-04-random-seed.md` (status not set): a new install opens a random world; Orvale remembers the last one.
+- `memory/decisions/2026/2026-12-04-player-saves.md`: the player is saved per world, in a versioned text file.
+- `memory/decisions/2026/2026-12-05-literal-rename.md`: the `orvale:` namespace on saved keys.
+- `memory/decisions/2026/2026-12-05-content-catalog.md`
+- `memory/decisions/2026/2026-12-04-single-launcher.md`
+- `memory/decisions/2026/2026-12-04-random-seed.md` (status not set): a new install opens a random world; Orvale remembers the last one.
 - `docs/game/SAVES.md` (the detailed save doc this file summarises).
