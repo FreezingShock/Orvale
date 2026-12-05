@@ -4,12 +4,13 @@
 use crate::mesh::{expand, lamp_points, Vertex};
 use crate::pool::Ranges;
 use crate::{player, water};
+use std::sync::Arc;
 use terrane_core::{
     block::{prop_block_marks, AIR},
     chunk::{idx, Chunk},
     content::PlantContent,
     fine::Prop,
-    par::par_map,
+    par::spawn_map,
     seabed,
     world::{Shared, World},
     ChunkPos, CS,
@@ -31,6 +32,9 @@ pub(crate) fn batch_size(threads: usize) -> usize {
 }
 
 /// One finished chunk, ready to send to the render side.
+/// A batch being meshed on the pool. `wait` returns its chunks in the order they were taken.
+pub(crate) type Pending = terrane_core::par::Pending<Built>;
+
 pub(crate) struct Built {
     pub(crate) pos: ChunkPos,
     /// The faces the mesh was made with (see `lod::open_faces`).
@@ -60,22 +64,24 @@ pub(crate) fn threads() -> usize {
     cores.saturating_sub(2).clamp(1, MAX_THREADS)
 }
 
-/// Prepares and meshes `jobs` (a chunk and its open faces), using up to `threads` threads.
-pub(crate) fn build(
+/// Prepares `jobs` (a chunk and its open faces) on the world thread, then starts meshing them on the pool and returns
+/// at once. The caller collects the batch with `Pending::wait`. In between, the world thread may prepare the next batch,
+/// which is the overlap: the mesh reads its own owned view (`World::shared_for`), not the world.
+pub(crate) fn start(
     world: &mut World,
-    jobs: &[(ChunkPos, [bool; 6])],
+    jobs: Vec<(ChunkPos, [bool; 6])>,
     leaf: u8,
     threads: usize,
-    plants: &dyn PlantContent,
+    plants: &'static dyn PlantContent,
     colors: fn(u8) -> [u8; 3],
-) -> Vec<Built> {
+) -> Pending {
     let reads: Vec<ChunkPos> = jobs
         .iter()
         .flat_map(|&(p, open)| World::padding_positions(p, open))
         .collect();
     world.prepare(&reads, threads);
-    let shared = world.shared();
-    par_map(jobs, threads, |&(pos, open)| {
+    let shared = Arc::new(world.shared_for(&reads));
+    spawn_map(jobs, threads, move |&(pos, open)| {
         build_one(&shared, pos, open, leaf, plants, colors)
     })
 }

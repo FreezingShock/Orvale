@@ -168,6 +168,10 @@ impl App {
             self.game.open_seed();
             self.grab(false);
         }
+        // The info key (F3 by default, rebindable in Controls) opens and closes the debug panel in the top right.
+        if code == self.input.map.get(Action::Info) && !repeat && !self.game.menu_open() {
+            self.fps.toggle_expanded();
+        }
         if code == KeyCode::F6 && !repeat {
             self.set_seed(seed::random());
         }

@@ -17,6 +17,7 @@ use crate::gameplay::inventory::{item_block, Stack};
 use crate::gameplay::item::Layer;
 use crate::sprites;
 use std::sync::OnceLock;
+use terrane_core::registry::Tool;
 use terrane_core::registry::{Material, Shape};
 
 type Rgb = [u8; 3];
@@ -59,6 +60,7 @@ const WOOD: Rgb = [0x8A, 0x6A, 0x4F];
 const WOOD_LIGHT: Rgb = [0xC4, 0x9A, 0x62];
 const BARK: Rgb = [0x5E, 0x42, 0x3A];
 const IRON: Rgb = [0x9A, 0xA3, 0xB5];
+const STONE_GREY: Rgb = [0x8C, 0x8F, 0x98];
 const IRON_DARK: Rgb = [0x6E, 0x74, 0x88];
 const PLATE: Rgb = [0x6B, 0x5A, 0x6E];
 const PLATE_LIGHT: Rgb = [0x8E, 0x7C, 0x92];
@@ -401,7 +403,7 @@ pub fn block_look(id: u8) -> Look {
 /// The model of an ingredient material that is not a block.
 fn material_look(key: &str) -> Option<Look> {
     Some(match key {
-        "oak_log" => Look {
+        "orvale:oak_log" => Look {
             // A short log lying along x: bark, with cut ends.
             pieces: vec![
                 boxed([0.0; 3], [0.9, 0.42, 0.42], BARK),
@@ -413,7 +415,7 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Small,
             glow: WOOD,
         },
-        "stick" => Look {
+        "orvale:stick" => Look {
             // A thin stick with a knot and a twig, lying on the diagonal when shown as an icon.
             pieces: vec![
                 boxed([0.0, 0.0, 0.0], [0.08, 0.9, 0.08], [0xA8, 0x7B, 0x4B]),
@@ -423,7 +425,7 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
-        "sap" => Look {
+        "orvale:sap" => Look {
             // A drop: wide at the foot, narrow at the top, with a highlight.
             pieces: vec![
                 boxed([0.0, -0.2, 0.0], [0.44, 0.24, 0.44], SAP),
@@ -435,7 +437,7 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Small,
             glow: SAP,
         },
-        "gem_dust" => {
+        "orvale:gem_dust" => {
             // A small heap of bright grains.
             let mut pieces = vec![
                 boxed([0.0, -0.3, 0.0], [0.6, 0.1, 0.6], GEM),
@@ -451,7 +453,7 @@ fn material_look(key: &str) -> Option<Look> {
                 glow: GEM,
             }
         }
-        "sapling" => {
+        "orvale:sapling" => {
             // A stem with three leaf clusters.
             let mut pieces = vec![boxed([0.0, -0.2, 0.0], [0.08, 0.6, 0.08], STEM)];
             for &(c, s, rgb) in &[
@@ -473,6 +475,35 @@ fn material_look(key: &str) -> Option<Look> {
 }
 
 /// A tool for `action`: a handle up the middle, a head across the top in the action's shape.
+/// The head colour of a break tool by its tier: wood 1 (the handle's wood), stone 2, iron 3.
+fn tier_metal(tier: u8) -> Rgb {
+    match tier {
+        0 | 1 => WOOD_LIGHT,
+        2 => STONE_GREY,
+        _ => IRON,
+    }
+}
+
+/// A break tool: a handle with a head in its tier's metal. The head's shape says the class: a pick's bar, an axe's
+/// blade, a shovel's spade.
+fn break_pieces(class: Tool, tier: u8) -> Vec<Piece> {
+    let metal = tier_metal(tier);
+    let mut v = vec![boxed([0.0, -0.08, 0.0], [0.08, 0.84, 0.08], WOOD)];
+    let head = |v: &mut Vec<Piece>, c: [f32; 3], s: [f32; 3], rgb: Rgb| v.push(boxed(c, s, rgb));
+    match class {
+        Tool::Pick | Tool::Hand => head(&mut v, [0.0, 0.32, 0.0], [0.5, 0.08, 0.08], metal),
+        Tool::Axe => {
+            head(&mut v, [0.14, 0.26, 0.0], [0.22, 0.26, 0.06], metal);
+            head(&mut v, [-0.08, 0.26, 0.0], [0.1, 0.12, 0.08], metal);
+        }
+        Tool::Shovel => {
+            head(&mut v, [0.0, 0.36, 0.0], [0.2, 0.3, 0.06], metal);
+            head(&mut v, [0.0, 0.5, 0.0], [0.12, 0.08, 0.06], WOOD_LIGHT);
+        }
+    }
+    v
+}
+
 fn tool_pieces(action: Action) -> Vec<Piece> {
     let mut v = vec![boxed([0.0, -0.08, 0.0], [0.08, 0.84, 0.08], WOOD)];
     let head = |v: &mut Vec<Piece>, c: [f32; 3], s: [f32; 3], rgb: Rgb| v.push(boxed(c, s, rgb));
@@ -537,6 +568,14 @@ pub fn of(stack: &Stack) -> Look {
                 form: Form::Tool,
                 glow: IRON,
             },
+            Some(Layer::Break(class)) => {
+                let tier = gear.def().map_or(1, |d| d.tier);
+                Look {
+                    pieces: break_pieces(class, tier),
+                    form: Form::Tool,
+                    glow: tier_metal(tier),
+                }
+            }
             Some(Layer::Armour(_)) => Look {
                 // A breastplate: two plates, a lighter rim and a gold buckle.
                 pieces: vec![
@@ -591,6 +630,16 @@ mod tests {
     use crate::gameplay::item::Gear;
 
     #[test]
+    fn a_break_tool_glows_in_its_tiers_metal_and_has_a_model() {
+        let wood = of(&Stack::Gear(Gear::new("orvale:wood_pickaxe")));
+        let iron = of(&Stack::Gear(Gear::new("orvale:iron_shovel")));
+        assert_eq!(wood.glow, WOOD_LIGHT);
+        assert_eq!(iron.glow, IRON);
+        assert!(!iron.pieces.is_empty());
+        assert_eq!(iron.form, Form::Tool);
+    }
+
+    #[test]
     fn every_block_item_has_a_model_inside_one_block() {
         for (id, def) in blocks::DEFS.iter().enumerate() {
             if item_block(def.name).is_none() {
@@ -635,11 +684,21 @@ mod tests {
     #[test]
     fn materials_and_gear_have_models() {
         for key in [
-            "oak_log", "stick", "sap", "gem_dust", "sapling", "stone", "grass",
+            "orvale:oak_log",
+            "orvale:stick",
+            "orvale:sap",
+            "orvale:gem_dust",
+            "orvale:sapling",
+            "stone",
+            "grass",
         ] {
             assert!(!of_key(key).pieces.is_empty(), "{key}");
         }
-        for key in ["oak_axe", "hearth_cloak", "seedling_charm"] {
+        for key in [
+            "orvale:oak_axe",
+            "orvale:hearth_cloak",
+            "orvale:seedling_charm",
+        ] {
             assert!(!of(&Stack::Gear(Gear::new(key))).pieces.is_empty(), "{key}");
         }
     }

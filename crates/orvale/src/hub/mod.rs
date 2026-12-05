@@ -304,6 +304,16 @@ pub const fn family_sprite(f: Family) -> &'static str {
     }
 }
 
+/// The hub sprite of a break tool: a pick, an axe, or the paddle for a shovel (there is no shovel sprite yet).
+pub const fn break_sprite(class: terrane_core::registry::Tool) -> &'static str {
+    use terrane_core::registry::Tool;
+    match class {
+        Tool::Pick => "pick",
+        Tool::Axe => "axe",
+        Tool::Shovel | Tool::Hand => "paddle",
+    }
+}
+
 /// The sprite of an action's tool.
 pub const fn action_sprite(a: Action) -> &'static str {
     match a {
@@ -436,7 +446,10 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
             ]
         }
         Tile::Warps => vec![v("Awake", "1 of 11".into())],
-        Tile::Crafting => vec![v("Gem Dust", p.inventory.count("gem_dust").to_string())],
+        Tile::Crafting => vec![v(
+            "Gem Dust",
+            p.inventory.count("orvale:gem_dust").to_string(),
+        )],
         Tile::Storage => vec![v("Pack", badge(tile, p))],
         Tile::Pets => vec![v("Befriended", "0 of 6".into())],
         Tile::Talismans => vec![
@@ -456,7 +469,7 @@ fn worn_talismans(p: &Profile) -> usize {
 
 fn layer_name(l: Layer) -> &'static str {
     match l {
-        Layer::Tool(_) => "Tool",
+        Layer::Tool(_) | Layer::Break(_) => "Tool",
         Layer::Armour(_) => "Armour",
         Layer::Accessory => "Talisman",
     }
@@ -469,10 +482,10 @@ fn collections(p: &Profile) -> Vec<Slot> {
             let n = p.inventory.count(m.key);
             let (tier, next) = collection_tier(n);
             let sprite = match m.key {
-                "oak_log" => "log",
-                "sap" => "sap",
-                "sapling" => "sapling",
-                "gem_dust" => "dust",
+                "orvale:oak_log" => "log",
+                "orvale:sap" => "orvale:sap",
+                "orvale:sapling" => "orvale:sapling",
+                "orvale:gem_dust" => "dust",
                 _ => family_sprite(m.family),
             };
             let s = Slot::new(
@@ -524,7 +537,7 @@ fn collections(p: &Profile) -> Vec<Slot> {
 }
 
 fn quests(p: &Profile) -> Vec<Slot> {
-    let logs = p.inventory.count("oak_log");
+    let logs = p.inventory.count("orvale:oak_log");
     let has_axe = p
         .equipment
         .iter()
@@ -538,7 +551,7 @@ fn quests(p: &Profile) -> Vec<Slot> {
                     _ => None,
                 }),
         )
-        .any(|g| g.item == "oak_axe");
+        .any(|g| g.item == "orvale:oak_axe");
     vec![
         Slot::new(
             "log",
@@ -731,7 +744,6 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
         Tile::Recipes => {
             let mut s: Vec<Slot> = recipe::all().iter().map(|r| recipe_slot(r, p)).collect();
             for (sp, n, how) in [
-                ("pick", "Iron Pickaxe", "Iron collection Tier I"),
                 ("sickle", "Honey Sickle", "Honey collection Tier I"),
                 ("rod", "Pearl Rod", "Pearl collection Tier I"),
                 ("wool", "Mossweave Vest", "Wool collection Tier II"),
@@ -762,7 +774,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             let left = cal.season_days - day;
             let (clock, ampm) = crate::seasons::clock(t.hour());
             let mut s: Vec<Slot> = [
-                ("sapling", "Bloom regrows faster.", "Blossom Fair"),
+                ("orvale:sapling", "Bloom regrows faster.", "Blossom Fair"),
                 ("comb", "Long days, calm seas.", "Tide Regatta"),
                 ("log", "The village season.", "Harvest Festival"),
                 ("pearl", "Frost on the ridges.", "Lantern Night"),
@@ -819,7 +831,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 Slot::new(
                     "lantern",
                     "Clock",
-                    &format!("{clock} {ampm}"),
+                    format!("{clock} {ampm}"),
                     "A day lasts 24 minutes of play.",
                 )
                 .line("Part of day", crate::seasons::period(t.hour())),
@@ -914,15 +926,15 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                     .line(
                         "Tier I",
                         match px.key {
-                            "swift" => "+15% action speed",
-                            "keen" => "+4% Perfect chance",
+                            "orvale:swift" => "+15% action speed",
+                            "orvale:keen" => "+4% Perfect chance",
                             _ => "",
                         },
                     ),
                 );
             }
             (
-                vec![("Gem Dust", p.inventory.count("gem_dust").to_string())],
+                vec![("Gem Dust", p.inventory.count("orvale:gem_dust").to_string())],
                 s,
             )
         }
@@ -1023,7 +1035,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             let s = [
                 (
                     "charm",
-                    "seedling_charm",
+                    "orvale:seedling_charm",
                     "Seedling Charm",
                     "Every 10th chop plants a sapling.",
                 ),
@@ -1094,7 +1106,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 ("Early Roads", 4, "Ring tiers open five levels sooner."),
                 ("Long Lull", 2, "Rest stores two more hours."),
             ] {
-                let slot = Slot::new("sapling", n, format!("{cost} seeds"), t)
+                let slot = Slot::new("orvale:sapling", n, format!("{cost} seeds"), t)
                     .line("Cost", format!("{cost} Heirloom Seeds"));
                 s.push(if seeds >= cost {
                     slot.lit(true)
@@ -1119,6 +1131,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
             Some(i) => (
                 match i.layer {
                     Layer::Tool(a) => action_sprite(a),
+                    Layer::Break(class) => break_sprite(class),
                     Layer::Armour(_) => "profile",
                     Layer::Accessory => "charm",
                 },
@@ -1159,7 +1172,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
 fn item_sprite(key: &str) -> &'static str {
     match key {
         "plank" => "log",
-        "stick" => "sapling",
+        "orvale:stick" => "orvale:sapling",
         "glass" => "dust",
         "brick" => "clay",
         "lantern" => "charm",
@@ -1306,9 +1319,9 @@ pub fn sample_profile() -> Profile {
     ] {
         p.set_level(k, l);
     }
-    let _ = p.inventory.add_material("oak_log", 64);
-    let _ = p.inventory.add_material("sap", 12);
-    let _ = p.inventory.add_material("gem_dust", 3);
+    let _ = p.inventory.add_material("orvale:oak_log", 64);
+    let _ = p.inventory.add_material("orvale:sap", 12);
+    let _ = p.inventory.add_material("orvale:gem_dust", 3);
     p
 }
 

@@ -87,23 +87,20 @@ pub fn icon_pixels(stack: &Stack) -> Vec<u8> {
     icon_bake::bake(&boxes(&look), ICON_PX, view(look.form), Some(theme::NIGHT))
 }
 
-thread_local! {
-    static ICONS: RefCell<HashMap<String, TextureHandle>> = RefCell::new(HashMap::new());
-}
-
-/// A stack's icon texture, baked the first time it is asked for and kept.
+/// A stack's icon texture, baked the first time it is asked for and kept in its egui context. Each context has its own
+/// texture ids, so the handle is kept there and not in a process-wide cache: a handle from one context can name a
+/// different texture in another.
 pub fn texture(ctx: &Context, stack: &Stack) -> TextureHandle {
     let k = key(stack);
-    ICONS.with(|cache| {
-        if let Some(t) = cache.borrow().get(&k) {
-            return t.clone();
-        }
-        let px = icon_pixels(stack);
-        let image = egui::ColorImage::from_rgba_unmultiplied([ICON_PX, ICON_PX], &px);
-        let t = ctx.load_texture(format!("item-{k}"), image, TextureOptions::LINEAR);
-        cache.borrow_mut().insert(k, t.clone());
-        t
-    })
+    let id = egui::Id::new(("item-icon", k.as_str()));
+    if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return t;
+    }
+    let px = icon_pixels(stack);
+    let image = egui::ColorImage::from_rgba_unmultiplied([ICON_PX, ICON_PX], &px);
+    let t = ctx.load_texture(format!("item-{k}"), image, TextureOptions::LINEAR);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    t
 }
 
 /// Paints a stack's icon into `rect`.
@@ -150,6 +147,10 @@ fn drop_size(form: Form) -> f32 {
 const RIM: f32 = 0.022;
 /// Width of the halo of the item's own colour outside the rim, in blocks.
 const HALO: f32 = 0.06;
+
+/// Most model boxes that get a voxel-shaped outline. A bigger model falls back to the banded outline, which costs a
+/// few boxes however detailed the model is.
+const VOXEL_OUTLINE_MAX: usize = 160;
 
 /// Edge of a cell of the outline's coarse grid, in model blocks.
 const COARSE: f32 = 0.2;
@@ -254,21 +255,37 @@ impl DropMesh {
         let look = item_look::of(stack);
         let size = drop_size(look.form);
         let boxes = boxes(&look);
-        let (shell, faces) = outline_boxes(&boxes, look.form);
+        // The rim follows the item's own voxels: every model box is a shell piece, and only its open faces get a rim, so
+        // notches and gaps show. A model with too many voxels keeps the old banded outline, so one big model costs a
+        // bounded number of quads. The far stand-in always uses the banded outline (a handful of boxes).
+        let faces_are_voxels = boxes.len() <= VOXEL_OUTLINE_MAX;
+        let (shell, faces) = if faces_are_voxels {
+            (boxes.clone(), open_faces(&boxes))
+        } else {
+            outline_boxes(&boxes, look.form)
+        };
+        let (bands, _) = outline_boxes(&boxes, look.form);
         // Neighbouring clear boxes overlap a little, closing the hairline seams between them.
+        // The clear copy hides the rim's back faces behind the model. A voxel shell needs none: its rim only lies on
+        // faces the model draws with depth, so the model hides it and the gaps stay clean. A banded shell (a big
+        // model) keeps the banded clear copy, which covers its footprint.
         let seal = RIM * 0.4 / size;
-        let clear = shell
-            .iter()
-            .map(|b| Bx {
-                min: b.min.map(|v| v - seal),
-                max: b.max.map(|v| v + seal),
-                ..*b
-            })
-            .collect();
+        let clear = if faces_are_voxels {
+            Vec::new()
+        } else {
+            bands
+                .iter()
+                .map(|b| Bx {
+                    min: b.min.map(|v| v - seal),
+                    max: b.max.map(|v| v + seal),
+                    ..*b
+                })
+                .collect()
+        };
         let proxy = if look.form == Form::Block {
             boxes.clone()
         } else {
-            shell
+            bands
                 .iter()
                 .map(|b| Bx {
                     rgb: look.glow,
@@ -538,12 +555,12 @@ mod tests {
     #[test]
     fn every_kind_has_an_icon() {
         for s in [
-            mat("oak_log"),
+            mat("orvale:oak_log"),
             mat("grass_tuft"),
             mat("stone"),
-            Stack::Gear(Gear::new("oak_axe")),
-            Stack::Gear(Gear::new("hearth_cloak")),
-            Stack::Gear(Gear::new("seedling_charm")),
+            Stack::Gear(Gear::new("orvale:oak_axe")),
+            Stack::Gear(Gear::new("orvale:hearth_cloak")),
+            Stack::Gear(Gear::new("orvale:seedling_charm")),
         ] {
             let px = icon_pixels(&s);
             let drawn = px.chunks(4).filter(|p| p[3] > 0).count();
@@ -580,10 +597,19 @@ mod tests {
             .filter(|d| orvale::gameplay::inventory::item_block(d.name).is_some())
             .map(|d| mat(d.name))
             .collect();
-        for k in ["oak_log", "sap", "gem_dust", "sapling"] {
+        for k in [
+            "orvale:oak_log",
+            "orvale:sap",
+            "orvale:gem_dust",
+            "orvale:sapling",
+        ] {
             stacks.push(mat(k));
         }
-        for g in ["oak_axe", "hearth_cloak", "seedling_charm"] {
+        for g in [
+            "orvale:oak_axe",
+            "orvale:hearth_cloak",
+            "orvale:seedling_charm",
+        ] {
             stacks.push(Stack::Gear(Gear::new(g)));
         }
         let cols = 10;
