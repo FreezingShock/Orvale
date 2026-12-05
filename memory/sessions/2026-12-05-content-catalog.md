@@ -23,7 +23,11 @@
 ## Stage B (same branch, after stage A merges)
 - Sounds have names (`Sound::name`, 32 names, `sound::names()`). Sprites split into `prop` and `critter` by template kind.
 - Tests: sound names are unique and cover every sound (9 + 9 + 7 + 7). The catalogue test still finds no clashes.
-- Verified: `cargo test --release -p orvale` passes; clippy clean on both files; digests unchanged.
+- Save alias: `save::codec` reads a canonical `orvale:<name>` key as its bare name (`resolve` strips the prefix before
+  the alias table). Old saves are unaffected. Test: `a_canonical_orvale_id_reads_the_same_as_the_bare_key`.
+- Verified: `cargo test --release -p orvale` passes (273 unit tests); `terrane_core` boundary guard passes; digest for
+  seeds 7, 2026, 1 matches the recorded baselines (`35402dc914b209fc`, `344c664462579be9`, `b8f13eca0153ca6a`); clippy clean
+  on the touched files. Not run in the game or on Windows/macOS yet; CI is the only build check.
 
 ## Next
 - Stage C: the literal rename of table keys to `orvale:*`, once the open PRs that own those files merge (a save version step
