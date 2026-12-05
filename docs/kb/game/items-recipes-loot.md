@@ -42,7 +42,7 @@ Break a block (`breaking`, see `breaking-modes-mining.md`) -> `loot` picks the d
 ## Invariants and gotchas
 
 - A recipe is only real if each ingredient has a drop source in `loot.rs` or a press. Check before adding one, and check it
-  in a real run (PITFALLS, "Code", 4 Dec).
+  in a real run (`docs/pitfalls/items-and-recipes.md`, 4 Dec).
 - Ids are namespaced (`orvale:`). Saves and recipes use the same keys (decision 2026-12-05 literal rename).
 - Rarity: every material needs a `MATERIAL_RARITY` row; a test fails without one.
 - Stacks do not show a count in the tooltip. Counts are in the slot.

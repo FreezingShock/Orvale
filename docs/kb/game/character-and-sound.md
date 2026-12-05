@@ -37,7 +37,7 @@ Sound (`crates/orvale/src/sound/`):
   never changes the game.
 - `playback.rs`: rodio output behind the `playback` feature. Without it, a silent stub with the same methods.
 - The game's feature wiring: `crates/orvale/Cargo.toml` (`playback = ["dep:rodio"]`), and `terrane_app` default feature
-  `audio = ["orvale/playback"]`. Linux builds without ALSA use `--no-default-features` (PITFALLS, "Build and run").
+  `audio = ["orvale/playback"]`. Linux builds without ALSA use `--no-default-features` (`docs/pitfalls/build-and-run.md`).
 
 ## Data flow
 

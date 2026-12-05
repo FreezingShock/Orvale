@@ -1,0 +1,48 @@
+# Pitfalls: look, rendering, menus, captures
+
+Read when you touch shaders, sky, shadows, glass, water, menus, HUD looks or capture presets. The always-read rules are
+in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
+
+## Shaders and light
+
+- **Sky, light and fog live once, in `atmosphere.wgsl`.** `with_atmosphere!` puts it in front of `shader.wgsl`, `water.wgsl` and the actor shader. Do not add a `Globals` struct or a `sky()` to those files again. `shadow()` still exists twice (shader.wgsl and water.wgsl).
+- **`g.sun` is the light, not the sun.** By night it points at the moon, and it never drops below 0.14. The true sun is `g.sky_sun`.
+- **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
+- **No textures, ever.** Variation comes from per-block color jitter and lighting.
+- **Water is stored as an ordinary block.** The renderer must draw it in its own translucent pass.
+- **Per-voxel brightness jitter stops greedy merging.** `Canvas::done` gives most voxels their own brightness, so
+  neighbouring faces rarely share a colour and `mesh_greedy` saves only about 7% on sprites. If merging matters more
+  than the jitter, change the jitter (per face or per region) rather than expecting the mesher to fix it.
+- **A hard shadow edge on the spawn centre line is not a shader fault.** The house east of the plaza throws its eave shadow onto x = 0 at the low sun angle. Check which casters cover the spot (disable shadow, then drop a chunk's quads) before changing `shadow()`. See `memory/sessions/archive/2026-12-03-plaza-seam.md`.
+- **Lantern light and occlusion were judged on a software renderer.** The lantern pools and the AO creases look
+  right in lavapipe captures; the PC GPU is the real check. Lanterns through walls have no occlusion yet.
+
+## Menus and panels
+
+- **egui fades an Area in over its first frames.** A capture taken straight after a panel opens shows it faded (the Pack looked faded on the PC). Set `.fade_in(false)` on a panel that opens and closes with a key, as the Pack and the crafting window do.
+- **Glass draws after the world, and egui draws after glass.** A figure inside a clear glass cutout is blurred if it is drawn in the world. Draw it with `Frame::preview_figure` (a pass after the glass) so it stays sharp.
+- **A panel drawn into a reserved paint slot can vanish.** The title screen's button panel (`look::panel_frame`,
+  which sets a slot after its content) never appeared in the capture, while the pause panel in an `Area` did. Use
+  `look::panel_box` (a known size, shapes painted first) for a panel whose size you can compute, and keep the slot
+  version for panels whose size is only known after their content.
+- **UI mockups said FARCAIRN** until the Orvale look rename (30 Nov 2026). Retitled; check any new mockup for the old name.
+- **Glass renders, but nothing places it yet.** The glass pass (#149) draws the village's dark-house windows and
+  build slot 2. A glass view with nothing in it looks like a broken renderer. Check the preset has glass first.
+
+## Captures and what they prove
+
+- **GPU-only bugs need the PC.** The LOD crossfade (#142) passed every headless capture, then broke the plaza views
+  on the PC's GPU only. It was reverted in #145. Its re-land (open draft #148) must be checked on the PC before merge.
+- **Headless captures are not the PC's look.** Software Vulkan (lavapipe) draws the right shapes, but the
+  brightness, the transparency and the timing can differ. Say "seen on lavapipe" in the PR, not "seen running".
+- **Capture poses move the world.** A pose moves the camera and streams chunks, so a frame log taken right after a
+  pose includes loading. Use `TERRANE_FRAME_LOG_SETTLED=1`, which waits for a quiet window. For a timing run, add
+  `TERRANE_CAPTURE_HOLD=<seconds>` (#163): it holds each pose without a resync, so the settle gate can fire.
+- **Each capture pose starts from the default game mode (#143).** Before that, one preset's mode change leaked into
+  the next shot.
+- **The title camera is not the player's eye (#159).** It stands above the plaza cairn and turns slowly in place. A
+  capture pins the yaw with `TERRANE_TITLE_YAW` (degrees) so two runs match.
+- **Compare captures against a baseline built from the same commit.** On 4 Dec an older binary made a pale ribbon
+  across the meadow and a dither over the water and far hill look new. Both were already on main (b5250f9, and
+  the same frames from #237). Build the baseline from the same commit, then judge. The rendering thread owns the
+  ribbon and the dither. Both were seen only on llvmpipe under Xvfb, so check the PC before calling either a bug.

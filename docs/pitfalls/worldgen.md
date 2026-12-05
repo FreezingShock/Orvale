@@ -1,0 +1,59 @@
+# Pitfalls: worldgen, biomes, landmarks, trees, plants
+
+Read when you touch generation (`terrain.rs`, `gen.rs`, `plan.rs`, `tree.rs`, `foliage.rs`, `gencache.rs`), a biome,
+a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.md`. How the code works: `docs/kb/engine/worldgen.md`.
+
+## Generation rules
+
+- **A speed change must keep the world; check it with a digest.** Generation or meshing changes go through the digest in
+  `PITFALLS.md` (Code). Plants and props come from the seed and the column, never from neighbours.
+- **Plants and props come from the seed and the column, never from neighbours.** `placement.rs` decides each plant
+  from its seed and column only, and the tests check the result does not change with load order. A plant pass
+  that reads the next chunk breaks that. The edge cleanup for clumped grass was left out for this reason.
+- **Changing generation code also clears the chunk cache.** `gencache::SOURCES` hashes the files that decide the blocks of
+  a chunk, so a new module that `gen.rs` reaches must be added there. `tests/gencache.rs` fails if one is missing. Colour
+  edits in `block.rs` also clear it (colours share the file); a cold load then costs about 2.5x a warm one for that run.
+- **A per-thread cache of noise corners is not faster (4 Dec 2026).** A direct-mapped cache of the four lattice values per
+  cell hit 95% of the time on a column set and was still no faster: the thread-local lookup costs about what the four hashes
+  do. Each `value` call is bound by 64-bit multiplies, not by memory. For a real gain, compute the corners once per column
+  set and pass them down, rather than looking them up per call (`memory/sessions/archive/2026-12-04-speed-terrain-noise.md`).
+
+## Spawn ground and landmarks
+
+- **The spawn ground is forced to at least SEA + 6.** On coastal seeds the land around sits 10 to 19 blocks lower,
+  so the plaza stands on a plateau with a cliff edge (seeds 2, 8, 21, 29 in a scan). Blend the land over a long ramp
+  (`Kind::blend_outer`) and scan seeds (1 to 40) for the step at 55 blocks before changing a blend.
+- **Landmark props do not reach far levels.** Leaves placed by a landmark are missing from levels 1 and up, which fails
+  `far_levels_draw_the_near_canopy`. Keep canopies out of landmark props until far levels draw them.
+- **Coarse levels never sample a layer that sits at an odd height.** Landmark blocks are sampled at each level's
+  cell centres, so the spawn plaza's ground layer (`dy` 0) was missing at levels 2 and up, and the column top showed
+  through (sand or dirt). Set the paving on the column (`terrain::column_with`, via `village::surface`) instead.
+  Check with a probe at each level before changing a landmark's ground.
+- **A square cut into a ramp reads as a pit.** The paving stopped at a square of 48 blocks, but the ground only
+  flattens out to 40 blocks, so the corners sat on the blend ramp and the plaza looked sunk with dirt rims (seeds 2
+  and 2026 had 922 and 271 columns off the plaza height inside the square). Make the flat area and the paving use the
+  same circle (`Kind::blend_flat`, `terrain::village_top`).
+- **One sample per coarse cell loses anything thinner than the cell.** A one-block wall or roof misses the sample
+  point at levels 1 to 3. Give a coarse cell the topmost landmark block found in its cube (`gen::landmark_cell`).
+
+## Trees
+
+- **Trunks showed through canopies at levels 1 and 2.** Trees wrote wood first and kept the first block in each coarse
+  cell, so a trunk held its cell and the leaves beside it were lost. Leaves now take a coarse cell over wood
+  (`plant_trees`, the `over` layer). After a tree change, check `treesheet` at level 1 for dark trunk spots in the canopy.
+- **Full trees at far levels cost about 6x the generation time.** Each far chunk planted every tree at full size. Far
+  levels now draw one leaf stack per forest column (`far_carpet`). Measure with `bench` before adding any per-tree work
+  that runs in every chunk.
+- **Tree candidates must stay within `MAX_REACH` of the chunk.** A canopy wider than the planting margin is cut at the
+  chunk edge. Keep species within `tree::MAX_REACH` and check with the species test.
+
+## Biomes
+
+- **A new biome must be added in four places, or main breaks.** `terrain.rs` (enum, `grass_for`, top block, tree
+  density, colour ramp), `tree.rs`, `foliage.rs`, and `gencache.rs` (`BIOMES` and the exhaustive
+  `biome_table_lists_every_biome` test). PR 82 merged green on a branch cut before the cache's biome table existed,
+  so main broke after the merge (fixed in PR 85). Rebase on current main and run `cargo test --release -p terrane_core`
+  before merging a biome PR.
+- **A high-ground rule must not override the moisture rule.** Highland was "above 70", which turned forested hills
+  into bare grey stone (about 10% of seed 7). It now needs dry ground too. Check a rule's share with `worldmap`
+  before merging.

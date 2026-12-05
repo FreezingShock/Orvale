@@ -17,7 +17,7 @@ compiled or seen running. Read the code it names before changing it: a figure in
   thousand triangles, plus soft shadows. Particles are capped at `MAX_PARTICLES = 600`.
 - `crates/orvale/src/character_fx.rs`: dust and spark specs with no graphics. `terrane_app/src/app/character.rs` turns
   them into particles.
-- First-person hand: the third-person arm at the figure's own size (memory/sessions/2026-12-04-first-person-hand-one-size.md).
+- First-person hand: the third-person arm at the figure's own size (memory/sessions/archive/2026-12-04-first-person-hand-one-size.md).
   Its motion has not been seen on the PC.
 - `crates/orvale/src/sprites.rs`: fox, songbird (`bird(up: bool)`, two wing poses) and a bat-like critter. All are
   static 10 x 10 x 10 templates facing +x. None of them move.

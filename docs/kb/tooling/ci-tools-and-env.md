@@ -25,7 +25,7 @@ Required checks for `main` (the ruleset): `core-tests`, `app-windows`, `app-maco
 
 After each push to `main`, merges `main` into every open, non-draft PR with auto-merge on, using the `UPDATE_BRANCH_TOKEN`
 secret (a fine-grained token; `GITHUB_TOKEN` cannot start new runs). A PR that conflicts cannot be updated and reports an error
-naming the PR. Setup and the one-time steps are in `docs/WORKFLOW.md`, section 9.
+naming the PR. Setup and the one-time steps are in `docs/workflow/update-rule-setup.md`.
 
 ## Boundary guard (`crates/terrane_core/tests/boundaries.rs`)
 

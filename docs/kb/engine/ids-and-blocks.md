@@ -35,7 +35,7 @@ An unknown name on load is a load error for that block, not silent air (see `reg
 - The canonical name is the stable key; the number is not. Never persist a byte.
 - `valid_name` restricts names to the allowed character set. Both namespace and name must pass it.
 - A block that is not drawn (air, or any block only meshed in its own pass, such as water and glass) still needs a
-  registry row. Water is an ordinary block (PITFALLS, "Code").
+  registry row. Water is an ordinary block (`docs/pitfalls/look-and-rendering.md`).
 - Blocks used as props or leaves carry marks (`mark_prop_block`). Their marks are process-wide; do not assume an order.
 
 ## Performance mechanisms and toggles

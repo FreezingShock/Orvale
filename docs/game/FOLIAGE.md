@@ -75,7 +75,7 @@ and beach 2.9%. The clump spec that proposed these rules is in the project's gra
 ## Not done yet, or not checked
 
 - Not judged on the PC GPU. The plant presets were run on the PC after #155 for frame times, and the hitch question is
-  still open (`memory/sessions/2026-12-04-props-hitch.md`, `2026-12-04-frame-log-split.md`). The look has not been
+  still open (`memory/sessions/archive/2026-12-04-props-hitch.md`, `2026-12-04-frame-log-split.md`). The look has not been
   signed off there.
 - Not done: edge cleanup between neighbouring cells (it needs neighbours, so it would break the load-order rule unless
   it is approximated), LOD thinning at the near and far seam, and path rings (`2026-12-04-grass-clumps.md`).

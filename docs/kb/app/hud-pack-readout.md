@@ -49,7 +49,7 @@ the bag. Drawing: egui for the 2D panels; `draw_drops` and the held model use `a
 - The F3 readout and the FPS plate are both top-left in Nate's current direction (5 Dec). Check the readout's `show`
   before you change its placement.
 - Crafting previews should require the real counts (Nate approved 4 Dec). A recipe needs a drop source for each
-  ingredient (PITFALLS, "Code").
+  ingredient (`docs/pitfalls/items-and-recipes.md`).
 - `hud/` names the game (it is on `KNOWN_BREAKS`). New HUD text and rules go in `orvale` where they can, not here.
 
 ## Performance mechanisms and toggles

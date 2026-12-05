@@ -7,7 +7,7 @@ reading are in `docs/INDEX.md`. The overview of the project is in `CLAUDE.md`.
 | --- | --- | --- | --- |
 | `../CLAUDE.md` (repo root) | Live, source of truth | Rules for every Claude thread: read order, fixed points, how changes land | Always, first |
 | `../docs/INDEX.md` | Live | Crate map, the area table, and the commands to find decisions and sessions | Always, second |
-| `../PITFALLS.md` (repo root) | Live | Mistakes already made, one or two lines each, with an index by area | Your area's section, and **Repo and parallel threads** |
+| `../PITFALLS.md` (repo root) | Live | Mistakes already made, one or two lines each, with an index by area | **Code** and **Repo and parallel threads**, and the area file its index names |
 | `decisions/` | Live. One file per decision, `<YYYY-MM-DD>-<slug>.md`, with a `Status:` line | What was decided, and why | Find them with `tools/memory_index.sh decisions <keyword>`, then read those |
 | `sessions/` | Live. One file per session, `<YYYY-MM-DD>-<slug>.md` (Made, Verified, Not verified, Next) | What a session changed and what it left open | Find them with `tools/memory_index.sh sessions <keyword>` |
 | `sessions/archive/` | Live history. Sessions before 4 Dec 2026 | Older session logs, moved here, not edited | Only when the index points there |

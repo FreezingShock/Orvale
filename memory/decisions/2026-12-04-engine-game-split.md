@@ -66,7 +66,7 @@ so it came off the list.
 
 The spawn village is in `crates/orvale/src/village.rs`. `terrane_core` gets its content through `SpawnContent`
 (`content.rs`) via `WorldPlan::with_spawn` and `World::with_plan`. The engine's own `WorldPlan::new` and `World::new` use an
-empty plaza, which is what the engine's tests see. Session log: `memory/sessions/2026-12-04-village-to-orvale.md`.
+empty plaza, which is what the engine's tests see. Session log: `memory/sessions/archive/2026-12-04-village-to-orvale.md`.
 `hub_storage.rs` came off `KNOWN_BREAKS` (#184 fixed it). `capture.rs` went on, for its start pose, until S2.
 
 ## Digest baseline after #191 (cairn steps), 4 Dec 2026
