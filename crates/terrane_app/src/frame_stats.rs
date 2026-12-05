@@ -149,6 +149,16 @@ impl FrameStats {
         }
     }
 
+    /// Whether a window with no streaming has passed (see `quiet` in `flush`).
+    pub fn settled(&self) -> bool {
+        self.settled
+    }
+
+    /// Writes `text` into the log as it is, for one-off lines such as the launch timeline. A failed write is dropped.
+    pub fn note(&mut self, text: &str) {
+        let _ = self.file.write_all(text.as_bytes());
+    }
+
     /// Call once per drawn frame. `chunks` and `triangles` are written with each line.
     pub fn tick(&mut self, now: Instant, chunks: usize, triangles: u32, parts: Parts) {
         self.cpu.push(parts.cpu);

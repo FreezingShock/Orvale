@@ -65,10 +65,12 @@ impl App {
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
         let mut lap = crate::frame_stats::Lap::start();
+        crate::startup::mark("frame_start");
         self.capture_pose();
         self.game.set_hub_time(self.sky.time);
         self.menu_frame();
         lap.end(crate::frame_stats::MENU);
+        crate::startup::mark("menu_frame");
         self.sync_world_view();
         lap.end(crate::frame_stats::WORLD);
         self.toast_frame();
@@ -130,6 +132,7 @@ impl App {
         gpu.clock = clock;
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
+        crate::startup::mark("chunks_in");
         let t_recv = Instant::now();
         let mut msgs = 0u32;
         for _ in 0..48 {
@@ -338,6 +341,7 @@ impl App {
         } else {
             &self.hud_panels
         };
+        crate::startup::mark("drawn_before");
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
@@ -376,6 +380,16 @@ impl App {
                 spans,
             };
             fs.tick(now, gpu.pool.chunks.len(), self.triangles, parts);
+            // The launch timeline: once after the first frame is on screen, and once when the window first settles.
+            if !self.startup_logged {
+                self.startup_logged = true;
+                crate::startup::mark("first_frame");
+                fs.note(&crate::startup::line());
+            } else if !self.startup_settled && fs.settled() {
+                self.startup_settled = true;
+                crate::startup::mark("settled");
+                fs.note(&crate::startup::line());
+            }
         }
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
