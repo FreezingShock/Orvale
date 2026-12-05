@@ -32,14 +32,15 @@
 
 - Many "inferred" notes remain, marked in the files: the `atmosphere.wgsl` role, whether some hub and HUD caches exist,
   where a few tests live, and the exact `TERRANE_CAPTURE_VSYNC` behaviour.
-- The stat model conflict is recorded in `game/stats-and-buttons.md`: the press model (8 families) and the button line
-  (6 skills) disagree, and `gameplay/mod.rs` refers to `docs/game/STAT_GEAR_LOOP.md`, which is not in the repo.
+- The `gameplay/mod.rs` doc refers to `docs/game/STAT_GEAR_LOOP.md`, which is not in the repo. The stat model is recorded
+  in `game/stats-and-buttons.md` (button line canonical, press model legacy).
 - The KB has no separate page for the Orvale look or the brand assets. Those stay in `docs/game/`.
 
 ## Next
 
 - Keep the KB in step: the PR that changes a subsystem updates its file. Start with the files marked inferred.
-- Resolve the stat-model mismatch (press model versus button line) before the next tier or stat change. Then fix
-  `game/stats-and-buttons.md` and the `gameplay/mod.rs` reference.
+- Stat model settled by the coordinator (5 Dec): the button line is canonical; the 8-family press model is legacy and
+  slated for retirement. `game/stats-and-buttons.md` now says so. Still open: the stale `STAT_GEAR_LOOP.md` reference in
+  `gameplay/mod.rs`.
 - Consider splitting this KB into smaller PRs later if it needs review, per the coordinator's note. It landed as one PR
   because the thread's branch is one branch.

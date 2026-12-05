@@ -2,16 +2,19 @@
 
 ## Purpose
 
-How the player grows. Two systems exist in `crates/orvale`, and you must know which is live before you touch either:
+How the player grows. Two systems exist in `crates/orvale`. The first is canonical; the second is legacy:
 
-1. **The button line** (`orvale::buttons`): six skill buttons on a pad beside the spawn landmark. Each press gains the
-   button's stat and spends the stat of the button before it in a chain. It is wired into the running game.
-2. **The press model** (`orvale::gameplay`): stat XP levels, six core actions (`Action`), eight stat families (`Family`),
-   press counts, streaks, and the stat pipeline. It is wired into the Pack, the HUD and the player save.
+1. **The button line** (`orvale::buttons`): **canonical.** Six skill buttons on a pad beside the spawn landmark. Each
+   press gains the button's stat and spends the stat of the button before it in a chain. It is wired into the running
+   game. The design is "stats grouped by skill" (`docs/plans/skill-stats.md`,
+   `memory/decisions/2026-12-05-skill-stat-model.md`).
+2. **The press model** (`orvale::gameplay`): **legacy, slated for retirement.** Stat XP levels, six core actions
+   (`Action`), eight stat families (`Family`), press counts, streaks, and the stat pipeline. It is still wired into the
+   Pack, the HUD and the player save, so it stays until those are moved off it. Do not add new stats or tiers to it.
 
-The live stat design is "stats grouped by skill", decided on 5 Dec 2026 (`memory/decisions/2026-12-05-skill-stat-model.md`).
-Read that decision before you change either system. The `gameplay` module doc still points at
-`docs/game/STAT_GEAR_LOOP.md`, a file that is not in the repository. Treat that reference as stale.
+Coordinator decision (5 Dec 2026): the button line with six skills is the stat model. PR #95 (the 50-stat design) is
+closed and must not be reopened. The `gameplay` module doc still points at `docs/game/STAT_GEAR_LOOP.md`, a file that is
+not in the repository. Treat that reference as stale.
 
 ## Key files and entry points
 
@@ -58,9 +61,9 @@ action -> `pipeline::derive` gives the numbers used in play.
 - Button stats and attributes are separate lists. Buttons never change attributes.
 - Stat keys (`chop`, `grain`) are stable strings in saves. Adding a stat never shifts an old save.
 - Recipes need ingredients that drop in play (PITFALLS, "Code"). A recipe with no source is not real.
-- The press model's eight families and the button line's six skills do not agree yet. Settle this with the coordinator
-  before you tune tiers or add a stat. Note the mismatch in your PR if you touch either.
-- The button line is the live game for this decision; the press model's data numbers are placeholders.
+- The button line's six skills are the stat model. The press model's eight families are legacy: do not tune them, and do
+  not build new stats on them. Retiring them is a separate task; say in the PR which of the two you touch.
+- The press model's data numbers are placeholders, and it will be removed when the Pack, HUD and save no longer need it.
 - Buttons count in the digest baseline (decision 2026-12-05): the pad changed the spawn village.
 
 ## Performance mechanisms and toggles
