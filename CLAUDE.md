@@ -8,7 +8,8 @@ worktree, see `docs/WORKFLOW.md`). The MacBook Air clone is `/Users/natea/Projec
 
 1. This file.
 2. `docs/INDEX.md`: the crate map and the area table. It names the docs and decisions for each area and says what
-   to run before merge. Read only the rows that match your task.
+   to run before merge. Read only the rows that match your task. For how the code works (functions, data flow,
+   perf toggles, tests), read `docs/kb/INDEX.md` and the one file for your subsystem.
 3. `PITFALLS.md`: mistakes already made once. Read the section for your area and the **Repo and parallel threads**
    section. Do not repeat them.
 4. `docs/WORKFLOW.md`: the steps, from branch to hand-back. Every thread follows it.

@@ -1,0 +1,76 @@
+# Hearthbook (the in-game hub menu)
+
+## Purpose
+
+The Hearthbook (called "the hub" in code) is the game's central menu, opened with M (rebindable). One grid of tiles, each
+opening a page of icon slots. The data behind it (what each tile shows, the level track, the progress numbers) is pure
+game logic in `orvale::hub`. The drawing and the input are in the game crate's `menu/hub.rs`. It is the main surface the
+player uses to read skills, the bag, recipes, and the world clock.
+
+## Key files and entry points
+
+Game data (`crates/orvale/src/hub/`):
+- `mod.rs` (about 1,470 lines). Data only, no drawing.
+  - `enum Tile` (13 tiles: `Level`, `Profile`, `Skills`, `Collections`, `Recipes`, `Quests`, `Calendar`, `Warps`,
+    `Crafting`, `Storage`, `Pets`, `Talismans`, `Prestige`). `Tile::from_key`, `Tile::sprite`.
+  - `Slot` and `PageView`: what one slot on a page shows. `page(tile, profile) -> PageView` builds a whole page (the
+    largest function in the file).
+  - `HearthLevel`, `hearth_level(profile)`: the Hearth Level in the centre, with `progress(xp)` for its bar.
+  - `collection_tier(count)`, `skill_level(profile, action)`, `heirloom_seeds(profile)`, `badge(tile, profile)` (the small
+    number on a tile), `tile_lines(tile, profile)` (the text lines for a tile).
+  - `LevelState`, `LevelSlot`, `level_track(profile, action)`: the level track a skill slot opens.
+  - `set_now` and `now`: the world clock the calendar page shows.
+  - `hero(tile, profile)`: the large picture on a page.
+  - `sample_profile()`: a demo profile for captures.
+- `sprites.rs` (about 750 lines): the 12 x 12 pixel sprites, one character per pixel, Orvale palette only. The menu draws
+  each with a dark outline and a lit top-left edge.
+- `hub/` tests live with the module; find them with `grep -n "#\[test\]" crates/orvale/src/hub/mod.rs`.
+
+Game menu (`crates/orvale_game/src/menu/`):
+- `hub.rs` (about 1,670 lines): the grid of bevelled tiles, the page morph, the hover tooltips, the Hearth Level tile,
+  the skill pages, Back and Close. Its page-change tween is not `menu/morph.rs`, which the module doc scopes to the
+  pause-family panels (inferred; check `hub.rs` before you assume a shared tween).
+- `hub_storage.rs`: the Storage page body. It draws the player's real bag and hotbar with the HUD's own grid
+  (`hud::pack::bag_grid`), so clicks here act on the real inventory.
+
+App glue: `Game::open_hub`, `hub_close`, `hub_showing`, `set_hub_time` (`terrane_app/src/game.rs`). The window lends the
+profile to the hub each frame (`MenuIo::lend`). Captures keep the sample profile.
+
+## Data flow
+
+Profile (`orvale::gameplay::Profile`) -> `hub::page(tile, profile)` and `hero`, `badge`, `tile_lines` -> `hub.rs` draws
+tiles and slots -> clicks come back as `Act`s or as changes to the lent profile (Storage writes through `bag_grid`).
+Clock: the window calls `set_hub_time` every frame, so the calendar page is live.
+
+## Invariants and gotchas
+
+- The tile list in code is not the 4 Dec mockup. The mockup (Nate's layout: Hearth Level centred, a row of Profile,
+  Skills, Collections, Recipe Book, Quests, Storage, then Companions, Talismans, Workbench, Heirlooms, Calendar, and
+  Resume, Options, Waystones at the bottom) uses names that differ from `Tile`. Check with Nate or the coordinator before
+  you rename a tile or move one; the code wins for what exists now.
+- Sprites are 12 by 12, with a fixed palette. A new sprite must use Orvale palette colours only.
+- The hub is an Orvale look surface. New colours and type come from `orvale::theme`, not from literals.
+- `orvale::hub` has no drawing code by rule (its module doc). Keep it that way so `cargo test -p orvale` covers it.
+- Lending the profile means Storage edits the real bag. A bug in `bag_grid` is a bag bug.
+
+## Performance mechanisms and toggles
+
+- The page is computed from the profile on demand (`page`), not stored; cost grows with the page, not the world.
+- Sprites are static tables; no textures.
+- Page tweens are spring-driven. `morph.rs` has the mechanism for the pause family; the hub's own tween is in `hub.rs`.
+
+## How to test
+
+- `cargo test --release -p orvale` (hub data, levels, tiers and badges).
+- `cargo test --release -p orvale_game` and `-p terrane_app` for the menu code (inferred from the menu modules having
+  tests; check with grep).
+- Look: capture `button_line`, `button_close`, `button_plaza` and the menu presets with `+glass` (see
+  `rendering/capture-and-profiling.md`). The `gallery` preset shows every control state.
+
+## Related decisions
+
+- `docs/game/HEARTHBOOK.md`: the design note (game content).
+- `memory/decisions/2026-12-04-button-line.md` (status not set in the file): the button line at the hub.
+- `memory/decisions/2026-12-04-crafting-recipes.md`: one recipe list for the grid, the window and the Recipe Book.
+- `memory/decisions/2026-12-05-skill-stat-model.md`: stats grouped by skill, which the skill pages show.
+- `memory/decisions/2026-12-05-digest-baseline-buttons.md`: the button pad changed the spawn village.
