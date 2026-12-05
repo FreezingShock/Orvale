@@ -218,9 +218,11 @@ fn leaf_texels(dist: f32) -> f32 {
     return 1.0;
 }
 
-// Leaf cards (kind 7) stand in for each leaf block's own face (kind 5) near the camera: the faces are dropped and the
-// cards drawn. Past CARD_NEAR (blocks) the cards are dropped and the faces come back, so the distant canopy stays a
-// solid mass of holed faces. Both use the texel holes below.
+// Leaf cards (kind 7) stand in for each leaf block's own face (kind 5): the faces are dropped and the cards drawn.
+// Past CARD_NEAR (blocks) the cards are dropped and the faces come back, so the distant canopy stays a solid mass of
+// holed faces. Within CARD_CLOSE of the camera a card is mostly holes, so a close card reads as a few loose pixels
+// instead of a hard-edged slab. Both use the texel holes below.
+const CARD_CLOSE = 4.0;
 const CARD_NEAR = 48.0;
 
 @fragment
@@ -232,6 +234,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     let seasonal = in.seasonal;
     var tint = vec3<f32>(1.0);
     let dist = length(in.world - g.cam.xyz);
+    let is_card = kind == 7u;
     if (kind == 5u) {
         if (dist < CARD_NEAR) { discard; }
         kind = 1u;
@@ -262,6 +265,8 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         if (kind == 4u) { share = HOLES_SHELL2; }
         // Far canopies keep their holes but fewer, so a distant forest still reads as a mass.
         share = share - 0.12 * smoothstep(120.0, 400.0, dist);
+        // Cards close to the eye are mostly holes (see CARD_CLOSE).
+        if (is_card) { share = share + 0.45 * (1.0 - smoothstep(1.0, CARD_CLOSE, dist)); }
         // Oak and birch thin out in winter: bare branches show through.
         if (seasonal == 1u) { share = share + winter_thin(); }
         if (h < share) { discard; }
