@@ -3,11 +3,14 @@
 //! One file holds a 16x16x16 block of chunks, named `d.<x>.<y>.<z>.trn`. Files from the older whole-chunk saves
 //! (`r.*.trn`) are left on disk and are not read.
 //!
-//! Format `TRN3` (written now): a palette of block names at the start of the file, then the chunks. Each voxel of a
-//! chunk's delta is a `u16` index and a `u8` palette slot (255 marks a removed plant), so a saved edit names its
-//! block and means the same block whatever order the table has later. In memory a delta is `Overrides::encode`,
-//! with the table's ids. Format `TRN2` (the earlier one) numbered blocks by their index in the old list. Those files
-//! are read through `BlockIds::legacy` and rewritten as `TRN3` on the next flush.
+//! Format `TRN5` (written now): the magic, then batches. A batch is a palette of block names, then chunk records. Each
+//! voxel of a chunk's delta is a `u16` index and a `u8` palette slot (255 marks a removed plant), so a saved edit names
+//! its block and means the same block whatever order the table has later. A record with no bytes removes that chunk's
+//! edits. A flush appends one batch with only the chunks that changed, so its cost follows the edits, not the size of
+//! the region. When the file holds many more records than there are chunks, the next flush writes it again as one
+//! batch. Format `TRN4` is one batch of canonical names, `TRN3` one batch of bare names, and `TRN2` (the earliest)
+//! numbered blocks by their index in the old list, read through `BlockIds::legacy`. Those files are rewritten as
+//! `TRN5` on the next flush. An older build reads a `TRN5` file as damaged and keeps a copy of it before it rewrites.
 //!
 //! Also holds the whole-chunk codec (`encode` / `decode`) that the generated-chunk cache uses for its records.
 use crate::{chunk::Chunk, edit::Overrides, ids::Names, ChunkPos, CS3};
@@ -22,12 +25,17 @@ type RKey = (i32, i32, i32);
 /// The chunks of one region, keyed by their position inside it, each as its encoded delta.
 type RegionChunks = HashMap<(u8, u8, u8), Vec<u8>>;
 
-/// The format this build writes: a palette of canonical block names (`namespace:name`), then the chunk records.
-const MAGIC: &[u8; 4] = b"TRN4";
-/// The palette format with bare block names. Read, and rewritten as `MAGIC` when the region is next saved.
+/// The format this build writes: the magic, then batches of block names and chunk records (see the module docs).
+const MAGIC: &[u8; 4] = b"TRN5";
+/// One batch of canonical block names (`namespace:name`), then the chunk records. Read, and rewritten as `MAGIC` on the
+/// next flush.
+const NAMES_MAGIC: &[u8; 4] = b"TRN4";
+/// One batch of bare block names. Read, and rewritten as `MAGIC` on the next flush.
 const BARE_NAMES_MAGIC: &[u8; 4] = b"TRN3";
 /// The format before names: each voxel's block is its number in the table.
 const LEGACY_MAGIC: &[u8; 4] = b"TRN2";
+/// Records a batch may add beyond twice the chunks a region holds before the next flush rewrites the file.
+const COMPACT_SLACK: usize = 64;
 
 /// How a save names its blocks: the table the edits are written with, and the names that old files number. An
 /// unnamed store (`BlockIds::UNNAMED`, what engine tests use) writes each block as `#<number>` and reads it back
@@ -91,7 +99,10 @@ pub struct RegionStore {
     ids: BlockIds,
     dir: PathBuf,
     regions: HashMap<RKey, RegionChunks>,
-    dirty: HashSet<RKey>,
+    /// The chunks changed since the last flush, by region. Only these are written.
+    pending: HashMap<RKey, HashSet<(u8, u8, u8)>>,
+    /// What each region's file holds, as it was read or last written (see `Log`).
+    logs: HashMap<RKey, Log>,
     /// Regions whose file exists but could not be read. They are not written until a later read succeeds.
     unreadable: HashSet<RKey>,
     /// Regions whose file was read but is damaged (wrong header, cut short, or empty), with the file's own bytes.
@@ -222,67 +233,76 @@ fn from_file_body(body: &[u8], slots: &[Option<u8>]) -> Option<Vec<u8>> {
     Some(ov.encode())
 }
 
-/// The chunk records that start at `at`: a `u32` count, then each as its position, a `u32` length and its bytes.
-/// Returns the records as the file holds them and whether all of them were read.
-fn records(bytes: &[u8], mut at: usize) -> (RegionChunks, bool) {
-    let mut map = HashMap::new();
-    let Some(count) = bytes.get(at..at + 4) else {
-        return (map, false);
-    };
-    let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]);
-    at += 4;
-    for _ in 0..count {
-        let Some(head) = bytes.get(at..at + 7) else {
-            return (map, false);
-        };
-        let key = (head[0], head[1], head[2]);
-        let len = u32::from_le_bytes([head[3], head[4], head[5], head[6]]) as usize;
-        at += 7;
-        let Some(body) = bytes.get(at..at + len) else {
-            return (map, false);
-        };
-        map.insert(key, body.to_vec());
-        at += len;
-    }
-    (map, true)
-}
+/// One chunk record as the file holds it: its position in the region, and its bytes (empty when it removes the
+/// chunk's edits).
+type Record = ((u8, u8, u8), Vec<u8>);
 
-/// The layout of a `TRN4` (or `TRN3`) file: the magic, a `u16` count of palette names (each a length byte then its
-/// bytes), then the chunk records. Returns the names, the records as the file holds them, and whether all of it was
-/// read.
-fn parse(bytes: &[u8]) -> (Vec<String>, RegionChunks, bool) {
-    let damaged = || (Vec::new(), HashMap::new(), false);
-    if !matches!(bytes.get(0..4), Some(m) if m == MAGIC || m == BARE_NAMES_MAGIC) {
-        return damaged();
-    }
-    let Some(count) = bytes.get(4..6) else {
-        return damaged();
+/// A batch's palette: a `u16` count of block names, each a length byte then its bytes. Returns the names read, the
+/// offset after them, and whether all of them were there.
+fn palette(bytes: &[u8], mut at: usize) -> (Vec<String>, usize, bool) {
+    let Some(count) = bytes.get(at..at + 2) else {
+        return (Vec::new(), at, false);
     };
     let count = u16::from_le_bytes([count[0], count[1]]) as usize;
-    let mut at = 6;
+    at += 2;
     let mut names = Vec::with_capacity(count);
     for _ in 0..count {
         let Some(&len) = bytes.get(at) else {
-            return damaged();
+            return (names, at, false);
         };
         let len = len as usize;
         let Some(text) = bytes
             .get(at + 1..at + 1 + len)
             .and_then(|t| std::str::from_utf8(t).ok())
         else {
-            return damaged();
+            return (names, at, false);
         };
         names.push(text.to_owned());
         at += 1 + len;
     }
-    let (map, intact) = records(bytes, at);
-    (names, map, intact)
+    (names, at, true)
 }
 
-/// Applies `f` to each record, in the in-memory form. An empty record stays empty. A record `f` refuses is left out
-/// and clears `intact`.
+/// The chunk records that start at `at`: a `u32` count, then each as its position, a `u32` length and its bytes.
+/// Returns the records read, the offset after them, and whether all of them were there.
+fn records(bytes: &[u8], mut at: usize) -> (Vec<Record>, usize, bool) {
+    let mut out = Vec::new();
+    let Some(count) = bytes.get(at..at + 4) else {
+        return (out, at, false);
+    };
+    let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]);
+    at += 4;
+    for _ in 0..count {
+        let Some(head) = bytes.get(at..at + 7) else {
+            return (out, at, false);
+        };
+        let key = (head[0], head[1], head[2]);
+        let len = u32::from_le_bytes([head[3], head[4], head[5], head[6]]) as usize;
+        at += 7;
+        let Some(body) = bytes.get(at..at + len) else {
+            return (out, at, false);
+        };
+        out.push((key, body.to_vec()));
+        at += len;
+    }
+    (out, at, true)
+}
+
+/// One batch at `at`: its palette, then its records. Returns the names, the records, the offset after the batch, and
+/// whether the whole batch was there. Records read before a cut are kept.
+fn batch(bytes: &[u8], at: usize) -> (Vec<String>, Vec<Record>, usize, bool) {
+    let (names, at, whole) = palette(bytes, at);
+    if !whole {
+        return (names, Vec::new(), at, false);
+    }
+    let (recs, end, whole) = records(bytes, at);
+    (names, recs, end, whole)
+}
+
+/// Applies `f` to each record, in the in-memory form. An empty record stays empty, and it removes the chunk's edits. A
+/// record `f` refuses is left out and clears `intact`.
 fn convert(
-    raw: RegionChunks,
+    raw: Vec<Record>,
     mut intact: bool,
     f: impl Fn(&[u8]) -> Option<Vec<u8>>,
 ) -> (RegionChunks, bool) {
@@ -302,17 +322,92 @@ fn convert(
     (map, intact)
 }
 
+/// Puts one batch's records into the in-memory form, using the batch's own palette.
+fn resolve(
+    names: Vec<String>,
+    raw: Vec<Record>,
+    whole: bool,
+    ids: &BlockIds,
+) -> (RegionChunks, bool) {
+    let slots: Vec<Option<u8>> = names.iter().map(|n| ids.id_for(n)).collect();
+    convert(raw, whole, |body| from_file_body(body, &slots))
+}
+
+/// What a region file holds: how many records it has, and whether a new batch can be added to its end. Only an intact
+/// `TRN5` file takes a batch; every other file is rewritten whole on its next flush.
+#[derive(Clone, Copy, Debug, Default)]
+struct Log {
+    records: usize,
+    appendable: bool,
+}
+
 /// Reads a region file in any known format into the in-memory form. The map holds every chunk that could be read, so
 /// a damaged file still loads from the seed plus its readable edits. The flag is false when the file is damaged: then
 /// the map is partial, and the caller must keep the file's bytes before it rewrites the file.
-fn read_file(bytes: &[u8], ids: &BlockIds) -> (RegionChunks, bool) {
-    if bytes.get(0..4) == Some(LEGACY_MAGIC) {
-        let (raw, intact) = records(bytes, 4);
-        return convert(raw, intact, |body| translate_legacy(body, ids));
+fn read_file(bytes: &[u8], ids: &BlockIds) -> (RegionChunks, bool, Log) {
+    let head = bytes.get(0..4);
+    let mut log = Log::default();
+    if head == Some(LEGACY_MAGIC) {
+        let (raw, _, whole) = records(bytes, 4);
+        log.records = raw.len();
+        let (map, intact) = convert(raw, whole, |body| translate_legacy(body, ids));
+        return (map, intact, log);
     }
-    let (names, raw, intact) = parse(bytes);
-    let slots: Vec<Option<u8>> = names.iter().map(|n| ids.id_for(n)).collect();
-    convert(raw, intact, |body| from_file_body(body, &slots))
+    if head == Some(NAMES_MAGIC) || head == Some(BARE_NAMES_MAGIC) {
+        let (names, raw, _, whole) = batch(bytes, 4);
+        log.records = raw.len();
+        let (map, intact) = resolve(names, raw, whole, ids);
+        return (map, intact, log);
+    }
+    if head != Some(MAGIC) {
+        return (HashMap::new(), false, log);
+    }
+    let mut map = RegionChunks::new();
+    let mut intact = true;
+    let mut at = 4;
+    while at < bytes.len() {
+        let (names, raw, end, whole) = batch(bytes, at);
+        log.records += raw.len();
+        let (part, ok) = resolve(names, raw, whole, ids);
+        // A later batch overrides an earlier one, so a removed chunk's empty record hides its older edits.
+        map.extend(part);
+        intact &= ok;
+        if !whole {
+            break;
+        }
+        at = end;
+    }
+    log.appendable = intact;
+    (map, intact, log)
+}
+
+/// One batch for `keys`: the palette of the blocks they use, then each key's record. A key with no edits in `map` gets
+/// an empty record, which removes its chunk's edits. None when a block has no name in the table, or the palette would
+/// be full.
+fn encode_batch(map: &RegionChunks, keys: &[(u8, u8, u8)], ids: &BlockIds) -> Option<Vec<u8>> {
+    let mut palette: Vec<String> = Vec::new();
+    let mut slot_of: Slots = [None; 256];
+    let mut records: Vec<Record> = Vec::with_capacity(keys.len());
+    for &k in keys {
+        let body = match map.get(&k) {
+            Some(raw) if !raw.is_empty() => to_file_body(raw, &mut palette, &mut slot_of, ids)?,
+            _ => Vec::new(),
+        };
+        records.push((k, body));
+    }
+    let mut o = Vec::new();
+    o.extend((palette.len() as u16).to_le_bytes());
+    for name in &palette {
+        o.push(name.len() as u8);
+        o.extend(name.as_bytes());
+    }
+    o.extend((records.len() as u32).to_le_bytes());
+    for (k, body) in &records {
+        o.extend([k.0, k.1, k.2]);
+        o.extend((body.len() as u32).to_le_bytes());
+        o.extend(body);
+    }
+    Some(o)
 }
 
 impl RegionStore {
@@ -329,7 +424,8 @@ impl RegionStore {
             ids,
             dir,
             regions: HashMap::new(),
-            dirty: HashSet::new(),
+            pending: HashMap::new(),
+            logs: HashMap::new(),
             unreadable: HashSet::new(),
             damaged: HashMap::new(),
         })
@@ -341,9 +437,9 @@ impl RegionStore {
 
     fn region(&mut self, r: RKey) -> &mut RegionChunks {
         if !self.regions.contains_key(&r) {
-            let map = match fs::read(self.path(r)) {
+            let (map, log) = match fs::read(self.path(r)) {
                 Ok(b) => {
-                    let (map, intact) = read_file(&b, &self.ids);
+                    let (map, intact, log) = read_file(&b, &self.ids);
                     if !intact {
                         eprintln!(
                             "save file {:?} is damaged; its readable edits load",
@@ -351,17 +447,18 @@ impl RegionStore {
                         );
                         self.damaged.insert(r, b);
                     }
-                    map
+                    (map, log)
                 }
-                Err(e) if e.kind() == io::ErrorKind::NotFound => HashMap::new(),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (HashMap::new(), Log::default()),
                 Err(e) => {
                     // The file exists but cannot be read (a scanner holds it, say). Its saved edits are not
                     // known, so it is kept out of every write until `flush` can read it again.
                     eprintln!("save file {:?} could not be read: {e}", self.path(r));
                     self.unreadable.insert(r);
-                    HashMap::new()
+                    (HashMap::new(), Log::default())
                 }
             };
+            self.logs.insert(r, log);
             self.regions.insert(r, map);
         }
         self.regions.get_mut(&r).unwrap()
@@ -386,7 +483,7 @@ impl RegionStore {
             true
         };
         if changed {
-            self.dirty.insert(r);
+            self.pending.entry(r).or_default().insert(l);
         }
     }
 
@@ -437,7 +534,7 @@ impl RegionStore {
     pub fn flush(&mut self) -> io::Result<usize> {
         let mut total = 0;
         let mut failed = None;
-        let changed: Vec<RKey> = self.dirty.iter().copied().collect();
+        let changed: Vec<RKey> = self.pending.keys().copied().collect();
         for r in changed {
             if self.unreadable.contains(&r) && !self.reread(r) {
                 failed = Some(io::Error::other(format!(
@@ -452,76 +549,113 @@ impl RegionStore {
                     continue;
                 }
             }
-            let ids = self.ids;
-            let map = &self.regions[&r];
-            let mut keys: Vec<_> = map
-                .iter()
-                .filter(|(_, v)| !v.is_empty())
-                .map(|(k, _)| *k)
-                .collect();
-            keys.sort_unstable();
-            let mut palette: Vec<String> = Vec::new();
-            let mut slot_of: Slots = [None; 256];
-            let mut records: Vec<((u8, u8, u8), Vec<u8>)> = Vec::with_capacity(keys.len());
-            let mut namable = true;
-            for k in keys {
-                match to_file_body(&map[&k], &mut palette, &mut slot_of, &ids) {
-                    Some(body) => records.push((k, body)),
-                    None => {
-                        namable = false;
-                        break;
-                    }
+            let mut chunks: Vec<(u8, u8, u8)> = self.pending[&r].iter().copied().collect();
+            chunks.sort_unstable();
+            match self.write_region(r, &chunks) {
+                Ok(n) => {
+                    total += n;
+                    self.pending.remove(&r);
                 }
+                // The changes stay pending, so the next flush tries again.
+                Err(e) => failed = Some(e),
             }
-            if !namable {
-                failed = Some(io::Error::other(format!(
-                    "save file {:?}: a block in its edits has no name in the table, or there are too many block kinds",
-                    self.path(r)
-                )));
-                continue;
-            }
-            let mut o = MAGIC.to_vec();
-            o.extend((palette.len() as u16).to_le_bytes());
-            for name in &palette {
-                o.push(name.len() as u8);
-                o.extend(name.as_bytes());
-            }
-            o.extend((records.len() as u32).to_le_bytes());
-            for (k, body) in &records {
-                o.extend([k.0, k.1, k.2]);
-                o.extend((body.len() as u32).to_le_bytes());
-                o.extend(body);
-            }
-            total += o.len();
-            let tmp = self.path(r).with_extension("tmp");
-            fs::write(&tmp, &o)?;
-            fs::rename(tmp, self.path(r))?;
-            self.dirty.remove(&r);
-        } // write then rename, so a crash never leaves half a file
+        }
         match failed {
             Some(e) => Err(e),
             None => Ok(total),
         }
     }
 
+    /// Writes one region's changes. An intact `TRN5` file takes a batch of just the changed chunks, appended at its
+    /// end. Any other file, or one whose records have grown past `2 * chunks + COMPACT_SLACK`, is written whole as one
+    /// batch, through a temporary file, so a crash never leaves half a file. Returns the bytes written.
+    fn write_region(&mut self, r: RKey, changed: &[(u8, u8, u8)]) -> io::Result<usize> {
+        let path = self.path(r);
+        let map = &self.regions[&r];
+        let log = self.logs.get(&r).copied().unwrap_or_default();
+        let live = map.values().filter(|v| !v.is_empty()).count();
+        let append = log.appendable && log.records + changed.len() <= 2 * live + COMPACT_SLACK;
+        let keys: Vec<(u8, u8, u8)> = if append {
+            changed.to_vec()
+        } else {
+            let mut all: Vec<(u8, u8, u8)> = map
+                .iter()
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(k, _)| *k)
+                .collect();
+            all.sort_unstable();
+            all
+        };
+        let Some(body) = encode_batch(map, &keys, &self.ids) else {
+            return Err(io::Error::other(format!(
+                "save file {path:?}: a block in its edits has no name in the table, or there are too many block kinds"
+            )));
+        };
+        if append {
+            let written = fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(&path)
+                .and_then(|mut f| f.write_all(&body));
+            match written {
+                Ok(()) => {
+                    self.logs.insert(
+                        r,
+                        Log {
+                            records: log.records + keys.len(),
+                            appendable: true,
+                        },
+                    );
+                    Ok(body.len())
+                }
+                Err(e) => {
+                    // A failed append can leave a part batch at the end. The next write rewrites the file whole.
+                    self.logs.insert(
+                        r,
+                        Log {
+                            appendable: false,
+                            ..log
+                        },
+                    );
+                    Err(e)
+                }
+            }
+        } else {
+            let mut o = MAGIC.to_vec();
+            o.extend(&body);
+            let tmp = path.with_extension("tmp");
+            fs::write(&tmp, &o)?;
+            fs::rename(tmp, &path)?;
+            self.logs.insert(
+                r,
+                Log {
+                    records: keys.len(),
+                    appendable: true,
+                },
+            );
+            Ok(o.len())
+        }
+    }
+
     /// Reads a region that could not be read before, and merges its saved edits under this session's: a chunk
     /// edited or removed this session keeps that result. True when the region can be written now.
     fn reread(&mut self, r: RKey) -> bool {
-        let saved = match fs::read(self.path(r)) {
+        let (saved, log) = match fs::read(self.path(r)) {
             Ok(bytes) => {
-                let (map, intact) = read_file(&bytes, &self.ids);
+                let (map, intact, log) = read_file(&bytes, &self.ids);
                 if !intact {
                     self.damaged.insert(r, bytes);
                 }
-                map
+                (map, log)
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => HashMap::new(),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (HashMap::new(), Log::default()),
             Err(_) => return false,
         };
         let map = self.regions.entry(r).or_default();
         for (k, v) in saved {
             map.entry(k).or_insert(v);
         }
+        self.logs.insert(r, log);
         self.unreadable.remove(&r);
         true
     }
@@ -571,36 +705,49 @@ mod tests {
         dir
     }
 
+    /// A voxel edit that sets index 0 to `block`, as `Overrides::encode` writes it.
+    fn one_voxel(block: u8) -> Vec<u8> {
+        let mut e = Overrides::default();
+        e.set(0, block);
+        e.encode()
+    }
+
     #[test]
-    fn a_complete_file_parses_as_intact() {
-        let mut map = RegionChunks::new();
-        map.insert((1, 2, 3), vec![9, 9]);
+    fn a_complete_file_reads_as_intact_and_can_take_a_batch() {
+        // One batch, one chunk at (1, 2, 3). Its voxel 0 is palette slot 0, named "#3".
         let mut o = MAGIC.to_vec();
-        o.extend(0u16.to_le_bytes()); // no palette names
+        o.extend(1u16.to_le_bytes());
+        o.extend([2, b'#', b'3']);
         o.extend(1u32.to_le_bytes());
         o.extend([1, 2, 3]);
-        o.extend(2u32.to_le_bytes());
-        o.extend([9, 9]);
-        let (names, parsed, intact) = parse(&o);
-        assert!(names.is_empty());
+        o.extend(3u32.to_le_bytes());
+        o.extend([0, 0, 0]);
+        let (parsed, intact, log) = read_file(&o, &BlockIds::UNNAMED);
         assert!(intact);
-        assert_eq!(parsed, map);
+        assert!(log.appendable);
+        assert_eq!(log.records, 1);
+        assert_eq!(parsed.get(&(1, 2, 3)), Some(&one_voxel(3)));
     }
 
     #[test]
     fn a_file_cut_short_keeps_its_readable_chunks_and_is_flagged() {
         let mut o = MAGIC.to_vec();
-        o.extend(0u16.to_le_bytes());
+        o.extend(1u16.to_le_bytes());
+        o.extend([2, b'#', b'3']);
         o.extend(2u32.to_le_bytes());
         o.extend([1, 0, 0]);
-        o.extend(1u32.to_le_bytes());
-        o.push(7);
+        o.extend(3u32.to_le_bytes());
+        o.extend([0, 0, 0]);
         o.extend([2, 0, 0]);
         o.extend(5u32.to_le_bytes()); // promises 5 bytes, only 1 is here
         o.push(7);
-        let (_, parsed, intact) = parse(&o);
+        let (parsed, intact, log) = read_file(&o, &BlockIds::UNNAMED);
         assert!(!intact);
-        assert_eq!(parsed.get(&(1, 0, 0)), Some(&vec![7]));
+        assert!(
+            !log.appendable,
+            "a damaged file is rewritten whole, never appended to"
+        );
+        assert_eq!(parsed.get(&(1, 0, 0)), Some(&one_voxel(3)));
         assert_eq!(parsed.len(), 1);
     }
 
@@ -645,7 +792,7 @@ mod tests {
             "the damaged bytes must be kept as they were"
         );
         // The rewrite is a valid file again, and it keeps the readable chunk.
-        let (_, parsed, intact) = parse(&fs::read(&file).unwrap());
+        let (parsed, intact, _) = read_file(&fs::read(&file).unwrap(), &BlockIds::UNNAMED);
         assert!(intact);
         assert!(parsed.contains_key(&(1, 0, 0)));
         assert!(parsed.contains_key(&(5, 0, 0)));
@@ -798,6 +945,180 @@ mod tests {
             bytes.windows(named.len()).any(|w| w == named),
             "the palette names the block with its namespace"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Edits that set voxel `i` to `block`, and nothing else.
+    fn voxel(i: usize, block: u8) -> Overrides {
+        let mut o = Overrides::default();
+        o.set(i, block);
+        o
+    }
+
+    #[test]
+    fn a_flush_after_one_change_appends_only_that_chunk() {
+        let dir = scratch("append");
+        let file = dir.join("d.0.0.0.trn");
+        let mut store = RegionStore::open(&dir).unwrap();
+        for x in 0..10 {
+            store.save_edits(ChunkPos::new(0, x, 0, 0), &voxel(0, 1 + x as u8));
+        }
+        store.flush().unwrap();
+        let before = fs::read(&file).unwrap();
+
+        store.save_edits(ChunkPos::new(0, 4, 0, 0), &voxel(9, 7));
+        let written = store.flush().unwrap();
+        let after = fs::read(&file).unwrap();
+        assert!(
+            written < before.len() / 4,
+            "one batch, not the whole region: {written} of {} bytes",
+            before.len()
+        );
+        assert_eq!(
+            &after[..before.len()],
+            &before[..],
+            "the earlier batch is unchanged"
+        );
+
+        let mut again = RegionStore::open(&dir).unwrap();
+        for x in 0..10 {
+            let pos = ChunkPos::new(0, x, 0, 0);
+            let loaded = again.load_edits(pos).expect("every chunk is saved");
+            if x == 4 {
+                assert_eq!(loaded.get(9), Some(7));
+                assert_eq!(
+                    loaded.get(0),
+                    None,
+                    "the new edit replaces the chunk's edits"
+                );
+            } else {
+                assert_eq!(loaded.get(0), Some(1 + x as u8));
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_removed_chunk_stays_removed_after_a_reopen() {
+        let dir = scratch("removed");
+        let gone = ChunkPos::new(0, 1, 0, 0);
+        let kept = ChunkPos::new(0, 2, 0, 0);
+        let mut store = RegionStore::open(&dir).unwrap();
+        store.save_edits(gone, &voxel(0, 5));
+        store.save_edits(kept, &voxel(0, 6));
+        store.flush().unwrap();
+        store.save_edits(gone, &Overrides::default());
+        store.flush().unwrap();
+
+        let mut again = RegionStore::open(&dir).unwrap();
+        assert!(again.load_edits(gone).is_none(), "the removal is saved");
+        assert_eq!(again.load_edits(kept).and_then(|o| o.get(0)), Some(6));
+
+        again.save_edits(gone, &voxel(3, 4));
+        again.flush().unwrap();
+        let mut last = RegionStore::open(&dir).unwrap();
+        let back = last.load_edits(gone).expect("the chunk was edited again");
+        assert_eq!(back.get(3), Some(4));
+        assert_eq!(back.get(0), None, "the old edit does not come back");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_log_that_grows_past_its_chunks_is_written_whole_again() {
+        let dir = scratch("compact");
+        let file = dir.join("d.0.0.0.trn");
+        let pos = ChunkPos::new(0, 1, 0, 0);
+        let mut store = RegionStore::open(&dir).unwrap();
+        for round in 0..300u32 {
+            store.save_edits(pos, &voxel(0, 1 + (round % 40) as u8));
+            store.flush().unwrap();
+        }
+        // Each batch of this chunk is about 25 bytes. Without compaction 300 of them would be about 7,500 bytes.
+        let len = fs::metadata(&file).unwrap().len();
+        assert!(len < 4_000, "300 changes to one chunk take {len} bytes");
+        let mut again = RegionStore::open(&dir).unwrap();
+        assert_eq!(
+            again.load_edits(pos).and_then(|o| o.get(0)),
+            Some(1 + (299 % 40) as u8)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_trn4_file_reads_through_its_names_and_is_rewritten_as_trn5() {
+        let dir = scratch("trn4");
+        let file = dir.join("d.0.0.0.trn");
+        // One chunk at (1, 0, 0). Voxel 4 is palette slot 0, named with its namespace.
+        let body: [u8; 3] = [4, 0, 0];
+        let mut o = NAMES_MAGIC.to_vec();
+        o.extend(1u16.to_le_bytes());
+        o.push(10);
+        o.extend(b"demo:grass");
+        o.extend(1u32.to_le_bytes());
+        o.extend([1, 0, 0]);
+        o.extend((body.len() as u32).to_le_bytes());
+        o.extend(body);
+        fs::write(&file, &o).unwrap();
+
+        let ids = BlockIds {
+            table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
+            legacy: &OLD,
+        };
+        let pos = ChunkPos::new(0, 1, 0, 0);
+        let mut store = RegionStore::open_with(&dir, ids).unwrap();
+        assert_eq!(store.load_edits(pos).and_then(|e| e.get(4)), Some(3));
+        store.save_edits(ChunkPos::new(0, 2, 0, 0), &voxel(0, 1));
+        store.flush().unwrap();
+
+        assert_eq!(
+            &fs::read(&file).unwrap()[0..4],
+            MAGIC,
+            "rewritten as the current format"
+        );
+        let mut again = RegionStore::open_with(&dir, ids).unwrap();
+        assert_eq!(again.load_edits(pos).and_then(|e| e.get(4)), Some(3));
+        assert!(again.load_edits(ChunkPos::new(0, 2, 0, 0)).is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cut_batch_keeps_the_batches_before_it() {
+        let dir = scratch("cut_batch");
+        let file = dir.join("d.0.0.0.trn");
+        // Batch one: chunk (1, 0, 0), voxel 0 is "#3". Batch two: chunk (2, 0, 0), cut short.
+        let mut o = MAGIC.to_vec();
+        o.extend(1u16.to_le_bytes());
+        o.extend([2, b'#', b'3']);
+        o.extend(1u32.to_le_bytes());
+        o.extend([1, 0, 0]);
+        o.extend(3u32.to_le_bytes());
+        o.extend([0, 0, 0]);
+        o.extend(1u16.to_le_bytes());
+        o.extend([2, b'#', b'4']);
+        o.extend(1u32.to_le_bytes());
+        o.extend([2, 0, 0]);
+        o.extend(3u32.to_le_bytes());
+        o.push(0); // promises 3 bytes, one is here
+        fs::write(&file, &o).unwrap();
+
+        let (map, intact, log) = read_file(&o, &BlockIds::UNNAMED);
+        assert!(!intact);
+        assert!(!log.appendable);
+        assert_eq!(map.get(&(1, 0, 0)), Some(&voxel(0, 3).encode()));
+        assert!(!map.contains_key(&(2, 0, 0)));
+
+        let mut store = RegionStore::open(&dir).unwrap();
+        store.save_edits(ChunkPos::new(0, 3, 0, 0), &voxel(0, 5));
+        store.flush().unwrap();
+        assert_eq!(
+            fs::read(dir.join("d.0.0.0.trn.damaged")).unwrap(),
+            o,
+            "the file as it was is kept"
+        );
+        let (map, intact, log) = read_file(&fs::read(&file).unwrap(), &BlockIds::UNNAMED);
+        assert!(intact);
+        assert!(log.appendable);
+        assert!(map.contains_key(&(1, 0, 0)) && map.contains_key(&(3, 0, 0)));
         let _ = fs::remove_dir_all(&dir);
     }
 }
