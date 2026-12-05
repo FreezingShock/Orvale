@@ -22,7 +22,10 @@ type RKey = (i32, i32, i32);
 /// The chunks of one region, keyed by their position inside it, each as its encoded delta.
 type RegionChunks = HashMap<(u8, u8, u8), Vec<u8>>;
 
-const MAGIC: &[u8; 4] = b"TRN3";
+/// The format this build writes: a palette of canonical block names (`namespace:name`), then the chunk records.
+const MAGIC: &[u8; 4] = b"TRN4";
+/// The palette format with bare block names. Read, and rewritten as `MAGIC` when the region is next saved.
+const BARE_NAMES_MAGIC: &[u8; 4] = b"TRN3";
 /// The format before names: each voxel's block is its number in the table.
 const LEGACY_MAGIC: &[u8; 4] = b"TRN2";
 
@@ -42,10 +45,11 @@ impl BlockIds {
         legacy: &[],
     };
 
-    /// The name a block is written under: its bare table name, or `#<number>` when the table has no such entry.
+    /// The name a block is written under: its canonical table name (`namespace:name`), or `#<number>` when the table
+    /// has no such entry. Reading takes either form.
     pub fn name_for(&self, id: u8) -> String {
-        match self.table.name_of(id as usize) {
-            Some(name) => name.to_owned(),
+        match self.table.canonical_of(id as usize) {
+            Some(name) => name,
             None if self.table.names.is_empty() => format!("#{id}"),
             None => String::new(),
         }
@@ -243,11 +247,12 @@ fn records(bytes: &[u8], mut at: usize) -> (RegionChunks, bool) {
     (map, true)
 }
 
-/// The layout of a `TRN3` file: the magic, a `u16` count of palette names (each a length byte then its bytes), then
-/// the chunk records. Returns the names, the records as the file holds them, and whether all of it was read.
+/// The layout of a `TRN4` (or `TRN3`) file: the magic, a `u16` count of palette names (each a length byte then its
+/// bytes), then the chunk records. Returns the names, the records as the file holds them, and whether all of it was
+/// read.
 fn parse(bytes: &[u8]) -> (Vec<String>, RegionChunks, bool) {
     let damaged = || (Vec::new(), HashMap::new(), false);
-    if bytes.get(0..4) != Some(MAGIC) {
+    if !matches!(bytes.get(0..4), Some(m) if m == MAGIC || m == BARE_NAMES_MAGIC) {
         return damaged();
     }
     let Some(count) = bytes.get(4..6) else {
@@ -727,7 +732,7 @@ mod tests {
     }
 
     #[test]
-    fn a_trn2_file_reads_through_the_legacy_names_and_is_rewritten_as_trn3() {
+    fn a_trn2_file_reads_through_the_legacy_names_and_is_rewritten_as_trn4() {
         let dir = scratch("legacy");
         let file = dir.join("d.0.0.0.trn");
         // One chunk at (1, 0, 0). Voxel 4 holds block number 2, which the old list calls "grass".
@@ -756,6 +761,43 @@ mod tests {
         assert_eq!(&bytes[0..4], MAGIC, "rewritten in the named format");
         let mut again = RegionStore::open_with(&dir, ids).unwrap();
         assert_eq!(again.load_edits(pos).and_then(|e| e.get(4)), Some(3));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_trn3_file_with_bare_names_reads_and_is_rewritten_with_canonical_names() {
+        let dir = scratch("trn3");
+        let file = dir.join("d.0.0.0.trn");
+        // One chunk at (1, 0, 0). Voxel 4 is palette slot 0, which the file names with the bare name `grass`.
+        let body: [u8; 3] = [4, 0, 0];
+        let mut o = BARE_NAMES_MAGIC.to_vec();
+        o.extend(1u16.to_le_bytes());
+        o.push(5);
+        o.extend(b"grass");
+        o.extend(1u32.to_le_bytes());
+        o.extend([1, 0, 0]);
+        o.extend((body.len() as u32).to_le_bytes());
+        o.extend(body);
+        fs::write(&file, &o).unwrap();
+
+        let ids = BlockIds {
+            table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
+            legacy: &OLD,
+        };
+        let pos = ChunkPos::new(0, 1, 0, 0);
+        let mut store = RegionStore::open_with(&dir, ids).unwrap();
+        let loaded = store.load_edits(pos).expect("the bare-named edit is read");
+        assert_eq!(loaded.get(4), Some(3), "grass is id 3 in this table");
+        store.save_edits(pos, &loaded);
+        store.flush().unwrap();
+
+        let bytes = fs::read(&file).unwrap();
+        assert_eq!(&bytes[0..4], MAGIC, "rewritten as the current format");
+        let named = b"demo:grass";
+        assert!(
+            bytes.windows(named.len()).any(|w| w == named),
+            "the palette names the block with its namespace"
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }
