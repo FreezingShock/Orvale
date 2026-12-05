@@ -146,11 +146,6 @@ impl App {
         )
     }
 
-    /// The sound of a block being put down.
-    pub(super) fn sound_placed(&mut self, block: u8) {
-        self.play_sound(orvale::sound::placed(block));
-    }
-
     /// Asks for one sound, at the level the settings give. Nothing is asked for in a capture run, or when there is
     /// no sound (air, or water under a foot). The limits decide whether it plays; the game does not wait for it.
     pub(super) fn play_sound(&mut self, sound: Option<orvale::sound::Sound>) {
