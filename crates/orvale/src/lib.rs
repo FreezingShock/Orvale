@@ -4,6 +4,7 @@
 //! use, so any renderer can use its values.
 pub mod blocks;
 pub mod breaking;
+pub mod catalog;
 pub mod changelog;
 pub mod character;
 pub mod character_fx;
