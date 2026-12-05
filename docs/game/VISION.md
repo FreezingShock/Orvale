@@ -46,6 +46,7 @@ The area plans say how each part is built. This file says what the game should b
 
 ## Music and sound
 
+- **Music format: code first** (5 Dec, decided). Songs are score data written in Rust. No audio files for now. Recorded tracks may come later.
 - **Many custom songs**, each a couple of minutes long. They come in slowly, over time, and are chosen by environment and game
   mode (5 Dec). The reference is Minecraft's music and soundtrack.
 - **Music plays constantly**, not only in menus (5 Dec).
