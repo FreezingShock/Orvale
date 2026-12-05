@@ -38,7 +38,7 @@ chunks. Player edits are kept as deltas over the generated chunk, never as whole
 
 ## Invariants and gotchas
 
-- Chunks are 32 blocks. A test that places a chunk by hand must use `CS` (PITFALLS, "Code").
+- Chunks are 32 blocks. A test that places a chunk by hand must use `CS` (`docs/pitfalls/engine-world-lod-player.md`).
 - Generation must never read a neighbour chunk. The generator is a pure function of seed and position. `prepare` exists
   so that readers taking `&self` see fully built chunks, not so that neighbours can be read during generation.
 - The gen cache holds unedited chunks only. Edits are applied after the cache read, so the cache never stores an edit.
@@ -46,7 +46,7 @@ chunks. Player edits are kept as deltas over the generated chunk, never as whole
   whether a slow load was generation or cache misses.
 - `Shared` clones `Arc`s of chunks, so a batch's view is cheap to take and stays valid after the world changes.
 - Edits show at coarse levels only at the corner voxel the coarse cell samples. An edit away from the corner is invisible
-  at level 1 and above, and a coarse chunk already on screen is not recut when an edit lands in it (PITFALLS, "Worldgen").
+  at level 1 and above, and a coarse chunk already on screen is not recut when an edit lands in it (`docs/pitfalls/engine-world-lod-player.md`).
 - Chunks never generate below y = 0 or above `WORLD_CHUNKS_Y` (10) chunks at full detail (doc comment on `WORLD_CHUNKS_Y`
   in `lib.rs`). Do not assume a chunk exists below y = 0.
 

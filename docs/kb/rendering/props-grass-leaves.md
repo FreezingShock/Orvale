@@ -46,7 +46,7 @@ Grass colour: `Generator` columns carry `grass: [u8; 3]` -> `ground_color` corne
 ## Invariants and gotchas
 
 - Plants depend only on the seed and the column, never on neighbours. A plant pass that reads the next chunk breaks
-  load-order independence (PITFALLS "Code"). The edge cleanup for clumped grass was left out for this reason.
+  load-order independence (`docs/pitfalls/worldgen.md`). The edge cleanup for clumped grass was left out for this reason.
 - Ground plants sit in air on a block; removing one is an edit marker, not a block change (`saves.md`).
 - Leaves and ground grass share one colour per biome (fixed point). Do not give leaves their own tint.
 - Finest-level chunks only build props (`Built::props`). Coarse chunks draw trees as leaf carpets instead.

@@ -44,8 +44,8 @@ behind origin). The game starts with environment variables from the settings: `T
   player play an out-of-date build.
 - The launcher runs `git` and `cargo` in the checkout that holds its own executable (`repo_root`). On the PC, that is
   `C:\dev\Orvale`, which stays on `main`. Never run the launcher's update inside a worktree; `update_and_run.bat` switches
-  branches (`docs/WORKFLOW.md`, section 7).
-- Errors show in the launcher window, not in a console. `build_log.txt` has the build output (PITFALLS, "Build and run").
+  branches (`docs/workflow/screenshots-and-machines.md`).
+- Errors show in the launcher window, not in a console. `build_log.txt` has the build output (`docs/pitfalls/build-and-run.md`).
 - Only one launcher runs at a time, by the OS lock. Do not replace the lock with a file-existence check.
 - The feed shows even when origin cannot be reached (`history` cache).
 - The carousel shows real screenshots (`carousel_controls` and `paint` in `main.rs`). Keep the set in step with the look.
@@ -75,4 +75,4 @@ behind origin). The game starts with environment variables from the settings: `T
 - `memory/decisions/2026-12-04-single-launcher.md`
 - `memory/decisions/2026-12-04-reopen-after-game.md`
 - `memory/decisions/2026-12-04-pc-checkout-on-main.md`
-- `docs/GITHUB_SETUP.md` and `docs/WORKFLOW.md` section 7 (machines).
+- `docs/GITHUB_SETUP.md` and `docs/workflow/screenshots-and-machines.md` (machines).

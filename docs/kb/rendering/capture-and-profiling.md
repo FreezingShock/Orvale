@@ -73,7 +73,7 @@ Some names below are game views (village, dwarf, button, HUD). The code that lis
   this when you report a look, and get a real GPU check after merge.
 - Use the same commit for the baseline and the candidate. An old binary once made a ribbon look new (WORKFLOW section 3).
 - A timing run needs `TERRANE_CAPTURE_HOLD` plus `TERRANE_FRAME_LOG_SETTLED`, so numbers start after loading.
-- `xvfb-run` can drop stderr when called directly. Wrap it: `xvfb-run -a sh -c "app 7 2>file"` (PITFALLS, "Culling").
+- `xvfb-run` can drop stderr when called directly. Wrap it: `xvfb-run -a sh -c "app 7 2>file"` (`docs/pitfalls/engine-world-lod-player.md`).
 - Captures run the fixed wave clock (decision 2026-12-03), so water and wave frames are repeatable.
 - Title-screen captures use `TERRANE_TITLE_YAW` to fix the panorama's turn (read the source to confirm).
 

@@ -60,7 +60,7 @@ action -> `pipeline::derive` gives the numbers used in play.
 - The cooldown is shared by every input. One press per 0.25 seconds in total.
 - Button stats and attributes are separate lists. Buttons never change attributes.
 - Stat keys (`chop`, `grain`) are stable strings in saves. Adding a stat never shifts an old save.
-- Recipes need ingredients that drop in play (PITFALLS, "Code"). A recipe with no source is not real.
+- Recipes need ingredients that drop in play (`docs/pitfalls/items-and-recipes.md`). A recipe with no source is not real.
 - The button line's six skills are the stat model. The press model's eight families are legacy: do not tune them, and do
   not build new stats on them. Retiring them is a separate task; say in the PR which of the two you touch.
 - The press model's data numbers are placeholders, and it will be removed when the Pack, HUD and save no longer need it.

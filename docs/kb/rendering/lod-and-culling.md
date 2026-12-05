@@ -42,11 +42,11 @@ Per frame: frustum (CPU or GPU) -> draw list per page -> multi-draw indirect. Fr
 ## Invariants and gotchas
 
 - The view is 14 by 6 by 14 chunks, not 13 by 5 by 13: inclusive loops in `select` draw one extra chunk on the + side and
-  up (PITFALLS, "Found in the 30 Nov 2026 audit"). Fix the loop or the comment on purpose, on both sides.
+  up (`docs/pitfalls/engine-world-lod-player.md`). Fix the loop or the comment on purpose, on both sides.
 - The crossfade is in the shaders as well as in `keep`. Change one, change the other (`keep` says so).
 - Leaves are not crossfaded (decision 2026-12-04). Diagnostic off switch: `TERRANE_CROSSFADE=off`.
 - Culling is frustum only. Hi-Z occlusion was removed (decision 2026-12-01). Cave connectivity culling is not built, and
-  measured to hide nothing on the current generator (PITFALLS, "Culling and hidden geometry").
+  measured to hide nothing on the current generator (`docs/pitfalls/engine-world-lod-player.md`).
 - Metal ignores the multi-draw GPU path, so the CPU frustum path runs there.
 - A coarse chunk already on screen is not re-cut when an edit lands in it (see `engine/saves.md`).
 - Far levels draw a leaf carpet per forest column, not every tree (see `engine/worldgen.md`).

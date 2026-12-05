@@ -54,7 +54,7 @@ Egui: the UI closure runs in `terrane_ui::run`; `paint` records into the encoder
 - The shader reads no chunk data. Lantern light uses an occupancy grid packed into the globals (`light_grid.rs`,
   decision 2026-12-04 lantern occlusion).
 - `terrane_app` depends on `orvale` (the game). Render code that names game things is on `KNOWN_BREAKS`.
-- Water is an ordinary block in the world but draws in its own pass (`water.rs`, PITFALLS "Code").
+- Water is an ordinary block in the world but draws in its own pass (`water.rs`, `docs/pitfalls/look-and-rendering.md`).
 
 ## Performance mechanisms and toggles
 

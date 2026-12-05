@@ -1,0 +1,39 @@
+# Pitfalls: chunks, LOD, edits, saves, player, culling, loading
+
+Read when you touch `world.rs`, `chunk.rs`, `lod.rs`, `edit.rs`, `region.rs`, `player.rs`, `cull.rs`, or the loading
+threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/kb/engine/world-and-chunks.md` and `docs/kb/rendering/lod-and-culling.md`.
+
+## Chunks and coordinates
+
+- **Chunks are 32 blocks (`CS`), not 16.** A test that places a chunk by hand must use `CS` for its row sizes. Check
+  `terrane_core/src/lib.rs` before writing the offsets.
+- **The view is 14 by 6 by 14 chunks, not 13 by 5 by 13.** `lod::select` uses inclusive loops, so each level
+  draws one chunk more on the + side and one more up. Comments that say 13 by 13 are wrong. Fix the loop or the
+  comment on purpose (`docs/AUDIT_2026-11.md` finding 4). Do not "fix" one side only.
+- **Par_map starts threads for every call (`std::thread::scope`).** A spawn costs about 33 microseconds a thread on the
+  Linux VM, so a decode split over 22 threads in each batch loses its gain to spawns (2026-12-04 loading thread,
+  `memory/sessions/archive/2026-12-04-loading-thread-scaling.md`). Measure with `parbench` before moving small work onto threads.
+
+## Edits and saves
+
+- **Edits show at coarse levels only on the corner voxels.** A coarse cell stands for the finest block at its corner,
+  the point the generator samples, so an edit off that corner shows at level 0 only. Coarse chunks read the saves
+  when they load (`World::apply_coarse_edits`); a coarse chunk already on screen is not re-cut when an edit lands
+  in it. Check in the game that a broken block far away stays broken, and that a placed corner block shows.
+
+## Player and camera
+
+- **A tiny move at a large coordinate can vanish from the sweep (4 Dec 2026).** A remainder sub-step of about 1e-8 s
+  at y = 10 rounds `feet - d` back to 10, so the cell range came out empty: a body resting on the floor read as airborne
+  and showed its falling pose. `sweep` now clamps the range so it always checks the cell it touches. Test
+  `standing_still_stays_grounded_over_any_frame_length`.
+- **Easing the camera's height lags a fall and snaps past its cutoff.** The ease trails a fall by speed / 18 blocks,
+  which passes the 3-block snap cutoff at about 54 blocks per second, so the camera jolted every frame. The height ease is
+  for steps on the ground only (`Player::eases_height`).
+
+## Culling and hidden geometry
+
+- **There are no caves, so cave (connectivity) culling hides nothing.** The generator makes a heightfield: stone under
+  the ground, air above, plus trees and landmarks. Measured on seed 7 at four cameras, a flood-fill walk through air
+  kept 100.0% of quads. Underground stone already meshes to zero quads. What hides geometry is the view: use the
+  frustum (`terrane_app/src/cull.rs`). Revisit cave culling only after the generator makes enclosed air.

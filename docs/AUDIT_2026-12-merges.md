@@ -118,7 +118,7 @@ today, or a maintenance risk. No High findings.
 ## 6. Changes in this PR
 
 - `crates/terrane_core/tests/region_edits_in.rs`: five tests for `RegionStore::load_edits_in`.
-- This document, and `memory/sessions/2026-12-04-audit-after-merges.md`.
+- This document, and `memory/sessions/archive/2026-12-04-audit-after-merges.md`.
 
 No code outside the tests changed.
 

@@ -18,4 +18,4 @@ modes. The block source was Nathan's answer on 4 Dec 2026.
 - Where blocks come from (Nathan, 4 Dec 2026, in his own words): breaking a block drops the block itself, or its loot
   table, as an item where it broke. Trunks give logs and leaves give saplings, as before. Other placeable blocks drop
   themselves (`gameplay::loot::material_for_block`). Items within 2.5 blocks of the player fly to the centre of the
-  player along a curve, then go into the bag (`hud::Hud::pick_up`). See `memory/sessions/2026-12-04-block-drops.md`.
+  player along a curve, then go into the bag (`hud::Hud::pick_up`). See `memory/sessions/archive/2026-12-04-block-drops.md`.

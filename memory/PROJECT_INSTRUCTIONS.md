@@ -7,13 +7,13 @@ worktree, see `docs/WORKFLOW.md`). The MacBook Air clone is `/Users/natea/Projec
 ## Before you change anything, read
 
 1. This file.
-2. `docs/INDEX.md`: the crate map and the area table. It names the docs and decisions for each area and says what
-   to run before merge. Read only the rows that match your task.
-3. `PITFALLS.md`: mistakes already made once. Read the section for your area and the **Repo and parallel threads**
-   section. Do not repeat them.
+2. `docs/INDEX.md`: start here. Its area table names the few files to read for your task, the decisions to check and
+   what to run before merge. Read only your area's row.
+3. `PITFALLS.md`: always-read rules (Code, Repo and parallel threads). Its index names the one area file to read too.
 4. `docs/WORKFLOW.md`: the steps, from branch to hand-back. Every thread follows it.
 5. The decisions and sessions for your area, found by keyword, not by reading the folders:
    `tools/memory_index.sh decisions <keyword>` and `tools/memory_index.sh sessions <keyword>`. Read the files it lists.
+   How the code works is in one file per subsystem under `docs/kb/` (listed in `docs/kb/INDEX.md`); read only the file your row names.
 
 When a decision changes, add a file to `memory/decisions/`, named `<YYYY-MM-DD>-<slug>.md`, with a `Status:` line. At the
 end of a working session, add a file to `memory/sessions/`, named `<YYYY-MM-DD>-<slug>.md`, with the sections Made,
