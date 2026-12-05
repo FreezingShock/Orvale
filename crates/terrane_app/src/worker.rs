@@ -688,6 +688,26 @@ mod edit_tests {
     }
 
     #[test]
+    fn a_place_with_nothing_in_reach_places_nothing() {
+        // Looking straight up at open air: no block is in reach, so no placement, and the world sends no `Placed`.
+        // The place sound plays only on that message, so this is why a click with nothing in reach is silent.
+        let mut world = World::new(5, 1 << 28, None);
+        let (x, z) = (9, 9);
+        clear(&mut world, x, z);
+        let mut sent: HashSet<ChunkPos> = HashSet::new();
+        let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
+        let placed = place_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [0.0, 1.0, 0.0],
+            Block::Stone as u8,
+        );
+        assert_eq!(placed, None);
+        assert_eq!(world.get_block(x, 253, z), AIR, "nothing was put down");
+    }
+
+    #[test]
     fn a_place_goes_on_the_face_that_is_aimed_at() {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (7, 7);
