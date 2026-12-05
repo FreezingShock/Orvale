@@ -29,7 +29,7 @@ the six buttons. Do not write "family" alone: the eight material families of PR 
 | Perk | An effect attribute a skill grants at its level (#325). Listed on the skill page | Mining's Double Ore Chance |
 | Attribute | Either a body attribute or an effect attribute. Never trained directly. Computed in section 1a | Defense 0 at base |
 | Gear | Tools, swords, armour, accessories, talismans. Each has a grant rule in section 1a | Oak Axe |
-| Tier | A gate stage of a button or area. Not a level. Buttons have tier 1 and tier 2 | Tier 2 Mining button |
+| Tier | A gate stage of a button or area, unlocked by skill level (section 1c). Not a level | Tier 2 Mining button at skill level 3 |
 | Reforge prefix | One modifier on one gear item (PR #95). Works under the same rule as the item | Swift |
 | Set bonus | An extra attribute for wearing all pieces of one set | Autumn Set |
 
@@ -89,7 +89,8 @@ For each attribute, the game computes one number, in this order:
    oak axe × 1.2 on Foraging Speed. Multipliers never touch the base.
 4. **Gear flat values.** Each active item adds its listed flat amount.
 5. **Set bonus.** Added once when the set is complete.
-6. **Cap.** Each attribute has a cap. Double chances over 100% give one sure extra plus a chance for the rest (#325).
+6. **Cap.** Double chances have no cap (Nate, 5 Dec). Each 100% of chance gives one sure extra, and the rest is a chance (#325).
+   Other attributes set their own cap in their row.
 
 ### When gear counts
 
@@ -99,7 +100,7 @@ For each attribute, the game computes one number, in this order:
 | Sword | Held: in the selected hotbar key | One at a time | Sword damage, attack speed, listed effects | Stone Sword: damage 12 |
 | Armour (cloak, vest, boots) | Worn: in its armour slot | One per slot, three total | Body attributes (Defense, Health) and listed effects | Hearth Cloak: Defense +2 |
 | Accessory | Equipped: in an accessory slot | Two | One effect attribute each, with its own text | Seedling Charm: every 10th chop plants a sapling (#95) |
-| Talisman | Carried: anywhere in the Pack (hotbar or storage), not on the ground | Up to six counted | One small effect attribute each | Talisman of Thrift: a small Thrift bonus |
+| Talisman | Carried: anywhere in the Pack (hotbar or storage), in a talisman slot, or in the talisman bag on the Talismans tile. Not on the ground | No slot limit; a kind counts once | One small effect attribute each | Talisman of Thrift: a small Thrift bonus |
 | Reforge prefix | With its item, under that item's rule | As the item | The prefix's one stat | Swift: Foraging Speed on an axe |
 | Set bonus | All three armour pieces worn | Three | One extra attribute | Autumn Set: +1 Foraging Speed |
 
@@ -107,8 +108,8 @@ Rules that follow from the table:
 
 - **Held means the selected key only.** Scrolling to another key removes the grant at once.
 - **Held or carried does not double count.** A talisman in a held key counts once, as a talisman.
-- **Equipped and carried are different on purpose.** Accessories cost a slot. Talismans cost nothing but room in the Pack, so
-  they are a second choice, not a third slot.
+- **Equipped and carried are different on purpose.** Accessories cost a slot. Talismans cost nothing: they count from the Pack,
+  the talisman slot or the talisman bag, so they are a second choice, not a third slot.
 - **A kind counts once.** Two talismans of the same kind count once. Two accessories of the same kind both count, one per slot.
 - **Gear in storage grants nothing.** A sword in the storage slots is only stock.
 - **Death loses no gear and no grant.** What you carry still counts after respawn (the 3 Dec rule).
@@ -154,10 +155,52 @@ The skill XP numbers are the placeholders in `buttons::BASE`. General's 1 XP is 
 
 1. **General gets a level. Decided.** It has 1 XP per press but is not a skill. The General level counts only toward Hearth
    Level, and it is not a gameplay skill. Set by the coordinator's call, 5 Dec.
-2. **Talismans count anywhere in the Pack. Reversible, for Nate to review later.** Current choice: a talisman counts when it
-   is carried anywhere in the Pack, hotbar or storage, as in the table above. The alternative is hotbar only.
-3. **Double chances use a sure extra, then a chance. Reversible, for Nate to review later.** Current choice: as #325, a
-   chance over 100% gives one sure extra plus a chance for the rest. The alternative is a hard cap at 100%.
+2. **Talismans count from anywhere in the Pack, a talisman slot, or the talisman bag in the hub. Decided** (Nate, 5 Dec).
+3. **Double chances have no cap. Decided** (Nate, 5 Dec). Each 100% of chance gives one sure extra, with no ceiling.
+
+## 1c. Button tiers and grouped unlocks
+
+Button tiers and stat rows unlock by **skill level**, not by a stat. Nate's direction (5 Dec): grouped unlocks at low levels,
+so early play moves fast, and a progression that makes sense and stays achievable. Numbers are placeholders for a playtest.
+
+### Skill level, from skill XP
+
+- Skill level n needs **25 × n × (n + 1) / 2** total skill XP (`docs/game/BUTTONS.md`). Level 3 is 150 XP, level 8 is 900,
+  level 14 is 2,625, level 20 is 5,250.
+- Pace guess: level 3 in the first session, level 8 in about a week of play, level 14 in several weeks. A playtest sets this.
+
+### Button tiers
+
+| Tier | Unlocked at skill level | What a press does at this tier (placeholder) |
+| --- | --- | --- |
+| 1 | Start | Gains 1 primary, spends 5 of the previous primary |
+| 2 | 3 | Gains 2 primary, spends 10 of the previous primary |
+| 3 | 8 | Gains 3 primary, spends 15 of the previous primary |
+| 4 | 14 | Gains 4 primary, spends 20 of the previous primary |
+
+A tier does not change the chain. It only changes how many primaries a press moves. Tiers 3 and 4 are the first ones that
+need a real skill investment.
+
+### Grouped unlocks for the stat rows
+
+The 12 stat rows of each family open on a schedule. Early levels open several at once, so the first session has real choice.
+
+| Skill level | What opens | Rows open in this family |
+| --- | --- | --- |
+| 1 | The primary and three more rows (grouped) | 4 |
+| 2 | Two more rows | 6 |
+| 3 | Tier 2 button, and one more row | 7 |
+| 5 | Two more rows | 9 |
+| 8 | Tier 3 button, and two more rows | 11 |
+| 12 | The last row | 12 |
+| 14 | Tier 4 button | 12 |
+
+Rules:
+
+- **A locked row shows on the skill page** with the level that opens it. Nothing is hidden, so the player knows what is coming.
+- **Unlocks never close.** A row that opened stays open. Tier buttons stay unlocked.
+- **General** follows the same schedule, but its level counts only toward Hearth Level (section 1b).
+- **Combat rows stay locked** until the enemy layer exists, whatever the level.
 
 ## 2. Farming (primary Grain)
 
