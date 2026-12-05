@@ -15,7 +15,7 @@ plan does not cite it. Where the two plans disagree, section 7 says so.
 ## 0. What the check found
 
 1. **No caves exist.** A grep for `cave`, `cavern` and `tunnel` in `crates/terrane_core/src` and `crates/orvale/src`
-   finds nothing. Mining below ground is flat terrain today, so caves are new worldgen and change every seed's digest.
+   finds nothing. Mining below ground is flat terrain today, so caves are new worldgen and change every seed's digest. Nate asked for caves and the huge cavern himself (5 Dec), so that change is accepted and gets a re-baseline step (section 4).
 2. **Trees are capped.** `TREES.md` says trees grow up to 6 blocks sideways (`MAX_REACH`) and 18 blocks up
    (`MAX_HEIGHT`), and planting scans neighbouring cells. Bigger trees mean a wider scan, which is a cost item.
 3. **Landmarks are placed once by a search.** `crates/terrane_core/src/plan.rs` has `UNIQUE` (7 kinds). Each slot tries
@@ -25,9 +25,8 @@ plan does not cite it. Where the two plans disagree, section 7 says so.
    The button line (#285 on main, save and tiers in #325) supplies the level.
 5. **Fishing, farming and combat code is absent** (systems-mechanics section 1). Crop rows in the village are scenery
    from generation, not crops.
-6. **Stat model disagreement.** `systems-mechanics.md` D1 recommends keeping the 50-stat, 8-family catalogue from #95.
-   Nate's 5 Dec note says the 50-stat families are superseded, with stats grouped by the 6 skills and many stats per
-   skill. This plan follows Nate's note. The tiers below read "the skill's level" and do not depend on the stat count.
+6. **Stat model disagreement.** D1 is settled (coordinator, 5 Dec): the button line is the live model, with the 6 skills and many stats each, per
+   PR #335 and `docs/plans/skill-stats.md`. The 50-stat, 8-family catalogue from #95 is superseded. The tiers below read "the skill's level" and do not depend on the stat count.
 
 ---
 
@@ -304,11 +303,20 @@ times). PC GPU check at the Great Field.
 | 4 | Farming G1 to G3, fields without G4 | No terrain change | The PC plant-stall check |
 | 5 | Fishing P1 and P2 ponds and lakes | Yes (basins) | W1 merged (world-immersion) and WA1 merged |
 | 6 | Foraging F2 and F3 tree tiers and biome | Yes | W1 merged; the tree reach change is its own PR |
-| 7 | Mining M1 to M3 caves and ores | Yes, the largest diff | Z1, Z2, W1, W3 merged |
+| 7 | Mining M1 to M3 caves and ores, then the re-baseline (below) | Yes, the largest diff | Z1, Z2, W1, W3 merged |
 | 8 | Unique areas: Deepdelve, Deep Mere, Hollow Giants, Great Field, Hollow Camp | Yes | Their tier's items merged; one PR each |
 
 Order 1 and 2 are the cheapest: they touch no world and add no digest lines. Order 7 is the biggest and should not start
 until the PC GPU run of the open questions is in.
+
+**Re-baseline (part of order 7, its own commit in the same PR).** Caves change the generated world for every seed, so
+the first cave PR does three things together, so `main` is never red in between:
+1. Regenerate the digest expectations for seeds 7, 2026 and 1 from the new code, and commit the new values with the
+   before and after diff in the PR body. A reviewer checks that only cave boxes and their shafts changed.
+2. Bump the generation version in `gencache.rs` (its source list already includes `terrain.rs`), so cached chunks from
+   older builds are rebuilt and not mixed in.
+3. Run `tests/load_order.rs` and `bench 7` on the same commit, and record both in the PR. Any seed whose digest moves
+   outside a cave box is a bug to fix before merge, not a value to re-baseline.
 
 Suggested threads: one for Z1 and Z2 (primitives, no world change yet), one for gates and combat (orvale only), one for
 farming (after the PC check), one for water and fishing (after WA1), one for trees and mining caves (after W1). Four
@@ -347,13 +355,13 @@ Only one world-changing PR should be open at a time, so the digest diffs stay re
 
 ## 7. Decisions for Nate
 
-1. **Caves in the world** (M1 to M4, and cave lakes): every seed's digest changes. Recommended yes, after W1 merges.
+1. **Caves in the world: settled.** Nate asked for caves and the Deepdelve himself (5 Dec). Every seed's digest changes,
+   so the first cave PR re-baselines (section 4). The work still waits for W1 to merge.
 2. **Deepdelve distance**: ring 2 (150 to 300 blocks), so mid-game players reach it. Recommended ring 2. Ring 3 is bolder
    and slower to reach.
 3. **Soft gates** (levels limit rolls, crops and spawns, never walls): recommended yes.
-4. **Stat model**: `systems-mechanics.md` D1 recommends keeping the 50-stat catalogue; Nate's 5 Dec note says those
-   families are superseded and stats are grouped by skill. This plan uses Nate's note. The systems thread must settle D1
-   before any area's tier numbers are tuned. The 3 Dec `stat-gear-loop` memory (50 stats, 8 families) is superseded by
+4. **Stat model: settled** (coordinator, 5 Dec, PR #335). The button line is live, with stats grouped by the 6 skills.
+   The 50-stat catalogue is superseded. The 3 Dec `stat-gear-loop` memory (50 stats, 8 families) is superseded by
    the 5 Dec note.
 5. **Tall trees**: raise `MAX_HEIGHT` to 48 and `MAX_REACH` to 10, but only for the Hollow Giants (unique). Recommended yes.
 6. **Great Field**: one per world, 96 by 96 blocks. Recommended yes.
@@ -370,8 +378,8 @@ Only one world-changing PR should be open at a time, so the digest diffs stay re
 - **Frame cost of crops and caves is unknown.** Both wait on the PC run of the open GPU questions.
 - **Names** other than those already in `systems-mechanics.md` and `TREES.md` (Thornling, Mossback, Gilded Grove, Deepdelve,
   Hollow Giants, Gilded Maize, Mere Eel, Crystal Ore, Ember Ore) are working names.
-- **Gates by skill level assume the button line is the live model** (section 0 item 6). If D1 goes the other way, the
-  gate function changes but the tier layout does not.
+- **Gates by skill level** rest on the button line, which is now settled (section 0 item 6). The gate function reads each
+  skill's button stat, so the numbers can still move in the balance pass without changing the layout.
 
 ---
 
