@@ -311,8 +311,10 @@ until the PC GPU run of the open questions is in.
 
 **Re-baseline (part of order 7, its own commit in the same PR).** Caves change the generated world for every seed, so
 the first cave PR does three things together, so `main` is never red in between:
-1. Regenerate the digest expectations for seeds 7, 2026 and 1 from the new code, and commit the new values with the
-   before and after diff in the PR body. A reviewer checks that only cave boxes and their shafts changed.
+1. Regenerate the digest expectations for seeds 7, 2026 and 1 from the new code. Record the new baselines in a decision
+   file under `memory/decisions/` in the same PR, with the old and new values in a table, as
+   `2026-12-05-digest-baseline-buttons.md` does for #285. The PR body carries the before and after diff. A reviewer checks
+   that only cave boxes and their shafts changed.
 2. Bump the generation version in `gencache.rs` (its source list already includes `terrain.rs`), so cached chunks from
    older builds are rebuilt and not mixed in.
 3. Run `tests/load_order.rs` and `bench 7` on the same commit, and record both in the PR. Any seed whose digest moves
