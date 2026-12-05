@@ -232,6 +232,20 @@ pub fn row_reveal(index: usize, count: usize, p: f32) -> f32 {
     ease_out(local)
 }
 
+/// The temp-data key under which the readout publishes the bottom edge of its lowest top-left plate, in points. Other
+/// top-left HUD pieces (the stats sidebar) read it to sit under the readout, including the F3 panel while it animates.
+pub const BOTTOM_ID: &str = "hud.top_left_bottom";
+
+/// Publish `bottom` (in points) as the readout's bottom edge for this frame.
+fn publish_bottom(ctx: &Context, bottom: f32) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new(BOTTOM_ID), bottom));
+}
+
+/// Publish that the readout is off: nothing sits in the top left, so a HUD piece below it may sit at the top.
+pub fn clear_bottom(ctx: &Context) {
+    publish_bottom(ctx, ctx.screen_rect().top());
+}
+
 /// Draw the readout for this frame in the top left corner: the coordinates, the FPS plate under them, and the F3
 /// panel under that while it is open or opening. Nothing is drawn while the readout is off (the caller checks
 /// `fps_shown`).
@@ -285,16 +299,19 @@ pub fn show(ctx: &Context, meter: &FpsMeter, look: &Look, info: &Info) {
     let r = top_row(fps_w);
     fps::paint(&painter, r, meter, look);
 
-    // The F3 panel, under the FPS plate, while it opens or is open.
+    // The F3 panel, under the FPS plate, while it opens or is open. The readout's bottom edge is the panel's
+    // bottom while it is on screen, and the FPS plate's bottom otherwise.
+    let mut bottom = top - STACK_GAP;
     if meter.reveal > 0.0 {
-        panel(&painter, left, top, meter.reveal, &rows(info, meter), look);
+        bottom = panel(&painter, left, top, meter.reveal, &rows(info, meter), look);
     }
+    publish_bottom(ctx, bottom);
 }
 
 /// The F3 panel at `left`, `top`, open to `p` (0 to 1). The panel grows with an eased curve, each row slides up into
 /// place and fades in one after another, and the dividers draw outward from their middle. Anything past the grown
 /// edge is clipped, so a row never shows outside the panel.
-fn panel(painter: &Painter, left: f32, top: f32, p: f32, list: &[Row], look: &Look) {
+fn panel(painter: &Painter, left: f32, top: f32, p: f32, list: &[Row], look: &Look) -> f32 {
     let grow = ease_out(p);
     let full = panel_height(list);
     let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(PANEL_W, full * grow));
@@ -341,6 +358,7 @@ fn panel(painter: &Painter, left: f32, top: f32, p: f32, list: &[Row], look: &Lo
             }
         }
     }
+    rect.bottom()
 }
 
 #[cfg(test)]

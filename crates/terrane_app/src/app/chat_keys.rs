@@ -355,6 +355,8 @@ impl App {
             crate::toast::show(ctx, toasts, now);
             if fps_on {
                 crate::hud::readout::show(ctx, fps, &fps_look, readout);
+            } else {
+                crate::hud::readout::clear_bottom(ctx);
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
