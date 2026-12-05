@@ -5,6 +5,7 @@
 pub mod biome_names;
 pub mod blocks;
 pub mod breaking;
+pub mod buttons;
 pub mod catalog;
 pub mod changelog;
 pub mod character;

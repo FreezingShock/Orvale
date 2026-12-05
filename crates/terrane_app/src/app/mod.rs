@@ -127,6 +127,8 @@ struct App {
     toasts: terrane_core::toast::Stack,
     /// The view the world thread was last told to stream (see `sync_world_view`).
     world_view: (i32, u8),
+    /// The skill buttons beside the plaza: ledger, press clock and effects (see `character.rs`).
+    buttons: character::ButtonLine,
     /// Whether the launch timeline was written after the first frame, and after the window first settled.
     startup_logged: bool,
     startup_settled: bool,
@@ -235,6 +237,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sky: Default::default(),
         toasts: Default::default(),
         world_view: view,
+        buttons: Default::default(),
         startup_logged: false,
         startup_settled: false,
     };
@@ -267,6 +270,7 @@ impl App {
     /// the window then stays open with the changes still in memory, and quitting again retries the save.
     fn shutdown(&mut self) -> bool {
         self.save_player();
+        self.buttons.flush();
         if let Err(e) = self.save_world_now() {
             if !self.quit_refused {
                 // The first refusal. A second quit with the save still failing closes anyway, so a read-only or
@@ -583,10 +587,16 @@ impl ApplicationHandler for App {
                 button: MouseButton::Right,
                 ..
             } => self.on_place(),
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Right,
+                ..
+            } => self.buttons.right_held = false,
             WindowEvent::MouseWheel { delta, .. } => self.on_scroll(delta),
             WindowEvent::Focused(false) => {
                 // A release outside the window never arrives, so the held button is let go here.
                 self.input.mouse_left = false;
+                self.buttons.right_held = false;
                 self.grab(false);
             }
             WindowEvent::Moved(_) => {
