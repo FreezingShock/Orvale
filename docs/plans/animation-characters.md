@@ -1,6 +1,6 @@
 # Animation and characters: plan
 
-Status: plan only. No code was written from this file. Written 5 Dec 2026 from `origin/main` at 812bb7f.
+Status: plan only. No code was written from this file. Written 5 Dec 2026 from `origin/main` at 812bb7f. Decisions D1 to D4 are recorded in section 6 (answered by Nate, 5 Dec 2026).
 Every number below is a starting proposal to measure and tune. None has been measured, and nothing here has been
 compiled or seen running. Read the code it names before changing it: a figure in this file can be stale.
 
@@ -235,13 +235,17 @@ At most three code threads at once, per Nate's pace rule.
 - Each motion item gets a PC GPU check and a play test from Nate before its numbers are called final.
 - Performance: a `bench` before and after on the PC (i7-13700), with the core count and seed written in the PR.
 
-## 6. Decisions for Nate (not made here)
+## 6. Decisions
 
-- **D1.** Does the held tool change swing speed? This plan says no. Only break time changes, so the swing feels the same
+Nate answered these on 5 Dec 2026 (D1 and D2 explicitly; D3 and D4 by keeping the plan's recommendations).
+
+- **D1. Decided: no.** The held tool does not change swing speed. Only break time changes, so the swing feels the same
   for every tool.
-- **D2.** Are villagers ambient (seeded, not saved) or saved state? This plan says ambient.
-- **D3.** Is "Reduce camera motion" on or off by default? This plan says off.
-- **D4.** Is the first companion the Companions mockup's figure, or a new creature?
+- **D2. Decided: ambient.** Villagers are ambient: seeded, not saved. Position, look and schedule come from the seed
+  and the season clock.
+- **D3. Decided: off.** "Reduce camera motion" is off by default (plan recommendation, kept by Nate's answer).
+- **D4. Decided: the Companions mockup figure.** The first companion is the figure from the Companions page mockup
+  (`central-menu/mockup_companions.png`), at 0.6 scale on the seven-joint rig (plan recommendation, kept by Nate's answer).
 
 ## 7. Notes for whoever picks this up
 
