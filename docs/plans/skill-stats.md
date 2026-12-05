@@ -150,12 +150,14 @@ The skill XP numbers are the placeholders in `buttons::BASE`. General's 1 XP is 
   (General) scales it.
 - **Season and time of day** unlock conditional rows (Winter Trade, Dusk Forager, Frost Crack, and others).
 
-### Open questions for this section
+### Decisions for this section (5 Dec 2026)
 
-1. **Does General get a level?** It has 1 XP per press but is not a skill. Proposed: a General level that counts only toward
-   Hearth Level. Nate to confirm.
-2. **Do talismans count from the Pack only, or from the hotbar as well?** Proposed: anywhere in the Pack, as in the table.
-3. **Do the Double chances cap at a sure extra plus chance, or hard at 100%?** Proposed: as #325 (sure extra, then a chance).
+1. **General gets a level. Decided.** It has 1 XP per press but is not a skill. The General level counts only toward Hearth
+   Level, and it is not a gameplay skill. Set by the coordinator's call, 5 Dec.
+2. **Talismans count anywhere in the Pack. Reversible, for Nate to review later.** Current choice: a talisman counts when it
+   is carried anywhere in the Pack, hotbar or storage, as in the table above. The alternative is hotbar only.
+3. **Double chances use a sure extra, then a chance. Reversible, for Nate to review later.** Current choice: as #325, a
+   chance over 100% gives one sure extra plus a chance for the rest. The alternative is a hard cap at 100%.
 
 ## 2. Farming (primary Grain)
 
