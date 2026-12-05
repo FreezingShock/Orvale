@@ -21,7 +21,7 @@ they say PC. Anything not run is marked *not verified*.
    Item **W1** fixes this. Nathan has not yet OK'd the world change, so W1 is a decision.
 2. **Grass is already clumped on main.** `placement.rs` has the 6-block jittered clump grid (#155, "clumped sparser
    grass") and meadow got denser again in #228. The grass spec (`/mnt/project-files/grass-research/grass-spec.md`) was
-   measured on `ae2f694`, so its "current" column is stale. Item **G1** re-measures before any retune.
+   measured on `ae2f694`, so its "current" column is stale. Nathan (5 Dec) wants the grass kept dense, so the thinning targets are dropped (G1). The job is to make the density cheap (G2).
 3. **No weather exists.** `grep` finds no rain, snow or precipitation code. The sky clock, the season names and the sun's
    path exist (`terrane_core/src/sky.rs`, `orvale/src/seasons.rs`, `terrane_app/src/app/sky.rs`).
 4. **No ambient sound or music exists.** Sound is procedural synthesis in Rust (`orvale/src/sound/`: `synth.rs`,
@@ -56,12 +56,12 @@ they say PC. Anything not run is marked *not verified*.
 | --- | --- | --- | --- |
 | 1 | W1 Autumn village biome | Approved by Nathan (5 Dec). The first thing he sees | Nothing |
 | 2 | R1 Plant stall, R2 overdraw A/B | Open GPU questions since 4 Dec, and they block the grass work | PC run |
-| 3 | G1 Grass density | Visible on every meadow; stale numbers need a re-measure first | R2 for the cost check |
+| 3 | G1 and G2 Dense grass, made cheap | Nathan likes a lot of grass (5 Dec). Density stays; the cost moves | R2 for the cost check |
 | 4 | S1 Weather (rain in spring, snow in winter) | Biggest jump in immersion for the least world change | Nothing |
 | 5 | A1 Ambient beds (villagers ambient only) | Cheap, no world change, makes the biomes feel different | Nothing |
 | 6 | W2 Landmarks by terrain | Changes the world; needs the digest review | W1 merged, to keep the digest diff readable |
-| 7 | A3 Music (open, low priority) | Nathan is undecided. Only one autumn loop, off by default, if he wants it later | Nathan's decision |
-| later | W3 marsh fix, W4 valleys | Small or deferred (WORLDGEN.md) | Nothing / a flow-based method decision |
+| 7 | M1 to M3 Music system | Nathan wants many songs playing almost all the time (5 Dec) | Wave 1 scores written |
+| later | W3 marsh fix, W4 valleys, M4 combat tension | Small or deferred | Nothing / a flow-based method / the combat thread |
 
 The "Lead stability, speed and audits" thread works on R items in parallel. Before a R item starts, check the open PR list
 for the files it touches, so two threads do not edit `world.rs`, `render/mod.rs` or `app/sky.rs` together.
@@ -159,7 +159,7 @@ Waves and lapping on the beach and marsh edge, listed in A1. No separate file.
 
 ## 6. Ambient sound and music
 
-### A1. Ambient beds per biome and time of day (no music)
+### A1. Ambient beds per biome and time of day (sound under the music)
 
 - **What.** A quiet bed that follows the biome under the player, with a 2-second crossfade. Meadow and autumn: wind and
   birdsong by day, crickets by night in autumn. Forest and pine: wind in branches, a woodpecker by day. Marsh: frogs at
@@ -176,15 +176,53 @@ Waves and lapping on the beach and marsh edge, listed in A1. No separate file.
   `limit.rs`. Nathan listens on the PC at dusk in marsh and in meadow.
 - **Owned files.** `sound/ambient.rs` (new), `sound/mod.rs` (one `mod` line), `sound/playback.rs` (mixer hook).
 
-### A3. Music (open, low priority)
+### M1. The music director (state, not a playlist)
 
-- **What.** A slow procedural loop per season, a pad plus sparse notes, rendered in Rust at load. Off by default until
-  Nathan says otherwise.
-- **Decision.** Nathan has not decided (5 Dec: "music I don't get"). Leave it off the schedule. If he wants it later,
-  the first step is one autumn loop and one settings toggle, off by default. "All Rust" holds (procedural, not files).
-- **Perf budget.** Rendered once per season change, not per frame; under 2% of one core while playing.
-- **Acceptance.** Loop length is a whole number of bars and the first and last sample match (no click). Nathan listens.
-- **Owned files.** `sound/music.rs` (new), `sound/mod.rs`.
+- **What.** One director picks the track family from the state, every few seconds: biome under the player, season,
+  hour, game mode (survival, creative, adventure, spectator), location tags (village, mining area, wall, forge, castle,
+  trail, shore, landmark), and later tension (combat, danger). It never picks the same track twice in a row, and it
+  never repeats the last three tracks of a family.
+- **How (files).** New `crates/orvale/src/sound/music/director.rs` (the rules: state in, track family out; pure
+  functions, testable with no audio device). New `crates/orvale/src/sound/music/mod.rs`.
+- **Look / feel.** Nathan wants music playing almost all the time. So the director keeps a soft pad under the track at
+  all times, and a track starts only after the previous one has faded. There is no full silence except in menus.
+- **Perf budget.** Director: under 20 microseconds per call, called about once a second.
+- **Acceptance.** Unit tests: the same state always gives the same family; every biome and season has at least one
+  track; no track repeats within three picks; a mining-area state picks a mining family.
+- **Owned files.** `sound/music/` (new), `sound/mod.rs` (one `mod` line).
+
+### M2. The track library: original songs, written as data
+
+- **What.** Many songs, each two to four minutes, rolled out in waves. Wave 1 is four tracks: village autumn, meadow day,
+  forest night and a mining cavern. Each track is a family member, tagged with the states it fits.
+- **How (files).** Songs are score data in Rust (tempo, key, chord and melody events) in
+  `sound/music/scores/*.rs`. The existing procedural synth (`sound/synth.rs`) renders them. This keeps the "All Rust"
+  rule and needs no audio files.
+- **Feel.** Take the pacing and mood of Minecraft's soundtrack as a reference: sparse piano-like tones, slow pads, long
+  gaps between phrases, short simple motifs that come back. Write every melody from scratch. Do not transcribe,
+  imitate a melody, or reuse chords or progressions from any existing game. Describe the qualities, not the notes.
+- **Decision (my call, flagged).** Score data in Rust, not recorded audio files. If Nathan wants recorded or licensed
+  audio later, that changes the rule about assets and needs his OK.
+- **Acceptance.** Each track renders without NaN or clipping (peak under 0.9), with no click at the loop boundary, and
+  Nathan listens to wave 1 on the PC.
+- **Owned files.** `sound/music/scores/` (new), nothing else.
+
+### M3. Fades, mixing and memory
+
+- **What.** Fade-in over 8 to 12 seconds at a track start. Crossfade of 6 seconds on a track change, never a hard cut.
+  Fade out over 2 seconds when a menu opens. Music has its own volume slider in Options, default low, and it ducks to
+  30 percent while paused.
+- **How (files).** `sound/music/playback.rs` (the crossfade and the ring buffer), `sound/playback.rs` (the mixer hook,
+  shared with A1), Options slider in `orvale_game/src/menu/` (owned by the menus thread; ask it first).
+- **Perf budget.** A three-minute track is about 11 MB as 16-bit mono at 32 kHz. So tracks render ahead on a worker
+  thread in 10-second blocks into a ring of at most two tracks (about 24 MB). Playback costs under 2 percent of one core.
+  Nothing is rendered at load, so start-up does not grow with the library.
+- **Acceptance.** A timer shows the render stays ahead of playback at 2 tracks in memory. Nathan checks the fades by ear.
+
+### M4. Later: tension and combat states
+
+Once combat exists, the director adds a tension family that fades in over 10 seconds and returns to the calm family after
+a quiet minute. No file here; it waits for the combat thread.
 
 ## 7. Village life
 
@@ -194,21 +232,40 @@ ambient beds in A1 are the only sound that the village needs from this plan.
 
 ## 8. Grass and detail props
 
-### G1. Re-measure, then retune meadow density
+### G1. Keep the grass dense (decided by Nathan, 5 Dec)
 
-- **What.** The spec's targets (meadow 22 to 28% cover, forest 15 to 20%, desert 2 to 4%) are right in intent. Its
-  "current" numbers are from `ae2f694`. Before any change, re-measure cover per biome on `origin/main` with the spec's
-  probe (`/mnt/project-files/grass-research/density_probe_main.rs`) for seeds 7, 2026 and 99.
-- **How (files).** `crates/orvale/src/placement.rs` (`rules()`, `place()`, the two tests the spec lists in section 3e).
-  `sprites.rs` for the sparse variants (section 3b), which the sprite thread may already own; check the open PRs.
-- **Look.** Clumps read as patches with thinner edges, fewer single plants. Flowers capped at a fill of 0.3 in meadow.
-- **Perf budget.** Plants per chunk down by about half; `placebench` at or under 8 microseconds per chunk (now about
-  6.5 on the Linux box, measured on 4 Dec). Frame cost: measured on the PC with R2's toggle.
-- **Acceptance.** `placebench` before and after; the two updated tests; PC `plants_*` presets compared with
-  `/mnt/project-files/plants_*.png`. Nathan says whether the look reads right.
-- **Owned files.** `placement.rs`, `sprites.rs` (sparse variants only, if the sprite thread has not merged its change).
-- **Note.** #228 (denser meadows) is the newest rule. Nathan's view of "denser" is the reference; the target numbers
-  need his OK before they replace #228.
+- **What.** Keep meadow and marsh dense. Nathan likes a lot of grass, so the grass spec's thinning targets (22 to 28 percent
+  meadow cover) are dropped. The clump grid from #155 and the denser meadows from #228 stay. The job is to make the same
+  density cheap, in G2.
+- **How minecraft does it (checked).** Minecraft draws grass as a cross of two quads per tuft, baked into each chunk's
+  mesh, so the whole chunk is one draw with the rest of the terrain. Far chunks are culled by the frustum, and the
+  distance fog hides the rest. Tall grass tints come from a per-biome colour map, not per-blade data. A web search found
+  only a summary of this (vkguide, "High-performance voxel and mesh rendering", describes Minecraft-like grass as an
+  X-shaped two-quad mesh per clutter unit). I did not check Minecraft's source or its docs. Treat the details as a
+  reference to test, not as fact.
+- **How (files).** `placement.rs` keeps the density rules as they are. `sprites.rs` keeps the sparse variants from the
+  grass spec (section 3b), which add shape variety without thinning.
+- **Look.** Same density, same palette tints. Nothing changes in the world, so the digests stay equal.
+- **Acceptance.** `placebench` unchanged or faster. The two grass tests from the spec stay as the biome tests they are.
+  PC `plants_*` presets compared with `/mnt/project-files/plants_*.png`. Nathan says whether it reads right.
+- **Owned files.** `placement.rs`, `sprites.rs`.
+
+### G2. Dense grass, made cheap
+
+- **What.** Two levels of grass cost. Within about 40 blocks of the camera, grass is instanced per tuft as now. Beyond
+  that, grass is baked into the chunk mesh as cross quads, so it costs the same as terrain, with the frustum culling
+  and the chunk LOD that already exist. Each chunk stores its grass in one buffer, built on a worker thread when the
+  chunk meshes, and rebuilt only when the chunk changes.
+- **How (files).** `terrane_props/src/lib.rs` (the instance path, near only), `terrane_core/src/mesh.rs` (grass cross
+  quads for far levels, shared with the leaf work, so check the open PRs first), `terrane_app/src/cull.rs` (count
+  grass per chunk for the cull). The far-cross path reuses the existing cutout pass (RENDERING_ROADMAP S4).
+- **Perf budget.** At 1080p on the RTX 3060 Ti: at most 1.5 million grass triangles in view, 60 fps settled at the
+  plant presets (measured with `TERRANE_FRAME_LOG_SETTLED=1`). Chunk grass build under 2 ms on a worker thread. Each chunk's
+  grass buffer under 64 KB.
+- **Acceptance.** Captures at 20, 60 and 120 blocks from a meadow: no hard ring at the seam (the seam is the LOD edge),
+  no shimmer when the camera moves. `propbench` and `bench` before and after on the same commit. PC GPU run after merge.
+- **Owned files.** `terrane_props/src/lib.rs`, `terrane_app/src/cull.rs`. `mesh.rs` only with the leaf thread's agreement.
+- **Depends on.** R1 (plant stall) and R2 (overdraw A/B) first, so the cost is measured before and after.
 
 ## 9. Rendering performance
 
@@ -243,13 +300,6 @@ points, which is the texel snapping item. Not repeated here.
 Vertex data is about 12 times larger than it needs to be (`expand`). Already written up. Do not start it while the
 stability thread has a PR on `mesh.rs`.
 
-### R5. Grass distance thinning
-
-Grass spec section 3d: between 0.6 and 1 times the prop LOD distance, keep a plant by a hash threshold. No alpha, no
-texture. Do it after G1 so the two changes can be measured apart.
-- **Acceptance.** `propbench` before and after; a far-view capture shows no hard ring at the seam.
-- **Owned files.** `placement.rs` (after G1), `terrane_props/src/lib.rs`.
-
 ## 10. Owned files, summary
 
 | Item | Files it may edit | Shared-file risk |
@@ -259,12 +309,12 @@ texture. Do it after G1 so the two changes can be measured apart.
 | W3 | `terrain.rs` | same as W1 |
 | WA1 | `water.rs`, `water.wgsl` | U1 thread |
 | S1 | `orvale/src/weather.rs`, `terrane_app/src/weather.rs` (new), `render/mod.rs` (one line), `app/sky.rs` (fog input) | `render/mod.rs`, `app/sky.rs` |
-| A1 | `sound/ambient.rs` (new), `sound/mod.rs`, `sound/playback.rs` | none |
-| A3 | `sound/music.rs` (new), `sound/mod.rs` | none |
+| A1 | `sound/ambient.rs` (new), `sound/mod.rs`, `sound/playback.rs` | `sound/playback.rs` (M3 same thread) |
+| M1 to M3 | `sound/music/` (new), `sound/mod.rs`, `sound/playback.rs` (M3), Options slider (ask the menus thread) | `sound/playback.rs` |
 | G1 | `placement.rs`, `sprites.rs` | `sprites.rs` (sprite thread) |
+| G2 | `terrane_props/src/lib.rs`, `terrane_app/src/cull.rs`, `terrane_core/src/mesh.rs` (only with the leaf thread) | `mesh.rs` (leaves) |
 | R1 | `frame_stats.rs`, `world.rs` (later) | `world.rs` (stability thread) |
 | R2 | `render/mod.rs`, `shader.wgsl` | same as S1 (`render/mod.rs`) and the sky thread (`shader.wgsl`) |
-| R5 | `placement.rs`, `terrane_props/src/lib.rs` | after G1 |
 
 Not owned here: launcher, menus, animation and characters, systems and mechanics, ROADMAP.
 
@@ -273,9 +323,11 @@ Not owned here: launcher, menus, animation and characters, systems and mechanics
 1. **W1** force the autumn village biome at spawn for every seed: yes.
 2. **S1** rain in spring: yes.
 3. **S2** winter snow tint on desert and steppe: no (item removed).
-4. **A3** music: undecided. Open, low priority, off the schedule.
-5. **G1** meadow cover target: still open. Nathan's answer was not recorded for this item.
-6. **Village life**: dropped for now, since the village will change heavily. Villagers are ambient only.
+4. **Village life**: dropped for now, since the village will change heavily. Villagers are ambient only.
+5. **G1** grass: keep it dense. The thinning targets are dropped, and G2 makes the density cheap (5 Dec).
+6. **M1 to M3** music: wanted, many songs, playing almost all the time, each two to four minutes, by environment,
+   game mode and time (5 Dec). Original music only, inspired by the pacing of Minecraft's soundtrack, not copied.
+7. **M2 format** (my call, to confirm): songs are score data in Rust, not audio files.
 
 ## 12. Not verified
 
@@ -284,4 +336,6 @@ Not owned here: launcher, menus, animation and characters, systems and mechanics
 - The probe used `World::new(seed, 96 << 20, None)` and the spawn column at (0, 0); it did not use a save.
 - The grass spec's Ghost of Tsushima figures are secondhand (the spec says so).
 - The leaves plan (`claude/project-thread-8amtt9`, `a6c56e8`) was not read in full.
-- Per-item budgets (3,000 particles, 0.5 ms, 1% of a core) are proposals, not measurements.
+- Per-item budgets (3,000 particles, 0.5 ms, 1% of a core, 1.5 million grass triangles, 2 ms per chunk) are proposals.
+- How Minecraft draws grass (G1) comes from one web summary and general knowledge. It was not checked against Minecraft's source or docs.
+- Music is not composed yet. Wave 1 is a plan, and no track has been heard.
