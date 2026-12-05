@@ -566,7 +566,7 @@ impl App {
                         );
                     // The grid preset holds one log in the first cell, so the output shows the plank recipe.
                     if p.name == "hud_grid" {
-                        self.hud.grid = [Some(("oak_log", 1)), None, None, None];
+                        self.hud.grid = [Some(("orvale:oak_log", 1)), None, None, None];
                     }
                     self.hud.craft_open = p.name == "hud_craft";
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
