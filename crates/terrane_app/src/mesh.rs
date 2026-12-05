@@ -14,14 +14,36 @@ const _: () = assert!(std::mem::size_of::<Vertex>() as u64 == pool::VERTEX_BYTES
 
 /// How the leaf pass treats a face. Carried in the vertex alpha above the face number (bits 3 and up),
 /// read again by `fs_leaf` in shader.wgsl: 0 solid, 1 holes in the face, 2 holes in an inner face,
-/// 3 a bushy shell standing off the face, 4 a second, sparser shell farther out, 5 a volumetric leaf face
-/// (a cloud of voxels inside the block, near rings), 6 a volumetric inner face (the same, between two leaves).
+/// 3 a bushy shell standing off the face, 4 a second, sparser shell farther out, 5 a leaf block's own face (hidden
+/// near the camera, where the leaf cards stand in for it), 6 unused, 7 a leaf card (see `push_cards`).
 const LEAF_HOLES: u8 = 1;
 const LEAF_INNER: u8 = 2;
 const LEAF_SHELL: u8 = 3;
 const LEAF_SHELL2: u8 = 4;
-const LEAF_VOLUME: u8 = 5;
-const LEAF_VOLUME_INNER: u8 = 6;
+const LEAF_BLOCK: u8 = 5;
+const LEAF_CARD: u8 = 7;
+/// Leaf cards: `CARDS_PER_CELL` small quads per exposed leaf cell, each offset within the cell and tilted about the
+/// face's tangent axis, so a cell becomes a loose cluster of leaves that sticks out past its edges. A card is
+/// `CARD_HALF` blocks from its centre (a 0.6-block square), and its centre stands `CARD_OUT` off the face. The
+/// holes come from the shader's texel mask, as on leaf faces.
+const CARDS_PER_CELL: u32 = 4;
+const CARD_HALF: f32 = 0.30;
+const CARD_OUT: f32 = 0.15;
+
+/// A deterministic 0..1 value from a block's world coordinates and a salt, so a cell gets the same cards from every
+/// chunk and every load order (integer hash, no state).
+fn unit_hash(key: [i32; 3], salt: u32) -> f32 {
+    let mut h = (key[0] as u32).wrapping_mul(0x9E37_79B1)
+        ^ (key[1] as u32).wrapping_mul(0x85EB_CA77)
+        ^ (key[2] as u32).wrapping_mul(0xC2B2_AE3D)
+        ^ salt.wrapping_mul(0x27D4_EB2F);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x2C1B_3C6D);
+    h ^= h >> 12;
+    h = h.wrapping_mul(0x297A_2D39);
+    h ^= h >> 15;
+    (h >> 8) as f32 / 16_777_216.0
+}
 /// How far a bushy shell stands out from its leaf face, and how far it reaches past the face's edges (blocks).
 const SHELL_OUT: f32 = 0.3;
 const SHELL_GROW: f32 = 0.3;
@@ -66,12 +88,11 @@ pub(crate) fn expand(
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
     let origin = [ox as f32, oy as f32, oz as f32];
-    // Holes apply at every level. The finest ring gets volumetric leaves at quality 2 and up: each leaf block is a
-    // cloud drawn inside its own cube (see `fs_leaf`), so its outer and inner faces are the only leaf geometry. Shells
-    // are the flat panels this replaces, so they stay only at quality 3 (fancy), which also keeps them off the
-    // coarser rings.
-    // `leaf` is the leaf quality: 0 solid, 1 holes, 2 volumetric leaves, 3 adds the flat shells as well.
-    let volume = pos.lod == 0 && leaf >= 2;
+    // Holes apply at every level. On the finest ring, quality 2 and up draws leaf cards for every exposed leaf cell
+    // (see `push_cards`) and hides the leaf block's own face near the camera (`fs_leaf`, kind 5). Quality 3 adds
+    // the inner faces (the second layer behind a hole) and the flat shells. The coarser rings keep the holed faces.
+    // `leaf` is the leaf quality: 0 solid, 1 holes, 2 cards, 3 adds inner faces and shells.
+    let cards = pos.lod == 0 && leaf >= 2;
     let shells = pos.lod == 0 && leaf >= 3;
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
@@ -160,8 +181,8 @@ pub(crate) fn expand(
         emit(&mut out, q, 0, 0.0, 0.0);
     }
     let solid = out.len() as u32;
-    let outer_mode = if volume {
-        LEAF_VOLUME
+    let outer_mode = if cards {
+        LEAF_BLOCK
     } else if leaf >= 1 {
         LEAF_HOLES
     } else {
@@ -171,13 +192,13 @@ pub(crate) fn expand(
         emit(&mut out, q, outer_mode, 0.0, 0.0);
     }
     let shadow = out.len() as u32;
-    let inner_mode = if volume {
-        LEAF_VOLUME_INNER
-    } else {
-        LEAF_INNER
-    };
     for &q in &mesh.inner {
-        emit(&mut out, q, inner_mode, 0.0, 0.0);
+        emit(&mut out, q, LEAF_INNER, 0.0, 0.0);
+    }
+    if cards {
+        for &q in &mesh.cutout {
+            push_cards(&mut out, q, origin, cell, color_of);
+        }
     }
     if shells {
         // Never under the canopy: nobody sees a shell hanging below a face that looks down.
@@ -198,6 +219,97 @@ pub(crate) fn expand(
             total,
         },
     )
+}
+
+/// Leaf cards for one merged leaf rectangle: `CARDS_PER_CELL` quads per cell, each placed and tilted from the cell's
+/// block coordinates (see `unit_hash`), so they fan out past the cell's edges and the cube outline is lost. Corners
+/// are in block units and the shader cuts the holes, as on leaf faces. The colour is the leaf's own flat palette colour and the season mode is the
+/// same, so a card matches the biome's leaves. Cards are double-sided (the leaf pipeline draws without culling).
+fn push_cards(
+    out: &mut Vec<Vertex>,
+    q: u64,
+    origin: [f32; 3],
+    cell: f32,
+    color_of: fn(u8) -> [u8; 3],
+) {
+    let mut base = [
+        (q & 63) as f32,
+        ((q >> 6) & 63) as f32,
+        ((q >> 12) & 63) as f32,
+    ];
+    let (w, h) = (
+        (((q >> 18) & 31) + 1) as usize,
+        (((q >> 23) & 31) + 1) as usize,
+    );
+    let face = ((q >> 28) & 7) as usize;
+    let block = ((q >> 32) & 255) as usize;
+    let d = face / 2;
+    let (u, v) = ((d + 1) % 3, (d + 2) % 3);
+    let sign = if face % 2 == 0 { 1.0 } else { -1.0 };
+    if face % 2 == 0 {
+        base[d] += 1.0;
+    }
+    let mut n = [0.0f32; 3];
+    n[d] = sign;
+    let mut vdir = [0.0f32; 3];
+    vdir[v] = 1.0;
+    let rgb = color_of(block as u8);
+    let seasonal = season_mode(block);
+    // Level 3 in the alpha byte: no occlusion on cards (they are thin and sit in open air).
+    let alpha = face as u8 | (LEAF_CARD << 3) | (3 << 6);
+    for j in 0..h {
+        for i in 0..w {
+            let mut cc = base;
+            cc[u] += i as f32 + 0.5;
+            cc[v] += j as f32 + 0.5;
+            // The cell's world block coordinates: the same for every chunk that meshes it, so the cards are too.
+            let key = [
+                origin[0] as i32 + cc[0].floor() as i32,
+                origin[1] as i32 + cc[1].floor() as i32,
+                origin[2] as i32 + cc[2].floor() as i32,
+            ];
+            for k in 0..CARDS_PER_CELL {
+                let salt = k * 4 + d as u32 * 16;
+                let du = (unit_hash(key, salt) - 0.5) * 0.7;
+                let dv = (unit_hash(key, salt + 1) - 0.5) * 0.7;
+                // Tilt 0.5 to 1.1 radians, alternating sides, so the cards fan out in both directions.
+                let tilt =
+                    (0.5 + 0.6 * unit_hash(key, salt + 2)) * if k % 2 == 0 { 1.0 } else { -1.0 };
+                let mut c = cc;
+                c[u] += du;
+                c[v] += dv;
+                let (s, co) = tilt.sin_cos();
+                // The card's in-plane direction that is not along `u`: perpendicular to its normal co*n + s*v.
+                let mut t = [0.0f32; 3];
+                for a in 0..3 {
+                    t[a] = -s * n[a] + co * vdir[a];
+                }
+                let mut corner = [[0.0f32; 3]; 4];
+                for (idx, (su, st)) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let mut p = [0.0f32; 3];
+                    for a in 0..3 {
+                        let along_u = if a == u { su * CARD_HALF } else { 0.0 };
+                        p[a] = c[a] + n[a] * CARD_OUT + along_u + st * CARD_HALF * t[a];
+                    }
+                    corner[idx] = p;
+                }
+                for ix in [0usize, 1, 2, 0, 2, 3] {
+                    let p = corner[ix];
+                    out.push(Vertex {
+                        pos: [
+                            origin[0] + p[0] * cell,
+                            origin[1] + p[1] * cell,
+                            origin[2] + p[2] * cell,
+                        ],
+                        color: [rgb[0], rgb[1], (rgb[2] & !3) | seasonal, alpha],
+                    });
+                }
+            }
+        }
+    }
 }
 
 /// How a block takes the seasons: 1 for green grass (meadow, forest, pine wood and marsh) and the leaves of the

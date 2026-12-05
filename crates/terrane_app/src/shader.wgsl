@@ -218,111 +218,26 @@ fn leaf_texels(dist: f32) -> f32 {
     return 1.0;
 }
 
-struct FragOut { @location(0) color: vec4<f32>, @builtin(frag_depth) depth: f32 };
-
-// Volumetric leaves (kinds 5 and 6, the near rings only). Each leaf block is a small bush: a cloud of VOX^3 voxels,
-// a quarter block each, filled by a hash that thins toward the block's corners, so a block reads as a rounded tuft
-// and not a cube. The eye ray enters the block at the face this fragment belongs to and walks the voxels with a DDA
-// (Amanatides and Woo). A hole in the front block shows the cloud of the block behind it, because the inner faces
-// between leaf blocks are drawn too. The voxel grid is fixed in world space and a voxel's value depends only on its
-// position, so a block's cloud is the same from every side. The hit point writes the depth, so clouds sort correctly.
-const VOX = 4.0;
-// Past this distance (blocks) the volumetric leaves fall back to the texel holes below.
-const VOL_NEAR = 56.0;
-
-fn leaf_normal(face: u32) -> vec3<f32> {
-    var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
-    return normals[min(face, 5u)];
-}
-
-// Whether the voxel at global index `v` (voxel units, VOX per block) is leaf. The fill is high at the block centre,
-// low at its corners, and 2x2x2 clumps of voxels share a density, so the gaps come in ragged patches.
-fn leaf_voxel_on(v: vec3<f32>) -> bool {
-    let b = floor(v / VOX);
-    let l = (v - b * VOX + vec3<f32>(0.5)) / VOX - vec3<f32>(0.5);
-    let r = length(l) * 2.0;
-    let clump = hash3(floor(v * 0.5) + vec3<f32>(5.1));
-    // Fill falls to nothing at the cube's edges, so the cloud's outline is a rounded ball inside the block and
-    // not the square face of the cube (the close-up fix, 5 Dec).
-    let fill = mix(0.95, 0.0, smoothstep(0.35, 1.0, r)) * (0.6 + 0.6 * clump);
-    return hash3(v + vec3<f32>(0.37)) < fill;
-}
-
-struct VolHit { hit: bool, at: vec3<f32>, face: u32 };
-
-// Walk the eye ray `dir` through the leaf block that owns the face `face` at `world`. `at` is the hit point in world
-// units and `face` the outward face of the hit voxel. The walk stays inside that one block (13 voxel steps at most).
-fn leaf_march(world: vec3<f32>, dir: vec3<f32>, face: u32) -> VolHit {
-    var r: VolHit;
-    r.hit = false;
-    r.at = world;
-    r.face = face;
-    let n = leaf_normal(face);
-    let lo = floor(world - n * 0.5) * VOX;
-    let hi = lo + vec3<f32>(VOX);
-    let p = world * VOX;
-    let step_dir = select(vec3<f32>(-1.0), vec3<f32>(1.0), dir > vec3<f32>(0.0));
-    let flat = abs(dir) < vec3<f32>(1e-5);
-    let d = select(dir, step_dir * 1e-5, flat);
-    let tdelta = abs(1.0 / d);
-    var v = floor(p + d * 0.002);
-    var tmax = (v + max(step_dir, vec3<f32>(0.0)) - p) / d;
-    var t = 0.0;
-    var fa = face;
-    for (var i = 0u; i < 13u; i = i + 1u) {
-        if (leaf_voxel_on(v)) {
-            r.hit = true;
-            r.at = (p + d * t) / VOX;
-            r.face = fa;
-            return r;
-        }
-        var a = 0u;
-        if (tmax.y < tmax.x) { a = 1u; }
-        if (tmax.z < tmax[a]) { a = 2u; }
-        t = tmax[a];
-        let m = vec3<f32>(f32(a == 0u), f32(a == 1u), f32(a == 2u));
-        v = v + step_dir * m;
-        tmax = tmax + tdelta * m;
-        // Stepping +axis enters through the voxel's minus side (odd face); stepping -axis through its plus side.
-        fa = 2u * a + select(0u, 1u, step_dir[a] > 0.0);
-        if (any(v < lo) || any(v >= hi)) { break; }
-    }
-    return r;
-}
+// Leaf cards (kind 7) stand in for each leaf block's own face (kind 5) near the camera: the faces are dropped and the
+// cards drawn. Past CARD_NEAR (blocks) the cards are dropped and the faces come back, so the distant canopy stays a
+// solid mass of holed faces. Both use the texel holes below.
+const CARD_NEAR = 48.0;
 
 @fragment
-fn fs_leaf(in: VOut) -> FragOut {
+fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
     // Bits 0-5 only: the leaf face and kind. Bits 6-7 are the occlusion level.
     let code = u32(in.face * 255.0 + 0.5) & 63u;
     let face = code & 7u;
     var kind = (code >> 3u) & 7u;
     let seasonal = in.seasonal;
-    var out: FragOut;
-    out.depth = in.clip.z;
     var tint = vec3<f32>(1.0);
     let dist = length(in.world - g.cam.xyz);
-    if (kind == 5u || kind == 6u) {
-        if (dist < VOL_NEAR) {
-            let hit = leaf_march(in.world, normalize(in.world - g.cam.xyz), face);
-            if (!hit.hit) { discard; }
-            let hn = leaf_normal(hit.face);
-            // Each voxel gets its own shade from its position, the same shades as the texel leaves below.
-            let vox = floor((hit.at - hn * 0.001) * VOX);
-            let hs = hash3(vox * 1.37 + vec3<f32>(11.0));
-            var s = 0.80 + 0.12 * floor(hs * 4.0);
-            if (hs > 0.955) { s = 1.30; }
-            if (hs < 0.045) { s = 0.58; }
-            tint = vec3<f32>(1.0 + 0.06 * (s - 0.98), 1.0, 1.0 - 0.10 * (s - 0.98)) * s;
-            // Inner faces sit in the canopy's shade.
-            if (kind == 6u) { tint = tint * 0.84; }
-            let at = hit.at + hn * 0.002;
-            out.color = shade(VOut(in.clip, at, in.color, f32(hit.face), in.ao, seasonal, in.lod), hit.face, tint, seasonal, 1.0);
-            let clip = g.view_proj * vec4<f32>(at, 1.0);
-            out.depth = clip.z / clip.w;
-            return out;
-        }
-        // Past VOL_NEAR: the same faces as the texel holes (outer) or the inner faces (inner).
-        if (kind == 5u) { kind = 1u; } else { kind = 2u; }
+    if (kind == 5u) {
+        if (dist < CARD_NEAR) { discard; }
+        kind = 1u;
+    } else if (kind == 7u) {
+        if (dist >= CARD_NEAR) { discard; }
+        kind = 1u;
     }
     if (kind != 0u) {
         // Inner faces and shells are only seen close up; past these distances they are dropped, which saves
@@ -361,8 +276,7 @@ fn fs_leaf(in: VOut) -> FragOut {
         if (kind == 2u) { tint = tint * 0.84; }
         if (kind >= 3u) { tint = tint * 1.05; }
     }
-    out.color = shade(in, face, tint, seasonal, 1.0);
-    return out;
+    return shade(in, face, tint, seasonal, 1.0);
 }
 
 struct SkyOut { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
