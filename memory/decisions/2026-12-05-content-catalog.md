@@ -5,7 +5,7 @@ Status: Decided (5 Dec 2026, Nathan's request for one registry over every conten
 
 ## Decision
 - `orvale::catalog` lists every named thing: blocks, materials, gear (tools, break tools, armour, charms), stats,
-  reforge prefixes, actions (the six skills a press trains), and sprite templates (props and critters). Each entry has a
+  reforge prefixes, actions (the six skills a press trains), sounds, props and critters (sprite templates). Each entry has a
   kind and a name. Its id is `orvale:<name>`.
 - The name is the key the content's own table already uses. The tables are not renamed. A save's bare key (`oak_log`)
   and the canonical id (`orvale:oak_log`) name the same entry. So old saves load and nothing is migrated.
@@ -21,5 +21,6 @@ Status: Decided (5 Dec 2026, Nathan's request for one registry over every conten
 ## Not decided (later stages)
 - Renaming the table keys to `orvale:*` literally. That touches the data tables and every file that reads them, which
   open PRs own now. Deferred until those merge, and it would change the saves' text, so it needs the save version step.
-- Sounds (keys are an index today, `sound::Sound::key`). Names are needed before they go in the catalogue.
+- Done in stage B: sounds have names (`place_stone`, `break_wood`, `step_grass`, `land_snow` and so on, `Sound::name`),
+  and sprites are split into `prop` and `critter` by their template kind.
 - Skills and attributes (the hub's skill buttons and the stat family design). Last, because #285 owns those files.
