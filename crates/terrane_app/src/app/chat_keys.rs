@@ -274,6 +274,8 @@ impl App {
             biome: self.world_stats.biome.map(orvale::biome_names::name),
             memory: self.world_stats.memory,
             queued: self.world_stats.queued,
+            ram: self.world_stats.ram,
+            budget_mb: crate::memory::memory_mb_from_env(),
         }
     }
 
