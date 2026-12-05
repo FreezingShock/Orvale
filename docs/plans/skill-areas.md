@@ -38,7 +38,7 @@ plan does not cite it. Where the two plans disagree, section 7 says so.
 - **Two placement kinds.**
   - *Grid zones* repeat: ponds, cave pockets, grove patches, crop fields. Each grid cell (512 blocks) holds at most one
     zone of each kind, chosen by hash.
-  - *Unique zones* exist once per world, like landmarks: the Deepdelve, the Deep Mere, the Hollow Giants, the Great Field.
+  - *Unique zones* exist once per world, like landmarks: the Deepdelve, the Deep Mere, the Hollow Giants, the Hollow Camp.
     They are planned once, with their own salt block, and must not overlap a landmark or the spawn pad (tests).
 - **Engine and game split.** Generic primitives go in `terrane_core` (`zone.rs`, `cavity.rs`) with no game names. All
   names, tiers, tables and gates go in `crates/orvale/src/areas/`. Do not add a `KNOWN_BREAKS` entry (CLAUDE.md).
@@ -59,6 +59,11 @@ plan does not cite it. Where the two plans disagree, section 7 says so.
   WA1's three-band water colour (world-immersion) applies to them as written.
 - **Digests.** Any item that changes the world runs `digest` and `worldmap` for seeds 7, 2026 and 1 and reports the
   changed lines (world-immersion section 1). Items that change no world show equal digests.
+- **Grouped unlocks at low levels.** Levels 0 to 10 unlock in groups, so early progress is quick and easy to read: one step
+  opens several early items at once. Higher levels unlock one thing at a time. Each gate must be reachable by the button
+  line's stat rate (balance pass; placeholder numbers).
+- **Grass stays dense.** Every area keeps its ground and tall grass, using the grass spec (`/mnt/project-files/grass-research/grass-spec.md`).
+  Nate's reference is Minecraft's grass density. Areas do not switch grass off to save frame time: distance thinning (R5) does that.
 - **Look for every area.** Flat palette colours. A new block gets its colour in the palette table, not a texture.
   Captures use the existing capture presets, and each visual item adds presets in `presets()`
   (`crates/terrane_app/src/capture.rs`).
@@ -189,13 +194,23 @@ grid cell in three, so each cave can be found on foot. The Deepdelve is a unique
 | M1 Shallow Pockets | Rings 0 to 1 (grid) | 0 | Small pockets, 3 to 6 blocks across, 6 to 20 blocks deep | Coal Lump (wood pick), stone |
 | M2 Iron Galleries | Ring 1 (grid) | 10 | Tunnels, 2 to 3 blocks wide | Iron Ore (stone pick); Gem Dust in gallery walls |
 | M3 Gilded Deeps | Ring 2 (grid) | 20 | Galleries with cave lakes (P3) | Gold Nugget (iron pick); Crystal Ore (iron pick, *new*, Mining 25) |
-| M4 The Deepdelve | Ring 2 (unique, one per world) | 30 | Huge cavern: 120 by 40 by 120 blocks, ledges, a central pillar | Ember Ore (iron pick, *new*, Mining 40), Crystal Ore |
+| M4 The Deepdelve | Ring 2 (unique, one per world) | 30 | One open cavern, about 180 by 60 by 180 blocks, mining faces on its walls, set pieces (forge, castle, camps, shrine) | Ember Ore (iron pick, *new*, Mining 40), Crystal Ore |
 
 The pick tier limits are the three that exist (wood, stone, iron). Deeper ores use the level gate, not a fourth pick.
 
-**Deepdelve layout.** The cavern floor sits 6 blocks above the world floor, which `terrain.rs` sets and this plan did not
-read (section 9). The roof stays at least 12 blocks below the ground. The cavern has three ledges at different heights, a
-central pillar left as solid stone, and glow ore in the walls for light. Its walls use the blue-purple shade.
+**Deepdelve layout.** One open cavern, so it reads as a single room: the floor is 6 blocks above the world floor
+(`terrain.rs`, not read, section 9), the roof stays 12 blocks below the ground, and the open space has no central pillar.
+Mining faces run along the walls as stepped ledges with ore veins. Each face is a mining area with its own ore band and
+gate (Mining 30, 35 or 40, by height band). Set pieces sit on the floor and on the ledges, each placed once by the planner
+(Z1), and none blocks a ledge path:
+- **Forge**: a hall with a chimney and lit furnaces, with a bench where Crafting is nearby.
+- **Castle**: a walled keep on a rise, with a gate, two towers and a lit hall.
+- **Mine camps**: small huts beside cart rails.
+- **Crystal shrine**: a ring of Crystal Ore around a stone plinth.
+- **Lift shaft**: a surface shaft to the Deepdelve floor (a fast way back).
+
+The set pieces are generated in `areas/set_pieces.rs` (new, orvale). Glow ore in the walls gives the light. The walls use the
+blue-purple shade.
 
 **Resources and drops.** Ore rolls use `loot.rs` (the yield table was not read in full; confirm there before tuning).
 Mining's Double Ore perk (systems 3.1) doubles the roll. Crystal Ore and Ember Ore need new rarity rows in `rarity.rs`.
@@ -213,7 +228,7 @@ chunk and measure on the PC before it ships. `bench 7` within +5%. Frame cost me
 
 **Acceptance.** `digest` for seeds 7, 2026 and 1 (this is the largest diff; report it in the PR). Test: no ore roll changes
 below its gate. Captures: `cave_shallow` (M1 cut-away), `cave_gallery` (M2), `deepdelve_inside` (M4, ledges),
-`deepdelve_far` (far_view). PC GPU check for the cavern lighting.
+`deepdelve_far` (far_view), `deepdelve_forge`, `deepdelve_castle`, `deepdelve_faces` (ledges and ore bands). PC GPU check for the cavern lighting.
 
 ### 3.4 Combat: tiered enemy rings
 
@@ -248,48 +263,76 @@ to systems 4.4 and are not edited here. Briar props use `placement.rs` only afte
 day with a fixed clock. Captures: `ring1_clearing`, `ring2_thornling` (night, fixed clock), `camp_far` (far_view). PC check
 for enemy sprite cost.
 
-### 3.5 Farming: crop tiers and great fields
+### 3.5 Farming: crop tiers, the Gilded family and terraced fields
 
-**Layout.** Small fields are grid zones of 16 by 16 blocks in rings 0 and 1, on flat meadow. The Great Field is a unique
-96 by 96 block field in ring 1 (100 to 150 blocks), one per world.
+**Layout.** Fields are grid zones, several per world. Each sits on flat ground at its own height, so the fields step up
+and down the hillsides and valleys the way terraced farmland does, and no two fields in a ring share a height band
+(within 6 blocks). A field is 24 to 48 blocks on a side. Rings 0 to 2 hold them, with the highest terraces in ring 2.
+Each field has one barn at its edge.
 
 **Field rule.** Fields do not reshape terrain. A field takes only ground that is already flat enough: a slope of 2 blocks
-or less over 32 blocks, tested on the generated heights. A field that fails the test is not placed, so the digest only
-changes by the tilled plots themselves (which are a play-time layer, not generation).
+or less over 32 blocks, tested on the generated heights. Ground that fails the test is not used, so the natural terrain
+stays as it is. The only generated additions are the barns (below) and the tilled plots, which are a play-time layer, not
+generation.
 
-**Tiers and gates.** Crops follow `systems-mechanics.md` 4.2 (Wheat, Turnip, Pumpkin) plus one more.
+**Barns.** Five barn colours, each a flat palette colour for the walls with a darker roof and cream trim: Barn Red, Ochre,
+Slate Blue, Whitewash and Moss Green. The colour is a hash of the field's position, so a field always keeps its barn.
+A barn is 6 by 5 blocks with a gable roof, one door and one lit window. It sits on flat ground beside its field, never on a
+plot. Barns are generated, so they show in the digest diff. Barn blocks are new entries in `blocks.rs`.
+
+**Tiers and gates.** Crops follow `systems-mechanics.md` 4.2 (Wheat, Turnip, Pumpkin) and add the Gilded family and a
+proposed top tier.
 
 | Tier | Crop | Gate (Farming level) | Stages | Look |
 | --- | --- | --- | --- | --- |
 | G1 | Wheat | 0 | Sprout, young, ripe | Ripens gold |
 | G2 | Turnip | 10 | Sprout, young, ripe | White top |
 | G3 | Pumpkin | 20 | Sprout, young, ripe | Ripens orange |
-| G4 | Gilded Maize (*new*, placeholder) | 30 | Sprout, young, tall, ripe | Tall gold stalks; Great Field only |
+| G4 | Gilded Gold (*placeholder*) | 30 | Sprout, young, tall, ripe | Tall gold stalks |
+| G5 | Gilded Rose (*placeholder*) | 35 | Sprout, young, tall, ripe | Rose-pink heads |
+| G6 | Gilded Teal (*placeholder*) | 40 | Sprout, young, tall, ripe | Teal heads, cave-lit |
+| G7 | Gilded Violet (*placeholder*) | 45 | Sprout, young, tall, ripe | Violet heads |
 
-A plot takes only the tier its planter can reach. A player below G4's gate cannot plant Gilded Maize, but can harvest one a
+The Gilded family is one crop in four colours, each its own entry with its own gate, so a colour is a goal in itself.
+Each is a separate crop in the same four-stage pattern.
+
+**Proposed top-tier crops (not decided; Nate picks what to build first).** Each is a new crop with a sprite, a stage set
+and a gate. They are placeholders.
+
+| Crop | Kind | Gate | Where it grows | Look |
+| --- | --- | --- | --- | --- |
+| Lanternfruit | Fruit on a bush | 40 | Terrace fields | Ripe fruit glows orange |
+| Moonmelon | Fruit on a vine | 40 | Terrace fields, Spring only | Pale green with cream spots |
+| Emberpepper | Vegetable | 45 | Terrace fields, Summer only | Red pods |
+| Glasscap | Mushroom | 45 | Cave pockets (3.3), no light needed | Clear teal cap |
+| Tidekelp | Water plant | 50 | Lake shores (3.2) | Dark green strands |
+| Sunlily | Exotic flower | 50 | Terrace fields | Bright yellow petals, a dye for later |
+
+A plot takes only the tier its planter can reach. A player below a gate cannot plant that crop, but can harvest one a
 friend or an earlier self planted, so a field never locks up.
 
 **Timing.** Growth follows 4.2: three stages of 60 game seconds in Spring and Summer, half speed in Autumn, stopped in Winter.
-Double Crop (perk 3.1) doubles the yield roll.
+Seasonal crops (Moonmelon, Emberpepper) grow only in their season. Double Crop (perk 3.1) doubles the yield roll.
 
-**Huge fields.** The Great Field holds about 9,000 plots. One prop per plot would be a frame-cost disaster. So each chunk
-holds one instanced buffer per stage, rebuilt only for the chunk whose plots changed, and stage ticks are staggered across
-chunks. No terrain remesh.
+**Plot count and cost.** A 48 by 48 field holds about 2,300 plots. One prop per plot would be a frame-cost problem across
+several fields. So each chunk holds one instanced buffer per stage, rebuilt only for the chunk whose plots changed, and stage
+ticks are staggered across chunks. No terrain remesh.
 
 **Perf budget.** Rebuild of one chunk's crop buffer at or under 1 ms (*placeholder*). Stage ticks spread so no frame has
-more than 200 plot changes (*placeholder*). A ring-1 Great Field must not drop the frame rate below 60 on the PC (*to be
-measured*).
+more than 200 plot changes (*placeholder*). Frame rate at 60 with a ring-2 terrace field in view (*to be measured on the PC*).
 
 **Gate.** The open plant-stall question (0.8 to 1.6 s near crops, the 4 Dec ledger; world-immersion R1) must be measured on
 the PC with the `plants_*` presets before any field ships. Fields add many prop changes and may make it worse.
 
-**Owned files.** `areas/farming.rs` (new, orvale: tiers and field rule); `crops.rs` and `sprites/crops.rs` (systems 4.2);
-`placement.rs` (field placement; after G1 merges).
+**Owned files.** `areas/farming.rs` (new, orvale: tiers, field rule, barn placement); `crops.rs` and `sprites/crops.rs`
+(systems 4.2); barn blocks in `blocks.rs`; `placement.rs` (field placement; after G1 merges). Barn generation hooks into
+`terrain.rs` and waits for W1.
 
-**Acceptance.** Digest for seeds 7, 2026 and 1 (no terrain diff expected; any diff is a bug). Tests: stage count with a
-fixed clock; no growth in Winter; Gilded Maize refused below gate and allowed for a plot already planted; slope test on
-three seeds. Captures: `field_small` (ring 0), `field_great` (ring 1, far_view), `field_stages_0_1_2` (same plot, three
-times). PC GPU check at the Great Field.
+**Acceptance.** Digest for seeds 7, 2026 and 1 (terrain diff is a bug; barn lines are expected). Tests: stage count with a
+fixed clock; no growth in Winter; a gated crop refused below its gate and kept by a plot already planted; slope test on
+three seeds; no two fields in a ring share a height band; barn colour is the same on every run for one field. Captures:
+`terrace_ring1` (several fields at different heights, far_view), `barn_colours` (all five barns on one screen),
+`field_stages_0_1_2` (same plot, three times). PC GPU check on the terraces and barns.
 
 ---
 
@@ -304,7 +347,7 @@ times). PC GPU check at the Great Field.
 | 5 | Fishing P1 and P2 ponds and lakes | Yes (basins) | W1 merged (world-immersion) and WA1 merged |
 | 6 | Foraging F2 and F3 tree tiers and biome | Yes | W1 merged; the tree reach change is its own PR |
 | 7 | Mining M1 to M3 caves and ores, then the re-baseline (below) | Yes, the largest diff | Z1, Z2, W1, W3 merged |
-| 8 | Unique areas: Deepdelve, Deep Mere, Hollow Giants, Great Field, Hollow Camp | Yes | Their tier's items merged; one PR each |
+| 8 | Unique areas: Deepdelve, Deep Mere, Hollow Giants, Hollow Camp | Yes | Their tier's items merged; one PR each |
 
 Order 1 and 2 are the cheapest: they touch no world and add no digest lines. Order 7 is the biggest and should not start
 until the PC GPU run of the open questions is in.
@@ -365,9 +408,9 @@ Only one world-changing PR should be open at a time, so the digest diffs stay re
 4. **Stat model: settled** (coordinator, 5 Dec, PR #335). The button line is live, with stats grouped by the 6 skills.
    The 50-stat catalogue is superseded. The 3 Dec `stat-gear-loop` memory (50 stats, 8 families) is superseded by
    the 5 Dec note.
-5. **Tall trees**: raise `MAX_HEIGHT` to 48 and `MAX_REACH` to 10, but only for the Hollow Giants (unique). Recommended yes.
-6. **Great Field**: one per world, 96 by 96 blocks. Recommended yes.
-7. **Gilded Maize** (a fourth crop, Great Field only): recommended yes, so farming has a tier above Pumpkin.
+5. **Tall trees: settled** (Nate, 5 Dec): yes, unique only. The Hollow Giants raise `MAX_HEIGHT` to 48 and `MAX_REACH` to 10.
+6. **Terraced fields: settled** (Nate, 5 Dec). Several fields at different heights, with barns in five colours. This replaces the single Great Field.
+7. **Gilded family and top-tier crops**: the Gilded family stays as several colours (gates 30 to 45), and the six proposed top-tier crops in 3.5 are open. Nate picks which to build first.
 
 ---
 
@@ -379,7 +422,7 @@ Only one world-changing PR should be open at a time, so the digest diffs stay re
 - **Caves are new.** Nothing in the code tests a cavity from two chunk orders yet. Z2's test is the first one.
 - **Frame cost of crops and caves is unknown.** Both wait on the PC run of the open GPU questions.
 - **Names** other than those already in `systems-mechanics.md` and `TREES.md` (Thornling, Mossback, Gilded Grove, Deepdelve,
-  Hollow Giants, Gilded Maize, Mere Eel, Crystal Ore, Ember Ore) are working names.
+  Hollow Giants, the Gilded family, the proposed crops, Mere Eel, Crystal Ore, Ember Ore) are working names.
 - **Gates by skill level** rest on the button line, which is now settled (section 0 item 6). The gate function reads each
   skill's button stat, so the numbers can still move in the balance pass without changing the layout.
 
