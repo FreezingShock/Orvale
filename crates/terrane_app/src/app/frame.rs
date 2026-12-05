@@ -552,6 +552,7 @@ impl App {
                         "hud_pack"
                             | "hud_craft"
                             | "hud_grid"
+                            | "hud_storage"
                             | "hud_drag"
                             | "hud_tip"
                             | "hud_tip_gear"
