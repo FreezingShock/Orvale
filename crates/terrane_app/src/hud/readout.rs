@@ -138,7 +138,7 @@ pub fn rows(info: &Info, meter: &FpsMeter) -> Vec<(&'static str, String)> {
         (
             "Target",
             match &info.target {
-                Some(t) => format!("{} (id {})", t.name, t.id),
+                Some(t) => t.name.clone(),
                 None => "none".to_string(),
             },
         ),
