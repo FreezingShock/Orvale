@@ -407,7 +407,10 @@ impl Launcher {
             brand: ctx.load_texture(
                 "brand",
                 egui::ColorImage::from_rgba_unmultiplied(
-                    [orvale_core::icon::SIZE as usize, orvale_core::icon::SIZE as usize],
+                    [
+                        orvale_core::icon::SIZE as usize,
+                        orvale_core::icon::SIZE as usize,
+                    ],
                     orvale_core::icon::RGBA,
                 ),
                 egui::TextureOptions::LINEAR,

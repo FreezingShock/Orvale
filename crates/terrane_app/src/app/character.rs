@@ -1322,7 +1322,8 @@ pub(super) fn skill_drop_count(
     block: u8,
     cell: [i32; 3],
 ) -> u32 {
-    let Some(perk) = orvale_core::blocks::def(block).and_then(|d| btn::perks::drop_perk(d.material))
+    let Some(perk) =
+        orvale_core::blocks::def(block).and_then(|d| btn::perks::drop_perk(d.material))
     else {
         return 1;
     };

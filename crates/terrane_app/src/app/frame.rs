@@ -682,11 +682,13 @@ impl App {
             && !self.chat.open;
         let aimed = self.aimed.map(|a| (a.block, a.id));
         // What the selected hotbar stack breaks with: a break tool in the hand, or bare hands.
-        let held =
-            orvale_core::breaking::held(self.profile.hotbar.selected_stack(&self.profile.inventory));
+        let held = orvale_core::breaking::held(
+            self.profile.hotbar.selected_stack(&self.profile.inventory),
+        );
         if let Some(stage) = self.crack_preview {
             let breaking = aimed.filter(|&(_, id)| {
-                !mode.instant_break() && orvale_core::breaking::break_seconds(id, mode, held).is_some()
+                !mode.instant_break()
+                    && orvale_core::breaking::break_seconds(id, mode, held).is_some()
             });
             return breaking.map(|(cell, _)| (cell, stage));
         }
