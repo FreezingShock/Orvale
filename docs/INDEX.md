@@ -1,6 +1,9 @@
 # Start here
 
 Read `CLAUDE.md` first. It has the rules and the fixed points. This page tells you what else to read, and no more.
+
+For how the code works (the subsystems, their entry functions, data flow, invariants, perf toggles and tests), read
+`docs/kb/INDEX.md`, then the one file for your area. It is agent reference, not a player guide.
 Last checked against `main` on 4 Dec 2026 (the workflow overhaul). If a file here disagrees with the code, the code wins:
 fix the file in your PR.
 
