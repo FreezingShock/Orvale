@@ -2,7 +2,7 @@
 
 ## Made
 - Right-click places the block in the selected hotbar key's bag stack, on the aimed face, and takes one unit from
-  that stack in Survival. Creative does not use up stacks. Rules and reasons: `memory/decisions/2026-12-04-block-items.md`.
+  that stack in Survival. Creative does not use up stacks. Rules and reasons: `memory/decisions/2026/2026-12-04-block-items.md`.
 - `crates/orvale/src/gameplay/inventory.rs`: `item_block`, `placed_block`, `Hotbar::held_block`. The bag accepts a
   block's registry name as a material key.
 - `crates/orvale/src/mode.rs`: `GameMode::stocks_blocks`.

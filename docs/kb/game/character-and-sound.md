@@ -8,14 +8,14 @@ files. The engine supplies the rig and its procedural animation; the game suppli
 
 ## Key files and entry points
 
-Figure (`crates/orvale/src/character.rs`):
+Figure (`crates/orvale_core/src/character.rs`):
 - Module doc: the dwarves, built from fine voxels (a tenth of a block) in the Orvale look's flat colours. Each kind is a
   `terrane_core::anim::Rig`, so the engine's procedural animation moves it. About 1.5 blocks tall; model units are voxels,
   +y up, +z forward, feet on y = 0.
 - `Kind` (the dwarves there are to play, e.g. `Delver`), and the parts built for each (helm with lamp, beard, tunic).
 - Joints come from `terrane_core::anim` (`HIPS`, `TORSO`, `HEAD`, `ARM_L`, `ARM_R`, `LEG_L`, `LEG_R`).
 
-Effects (`crates/orvale/src/character_fx.rs`): dust and spark particle specs. The engine turns each spec into one of its
+Effects (`crates/orvale_core/src/character_fx.rs`): dust and spark particle specs. The engine turns each spec into one of its
 particles (`From<Spec> for Particle` in `terrane_app`), so this file needs no graphics.
 
 App (`crates/terrane_app/src/`):
@@ -27,7 +27,7 @@ App (`crates/terrane_app/src/`):
 - `hud/preview.rs`: the figure shown in the Pack.
 - `player.rs` (app) and `terrane_core::anim` for the animation maths (see `engine/player-camera-picking.md`).
 
-Sound (`crates/orvale/src/sound/`):
+Sound (`crates/orvale_core/src/sound/`):
 - `mod.rs`: what a block sounds like when placed, broken, walked on or landed on. A footstep or landing takes its surface from
   the block under the feet (grass, dirt, stone, wood, sand, snow or gravel). A footstep is quieter than a break, a sprint
   louder than a walk, a landing grows with the fall. No audio device here.
@@ -36,8 +36,8 @@ Sound (`crates/orvale/src/sound/`):
 - `limit.rs`: voice limits. How many sounds may play at once, and how soon the same sound may start again. A dropped sound
   never changes the game.
 - `playback.rs`: rodio output behind the `playback` feature. Without it, a silent stub with the same methods.
-- The game's feature wiring: `crates/orvale/Cargo.toml` (`playback = ["dep:rodio"]`), and `terrane_app` default feature
-  `audio = ["orvale/playback"]`. Linux builds without ALSA use `--no-default-features` (`docs/pitfalls/build-and-run.md`).
+- The game's feature wiring: `crates/orvale_core/Cargo.toml` (`playback = ["dep:rodio"]`), and `terrane_app` default feature
+  `audio = ["orvale_core/playback"]`. Linux builds without ALSA use `--no-default-features` (`docs/pitfalls/build-and-run.md`).
 
 ## Data flow
 
@@ -63,17 +63,17 @@ Sound request -> `limit` says yes or no -> `synth` clip (made once, cached) -> `
 
 ## How to test
 
-- `cargo test --release -p orvale` covers `character_fx` (`tests/character_fx.rs`), `sound` and `sound/limit` tests, and
-  the `sound_wavs` example (`cargo run --release -p orvale --example sound_wavs`) writes clips for listening.
+- `cargo test --release -p orvale_core` covers `character_fx` (`tests/character_fx.rs`), `sound` and `sound/limit` tests, and
+  the `sound_wavs` example (`cargo run --release -p orvale_core --example sound_wavs`) writes clips for listening.
 - The animation tests live in `crates/terrane_core/src/anim.rs` (find them with `grep -n "#\[test\]"`).
 - Look: `dwarf_third_person`, `dwarf_lineup`-style, `dwarf_flight`, `dwarf_fly_chase`, `dwarf_walk` and `dwarf_run` (eight
   frames each), `hand_swing`, `hand_hold_axe`, and `item_feel`. A gait change needs a side-by-side on the PC.
 
 ## Related decisions
 
-- `memory/decisions/2026-12-03-third-person-dwarf.md`
-- `memory/decisions/2026-12-04-first-person-hand-remap.md`: the narrow view by remap, not a second projection.
-- `memory/decisions/2026-12-04-procedural-sound.md`: procedural clips, one playback crate, in the app only.
-- `memory/decisions/2026-12-04-sound-in-game-crate.md`: sound lives in the game crate, with one voice limiter.
-- `memory/decisions/2026-12-04-fall-physics.md`
+- `memory/decisions/2026/2026-12-03-third-person-dwarf.md`
+- `memory/decisions/2026/2026-12-04-first-person-hand-remap.md`: the narrow view by remap, not a second projection.
+- `memory/decisions/2026/2026-12-04-procedural-sound.md`: procedural clips, one playback crate, in the app only.
+- `memory/decisions/2026/2026-12-04-sound-in-game-crate.md`: sound lives in the game crate, with one voice limiter.
+- `memory/decisions/2026/2026-12-04-fall-physics.md`
 - `docs/game/GAME.md` (the game's own notes)

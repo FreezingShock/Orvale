@@ -2245,7 +2245,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "orvale"
+name = "orvale_core"
 version = "0.1.0"
 dependencies = [
  "rodio",
@@ -2257,7 +2257,7 @@ name = "orvale_game"
 version = "0.1.0"
 dependencies = [
  "egui 0.31.1",
- "orvale",
+ "orvale_core",
  "terrane_app",
  "terrane_core",
  "terrane_ui",
@@ -2269,7 +2269,7 @@ name = "orvale_launcher"
 version = "0.1.0"
 dependencies = [
  "eframe",
- "orvale",
+ "orvale_core",
  "png",
  "sysinfo",
  "winres",
@@ -2969,7 +2969,7 @@ dependencies = [
  "egui 0.31.1",
  "glam",
  "naga 24.0.0",
- "orvale",
+ "orvale_core",
  "png",
  "pollster",
  "sysinfo",

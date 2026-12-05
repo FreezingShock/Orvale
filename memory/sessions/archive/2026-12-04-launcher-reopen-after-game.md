@@ -10,7 +10,7 @@ confirmed as intended.
 - `crates/orvale_launcher/src/main.rs`: `main` waits for the game first when started with `--reopen-after`. `play`
   now keeps the child's id, starts the waiter, then closes. If the waiter cannot start, the window stays open with
   the error.
-- `memory/decisions/2026-12-04-reopen-after-game.md`.
+- `memory/decisions/2026/2026-12-04-reopen-after-game.md`.
 
 ## Finding
 - No code in the launcher, the game or the scripts reopened the launcher on game exit before this change. The

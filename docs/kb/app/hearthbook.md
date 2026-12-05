@@ -4,12 +4,12 @@
 
 The Hearthbook (called "the hub" in code) is the game's central menu, opened with M (rebindable). One grid of tiles, each
 opening a page of icon slots. The data behind it (what each tile shows, the level track, the progress numbers) is pure
-game logic in `orvale::hub`. The drawing and the input are in the game crate's `menu/hub.rs`. It is the main surface the
+game logic in `orvale_core::hub`. The drawing and the input are in the game crate's `menu/hub.rs`. It is the main surface the
 player uses to read skills, the bag, recipes, and the world clock.
 
 ## Key files and entry points
 
-Game data (`crates/orvale/src/hub/`):
+Game data (`crates/orvale_core/src/hub/`):
 - `mod.rs` (about 1,470 lines). Data only, no drawing.
   - `enum Tile` (13 tiles: `Level`, `Profile`, `Skills`, `Collections`, `Recipes`, `Quests`, `Calendar`, `Warps`,
     `Crafting`, `Storage`, `Pets`, `Talismans`, `Prestige`). `Tile::from_key`, `Tile::sprite`.
@@ -24,7 +24,7 @@ Game data (`crates/orvale/src/hub/`):
   - `sample_profile()`: a demo profile for captures.
 - `sprites.rs` (about 750 lines): the 12 x 12 pixel sprites, one character per pixel, Orvale palette only. The menu draws
   each with a dark outline and a lit top-left edge.
-- `hub/` tests live with the module; find them with `grep -n "#\[test\]" crates/orvale/src/hub/mod.rs`.
+- `hub/` tests live with the module; find them with `grep -n "#\[test\]" crates/orvale_core/src/hub/mod.rs`.
 
 Game menu (`crates/orvale_game/src/menu/`):
 - `hub.rs` (about 1,670 lines): the grid of bevelled tiles, the page morph, the hover tooltips, the Hearth Level tile,
@@ -38,7 +38,7 @@ profile to the hub each frame (`MenuIo::lend`). Captures keep the sample profile
 
 ## Data flow
 
-Profile (`orvale::gameplay::Profile`) -> `hub::page(tile, profile)` and `hero`, `badge`, `tile_lines` -> `hub.rs` draws
+Profile (`orvale_core::gameplay::Profile`) -> `hub::page(tile, profile)` and `hero`, `badge`, `tile_lines` -> `hub.rs` draws
 tiles and slots -> clicks come back as `Act`s or as changes to the lent profile (Storage writes through `bag_grid`).
 Clock: the window calls `set_hub_time` every frame, so the calendar page is live.
 
@@ -49,8 +49,8 @@ Clock: the window calls `set_hub_time` every frame, so the calendar page is live
   Resume, Options, Waystones at the bottom) uses names that differ from `Tile`. Check with Nate or the coordinator before
   you rename a tile or move one; the code wins for what exists now.
 - Sprites are 12 by 12, with a fixed palette. A new sprite must use Orvale palette colours only.
-- The hub is an Orvale look surface. New colours and type come from `orvale::theme`, not from literals.
-- `orvale::hub` has no drawing code by rule (its module doc). Keep it that way so `cargo test -p orvale` covers it.
+- The hub is an Orvale look surface. New colours and type come from `orvale_core::theme`, not from literals.
+- `orvale_core::hub` has no drawing code by rule (its module doc). Keep it that way so `cargo test -p orvale_core` covers it.
 - Lending the profile means Storage edits the real bag. A bug in `bag_grid` is a bag bug.
 
 ## Performance mechanisms and toggles
@@ -61,7 +61,7 @@ Clock: the window calls `set_hub_time` every frame, so the calendar page is live
 
 ## How to test
 
-- `cargo test --release -p orvale` (hub data, levels, tiers and badges).
+- `cargo test --release -p orvale_core` (hub data, levels, tiers and badges).
 - `cargo test --release -p orvale_game` and `-p terrane_app` for the menu code (inferred from the menu modules having
   tests; check with grep).
 - Look: capture `button_line`, `button_close`, `button_plaza` and the menu presets with `+glass` (see
@@ -70,7 +70,7 @@ Clock: the window calls `set_hub_time` every frame, so the calendar page is live
 ## Related decisions
 
 - `docs/game/HEARTHBOOK.md`: the design note (game content).
-- `memory/decisions/2026-12-04-button-line.md` (status not set in the file): the button line at the hub.
-- `memory/decisions/2026-12-04-crafting-recipes.md`: one recipe list for the grid, the window and the Recipe Book.
-- `memory/decisions/2026-12-05-skill-stat-model.md`: stats grouped by skill, which the skill pages show.
-- `memory/decisions/2026-12-05-digest-baseline-buttons.md`: the button pad changed the spawn village.
+- `memory/decisions/2026/2026-12-04-button-line.md` (status not set in the file): the button line at the hub.
+- `memory/decisions/2026/2026-12-04-crafting-recipes.md`: one recipe list for the grid, the window and the Recipe Book.
+- `memory/decisions/2026/2026-12-05-skill-stat-model.md`: stats grouped by skill, which the skill pages show.
+- `memory/decisions/2026/2026-12-05-digest-baseline-buttons.md`: the button pad changed the spawn village.

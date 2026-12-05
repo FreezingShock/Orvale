@@ -38,6 +38,6 @@ Needs `fonttools`, `cairosvg` and `Pillow`.
 
 ## Not yet wired in
 
-The game and launcher still draw the mark in code (`crates/orvale/src/theme.rs`, `crates/terrane_app/src/menu/look.rs`).
+The game and launcher still draw the mark in code (`crates/orvale_core/src/theme.rs`, `crates/terrane_app/src/menu/look.rs`).
 The menu thread drops these files in. The Windows executable icon is not set yet, because it needs a `build.rs`
 resource step in `crates/orvale_launcher`; that is a separate change.

@@ -8,12 +8,12 @@ reading are in `docs/INDEX.md`. The overview of the project is in `CLAUDE.md`.
 | `../CLAUDE.md` (repo root) | Live, source of truth | Rules for every Claude thread: read order, fixed points, how changes land | Always, first |
 | `../docs/INDEX.md` | Live | Crate map, the area table, and the commands to find decisions and sessions | Always, second |
 | `../PITFALLS.md` (repo root) | Live | Mistakes already made, one or two lines each, with an index by area | **Code** and **Repo and parallel threads**, and the area file its index names |
-| `decisions/` | Live. One file per decision, `<YYYY-MM-DD>-<slug>.md`, with a `Status:` line | What was decided, and why | Find them with `tools/memory_index.sh decisions <keyword>`, then read those |
+| `decisions/<year>/` | Live. One file per decision, `<YYYY-MM-DD>-<slug>.md`, with a `Status:` line | What was decided, and why | Find them with `tools/memory_index.sh decisions <keyword>`, then read those |
 | `sessions/` | Live. One file per session, `<YYYY-MM-DD>-<slug>.md` (Made, Verified, Not verified, Next) | What a session changed and what it left open | Find them with `tools/memory_index.sh sessions <keyword>` |
 | `sessions/archive/` | Live history. Sessions before 4 Dec 2026 | Older session logs, moved here, not edited | Only when the index points there |
 | `PROJECT_INSTRUCTIONS.md` | Copy of `CLAUDE.md`, kept identical | The text to paste into the Claude project's instructions | Only to update the Claude project |
-| `DECISIONS.md` | **Frozen.** Do not append | Decisions before one-file-per-decision | History only |
-| `SESSION_LOG.md` | **Frozen.** Do not append | Session logs before one-file-per-session | History only |
+| `archive/DECISIONS.md` | **Frozen.** Do not append | Decisions before one-file-per-decision | History only |
+| `archive/SESSION_LOG.md` | **Frozen.** Do not append | Session logs before one-file-per-session | History only |
 
 Environment variables, capture presets, bench tools and the numbers table (where each constant lives) are in
 `../docs/REFERENCE.md`. The summary files `HANDOFF.md` and `PROJECT_MEMORY.md` were retired on 4 Dec 2026: their
@@ -26,4 +26,4 @@ Rules that keep this folder merge-friendly:
   Write a new decision file that supersedes it rather than rewriting history.
 - Do not keep a list of "current state" in this folder. It goes stale in a day. Session logs say what changed, and the
   coordinator holds the priorities.
-- Audit and planning output lives in `docs/` (for example `docs/AUDIT_2026-11.md`), not here.
+- Audit and planning output lives in `docs/` (for example `docs/audits/AUDIT_2026-11.md`), not here.

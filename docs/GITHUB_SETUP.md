@@ -31,7 +31,7 @@ PR and auto-merge waits forever.
   Windows cache (after a `Cargo.lock` change) took 140 to 180 seconds.
 - Linux, 4 cores, cold: `cargo build -p terrane_app` (debug) 41 s, `--release` 74 s. A warm release
   rebuild of `terrane_app` after one source edit: 4 s. The debug build was not adopted: it saves time
-  only on a cold cache, and it would stop CI building the same profile as `run.bat`.
+  only on a cold cache, and it would stop CI building the same profile as `scripts/run.bat`.
 - `terrane_core` tests, release, cold on Linux: 7 s including compile. Not worth changing.
 - `cache-on-failure` is on, so a fix pushed after a red run reuses the dependencies it already built.
 - Merge queue is not available. GitHub offers it only for organization-owned repositories, and this one is
@@ -92,7 +92,7 @@ The last command above shows whether the PR is merged and whether auto-merge is 
 
 ## Memory log conflicts
 
-The old shared logs, `memory/SESSION_LOG.md` and `memory/DECISIONS.md`, were append-only and edited by every
+The old shared logs, `memory/archive/SESSION_LOG.md` and `memory/archive/DECISIONS.md`, were append-only and edited by every
 thread, so they were the usual cause of a PR going "dirty". They are now frozen history. Each session gets its
 own file in `memory/sessions/`, and each decision its own file in `memory/decisions/`. Nothing shared is
 appended to, so nothing conflicts. `.gitattributes` still sets `merge=union` on the old logs. That helped local

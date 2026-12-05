@@ -57,7 +57,7 @@ end
   the namespace when it reads them. Stat and action keys (`chop`, `grain`) stay bare until their own stage.
 - `-` means "none" wherever a key may be absent.
 
-The full list of lines is in the doc comment at the top of `crates/orvale/src/save/codec.rs`.
+The full list of lines is in the doc comment at the top of `crates/orvale_core/src/save/codec.rs`.
 
 ## Reading
 

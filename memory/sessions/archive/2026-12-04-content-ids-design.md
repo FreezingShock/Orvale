@@ -1,7 +1,7 @@
 # Content ids: survey and design (S0)
 
 ## Made
-- `memory/decisions/2026-12-04-content-ids.md`: the design. Canonical ids `namespace:name` (game = `orvale`), bare keys
+- `memory/decisions/2026/2026-12-04-content-ids.md`: the design. Canonical ids `namespace:name` (game = `orvale`), bare keys
   as aliases, u8 block ids kept as table indices, saves hold names (a per-file palette for region edits), caches are
   rebuilt and saves are migrated, a frozen legacy block list guards the order, and reference checks in tests.
   Stages S1 to S6 with the files each one touches, checked against the open PRs on 4 Dec.

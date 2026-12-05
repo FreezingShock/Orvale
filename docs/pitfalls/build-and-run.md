@@ -11,9 +11,9 @@ Read when you build, run or capture the game or the launcher. The always-read ru
   or apt reports "Unable to locate package".
 - **A Linux container needs ALSA headers for `terrane_app` tests.** `cargo test -p terrane_app` fails in `alsa-sys`
   without `libasound2-dev`, `pkg-config` and `libudev-dev`. Install them with `apt-get`, after `apt-get update`.
-- **`run.bat` ends in `pause`.** An automated run waits forever. Set `TERRANE_NOPAUSE=1` first
+- **`scripts/run.bat` ends in `pause`.** An automated run waits forever. Set `TERRANE_NOPAUSE=1` first
   (`set TERRANE_NOPAUSE=1 && run.bat` in cmd, `$env:TERRANE_NOPAUSE=1; .\run.bat` in PowerShell).
-- **`run.bat` used `>/dev/null`**, which cmd treats as a real path and wrote a stray `C:\dev\null` file.
+- **`scripts/run.bat` used `>/dev/null`**, which cmd treats as a real path and wrote a stray `C:\dev\null` file.
   Fixed to `>nul`. Batch files use `nul`, never `/dev/null`.
 - **The app is a window that keeps running.** To check it yourself, start it in the background, wait,
   screenshot, then close it. Do not block a turn on it.
@@ -23,7 +23,7 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **CI cannot see the screen.** Green CI means it compiles and `terrane_core` tests pass, nothing more.
   Say "not seen running" unless someone actually looked.
 - **The launcher has no console on Windows.** Its errors do not print. It shows them in its own window, and
-  the build's output is in `build_log.txt`. Run `update_and_run.bat` from a terminal to see the messages.
+  the build's output is in `build_log.txt`. Run `scripts/update_and_run.bat` from a terminal to see the messages.
 - **Linux test container needs two packages to see a window**: `libxkbcommon-x11-0` (or the launcher panics on
   start) and `mesa-vulkan-drivers` (or the game fails at surface creation). Run under `xvfb-run` and take the
   shot with `import -window root`. Software Vulkan is not the PC's GPU, so judge looks only roughly.

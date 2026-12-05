@@ -13,7 +13,7 @@
 - `crates/terrane_core/tests/gencache.rs` (new): 7 tests, including one that fails if a module `gen.rs` reaches is
   missing from `SOURCES` (checked by removing `tree.rs` from the list: it failed).
 - `.gitignore`: `/cache/`. `PITFALLS.md`: one entry on the source-hash rule.
-- `memory/decisions/2026-11-30-chunk-disk-cache.md`.
+- `memory/decisions/2026/2026-11-30-chunk-disk-cache.md`.
 
 ## Verified
 - `cargo test --release -p terrane_core`: all pass, including the 7 new tests.

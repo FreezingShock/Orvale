@@ -7,7 +7,7 @@
 - `render/mod.rs`, `render/setup.rs`, `render/draw.rs`, `shader.wgsl`: the outline pipeline (line list, `vs_outline`/`fs_outline`, flat cream), `set_outline` writes 24 points, drawn after the water pass.
 - `capture.rs`: preset `edit_target`, standing over the plaza and looking at the paving about 3 blocks ahead.
 - Tests: `worker::edit_tests` (break, place on a face, placement refused in the player's body, reach, chunk-edge remesh, eye inside a block has no target).
-- Decision: `memory/decisions/2026-12-03-block-edit-controls.md`.
+- Decision: `memory/decisions/2026/2026-12-03-block-edit-controls.md`.
 
 ## Verified
 - `cargo test --release --workspace`: passes. The app has 35 tests (34 before the eye-inside test).

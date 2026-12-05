@@ -11,15 +11,15 @@ compiled or seen running. Read the code it names before changing it: a figure in
   crouching, flying, mantle, air_jump, jump, landed, run_speed, leg) goes into `Animator::update`, which uses damped
   springs and exponential easing (the private `spring` and `ease` helpers). Constants: STRIDE_WALK 0.62 blocks,
   STRIDE_RUN 0.8, TURN_RATE 13 rad/s, FLIP_TIME 0.42 s.
-- `crates/orvale/src/character.rs`: the dwarf rig. Four kinds (Delver, Forgewright, Warden, Elder), about 1.5 blocks
+- `crates/orvale_core/src/character.rs`: the dwarf rig. Four kinds (Delver, Forgewright, Warden, Elder), about 1.5 blocks
   tall, built from fine voxels with a `Paint` map. Eyes are blue-purple.
 - `crates/terrane_app/src/actor.rs`: figures and particles become triangles on the CPU every frame. A figure is a few
   thousand triangles, plus soft shadows. Particles are capped at `MAX_PARTICLES = 600`.
-- `crates/orvale/src/character_fx.rs`: dust and spark specs with no graphics. `terrane_app/src/app/character.rs` turns
+- `crates/orvale_core/src/character_fx.rs`: dust and spark specs with no graphics. `terrane_app/src/app/character.rs` turns
   them into particles.
 - First-person hand: the third-person arm at the figure's own size (memory/sessions/archive/2026-12-04-first-person-hand-one-size.md).
   Its motion has not been seen on the PC.
-- `crates/orvale/src/sprites.rs`: fox, songbird (`bird(up: bool)`, two wing poses) and a bat-like critter. All are
+- `crates/orvale_core/src/sprites.rs`: fox, songbird (`bird(up: bool)`, two wing poses) and a bat-like critter. All are
   static 10 x 10 x 10 templates facing +x. None of them move.
 - Capture presets that already exist: `dwarf_third_person`, `dwarf_action`, `dwarf_hold`, `dwarf_flight`,
   `dwarf_fly_chase`, `hand_idle`, `hand_swing`, `hand_hold_axe`, `crack_8`, `edit_place_grass`, `place_grass_view`,
@@ -34,7 +34,7 @@ Gaps:
 ## 2. Rules every item follows
 
 1. **Engine or game.** Rig maths, easing, camera and actor drawing stay in `terrane_core` and `terrane_app`, with no game
-   names. Figure shapes, colours and timings that belong to Orvale go in `crates/orvale`. Do not add to `KNOWN_BREAKS`.
+   names. Figure shapes, colours and timings that belong to Orvale go in `crates/orvale_core`. Do not add to `KNOWN_BREAKS`.
 2. **Look.** Flat palette colours, no textures, shade is blue-purple (never black), grid-snapped shadows. Do not scale or
    tilt terrain blocks for feedback. The block grid is a fixed point.
 3. **Determinism.** Visuals use `dt` and counters, never a random source. Villagers and critters are placed from the seed,

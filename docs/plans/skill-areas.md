@@ -14,7 +14,7 @@ plan does not cite it. Where the two plans disagree, section 7 says so.
 
 ## 0. What the check found
 
-1. **No caves exist.** A grep for `cave`, `cavern` and `tunnel` in `crates/terrane_core/src` and `crates/orvale/src`
+1. **No caves exist.** A grep for `cave`, `cavern` and `tunnel` in `crates/terrane_core/src` and `crates/orvale_core/src`
    finds nothing. Mining below ground is flat terrain today, so caves are new worldgen and change every seed's digest. Nate asked for caves and the huge cavern himself (5 Dec), so that change is accepted and gets a re-baseline step (section 4).
 2. **Trees are capped.** `TREES.md` says trees grow up to 6 blocks sideways (`MAX_REACH`) and 18 blocks up
    (`MAX_HEIGHT`), and planting scans neighbouring cells. Bigger trees mean a wider scan, which is a cost item.
@@ -41,7 +41,7 @@ plan does not cite it. Where the two plans disagree, section 7 says so.
   - *Unique zones* exist once per world, like landmarks: the Deepdelve, the Deep Mere, the Hollow Giants, the Hollow Camp.
     They are planned once, with their own salt block, and must not overlap a landmark or the spawn pad (tests).
 - **Engine and game split.** Generic primitives go in `terrane_core` (`zone.rs`, `cavity.rs`) with no game names. All
-  names, tiers, tables and gates go in `crates/orvale/src/areas/`. Do not add a `KNOWN_BREAKS` entry (CLAUDE.md).
+  names, tiers, tables and gates go in `crates/orvale_core/src/areas/`. Do not add a `KNOWN_BREAKS` entry (CLAUDE.md).
 - **Distance rings set tiers.** Tier is chosen by straight-line distance from the origin, measured on X and Z:
   - Ring 0: 0 to 60 blocks (the village; no skill area above tier 1).
   - Ring 1: 60 to 150 blocks.

@@ -2,7 +2,7 @@
 
 Status: **plan.** Sequences the area plans on `main` into waves of at most four threads, with no two threads in a wave
 editing the same file. Where the game should go is in `docs/game/VISION.md` (living). Today's audit is
-`docs/AUDIT_2026-12-05.md`.
+`docs/audits/AUDIT_2026-12-05.md`.
 
 ## 1. Answer first
 

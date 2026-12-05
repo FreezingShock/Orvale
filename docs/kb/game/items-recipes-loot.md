@@ -4,7 +4,7 @@
 
 What the player holds and makes: materials (what blocks turn into), gear (tools, armour, accessories) with prefixes, the
 recipes that turn bag contents into more items, what a broken block gives, how an item is named, coloured and modelled.
-Everything here is pure data and rules in `crates/orvale/src/gameplay/` plus `item_look.rs`. The app draws it.
+Everything here is pure data and rules in `crates/orvale_core/src/gameplay/` plus `item_look.rs`. The app draws it.
 
 ## Key files and entry points
 
@@ -50,7 +50,7 @@ Break a block (`breaking`, see `breaking-modes-mining.md`) -> `loot` picks the d
 - Recipes and the Recipe Book must agree. One list, read in three places.
 - The "Allow cheats" setting gates the chat commands that create items (project notes; confirm in `commands.rs`).
 - The `gameplay` module doc refers to `docs/game/STAT_GEAR_LOOP.md`, which is not in the repository. The stat and gear
-  design now lives in `memory/decisions/2026-12-05-skill-stat-model.md`.
+  design now lives in `memory/decisions/2026/2026-12-05-skill-stat-model.md`.
 
 ## Performance mechanisms and toggles
 
@@ -60,16 +60,16 @@ Break a block (`breaking`, see `breaking-modes-mining.md`) -> `loot` picks the d
 
 ## How to test
 
-- `cargo test --release -p orvale` runs the item, recipe, rarity, tip, loot and slot tests (find them with
-  `grep -rn "#\[test\]" crates/orvale/src/gameplay`).
+- `cargo test --release -p orvale_core` runs the item, recipe, rarity, tip, loot and slot tests (find them with
+  `grep -rn "#\[test\]" crates/orvale_core/src/gameplay`).
 - Look: the presets `hud_chat_box`, `hud_drops_close`, `hud_tip_tool`, `hand_hold_axe` and `dwarf_hold`. Check every new
   item in its icon, its drop and its hand.
 
 ## Related decisions
 
-- `memory/decisions/2026-12-03-gameplay-core-model.md`: the data model and interpretations.
-- `memory/decisions/2026-12-04-block-items.md`: blocks are items in the bag.
-- `memory/decisions/2026-12-04-crafting-recipes.md`: one recipe list.
-- `memory/decisions/2026-12-04-item-models.md`, `2026-12-04-item-rarity-and-tooltips.md`
-- `memory/decisions/2026-12-04-break-tools.md`: pickaxe, axe, shovel in three tiers.
-- `memory/decisions/2026-12-05-literal-rename.md`, `2026-12-05-content-catalog.md`
+- `memory/decisions/2026/2026-12-03-gameplay-core-model.md`: the data model and interpretations.
+- `memory/decisions/2026/2026-12-04-block-items.md`: blocks are items in the bag.
+- `memory/decisions/2026/2026-12-04-crafting-recipes.md`: one recipe list.
+- `memory/decisions/2026/2026-12-04-item-models.md`, `2026-12-04-item-rarity-and-tooltips.md`
+- `memory/decisions/2026/2026-12-04-break-tools.md`: pickaxe, axe, shovel in three tiers.
+- `memory/decisions/2026/2026-12-05-literal-rename.md`, `2026-12-05-content-catalog.md`

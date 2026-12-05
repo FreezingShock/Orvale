@@ -6,7 +6,7 @@
 - Tests: the TRN2 test now expects `TRN4` on rewrite. A new test reads a hand-written `TRN3` file with the bare name
   `grass` and checks the rewrite has `demo:grass` in its palette.
 - `docs/engine/ENGINE_NOTES.md`: storage line describes `TRN4`, and what `TRN3` and `TRN2` files do.
-- Decision: `memory/decisions/2026-12-05-region-names-trn4.md`.
+- Decision: `memory/decisions/2026/2026-12-05-region-names-trn4.md`.
 
 ## Verified (and how)
 - `cargo test --release -p terrane_core`: all pass, including the new TRN3 test (`region` filter run separately: 7 pass).

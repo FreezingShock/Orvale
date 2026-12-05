@@ -17,12 +17,12 @@
   Section 6 says archive happens after two days. Screenshot and machine detail moved to
   `docs/workflow/screenshots-and-machines.md`; the one-time update-rule setup moved to `docs/workflow/update-rule-setup.md`.
 - **Session logs:** the 139 logs dated 1 to 4 Dec 2026 moved to `memory/sessions/archive/` (rename only). Links to them were
-  rewritten in the repo, except the frozen `memory/DECISIONS.md` and `memory/SESSION_LOG.md`. The top level now has 34 logs
+  rewritten in the repo, except the frozen `memory/archive/DECISIONS.md` and `memory/archive/SESSION_LOG.md`. The top level now has 34 logs
   (5 Dec); `tools/memory_index.sh sessions` still searches both folders.
 - **CLAUDE.md**: the "Before you change anything, read" list is shorter, and points at docs/INDEX.md for the rows.
   `memory/PROJECT_INSTRUCTIONS.md` was overwritten with it, since the README says the two must stay identical. The old copy
   had already drifted at line 11.
-- **Decision:** `memory/decisions/2026-12-05-startup-reading-budget.md` (Decided).
+- **Decision:** `memory/decisions/2026/2026-12-05-startup-reading-budget.md` (Decided).
 - Kept every rule: merge rule (ready PR, squash auto-merge), PC rule (`C:\dev\Orvale` stays on main), boundary guard,
   fixed points. No game code changed.
 

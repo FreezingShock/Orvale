@@ -8,9 +8,9 @@ use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
 use crate::player::Perspective;
 use glam::{Vec2, Vec3};
-use orvale::character::{dwarf, Kind};
-use orvale::character_fx as fx;
-use orvale::theme;
+use orvale_core::character::{dwarf, Kind};
+use orvale_core::character_fx as fx;
+use orvale_core::theme;
 use terrane_core::anim::{Animator, Motion, Pose};
 use terrane_core::player::{
     EV_AIR_JUMP, EV_EXHAUSTED, EV_HARD_LAND, EV_JUMP, EV_LAND, EV_MANTLE, EV_SLIDE_START,
@@ -54,7 +54,7 @@ pub(crate) struct Character {
     time: f32,
     /// A small counter for spreading particles without a random source (keeps captures repeatable).
     spin: u32,
-    /// Multiplies the body's ground speeds. The stats hook: `orvale::gameplay` action speed feeds this later.
+    /// Multiplies the body's ground speeds. The stats hook: `orvale_core::gameplay` action speed feeds this later.
     pub(crate) speed: f32,
 }
 
@@ -116,7 +116,7 @@ impl App {
         if b.events & EV_LAND != 0 && !flying {
             let force = (b.land_speed / LAND_FULL).clamp(0.1, 1.0);
             let block = self.ground_block();
-            self.play_sound(orvale::sound::landed(block, force));
+            self.play_sound(orvale_core::sound::landed(block, force));
         }
         let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
         if b.on_ground && !flying && speed > 0.8 {
@@ -127,7 +127,7 @@ impl App {
             if self.walked >= stride {
                 self.walked -= stride;
                 let block = self.ground_block();
-                self.play_sound(orvale::sound::stepped(block, t));
+                self.play_sound(orvale_core::sound::stepped(block, t));
             }
         } else {
             self.walked = 0.0;
@@ -148,7 +148,7 @@ impl App {
 
     /// Asks for one sound, at the level the settings give. Nothing is asked for in a capture run, or when there is
     /// no sound (air, or water under a foot). The limits decide whether it plays; the game does not wait for it.
-    pub(super) fn play_sound(&mut self, sound: Option<orvale::sound::Sound>) {
+    pub(super) fn play_sound(&mut self, sound: Option<orvale_core::sound::Sound>) {
         if self.capture.is_some() {
             return;
         }
@@ -577,7 +577,7 @@ pub(crate) struct Shown {
     lift: f32,
     pose: Pose,
     /// What the figure holds in its right hand (the `dwarf_hold` capture).
-    holds: Option<orvale::gameplay::inventory::Stack>,
+    holds: Option<orvale_core::gameplay::inventory::Stack>,
 }
 
 /// Run the animator on a made-up motion for `frames` frames, so a showcase pose is the same on every run.
@@ -618,8 +618,8 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
         "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" => {
             let dist = if name == "dwarf_lineup_far" { 6.0 } else { 3.6 };
             // dwarf_hold gives each dwarf something to hold: grass, a block, the axe and a sapling.
-            let held = |i: usize| -> Option<orvale::gameplay::inventory::Stack> {
-                use orvale::gameplay::inventory::Stack;
+            let held = |i: usize| -> Option<orvale_core::gameplay::inventory::Stack> {
+                use orvale_core::gameplay::inventory::Stack;
                 if name != "dwarf_hold" {
                     return None;
                 }
@@ -632,7 +632,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         key: "cobble",
                         count: 1,
                     },
-                    2 => Stack::Gear(orvale::gameplay::item::Gear::new("oak_axe")),
+                    2 => Stack::Gear(orvale_core::gameplay::item::Gear::new("oak_axe")),
                     _ => Stack::Material {
                         key: "sapling",
                         count: 1,
@@ -865,9 +865,9 @@ mod tests {
     }
 }
 
-// ---- The button line beside the plaza (rules in `orvale::buttons`) ----
+// ---- The button line beside the plaza (rules in `orvale_core::buttons`) ----
 
-use orvale::buttons::{self as btn, layout, look as blook, Outcome};
+use orvale_core::buttons::{self as btn, layout, look as blook, Outcome};
 
 /// How far from the pad (blocks) the line is drawn and its stat panel shows.
 const LINE_DRAW: f32 = 160.0;
@@ -1084,7 +1084,7 @@ impl App {
                 gained,
                 spent,
             } => {
-                self.play_sound(Some(orvale::sound::Sound::Press(skill.index() as u8)));
+                self.play_sound(Some(orvale_core::sound::Sound::Press(skill.index() as u8)));
                 let level = self.profile.buttons.skill_level(skill);
                 let line = &mut self.buttons;
                 let i = skill.index();
@@ -1149,7 +1149,7 @@ impl App {
                 have,
                 stat,
             } => {
-                self.play_sound(Some(orvale::sound::Sound::Refused));
+                self.play_sound(Some(orvale_core::sound::Sound::Refused));
                 let line = &mut self.buttons;
                 line.last_refused[skill.index()] = Some(now);
                 let c = layout::model_centre(skill.index());
@@ -1322,7 +1322,7 @@ pub(super) fn skill_drop_count(
     block: u8,
     cell: [i32; 3],
 ) -> u32 {
-    let Some(perk) = orvale::blocks::def(block).and_then(|d| btn::perks::drop_perk(d.material))
+    let Some(perk) = orvale_core::blocks::def(block).and_then(|d| btn::perks::drop_perk(d.material))
     else {
         return 1;
     };

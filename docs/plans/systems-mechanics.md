@@ -18,18 +18,18 @@ Names marked *placeholder* (Thornling, Mossback, Turnip, and so on) are working 
 
 | System | State on main | Open work | Main files |
 | --- | --- | --- | --- |
-| Button line (six skills, six stats, attributes) | Built (#285). Six buttons, one shared press clock of 0.25 s | Save, Hearthbook page, sound, tiers (#325) | `crates/orvale/src/buttons/` |
+| Button line (six skills, six stats, attributes) | Built (#285). Six buttons, one shared press clock of 0.25 s | Save, Hearthbook page, sound, tiers (#325) | `crates/orvale_core/src/buttons/` |
 | Skill perks | Not on main | Mining, Farming, Foraging, Fishing and Combat perks (#325) | `buttons/perks.rs` (#325) |
 | Tools and break power | Built (#253). Pick, axe and shovel at wood, stone and iron tiers. Speed 2x, 4x, 6x. Ore gates: coal needs a wood pick, iron ore a stone pick, gold ore an iron pick | None listed | `breaking.rs`, `gameplay/data.rs`, `gameplay/kind.rs`, `gameplay/tip.rs` |
 | Crafting | Built. One recipe list for the 2 by 2 grid, the crafting window and the Recipe Book (`recipe::all()`) | Preview must use real counts (Nate approved, 4 Dec); check it is in | `gameplay/recipe.rs`, `data::BLOCK_RECIPES` |
 | Drops | Built: `loot::bonus_for_block` (sap, gem dust), stacking and merging, culling (#262), pickup (#251), rarity rows | Ground drops are lost on quit (`docs/game/SAVES.md`) | `gameplay/loot.rs`, `gameplay/rarity.rs` |
 | Pack | 36 slots: hotbar 0 to 8, storage 9 to 35 (#254) | None listed | `gameplay/inventory.rs`, `gameplay/slots.rs` |
 | Older action model | Still on main: six `Action`s (Chop, Mine, Forage, Fish, Fight, Craft), eight `Family`s, prefixes, and the effect pipeline. The buttons replaced their input, not the code | Decision D1 and D2 below | `gameplay/action.rs`, `stat.rs`, `pipeline.rs`, `reforge.rs` |
-| IDs | Catalogue on main (`orvale:<name>`): blocks, materials, gear, stats, prefixes, actions, sounds, props, critters. Recipes are not entries | Part 2: items, props, recipes and sounds get ids in code | `crates/orvale/src/catalog.rs`, `ids.rs` |
+| IDs | Catalogue on main (`orvale:<name>`): blocks, materials, gear, stats, prefixes, actions, sounds, props, critters. Recipes are not entries | Part 2: items, props, recipes and sounds get ids in code | `crates/orvale_core/src/catalog.rs`, `ids.rs` |
 | Saves | `player.sav` version 2 per world, CRC-32, atomic writes, one backup, damaged files set aside | Button lines (#325); the lines listed in 3.8 | `save/codec.rs`, `buttons/save.rs`, `docs/game/SAVES.md` |
 | Stat and gear loop | Design only (#95) | Re-key to the button line (D1) | `docs/game/STAT_GEAR_LOOP.md` on #95 |
 | Seasons | Names, colours and start season in `seasons.rs` (new worlds start in Autumn). One clock in `terrane_core::sky`. Season pill built | Season rules in 4.7 | `seasons.rs`, `terrane_core/src/sky.rs` |
-| Hearthbook tiles | 13 tiles on the hub: Level, Profile, Skills, Collections, Recipes, Quests, Calendar, Warps, Crafting, Storage, Pets, Talismans, Prestige | Most pages are placeholders (menus-ui owns the pages) | `crates/orvale/src/hub/mod.rs` |
+| Hearthbook tiles | 13 tiles on the hub: Level, Profile, Skills, Collections, Recipes, Quests, Calendar, Warps, Crafting, Storage, Pets, Talismans, Prestige | Most pages are placeholders (menus-ui owns the pages) | `crates/orvale_core/src/hub/mod.rs` |
 | Farming | Wheat rows in the village are scenery from generation (`village.rs`). No growth or harvest code found | 4.2 | `village.rs`, `ground.rs` |
 | Fishing | No fishing code. ROD is a tool kind (`gameplay/kind.rs`). No fish items | 4.1 | none yet |
 | Ores | Three ore blocks gated by tool tier. The ore yield table was not read in full for this plan | 4.3, after reading `loot.rs` | `blocks.rs`, `loot.rs` |
@@ -175,7 +175,7 @@ differently, follow it.
 ### 4.1 Fishing
 
 - **What:** Cast a rod at water, wait for a bite, press to hook, and catch a fish. Fish feed Collections, Quests and cooking.
-- **How:** New `crates/orvale/src/fishing.rs` (pure: bite timer, hook window, catch table, perk use). Fish items in
+- **How:** New `crates/orvale_core/src/fishing.rs` (pure: bite timer, hook window, catch table, perk use). Fish items in
   `gameplay/data.rs`. A new catalogue kind `Fish` in `catalog.rs`. Bobber and fish sprites in a new `sprites/fish.rs`.
   Splash, bite and catch sounds in `sound/`. Input: right-click with a rod facing water (`terrane_app` input). The cast
   pose is animation-characters' area.
@@ -199,7 +199,7 @@ differently, follow it.
 
 - **What:** Till, plant, grow and harvest. Three crops at first: Wheat, Turnip and Pumpkin (*placeholder names*).
 - **How:**
-  - New `crates/orvale/src/farming.rs` (pure: stages, growth by season, yield).
+  - New `crates/orvale_core/src/farming.rs` (pure: stages, growth by season, yield).
   - `placement.rs`: a hoe turns grass or dirt into tilled earth. A seed is planted on tilled earth.
   - One new block, "tilled soil", in the `terrane_core` registry. Its name is generic (no Orvale names in the engine).
     Generation does not emit it, so the digests should not change; check them anyway.
@@ -243,8 +243,8 @@ differently, follow it.
   - **Mossback:** tier 3 ring. 300 blocks or more from spawn.
   - Nothing spawns within 150 blocks of the spawn plaza, so the starting village stays safe.
 - **How:**
-  - New `crates/orvale/src/combat.rs` (pure: HP, damage, enemy state machine, spawn rules). No graphics.
-  - The spawn pass lives in `crates/orvale`, called from `orvale_game`. Entities are drawn through `terrane_props`
+  - New `crates/orvale_core/src/combat.rs` (pure: HP, damage, enemy state machine, spawn rules). No graphics.
+  - The spawn pass lives in `crates/orvale_core`, called from `orvale_game`. Entities are drawn through `terrane_props`
     (generic), so `terrane_app` gains no game names.
   - Swords as gear rows in `gameplay/data.rs`.
   - Enemy sprites in `sprites/enemies.rs`. Hit and hurt sounds in `sound/`.
@@ -267,7 +267,7 @@ differently, follow it.
   Capture preset `enemy_thorn`, and a PC check.
 - **Performance:** Run `propbench` with 3 enemies in a grass meadow. The per-area cap keeps frame cost bounded.
 - **Owned files:** `combat.rs` (new), `sprites/enemies.rs` (new), `gameplay/data.rs` (swords), `sound/` (combat sounds),
-  the spawn pass in `crates/orvale`. The swing pose is animation-characters' area. The health bar HUD is menus-ui or `orvale_game`.
+  the spawn pass in `crates/orvale_core`. The swing pose is animation-characters' area. The health bar HUD is menus-ui or `orvale_game`.
 
 ### 4.5 Quests
 
@@ -275,7 +275,7 @@ differently, follow it.
   Example lines (placeholder): The Plank Line (craft 4 planks, then 8 sticks), The Field Line (harvest 5 Wheat), The Lake
   Line (catch 3 fish), The Mine Line (break 20 stone).
 - **Goal types:** `Craft{item, n}`, `Harvest{crop, n}`, `Catch{fish, n}`, `Break{block, n}`, `Kill{enemy, n}`, `SkillLevel{skill, n}`.
-- **How:** New `crates/orvale/src/quests.rs` (goals, rewards, progress rules). Counters in `gameplay/profile.rs`. Lines in
+- **How:** New `crates/orvale_core/src/quests.rs` (goals, rewards, progress rules). Counters in `gameplay/profile.rs`. Lines in
   `save/codec.rs` (3.8). Completion uses the toast system (`docs/game/TOASTS.md`). The Hearthbook page is menus-ui.
 - **Looks:** A quest card in style 2 (sharp corners, lined border, gold accents). A gold progress bar. A completed step gets a gold tick.
 - **Numbers (placeholder):** Step rewards are 1 to 3 items and 20 Hearth XP. Finishing a line gives 100 Hearth XP.
@@ -287,7 +287,7 @@ differently, follow it.
 
 - **What:** Every catalogue entry of kind block, material, fish, crop, critter or gear has a slot. A slot fills on first pickup
   (or on first sighting, for critters). Milestones give Hearth XP.
-- **How:** New `crates/orvale/src/collections.rs` (the set of ids, milestone rules). The kinds come from `catalog.rs`. The
+- **How:** New `crates/orvale_core/src/collections.rs` (the set of ids, milestone rules). The kinds come from `catalog.rs`. The
   `collected` line is in 3.8. The Hearthbook Collections page is menus-ui.
 - **Looks:** A grid of item icons per kind. Undiscovered slots are dark silhouettes in blue-purple (never black).
 - **Numbers (placeholder):** Milestones at 10, 25, 50 and all of a kind, giving 25, 50, 100 and 200 Hearth XP.
@@ -347,7 +347,7 @@ File collisions to plan around:
 
 ## 6. Acceptance for every item
 
-- `cargo test --release -p orvale` and `cargo test --release -p terrane_core` pass. The boundary guard passes with no new `KNOWN_BREAKS`.
+- `cargo test --release -p orvale_core` and `cargo test --release -p terrane_core` pass. The boundary guard passes with no new `KNOWN_BREAKS`.
 - Anything that changes the world (the tilled soil block, any ore change) runs digests for seeds 7, 2026 and 1 and shows what changed.
 - Anything the eye judges adds a capture preset. Run it, look at the PNGs, and post them to Nate. The PC runs the GPU check after merge
   (`docs/WORKFLOW.md` section 3).

@@ -27,5 +27,5 @@
 - Mesh quads: the grass ids are unchanged, so quads still split at biome borders. `mesh.rs` is not touched.
 
 ## Next
-1. Nathan looks at the borders in the game (`update_and_run.bat`) once this merges.
+1. Nathan looks at the borders in the game (`scripts/update_and_run.bat`) once this merges.
 2. If the lookup in `expand` costs too much on a busy view, cache the column sets across chunks.

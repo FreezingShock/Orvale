@@ -31,7 +31,7 @@ Bench numbers say cold generation and meshing cost 0.6 to 1.9 ms per chunk. Prof
 2. Profile with `perf` (Linux) or `cargo flamegraph` on the same seed. Sort by self time inside `world.rs`
    (`prepare`, `padded`), `mesh.rs` and `terrain.rs`. Write the top five functions down with their share.
 3. For each hot function, write one candidate change with a toggle, then bench before and after. Ship only changes that
-   give more than 5 percent and keep `orvale::digest` unchanged for seeds 7, 2026 and 1.
+   give more than 5 percent and keep `orvale_core::digest` unchanged for seeds 7, 2026 and 1.
 4. Do not touch `world.rs` while another thread has an open PR on it. Check the open list first.
 
 ## Cost notes

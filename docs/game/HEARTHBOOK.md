@@ -1,7 +1,7 @@
 # Hearthbook: the central game menu ("the hub")
 
 Status: built on main, 4 Dec 2026 (layout in #161), from the mockup Nathan approved (artifact "Orvale Hub Mockup").
-Checked with `cargo test -p orvale` and headless captures (Linux, lavapipe). Not yet seen on the PC GPU, and the M key
+Checked with `cargo test -p orvale_core` and headless captures (Linux, lavapipe). Not yet seen on the PC GPU, and the M key
 and the animations have not been watched live. M opens it in the world; Esc steps back a page, then closes.
 
 - **Hub:** one centred grid. Hearth Level is the one big slot across the top. Below it, rows of 6, then 5, then a blank
@@ -16,7 +16,7 @@ and the animations have not been watched live. M opens it in the world; Esc step
   pulsing, milestones marked with the skill's icon. Each level's tooltip lists its bonus, stat, unlock and XP.
 - **Nothing flat:** slots stand on a shadow step with a gradient face, a lit top line and a shaded foot; the
   edge turns gold on hover, the slot lifts, and a gold bar grows under it. Every sprite (40, in
-  `orvale::hub::sprites`) is drawn with a dark outline, a lit top-left edge and a shaded bottom-right edge,
+  `orvale_core::hub::sprites`) is drawn with a dark outline, a lit top-left edge and a shaded bottom-right edge,
   with no dark box behind it.
 - **Tooltips:** a bevelled plate with a gold outer border, an inner lined border and a gold bar down its left
   side. They unroll from the top, fade and slide in (0.2 s), restarting for each slot. They follow the cursor and flip
@@ -27,7 +27,7 @@ and the animations have not been watched live. M opens it in the world; Esc step
 **Hearth Level** is the one level across the game: Hearth XP from stat levels (10 each), new materials (5),
 collection tiers (15) and gear worn (20); 100 XP per level (`HEARTH_XP_PER_LEVEL`). All numbers are placeholders.
 
-Code: data, sprites and page content in `crates/orvale/src/hub/` (no drawing, tested); drawing in
+Code: data, sprites and page content in `crates/orvale_core/src/hub/` (no drawing, tested); drawing in
 `crates/orvale_game/src/menu/hub.rs`. Systems not built yet (quests, companions, waystones, heirlooms, the
 calendar clock) show their designed content as locked slots. There is no live player profile yet, so the
 game shows a fresh one; captures use a sample. Capture presets: `spawn+hub`, `spawn+hub_<page>`,

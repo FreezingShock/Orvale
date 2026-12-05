@@ -11,7 +11,7 @@ use winit::window::Window;
 impl Gpu {
     pub(crate) async fn new(window: Arc<Window>, capture: bool) -> Gpu {
         // The sprite library is meshed while the adapter, device and shaders are set up (see below).
-        let lib_job = std::thread::spawn(orvale::sprites::world_library);
+        let lib_job = std::thread::spawn(orvale_core::sprites::world_library);
         let size = window.inner_size();
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let surface = instance
@@ -428,8 +428,8 @@ impl Gpu {
         });
         startup::mark("pipelines");
         let (sway, seasonal) = (
-            orvale::sprites::world_sway(),
-            orvale::sprites::world_seasonal(),
+            orvale_core::sprites::world_sway(),
+            orvale_core::sprites::world_seasonal(),
         );
         let traits: Vec<terrane_props::PropTraits> = sway
             .iter()

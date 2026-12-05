@@ -9,7 +9,7 @@ use crate::hud;
 use crate::menu::look::{body_font, display_font};
 use crate::menu::plate::{self, col, Item};
 use egui::{Align2, Color32, Context, Id, LayerId, Order, Pos2, Rect, Vec2};
-use orvale::theme::{self, Rgb};
+use orvale_core::theme::{self, Rgb};
 use terrane_core::chat::{alpha, Kind, Line, Log, Typing};
 use terrane_core::command::{self, Suggestion};
 
@@ -97,7 +97,7 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
     let box_rect = rest.translate(Vec2::new(0.0, (1.0 - e) * GAP));
 
     let suggestions = if chat.open {
-        command::suggest(&chat.typing.text, orvale::commands::SPECS)
+        command::suggest(&chat.typing.text, orvale_core::commands::SPECS)
     } else {
         Vec::new()
     };

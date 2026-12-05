@@ -7,15 +7,15 @@
 //! everything on it is the plate style (style 2): cut corners, lined borders, gold accents, Marcellus names
 //! and Spectral text. Nothing is flat: tiles stand on a shadow step with a lit top edge and a shaded foot,
 //! and every sprite is drawn with a dark outline, a lit top-left edge and a shaded bottom-right edge.
-//! What the pages say comes from `orvale::hub`, which is data only.
+//! What the pages say comes from `orvale_core::hub`, which is data only.
 use super::look::{self, body_font, display_font};
 use super::plate::{self, col};
 use super::{liquid, Menu, Page};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
-use orvale::gameplay::action::Action;
-pub use orvale::gameplay::profile::Profile;
-use orvale::hub::{self, sprites, LevelState, Slot, Tile};
-use orvale::theme::{self, Rgb};
+use orvale_core::gameplay::action::Action;
+pub use orvale_core::gameplay::profile::Profile;
+use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
+use orvale_core::theme::{self, Rgb};
 
 /// The slot index `Menu::hub_tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
@@ -1486,7 +1486,7 @@ pub fn hud_button(ctx: &Context, key: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orvale::hub::sample_profile;
+    use orvale_core::hub::sample_profile;
 
     /// Run one frame of the hub at `size` with the pointer at `pointer` (and a click there if `click`).
     fn frame(

@@ -5,7 +5,7 @@
   through `terrane_props`, and the underwater pipeline. Split into sections U1 to U4 (underwater, priority first),
   S1 to S6 and S11, each with its files, a brief, and its dependencies. Hand-offs to the shadows, water, seams and
   main.rs-split threads are listed.
-- `memory/decisions/2026-11-30-rendering-roadmap.md`: the decisions and the open questions.
+- `memory/decisions/2026/2026-11-30-rendering-roadmap.md`: the decisions and the open questions.
 - Checked in the code: `Globals.cam.w` is written as 0 in `main.rs` and read by no shader, so the underwater flag
   can use it without a new binding. `PrimitiveState::default()` means no culling anywhere.
 

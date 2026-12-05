@@ -13,12 +13,12 @@ use crate::menu::liquid;
 use egui::{
     pos2, vec2, Align2, Context, Id, Order, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
 };
-use orvale::gameplay::inventory::{Stack, HOTBAR_SIZE};
-use orvale::gameplay::item::Gear;
-use orvale::gameplay::profile::Profile;
-use orvale::gameplay::recipe;
-use orvale::gameplay::slots::Slot;
-use orvale::theme;
+use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
+use orvale_core::gameplay::item::Gear;
+use orvale_core::gameplay::profile::Profile;
+use orvale_core::gameplay::recipe;
+use orvale_core::gameplay::slots::Slot;
+use orvale_core::theme;
 
 /// The panel's size in egui points.
 const W: f32 = 546.0;
@@ -515,7 +515,7 @@ pub(super) fn panel(p: &Painter, o: egui::Pos2, w: f32, h: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orvale::gameplay::inventory::DEFAULT_SLOTS;
+    use orvale_core::gameplay::inventory::DEFAULT_SLOTS;
 
     #[test]
     fn the_bag_is_three_rows_of_nine_and_matches_the_inventory() {

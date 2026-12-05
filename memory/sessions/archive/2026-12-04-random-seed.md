@@ -7,7 +7,7 @@
 - `main.rs`: no seed typed and not capturing → `seed::launch()`. Capture mode → 7. Non-capture launches remember the seed.
 - `app/mod.rs` `set_seed`: remembers the new world unless capture mode is on.
 - `docs/engine/APP_STRUCTURE.md`: the `main.rs` row describes the new default.
-- Decision: `memory/decisions/2026-12-04-random-seed.md`.
+- Decision: `memory/decisions/2026/2026-12-04-random-seed.md`.
 
 ## Verified
 - `cargo test -p terrane_app seed`: 7 passed (including the 3 new ones). `cargo fmt --all --check` clean.

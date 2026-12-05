@@ -63,7 +63,7 @@ Do not rebuild these. Extend them.
 - **How:** `morph.rs` already keeps value and target per layer, and a test covers going back mid-fade. Add:
   - A test that clicks Options and Back 20 times in one second. It must leave at most 2 live layers and end on the target.
   - The target page takes input at once. Leaving pages ignore input.
-  - A `MOTION_PAGE` constant in `orvale::theme` at 0.26 s, the same as the Hearthbook page slide.
+  - A `MOTION_PAGE` constant in `orvale_core::theme` at 0.26 s, the same as the Hearthbook page slide.
 - **Look:** a page grows from 0.97 to 1.0 scale and fades in over 0.26 s. The glass sheet moves its rectangle toward the next page's size (`liquid.rs` `set_morph`).
 - **Acceptance:** the morph test passes. One mid-morph capture frame (add a `+morph_<t>` preset if none exists).
 - **Thread:** Menus.
@@ -73,7 +73,7 @@ Do not rebuild these. Extend them.
 - **What:** style 1 (glass) is the default for all menus. Those are the title, the pause family (seed, time, season), Options, Controls, Versions, the Hearthbook sheet, the Pack and the G mode picker. Style 2 (plate) is for the chat, toasts, tooltips, the FPS plate and season pill, the debug overlay, Hearthbook contents and key badges.
 - **How:**
   - Audit each surface, using the table below. Note the file and the current style.
-  - Set the default to glass in `crates/orvale/src/settings*`.
+  - Set the default to glass in `crates/orvale_core/src/settings*`.
   - Recommended: remove the stone path from menus, since Nate asked for one glass default. This is one decision for the Menus thread to make and state in the PR.
 - **Audit table (to fill in the thread):**
 
@@ -123,7 +123,7 @@ Do not rebuild these. Extend them.
   - The Skills page reads the six button skills and their levels from the buttons save (`docs/game/BUTTONS.md`).
   - The calendar season follows the sky clock instead of the fixed "Autumn". This depends on the clock exposing the season.
   - Locked slots keep their designed content.
-- **How:** data and sample wiring in `crates/orvale/src/hub/`. Drawing stays in `menu/hub.rs`. There is no drawing in `orvale`.
+- **How:** data and sample wiring in `crates/orvale_core/src/hub/`. Drawing stays in `menu/hub.rs`. There is no drawing in `orvale`.
 - **Look:** unchanged. The sheet opens in 0.24 s and closes in 0.16 s. Pages slide in 0.26 s.
 - **Acceptance:** tests in `orvale` for the wiring. Captures `spawn+hub_profile` and `spawn+hub_skills` with a save fixture (not the sample).
 - **Thread:** Hearthbook. Runs on Opus 5.5 low (Nate's setting for hub threads).
@@ -134,7 +134,7 @@ Do not rebuild these. Extend them.
   - Crafting shows real counts, and the preview needs real counts (approved 4 Dec).
   - Missing ingredients show "need N (have M)".
 - **How:** `hud/craft.rs` (the window, 300 by 380) and `hud/pack.rs`. Drag highlight and tooltips use the plate style.
-- **Look:** the crafting window sits beside the Pack, centred on it, in a glass sheet with plate rows. Missing counts use a warning token from `orvale::theme`; if none exists, add one and state it.
+- **Look:** the crafting window sits beside the Pack, centred on it, in a glass sheet with plate rows. Missing counts use a warning token from `orvale_core::theme`; if none exists, add one and state it.
 - **Acceptance:** captures `hud_pack` and `hud_craft` with a bag that has partial counts. One recipe shows the missing-count line.
 - **Thread:** HUD.
 
@@ -183,11 +183,11 @@ Rules for every item here: glass (style 1) for every sheet, plate (style 2) for 
 ### MU-14 Creative menu inside the Pack
 
 - **What:** in Creative mode only, the Pack gets a Creative tab. It browses every placeable item and tool by category, searches by name, and drags an item to a hotbar slot. Survival, Adventure and Spectator never show the tab, since Spectator has no hotbar.
-- **Layout:** the Pack's tab strip (see MU-15) holds Bag and Creative. Creative is a left column of category icons (Blocks, Plants, Tools, Materials, Items; the names come from the catalogue in `crates/orvale/src/catalog.rs`, to confirm). Beside it: a search field at the top (a well, plate style, 28 pt high, placeholder "Search items"), then a grid of 9 by 4 slots, 36 per page, each slot 36 pt with a 4 pt gap. A page strip under the grid shows "1 / 5" with arrows.
+- **Layout:** the Pack's tab strip (see MU-15) holds Bag and Creative. Creative is a left column of category icons (Blocks, Plants, Tools, Materials, Items; the names come from the catalogue in `crates/orvale_core/src/catalog.rs`, to confirm). Beside it: a search field at the top (a well, plate style, 28 pt high, placeholder "Search items"), then a grid of 9 by 4 slots, 36 per page, each slot 36 pt with a 4 pt gap. A page strip under the grid shows "1 / 5" with arrows.
 - **Motion:** switching categories slides the grid in from the direction of the click over 0.22 s (the same slide as Hearthbook pages). The search filters as you type with no animation. A dragged item follows the cursor with a 2 pt drop shadow, and the target hotbar slot pulses once on drop.
 - **Behaviour:** a creative slot is infinite and does not change the bag. Dragging onto a hotbar slot places a copy there. Right click places a copy in the first free bag slot. This is gated by the "Allow cheats" setting, the same gate as commands, so a player who has cheats off sees the tab with a locked note.
 - **Acceptance:** capture `pack_creative` with the Creative tab open, and one capture with the search filtered to "stone". A test that a Survival world has no Creative tab.
-- **Owned files:** `hud/pack.rs` (tab and grid), new `hud/creative.rs`, `orvale::catalog` (read only).
+- **Owned files:** `hud/pack.rs` (tab and grid), new `hud/creative.rs`, `orvale_core::catalog` (read only).
 - **Thread:** Pack round 2, with MU-15.
 
 ### MU-15 Hearthbook inside the Pack
@@ -294,7 +294,7 @@ Order inside a thread is the item order. Within Menus, MU-6 comes before MU-7 be
 ## 5. Verification for every item
 
 - `cargo test -p terrane_core` (must stay green) and `cargo test --release -p terrane_app` for the menu and HUD tests.
-- `cargo test -p orvale` for hub and settings data.
+- `cargo test -p orvale_core` for hub and settings data.
 - The capture preset for each item, with the PNGs posted in the project chat (max 6 per post). Nate sees every new visual.
 - A live check on the PC or Mac for MU-2 and any GPU-only change. Headless Linux captures can miss GPU faults. Say in the PR that it was not seen running, if it was not.
 - Both Windows and Mac build (CI checks both).

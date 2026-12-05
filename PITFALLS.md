@@ -20,14 +20,14 @@ This file holds what every thread needs: **Code** (rules for any change to the R
 - **The engine still names the game in 27 files (checked 4 Dec 2026).** `terrane_app` depends on `orvale` (see its
   `Cargo.toml`), and the files in `KNOWN_BREAKS` (`crates/terrane_core/tests/boundaries.rs`) name the game. The spawn
   village (S1) and the plant rules (S3) have moved to the game. The rest moves in the stages of
-  `memory/decisions/2026-12-04-engine-game-split.md`. Do not add a file to the list: the guard fails the PR. Make the file
+  `memory/decisions/2026/2026-12-04-engine-game-split.md`. Do not add a file to the list: the guard fails the PR. Make the file
   generic instead. The live list is `KNOWN_BREAKS`, not this count.
 - **Check fmt and clippy on the PR's own branch.** Run `cargo fmt --all -- --check` and the clippy command in
   `docs/WORKFLOW.md` on that branch before merging. A green run from an older commit says nothing about the new one.
 - **`terrane_core` must have zero dependencies.** CI fails if one is added. Put anything needing a crate
   in `terrane_app` or a new crate.
 - **wgpu is pinned to 24 on purpose.** The renderer was written against the 24 API without a compiler.
-  Do not bump it in passing; it is its own task. Its history is in the frozen `memory/DECISIONS.md`, and the pin is in `Cargo.toml` (`wgpu = "24.0"`).
+  Do not bump it in passing; it is its own task. Its history is in the frozen `memory/archive/DECISIONS.md`, and the pin is in `Cargo.toml` (`wgpu = "24.0"`).
 - **Generation must not depend on load order.** Never read a neighbouring chunk while generating; derive
   everything from the seed and world position. Landmark shapes are functions for the same reason.
 - **rustfmt is clean on main; keep it that way.** Run `cargo fmt --all` before every PR. Do not mix a
@@ -55,7 +55,7 @@ This file holds what every thread needs: **Code** (rules for any change to the R
 - **A stale `origin/main` hides merged work.** The audit read docs that were 36 commits behind the remote.
   Run `git fetch origin main` before you read `docs/` or the code, and check `git log origin/main -1`.
 - **The boundary guard fails `core-tests` on a new game name in an engine file.** `boundaries.rs` lists the engine files
-  that still name the game. A new `use orvale::...`, or the word "Orvale" in a new engine file, fails the PR. Rename it
+  that still name the game. A new `use orvale_core::...`, or the word "Orvale" in a new engine file, fails the PR. Rename it
   generically or move the code to the game crate. Adding a line to the list needs a decision file first.
 - **A fix pushed after its PR has merged lands nowhere.** The branch is already in `main`. Open a follow-up PR from a
   fresh `origin/main` (`docs/WORKFLOW.md`, section 5).
@@ -63,9 +63,9 @@ This file holds what every thread needs: **Code** (rules for any change to the R
   the same place. Rebase on `origin/main`, keep both lines, rebuild, then push. Do not resolve it by taking one side.
 - **A cloud session's branch delete can be refused by the proxy.** GitHub already deletes head branches on merge. Do not
   retry the delete, and say so in the hand-back if it matters.
-- **`update_and_run.bat` runs `git switch main` in the folder it is in.** Run it only in `C:\dev\Orvale`, never in a
+- **`scripts/update_and_run.bat` runs `git switch main` in the folder it is in.** Run it only in `C:\dev\Orvale`, never in a
   worktree, or the worktree leaves its branch. It skips the build only when its build stamp equals `HEAD` and the launcher
-  exe exists. `update_and_run.sh` has no stamp and always builds.
+  exe exists. `scripts/update_and_run.sh` has no stamp and always builds.
 - **`main` is protected.** Direct pushes and force pushes are refused. Use a PR with auto-merge.
 - **Two green PRs can still break `main` together.** #283 and #286 each passed CI on their own branch and then broke
   `main` once both merged (fixed in #288). Merge queue is not available on this user-owned repo. The fix is "Require

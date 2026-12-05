@@ -2,7 +2,7 @@
 
 ## Made
 - `KNOWN_BREAKS` lists `terrane_app/src/app/sky.rs`, `menu/versions.rs` and `menu/hub_storage.rs`. The decision file
-  (`memory/decisions/2026-12-04-engine-game-split.md`) records why and when each comes off the list.
+  (`memory/decisions/2026/2026-12-04-engine-game-split.md`) records why and when each comes off the list.
 
 ## Verified
 - `cargo test --release -p terrane_core --test boundaries` passes on the tree at origin/main (08eed5f).

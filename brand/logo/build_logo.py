@@ -27,13 +27,13 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRAND = os.path.dirname(HERE)
 REPO = os.path.dirname(BRAND)
-FONT = os.path.join(REPO, "crates", "orvale", "assets", "fonts", "Marcellus-Regular.ttf")
+FONT = os.path.join(REPO, "crates", "orvale_core", "assets", "fonts", "Marcellus-Regular.ttf")
 LOGO_DIR = os.path.join(BRAND, "logo")
 LOGO_PNG = os.path.join(LOGO_DIR, "png")
 ICON_DIR = os.path.join(BRAND, "icon")
 ICON_PNG = os.path.join(ICON_DIR, "png")
 
-# Orvale look tokens (crates/orvale/src/theme.rs). Kept as literals so this script has no Rust dependency.
+# Orvale look tokens (crates/orvale_core/src/theme.rs). Kept as literals so this script has no Rust dependency.
 NIGHT = "#1E2233"
 PANEL = "#2A2F43"
 RULE = "#4A4F68"

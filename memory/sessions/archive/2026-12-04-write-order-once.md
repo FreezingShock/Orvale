@@ -1,6 +1,6 @@
 # Session: write the identity draw order once (4 Dec 2026)
 
-Thread: "Audit code after today's merges", follow-up on Finding 2 of `docs/AUDIT_2026-12-merges.md`. Coordinator asked for the fix with lavapipe captures and a before/after CPU timing.
+Thread: "Audit code after today's merges", follow-up on Finding 2 of `docs/audits/AUDIT_2026-12-merges.md`. Coordinator asked for the fix with lavapipe captures and a before/after CPU timing.
 
 ## Made
 
@@ -25,4 +25,4 @@ Thread: "Audit code after today's merges", follow-up on Finding 2 of `docs/AUDIT
 ## Next
 
 - PC: after merge, run `preset:spawn,far_view` on `main` and compare with the PC's earlier captures.
-- Findings 1 and 6 of `docs/AUDIT_2026-12-merges.md` wait for #76 and #290.
+- Findings 1 and 6 of `docs/audits/AUDIT_2026-12-merges.md` wait for #76 and #290.

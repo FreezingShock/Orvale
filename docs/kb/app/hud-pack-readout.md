@@ -5,7 +5,7 @@
 What the player sees on top of the world while playing: the hotbar, the Pack (bag, gear, crafting grid and the dwarf
 preview), the crafting window, dropped items on the ground and how they are picked up, the name of the held item, the
 FPS plate and the F3 debug readout, and the item models drawn as icons, drops and held items. HUD logic that is pure (what
-a slot may hold, what a recipe needs) lives in `orvale::gameplay`; this module only draws and handles pointer input.
+a slot may hold, what a recipe needs) lives in `orvale_core::gameplay`; this module only draws and handles pointer input.
 
 ## Key files and entry points
 
@@ -25,17 +25,17 @@ App (`crates/terrane_app/src/hud/`):
 - `fps.rs`: the FPS plate (`FpsMeter`), with frame time in milliseconds, in the shared plate style.
 - `item_title.rs`: the name of the selected hotbar item, shown when the selection changes, then faded. `ItemTitle::update`,
   `lift` (moves the sprint bar out of the way), `pin`.
-- `model.rs`: every item's look in three places, from one model per item (`orvale::item_look`): the icon (`icon_pixels`,
+- `model.rs`: every item's look in three places, from one model per item (`orvale_core::item_look`): the icon (`icon_pixels`,
   `texture`, `paint_icon`), the spinning drop (`drop_mesh`), and the held model (`view`, `boxes`). `colour` for a stack.
 
-Game data (`crates/orvale/src/`): `gameplay/slots.rs` (what a drop may do, `apply`, `source_stack`, `bag_of`),
+Game data (`crates/orvale_core/src/`): `gameplay/slots.rs` (what a drop may do, `apply`, `source_stack`, `bag_of`),
 `gameplay/inventory.rs` (bag and hotbar), `gameplay/recipe.rs` (recipes; `from_grid`, `craft`, `matching`),
 `gameplay/tip.rs` (tooltip text), `gameplay/kind.rs` (the caps footer), `gameplay/rarity.rs` (name colour and glow),
 `item_look.rs` (the model boxes).
 
 ## Data flow
 
-Input (pointer and keys, `app/input.rs`) -> `hud::show` (egui widgets, which call `orvale::gameplay::slots::apply` to move
+Input (pointer and keys, `app/input.rs`) -> `hud::show` (egui widgets, which call `orvale_core::gameplay::slots::apply` to move
 stacks) -> `Profile` changes. Breaking a block (`hud::Hud::broke`) or dropping a stack (`spawn`) creates a `Drop`; each
 frame `update` moves drops (gravity, a spring from `terrane_core::spring`) and `pick_up` takes any drop near the feet into
 the bag. Drawing: egui for the 2D panels; `draw_drops` and the held model use `actor::Frame` for 3D boxes.
@@ -61,17 +61,17 @@ the bag. Drawing: egui for the 2D panels; `draw_drops` and the held model use `a
 
 ## How to test
 
-- `cargo test --release -p orvale` covers the gameplay rules: `slots`, `inventory`, `recipe`, `tip`, `rarity`, `item_look`
-  (each has tests; find them with `grep -rn "#\[test\]" crates/orvale/src/gameplay`).
+- `cargo test --release -p orvale_core` covers the gameplay rules: `slots`, `inventory`, `recipe`, `tip`, `rarity`, `item_look`
+  (each has tests; find them with `grep -rn "#\[test\]" crates/orvale_core/src/gameplay`).
 - `cargo test --release -p terrane_app` covers `hud/` helpers (readout rows, item title, preview).
 - Look: capture `hud_chat_box`, `hud_drops_close`, `hud_tip_tool`, `fps_debug`, `fps_aim`, `item_feel`
   (`rendering/capture-and-profiling.md`). Drops and feel need a run.
 
 ## Related decisions
 
-- `memory/decisions/2026-12-03-hud-pack-drops.md`: hotbar, Pack and item drops.
-- `memory/decisions/2026-12-04-item-models.md`, `2026-12-04-item-rarity-and-tooltips.md`
-- `memory/decisions/2026-12-04-crafting-recipes.md`: one recipe list for the grid, the window and the Recipe Book.
-- `memory/decisions/2026-12-04-chat-beside-hotbar.md`
-- `memory/decisions/2026-12-04-pack-glass-cutout.md`
-- `memory/decisions/2026-12-04-item-feel-tuning.md` (Temporary)
+- `memory/decisions/2026/2026-12-03-hud-pack-drops.md`: hotbar, Pack and item drops.
+- `memory/decisions/2026/2026-12-04-item-models.md`, `2026-12-04-item-rarity-and-tooltips.md`
+- `memory/decisions/2026/2026-12-04-crafting-recipes.md`: one recipe list for the grid, the window and the Recipe Book.
+- `memory/decisions/2026/2026-12-04-chat-beside-hotbar.md`
+- `memory/decisions/2026/2026-12-04-pack-glass-cutout.md`
+- `memory/decisions/2026/2026-12-04-item-feel-tuning.md` (Temporary)

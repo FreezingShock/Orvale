@@ -68,7 +68,7 @@ jobs:
       - name: Test terrane_core (must stay green, no dependencies, no graphics)
         run: cargo test --release -p terrane_core
       - name: Test orvale (settings file and version; no graphics)
-        run: cargo test --release -p orvale
+        run: cargo test --release -p orvale_core
       - name: terrane_core has no dependencies
         run: |
           if cargo tree -p terrane_core --edges normal --depth 1 --prefix none | tail -n +2 | grep -q .; then
@@ -92,7 +92,7 @@ jobs:
       - name: Build terrane_app (release)
         run: cargo build --release -p orvale_game -p orvale_launcher --locked
       - name: Test orvale and the launcher (no GPU; the platform code only runs its own tests here)
-        run: cargo test --release -p orvale -p orvale_launcher --locked
+        run: cargo test --release -p orvale_core -p orvale_launcher --locked
 
   app-macos:
     name: app-macos
@@ -109,7 +109,7 @@ jobs:
       - name: Build terrane_app (release)
         run: cargo build --release -p orvale_game -p orvale_launcher --locked
       - name: Test orvale and the launcher (no GPU; the platform code only runs its own tests here)
-        run: cargo test --release -p orvale -p orvale_launcher --locked
+        run: cargo test --release -p orvale_core -p orvale_launcher --locked
 
   lint:
     name: lint

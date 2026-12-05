@@ -8,7 +8,7 @@ Thread: "Speed up launch, menus and play". Start: main 2ae9de2 (after #265).
   two, from 1 to 16).
 - The launcher's `ORVALE_THREADS` is still passed, unchanged. Nothing in the game reads it.
 - `orvale/src/settings.rs`: the field's doc comment now says where the value goes.
-- Why: the audit thread found (docs/AUDIT_2026-12.md, finding 19) that the setting was never read, so the
+- Why: the audit thread found (docs/audits/AUDIT_2026-12.md, finding 19) that the setting was never read, so the
   Worker threads choice did nothing.
 
 ## Verified

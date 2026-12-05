@@ -7,7 +7,7 @@ Made
 - docs/game/TREES.md: meadow formula and a copses bullet.
 - PITFALLS.md: the pale ribbon and the water dither in the spawn captures are on main, not new code. Compare
   captures against a baseline built from the same commit.
-- Decision: memory/decisions/2026-12-04-meadow-copses.md.
+- Decision: memory/decisions/2026/2026-12-04-meadow-copses.md.
 
 Verified (the probe and bench numbers below are from the 0.28 build unless marked)
 - Final 0.15 build: probe share above 0.5 is 0.440 (before copses 0.427), mean 0.423 (before 0.400), below 0.25 0.269

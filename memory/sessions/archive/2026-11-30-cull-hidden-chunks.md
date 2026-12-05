@@ -8,7 +8,7 @@
   the main pass (it iterates `chunks.iter()` now). `frame` builds the frustum from `view_proj`. Shadow pass and water
   pass are unchanged.
 - Connectivity culling was built in `terrane_core` (flood-fill per chunk, walk from the camera), measured, and removed
-  before the PR. See `memory/decisions/2026-11-30-frustum-not-cave-culling.md`.
+  before the PR. See `memory/decisions/2026/2026-11-30-frustum-not-cave-culling.md`.
 
 ## Verified
 - `cargo test --release -p terrane_app cull`: 3 pass. `cargo build --release -p terrane_app` builds on Linux (container, no GPU).

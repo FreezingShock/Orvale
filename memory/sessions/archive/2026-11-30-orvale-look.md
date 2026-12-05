@@ -20,7 +20,7 @@
 - Launcher `crates/orvale_launcher/src/main.rs` and `ui.rs`, and `crates/terrane_app/src/menu.rs`: "Farcairn" comments, `RULE` outlines, `EMBER_SOFT` pressed state, sub-14 px text. The UI thread owns these.
 - Engine shaders: `crates/terrane_app/src/shader.wgsl`, `crates/terrane_props/src/fine.wgsl` have "Farcairn golden hour" comments. Engine thread.
 - `crates/terrane_app/src/seed.rs` test strings "farcairn": they are only hash inputs in tests. Left as they are.
-- Frozen history (`memory/DECISIONS.md`, `memory/SESSION_LOG.md`, older session and decision files) still says Farcairn. That is correct for the time it was written.
+- Frozen history (`memory/archive/DECISIONS.md`, `memory/archive/SESSION_LOG.md`, older session and decision files) still says Farcairn. That is correct for the time it was written.
 
 ## Next
 - UI thread adopts the tokens and renames its comments (see `docs/game/ORVALE_LOOK.md`, "Where things stand").

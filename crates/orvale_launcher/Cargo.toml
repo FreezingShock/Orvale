@@ -5,7 +5,7 @@ edition = "2021"
 description = "Orvale launcher: a small themed window with the version, a few settings and Play. Starts the game and closes."
 
 [dependencies]
-orvale = { path = "../orvale" }
+orvale_core = { path = "../orvale_core" }
 # Glow (OpenGL) backend: much lighter than wgpu for a window that only shows buttons.
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 # Decodes the built-in screenshots for the carousel (already in the lock file through eframe).

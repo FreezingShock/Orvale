@@ -1,6 +1,6 @@
 # Session: saved edits at coarse levels (4 Dec 2026)
 
-Thread: "Fix silent save failures and coarse-level edits" (coordinator relay, 18:24Z, item b). Branch `claude/coarse-edits`, from origin/main (#275). Decision: `memory/decisions/2026-12-04-coarse-edits.md`.
+Thread: "Fix silent save failures and coarse-level edits" (coordinator relay, 18:24Z, item b). Branch `claude/coarse-edits`, from origin/main (#275). Decision: `memory/decisions/2026/2026-12-04-coarse-edits.md`.
 
 ## Made
 
@@ -9,7 +9,7 @@ Thread: "Fix silent save failures and coarse-level edits" (coordinator relay, 18
 - `crates/terrane_core/src/edit.rs`: `Overrides::cells()` iterates the block entries.
 - Unit tests in `world.rs` (`coarse_tests`): a corner edit shows at its coarse voxel and nothing else changes; edits from outside the chunk's box are ignored.
 - `PITFALLS.md`: the "Edits may not show past the finest ring" entry now says what does and does not show at coarse levels.
-- Decision: `memory/decisions/2026-12-04-coarse-edits.md`.
+- Decision: `memory/decisions/2026/2026-12-04-coarse-edits.md`.
 
 ## Verified
 

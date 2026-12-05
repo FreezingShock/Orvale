@@ -11,7 +11,7 @@
 - `crates/orvale/src/ids.rs`: `BLOCK_IDS` (the game's table and legacy names).
 - `crates/terrane_app/src/worker.rs`: `RegionStore::open_with(…, orvale::ids::BLOCK_IDS)`.
 - `docs/engine/ENGINE_NOTES.md`: the format line.
-- Decision: `memory/decisions/2026-12-05-region-palette.md`.
+- Decision: `memory/decisions/2026/2026-12-05-region-palette.md`.
 
 ## Verified (how)
 - Linux, 4 cores (not the PC): `cargo test --release -p terrane_core` passes (25 test result lines, all ok).

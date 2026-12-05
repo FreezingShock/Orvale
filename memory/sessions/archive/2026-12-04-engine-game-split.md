@@ -1,7 +1,7 @@
 # Engine and game split: plan and boundary guard (stage 0)
 
 ## Made
-- Plan for the engine/game split, in `memory/decisions/2026-12-04-engine-game-split.md` (status Planned). Stages S0 to S5.
+- Plan for the engine/game split, in `memory/decisions/2026/2026-12-04-engine-game-split.md` (status Planned). Stages S0 to S5.
 - `crates/terrane_core/tests/boundaries.rs`: a guard that fails when an engine crate (`terrane_core`, `terrane_app`,
   `terrane_ui`, `terrane_props`) names the game in a `.rs` file or `Cargo.toml` that is not in `KNOWN_BREAKS`, and also
   fails when a listed file is fixed but still listed. It runs in `core-tests`.

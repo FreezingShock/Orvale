@@ -2,7 +2,7 @@
 //! into winit key codes, and back into names and labels for the Controls tab. Only the keys in `KEYS` can be
 //! bound, so every name the file can hold maps to a key the game can see. Esc is never bound: it always opens
 //! and closes the menus.
-use orvale::settings::{Settings, DEFAULT_KEYS};
+use orvale_core::settings::{Settings, DEFAULT_KEYS};
 use winit::keyboard::KeyCode;
 
 /// Every key that can be bound, as its name in the settings file and its code.
@@ -100,7 +100,7 @@ pub fn label(name: &str) -> String {
     out
 }
 
-/// The actions that can be rebound, in the order of `orvale::settings::KEY_ACTIONS`.
+/// The actions that can be rebound, in the order of `orvale_core::settings::KEY_ACTIONS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     Forward,
@@ -180,7 +180,7 @@ impl Default for Map {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orvale::settings::KEY_ACTIONS;
+    use orvale_core::settings::KEY_ACTIONS;
 
     #[test]
     fn every_bindable_key_round_trips_through_its_name() {

@@ -198,7 +198,7 @@ pub(crate) struct Gpu {
     /// Milliseconds of the last draw's own spans (shadow, world, water, ui), indexed as `frame_stats::SPAN_NAMES`.
     pub(crate) spans: [f32; crate::frame_stats::SPANS],
     pub(crate) present_modes: Vec<wgpu::PresentMode>,
-    /// Ground plants (grass, flowers, mushrooms), drawn after the solid world. See `orvale::placement`.
+    /// Ground plants (grass, flowers, mushrooms), drawn after the solid world. See `orvale_core::placement`.
     pub(crate) props: terrane_props::PropLayer,
     /// The seabed's rocks and seagrass (props at or below sea level). A layer of their own, so they can reach
     /// farther than plants: see `SEA_PROP_LOD`.

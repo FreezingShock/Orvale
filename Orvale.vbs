@@ -22,13 +22,13 @@ End If
 Set marker = fso.CreateTextFile(building, True)
 marker.Write Now
 marker.Close
-code = shell.Run("cmd /c """ & folder & "\update_and_run.bat""", 0, True)
+code = shell.Run("cmd /c """ & folder & "\scripts\update_and_run.bat""", 0, True)
 If fso.FileExists(building) Then fso.DeleteFile building, True
 
 If code = 3 Then
   MsgBox "Orvale started the previous version, because the new build failed." & vbCrLf & vbCrLf & "The details are in build_log.txt in the Orvale folder.", 64, "Orvale"
 ElseIf code <> 0 Then
-  MsgBox "Orvale did not start." & vbCrLf & vbCrLf & "The details are in build_log.txt in the Orvale folder. Run update_and_run.bat there to see them on screen.", 16, "Orvale"
+  MsgBox "Orvale did not start." & vbCrLf & vbCrLf & "The details are in build_log.txt in the Orvale folder. Run scripts\update_and_run.bat there to see them on screen.", 16, "Orvale"
 End If
 
 ' Write the raise request the running launcher watches for (see single.rs). If no launcher is open, nothing reads it,

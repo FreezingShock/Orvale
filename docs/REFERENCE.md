@@ -9,7 +9,7 @@ disagrees with the code, the code is right: fix this file in your PR.
 
 | What | Where |
 | --- | --- |
-| Default view distance (6 chunks) and detail levels (5) | `Settings::default` in `crates/orvale/src/settings.rs`. Ranges: view 2 to 12, levels 3 to 6 |
+| Default view distance (6 chunks) and detail levels (5) | `Settings::default` in `crates/orvale_core/src/settings.rs`. Ranges: view 2 to 12, levels 3 to 6 |
 | Shadow map size (4096), reach (300 blocks), sun direction | `crates/terrane_app/src/render/shadow.rs` (`SHADOW_SIZE`, `SHADOW_REACH`, `SUN`) |
 | Shadow grid (4 blocks) | `SHADOW_GRID` in `crates/terrane_app/src/shader.wgsl` and `water.wgsl` (the shade is duplicated; see PITFALLS) |
 | Sky, fog and atmosphere | `crates/terrane_app/src/atmosphere.wgsl` (`FOG_DENSITY` and the sky terms). Shared by `shader.wgsl`, `water.wgsl` and the actor shader |
@@ -18,19 +18,17 @@ disagrees with the code, the code is right: fix this file in your PR.
 | Biome rules and tree density | `column_with` and `grass_for` in the same file |
 | Landmark list and ring distances | `UNIQUE` in `crates/terrane_core/src/plan.rs` (rings at about 600 and 1,300 blocks) |
 | Landmark shapes | `landmark_block` in `crates/terrane_core/src/gen.rs` |
-| Spawn village (moved out of the engine, S1) | `crates/orvale/src/village.rs`; the engine gets it through `SpawnContent` (`terrane_core/src/content.rs`) |
+| Spawn village (moved out of the engine, S1) | `crates/orvale_core/src/village.rs`; the engine gets it through `SpawnContent` (`terrane_core/src/content.rs`) |
 | Block colours | `crates/terrane_core/src/block.rs` |
 | Tree species, choice, reach | `crates/terrane_core/src/tree.rs` (`choose`, `MAX_REACH` 6, `MAX_HEIGHT` 18) |
 | Chunk size | `CS` (32 blocks) in `crates/terrane_core/src/lib.rs` |
-| Ground plants | `crates/orvale/src/placement.rs` (rules per biome), `sprites.rs` (templates), `ground.rs` (`PLANTS`) |
-| Breaking times and crack stages | `crates/orvale/src/breaking.rs` (`break_seconds`, `crack_stage`) |
-| Game modes | `crates/orvale/src/mode.rs` |
-| Default keys | `DEFAULT_KEYS` in `crates/orvale/src/settings.rs` |
-| Build palette (1 cobble, 2 glass) | `crates/orvale/src/palette.rs` (`SLOTS`) |
-| Hearthbook data | `crates/orvale/src/hub/` |
+| Ground plants | `crates/orvale_core/src/placement.rs` (rules per biome), `sprites.rs` (templates), `ground.rs` (`PLANTS`) |
+| Breaking times and crack stages | `crates/orvale_core/src/breaking.rs` (`break_seconds`, `crack_stage`) |
+| Game modes | `crates/orvale_core/src/mode.rs` |
+| Default keys | `DEFAULT_KEYS` in `crates/orvale_core/src/settings.rs` |
+| Build palette (1 cobble, 2 glass) | `crates/orvale_core/src/palette.rs` (`SLOTS`) |
+| Hearthbook data | `crates/orvale_core/src/hub/` |
 
-Fallback copy (do not use blindly): `backups/app_v1/` holds `main.rs` and `shader.wgsl` from before the `terrane_app`
-module split (3 Dec). Copying them over the current files would not match the modules now in `crates/terrane_app/src/`.
 
 ## Online artifacts (in Nathan's Claude account; not re-checked in the overhaul)
 
@@ -65,7 +63,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_MESH_THREADS` | `terrane_app/src/mesher.rs` | Number of threads that mesh chunks. Replaces the default (logical cores minus 2, from 1 to 16). For measuring. |
 | `TERRANE_SHAFTS` | `terrane_app/src/water.rs` | Set to `off` or `0` to leave out the underwater light shafts, so two captures of the same commit can be compared. On by default. |
 | `TERRANE_NO_GEN_CACHE` | `terrane_core/src/gencache.rs` | Turns off the generated-chunk cache under `cache/gen`. Use it to time cold generation. |
-| `TERRANE_NOPAUSE` | `run.bat` | Set to `1` so `run.bat` does not wait at its `pause` line. Needed for automated runs. |
+| `TERRANE_NOPAUSE` | `scripts/run.bat` | Set to `1` so `scripts/run.bat` does not wait at its `pause` line. Needed for automated runs. |
 | `TERRANE_MEMORY_MB` | `terrane_app/src/memory.rs` | Chunk memory budget in MiB, set by the launcher from its Memory setting (clamped to 1024 to 32768). Without it, the machine's own budget applies, and on Windows and Linux that is always the full budget. |
 | `TERRANE_CROSSFADE` | `terrane_app/src/render/mod.rs` | Set to `off` to send no crossfade boxes, so the shaders blend nothing. Diagnostic only. |
 | `TERRANE_ICON_SHEET` | `terrane_app/src/hud/model.rs` | A file path. Writes every item icon into one PNG sheet, for looking at by eye. |
@@ -149,14 +147,14 @@ Timing numbers depend on the machine. Record the core count and the seed with an
 | --- | --- |
 | `tools/memory_index.sh decisions [keyword]` | Lists decision files: file, status, title. Keyword matches the name or any line |
 | `tools/memory_index.sh sessions [keyword]` | Lists session logs, newest first, archive included: file, title |
-| `tools/make_shortcut.ps1` | Refreshes the Orvale desktop shortcut with the cairn icon. `update_and_run.bat` runs it |
+| `tools/make_shortcut.ps1` | Refreshes the Orvale desktop shortcut with the cairn icon. `scripts/update_and_run.bat` runs it |
 
 ## Tests and builds
 
 | Command | What it checks |
 | --- | --- |
 | `cargo test --release -p terrane_core` | World core. Must pass. |
-| `cargo test --release -p orvale` | Game code, settings file, version, hub, palette, placement. |
+| `cargo test --release -p orvale_core` | Game code, settings file, version, hub, palette, placement. |
 | `cargo test --release -p terrane_app` | Renderer and menus, including headless menu tests and the naga shader parse. |
 | `cargo build --release -p orvale_game -p orvale_launcher --locked` | Builds the game exe (`terrane_app.exe`) and the launcher. This is CI's command. `-p terrane_app` alone builds only the library. |
 | `cargo test --release -p terrane_core --test boundaries` | The engine boundary guard (also part of the test above). Lists the engine files that name the game |

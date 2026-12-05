@@ -5,8 +5,8 @@ use super::App;
 use crate::menu::{liquid, look};
 use crate::player::Perspective;
 use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
-use orvale::mode::GameMode;
-use orvale::theme;
+use orvale_core::mode::GameMode;
+use orvale_core::theme;
 use terrane_ui::glass::Panel;
 
 /// Seconds without a press before the choice applies.
@@ -373,7 +373,7 @@ impl App {
     /// The mode changes since the last call, oldest first, for the chat's system lines
     /// (`ModeChanged::message`). Nothing reads them yet; the chat thread will.
     #[allow(dead_code)]
-    pub(crate) fn take_mode_events(&mut self) -> Vec<orvale::mode::ModeChanged> {
+    pub(crate) fn take_mode_events(&mut self) -> Vec<orvale_core::mode::ModeChanged> {
         self.mode.drain()
     }
 
@@ -382,7 +382,7 @@ impl App {
         if self.mode.set(m) {
             self.apply_mode_body();
             // The one on-screen notice for a mode change (the chat line comes from the mode log).
-            self.notify(orvale::notice::Kind::ModeChange, &mode_notice(m), None);
+            self.notify(orvale_core::notice::Kind::ModeChange, &mode_notice(m), None);
         }
     }
 
@@ -412,7 +412,7 @@ impl App {
             // Placed half a second back, so the shot shows it settled rather than mid-way in.
             let now = self.wave_clock();
             self.notify_at(
-                orvale::notice::Kind::ModeChange,
+                orvale_core::notice::Kind::ModeChange,
                 &mode_notice(GameMode::Adventure),
                 None,
                 now - 0.5,

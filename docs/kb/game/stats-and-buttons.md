@@ -2,13 +2,13 @@
 
 ## Purpose
 
-How the player grows. Two systems exist in `crates/orvale`. The first is canonical; the second is legacy:
+How the player grows. Two systems exist in `crates/orvale_core`. The first is canonical; the second is legacy:
 
-1. **The button line** (`orvale::buttons`): **canonical.** Six skill buttons on a pad beside the spawn landmark. Each
+1. **The button line** (`orvale_core::buttons`): **canonical.** Six skill buttons on a pad beside the spawn landmark. Each
    press gains the button's stat and spends the stat of the button before it in a chain. It is wired into the running
    game. The design is "stats grouped by skill" (`docs/plans/skill-stats.md`,
-   `memory/decisions/2026-12-05-skill-stat-model.md`).
-2. **The press model** (`orvale::gameplay`): **legacy, slated for retirement.** Stat XP levels, six core actions
+   `memory/decisions/2026/2026-12-05-skill-stat-model.md`).
+2. **The press model** (`orvale_core::gameplay`): **legacy, slated for retirement.** Stat XP levels, six core actions
    (`Action`), eight stat families (`Family`), press counts, streaks, and the stat pipeline. It is still wired into the
    Pack, the HUD and the player save, so it stays until those are moved off it. Do not add new stats or tiers to it.
 
@@ -18,7 +18,7 @@ not in the repository. Treat that reference as stale.
 
 ## Key files and entry points
 
-Button line (`crates/orvale/src/buttons/`):
+Button line (`crates/orvale_core/src/buttons/`):
 - `mod.rs` (about 610 lines): `Skill` (six: General, Farming, Foraging, Mining, Combat, Fishing), `feeder(self)` (the chain:
   General feeds Farming, which feeds Foraging, then Mining, Combat and Fishing), `Stat` (six, one per skill), `Attribute`
   (Health, Speed, Strength, Defense, Luck, Reach; separate, from gear and level, never changed by buttons), `ButtonDef`,
@@ -31,9 +31,9 @@ Button line (`crates/orvale/src/buttons/`):
 - `save.rs`: the ledger on disk, `buttons/<seed>.txt` in the config folder, `key=value` lines.
 
 Wiring: `crates/terrane_app/src/app/character.rs` (`draw_buttons`, the window's button state, the click latch, the press
-clock) calls `orvale::buttons`. `crates/orvale/src/village.rs` places the pad's blocks (`layout::block`, `layout::ground`).
+clock) calls `orvale_core::buttons`. `crates/orvale_core/src/village.rs` places the pad's blocks (`layout::block`, `layout::ground`).
 
-Press model (`crates/orvale/src/gameplay/`):
+Press model (`crates/orvale_core/src/gameplay/`):
 - `stat.rs`: `Family` (eight), `TrainedBy`, `StatDef`, `xp_for_level`, `level_from_xp`.
 - `action.rs`: `Action` (six core actions, each trains a family), `judge_offset` (the timing judge: Perfect and other
   grades), `Judge`, `Streak` (`from_count`, `record`, `count`).
@@ -73,17 +73,17 @@ action -> `pipeline::derive` gives the numbers used in play.
 
 ## How to test
 
-- `cargo test --release -p orvale`: the button ledger, the chain, the cooldown, the levels and the pipeline have tests in
-  their modules (`grep -rn "#\[test\]" crates/orvale/src/buttons crates/orvale/src/gameplay`).
-- Digests: `cargo run --release -p orvale --bin digest` (the pad is in the world).
+- `cargo test --release -p orvale_core`: the button ledger, the chain, the cooldown, the levels and the pipeline have tests in
+  their modules (`grep -rn "#\[test\]" crates/orvale_core/src/buttons crates/orvale_core/src/gameplay`).
+- Digests: `cargo run --release -p orvale_core --bin digest` (the pad is in the world).
 - Look: `button_line`, `button_plaza` and `button_close` in the presets; the hub's skill pages
   (`docs/game/HEARTHBOOK.md`).
 
 ## Related decisions
 
-- `memory/decisions/2026-12-05-skill-stat-model.md`: the live stat model, grouped by skill.
-- `memory/decisions/2026-12-04-button-line.md`: the button line at the hub (status not set in the file).
-- `memory/decisions/2026-12-03-gameplay-core-model.md`: the press model's data and interpretations.
-- `memory/decisions/2026-12-05-digest-baseline-buttons.md`
-- `memory/decisions/2026-12-05-content-catalog.md`
+- `memory/decisions/2026/2026-12-05-skill-stat-model.md`: the live stat model, grouped by skill.
+- `memory/decisions/2026/2026-12-04-button-line.md`: the button line at the hub (status not set in the file).
+- `memory/decisions/2026/2026-12-03-gameplay-core-model.md`: the press model's data and interpretations.
+- `memory/decisions/2026/2026-12-05-digest-baseline-buttons.md`
+- `memory/decisions/2026/2026-12-05-content-catalog.md`
 - `docs/plans/skill-stats.md` (the 6-skill plan) and `docs/plans/systems-mechanics.md` (open conflict D1 on the stat catalogue).

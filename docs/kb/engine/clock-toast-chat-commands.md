@@ -56,7 +56,7 @@ Chat: keys edit `Typing`; Enter calls `submit`, which returns the line for `comm
 
 ## Related decisions
 
-- `memory/decisions/2026-12-03-sky-day-night-seasons.md`
-- `memory/decisions/2026-12-03-chat-command-box.md`
-- `memory/decisions/2026-12-03-coordinate-syntax.md`
-- `memory/decisions/2026-12-04-chat-beside-hotbar.md`
+- `memory/decisions/2026/2026-12-03-sky-day-night-seasons.md`
+- `memory/decisions/2026/2026-12-03-chat-command-box.md`
+- `memory/decisions/2026/2026-12-03-coordinate-syntax.md`
+- `memory/decisions/2026/2026-12-04-chat-beside-hotbar.md`

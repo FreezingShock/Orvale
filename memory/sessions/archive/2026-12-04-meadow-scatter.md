@@ -5,7 +5,7 @@ Made
   trees and bushes across every open meadow, not only near woods. The grove field and the rim boost are unchanged.
 - terrain.rs, grass colour: the patch factor goes from 0.45 to 0.70 (about plus or minus 8% now, up from 5%), so the
   ground reads in patches on a GPU. Fine field and litter unchanged.
-- Decision: memory/decisions/2026-12-04-meadow-scatter.md.
+- Decision: memory/decisions/2026/2026-12-04-meadow-scatter.md.
 
 Not done (and why)
 - Clustered trees, new bush-only scatter rules, and denser tall grass and flower clumps: the coordinator asked for

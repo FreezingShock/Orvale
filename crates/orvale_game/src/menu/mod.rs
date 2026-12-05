@@ -14,7 +14,7 @@ pub use terrane_app::menu::liquid::wanted_by_env;
 pub use terrane_app::menu::look::apply as apply_look;
 
 use egui::Context;
-use orvale::settings::Settings;
+use orvale_core::settings::Settings;
 use terrane_app::menu::{liquid, look, plate, widgets};
 use terrane_ui::glass::Panel;
 
@@ -31,7 +31,7 @@ pub enum Page {
     /// The time-of-day picker and the season picker, opened from the pause chips.
     Time,
     Season,
-    /// One Versions card: the release at this index in `orvale::changelog` (0 is the newest). Opened from the
+    /// One Versions card: the release at this index in `orvale_core::changelog` (0 is the newest). Opened from the
     /// version plate on the title screen.
     Release(usize),
     /// Every control in every state, in two captures. Reached only through capture presets.
@@ -40,9 +40,9 @@ pub enum Page {
     /// The Hearthbook hub (M in the world).
     Hub,
     /// One Hearthbook page.
-    HubPage(orvale::hub::Tile),
+    HubPage(orvale_core::hub::Tile),
     /// One skill's level track, opened from the Skills page.
-    HubTrack(orvale::gameplay::action::Action),
+    HubTrack(orvale_core::gameplay::action::Action),
 }
 
 /// The tabs on the options page, stacked down its left side.
@@ -88,7 +88,7 @@ pub struct Menu {
     /// When the title came up, for the intro clock.
     intro_since: Option<std::time::Instant>,
     /// The profile the Hearthbook shows. A fresh one until the game keeps a real profile; captures use a sample.
-    pub hub_profile: orvale::gameplay::profile::Profile,
+    pub hub_profile: orvale_core::gameplay::profile::Profile,
     /// The HUD state (bag selection), lent by the app while the menu is open, for the Storage page's bag.
     pub hub_hud: terrane_app::hud::Hud,
     /// The world clock, copied in each frame, for the Calendar page.
@@ -180,7 +180,7 @@ impl Menu {
                 false
             }
             Page::HubTrack(_) => {
-                self.hub_go(Page::HubPage(orvale::hub::Tile::Skills), -1.0);
+                self.hub_go(Page::HubPage(orvale_core::hub::Tile::Skills), -1.0);
                 false
             }
         }
@@ -196,7 +196,7 @@ impl Menu {
     }
 
     /// Open one Hearthbook page.
-    pub fn open_hub_page(&mut self, tile: orvale::hub::Tile) {
+    pub fn open_hub_page(&mut self, tile: orvale_core::hub::Tile) {
         self.hub_go(Page::HubPage(tile), 1.0);
     }
 
@@ -330,12 +330,12 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         _ => {
             let rest = name.strip_prefix("hub_")?;
             if let Some(skill) = rest.strip_prefix("track_") {
-                return orvale::gameplay::action::Action::ALL
+                return orvale_core::gameplay::action::Action::ALL
                     .into_iter()
                     .find(|a| a.name().eq_ignore_ascii_case(skill))
                     .map(|a| (Page::HubTrack(a), Tab::Graphics));
             }
-            orvale::hub::Tile::from_key(rest).map(|t| (Page::HubPage(t), Tab::Graphics))
+            orvale_core::hub::Tile::from_key(rest).map(|t| (Page::HubPage(t), Tab::Graphics))
         }
     }
 }
@@ -367,7 +367,7 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         Page::Hub | Page::HubPage(_) | Page::HubTrack(_) => {
             let mut profile = std::mem::take(&mut menu.hub_profile);
             let mut hud = std::mem::take(&mut menu.hub_hud);
-            orvale::hub::set_now(menu.hub_time);
+            orvale_core::hub::set_now(menu.hub_time);
             let act = hub::show(ctx, menu, &mut profile, &mut hud);
             menu.hub_profile = profile;
             menu.hub_hud = hud;
@@ -428,8 +428,8 @@ impl Default for Builtin {
 }
 
 impl terrane_app::game::Game for Builtin {
-    type Settings = orvale::settings::Settings;
-    type Profile = orvale::gameplay::profile::Profile;
+    type Settings = orvale_core::settings::Settings;
+    type Profile = orvale_core::gameplay::profile::Profile;
 
     fn menu_open(&self) -> bool {
         self.menu.open
@@ -544,7 +544,7 @@ impl terrane_app::game::Game for Builtin {
                 };
                 self.menu.rehearse_morph(from, preset.page, secs);
                 self.menu.hub_tip = preset_hub_tip(name);
-                self.menu.hub_profile = orvale::hub::sample_profile();
+                self.menu.hub_profile = orvale_core::hub::sample_profile();
                 self.menu.hub_since = None;
                 self.menu.hub_opened = None;
                 self.menu.hub_pose = preset_hub_pose(name);

@@ -1,7 +1,7 @@
 # The Orvale look
 
-Status: Decided, 30 Nov 2026. The look was called "Farcairn" until then (`memory/decisions/2026-11-30-orvale-look.md`).
-The values live in `crates/orvale/src/theme.rs`. This page says why they are what they are. If the two disagree,
+Status: Decided, 30 Nov 2026. The look was called "Farcairn" until then (`memory/decisions/2026/2026-11-30-orvale-look.md`).
+The values live in `crates/orvale_core/src/theme.rs`. This page says why they are what they are. If the two disagree,
 fix the code and this page together.
 
 Before and after swatches, the control states and the type scale: `brand/orvale-look-before-after.png`.
@@ -12,7 +12,7 @@ The brand board is `brand/Orvale-look.dc.html`; the four UI mockups are in `bran
 - **Blue-purple shade, never black.** Every shade has more blue than red or green (a unit test checks this).
   Fog fades into the sky colour, not grey.
 - **Text: at least 4.5:1** against its background (WCAG 2.x AA). **Controls and the focus ring: at least 3:1**
-  against what they sit on (WCAG 1.4.11). `cargo test -p orvale` checks both.
+  against what they sit on (WCAG 1.4.11). `cargo test -p orvale_core` checks both.
 - **Flat colour.** No textures, no gradients on UI. The only gradient is the sky behind the title.
 - **One warm thing per screen.** Ember marks the thing to press or read next. Do not spread it over decoration.
 - **No text under 14 px.** Labels are Marcellus capitals at 14 px with 0.16 em letter spacing.
@@ -58,7 +58,7 @@ What changed from the Farcairn tokens (the before and after are in the PNG):
 ## Type
 
 Marcellus for titles, buttons and labels. Spectral (Regular, SemiBold) for everything else. Both are bundled in
-`crates/orvale/assets/fonts/` under the SIL Open Font License.
+`crates/orvale_core/assets/fonts/` under the SIL Open Font License.
 
 | Token | Size | Face | Use |
 | --- | --- | --- | --- |
@@ -139,14 +139,14 @@ setting yet; `theme.rs` only has a comment that says so. Do this before calling 
 
 ## Where things stand
 
-- Tokens, type sizes, control sizes, the rustic pass and the tests are in `crates/orvale/src/theme.rs`. Names from the
+- Tokens, type sizes, control sizes, the rustic pass and the tests are in `crates/orvale_core/src/theme.rs`. Names from the
   first pass are unchanged, so no code broke.
 - Launcher, adopted: controls are outlined in `STROKE`; no text under 14 px was found in the launcher on this pass; the
   "Farcairn" comments are gone from `crates/orvale_launcher` and the menus.
 - Pressed buttons use `EMBER_PRESSED` (seven references across the app and launcher; not checked button by button).
 - Still open: engine shaders keep "Farcairn golden hour" comments (`crates/terrane_app/src/shader.wgsl` line 13,
   `crates/terrane_props/src/fine.wgsl` line 7). Those are engine files; they should be reworded to a neutral
-  phrase, since engine code must not carry game names. `backups/app_v1/` has an old copy and is left as it is.
+  phrase, since engine code must not carry game names. The old `backups/app_v1/` copy was removed in the repo cleanup; git history has it.
 - Not seen on the PC GPU: the menus, the Hearthbook and the title screen were checked in headless captures only
   (Linux, lavapipe), so their colours are not judged on the PC. The lighting (#150) was tuned after PC captures.
   Check the title screen and the pause menu on the PC before calling the look final.

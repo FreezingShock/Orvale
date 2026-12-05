@@ -23,8 +23,8 @@ game closes. It is a windows-subsystem program on Windows, so it never shows a c
 - `crates/orvale_launcher/src/worlds.rs`: `load()` lists `saves/seed_<n>/` with each world's `time.txt`; `ago(played)` for
   "played 3 days ago". Read-only: the game writes these.
 - `crates/orvale_launcher/src/ui.rs`: the drawn parts: the cairn mark, the round action button, the progress ring, the
-  confirmation tick, small icons. Colours from `orvale::theme`.
-- Shared logic in `crates/orvale/src/`: `update.rs` (`status_from_count`, `repo_root`, `is_compiling_line`,
+  confirmation tick, small icons. Colours from `orvale_core::theme`.
+- Shared logic in `crates/orvale_core/src/`: `update.rs` (`status_from_count`, `repo_root`, `is_compiling_line`,
   `build_fraction`, `locks_play`, the checkout and build-stamp decisions), `history.rs` (`parse_log`, `split_pr`, the
   feed cache at `cache_path`, `load_cache`, `save_cache`), `version.rs` (`label()`: version plus the short git hash, `+`
   when the tree has changes), `memory.rs` (the Memory setting's maths from the RAM the launcher reads), `settings.rs`
@@ -43,7 +43,7 @@ behind origin). The game starts with environment variables from the settings: `T
 - The update is required to play when the checkout is behind `origin/main` (project decision). The launcher does not let a
   player play an out-of-date build.
 - The launcher runs `git` and `cargo` in the checkout that holds its own executable (`repo_root`). On the PC, that is
-  `C:\dev\Orvale`, which stays on `main`. Never run the launcher's update inside a worktree; `update_and_run.bat` switches
+  `C:\dev\Orvale`, which stays on `main`. Never run the launcher's update inside a worktree; `scripts/update_and_run.bat` switches
   branches (`docs/workflow/screenshots-and-machines.md`).
 - Errors show in the launcher window, not in a console. `build_log.txt` has the build output (`docs/pitfalls/build-and-run.md`).
 - Only one launcher runs at a time, by the OS lock. Do not replace the lock with a file-existence check.
@@ -61,18 +61,18 @@ behind origin). The game starts with environment variables from the settings: `T
 
 ## How to test
 
-- `cargo test --release -p orvale_launcher` and `cargo test --release -p orvale` (the CI platform jobs run both on Windows and
+- `cargo test --release -p orvale_launcher` and `cargo test --release -p orvale_core` (the CI platform jobs run both on Windows and
   macOS, with `--locked`). Pure logic has tests in `update.rs`, `history.rs`, `memory.rs`, `version.rs`; the launcher's
   `main.rs` has its own (`finds_the_checkout_above_the_exe` etc.).
 - `cargo build --release -p orvale_game -p orvale_launcher --locked` must succeed on both platforms.
-- Visual: the PC run of `update_and_run.bat` after a merge, and Nathan's screenshot. The launcher has no capture preset.
+- Visual: the PC run of `scripts/update_and_run.bat` after a merge, and Nathan's screenshot. The launcher has no capture preset.
 
 ## Related decisions
 
-- `memory/decisions/2026-11-30-launcher-settings-version.md`: the launcher, settings file, version and theme.
-- `memory/decisions/2026-11-30-launcher-redesign.md` (status not set in the file): one round button, sheets, cached feed.
-- `memory/decisions/2026-12-03-memory-setting-bounds-chunks.md`
-- `memory/decisions/2026-12-04-single-launcher.md`
-- `memory/decisions/2026-12-04-reopen-after-game.md`
-- `memory/decisions/2026-12-04-pc-checkout-on-main.md`
+- `memory/decisions/2026/2026-11-30-launcher-settings-version.md`: the launcher, settings file, version and theme.
+- `memory/decisions/2026/2026-11-30-launcher-redesign.md` (status not set in the file): one round button, sheets, cached feed.
+- `memory/decisions/2026/2026-12-03-memory-setting-bounds-chunks.md`
+- `memory/decisions/2026/2026-12-04-single-launcher.md`
+- `memory/decisions/2026/2026-12-04-reopen-after-game.md`
+- `memory/decisions/2026/2026-12-04-pc-checkout-on-main.md`
 - `docs/GITHUB_SETUP.md` and `docs/workflow/screenshots-and-machines.md` (machines).

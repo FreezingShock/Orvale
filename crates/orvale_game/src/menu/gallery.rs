@@ -3,7 +3,7 @@
 use super::look::{self, color, display};
 use super::widgets::{self, State, Tone};
 use egui::{Context, Ui};
-use orvale::theme;
+use orvale_core::theme;
 
 const STATES: [(&str, State); 4] = [
     ("Rest", State::Rest),

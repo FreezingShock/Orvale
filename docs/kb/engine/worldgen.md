@@ -27,7 +27,7 @@ explanation with numbers is `docs/engine/WORLDGEN.md`. This file is the code map
 - `crates/terrane_core/src/salt.rs`: every sub-seed salt, named. A new noise field or roll takes a new salt here.
 - `crates/terrane_core/src/noise.rs`: `hash`, `rand`, `value`, `fbm`, `perlin`, `smoothstep`. Seeded, identical on every
   machine.
-- The game supplies the spawn landmark's content and the ground plant rules from its own crate (`crates/orvale/src/`,
+- The game supplies the spawn landmark's content and the ground plant rules from its own crate (`crates/orvale_core/src/`,
   see `game/village-seasons-sea.md`). They are passed in through `content.rs` (`SpawnContent`, `PlantContent`).
 
 ## Data flow
@@ -71,17 +71,17 @@ Output: a `Chunk` (see `world-and-chunks.md`).
 
 - `cargo test --release -p terrane_core`: `tests/noise.rs`, `tests/salt.rs`, `tests/load_order.rs`, `tests/foliage.rs`,
   `tests/water_levels.rs`, `tests/gencache.rs`.
-- `cargo run --release -p orvale --bin digest` before and after any generation change. Equal lines mean the world did not
+- `cargo run --release -p orvale_core --bin digest` before and after any generation change. Equal lines mean the world did not
   change. Seeds 7, 2026 and 1 are the usual baselines (`docs/engine/WORLDGEN.md`, Regression check).
 - Pictures: `cargo run --release -p terrane_core --bin worldmap -- 7 <out>` and `--bin treesheet`.
 
 ## Related decisions
 
-- `memory/decisions/2026-11-30-named-salts.md`
-- `memory/decisions/2026-11-30-tree-density-noise.md`
-- `memory/decisions/2026-11-30-biome-blend.md`
-- `memory/decisions/2026-11-30-three-new-biomes.md`
-- `memory/decisions/2026-11-30-coarse-canopy-leaves-win.md`
-- `memory/decisions/2026-11-30-ocean-basins-not-valleys.md`
-- `memory/decisions/2026-12-04-meadow-copses.md`
-- `memory/decisions/2026-12-05-village-autumn-biome.md`
+- `memory/decisions/2026/2026-11-30-named-salts.md`
+- `memory/decisions/2026/2026-11-30-tree-density-noise.md`
+- `memory/decisions/2026/2026-11-30-biome-blend.md`
+- `memory/decisions/2026/2026-11-30-three-new-biomes.md`
+- `memory/decisions/2026/2026-11-30-coarse-canopy-leaves-win.md`
+- `memory/decisions/2026/2026-11-30-ocean-basins-not-valleys.md`
+- `memory/decisions/2026/2026-12-04-meadow-copses.md`
+- `memory/decisions/2026/2026-12-05-village-autumn-biome.md`

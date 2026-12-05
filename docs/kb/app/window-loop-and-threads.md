@@ -84,9 +84,9 @@ frame. The app is the engine's window. The game (menus, hub, HUD content, rules)
 
 ## Related decisions
 
-- `memory/decisions/2026-12-03-app-module-split.md`: `main.rs` split into modules.
-- `memory/decisions/2026-12-04-game-seam.md`: the `Game` trait is step S2b of the engine-game split.
-- `memory/decisions/2026-12-04-engine-game-split.md`: the staged plan (S0 to S5). Planned.
-- `memory/decisions/2026-12-04-reopen-after-game.md`: closing the game reopens the launcher.
-- `memory/decisions/2026-12-03-memory-setting-bounds-chunks.md`
+- `memory/decisions/2026/2026-12-03-app-module-split.md`: `main.rs` split into modules.
+- `memory/decisions/2026/2026-12-04-game-seam.md`: the `Game` trait is step S2b of the engine-game split.
+- `memory/decisions/2026/2026-12-04-engine-game-split.md`: the staged plan (S0 to S5). Planned.
+- `memory/decisions/2026/2026-12-04-reopen-after-game.md`: closing the game reopens the launcher.
+- `memory/decisions/2026/2026-12-03-memory-setting-bounds-chunks.md`
 - `docs/engine/APP_STRUCTURE.md` (the module map and the per-frame order in more detail)

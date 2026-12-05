@@ -3,7 +3,7 @@
 Status: plan, decided on the model (Nate, 5 Dec 2026: "stats are grouped by skill, 6 skills, with tons of stats inside each
 skill, better stats than the proposed ones, with art and custom text for each"). Numbers are placeholders for the balance pass.
 No code. Supersedes the stat parts of `docs/plans/systems-mechanics.md` (decision D1) and `docs/game/STAT_GEAR_LOOP.md` on PR #95.
-Decision record: `memory/decisions/2026-12-05-skill-stat-model.md`.
+Decision record: `memory/decisions/2026/2026-12-05-skill-stat-model.md`.
 
 Base: `origin/main` at d2b9102 (#332). The button line (#285, #325) is the live base.
 
@@ -331,7 +331,7 @@ General is free to press (no cost). Its stats act across all skills and the Pack
 
 ## 8. Supersedes
 
-### The six-action pipeline (`crates/orvale/src/gameplay/`)
+### The six-action pipeline (`crates/orvale_core/src/gameplay/`)
 
 - **`action.rs` (six Actions: Chop, Mine, Forage, Fish, Fight, Craft).** Retired as the input model. Each old action maps to the
   skill that owns its verb (D2 in `docs/plans/systems-mechanics.md`): Chop to Foraging, Mine to Mining, Forage to Farming, Fish

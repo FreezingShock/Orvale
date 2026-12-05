@@ -5,7 +5,7 @@
   as a drop target. A lifted ghost copy follows the pointer on a spring, leans with its speed and wobbles when it stops.
   A landing flies into its slot; a refused drop springs back. Slots stay empty while the ghost is in flight, then pop in
   with a small overshoot, so nothing jumps.
-- Merge and swap rules (see `memory/decisions/2026-12-04-item-rarity-and-tooltips.md`).
+- Merge and swap rules (see `memory/decisions/2026/2026-12-04-item-rarity-and-tooltips.md`).
 - Tooltips rebuilt in the Orvale look: sharp panel, Marcellus name in the rarity colour, Spectral lines, outlined tabs for
   tags, and a full-width footer "RARITY KIND" in caps. No stack count. Shown for bag, hotbar, gear and the crafting output.
 - Rarity for every material (table in `gameplay/rarity.rs`), kind names in `gameplay/kind.rs`.

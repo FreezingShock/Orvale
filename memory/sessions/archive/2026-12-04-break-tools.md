@@ -16,7 +16,7 @@
 - `terrane_app/src/hud/model.rs`: break tools drawn with a tier-coloured head in the bag and on drops.
 - `terrane_app/src/hud/mod.rs` and `capture.rs`: `hud_tools` (the nine tools in the bag, Pack open) and `hud_tip_tool`
   (tooltip of the stone pickaxe) presets. `tools_demo` fills the bag for them.
-- Decision: `memory/decisions/2026-12-04-break-tools.md`.
+- Decision: `memory/decisions/2026/2026-12-04-break-tools.md`.
 
 ## Verified
 - `cargo test -p orvale`: 192 passed, 1 ignored.

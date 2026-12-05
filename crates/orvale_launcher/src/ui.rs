@@ -1,9 +1,9 @@
 //! The launcher's drawn parts: the cairn mark, the round action button, the progress ring, the confirmation
-//! tick, and the small icons. Everything is drawn with egui's painter from `orvale::theme` colours.
+//! tick, and the small icons. Everything is drawn with egui's painter from `orvale_core::theme` colours.
 use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Pos2, Rect, Response, Sense, Stroke, Vec2,
 };
-use orvale::theme;
+use orvale_core::theme;
 
 /// The Update button's green: a muted leaf green. The shared palette has no green, so it lives here, next to its use.
 pub const UPDATE_GREEN: theme::Rgb = [0x7F, 0xB0, 0x69];

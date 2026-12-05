@@ -3,14 +3,14 @@
 A toast is a short notice at the top of the screen: an announcement, a level-up, a milestone, a game mode
 change. It says one line. A longer breakdown goes to the chat, and the toast says "details in chat".
 
-Code: `crates/terrane_core/src/toast.rs` (the rules, no graphics), `crates/orvale/src/notice.rs` (the kinds),
+Code: `crates/terrane_core/src/toast.rs` (the rules, no graphics), `crates/orvale_core/src/notice.rs` (the kinds),
 `crates/terrane_app/src/app/notify.rs` (the call and the presets), `crates/terrane_app/src/toast.rs` (drawing).
 The look is the mode toast from #130, which is now drawn by this stack (see `PLATE_STYLE.md`).
 
 ## Calling it
 
 ```rust
-use orvale::notice::Kind;
+use orvale_core::notice::Kind;
 
 // A short line on screen. With a detail, the detail also goes to the chat as a system line.
 self.notify(Kind::LevelUp, "Level 4 reached", Some("Level 4: you have 2 stat points to spend."));
@@ -29,7 +29,7 @@ switcher and `/gamemode`, in `switcher.rs`), so `ModeChange` is the first kind i
 | `LevelUp` | LEVEL UP | Gain (Glow tag and diamond) | Level, stat points |
 | `Milestone` | MILESTONE | Gain | A first build, a first season, and the like (`notice.rs`). No milestone calls it yet |
 
-A new kind means a new row in `orvale::notice` and in this table. Engine code does not name kinds.
+A new kind means a new row in `orvale_core::notice` and in this table. Engine code does not name kinds.
 
 ## The rules
 

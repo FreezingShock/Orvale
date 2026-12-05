@@ -26,7 +26,7 @@ App (`crates/terrane_app/src/`):
 
 Engine benches (`crates/terrane_core/src/bin/`): `bench`, `parbench`, `cachebench`, `regionbench`, `cullcount`,
 `lodsheet`, `worldmap`, `treesheet`, `foliagesheet`. Prop bench: `crates/terrane_props/src/bin/propbench.rs`.
-Game benches (`crates/orvale/src/bin/`): `digest`, `placebench`, `spritebench`, `spritesheet`, `villagesheet`.
+Game benches (`crates/orvale_core/src/bin/`): `digest`, `placebench`, `spritebench`, `spritesheet`, `villagesheet`.
 
 ## Environment variables (capture and profiling)
 
@@ -47,7 +47,7 @@ Game benches (`crates/orvale/src/bin/`): `digest`, `placebench`, `spritebench`, 
 | `TERRANE_CROSSFADE` | `off` disables the LOD crossfade (diagnostic) |
 | `TERRANE_SORT_OPAQUE` | `1` or `on` for nearest-first opaque draws (off by default) |
 | `TERRANE_MENU_THEME` | `glass` for the liquid-glass menus (default stone) |
-| `TERRANE_NOPAUSE` | Skip the `pause` at the end of `run.bat` (for automated runs) |
+| `TERRANE_NOPAUSE` | Skip the `pause` at the end of `scripts/run.bat` (for automated runs) |
 | `TERRANE_TITLE_YAW`, `TERRANE_INTRO_AT`, `TERRANE_MORPH_AT`, `TERRANE_MORPH_FROM` | Title and menu timing (names only here; read the source for the units) |
 | `TERRANE_SHAFTS` | `off` or `0` turns the underwater light shafts off, for comparing captures (`water.rs`) |
 | `TERRANE_ICON_SHEET` | A file path; writes every item's icon into one sheet there (`hud/model.rs`) |
@@ -97,13 +97,13 @@ Windows PowerShell: `$env:TERRANE_CAPTURE = 'preset:spawn,ring_water,far_view,sh
 `.\target\release\terrane_app.exe 7`. Pictures go to `captures/`. Look at them yourself and say what you saw. Post up to
 six in the hand-back.
 
-Benches: `cargo run --release -p terrane_core --bin bench -- 7`, `--bin parbench -- 7`, `cargo run --release -p orvale
+Benches: `cargo run --release -p terrane_core --bin bench -- 7`, `--bin parbench -- 7`, `cargo run --release -p orvale_core
 --bin digest`.
 
 ## Related decisions
 
-- `memory/decisions/2026-12-03-capture-fixed-wave-clock.md`
-- `memory/decisions/2026-12-04-pc-checkout-on-main.md` (captures run on the PC checkout)
-- `memory/decisions/2026-12-03-memory-setting-bounds-chunks.md`
+- `memory/decisions/2026/2026-12-03-capture-fixed-wave-clock.md`
+- `memory/decisions/2026/2026-12-04-pc-checkout-on-main.md` (captures run on the PC checkout)
+- `memory/decisions/2026/2026-12-03-memory-setting-bounds-chunks.md`
 - `docs/REFERENCE.md` (every preset, variable and script line)
 - `docs/engine/PERFORMANCE.md` (how to measure, and the "How to measure" section)

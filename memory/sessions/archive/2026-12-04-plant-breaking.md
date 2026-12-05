@@ -7,7 +7,7 @@
   `plant_along` samples the ray every 0.05 blocks up to the first block. The aim outline shows the plant's cell.
 - Breaking a plant removes it and saves the removal per cell: `Overrides` gets a `PLANT_GONE` entry
   (`terrane_core::edit`, `World::remove_plant`, `Shared::plant_removed`). The mesher skips removed plants and the
-  chunk is meshed again. See `memory/decisions/2026-12-04-plant-removal-record.md`.
+  chunk is meshed again. See `memory/decisions/2026/2026-12-04-plant-removal-record.md`.
 - `Cmd::Break` now carries `expect`, the cell the app aimed at. The worker breaks nothing when the aim has moved on.
   This stops a sweep from breaking the ground behind a plant that has just gone.
 - Placement unchanged: placing still goes against the block behind a plant.

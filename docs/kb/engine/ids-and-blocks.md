@@ -18,13 +18,13 @@ extended table does not change what an old save means.
   table's own namespace), `Names` (a namespace plus a static list of names: `id_of`, `name_of`, `canonical_of`,
   `validate`), `append_only` (checks that a new list extends an old one, so no id moves).
 - `crates/terrane_core/src/content.rs`: `SpawnContent` and `PlantContent` traits, which the game implements.
-- The game's table: `crates/orvale/src/blocks.rs`. The game's ids: `crates/orvale/src/ids.rs`. The game's catalogue of
-  named things: `crates/orvale/src/catalog.rs`.
+- The game's table: `crates/orvale_core/src/blocks.rs`. The game's ids: `crates/orvale_core/src/ids.rs`. The game's catalogue of
+  named things: `crates/orvale_core/src/catalog.rs`.
 - Region files store names through `region::BlockIds` (see `saves.md`).
 
 ## Data flow
 
-Game table (`orvale::blocks`, a static list) -> `Registry` -> the mesher and the generator use the byte ids.
+Game table (`orvale_core::blocks`, a static list) -> `Registry` -> the mesher and the generator use the byte ids.
 Save or cache: byte -> `Names::canonical_of` -> `namespace:name` string on disk. Load: string -> `Names::id_of` -> byte.
 An unknown name on load is a load error for that block, not silent air (see `region.rs`, `translate_legacy`).
 
@@ -54,7 +54,7 @@ An unknown name on load is a load error for that block, not silent air (see `reg
 
 ## Related decisions
 
-- `memory/decisions/2026-12-04-block-registry.md`: blocks are data, with the registry in the engine.
-- `memory/decisions/2026-12-04-content-ids.md`: stable names in code, small numbers in saves.
-- `memory/decisions/2026-12-05-content-catalog.md`: every named thing in one list, with namespaced ids.
-- `memory/decisions/2026-12-05-literal-rename.md`: material, gear and prefix keys get the `orvale:` namespace.
+- `memory/decisions/2026/2026-12-04-block-registry.md`: blocks are data, with the registry in the engine.
+- `memory/decisions/2026/2026-12-04-content-ids.md`: stable names in code, small numbers in saves.
+- `memory/decisions/2026/2026-12-05-content-catalog.md`: every named thing in one list, with namespaced ids.
+- `memory/decisions/2026/2026-12-05-literal-rename.md`: material, gear and prefix keys get the `orvale:` namespace.

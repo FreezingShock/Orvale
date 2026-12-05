@@ -10,7 +10,7 @@
 - Save format 2: `VERSION` 1 to 2, `MIGRATIONS[0]` = `to_canonical_keys`, which adds the namespace to the key fields
   of `bag ... material`, `bag ... gear`, `equip` and `grid` lines.
 - `ORVALE-SAVE 1` in `docs/game/SAVES.md` becomes 2, with the key rule written out.
-- Decision: `memory/decisions/2026-12-05-literal-rename.md`.
+- Decision: `memory/decisions/2026/2026-12-05-literal-rename.md`.
 
 ## Verified (and how)
 - `cargo test --release -p orvale`: 279 unit tests pass, including the new

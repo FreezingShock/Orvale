@@ -351,7 +351,7 @@ impl Player {
             landed: (ev & EV_LAND != 0).then_some(b.land_speed),
             look_yaw: self.anim.facing,
             run_speed: SPRINT_SPEED * speed_mult.max(0.1),
-            // The dwarf's hips are 0.4 blocks up (orvale::character::PIVOTS).
+            // The dwarf's hips are 0.4 blocks up (orvale_core::character::PIVOTS).
             leg: 0.4,
         };
         self.pose = self.anim.update(&motion, dt);
@@ -568,11 +568,11 @@ mod tests {
         // the body the way the world thread does, and let the body fall from the spawn eye.
         let seed = 7;
         let ground = terrane_core::plan::WorldPlan::new(seed).landmarks[0].ground;
-        let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
+        let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
         let mut world = terrane_core::world::World::with_plan(
             std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
                 seed,
-                &orvale::village::SPAWN,
+                &orvale_core::village::SPAWN,
             )),
             256 << 20,
             None,

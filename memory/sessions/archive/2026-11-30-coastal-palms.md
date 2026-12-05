@@ -19,4 +19,4 @@
 - The palm count on seed 2026 is zero in that area; more seeds are not checked.
 
 ## Next
-1. Nathan looks at the shore palms in the game (`update_and_run.bat`).
+1. Nathan looks at the shore palms in the game (`scripts/update_and_run.bat`).

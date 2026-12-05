@@ -7,7 +7,7 @@
 - `crates/terrane_core/src/world.rs`: `set_block` records an edit. Loading a changed chunk builds the unedited chunk, then applies the edits. `flush` writes only changed chunks. Eviction no longer writes.
 - `crates/terrane_core/src/lib.rs`: exports `edit` and `ray`.
 - Tests: `tests/ray.rs` (8), `tests/edits.rs` (8).
-- Decision: `memory/decisions/2026-12-03-edit-deltas.md`.
+- Decision: `memory/decisions/2026/2026-12-03-edit-deltas.md`.
 
 ## Verified (Linux cloud container, no GPU, no window)
 - `cargo test --release -p terrane_core`: all suites pass, including the existing save test `edits_survive_eviction_and_restart`, the generated-chunk cache tests, and the new ray and edit tests.

@@ -12,7 +12,7 @@
 - `app/mod.rs`: the `collision` field; the seed change resets it and places the eye with `set_eye`.
 - `capture.rs`: preset `stand_plaza`, standing on the plaza at eye height, facing the village.
 - `docs/engine/APP_STRUCTURE.md`: the map and the hook points now match this.
-- `memory/decisions/2026-12-03-player-collision-data.md`.
+- `memory/decisions/2026/2026-12-03-player-collision-data.md`.
 
 ## Verified
 - `cargo build --release -p terrane_app`: builds. `cargo test --release -p terrane_app`: 33 pass, including

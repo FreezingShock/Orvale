@@ -41,7 +41,7 @@ they say PC. Anything not run is marked *not verified*.
 - Generation is a pure function of the seed and the position. A rule that reads a neighbouring chunk breaks
   `tests/load_order.rs`. Anything visual that is not world data (weather, particles, sound) is client-side only, and
   every client must agree on it from the world clock alone.
-- Each item that changes the world runs `cargo run --release -p orvale --bin digest` for seeds 7, 2026 and 1, and
+- Each item that changes the world runs `cargo run --release -p orvale_core --bin digest` for seeds 7, 2026 and 1, and
   `worldmap` for the same seeds, and reports the changed lines. Items that do not change the world must show equal digests.
 - Perf budgets are per item below. A perf item measures before and after on the same commit with `bench` or `placebench`,
   and records the seed and core count (PERFORMANCE.md, "How to measure").
@@ -144,7 +144,7 @@ Waves and lapping on the beach and marsh edge, listed in A1. No separate file.
   the same weather from the world clock alone. Spring and autumn: rain in about one day in three. Winter: snow in about
   one day in two. Summer: a dry week's worth of clear days and one storm a fortnight. Haze thickens before rain (fog
   density up, into the sky colour, the fixed point). Falling leaves in autumn over tree tops, with no collision.
-- **How (files).** New `crates/orvale/src/weather.rs` (rules: state, schedule, intensity, all pure functions of the
+- **How (files).** New `crates/orvale_core/src/weather.rs` (rules: state, schedule, intensity, all pure functions of the
   world time). New `crates/terrane_app/src/weather.rs` (renderer: one instanced draw of flat quads, no textures).
   Read the clock from `terrane_core::sky`. Touch `app/sky.rs` only to add the fog input, and tell the sky thread.
 - **Look.** Rain: 1-voxel-wide streaks in a palette blue-grey, slanted with the wind, no alpha. Snow: 2 to 3 pixel flakes
@@ -165,7 +165,7 @@ Waves and lapping on the beach and marsh edge, listed in A1. No separate file.
   birdsong by day, crickets by night in autumn. Forest and pine: wind in branches, a woodpecker by day. Marsh: frogs at
   dusk and night. Beach and shore: waves and lapping (WA2). Highland: thin wind. Desert and snow: wind only. Winter
   forest: a low wind and nothing else. Birds and crickets are short procedural chirps, not samples.
-- **How (files).** New `crates/orvale/src/sound/ambient.rs` (mapping from biome, season and hour to a set of layers),
+- **How (files).** New `crates/orvale_core/src/sound/ambient.rs` (mapping from biome, season and hour to a set of layers),
   using the existing `synth::render` (`Part`, `Rng`). The renderer supplies the biome under the camera, already read
   by `app/sky.rs` `watch_biome`.
 - **Look / sound.** Quiet by default: about -24 dB under the footstep and block sounds. Nathan decides the default
@@ -182,8 +182,8 @@ Waves and lapping on the beach and marsh edge, listed in A1. No separate file.
   hour, game mode (survival, creative, adventure, spectator), location tags (village, mining area, wall, forge, castle,
   trail, shore, landmark), and later tension (combat, danger). It never picks the same track twice in a row, and it
   never repeats the last three tracks of a family.
-- **How (files).** New `crates/orvale/src/sound/music/director.rs` (the rules: state in, track family out; pure
-  functions, testable with no audio device). New `crates/orvale/src/sound/music/mod.rs`.
+- **How (files).** New `crates/orvale_core/src/sound/music/director.rs` (the rules: state in, track family out; pure
+  functions, testable with no audio device). New `crates/orvale_core/src/sound/music/mod.rs`.
 - **Look / feel.** Nathan wants music playing almost all the time. So the director keeps a soft pad under the track at
   all times, and a track starts only after the previous one has faded. There is no full silence except in menus.
 - **Perf budget.** Director: under 20 microseconds per call, called about once a second.

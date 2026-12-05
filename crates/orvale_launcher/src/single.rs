@@ -9,7 +9,7 @@
 //! `launcher.ready`. The old window sees that marker, lets go of the lock and closes, and the new launcher takes the
 //! lock at once. A relaunch waits up to `RELAUNCH_WAIT` for the lock, in case the old window is slow to let go.
 
-use orvale::settings;
+use orvale_core::settings;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

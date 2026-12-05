@@ -19,7 +19,7 @@ Thread: "Advance the rendering roadmap". Branch `claude/project-thread-jv4gna`, 
 - `render/draw.rs`: passes `g.cam[3] > 0.5` to `water.draw`.
 - `capture.rs`: preset `underwater_shafts` (seed 7, (300, 44.5, 110), yaw 0, pitch 0.25).
 - Tests in `water.rs`: no shafts for dry or LOD 2+ chunks, count and bounds, same result on every call.
-- `docs/engine/RENDERING_ROADMAP.md`: status table. `memory/decisions/2026-12-04-light-shafts.md`.
+- `docs/engine/RENDERING_ROADMAP.md`: status table. `memory/decisions/2026/2026-12-04-light-shafts.md`.
 
 ## Verified
 - `cargo test --release -p terrane_core`: passes.

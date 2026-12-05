@@ -12,7 +12,7 @@
 - `crates/orvale/src/bin/spritesheet.rs`: uses each sprite's own grid.
 - `crates/orvale/src/bin/spritebench.rs` (new): naive vs greedy vertices and build time per template, and the library
   build.
-- `memory/decisions/2026-11-30-flying-grid-twentieth.md`.
+- `memory/decisions/2026/2026-11-30-flying-grid-twentieth.md`.
 
 ## Verified
 - `cargo test --release -p terrane_core`: all pass (including the 3 new greedy tests and the budget test).

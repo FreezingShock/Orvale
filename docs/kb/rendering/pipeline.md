@@ -77,10 +77,10 @@ Egui: the UI closure runs in `terrane_ui::run`; `paint` records into the encoder
 
 ## Related decisions
 
-- `memory/decisions/2026-11-30-gpu-driven-culling.md`, `2026-12-01-cull-default-frustum.md`
-- `memory/decisions/2026-12-03-capture-fixed-wave-clock.md`
-- `memory/decisions/2026-12-04-glass-pass.md`, `2026-12-04-light-shafts.md`, `2026-12-04-lantern-occlusion.md`
-- `memory/decisions/2026-12-04-smooth-lighting.md`, `2026-12-04-first-person-hand-remap.md`
-- `memory/decisions/2026-12-03-app-module-split.md`, `2026-12-04-game-seam.md`
-- `memory/decisions/2026-11-30-in-game-text-egui.md`
+- `memory/decisions/2026/2026-11-30-gpu-driven-culling.md`, `2026-12-01-cull-default-frustum.md`
+- `memory/decisions/2026/2026-12-03-capture-fixed-wave-clock.md`
+- `memory/decisions/2026/2026-12-04-glass-pass.md`, `2026-12-04-light-shafts.md`, `2026-12-04-lantern-occlusion.md`
+- `memory/decisions/2026/2026-12-04-smooth-lighting.md`, `2026-12-04-first-person-hand-remap.md`
+- `memory/decisions/2026/2026-12-03-app-module-split.md`, `2026-12-04-game-seam.md`
+- `memory/decisions/2026/2026-11-30-in-game-text-egui.md`
 - `docs/game/ORVALE_LOOK.md` (the look; game content, not engine)

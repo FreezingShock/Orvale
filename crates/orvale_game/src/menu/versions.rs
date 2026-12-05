@@ -1,4 +1,4 @@
-//! The Versions cards: one card per release from `orvale::changelog`, newest first. Each card is its own page of the
+//! The Versions cards: one card per release from `orvale_core::changelog`, newest first. Each card is its own page of the
 //! menu morph, so moving between cards uses the same spring fade and grow as the pause menu, and a quick run of
 //! presses carries on rather than restarting. The arrow keys move between cards too.
 use super::look::{self, color, display};
@@ -6,7 +6,7 @@ use super::pause;
 use super::widgets::{self, Tone};
 use super::{Menu, Page};
 use egui::{Context, Key, RichText};
-use orvale::theme;
+use orvale_core::theme;
 
 /// The width of a card's panel.
 const CARD_WIDTH: f32 = 560.0;
@@ -15,7 +15,7 @@ const STEP_GAP: f32 = 12.0;
 
 /// One card: the release at `index` in the changelog (0 is the newest).
 pub fn page(ctx: &Context, menu: &mut Menu, index: usize, opacity: f32, active: bool) {
-    let all = orvale::changelog::releases();
+    let all = orvale_core::changelog::releases();
     let Some(release) = all.get(index) else {
         return;
     };

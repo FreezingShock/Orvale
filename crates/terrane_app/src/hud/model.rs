@@ -1,5 +1,5 @@
 //! Every item's look, in the three places it shows: the icon in a bag or hotbar slot, the model spinning on the
-//! ground as a drop, and the model held in the hand. All three come from one model per item (`orvale::item_look`),
+//! ground as a drop, and the model held in the hand. All three come from one model per item (`orvale_core::item_look`),
 //! so the grass in the hotbar is the grass on the ground is the grass in the fist.
 //!
 //! - Icons are baked once per item on the CPU (`icon_bake`) at 64 pixels and kept as egui textures. A block is seen
@@ -13,10 +13,10 @@ use crate::actor::{Bx, Frame, Layer};
 use crate::icon_bake::{self, View};
 use egui::{Color32, Context, Mesh, Painter, Pos2, Rect, TextureHandle, TextureOptions};
 use glam::{Mat4, Vec3};
-use orvale::gameplay::inventory::Stack;
-use orvale::gameplay::rarity;
-use orvale::item_look::{self, Form, Look};
-use orvale::theme;
+use orvale_core::gameplay::inventory::Stack;
+use orvale_core::gameplay::rarity;
+use orvale_core::item_look::{self, Form, Look};
+use orvale_core::theme;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
@@ -450,7 +450,7 @@ pub fn draw_drop(
     }
 }
 
-/// Where the fist holds an item, in the arm's model units: just under the fist of the right arm (`orvale::character`
+/// Where the fist holds an item, in the arm's model units: just under the fist of the right arm (`orvale_core::character`
 /// builds the arm 3 wide from x -7, with the fist at y 4).
 pub const GRIP: Vec3 = Vec3::new(-5.5, 3.7, 0.5);
 
@@ -546,7 +546,7 @@ pub fn draw_held(frame: &mut Frame, stack: &Stack, arm: Mat4, unit: f32, first: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orvale::gameplay::item::Gear;
+    use orvale_core::gameplay::item::Gear;
 
     fn mat(key: &'static str) -> Stack {
         Stack::Material { key, count: 1 }
@@ -592,9 +592,9 @@ mod tests {
         let Ok(path) = std::env::var("TERRANE_ICON_SHEET") else {
             return;
         };
-        let mut stacks: Vec<Stack> = orvale::blocks::DEFS
+        let mut stacks: Vec<Stack> = orvale_core::blocks::DEFS
             .iter()
-            .filter(|d| orvale::gameplay::inventory::item_block(d.name).is_some())
+            .filter(|d| orvale_core::gameplay::inventory::item_block(d.name).is_some())
             .map(|d| mat(d.name))
             .collect();
         for k in [

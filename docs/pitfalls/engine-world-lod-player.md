@@ -9,7 +9,7 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
   `terrane_core/src/lib.rs` before writing the offsets.
 - **The view is 14 by 6 by 14 chunks, not 13 by 5 by 13.** `lod::select` uses inclusive loops, so each level
   draws one chunk more on the + side and one more up. Comments that say 13 by 13 are wrong. Fix the loop or the
-  comment on purpose (`docs/AUDIT_2026-11.md` finding 4). Do not "fix" one side only.
+  comment on purpose (`docs/audits/AUDIT_2026-11.md` finding 4). Do not "fix" one side only.
 - **Par_map starts threads for every call (`std::thread::scope`).** A spawn costs about 33 microseconds a thread on the
   Linux VM, so a decode split over 22 threads in each batch loses its gain to spawns (2026-12-04 loading thread,
   `memory/sessions/archive/2026-12-04-loading-thread-scaling.md`). Measure with `parbench` before moving small work onto threads.

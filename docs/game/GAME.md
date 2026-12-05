@@ -21,7 +21,7 @@ someone came this way."
 
 ## Controls (defaults)
 
-The defaults are in `crates/orvale/src/settings.rs` (`DEFAULT_KEYS`). Every key action except Esc can be rebound on
+The defaults are in `crates/orvale_core/src/settings.rs` (`DEFAULT_KEYS`). Every key action except Esc can be rebound on
 Options > Controls.
 
 | Key | What it does |
@@ -49,7 +49,7 @@ Chat commands: `/tp x y z` takes Minecraft-style coordinates (`~` counts from th
 ## What the game is
 
 Not decided. Engine first (decided 29 Nov). Exploration toward landmarks is the working premise; a button simulator
-was one idea, not a commitment. Open questions are in `memory/decisions/` (the older list in `memory/DECISIONS.md` is
+was one idea, not a commitment. Open questions are in `memory/decisions/` (the older list in `memory/archive/DECISIONS.md` is
 frozen history).
 
 ## UI status
@@ -64,7 +64,7 @@ Built on main:
   lands (`menu/pause.rs`).
 - Options: Graphics, Sound, Controls and Interface tabs. The Controls tab rebinds keys. The Sound tab sets the level of
   the world's sounds: block place and break, footsteps (by surface) and landings. Music is not in the game yet. The
-  voice limits in `orvale::sound::limit` keep sounds from stacking.
+  voice limits in `orvale_core::sound::limit` keep sounds from stacking.
 - G mode picker (liquid glass, #130).
 - Hearthbook (M): see `HEARTHBOOK.md`.
 - Toasts, at most three on the stack: see `TOASTS.md`.

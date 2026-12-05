@@ -5,7 +5,7 @@
   name, `id()` = `orvale:<name>`), `all()` (built once), `find(text)`, `describe(text)`, `SHARED` (declared cross-kind
   names), `clashes()` (the check). Reads the existing tables; no table changed.
 - `crates/orvale/src/lib.rs`: `pub mod catalog;`.
-- Decision: `memory/decisions/2026-12-05-content-catalog.md`.
+- Decision: `memory/decisions/2026/2026-12-05-content-catalog.md`.
 
 ## Verified (how)
 - Linux, 4 cores (not the PC): `cargo test --release -p orvale` passes, including 6 new catalogue tests: no clashes, every

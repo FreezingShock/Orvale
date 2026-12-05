@@ -9,7 +9,7 @@
 //!
 //! Occlusion (a depth pyramid) was tried and removed. At the spawn view it held back 5 of 386 chunks, and at
 //! a far view none, while it cost a pyramid build and a second cull pass every frame. See
-//! `memory/decisions/2026-12-01-cull-default-frustum.md`.
+//! `memory/decisions/2026/2026-12-01-cull-default-frustum.md`.
 
 use crate::cull::Frustum;
 use crate::pool::{Pool, PAGE_SLOTS};

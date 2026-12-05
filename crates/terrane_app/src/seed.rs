@@ -61,7 +61,7 @@ pub fn launch_in(saves: &Path) -> u64 {
 pub fn remember_in(saves: &Path, seed: u64) -> std::io::Result<()> {
     std::fs::create_dir_all(saves)?;
     // A torn write here would make the next launch open a different world, so it is written whole or not at all.
-    orvale::save::store::write_atomic(&saves.join(LAST_WORLD), format!("{seed}\n").as_bytes())
+    orvale_core::save::store::write_atomic(&saves.join(LAST_WORLD), format!("{seed}\n").as_bytes())
 }
 
 /// `launch_in` for the game's own saves folder, `saves/` next to the working directory.

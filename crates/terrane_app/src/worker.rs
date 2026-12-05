@@ -19,7 +19,7 @@ const CS_I: i32 = terrane_core::CS as i32;
 /// How far a break or a placement reaches from the eye, in blocks.
 const REACH: f32 = 6.0;
 /// The block a placement puts down when the command names none (tests use it). The app sends the block it
-/// picked from the build palette (`orvale::palette`).
+/// picked from the build palette (`orvale_core::palette`).
 pub(crate) const PLACE_BLOCK: u8 = Block::Cobble as u8;
 
 pub(crate) type Aim = ([f32; 3], [f32; 3]);
@@ -129,7 +129,7 @@ pub(crate) fn start_world(
     std::thread::JoinHandle<()>,
 ) {
     // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
-    orvale::ground::mark_prop_blocks();
+    orvale_core::ground::mark_prop_blocks();
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
     let thread = std::thread::Builder::new()
@@ -148,7 +148,7 @@ fn worker(
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
 ) {
-    let store = RegionStore::open_with(format!("saves/seed_{seed}"), orvale::ids::BLOCK_IDS).ok();
+    let store = RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok();
     let budget = memory::budget();
     if budget.low_memory {
         eprintln!(
@@ -159,7 +159,7 @@ fn worker(
     let mut world = World::with_plan(
         std::sync::Arc::new(terrane_core::plan::WorldPlan::with_spawn(
             seed,
-            &orvale::village::SPAWN,
+            &orvale_core::village::SPAWN,
         )),
         budget.world_bytes,
         store,
@@ -169,8 +169,8 @@ fn worker(
         // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
         &format!(
             "{}\0{}",
-            terrane_core::content::SpawnContent::source(&orvale::village::SPAWN),
-            orvale::ids::table_source()
+            terrane_core::content::SpawnContent::source(&orvale_core::village::SPAWN),
+            orvale_core::ids::table_source()
         ),
     ));
     world.inner_leaves = leaf >= 3;
@@ -374,8 +374,8 @@ fn worker(
                 jobs,
                 leaf,
                 threads,
-                &orvale::ground::PLANTS,
-                orvale::blocks::color,
+                &orvale_core::ground::PLANTS,
+                orvale_core::blocks::color,
             )
         };
         let next = match (inflight.take(), batch.is_empty()) {
@@ -485,7 +485,7 @@ fn aim_target(world: &mut World, eye: [f32; 3], dir: [f32; 3]) -> Option<([i32; 
         return None;
     }
     let reach = cast.map_or(REACH, |h| h.distance);
-    if let Some(plant) = orvale::ground::plant_along(world, eye, dir, reach) {
+    if let Some(plant) = orvale_core::ground::plant_along(world, eye, dir, reach) {
         return Some(plant);
     }
     edit_hit(world, eye, dir).map(|h| (h.block, h.id))
@@ -514,7 +514,7 @@ fn break_block(
         return None;
     };
     // The game's rules decide what cannot be broken (landmark stonework); the engine only knows the blocks.
-    if !orvale::breaking::breakable(hit.id) {
+    if !orvale_core::breaking::breakable(hit.id) {
         return None;
     }
     let [x, y, z] = hit.block;
@@ -548,7 +548,7 @@ fn place_block(
 /// only, and only on ground: the block under the cell must be earth (grass, dirt, path and the like), so a flower
 /// never hangs in the air, floats on water or stands on stone. An id past the block table is never placed.
 fn may_place(world: &mut World, cell: [i32; 3], block: u8) -> bool {
-    let Some(def) = orvale::blocks::def(block) else {
+    let Some(def) = orvale_core::blocks::def(block) else {
         return false;
     };
     let here = world.get_block(cell[0], cell[1], cell[2]);
@@ -557,7 +557,7 @@ fn may_place(world: &mut World, cell: [i32; 3], block: u8) -> bool {
             return false;
         }
         let below = world.get_block(cell[0], cell[1] - 1, cell[2]);
-        orvale::blocks::def(below).is_some_and(|d| d.material == Material::Earth)
+        orvale_core::blocks::def(below).is_some_and(|d| d.material == Material::Earth)
     } else {
         here == AIR || here == Block::Water as u8
     }
@@ -730,7 +730,7 @@ mod edit_tests {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (15, 15);
         clear(&mut world, x, z);
-        let tuft = orvale::blocks::REGISTRY.id_of("grass_tuft").unwrap();
+        let tuft = orvale_core::blocks::REGISTRY.id_of("grass_tuft").unwrap();
         // Eye 6.5 above the top of the block at 250, so the cell at 251 is in reach and clear of the body.
         let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
         world.set_block(x, 250, z, Block::Stone as u8);

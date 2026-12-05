@@ -1,11 +1,11 @@
 //! The game's menu look: Orvale look colours and type, the sunset backdrop, and the cairn mark.
-//! Colours come from `orvale::theme`. This is game look, so it lives here and not in the engine crate.
+//! Colours come from `orvale_core::theme`. This is game look, so it lives here and not in the engine crate.
 use super::liquid;
 use egui::{
     Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Margin, Mesh, Painter, Pos2,
     Rect, RichText, Shape, Stroke, Vec2,
 };
-use orvale::theme::{self, Rgb};
+use orvale_core::theme::{self, Rgb};
 use std::sync::Arc;
 
 pub fn color(c: Rgb) -> Color32 {

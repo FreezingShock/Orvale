@@ -1,7 +1,7 @@
 # Ocean seam at ring edges: crossfade the LOD rings
 
 ## Made
-- Ring crossfade (see `memory/decisions/2026-12-03-lod-crossfade.md`). `lod::bounds` and `Hold::bounds` give each ring's box. `lod::keep` picks the copy for a fragment. `rings` skips a coarse chunk only deep inside the finer ring.
+- Ring crossfade (see `memory/decisions/2026/2026-12-03-lod-crossfade.md`). `lod::bounds` and `Hold::bounds` give each ring's box. `lod::keep` picks the copy for a fragment. `rings` skips a coarse chunk only deep inside the finer ring.
 - `Globals` carries the ring boxes (`rings`). `shader.wgsl` and `water.wgsl` discard fragments that the crossfade drops (`ring_keep`, `dither_t`).
 - Vertex instance = level of detail on CPU draws. `Record` is 48 bytes and holds the level. The GPU culler passes it as `first_instance`, and the device requests `INDIRECT_FIRST_INSTANCE` where the GPU path is used.
 - `Msg::Rings` from the worker, sent once the selection is fully on screen. The main thread packs it with `pack_rings`.

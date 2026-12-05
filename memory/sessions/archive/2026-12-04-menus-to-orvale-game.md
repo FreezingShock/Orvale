@@ -7,8 +7,8 @@
 - `terrane_app/src/menu/mod.rs` keeps only `liquid`, `look`, `plate` and `widgets`, which the window's UI shares. They
   are `pub` now, and so is `hud::pack`.
 - `crates/orvale_game` is a library with `menu`, plus the binary `terrane_app` (`src/main.rs`, `build.rs` for the Windows icon).
-- Build lines that named `-p terrane_app` now name `-p orvale_game`: `update_and_run.bat`, `update_and_run.sh`,
-  `run.bat`, `README.md`, `.github/workflows/ci.yml` and `crates/orvale_launcher/src/process.rs`.
+- Build lines that named `-p terrane_app` now name `-p orvale_game`: `scripts/update_and_run.bat`, `scripts/update_and_run.sh`,
+  `scripts/run.bat`, `README.md`, `.github/workflows/ci.yml` and `crates/orvale_launcher/src/process.rs`.
 - `boundaries.rs`: the moved files and `terrane_app/build.rs` are removed from `KNOWN_BREAKS`. No entries added.
 
 ## Verified

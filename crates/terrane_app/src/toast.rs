@@ -6,7 +6,7 @@
 use crate::menu::look::{self, body_font, display_font};
 use crate::menu::plate;
 use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2};
-use orvale::theme::{self, Rgb};
+use orvale_core::theme::{self, Rgb};
 use terrane_core::toast::{Stack, Tone, View};
 
 /// Top of the first toast, from the top of the screen. The same height as the mode toast.

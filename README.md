@@ -6,7 +6,7 @@ Orvale is Nathan's voxel project: **Terrane**, a custom voxel engine in Rust, an
 which takes the **Orvale look** visual direction. You spawn in a landmark plaza; terrain is endless in every
 direction, with other one-of-a-kind landmarks placed around it.
 
-Names: Orvale is the repository and project. Terrane is the engine (and the crate prefix). The Orvale look is the visual direction (formerly Farcairn). See `memory/decisions/2026-11-30-orvale-look.md`.
+Names: Orvale is the repository and project. Terrane is the engine (and the crate prefix). The Orvale look is the visual direction (formerly Farcairn). See `memory/decisions/2026/2026-11-30-orvale-look.md`.
 
 [![CI](https://github.com/FreezingShock/Orvale/actions/workflows/ci.yml/badge.svg)](https://github.com/FreezingShock/Orvale/actions/workflows/ci.yml)
 
@@ -19,9 +19,9 @@ Names: Orvale is the repository and project. Terrane is the engine (and the crat
     cargo run --release -p terrane_core --bin worldmap -- 7 maps    # stats and a top-down map
 
 On Windows, double-click `Orvale.vbs`: it pulls `main`, builds, and opens the launcher with no console window.
-Its errors go to `build_log.txt`. `run.bat` still starts the game straight away with a console.
-On a Mac, double-click `Orvale.command` (or `update_and_run.command` to keep the messages on screen). Both run
-`update_and_run.sh`: they pull `main`, build, and open the launcher. Rust and the Xcode command line tools must be installed.
+Its errors go to `build_log.txt`. `scripts/run.bat` still starts the game straight away with a console.
+On a Mac, double-click `Orvale.command` (or `scripts/update_and_run.command` to keep the messages on screen). Both run
+`scripts/update_and_run.sh`: they pull `main`, build, and open the launcher. Rust and the Xcode command line tools must be installed.
 
 Controls: click to capture the mouse, WASD to fly, Space up, C down, Shift fast. Hold left click to break a
 block (time depends on its hardness outside Creative; one hit in Creative; nothing in Adventure or Spectator). Right click
@@ -36,14 +36,12 @@ be rebound in Options. Esc opens the pause menu (Esc again closes it: Resume, Se
 | `crates/terrane_app` | Window, renderer and menus (wgpu 24, winit 0.30), capture mode. |
 | `crates/terrane_ui` | Engine UI layer: egui drawn over the wgpu frame (egui 0.31, the release for wgpu 24). |
 | `crates/terrane_props` | Instanced fine-voxel props (plants and other small meshes) drawn with wgpu. |
-| `crates/orvale` | Orvale game code: version, settings file, Orvale look tokens, build palette, Hearthbook data and sprites, plant placement, breaking, game modes. Depends on `terrane_core`. |
+| `crates/orvale_core` | Orvale game code: version, settings file, Orvale look tokens, build palette, Hearthbook data and sprites, plant placement, breaking, game modes. Depends on `terrane_core`. |
 | `crates/orvale_launcher` | The launcher window (eframe, glow): version, settings, Play. |
 | `docs/` | Engine notes, reference dissection, brand directions, GitHub and CI setup. |
 | `memory/` | Decisions, session log, handoff and project instructions, so a new Claude session can pick up where the last one stopped. |
 | `reference/` | Palettes and the browser style lab. The @cezoram_ frames and contact sheets are kept locally only (see below). |
 | `brand/` | The three brand boards and `ui-mockups/`, the Orvale look UI first pass (title, HUD, map and journal, settings). |
-| `maps/` | Generated world maps. |
-| `backups/app_v1/` | The first renderer, kept as a fallback. |
 | `.github/` | CI workflow and Dependabot for actions. |
 | `CLAUDE.md` | Standing instructions for Claude when working in this folder. |
 
