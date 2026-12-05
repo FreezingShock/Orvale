@@ -297,7 +297,10 @@ mod tests {
         assert!(!apply(&mut grid, &mut profile, Slot::Bag(4), Slot::Gear(0)));
         // The cloak is armour slot 0.
         assert!(apply(&mut grid, &mut profile, Slot::Bag(5), Slot::Gear(0)));
-        assert_eq!(profile.equipment.armour[0], Some(Gear::new("orvale:hearth_cloak")));
+        assert_eq!(
+            profile.equipment.armour[0],
+            Some(Gear::new("orvale:hearth_cloak"))
+        );
         assert_eq!(profile.inventory.get(5), None);
     }
 

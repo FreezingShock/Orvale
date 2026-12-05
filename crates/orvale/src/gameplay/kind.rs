@@ -84,7 +84,10 @@ mod tests {
 
     #[test]
     fn a_tool_is_named_for_its_action() {
-        assert_eq!(line(&Stack::Gear(Gear::new("orvale:oak_axe"))), "COMMON AXE");
+        assert_eq!(
+            line(&Stack::Gear(Gear::new("orvale:oak_axe"))),
+            "COMMON AXE"
+        );
         assert_eq!(tool_kind(Action::Fight), "SWORD");
     }
 }

@@ -446,7 +446,10 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
             ]
         }
         Tile::Warps => vec![v("Awake", "1 of 11".into())],
-        Tile::Crafting => vec![v("Gem Dust", p.inventory.count("orvale:gem_dust").to_string())],
+        Tile::Crafting => vec![v(
+            "Gem Dust",
+            p.inventory.count("orvale:gem_dust").to_string(),
+        )],
         Tile::Storage => vec![v("Pack", badge(tile, p))],
         Tile::Pets => vec![v("Befriended", "0 of 6".into())],
         Tile::Talismans => vec![

@@ -333,7 +333,10 @@ mod tests {
     fn take_refuses_when_short() {
         let mut bag = Inventory::new(2);
         bag.add_material("orvale:sap", 3).unwrap();
-        assert_eq!(bag.take_material("orvale:sap", 4), Err(InvError::NotEnough("orvale:sap")));
+        assert_eq!(
+            bag.take_material("orvale:sap", 4),
+            Err(InvError::NotEnough("orvale:sap"))
+        );
         assert_eq!(bag.count("orvale:sap"), 3);
     }
 
@@ -356,7 +359,11 @@ mod tests {
         );
         assert_eq!(item_block("air"), None);
         assert_eq!(item_block("water"), None);
-        assert_eq!(item_block("orvale:oak_log"), None, "an ingredient is not a block");
+        assert_eq!(
+            item_block("orvale:oak_log"),
+            None,
+            "an ingredient is not a block"
+        );
         assert_eq!(item_block("moon_rock"), None);
         let mut bag = Inventory::new(2);
         assert_eq!(bag.add_material("cobble", 120), Ok(()));
@@ -391,7 +398,10 @@ mod tests {
         bag.add_material("orvale:oak_log", 3).unwrap();
         let costs: &[Cost] = &[("orvale:oak_log", 3), ("orvale:gem_dust", 1)];
         assert!(!bag.has_all(costs));
-        assert_eq!(bag.take_all(costs), Err(InvError::NotEnough("orvale:gem_dust")));
+        assert_eq!(
+            bag.take_all(costs),
+            Err(InvError::NotEnough("orvale:gem_dust"))
+        );
         assert_eq!(bag.count("orvale:oak_log"), 3);
     }
 
@@ -401,7 +411,10 @@ mod tests {
         let mut bag = Inventory::new(2);
         bag.add_material("orvale:oak_log", 4).unwrap();
         let costs: &[Cost] = &[("orvale:oak_log", 3), ("orvale:oak_log", 3)];
-        assert_eq!(bag.take_all(costs), Err(InvError::NotEnough("orvale:oak_log")));
+        assert_eq!(
+            bag.take_all(costs),
+            Err(InvError::NotEnough("orvale:oak_log"))
+        );
         assert_eq!(
             bag.count("orvale:oak_log"),
             4,

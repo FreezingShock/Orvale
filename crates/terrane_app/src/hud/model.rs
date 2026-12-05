@@ -600,10 +600,19 @@ mod tests {
             .filter(|d| orvale::gameplay::inventory::item_block(d.name).is_some())
             .map(|d| mat(d.name))
             .collect();
-        for k in ["orvale:oak_log", "orvale:sap", "orvale:gem_dust", "orvale:sapling"] {
+        for k in [
+            "orvale:oak_log",
+            "orvale:sap",
+            "orvale:gem_dust",
+            "orvale:sapling",
+        ] {
             stacks.push(mat(k));
         }
-        for g in ["orvale:oak_axe", "orvale:hearth_cloak", "orvale:seedling_charm"] {
+        for g in [
+            "orvale:oak_axe",
+            "orvale:hearth_cloak",
+            "orvale:seedling_charm",
+        ] {
             stacks.push(Stack::Gear(Gear::new(g)));
         }
         let cols = 10;

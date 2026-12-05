@@ -112,7 +112,10 @@ mod tests {
         let slot = craft("orvale:oak_axe", &mut bag).unwrap();
         assert_eq!(bag.count("orvale:oak_log"), 0);
         assert_eq!(bag.count("orvale:sap"), 0);
-        assert_eq!(bag.get(slot), Some(&Stack::Gear(Gear::new("orvale:oak_axe"))));
+        assert_eq!(
+            bag.get(slot),
+            Some(&Stack::Gear(Gear::new("orvale:oak_axe")))
+        );
     }
 
     #[test]
@@ -120,7 +123,10 @@ mod tests {
         let mut bag = Inventory::new(4);
         bag.add_material("orvale:oak_log", 8).unwrap();
         bag.add_material("orvale:sap", 1).unwrap();
-        assert_eq!(craft("orvale:oak_axe", &mut bag), Err(InvError::NotEnough("orvale:sap")));
+        assert_eq!(
+            craft("orvale:oak_axe", &mut bag),
+            Err(InvError::NotEnough("orvale:sap"))
+        );
         assert_eq!(
             bag.count("orvale:oak_log"),
             8,

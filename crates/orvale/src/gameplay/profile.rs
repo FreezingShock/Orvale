@@ -321,7 +321,11 @@ mod tests {
 
         // 2. Craft and equip an Oak Axe: power 4 × 1.10 = 4.4, so 6 presses.
         let slot = craft("orvale:oak_axe", &mut p.inventory).unwrap();
-        assert_eq!(p.inventory.count("orvale:sap"), 0, "the recipe used the two Sap");
+        assert_eq!(
+            p.inventory.count("orvale:sap"),
+            0,
+            "the recipe used the two Sap"
+        );
         p.equip(slot).unwrap();
         assert!(near(f64::from(p.derived().press_power[chop]), 4.4));
         let (axe, _) = fell_tree(&mut p, OAK_TREE_HP, &mut rng);

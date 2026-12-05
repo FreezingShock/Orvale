@@ -149,9 +149,11 @@ mod tests {
             Some(2.0)
         );
         // A wood pickaxe is tier 1 (2x) and a stone pickaxe tier 2 (4x) on stone.
-        let wood_pick = break_seconds(stone, GameMode::Survival, tool("orvale:wood_pickaxe")).unwrap();
+        let wood_pick =
+            break_seconds(stone, GameMode::Survival, tool("orvale:wood_pickaxe")).unwrap();
         assert!((wood_pick - 1.0).abs() < 1e-6);
-        let stone_pick = break_seconds(stone, GameMode::Survival, tool("orvale:stone_pickaxe")).unwrap();
+        let stone_pick =
+            break_seconds(stone, GameMode::Survival, tool("orvale:stone_pickaxe")).unwrap();
         assert!((stone_pick - 0.5).abs() < 1e-6);
         // An axe is no faster on stone than bare hands.
         assert_eq!(
@@ -159,21 +161,38 @@ mod tests {
             Some(2.0)
         );
         assert_eq!(
-            break_seconds(id(Block::Marble), GameMode::Survival, tool("orvale:iron_pickaxe")),
+            break_seconds(
+                id(Block::Marble),
+                GameMode::Survival,
+                tool("orvale:iron_pickaxe")
+            ),
             None
         );
     }
 
     #[test]
     fn an_axe_breaks_wood_and_a_shovel_breaks_earth_faster() {
-        let trunk = break_seconds(id(Block::Trunk), GameMode::Survival, tool("orvale:wood_axe")).unwrap();
+        let trunk = break_seconds(
+            id(Block::Trunk),
+            GameMode::Survival,
+            tool("orvale:wood_axe"),
+        )
+        .unwrap();
         assert!((trunk - 0.6).abs() < 1e-6, "trunk 1.2 s at 2x, got {trunk}");
-        let dirt =
-            break_seconds(id(Block::Dirt), GameMode::Survival, tool("orvale:stone_shovel")).unwrap();
+        let dirt = break_seconds(
+            id(Block::Dirt),
+            GameMode::Survival,
+            tool("orvale:stone_shovel"),
+        )
+        .unwrap();
         assert!((dirt - 0.15).abs() < 1e-6, "dirt 0.6 s at 4x, got {dirt}");
         // A pickaxe is no use on dirt.
         assert_eq!(
-            break_seconds(id(Block::Dirt), GameMode::Survival, tool("orvale:iron_pickaxe")),
+            break_seconds(
+                id(Block::Dirt),
+                GameMode::Survival,
+                tool("orvale:iron_pickaxe")
+            ),
             Some(0.6)
         );
     }

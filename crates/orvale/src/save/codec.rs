@@ -63,7 +63,10 @@ fn to_canonical_keys(lines: &mut Vec<String>) {
                 _ => continue,
             }
         };
-        let mut t: Vec<String> = tokens(line.as_str()).iter().map(|w| (*w).to_owned()).collect();
+        let mut t: Vec<String> = tokens(line.as_str())
+            .iter()
+            .map(|w| (*w).to_owned())
+            .collect();
         for &i in fields {
             if let Some(key) = t.get_mut(i) {
                 if key != NONE && !key.starts_with("orvale:") {
@@ -596,7 +599,10 @@ pub(crate) mod tests {
     /// A rich player: bag, hotbar, gear, XP, presses, a streak, a crafting grid, a pose and a game mode.
     pub fn sample() -> Snapshot {
         let mut profile = Profile::new();
-        profile.inventory.add_material("orvale:oak_log", 64).unwrap();
+        profile
+            .inventory
+            .add_material("orvale:oak_log", 64)
+            .unwrap();
         profile.inventory.add_material("orvale:sap", 5).unwrap();
         let axe = Gear {
             item: "orvale:oak_axe",
@@ -621,7 +627,12 @@ pub(crate) mod tests {
                 flying: true,
             }),
             profile,
-            grid: [Some(("orvale:oak_log", 8)), Some(("orvale:sap", 2)), None, None],
+            grid: [
+                Some(("orvale:oak_log", 8)),
+                Some(("orvale:sap", 2)),
+                None,
+                None,
+            ],
         }
     }
 
@@ -644,7 +655,8 @@ pub(crate) mod tests {
     fn a_version_one_save_with_bare_keys_loads_and_is_written_canonical() {
         // The format a player's save had before the rename: bare keys, version 1. It must load, and a save
         // written from it must name every content key with the namespace.
-        let old = "seed 7\nmode survival\nslots 2\nbag 0 material oak_log 12\nbag 1 gear oak_axe swift\n\
+        let old =
+            "seed 7\nmode survival\nslots 2\nbag 0 material oak_log 12\nbag 1 gear oak_axe swift\n\
                    equip tool chop oak_axe -\ngrid 0 sap 2\ngrid 1 -\nend\n";
         let bytes = frame_at(1, old);
         let read = decode(&bytes).expect("a version 1 save reads");
@@ -660,7 +672,10 @@ pub(crate) mod tests {
         assert!(matches!(&bag[1], Some(Stack::Gear(g)) if g.item == "orvale:oak_axe"));
         assert_eq!(read.snapshot.grid[0], Some(("orvale:sap", 2)));
         let again = decode(&encode(&read.snapshot, 1)).expect("the rewritten save reads");
-        assert_eq!(again.snapshot, read.snapshot, "a round trip keeps everything");
+        assert_eq!(
+            again.snapshot, read.snapshot,
+            "a round trip keeps everything"
+        );
         let text = String::from_utf8(encode(&read.snapshot, 1)).unwrap();
         assert!(text.contains("bag 0 material orvale:oak_log 12"), "{text}");
         assert!(text.contains("grid 0 orvale:sap 2"), "{text}");

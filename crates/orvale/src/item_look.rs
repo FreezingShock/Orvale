@@ -684,11 +684,21 @@ mod tests {
     #[test]
     fn materials_and_gear_have_models() {
         for key in [
-            "orvale:oak_log", "orvale:stick", "orvale:sap", "orvale:gem_dust", "orvale:sapling", "stone", "grass",
+            "orvale:oak_log",
+            "orvale:stick",
+            "orvale:sap",
+            "orvale:gem_dust",
+            "orvale:sapling",
+            "stone",
+            "grass",
         ] {
             assert!(!of_key(key).pieces.is_empty(), "{key}");
         }
-        for key in ["orvale:oak_axe", "orvale:hearth_cloak", "orvale:seedling_charm"] {
+        for key in [
+            "orvale:oak_axe",
+            "orvale:hearth_cloak",
+            "orvale:seedling_charm",
+        ] {
             assert!(!of(&Stack::Gear(Gear::new(key))).pieces.is_empty(), "{key}");
         }
     }

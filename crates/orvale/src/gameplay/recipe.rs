@@ -201,7 +201,10 @@ mod tests {
     fn the_gear_recipes_are_the_items_with_a_recipe() {
         let gear_items = data::ITEMS.iter().filter(|i| !i.recipe.is_empty()).count();
         assert_eq!(gear().len(), gear_items);
-        assert_eq!(recipe("orvale:oak_axe").makes, Makes::Gear("orvale:oak_axe"));
+        assert_eq!(
+            recipe("orvale:oak_axe").makes,
+            Makes::Gear("orvale:oak_axe")
+        );
         assert_eq!(
             recipe("orvale:oak_axe").ingredients,
             data::item("orvale:oak_axe").unwrap().recipe
@@ -234,7 +237,15 @@ mod tests {
     fn the_grid_makes_the_axe_from_its_real_counts_in_any_order() {
         let bag = bag_with(&[("orvale:oak_log", 8), ("orvale:sap", 2)]);
         // 8 logs and 2 sap, split over cells in any order and with a kind in two cells.
-        let made = from_grid(&[("orvale:sap", 2), ("orvale:oak_log", 5), ("orvale:oak_log", 3)], &bag).unwrap();
+        let made = from_grid(
+            &[
+                ("orvale:sap", 2),
+                ("orvale:oak_log", 5),
+                ("orvale:oak_log", 3),
+            ],
+            &bag,
+        )
+        .unwrap();
         assert_eq!(made.key, "orvale:oak_axe");
         assert_eq!(made.output(), Stack::Gear(Gear::new("orvale:oak_axe")));
     }
@@ -256,9 +267,20 @@ mod tests {
         assert!(from_grid(&[], &short).is_none());
         // One log alone is the plank recipe, and the bag holds enough for it.
         let bag = bag_with(&[("orvale:oak_log", 8), ("orvale:sap", 2)]);
-        assert_eq!(from_grid(&[("orvale:oak_log", 1)], &bag).unwrap().key, "plank");
+        assert_eq!(
+            from_grid(&[("orvale:oak_log", 1)], &bag).unwrap().key,
+            "plank"
+        );
         // A kind the recipe does not name makes nothing.
-        assert!(from_grid(&[("orvale:oak_log", 8), ("orvale:sap", 2), ("orvale:gem_dust", 1)], &bag).is_none());
+        assert!(from_grid(
+            &[
+                ("orvale:oak_log", 8),
+                ("orvale:sap", 2),
+                ("orvale:gem_dust", 1)
+            ],
+            &bag
+        )
+        .is_none());
         // A zero count is an empty cell.
         assert!(from_grid(&[("orvale:oak_log", 0)], &bag).is_none());
     }

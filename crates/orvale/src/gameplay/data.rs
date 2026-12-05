@@ -3,13 +3,13 @@
 //! Numbers are placeholders for the balance pass (`docs/game/STAT_GEAR_LOOP.md`). Adding content is
 //! adding a row. Each table below is a `const` slice, so it lives in the binary and needs no loading.
 
-use crate::ids::same_key;
 use super::action::Action;
 use super::effect::{Effect, Target};
 use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef};
 use super::recipe::{Makes, Recipe};
 use super::reforge::{Prefix, PrefixKind};
 use super::stat::{Family, StatDef, TrainedBy};
+use crate::ids::same_key;
 use terrane_core::registry::Tool;
 
 /// Materials. The family is the stat line the material belongs to.

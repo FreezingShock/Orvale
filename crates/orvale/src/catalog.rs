@@ -92,9 +92,17 @@ fn build() -> Vec<Entry> {
         Kind::Material,
         data::MATERIALS.iter().map(|m| ids::bare(m.key)),
     );
-    push(&mut out, Kind::Gear, data::ITEMS.iter().map(|i| ids::bare(i.key)));
+    push(
+        &mut out,
+        Kind::Gear,
+        data::ITEMS.iter().map(|i| ids::bare(i.key)),
+    );
     push(&mut out, Kind::Stat, data::STATS.iter().map(|s| s.key));
-    push(&mut out, Kind::Prefix, data::PREFIXES.iter().map(|p| ids::bare(p.key)));
+    push(
+        &mut out,
+        Kind::Prefix,
+        data::PREFIXES.iter().map(|p| ids::bare(p.key)),
+    );
     push(&mut out, Kind::Action, Action::ALL.iter().map(|a| a.key()));
     push(&mut out, Kind::Sound, crate::sound::names());
     for sprite in sprites::all() {
