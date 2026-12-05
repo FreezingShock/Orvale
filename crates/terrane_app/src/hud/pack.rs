@@ -32,6 +32,8 @@ const HOTBAR_GAP: f32 = 14.0;
 /// The bag is three rows of nine; the hotbar is a fourth row of nine below it.
 const BAG_COLS: usize = 9;
 const BAG_ROWS: usize = 3;
+/// The first bag slot the storage rows show: the hotbar's own nine slots come before them.
+const BAG_BASE: usize = HOTBAR_SIZE;
 /// The crafting button's square, at the top right of the panel.
 const CRAFT_BUTTON: f32 = 44.0;
 /// The side margin, and the top of the gear column, the preview and the crafting grid.
@@ -384,7 +386,7 @@ fn bag_grid_with(
         for col in 0..BAG_COLS {
             let r = Rect::from_min_size(origin + vec2(col as f32 * pitch, y), vec2(g.slot, g.slot));
             if row < BAG_ROWS {
-                let i = row * BAG_COLS + col;
+                let i = BAG_BASE + row * BAG_COLS + col;
                 let sense = if g.drag {
                     Sense::click_and_drag()
                 } else {
@@ -517,7 +519,7 @@ mod tests {
 
     #[test]
     fn the_bag_is_three_rows_of_nine_and_matches_the_inventory() {
-        assert_eq!(BAG_COLS * BAG_ROWS, DEFAULT_SLOTS);
+        assert_eq!(BAG_COLS * BAG_ROWS + HOTBAR_SIZE, DEFAULT_SLOTS);
     }
 
     #[test]

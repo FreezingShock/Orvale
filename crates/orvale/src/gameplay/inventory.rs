@@ -35,10 +35,12 @@ pub fn placed_block(stack: &Stack) -> Option<u8> {
 
 /// Most of one material in one stack.
 pub const STACK_LIMIT: u32 = 99;
-/// Bag size for a new profile: three rows of nine, as the Pack shows it.
-pub const DEFAULT_SLOTS: usize = 27;
-/// Number of hotbar keys.
+/// Number of hotbar keys. The hotbar's stacks live in the first `HOTBAR_SIZE` bag slots.
 pub const HOTBAR_SIZE: usize = 9;
+/// The storage slots: three rows of nine, as the Pack shows them below the hotbar's own slots.
+pub const STORAGE_SLOTS: usize = 27;
+/// Bag size for a new profile: the hotbar's nine slots, then the storage rows.
+pub const DEFAULT_SLOTS: usize = HOTBAR_SIZE + STORAGE_SLOTS;
 
 /// What one bag slot holds.
 #[derive(Clone, Debug, PartialEq)]

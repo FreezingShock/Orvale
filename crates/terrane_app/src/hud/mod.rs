@@ -229,6 +229,16 @@ pub fn demo(hud: &mut Hud, profile: &mut Profile, eye: Vec3, forward: Vec3, drop
     let _ = profile.inventory.add_material("grass_tuft", 12);
     let _ = profile.inventory.add_material("cobble", 32);
     let _ = profile.inventory.add_material("grass", 16);
+    // The storage rows start after the hotbar's slots, so they hold their own stacks, not the hotbar's.
+    for (k, (key, count)) in [("oak_log", 40), ("gem_dust", 12), ("sapling", 20)]
+        .into_iter()
+        .enumerate()
+    {
+        let slot = HOTBAR_SIZE + k * 3;
+        profile
+            .inventory
+            .set_slot(slot, Some(Stack::Material { key, count }));
+    }
     hud.demo_drops = drops.then_some((eye, forward));
 }
 
@@ -1356,6 +1366,25 @@ mod tests {
             key: "oak_log",
             count,
         }
+    }
+
+    #[test]
+    fn the_storage_rows_are_slots_after_the_hotbar() {
+        let profile = fresh_profile();
+        // The hotbar keys point at the first nine bag slots, and no storage slot is one of them.
+        for key in 0..HOTBAR_SIZE {
+            assert_eq!(profile.hotbar.binding(key), Some(key));
+        }
+        assert_eq!(
+            profile.inventory.slots().len(),
+            orvale::gameplay::inventory::DEFAULT_SLOTS
+        );
+        // The demo's storage stacks sit past the hotbar, so the storage row does not repeat the hotbar row.
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        demo(&mut hud, &mut profile, Vec3::ZERO, Vec3::Z, false);
+        assert!(profile.inventory.get(HOTBAR_SIZE).is_some());
+        assert_ne!(profile.inventory.get(HOTBAR_SIZE), profile.inventory.get(0));
     }
 
     #[test]

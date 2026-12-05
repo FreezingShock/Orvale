@@ -3,8 +3,14 @@
 //! One file holds a 16x16x16 block of chunks, named `d.<x>.<y>.<z>.trn`. Files from the older whole-chunk saves
 //! (`r.*.trn`) are left on disk and are not read.
 //!
+//! Format `TRN3` (written now): a palette of block names at the start of the file, then the chunks. Each voxel of a
+//! chunk's delta is a `u16` index and a `u8` palette slot (255 marks a removed plant), so a saved edit names its
+//! block and means the same block whatever order the table has later. In memory a delta is `Overrides::encode`,
+//! with the table's ids. Format `TRN2` (the earlier one) numbered blocks by their index in the old list. Those files
+//! are read through `BlockIds::legacy` and rewritten as `TRN3` on the next flush.
+//!
 //! Also holds the whole-chunk codec (`encode` / `decode`) that the generated-chunk cache uses for its records.
-use crate::{chunk::Chunk, edit::Overrides, ChunkPos};
+use crate::{chunk::Chunk, edit::Overrides, ids::Names, ChunkPos, CS3};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -16,9 +22,69 @@ type RKey = (i32, i32, i32);
 /// The chunks of one region, keyed by their position inside it, each as its encoded delta.
 type RegionChunks = HashMap<(u8, u8, u8), Vec<u8>>;
 
-const MAGIC: &[u8; 4] = b"TRN2";
+const MAGIC: &[u8; 4] = b"TRN3";
+/// The format before names: each voxel's block is its number in the table.
+const LEGACY_MAGIC: &[u8; 4] = b"TRN2";
+
+/// How a save names its blocks: the table the edits are written with, and the names that old files number. An
+/// unnamed store (`BlockIds::UNNAMED`, what engine tests use) writes each block as `#<number>` and reads it back
+/// as that number.
+#[derive(Clone, Copy, Debug)]
+pub struct BlockIds {
+    pub table: Names,
+    /// Names of the blocks in an old `TRN2` file, by the number it wrote. Empty means the numbers are the ids.
+    pub legacy: &'static [&'static str],
+}
+
+impl BlockIds {
+    pub const UNNAMED: BlockIds = BlockIds {
+        table: Names::new("unnamed", &[]),
+        legacy: &[],
+    };
+
+    /// The name a block is written under: its bare table name, or `#<number>` when the table has no such entry.
+    pub fn name_for(&self, id: u8) -> String {
+        match self.table.name_of(id as usize) {
+            Some(name) => name.to_owned(),
+            None if self.table.names.is_empty() => format!("#{id}"),
+            None => String::new(),
+        }
+    }
+
+    /// The block id a written name stands for, or None when this table has no such block.
+    pub fn id_for(&self, name: &str) -> Option<u8> {
+        if self.table.names.is_empty() {
+            return name.strip_prefix('#')?.parse().ok();
+        }
+        self.table.id_of(name).and_then(|i| u8::try_from(i).ok())
+    }
+
+    /// The name an old `TRN2` file gave block number `b`.
+    fn legacy_name(&self, b: u8) -> Option<String> {
+        if self.legacy.is_empty() {
+            return Some(format!("#{b}"));
+        }
+        self.legacy.get(b as usize).map(|n| (*n).to_owned())
+    }
+}
+
+/// Re-numbers one chunk delta from the old `TRN2` format into the table's ids, in the in-memory form. None when it is
+/// damaged or names a block the table does not have.
+fn translate_legacy(raw: &[u8], ids: &BlockIds) -> Option<Vec<u8>> {
+    let old = Overrides::decode(raw)?;
+    let mut now = Overrides::default();
+    for (i, b) in old.cells() {
+        let name = ids.legacy_name(b)?;
+        now.set(i, ids.id_for(&name)?);
+    }
+    for i in old.removed_plants() {
+        now.remove_plant(i);
+    }
+    Some(now.encode())
+}
 
 pub struct RegionStore {
+    ids: BlockIds,
     dir: PathBuf,
     regions: HashMap<RKey, RegionChunks>,
     dirty: HashSet<RKey>,
@@ -89,19 +155,78 @@ pub fn decode(b: &[u8]) -> Option<Chunk> {
     })
 }
 
-/// Reads a region file. The map holds every chunk that could be read, so a damaged file still loads from the
-/// seed plus its readable edits. The flag is false when the file is damaged: a wrong or missing header, a count
-/// that runs past the end, or a record cut short. Then the map is partial, and the caller must keep the file's bytes.
-fn parse(bytes: &[u8]) -> (RegionChunks, bool) {
-    let mut map = HashMap::new();
-    if bytes.get(0..4) != Some(MAGIC) {
-        return (map, false);
+/// A removed plant in a `TRN3` chunk record. Block slots are 0 to 254.
+const PLANT_SLOT: u8 = 255;
+
+/// The palette slot of each block id in the file being written (None: not in the palette yet).
+type Slots = [Option<u8>; 256];
+
+/// The file form of one chunk's delta: each block becomes a palette slot, named by the table. The palette grows as
+/// new blocks appear. None when a block has no name in the table, or the palette would be full.
+fn to_file_body(
+    raw: &[u8],
+    palette: &mut Vec<String>,
+    slot_of: &mut Slots,
+    ids: &BlockIds,
+) -> Option<Vec<u8>> {
+    let ov = Overrides::decode(raw)?;
+    let mut o = Vec::with_capacity(ov.len() * 3);
+    for (i, b) in ov.cells() {
+        let slot = match slot_of[b as usize] {
+            Some(s) => s,
+            None => {
+                let name = ids.name_for(b);
+                if name.is_empty() {
+                    return None;
+                }
+                let s = u8::try_from(palette.len())
+                    .ok()
+                    .filter(|&s| s != PLANT_SLOT)?;
+                palette.push(name);
+                slot_of[b as usize] = Some(s);
+                s
+            }
+        };
+        o.extend((i as u16).to_le_bytes());
+        o.push(slot);
     }
-    let Some(count) = bytes.get(4..8) else {
+    for i in ov.removed_plants() {
+        o.extend((i as u16).to_le_bytes());
+        o.push(PLANT_SLOT);
+    }
+    Some(o)
+}
+
+/// The in-memory form of one chunk's file record. None when it is cut short, has an index outside the chunk, or
+/// uses a slot the palette does not have. A block the table no longer has is left out.
+fn from_file_body(body: &[u8], slots: &[Option<u8>]) -> Option<Vec<u8>> {
+    if !body.len().is_multiple_of(3) {
+        return None;
+    }
+    let mut ov = Overrides::default();
+    for e in body.chunks_exact(3) {
+        let i = u16::from_le_bytes([e[0], e[1]]) as usize;
+        if i >= CS3 {
+            return None;
+        }
+        if e[2] == PLANT_SLOT {
+            ov.remove_plant(i);
+        } else if let Some(id) = slots.get(e[2] as usize)? {
+            ov.set(i, *id);
+        }
+    }
+    Some(ov.encode())
+}
+
+/// The chunk records that start at `at`: a `u32` count, then each as its position, a `u32` length and its bytes.
+/// Returns the records as the file holds them and whether all of them were read.
+fn records(bytes: &[u8], mut at: usize) -> (RegionChunks, bool) {
+    let mut map = HashMap::new();
+    let Some(count) = bytes.get(at..at + 4) else {
         return (map, false);
     };
     let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]);
-    let mut at = 8;
+    at += 4;
     for _ in 0..count {
         let Some(head) = bytes.get(at..at + 7) else {
             return (map, false);
@@ -118,11 +243,85 @@ fn parse(bytes: &[u8]) -> (RegionChunks, bool) {
     (map, true)
 }
 
+/// The layout of a `TRN3` file: the magic, a `u16` count of palette names (each a length byte then its bytes), then
+/// the chunk records. Returns the names, the records as the file holds them, and whether all of it was read.
+fn parse(bytes: &[u8]) -> (Vec<String>, RegionChunks, bool) {
+    let damaged = || (Vec::new(), HashMap::new(), false);
+    if bytes.get(0..4) != Some(MAGIC) {
+        return damaged();
+    }
+    let Some(count) = bytes.get(4..6) else {
+        return damaged();
+    };
+    let count = u16::from_le_bytes([count[0], count[1]]) as usize;
+    let mut at = 6;
+    let mut names = Vec::with_capacity(count);
+    for _ in 0..count {
+        let Some(&len) = bytes.get(at) else {
+            return damaged();
+        };
+        let len = len as usize;
+        let Some(text) = bytes
+            .get(at + 1..at + 1 + len)
+            .and_then(|t| std::str::from_utf8(t).ok())
+        else {
+            return damaged();
+        };
+        names.push(text.to_owned());
+        at += 1 + len;
+    }
+    let (map, intact) = records(bytes, at);
+    (names, map, intact)
+}
+
+/// Applies `f` to each record, in the in-memory form. An empty record stays empty. A record `f` refuses is left out
+/// and clears `intact`.
+fn convert(
+    raw: RegionChunks,
+    mut intact: bool,
+    f: impl Fn(&[u8]) -> Option<Vec<u8>>,
+) -> (RegionChunks, bool) {
+    let mut map = HashMap::new();
+    for (key, body) in raw {
+        if body.is_empty() {
+            map.insert(key, body);
+            continue;
+        }
+        match f(&body) {
+            Some(v) => {
+                map.insert(key, v);
+            }
+            None => intact = false,
+        }
+    }
+    (map, intact)
+}
+
+/// Reads a region file in any known format into the in-memory form. The map holds every chunk that could be read, so
+/// a damaged file still loads from the seed plus its readable edits. The flag is false when the file is damaged: then
+/// the map is partial, and the caller must keep the file's bytes before it rewrites the file.
+fn read_file(bytes: &[u8], ids: &BlockIds) -> (RegionChunks, bool) {
+    if bytes.get(0..4) == Some(LEGACY_MAGIC) {
+        let (raw, intact) = records(bytes, 4);
+        return convert(raw, intact, |body| translate_legacy(body, ids));
+    }
+    let (names, raw, intact) = parse(bytes);
+    let slots: Vec<Option<u8>> = names.iter().map(|n| ids.id_for(n)).collect();
+    convert(raw, intact, |body| from_file_body(body, &slots))
+}
+
 impl RegionStore {
+    /// A store whose blocks are unnamed (`BlockIds::UNNAMED`): the engine's own tests and tools.
     pub fn open(dir: impl Into<PathBuf>) -> io::Result<Self> {
+        Self::open_with(dir, BlockIds::UNNAMED)
+    }
+
+    /// A store that names its blocks with `ids`, so the game's saves read back with the same blocks.
+    pub fn open_with(dir: impl Into<PathBuf>, ids: BlockIds) -> io::Result<Self> {
         let dir = dir.into();
         fs::create_dir_all(&dir)?;
         Ok(Self {
+            ids,
             dir,
             regions: HashMap::new(),
             dirty: HashSet::new(),
@@ -139,7 +338,7 @@ impl RegionStore {
         if !self.regions.contains_key(&r) {
             let map = match fs::read(self.path(r)) {
                 Ok(b) => {
-                    let (map, intact) = parse(&b);
+                    let (map, intact) = read_file(&b, &self.ids);
                     if !intact {
                         eprintln!(
                             "save file {:?} is damaged; its readable edits load",
@@ -248,6 +447,7 @@ impl RegionStore {
                     continue;
                 }
             }
+            let ids = self.ids;
             let map = &self.regions[&r];
             let mut keys: Vec<_> = map
                 .iter()
@@ -255,13 +455,37 @@ impl RegionStore {
                 .map(|(k, _)| *k)
                 .collect();
             keys.sort_unstable();
-            let mut o = MAGIC.to_vec();
-            o.extend((keys.len() as u32).to_le_bytes());
+            let mut palette: Vec<String> = Vec::new();
+            let mut slot_of: Slots = [None; 256];
+            let mut records: Vec<((u8, u8, u8), Vec<u8>)> = Vec::with_capacity(keys.len());
+            let mut namable = true;
             for k in keys {
-                let v = &map[&k];
+                match to_file_body(&map[&k], &mut palette, &mut slot_of, &ids) {
+                    Some(body) => records.push((k, body)),
+                    None => {
+                        namable = false;
+                        break;
+                    }
+                }
+            }
+            if !namable {
+                failed = Some(io::Error::other(format!(
+                    "save file {:?}: a block in its edits has no name in the table, or there are too many block kinds",
+                    self.path(r)
+                )));
+                continue;
+            }
+            let mut o = MAGIC.to_vec();
+            o.extend((palette.len() as u16).to_le_bytes());
+            for name in &palette {
+                o.push(name.len() as u8);
+                o.extend(name.as_bytes());
+            }
+            o.extend((records.len() as u32).to_le_bytes());
+            for (k, body) in &records {
                 o.extend([k.0, k.1, k.2]);
-                o.extend((v.len() as u32).to_le_bytes());
-                o.extend(v);
+                o.extend((body.len() as u32).to_le_bytes());
+                o.extend(body);
             }
             total += o.len();
             let tmp = self.path(r).with_extension("tmp");
@@ -280,7 +504,7 @@ impl RegionStore {
     fn reread(&mut self, r: RKey) -> bool {
         let saved = match fs::read(self.path(r)) {
             Ok(bytes) => {
-                let (map, intact) = parse(&bytes);
+                let (map, intact) = read_file(&bytes, &self.ids);
                 if !intact {
                     self.damaged.insert(r, bytes);
                 }
@@ -347,11 +571,13 @@ mod tests {
         let mut map = RegionChunks::new();
         map.insert((1, 2, 3), vec![9, 9]);
         let mut o = MAGIC.to_vec();
+        o.extend(0u16.to_le_bytes()); // no palette names
         o.extend(1u32.to_le_bytes());
         o.extend([1, 2, 3]);
         o.extend(2u32.to_le_bytes());
         o.extend([9, 9]);
-        let (parsed, intact) = parse(&o);
+        let (names, parsed, intact) = parse(&o);
+        assert!(names.is_empty());
         assert!(intact);
         assert_eq!(parsed, map);
     }
@@ -359,6 +585,7 @@ mod tests {
     #[test]
     fn a_file_cut_short_keeps_its_readable_chunks_and_is_flagged() {
         let mut o = MAGIC.to_vec();
+        o.extend(0u16.to_le_bytes());
         o.extend(2u32.to_le_bytes());
         o.extend([1, 0, 0]);
         o.extend(1u32.to_le_bytes());
@@ -366,7 +593,7 @@ mod tests {
         o.extend([2, 0, 0]);
         o.extend(5u32.to_le_bytes()); // promises 5 bytes, only 1 is here
         o.push(7);
-        let (parsed, intact) = parse(&o);
+        let (_, parsed, intact) = parse(&o);
         assert!(!intact);
         assert_eq!(parsed.get(&(1, 0, 0)), Some(&vec![7]));
         assert_eq!(parsed.len(), 1);
@@ -376,12 +603,15 @@ mod tests {
     fn a_damaged_region_keeps_its_bytes_before_a_rewrite() {
         let dir = scratch("keep");
         let file = dir.join("d.0.0.0.trn");
-        // Two chunks, the second cut short: the chunk at (1,0,0) is readable, the file is damaged.
+        // Two chunks, the second cut short: the chunk at (1,0,0) is readable, the file is damaged. Its one voxel
+        // (index 0) is block slot 0, which the palette names "#3" (an unnamed block 3).
         let mut o = MAGIC.to_vec();
+        o.extend(1u16.to_le_bytes());
+        o.extend([2, b'#', b'3']);
         o.extend(2u32.to_le_bytes());
         o.extend([1, 0, 0]);
-        o.extend(1u32.to_le_bytes());
-        o.push(7);
+        o.extend(3u32.to_le_bytes());
+        o.extend([0, 0, 0]);
         o.extend([2, 0, 0]);
         o.extend(3u32.to_le_bytes());
         o.extend([4, 4]); // 2 of the 3 promised bytes
@@ -410,7 +640,7 @@ mod tests {
             "the damaged bytes must be kept as they were"
         );
         // The rewrite is a valid file again, and it keeps the readable chunk.
-        let (parsed, intact) = parse(&fs::read(&file).unwrap());
+        let (_, parsed, intact) = parse(&fs::read(&file).unwrap());
         assert!(intact);
         assert!(parsed.contains_key(&(1, 0, 0)));
         assert!(parsed.contains_key(&(5, 0, 0)));
@@ -437,6 +667,95 @@ mod tests {
             fs::read(dir.join("d.0.0.0.trn.damaged.1")).unwrap(),
             b"junk"
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    const NAMES: [&str; 4] = ["air", "stone", "dirt", "oak"];
+    const REORDERED: [&str; 4] = ["oak", "dirt", "stone", "air"];
+    const OLD: [&str; 3] = ["air", "stone", "grass"];
+
+    #[test]
+    fn a_saved_edit_keeps_its_block_after_the_table_is_reordered() {
+        let dir = scratch("reorder");
+        let before = BlockIds {
+            table: Names::new("demo", &NAMES),
+            legacy: &[],
+        };
+        let after = BlockIds {
+            table: Names::new("demo", &REORDERED),
+            legacy: &[],
+        };
+        let pos = ChunkPos::new(0, 1, 0, 0);
+        let mut ov = Overrides::default();
+        ov.set(0, 3); // oak
+        ov.set(5, 1); // stone
+        ov.remove_plant(9);
+        let mut store = RegionStore::open_with(&dir, before).unwrap();
+        store.save_edits(pos, &ov);
+        store.flush().unwrap();
+        let mut again = RegionStore::open_with(&dir, after).unwrap();
+        let back = again.load_edits(pos).expect("the edit reads");
+        assert_eq!(back.get(0), Some(0), "oak is id 0 in the reordered table");
+        assert_eq!(back.get(5), Some(2), "stone is id 2 in the reordered table");
+        assert!(back.plant_removed(9));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_the_table_no_longer_has_is_left_out_and_the_rest_reads() {
+        let dir = scratch("gone");
+        let before = BlockIds {
+            table: Names::new("demo", &NAMES),
+            legacy: &[],
+        };
+        let after = BlockIds {
+            table: Names::new("demo", &["air", "stone", "dirt"]),
+            legacy: &[],
+        };
+        let pos = ChunkPos::new(0, 1, 0, 0);
+        let mut ov = Overrides::default();
+        ov.set(0, 3); // oak, gone from the table
+        ov.set(1, 1); // stone
+        let mut store = RegionStore::open_with(&dir, before).unwrap();
+        store.save_edits(pos, &ov);
+        store.flush().unwrap();
+        let mut again = RegionStore::open_with(&dir, after).unwrap();
+        let back = again.load_edits(pos).expect("the chunk reads");
+        assert_eq!(back.get(0), None);
+        assert_eq!(back.get(1), Some(1));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_trn2_file_reads_through_the_legacy_names_and_is_rewritten_as_trn3() {
+        let dir = scratch("legacy");
+        let file = dir.join("d.0.0.0.trn");
+        // One chunk at (1, 0, 0). Voxel 4 holds block number 2, which the old list calls "grass".
+        let mut raw = Overrides::default();
+        raw.set(4, 2);
+        let body = raw.encode();
+        let mut o = LEGACY_MAGIC.to_vec();
+        o.extend(1u32.to_le_bytes());
+        o.extend([1, 0, 0]);
+        o.extend((body.len() as u32).to_le_bytes());
+        o.extend(&body);
+        fs::write(&file, &o).unwrap();
+
+        let ids = BlockIds {
+            table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
+            legacy: &OLD,
+        };
+        let pos = ChunkPos::new(0, 1, 0, 0);
+        let mut store = RegionStore::open_with(&dir, ids).unwrap();
+        let loaded = store.load_edits(pos).expect("the chunk's edit is read");
+        assert_eq!(loaded.get(4), Some(3), "grass is id 3 in this table");
+        store.save_edits(pos, &loaded);
+        store.flush().unwrap();
+
+        let bytes = fs::read(&file).unwrap();
+        assert_eq!(&bytes[0..4], MAGIC, "rewritten in the named format");
+        let mut again = RegionStore::open_with(&dir, ids).unwrap();
+        assert_eq!(again.load_edits(pos).and_then(|e| e.get(4)), Some(3));
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -26,7 +26,16 @@ const ROW_SIZE: f32 = 14.0;
 /// Gap between a coordinate's letter and its number, and between coordinates, in points.
 const GAP: f32 = 6.0;
 
-/// What the readout shows. The app fills it in each frame.
+/// The block the aim meets: its cell, its id in the block table and its name. The game looks the name up.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Target {
+    pub cell: [i32; 3],
+    pub id: u8,
+    pub name: String,
+}
+
+/// What the readout shows. The app fills it in, a few times a second (`chat_keys.rs`), not every frame.
+#[derive(Clone, Debug, Default)]
 pub struct Info {
     /// The player's feet, in blocks.
     pub feet: [f32; 3],
@@ -46,6 +55,20 @@ pub struct Info {
     pub clock: String,
     /// The world's seed.
     pub seed: u64,
+    /// The block the aim meets, or None.
+    pub target: Option<Target>,
+    /// Draw calls in the last frame.
+    pub draws: u32,
+    /// Chunks the renderer holds for drawing.
+    pub chunks_drawn: usize,
+    /// Triangles in the last frame, in millions.
+    pub triangles_m: f32,
+    /// The view distance, in chunks.
+    pub view_chunks: i32,
+    /// Generation threads from the settings. 0 means automatic.
+    pub worker_threads: u8,
+    /// The game version label.
+    pub version: String,
 }
 
 /// The block cell a point is in: the floor on each axis.
@@ -106,6 +129,33 @@ pub fn rows(info: &Info, meter: &FpsMeter) -> Vec<(&'static str, String)> {
         ("Seed", info.seed.to_string()),
         // The game has no network yet, so there is no round trip to time. Say so rather than show a number.
         ("Ping", "none, no network yet".to_string()),
+        (
+            "Target",
+            match &info.target {
+                Some(t) => format!("{} (id {})", t.name, t.id),
+                None => "none".to_string(),
+            },
+        ),
+        (
+            "Target cell",
+            match &info.target {
+                Some(t) => format!("{} {} {}", t.cell[0], t.cell[1], t.cell[2]),
+                None => "-".to_string(),
+            },
+        ),
+        ("Draw calls", info.draws.to_string()),
+        ("Chunks drawn", info.chunks_drawn.to_string()),
+        ("Triangles", format!("{:.2} M", info.triangles_m)),
+        ("View distance", format!("{} chunks", info.view_chunks)),
+        (
+            "Gen threads",
+            if info.worker_threads == 0 {
+                "automatic".to_string()
+            } else {
+                info.worker_threads.to_string()
+            },
+        ),
+        ("Version", info.version.clone()),
     ];
     if meter.ready() {
         out.push(("Frame", format!("{:.1} ms", meter.frame_ms())));
@@ -210,6 +260,7 @@ mod tests {
             season: "Autumn",
             clock: "3:20 PM".into(),
             seed: 2026,
+            ..Default::default()
         }
     }
 

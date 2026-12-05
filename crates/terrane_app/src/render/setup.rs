@@ -16,7 +16,7 @@ impl Gpu {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
         let surface = instance
             .create_surface(window.clone())
-            .expect("create surface");
+            .expect("Orvale could not create a window surface for the GPU. Update the graphics driver and try again.");
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -24,7 +24,7 @@ impl Gpu {
                 force_fallback_adapter: false,
             })
             .await
-            .expect("no graphics adapter found");
+            .expect("No graphics adapter found. Orvale needs a GPU with Vulkan, Direct3D 12 or Metal, and an up-to-date driver.");
         startup::mark("adapter");
         startup::set_backend(&format!("{:?}", adapter.get_info().backend));
         // Multi-draw is an optional feature. Ask for it only where the culler will use it.
@@ -56,11 +56,11 @@ impl Gpu {
                 None,
             )
             .await
-            .expect("request device");
+            .expect("The GPU refused Orvale's device request. Update the graphics driver and try again.");
         startup::mark("device");
         let mut config = surface
             .get_default_config(&adapter, size.width.max(1), size.height.max(1))
-            .expect("surface not supported");
+            .expect("This window's surface does not support a format Orvale can draw to. Update the graphics driver, or try another display.");
         // Colors are authored as final screen values, so pick a format that does not re-encode them.
         let caps = surface.get_capabilities(&adapter);
         // Capture mode copies each frame out of the surface, and the glass menu copies it to blur it.
