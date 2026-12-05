@@ -26,12 +26,29 @@ fn finest_box(pos: ChunkPos) -> ([i32; 3], [i32; 3]) {
     (lo, lo.map(|v| v + cell))
 }
 
-/// The edits in memory for finest chunks in `lo..hi`.
+/// The edits in memory for finest chunks in `lo..hi`. A box with fewer finest positions than there are edits is
+/// looked up one position at a time; otherwise every edit is checked. Both give the same edits, and the cost is the
+/// smaller of the two, so a coarse chunk does not scan a large edit set when its box is small.
 fn live_edits_in(
     edits: &HashMap<ChunkPos, Arc<Overrides>>,
     lo: [i32; 3],
     hi: [i32; 3],
 ) -> Vec<(ChunkPos, &Overrides)> {
+    let volume: u64 = (0..3).map(|a| (hi[a] - lo[a]).max(0) as u64).product();
+    if volume <= edits.len() as u64 {
+        let mut out = Vec::new();
+        for x in lo[0]..hi[0] {
+            for y in lo[1]..hi[1] {
+                for z in lo[2]..hi[2] {
+                    let p = ChunkPos::new(0, x, y, z);
+                    if let Some(o) = edits.get(&p) {
+                        out.push((p, o.as_ref()));
+                    }
+                }
+            }
+        }
+        return out;
+    }
     edits
         .iter()
         .filter(|(p, _)| {
@@ -118,6 +135,41 @@ mod coarse_tests {
         let outside = [(ChunkPos::new(0, 2, 0, 0), &ov)];
         assert!(!coarse_overlay(pos, &mut chunk, &outside));
         assert_eq!(chunk.to_dense(), vec![3u8; CS * CS * CS]);
+    }
+
+    /// The two ways of finding edits in a box give the same set: the per-position lookup for a small box, and the
+    /// scan of every edit for a large one.
+    #[test]
+    fn lookup_and_scan_find_the_same_edits() {
+        let mut edits: HashMap<ChunkPos, Arc<Overrides>> = HashMap::new();
+        for x in -3..5 {
+            for z in 0..4 {
+                edits.insert(ChunkPos::new(0, x, 0, z), Arc::new(Overrides::default()));
+            }
+        }
+        let keys = |lo: [i32; 3], hi: [i32; 3]| {
+            let mut k: Vec<[i32; 3]> = live_edits_in(&edits, lo, hi)
+                .iter()
+                .map(|(p, _)| [p.x, p.y, p.z])
+                .collect();
+            k.sort();
+            k
+        };
+        // Small box: 3 by 1 by 2 = 6 positions, fewer than the 32 edits, so each position is looked up.
+        let small = keys([-1, 0, 0], [2, 1, 2]);
+        let want: Vec<[i32; 3]> = (-1..2)
+            .flat_map(|x| (0..2).map(move |z| [x, 0, z]))
+            .filter(|k| edits.contains_key(&ChunkPos::new(0, k[0], k[1], k[2])))
+            .collect();
+        let mut want = want;
+        want.sort();
+        assert_eq!(small, want);
+        assert_eq!(small.len(), 6);
+        // Huge box: far more positions than edits, so every edit is checked.
+        let all = keys([-100, -100, -100], [100, 100, 100]);
+        assert_eq!(all.len(), edits.len());
+        // An empty box finds nothing, either way.
+        assert!(keys([2, 0, 0], [2, 1, 1]).is_empty());
     }
 }
 

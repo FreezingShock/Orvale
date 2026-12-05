@@ -32,7 +32,7 @@ pub fn bag_of(slot: Slot, profile: &Profile) -> Option<usize> {
 
 /// The stack a slot shows, if any.
 pub fn source_stack(
-    grid: &[Option<&'static str>; 4],
+    grid: &[Option<(&'static str, u32)>; 4],
     profile: &Profile,
     slot: Slot,
 ) -> Option<Stack> {
@@ -41,7 +41,7 @@ pub fn source_stack(
             .and_then(|a| profile.inventory.get(a))
             .cloned(),
         Slot::Gear(i) => gear_slot(profile, i).clone().map(Stack::Gear),
-        Slot::Craft(c) => grid[c].map(|key| Stack::Material { key, count: 1 }),
+        Slot::Craft(c) => grid[c].map(|(key, count)| Stack::Material { key, count }),
     }
 }
 
@@ -73,7 +73,7 @@ fn gear_fits(i: usize, gear: &Gear) -> bool {
 
 /// Makes the change a drop asks for. Returns false, and changes nothing, when the stack cannot go there.
 pub fn apply(
-    grid: &mut [Option<&'static str>; 4],
+    grid: &mut [Option<(&'static str, u32)>; 4],
     profile: &mut Profile,
     from: Slot,
     to: Slot,
@@ -91,9 +91,9 @@ pub fn apply(
                 grid.swap(s, c);
                 true
             }
-            // A material from the bag is copied into the cell. The bag keeps it.
+            // A material from the bag is copied into the cell as one. The bag keeps it; the count is set by clicks.
             (_, Stack::Material { key, .. }) => {
-                grid[c] = Some(key);
+                grid[c] = Some((key, 1));
                 true
             }
             _ => false,
@@ -221,12 +221,12 @@ mod tests {
 
     fn log(count: u32) -> Stack {
         Stack::Material {
-            key: "oak_log",
+            key: "orvale:oak_log",
             count,
         }
     }
 
-    fn setup() -> ([Option<&'static str>; 4], Profile) {
+    fn setup() -> ([Option<(&'static str, u32)>; 4], Profile) {
         let mut profile = Profile::new();
         for key in 0..HOTBAR_SIZE {
             profile.hotbar.bind(key, key);
@@ -260,7 +260,7 @@ mod tests {
         profile.inventory.set_slot(
             1,
             Some(Stack::Material {
-                key: "sap",
+                key: "orvale:sap",
                 count: 2,
             }),
         );
@@ -268,7 +268,7 @@ mod tests {
         assert_eq!(
             profile.inventory.get(0).cloned(),
             Some(Stack::Material {
-                key: "sap",
+                key: "orvale:sap",
                 count: 2
             })
         );
@@ -289,26 +289,29 @@ mod tests {
         let (mut grid, mut profile) = setup();
         profile
             .inventory
-            .set_slot(4, Some(Stack::Gear(Gear::new("oak_axe"))));
+            .set_slot(4, Some(Stack::Gear(Gear::new("orvale:oak_axe"))));
         profile
             .inventory
-            .set_slot(5, Some(Stack::Gear(Gear::new("hearth_cloak"))));
+            .set_slot(5, Some(Stack::Gear(Gear::new("orvale:hearth_cloak"))));
         // An axe is a tool, which has no gear slot here.
         assert!(!apply(&mut grid, &mut profile, Slot::Bag(4), Slot::Gear(0)));
         // The cloak is armour slot 0.
         assert!(apply(&mut grid, &mut profile, Slot::Bag(5), Slot::Gear(0)));
-        assert_eq!(profile.equipment.armour[0], Some(Gear::new("hearth_cloak")));
+        assert_eq!(
+            profile.equipment.armour[0],
+            Some(Gear::new("orvale:hearth_cloak"))
+        );
         assert_eq!(profile.inventory.get(5), None);
     }
 
     #[test]
     fn gear_taken_off_goes_back_to_the_bag_and_swaps_with_fitting_gear() {
         let (mut grid, mut profile) = setup();
-        profile.equipment.armour[0] = Some(Gear::new("hearth_cloak"));
+        profile.equipment.armour[0] = Some(Gear::new("orvale:hearth_cloak"));
         profile.inventory.set_slot(
             7,
             Some(Stack::Material {
-                key: "sap",
+                key: "orvale:sap",
                 count: 1,
             }),
         );
@@ -319,7 +322,7 @@ mod tests {
         assert_eq!(profile.equipment.armour[0], None);
         assert_eq!(
             profile.inventory.get(8),
-            Some(&Stack::Gear(Gear::new("hearth_cloak")))
+            Some(&Stack::Gear(Gear::new("orvale:hearth_cloak")))
         );
     }
 
@@ -358,9 +361,9 @@ mod tests {
         profile.inventory.set_slot(0, Some(log(9)));
         profile
             .inventory
-            .set_slot(1, Some(Stack::Gear(Gear::new("oak_axe"))));
+            .set_slot(1, Some(Stack::Gear(Gear::new("orvale:oak_axe"))));
         assert!(apply(&mut grid, &mut profile, Slot::Bag(0), Slot::Craft(2)));
-        assert_eq!(grid[2], Some("oak_log"));
+        assert_eq!(grid[2], Some(("orvale:oak_log", 1)));
         assert!(!apply(
             &mut grid,
             &mut profile,

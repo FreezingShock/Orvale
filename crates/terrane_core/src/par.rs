@@ -2,6 +2,9 @@
 //! stay for the life of the process, so a call does not start threads of its own (a spawn costs tens of microseconds,
 //! and the world thread makes several calls per batch). Items are taken one at a time from a shared counter, so a
 //! slow item does not leave the other threads idle. The results keep the order of the input.
+//!
+//! `spawn_map` is the same work without the wait: it takes owned items and returns at once, so the caller can do
+//! other work (the world prepares the next batch) and collect the results with `Pending::wait`.
 use std::any::Any;
 use std::cell::Cell;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -18,16 +21,22 @@ thread_local! {
 /// stay valid, and a send never fails.
 static POOL: Mutex<Vec<mpsc::Sender<Arc<Job>>>> = Mutex::new(Vec::new());
 
-/// One `par_map` call, as the workers see it.
+/// What a worker runs for item `i`.
+enum Body {
+    /// Points at a closure in the stack frame of a `par_map` that waits for the job before it returns. A worker
+    /// reads it only before that wait ends, so the pointer is never used after the closure is gone.
+    Borrowed(*const (dyn Fn(usize) + Sync + 'static)),
+    /// Owns everything it reads, so nothing has to wait for it to finish.
+    Owned(Box<dyn Fn(usize) + Send + Sync>),
+}
+
+/// One call of `par_map` or `spawn_map`, as the workers see it.
 struct Job {
     /// The next item to take.
     next: AtomicUsize,
     /// The number of items.
     n: usize,
-    /// Runs item `i`. It points at a closure in the calling `par_map`'s stack frame. That frame does not return
-    /// until every worker sent this job has added itself to `State::finished`, and a worker reads `body` only
-    /// before that, so the pointer is never used after the closure is gone.
-    body: *const (dyn Fn(usize) + Sync + 'static),
+    body: Body,
     state: Mutex<State>,
     done: Condvar,
 }
@@ -35,12 +44,12 @@ struct Job {
 struct State {
     /// Workers that have finished their share of this job.
     finished: usize,
-    /// The first panic from the item body, to resume on the calling thread.
+    /// The first panic from the item body, to resume on the waiting thread.
     panic: Option<Box<dyn Any + Send>>,
 }
 
-// SAFETY: `body` is only read while the `par_map` that created the job is blocked waiting for it (see the field
-// note). The closure is `Sync`, so calling it from any thread is allowed.
+// SAFETY: a `Borrowed` body is only read while the `par_map` that created the job is blocked waiting for it (see
+// `Body::Borrowed`). The closure is `Sync`, so calling it from any thread is allowed. `Owned` bodies are `Send + Sync`.
 unsafe impl Send for Job {}
 unsafe impl Sync for Job {}
 
@@ -54,16 +63,19 @@ fn worker(inbox: mpsc::Receiver<Arc<Job>>) {
     }
 }
 
-/// Takes items of `job` until none are left. A panic in an item is kept and resumed by the caller, and the other
-/// items still run, so the caller's wait always ends.
+/// Takes items of `job` until none are left. A panic in an item is kept and resumed by the waiting thread, and the
+/// other items still run, so the wait always ends.
 fn take_items(job: &Job) {
     loop {
         let i = job.next.fetch_add(1, Ordering::Relaxed);
         if i >= job.n {
             break;
         }
-        // SAFETY: see `Job::body`. The `par_map` that made this job is waiting for this worker to finish.
-        let r = catch_unwind(AssertUnwindSafe(|| unsafe { (*job.body)(i) }));
+        let r = catch_unwind(AssertUnwindSafe(|| match &job.body {
+            // SAFETY: see `Body::Borrowed`. The `par_map` that made this job is waiting for this worker to finish.
+            Body::Borrowed(p) => unsafe { (**p)(i) },
+            Body::Owned(f) => f(i),
+        }));
         if let Err(p) = r {
             job.state.lock().unwrap().panic.get_or_insert(p);
         }
@@ -82,6 +94,40 @@ fn inboxes(k: usize) -> Vec<mpsc::Sender<Arc<Job>>> {
         pool.push(tx);
     }
     pool[..k].to_vec()
+}
+
+/// Hands `job` to `k` workers. Each one takes items of it and counts itself finished.
+fn dispatch(job: &Arc<Job>, k: usize) {
+    for inbox in inboxes(k) {
+        // The workers never drop their inbox, so this send cannot fail. If it could, a waiter would return while a
+        // worker still held a `Borrowed` body.
+        inbox.send(job.clone()).expect("pool workers are alive");
+    }
+}
+
+fn new_job(n: usize, body: Body) -> Arc<Job> {
+    Arc::new(Job {
+        next: AtomicUsize::new(0),
+        n,
+        body,
+        state: Mutex::new(State {
+            finished: 0,
+            panic: None,
+        }),
+        done: Condvar::new(),
+    })
+}
+
+/// Blocks until `k` workers have finished `job`, then resumes the first panic from an item, if any.
+fn wait_for(job: &Job, k: usize) {
+    let mut st = job.state.lock().unwrap();
+    while st.finished < k {
+        st = job.done.wait(st).unwrap();
+    }
+    if let Some(p) = st.panic.take() {
+        drop(st);
+        resume_unwind(p);
+    }
 }
 
 /// `f` applied to every item, on up to `threads` threads (at least one). Runs on the calling thread when
@@ -105,36 +151,60 @@ where
     };
     let run: &(dyn Fn(usize) + Sync) = &run;
     // SAFETY: the lifetime is erased only so the pointer can sit in the shared `Job`. `run` lives in this frame,
-    // and this function does not return until every worker that got the job has finished with it (below).
+    // and this function does not return until every worker that got the job has finished with it (`wait_for`).
     let body: *const (dyn Fn(usize) + Sync + 'static) = unsafe { std::mem::transmute(run) };
-    let job = Arc::new(Job {
-        next: AtomicUsize::new(0),
-        n,
-        body,
-        state: Mutex::new(State {
-            finished: 0,
-            panic: None,
-        }),
-        done: Condvar::new(),
-    });
-    for inbox in inboxes(threads) {
-        // The workers never drop their inbox, so this send cannot fail. If it could, the wait below would be
-        // skipped while a worker still held `body`.
-        inbox.send(job.clone()).expect("pool workers are alive");
-    }
-    let mut st = job.state.lock().unwrap();
-    while st.finished < threads {
-        st = job.done.wait(st).unwrap();
-    }
-    if let Some(p) = st.panic.take() {
-        drop(st);
-        resume_unwind(p);
-    }
-    drop(st);
+    let job = new_job(n, Body::Borrowed(body));
+    dispatch(&job, threads);
+    wait_for(&job, threads);
     slots
         .into_iter()
         .map(|m| m.into_inner().unwrap().expect("every item is mapped once"))
         .collect()
+}
+
+/// Results of a `spawn_map` that is still running. `wait` returns them in the order of the items.
+pub struct Pending<R> {
+    job: Arc<Job>,
+    threads: usize,
+    slots: Arc<Vec<Mutex<Option<R>>>>,
+}
+
+impl<R> Pending<R> {
+    /// Waits for every item and returns the results in order. Must not be called on a pool worker.
+    pub fn wait(self) -> Vec<R> {
+        wait_for(&self.job, self.threads);
+        self.slots
+            .iter()
+            .map(|m| m.lock().unwrap().take().expect("every item is mapped once"))
+            .collect()
+    }
+}
+
+/// `f` applied to every item on up to `threads` pool threads, without waiting. The items and `f` are owned, so the
+/// work can run while the caller does other things. Collect the results with `Pending::wait`. Unlike `par_map`,
+/// this runs on the pool even when `threads` is one, so the caller keeps its own thread free.
+pub fn spawn_map<T, R, F>(items: Vec<T>, threads: usize, f: F) -> Pending<R>
+where
+    T: Send + Sync + 'static,
+    R: Send + 'static,
+    F: Fn(&T) -> R + Send + Sync + 'static,
+{
+    let n = items.len();
+    let threads = threads.clamp(1, n.max(1));
+    let items = Arc::new(items);
+    let slots: Arc<Vec<Mutex<Option<R>>>> = Arc::new((0..n).map(|_| Mutex::new(None)).collect());
+    let (its, sl) = (items.clone(), slots.clone());
+    let run = move |i: usize| {
+        let r = f(&its[i]);
+        *sl[i].lock().unwrap() = Some(r);
+    };
+    let job = new_job(n, Body::Owned(Box::new(run)));
+    dispatch(&job, threads);
+    Pending {
+        job,
+        threads,
+        slots,
+    }
 }
 
 #[cfg(test)]
@@ -199,5 +269,32 @@ mod tests {
         for h in handles {
             h.join().unwrap();
         }
+    }
+
+    #[test]
+    fn spawn_map_returns_in_order_and_runs_while_the_caller_works() {
+        let items: Vec<u64> = (0..300).collect();
+        let pending = spawn_map(items.clone(), 3, |&x| x * 7);
+        // The caller is free here; the work is on the pool.
+        let mine: u64 = (0..1000u64).sum();
+        assert_eq!(mine, 499_500);
+        let out = pending.wait();
+        assert_eq!(out, items.iter().map(|&x| x * 7).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn spawn_map_with_no_items_and_a_panic_both_finish() {
+        let empty: Vec<u8> = spawn_map(Vec::new(), 4, |&x| x).wait();
+        assert!(empty.is_empty());
+        let r = std::panic::catch_unwind(|| {
+            spawn_map((0..20u32).collect(), 2, |&x| {
+                if x == 3 {
+                    panic!("three");
+                }
+                x
+            })
+            .wait()
+        });
+        assert!(r.is_err());
     }
 }

@@ -338,6 +338,8 @@ struct Launcher {
     auto_started: bool,
     /// Set after Play starts the game with the launcher left open.
     game_started: bool,
+    /// The game's process, when Play started it with the launcher left open. Checked each frame for its exit code.
+    game_child: Option<std::process::Child>,
     /// The app icon, drawn as the brand mark in the top strip.
     brand: egui::TextureHandle,
     /// The saved worlds, newest first, read from the saves folder and refreshed every `WORLDS_REFRESH`.
@@ -352,7 +354,32 @@ struct Launcher {
     rx: Receiver<Event>,
 }
 
+/// The reason the game recorded on its last crash, read and deleted (see `orvale::start_error`). Shown as the
+/// launcher's error line, so the player sees why the game stopped.
+fn leftover_error() -> Option<String> {
+    let reason = orvale::start_error::take_from(&orvale::start_error::path()?)?;
+    Some(format!("The game stopped with an error. {reason}"))
+}
+
 impl Launcher {
+    /// When the game started by Play has closed with a non-zero exit code, show why: the reason it recorded, or the
+    /// exit status. A clean exit clears the handle and shows nothing.
+    fn check_game_exit(&mut self) {
+        let Some(child) = self.game_child.as_mut() else {
+            return;
+        };
+        let Ok(Some(status)) = child.try_wait() else {
+            return;
+        };
+        self.game_child = None;
+        if !status.success() {
+            self.update_error = Some(
+                leftover_error()
+                    .unwrap_or_else(|| format!("The game closed with an error ({status}).")),
+            );
+        }
+    }
+
     fn new(ctx: &egui::Context, lock: Option<std::fs::File>) -> Self {
         let settings = Settings::load();
         let root = std::env::current_exe()
@@ -367,7 +394,8 @@ impl Launcher {
             root,
             running: None,
             confirmed_at: None,
-            update_error: None,
+            // A crash the game recorded on its last run, shown once (see `orvale::start_error`).
+            update_error: leftover_error(),
             feed: history::load_cache(),
             feed_shown: PAGE,
             sheet: None,
@@ -375,6 +403,7 @@ impl Launcher {
             icon_open: [0.0; 4],
             auto_started: false,
             game_started: false,
+            game_child: None,
             brand: ctx.load_texture(
                 "brand",
                 egui::ColorImage::from_rgba_unmultiplied(
@@ -463,7 +492,10 @@ impl Launcher {
                     }
                 }
             }
-            Ok(_) => self.game_started = true,
+            Ok(child) => {
+                self.game_started = true;
+                self.game_child = Some(child);
+            }
             Err(e) => self.update_error = Some(format!("Could not start the game: {e}")),
         }
     }
@@ -484,6 +516,7 @@ impl Launcher {
 
     /// Apply background events. Called once per frame.
     fn drain_events(&mut self) {
+        self.check_game_exit();
         while let Ok(event) = self.rx.try_recv() {
             match event {
                 Event::Checked(status) => {

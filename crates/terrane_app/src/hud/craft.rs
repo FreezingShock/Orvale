@@ -220,9 +220,13 @@ mod tests {
 
     #[test]
     fn a_search_matches_a_recipe_name_or_an_ingredient() {
-        assert!(recipe::matching("axe").iter().any(|r| r.key == "oak_axe"));
+        assert!(recipe::matching("axe")
+            .iter()
+            .any(|r| r.key == "orvale:oak_axe"));
         // Sap is an ingredient of the axe, so searching for it finds the axe too.
-        assert!(recipe::matching("sap").iter().any(|r| r.key == "oak_axe"));
+        assert!(recipe::matching("orvale:sap")
+            .iter()
+            .any(|r| r.key == "orvale:oak_axe"));
         assert!(recipe::matching("no such thing").is_empty());
     }
 }

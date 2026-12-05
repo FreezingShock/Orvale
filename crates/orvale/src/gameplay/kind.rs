@@ -71,12 +71,12 @@ mod tests {
     #[test]
     fn a_material_is_a_block_and_gem_dust_is_rare() {
         let dust = Stack::Material {
-            key: "gem_dust",
+            key: "orvale:gem_dust",
             count: 1,
         };
         assert_eq!(line(&dust), "RARE BLOCK");
         let log = Stack::Material {
-            key: "oak_log",
+            key: "orvale:oak_log",
             count: 9,
         };
         assert_eq!(line(&log), "COMMON BLOCK");
@@ -84,7 +84,10 @@ mod tests {
 
     #[test]
     fn a_tool_is_named_for_its_action() {
-        assert_eq!(line(&Stack::Gear(Gear::new("oak_axe"))), "COMMON AXE");
+        assert_eq!(
+            line(&Stack::Gear(Gear::new("orvale:oak_axe"))),
+            "COMMON AXE"
+        );
         assert_eq!(tool_kind(Action::Fight), "SWORD");
     }
 }

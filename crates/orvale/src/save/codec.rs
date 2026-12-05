@@ -18,7 +18,7 @@
 //! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
 //! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
 //! - `xp <stat key> <xp>`, `press <action key> <count>`, `streak <count>`
-//! - `grid <cell 0-3> <material key|->`
+//! - `grid <cell 0-3> <material key|-> <count>`: the count is optional on read (a line without one is 1)
 //!
 //! Reading is forgiving on purpose: an unknown first word is skipped (a newer minor line), a missing line takes its
 //! default, and an item this build does not have is dropped and named in the notes. Only a bad header, a bad
@@ -40,14 +40,43 @@ use std::fmt::Write as _;
 
 pub const MAGIC: &str = "ORVALE-SAVE";
 /// The version this build writes. Files with a higher number are refused (and never overwritten).
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 /// One migration step: rewrites the body lines from one version to the next.
 pub type Step = fn(&mut Vec<String>);
 
-/// `MIGRATIONS[v - 1]` takes version `v` to `v + 1`. Version 1 is the first versioned format, so there are none yet.
-/// Its length must stay `VERSION - 1` (a test checks it).
-pub const MIGRATIONS: &[Step] = &[];
+/// `MIGRATIONS[v - 1]` takes version `v` to `v + 1`. Its length must stay `VERSION - 1` (a test checks it).
+pub const MIGRATIONS: &[Step] = &[to_canonical_keys];
+
+/// Version 1 to 2: the content keys (materials, gear, prefixes) gain the `orvale:` namespace. Only the key fields of
+/// `bag ... material`, `bag ... gear`, `equip` and `grid` change, and a `-` (none) stays as it is. Reading accepts both
+/// forms, so a file that skipped this step would still load.
+fn to_canonical_keys(lines: &mut Vec<String>) {
+    for line in lines.iter_mut() {
+        let fields: &[usize] = {
+            let t = tokens(line.as_str());
+            match (t.first().copied(), t.get(2).copied()) {
+                (Some("bag"), Some("material")) => &[3],
+                (Some("bag"), Some("gear")) => &[3, 4],
+                (Some("equip"), _) => &[3, 4],
+                (Some("grid"), _) => &[2],
+                _ => continue,
+            }
+        };
+        let mut t: Vec<String> = tokens(line.as_str())
+            .iter()
+            .map(|w| (*w).to_owned())
+            .collect();
+        for &i in fields {
+            if let Some(key) = t.get_mut(i) {
+                if key != NONE && !key.starts_with("orvale:") {
+                    *key = format!("orvale:{key}");
+                }
+            }
+        }
+        *line = t.join(" ");
+    }
+}
 
 /// Keys that were renamed: the old key, then the key it became. Reading maps the old one to the new.
 const ALIASES: &[(&str, &str)] = &[];
@@ -142,7 +171,14 @@ pub fn encode_body(s: &Snapshot) -> String {
     }
     let _ = writeln!(o, "streak {}", s.profile.streak().count());
     for (i, cell) in s.grid.iter().enumerate() {
-        let _ = writeln!(o, "grid {i} {}", cell.unwrap_or(NONE));
+        match cell {
+            Some((key, n)) => {
+                let _ = writeln!(o, "grid {i} {key} {n}");
+            }
+            None => {
+                let _ = writeln!(o, "grid {i} {NONE}");
+            }
+        }
     }
     o.push_str("end\n");
     o
@@ -229,8 +265,10 @@ fn finite(v: f32) -> Option<f32> {
     v.is_finite().then_some(v)
 }
 
-/// The item key a file names, after any rename. `None` when this build has no such key.
+/// The item key a file names, after any rename. A canonical `orvale:` id names the same key as the bare one, so
+/// a file written either way reads the same. `None` when this build has no such key.
 fn resolve(key: &str) -> &str {
+    let key = key.strip_prefix("orvale:").unwrap_or(key);
     ALIASES
         .iter()
         .find(|(old, _)| *old == key)
@@ -250,7 +288,7 @@ struct Reader {
     xp: Vec<f64>,
     press: [u32; 6],
     streak: u32,
-    grid: [Option<&'static str>; 4],
+    grid: [Option<(&'static str, u32)>; 4],
     /// Keys this build does not have, to name in the notes.
     dropped: BTreeSet<String>,
     /// Known lines whose values would not parse.
@@ -423,22 +461,29 @@ impl Reader {
                 _ => false,
             },
             ["streak", n] => self.set(n.parse().ok(), |r, n| r.streak = n),
-            ["grid", cell, key] => match cell.parse::<usize>() {
-                Ok(i) if i < self.grid.len() => {
-                    if *key == NONE {
-                        self.grid[i] = None;
-                    } else {
-                        match data::material(resolve(key)) {
-                            Some(def) => self.grid[i] = Some(def.key),
-                            None => {
-                                self.dropped.insert((*key).to_owned());
+            ["grid", cell, key, rest @ ..] => {
+                let count = match rest {
+                    [] => Some(1),
+                    [n] => n.parse::<u32>().ok().filter(|n| (1..=64).contains(n)),
+                    _ => None,
+                };
+                match (cell.parse::<usize>(), count) {
+                    (Ok(i), Some(n)) if i < self.grid.len() => {
+                        if *key == NONE {
+                            self.grid[i] = None;
+                        } else {
+                            match data::material(resolve(key)) {
+                                Some(def) => self.grid[i] = Some((def.key, n)),
+                                None => {
+                                    self.dropped.insert((*key).to_owned());
+                                }
                             }
                         }
+                        true
                     }
-                    true
+                    _ => false,
                 }
-                _ => false,
-            },
+            }
             // A word this version does not know: a line from a newer minor change. Skip it.
             _ => true,
         }
@@ -554,11 +599,14 @@ pub(crate) mod tests {
     /// A rich player: bag, hotbar, gear, XP, presses, a streak, a crafting grid, a pose and a game mode.
     pub fn sample() -> Snapshot {
         let mut profile = Profile::new();
-        profile.inventory.add_material("oak_log", 64).unwrap();
-        profile.inventory.add_material("sap", 5).unwrap();
+        profile
+            .inventory
+            .add_material("orvale:oak_log", 64)
+            .unwrap();
+        profile.inventory.add_material("orvale:sap", 5).unwrap();
         let axe = Gear {
-            item: "oak_axe",
-            prefix: Some("swift"),
+            item: "orvale:oak_axe",
+            prefix: Some("orvale:swift"),
         };
         profile.inventory.add_gear(axe.clone()).unwrap();
         profile.hotbar.bind(0, 0);
@@ -579,18 +627,84 @@ pub(crate) mod tests {
                 flying: true,
             }),
             profile,
-            grid: [Some("oak_log"), None, None, None],
+            grid: [
+                Some(("orvale:oak_log", 8)),
+                Some(("orvale:sap", 2)),
+                None,
+                None,
+            ],
         }
     }
 
     /// Wraps a body in a valid header, so a test can check the body rules alone.
     fn frame(body: &str) -> Vec<u8> {
+        frame_at(VERSION, body)
+    }
+
+    /// Wraps a body in a valid header of any version, for the migration tests.
+    fn frame_at(version: u32, body: &str) -> Vec<u8> {
         let content = format!("saved 1\n{body}");
         format!(
-            "{MAGIC} {VERSION}\ncrc {:08x}\n{content}",
+            "{MAGIC} {version}\ncrc {:08x}\n{content}",
             crc32(content.as_bytes())
         )
         .into_bytes()
+    }
+
+    #[test]
+    fn a_version_one_save_with_bare_keys_loads_and_is_written_canonical() {
+        // The format a player's save had before the rename: bare keys, version 1. It must load, and a save
+        // written from it must name every content key with the namespace.
+        let old =
+            "seed 7\nmode survival\nslots 2\nbag 0 material oak_log 12\nbag 1 gear oak_axe swift\n\
+                   equip tool chop oak_axe -\ngrid 0 sap 2\ngrid 1 -\nend\n";
+        let bytes = frame_at(1, old);
+        let read = decode(&bytes).expect("a version 1 save reads");
+        let bag = read.snapshot.profile.inventory.slots();
+        assert_eq!(
+            bag[0],
+            Some(Stack::Material {
+                key: "orvale:oak_log",
+                count: 12
+            }),
+            "the bare key reads as the canonical one"
+        );
+        assert!(matches!(&bag[1], Some(Stack::Gear(g)) if g.item == "orvale:oak_axe"));
+        assert_eq!(read.snapshot.grid[0], Some(("orvale:sap", 2)));
+        let again = decode(&encode(&read.snapshot, 1)).expect("the rewritten save reads");
+        assert_eq!(
+            again.snapshot, read.snapshot,
+            "a round trip keeps everything"
+        );
+        let text = String::from_utf8(encode(&read.snapshot, 1)).unwrap();
+        assert!(text.contains("bag 0 material orvale:oak_log 12"), "{text}");
+        assert!(text.contains("grid 0 orvale:sap 2"), "{text}");
+    }
+
+    #[test]
+    fn the_version_one_to_two_step_only_touches_key_fields() {
+        let mut lines: Vec<String> = [
+            "bag 3 material sap 4",
+            "bag 4 gear oak_axe -",
+            "equip accessory 0 seedling_charm keen",
+            "grid 2 -",
+            "press chop 7",
+            "xp grain 1.5",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        upgrade(&mut lines, 1, MIGRATIONS);
+        assert_eq!(
+            lines,
+            [
+                "bag 3 material orvale:sap 4",
+                "bag 4 gear orvale:oak_axe -",
+                "equip accessory 0 orvale:seedling_charm orvale:keen",
+                "grid 2 -",
+                "press chop 7",
+                "xp grain 1.5",
+            ]
+        );
     }
 
     #[test]
@@ -601,6 +715,15 @@ pub(crate) mod tests {
         assert_eq!(back.snapshot, s);
         assert_eq!(back.saved_at, 1_765_000_000);
         assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn a_grid_line_without_a_count_reads_as_one() {
+        // Saves from before the counts wrote `grid <cell> <key>`: the count defaults to 1.
+        let body = "seed 7\ngrid 0 oak_log\nend\n";
+        let back = decode(&frame(&body)).expect("reads back");
+        assert_eq!(back.snapshot.grid[0], Some(("orvale:oak_log", 1)));
+        assert_eq!(back.snapshot.grid[1], None);
     }
 
     #[test]
@@ -628,8 +751,9 @@ pub(crate) mod tests {
     #[test]
     fn a_newer_version_is_refused_not_misread() {
         let text = String::from_utf8(encode(&sample(), 1)).unwrap();
-        let newer = text.replacen("ORVALE-SAVE 1", "ORVALE-SAVE 2", 1);
-        assert_eq!(decode(newer.as_bytes()), Err(DecodeError::Newer(2)));
+        let next = VERSION + 1;
+        let newer = text.replacen(&format!("{MAGIC} {VERSION}"), &format!("{MAGIC} {next}"), 1);
+        assert_eq!(decode(newer.as_bytes()), Err(DecodeError::Newer(next)));
     }
 
     #[test]
@@ -678,7 +802,7 @@ pub(crate) mod tests {
         assert_eq!(
             bag[2],
             Some(Stack::Material {
-                key: "oak_log",
+                key: "orvale:oak_log",
                 count: 3
             })
         );
@@ -696,7 +820,7 @@ pub(crate) mod tests {
         let Some(Stack::Gear(g)) = back.snapshot.profile.inventory.get(0) else {
             panic!("the axe should stay");
         };
-        assert_eq!(g.item, "oak_axe");
+        assert_eq!(g.item, "orvale:oak_axe");
         assert_eq!(g.prefix, None);
         assert!(back.notes[0].contains("mythic"));
     }
@@ -711,12 +835,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_canonical_orvale_id_reads_the_same_as_the_bare_key() {
+        let bare = decode(&frame("seed 7\nbag 4 material oak_log 5\nend\n")).unwrap();
+        let canonical = decode(&frame("seed 7\nbag 4 material orvale:oak_log 5\nend\n")).unwrap();
+        assert_eq!(
+            canonical.snapshot.profile.inventory.get(4),
+            bare.snapshot.profile.inventory.get(4)
+        );
+        assert_eq!(
+            canonical.snapshot.profile.inventory.get(4),
+            Some(&Stack::Material {
+                key: "orvale:oak_log",
+                count: 5
+            })
+        );
+    }
+
+    #[test]
     fn a_stack_is_capped_at_the_stack_limit() {
         let back = decode(&frame("seed 7\nbag 4 material oak_log 500\nend\n")).unwrap();
         assert_eq!(
             back.snapshot.profile.inventory.get(4),
             Some(&Stack::Material {
-                key: "oak_log",
+                key: "orvale:oak_log",
                 count: STACK_LIMIT
             })
         );
@@ -730,7 +871,7 @@ pub(crate) mod tests {
         big.profile.inventory.set_slot(
             35,
             Some(Stack::Material {
-                key: "sap",
+                key: "orvale:sap",
                 count: 2,
             }),
         );

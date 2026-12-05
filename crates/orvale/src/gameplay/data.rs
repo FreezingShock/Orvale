@@ -9,32 +9,33 @@ use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef};
 use super::recipe::{Makes, Recipe};
 use super::reforge::{Prefix, PrefixKind};
 use super::stat::{Family, StatDef, TrainedBy};
+use crate::ids::same_key;
 use terrane_core::registry::Tool;
 
 /// Materials. The family is the stat line the material belongs to.
 pub const MATERIALS: &[MaterialDef] = &[
     MaterialDef {
-        key: "oak_log",
+        key: "orvale:oak_log",
         name: "Oak Log",
         family: Family::Oak,
     },
     MaterialDef {
-        key: "sap",
+        key: "orvale:sap",
         name: "Sap",
         family: Family::Oak,
     },
     MaterialDef {
-        key: "sapling",
+        key: "orvale:sapling",
         name: "Sapling",
         family: Family::Oak,
     },
     MaterialDef {
-        key: "stick",
+        key: "orvale:stick",
         name: "Stick",
         family: Family::Oak,
     },
     MaterialDef {
-        key: "gem_dust",
+        key: "orvale:gem_dust",
         name: "Gem Dust",
         family: Family::Gems,
     },
@@ -138,23 +139,23 @@ const fn breaker(
 /// Items: tools (one per action), armour and accessories, and the break tools.
 pub const ITEMS: &[ItemDef] = &[
     ItemDef {
-        key: "oak_axe",
+        key: "orvale:oak_axe",
         name: "Oak Axe",
         layer: Layer::Tool(Action::Chop),
         tier: 1,
         power: 4.0,
-        recipe: &[("oak_log", 8), ("sap", 2)],
-        reforge_cost: &[("gem_dust", 1), ("oak_log", 3)],
+        recipe: &[("orvale:oak_log", 8), ("orvale:sap", 2)],
+        reforge_cost: &[("orvale:gem_dust", 1), ("orvale:oak_log", 3)],
         effects: &[],
     },
     ItemDef {
-        key: "hearth_cloak",
+        key: "orvale:hearth_cloak",
         name: "Hearth Cloak",
         layer: Layer::Armour(Armour::Cloak),
         tier: 1,
         power: 0.0,
-        recipe: &[("oak_log", 4), ("sap", 4)],
-        reforge_cost: &[("gem_dust", 1), ("sap", 3)],
+        recipe: &[("orvale:oak_log", 4), ("orvale:sap", 4)],
+        reforge_cost: &[("orvale:gem_dust", 1), ("orvale:sap", 3)],
         // The design gives +4% Warmth; Warmth is not built, so the cloak adds two Padding levels for now.
         effects: &[Effect::StatLevels {
             stat: "padding",
@@ -163,80 +164,80 @@ pub const ITEMS: &[ItemDef] = &[
     },
     // Break tools, tiers 1 to 3. Recipes are placeholders from existing materials until the crafting rows land.
     breaker(
-        "wood_pickaxe",
+        "orvale:wood_pickaxe",
         "Wood Pickaxe",
         Tool::Pick,
         1,
-        &[("oak_log", 3), ("sap", 2)],
+        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
     ),
     breaker(
-        "stone_pickaxe",
+        "orvale:stone_pickaxe",
         "Stone Pickaxe",
         Tool::Pick,
         2,
-        &[("oak_log", 2), ("sap", 2), ("cobble", 3)],
+        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("cobble", 3)],
     ),
     breaker(
-        "iron_pickaxe",
+        "orvale:iron_pickaxe",
         "Iron Pickaxe",
         Tool::Pick,
         3,
-        &[("oak_log", 2), ("sap", 2), ("iron_ore", 3)],
+        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("iron_ore", 3)],
     ),
     breaker(
-        "wood_axe",
+        "orvale:wood_axe",
         "Wood Axe",
         Tool::Axe,
         1,
-        &[("oak_log", 4), ("sap", 1)],
+        &[("orvale:oak_log", 4), ("orvale:sap", 1)],
     ),
     breaker(
-        "stone_axe",
+        "orvale:stone_axe",
         "Stone Axe",
         Tool::Axe,
         2,
-        &[("oak_log", 2), ("sap", 1), ("cobble", 3)],
+        &[("orvale:oak_log", 2), ("orvale:sap", 1), ("cobble", 3)],
     ),
     breaker(
-        "iron_axe",
+        "orvale:iron_axe",
         "Iron Axe",
         Tool::Axe,
         3,
-        &[("oak_log", 2), ("sap", 1), ("iron_ore", 3)],
+        &[("orvale:oak_log", 2), ("orvale:sap", 1), ("iron_ore", 3)],
     ),
     breaker(
-        "wood_shovel",
+        "orvale:wood_shovel",
         "Wood Shovel",
         Tool::Shovel,
         1,
-        &[("oak_log", 2), ("sap", 1)],
+        &[("orvale:oak_log", 2), ("orvale:sap", 1)],
     ),
     breaker(
-        "stone_shovel",
+        "orvale:stone_shovel",
         "Stone Shovel",
         Tool::Shovel,
         2,
-        &[("oak_log", 1), ("sap", 1), ("cobble", 2)],
+        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("cobble", 2)],
     ),
     breaker(
-        "iron_shovel",
+        "orvale:iron_shovel",
         "Iron Shovel",
         Tool::Shovel,
         3,
-        &[("oak_log", 1), ("sap", 1), ("iron_ore", 2)],
+        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("iron_ore", 2)],
     ),
     ItemDef {
-        key: "seedling_charm",
+        key: "orvale:seedling_charm",
         name: "Seedling Charm",
         layer: Layer::Accessory,
         tier: 1,
         power: 0.0,
-        recipe: &[("oak_log", 2), ("gem_dust", 1)],
-        reforge_cost: &[("gem_dust", 1), ("oak_log", 3)],
+        recipe: &[("orvale:oak_log", 2), ("orvale:gem_dust", 1)],
+        reforge_cost: &[("orvale:gem_dust", 1), ("orvale:oak_log", 3)],
         effects: &[Effect::EveryNthPress {
             action: Action::Chop,
             n: 10,
-            drop: "sapling",
+            drop: "orvale:sapling",
         }],
     },
 ];
@@ -244,7 +245,7 @@ pub const ITEMS: &[ItemDef] = &[
 /// Reforge prefixes. Two of the nine in the design doc, the two the Oak chain needs.
 pub const PREFIXES: &[Prefix] = &[
     Prefix {
-        key: "swift",
+        key: "orvale:swift",
         name: "Swift",
         weight: 14,
         kind: PrefixKind::ToolSpeed,
@@ -252,7 +253,7 @@ pub const PREFIXES: &[Prefix] = &[
         tier3: 0.30,
     },
     Prefix {
-        key: "keen",
+        key: "orvale:keen",
         name: "Keen",
         weight: 12,
         kind: PrefixKind::PerfectChance,
@@ -273,13 +274,13 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             key: "plank",
             count: 4,
         },
-        ingredients: &[("oak_log", 1)],
+        ingredients: &[("orvale:oak_log", 1)],
     },
     Recipe {
-        key: "stick",
+        key: "orvale:stick",
         name: "Stick",
         makes: Makes::Items {
-            key: "stick",
+            key: "orvale:stick",
             count: 4,
         },
         ingredients: &[("plank", 2)],
@@ -318,15 +319,15 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             key: "lantern",
             count: 1,
         },
-        ingredients: &[("glass", 1), ("stick", 2)],
+        ingredients: &[("glass", 1), ("orvale:stick", 2)],
     },
 ];
 
 /// What each action yields per press, before the judge's multiplier. Actions not listed yield nothing yet.
-pub const YIELDS: &[(Action, &str)] = &[(Action::Chop, "oak_log")];
+pub const YIELDS: &[(Action, &str)] = &[(Action::Chop, "orvale:oak_log")];
 
 pub fn material(key: &str) -> Option<&'static MaterialDef> {
-    MATERIALS.iter().find(|m| m.key == key)
+    MATERIALS.iter().find(|m| same_key(m.key, key))
 }
 
 pub fn stat_index(key: &str) -> Option<usize> {
@@ -334,11 +335,11 @@ pub fn stat_index(key: &str) -> Option<usize> {
 }
 
 pub fn item(key: &str) -> Option<&'static ItemDef> {
-    ITEMS.iter().find(|i| i.key == key)
+    ITEMS.iter().find(|i| same_key(i.key, key))
 }
 
 pub fn prefix(key: &str) -> Option<&'static Prefix> {
-    PREFIXES.iter().find(|p| p.key == key)
+    PREFIXES.iter().find(|p| same_key(p.key, key))
 }
 
 pub fn yield_for(action: Action) -> Option<&'static str> {
@@ -436,8 +437,8 @@ mod tests {
 
     #[test]
     fn the_oak_axe_is_a_chop_tool() {
-        let axe = item("oak_axe").unwrap();
+        let axe = item("orvale:oak_axe").unwrap();
         assert_eq!(axe.layer, Layer::Tool(Action::Chop));
-        assert_eq!(Gear::new("oak_axe").def(), Some(axe));
+        assert_eq!(Gear::new("orvale:oak_axe").def(), Some(axe));
     }
 }

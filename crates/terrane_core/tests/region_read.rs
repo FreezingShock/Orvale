@@ -100,3 +100,35 @@ fn a_chunk_restored_to_the_seed_while_unreadable_stays_restored() {
     assert_eq!(reopened.load_edits(chunk(2)), None);
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn one_region_that_cannot_be_written_does_not_stop_the_others() {
+    // Chunks 0 and 16 sit in two different regions (x 0..15 and x 16..31). Region 0's file is a folder, so it cannot be
+    // read or replaced. Region 1 is fine, and its edit must still reach the disk in the same flush.
+    let dir = scratch("one_fails");
+    let blocked = dir.join("d.0.0.0.trn");
+    fs::create_dir_all(&blocked).unwrap();
+
+    let mut store = RegionStore::open(&dir).unwrap();
+    store.save_edits(chunk(0), &one_edit(3));
+    store.save_edits(chunk(16), &one_edit(4));
+    assert!(store.flush().is_err(), "the blocked region is reported");
+
+    let mut reopened = RegionStore::open(&dir).unwrap();
+    assert_eq!(
+        reopened.load_edits(chunk(16)),
+        Some(one_edit(4)),
+        "the other region's edit was written"
+    );
+    assert!(blocked.is_dir(), "the blocked file is left alone");
+
+    // Once the folder is gone, the next flush writes the blocked region's edit too.
+    fs::remove_dir(&blocked).unwrap();
+    store
+        .flush()
+        .expect("flush after the blocked region clears");
+    let mut again = RegionStore::open(&dir).unwrap();
+    assert_eq!(again.load_edits(chunk(0)), Some(one_edit(3)));
+    assert_eq!(again.load_edits(chunk(16)), Some(one_edit(4)));
+    let _ = fs::remove_dir_all(&dir);
+}

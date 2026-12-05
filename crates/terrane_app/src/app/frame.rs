@@ -65,10 +65,12 @@ impl App {
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
         let mut lap = crate::frame_stats::Lap::start();
+        crate::startup::mark("frame_start");
         self.capture_pose();
         self.game.set_hub_time(self.sky.time);
         self.menu_frame();
         lap.end(crate::frame_stats::MENU);
+        crate::startup::mark("menu_frame");
         self.sync_world_view();
         lap.end(crate::frame_stats::WORLD);
         self.toast_frame();
@@ -131,6 +133,7 @@ impl App {
         gpu.clock = clock;
         gpu.set_cracks(crack);
         // Take finished chunks from the world thread, a limited number per frame so frames stay even.
+        crate::startup::mark("chunks_in");
         let t_recv = Instant::now();
         let mut msgs = 0u32;
         for _ in 0..48 {
@@ -202,6 +205,7 @@ impl App {
                     self.aimed = target;
                     gpu.set_outline(target.map(|a| a.block));
                 }
+                Ok(Msg::Stats(stats)) => self.world_stats = stats,
                 Ok(Msg::Placed(block, _cell, slot)) => {
                     // The world has put the block down. Survival takes one unit from the stack it came from, if that
                     // slot still holds the same block (the player may have moved on in the meantime).
@@ -340,6 +344,7 @@ impl App {
         } else {
             &self.hud_panels
         };
+        crate::startup::mark("drawn_before");
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
@@ -378,6 +383,16 @@ impl App {
                 spans,
             };
             fs.tick(now, gpu.pool.chunks.len(), self.triangles, parts);
+            // The launch timeline: once after the first frame is on screen, and once when the window first settles.
+            if !self.startup_logged {
+                self.startup_logged = true;
+                crate::startup::mark("first_frame");
+                fs.note(&crate::startup::line());
+            } else if !self.startup_settled && fs.settled() {
+                self.startup_settled = true;
+                crate::startup::mark("settled");
+                fs.note(&crate::startup::line());
+            }
         }
         if (now - self.fps_at).as_secs_f32() >= 0.5 {
             let fps = self.frames as f32 / (now - self.fps_at).as_secs_f32();
@@ -514,6 +529,7 @@ impl App {
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
                 self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
                 self.fps.capture_on = p.name.starts_with("fps_");
+                self.fps.expanded = p.name == "fps_debug" || p.name == "fps_aim";
                 self.item_title.pin(p.name.starts_with("hud_title"));
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
                 if let Some(what) = p.name.strip_prefix("hand_hold_") {
@@ -534,20 +550,23 @@ impl App {
                     if matches!(p.name.as_str(), "hud_tools" | "hud_tip_tool") {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }
-                    self.hud.pack_open = matches!(
-                        p.name.as_str(),
-                        "hud_pack"
-                            | "hud_craft"
-                            | "hud_grid"
-                            | "hud_drag"
-                            | "hud_tip"
-                            | "hud_tip_gear"
-                            | "hud_tools"
-                            | "hud_tip_tool"
-                    );
-                    // The grid preset holds a log in the first cell, so the output shows the plank recipe.
+                    self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
+                    self.hud.pack_open = crate::hud::demo_look(p.name.as_str()).is_some()
+                        || matches!(
+                            p.name.as_str(),
+                            "hud_pack"
+                                | "hud_craft"
+                                | "hud_grid"
+                                | "hud_storage"
+                                | "hud_drag"
+                                | "hud_tip"
+                                | "hud_tip_gear"
+                                | "hud_tools"
+                                | "hud_tip_tool"
+                        );
+                    // The grid preset holds one log in the first cell, so the output shows the plank recipe.
                     if p.name == "hud_grid" {
-                        self.hud.grid = [Some("oak_log"), None, None, None];
+                        self.hud.grid = [Some(("oak_log", 1)), None, None, None];
                     }
                     self.hud.craft_open = p.name == "hud_craft";
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
@@ -742,13 +761,29 @@ impl App {
         if !self.hud.pack_open {
             return;
         }
+        // A window with no size has no screen to place the dwarf on.
+        if screen.width() < 1.0 || screen.height() < 1.0 {
+            return;
+        }
+        use crate::hud::preview;
         let (fwd, right, up) = self.player.view_basis();
         let tan_y = (self.settings.fov_rad() * self.player.fov / 2.0).tan();
-        let feet = crate::hud::preview::stage(self.player.pos, fwd, right, up, tan_y, cut, screen);
-        // The dwarf faces the camera.
+        let eye = self.player.pos;
+        let feet = preview::stage(eye, fwd, right, up, tan_y, cut, screen);
+        let head = preview::head_of(feet);
+        // The dwarf faces the camera: its facing is the camera's, turned round.
         let fwd_h = Vec3::new(fwd.x, 0.0, fwd.z).normalize_or_zero();
         let facing = (-fwd_h.z).atan2(-fwd_h.x);
-        let pose = self.hud.preview.step(self.hud.look_at, facing, now);
+        // It looks at the point the pointer picks, at the head's depth, so the head and that point are equally far.
+        let aim = match self.hud.pointer {
+            Some(at) => {
+                let depth = (head - eye).dot(fwd).max(0.1);
+                let target = preview::point_at(eye, fwd, right, up, tan_y, screen, at, depth);
+                preview::aim(head, target, facing)
+            }
+            None => preview::Aim::default(),
+        };
+        let pose = self.hud.preview.step(aim, facing, now);
         frame.preview_figure(self.character.model(self.character.kind), &pose, feet);
     }
 }

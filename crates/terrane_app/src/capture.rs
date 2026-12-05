@@ -295,7 +295,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
             | "noon_village" | "time" | "season" | "versions" | "hub" | "hub_recipes"
-            | "hub_storage" | "fps_counter" => {
+            | "hub_storage" | "fps_counter" | "fps_debug" => {
                 let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -324,6 +324,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "desert_far" => (Vec3::new(180.0, 130.0, -90.0), 0.1, -0.3),
             // Stepped ground on the desert edge, close and looking down (seed 7).
             "terraces" => (Vec3::new(195.0, 75.0, -95.0), 0.25, -0.6),
+            // Above the plaza, looking down at the ground: the aim meets a block within reach, so the F3 panel
+            // shows a real Target row (the `fps_aim` preset).
+            "fps_aim" => (Vec3::new(-6.0, ground + 3.0, -6.0), FRAC_PI_4, -0.9),
             // High above the plaza, looking out over the rings of detail.
             "far_view" => (Vec3::new(-52.0, ground + 140.0, -52.0), FRAC_PI_4, -0.25),
             // Close to the cairn, low, so the sun's shadows show on the plaza.
@@ -427,8 +430,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
             ),
-            "hud_pack" | "hud_craft" | "hud_grid" | "hud_drag" | "hud_tip" | "hud_tip_gear"
-            | "hud_tools" | "hud_tip_tool" => (
+            "hud_pack" | "hud_storage" | "hud_look_head" | "hud_look_left" | "hud_look_right"
+            | "hud_look_up" | "hud_look_down" | "hud_craft" | "hud_grid" | "hud_drag"
+            | "hud_tip" | "hud_tip_gear" | "hud_tools" | "hud_tip_tool" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
