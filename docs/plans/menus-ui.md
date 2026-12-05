@@ -47,7 +47,7 @@ Do not rebuild these. Extend them.
   - Cost: the plaza is already loaded at spawn, so the extra work is the render itself. Cap the title frame rate, and measure with `frame log` (`TERRANE_FRAME_LOG_SETTLED`) before and after.
 - **Look:** the live view is at full brightness under the light tint from `title.rs` (`PANORAMA_TOP`, `PANORAMA_BOTTOM`), with no blur, so the spawn view stays readable. The mark and wordmark sit in the upper third. Shade stays blue-purple.
 - **Acceptance:** a `title` capture preset (add it if `docs/REFERENCE.md` has none) at two orbit angles. The frame time with the title open is written in the PR. Live check on the PC or Mac, because the headless capture can miss GPU-only faults.
-- **Thread:** Title. Risk: the largest GPU cost in this plan. Ask Nate before shipping if the frame time is above budget.
+- **Thread:** Title. Risk: the largest GPU cost in this plan. Cap at 30 frames a second and freeze the orbit while Options or Versions is open (decision 6). Report the measured frame time in the PR.
 
 ### MU-3 Title: buttons and Versions
 
@@ -206,11 +206,10 @@ Decisions this plan makes (the threads may change them, with reasons in the PR):
 2. The FPS plate moves to top right (MU-11), following Nate's 4 Dec note over the older top-left note in `PLATE_STYLE.md`.
 3. Ping is dropped (MU-12).
 4. The title orbit is 120 seconds per turn (MU-2). This is a placeholder.
+5. The G mode picker stays glass. Nate set this on 3 Dec.
+6. The live title view is capped at 30 frames a second, and the orbit freezes while Options or Versions is open (MU-2). The project coordinator decided this on 5 Dec, so the cost on laptops is accepted.
 
-Questions for Nate, one each:
-
-- Is the title's live world view allowed to cost frame time on laptops? If not, the title can freeze the orbit at one angle while Options or Versions are open. Recommended: cap the title at 30 frames a second.
-- The G mode picker is glass in the plan. Is that right, or should it be plate?
+Open questions: none.
 
 ## 7. Not in this plan
 
