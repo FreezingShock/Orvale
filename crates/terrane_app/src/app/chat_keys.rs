@@ -330,6 +330,9 @@ impl App {
         } else {
             gpu.under.clear();
         }
+        // With the Pack open, the hotbar sits inside the Pack's bottom row, so the item title would land on the
+        // Pack's edge. The Pack already marks the selected slot, so the title is held back while it is open.
+        let title_on = !self.hud.pack_open;
         let hud = &mut self.hud;
         let profile = &mut self.profile;
         let game = &*self.game;
@@ -350,7 +353,9 @@ impl App {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
                 crate::hud::show(ctx, hud, profile);
-                crate::hud::item_title::show(ctx, title, &title_look);
+                if title_on {
+                    crate::hud::item_title::show(ctx, title, &title_look);
+                }
                 panels = crate::menu::liquid::end(ctx);
             }
             panels.extend(super::switcher::show(ctx, &switcher, glass));
