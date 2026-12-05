@@ -3,10 +3,11 @@
 //! Offsets are from spawn, as in `village`: `dx` east, `dz` south, `dy` up from the plaza ground (`dy` 0 is the
 //! top block of the ground, so a player standing on the pad has feet at `dy` 1).
 //!
-//! Each button's slot is 3 blocks wide. Its plinth (solid blocks at `dy` 1, `dz` 1..=2) is on the north side,
-//! with the animated model floating above it (see `look`). Its pressure plate is the 3 x 2 cells at `dz` 4..=5,
-//! flush with the paving, south of a one-block gap. A player on the plates faces north, so the chain reads left
-//! to right: General (nearest the plaza) first, Fishing last.
+//! Each button is one "shrine", 3 blocks wide: a 3 x 3 dais (the pressure plate) at `dz` 2..=4, two posts at its
+//! back corners holding a lintel, and the animated model floating over the dais, above a standing player's head
+//! (see `look`). The dais is drawn as fine voxels over stone paving, so nothing here is a solid block. A walkway
+//! runs along `dz` 5. A player on the daises faces north, so the chain reads left to right: General (nearest the
+//! plaza) first, Fishing last.
 
 use terrane_core::block::Block as B;
 
@@ -18,9 +19,12 @@ pub const STEP: i32 = 4;
 /// The pad's paved rectangle, inclusive.
 pub const PAD_X: (i32, i32) = (14, 38);
 pub const PAD_Z: (i32, i32) = (0, 6);
-/// Plate rows and plinth rows, inclusive.
-pub const PLATE_Z: (i32, i32) = (4, 5);
-pub const PLINTH_Z: (i32, i32) = (1, 2);
+/// The dais (plate) rows, inclusive.
+pub const PLATE_Z: (i32, i32) = (2, 4);
+/// Height of the model's base over the plaza ground: a standing player's head (feet at 1, 1.8 tall) clears it.
+pub const MODEL_Y: f32 = 3.05;
+/// Height of the lintel's underside over the plaza ground.
+pub const LINTEL_Y: f32 = 5.9;
 
 /// West edge of button `i`'s slot.
 pub const fn slot_x(i: usize) -> i32 {
@@ -37,13 +41,11 @@ fn slot_at(dx: i32) -> Option<usize> {
     (i < super::BASE.len()).then_some(i)
 }
 
-/// Centre of button `i`'s model, as an offset from spawn (blocks, `y` from the plaza ground).
+/// Centre of button `i`'s model base, as an offset from spawn (blocks, `y` from the plaza ground). It floats
+/// straight over the dais.
 pub fn model_centre(i: usize) -> [f32; 3] {
-    [
-        slot_x(i) as f32 + 1.5,
-        2.0,
-        (PLINTH_Z.0 + PLINTH_Z.1 + 1) as f32 / 2.0,
-    ]
+    let p = plate_centre(i);
+    [p[0], MODEL_Y, p[2]]
 }
 
 /// Centre of button `i`'s plate top.
@@ -53,18 +55,6 @@ pub fn plate_centre(i: usize) -> [f32; 3] {
         1.0,
         (PLATE_Z.0 + PLATE_Z.1 + 1) as f32 / 2.0,
     ]
-}
-
-/// The plinth block for a skill: each in its own material.
-fn plinth_block(i: usize) -> B {
-    match super::Skill::ALL[i] {
-        super::Skill::General => B::Marble,
-        super::Skill::Farming => B::Thatch,
-        super::Skill::Foraging => B::Trunk,
-        super::Skill::Mining => B::DarkStone,
-        super::Skill::Combat => B::Tile,
-        super::Skill::Fishing => B::Birch,
-    }
 }
 
 /// The pad's ground block at a column, or None off the pad. Plates are marked in the paving by a marble rim.
@@ -82,14 +72,6 @@ pub fn ground(dx: i32, dz: i32) -> Option<B> {
     Some(B::Cobble)
 }
 
-/// Solid blocks above the pad: the plinths.
-pub fn block(dx: i32, dy: i32, dz: i32) -> Option<B> {
-    if dy != 1 || !(PLINTH_Z.0..=PLINTH_Z.1).contains(&dz) {
-        return None;
-    }
-    slot_at(dx).map(plinth_block)
-}
-
 /// The button whose plate the feet stand on. `feet` is an offset from spawn with `y` from the plaza ground.
 /// The feet count from just above the plate's top (a jump off it stops the presses) to the paving under it.
 pub fn standing(feet: [f32; 3]) -> Option<usize> {
@@ -104,12 +86,12 @@ pub fn standing(feet: [f32; 3]) -> Option<usize> {
     slot_at(cx)
 }
 
-/// The box a button answers clicks in: its plate, the gap and the plinth with the model above it.
+/// The box a button answers clicks in: the whole shrine, dais to lintel.
 pub fn hit_box(i: usize) -> ([f32; 3], [f32; 3]) {
     let x = slot_x(i) as f32;
     (
-        [x, 1.0, PLINTH_Z.0 as f32],
-        [x + SLOT_W as f32, 5.6, (PLATE_Z.1 + 1) as f32],
+        [x, 1.0, PLATE_Z.0 as f32],
+        [x + SLOT_W as f32, LINTEL_Y + 0.4, (PLATE_Z.1 + 1) as f32],
     )
 }
 
@@ -174,9 +156,9 @@ mod tests {
             assert_eq!(standing([p[0], 2.5, p[2]]), None, "in the air");
         }
         assert_eq!(
-            standing([slot_x(0) as f32 + 1.5, 1.0, 3.5]),
+            standing([slot_x(0) as f32 + 1.5, 1.0, 5.5]),
             None,
-            "the gap row"
+            "the walkway"
         );
         assert_eq!(
             standing([slot_x(0) as f32 + 3.5, 1.0, 1.5]),
@@ -196,10 +178,26 @@ mod tests {
     }
 
     #[test]
-    fn plinths_stand_only_in_slots() {
-        assert_eq!(block(slot_x(0), 1, 1), Some(B::Marble));
-        assert_eq!(block(slot_x(0) + 3, 1, 1), None);
-        assert_eq!(block(slot_x(0), 2, 1), None);
-        assert_eq!(block(slot_x(0), 1, 4), None, "plates are flat");
+    fn the_model_floats_over_the_dais_and_clears_a_head() {
+        for i in 0..6 {
+            let (m, p) = (model_centre(i), plate_centre(i));
+            assert_eq!((m[0], m[2]), (p[0], p[2]), "straight over the plate");
+            // Feet at 1, a 1.8 tall player: the model's lowest point (bob and squash included) stays above.
+            let low = m[1] + super::super::look::LOWEST_LIFT;
+            assert!(low > 1.0 + 1.8 + 0.1, "model bottom {low}");
+            let top = m[1] + 2.0 * super::super::look::SCALE + 0.3;
+            assert!(top < LINTEL_Y, "model top {top} under the lintel");
+        }
+    }
+
+    #[test]
+    fn the_pad_has_no_solid_blocks_in_the_way() {
+        for i in 0..6 {
+            let x = slot_x(i);
+            for dz in PLATE_Z.0..=PLATE_Z.1 {
+                assert_eq!(ground(x + 1, dz), Some(B::Stone), "dais cells are stone");
+            }
+            assert_eq!(ground(x + 1, 5), Some(B::Cobble), "walkway");
+        }
     }
 }

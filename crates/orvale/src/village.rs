@@ -494,9 +494,6 @@ pub fn block(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = props(dx, dy, dz, seed) {
         return Some(b);
     }
-    if let Some(b) = crate::buttons::layout::block(dx, dy, dz) {
-        return Some(b);
-    }
     ground(dx, dy, dz, seed)
 }
 

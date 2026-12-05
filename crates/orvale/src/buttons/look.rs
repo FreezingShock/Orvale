@@ -1,8 +1,11 @@
-//! How each button looks and moves. Models are fine-voxel boxes (on a 1/10 block grid) in block units, centred
-//! on x and z, standing on y 0 (the plinth top). The window draws them each frame with `pose` applied.
+//! How each button looks and moves. Each button is one shrine: a dais the player stands on, two posts and a
+//! lintel in the skill's material, an arm reaching over the dais with a glowing sigil, and the skill's model
+//! floating under it. Models are fine-voxel boxes (on a 1/10 block grid) in block units, centred on x and z,
+//! standing on y 0 (their base). The window draws them each frame with `pose` applied.
 //!
-//! Idle: the model bobs and turns slowly, each skill at its own pace, and its gem pulses.
-//! Press: the plate sinks, the model squashes down and springs back, and the glow flashes in the skill colour.
+//! Idle: the model bobs and sways, each skill at its own pace, and turns to face a nearby player.
+//! Press: the dais sinks, the model squashes down and springs back, and the rim flashes in the skill colour.
+//! Refused: the model shakes and the rim dims to the shade colour.
 
 use super::Skill;
 
@@ -191,14 +194,26 @@ pub fn model(s: Skill) -> &'static [Part] {
     }
 }
 
-/// Models are drawn this many times their listed size, so each stands about three blocks tall.
-pub const SCALE: f32 = 1.6;
+/// Models are drawn this many times their listed size, so each stands about two and a half blocks tall.
+pub const SCALE: f32 = 1.2;
+
+/// The lowest a model's base goes below its rest height (bob trough plus the deepest squash), blocks.
+pub const LOWEST_LIFT: f32 = IDLE_LIFT - IDLE_BOB - SQUASH_DROP;
+const IDLE_LIFT: f32 = 0.12;
+const IDLE_BOB: f32 = 0.06;
+const SQUASH_DROP: f32 = 0.08;
+/// How far the model sways either side of facing, radians (about 12 degrees).
+const SWAY: f32 = 0.21;
+/// The refused shake's length, seconds.
+pub const REFUSE_ANIM: f32 = 0.2;
 
 /// A model's motion this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
-    /// Height above the plinth top, blocks.
+    /// Height above the model's rest point, blocks.
     pub lift: f32,
+    /// Sideways shake (refused press), blocks, along the model's own x.
+    pub shake: f32,
     /// Turn about the up axis, radians.
     pub yaw: f32,
     /// Vertical scale (1 at rest, below 1 while squashed). x and z scale by `1 / sqrt(squash)` to keep volume.
@@ -213,11 +228,25 @@ pub struct Pose {
 pub const PRESS_ANIM: f32 = 0.22;
 
 /// `t` is the world clock in seconds; `since` the seconds since this button's last press (None if never, or
-/// long ago); `held` whether something keeps it pressed (a player on the plate).
-pub fn pose(s: Skill, t: f32, since: Option<f32>, held: bool) -> Pose {
+/// long ago); `refused` the same for its last refused press; `held` whether something keeps it pressed (a player
+/// on the plate); `face` the yaw the model turns towards (eased by the caller), 0 facing south.
+pub fn pose(
+    s: Skill,
+    t: f32,
+    since: Option<f32>,
+    refused: Option<f32>,
+    held: bool,
+    face: f32,
+) -> Pose {
     let k = s.index() as f32;
-    let lift = 0.18 + 0.07 * (t * (1.1 + 0.13 * k) + k * 1.7).sin();
-    let yaw = t * (0.35 + 0.05 * k) + k;
+    let lift = IDLE_LIFT + IDLE_BOB * (t * (1.1 + 0.13 * k) + k * 1.7).sin();
+    let yaw = face + SWAY * (t * (0.5 + 0.07 * k) + k).sin();
+    let shake = refused
+        .filter(|&x| (0.0..REFUSE_ANIM).contains(&x))
+        .map_or(0.0, |x| {
+            let p = x / REFUSE_ANIM;
+            0.08 * (1.0 - p) * (p * 6.0 * std::f32::consts::PI).sin()
+        });
     let p = since
         .filter(|&x| (0.0..PRESS_ANIM).contains(&x))
         .map(|x| x / PRESS_ANIM);
@@ -232,14 +261,168 @@ pub fn pose(s: Skill, t: f32, since: Option<f32>, held: bool) -> Pose {
     };
     let flash = p.map_or(0.0, |p| 1.0 - p);
     let pushed = p.map_or(0.0, |p| 1.0 - p);
-    let sink = 0.08 * if held { 1.0 } else { pushed };
+    let sink = 0.06 * if held { 1.0 } else { pushed };
     Pose {
-        lift: lift - 0.08 * (1.0 - squash) * 4.0,
+        lift: lift - SQUASH_DROP * ((1.0 - squash) / 0.25).min(1.0),
+        shake,
         yaw,
         squash,
         flash,
         sink,
     }
+}
+
+/// The skill's frame material colour (posts and lintel), after the block it stood on in the first line.
+pub const fn frame_rgb(s: Skill) -> [u8; 3] {
+    match s {
+        Skill::General => [226, 218, 212],
+        Skill::Farming => [206, 168, 92],
+        Skill::Foraging => [116, 82, 64],
+        Skill::Mining => [92, 86, 110],
+        Skill::Combat => [178, 92, 72],
+        Skill::Fishing => [222, 210, 188],
+    }
+}
+
+/// What the shrine around a model shows this frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShrineState {
+    /// 0..1 progress to the skill's next level: the rim light fills left to right.
+    pub progress: f32,
+    /// How far the dais is pushed in, blocks (`Pose::sink`).
+    pub sink: f32,
+    /// 0..1 press flash.
+    pub flash: f32,
+    /// 0..1 the refused dim.
+    pub refused: f32,
+    /// 0..1 the standing pulse (the press rate), shown on the rim.
+    pub pulse: f32,
+}
+
+/// The shrine around a model: boxes in blocks, x and z from the dais centre, y up from the paving top.
+pub fn shrine(s: Skill, st: ShrineState) -> Vec<Part> {
+    let p = |x0: f32, y0: f32, z0: f32, x1: f32, y1: f32, z1: f32, rgb: [u8; 3], glow: bool| Part {
+        min: [x0, y0, z0],
+        max: [x1, y1, z1],
+        rgb,
+        glow,
+    };
+    let frame = frame_rgb(s);
+    let dark = mix(frame, STONE_D, 0.45);
+    let c = colour(s);
+    let shade = [110, 100, 150];
+    let top = (0.14 - st.sink).max(0.04);
+    let post_top = super::layout::LINTEL_Y - 1.0;
+    let mut v = vec![
+        // Base ring and dais.
+        p(-1.5, 0.0, -1.5, 1.5, 0.05, 1.5, [92, 84, 112], false),
+        p(
+            -1.4,
+            0.0,
+            -1.4,
+            1.4,
+            top,
+            1.4,
+            plate_rgb(s, st.flash),
+            st.flash > 0.05,
+        ),
+        // Posts at the back corners, with footings and gold caps.
+        p(-1.5, 0.0, -1.5, -1.15, 0.3, -1.15, dark, false),
+        p(1.15, 0.0, -1.5, 1.5, 0.3, -1.15, dark, false),
+        p(-1.45, 0.3, -1.45, -1.2, post_top, -1.2, frame, false),
+        p(1.2, 0.3, -1.45, 1.45, post_top, -1.2, frame, false),
+        // Lintel, its cap, and the arm reaching over the dais.
+        p(
+            -1.65,
+            post_top,
+            -1.5,
+            1.65,
+            post_top + 0.35,
+            -1.15,
+            frame,
+            false,
+        ),
+        p(
+            -1.75,
+            post_top + 0.35,
+            -1.55,
+            1.75,
+            post_top + 0.45,
+            -1.1,
+            GOLD_D,
+            false,
+        ),
+        p(
+            -0.12,
+            post_top + 0.1,
+            -1.15,
+            0.12,
+            post_top + 0.3,
+            0.0,
+            dark,
+            false,
+        ),
+        p(
+            -0.2,
+            post_top - 0.05,
+            -0.2,
+            0.2,
+            post_top + 0.1,
+            0.2,
+            GOLD,
+            false,
+        ),
+        // The sigil: a glowing gem under the arm's end, shining down on the model, and one on the lintel.
+        p(
+            -0.1,
+            post_top - 0.25,
+            -0.1,
+            0.1,
+            post_top - 0.05,
+            0.1,
+            c,
+            true,
+        ),
+        p(
+            -0.15,
+            post_top + 0.05,
+            -1.12,
+            0.15,
+            post_top + 0.3,
+            -1.08,
+            c,
+            true,
+        ),
+    ];
+    // The rim light along the front edge: lit up to the level progress, dim after.
+    let fill = st.progress.clamp(0.0, 1.0);
+    let lit = if st.refused > 0.0 {
+        mix(c, shade, st.refused)
+    } else {
+        mix(c, [255, 244, 220], st.flash.max(0.4 * st.pulse))
+    };
+    let x_mid = -1.4 + 2.8 * fill;
+    if fill > 0.0 {
+        v.push(p(-1.4, 0.0, 1.4, x_mid, 0.09, 1.5, lit, true));
+    }
+    if fill < 1.0 {
+        v.push(p(
+            x_mid,
+            0.0,
+            1.4,
+            1.4,
+            0.07,
+            1.5,
+            mix(c, STONE_D, 0.75),
+            false,
+        ));
+    }
+    v
+}
+
+fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    let t = t.clamp(0.0, 1.0);
+    std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t) as u8)
 }
 
 /// The plate's colour: the skill colour mixed with the paving, brighter while it flashes.
@@ -278,13 +461,70 @@ mod tests {
     #[test]
     fn a_press_squashes_then_settles() {
         let s = Skill::Mining;
-        assert_eq!(pose(s, 1.0, None, false).squash, 1.0);
-        assert!(pose(s, 1.0, Some(0.06), false).squash < 0.85);
-        assert!(pose(s, 1.0, Some(0.06), false).flash > 0.5);
-        assert_eq!(pose(s, 1.0, Some(1.0), false).squash, 1.0);
+        assert_eq!(pose(s, 1.0, None, None, false, 0.0).squash, 1.0);
+        assert!(pose(s, 1.0, Some(0.06), None, false, 0.0).squash < 0.85);
+        assert!(pose(s, 1.0, Some(0.06), None, false, 0.0).flash > 0.5);
+        assert_eq!(pose(s, 1.0, Some(1.0), None, false, 0.0).squash, 1.0);
         assert!(
-            pose(s, 1.0, None, true).sink > 0.0,
+            pose(s, 1.0, None, None, true, 0.0).sink > 0.0,
             "standing keeps the plate down"
         );
+    }
+
+    #[test]
+    fn the_lift_never_goes_below_the_lowest() {
+        for s in Skill::ALL {
+            for k in 0..400 {
+                let t = k as f32 * 0.037;
+                for since in [None, Some(0.02), Some(0.06), Some(0.1), Some(0.2)] {
+                    let p = pose(s, t, since, None, false, 0.0);
+                    assert!(p.lift >= LOWEST_LIFT - 1e-4, "{} lift {}", s.name(), p.lift);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_press_shakes_then_stops_and_the_model_faces_the_player() {
+        let s = Skill::Combat;
+        let shaken = (1..10).any(|k| {
+            pose(s, 0.0, None, Some(k as f32 * 0.02), false, 0.0)
+                .shake
+                .abs()
+                > 0.02
+        });
+        assert!(shaken);
+        assert_eq!(pose(s, 0.0, None, Some(0.5), false, 0.0).shake, 0.0);
+        let y = pose(s, 3.0, None, None, false, 1.2).yaw;
+        assert!((y - 1.2).abs() <= SWAY + 1e-4, "sways around the facing");
+    }
+
+    #[test]
+    fn the_shrine_rim_fills_with_progress() {
+        let st = |progress| ShrineState {
+            progress,
+            sink: 0.0,
+            flash: 0.0,
+            refused: 0.0,
+            pulse: 0.0,
+        };
+        let lit = |v: Vec<Part>| {
+            v.iter()
+                .filter(|p| p.glow && p.min[2] >= 1.4)
+                .map(|p| p.max[0] - p.min[0])
+                .sum::<f32>()
+        };
+        assert!(lit(shrine(Skill::Mining, st(0.0))) < 1e-4);
+        assert!((lit(shrine(Skill::Mining, st(0.5))) - 1.4).abs() < 1e-3);
+        assert!((lit(shrine(Skill::Mining, st(1.0))) - 2.8).abs() < 1e-3);
+        for s in Skill::ALL {
+            for p in shrine(s, st(0.3)) {
+                assert!(p.min[0] >= -1.8 && p.max[0] <= 1.8, "inside the slot");
+                assert!(
+                    p.max[1] <= super::super::layout::LINTEL_Y,
+                    "under the lintel cap"
+                );
+            }
+        }
     }
 }

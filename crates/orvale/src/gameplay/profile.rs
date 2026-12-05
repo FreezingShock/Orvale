@@ -83,6 +83,8 @@ pub struct Profile {
     pub inventory: Inventory,
     pub equipment: Equipment,
     pub hotbar: Hotbar,
+    /// The button line's stats, skill XP and presses (see `crate::buttons`). Kept apart from `stat_xp`.
+    pub buttons: crate::buttons::Ledger,
 }
 
 impl Default for Profile {
@@ -101,6 +103,7 @@ impl Profile {
             inventory: Inventory::new(DEFAULT_SLOTS),
             equipment: Equipment::default(),
             hotbar: Hotbar::default(),
+            buttons: crate::buttons::Ledger::default(),
         }
     }
 
