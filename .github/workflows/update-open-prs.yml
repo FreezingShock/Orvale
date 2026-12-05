@@ -60,7 +60,7 @@ jobs:
             if out=$(gh api -X PUT "repos/$REPO/pulls/$number/update-branch" \
                   -f expected_head_sha="$sha" 2>&1); then
               echo "#$number: merged main into the branch. Its checks run again on the new head."
-            elif printf '%s' "$out" | grep -qi "up to date"; then
+            elif printf '%s' "$out" | grep -qiE "up to date|no new commits"; then
               echo "#$number: already has the latest main."
             elif printf '%s' "$out" | grep -qi "expected head sha"; then
               echo "#$number: was pushed to while this ran. The next run covers it."
