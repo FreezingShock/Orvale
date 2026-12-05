@@ -9,14 +9,38 @@ Base: `origin/main` at d2b9102 (#332). The button line (#285, #325) is the live 
 
 ---
 
+## 0. Glossary
+
+These words mean one thing each in this file. "Skill" is only ever one of the five gameplay skills. "Button family" is one of
+the six buttons. Do not write "family" alone: the eight material families of PR #95 are gone.
+
+| Term | Means | Example |
+| --- | --- | --- |
+| Skill | One of the five gameplay skills: Farming, Foraging, Mining, Combat, Fishing. Has skill XP and a skill level | Mining |
+| Button family | One of the six buttons on the pad: the five skills plus General. Each family owns 12 stats | General (a family, not a skill) |
+| Skill XP | Points a skill earns from its button presses (table in `docs/game/BUTTONS.md`) and from its own activities | A Mining press gives 4 skill XP |
+| Skill level | A level from skill XP. Level n needs 25 × n × (n + 1) / 2 XP. Gates areas, button tiers and Hearth XP | Mining 5 needs 375 XP |
+| Stat | A trained number in a button family, levels 0 to 20. Trained by its own source. Its level sets its effect | Edge (Combat) |
+| Stat XP | Points that train one stat. Separate from skill XP. Stat level n needs 10 × n × (n + 1) / 2 XP | Edge 10 needs 550 stat XP |
+| Primary stat | The stat a button trades. Has a currency count and a level | Grain |
+| Currency count | The number a press changes. A Farming press gives +1 Grain and spends 5 Sapphire | 12 Grain |
+| Body attribute | One of six body values: Health, Speed, Strength, Defense, Luck, Reach. Base values in `buttons::Attribute` | Health 100 |
+| Effect attribute | A derived number the game reads when it acts: Double Ore Chance, Foraging Speed, Fishing Speed, XP Increase, Crit Chance | Double Ore Chance 4% |
+| Perk | An effect attribute a skill grants at its level (#325). Listed on the skill page | Mining's Double Ore Chance |
+| Attribute | Either a body attribute or an effect attribute. Never trained directly. Computed in section 1a | Defense 0 at base |
+| Gear | Tools, swords, armour, accessories, talismans. Each has a grant rule in section 1a | Oak Axe |
+| Tier | A gate stage of a button or area. Not a level. Buttons have tier 1 and tier 2 | Tier 2 Mining button |
+| Reforge prefix | One modifier on one gear item (PR #95). Works under the same rule as the item | Swift |
+| Set bonus | An extra attribute for wearing all pieces of one set | Autumn Set |
+
 ## 1. The model in one screen
 
-- **Six skills**, in button order: Farming, Foraging, Mining, Combat, Fishing, General. Each skill has **12 stats**: 72 in total.
-- **Each skill's first stat is its primary.** Primaries are the six button stats already in code: Grain (Farming), Knot
+- **Six button families**, in button order: Farming, Foraging, Mining, Combat, Fishing, General. Five of them are **skills**. General is a button family but not a skill. Each family has **12 stats**: 72 in total.
+- **Each family's first stat is its primary.** The six primaries are the button stats already in code: Grain (Farming), Knot
   (Foraging), Hardness (Mining), Ruby (Combat), Pearl (Fishing), Sapphire (General). A press gains its primary and spends the
   previous button's primary (the chain in `docs/game/BUTTONS.md`). A primary has a currency count (what the chain spends)
   and a level (what its effect reads).
-- **The other 11 stats in a skill are trained by doing things**, not by pressing a button. Each names its training source:
+- **The other 11 stats in a family are trained by doing things**, not by pressing a button. Each names its training source:
   a harvest, a trunk chopped, a catch, a kill, a craft. One trigger is one event: one crop harvested, one trunk broken,
   one fish landed.
 - **Every stat has a level from 0 to 20.** Its effect is linear per level unless the row says "step" (a jump at a level).
@@ -51,6 +75,87 @@ Base: `origin/main` at d2b9102 (#332). The button line (#285, #325) is the live 
 - **Icons are small fine-voxel models in the sprite system**, rendered flat, the same as the item icons in `item-models`.
 
 ---
+
+## 1a. Attributes and gear
+
+### How a final attribute is computed
+
+For each attribute, the game computes one number, in this order:
+
+1. **Base.** Body attributes start at their `buttons::Attribute` base. Effect attributes start at 0 (or 0% for chances).
+2. **Stat contributions.** A stat's effect names the attribute it feeds. A stat never writes to a body attribute directly: it goes
+   through its row's effect. Example: Edge feeds the sword damage attribute.
+3. **Gear multipliers.** Gear can multiply a stat's contribution (PR #95: "gear multiplies, it does not replace"). Example: an
+   oak axe × 1.2 on Foraging Speed. Multipliers never touch the base.
+4. **Gear flat values.** Each active item adds its listed flat amount.
+5. **Set bonus.** Added once when the set is complete.
+6. **Cap.** Each attribute has a cap. Double chances over 100% give one sure extra plus a chance for the rest (#325).
+
+### When gear counts
+
+| Source | Counts when | Slots | Grants | Example (placeholder numbers) |
+| --- | --- | --- | --- | --- |
+| Tool (pick, axe, shovel) | Held: in the selected hotbar key | One at a time | Break speed for its class and tier, plus its listed effects | Iron Pick: Mining break speed from its tier |
+| Sword | Held: in the selected hotbar key | One at a time | Sword damage, attack speed, listed effects | Stone Sword: damage 12 |
+| Armour (cloak, vest, boots) | Worn: in its armour slot | One per slot, three total | Body attributes (Defense, Health) and listed effects | Hearth Cloak: Defense +2 |
+| Accessory | Equipped: in an accessory slot | Two | One effect attribute each, with its own text | Seedling Charm: every 10th chop plants a sapling (#95) |
+| Talisman | Carried: anywhere in the Pack (hotbar or storage), not on the ground | Up to six counted | One small effect attribute each | Talisman of Thrift: a small Thrift bonus |
+| Reforge prefix | With its item, under that item's rule | As the item | The prefix's one stat | Swift: Foraging Speed on an axe |
+| Set bonus | All three armour pieces worn | Three | One extra attribute | Autumn Set: +1 Foraging Speed |
+
+Rules that follow from the table:
+
+- **Held means the selected key only.** Scrolling to another key removes the grant at once.
+- **Held or carried does not double count.** A talisman in a held key counts once, as a talisman.
+- **Equipped and carried are different on purpose.** Accessories cost a slot. Talismans cost nothing but room in the Pack, so
+  they are a second choice, not a third slot.
+- **A kind counts once.** Two talismans of the same kind count once. Two accessories of the same kind both count, one per slot.
+- **Gear in storage grants nothing.** A sword in the storage slots is only stock.
+- **Death loses no gear and no grant.** What you carry still counts after respawn (the 3 Dec rule).
+
+## 1b. How button presses feed the skills
+
+### One press, step by step (Farming, from `docs/game/BUTTONS.md`)
+
+1. The press gives +1 Grain (the Farming primary) and Grain stat XP.
+2. The press spends 5 Sapphire (the General primary, which feeds Farming in the chain).
+3. The press gives 2 Farming skill XP.
+4. Farming skill XP becomes a Farming skill level (section 0). The level unlocks Farming's tier 2 button, Farming areas
+   (`docs/plans/skill-areas.md`, a separate thread, not on main yet) and 10 Hearth XP per level (#325).
+5. Grain's level feeds its effect row: +1% crop yield per level.
+
+### The chain
+
+The six presses make one chain. Each press gains its own primary and spends the previous button's primary:
+
+| Button | Gains | Spends | Skill XP | Skill? |
+| --- | --- | --- | --- | --- |
+| General | +1 Sapphire | nothing | 1 | No (a button family, not a skill) |
+| Farming | +1 Grain | 5 Sapphire | 2 | Yes |
+| Foraging | +1 Knot | 5 Grain | 3 | Yes |
+| Mining | +1 Hardness | 5 Knot | 4 | Yes |
+| Combat | +1 Ruby | 5 Hardness | 5 | Yes |
+| Fishing | +1 Pearl | 5 Ruby | 6 | Yes |
+
+The skill XP numbers are the placeholders in `buttons::BASE`. General's 1 XP is the open question below.
+
+### How everything connects
+
+- **Buttons** give primaries (currency and level) and skill XP.
+- **Activities** (break, harvest, catch, kill, craft) give XP to the non-primary stats in their family and skill XP to their skill.
+- **Stat levels** set effects, and effects feed effect attributes (section 1a).
+- **Gear** adds flat attribute values and multiplies stat contributions while it counts (section 1a).
+- **Skill levels** gate areas, button tiers and Hearth XP. Area access is planned in `docs/plans/skill-areas.md`.
+- **Hearth XP** comes from skill levels and quests and collection milestones (`docs/plans/systems-mechanics.md`). Hearth Ledger
+  (General) scales it.
+- **Season and time of day** unlock conditional rows (Winter Trade, Dusk Forager, Frost Crack, and others).
+
+### Open questions for this section
+
+1. **Does General get a level?** It has 1 XP per press but is not a skill. Proposed: a General level that counts only toward
+   Hearth Level. Nate to confirm.
+2. **Do talismans count from the Pack only, or from the hotbar as well?** Proposed: anywhere in the Pack, as in the table.
+3. **Do the Double chances cap at a sure extra plus chance, or hard at 100%?** Proposed: as #325 (sure extra, then a chance).
 
 ## 2. Farming (primary Grain)
 
@@ -187,7 +292,7 @@ General is free to press (no cost). Its stats act across all skills and the Pack
   skill that owns its verb (D2 in `docs/plans/systems-mechanics.md`): Chop to Foraging, Mine to Mining, Forage to Farming, Fish
   to Fishing, Fight to Combat. Craft has no button and is free, like General. The enum stays in code until the migration
   lands, so no save breaks.
-- **`stat.rs` (eight Families).** Retired. The Family names are dropped as a grouping. Each stat now sits in a skill, and the
+- **`stat.rs` (eight Families).** Retired. The Family names are dropped as a grouping. Each stat now sits in a button family, and the
   family's theme (Oak, Iron, Honey and so on) is kept only as flavour where a row fits.
 - **`pipeline.rs` (action speed, Perfect chance, XP bonus).** The effects move onto the stat rows. Action speed becomes Swing
   Speed (Quick Swing) and Scythe Rhythm. Perfect chance becomes Ruby (crit) and Pearl (extra Pearl). The XP bonus becomes the
@@ -197,7 +302,7 @@ General is free to press (no cost). Its stats act across all skills and the Pack
 
 ### PR #95 (`docs/game/STAT_GEAR_LOOP.md`, draft)
 
-- **The 50 stats in 8 families** are replaced by 72 stats in 6 skills. Each stat in this file is better than the old one:
+- **The 50 stats in 8 families** are replaced by 72 stats in 6 button families. Each stat in this file is better than the old one:
   it has a trigger, a condition or a trade-off, an icon and flavour.
 - **The overlaps flagged in #95** are settled here. Sap and Heartwood: Sap Tap (Foraging) only, no Heartwood stat. Strata and Depth: Deep Cut (Mining). Annual and Schooling: Seasonal Gather (Foraging) and Run of Luck (Fishing). Fire and Mold: Fire dropped, Twin Craft is Sapphire. Warmth and Padding: Thick Hide (Combat) only, Warmth cut.
 - **Kept from #95:** the gear layers (tools per skill, three armour pieces, two accessories), reforges and Lock, the prefix list, the
