@@ -31,7 +31,7 @@ Nothing. Write a session log only: `memory/sessions/2026-12-DD-gpu-checks.md`.
 8. **Pack storage rows (#254):** `hud_storage`. Storage rows are their own slots.
 9. **Open GPU questions** (from the ledger): plant stall near crops (`plants_meadow`, `plants_forest` with the frame log,
    `TERRANE_FRAME_LOG_SETTLED`, `TERRANE_CAPTURE_HOLD`), centre-screen shading seam in plaza close-ups (`plaza`), and the
-   overdraw A/B (W12).
+   overdraw A/B (world-immersion R2).
 10. **TRN5 save (#322):** load a save made before #322, play, quit, relaunch, check the edits are there. Check
     `*.trn.damaged` copies appear only for damaged files.
 

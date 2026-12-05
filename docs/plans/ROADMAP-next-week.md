@@ -1,129 +1,129 @@
-# Orvale: roadmap for next week (written 5 Dec 2026)
+# Orvale: roadmap for next week (updated 5 Dec 2026)
 
-Status: **plan only.** No workstream has been started from it. Audit of today's merges: `docs/AUDIT_2026-12-05.md`.
-Each workstream has its own file, `docs/plans/W01-…` to `W13-…`, written so a Haiku thread can run it alone.
-
-**Vision:** where the game should go is in `docs/game/VISION.md` (living, updated from Nate's decisions). Read it before planning.
+Status: **plan.** Sequences the area plans on `main` into waves of at most four threads, with no two threads in a wave
+editing the same file. Where the game should go is in `docs/game/VISION.md` (living). Today's audit is
+`docs/AUDIT_2026-12-05.md`.
 
 ## 1. Answer first
 
-- **Main is green where it can run here.** `cargo test --release -p terrane_core -p orvale` passes on Linux. `terrane_app`
-  and `orvale_game` pass `cargo check` (after installing ALSA headers in the container). Nothing has been seen running
-  on a GPU, Windows or macOS.
-- **One real bug found and fixed in this PR:** the `hud_grid` capture preset still used the old bare key `oak_log`
-  after save format 2 renamed keys to `orvale:` ids (#319). The preset's grid was empty. Fixed in `frame.rs`.
-- **Most of today's visual work has not been looked at on a GPU.** That list is W03, and it should run first on the PC,
-  because it decides which of the other plans start from bad ground.
-- **Thirteen workstreams in four waves.** Each wave has at most four threads, and no two threads in a wave own the same
-  file. Section 4 lists who owns what.
+- **The area plans replace the first roadmap.** The thirteen W-plans I wrote earlier were a duplicate of work the area
+  threads had already planned in more depth. I removed them. Only `W03-pc-gpu-checks.md` is kept, because no area plan
+  covers the PC checks.
+- **Start with four threads:** land #325 (button skills), the Title menu, IDs and saves, and the world's autumn spawn.
+  Then the rest by wave.
+- **The PC checks come first in practice.** Nothing from 5 Dec has been seen on a GPU. The PC run in `W03` tells the
+  plant-stall and overdraw work whether it is needed.
+- **Three things need Nate's answer before they start:** the decision in `systems-mechanics.md` section 2 (D1, the gear
+  loop gate), the mining-cave digest re-baseline (`skill-areas.md` section 4), and the music default (`VISION.md`).
 
-## 2. What is still open when this was written
+## 2. What is on `main` and open now
 
-| PR | What | Status |
+| Item | Status | Plan |
 | --- | --- | --- |
-| #323 | Update-open-prs: "no new commits" counts as current | Auto-merge on, checks running |
-| #284 | `cullcount` bin: face and overdraw counts | Auto-merge on, checks running. W12 needs it |
-| #274 | Shore memo hashed with a cheap mix | Auto-merge on, checks running. W04 touches `terrain.rs`, so wait for it |
-| #324 | Stability and speed plan (`docs/plans/stability-next.md`) | Docs only, open. W04 uses it, does not repeat it |
-| #250 | Mac updater: rebuild stale game | Not auto-merge. Needs Nate |
-| #95 | Stat and gear loop design doc | Draft. W13 waits for it to merge and for Nate's sign-off |
-| #76 | Fine water under coarse ground | Draft, no owner named. Leave alone |
+| #325 button skills: save, Hearthbook page, perks, chimes, tiers | Open, not merged | `systems-mechanics.md` 3.2 |
+| #343 leaves as volumetric bushes | Open, not GPU-checked | `leaves-bushiness.md` |
+| #334 F3 top-left debug readout | Open | `menus-ui.md` MU-12 (F3 thread) |
+| #250 Mac updater | Open, not auto-merge | Needs Nate |
+| #76 fine water under coarse ground | Draft, no owner | Leave alone |
+| #95 stat and gear loop (old) | Closed, superseded by `skill-stats.md` | — |
 
-## 3. Standard steps (every workstream)
+## 3. Plans on `main`
 
-These are not repeated in each file. Each file lists only what is specific to it.
+| Plan | Covers | Owns (main files) |
+| --- | --- | --- |
+| `systems-mechanics.md` | Crafting, drops, pack, IDs part 2, saves, fishing, crops, ores, quests, collections, combat, gear loop | `save/codec.rs`, `buttons/save.rs`, `gameplay/*`, `hub/` data functions |
+| `skill-stats.md` | 72 stats in six skills, grouped unlocks, button tiers | `catalog.rs`, `gameplay/profile.rs` (after IDs) |
+| `skill-areas.md` | Unique zones: tree tiers, ponds, caves, enemy rings, crop fields, the Gilded family | `terrane_core/src/zone.rs` (new), `areas`, `ground.rs` (with world) |
+| `world-immersion.md` | Autumn spawn, landmarks, water bands, weather and rain, ambient sound and music, grass, rendering performance | `terrain.rs`, `plan.rs`, `water.rs`, `weather.rs`, `sound/*`, `render/mod.rs`, `shader.wgsl` |
+| `menus-ui.md` | Title, menu morphs, buttons, Options, pause, Hearthbook, HUD, chat | `menu/*`, `hud/*`, `toast.rs`, `chat.rs` |
+| `animation-characters.md` | Animation continuity, characters, cast and swing | `anim.rs`, `character.rs`, `anim_continuity.rs` (new) |
+| `launcher-devtools.md` | Launcher updates, news, version tags | `orvale_launcher/src/process.rs`, `main.rs` (Updates sheet) |
+| `leaves-bushiness.md` | Volumetric leaves, near rings | `shader.wgsl` (leaf kinds), `mesh.rs` (leaf volume), `worker.rs` |
+| `stability-next.md` (#324) | GPU start checks, TRN5 save check, cold generation and meshing speed | `world.rs`, `mesh.rs`, `terrain.rs` (speed only) |
+| `W03-pc-gpu-checks.md` | GPU and PC checks for landed work | None (session log only) |
 
-1. **Read first:** `CLAUDE.md`, the row for your area in `docs/INDEX.md`, the area section in `PITFALLS.md` and the
-   "Repo and parallel threads" section. Then the docs named in your file.
-2. **Branch from fresh `origin/main`** as `claude/<workstream-slug>`. Check the open PR list first. If a PR owns one of
-   your files, stop and tell the coordinator.
-3. **Edit only the files in your "Owns" list.** Need another file? Message the coordinator and wait for the owner.
-4. **Build and test:**
-   - `cargo test --release -p terrane_core -p orvale`
-   - `cargo test -p terrane_core --test boundaries` (no new `KNOWN_BREAKS` entries)
-   - `cargo check -p terrane_app -p orvale_game` (and build on Windows and Mac through CI)
-   - `cargo run --release -p orvale --bin digest` for seeds 7, 2026 and 1 if anything near generation changed. The digests must not change.
-5. **Visual change:** add or use the capture presets in the file, run them with `TERRANE_CAPTURE=preset:<names>`, and look
-   at every PNG yourself. Say in the PR which checks need a GPU, because a headless Linux capture can miss GPU-only bugs.
-6. **Bench** where a file says so: `bench`, `parbench`, `propbench` or `regionbench`. Write down the seed and the core
-   count. Ship a speed change only if it gains more than 5 percent.
-7. **Log the session:** `memory/sessions/2026-12-DD-<slug>.md` with Made, Verified (and how), Not verified, Next. A
-   decision that changes gets a file in `memory/decisions/`. Both go in the same PR.
-8. **PR:** open it as a draft, then mark it ready and turn on squash auto-merge (`docs/WORKFLOW.md`). Use the PR body template
-   and attribution lines from the project instructions.
+## 4. Waves
 
-## 4. Waves and file ownership
+Each wave runs at most four threads. A wave starts when the threads it needs have merged.
 
-Each wave can run in parallel. A later wave starts when the earlier one has merged.
+### Wave 1 (now)
 
-| Wave | File | Workstream | Owns (files) | Waits for |
-| --- | --- | --- | --- | --- |
-| 1 | `W01-ids-part-2.md` | Items and content ids, part 2 | `terrane_core/src/ids.rs`, `orvale/src/ids.rs`, `orvale/src/catalog.rs`, `orvale/src/save/codec.rs` | Nothing |
-| 1 | `W02-button-hub-save.md` | Button hub: save, tiers, chimes call sites | `orvale/src/buttons/*`, `terrane_app/src/app/character.rs`, `docs/game/BUTTONS.md` | Nothing |
-| 1 | `W03-pc-gpu-checks.md` | GPU and PC checks for landed work | None (writes a session log only) | Nothing. Needs the PC |
-| 1 | `W04-cold-gen-meshing.md` | Cold generation and meshing speed | `terrane_core/src/world.rs`, `mesh.rs`, `terrain.rs` | #274 and #324 merged |
-| 2 | `W05-drops-skills-attributes.md` | Drops carry skills and attributes | `orvale/src/gameplay/loot.rs`, `rarity.rs`, `stat.rs`, `item.rs` | W02 (for the skill data) |
-| 2 | `W06-pack-storage.md` | Pack and storage polish | `terrane_app/src/hud/pack.rs`, `hud/model.rs`, `hud/tip.rs`, `orvale/src/gameplay/inventory.rs` | W03 results |
-| 2 | `W07-crafting-recipes.md` | Crafting and Recipe Book | `orvale/src/gameplay/recipe.rs`, `gameplay/data.rs`, `terrane_app/src/hud/craft.rs` | W03 results |
-| 2 | `W08-sounds.md` | Sounds: chimes, pickup, craft | `orvale/src/sound/*` | Nothing |
-| 3 | `W09-hearthbook.md` | Hearthbook skills and layout | `orvale/src/hub/*`, `docs/game/HEARTHBOOK.md` | W02 and W06 |
-| 3 | `W11-plant-stall.md` | Plant stall near crops (0.8 to 1.6 s) | `terrane_props/*`, `orvale/src/placement.rs` | W03 (the PC run that shows it) |
-| 3 | `W12-overdraw-ab.md` | Overdraw A/B with `cullcount` | `terrane_core/src/bin/cullcount.rs`, a toggle in `terrane_app/src/render/` | #284 merged |
-| 4 | `W13-oak-chain.md` | First slice of the stat and gear loop: the Oak chain | `orvale/src/gameplay/reforge.rs`, `gameplay/stat.rs` (after W05) | #95 merged, Nate's sign-off, W05 merged |
+| Thread | Plan and items | Owns |
+| --- | --- | --- |
+| A | Land #325; settle D1 with Nate | `buttons/*`, `hub/` (per #325) |
+| B | `menus-ui` Title: MU-1, MU-2, MU-3 | `menu/title.rs`, `menu/look.rs`, camera hook in `app/frame.rs` |
+| C | `systems-mechanics` 3.7 IDs part 2, then 3.8 saves | `save/codec.rs`, `catalog.rs`, `terrane_core/src/ids.rs` |
+| D | `world-immersion` W1 autumn spawn (approved 5 Dec), W3 marsh speckle | `terrain.rs`, `gencache.rs` (list only), `tests/core.rs` |
 
-**Not written here, owned by its own thread:** the **leaves overhaul** (immersion). The coordinator asked for it
-to be planned in its own thread. It is not in these waves, and it must not edit `terrane_props` or the leaves code
-until that plan is approved.
+W03 (PC checks) runs alongside Wave 1. It edits no files.
 
-**Shared-file rule.** `hud/model.rs` is owned by W06. W07 needs a change there, so it asks the coordinator first.
+### Wave 2
 
-## 5. Order of work
+| Thread | Plan and items | Needs |
+| --- | --- | --- |
+| E | `menus-ui` Menus: MU-4 to MU-8 (morphs, hover, Options, pause) | B merged (MU-6 before MU-7) |
+| F | `menus-ui` Hearthbook MU-9 (Opus 5.5 low) | A merged (Skills page reads the ledger) |
+| G | `stability-next` steps 1 to 4: cold generation and meshing | #324 steps only. Owns `world.rs`, `mesh.rs` |
+| H | `systems-mechanics` 4.2 crops and 4.7 crop rule | D merged (`ground.rs` tilled block needs world's OK) |
 
-1. **Wave 1 first.** W03 runs on the PC the same day it is started, so the PC results are back before Wave 2 begins.
-2. **W04 waits** for #274 and #324. It is the only Wave 1 workstream that touches the generation code.
-3. **Wave 3's W11 waits for W03.** The plant stall needs a real GPU run to confirm it.
-4. **W13 is last** and is gated. Do not start it until Nate has signed off the stat and gear design.
+### Wave 3
 
-## 6. Decisions Nate needs to make (a few, not many)
+| Thread | Plan and items | Needs |
+| --- | --- | --- |
+| I | `world-immersion` A1 ambient beds, M1 to M3 music director | Options slider from E |
+| J | `leaves-bushiness` volumetric leaves | G merged (both touch `mesh.rs`; G goes first) |
+| K | `skill-areas` order 1 and 2: gates and combat rings (orvale only, no world change) | A merged |
+| L | `menus-ui` HUD MU-10, MU-11 | E merged (MU-6) |
 
-Answered by Nate on 5 Dec, so these are settled:
+### Wave 4
 
-- **Force the autumn village biome at spawn for every seed.** Spawn is currently marsh, snow or desert on some seeds.
-- **Rain in spring: yes.** No snow tint on desert and steppe in winter.
-- **Music: open.** Off by default, one autumn loop first. Nate is not sure yet.
-- **Version tag on every merge to main** (for the launcher news panel): yes.
-- **Quality presets: three.**
-- **Tool tier does not change swing speed.**
-- **Villagers are ambient only, not saved.** The village will change heavily, so W10 (village life) is dropped.
+| Thread | Plan and items | Needs |
+| --- | --- | --- |
+| M | `systems-mechanics` 4.1 fishing and `skill-areas` P1, P2 ponds (after WA1) | WA1 from `world-immersion` (water) |
+| N | `skill-stats` steps 1 and 2 (stat catalogue, stat levels, save line) | 3.7 IDs merged (C) |
+| O | `world-immersion` R1 plant stall, R2 overdraw A/B | W03 PC results |
+| P | `systems-mechanics` 4.3 ores, 4.5 quests, 4.6 collections | C and N merged |
+
+### Gated (do not start until its condition is met)
+
+- **Mining caves** (`skill-areas` 3.3, order 7): the largest change. Needs the PC GPU run of the open questions, and the
+  re-baseline of the digests in its own commit (its section 4 says how).
+- **Combat and enemies** (`systems-mechanics` 4.4, `skill-stats` section 6): last of the new mechanics, after the enemy layer
+  and the PC check.
+- **Gear loop** (`systems-mechanics` 3.9): after D1 is settled by Nate.
+- **Launcher and animation-characters** run on their own plans' order. I have not read their build-order sections, so
+  this roadmap does not sequence them. Their owned files do not overlap with the waves above, except `character.rs`
+  (animation's; cast and swing changes go through it).
+
+## 5. Files that more than one plan touches
+
+These are the collisions the plans name. Two threads never edit the same one in the same wave.
+
+| File | Plans | Rule |
+| --- | --- | --- |
+| `mesh.rs` | stability (G), leaves (J), grass G2 (world) | G before J. Grass waits for J |
+| `render/mod.rs` | weather S1, overdraw R2, shadows R3 | One at a time, in that order |
+| `sprites.rs` | fish, crops, enemies | Split into `sprites/` modules first (systems thread) |
+| `hub/mod.rs` | every hub page | Each thread changes only its own data function |
+| `character.rs` | animation (owns) | Cast, swing and button poses go through animation |
+| `ground.rs` and the block registry | world (owns), crops (H) | H asks world for the tilled soil block |
+| `sound/playback.rs` | ambient (I), music (I), Options | I owns it |
+
+## 6. Decisions
+
+Settled 5 Dec (also in `VISION.md`): autumn spawn for every seed; rain in spring; no snow tint; villagers ambient; three
+quality presets; version tag on every merge; tool tier does not change swing speed; no cap on double-drop chances;
+Gilded as a crop family; another top-tier crop beside Gilded Maize (to propose).
 
 Still open:
 
-1. **Button hub tier thresholds** (W02). The proposed numbers are not yet approved.
-2. **Stat and gear sign-off** (W13). The design doc is #95. Nate approves it before any code.
-3. **Stat model** now follows the button line: 6 skills, each with many stats (`docs/plans/skill-stats.md`, PR #335). Needs reconciling with W05 and W13 once merged.
+1. **D1, the gear loop gate** (`systems-mechanics.md` section 2). Needed before 3.9.
+2. **Button hub tiers** (in #325). The thresholds need Nate's numbers.
+3. **Music on by default, and the first loop** (`VISION.md`, `world-immersion.md` section 11).
+4. **Stat roster sign-off** (`skill-stats.md`). Check the plan for what it asks Nate to approve before code starts.
 
-## 7. Cost notes
+## 7. Cost
 
-- Waves 1 and 2 use the most agent time. Wave 3 is smaller. The checks in W03 cost almost nothing, because they are presets
-  run on the PC.
-- Each file is written to be run once. If a thread needs more than one pass, it should say why in its session log.
-
-## 8. Nate's 5 Dec items, folded in
-
-Nate's list, with where each one goes. The area threads write their own plans, so this table only points to them.
-
-| Item | What Nate wants | Where it lives |
-| --- | --- | --- |
-| 1 | Huge open mining area, mining faces on the walls, landmarks such as a forge and a castle | World area plan (world-immersion, coordinator-named). Landmarks are unique (item 2) |
-| 2 | Landmarks unique only | `VISION.md`, World |
-| 3 | Several fields at different heights, several coloured barns, as natural as possible | World area plan (world-immersion) |
-| 4 | Gilded as a crop family in several colours, another top-tier crop beside Gilded Maize from fruit, vegetables or exotic plants | `VISION.md` (decided) and the skill-areas plan |
-| 5 | Talismans in the pack, a talisman slot, or the hub talisman bag | Button hub v2 (PR #325) and the Pack plan (W06) |
-| 6 | No cap on double-drop chances; above 100% one guaranteed extra drop plus a chance at another | `VISION.md` (decided). Applies to W05 drop rolls |
-| 7 | Grouped unlocks at low levels, progression that makes sense | Skill-stats (PR #335) and the skill-areas plan |
-| 8 | Lots of grass, Minecraft-style density, performant | Foliage and grass plans (grass-spec). Not in W-files |
-| 9 | Many custom songs by environment and game mode, arriving slowly, playing constantly, Minecraft as reference | Sound plan (W08 covers the keys; the music plan is its own, open) |
-| 10 | Close PR #95, keep `VISION.md` updated | Done: #95 closed with a comment. `VISION.md` written |
-
-Changes to the waves from this section (applied when the area plans merge): item 4's gilding and item 5's talismans join
-the skill-areas and button-hub-v2 plans, and W05 and W13 move under skill-stats.
+Waves 1 and 2 use most of the agent time. The PC checks cost almost nothing. Each thread runs the standard steps from
+`docs/WORKFLOW.md`: branch from fresh `main`, the tests in the plan, a capture preset for every visual change, a session
+log in `memory/sessions/`, and a PR with auto-merge.
