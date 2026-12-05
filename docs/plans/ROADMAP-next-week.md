@@ -3,6 +3,8 @@
 Status: **plan only.** No workstream has been started from it. Audit of today's merges: `docs/AUDIT_2026-12-05.md`.
 Each workstream has its own file, `docs/plans/W01-…` to `W13-…`, written so a Haiku thread can run it alone.
 
+**Vision:** where the game should go is in `docs/game/VISION.md` (living, updated from Nate's decisions). Read it before planning.
+
 ## 1. Answer first
 
 - **Main is green where it can run here.** `cargo test --release -p terrane_core -p orvale` passes on Linux. `terrane_app`
@@ -105,3 +107,23 @@ Still open:
 - Waves 1 and 2 use the most agent time. Wave 3 is smaller. The checks in W03 cost almost nothing, because they are presets
   run on the PC.
 - Each file is written to be run once. If a thread needs more than one pass, it should say why in its session log.
+
+## 8. Nate's 5 Dec items, folded in
+
+Nate's list, with where each one goes. The area threads write their own plans, so this table only points to them.
+
+| Item | What Nate wants | Where it lives |
+| --- | --- | --- |
+| 1 | Huge open mining area, mining faces on the walls, landmarks such as a forge and a castle | World area plan (world-immersion, coordinator-named). Landmarks are unique (item 2) |
+| 2 | Landmarks unique only | `VISION.md`, World |
+| 3 | Several fields at different heights, several coloured barns, as natural as possible | World area plan (world-immersion) |
+| 4 | More gilded materials in different colours, more ideas from fruit, vegetables, exotic things | `VISION.md` (open: confirm the ask) and the skill-areas plan |
+| 5 | Talismans in the pack, a talisman slot, or the hub talisman bag | Button hub v2 (PR #325) and the Pack plan (W06) |
+| 6 | No cap (open: confirm scope) | `VISION.md`, Skills. Needs an answer before skill-stats uses it |
+| 7 | Grouped unlocks at low levels, progression that makes sense | Skill-stats (PR #335) and the skill-areas plan |
+| 8 | Lots of grass, Minecraft-style density, performant | Foliage and grass plans (grass-spec). Not in W-files |
+| 9 | Many custom songs by environment and game mode, arriving slowly, playing constantly, Minecraft as reference | Sound plan (W08 covers the keys; the music plan is its own, open) |
+| 10 | Close PR #95, keep `VISION.md` updated | Done: #95 closed with a comment. `VISION.md` written |
+
+Changes to the waves from this section (applied when the area plans merge): item 4's gilding and item 5's talismans join
+the skill-areas and button-hub-v2 plans, and W05 and W13 move under skill-stats.
