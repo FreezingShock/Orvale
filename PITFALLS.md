@@ -47,6 +47,11 @@ Sections (every thread reads **Repo and parallel threads**; the rest by area):
 - **A timing without its machine is not a result.** Every number needs the core count, the seed and whether it
   was measured or read. The 4-core Linux box scales to 4 threads and nothing more: the cap of 16 mesh threads
   and the 22-thread numbers are waiting for the PC's `parbench` run. Say which is which.
+- **`par_map` starts threads for every call (`std::thread::scope`).** A spawn costs about 33 microseconds a thread on the
+  Linux VM, so a decode split over 22 threads in each batch loses its gain to spawns (2026-12-04 loading thread,
+  `memory/sessions/2026-12-04-loading-thread-scaling.md`). Measure with `parbench` before moving small work onto threads.
+- **The 4-core cloud box cannot measure thread counts above 4.** Its `parbench` rows at 8 to 22 threads show
+  oversubscription only. The 8 to 24 thread numbers come from Nathan's PC and Mac.
 - **A speed change that must not change the world needs a digest.** #162 (chunk decode, water faces, noise) was
   checked by an FNV digest over every chunk's blocks and mesh quads, on seeds 7, 2026 and 1. Do the same for any
   generation or meshing change, or it is not known to be bit-identical.
@@ -114,6 +119,10 @@ Sections (every thread reads **Repo and parallel threads**; the rest by area):
   worktree, or the worktree leaves its branch. It skips the build only when its build stamp equals `HEAD` and the launcher
   exe exists. `update_and_run.sh` has no stamp and always builds.
 - **`main` is protected.** Direct pushes and force pushes are refused. Use a PR with auto-merge.
+- **Two green PRs can still break `main` together.** #283 and #286 each passed CI on their own branch and then broke
+  `main` once both merged (fixed in #288). Merge queue is not available on this user-owned repo. The fix is "Require
+  branches to be up to date" plus `update-open-prs.yml`. Do not merge a PR that is behind `main` by hand, and do not
+  turn the rule off to get a PR through. See `docs/WORKFLOW.md`, section 9.
 - **Open the PR ready, with auto-merge on, in the same step.** A draft left until it turns green sits there, and
   GitHub refuses auto-merge once a PR is already clean. Nathan then has to press merge by hand. Open it ready,
   turn on `gh pr merge --auto --squash` at once, and let the required checks decide.
@@ -207,9 +216,10 @@ Sections (every thread reads **Repo and parallel threads**; the rest by area):
 - **The view is 14 by 6 by 14 chunks, not 13 by 5 by 13.** `lod::select` uses inclusive loops, so each level
   draws one chunk more on the + side and one more up. Comments that say 13 by 13 are wrong. Fix the loop or the
   comment on purpose (`docs/AUDIT_2026-11.md` finding 4). Do not "fix" one side only.
-- **Edits may not show past the finest ring (from code reading, not yet seen in the game).** Levels 1 and up never
-  read the save files, so a dug hole may revert once you walk out of the six-chunk ring. Check it in the game before
-  fixing; the fix belongs to the saves thread, not the renderer.
+- **Edits show at coarse levels only on the corner voxels.** A coarse cell stands for the finest block at its corner,
+  the point the generator samples, so an edit off that corner shows at level 0 only. Coarse chunks read the saves
+  when they load (`World::apply_coarse_edits`); a coarse chunk already on screen is not re-cut when an edit lands
+  in it. Check in the game that a broken block far away stays broken, and that a placed corner block shows.
 
 ## Culling and hidden geometry
 

@@ -168,6 +168,10 @@ impl App {
             self.game.open_seed();
             self.grab(false);
         }
+        // F3 opens and closes the expanded debug panel under the FPS counter (top right).
+        if code == KeyCode::F3 && !repeat {
+            self.fps.toggle_expanded();
+        }
         if code == KeyCode::F6 && !repeat {
             self.set_seed(seed::random());
         }

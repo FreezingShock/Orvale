@@ -27,7 +27,7 @@ use orvale::notice::Kind;
 use orvale::save::{Pose, Snapshot, Start};
 use orvale::settings::Settings;
 use std::sync::{mpsc, Arc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use terrane_core::chat::Kind as ChatKind;
 use terrane_core::plan::WorldPlan;
 use winit::application::ApplicationHandler;
@@ -84,6 +84,12 @@ struct App {
     game: Box<dyn Game<Settings = Settings, Profile = Profile>>,
     /// Set by "Save and quit" in the menu; the loop closes the window on the next turn.
     want_quit: bool,
+    /// The world's last save failed and the player has been told. Cleared by the next save that writes.
+    world_save_failing: bool,
+    /// A quit was held back by a failed world save. The next quit closes without it.
+    quit_refused: bool,
+    /// Save messages from the world thread, drained in the frame loop and said at the start of the next frame.
+    save_news: Vec<Msg>,
     /// The player's dwarf: its models, movement effects and sprint bar (see `character.rs`).
     character: character::Character,
     /// The game mode and its changes not yet shown in chat (`take_mode_events`). Others read `mode.mode()`.
@@ -115,11 +121,15 @@ struct App {
     toasts: terrane_core::toast::Stack,
     /// The view the world thread was last told to stream (see `sync_world_view`).
     world_view: (i32, u8),
+    /// Whether the launch timeline was written after the first frame, and after the window first settled.
+    startup_logged: bool,
+    startup_settled: bool,
 }
 
 /// The window's entry point. The seed comes from the first command-line argument, else the launcher's last world
 /// (seed 7 in capture mode, which must not overwrite the player's last world), then the app starts on it.
 pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
+    crate::startup::begin();
     let typed: Option<u64> = std::env::args().nth(1).and_then(|s| s.parse().ok());
     // Capture mode keeps seed 7, the seed its presets were drawn on, and must not overwrite the player's last world.
     let capturing = std::env::var_os("TERRANE_CAPTURE").is_some();
@@ -131,6 +141,7 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
     if !capturing {
         crate::seed::remember(seed);
     }
+    crate::startup::mark("seed");
     run(seed, game);
 }
 
@@ -138,9 +149,11 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
+    crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let (to_world, from_world, world_thread) =
         worker::start_world(seed, view, settings.leaf_quality);
+    crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
     let (eye, start_yaw, start_pitch) = orvale::village::spawn_view(ground);
     let pos = Vec3::new(eye[0], eye[1], eye[2]);
@@ -154,13 +167,18 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         None => None,
     };
     let keymap = crate::keys::Map::from_settings(&settings);
+    crate::startup::mark("plan");
     let mut app = App {
         seed,
         terrain: terrane_core::terrain::Terrain {
             plan: Arc::new(WorldPlan::with_spawn(seed, &orvale::village::SPAWN)),
         },
         vsync: settings.vsync,
-        audio: orvale::sound::playback::Audio::open(),
+        audio: {
+            let audio = orvale::sound::playback::Audio::open();
+            crate::startup::mark("audio");
+            audio
+        },
         walked: 0.0,
         settings,
         gpu: None,
@@ -190,6 +208,9 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         capture,
         game,
         want_quit: false,
+        world_save_failing: false,
+        quit_refused: false,
+        save_news: Vec::new(),
         character: character::Character::new(),
         mode: orvale::mode::ModeLog::default(),
         aimed: None,
@@ -205,12 +226,15 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         sky: Default::default(),
         toasts: Default::default(),
         world_view: view,
+        startup_logged: false,
+        startup_settled: false,
     };
     // The player saved for this world (a capture run keeps its sample player and writes nothing).
     app.load_player(seed);
     let _ = app
         .to_world
         .send(Cmd::Camera(app.player.pos.to_array().map(|v| v as i32)));
+    crate::startup::mark("app_built");
     let event_loop = EventLoop::new().expect("create event loop");
     event_loop.run_app(&mut app).expect("run");
     // Capture mode leaves without a close event, so stop the world thread here (a no-op otherwise).
@@ -230,15 +254,73 @@ impl App {
         self.grab(true);
     }
 
-    /// Stop the world thread. It saves every changed chunk before it returns, and the player is saved first.
-    fn shutdown(&mut self) {
+    /// Stop the world thread, after the player and the world are saved. Returns false when the world did not save:
+    /// the window then stays open with the changes still in memory, and quitting again retries the save.
+    fn shutdown(&mut self) -> bool {
         self.save_player();
+        if let Err(e) = self.save_world_now() {
+            if !self.quit_refused {
+                // The first refusal. A second quit with the save still failing closes anyway, so a read-only or
+                // full disk cannot trap the player in the game.
+                self.quit_refused = true;
+                self.world_not_saved(
+                    &e,
+                    "Orvale stays open with your changes in memory. Quit again to close without saving them.",
+                );
+                return false;
+            }
+            self.notify(
+                Kind::Announcement,
+                "Closing without saving",
+                Some(&format!(
+                    "The world could not be saved ({e}), and you chose to quit again. Edits since the last good save \
+                     are lost."
+                )),
+            );
+        }
         let _ = self.to_world.send(Cmd::Quit);
         if let Some(t) = self.world_thread.take() {
             let _ = t.join();
         }
         for t in self.retired.drain(..) {
             let _ = t.join();
+        }
+        true
+    }
+
+    /// Write the world's changed chunks now and wait for the answer, for up to 10 seconds. Ok when there is no
+    /// world to save. The world keeps running either way.
+    fn save_world_now(&mut self) -> Result<(), String> {
+        if self.world_thread.is_none() {
+            return Ok(());
+        }
+        let (tx, rx) = mpsc::channel();
+        if self.to_world.send(Cmd::Save(tx)).is_err() {
+            return Err("the world thread has stopped".to_string());
+        }
+        let result = rx
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|_| Err("the save did not finish in 10 seconds".to_string()));
+        if result.is_ok() {
+            self.world_saved_again();
+        }
+        result
+    }
+
+    /// The world did not save. One notice says why and what happens next. `world_save_failing` keeps the
+    /// 30-second retries from repeating it.
+    pub(super) fn world_not_saved(&mut self, why: &str, next: &str) {
+        self.world_save_failing = true;
+        let detail = format!(
+            "Saving this world failed ({why}). {next} Check that the saves folder is writable and has free space."
+        );
+        self.notify(Kind::Announcement, "World not saved", Some(&detail));
+    }
+
+    /// The world saves again after a failure. Clears the flag and says so once.
+    pub(super) fn world_saved_again(&mut self) {
+        if std::mem::take(&mut self.world_save_failing) {
+            self.notify(Kind::Announcement, "World saved again", None);
         }
     }
 
@@ -251,10 +333,18 @@ impl App {
         }
     }
 
-    /// Start a new world for `seed` at the plaza. The old world is saved first, in the background.
+    /// Start a new world for `seed` at the plaza. The old world is saved first. If it cannot be saved, the seed
+    /// does not change, so no edit is dropped.
     fn set_seed(&mut self, seed: u64) {
         // The old world's player is saved before the seed changes.
         self.save_player();
+        if let Err(e) = self.save_world_now() {
+            self.world_not_saved(
+                &e,
+                "The seed did not change, and your changes stay in memory.",
+            );
+            return;
+        }
         self.retire_world();
         // The next launch opens this world. Capture mode changes seeds for its presets and keeps the saved one.
         if self.capture.is_none() {
@@ -369,7 +459,12 @@ impl App {
                 }
                 Act::Save => {
                     self.save_player();
-                    let _ = self.to_world.send(Cmd::Save);
+                    if let Err(e) = self.save_world_now() {
+                        self.world_not_saved(
+                            &e,
+                            "Orvale keeps the changes in memory and tries again every 30 seconds.",
+                        );
+                    }
                 }
                 Act::SetTime(hour) => self.sky.time.set_hour(hour),
                 Act::SetSeason(season) => {
@@ -395,6 +490,16 @@ impl ApplicationHandler for App {
             .fullscreen
             .then(|| winit::window::Fullscreen::Borderless(None));
         // Capture mode never shows the window: it draws offscreen-style and exits.
+        // A capture draws at TERRANE_CAPTURE_SIZE when set (exact pixels), else at the usual 1280x720 window.
+        let size: winit::dpi::Size = match self
+            .capture
+            .is_some()
+            .then(crate::capture::size_from_env)
+            .flatten()
+        {
+            Some((w, h)) => winit::dpi::PhysicalSize::new(w, h).into(),
+            None => winit::dpi::LogicalSize::new(1280.0, 720.0).into(),
+        };
         let attrs = Window::default_attributes()
             .with_title(format!("Orvale {}", orvale::version::label()))
             .with_window_icon(
@@ -405,17 +510,20 @@ impl ApplicationHandler for App {
                 )
                 .ok(),
             )
-            .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0))
+            .with_inner_size(size)
             .with_fullscreen(fullscreen)
             .with_visible(self.capture.is_none());
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
+        crate::startup::mark("window");
         self.hz = pacing::monitor_hz(&window);
         self.pacer.set_hz(self.hz);
         self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
+        crate::startup::mark("gpu");
         if let Some(gpu) = self.gpu.as_ref() {
             self.game.apply_look(gpu.ui.ctx());
             self.game.apply_look(gpu.under.ctx());
         }
+        crate::startup::mark("look");
         // The saved V-sync setting replaces the default of on. Capture runs turn it off, so their frame
         // times show the work done, not the monitor's refresh. TERRANE_CAPTURE_VSYNC=1 keeps it on.
         let capture_vsync_off =
@@ -432,8 +540,10 @@ impl ApplicationHandler for App {
         }
         match event {
             WindowEvent::CloseRequested => {
-                self.shutdown(); // waits for edits to be saved
-                event_loop.exit();
+                // Waits for the edits to save. If they cannot, the window stays open.
+                if self.shutdown() {
+                    event_loop.exit();
+                }
             }
             WindowEvent::Resized(size) => {
                 if let Some(gpu) = self.gpu.as_mut() {
@@ -497,8 +607,10 @@ impl ApplicationHandler for App {
             return;
         }
         if self.want_quit {
-            self.shutdown();
-            event_loop.exit();
+            self.want_quit = false;
+            if self.shutdown() {
+                event_loop.exit();
+            }
             return;
         }
         self.autosave();

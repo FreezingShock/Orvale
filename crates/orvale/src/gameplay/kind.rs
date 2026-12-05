@@ -3,6 +3,8 @@
 //!
 //! The tooltip's bottom line is `line`: the rarity, then the kind, e.g. "RARE BLOCK" or "COMMON SWORD".
 
+use terrane_core::registry::Tool;
+
 use super::action::Action;
 use super::inventory::Stack;
 use super::item::{Armour, Layer};
@@ -14,10 +16,21 @@ pub fn kind(stack: &Stack) -> &'static str {
         Stack::Material { .. } => "BLOCK",
         Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
             Some(Layer::Tool(action)) => tool_kind(action),
+            Some(Layer::Break(class)) => break_kind(class),
             Some(Layer::Armour(piece)) => armour_kind(piece),
             Some(Layer::Accessory) => "CHARM",
             None => "ITEM",
         },
+    }
+}
+
+/// The tool a break tool is, for its class of block.
+pub const fn break_kind(class: Tool) -> &'static str {
+    match class {
+        Tool::Pick => "PICKAXE",
+        Tool::Axe => "AXE",
+        Tool::Shovel => "SHOVEL",
+        Tool::Hand => "TOOL",
     }
 }
 

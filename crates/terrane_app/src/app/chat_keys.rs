@@ -239,6 +239,25 @@ impl App {
         // The G mode switcher draws in the same egui frame (see `switcher::show`).
         let switcher = self.switcher.view(self.mode.mode(), self.switcher_force());
         let fps_on = self.fps_shown();
+        // The top right readout: the player's position, facing and the world's state, for the coordinate plate and F3.
+        let readout = crate::hud::readout::Info {
+            feet: self.player.body.feet,
+            vel: self.player.body.vel,
+            yaw: self.player.yaw,
+            pitch: self.player.pitch,
+            state: crate::hud::readout::state(
+                self.player.body.fly,
+                self.player.body.in_water,
+                self.player.body.on_ground,
+            ),
+            mode: self.mode.mode().name(),
+            season: orvale::seasons::season_name(&self.sky.time),
+            clock: {
+                let (clock, ampm) = orvale::seasons::clock(self.sky.time.hour());
+                format!("{clock} {ampm}")
+            },
+            seed: self.seed,
+        };
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
@@ -287,7 +306,7 @@ impl App {
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             if fps_on {
-                crate::hud::fps::show(ctx, fps, &fps_look);
+                crate::hud::readout::show(ctx, fps, &fps_look, &readout);
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
@@ -309,10 +328,17 @@ impl App {
 
     /// Capture presets for the chat. `chat_lines` shows the log alone; `chat_box` opens the box on the
     /// command list; `chat_tp` opens it on `/tp ` to show the coordinate examples. All put a few lines in
-    /// the log first, written a couple of seconds before the shot.
+    /// the log first, written a couple of seconds before the shot. `hud_chat_box` is `chat_box` over the HUD:
+    /// only the `hud_*` presets draw the hotbar, so the chat's place beside it can be checked.
     pub(super) fn chat_preset(&mut self, name: &str) {
         let base = name.split('+').next().unwrap_or(name);
+        let base = base.strip_prefix("hud_").unwrap_or(base);
+        // Every pose starts with the box closed and an empty log, as a run of that pose alone would. Without this, a
+        // chat pose (chat_box leaves the box open on /gamemode) leaks its box and lines into the poses after it.
         if base != "chat_lines" && base != "chat_box" && base != "chat_tp" {
+            self.chat.open = false;
+            self.chat.typing.text.clear();
+            self.chat.log = Default::default();
             return;
         }
         let now = self.wave_clock();
