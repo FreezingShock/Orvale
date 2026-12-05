@@ -458,7 +458,7 @@ impl Animator {
             j[ARM_R].swing = mix(j[ARM_R].swing, 0.25 * hover - 0.08 * bob - 0.6 * dash, f);
             j[ARM_L].spread = mix(j[ARM_L].spread, 0.45 * hover + 0.12 * dash, f);
             j[ARM_R].spread = mix(j[ARM_R].spread, 0.45 * hover + 0.12 * dash, f);
-            j[HEAD].swing = mix(j[HEAD].swing, -1.0 * dash + 0.2 * climb, f);
+            j[HEAD].swing = mix(j[HEAD].swing, -dash + 0.2 * climb, f);
             j[TORSO].twist = mix(j[TORSO].twist, 0.0, f);
             lean = mix(lean, 0.08 + 1.05 * dash - 0.35 * climb * hover, f);
             lift = mix(lift, 0.05 * bob * hover, f);
@@ -648,9 +648,6 @@ mod tests {
         for _ in 0..60 {
             last = a.update(&moving(3.0), 1.0 / 60.0).roll;
         }
-        assert_eq!(
-            last.rem_euclid(TAU).min(TAU - last.rem_euclid(TAU)) < 0.01,
-            true
-        );
+        assert!(last.rem_euclid(TAU).min(TAU - last.rem_euclid(TAU)) < 0.01);
     }
 }

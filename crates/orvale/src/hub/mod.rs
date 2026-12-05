@@ -828,7 +828,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 Slot::new(
                     "lantern",
                     "Clock",
-                    &format!("{clock} {ampm}"),
+                    format!("{clock} {ampm}"),
                     "A day lasts 24 minutes of play.",
                 )
                 .line("Part of day", crate::seasons::period(t.hour())),
