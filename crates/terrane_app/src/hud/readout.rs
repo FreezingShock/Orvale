@@ -104,6 +104,8 @@ pub fn rows(info: &Info, meter: &FpsMeter) -> Vec<(&'static str, String)> {
         ("Season", info.season.to_string()),
         ("Time", info.clock.clone()),
         ("Seed", info.seed.to_string()),
+        // The game has no network yet, so there is no round trip to time. Say so rather than show a number.
+        ("Ping", "none, no network yet".to_string()),
     ];
     if meter.ready() {
         out.push(("Frame", format!("{:.1} ms", meter.frame_ms())));
@@ -254,6 +256,7 @@ mod tests {
         assert!(before.iter().all(|(l, _)| *l != "Frame"));
         assert_eq!(before[0], ("Block", "0 47 -1".to_string()));
         assert_eq!(before[1], ("Chunk", "0 1 -1".to_string()));
+        assert!(before.contains(&("Ping", "none, no network yet".to_string())));
         meter.tick(1.0 / 60.0);
         let after = rows(&i, &meter);
         assert_eq!(after.last().map(|(l, _)| *l), Some("Frame"));
