@@ -228,7 +228,13 @@ impl App {
                 }
                 Ok(Msg::Broke(block, cell)) => {
                     let now = self.started.elapsed().as_secs_f32();
-                    self.hud.broke(block, cell, now);
+                    let count = super::character::skill_drop_count(
+                        &mut self.buttons,
+                        &self.profile.buttons,
+                        block,
+                        cell,
+                    );
+                    self.hud.broke_n(block, cell, count, now);
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale::sound::broke(block) {
@@ -684,6 +690,7 @@ impl App {
             });
             return breaking.map(|(cell, _)| (cell, stage));
         }
+        self.mining.wood_speed = self.profile.buttons.wood_speed();
         match self.mining.update(dt, mode, held, aimed, holding) {
             Step::Break => {
                 self.break_aimed();

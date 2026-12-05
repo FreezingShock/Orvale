@@ -15,7 +15,9 @@
 
 pub mod layout;
 pub mod look;
+pub mod perks;
 pub mod save;
+pub mod sidebar;
 
 /// Seconds between two presses, whatever the input. One shared clock for every button and every input.
 pub const COOLDOWN: f64 = 0.25;
@@ -231,6 +233,69 @@ pub const BASE: [ButtonDef; 6] = [
     },
 ];
 
+/// Button tiers: the base row is tier 1. Each tier up gives more per press and costs more, and opens at a skill
+/// level. Only tier 1 is built in the world so far; this is the table the later rows will read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tier {
+    pub tier: u8,
+    /// Multiplies the base gain and XP.
+    pub gain_x: u64,
+    /// Multiplies the base cost.
+    pub cost_x: u64,
+    /// Skill level of this button's skill that opens the tier.
+    pub opens_at: u32,
+}
+
+/// Placeholder tiers, for the balance pass.
+pub const TIERS: [Tier; 4] = [
+    Tier {
+        tier: 1,
+        gain_x: 1,
+        cost_x: 1,
+        opens_at: 0,
+    },
+    Tier {
+        tier: 2,
+        gain_x: 5,
+        cost_x: 4,
+        opens_at: 10,
+    },
+    Tier {
+        tier: 3,
+        gain_x: 25,
+        cost_x: 16,
+        opens_at: 25,
+    },
+    Tier {
+        tier: 4,
+        gain_x: 125,
+        cost_x: 64,
+        opens_at: 50,
+    },
+];
+
+/// The button for `skill` at `tier` (1-based), or None past the table.
+pub fn button(skill: Skill, tier: u8) -> Option<ButtonDef> {
+    let t = TIERS.iter().find(|t| t.tier == tier)?;
+    let b = BASE[skill.index()];
+    Some(ButtonDef {
+        skill,
+        gain: b.gain * t.gain_x,
+        cost: b.cost * t.cost_x,
+        xp: b.xp * t.gain_x,
+    })
+}
+
+impl Ledger {
+    /// Whether `skill`'s button at `tier` is open to this player.
+    pub fn tier_open(&self, skill: Skill, tier: u8) -> bool {
+        TIERS
+            .iter()
+            .find(|t| t.tier == tier)
+            .is_some_and(|t| self.skill_level(skill) >= t.opens_at)
+    }
+}
+
 /// What the player owns from buttons: a count per stat, XP per skill and presses per button.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ledger {
@@ -299,14 +364,39 @@ impl Ledger {
 
     /// Skill level from XP: level n needs 25 * n * (n + 1) / 2 XP in total (25, 75, 150, ...).
     pub fn skill_level(&self, s: Skill) -> u32 {
+        level_for(self.skill_xp[s.index()])
+    }
+
+    /// Level, XP into it, and XP the next level needs, for the Skills page.
+    pub fn skill_progress(&self, s: Skill) -> (u32, u64, u64) {
         let xp = self.skill_xp[s.index()];
-        let mut n = 0u32;
-        while n < 1000 && 25 * (n as u64 + 1) * (n as u64 + 2) / 2 <= xp {
-            n += 1;
-        }
-        n
+        let n = level_for(xp);
+        let lo = xp_for(n);
+        (n, xp - lo, xp_for(n + 1) - lo)
+    }
+
+    /// The six skill levels added up.
+    pub fn total_level(&self) -> u32 {
+        Skill::ALL.iter().map(|&s| self.skill_level(s)).sum()
     }
 }
+
+/// Total skill XP that reaches level `n`.
+pub const fn xp_for(n: u32) -> u64 {
+    25 * n as u64 * (n as u64 + 1) / 2
+}
+
+/// The level a total of skill XP reaches. Capped at `MAX_SKILL_LEVEL`.
+pub fn level_for(xp: u64) -> u32 {
+    let mut n = 0u32;
+    while n < MAX_SKILL_LEVEL && xp_for(n + 1) <= xp {
+        n += 1;
+    }
+    n
+}
+
+/// The highest skill level.
+pub const MAX_SKILL_LEVEL: u32 = 100;
 
 /// The one press clock. Every input asks it; it lets at most one press through per `COOLDOWN`.
 ///
@@ -600,6 +690,28 @@ mod tests {
     }
 
     #[test]
+    fn tiers_scale_and_open_by_level() {
+        assert_eq!(button(Skill::Farming, 1), Some(BASE[1]));
+        let t2 = button(Skill::Farming, 2).unwrap();
+        assert_eq!((t2.gain, t2.cost, t2.xp), (5, 20, 10));
+        assert_eq!(
+            button(Skill::General, 2).unwrap().cost,
+            0,
+            "General stays free"
+        );
+        assert_eq!(button(Skill::Mining, 9), None);
+        let mut l = Ledger::default();
+        assert!(l.tier_open(Skill::Mining, 1));
+        assert!(!l.tier_open(Skill::Mining, 2));
+        l.skill_xp[Skill::Mining.index()] = xp_for(10);
+        assert!(l.tier_open(Skill::Mining, 2));
+        assert!(!l.tier_open(Skill::Mining, 9));
+        for w in TIERS.windows(2) {
+            assert!(w[1].gain_x > w[1].cost_x / 2 && w[1].opens_at > w[0].opens_at);
+        }
+    }
+
+    #[test]
     fn skill_levels_climb() {
         let mut l = Ledger::default();
         assert_eq!(l.skill_level(Skill::General), 0);
@@ -609,5 +721,9 @@ mod tests {
         assert_eq!(l.skill_level(Skill::General), 1);
         l.skill_xp[0] = 75;
         assert_eq!(l.skill_level(Skill::General), 2);
+        l.skill_xp[0] = 100;
+        assert_eq!(l.skill_progress(Skill::General), (2, 25, 75));
+        l.skill_xp[0] = u64::MAX;
+        assert_eq!(l.skill_level(Skill::General), MAX_SKILL_LEVEL);
     }
 }

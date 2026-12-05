@@ -53,6 +53,8 @@ pub struct Mining {
     progress: f32,
     /// Seconds left before a new target may start mining.
     rest: f32,
+    /// How much faster wood breaks (Foraging Speed). 0 or 1 means normal speed.
+    pub wood_speed: f32,
 }
 
 impl Mining {
@@ -76,7 +78,15 @@ impl Mining {
         let target = match (holding, aimed) {
             // An instabreak block has no mining time, and it ignores the rest: a sweep goes on at once.
             (true, Some((cell, _))) if instabreak && mode.can_break() => Some((cell, 0.0)),
-            (true, Some((cell, id))) => break_seconds(id, mode, held).map(|total| (cell, total)),
+            (true, Some((cell, id))) => {
+                let speed = match crate::blocks::def(id) {
+                    Some(d) if d.material == terrane_core::registry::Material::Wood => {
+                        self.wood_speed.max(1.0)
+                    }
+                    _ => 1.0,
+                };
+                break_seconds(id, mode, held).map(|total| (cell, total / speed))
+            }
             _ => None,
         };
         let Some((cell, total)) = target else {
@@ -141,6 +151,30 @@ mod tests {
         let before = (total / DT) as usize - 2;
         assert_eq!(breaks_over(&mut m, before, GameMode::Survival, stone), 0);
         assert_eq!(breaks_over(&mut m, 4, GameMode::Survival, stone), 1);
+    }
+
+    #[test]
+    fn foraging_speed_breaks_wood_faster_and_nothing_else() {
+        let wood = Some(([1, 5, 1], id(Block::Trunk)));
+        let total = break_seconds(id(Block::Trunk), GameMode::Survival, Held::HAND).unwrap();
+        let mut fast = Mining {
+            wood_speed: 2.0,
+            ..Default::default()
+        };
+        // At double speed the trunk breaks in about half its time.
+        let half = (total / 2.0 / DT) as usize + 2;
+        assert_eq!(breaks_over(&mut fast, half, GameMode::Survival, wood), 1);
+        // Stone ignores Foraging Speed.
+        let mut m = Mining {
+            wood_speed: 2.0,
+            ..Default::default()
+        };
+        let stone = Some(([1, 5, 1], id(Block::Stone)));
+        let st = break_seconds(id(Block::Stone), GameMode::Survival, Held::HAND).unwrap();
+        assert_eq!(
+            breaks_over(&mut m, (st / DT) as usize - 2, GameMode::Survival, stone),
+            0
+        );
     }
 
     #[test]

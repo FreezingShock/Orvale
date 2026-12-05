@@ -180,6 +180,10 @@ pub fn encode_body(s: &Snapshot) -> String {
             }
         }
     }
+    // Button lines: `button stat.grain=4`. Older versions skip the unknown first word, so no version bump.
+    for line in crate::buttons::save::to_text(&s.profile.buttons).lines() {
+        let _ = writeln!(o, "button {line}");
+    }
     o.push_str("end\n");
     o
 }
@@ -294,6 +298,8 @@ struct Reader {
     /// Known lines whose values would not parse.
     bad_lines: usize,
     unknown_mode: Option<String>,
+    /// The `button` lines, joined, for `buttons::save::from_text`.
+    buttons: String,
 }
 
 fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
@@ -328,6 +334,7 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
         dropped: BTreeSet::new(),
         bad_lines: 0,
         unknown_mode: None,
+        buttons: String::new(),
     };
     for line in lines {
         if !r.line(&tokens(line), bag) {
@@ -342,6 +349,7 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
         }
     }
     r.profile.restore_progress(&r.xp, r.press, r.streak);
+    r.profile.buttons = crate::buttons::save::from_text(&r.buttons);
     let pose = r.eye.zip(r.look).map(|(eye, (yaw, pitch))| Pose {
         eye,
         yaw,
@@ -460,6 +468,11 @@ impl Reader {
                 (None, _) => true,
                 _ => false,
             },
+            ["button", kv] => {
+                self.buttons.push_str(kv);
+                self.buttons.push('\n');
+                true
+            }
             ["streak", n] => self.set(n.parse().ok(), |r, n| r.streak = n),
             ["grid", cell, key, rest @ ..] => {
                 let count = match rest {
@@ -617,6 +630,11 @@ pub(crate) mod tests {
         xp[0] = 123.5;
         xp[2] = 0.25;
         profile.restore_progress(&xp, [7, 1, 0, 0, 0, 2], 4);
+        profile.buttons = crate::buttons::Ledger {
+            stats: [40, 3, 1, 0, 0, 0],
+            skill_xp: [90, 12, 3, 0, 0, 0],
+            presses: [90, 6, 1, 0, 0, 0],
+        };
         Snapshot {
             seed: 2026,
             mode: GameMode::ALL[1],
@@ -781,6 +799,30 @@ pub(crate) mod tests {
         assert_eq!(back.snapshot.mode, GameMode::default());
         assert_eq!(back.snapshot.profile.inventory.slots().len(), DEFAULT_SLOTS);
         assert_eq!(back.snapshot.profile.hotbar.binding(4), Some(4));
+    }
+
+    #[test]
+    fn button_stats_round_trip_and_old_saves_start_at_zero() {
+        // Round trip: the sample carries button stats, XP and presses.
+        let s = sample();
+        assert_ne!(s.profile.buttons, crate::buttons::Ledger::default());
+        let back = decode(&encode(&s, 1)).unwrap();
+        assert_eq!(back.snapshot.profile.buttons, s.profile.buttons);
+        assert!(back.notes.is_empty());
+        // A save written before button lines existed loads with a fresh ledger and no damage notes.
+        let old = decode(&frame("seed 7\nmode survival\nend\n")).unwrap();
+        assert_eq!(
+            old.snapshot.profile.buttons,
+            crate::buttons::Ledger::default()
+        );
+        assert!(old.notes.is_empty());
+        // A damaged button line is skipped without losing the rest.
+        let odd = decode(&frame(
+            "seed 7\nbutton stat.grain=4\nbutton stat.knot=x\nend\n",
+        ))
+        .unwrap();
+        assert_eq!(odd.snapshot.profile.buttons.stats[1], 4);
+        assert_eq!(odd.snapshot.profile.buttons.stats[2], 0);
     }
 
     #[test]
