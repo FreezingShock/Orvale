@@ -34,6 +34,7 @@ impl Equipment {
         let slot: &mut Option<Gear> = match def.layer {
             super::item::Layer::Tool(action) => &mut self.tools[action.index()],
             super::item::Layer::Armour(piece) => &mut self.armour[piece.index()],
+            super::item::Layer::Break(_) => return Err(EquipError::NotWearable),
             super::item::Layer::Accessory => {
                 match self.accessories.iter().position(|s| s.is_none()) {
                     Some(i) => &mut self.accessories[i],
@@ -53,6 +54,8 @@ pub enum EquipError {
     /// The bag slot holds materials, not gear.
     NotGear,
     UnknownItem,
+    /// A break tool (pickaxe, axe, shovel) is held in the hand, not worn.
+    NotWearable,
 }
 
 /// What one press did.

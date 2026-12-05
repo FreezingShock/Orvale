@@ -34,10 +34,11 @@ PR and auto-merge waits forever.
   only on a cold cache, and it would stop CI building the same profile as `run.bat`.
 - `terrane_core` tests, release, cold on Linux: 7 s including compile. Not worth changing.
 - `cache-on-failure` is on, so a fix pushed after a red run reuses the dependencies it already built.
-- Merge queue is not on. Without it, PRs need not be up to date with `main`, so six threads merge in
-  parallel without waiting on each other. The trade-off is that two PRs that each pass alone can still
-  break `main` together. The `merge_group` trigger is already in `ci.yml`, so turning the queue on later is
-  a ruleset change only. Turn it on if `main` breaks from parallel merges.
+- Merge queue is not available. GitHub offers it only for organization-owned repositories, and this one is
+  owned by a user account. Instead, PRs must contain the latest `main` before they merge ("Require branches
+  to be up to date"), and `.github/workflows/update-open-prs.yml` keeps open auto-merge PRs current after each
+  merge. Decided 4 Dec 2026 after #283 and #286 each passed alone and broke `main` together. See
+  `docs/WORKFLOW.md`, section 9, for the setup.
 
 ## Settings already on (set by Nathan, checked 30 Nov 2026)
 
@@ -45,9 +46,10 @@ PR and auto-merge waits forever.
 - Pull requests: squash merge only (merge commits and rebase merging are off).
 - Ruleset `main` (id 28364572): **active**. Targets the default branch. Blocks deletion and non-fast-forward
   pushes. Requires a pull request with 0 approvals, squash only. Requires status checks `core-tests`,
-  `app-windows` and `app-macos` (source: GitHub Actions). "Require branches up to date" is off.
-- Threads can enable auto-merge straight after opening a PR. It merges once the three checks pass. It
-  does not merge before then, so a red PR stays open.
+  `app-windows` and `app-macos` (source: GitHub Actions). "Require branches up to date" is still **off** until
+  Nathan turns it on as the last step of `docs/WORKFLOW.md`, section 9. Update this line when he does.
+- Threads can enable auto-merge straight after opening a PR. It merges once the three checks pass and the
+  PR contains the latest `main`. It does not merge before then, so a red PR stays open.
 
 ## Settings Nathan sets by hand
 
@@ -59,7 +61,7 @@ Repository → **Settings** (needs the owner account):
    - Target branches: **Add target → Include default branch**.
    - Tick **Restrict deletions** and **Block force pushes**.
    - Tick **Require a pull request before merging**. Required approvals: **0** (you work alone; with 1 you could never approve your own PRs and auto-merge would stall). Allowed merge methods: **Squash**.
-   - Tick **Require status checks to pass**. Click **Add checks** and add exactly `core-tests`, `app-windows`, `app-macos`. Leave "Require branches to be up to date before merging" off so auto-merge does not wait on manual branch updates.
+   - Tick **Require status checks to pass**. Click **Add checks** and add exactly `core-tests`, `app-windows`, `app-macos`. Tick "Require branches to be up to date before merging" too, but only after the setup in `docs/WORKFLOW.md`, section 9 (the `UPDATE_BRANCH_TOKEN` secret and the update workflow). Without them, PRs that fall behind wait with nothing to update them.
    - Do not add `lint` as required yet.
    - **Create**.
 2. **General → Pull Requests**: untick *Allow merge commits* and *Allow rebase merging* so only squash remains (matches the ruleset). Tick *Always suggest updating pull request branches*.
@@ -68,7 +70,7 @@ Repository → **Settings** (needs the owner account):
    - Approval for running fork pull request workflows: **Require approval for all external contributors**.
    - Workflow permissions: **Read repository contents and packages permissions**. Leave *Allow GitHub Actions to create and approve pull requests* off; nothing here needs it. Turn both on only if a future workflow has to open PRs itself.
 4. **Advanced Security** (called *Code security* on some accounts): turn on **Dependabot alerts**, **Dependabot security updates**, **Secret scanning** and **Push protection**. All free on public repos.
-5. **Secrets and variables → Actions**: nothing to add today.
+5. **Secrets and variables → Actions**: add `UPDATE_BRANCH_TOKEN`, a fine-grained token for this repo (Contents and Pull requests: read and write). Steps in `docs/WORKFLOW.md`, section 9.
 
 ## Day to day
 

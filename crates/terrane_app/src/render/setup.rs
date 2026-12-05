@@ -468,6 +468,7 @@ impl Gpu {
             calls: 0,
             timer,
             waits: [0.0; 3],
+            spans: [0.0; crate::frame_stats::SPANS],
             present_modes: caps.present_modes,
             props,
             sea_props,

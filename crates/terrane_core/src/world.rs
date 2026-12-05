@@ -5,7 +5,7 @@ use crate::{
     chunk::{idx, Chunk},
     edit::Overrides,
     gen::Generator,
-    gencache::GenCache,
+    gencache::{self, GenCache},
     mesh::{mesh_padded_opts, pidx, Mesh, P, WATER},
     par::par_map,
     plan::WorldPlan,
@@ -18,8 +18,112 @@ use std::{
     sync::Arc,
 };
 
+/// The finest chunk positions a coarser chunk covers, as `lo..hi` per axis. A level-`L` chunk covers `2^L` finest
+/// chunks along each axis.
+fn finest_box(pos: ChunkPos) -> ([i32; 3], [i32; 3]) {
+    let cell = pos.cell();
+    let lo = [pos.x * cell, pos.y * cell, pos.z * cell];
+    (lo, lo.map(|v| v + cell))
+}
+
+/// The edits in memory for finest chunks in `lo..hi`.
+fn live_edits_in(
+    edits: &HashMap<ChunkPos, Arc<Overrides>>,
+    lo: [i32; 3],
+    hi: [i32; 3],
+) -> Vec<(ChunkPos, &Overrides)> {
+    edits
+        .iter()
+        .filter(|(p, _)| {
+            let c = [p.x, p.y, p.z];
+            (0..3).all(|a| c[a] >= lo[a] && c[a] < hi[a])
+        })
+        .map(|(p, o)| (*p, o.as_ref()))
+        .collect()
+}
+
+/// Writes the edits that sit on a coarse chunk's corners over it. A coarse cell stands for the finest block at its
+/// corner, the point the generator samples for that cell. So an edit shows at this level when it is on a corner, and
+/// an edit off the corners shows only at the finest level. A finest voxel maps to at most one corner, so the order of
+/// `sources` does not change the result. Returns true when any edit landed.
+fn coarse_overlay(pos: ChunkPos, chunk: &mut Chunk, sources: &[(ChunkPos, &Overrides)]) -> bool {
+    let cell = pos.cell();
+    let (ox, oy, oz) = pos.origin();
+    let cs = CS as i32;
+    let span = cs * cell;
+    let mut dense: Option<Vec<u8>> = None;
+    for (p, ov) in sources {
+        for (i, block) in ov.cells() {
+            // The voxel's place in its finest chunk: `chunk::idx` is x + z * CS + y * CS * CS.
+            let (lx, lz, ly) = (i % CS, (i / CS) % CS, i / (CS * CS));
+            let w = [
+                p.x * cs + lx as i32 - ox,
+                p.y * cs + ly as i32 - oy,
+                p.z * cs + lz as i32 - oz,
+            ];
+            // Inside this chunk, and on a corner of its grid.
+            if (0..3).any(|a| w[a] < 0 || w[a] >= span || w[a] % cell != 0) {
+                continue;
+            }
+            let c = w.map(|v| (v / cell) as usize);
+            let d = dense.get_or_insert_with(|| chunk.to_dense());
+            d[idx(c[0], c[1], c[2])] = block;
+        }
+    }
+    match dense {
+        Some(d) => {
+            *chunk = Chunk::from_dense(&d);
+            true
+        }
+        None => false,
+    }
+}
+
+#[cfg(test)]
+mod coarse_tests {
+    use super::*;
+
+    /// A level-1 chunk over stone, with one edit on a corner and one off it. Only the corner edit shows.
+    #[test]
+    fn only_corner_edits_show_at_coarse_levels() {
+        let pos = ChunkPos::new(1, 0, 0, 0); // covers finest chunk 0..2 on each axis: blocks 0..32
+        let mut ov = Overrides::default();
+        // Voxel (2, 4, 6) is on the corner grid of a level-1 chunk (even coordinates). It becomes air.
+        ov.set(idx(2, 4, 6), 0);
+        // Voxel (1, 4, 6) is off the grid. It must not show here.
+        ov.set(idx(1, 4, 6), 0);
+        let mut chunk = Chunk::uniform(3);
+        let sources = [(ChunkPos::new(0, 0, 0, 0), &ov)];
+        assert!(coarse_overlay(pos, &mut chunk, &sources));
+        let dense = chunk.to_dense();
+        assert_eq!(
+            dense[idx(1, 2, 3)],
+            0,
+            "the corner edit shows, at coarse voxel (1, 2, 3)"
+        );
+        assert_eq!(
+            dense.iter().filter(|&&b| b == 0).count(),
+            1,
+            "nothing else changed"
+        );
+    }
+
+    /// Edits from finest chunks outside the chunk's box are not used, and a chunk with none is unchanged.
+    #[test]
+    fn edits_outside_the_box_are_ignored() {
+        let pos = ChunkPos::new(1, 0, 0, 0);
+        let mut ov = Overrides::default();
+        ov.set(idx(2, 2, 2), 0);
+        let mut chunk = Chunk::uniform(3);
+        let outside = [(ChunkPos::new(0, 2, 0, 0), &ov)];
+        assert!(!coarse_overlay(pos, &mut chunk, &outside));
+        assert_eq!(chunk.to_dense(), vec![3u8; CS * CS * CS]);
+    }
+}
+
 struct Slot {
-    chunk: Chunk,
+    /// Shared with any `Shared` view taken from it. A chunk changed while a view holds it is copied first.
+    chunk: Arc<Chunk>,
     used: u64,
 }
 
@@ -38,7 +142,8 @@ pub struct Stats {
 
 pub struct World {
     pub plan: Arc<WorldPlan>,
-    pub gen: Generator,
+    /// Shared with the views (`Shared`), which mesh on other threads. Derefs to `Generator`.
+    pub gen: Arc<Generator>,
     slots: HashMap<ChunkPos, Slot>,
     bytes: usize,
     pub budget: usize,
@@ -47,7 +152,7 @@ pub struct World {
     gcache: Option<GenCache>,
     /// Every player edit, per level-0 chunk, as a delta over the unedited chunk. Kept whole in memory: it is
     /// small, and eviction never has to write anything. Loaded from `store` the first time a chunk is needed.
-    edits: HashMap<ChunkPos, Overrides>,
+    edits: HashMap<ChunkPos, Arc<Overrides>>,
     /// Chunks whose edits changed since the last `flush`.
     edit_dirty: HashSet<ChunkPos>,
     pub stats: Stats,
@@ -67,7 +172,7 @@ impl World {
         store: Option<RegionStore>,
     ) -> Self {
         Self {
-            gen: Generator::new(plan.clone()),
+            gen: Arc::new(Generator::new(plan.clone())),
             plan,
             slots: HashMap::new(),
             bytes: 0,
@@ -122,14 +227,15 @@ impl World {
             return;
         }
         if let Some(ov) = self.store.as_mut().and_then(|s| s.load_edits(pos)) {
-            self.edits.insert(pos, ov);
+            self.edits.insert(pos, Arc::new(ov));
         }
     }
 
-    /// Writes the player's edits of a level-0 chunk over it. Returns true when the chunk had any.
+    /// Writes the player's edits over a chunk. A level-0 chunk takes its own edits. A coarser chunk takes the edits
+    /// on its corners (see `coarse_overlay`). Returns true when the chunk had any.
     fn apply_edits(&mut self, pos: ChunkPos, chunk: &mut Chunk) -> bool {
         if pos.lod != 0 {
-            return false;
+            return self.apply_coarse_edits(pos, chunk);
         }
         self.load_edits_for(pos);
         match self.edits.get(&pos) {
@@ -139,6 +245,25 @@ impl World {
             }
             None => false,
         }
+    }
+
+    /// The edits on a coarser chunk's corners: the saved ones, read from the regions the chunk covers, and the ones in
+    /// memory. Where a chunk is in memory, its memory copy is the one that counts.
+    fn apply_coarse_edits(&mut self, pos: ChunkPos, chunk: &mut Chunk) -> bool {
+        let (lo, hi) = finest_box(pos);
+        let saved = self
+            .store
+            .as_mut()
+            .map(|s| s.load_edits_in(lo, hi))
+            .unwrap_or_default();
+        let mut sources = live_edits_in(&self.edits, lo, hi);
+        sources.extend(
+            saved
+                .iter()
+                .filter(|(p, _)| !self.edits.contains_key(p))
+                .map(|(p, o)| (*p, o)),
+        );
+        coarse_overlay(pos, chunk, &sources)
     }
 
     fn ensure(&mut self, pos: ChunkPos) {
@@ -174,7 +299,7 @@ impl World {
         self.slots.insert(
             pos,
             Slot {
-                chunk,
+                chunk: Arc::new(chunk),
                 used: self.tick,
             },
         );
@@ -231,9 +356,9 @@ impl World {
         self.ensure(p);
         let s = self.slots.get_mut(&p).unwrap();
         let before = s.chunk.bytes();
-        s.chunk.set(i, block);
+        Arc::make_mut(&mut s.chunk).set(i, block);
         self.bytes = self.bytes + s.chunk.bytes() - before;
-        self.edits.entry(p).or_default().set(i, block);
+        Arc::make_mut(self.edits.entry(p).or_default()).set(i, block);
         self.edit_dirty.insert(p);
     }
 
@@ -250,7 +375,7 @@ impl World {
     pub fn remove_plant(&mut self, x: i32, y: i32, z: i32) {
         let (p, i) = Self::locate(x, y, z);
         self.load_edits_for(p);
-        self.edits.entry(p).or_default().remove_plant(i);
+        Arc::make_mut(self.edits.entry(p).or_default()).remove_plant(i);
         self.edit_dirty.insert(p);
     }
 
@@ -301,12 +426,22 @@ impl World {
                 None => to_make.push(p),
             }
         }
-        let made = par_map(&to_make, threads, |&p| self.gen.generate(p));
-        for (p, c) in to_make.into_iter().zip(made) {
+        // Generated chunks are encoded for the cache on the threads too, so the world thread only stores bytes.
+        let encode = self.gcache.is_some();
+        let made = par_map(&to_make, threads, |&p| {
+            let c = self.gen.generate(p);
+            let bytes = if encode {
+                gencache::encode_chunk(&c)
+            } else {
+                Vec::new()
+            };
+            (c, bytes)
+        });
+        for (p, (c, bytes)) in to_make.into_iter().zip(made) {
             self.stats.generated += 1;
             if let Some(gc) = self.gcache.as_mut() {
                 // The cache holds the unedited chunk, so it is written before the edits go over it.
-                gc.put(p, &c);
+                gc.put_encoded(p, bytes);
                 let cols = self.gen.columns(p.lod, p.x, p.z);
                 gc.put_columns(p.lod, p.x, p.z, &cols);
             }
@@ -321,7 +456,7 @@ impl World {
             self.slots.insert(
                 p,
                 Slot {
-                    chunk: c,
+                    chunk: Arc::new(c),
                     used: self.tick,
                 },
             );
@@ -331,12 +466,33 @@ impl World {
         }
     }
 
-    /// The view that meshing reads, for threads that mesh at once. See `Shared`.
-    pub fn shared(&self) -> Shared<'_> {
+    /// The view that meshing reads, of every chunk and edit the world holds. See `Shared`.
+    pub fn shared(&self) -> Shared {
+        self.snapshot(self.slots.keys().chain(self.edits.keys()).copied())
+    }
+
+    /// The view that meshing reads, holding only the chunks and edits at `positions` (the ones a batch reads, as
+    /// `padding_positions` gives them). Cheap to take, and it does not borrow the world, so it can be read on
+    /// other threads while the world prepares the next batch.
+    pub fn shared_for(&self, positions: &[ChunkPos]) -> Shared {
+        self.snapshot(positions.iter().copied())
+    }
+
+    fn snapshot(&self, positions: impl Iterator<Item = ChunkPos>) -> Shared {
+        let mut chunks = HashMap::new();
+        let mut edits = HashMap::new();
+        for p in positions {
+            if let Some(s) = self.slots.get(&p) {
+                chunks.insert(p, s.chunk.clone());
+            }
+            if let Some(ov) = self.edits.get(&p) {
+                edits.insert(p, ov.clone());
+            }
+        }
         Shared {
-            gen: &self.gen,
-            slots: &self.slots,
-            edits: &self.edits,
+            gen: self.gen.clone(),
+            chunks,
+            edits,
             inner_leaves: self.inner_leaves,
         }
     }
@@ -392,35 +548,39 @@ fn neighbour(pos: ChunkPos, f: usize) -> Option<ChunkPos> {
     (np.y >= 0).then_some(np)
 }
 
-/// The parts of a `World` that meshing reads, borrowed, so several threads can mesh at once. The disk cache and
-/// the save file stay with the world: a chunk read here needs neither, and neither is safe to share between threads.
-/// Every chunk read must have been prepared (`World::prepare`) or be generated here, and its saved edits must be
-/// loaded, which `prepare` does.
-#[derive(Clone, Copy)]
-pub struct Shared<'a> {
-    gen: &'a Generator,
-    slots: &'a HashMap<ChunkPos, Slot>,
-    edits: &'a HashMap<ChunkPos, Overrides>,
+/// The parts of a `World` that meshing reads, as an owned view, so several threads can mesh at once while the world
+/// moves on. It holds `Arc`s to the chunks and edits it was taken from, so taking one copies no chunk. The disk cache
+/// and the save file stay with the world: a chunk read here needs neither, and neither is safe to share between threads.
+/// Every chunk read must be in the view (`World::shared_for` of the batch's padding positions, or `World::shared`), or
+/// be generated here, and its saved edits must be loaded, which `prepare` does.
+#[derive(Clone)]
+pub struct Shared {
+    gen: Arc<Generator>,
+    chunks: HashMap<ChunkPos, Arc<Chunk>>,
+    edits: HashMap<ChunkPos, Arc<Overrides>>,
     inner_leaves: bool,
 }
 
-impl<'a> Shared<'a> {
+impl Shared {
     /// The generator the world uses, for the colour and seabed readers of a mesh.
-    pub fn gen(&self) -> &'a Generator {
-        self.gen
+    pub fn gen(&self) -> &Generator {
+        &self.gen
     }
 
     /// The chunk at `pos`: the memory copy when there is one, otherwise generated and edited here, and not kept.
-    pub fn chunk(&self, pos: ChunkPos) -> Cow<'a, Chunk> {
-        let slots = self.slots;
-        if let Some(s) = slots.get(&pos) {
-            return Cow::Borrowed(&s.chunk);
+    pub fn chunk(&self, pos: ChunkPos) -> Cow<'_, Chunk> {
+        if let Some(c) = self.chunks.get(&pos) {
+            return Cow::Borrowed(c);
         }
         let mut c = self.gen.generate(pos);
         if pos.lod == 0 {
             if let Some(ov) = self.edits.get(&pos) {
                 ov.apply(&mut c);
             }
+        } else {
+            // Memory only, like the level-0 case above: the saved edits load with the chunk in `ensure`.
+            let (lo, hi) = finest_box(pos);
+            coarse_overlay(pos, &mut c, &live_edits_in(&self.edits, lo, hi));
         }
         Cow::Owned(c)
     }
@@ -477,7 +637,7 @@ impl<'a> Shared<'a> {
         let p = self.padded(pos, open);
         // Only water quads read the seabed depth, so a chunk with no water skips the sampling.
         let depth = if p.contains(&WATER) {
-            seabed::water_depths(self.gen, pos)
+            seabed::water_depths(&self.gen, pos)
         } else {
             Vec::new()
         };

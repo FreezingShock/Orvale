@@ -44,8 +44,8 @@ pub struct Snapshot {
     /// None when the save names no place (a spawn view is used then).
     pub pose: Option<Pose>,
     pub profile: Profile,
-    /// The 2 by 2 crafting grid: the material key in each cell, if any.
-    pub grid: [Option<&'static str>; 4],
+    /// The 2 by 2 crafting grid: the material key and how many of it in each cell, if any.
+    pub grid: [Option<(&'static str, u32)>; 4],
 }
 
 /// What reading a world's player save found.

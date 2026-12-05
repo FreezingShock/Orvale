@@ -5,6 +5,7 @@
 //!
 //! Layout follows the mockup the team picked (A, Hearth Log): lines stack above the box, the box sits
 //! on the bottom edge, and the suggestion list rises above the box.
+use crate::hud;
 use crate::menu::look::{body_font, display_font};
 use crate::menu::plate::{self, col, Item};
 use egui::{Align2, Color32, Context, Id, LayerId, Order, Pos2, Rect, Vec2};
@@ -41,6 +42,35 @@ const BOX_H: f32 = 44.0;
 const EDGE: f32 = 24.0;
 /// Gap between stacked pieces.
 const GAP: f32 = 8.0;
+/// Widest the box and its lines get, in points.
+const MAX_WIDTH: f32 = 600.0;
+/// Narrowest the box may be beside the hotbar. Where the screen leaves less room than this, the box sits above the bar.
+const MIN_BESIDE: f32 = 300.0;
+/// Clear space between the box and the hotbar, in points. The Pack's glass frame reaches 8 points past the bar.
+const CLEAR: f32 = 12.0;
+
+/// The width of the lines and the suggestions: the full chat width, however narrow the box is beside the hotbar.
+fn stack_width(screen: Rect) -> f32 {
+    (screen.width() - 2.0 * EDGE).clamp(160.0, MAX_WIDTH)
+}
+
+/// Where the box rests. Beside the hotbar on the left when the screen has the room, so the two never share a point.
+/// On a narrow window, above the hotbar instead.
+fn rest_rect(screen: Rect) -> Rect {
+    let bar = hud::hotbar_rect(screen);
+    let room = bar.left() - CLEAR - EDGE;
+    if room >= MIN_BESIDE {
+        Rect::from_min_size(
+            Pos2::new(EDGE, screen.bottom() - EDGE - BOX_H),
+            Vec2::new(room.min(MAX_WIDTH), BOX_H),
+        )
+    } else {
+        Rect::from_min_size(
+            Pos2::new(EDGE, bar.top() - CLEAR - BOX_H),
+            Vec2::new(stack_width(screen), BOX_H),
+        )
+    }
+}
 
 /// Draw the chat for this frame. `now` is the app's clock, the same one the lines were written on.
 /// `instant` skips the open and close motion, so a capture shows the settled state.
@@ -59,12 +89,11 @@ pub fn show(ctx: &Context, chat: &Chat, now: f32, instant: bool) {
 
     let screen = ctx.screen_rect();
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("chat")));
-    let width = (screen.width() - 2.0 * EDGE).clamp(160.0, 600.0);
-    // The box rests on the bottom edge. It slides up into place as it opens.
-    let rest = Rect::from_min_size(
-        Pos2::new(EDGE, screen.bottom() - EDGE - BOX_H),
-        Vec2::new(width, BOX_H),
-    );
+    // The box rests beside the hotbar, never over it. It slides up into place as it opens.
+    let rest = rest_rect(screen);
+    // The lines and the suggestions stack above the box, and above the hotbar's row too, so they keep the full
+    // width. A suggestion's label and hint share one row and need it.
+    let width = stack_width(screen);
     let box_rect = rest.translate(Vec2::new(0.0, (1.0 - e) * GAP));
 
     let suggestions = if chat.open {
@@ -290,6 +319,74 @@ mod bench {
     use super::*;
     use egui::{Pos2 as P, RawInput, Vec2 as V};
     use std::time::Instant;
+
+    /// Window sizes in points, from small desktops to the logical sizes of Mac screens. Layout works in points,
+    /// so a Retina Mac's screen is covered by its logical size (1440 x 900 is drawn with twice the pixels).
+    const SIZES: [(f32, f32); 11] = [
+        (960.0, 640.0),
+        (1024.0, 768.0),
+        (1280.0, 720.0),
+        (1280.0, 800.0),
+        (1366.0, 768.0),
+        (1440.0, 900.0),
+        (1470.0, 956.0),
+        (1512.0, 982.0),
+        (1728.0, 1117.0),
+        (1920.0, 1080.0),
+        (2560.0, 1440.0),
+    ];
+
+    fn screen(w: f32, h: f32) -> Rect {
+        Rect::from_min_size(Pos2::new(0.0, 0.0), Vec2::new(w, h))
+    }
+
+    #[test]
+    fn the_box_never_touches_the_hotbar_at_common_sizes() {
+        for (w, h) in SIZES {
+            let s = screen(w, h);
+            let bar = hud::hotbar_rect(s);
+            let rest = rest_rect(s);
+            let beside = rest.right() <= bar.left() - CLEAR;
+            let above = rest.bottom() <= bar.top() - CLEAR;
+            assert!(
+                beside || above,
+                "{w}x{h}: the box {rest:?} comes within {CLEAR} points of the hotbar {bar:?}"
+            );
+            // The lines and suggestions stack above the box and end at or above the bar's top edge.
+            assert!(
+                rest.top() - GAP <= bar.top(),
+                "{w}x{h}: the stack above the box reaches the hotbar"
+            );
+            assert!(
+                rest.width() >= 160.0 && rest.bottom() <= s.bottom(),
+                "{w}x{h}: the box {rest:?} is too small or off the screen"
+            );
+        }
+    }
+
+    #[test]
+    fn a_wide_window_keeps_the_box_at_full_width_beside_the_hotbar() {
+        let s = screen(1920.0, 1080.0);
+        let rest = rest_rect(s);
+        assert_eq!(rest.width(), MAX_WIDTH);
+        assert!(rest.right() <= hud::hotbar_rect(s).left() - CLEAR);
+    }
+
+    #[test]
+    fn a_mac_laptop_screen_gets_a_box_that_stops_short_of_slot_one() {
+        // The 1440 x 900 case from the screenshot: the old 600 point box ran into slot 1.
+        let s = screen(1440.0, 900.0);
+        let rest = rest_rect(s);
+        assert!(rest.width() < MAX_WIDTH);
+        assert!(rest.right() <= hud::hotbar_rect(s).left() - CLEAR);
+    }
+
+    #[test]
+    fn a_narrow_window_puts_the_box_above_the_hotbar() {
+        let s = screen(960.0, 640.0);
+        let rest = rest_rect(s);
+        assert!(rest.bottom() <= hud::hotbar_rect(s).top() - CLEAR);
+    }
 
     /// Headless draw cost of the chat: each frame runs through egui and is tessellated, as the window does.
     /// The clock moves on every frame so lines fade as they do in play. Prints the average per frame.

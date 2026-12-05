@@ -5,6 +5,7 @@
 //!   TERRANE_CAPTURE=preset:spawn,far_view,shadow_close,ring_water   built-in shots, into ./captures
 //!   TERRANE_CAPTURE=shots.txt                                       a script file, see below
 //!
+//! TERRANE_CAPTURE_SIZE=<width>x<height>                        the picture size (default 1280x720), e.g. 1440x900
 //! TERRANE_CAPTURE_HOLD=<seconds> holds each pose that long after the world has answered, drawing every frame
 //! without a resync, so TERRANE_FRAME_LOG_SETTLED can fire. Combine with TERRANE_CAPTURE_NOIMAGE for a timing run.
 //!
@@ -144,6 +145,24 @@ impl Capture {
     }
 }
 
+/// The picture size for a capture, from TERRANE_CAPTURE_SIZE=<width>x<height> (for example 1440x900 or 1280x800).
+/// None when the variable is not set, which keeps the default 1280x720 window. A value that does not parse, or is
+/// outside 320x240 to 7680x4320, prints a note and also gives None.
+pub fn size_from_env() -> Option<(u32, u32)> {
+    let raw = std::env::var("TERRANE_CAPTURE_SIZE").ok()?;
+    let parsed = raw
+        .trim()
+        .split_once(['x', 'X'])
+        .and_then(|(w, h)| Some((w.trim().parse::<u32>().ok()?, h.trim().parse::<u32>().ok()?)));
+    match parsed {
+        Some((w, h)) if (320..=7680).contains(&w) && (240..=4320).contains(&h) => Some((w, h)),
+        _ => {
+            eprintln!("TERRANE_CAPTURE_SIZE: '{raw}' is not WIDTHxHEIGHT between 320x240 and 7680x4320; using 1280x720");
+            None
+        }
+    }
+}
+
 /// A staging buffer that reads the frame back from the GPU. Only made in capture mode.
 pub struct Shot {
     pub width: u32,
@@ -276,7 +295,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
             | "noon_village" | "time" | "season" | "versions" | "hub" | "hub_recipes"
-            | "hub_storage" | "fps_counter" => {
+            | "hub_storage" | "fps_counter" | "fps_debug" => {
                 let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -387,17 +406,45 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.05,
             ),
             // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
-            "hud_hotbar" | "hud_pack" | "hud_drops" | "hud_craft" | "hud_grid" | "hud_title"
-            | "hud_drag" | "hud_tip" | "hud_tip_gear" => (
+            // The drops, the hotbar, the title and the chat box share a spot in open paving, 14 blocks north of the cairn:
+            // the old spot at z 12 had a dark pavilion wall across the right half of the frame (seed 7).
+            "hud_drops" | "hud_hotbar" | "hud_title" | "hud_chat_box" => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.4,
+            ),
+            "hud_pack" | "hud_craft" | "hud_grid" | "hud_drag" | "hud_tip" | "hud_tip_gear"
+            | "hud_tools" | "hud_tip_tool" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
             ),
-            // The sample drops close up: the same spot, looking down at them, to judge the models and their glow.
-            "hud_drops_close" => (
-                Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+            // Low, 60 blocks north of spawn, looking further north over the rolling ground and terraces (seed 7).
+            // The eye is 3 blocks up, so the horizon sits in the upper half and the spawn ring's hills (#261) show.
+            "spawn_relief" => (
+                Vec3::new(0.0, ground + 3.0, -60.0),
                 -std::f32::consts::FRAC_PI_2,
-                -0.5,
+                -0.03,
+            ),
+            // The same low view 60 blocks west of spawn, looking further west over the open fields (seed 7).
+            "spawn_relief_west" => (
+                Vec3::new(-60.0, ground + 3.0, 0.0),
+                std::f32::consts::PI,
+                -0.03,
+            ),
+            // One block break and its drop, then the hand swing, in one shot. Poses on the paving ahead, as
+            // edit_target does. The break is sent by the app; the drop's first bounce shows with TERRANE_CAPTURE_HOLD=0.35.
+            "item_feel" => (
+                Vec3::new(0.0, ground + 4.0, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.9,
+            ),
+            // The sample drops close up: the same open spot as hud_drops, with the view lowered so the drops sit mid-frame
+            // on the paving, to judge the models and their glow (seed 7).
+            "hud_drops_close" => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.3,
             ),
             // The four dwarves standing on the plaza facing the camera, close and a little further (seed 7).
             // The lineup west of the plaza tree, each dwarf holding an item in the right hand.
