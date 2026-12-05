@@ -210,6 +210,10 @@ impl App {
                 return;
             }
         }
+        // K pins the button stats sidebar open (or lets it slide away again off the pad).
+        if code == KeyCode::KeyK && !repeat && !self.game.menu_open() && !self.chat.open {
+            self.buttons.pinned = !self.buttons.pinned;
+        }
         if code == KeyCode::KeyG && !repeat && !self.game.menu_open() {
             self.switcher.press(self.mode.mode());
         }

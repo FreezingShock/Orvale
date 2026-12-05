@@ -45,9 +45,22 @@ gear and level will.
 
 The dais sinks (and stays down while you stand on it, its rim pulsing at the press rate), the model squashes and
 springs back, the rim and the glowing parts flash in the skill colour, ten glowing motes burst out, and a "+1 Grain  −5 Sapphire" line floats up and fades.
-Within 18 blocks of the pad a Stats panel (style 2: sharp plate, lined border, gold accents) shows each stat and
-skill level on the right of the screen. Models sway gently and turn to face a player within 6 blocks. A refused
-press shakes the model and dims the rim to the shade colour.
+Models sway gently and turn to face a player within 6 blocks. A refused press shakes the model and dims the rim
+to the shade colour.
+
+## Tooltip and stats sidebar
+
+Aim at a shrine for 0.15 s and a tooltip (style 2: chamfered plate, lined border, gold accents) shows right of the
+crosshair: gain and cost, how many presses you can pay for (or how many more you need), the skill's level and XP
+bar, and its attributes ("soon" for ones not live yet). Data: `buttons::sidebar::tip`.
+
+The stats sidebar (glass, 300 px, left edge) slides in when you step onto the pad and out 1.5 s after you leave.
+K pins it open anywhere. It shows the stat chain with floating +/- ghosts, the next press of the shrine you stand
+on or aim at, skills with XP bars and tier badges (I lit, locked ones show their opening level), skill attributes,
+and this visit's presses with a 30 s presses-per-second graph. Attributes and the visit section drop out on short
+screens. The sidebar's top sits 12 px under whatever the HUD puts in the top left: the F3 panel writes its bottom
+edge to egui temp data `hud.top_left_bottom` (`character::TOP_LEFT_BOTTOM`) each frame; with nothing written it
+starts 16 px from the top. Hidden while a menu, the chat or the Pack is open.
 
 ## Saving
 

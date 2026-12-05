@@ -17,6 +17,7 @@ pub mod layout;
 pub mod look;
 pub mod perks;
 pub mod save;
+pub mod sidebar;
 
 /// Seconds between two presses, whatever the input. One shared clock for every button and every input.
 pub const COOLDOWN: f64 = 0.25;

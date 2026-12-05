@@ -876,7 +876,6 @@ use orvale::buttons::{self as btn, layout, look as blook, Outcome};
 
 /// How far from the pad (blocks) the line is drawn and its stat panel shows.
 const LINE_DRAW: f32 = 160.0;
-const LINE_PANEL: f32 = 18.0;
 /// Seconds a floating "+1 Grain" stays up.
 const POPUP_LIFE: f32 = 1.1;
 
@@ -913,10 +912,38 @@ pub(crate) struct ButtonLine {
     breaks: u64,
     /// The world-to-clip matrix of the last frame, for placing popups on screen.
     pub view_proj: glam::Mat4,
-    /// Distance from the eye to the pad's middle, for the panel.
-    pub near: bool,
     /// The press clock at the last frame, for easing.
     last_frame: f64,
+    /// The shrine under the crosshair, and the HUD clock when the aim reached it (for the tooltip's delay).
+    pub aimed: Option<usize>,
+    pub aimed_since: f32,
+    /// The sidebar: pinned open with K, how far it has slid in (0 hidden, 1 in), and when the feet last left the pad.
+    pub pinned: bool,
+    pub side: f32,
+    left_pad: f64,
+    /// Nothing of the line's UI shows (a menu, the chat or the Pack is open).
+    pub ui_blocked: bool,
+    /// The sidebar's rolling numbers: stats as shown, and each skill's XP bar fill.
+    pub shown_stats: [f32; 6],
+    pub shown_fill: [f32; 6],
+    /// Floating "+1" and "-5" ghosts beside the sidebar's stat rows.
+    pub deltas: Vec<Delta>,
+    /// HUD clock of each skill's last level up, for the row flash.
+    pub level_up: [Option<f32>; 6],
+    /// This visit: press times (press clock) for the rate graph, press count and stats gained.
+    pub press_log: Vec<f64>,
+    pub session_presses: u64,
+    pub session_gained: [u64; 6],
+    /// The press clock now, for the rate graph.
+    pub clock: f64,
+}
+
+/// A ghost number beside a stat row in the sidebar.
+pub(crate) struct Delta {
+    pub stat: usize,
+    pub text: String,
+    pub gain: bool,
+    pub born: f32,
 }
 
 impl ButtonLine {
@@ -993,8 +1020,6 @@ impl App {
         let now = self.press_clock();
         let o = self.buttons.origin();
         let feet = Vec3::from_array(self.player.body.feet) - o;
-        let pad = Vec3::new(26.0, 1.0, 3.0);
-        self.buttons.near = feet.distance(pad) < LINE_PANEL;
         // The close-up capture shows Farming mid-press with its popup and the panel.
         let shot = self
             .capture
@@ -1004,7 +1029,6 @@ impl App {
         if shot.as_deref() == Some("button_close") {
             let t = self.started.elapsed().as_secs_f32();
             let line = &mut self.buttons;
-            line.near = true;
             self.profile.buttons = btn::Ledger {
                 stats: [37, 12, 4, 2, 1, 0],
                 skill_xp: [140, 60, 20, 8, 5, 0],
@@ -1044,6 +1068,7 @@ impl App {
         }
         let standing = layout::standing(feet.to_array()).filter(|_| live);
         self.buttons.standing = standing;
+        self.ui_frame(now, dt, feet, live, shot.as_deref());
         let held = (self.buttons.right_held && self.input.grabbed && live)
             .then(|| self.aimed_button())
             .flatten();
@@ -1065,9 +1090,35 @@ impl App {
                 spent,
             } => {
                 self.play_sound(Some(orvale::sound::Sound::Press(skill.index() as u8)));
+                let level = self.profile.buttons.skill_level(skill);
                 let line = &mut self.buttons;
                 let i = skill.index();
                 line.last_press[i] = Some(now);
+                line.press_log.push(now);
+                line.session_presses += 1;
+                line.session_gained[skill.stat().index()] += gained;
+                line.deltas.push(Delta {
+                    stat: skill.stat().index(),
+                    text: format!("+{gained}"),
+                    gain: true,
+                    born: t,
+                });
+                if let Some((s, n)) = spent {
+                    line.deltas.push(Delta {
+                        stat: s.index(),
+                        text: format!("\u{2212}{n}"),
+                        gain: false,
+                        born: t,
+                    });
+                }
+                // A level up flashes the skill's sidebar row (the level was read after the press).
+                let before = btn::level_for(
+                    self.profile.buttons.skill_xp[i].saturating_sub(btn::BASE[i].xp),
+                );
+                if level > before {
+                    self.buttons.level_up[i] = Some(t);
+                }
+                let line = &mut self.buttons;
                 let c = layout::model_centre(i);
                 let at = o + Vec3::new(c[0], c[1] + 2.4, c[2]);
                 let mut text = format!("+{gained} {}", skill.stat().name());
@@ -1115,6 +1166,75 @@ impl App {
                 });
             }
             Outcome::Cooling => {}
+        }
+    }
+
+    /// The line's UI state each frame: the aimed shrine, the sidebar's slide, rolling numbers and old ghosts.
+    fn ui_frame(&mut self, now: f64, dt: f32, feet: Vec3, live: bool, shot: Option<&str>) {
+        let t = self.started.elapsed().as_secs_f32();
+        let blocked = self.game.menu_open() || self.chat.open || self.hud.pack_open;
+        let aimed = if live { self.aimed_button() } else { None };
+        // The tooltip and sidebar presets: a sample ledger, Foraging aimed, the sidebar pinned and in.
+        let preset = matches!(shot, Some("button_tooltip") | Some("button_sidebar"));
+        let aimed = if preset { Some(2) } else { aimed };
+        if preset {
+            self.profile.buttons = btn::Ledger {
+                stats: [37, 12, 4, 2, 1, 0],
+                skill_xp: [140, 60, 20, 8, 5, 0],
+                presses: [0; 6],
+            };
+        }
+        let line = &mut self.buttons;
+        line.clock = now;
+        line.ui_blocked = blocked && !preset;
+        if aimed != line.aimed {
+            line.aimed_since = t;
+        }
+        line.aimed = aimed;
+        if preset {
+            line.aimed_since = t - 1.0;
+        }
+        let on_pad = layout::ground(feet.x.floor() as i32, feet.z.floor() as i32).is_some()
+            && (0.0..4.0).contains(&feet.y);
+        if on_pad {
+            line.left_pad = now;
+        }
+        let want = line.pinned
+            || shot == Some("button_sidebar")
+            || (line.seed.is_some() && now - line.left_pad < 1.5 && line.left_pad > 0.0);
+        let want = want && !line.ui_blocked;
+        if shot == Some("button_sidebar") {
+            line.side = 1.0;
+        } else if want {
+            line.side = (line.side + dt / 0.25).min(1.0);
+        } else {
+            line.side = (line.side - dt / 0.18).max(0.0);
+        }
+        // Numbers roll toward their value: small steps tick, big ones count up over about 0.3 s.
+        let ledger = &self.profile.buttons;
+        for k in 0..6 {
+            let target = ledger.stats[k] as f32;
+            let cur = &mut line.shown_stats[k];
+            if (target - *cur).abs() <= 1.0 || preset {
+                *cur = target;
+            } else {
+                *cur += (target - *cur) * (1.0 - (-dt / 0.1).exp());
+            }
+            let (_, into, need) = ledger.skill_progress(btn::Skill::ALL[k]);
+            let fill = into as f32 / need.max(1) as f32;
+            let f = &mut line.shown_fill[k];
+            *f = if fill < *f - 0.01 || preset {
+                fill
+            } else {
+                *f + (fill - *f) * (1.0 - (-dt * 8.0).exp())
+            };
+        }
+        line.deltas.retain(|d| t - d.born < 0.9);
+        line.press_log.retain(|&p| now - p < 30.0);
+        if preset && line.press_log.is_empty() {
+            line.press_log = (0..60).map(|k| now - 29.0 + k as f64 * 0.45).collect();
+            line.session_presses = 60;
+            line.session_gained = [22, 6, 2, 1, 0, 0];
         }
     }
 
@@ -1217,7 +1337,7 @@ pub(super) fn skill_drop_count(
 
 /// The floating press text and, near the pad, the stat panel. Drawn in the HUD's egui pass.
 pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, ledger: &btn::Ledger, t: f32) {
-    use egui::{Align2, Color32, FontFamily, FontId, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
+    use egui::{Align2, Color32, FontFamily, FontId, Id, LayerId, Order, Pos2, Vec2};
     let painter = ctx.layer_painter(LayerId::new(Order::Background, Id::new("button-line")));
     let screen = ctx.screen_rect();
     let display = |s: f32| FontId::new(s, FontFamily::Name("display".into()));
@@ -1245,74 +1365,607 @@ pub(super) fn buttons_ui(ctx: &egui::Context, line: &ButtonLine, ledger: &btn::L
         );
         painter.text(pos, Align2::CENTER_CENTER, &p.text, display(20.0), col);
     }
-    if !line.near {
+    if line.ui_blocked {
         return;
     }
-    // The stat panel: style 2 (sharp plate, lined border, gold accents), right side, mid height.
-    let rgb = |c: [u8; 3]| Color32::from_rgb(c[0], c[1], c[2]);
-    let w = 250.0;
-    let row = 26.0;
-    let h = 52.0 + row * 6.0;
-    let r = Rect::from_min_size(
-        Pos2::new(screen.right() - w - 18.0, screen.center().y - h / 2.0),
-        Vec2::new(w, h),
+    if let Some(i) = line.aimed {
+        let a = ((t - line.aimed_since - 0.15) / 0.12).clamp(0.0, 1.0);
+        if a > 0.0 {
+            button_tip(ctx, &btn::sidebar::tip(ledger, btn::Skill::ALL[i]), a);
+        }
+    }
+}
+
+/// Paint a row of text pieces left to right from `at`, each in its own font and colour. Returns the end x.
+fn spans(
+    p: &egui::Painter,
+    at: egui::Pos2,
+    parts: &[(String, egui::FontId, egui::Color32)],
+) -> f32 {
+    let mut x = at.x;
+    for (text, font, col) in parts {
+        let r = p.text(
+            egui::Pos2::new(x, at.y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            font.clone(),
+            *col,
+        );
+        x = r.right();
+    }
+    x
+}
+
+/// The shrine tooltip: style 2 (sharp chamfered plate, lined border, gold accents), right of the crosshair.
+fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
+    use crate::menu::look::{self, alpha, body_font, display_font};
+    use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
+    let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-tip")));
+    let screen = ctx.screen_rect();
+    let skill_c = blook::colour(tip.skill);
+    let w = 330.0;
+    let rows = 7.0 + tip.perks.len() as f32;
+    let h = 26.0 + rows * 22.0;
+    let mut at = screen.center() + Vec2::new(24.0, -h * 0.35);
+    if at.x + w > screen.right() - 8.0 {
+        at.x = screen.center().x - 24.0 - w;
+    }
+    at.y = at.y.clamp(screen.top() + 8.0, screen.bottom() - h - 8.0);
+    let r = Rect::from_min_size(at + Vec2::new(0.0, 6.0 * (1.0 - a)), Vec2::new(w, h));
+    let c = 6.0;
+    look::chamfer_fill(
+        &p,
+        r.translate(Vec2::new(0.0, 3.0)),
+        c,
+        alpha(theme::SHADE, 0.5 * a),
     );
-    let fg = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-panel")));
-    fg.rect_filled(r, 0.0, Color32::from_rgba_unmultiplied(30, 34, 51, 225));
-    fg.rect_stroke(
+    look::chamfer_fill(&p, r, c, alpha(theme::NIGHT, 0.94 * a));
+    look::chamfer_line(
+        &p,
         r,
-        0.0,
-        Stroke::new(1.0_f32, rgb(theme::RULE)),
-        egui::StrokeKind::Inside,
+        c,
+        Stroke::new(1.0_f32, alpha(theme::STROKE, 0.8 * a)),
     );
-    fg.rect_stroke(
+    look::chamfer_line(
+        &p,
         r.shrink(4.0),
+        c - 2.0,
+        Stroke::new(1.0_f32, alpha(theme::EMBER, 0.45 * a)),
+    );
+    let left = r.left() + 16.0;
+    let right = r.right() - 16.0;
+    let mut y = r.top() + 22.0;
+    let line = |y: f32| {
+        p.line_segment(
+            [Pos2::new(left, y), Pos2::new(right, y)],
+            Stroke::new(1.0_f32, alpha(theme::RULE, a)),
+        );
+    };
+    p.text(
+        Pos2::new(left, y),
+        Align2::LEFT_CENTER,
+        tip.title.to_uppercase(),
+        display_font(18.0),
+        alpha(skill_c, a),
+    );
+    p.text(
+        Pos2::new(right, y),
+        Align2::RIGHT_CENTER,
+        format!("Tier {}", tip.tier),
+        display_font(14.0),
+        alpha(theme::EMBER, a),
+    );
+    y += 28.0;
+    let body = body_font(15.0);
+    let cream = alpha(theme::CREAM, a);
+    let muted = alpha(theme::MUTED, a);
+    let poor = alpha([150, 140, 200], a);
+    spans(
+        &p,
+        Pos2::new(left, y),
+        &[
+            ("Gain  ".into(), body.clone(), muted),
+            (
+                format!("+{} {}", tip.gain, tip.gains.name()),
+                body.clone(),
+                alpha(skill_c, a),
+            ),
+        ],
+    );
+    let (cost, cost_c) = match tip.cost {
+        Some((n, s)) => (
+            format!("{n} {}", s.name()),
+            if tip.short > 0 { poor } else { cream },
+        ),
+        None => ("free".into(), alpha(theme::GLOW, a)),
+    };
+    p.text(
+        Pos2::new(right, y),
+        Align2::RIGHT_CENTER,
+        cost,
+        body.clone(),
+        cost_c,
+    );
+    p.text(
+        Pos2::new(right - 120.0, y),
+        Align2::RIGHT_CENTER,
+        "Cost",
+        body.clone(),
+        muted,
+    );
+    y += 22.0;
+    let have = match (tip.cost, tip.affordable) {
+        (Some((_, s)), _) if tip.short > 0 => {
+            format!("Need {} more {} (have {})", tip.short, s.name(), tip.have)
+        }
+        (Some((_, s)), Some(n)) => {
+            format!("You have {} {}  \u{2192}  {n} presses", tip.have, s.name())
+        }
+        _ => "Always free: the start of the chain".into(),
+    };
+    p.text(
+        Pos2::new(left, y),
+        Align2::LEFT_CENTER,
+        have,
+        body_font(14.0),
+        if tip.short > 0 { poor } else { muted },
+    );
+    y += 16.0;
+    line(y);
+    y += 18.0;
+    p.text(
+        Pos2::new(left, y),
+        Align2::LEFT_CENTER,
+        format!("{} {}", tip.skill.name(), tip.level),
+        display_font(15.0),
+        cream,
+    );
+    let bar = Rect::from_min_max(
+        Pos2::new(left + 110.0, y - 4.0),
+        Pos2::new(right - 80.0, y + 4.0),
+    );
+    p.rect_filled(bar, 0.0, alpha(theme::SHADE, a));
+    let fill = tip.xp_into as f32 / tip.xp_need.max(1) as f32;
+    p.rect_filled(
+        Rect::from_min_max(
+            bar.min,
+            Pos2::new(bar.left() + bar.width() * fill, bar.bottom()),
+        ),
         0.0,
-        Stroke::new(1.0_f32, rgb(theme::EMBER).linear_multiply(0.5)),
-        egui::StrokeKind::Inside,
+        alpha(skill_c, a),
     );
-    fg.text(
-        r.left_top() + Vec2::new(14.0, 12.0),
-        Align2::LEFT_TOP,
-        "Stats",
-        display(20.0),
-        rgb(theme::EMBER),
+    p.text(
+        Pos2::new(right, y),
+        Align2::RIGHT_CENTER,
+        format!("{}/{} xp", tip.xp_into, tip.xp_need),
+        body_font(13.0),
+        muted,
     );
-    fg.text(
-        r.right_top() + Vec2::new(-14.0, 16.0),
-        Align2::RIGHT_TOP,
-        "skill lv",
-        display(13.0),
-        rgb(theme::FAINT),
+    y += 24.0;
+    for perk in &tip.perks {
+        let c = if perk.live {
+            cream
+        } else {
+            alpha(theme::FAINT, 0.7 * a)
+        };
+        p.text(
+            Pos2::new(left, y),
+            Align2::LEFT_CENTER,
+            perk.name,
+            body.clone(),
+            c,
+        );
+        let v = if perk.live {
+            format!("+{:.0}%", perk.value)
+        } else {
+            format!("+{:.0}%  soon", perk.value)
+        };
+        p.text(
+            Pos2::new(right, y),
+            Align2::RIGHT_CENTER,
+            v,
+            body.clone(),
+            c,
+        );
+        y += 22.0;
+    }
+    y -= 4.0;
+    line(y);
+    y += 18.0;
+    p.text(
+        Pos2::new(left, y),
+        Align2::LEFT_CENTER,
+        "Stand on it or hold right-click: 4 a second",
+        body_font(13.0),
+        alpha(theme::FAINT, a),
     );
+}
+
+/// Where the left sidebar starts: under whatever the HUD has put in the top left corner (the F3 panel), which
+/// records its bottom edge in egui memory under `hud.top_left_bottom` each frame. 16 px from the top otherwise.
+pub(crate) const TOP_LEFT_BOTTOM: &str = "hud.top_left_bottom";
+
+/// The stats sidebar on the left: the stat chain with ghost deltas, the next press, skills with tier badges,
+/// skill attributes and this visit's presses. Drawn in the HUD's glass pass, so its sheet is glass.
+pub(super) fn buttons_sidebar(
+    ctx: &egui::Context,
+    line: &ButtonLine,
+    ledger: &btn::Ledger,
+    t: f32,
+) {
+    use crate::menu::look::{self, alpha, body_font, display_font};
+    use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
+    if line.side <= 0.0 || line.ui_blocked {
+        return;
+    }
+    let ease = 1.0 - (1.0 - line.side).powi(3);
+    let screen = ctx.screen_rect();
+    let below = ctx
+        .data(|d| d.get_temp::<f32>(Id::new(TOP_LEFT_BOTTOM)))
+        .map_or(screen.top() + 16.0, |b| b + 12.0);
+    let w = 300.0;
+    let x0 = screen.left() + 16.0 - (1.0 - ease) * (w + 20.0);
+    let avail = screen.bottom() - 16.0 - below;
+    // Section heights; the lowest-priority ones drop out when the screen is short.
+    let head = 46.0;
+    let stats_h = 30.0 + 26.0 * 6.0;
+    let next_h = 30.0 + 22.0 * 2.0 + 8.0;
+    let skills_h = 30.0 + 30.0 * 6.0;
+    let perks_h = 30.0 + 20.0 * 6.0;
+    let session_h = 30.0 + 22.0 + 40.0;
+    let mut h = head + stats_h + next_h + skills_h + 16.0;
+    let show_perks = h + perks_h <= avail;
+    if show_perks {
+        h += perks_h;
+    }
+    let show_session = h + session_h <= avail;
+    if show_session {
+        h += session_h;
+    }
+    let r = Rect::from_min_size(Pos2::new(x0, below), Vec2::new(w, h.min(avail.max(200.0))));
+    if crate::menu::liquid::on(ctx) {
+        crate::menu::liquid::sheet(ctx, r);
+    } else {
+        ctx.layer_painter(LayerId::new(Order::Background, Id::new("button-side-bg")))
+            .extend(look::panel_shapes(r));
+    }
+    let p = ctx
+        .layer_painter(LayerId::new(Order::Foreground, Id::new("button-side")))
+        .with_clip_rect(r);
+    let a = ease;
+    let left = r.left() + 18.0;
+    let right = r.right() - 18.0;
+    let cream = alpha(theme::CREAM, a);
+    let muted = alpha(theme::MUTED, a);
+    let faint = alpha(theme::FAINT, a);
+    let gold = alpha(theme::EMBER, a);
+    let rule = |y: f32| {
+        p.line_segment(
+            [Pos2::new(left, y), Pos2::new(right, y)],
+            Stroke::new(1.0_f32, alpha(theme::RULE, a)),
+        );
+    };
+    let heading = |y: f32, text: &str| {
+        p.text(
+            Pos2::new(left, y),
+            Align2::LEFT_CENTER,
+            text,
+            display_font(14.0),
+            gold,
+        );
+        let end = left + 8.0 + 9.0 * text.len() as f32;
+        p.line_segment(
+            [Pos2::new(end, y), Pos2::new(right, y)],
+            Stroke::new(1.0_f32, alpha(theme::RULE, 0.8 * a)),
+        );
+    };
+    // Header.
+    let mut y = r.top() + 24.0;
+    p.text(
+        Pos2::new(left, y),
+        Align2::LEFT_CENTER,
+        "Hearth Stats",
+        display_font(20.0),
+        gold,
+    );
+    p.text(
+        Pos2::new(right, y),
+        Align2::RIGHT_CENTER,
+        format!("Skill level {}", ledger.total_level()),
+        body_font(14.0),
+        muted,
+    );
+    y += 20.0;
+    rule(y);
+    y += 2.0;
+    // The active shrine: the one stood on, else the one aimed at.
+    let active = line.standing.or(line.aimed);
+    // Stats chain.
+    y += 22.0;
+    heading(y, "Stats");
+    y += 26.0;
     for (k, s) in btn::Skill::ALL.iter().enumerate() {
-        let y = r.top() + 46.0 + row * k as f32;
         let c = blook::colour(*s);
-        fg.rect_filled(
-            Rect::from_min_size(Pos2::new(r.left() + 14.0, y + 6.0), Vec2::splat(10.0)),
+        let row = Rect::from_min_max(
+            Pos2::new(r.left() + 6.0, y - 12.0),
+            Pos2::new(r.right() - 6.0, y + 12.0),
+        );
+        if active == Some(k) {
+            p.rect_filled(row, 0.0, alpha(theme::DUSK, 0.55 * a));
+            p.rect_filled(
+                Rect::from_min_size(row.min, Vec2::new(3.0, row.height())),
+                0.0,
+                gold,
+            );
+        }
+        p.rect_filled(
+            Rect::from_center_size(Pos2::new(left + 5.0, y), Vec2::splat(10.0)),
             0.0,
-            rgb(c),
+            alpha(c, a),
         );
-        fg.text(
-            Pos2::new(r.left() + 32.0, y),
-            Align2::LEFT_TOP,
+        if k > 0 {
+            // The chain: each stat feeds the next one down.
+            p.text(
+                Pos2::new(left + 5.0, y - 13.0),
+                Align2::CENTER_CENTER,
+                "\u{2193}",
+                body_font(10.0),
+                alpha(theme::FAINT, 0.6 * a),
+            );
+        }
+        p.text(
+            Pos2::new(left + 20.0, y),
+            Align2::LEFT_CENTER,
             s.stat().name(),
-            display(16.0),
-            rgb(theme::CREAM),
+            body_font(16.0),
+            cream,
         );
-        fg.text(
-            Pos2::new(r.right() - 64.0, y),
-            Align2::RIGHT_TOP,
-            ledger.stat(s.stat()).to_string(),
-            display(16.0),
-            rgb(c),
+        let shown = line.shown_stats[k].round() as u64;
+        let vr = p.text(
+            Pos2::new(right - 56.0, y),
+            Align2::RIGHT_CENTER,
+            group(shown),
+            display_font(17.0),
+            alpha(c, a),
         );
-        fg.text(
-            Pos2::new(r.right() - 14.0, y + 2.0),
-            Align2::RIGHT_TOP,
-            format!("{} {}", &s.name()[..3], ledger.skill_level(*s)),
-            display(13.0),
-            rgb(theme::MUTED),
+        // Ghost deltas float up and fade beside the value.
+        for d in line.deltas.iter().filter(|d| d.stat == k) {
+            let age = ((t - d.born) / 0.9).clamp(0.0, 1.0);
+            let col = if d.gain { theme::GLOW } else { theme::FAINT };
+            p.text(
+                Pos2::new(vr.right() + 8.0, y - 14.0 * age),
+                Align2::LEFT_CENTER,
+                &d.text,
+                body_font(14.0),
+                alpha(col, a * (1.0 - age)),
+            );
+        }
+        y += 26.0;
+    }
+    // The next press.
+    y += 6.0;
+    heading(y, "Next press");
+    y += 24.0;
+    match active {
+        Some(i) => {
+            let tip = btn::sidebar::tip(ledger, btn::Skill::ALL[i]);
+            let c = blook::colour(tip.skill);
+            p.text(
+                Pos2::new(left, y),
+                Align2::LEFT_CENTER,
+                format!("+{} {}", tip.gain, tip.gains.name()),
+                body_font(15.0),
+                alpha(c, a),
+            );
+            let cost = tip.cost.map_or("free".to_string(), |(n, s)| {
+                format!("\u{2212}{n} {}", s.name())
+            });
+            p.text(
+                Pos2::new(right, y),
+                Align2::RIGHT_CENTER,
+                cost,
+                body_font(15.0),
+                cream,
+            );
+            y += 22.0;
+            let more = match (
+                tip.affordable,
+                btn::sidebar::drain_seconds(ledger, tip.skill),
+            ) {
+                _ if tip.short > 0 => format!("Need {} more", tip.short),
+                (Some(n), Some(s)) => format!("{n} presses, {s:.1} s at full speed"),
+                _ => "Free, 4 presses a second".into(),
+            };
+            p.text(
+                Pos2::new(left, y),
+                Align2::LEFT_CENTER,
+                more,
+                body_font(14.0),
+                muted,
+            );
+        }
+        None => {
+            p.text(
+                Pos2::new(left, y),
+                Align2::LEFT_CENTER,
+                "Stand on a shrine or aim at one",
+                body_font(14.0),
+                faint,
+            );
+            y += 22.0;
+        }
+    }
+    y += 30.0;
+    // Skills with XP bars and tier badges.
+    heading(y, "Skills");
+    y += 26.0;
+    for (k, s) in btn::Skill::ALL.iter().enumerate() {
+        let c = blook::colour(*s);
+        let flash = line.level_up[k].map_or(0.0, |b| (1.0 - (t - b) / 0.8).clamp(0.0, 1.0));
+        if flash > 0.0 {
+            p.rect_filled(
+                Rect::from_min_max(
+                    Pos2::new(r.left() + 6.0, y - 13.0),
+                    Pos2::new(r.right() - 6.0, y + 13.0),
+                ),
+                0.0,
+                alpha(theme::EMBER, 0.35 * flash * a),
+            );
+        }
+        p.text(
+            Pos2::new(left, y - 4.0),
+            Align2::LEFT_CENTER,
+            s.name(),
+            body_font(15.0),
+            cream,
+        );
+        p.text(
+            Pos2::new(left + 96.0, y - 4.0),
+            Align2::LEFT_CENTER,
+            ledger.skill_level(*s).to_string(),
+            display_font(15.0),
+            alpha(c, a),
+        );
+        let bar = Rect::from_min_max(Pos2::new(left, y + 8.0), Pos2::new(left + 150.0, y + 11.0));
+        p.rect_filled(bar, 0.0, alpha(theme::SHADE, 0.9 * a));
+        p.rect_filled(
+            Rect::from_min_max(
+                bar.min,
+                Pos2::new(bar.left() + bar.width() * line.shown_fill[k], bar.bottom()),
+            ),
+            0.0,
+            alpha(c, a),
+        );
+        // Tier badges: lit when open, outlined with the opening level when not.
+        for (j, b) in btn::sidebar::badges(ledger, *s).iter().enumerate() {
+            let bx = Rect::from_min_size(
+                Pos2::new(right - 104.0 + j as f32 * 27.0, y - 10.0),
+                Vec2::new(24.0, 18.0),
+            );
+            if b.open {
+                p.rect_filled(bx, 0.0, alpha(theme::DUSK, 0.9 * a));
+                p.rect_stroke(
+                    bx,
+                    0.0,
+                    Stroke::new(1.0_f32, gold),
+                    egui::StrokeKind::Inside,
+                );
+                p.text(
+                    bx.center(),
+                    Align2::CENTER_CENTER,
+                    btn::sidebar::roman(b.tier),
+                    display_font(12.0),
+                    gold,
+                );
+            } else {
+                p.rect_stroke(
+                    bx,
+                    0.0,
+                    Stroke::new(1.0_f32, alpha(theme::RULE, a)),
+                    egui::StrokeKind::Inside,
+                );
+                p.text(
+                    bx.center(),
+                    Align2::CENTER_CENTER,
+                    b.opens_at.to_string(),
+                    body_font(11.0),
+                    faint,
+                );
+            }
+        }
+        y += 30.0;
+    }
+    if show_perks {
+        y += 4.0;
+        heading(y, "Skill attributes");
+        y += 24.0;
+        for perk in btn::perks::Perk::ALL {
+            let live = perk.live();
+            let c = if live {
+                cream
+            } else {
+                alpha(theme::FAINT, 0.7 * a)
+            };
+            p.text(
+                Pos2::new(left, y),
+                Align2::LEFT_CENTER,
+                perk.short(),
+                body_font(14.0),
+                c,
+            );
+            p.text(
+                Pos2::new(left + 128.0, y),
+                Align2::LEFT_CENTER,
+                format!("+{}% / {} lv", perk.per_level(), &perk.skill().name()[..3]),
+                body_font(12.0),
+                faint,
+            );
+            let v = if live {
+                format!("+{:.0}%", ledger.perk(perk))
+            } else {
+                "soon".into()
+            };
+            p.text(
+                Pos2::new(right, y),
+                Align2::RIGHT_CENTER,
+                v,
+                body_font(14.0),
+                c,
+            );
+            y += 20.0;
+        }
+        y += 6.0;
+    }
+    if show_session {
+        y += 4.0;
+        heading(y, "This visit");
+        y += 22.0;
+        let gained: u64 = line.session_gained.iter().sum();
+        p.text(
+            Pos2::new(left, y),
+            Align2::LEFT_CENTER,
+            format!(
+                "{} presses, {} stats gained",
+                line.session_presses,
+                group(gained)
+            ),
+            body_font(14.0),
+            muted,
+        );
+        y += 16.0;
+        // Presses per second over the last 30 s, as a bar sparkline (oldest at the left).
+        let bins = btn::sidebar::rate(&line.press_log, line.clock, 30.0, 30);
+        let box_ = Rect::from_min_max(Pos2::new(left, y), Pos2::new(right, y + 30.0));
+        let bw = box_.width() / bins.len() as f32;
+        for (i, v) in bins.iter().enumerate() {
+            let hgt = (v / 4.0).clamp(0.0, 1.0) * box_.height();
+            if hgt > 0.0 {
+                p.rect_filled(
+                    Rect::from_min_max(
+                        Pos2::new(box_.left() + i as f32 * bw + 1.0, box_.bottom() - hgt),
+                        Pos2::new(box_.left() + (i + 1) as f32 * bw - 1.0, box_.bottom()),
+                    ),
+                    0.0,
+                    alpha(theme::EMBER_SOFT, 0.85 * a),
+                );
+            }
+        }
+        p.line_segment(
+            [box_.left_bottom(), box_.right_bottom()],
+            Stroke::new(1.0_f32, alpha(theme::RULE, a)),
         );
     }
+}
+
+/// A count with thin spaces between thousands: 12 345.
+fn group(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push('\u{2009}');
+        }
+        out.push(ch);
+    }
+    out
 }

@@ -368,9 +368,16 @@ impl App {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
                 crate::hud::show(ctx, hud, profile);
+                super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);
                 }
+                panels = crate::menu::liquid::end(ctx);
+            } else if line_show {
+                // Without the HUD (most capture presets), the sidebar still records its own glass.
+                crate::menu::liquid::begin(ctx, glass);
+                crate::menu::liquid::clear_layer(ctx);
+                super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
                 panels = crate::menu::liquid::end(ctx);
             }
             panels.extend(super::switcher::show(ctx, &switcher, glass));

@@ -319,6 +319,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.22,
             ),
+            // Facing the Foraging shrine from the walkway: its tooltip, then the stats sidebar pinned in.
+            "button_tooltip" | "button_sidebar" => (
+                Vec3::new(24.5, ground + 2.6, 9.5),
+                -std::f32::consts::FRAC_PI_2,
+                0.12,
+            ),
             "button_plaza" => (Vec3::new(2.0, ground + 8.0, -8.0), 0.35, -0.22),
             // Inland desert, looking east across the straw ground toward the coast (seed 7).
             "desert_far" => (Vec3::new(180.0, 130.0, -90.0), 0.1, -0.3),
