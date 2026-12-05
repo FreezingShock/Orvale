@@ -22,10 +22,10 @@ Do not rebuild these. Extend them.
 1. **Title logo.** `menu/title.rs` (about line 85) draws `look::logo_mark` and its own wordmark with a stepped shadow. There is no stacked lockup in `look.rs`, so Nate's 3 Dec choice (stacked lockup on the title) is not in code yet.
 2. **Title backdrop.** `title.rs` paints a sunset tint and a stone wash (`panorama`, `sunset`). It does not show a live view of the plaza. Nate wants a live camera.
 3. **Menu style default.** The header of `menu/pause.rs` still says the pause panels are "stone panels ... or liquid glass". Nate's rule is glass by default for every menu. Confirm the setting's default and the G mode picker's style.
-4. **Debug overlay position.** `docs/game/PLATE_STYLE.md` puts the FPS plate top left. Nate's 4 Dec note says the debug overlay is top right only. Settle this in MU-11.
+4. **Debug overlay position.** Settled 5 Dec: coordinates, FPS and the F3 panel go top left (Nate). `PLATE_STYLE.md` already says top left. The F3 thread owns the overlay (MU-12).
 5. **Hearthbook content.** There is no live player profile yet (the game shows a fresh sample). The calendar season is a fixed "Autumn". Unbuilt systems show locked slots.
 6. **Option rows.** Confirm each row (toggle, choice, slider, key) sits on one line in `menu/options.rs`.
-7. **Ping.** The F3 note asks for "FPS/ping". Single-player has no network, so there is no ping. Show frame time instead (see MU-12).
+7. **Ping.** The older F3 note asks for "FPS/ping". Single-player has no network, so there is no ping. This is noted for the F3 thread (MU-12).
 
 ## 3. Work items
 
@@ -144,27 +144,25 @@ Do not rebuild these. Extend them.
   - The hotbar is real (9 slots).
   - The season pill sits top centre.
   - Toasts sit top centre, under the pill.
-  - The debug cluster (coordinates, FPS, frame time) sits top right (MU-12).
+  - The debug cluster (coordinates, FPS) sits top left. The F3 thread owns it (MU-12), so this plan does not touch it.
   - The chat is bottom left.
   - The FPS plate and season pill share one sharp plate (#199).
-- **How:** `hud/mod.rs`, `hud/fps.rs`, `hud/readout.rs`, `toast.rs`. Move the FPS plate to top right, matching Nate's 4 Dec note. This is a change from `PLATE_STYLE.md`, so update that doc in the same PR.
-- **Acceptance:** one capture showing the whole HUD at 1280 by 720 and at 1920 by 1080.
+- **How:** `hud/mod.rs` and `toast.rs` for the pill and toast positions only. Leave `hud/fps.rs` and `hud/readout.rs` to the F3 thread. The season pill stays top centre, and the toasts sit under it.
+- **Acceptance:** one capture showing the whole HUD at 1280 by 720 and at 1920 by 1080, with the F3 thread's top left cluster in place.
 - **Thread:** HUD.
 
-### MU-12 F3 overlay and debug cluster
+### MU-12 F3 overlay: owned by the F3 thread, not this plan
 
-- **What:**
-  - With F3 off, the top right shows the player's coordinates above the FPS and frame-time plate.
-  - With F3 on, an expanded plate panel opens below it. Sections:
-    - Position: block, chunk, yaw and pitch.
-    - World: seed, season, time of day, biome (game supplied).
-    - Performance: FPS, frame time (average and worst of the last second), chunk queue, draw calls.
-    - Render: adapter name and wgpu version (24).
-  - Ping is dropped, since there is no network in single-player.
-- **How:** engine side in `terrane_app` (position, chunk, FPS, frame time, queue, adapter). These are generic, with no game names. Game side in `orvale_game`: biome, season and time come through a small provider trait the engine calls. The engine never names a biome.
-- **Look:** plate style. Labels in MUTED, values in CREAM, one line per row, 14 point type.
-- **Acceptance:** F3 toggles (rebindable, as every key is). Capture `f3` at rest and with F3 open. Matches the existing `f3-debug/` references in the project files in layout, not in content.
-- **Thread:** HUD.
+The F3 thread is implementing the top left debug cluster and the F3 panel now. Nate's 5 Dec request, relayed by the coordinator, is:
+
+- Coordinates, FPS and the F3 panel go in the top left, not the top right.
+- The F3 panel opens with a good animation, and it must work for a long list of rows.
+- The panel has dividers between sections.
+
+This plan does not plan HUD work on that overlay. Other threads leave `hud/readout.rs` and `hud/fps.rs` alone while the F3 thread works. Two notes for the F3 thread, not work items here:
+
+- Ping is not shown, because single-player has no network.
+- The engine side must stay generic (no biome names in `terrane_app`). Game facts come through a provider the game fills.
 
 ### MU-13 Chat and toasts
 
@@ -185,7 +183,8 @@ Nate's pace is 3 or 4 code threads at once. Every thread owns its files, and two
 | Title | MU-1, MU-2, MU-3 | `menu/title.rs`, `menu/look.rs`, camera hook in `app/frame.rs` | Haiku 5.5 high (MU-2 may need Opus) | now |
 | Menus | MU-4, MU-5, MU-6, MU-7, MU-8 | `menu/morph.rs`, `menu/liquid.rs`, `menu/widgets.rs`, `menu/options.rs`, `menu/pause.rs`, `menu/versions.rs` | Haiku 5.5 high | now, after Title has merged MU-1 |
 | Hearthbook | MU-9 | `orvale/src/hub/`, `menu/hub.rs` | Opus 5.5 low | now |
-| HUD | MU-10, MU-11, MU-12 | `hud/*`, `toast.rs` (position only) | Haiku 5.5 high | after the Menus thread merges MU-6 |
+| HUD | MU-10, MU-11 | `hud/mod.rs`, `hud/pack.rs`, `hud/craft.rs`, `toast.rs` (position only) | Haiku 5.5 high | after the Menus thread merges MU-6 |
+| F3 (not in this plan) | MU-12 as relayed | `hud/fps.rs`, `hud/readout.rs` | per the F3 thread | already running |
 | Chat | MU-13 | `chat.rs`, `toast.rs`, `app/notify.rs` | Haiku 5.5 high | after HUD merges |
 
 Order inside a thread is the item order. Within Menus, MU-6 comes before MU-7 because both change `widgets.rs`.
@@ -203,8 +202,8 @@ Order inside a thread is the item order. Within Menus, MU-6 comes before MU-7 be
 Decisions this plan makes (the threads may change them, with reasons in the PR):
 
 1. Remove the stone path from menus (MU-5). Glass is the only menu style.
-2. The FPS plate moves to top right (MU-11), following Nate's 4 Dec note over the older top-left note in `PLATE_STYLE.md`.
-3. Ping is dropped (MU-12).
+2. The coordinates, FPS and F3 panel sit top left (Nate, 5 Dec, relayed by the coordinator). The F3 thread implements them, and this plan does not change them.
+3. Ping is not shown in single-player (noted for the F3 thread).
 4. The title orbit is 120 seconds per turn (MU-2). This is a placeholder.
 5. The G mode picker stays glass. Nate set this on 3 Dec.
 6. The live title view is capped at 30 frames a second, and the orbit freezes while Options or Versions is open (MU-2). The project coordinator decided this on 5 Dec, so the cost on laptops is accepted.
