@@ -295,7 +295,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
             | "noon_village" | "time" | "season" | "versions" | "hub" | "hub_recipes"
-            | "hub_storage" | "fps_counter" => {
+            | "hub_storage" | "fps_counter" | "fps_debug" => {
                 let (eye, yaw, pitch) = orvale::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -406,15 +406,15 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.05,
             ),
             // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
-            // The drops, the hotbar and the title share a spot in open paving, 14 blocks north of the cairn: the old spot
-            // at z 12 had a dark pavilion wall across the right half of the frame (seed 7).
-            "hud_drops" | "hud_hotbar" | "hud_title" => (
+            // The drops, the hotbar, the title and the chat box share a spot in open paving, 14 blocks north of the cairn:
+            // the old spot at z 12 had a dark pavilion wall across the right half of the frame (seed 7).
+            "hud_drops" | "hud_hotbar" | "hud_title" | "hud_chat_box" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
             ),
             "hud_pack" | "hud_storage" | "hud_craft" | "hud_grid" | "hud_drag" | "hud_tip"
-            | "hud_tip_gear" => (
+            | "hud_tip_gear" | "hud_tools" | "hud_tip_tool" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,

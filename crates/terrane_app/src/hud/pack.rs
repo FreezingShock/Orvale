@@ -25,6 +25,8 @@ const W: f32 = 546.0;
 const H: f32 = 570.0;
 const SLOT: f32 = 50.0;
 const GAP: f32 = 6.0;
+/// The most of one kind a crafting cell can hold, one stack's worth.
+const GRID_MAX: u32 = 64;
 /// The gap between the bag's last row and the hotbar row, so the hotbar reads as its own row.
 const HOTBAR_GAP: f32 = 14.0;
 /// The bag is three rows of nine; the hotbar is a fourth row of nine below it.
@@ -211,9 +213,14 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                     vec2(SLOT, SLOT),
                 );
                 let resp = ui.interact(r, Id::new(("craft_cell", i)), Sense::click_and_drag());
+                // A click puts the selected material in the cell as one, or adds one more of the same kind, up to
+                // GRID_MAX. The grid's counts are what the recipe is matched on.
                 if resp.clicked() {
                     if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
-                        hud.grid[i] = Some(*key);
+                        hud.grid[i] = Some(match hud.grid[i] {
+                            Some((k, n)) if k == *key => (k, (n + 1).min(GRID_MAX)),
+                            _ => (*key, 1),
+                        });
                     }
                 }
                 if resp.secondary_clicked() {
@@ -222,7 +229,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 if resp.drag_started() {
                     super::start(ui.ctx(), hud, profile, Slot::Craft(i), r);
                 }
-                let stack = hud.grid[i].map(|key| Stack::Material { key, count: 1 });
+                let stack = hud.grid[i].map(|(key, count)| Stack::Material { key, count });
                 super::paint(
                     hud,
                     profile,
@@ -235,7 +242,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                     resp.hovered(),
                 );
             }
-            let cells: Vec<&str> = hud.grid.iter().flatten().copied().collect();
+            let cells: Vec<(&str, u32)> = hud.grid.iter().flatten().copied().collect();
             let made = recipe::from_grid(&cells, &profile.inventory);
             // The arrow from the grid to the output, centred on the grid.
             let mid = TOP_Y + (SLOT + GAP + SLOT) * 0.5;

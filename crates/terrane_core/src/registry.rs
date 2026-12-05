@@ -6,7 +6,8 @@
 //!
 //! What each field is for, and which pass reads it:
 //! - `color`, `shape`, `solid`: the mesher, the collision and the renderer. Only `Cube` is drawn yet.
-//! - `hardness`, `power`, `tool`: the break rules (`breaking` in the game). Tool classes and speed-ups wait for tools.
+//! - `hardness`, `power`, `tool`: the break rules (`breaking` in the game). `tool` is the class that breaks the block
+//!   fastest; by default it follows the block's material (see `Tool::for_material`).
 //! - `light`: how much light the block gives, 0 to 15. Lanterns still light through the occlusion grid; this field is
 //!   for the lighting pass that reads it.
 //! - `material`: the sound and break particles. Sound files and particles come in a later pass.
@@ -24,13 +25,26 @@ pub enum Shape {
     Cross,
 }
 
-/// The tool class a block is best broken with. `Hand` is the default. Tools arrive with the hotbar.
+/// The tool class a block is best broken with. `Hand` means no tool class helps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Hand,
     Pick,
     Axe,
     Shovel,
+}
+
+impl Tool {
+    /// The class a block of this material is best broken with, when its definition does not say otherwise. Stone
+    /// and metal want a pick, wood and leaves an axe, earth and sand a shovel. Glass, plants and water have none.
+    pub const fn for_material(material: Material) -> Tool {
+        match material {
+            Material::Stone | Material::Metal => Tool::Pick,
+            Material::Wood | Material::Leaf => Tool::Axe,
+            Material::Earth | Material::Sand => Tool::Shovel,
+            Material::Glass | Material::Plant | Material::Water => Tool::Hand,
+        }
+    }
 }
 
 /// What a block is made of, for its sounds and break particles.
@@ -87,7 +101,7 @@ impl BlockDef {
             solid: true,
             hardness: Some(hardness),
             power: 0,
-            tool: Tool::Hand,
+            tool: Tool::for_material(material),
             light: 0,
             material,
             instabreak: false,
@@ -221,6 +235,18 @@ mod tests {
         ];
         let err = Registry::new(&DUP).validate().unwrap_err();
         assert!(err.contains("used twice"), "{err}");
+    }
+
+    #[test]
+    fn a_cube_is_broken_best_by_the_tool_its_material_suggests() {
+        let stone = BlockDef::cube("s", [0, 0, 0], 1.0, Material::Stone);
+        let wood = BlockDef::cube("w", [0, 0, 0], 1.0, Material::Wood);
+        let earth = BlockDef::cube("e", [0, 0, 0], 1.0, Material::Earth);
+        let glass = BlockDef::cube("g", [0, 0, 0], 1.0, Material::Glass);
+        assert_eq!(stone.tool, Tool::Pick);
+        assert_eq!(wood.tool, Tool::Axe);
+        assert_eq!(earth.tool, Tool::Shovel);
+        assert_eq!(glass.tool, Tool::Hand);
     }
 
     #[test]

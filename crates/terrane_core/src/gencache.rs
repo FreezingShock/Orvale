@@ -352,6 +352,12 @@ fn decode_columns(b: &[u8]) -> Option<Vec<Column>> {
     Some(cols)
 }
 
+/// The bytes `put` stores for a chunk. Pure, so a batch can encode its chunks on several threads and hand the
+/// bytes to `put_encoded`. The same bytes come out whichever thread runs it.
+pub fn encode_chunk(chunk: &Chunk) -> Vec<u8> {
+    region::encode(chunk)
+}
+
 /// Every `.gen` file under `root` is deleted, oldest first, until the total is three quarters of `cap`.
 fn evict(root: &Path, disk: &AtomicU64, cap: u64, done: &mpsc::Sender<Done>) {
     if disk.load(Ordering::Relaxed) <= cap {
@@ -592,8 +598,13 @@ impl GenCache {
 
     /// Stores a freshly generated chunk. It reaches disk on the next `flush`, or at once past `PENDING_CAP`.
     pub fn put(&mut self, pos: ChunkPos, chunk: &Chunk) {
+        self.put_encoded(pos, encode_chunk(chunk));
+    }
+
+    /// Stores a chunk that `encode_chunk` already encoded, so the encoding can run on another thread. Same as `put`.
+    pub fn put_encoded(&mut self, pos: ChunkPos, bytes: Vec<u8>) {
         let (rk, slot) = split(pos);
-        self.put_record(rk, slot, region::encode(chunk));
+        self.put_record(rk, slot, bytes);
     }
 
     /// Stores a column set unless it is already stored. Column sets are the same for every chunk stacked on

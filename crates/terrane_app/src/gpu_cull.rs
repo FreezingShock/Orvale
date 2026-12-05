@@ -88,6 +88,7 @@ impl Culler {
                 },
                 storage(1, true),
                 storage(2, false),
+                storage(3, true),
             ],
         });
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -149,6 +150,10 @@ impl Culler {
                     wgpu::BindGroupEntry {
                         binding: 2,
                         resource: page.args.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: page.order.as_entire_binding(),
                     },
                 ],
             });
