@@ -38,3 +38,12 @@
 - If the manual run errors on a PR, check that PR's branch for conflicts with `main` and rebase it.
 - If the token expires, the workflow fails with an authentication error from `gh api`, not the missing-secret error.
   Make a new token and save it under the same name.
+
+## Later on 5 Dec 2026 (the same thread)
+- Nathan made the token and secret, then ran the workflow. The first live run found the "no new commits" bug, and
+  #323 fixed it (merged as `c75a0b9`). The "Not verified" items above are now checked: the match text is confirmed,
+  and the token works.
+- Nathan turned on "Require branches to be up to date" for `main`. The API reads `strict_required_status_checks_policy: true`.
+- Verified after the rule was on: #323 was updated when #324 and #331 merged, and its checks reran on each new head.
+  It then merged. The `c75a0b9` push run succeeded and updated five other open PRs (#325, #334, #340, #341, #342).
+- Not checked: whether the token expires, and when. Note its expiry date when it is made.
