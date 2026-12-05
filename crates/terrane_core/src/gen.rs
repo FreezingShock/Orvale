@@ -219,29 +219,41 @@ impl Generator {
                 return Chunk::uniform(B::Stone as u8);
             }
         }
+        // Filled one layer (one height `j`) at a time, so each layer is a contiguous run of the buffer and the
+        // column index `i + k * CS` runs along it. Every block depends only on its column and its height, so
+        // the order of writes does not change the result. The per-column values are split into flat arrays
+        // first, so the inner loop is plain selects over arrays and can run as SIMD.
+        let mut low = [0i32; CS * CS];
+        let mut top = [0u8; CS * CS];
+        let mut under = [0u8; CS * CS];
+        let mut height = [0i32; CS * CS];
+        for (c_idx, c) in cols.iter().enumerate() {
+            low[c_idx] = c.low;
+            height[c_idx] = c.height;
+            top[c_idx] = c.top as u8;
+            under[c_idx] = match c.top {
+                B::Sand => B::Sand,
+                B::Stone | B::DarkStone => c.top,
+                _ => B::Dirt,
+            } as u8;
+        }
+        let (water, air, stone) = (B::Water as u8, B::Air as u8, B::Stone as u8);
         let mut d = vec![0u8; CS3];
-        for k in 0..CS {
-            for i in 0..CS {
-                let c = &cols[i + k * CS];
-                let under = match c.top {
-                    B::Sand => B::Sand,
-                    B::Stone | B::DarkStone => c.top,
-                    _ => B::Dirt,
+        for (j, layer) in d.chunks_exact_mut(CS * CS).enumerate() {
+            let y = oy + j as i32 * cell;
+            let columns = layer.iter_mut().zip(low.iter()).zip(height.iter());
+            for (((out, &lo), &hi), (&t, &u)) in columns.zip(top.iter().zip(under.iter())) {
+                *out = if y <= SEA && y + cell - 1 > lo {
+                    water
+                } else if y > hi {
+                    air
+                } else if y + cell > hi {
+                    t
+                } else if y + 4 * cell > hi {
+                    u
+                } else {
+                    stone
                 };
-                for j in 0..CS {
-                    let y = oy + j as i32 * cell;
-                    d[idx(i, j, k)] = if y <= SEA && y + cell - 1 > c.low {
-                        B::Water
-                    } else if y > c.height {
-                        B::Air
-                    } else if y + cell > c.height {
-                        c.top
-                    } else if y + 4 * cell > c.height {
-                        under
-                    } else {
-                        B::Stone
-                    } as u8;
-                }
             }
         }
         for lm in &near {
