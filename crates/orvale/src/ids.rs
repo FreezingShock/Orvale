@@ -100,6 +100,18 @@ pub const BLOCK_NAMES: [&str; 66] = names_of(&blocks::DEFS);
 /// The game's blocks as a name table: `BLOCKS.id_of("oak_log")` and `BLOCKS.canonical_of(id)`.
 pub const BLOCKS: Names = Names::new(NAMESPACE, &BLOCK_NAMES);
 
+/// The block table as text: every name in id order, one per line. The gencache folds it into its version, so a
+/// change to the table (a reorder, a rename or a new block) starts a new cache folder, and old cached chunks are
+/// never read with new numbers. The worker passes it in with the spawn content's source.
+pub fn table_source() -> String {
+    let mut text = String::new();
+    for name in BLOCK_NAMES {
+        text.push_str(name);
+        text.push('\n');
+    }
+    text
+}
+
 /// Whether a key names something a recipe, a yield or a drop can use: a material, an item, or a block.
 pub fn resolves(key: &str) -> bool {
     data::material(key).is_some()
@@ -191,5 +203,31 @@ mod tests {
                 assert!(resolves(key), "{} needs {key:?}", item.key);
             }
         }
+    }
+
+    #[test]
+    fn table_source_lists_every_block_in_id_order() {
+        let text = table_source();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines, BLOCK_NAMES.to_vec());
+    }
+
+    #[test]
+    fn the_gencache_folder_follows_the_block_table() {
+        use terrane_core::gencache::GenCache;
+        let base = std::env::temp_dir().join(format!("orvale_ids_gencache_{}", std::process::id()));
+        let spawn = terrane_core::content::SpawnContent::source(&crate::village::SPAWN);
+        let with_table = format!("{spawn}\0{}", table_source());
+        let a = GenCache::open(&base, 7, &with_table).expect("cache folder");
+        let same = GenCache::open(&base, 7, &with_table).expect("cache folder");
+        assert_eq!(a.dir(), same.dir(), "the same table gives the same folder");
+        let changed = format!(
+            "{spawn}\0{}",
+            table_source().replacen("grass\n", "grass2\n", 1)
+        );
+        let b = GenCache::open(&base, 7, &changed).expect("cache folder");
+        assert_ne!(a.dir(), b.dir(), "a changed table gives a new folder");
+        drop((a, same, b));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
