@@ -117,9 +117,9 @@ Nate's list, with where each one goes. The area threads write their own plans, s
 | 1 | Huge open mining area, mining faces on the walls, landmarks such as a forge and a castle | World area plan (world-immersion, coordinator-named). Landmarks are unique (item 2) |
 | 2 | Landmarks unique only | `VISION.md`, World |
 | 3 | Several fields at different heights, several coloured barns, as natural as possible | World area plan (world-immersion) |
-| 4 | More gilded materials in different colours, more ideas from fruit, vegetables, exotic things | `VISION.md` (open: confirm the ask) and the skill-areas plan |
+| 4 | Gilded as a crop family in several colours, another top-tier crop beside Gilded Maize from fruit, vegetables or exotic plants | `VISION.md` (decided) and the skill-areas plan |
 | 5 | Talismans in the pack, a talisman slot, or the hub talisman bag | Button hub v2 (PR #325) and the Pack plan (W06) |
-| 6 | No cap (open: confirm scope) | `VISION.md`, Skills. Needs an answer before skill-stats uses it |
+| 6 | No cap on double-drop chances; above 100% one guaranteed extra drop plus a chance at another | `VISION.md` (decided). Applies to W05 drop rolls |
 | 7 | Grouped unlocks at low levels, progression that makes sense | Skill-stats (PR #335) and the skill-areas plan |
 | 8 | Lots of grass, Minecraft-style density, performant | Foliage and grass plans (grass-spec). Not in W-files |
 | 9 | Many custom songs by environment and game mode, arriving slowly, playing constantly, Minecraft as reference | Sound plan (W08 covers the keys; the music plan is its own, open) |

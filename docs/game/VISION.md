@@ -1,6 +1,6 @@
 # Orvale: vision
 
-Status: **living document.** Owner: Nate. Written 5 Dec 2026 from his decisions that day. Update it whenever Nate decides
+Status: **living document.** Items 4 and 6 of 5 Dec are now decided (see below). Owner: Nate. Written 5 Dec 2026 from his decisions that day. Update it whenever Nate decides
 something about the game's future. Each line keeps the date it was decided. Lines marked **open** need an answer.
 
 The area plans say how each part is built. This file says what the game should be.
@@ -32,15 +32,15 @@ The area plans say how each part is built. This file says what the game should b
   (`docs/plans/skill-stats.md`, PR #335, replaces the old 50-stat design in PR #95).
 - **Unlocks come in groups at low levels**, so a new player learns the processing steps one group at a time. Progression
   should make sense, and every level should be reachable by play (5 Dec).
-- **No cap** (5 Dec, "yep no cap"). **Open:** Nate's answer was short. Confirm what it applies to (skill levels, stats, or
-  gear) before a plan depends on it.
+- **No cap on double-drop chances** (5 Dec, decided). This covers Double Ore, Crop, Log and so on. Above 100%, a drop gets one
+  guaranteed extra drop, and the remainder is a chance at another. Skill levels and stats are not capped by this.
 - **Tool tier does not change swing speed** (5 Dec).
 
 ## Items, gilding and talismans
 
-- **Gilded items.** Nate likes gilding, and wants gilding in different colours (5 Dec).
-- **More material ideas.** Keep proposing new materials from fruit, vegetables and exotic things (5 Dec, "keep hypothesizing").
-  **Open:** Nate's item 4 reads as "get another", so confirm what he wants next.
+- **Gilded as a crop family** in several colours (5 Dec, decided). Gilded Maize is the first top-tier crop.
+- **Another top-tier crop** beside Gilded Maize, drawn from fruits, vegetables or exotic plants (5 Dec, decided). Propose one
+  and keep proposing: Nate wants the list to grow.
 - **Talismans** can be carried in three places: anywhere in the pack, in a talisman slot, or in the talisman bag in the hub (5 Dec).
 - Drops carry their skill and attribute, and the drop tooltip shows them (W05).
 
