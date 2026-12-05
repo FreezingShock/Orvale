@@ -6,6 +6,7 @@
 use crate::blocks;
 use crate::gameplay::data;
 use terrane_core::ids::Names;
+use terrane_core::region::BlockIds;
 use terrane_core::registry::BlockDef;
 
 /// The namespace of every game content id.
@@ -111,6 +112,12 @@ pub fn table_source() -> String {
     }
     text
 }
+
+/// How the game's saves name their blocks: this table, and the names old `TRN2` region files number.
+pub const BLOCK_IDS: BlockIds = BlockIds {
+    table: BLOCKS,
+    legacy: &LEGACY_BLOCKS_V1,
+};
 
 /// Whether a key names something a recipe, a yield or a drop can use: a material, an item, or a block.
 pub fn resolves(key: &str) -> bool {
