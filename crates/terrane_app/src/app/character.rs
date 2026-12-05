@@ -7,7 +7,7 @@ use super::hand::Hand;
 use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
 use crate::player::Perspective;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use orvale::character::{dwarf, Kind};
 use orvale::character_fx as fx;
 use orvale::theme;
@@ -902,6 +902,10 @@ pub(crate) struct ButtonLine {
     pub right_held: bool,
     /// Game time of each button's last press, for its animation.
     last_press: [Option<f64>; 6],
+    /// Game time of each button's last refused press, for its shake.
+    last_refused: [Option<f64>; 6],
+    /// Each model's eased facing (yaw, radians), turning towards a nearby player.
+    facing: [f32; 6],
     /// Which plate the feet are on, for the held-down plate.
     standing: Option<usize>,
     pub popups: Vec<Popup>,
@@ -911,6 +915,8 @@ pub(crate) struct ButtonLine {
     pub view_proj: glam::Mat4,
     /// Distance from the eye to the pad's middle, for the panel.
     pub near: bool,
+    /// The press clock at the last frame, for easing.
+    last_frame: f64,
 }
 
 impl ButtonLine {
@@ -936,6 +942,7 @@ impl App {
         line.seed = Some(self.seed);
         line.ground = ground;
         line.last_press = [None; 6];
+        line.last_refused = [None; 6];
         line.popups.clear();
     }
 
@@ -1020,6 +1027,21 @@ impl App {
             && !self.chat.open
             && !self.hud.pack_open
             && self.mode.mode().can_interact();
+        // Each model eases round to face the player when within 6 blocks, else back to facing the walkway.
+        let dt = (now - self.buttons.last_frame).clamp(0.0, 0.1) as f32;
+        self.buttons.last_frame = now;
+        for i in 0..6 {
+            let c = Vec3::from_array(layout::model_centre(i));
+            let d = feet - c;
+            let near = Vec2::new(d.x, d.z).length() < 6.0;
+            let target = if near { d.x.atan2(d.z) } else { 0.0 };
+            let f = &mut self.buttons.facing[i];
+            let mut diff = (target - *f).rem_euclid(std::f32::consts::TAU);
+            if diff > std::f32::consts::PI {
+                diff -= std::f32::consts::TAU;
+            }
+            *f += diff * (1.0 - (-dt / 0.15).exp());
+        }
         let standing = layout::standing(feet.to_array()).filter(|_| live);
         self.buttons.standing = standing;
         let held = (self.buttons.right_held && self.input.grabbed && live)
@@ -1083,6 +1105,7 @@ impl App {
             } => {
                 self.play_sound(Some(orvale::sound::Sound::Refused));
                 let line = &mut self.buttons;
+                line.last_refused[skill.index()] = Some(now);
                 let c = layout::model_centre(skill.index());
                 line.popups.push(Popup {
                     at: o + Vec3::new(c[0], c[1] + 2.4, c[2]),
@@ -1095,7 +1118,7 @@ impl App {
         }
     }
 
-    /// Draw the six buttons: plates, and the animated models over their plinths.
+    /// Draw the six shrines: dais, frame and rim light, and the animated model floating over each.
     pub(super) fn draw_buttons(&self, frame: &mut Frame) {
         use crate::actor::{Bx, Layer};
         use glam::{Mat4, Quat};
@@ -1106,42 +1129,56 @@ impl App {
         }
         let t = self.wave_clock();
         let now = self.press_clock();
+        let ledger = &self.profile.buttons;
         for (i, def) in btn::BASE.iter().enumerate() {
             let s = def.skill;
             let since = self.buttons.last_press[i].map(|p| (now - p) as f32);
+            let refused = self.buttons.last_refused[i].map(|p| (now - p) as f32);
             let held = self.buttons.standing == Some(i);
-            let pose = blook::pose(s, t, since, held);
-            // The plate: a slab over the stone cells, sinking while pressed.
+            let pose = blook::pose(s, t, since, refused, held, self.buttons.facing[i]);
+            let dim = refused
+                .filter(|&x| (0.0..0.35).contains(&x))
+                .map_or(0.0, |x| 1.0 - x / 0.35);
+            let pulse = if held {
+                0.5 + 0.5 * (now as f32 * std::f32::consts::TAU / btn::COOLDOWN as f32).cos()
+            } else {
+                0.0
+            };
+            let st = blook::ShrineState {
+                progress: {
+                    let (_, into, need) = ledger.skill_progress(s);
+                    into as f32 / need.max(1) as f32
+                },
+                sink: pose.sink,
+                flash: pose.flash,
+                refused: dim,
+                pulse,
+            };
+            let shrine: Vec<Bx> = blook::shrine(s, st)
+                .into_iter()
+                .map(|q| Bx {
+                    min: q.min,
+                    max: q.max,
+                    rgb: q.rgb,
+                    glow: q.glow,
+                })
+                .collect();
             let p = layout::plate_centre(i);
-            let top = 0.1 - pose.sink;
-            let plate = [
-                Bx {
-                    min: [-1.35, 0.0, -0.85],
-                    max: [1.35, top.max(0.02), 0.85],
-                    rgb: blook::plate_rgb(s, pose.flash),
-                    glow: pose.flash > 0.05,
-                },
-                Bx {
-                    min: [-1.45, 0.0, -0.95],
-                    max: [1.45, 0.03, 0.95],
-                    rgb: [92, 84, 112],
-                    glow: false,
-                },
-            ];
             frame.boxes(
                 Layer::World,
                 Mat4::from_translation(o + Vec3::from_array(p)),
-                &plate,
+                &shrine,
                 255,
             );
-            // The model over the plinth.
+            // The model floating over the dais.
             let c = layout::model_centre(i);
             let sq = pose.squash.max(0.3);
             let side = 1.0 / sq.sqrt();
+            let rot = Quat::from_rotation_y(pose.yaw);
             let m = Mat4::from_scale_rotation_translation(
                 Vec3::new(side, sq, side) * blook::SCALE,
-                Quat::from_rotation_y(pose.yaw),
-                o + Vec3::new(c[0], c[1] + pose.lift, c[2]),
+                rot,
+                o + Vec3::new(c[0], c[1] + pose.lift, c[2]) + rot * Vec3::new(pose.shake, 0.0, 0.0),
             );
             let parts: Vec<Bx> = blook::model(s)
                 .iter()
@@ -1157,7 +1194,7 @@ impl App {
                 })
                 .collect();
             frame.boxes(Layer::World, m, &parts, 255);
-            frame.blob(o + Vec3::new(c[0], c[1], c[2]), 0.9, 0.35);
+            frame.blob(o + Vec3::new(p[0], p[1], p[2]), 1.0, 0.3);
         }
     }
 }

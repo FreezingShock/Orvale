@@ -6,9 +6,12 @@ Code: `crates/orvale/src/buttons/` (rules, layout, looks, save). Window glue: `t
 
 ## The six buttons
 
-Left to right as you stand on the plates (west to east):
+Each button is one shrine: a 3 x 3 dais you stand on, two posts and a lintel in the skill's material, an arm
+over the dais with a glowing sigil, and the skill's model floating under it, just above a standing player's
+head. A rim light along the dais front fills with progress to the next skill level. Nothing in a shrine is a
+solid block. Left to right as you stand on the daises (west to east):
 
-| Button | Gives | Spends | Skill XP | Plinth | Model |
+| Button | Gives | Spends | Skill XP | Frame | Model |
 | --- | --- | --- | --- | --- | --- |
 | General | +1 Sapphire | nothing | 1 | Marble | Small cairn with a sapphire and a lamp |
 | Farming | +1 Grain | 5 Sapphire | 2 | Thatch | Bound wheat sheaf on a hay base |
@@ -30,7 +33,7 @@ gear and level will.
 
 ## Pressing
 
-- Right-click a button (plate, plinth or model, within 5 blocks), or hold right-click on it.
+- Right-click a button (anywhere on its shrine, within 5 blocks), or hold right-click on it.
 - Step on its plate, or stand on it.
 - Every input goes through one `Presser`: at most one press per 0.25 s of game time, shared by all six buttons.
   Mixing inputs, clicking two buttons, spam-clicking, high or low frame rates and long stalls all give at most
@@ -40,10 +43,11 @@ gear and level will.
 
 ## Feedback
 
-The plate sinks (and stays down while you stand on it), the model squashes and springs back, its glowing parts
-flash in the skill colour, ten glowing motes burst out, and a "+1 Grain  −5 Sapphire" line floats up and fades.
+The dais sinks (and stays down while you stand on it, its rim pulsing at the press rate), the model squashes and
+springs back, the rim and the glowing parts flash in the skill colour, ten glowing motes burst out, and a "+1 Grain  −5 Sapphire" line floats up and fades.
 Within 18 blocks of the pad a Stats panel (style 2: sharp plate, lined border, gold accents) shows each stat and
-skill level on the right of the screen.
+skill level on the right of the screen. Models sway gently and turn to face a player within 6 blocks. A refused
+press shakes the model and dims the rim to the shade colour.
 
 ## Saving
 
