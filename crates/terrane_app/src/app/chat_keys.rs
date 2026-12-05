@@ -299,6 +299,7 @@ impl App {
             self.readout_shown = self.sample_readout();
         }
         let readout = &self.readout_shown;
+        self.fps.animate(now);
         let Some(gpu) = self.gpu.as_mut() else { return };
         let chat: &Chat = &self.chat;
         let glass = gpu.glass_ok;
