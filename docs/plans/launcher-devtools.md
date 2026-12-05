@@ -1,6 +1,8 @@
 # Launcher and developer tooling: work plan (written 5 Dec 2026)
 
-Status: plan only. No code is in this PR. Each item below is written so a later thread can pick it up cold: what to add,
+Status: plan only. Decisions recorded 5 Dec 2026 (see Decided below). No code is in this change.
+
+Each item below is written so a later thread can pick it up cold: what to add,
 how, what it looks like, how to test it, and which files it owns. Base: `origin/main` at 812bb7f (#324).
 
 Items are numbered L (launcher) and D (developer tooling). Each has a size: S (under half a day), M (a day or two), L (more).
@@ -40,16 +42,16 @@ Items are numbered L (launcher) and D (developer tooling). Each has a size: S (u
 ### L2. News and version panel (M)
 - **Add:** the `Latest` sheet becomes a news page. Three sections: the latest release notes (PR titles since the last
   tagged build), a Versions list (short hash, date, game version if tagged), and a link to the GitHub compare view.
-- **How:** version = `git describe --tags --always` when tags exist, otherwise short hash plus commit date. Do not
-  invent a version number on the game side. Decide the tag policy first (open question 1). Show at most 20 entries and
-  use the existing `PAGE` paging.
+- **How:** version = `git describe --tags --always`. Every merge to `main` gets a version tag (D11), so the list is
+  one row per tag. Do not invent a version number on the game side. Show at most 20 entries and use the existing `PAGE`
+  paging. Before D11 lands, fall back to the short hash plus commit date.
 - **Look:** cards from `card()`, a version number in `VERSION_NUMBER` ember, the hash in `VERSION_ID` grey, the newest
   entry tagged "Latest".
 - **Test:** pure function that groups commit titles into entries; a snapshot-free test with fixed input lines.
 - **Owns:** `main.rs` `latest_body`, `process.rs`. Depends on the tag policy.
 
 ### L3. Quality presets on the settings sheet (M)
-- **Add:** three buttons above the sliders: Low, Balanced, High. Each sets `view_distance`, `detail_levels`, `vsync` and
+- **Add:** three buttons above the sliders: Low, Balanced, High (decided 5 Dec: three presets). Each sets `view_distance`, `detail_levels`, `vsync` and
   `fov_deg` to a fixed set. Changing any slider afterwards shows "Custom".
 - **How:** the preset table lives in `crates/orvale/src/settings.rs` (game-owned), and the launcher only reads it. Ask
   the menus thread to add `Settings::preset(Quality) -> Settings` and a `matches_preset()` check, then wire the buttons in
@@ -204,6 +206,23 @@ Items are numbered L (launcher) and D (developer tooling). Each has a size: S (u
   version pinned in `Cargo.lock`. Check crate versions before naming one.
 - **Owns:** a new `crates/orvale_launcher/tests/` folder if it goes ahead.
 
+### D11. Version tag on every merge to main (S)
+- **Decided 5 Dec 2026:** Nate said yes to a version number on every merge to `main`, for the launcher news panel (L2).
+- **Add:** a workflow on push to `main` that creates the next tag, `vMAJOR.MINOR.PATCH`, and pushes it. Start at `v0.1.0`
+  at the current `main`. Bump PATCH by default; a PR label `minor` or `major` bumps the other part.
+- **How:** the workflow reads the highest existing `v*` tag and adds one. It needs a token with permission to push tags,
+  the same kind of secret `update-open-prs.yml` uses. Tags are never moved or deleted by the workflow. If a run fails,
+  the next run takes the next free number, so a gap is possible and fine.
+- **Test:** on a throwaway fork or a test tag prefix, merge a test PR and see one new tag. Then check the launcher's Versions
+  list shows it.
+- **Owns:** a new `.github/workflows/tag-merge.yml`. Default is to tag every merge, docs-only ones included, as Nate asked.
+  If that makes the Versions list noisy, the devtools thread can propose skipping docs-only merges in a follow-up.
+
+## Decided (5 Dec 2026, Nate)
+
+1. **Version tags:** yes. Every merge to `main` gets a version number (D11). The launcher news panel (L2) shows them.
+2. **Quality presets:** three (Low, Balanced, High). L3 is built for three.
+
 ## Order and dependencies
 
 1. **Now, in parallel (no shared files):** D1, D5, D7, D9. These are small and unblock the rest.
@@ -220,7 +239,7 @@ Thread model: Haiku 5.5 high, the default, for every item here. Nothing in this 
 | Thread (proposed) | Files it owns |
 | --- | --- |
 | Launcher | `crates/orvale_launcher/**`, `*.command`, `update_and_run.*` (D1 is the one exception, done first) |
-| Devtools | `tools/**`, `.github/workflows/ci.yml`, `.github/pull_request_template.md`, `docs/perf/`, `docs/engine/DIGESTS.txt` |
+| Devtools | `tools/**`, `.github/workflows/ci.yml`, `.github/workflows/tag-merge.yml` (D11), `.github/pull_request_template.md`, `docs/perf/`, `docs/engine/DIGESTS.txt` |
 | Game (menus or systems) | `crates/orvale/src/settings.rs`, `crates/orvale_game/**`, `crates/terrane_app/src/capture.rs` (read only here) |
 | Engine (world) | `crates/terrane_core/src/bin/*` (bench bins) |
 
@@ -236,10 +255,9 @@ Shared, edit only in a small PR and say so: `crates/orvale/src/settings.rs`, `ci
 5. Digest checks (D3) go in `core-tests`, which already runs on every PR.
 6. The contact sheet (D2) uses the image crate `terrane_app` already has. No new dependency.
 
-## Open questions for Nate (one decision each, none blocks the plan)
+## Open questions
 
-1. **Version tags:** tag each merge to `main` (for example `v0.1.0`, `v0.1.1`), or show short hashes only? L2 depends on it.
-2. **Quality presets (L3):** three presets (Low, Balanced, High) or two (Low, High)?
+None for the launcher and tooling plan. Both questions raised on 5 Dec are answered in Decided above.
 
 ## What this plan does not cover
 
