@@ -69,6 +69,12 @@ pub struct Info {
     pub worker_threads: u8,
     /// The game version label.
     pub version: String,
+    /// The biome under the eye, by its name, or None before the world thread has reported one.
+    pub biome: Option<&'static str>,
+    /// The world's memory, in bytes.
+    pub memory: usize,
+    /// Chunks waiting to be meshed.
+    pub queued: usize,
 }
 
 /// The block cell a point is in: the floor on each axis.
@@ -155,6 +161,12 @@ pub fn rows(info: &Info, meter: &FpsMeter) -> Vec<(&'static str, String)> {
                 info.worker_threads.to_string()
             },
         ),
+        ("Biome", info.biome.unwrap_or("-").to_string()),
+        (
+            "World memory",
+            format!("{:.1} MiB", info.memory as f64 / (1024.0 * 1024.0)),
+        ),
+        ("Mesh queue", info.queued.to_string()),
         ("Version", info.version.clone()),
     ];
     if meter.ready() {

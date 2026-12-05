@@ -79,6 +79,8 @@ struct App {
     /// times a second, so the text is not rebuilt every frame.
     readout_shown: crate::hud::readout::Info,
     readout_next: f32,
+    /// The world thread's numbers for the overlay: memory, mesh queue and biome (see `worker::WorldStats`).
+    world_stats: crate::worker::WorldStats,
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
     item_title: crate::hud::item_title::ItemTitle,
     triangles: u32,
@@ -209,6 +211,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         fps: Default::default(),
         readout_shown: Default::default(),
         readout_next: 0.0,
+        world_stats: Default::default(),
         item_title: Default::default(),
         triangles: 0,
         capture,

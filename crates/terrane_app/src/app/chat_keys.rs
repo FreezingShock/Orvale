@@ -265,6 +265,9 @@ impl App {
             view_chunks: self.settings.view_distance,
             worker_threads: self.settings.worker_threads,
             version: orvale::version::label(),
+            biome: self.world_stats.biome.map(orvale::biome_names::name),
+            memory: self.world_stats.memory,
+            queued: self.world_stats.queued,
         }
     }
 
