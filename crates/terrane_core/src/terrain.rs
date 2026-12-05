@@ -14,9 +14,40 @@ const SHORE_MEMO_MAX: usize = 1 << 18;
 /// Island field level: the island noise above this value starts to rise out of the deep water.
 const ISLAND_LEVEL: f32 = 0.70;
 
+/// Hash for the shore memo's (x, z, seed) keys. The memo only speeds up lookups, so any hash of the key does:
+/// a multiply and a mix replace SipHash, which cost about a tenth of level-0 generation in the shore search.
+#[derive(Default)]
+struct MemoHasher(u64);
+
+impl std::hash::Hasher for MemoHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        let mut h = self.0;
+        h ^= h >> 31;
+        h = h.wrapping_mul(0x94D0_49BB_1331_11EB);
+        h ^ (h >> 29)
+    }
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(b as u64);
+        }
+    }
+    #[inline]
+    fn write_i32(&mut self, i: i32) {
+        self.write_u64(i as u32 as u64);
+    }
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.0 = (self.0.rotate_left(23) ^ i).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    }
+}
+
+type MemoMap = HashMap<(i32, i32, u64), f32, std::hash::BuildHasherDefault<MemoHasher>>;
+
 thread_local! {
     /// Heights at whole-block points for the shore search, keyed by (x, z, seed).
-    static SHORE_HEIGHTS: RefCell<HashMap<(i32, i32, u64), f32>> = RefCell::new(HashMap::new());
+    static SHORE_HEIGHTS: RefCell<MemoMap> = RefCell::new(MemoMap::default());
 }
 
 /// The ground block of a biome. Trees take their leaf color from the same block, so a forest's
