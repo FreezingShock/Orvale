@@ -25,7 +25,7 @@ use input::Input;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::mode::GameMode;
 use orvale_core::notice::Kind;
-use orvale_core::save::{Pose, Snapshot, Start};
+use orvale_core::save::{GroundDrop, Pose, Snapshot, Start};
 use orvale_core::settings::Settings;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -69,7 +69,8 @@ struct App {
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
-    last_cell: [i32; 3],
+    /// The stream centre last sent to the world thread (see `sync_stream_centre`). `i32::MAX` forces a send.
+    sent_centre: [i32; 3],
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
@@ -210,7 +211,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         started: Instant::now(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
-        last_cell: [i32::MAX; 3],
+        sent_centre: [i32::MAX; 3],
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
@@ -394,7 +395,7 @@ impl App {
         self.to_world = to_world;
         self.from_world = from_world;
         self.world_thread = Some(thread);
-        self.last_cell = [i32::MAX; 3];
+        self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.reset_world();
         }
@@ -413,7 +414,8 @@ impl App {
                 gpu.set_vsync(now.vsync);
             }
         }
-        if now.fullscreen != before.fullscreen {
+        // Capture never goes fullscreen: a capture window must not take the screen or focus from the desktop.
+        if now.fullscreen != before.fullscreen && self.capture.is_none() {
             if let Some(gpu) = self.gpu.as_ref() {
                 let mode = now
                     .fullscreen
@@ -503,9 +505,9 @@ impl ApplicationHandler for App {
         if self.gpu.is_some() {
             return;
         }
-        let fullscreen = self
-            .settings
-            .fullscreen
+        // Capture mode ignores the saved fullscreen setting: it never goes fullscreen, so it cannot take the screen.
+        let capturing = self.capture.is_some();
+        let fullscreen = (self.settings.fullscreen && !capturing)
             .then(|| winit::window::Fullscreen::Borderless(None));
         // Capture mode never shows the window: it draws offscreen-style and exits.
         // A capture draws at TERRANE_CAPTURE_SIZE when set (exact pixels), else at the usual 1280x720 window.
@@ -518,7 +520,14 @@ impl ApplicationHandler for App {
             Some((w, h)) => winit::dpi::PhysicalSize::new(w, h).into(),
             None => winit::dpi::LogicalSize::new(1280.0, 720.0).into(),
         };
-        let attrs = Window::default_attributes()
+        #[cfg(target_os = "windows")]
+        let attrs = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            Window::default_attributes().with_skip_taskbar(capturing)
+        };
+        #[cfg(not(target_os = "windows"))]
+        let attrs = Window::default_attributes();
+        let attrs = attrs
             .with_title(format!("Orvale {}", orvale_core::version::label()))
             .with_window_icon(
                 winit::window::Icon::from_rgba(
@@ -530,13 +539,24 @@ impl ApplicationHandler for App {
             )
             .with_inner_size(size)
             .with_fullscreen(fullscreen)
-            .with_visible(self.capture.is_none());
+            .with_visible(!capturing)
+            // A capture window is created inactive, so it never takes keyboard focus from the desktop.
+            .with_active(!capturing);
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         crate::startup::mark("window");
         self.hz = pacing::monitor_hz(&window);
         self.pacer.set_hz(self.hz);
         self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
         crate::startup::mark("gpu");
+        if capturing {
+            if let Some(gpu) = self.gpu.as_ref() {
+                let window = gpu.window.inner_size();
+                eprintln!(
+                    "capture: requested {:?}, window {}x{}, surface {}x{}",
+                    size, window.width, window.height, gpu.config.width, gpu.config.height
+                );
+            }
+        }
         if let Some(gpu) = self.gpu.as_ref() {
             self.game.apply_look(gpu.ui.ctx());
             self.game.apply_look(gpu.under.ctx());
@@ -719,6 +739,10 @@ impl App {
         self.profile = s.profile;
         self.mode.reset(s.mode);
         self.hud.grid = s.grid;
+        let now = self.wave_clock();
+        for drop in s.drops {
+            self.hud.spawn(drop.stack, Vec3::from(drop.at), now);
+        }
         if let Some(pose) = s.pose {
             self.player.set_eye(Vec3::from(pose.eye));
             self.player.yaw = pose.yaw;
@@ -745,6 +769,15 @@ impl App {
             }),
             profile: self.profile.clone(),
             grid: self.hud.grid,
+            drops: self
+                .hud
+                .saved_drops()
+                .into_iter()
+                .map(|(stack, at)| GroundDrop {
+                    stack,
+                    at: at.to_array(),
+                })
+                .collect(),
         }
     }
 

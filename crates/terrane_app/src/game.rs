@@ -31,6 +31,38 @@ pub enum Act {
     Quit,
 }
 
+/// Where the Pack lends the game room for its book (the second face of the Pack, beside Gear), for one frame.
+#[derive(Clone, Copy, Debug)]
+pub struct BookFrame {
+    /// The room the book lays itself out in, at full size and in place. It is taller than `clip` while the book is
+    /// still opening, and the book keeps its layout fixed to its top edge.
+    pub rect: egui::Rect,
+    /// The part of `rect` that is visible now: the book's panel grows from nothing to `rect`, top first.
+    pub clip: egui::Rect,
+    /// 0 to 1: how far the book has come in. Content fades with it.
+    pub alpha: f32,
+    /// False while the Pack is moving between its faces: the book draws, but takes no clicks.
+    pub live: bool,
+}
+
+/// What the book asked for this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BookAct {
+    None,
+    /// Open the settings (the book's Options tile).
+    Options,
+    /// Close the Pack (the book's Resume tile).
+    Close,
+}
+
+/// A press on one of the HUD's bottom-right buttons: the hub, the Pack, or the pause menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HudAct {
+    Hub,
+    Pack,
+    Pause,
+}
+
 /// What the window lends the game for one frame of its menus.
 pub struct MenuIo<'a, Settings, Profile> {
     /// The world's seed, for the seed page and the hub.
@@ -55,12 +87,20 @@ pub trait Game {
     fn menu_open(&self) -> bool;
     /// Whether the title screen is the open page.
     fn title_showing(&self) -> bool;
-    /// Whether the hub, or one of its pages, is the open page.
-    fn hub_showing(&self) -> bool;
-    /// Open the hub. `key` is the label of the hub key, for the hints.
-    fn open_hub(&mut self, key: String);
-    /// Start closing the hub (its key pressed again, or Back on its first page).
-    fn hub_close(&mut self);
+    /// Draw the book inside the Pack (see `BookFrame`). The game keeps the book's page and motion itself.
+    fn book(
+        &self,
+        ctx: &Context,
+        frame: BookFrame,
+        hud: &mut Hud,
+        profile: &mut Self::Profile,
+    ) -> BookAct;
+    /// Esc inside the book: go back one page. Returns true when it did, false when the book is on its first page.
+    fn book_back(&self) -> bool;
+    /// The book opens on its first page (called when the Pack opens on the book, and when the book is left).
+    fn book_reset(&self);
+    /// Open the settings from the book. `key` is not needed: Back returns to the world.
+    fn open_options(&mut self);
     /// Open the pause menu (Esc in the world).
     fn open_pause(&mut self);
     /// Open the seed prompt (F7 in the world).
@@ -82,8 +122,9 @@ pub trait Game {
     fn set_hub_time(&mut self, time: WorldTime);
     /// Draw the open menus into the frame's egui pass, and return what the player asked for.
     fn frame(&mut self, ctx: &Context, io: MenuIo<'_, Self::Settings, Self::Profile>) -> Vec<Act>;
-    /// Draw the hub button on the HUD, with its key. Drawn while the menus are closed.
-    fn hub_button(&self, ctx: &Context, key: &str);
+    /// Draw the HUD's bottom-right buttons (hub, Pack, pause), each with its key label, and return the one clicked
+    /// this frame. `shown` is false while the HUD is hidden. `keys` are the hub, Pack and pause key labels.
+    fn hud_buttons(&self, ctx: &Context, shown: bool, keys: [&str; 3]) -> Option<HudAct>;
     /// Set the menus' look once the egui context exists.
     fn apply_look(&self, ctx: &Context);
     /// Capture presets only: show the menu page a preset name asks for, or close the menus when it asks for none.

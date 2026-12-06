@@ -19,14 +19,19 @@ use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe;
 use orvale_core::gameplay::slots::Slot;
 use orvale_core::theme;
+use terrane_ui::motion;
+use terrane_ui::reveal;
 
 /// The panel's size in egui points.
 const W: f32 = 546.0;
-const H: f32 = 570.0;
+const H: f32 = BAG_Y + 3.0 * (SLOT + GAP) + HOTBAR_GAP + SLOT + MARGIN;
 const SLOT: f32 = 50.0;
 const GAP: f32 = 6.0;
 /// The most of one kind a crafting cell can hold, one stack's worth.
 const GRID_MAX: u32 = 64;
+/// How far the Pack rises into place as it opens, and how far each bag row sits low before its turn, in points.
+const PACK_RISE: f32 = 28.0;
+const ROW_RISE: f32 = 10.0;
 /// The gap between the bag's last row and the hotbar row, so the hotbar reads as its own row.
 const HOTBAR_GAP: f32 = 14.0;
 /// The bag is three rows of nine; the hotbar is a fourth row of nine below it.
@@ -38,17 +43,24 @@ const BAG_BASE: usize = HOTBAR_SIZE;
 const CRAFT_BUTTON: f32 = 44.0;
 /// The side margin, and the top of the gear column, the preview and the crafting grid.
 const MARGIN: f32 = 24.0;
-const TOP_Y: f32 = 92.0;
+const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
-const PREVIEW_X: f32 = GEAR_X + SLOT + 14.0;
-const PREVIEW_W: f32 = 172.0;
+/// The preview is narrow (a little over two slots); the gutters take what that leaves, four equal ones between gear,
+/// preview, crafting grid, arrow zone and output, with the same margin at both sides.
+const PREVIEW_W: f32 = 112.0;
+const GUTTER: f32 = (W - 2.0 * MARGIN - 2.0 * SLOT - PREVIEW_W - CRAFT_W - ARROW_W) / 4.0;
+const PREVIEW_X: f32 = GEAR_X + SLOT + GUTTER;
 const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
-const CRAFT_X: f32 = 292.0;
-const ARROW_X: f32 = 412.0;
-const OUT_X: f32 = 470.0;
+const CRAFT_W: f32 = 2.0 * SLOT + GAP;
+const ARROW_W: f32 = 34.0;
+const CRAFT_X: f32 = PREVIEW_X + PREVIEW_W + GUTTER;
+const ARROW_X: f32 = CRAFT_X + CRAFT_W + GUTTER;
+const OUT_X: f32 = ARROW_X + ARROW_W + GUTTER;
+/// The crafting block sits level with the middle of the dwarf's frame, so the gear column, the frame and the grid read as one band.
+const CRAFT_Y: f32 = TOP_Y + (PREVIEW_H - CRAFT_W) / 2.0;
 /// The top of the bag grid.
 const BAG_Y: f32 = TOP_Y + PREVIEW_H + 16.0;
 /// The space kept clear under the Pack for the hotbar on the screen (its height and its margin).
@@ -113,176 +125,432 @@ pub fn preview_rect(screen: Rect) -> Rect {
     Rect::from_min_size(o + vec2(PREVIEW_X, TOP_Y), vec2(PREVIEW_W, PREVIEW_H))
 }
 
-pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
+/// Seconds for the Pack to turn from gear and crafting to the book, and back.
+pub const BOOK_OPEN_SECS: f32 = 0.42;
+pub const BOOK_CLOSE_SECS: f32 = 0.32;
+/// How much taller the Pack grows for the book, at most. The bag and hotbar stay put; the top edge rises.
+pub const BOOK_EXTRA: f32 = 44.0;
+/// The wells: the two inset panels (gear and crafting, and the book) that share the room above the bag. The room
+/// runs from `WELL_TOP` to `WELL_BOTTOM` down the sheet. Both are inset from the sheet's sides by `WELL_SIDE`.
+const WELL_TOP: f32 = 58.0;
+const WELL_BOTTOM: f32 = BAG_Y - 12.0;
+const GEAR_H: f32 = WELL_BOTTOM - WELL_TOP;
+const WELL_SIDE: f32 = 12.0;
+/// How far the gear face sinks, as a share of the room it gives up, while it shrinks. Below 1, so it trails the edge.
+const GEAR_SINK: f32 = 0.6;
+/// The book's width in the Pack, which is also the width its layout uses. The book's height is `GEAR_H + BOOK_EXTRA`.
+pub const BOOK_W: f32 = W - 2.0 * WELL_SIDE;
+
+/// An inset panel: a dim fill and a lined edge, sharp-cornered like the plates.
+fn well(p: &Painter, r: Rect, alpha: f32) {
+    if r.height() < 1.0 {
+        return;
+    }
+    p.rect_filled(r, 0.0, colour(theme::SHADE).gamma_multiply(0.34 * alpha));
+    p.rect_stroke(
+        r,
+        0.0,
+        Stroke::new(1.0_f32, colour(theme::RULE).gamma_multiply(alpha)),
+        StrokeKind::Inside,
+    );
+}
+
+/// The sheet and the two wells for a swap `swap` (0 gear to 1 book) of a Pack whose resting rectangle is `base`, which
+/// may grow `extra` taller. The sheet grows upward, so the bag keeps its place. The gear well shrinks toward the bag
+/// from its top edge while the book's well grows down from the sheet's top, and the two always fill the room between
+/// the header and the bag with nothing between them.
+fn faces(base: Rect, extra: f32, swap: f32) -> (Rect, Rect, Rect) {
+    let rect = Rect::from_min_max(
+        pos2(base.left(), base.top() - extra * swap),
+        base.right_bottom(),
+    );
+    let x0 = base.left() + WELL_SIDE;
+    let x1 = base.right() - WELL_SIDE;
+    let bottom = base.top() + WELL_BOTTOM;
+    let gear_h = GEAR_H * (1.0 - swap);
+    let gear = Rect::from_min_max(pos2(x0, bottom - gear_h), pos2(x1, bottom));
+    let top = rect.top() + WELL_TOP;
+    let book = Rect::from_min_max(pos2(x0, top), pos2(x1, top + (bottom - top) - gear_h));
+    (rect, gear, book)
+}
+
+pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::BookDraw) {
     let screen = ctx.screen_rect();
-    let rect = panel_rect(screen);
-    let o = rect.min;
+    // The Pack's open motion, 0 shut to 1 open, eased. It rises into place and its glass and rows fade in.
+    let open = hud.pack_motion.eased(motion::out_cubic);
+    let lift = vec2(0.0, (1.0 - open) * PACK_RISE);
+    let base = panel_rect(screen).translate(lift);
+    // The book swap, 0 gear to 1 book. The sheet grows upward by `extra`, so the bag and hotbar keep their place; the
+    // gear well shrinks toward the bag while the book's well grows from the top, and the two always fill the room.
+    let swap = hud.book_t.eased(motion::smooth);
+    let extra = BOOK_EXTRA.min((panel_rect(screen).top() - screen.top() - TOP_CLEAR).max(0.0));
+    let (rect, gear_well, book_well) = faces(base, extra, swap);
+    let o = base.min;
+    let top_o = rect.min;
+    let book_h = book_well.height();
+    let gear_h = gear_well.height();
+    let gear_alpha = (1.0 - swap).powi(2);
+    let book_alpha = ((swap - 0.2) / 0.8).clamp(0.0, 1.0);
+    let live_gear = swap <= 0.001;
+    let live_book = swap >= 0.999;
+    // Gear sinks with the shrinking well, at `GEAR_SINK` of its speed; its face is laid out as at rest, from `g`.
+    let sink = GEAR_H * swap * GEAR_SINK;
+    let g = o + vec2(0.0, sink);
     let glass = liquid::on(ctx);
-    let cut = preview_rect(screen);
+    // The dwarf's cutout shrinks about its centre as the gear face leaves, and is gone before the well is.
+    let cut_rest = Rect::from_min_size(
+        o + vec2(PREVIEW_X, TOP_Y + sink),
+        vec2(PREVIEW_W, PREVIEW_H),
+    );
+    let cut_k = 1.0 - swap;
+    let cut = Rect::from_center_size(cut_rest.center(), cut_rest.size() * cut_k);
+    let cut_on = cut_k > 0.35;
     // Without glass the dwarf has no cutout to stand in: the solid panel would cover it. So it is left out.
-    hud.preview_rect = glass.then_some(cut);
+    hud.preview_rect = (glass && cut_on).then_some(cut);
 
     // The glass, in the order it is drawn: the world blurred and dimmed behind the Pack, the sheet, and the clear
-    // cutout on top of the sheet. The hotbar and the Pack's own shapes are drawn over it.
+    // cutout on top of the sheet. The hotbar and the Pack's own shapes are drawn over it. The layer opacity fades the
+    // glass with the open motion; it is cleared again so nothing after the Pack inherits it.
     if glass {
+        liquid::set_layer(ctx, open, 1.0);
         liquid::scrim(ctx, liquid::DIM_TOP, liquid::DIM_BOTTOM);
         liquid::sheet(ctx, rect);
-        liquid::window(ctx, cut);
+        if cut_on {
+            liquid::window(ctx, cut);
+        }
+        liquid::clear_layer(ctx);
     }
 
     egui::Area::new(Id::new("hud_pack"))
-        .fixed_pos(o)
+        .fixed_pos(top_o)
         .order(Order::Middle)
         .fade_in(false)
         .show(ctx, |ui| {
-            ui.set_min_size(vec2(W, H));
-            let p = ui.painter().clone();
+            ui.set_min_size(rect.size());
+            let mut p = ui.painter().clone();
+            p.set_opacity(open);
             if !glass {
-                panel(&p, o, W, H);
+                panel(&p, top_o, W, rect.height());
             }
-            p.text(
-                o + vec2(MARGIN, 14.0),
-                Align2::LEFT_TOP,
-                "Pack",
-                display(24.0),
-                colour(theme::CREAM),
-            );
-            p.rect_filled(
-                Rect::from_min_size(o + vec2(MARGIN, 46.0), vec2(40.0, 4.0)),
-                0.0,
-                colour(theme::EMBER),
-            );
-
-            // The crafting button: opens or closes the crafting window beside the Pack.
-            let craft_r = Rect::from_min_size(
-                o + vec2(W - CRAFT_BUTTON - MARGIN, 12.0),
-                vec2(CRAFT_BUTTON, CRAFT_BUTTON),
-            );
-            let resp = ui.interact(craft_r, Id::new("pack_craft"), Sense::click());
-            if resp.clicked() {
-                hud.craft_open = !hud.craft_open;
-            }
-            craft::paint_button(&p, craft_r, resp.hovered(), hud.craft_open);
-            resp.on_hover_text("Crafting");
-
-            // Gear: one column of four. Three armour pieces and the first accessory; the second accessory is not
-            // shown yet.
-            section_label(&p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear");
-            let gear: [Option<Gear>; 4] = [
-                profile.equipment.armour[0].clone(),
-                profile.equipment.armour[1].clone(),
-                profile.equipment.armour[2].clone(),
-                profile.equipment.accessories[0].clone(),
-            ];
-            for (i, piece) in gear.into_iter().enumerate() {
-                let r = Rect::from_min_size(
-                    o + vec2(GEAR_X, TOP_Y + i as f32 * (SLOT + GAP)),
-                    vec2(SLOT, SLOT),
-                );
-                let resp = ui.interact(r, Id::new(("gear", i)), Sense::click_and_drag());
-                if resp.drag_started() {
-                    super::start(ui.ctx(), hud, profile, Slot::Gear(i), r);
-                }
-                let stack = piece.map(Stack::Gear);
-                super::paint(
-                    hud,
-                    profile,
-                    &p,
-                    r,
-                    Slot::Gear(i),
-                    stack.as_ref(),
-                    false,
-                    None,
-                    resp.hovered(),
-                );
+            header(ui, &p, top_o, swap, open, hud);
+            if glass && cut_on {
+                let mut fp = p.clone();
+                fp.multiply_opacity(gear_alpha);
+                super::hotbar::paint_window_frame(&fp, cut, &super::hotbar_look());
             }
 
-            // The dwarf's cutout: a sharp frame. The glass inside it is clear, and the dwarf is drawn over it.
-            cutout_frame(&p, cut);
-
-            // The 2 by 2 crafting grid. Pick a bag material, then click a cell to place its kind there; a right
-            // click clears the cell. The output shows the recipe the cells make from the bag, and a click crafts it.
-            section_label(&p, o + vec2(CRAFT_X, TOP_Y - 28.0), "Crafting");
-            for i in 0..4 {
-                let (col, row) = (i % 2, i / 2);
-                let r = Rect::from_min_size(
-                    o + vec2(
-                        CRAFT_X + col as f32 * (SLOT + GAP),
-                        TOP_Y + row as f32 * (SLOT + GAP),
-                    ),
-                    vec2(SLOT, SLOT),
+            // The crafting button: opens or closes the crafting window beside the Pack. It goes with the gear face.
+            if swap < 0.5 {
+                let mut bp = p.clone();
+                bp.multiply_opacity((1.0 - swap * 2.0).powi(2));
+                let craft_r = Rect::from_min_size(
+                    top_o + vec2(W - CRAFT_BUTTON - MARGIN, 12.0),
+                    vec2(CRAFT_BUTTON, CRAFT_BUTTON),
                 );
-                let resp = ui.interact(r, Id::new(("craft_cell", i)), Sense::click_and_drag());
-                // A click puts the selected material in the cell as one, or adds one more of the same kind, up to
-                // GRID_MAX. The grid's counts are what the recipe is matched on.
+                let sense = if live_gear {
+                    Sense::click()
+                } else {
+                    Sense::hover()
+                };
+                let resp = ui.interact(craft_r, Id::new("pack_craft"), sense);
                 if resp.clicked() {
-                    if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
-                        hud.grid[i] = Some(match hud.grid[i] {
-                            Some((k, n)) if k == *key => (k, (n + 1).min(GRID_MAX)),
-                            _ => (*key, 1),
-                        });
-                    }
+                    hud.craft_open = !hud.craft_open;
                 }
-                if resp.secondary_clicked() {
-                    hud.grid[i] = None;
+                craft::paint_button(&bp, craft_r, resp.hovered() && live_gear, hud.craft_open);
+                if live_gear {
+                    resp.on_hover_text("Crafting");
                 }
-                if resp.drag_started() {
-                    super::start(ui.ctx(), hud, profile, Slot::Craft(i), r);
-                }
-                let stack = hud.grid[i].map(|(key, count)| Stack::Material { key, count });
-                super::paint(
-                    hud,
-                    profile,
-                    &p,
-                    r,
-                    Slot::Craft(i),
-                    stack.as_ref(),
-                    false,
-                    None,
-                    resp.hovered(),
-                );
-            }
-            let cells: Vec<(&str, u32)> = hud.grid.iter().flatten().copied().collect();
-            let made = recipe::from_grid(&cells, &profile.inventory);
-            // The arrow from the grid to the output, centred on the grid.
-            let mid = TOP_Y + (SLOT + GAP + SLOT) * 0.5;
-            arrow(&p, o + vec2(ARROW_X + 16.0, mid));
-            let out = Rect::from_min_size(o + vec2(OUT_X, mid - SLOT * 0.5), vec2(SLOT, SLOT));
-            let out_resp = ui.interact(out, Id::new("craft_out"), Sense::click());
-            let out_stack = made.map(|r| r.output());
-            paint_slot(
-                &p,
-                out,
-                out_stack.as_ref(),
-                made.is_some(),
-                None,
-                out_resp.hovered(),
-            );
-            if out_resp.clicked() {
-                if let Some(r) = made {
-                    hud.craft_failed = recipe::craft(&r, &mut profile.inventory).is_err();
-                }
-            }
-            if out_resp.hovered() && hud.drag.is_none() {
-                hud.tip = out_stack;
             }
 
-            bag_grid_with(ui, o + vec2(MARGIN, BAG_Y), hud, profile, PACK_GRID);
+            // The two wells. Gear and crafting sit in the first; the book is drawn into the second by the game.
+            well(&p, gear_well, open * gear_alpha.max(0.25));
+            well(&p, book_well, open * book_alpha.max(0.25));
+
+            if gear_h > 1.0 {
+                let gp = p.with_clip_rect(gear_well.intersect(p.clip_rect()));
+                let mut gp = gp;
+                gp.multiply_opacity(gear_alpha);
+                gear_face(ui, &gp, g, hud, profile, open, cut, live_gear);
+            }
+
+            bag_grid_with(ui, o + vec2(MARGIN, BAG_Y), hud, profile, PACK_GRID, open);
         });
+
+    // The book, in its own well. It is laid out at full size, glued to the well's bottom edge, and clipped to the well,
+    // so it slides down into view as the well grows. It takes clicks only once the swap has finished.
+    if swap > 0.001 && book_h > 1.0 {
+        let full = Rect::from_min_max(
+            pos2(book_well.left(), book_well.bottom() - (GEAR_H + extra)),
+            book_well.right_bottom(),
+        );
+        let frame = crate::game::BookFrame {
+            rect: full,
+            clip: book_well,
+            alpha: open * book_alpha,
+            live: live_book && hud.pack_open,
+        };
+        let act = book(ctx, frame, hud, profile);
+        if act != crate::game::BookAct::None {
+            hud.book_act = Some(act);
+        }
+    }
 
     // The crafting window is always asked: it slides in when open, and sits still while the Pack is open. It is
     // centred on the Pack, beside it.
     craft::show(ctx, hud, profile, rect);
 }
 
+/// The icon's size in cells of 3 points (12 cells, so 36 points), and the room the header gives the title.
+const HEAD_ICON_PX: f32 = 3.0;
+/// How far a title and its icon travel as they slide out and in, in points.
+const HEAD_SLIDE: f32 = 18.0;
+
+/// The Pack's header: one title and one icon for the face showing, "Inventory" (the bag) or "Hearthbook" (the flame).
+/// On a swap the old pair slides up and fades while the new pair rises into its place from below (and the reverse
+/// back), on the same `swap` as the wells. The pair is a button, and a chip at the right names the other face and its
+/// key, so there is always one clear place to click to switch.
+fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &mut Hud) {
+    let faces: [(&str, fn(&Painter, Pos2, f32), f32, f32); 2] = [
+        (
+            "Inventory",
+            super::icons::bag,
+            1.0 - swap,
+            -swap * HEAD_SLIDE,
+        ),
+        (
+            "Hearthbook",
+            super::icons::flame,
+            swap,
+            (1.0 - swap) * HEAD_SLIDE,
+        ),
+    ];
+    let title_font = display(26.0);
+    for (name, icon, weight, dy) in faces {
+        // Each pair is gone by the middle of the swap, so the two never overlap.
+        let a = ((weight - 0.5) / 0.5).clamp(0.0, 1.0);
+        if a <= 0.0 {
+            continue;
+        }
+        let mut q = p.clone();
+        q.multiply_opacity(a * open);
+        let y = o.y + 32.0 + dy;
+        let icon_c = pos2(o.x + MARGIN + 18.0, y);
+        icon(&q, icon_c, HEAD_ICON_PX);
+        let tx = o.x + MARGIN + 36.0 + 12.0;
+        q.text(
+            pos2(tx, y),
+            Align2::LEFT_CENTER,
+            name,
+            title_font.clone(),
+            colour(theme::CREAM),
+        );
+        let w = p
+            .layout_no_wrap(name.to_string(), title_font.clone(), egui::Color32::WHITE)
+            .size()
+            .x;
+        q.rect_filled(
+            Rect::from_min_size(pos2(tx, y + 18.0), vec2(40.0_f32.min(w), 3.0)),
+            0.0,
+            colour(theme::EMBER),
+        );
+    }
+    // The switch: a chip left of the crafting button's place, naming the other face and the key that goes there.
+    let (label, key) = if hud.book_open {
+        ("Inventory", "E")
+    } else {
+        ("Hearthbook", "M")
+    };
+    let cap = display(15.0);
+    let lw = p
+        .layout_no_wrap(label.to_string(), cap.clone(), egui::Color32::WHITE)
+        .size()
+        .x;
+    let w = 26.0 + 8.0 + lw + 16.0;
+    // Beside the crafting button on the gear face; at the far right once that button has gone with the swap.
+    let right = o.x + W - MARGIN - (CRAFT_BUTTON + 12.0) * (1.0 - swap);
+    let chip = Rect::from_min_size(pos2(right - w, o.y + 14.0), vec2(w, 36.0));
+    let resp = ui.interact(chip, Id::new("pack_switch"), Sense::click());
+    if resp.clicked() {
+        hud.set_book_open(!hud.book_open);
+    }
+    let hot = ui
+        .ctx()
+        .animate_bool_with_time(Id::new("pack_switch_hot"), resp.hovered(), 0.12);
+    let mut q = p.clone();
+    q.multiply_opacity(open);
+    q.rect_filled(
+        chip,
+        2.0,
+        colour(theme::SHADE).gamma_multiply(0.5 + 0.2 * hot),
+    );
+    q.rect_stroke(
+        chip,
+        2.0,
+        Stroke::new(
+            1.0_f32,
+            colour(if hot > 0.5 { theme::EMBER } else { theme::RULE }),
+        ),
+        StrokeKind::Inside,
+    );
+    let keybox = Rect::from_min_size(chip.min + vec2(6.0, 6.0), vec2(26.0, 24.0));
+    q.rect_filled(keybox, 3.0, colour(theme::NIGHT));
+    q.rect_stroke(
+        keybox,
+        3.0,
+        Stroke::new(1.0_f32, colour(theme::STROKE)),
+        StrokeKind::Inside,
+    );
+    q.text(
+        keybox.center(),
+        Align2::CENTER_CENTER,
+        key,
+        display(14.0),
+        colour(theme::CREAM),
+    );
+    q.text(
+        pos2(keybox.right() + 8.0, chip.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        cap,
+        colour(if hot > 0.5 { theme::GLOW } else { theme::FAINT }),
+    );
+}
+
+/// Gear, the dwarf's frame and the crafting grid: the Pack's first face. `g` is the sheet's origin as the face is laid
+/// out (the face is moved down as it leaves), `cut` the dwarf's cutout, and `live` whether it takes clicks.
+#[allow(clippy::too_many_arguments)]
+fn gear_face(
+    ui: &mut egui::Ui,
+    p: &Painter,
+    g: Pos2,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    open: f32,
+    cut: Rect,
+    live: bool,
+) {
+    let o = g;
+    let click = |s: Sense| if live { s } else { Sense::hover() };
+    // Gear: one column of four. Three armour pieces and the first accessory; the second accessory is not
+    // shown yet.
+    section_label(p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear", open);
+    let gear: [Option<Gear>; 4] = [
+        profile.equipment.armour[0].clone(),
+        profile.equipment.armour[1].clone(),
+        profile.equipment.armour[2].clone(),
+        profile.equipment.accessories[0].clone(),
+    ];
+    for (i, piece) in gear.into_iter().enumerate() {
+        let r = Rect::from_min_size(
+            o + vec2(GEAR_X, TOP_Y + i as f32 * (SLOT + GAP)),
+            vec2(SLOT, SLOT),
+        );
+        let resp = ui.interact(r, Id::new(("gear", i)), click(Sense::click_and_drag()));
+        if resp.drag_started() {
+            super::start(ui.ctx(), hud, profile, Slot::Gear(i), r);
+        } else if resp.clicked() {
+            super::click_slot(ui.ctx(), hud, profile, Slot::Gear(i), r);
+        }
+        let stack = piece.map(Stack::Gear);
+        super::paint(
+            hud,
+            profile,
+            p,
+            r,
+            Slot::Gear(i),
+            stack.as_ref(),
+            false,
+            None,
+            resp.hovered() && live,
+        );
+    }
+
+    // The dwarf's cutout: a sharp frame. The glass inside it is clear, and the dwarf is drawn over it.
+    cutout_frame(p, cut);
+
+    // The 2 by 2 crafting grid. Pick a bag material, then click a cell to place its kind there; a right
+    // click clears the cell. The output shows the recipe the cells make from the bag, and a click crafts it.
+    section_label(p, o + vec2(CRAFT_X, CRAFT_Y - 28.0), "Crafting", open);
+    for i in 0..4 {
+        let (col, row) = (i % 2, i / 2);
+        let r = Rect::from_min_size(
+            o + vec2(
+                CRAFT_X + col as f32 * (SLOT + GAP),
+                CRAFT_Y + row as f32 * (SLOT + GAP),
+            ),
+            vec2(SLOT, SLOT),
+        );
+        let resp = ui.interact(
+            r,
+            Id::new(("craft_cell", i)),
+            click(Sense::click_and_drag()),
+        );
+        // A click puts the selected material in the cell as one, or adds one more of the same kind, up to
+        // GRID_MAX. The grid's counts are what the recipe is matched on.
+        if resp.clicked() && !super::click_slot(ui.ctx(), hud, profile, Slot::Craft(i), r) {
+            if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
+                hud.grid[i] = Some(match hud.grid[i] {
+                    Some((k, n)) if k == *key => (k, (n + 1).min(GRID_MAX)),
+                    _ => (*key, 1),
+                });
+            }
+        }
+        if resp.secondary_clicked() {
+            hud.grid[i] = None;
+        }
+        if resp.drag_started() {
+            super::start(ui.ctx(), hud, profile, Slot::Craft(i), r);
+        }
+        let stack = hud.grid[i].map(|(key, count)| Stack::Material { key, count });
+        super::paint(
+            hud,
+            profile,
+            p,
+            r,
+            Slot::Craft(i),
+            stack.as_ref(),
+            false,
+            None,
+            resp.hovered() && live,
+        );
+    }
+    let cells: Vec<(&str, u32)> = hud.grid.iter().flatten().copied().collect();
+    let made = recipe::from_grid(&cells, &profile.inventory);
+    // The arrow from the grid to the output, centred on the grid.
+    let mid = CRAFT_Y + (SLOT + GAP + SLOT) * 0.5;
+    arrow(p, o + vec2(ARROW_X + ARROW_W / 2.0, mid));
+    let out = Rect::from_min_size(o + vec2(OUT_X, mid - SLOT * 0.5), vec2(SLOT, SLOT));
+    let out_resp = ui.interact(out, Id::new("craft_out"), click(Sense::click()));
+    let out_stack = made.map(|r| r.output());
+    paint_slot(
+        p,
+        out,
+        out_stack.as_ref(),
+        made.is_some(),
+        None,
+        out_resp.hovered() && live,
+    );
+    if out_resp.clicked() {
+        if let Some(r) = made {
+            hud.craft_failed = recipe::craft(&r, &mut profile.inventory).is_err();
+        }
+    }
+    if out_resp.hovered() && live && hud.drag.is_none() {
+        hud.tip = out_stack;
+    }
+}
+
 /// A small faint heading above a group, in Spectral's display face.
-fn section_label(p: &Painter, at: Pos2, text: &str) {
-    p.text(
+/// Its words come in one after another as the Pack opens (`open`, 0 to 1).
+fn section_label(p: &Painter, at: Pos2, text: &str, open: f32) {
+    reveal::words(
+        p,
         at,
         Align2::LEFT_TOP,
         text,
         display(18.0),
         colour(theme::FAINT),
+        open,
     );
 }
 
@@ -367,22 +635,28 @@ pub fn bag_grid(
     hud: &mut Hud,
     profile: &mut Profile,
 ) -> Option<usize> {
-    bag_grid_with(ui, origin, hud, profile, STORAGE_GRID)
+    // The Hearthbook's storage page is always open, so its rows sit still.
+    bag_grid_with(ui, origin, hud, profile, STORAGE_GRID, 1.0)
 }
 
-/// `bag_grid`, laid out with `g`.
+/// `bag_grid`, laid out with `g`. `open` is the grid's open motion (0 to 1): its rows come in one after another and
+/// fade in with it. A grid that is always open passes 1.
 fn bag_grid_with(
     ui: &mut egui::Ui,
     origin: egui::Pos2,
     hud: &mut Hud,
     profile: &mut Profile,
     g: Grid,
+    open: f32,
 ) -> Option<usize> {
-    let p = ui.painter().clone();
+    let mut p = ui.painter().clone();
+    p.set_opacity(open);
     let pitch = g.slot + g.gap;
     let mut hovered_bag = None;
     for row in 0..BAG_ROWS + 1 {
-        let y = row as f32 * pitch + if row == BAG_ROWS { g.hotbar_gap } else { 0.0 };
+        // Each row starts a little after the one above it, and sits ROW_RISE lower until its turn.
+        let rise = (1.0 - motion::stagger(row, BAG_ROWS + 1, open)) * ROW_RISE;
+        let y = row as f32 * pitch + if row == BAG_ROWS { g.hotbar_gap } else { 0.0 } + rise;
         for col in 0..BAG_COLS {
             let r = Rect::from_min_size(origin + vec2(col as f32 * pitch, y), vec2(g.slot, g.slot));
             if row < BAG_ROWS {
@@ -393,7 +667,10 @@ fn bag_grid_with(
                     Sense::click()
                 };
                 let resp = ui.interact(r, Id::new(("bag", i)), sense);
-                if resp.clicked() {
+                // A click picks the stack up (or puts the held one down); an empty slot just selects.
+                if resp.clicked()
+                    && !(g.drag && super::click_slot(ui.ctx(), hud, profile, Slot::Bag(i), r))
+                {
                     hud.selected = i;
                     profile.hotbar.bind(profile.hotbar.selected(), i);
                 }
@@ -435,7 +712,9 @@ fn bag_grid_with(
                     Sense::click()
                 };
                 let resp = ui.interact(r, Id::new(("hot", col)), sense);
-                if resp.clicked() {
+                if resp.clicked()
+                    && (!g.drag || !super::click_slot(ui.ctx(), hud, profile, Slot::Hotbar(col), r))
+                {
                     profile.hotbar.select(col);
                 }
                 if g.drag && resp.drag_started() {
@@ -515,6 +794,28 @@ pub(super) fn panel(p: &Painter, o: egui::Pos2, w: f32, h: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_two_wells_always_fill_the_room_and_meet_without_a_gap() {
+        let base = Rect::from_min_size(pos2(100.0, 200.0), vec2(W, H));
+        for extra in [0.0, 24.0, BOOK_EXTRA] {
+            for i in 0..=20 {
+                let swap = i as f32 / 20.0;
+                let (sheet, gear, book) = faces(base, extra, swap);
+                assert!((book.bottom() - gear.top()).abs() < 1e-3, "{extra} {swap}");
+                assert!((book.top() - (sheet.top() + WELL_TOP)).abs() < 1e-3);
+                assert!((gear.bottom() - (base.top() + WELL_BOTTOM)).abs() < 1e-3);
+                assert!(gear.height() >= -1e-3 && book.height() >= -1e-3);
+                // The bag and hotbar never move, so the sheet's bottom is fixed.
+                assert_eq!(sheet.bottom(), base.bottom());
+            }
+            let (_, gear, book) = faces(base, extra, 0.0);
+            assert!(book.height().abs() < 1e-3 && (gear.height() - GEAR_H).abs() < 1e-3);
+            let (_, gear, book) = faces(base, extra, 1.0);
+            assert!(gear.height().abs() < 1e-3 && (book.height() - (GEAR_H + extra)).abs() < 1e-3);
+        }
+    }
+
     use orvale_core::gameplay::inventory::DEFAULT_SLOTS;
 
     #[test]

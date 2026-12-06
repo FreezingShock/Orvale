@@ -295,8 +295,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "biome_card"
             | "biome_card_enter" | "night_village" | "noon_village" | "time" | "season"
-            | "versions" | "hub" | "hub_recipes" | "hub_storage" | "fps_counter" | "fps_debug"
-            | "fps_ram" => {
+            | "versions" | "fps_counter" | "fps_debug" | "fps_ram" => {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -446,7 +445,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
             // The drops, the hotbar, the title and the chat box share a spot in open paving, 14 blocks north of the cairn:
             // the old spot at z 12 had a dark pavilion wall across the right half of the frame (seed 7).
-            "hud_drops" | "hud_hotbar" | "hud_title" | "hud_chat_box" => (
+            "hud_drops" | "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise"
+            | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
@@ -519,6 +519,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "sky_clouds" | "sky_aurora" => (Vec3::new(0.0, ground + 30.0, 0.0), 0.6, 0.55),
             // Straight up at the galaxy and aurora at night: checks the sky noise for seams and stripes.
             "night_sky_up" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.2, 1.1),
+            // The night sky high to the north, across the galaxy band where the old meridian seam showed (seed 7).
+            // Pair with `+h=<hour>` to move the band; see docs/workflow/screenshots-and-machines.md.
+            "night_seam" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.2, 0.9),
             // Toward the low afternoon sun in the south west, to judge the sun shafts at cloud edges (seed 7).
             "sky_rays" => (Vec3::new(0.0, ground + 30.0, 0.0), 2.4, 0.12),
             // A wide look over the woods west of the village, to judge the season colours (seed 7).
@@ -546,6 +549,19 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "plants_steppe" => (Vec3::new(139.0, 71.0, -133.0), FRAC_PI_4, -0.75),
             "plants_desert" => (Vec3::new(175.0, 73.0, -157.0), FRAC_PI_4, -0.75),
             "plants_snow" => (Vec3::new(-485.0, 122.0, 483.0), FRAC_PI_4, -0.75),
+            // The Pack's book: `hud_book`, `hud_book_skills`, `hud_book_track_mining_2`, and `hud_book_swap_40` for the
+            // swap between gear and the book held 40% through. They stand where the other Pack presets do.
+            book if book.starts_with("hud_book") => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
+            // The title panorama with the camera turned to a fixed yaw in degrees (`title_yaw_90+title`). One shot
+            // per side, so a check sees every direction the title camera can face (see `title_yaw` in frame.rs).
+            turn if turn.starts_with("title_yaw_") => {
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                (Vec3::from_array(eye), yaw, pitch)
+            }
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {

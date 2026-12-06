@@ -1,0 +1,2040 @@
+//! The Hearthbook, the Pack's second face (M). The Pack is one panel with two faces over the same bag and hotbar: gear
+//! and crafting (E), and this book. The Pack (`terrane_app::hud::pack`) owns the panel, the glass and the swap between
+//! the faces; the book draws itself into the well the Pack gives it (`BookFrame`), laid out at full size and glued to
+//! the well's bottom edge, so it slides down into view as the well grows.
+//!
+//! Everything here is built on the Pack's own slot: 50 points square with 6 between, nine across. The main page is
+//! Your Profile as one wide slot, then rows of icon slots; a page is a header, a one-line banner and a grid of the
+//! same slots; a skill's track is a snake of levels, nine to a row. Names, numbers and blurbs are in the tooltips, so
+//! a slot is only its icon and, where it has one, a short tag. Pages change vertically: the new page rises into place.
+//!
+//! The look mixes the two menu styles: the glass is the Pack's (style 1), and everything on it is the plate style
+//! (style 2): cut corners, lined borders, gold accents, Marcellus names and Spectral text. What the pages say comes
+//! from `orvale_core::hub`, which is data only.
+use super::look::{body_font, display_font};
+use super::plate::{self, col};
+use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+pub use orvale_core::gameplay::profile::Profile;
+use orvale_core::hub::skills::{self, HubSkill};
+use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
+use orvale_core::theme::{self, Rgb};
+use terrane_app::game::{BookAct, BookFrame, HudAct};
+use terrane_app::hud::{icons, Hud};
+use terrane_ui::motion::{self, Tween};
+use terrane_ui::reveal::{self, Beat, Cascade, RISE};
+
+/// The slot index `Book::tip` uses for the page icon in the header.
+pub const HEAD_ICON: usize = usize::MAX;
+/// The corner cut of the header's sharp chips.
+const SHARP_CUT: f32 = 2.0;
+
+/// The Pack's slot and the gap between slots: the one size every slot in the book has, and nine fit the well.
+const S: f32 = 50.0;
+const GAP: f32 = 6.0;
+const PITCH: f32 = S + GAP;
+/// Slots across a page, and across a track's snake.
+const COLS: usize = 9;
+/// Space kept around the content inside the well (sides, then top and bottom).
+const PAD_X: f32 = 12.0;
+const PAD_Y: f32 = 4.0;
+/// Header row height, and the room under its rule.
+const HEAD_H: f32 = 28.0;
+const HEAD_GAP: f32 = 6.0;
+/// Sprite pixel size on a slot, in the header, on a banner and in a tooltip. A sprite is 14 pixels with its outline.
+const PX: f32 = 2.5;
+const PX_HEAD: f32 = 1.5;
+const PX_BANNER: f32 = 2.2;
+const PX_TIP: f32 = 2.5;
+/// Corner cut, shadow step and hover lift of a slot; and the bigger values the HUD's own buttons keep.
+const CUT: f32 = 6.0;
+const DROP: f32 = 3.0;
+const LIFT: f32 = 1.5;
+const CUT_BIG: f32 = 10.0;
+const DROP_BIG: f32 = 5.0;
+const LIFT_BIG: f32 = 2.0;
+/// The Hearth Level ring on its tile: the centre-line radius and the stroke width.
+const RING_R: f32 = 15.5;
+const RING_W: f32 = 3.5;
+/// The Hearth Level ring's fill: how long it takes, and how long after the book opens it starts.
+pub const RING_TIME: f32 = 0.9;
+pub const RING_DELAY: f32 = 0.12;
+/// The tooltip's offset from the cursor, its reveal time and its width.
+const TIP_CURSOR: Vec2 = Vec2::new(18.0, 20.0);
+const TIP_TIME: f32 = 0.2;
+const TIP_W: f32 = 300.0;
+/// The one-line banner under a page's header.
+const BANNER_H: f32 = 44.0;
+const BANNER_GAP: f32 = 8.0;
+/// The track's switcher chips.
+const SWITCH_H: f32 = 26.0;
+const SWITCH_W: f32 = 132.0;
+const SWITCH_GAP: f32 = 8.0;
+/// The snake's cell colours, by state.
+const LEVEL_DONE: Rgb = [0x7C, 0xC4, 0x6A];
+const LEVEL_NOW: Rgb = [0xF6, 0xCB, 0x52];
+const LEVEL_LOCKED: Rgb = [0xD9, 0x5F, 0x5A];
+
+/// What sits in one main-page cell.
+#[derive(Clone, Copy, PartialEq)]
+enum Entry {
+    Tile(Tile),
+    Options,
+    Resume,
+}
+
+/// The main page's cells after the wide Your Profile slot, left to right: seven on the first row (the Hearth Level
+/// ring in the middle), three on the second, then a short gap, then Options, Resume and Waystones.
+const MAIN: [Entry; 13] = [
+    Entry::Tile(Tile::Skills),
+    Entry::Tile(Tile::Collections),
+    Entry::Tile(Tile::Recipes),
+    Entry::Tile(Tile::Level),
+    Entry::Tile(Tile::Quests),
+    Entry::Tile(Tile::Calendar),
+    Entry::Tile(Tile::Pets),
+    Entry::Tile(Tile::Talismans),
+    Entry::Tile(Tile::Crafting),
+    Entry::Tile(Tile::Prestige),
+    Entry::Options,
+    Entry::Resume,
+    Entry::Tile(Tile::Warps),
+];
+/// How many main-page entries sit on each row under the Profile slot.
+const MAIN_ROWS: [usize; 3] = [7, 3, 3];
+/// The gap above the main page's first row (the Pack's header already names the book), and before the last row.
+const MAIN_TOP: f32 = 4.0;
+const BLANK_H: f32 = 8.0;
+
+/// One page of the book.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BookPage {
+    Main,
+    Tile(Tile),
+    /// One skill's levels. `half` is 0 for levels 1 to 25 and 1 for 26 to 50.
+    Track(HubSkill, u8),
+}
+
+/// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
+pub struct Book {
+    pub page: BookPage,
+    /// The page change: 0 just changed, 1 at rest. Rewound on each change, so the new page rises into place.
+    slide: Tween,
+    /// The Hearth Level ring's fill. It starts a moment after the book opens.
+    ring: Tween,
+    /// The world clock, copied in each frame, for the Calendar page.
+    pub time: terrane_core::sky::WorldTime,
+    /// Capture presets only: show this slot hovered with its tooltip open (`HEAD_ICON` is the header icon).
+    pub tip: Option<usize>,
+    /// True once a page has changed since the book opened. It gates the level track's pulse.
+    turned: bool,
+    /// Capture presets only: hold the page change at this point (0 to 1).
+    pub pose: Option<f32>,
+}
+
+impl Default for Book {
+    fn default() -> Book {
+        let mut slide = Tween::new(motion::BASE, motion::CLOSE);
+        slide.pose(1.0);
+        let mut ring = Tween::new(RING_TIME, RING_TIME);
+        ring.pose(1.0);
+        Book {
+            page: BookPage::Main,
+            slide,
+            ring,
+            time: Default::default(),
+            tip: None,
+            turned: false,
+            pose: None,
+        }
+    }
+}
+
+impl Book {
+    /// The book opens on its main page, its items rising in and its ring filling from empty.
+    pub fn reset(&mut self) {
+        self.page = BookPage::Main;
+        self.turned = false;
+        self.slide = Tween::new(motion::BASE, motion::CLOSE);
+        self.slide.pose(0.0);
+        self.slide.go(true);
+        self.ring = Tween::new(RING_TIME, RING_TIME).delayed(RING_DELAY);
+        self.ring.go(true);
+    }
+
+    /// Move to `page`: it rises into place, the old one gone at once.
+    pub fn go(&mut self, page: BookPage) {
+        self.page = page;
+        self.slide.pose(0.0);
+        self.slide.go(true);
+        self.turned = true;
+    }
+
+    /// One step back (Esc): a track to its skills, a page to the main page. False on the main page.
+    pub fn back(&mut self) -> bool {
+        match self.page {
+            BookPage::Main => false,
+            BookPage::Tile(_) => {
+                self.go(BookPage::Main);
+                true
+            }
+            BookPage::Track(..) => {
+                self.go(BookPage::Tile(Tile::Skills));
+                true
+            }
+        }
+    }
+}
+
+/// The page a capture preset name asks for: empty is the main page, a tile's key is its page, and `track_<skill>`
+/// (with `_2` for levels 26 to 50) is a skill's levels. Anything else falls back to the main page.
+pub fn page_named(name: &str) -> BookPage {
+    if let Some(skill) = name.strip_prefix("track_") {
+        let (name, half) = match skill.strip_suffix("_2") {
+            Some(n) => (n, 1),
+            None => (skill, 0),
+        };
+        return HubSkill::from_key(name).map_or(BookPage::Main, |s| BookPage::Track(s, half));
+    }
+    Tile::from_key(name).map_or(BookPage::Main, BookPage::Tile)
+}
+
+/// What the views asked for this frame.
+#[derive(Default)]
+struct Nav {
+    to: Option<BookPage>,
+    act: Option<BookAct>,
+}
+
+/// What the tooltip is for this frame: the slot's rectangle, its index and what it says.
+type Tips = Option<(Rect, usize, Tip)>;
+
+/// Whether the book takes clicks this frame (the Pack sets it; it is off while the faces swap).
+fn live(ui: &Ui) -> bool {
+    ui.ctx()
+        .data(|d| d.get_temp::<bool>(Id::new("book_live")))
+        .unwrap_or(true)
+}
+
+fn sense(ui: &Ui) -> Sense {
+    if live(ui) {
+        Sense::click()
+    } else {
+        Sense::hover()
+    }
+}
+
+/// The progress the book's items reveal on: how far the well has opened and the page's rise, the lower of the two.
+fn reveal_p(book: &Book, alpha: f32) -> f32 {
+    let slide = book.pose.unwrap_or_else(|| book.slide.linear());
+    alpha.clamp(0.0, 1.0).min(slide)
+}
+
+/// What a tooltip shows.
+struct Tip {
+    sprite: &'static str,
+    name: String,
+    tag: String,
+    blurb: String,
+    lines: Vec<(String, String)>,
+    hint: &'static str,
+    /// The colour that tints the tooltip's border and bar. None keeps the gold accent.
+    accent: Option<Rgb>,
+}
+
+/// `p` with `beat`'s fade applied: everything painted through it fades by `beat.alpha`.
+fn faded(p: &Painter, beat: Beat) -> Painter {
+    let mut q = p.clone();
+    q.multiply_opacity(beat.alpha);
+    q
+}
+
+fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let m =
+        |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t.clamp(0.0, 1.0)).round() as u8;
+    [m(0), m(1), m(2)]
+}
+
+/// The pixel size of a sprite drawn `px` wide, outline included.
+fn sprite_size(px: f32) -> f32 {
+    14.0 * px
+}
+
+/// Draw a sprite with its outline at `at` (top-left), each pixel `px` points. Grey for locked slots.
+fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
+    let s = sprites::get(key);
+    let on = |x: i32, y: i32| -> bool {
+        (0..12).contains(&x) && (0..12).contains(&y) && s[y as usize].as_bytes()[x as usize] != b'.'
+    };
+    let cell = |x: i32, y: i32| {
+        Rect::from_min_size(
+            at + Vec2::new((x + 1) as f32 * px, (y + 1) as f32 * px),
+            Vec2::splat(px),
+        )
+    };
+    // Outline: every clear pixel next to a filled one.
+    for y in -1..13 {
+        for x in -1..13 {
+            if !on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) {
+                p.rect_filled(
+                    cell(x, y),
+                    0.0,
+                    Color32::from_rgba_unmultiplied(12, 14, 26, 235),
+                );
+            }
+        }
+    }
+    for y in 0..12 {
+        for x in 0..12 {
+            let Some(c) = sprites::color(s[y as usize].as_bytes()[x as usize] as char) else {
+                continue;
+            };
+            let c = if grey { grey_of(c) } else { c };
+            // Light from the top left: lit where the top or left edge is open, shaded at the bottom or right.
+            let c = if !on(x, y - 1) || !on(x - 1, y) {
+                lerp(c, [255, 250, 220], 0.28)
+            } else if !on(x, y + 1) || !on(x + 1, y) {
+                lerp(c, [20, 18, 40], 0.32)
+            } else {
+                c
+            };
+            p.rect_filled(cell(x, y), 0.0, col(c, 1.0));
+        }
+    }
+}
+
+/// The milestone star in one tint, drawn like `sprite`: the same dark outline and the same light from the top left,
+/// so it has the icons' edges but takes the level's state colour.
+fn star_tinted(p: &Painter, at: Pos2, px: f32, tint: Rgb) {
+    let s = sprites::get("star");
+    let on = |x: i32, y: i32| -> bool {
+        (0..12).contains(&x) && (0..12).contains(&y) && s[y as usize].as_bytes()[x as usize] != b'.'
+    };
+    let cell = |x: i32, y: i32| {
+        Rect::from_min_size(
+            at + Vec2::new((x + 1) as f32 * px, (y + 1) as f32 * px),
+            Vec2::splat(px),
+        )
+    };
+    for y in -1..13 {
+        for x in -1..13 {
+            if !on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) {
+                p.rect_filled(
+                    cell(x, y),
+                    0.0,
+                    Color32::from_rgba_unmultiplied(12, 14, 26, 235),
+                );
+            }
+        }
+    }
+    for y in 0..12 {
+        for x in 0..12 {
+            if !on(x, y) {
+                continue;
+            }
+            let c = if !on(x, y - 1) || !on(x - 1, y) {
+                lerp(tint, [255, 250, 220], 0.28)
+            } else if !on(x, y + 1) || !on(x + 1, y) {
+                lerp(tint, [20, 18, 40], 0.32)
+            } else {
+                tint
+            };
+            p.rect_filled(cell(x, y), 0.0, col(c, 1.0));
+        }
+    }
+}
+
+fn grey_of(c: Rgb) -> Rgb {
+    let l = (c[0] as u32 * 3 + c[1] as u32 * 6 + c[2] as u32) / 10;
+    let l = (l as f32 * 0.6) as u8;
+    [l, l, l.saturating_add(16)]
+}
+
+/// How a raised slot is drawn.
+#[derive(Clone, Copy, Default)]
+struct Look {
+    /// 0 at rest, 1 hovered.
+    hot: f32,
+    press: bool,
+    /// Gold edge: worn, ready, reached.
+    gold: bool,
+    /// Warm face: a reached level.
+    warm: bool,
+    locked: bool,
+    /// The smaller cut a header chip uses.
+    small: bool,
+    /// The bigger slot the HUD's own buttons keep.
+    big: bool,
+}
+
+/// A raised bevelled slot: a shadow step, a gradient face, a lit top edge, a shaded foot and an edge that
+/// turns gold on hover. Returns the face after the lift.
+fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
+    let (cut, drop, lift_k) = if l.big {
+        (CUT_BIG, DROP_BIG, LIFT_BIG)
+    } else if l.small {
+        (4.0, 2.0, 1.0)
+    } else {
+        (CUT, DROP, LIFT)
+    };
+    let lift = if l.press { -1.0 } else { lift_k * l.hot };
+    let face = rect.translate(Vec2::new(0.0, -lift));
+    plate::fill_bevel(
+        p,
+        rect.translate(Vec2::new(0.0, drop)),
+        cut,
+        col(theme::SHADE, 0.95),
+    );
+    let edge = if l.gold {
+        lerp(theme::EMBER, theme::GLOW, l.hot)
+    } else {
+        lerp(theme::STROKE, theme::GLOW, l.hot)
+    };
+    plate::fill_bevel(p, face, cut, col(edge, 1.0));
+    let body = face.shrink(1.0);
+    let (top, bottom) = if l.warm {
+        ([0x5A, 0x4A, 0x3C], [0x33, 0x30, 0x40])
+    } else {
+        (
+            lerp([0x3D, 0x44, 0x63], [0x48, 0x50, 0x74], l.hot),
+            theme::PANEL,
+        )
+    };
+    // The face: a top-to-bottom gradient, as stacked bands inside the bevel.
+    let bands = 8;
+    for i in 0..bands {
+        let a = i as f32 / bands as f32;
+        let b = (i + 1) as f32 / bands as f32;
+        let band = Rect::from_min_max(
+            Pos2::new(body.left(), body.top() + body.height() * a),
+            Pos2::new(body.right(), body.top() + body.height() * b + 0.5),
+        );
+        let clip = p.with_clip_rect(band.intersect(p.clip_rect()));
+        plate::fill_bevel(&clip, body, cut - 1.0, col(lerp(top, bottom, a), 1.0));
+    }
+    // Lit top line and shaded foot.
+    p.line_segment(
+        [
+            Pos2::new(body.left() + cut, body.top() + 1.0),
+            Pos2::new(body.right() - cut, body.top() + 1.0),
+        ],
+        Stroke::new(1.0_f32, col(theme::FIRST_LIGHT, 0.35)),
+    );
+    p.line_segment(
+        [
+            Pos2::new(body.left() + cut, body.bottom() - 1.5),
+            Pos2::new(body.right() - cut, body.bottom() - 1.5),
+        ],
+        Stroke::new(2.0_f32, col(theme::SHADE, 0.55)),
+    );
+    if l.hot > 0.01 && !l.locked {
+        let w = (face.width() - 2.0 * cut) * l.hot;
+        p.rect_filled(
+            Rect::from_center_size(
+                Pos2::new(face.center().x, face.bottom() - 3.0),
+                Vec2::new(w, 3.0),
+            ),
+            0.0,
+            col(theme::EMBER, 1.0),
+        );
+    }
+    face
+}
+
+/// A small padlock, centred on `at`.
+fn lock(p: &Painter, at: Pos2) {
+    p.rect_stroke(
+        Rect::from_center_size(at + Vec2::new(0.0, -2.5), Vec2::new(5.0, 6.0)),
+        0.0,
+        Stroke::new(1.5_f32, col(theme::STONE_LIGHT, 0.9)),
+        egui::StrokeKind::Middle,
+    );
+    p.rect_filled(
+        Rect::from_center_size(at + Vec2::new(0.0, 2.0), Vec2::new(9.0, 7.0)),
+        0.0,
+        col(theme::STONE_LIGHT, 0.9),
+    );
+}
+
+/// A carved progress bar with a gold fill.
+fn bar(p: &Painter, r: Rect, fill: f32) {
+    plate::fill_bevel(p, r, 3.0, col(theme::SHADE, 0.95));
+    let f = fill.clamp(0.0, 1.0);
+    if f > 0.0 {
+        let inner = r.shrink(2.0);
+        let fr = Rect::from_min_size(
+            inner.min,
+            Vec2::new((inner.width() * f).max(4.0), inner.height()),
+        );
+        plate::fill_bevel(p, fr, 2.0, col(theme::EMBER, 1.0));
+        p.line_segment(
+            [
+                Pos2::new(fr.left() + 2.0, fr.top() + 0.5),
+                Pos2::new(fr.right() - 2.0, fr.top() + 0.5),
+            ],
+            Stroke::new(1.0_f32, col(theme::FIRST_LIGHT, 0.9)),
+        );
+    }
+    plate::stroke_bevel(p, r, 3.0, col(theme::RULE, 1.0));
+}
+
+/// Hover state for a slot: the hot amount (or forced by a capture) and whether it is hovered. While the book is
+/// not live (the faces are swapping) nothing lights, so a pointer sweeping past does not flicker the slots.
+fn hover(ui: &Ui, id: Id, rect: Rect, forced: bool) -> (egui::Response, f32, bool) {
+    let resp = ui.interact(rect, id, sense(ui));
+    let on = (resp.hovered() && live(ui)) || forced;
+    let hot = if forced {
+        1.0
+    } else {
+        ui.ctx().animate_bool_with_time(id.with("hot"), on, 0.12)
+    };
+    (resp, hot, on)
+}
+
+/// One icon slot, the Pack's size: the sprite, and under it a short tag (or progress pips). Its name and details are
+/// in its tooltip. Returns its response.
+#[allow(clippy::too_many_arguments)]
+fn slot(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    key: &str,
+    small: &str,
+    pips: Option<u8>,
+    look_: Look,
+    forced: bool,
+    beat: Beat,
+) -> (egui::Response, bool) {
+    let rect = rect.translate(Vec2::new(0.0, beat.rise));
+    let (resp, hot, on) = hover(ui, id, rect, forced);
+    let painter = faded(ui.painter(), beat);
+    let p = &painter;
+    let face = raised(
+        p,
+        rect,
+        Look {
+            hot,
+            press: resp.is_pointer_button_down_on(),
+            ..look_
+        },
+    );
+    let has_small = !small.is_empty() || pips.is_some();
+    let s = sprite_size(PX);
+    let top = if has_small {
+        face.top() + 2.0
+    } else {
+        face.center().y - s / 2.0
+    };
+    sprite(
+        p,
+        key,
+        Pos2::new(face.center().x - s / 2.0, top),
+        PX,
+        look_.locked,
+    );
+    let fade = if look_.locked { 0.55 } else { 1.0 };
+    if let Some(n) = pips {
+        let y = face.bottom() - 6.0;
+        for i in 0..5 {
+            let r = Rect::from_center_size(
+                Pos2::new(face.center().x + (i as f32 - 2.0) * 8.0, y),
+                Vec2::new(6.0, 3.0),
+            );
+            if i < n {
+                p.rect_filled(r, 0.0, col(theme::EMBER, fade));
+            } else {
+                p.rect_filled(r, 0.0, col(theme::SHADE, 1.0));
+                p.rect_stroke(
+                    r,
+                    0.0,
+                    Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+    } else if !small.is_empty() {
+        // The tag shrinks to fit the slot.
+        let size = 10.5;
+        let w = plate::measure(p, small, body_font(size));
+        let fit = ((S - 8.0) / w).min(1.0);
+        plate::text(
+            p,
+            Pos2::new(face.center().x, face.bottom() - 7.5),
+            Align2::CENTER_CENTER,
+            small,
+            body_font(size * fit),
+            if on && !look_.locked {
+                theme::GLOW
+            } else {
+                theme::FAINT
+            },
+            fade,
+        );
+    }
+    if look_.locked {
+        lock(p, Pos2::new(face.right() - 9.0, face.top() + 9.0));
+    }
+    (resp, on)
+}
+
+/// The Hearth Level tile: the usual slot with a ring that fills toward the next level and the level inside it. The
+/// ring eases in from empty each time the book opens (`ring`, the linear progress of its fill).
+fn hearth_ring(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    profile: &Profile,
+    forced: bool,
+    ring: f32,
+    beat: Beat,
+) -> (egui::Response, bool) {
+    let rect = rect.translate(Vec2::new(0.0, beat.rise));
+    let (resp, hot, on) = hover(ui, id, rect, forced);
+    let painter = faded(ui.painter(), beat);
+    let p = &painter;
+    let face = raised(
+        p,
+        rect,
+        Look {
+            hot,
+            press: resp.is_pointer_button_down_on(),
+            ..Look::default()
+        },
+    );
+    let h = hub::hearth_level(profile);
+    let target = h.into as f32 / hub::HEARTH_XP_PER_LEVEL as f32;
+    let fill = target * motion::out_cubic(ring);
+    let c = face.center();
+    // The track, then the gold fill from twelve o'clock, clockwise.
+    p.circle_stroke(c, RING_R, Stroke::new(RING_W, col(theme::SHADE, 1.0)));
+    if fill > 0.002 {
+        let steps = ((fill * 80.0).ceil() as usize).max(2);
+        let pts: Vec<Pos2> = (0..=steps)
+            .map(|i| {
+                let a = -std::f32::consts::FRAC_PI_2
+                    + std::f32::consts::TAU * fill * i as f32 / steps as f32;
+                c + Vec2::new(a.cos(), a.sin()) * RING_R
+            })
+            .collect();
+        p.add(egui::Shape::line(
+            pts,
+            Stroke::new(RING_W, col(theme::EMBER, 1.0)),
+        ));
+    }
+    plate::text(
+        p,
+        c + Vec2::new(0.0, 0.5),
+        Align2::CENTER_CENTER,
+        &h.level.to_string(),
+        display_font(15.0),
+        if on { theme::GLOW } else { theme::CREAM },
+        1.0,
+    );
+    (resp, on)
+}
+
+fn tile_tip(t: Tile, profile: &Profile) -> Tip {
+    Tip {
+        sprite: t.key(),
+        name: t.name().into(),
+        tag: hub::badge(t, profile),
+        blurb: t.blurb().into(),
+        lines: hub::tile_lines(t, profile),
+        hint: "Click to open",
+        accent: None,
+    }
+}
+
+fn slot_tip(s: &Slot) -> Tip {
+    Tip {
+        sprite: s.sprite,
+        name: s.name.clone(),
+        tag: if s.locked {
+            "Locked".into()
+        } else {
+            s.tag.clone()
+        },
+        blurb: s.blurb.clone(),
+        lines: s.lines.clone(),
+        hint: if s.locked {
+            "Not open yet"
+        } else if s.opens.is_some() {
+            "Click to see every level"
+        } else {
+            ""
+        },
+        accent: None,
+    }
+}
+
+/// The room kept at the foot of every page for the Back and Close slots.
+const FOOT_H: f32 = 46.0;
+const FOOT_SLOT: f32 = 40.0;
+const FOOT_GAP: f32 = 14.0;
+
+/// The two slots at the foot of a page, in the same raised-slot style as the HUD's buttons: Close (an X) in the centre,
+/// which shuts the whole Pack, and Back (an arrow) in the slot to its left, which goes up one page, to `back`. They
+/// rise in with the page's last beat.
+fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
+    let p = faded(ui.painter(), beat);
+    let top = inner.bottom() - FOOT_H + (FOOT_H - FOOT_SLOT) / 2.0 + beat.rise;
+    let cx = inner.center().x;
+    for (i, label) in ["Back", "Close"].into_iter().enumerate() {
+        let left = if i == 0 {
+            cx - FOOT_SLOT * 1.5 - FOOT_GAP
+        } else {
+            cx - FOOT_SLOT / 2.0
+        };
+        let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(FOOT_SLOT));
+        let (resp, hot, on) = hover(ui, Id::new(("book_foot", label)), rect, false);
+        let face = raised(
+            &p,
+            rect,
+            Look {
+                hot,
+                press: resp.is_pointer_button_down_on(),
+                gold: true,
+                ..Look::default()
+            },
+        );
+        let c = face.center();
+        let ink = col(if on { theme::GLOW } else { theme::CREAM }, 1.0);
+        let stroke = Stroke::new(3.0_f32, ink);
+        if i == 0 {
+            // An arrow pointing left.
+            p.line_segment([c + Vec2::new(8.0, 0.0), c + Vec2::new(-8.0, 0.0)], stroke);
+            p.line_segment(
+                [c + Vec2::new(-8.0, 0.0), c + Vec2::new(-1.0, -7.0)],
+                stroke,
+            );
+            p.line_segment([c + Vec2::new(-8.0, 0.0), c + Vec2::new(-1.0, 7.0)], stroke);
+        } else {
+            // An X.
+            p.line_segment([c + Vec2::new(-7.0, -7.0), c + Vec2::new(7.0, 7.0)], stroke);
+            p.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(7.0, -7.0)], stroke);
+        }
+        if on {
+            plate::text(
+                &p,
+                Pos2::new(rect.center().x, rect.top() - 9.0),
+                Align2::CENTER_CENTER,
+                label,
+                body_font(12.0),
+                theme::GLOW,
+                1.0,
+            );
+        }
+        if resp.clicked() {
+            if i == 0 {
+                nav.to = Some(back);
+            } else {
+                nav.act = Some(BookAct::Close);
+            }
+        }
+    }
+}
+
+/// What a header reports: its icon's rectangle, and whether the pointer is on the icon or the title.
+struct Head {
+    icon: Rect,
+    icon_on: bool,
+}
+
+/// The height of a header whose icon stands over its title (a page's), against `HEAD_H` for the one-line kind.
+const HEAD_STACK_H: f32 = 70.0;
+
+/// A header: the page icon and the page's name, centred (the icon over the name when `stacked`, side by side
+/// otherwise), and the chips at the top right; a rule under it that draws in from the left.
+#[allow(clippy::too_many_arguments)]
+fn head(
+    ui: &mut Ui,
+    inner: Rect,
+    book: &Book,
+    title: &str,
+    stacked: bool,
+    chips: &[(&str, String)],
+    key: &str,
+    rp: f32,
+) -> Head {
+    let p = ui.painter().clone();
+    let cas = Cascade::new(rp, 2 + chips.len(), RISE);
+    let y = inner.top() + HEAD_H / 2.0;
+    let head_h = if stacked { HEAD_STACK_H } else { HEAD_H };
+    // The page icon: a raised slot, which rises into place with its beat.
+    let icon_beat = cas.at(0);
+    let (side, px) = if stacked {
+        (40.0, 2.4)
+    } else {
+        (26.0, PX_HEAD)
+    };
+    let title_font = display_font(if stacked { 19.0 } else { 20.0 });
+    let tw = plate::measure(&p, title, title_font.clone());
+    let icon_left = if stacked {
+        inner.center().x - side / 2.0
+    } else {
+        inner.center().x - (side + 10.0 + tw) / 2.0
+    };
+    let icon_top = if stacked {
+        inner.top() + 2.0
+    } else {
+        y - side / 2.0
+    };
+    let icon = Rect::from_min_size(Pos2::new(icon_left, icon_top), Vec2::splat(side))
+        .translate(Vec2::new(0.0, icon_beat.rise));
+    let icon_p = faded(&p, icon_beat);
+    let (_, ihot, ion) = hover(
+        ui,
+        Id::new("book_head_icon"),
+        icon,
+        book.tip == Some(HEAD_ICON),
+    );
+    let face = raised(
+        &icon_p,
+        icon,
+        Look {
+            hot: ihot,
+            gold: true,
+            small: !stacked,
+            ..Look::default()
+        },
+    );
+    let s = sprite_size(px);
+    sprite(
+        &icon_p,
+        key,
+        face.center() - Vec2::splat(s / 2.0),
+        px,
+        false,
+    );
+    let (tpos, talign) = if stacked {
+        (
+            Pos2::new(inner.center().x, icon.bottom() + 14.0),
+            Align2::CENTER_CENTER,
+        )
+    } else {
+        (Pos2::new(icon.right() + 10.0, y), Align2::LEFT_CENTER)
+    };
+    reveal::words(
+        &p,
+        tpos,
+        talign,
+        title,
+        title_font,
+        col(theme::CREAM, 1.0),
+        rp,
+    );
+    // Chips on the right, each one after the last, from the rightmost: a small label and its value on one line.
+    let mut rx = inner.right();
+    for (k, (label, value)) in chips.iter().enumerate().rev() {
+        let beat = cas.at(2 + k);
+        let cp = faded(&p, beat);
+        let label = label.to_uppercase();
+        let lw = plate::measure(&cp, &label, display_font(10.5));
+        let vw = plate::measure(&cp, value, display_font(16.0));
+        let w = lw + 6.0 + vw + 16.0;
+        let r = Rect::from_min_size(Pos2::new(rx - w, y - 12.0), Vec2::new(w, 24.0))
+            .translate(Vec2::new(0.0, beat.rise));
+        plate::fill_bevel(&cp, r, SHARP_CUT, col(theme::RULE, 1.0));
+        plate::fill_bevel(&cp, r.shrink(1.0), SHARP_CUT, col(theme::SHADE, 0.95));
+        plate::text(
+            &cp,
+            Pos2::new(r.left() + 8.0, r.center().y),
+            Align2::LEFT_CENTER,
+            &label,
+            display_font(10.5),
+            theme::FAINT,
+            1.0,
+        );
+        plate::text(
+            &cp,
+            Pos2::new(r.right() - 8.0, r.center().y),
+            Align2::RIGHT_CENTER,
+            value,
+            display_font(16.0),
+            theme::GLOW,
+            1.0,
+        );
+        rx = r.left() - 8.0;
+    }
+    // The rule draws in from the left as the header arrives.
+    let rule_y = inner.top() + head_h + 2.0;
+    let rule_end = inner.left() + inner.width() * motion::out_cubic(rp);
+    p.line_segment(
+        [Pos2::new(inner.left(), rule_y), Pos2::new(rule_end, rule_y)],
+        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
+    );
+    p.rect_filled(
+        Rect::from_min_size(
+            Pos2::new(inner.left(), rule_y - 1.0),
+            Vec2::new(theme::ORNAMENT_RULE_W.min(inner.width() * 0.25), 2.0),
+        ),
+        0.0,
+        col(theme::EMBER, 1.0),
+    );
+    Head { icon, icon_on: ion }
+}
+
+/// Where the main page puts its slots in `inner`: the wide Profile slot, then every cell of `MAIN` in order. The rows
+/// keep their gap while the well is short and spread out a little when it is tall.
+fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
+    let fixed = MAIN_TOP + 4.0 * S + BLANK_H;
+    let vg = ((inner.height() - fixed) / 3.0).clamp(1.0, 9.0);
+    // Seven columns across the full width: the first row fills them, the shorter rows take the middle ones, and the
+    // Profile slot spans the middle three.
+    let cols = MAIN_ROWS[0];
+    let pitch = (inner.width() - S) / (cols as f32 - 1.0);
+    let col_x = |c: usize| inner.left() + c as f32 * pitch;
+    let mut y = inner.top() + MAIN_TOP;
+    let mid = (cols - 3) / 2;
+    let profile = Rect::from_min_max(
+        Pos2::new(col_x(mid), y),
+        Pos2::new(col_x(mid + 2) + S, y + S),
+    );
+    y += S + vg;
+    let mut cells = Vec::with_capacity(MAIN.len());
+    for (r, &n) in MAIN_ROWS.iter().enumerate() {
+        if r == MAIN_ROWS.len() - 1 {
+            y += BLANK_H;
+        }
+        let first = (cols - n) / 2;
+        for c in 0..n {
+            cells.push(Rect::from_min_size(
+                Pos2::new(col_x(first + c), y),
+                Vec2::splat(S),
+            ));
+        }
+        y += S + vg;
+    }
+    (profile, cells)
+}
+
+/// The main page: the book's name, the wide Your Profile slot, then the rows of icon slots.
+fn main_view(
+    ui: &mut Ui,
+    inner: Rect,
+    book: &Book,
+    profile: &Profile,
+    rp: f32,
+    nav: &mut Nav,
+    tips: &mut Tips,
+) {
+    let p = ui.painter().clone();
+    // Every slot is one item of the cascade: the profile slot first, then the rows in order.
+    let cas = Cascade::new(rp, MAIN.len() + 1, RISE);
+
+    let (profile_rect, cells) = main_layout(inner);
+    // The wide Your Profile slot: the sprite on the left, the name and the gear line beside it.
+    let big_beat = cas.at(0);
+    let big = profile_rect.translate(Vec2::new(0.0, big_beat.rise));
+    let bp = faded(&p, big_beat);
+    let (resp, hot, on) = hover(ui, Id::new("book_profile"), big, book.tip == Some(0));
+    let face = raised(
+        &bp,
+        big,
+        Look {
+            hot,
+            press: resp.is_pointer_button_down_on(),
+            ..Look::default()
+        },
+    );
+    let s = sprite_size(PX);
+    sprite(
+        &bp,
+        "profile",
+        Pos2::new(face.left() + 7.0, face.center().y - s / 2.0),
+        PX,
+        false,
+    );
+    let tx = face.left() + 7.0 + s + 6.0;
+    let clip = bp.with_clip_rect(face.shrink(2.0).intersect(bp.clip_rect()));
+    plate::text(
+        &clip,
+        Pos2::new(tx, face.center().y - 8.0),
+        Align2::LEFT_CENTER,
+        Tile::Profile.name(),
+        display_font(15.0),
+        if on { theme::GLOW } else { theme::CREAM },
+        1.0,
+    );
+    plate::text(
+        &clip,
+        Pos2::new(tx, face.center().y + 9.0),
+        Align2::LEFT_CENTER,
+        &hub::badge(Tile::Profile, profile),
+        body_font(11.5),
+        theme::FAINT,
+        1.0,
+    );
+    if on {
+        *tips = Some((big, 0, tile_tip(Tile::Profile, profile)));
+    }
+    if resp.clicked() {
+        nav.to = Some(BookPage::Tile(Tile::Profile));
+    }
+    // The rows under it, each centred; a gap before the last.
+    for (i, &e) in MAIN.iter().enumerate() {
+        {
+            let rect = cells[i];
+            let index = i + 1;
+            let forced = book.tip == Some(index);
+            let id = Id::new(("book_cell", index));
+            let beat = cas.at(index);
+            let (resp, on) = match e {
+                Entry::Tile(Tile::Level) => hearth_ring(
+                    ui,
+                    rect,
+                    id,
+                    profile,
+                    forced,
+                    book.pose.map_or_else(|| book.ring.linear(), |_| 1.0),
+                    beat,
+                ),
+                Entry::Tile(t) => {
+                    let badge = hub::badge(t, profile);
+                    let small = if badge.chars().count() <= 5 {
+                        badge
+                    } else {
+                        String::new()
+                    };
+                    slot(
+                        ui,
+                        rect,
+                        id,
+                        t.key(),
+                        &small,
+                        None,
+                        Look::default(),
+                        forced,
+                        beat,
+                    )
+                }
+                Entry::Options => slot(
+                    ui,
+                    rect,
+                    id,
+                    "options",
+                    "",
+                    None,
+                    Look::default(),
+                    forced,
+                    beat,
+                ),
+                Entry::Resume => slot(
+                    ui,
+                    rect,
+                    id,
+                    "resume",
+                    "",
+                    None,
+                    Look::default(),
+                    forced,
+                    beat,
+                ),
+            };
+            if on {
+                let tip = match e {
+                    Entry::Tile(t) => tile_tip(t, profile),
+                    Entry::Options => Tip {
+                        sprite: "options",
+                        name: "Options".into(),
+                        tag: "Settings".into(),
+                        blurb: "Graphics, sound, controls and interface.".into(),
+                        lines: vec![],
+                        hint: "Click to open",
+                        accent: None,
+                    },
+                    Entry::Resume => Tip {
+                        sprite: "resume",
+                        name: "Resume".into(),
+                        tag: "Close".into(),
+                        blurb: "Close the Pack and step back into the world.".into(),
+                        lines: vec![],
+                        hint: "Click, or press M",
+                        accent: None,
+                    },
+                };
+                *tips = Some((rect, index, tip));
+            }
+            if resp.clicked() {
+                match e {
+                    Entry::Tile(t) => nav.to = Some(BookPage::Tile(t)),
+                    Entry::Options => nav.act = Some(BookAct::Options),
+                    Entry::Resume => nav.act = Some(BookAct::Close),
+                }
+            }
+        }
+    }
+}
+
+/// How many slots sit on each row of a page. The Skills page is one row of seven; every other page fills rows of
+/// `COLS`.
+fn page_rows(tile: Tile, n: usize) -> Vec<usize> {
+    if tile == Tile::Skills && n == HubSkill::ALL.len() {
+        return vec![n];
+    }
+    let mut out = Vec::new();
+    let mut left = n;
+    while left > 0 {
+        let k = left.min(COLS);
+        out.push(k);
+        left -= k;
+    }
+    out
+}
+
+/// The one-line banner under a header: the page's sprite, its headline and the line under it, and a bar when the page
+/// tracks progress. Drawn flat inside a lined plate so it reads as a heading, not a button.
+fn banner(p: &Painter, r: Rect, tile: Tile, h: &hub::Hero) {
+    plate::fill_bevel(p, r, CUT, col(theme::RULE, 0.9));
+    plate::fill_bevel(p, r.shrink(1.0), CUT, col(theme::SHADE, 0.55));
+    let s = sprite_size(PX_BANNER);
+    sprite(
+        p,
+        tile.key(),
+        Pos2::new(r.left() + 8.0, r.center().y - s / 2.0),
+        PX_BANNER,
+        false,
+    );
+    let x = r.left() + 8.0 + s + 10.0;
+    let right = r.right() - 12.0;
+    let clip = p.with_clip_rect(r.shrink(1.0).intersect(p.clip_rect()));
+    plate::text(
+        &clip,
+        Pos2::new(x, r.center().y - 9.0),
+        Align2::LEFT_CENTER,
+        &h.title,
+        display_font(17.0),
+        theme::CREAM,
+        1.0,
+    );
+    plate::text(
+        &clip,
+        Pos2::new(x, r.center().y + 10.0),
+        Align2::LEFT_CENTER,
+        &h.sub,
+        body_font(12.5),
+        theme::FAINT,
+        1.0,
+    );
+    if let Some(f) = h.progress {
+        bar(
+            p,
+            Rect::from_min_size(
+                Pos2::new(right - 120.0, r.center().y - 4.0),
+                Vec2::new(120.0, 8.0),
+            ),
+            f,
+        );
+    }
+}
+
+/// A page: its header, a one-line banner, then its slots in centred rows, and the page's note under them.
+fn page_view(
+    ui: &mut Ui,
+    inner: Rect,
+    book: &Book,
+    profile: &Profile,
+    tile: Tile,
+    rp: f32,
+    nav: &mut Nav,
+    tips: &mut Tips,
+) {
+    let view = hub::page(tile, profile);
+    let n = view.slots.len();
+    let rows_len = page_rows(tile, n);
+    let rows = rows_len.len();
+    // The Skills row is spread across the page with each skill's name and level under it.
+    let spread = tile == Tile::Skills && n == HubSkill::ALL.len();
+    let label_h = if spread { 40.0 } else { 0.0 };
+    let note_h = if view.note.is_some() { 22.0 } else { 0.0 };
+    let grid_h = if rows == 0 {
+        0.0
+    } else {
+        rows as f32 * S + (rows as f32 - 1.0) * GAP + label_h
+    };
+    let top0 = inner.top() + HEAD_STACK_H + HEAD_GAP;
+    let room = inner.bottom() - FOOT_H - top0;
+    // The banner goes when a tall page has no room for it. The Skills page has none: its counts are the header's chips.
+    let banner_on = tile != Tile::Skills && BANNER_H + BANNER_GAP + grid_h + note_h <= room;
+    let h = head(
+        ui,
+        inner,
+        book,
+        tile.name(),
+        true,
+        &view.chips,
+        tile.key(),
+        rp,
+    );
+    if h.icon_on {
+        let mut t = tile_tip(tile, profile);
+        t.hint = "You are on this page";
+        *tips = Some((h.icon, HEAD_ICON, t));
+    }
+    let used = if banner_on {
+        BANNER_H + BANNER_GAP
+    } else {
+        0.0
+    } + grid_h
+        + note_h;
+    let top = top0 + ((room - used) * 0.4).max(0.0);
+    // Items: the banner (0), each slot after it (1..), the page's note, then the footer.
+    let cas = Cascade::new(rp, n + 3, RISE);
+    let mut grid_top = top;
+    if banner_on {
+        let b = cas.at(0);
+        banner(
+            &faded(ui.painter(), b),
+            Rect::from_min_size(
+                Pos2::new(inner.left(), top + b.rise),
+                Vec2::new(inner.width(), BANNER_H),
+            ),
+            tile,
+            &hub::hero(tile, profile),
+        );
+        grid_top += BANNER_H + BANNER_GAP;
+    }
+    let mut first = 0;
+    for (r, &in_row) in rows_len.iter().enumerate() {
+        let row_w = in_row as f32 * S + (in_row as f32 - 1.0) * GAP;
+        let x0 = inner.center().x - row_w / 2.0;
+        // A spread row gives each slot an equal share of the full width instead.
+        let share = inner.width() / in_row as f32;
+        for c in 0..in_row {
+            let i = first + c;
+            let s = &view.slots[i];
+            let left = if spread {
+                inner.left() + share * (c as f32 + 0.5) - S / 2.0
+            } else {
+                x0 + c as f32 * PITCH
+            };
+            let rect =
+                Rect::from_min_size(Pos2::new(left, grid_top + r as f32 * PITCH), Vec2::splat(S));
+            let look_ = Look {
+                gold: s.lit,
+                locked: s.locked,
+                ..Look::default()
+            };
+            let (resp, on) = slot(
+                ui,
+                rect,
+                Id::new(("book_slot", tile.key(), i)),
+                s.sprite,
+                if s.pips.is_some() { "" } else { &s.tag },
+                s.pips,
+                look_,
+                book.tip == Some(i),
+                cas.at(i + 1),
+            );
+            if on {
+                *tips = Some((rect, i, slot_tip(s)));
+            }
+            if spread {
+                let lp = faded(ui.painter(), cas.at(i + 1));
+                let cx = rect.center().x;
+                let dim = if s.locked { 0.5 } else { 1.0 };
+                plate::text(
+                    &lp,
+                    Pos2::new(cx, rect.bottom() + 12.0),
+                    Align2::CENTER_CENTER,
+                    &s.name,
+                    display_font(13.0),
+                    theme::CREAM,
+                    dim,
+                );
+                plate::text(
+                    &lp,
+                    Pos2::new(cx, rect.bottom() + 28.0),
+                    Align2::CENTER_CENTER,
+                    &s.tag,
+                    body_font(12.0),
+                    if s.lit { theme::GLOW } else { theme::FAINT },
+                    dim,
+                );
+            }
+            if resp.clicked() {
+                if let (Some(skill), false) = (s.opens, s.locked) {
+                    nav.to = Some(BookPage::Track(skill, 0));
+                }
+            }
+        }
+        first += in_row;
+    }
+    if let Some(note) = view.note {
+        let y = grid_top + grid_h + 4.0 + note_h / 2.0;
+        let b = cas.at(n + 1);
+        plate::text(
+            &faded(ui.painter(), b),
+            Pos2::new(inner.center().x, y + b.rise),
+            Align2::CENTER_CENTER,
+            note,
+            body_font(12.5),
+            theme::FAINT,
+            1.0,
+        );
+    }
+    footer(ui, inner, BookPage::Main, nav, cas.at(n + 2));
+}
+
+/// A skill's levels: the switcher between levels 1 to 25 and 26 to 50, then the snake of levels, nine to a row, each
+/// row running the other way from the one above.
+fn track_view(
+    ui: &mut Ui,
+    inner: Rect,
+    book: &Book,
+    profile: &Profile,
+    skill: HubSkill,
+    half: u8,
+    rp: f32,
+    nav: &mut Nav,
+    tips: &mut Tips,
+) {
+    let key = skill.sprite();
+    let lv = skills::level(&profile.buttons, skill);
+    let h = head(
+        ui,
+        inner,
+        book,
+        skill.name(),
+        false,
+        &[
+            ("Level", lv.to_string()),
+            ("Max", skills::LEVEL_CAP.to_string()),
+        ],
+        key,
+        rp,
+    );
+    if h.icon_on {
+        if let Some(s) = skills::overview(&profile.buttons)
+            .into_iter()
+            .find(|s| s.opens == Some(skill))
+        {
+            let mut t = slot_tip(&s);
+            t.hint = "You are on this skill's page";
+            *tips = Some((h.icon, HEAD_ICON, t));
+        }
+    }
+    let p = ui.painter().clone();
+    let range = skills::half_range(half);
+    // Items: the two switcher chips (0, 1), then each level.
+    let cas = Cascade::new(rp, 3 + range.len(), RISE);
+
+    // The switcher: levels 1 to 25, then 26 to 50.
+    let sw_top = inner.top() + HEAD_H + HEAD_GAP;
+    let total_w = 2.0 * SWITCH_W + 10.0;
+    for hh in 0..2u8 {
+        let x = inner.center().x - total_w / 2.0 + hh as f32 * (SWITCH_W + 10.0);
+        let beat = cas.at(hh as usize);
+        let rect = Rect::from_min_size(
+            Pos2::new(x, sw_top + beat.rise),
+            Vec2::new(SWITCH_W, SWITCH_H),
+        );
+        let (resp, hot, _) = hover(
+            ui,
+            Id::new(("book_half", skill.key(), hh)),
+            rect,
+            book.tip == Some(100 + hh as usize),
+        );
+        let active = hh == half;
+        let cp = faded(&p, beat);
+        let chip = raised(
+            &cp,
+            rect,
+            Look {
+                hot,
+                press: resp.is_pointer_button_down_on(),
+                gold: active,
+                small: true,
+                ..Look::default()
+            },
+        );
+        plate::text(
+            &cp,
+            chip.center(),
+            Align2::CENTER_CENTER,
+            skills::HALVES[hh as usize],
+            display_font(13.5),
+            if active { theme::GLOW } else { theme::CREAM },
+            1.0,
+        );
+        if resp.clicked() && !active {
+            nav.to = Some(BookPage::Track(skill, hh));
+        }
+    }
+
+    // The snake: levels in order, row by row, each row running the other way from the one above.
+    let row_w = COLS as f32 * S + (COLS as f32 - 1.0) * GAP;
+    let x0 = inner.center().x - row_w / 2.0;
+    let top = sw_top + SWITCH_H + SWITCH_GAP + 4.0;
+    let track = skills::track(&profile.buttons, skill);
+    let cells: Vec<Rect> = (0..range.len())
+        .map(|i| {
+            let (r, c) = (i / COLS, i % COLS);
+            let col_ = if r % 2 == 0 { c } else { COLS - 1 - c };
+            Rect::from_min_size(
+                Pos2::new(x0 + col_ as f32 * PITCH, top + r as f32 * PITCH),
+                Vec2::splat(S),
+            )
+        })
+        .collect();
+    // The path under the slots, so the snake reads as one line from level to level.
+    let path: Vec<Pos2> = cells.iter().map(|r| r.center()).collect();
+    faded(&p, cas.at(2)).add(egui::Shape::line(
+        path,
+        Stroke::new(2.0_f32, col(theme::RULE, 0.9)),
+    ));
+
+    let pulse = ((ui.input(|i| i.time) as f32 * 3.4).sin() * 0.5 + 0.5)
+        * if book.turned { 1.0 } else { 0.0 };
+    if book.turned
+        && track[range.clone()]
+            .iter()
+            .any(|l| l.state == LevelState::Current)
+    {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+    }
+    for (i, base) in cells.iter().enumerate() {
+        let idx = range.start + i;
+        let l = &track[idx];
+        let beat = cas.at(2 + i);
+        let rect = base.translate(Vec2::new(0.0, beat.rise));
+        let (resp, hot, on) = hover(
+            ui,
+            Id::new(("book_lv", skill.key(), idx)),
+            rect,
+            book.tip == Some(idx),
+        );
+        let current = l.state == LevelState::Current;
+        let look_ = Look {
+            hot: if current { hot.max(pulse) } else { hot },
+            press: resp.is_pointer_button_down_on(),
+            gold: matches!(l.state, LevelState::Reached | LevelState::Current),
+            warm: l.state == LevelState::Reached,
+            locked: l.state == LevelState::Later,
+            ..Look::default()
+        };
+        let lp = faded(&p, beat);
+        let fade = if look_.locked { 0.5 } else { 1.0 };
+        // Reached is green, the level in progress gold, and everything still locked red.
+        let state_c = match l.state {
+            LevelState::Reached => LEVEL_DONE,
+            LevelState::Current => LEVEL_NOW,
+            _ => LEVEL_LOCKED,
+        };
+        // Lift on hover (or press) like the other slots, then a beveled plate in the state colour.
+        let lift = if look_.press { -1.0 } else { LIFT * look_.hot };
+        let face = rect.translate(Vec2::new(0.0, -lift));
+        let cut = 4.0;
+        plate::fill_bevel(
+            &lp,
+            rect.translate(Vec2::new(0.0, DROP)),
+            cut,
+            col(theme::SHADE, 0.95),
+        );
+        plate::fill_bevel(&lp, face, cut, col(lerp(state_c, theme::SHADE, 0.45), 1.0));
+        let body = face.shrink(1.0);
+        let wash = lerp(theme::SHADE, state_c, 0.26 + 0.14 * look_.hot);
+        plate::fill_bevel(&lp, body, cut - 1.0, col(wash, 1.0));
+        plate::stroke_bevel(
+            &lp,
+            face.shrink(2.5),
+            1.0,
+            col(state_c, 0.55 + 0.4 * look_.hot),
+        );
+        // Two short lines either side of the slot grow outward on hover, in the state colour.
+        if look_.hot > 0.01 {
+            let cy = face.center().y;
+            let reach = 4.0 * look_.hot;
+            let stroke = Stroke::new(2.0_f32, col(state_c, look_.hot));
+            lp.line_segment(
+                [
+                    Pos2::new(face.left() - 2.0 - reach, cy),
+                    Pos2::new(face.left() - 2.0, cy),
+                ],
+                stroke,
+            );
+            lp.line_segment(
+                [
+                    Pos2::new(face.right() + 2.0, cy),
+                    Pos2::new(face.right() + 2.0 + reach, cy),
+                ],
+                stroke,
+            );
+        }
+        if l.milestone.is_some() {
+            let star_px = 1.7;
+            let s = sprite_size(star_px);
+            star_tinted(
+                &lp,
+                Pos2::new(face.center().x - s / 2.0, face.top() + 1.0),
+                star_px,
+                state_c,
+            );
+            plate::text(
+                &lp,
+                Pos2::new(face.center().x, face.bottom() - 10.0),
+                Align2::CENTER_CENTER,
+                &l.level.to_string(),
+                display_font(14.0),
+                state_c,
+                fade,
+            );
+        } else {
+            plate::text(
+                &lp,
+                face.center(),
+                Align2::CENTER_CENTER,
+                &l.level.to_string(),
+                display_font(19.0),
+                state_c,
+                fade,
+            );
+        }
+        if look_.locked {
+            lock(&lp, Pos2::new(face.right() - 8.0, face.top() + 8.0));
+        }
+        if on {
+            *tips = Some((
+                rect,
+                idx,
+                Tip {
+                    sprite: key,
+                    name: format!("{} {}", skill.name(), l.level),
+                    tag: match l.state {
+                        LevelState::Reached => "Reached",
+                        LevelState::Current => "Current level",
+                        LevelState::Next => "Next level",
+                        LevelState::Later => "Not reached",
+                    }
+                    .into(),
+                    blurb: match l.milestone {
+                        Some(m) => format!("Milestone: {m}."),
+                        None => format!("Another step in {}.", skill.name()),
+                    },
+                    lines: l.lines.clone(),
+                    hint: "",
+                    accent: Some(state_c),
+                },
+            ));
+        }
+    }
+    footer(
+        ui,
+        inner,
+        BookPage::Tile(Tile::Skills),
+        nav,
+        cas.at(2 + range.len()),
+    );
+}
+
+impl Book {
+    /// Draw the book into the Pack's well for this frame, and return what the player asked for. It is laid out in
+    /// `frame.rect` at full size and clipped to `frame.clip`; it takes clicks only while `frame.live`.
+    pub fn draw(
+        &mut self,
+        ctx: &Context,
+        frame: BookFrame,
+        _hud: &mut Hud,
+        profile: &mut Profile,
+    ) -> BookAct {
+        let dt = ctx.input(|i| i.stable_dt).min(0.1);
+        if self.pose.is_none() {
+            self.slide.step(dt);
+            // The ring waits for the well to be open, so its fill is seen.
+            if frame.alpha > 0.5 {
+                self.ring.step(dt);
+            }
+            if self.slide.moving() || self.ring.moving() {
+                ctx.request_repaint();
+            }
+        }
+        hub::set_now(self.time);
+        ctx.data_mut(|d| d.insert_temp(Id::new("book_live"), frame.live));
+        let rp = reveal_p(self, frame.alpha);
+        let inner = frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y));
+        let mut nav = Nav::default();
+        let mut tips: Tips = None;
+        let book: &Book = self;
+        egui::Area::new(Id::new("hud_book"))
+            .fixed_pos(frame.rect.min)
+            .order(Order::Middle)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                ui.set_clip_rect(frame.clip.intersect(ui.clip_rect()));
+                ui.set_min_size(frame.rect.size());
+                ui.set_opacity(frame.alpha.clamp(0.0, 1.0));
+                match book.page {
+                    BookPage::Main => main_view(ui, inner, book, profile, rp, &mut nav, &mut tips),
+                    BookPage::Tile(t) => {
+                        page_view(ui, inner, book, profile, t, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Track(s, h) => {
+                        track_view(ui, inner, book, profile, s, h, rp, &mut nav, &mut tips)
+                    }
+                }
+            });
+        if frame.live {
+            tooltip(ctx, self.tip.is_some(), format!("{:?}", self.page), tips);
+        } else {
+            tooltip(ctx, false, String::new(), None);
+        }
+        if let Some(page) = nav.to {
+            self.go(page);
+        }
+        nav.act.unwrap_or(BookAct::None)
+    }
+}
+
+/// The tooltip for the hovered slot: a bevelled plate with a gold outer border, an inner lined border and a
+/// gold bar down its left side. It unrolls from the top, fades in and slides toward the slot. The reveal
+/// restarts whenever the hovered slot changes.
+fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
+    let key = Id::new("hub_tip_state");
+    let Some((anchor, index, t)) = tip else {
+        ctx.data_mut(|d| d.remove::<(u64, f64)>(key));
+        return;
+    };
+    let who = Id::new((&page_key, index)).value();
+    let now = ctx.input(|i| i.time);
+    let since = ctx.data_mut(|d| {
+        let e = d.get_temp_mut_or_insert_with(key, || (who, now));
+        if e.0 != who {
+            *e = (who, now);
+        }
+        e.1
+    });
+    let k = if forced {
+        1.0
+    } else {
+        ((now - since) as f32 / TIP_TIME).min(1.0)
+    };
+    if k < 1.0 {
+        ctx.request_repaint();
+    }
+    let e = motion::out_cubic(k);
+    let lay = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")));
+    let blurb = lay.layout(
+        t.blurb.clone(),
+        body_font(14.5),
+        Color32::WHITE,
+        TIP_W - 44.0,
+    );
+    let rows = t.lines.len() as f32;
+    let h = 20.0
+        + 34.0
+        + 22.0
+        + blurb.size().y
+        + 10.0
+        + rows * 26.0
+        + if t.hint.is_empty() { 10.0 } else { 38.0 };
+    let screen = ctx.screen_rect();
+    // Follow the cursor, below and to its right; flip to the left or above near an edge. A capture has no
+    // cursor, so it sits beside the slot.
+    let pointer = if forced {
+        None
+    } else {
+        ctx.pointer_hover_pos()
+    };
+    let (x, y) = match pointer {
+        Some(m) => {
+            let x = if m.x + TIP_CURSOR.x + TIP_W < screen.right() - 8.0 {
+                m.x + TIP_CURSOR.x
+            } else {
+                m.x - TIP_CURSOR.x - TIP_W
+            };
+            let y = if m.y + TIP_CURSOR.y + h < screen.bottom() - 10.0 {
+                m.y + TIP_CURSOR.y
+            } else {
+                m.y - TIP_CURSOR.y - h
+            };
+            (x, y.max(screen.top() + 8.0))
+        }
+        None => {
+            let right = anchor.right() + 14.0 + TIP_W < screen.right() - 8.0;
+            let x = if right {
+                anchor.right() + 14.0 - 10.0 * (1.0 - e)
+            } else {
+                anchor.left() - 14.0 - TIP_W + 10.0 * (1.0 - e)
+            };
+            (
+                x,
+                anchor
+                    .top()
+                    .min(screen.bottom() - h - 10.0)
+                    .max(screen.top() + 8.0),
+            )
+        }
+    };
+    let x = x.clamp(
+        screen.left() + 8.0,
+        (screen.right() - TIP_W - 8.0).max(screen.left() + 8.0),
+    );
+    let full = Rect::from_min_size(Pos2::new(x, y), Vec2::new(TIP_W, h));
+    let shown = Rect::from_min_max(
+        full.min,
+        Pos2::new(full.right() + 2.0, full.top() + (h + DROP) * e + 1.0),
+    );
+    let p = ctx
+        .layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")))
+        .with_clip_rect(shown);
+    let a = e;
+    plate::fill_bevel(
+        &p,
+        full.translate(Vec2::new(0.0, DROP)),
+        8.0,
+        col(theme::SHADE, 0.92 * a),
+    );
+    let acc = t.accent.unwrap_or(theme::EMBER);
+    plate::fill_bevel(&p, full, 8.0, col(acc, a));
+    plate::fill_bevel(&p, full.shrink(1.0), 7.0, col(theme::PANEL, 0.98 * a));
+    p.rect_filled(
+        Rect::from_min_max(
+            full.min + Vec2::new(8.0, 1.0),
+            Pos2::new(full.right() - 8.0, full.top() + 2.0),
+        ),
+        0.0,
+        col(lerp(acc, [255, 255, 255], 0.3), 0.5 * a),
+    );
+    p.rect_stroke(
+        full.shrink(5.0),
+        0.0,
+        Stroke::new(1.0_f32, col(theme::RULE, a)),
+        egui::StrokeKind::Inside,
+    );
+    p.rect_filled(
+        Rect::from_min_size(
+            Pos2::new(full.left() + 6.0, full.top() + 14.0),
+            Vec2::new(3.0, (h - 28.0) * e),
+        ),
+        0.0,
+        col(acc, a),
+    );
+    let x0 = full.left() + 22.0;
+    let mut cy = full.top() + 18.0;
+    let s = sprite_size(PX_TIP);
+    sprite(&p, t.sprite, Pos2::new(x0 - 3.0, cy - 2.0), PX_TIP, false);
+    plate::text(
+        &p,
+        Pos2::new(x0 + s + 6.0, cy + 9.0),
+        Align2::LEFT_CENTER,
+        &t.name,
+        display_font(19.0),
+        theme::GLOW,
+        a,
+    );
+    plate::text(
+        &p,
+        Pos2::new(x0 + s + 6.0, cy + 28.0),
+        Align2::LEFT_CENTER,
+        &t.tag.to_uppercase(),
+        display_font(12.0),
+        acc,
+        a,
+    );
+    cy += 34.0 + 6.0;
+    p.rect_filled(
+        Rect::from_min_size(Pos2::new(x0, cy), Vec2::new(theme::ORNAMENT_RULE_W, 2.0)),
+        0.0,
+        col(theme::EMBER, a),
+    );
+    cy += 12.0;
+    let bh = blurb.size().y;
+    p.galley_with_override_text_color(Pos2::new(x0, cy), blurb, col(theme::CREAM, a));
+    cy += bh + 8.0;
+    for (k_, v) in &t.lines {
+        p.line_segment(
+            [Pos2::new(x0, cy), Pos2::new(full.right() - 22.0, cy)],
+            Stroke::new(1.0_f32, col(theme::RULE, 0.7 * a)),
+        );
+        plate::text(
+            &p,
+            Pos2::new(x0, cy + 13.0),
+            Align2::LEFT_CENTER,
+            k_,
+            body_font(14.0),
+            theme::MUTED,
+            a,
+        );
+        let gold = v.starts_with(|c: char| c.is_ascii_digit() || c == '+');
+        plate::text(
+            &p,
+            Pos2::new(full.right() - 22.0, cy + 13.0),
+            Align2::RIGHT_CENTER,
+            v,
+            body_font(14.0),
+            if gold { theme::EMBER } else { theme::CREAM },
+            a,
+        );
+        cy += 26.0;
+    }
+    if !t.hint.is_empty() {
+        cy += 8.0;
+        p.line_segment(
+            [Pos2::new(x0, cy), Pos2::new(full.right() - 22.0, cy)],
+            Stroke::new(1.0_f32, col(theme::RULE, a)),
+        );
+        plate::text(
+            &p,
+            Pos2::new(x0, cy + 15.0),
+            Align2::LEFT_CENTER,
+            t.hint,
+            body_font(13.0),
+            theme::EMBER_SOFT,
+            a,
+        );
+    }
+}
+
+/// The HUD's bottom-right buttons: the Hearthbook (M), the Pack (E) and the pause menu (Esc). Each is a raised
+/// gold-edged plate with its key under it, and it turns gold on hover and sinks on press. A click returns the
+/// button's action; the window does what its key does. Returns the one clicked this frame.
+pub fn hud_buttons(ctx: &Context, keys: [&str; 3]) -> Option<HudAct> {
+    const SIZE: f32 = 52.0;
+    const GAP: f32 = 12.0;
+    let screen = ctx.screen_rect();
+    let total = 3.0 * SIZE + 2.0 * GAP;
+    let left = screen.right() - total - 24.0;
+    let top = screen.bottom() - SIZE - DROP_BIG - 28.0 - 24.0;
+    let buttons = [
+        (HudAct::Hub, keys[0]),
+        (HudAct::Pack, keys[1]),
+        (HudAct::Pause, keys[2]),
+    ];
+    let mut clicked = None;
+    for (i, (act, key)) in buttons.into_iter().enumerate() {
+        let rect = Rect::from_min_size(
+            Pos2::new(left + i as f32 * (SIZE + GAP), top),
+            Vec2::splat(SIZE),
+        );
+        let id = Id::new(("hud_button", i));
+        egui::Area::new(id)
+            .fixed_pos(Pos2::ZERO)
+            .order(Order::Middle)
+            .show(ctx, |ui| {
+                let resp = ui.allocate_rect(rect, Sense::click());
+                let hot = ui
+                    .ctx()
+                    .animate_bool_with_time(id.with("hot"), resp.hovered(), 0.12);
+                let press = resp.is_pointer_button_down_on();
+                let p = ui.painter();
+                let face = raised(
+                    p,
+                    rect,
+                    Look {
+                        hot,
+                        press,
+                        gold: true,
+                        big: true,
+                        ..Look::default()
+                    },
+                );
+                match act {
+                    HudAct::Hub => icons::flame(p, face.center(), 3.0),
+                    HudAct::Pack => icons::bag(p, face.center(), 3.0),
+                    HudAct::Pause => hud_pause_icon(p, face.center()),
+                }
+                plate::key_badge(
+                    p,
+                    Pos2::new(rect.center().x, rect.bottom() + DROP_BIG + 14.0),
+                    key,
+                    1.0,
+                );
+                if resp.clicked() {
+                    clicked = Some(act);
+                }
+            });
+    }
+    clicked
+}
+
+/// The pause menu's icon: two bars, as on a media key.
+fn hud_pause_icon(p: &Painter, at: Pos2) {
+    for dx in [-4.0_f32, 4.0] {
+        p.rect_filled(
+            Rect::from_center_size(at + Vec2::new(dx, 0.0), Vec2::new(4.0, 16.0)),
+            0.0,
+            col(theme::CREAM, 1.0),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::menu::look;
+    use orvale_core::hub::sample_profile;
+
+    /// The room the Pack lends the book at its full size (the Pack's well: 522 wide, 256 plus the growth tall).
+    fn room(height: f32) -> BookFrame {
+        let rect = Rect::from_min_size(Pos2::new(380.0, 130.0), Vec2::new(522.0, height));
+        BookFrame {
+            rect,
+            clip: rect,
+            alpha: 1.0,
+            live: true,
+        }
+    }
+
+    fn new_ctx() -> Context {
+        let ctx = Context::default();
+        look::apply(&ctx);
+        ctx
+    }
+
+    /// Run one frame of the book with the pointer at `pointer` (and a click there if `click`).
+    fn run(
+        ctx: &Context,
+        book: &mut Book,
+        frame: BookFrame,
+        pointer: Option<Pos2>,
+        click: bool,
+    ) -> BookAct {
+        let presses: &[Option<bool>] = if click {
+            &[Some(true), Some(false)]
+        } else {
+            &[None]
+        };
+        let mut act = BookAct::None;
+        let mut profile = sample_profile();
+        let mut hud = Hud::default();
+        for press in presses {
+            let mut input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
+                ..Default::default()
+            };
+            if let Some(p) = pointer {
+                input.events.push(egui::Event::PointerMoved(p));
+                if let Some(pressed) = press {
+                    input.events.push(egui::Event::PointerButton {
+                        pos: p,
+                        button: egui::PointerButton::Primary,
+                        pressed: *pressed,
+                        modifiers: Default::default(),
+                    });
+                }
+            }
+            let _ = ctx.run(input, |ctx| {
+                let a = book.draw(ctx, frame, &mut hud, &mut profile);
+                if a != BookAct::None {
+                    act = a;
+                }
+            });
+        }
+        act
+    }
+
+    fn inner_of(frame: BookFrame) -> Rect {
+        frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y))
+    }
+
+    #[test]
+    fn every_main_slot_does_its_thing_at_every_room_height() {
+        for height in [262.0, 280.0, 300.0] {
+            let frame = room(height);
+            let (_, cells) = main_layout(inner_of(frame));
+            let ctx = new_ctx();
+            for (i, entry) in MAIN.iter().enumerate() {
+                let mut book = Book::default();
+                let at = cells[i].center();
+                // A few hover frames first: an egui area's first frame only measures itself.
+                for _ in 0..3 {
+                    run(&ctx, &mut book, frame, Some(at), false);
+                }
+                let act = run(&ctx, &mut book, frame, Some(at), true);
+                match entry {
+                    Entry::Tile(t) => {
+                        assert_eq!(book.page, BookPage::Tile(*t), "{height}: slot {i}");
+                        assert!(book.back(), "Esc on a page steps back");
+                        assert_eq!(book.page, BookPage::Main);
+                    }
+                    Entry::Options => assert_eq!(act, BookAct::Options),
+                    Entry::Resume => assert_eq!(act, BookAct::Close),
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_main_slots_stay_inside_the_room_and_clear_of_each_other() {
+        for height in [256.0, 262.0, 280.0, 300.0] {
+            let inner = inner_of(room(height));
+            let (profile, cells) = main_layout(inner);
+            let mut all = vec![profile];
+            all.extend(cells);
+            for (i, r) in all.iter().enumerate() {
+                assert!(
+                    r.min.x >= inner.min.x && r.max.x <= inner.max.x && r.max.y <= inner.max.y,
+                    "{height}: slot {i} {r:?} outside {inner:?}"
+                );
+                for (j, o) in all.iter().enumerate().skip(i + 1) {
+                    assert!(!r.intersects(*o), "{height}: slots {i} and {j} overlap");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_page_and_level_track_draws_with_tooltips_inside_the_screen() {
+        let frame = room(300.0);
+        let ctx = new_ctx();
+        let mut pages: Vec<BookPage> = Tile::ALL.iter().map(|&t| BookPage::Tile(t)).collect();
+        for skill in HubSkill::ALL {
+            pages.push(BookPage::Track(skill, 0));
+            pages.push(BookPage::Track(skill, 1));
+        }
+        for page in pages {
+            let mut book = Book::default();
+            book.page = page;
+            // Sweep the pointer across the well so every slot's tooltip is drawn at least once.
+            for y in (frame.rect.top() as i32..frame.rect.bottom() as i32).step_by(14) {
+                for x in (frame.rect.left() as i32..frame.rect.right() as i32).step_by(14) {
+                    run(
+                        &ctx,
+                        &mut book,
+                        frame,
+                        Some(Pos2::new(x as f32, y as f32)),
+                        false,
+                    );
+                }
+            }
+            assert_eq!(book.page, page, "hovering never changes the page");
+        }
+    }
+
+    #[test]
+    fn a_track_goes_back_to_skills_then_the_main_page_then_nowhere() {
+        let mut book = Book::default();
+        book.page = BookPage::Track(HubSkill::Mining, 0);
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Skills));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Main);
+        assert!(!book.back(), "Esc on the main page is left to the Pack");
+    }
+
+    #[test]
+    fn the_book_takes_no_clicks_while_the_faces_swap() {
+        let mut frame = room(300.0);
+        frame.live = false;
+        let (_, cells) = main_layout(inner_of(frame));
+        let ctx = new_ctx();
+        let mut book = Book::default();
+        let at = cells[0].center();
+        for _ in 0..3 {
+            run(&ctx, &mut book, frame, Some(at), false);
+        }
+        run(&ctx, &mut book, frame, Some(at), true);
+        assert_eq!(book.page, BookPage::Main);
+    }
+
+    #[test]
+    fn capture_names_pick_their_page() {
+        assert_eq!(page_named(""), BookPage::Main);
+        assert_eq!(page_named("skills"), BookPage::Tile(Tile::Skills));
+        assert_eq!(
+            page_named("track_mining_2"),
+            BookPage::Track(HubSkill::Mining, 1)
+        );
+        assert_eq!(page_named("nonsense"), BookPage::Main);
+    }
+}

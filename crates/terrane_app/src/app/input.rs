@@ -85,6 +85,15 @@ impl Input {
 
 impl App {
     pub(super) fn grab(&mut self, on: bool) {
+        // Something that needs the pointer is open (the Pack, a menu, the chat box, the time panel): looking around
+        // cannot take it back, whichever of the many closes asked. Taking it with the Pack still open left the
+        // Pack showing with the mouse captured, so nothing in it could be clicked.
+        let on = on && !self.mouse_needed();
+        // Capture mode never grabs, confines, warps or hides the cursor: it must leave the pointer alone.
+        if self.capture.is_some() {
+            self.input.grabbed = false;
+            return;
+        }
         let Some(gpu) = self.gpu.as_mut() else { return };
         if on {
             let _ = gpu
@@ -98,6 +107,11 @@ impl App {
         }
         gpu.window.set_cursor_visible(!on);
         self.input.grabbed = on;
+    }
+
+    /// True while the Pack, a menu, the chat box or the time panel is open and so needs a free pointer.
+    pub(super) fn mouse_needed(&self) -> bool {
+        self.hud.pack_open || self.game.menu_open() || self.chat.open || self.sky.panel
     }
 
     /// A key went down (`pressed`) or up. `repeat` is the OS auto-repeat of a held key.
@@ -138,6 +152,10 @@ impl App {
             return;
         }
         if self.hud.pack_open && code == KeyCode::Escape && !repeat {
+            // Inside the book, Esc steps back a page first; on its first page it closes the Pack like anywhere else.
+            if self.hud.book_open && self.game.book_back() {
+                return;
+            }
             self.close_pack();
             return;
         }
@@ -198,15 +216,10 @@ impl App {
                 self.last_space = Some(now);
             }
         }
-        // M opens the Hearthbook, the central game menu; M again closes it.
-        if code == self.input.map.get(Action::Hub) && !repeat {
-            if !self.game.menu_open() {
-                let key = crate::keys::label(&self.settings.keys[Action::Hub.index()]);
-                self.game.open_hub(key);
-                self.grab(false);
-                return;
-            } else if self.game.hub_showing() {
-                self.game.hub_close();
+        // M opens the Pack on its book (the Hearthbook); with the Pack open it swaps to the book, and M again closes.
+        if code == self.input.map.get(Action::Hub) && !repeat && !self.game.menu_open() {
+            if self.mode.mode().can_interact() {
+                self.toggle_book();
                 return;
             }
         }
@@ -346,20 +359,51 @@ fn digit_key(code: KeyCode) -> Option<usize> {
 
 impl App {
     /// Opens or closes the Pack (E). Open, the mouse is free and clicks go to the Pack.
+    /// With the book showing, E turns back to gear and crafting; otherwise it closes the Pack.
     pub(super) fn toggle_pack(&mut self) {
-        if self.hud.pack_open {
-            self.close_pack();
-        } else {
-            self.hud.pack_open = true;
-            self.grab(false);
+        if let Some(grab) = self.hud.press_pack() {
+            self.grab(!grab);
+        }
+    }
+
+    /// M: opens the Pack on its book, swaps to the book from gear, or closes the Pack when the book is showing.
+    pub(super) fn toggle_book(&mut self) {
+        let (grab, reset) = self.hud.press_book();
+        if reset {
+            self.game.book_reset();
+        }
+        if let Some(grab) = grab {
+            self.grab(!grab);
+        }
+    }
+
+    /// A click on a HUD button does what its key does. The buttons are not drawn over an open menu, so only the
+    /// chat and the switcher (which take their own keys) stop a click here.
+    pub(super) fn hud_clicked(&mut self, act: crate::game::HudAct) {
+        if self.chat.open || self.switcher.open || self.game.menu_open() {
+            return;
+        }
+        match act {
+            crate::game::HudAct::Hub => {
+                if self.mode.mode().can_interact() {
+                    self.toggle_book();
+                }
+            }
+            crate::game::HudAct::Pack => {
+                if self.mode.mode().can_interact() {
+                    self.toggle_pack();
+                }
+            }
+            crate::game::HudAct::Pause => {
+                self.game.open_pause();
+                self.grab(false);
+            }
         }
     }
 
     /// Closes the Pack and takes the mouse back for looking around.
     pub(super) fn close_pack(&mut self) {
-        self.hud.pack_open = false;
-        self.hud.craft_open = false;
-        self.hud.craft_t = 0.0;
+        self.hud.shut_pack();
         self.grab(true);
     }
 

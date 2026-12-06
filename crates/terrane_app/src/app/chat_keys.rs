@@ -167,7 +167,7 @@ impl App {
                 let eye = Vec3::new(x as f32, y as f32 + EYE_HEIGHT, z as f32);
                 self.player.set_eye(eye);
                 self.spawn_settle = false;
-                self.last_cell = [i32::MAX; 3];
+                self.sent_centre = [i32::MAX; 3];
                 let _ = self.to_world.send(crate::worker::Cmd::Camera([
                     eye.x.floor() as i32,
                     eye.y.floor() as i32,
@@ -312,6 +312,7 @@ impl App {
         let title = &self.item_title;
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
+            accent: theme::GLOW,
             size: 18.0,
         };
         // The FPS counter's colours and type sizes, from the game's look (the counter itself names none).
@@ -352,6 +353,7 @@ impl App {
         let line = &self.buttons;
         let line_t = self.started.elapsed().as_secs_f32();
         let line_show = hud_on || self.capture.is_some();
+        let mut hud_click = None;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);
@@ -364,7 +366,7 @@ impl App {
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
-            game.hub_button(ctx, &hub_key);
+            hud_click = game.hud_buttons(ctx, hud_on, [&hub_key, "E", "Esc"]);
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
@@ -374,7 +376,9 @@ impl App {
             if hud_on {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
-                crate::hud::show(ctx, hud, profile);
+                crate::hud::show(ctx, hud, profile, &|ctx, frame, hud, profile| {
+                    game.book(ctx, frame, hud, profile)
+                });
                 super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);
@@ -390,6 +394,18 @@ impl App {
             panels.extend(super::switcher::show(ctx, &switcher, glass));
             panels
         });
+        match self.hud.book_act.take() {
+            Some(crate::game::BookAct::Options) => {
+                self.close_pack();
+                self.game.open_options();
+                self.grab(false);
+            }
+            Some(crate::game::BookAct::Close) => self.close_pack(),
+            _ => {}
+        }
+        if let Some(act) = hud_click {
+            self.hud_clicked(act);
+        }
     }
 
     /// Capture presets for the chat. `chat_lines` shows the log alone; `chat_box` opens the box on the

@@ -29,9 +29,12 @@ Saves are never committed (`/saves` is in `.gitignore`).
 - The 2 by 2 crafting grid.
 - The button line's stats, skill XP and press counts, as `button stat.grain=4` lines (no version bump: older
   versions skip the unknown first word).
+- Items on the ground, as `drop <x> <y> <z> material <key> <count>` or `drop <x> <y> <z> gear <item> <prefix|->`
+  lines. At most 64 per world: the newest are kept. A drop with an item this build lacks is skipped and named in the
+  chat. Drops sliding into a merged stack are not saved; the stack they joined is. No version bump: a save with no drop
+  lines loads with no drops.
 
-Not saved: items lying on the ground (they are lost on quit, a known gap), the hub's open page, and camera
-settings (those are in `settings.txt` in the config folder).
+Not saved: the hub's open page, and camera settings (those are in `settings.txt` in the config folder).
 
 ## The format
 
@@ -84,10 +87,14 @@ is not written again. A failed write is shown once in a toast and tried again at
 2. Add one step to `MIGRATIONS`. Step `n` takes version `n` to `n + 1`, and the list must stay `VERSION - 1` long
    (a test checks it).
 3. Never edit a step that has shipped. Add keys only when a missing key has a sensible default.
-4. Add a test that loads a save written by the old version.
+4. Add a test that loads a save written by the old version. The version 2 fixture is `save/testdata/main_v2.sav`, read by
+   `a_version_two_save_from_main_still_reads_back_the_same_player`. Keep it as it is, and add a new fixture per version.
 
 Version 1 is the first versioned format, so `MIGRATIONS` is empty. Tests cover the round trip, a flipped byte, a
 cut-short file, a newer version, a missing backup, a save for another world, the migration chain and a failed write.
+
+Lines still planned (not written yet, each waits on its feature): `drop` (3.5, ground drops), `crops.txt` in the world
+folder (4.2 crops), `quest` (4.5) and `collected` (4.6, a list of ids, about 20 bytes an id).
 
 ## Capture runs
 

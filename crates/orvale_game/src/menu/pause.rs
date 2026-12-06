@@ -15,6 +15,7 @@ use egui::{
 };
 use orvale_core::settings::Settings;
 use orvale_core::theme::{self, Rgb};
+use terrane_ui::reveal::{self, Cascade, RISE};
 
 /// Wide enough that the tagline sits on one line at caption size.
 const PANEL_WIDTH: f32 = 420.0;
@@ -243,7 +244,8 @@ fn chip(ui: &mut Ui, text: &str, fam: Family, selected: bool) -> egui::Response 
 
 /// The seed, the time and the season as three chips in one row. The seed opens the seed page; the time and the
 /// season open their pickers.
-fn chips(ui: &mut Ui, menu: &mut Menu, seed: u64) {
+/// The three chips: the seed, the time of day and the season. They are items 1 to 3 of the page's cascade.
+fn chips(ui: &mut Ui, menu: &mut Menu, seed: u64, cas: &Cascade) {
     let seed_fam = Family {
         base: theme::DUSK,
         ink: CHIP_INK,
@@ -251,14 +253,21 @@ fn chips(ui: &mut Ui, menu: &mut Menu, seed: u64) {
     ui.vertical_centered(|ui| {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = theme::SPACE_S;
-            if chip(ui, &format!("Seed {seed}"), seed_fam, false).clicked() {
+            let text = format!("Seed {seed}");
+            if reveal::element(ui, cas.at(1), |ui| {
+                chip(ui, &text, seed_fam, false).clicked()
+            }) {
                 menu.go(Page::Seed);
             }
             let (time, season) = menu.clock;
-            if chip(ui, time, period_family(time), false).clicked() {
+            if reveal::element(ui, cas.at(2), |ui| {
+                chip(ui, time, period_family(time), false).clicked()
+            }) {
                 menu.go(Page::Time);
             }
-            if chip(ui, season, season_family(season), false).clicked() {
+            if reveal::element(ui, cas.at(3), |ui| {
+                chip(ui, season, season_family(season), false).clicked()
+            }) {
                 menu.go(Page::Season);
             }
         });
@@ -318,9 +327,12 @@ pub fn show(
         liquid::set_gate(ctx, sheets, small);
         liquid::set_morph(ctx, morph);
         let active = layer.active();
+        // The page's own reveal: its items come in on the layer's progress (not its faded content opacity, which
+        // already fades the whole panel).
+        menu.page_reveal = layer.opacity();
         match layer.page {
             Page::Title => title::page(ctx, menu, acts, opacity, active),
-            Page::Release(i) => versions::page(ctx, menu, i, opacity, active),
+            Page::Updates => versions::page(ctx, menu, opacity, active),
             Page::Options => options::page(ctx, menu, settings, opacity, active),
             Page::Seed => seed_page(ctx, menu, opacity, active, acts),
             Page::Time => picker(ctx, menu, Picker::Time, opacity, active, acts),
@@ -329,7 +341,8 @@ pub fn show(
         }
     }
     liquid::clear_layer(ctx);
-    if !menu.morph.settled() {
+    // Ask for frames only while something here is still moving: the morph, or an options tab's rows coming in.
+    if !menu.morph.settled() || menu.tab_reveal.moving() {
         ctx.request_repaint();
     }
 }
@@ -342,21 +355,30 @@ fn pause_page(
     active: bool,
     acts: &mut Vec<Act>,
 ) {
+    // Items in order: the header (0), the three chips (1 to 3), then the buttons (4 to 8). Each comes in on its own beat
+    // of the page's opening, so the page reads as a sequence rather than one flat fade.
+    let cas = Cascade::new(menu.page_reveal, 9, RISE);
     panel(ctx, "pause_panel", PANEL_WIDTH, opacity, active, |ui| {
-        header(ui);
+        reveal::element(ui, cas.at(0), header);
         ui.add_space(theme::SPACE_M);
-        chips(ui, menu, seed);
+        chips(ui, menu, seed, &cas);
         ui.add_space(theme::SPACE_L);
         let w = ui.available_width();
-        if widgets::button(ui, "Resume", Tone::Primary, w, true, None).clicked() {
+        if reveal::element(ui, cas.at(4), |ui| {
+            widgets::button(ui, "Resume", Tone::Primary, w, true, None).clicked()
+        }) {
             acts.push(Act::Resume);
         }
         ui.add_space(theme::SPACE_GROUP);
-        if widgets::button(ui, "Options", Tone::Stone, w, true, None).clicked() {
+        if reveal::element(ui, cas.at(5), |ui| {
+            widgets::button(ui, "Options", Tone::Stone, w, true, None).clicked()
+        }) {
             menu.options(Page::Pause);
         }
         ui.add_space(theme::SPACE_GROUP);
-        if widgets::button(ui, "Change seed", Tone::Stone, w, true, None).clicked() {
+        if reveal::element(ui, cas.at(6), |ui| {
+            widgets::button(ui, "Change seed", Tone::Stone, w, true, None).clicked()
+        }) {
             menu.go(Page::Seed);
         }
         ui.add_space(theme::SPACE_GROUP);
@@ -365,11 +387,15 @@ fn pause_page(
         let half = (w - theme::SPACE_S) * 0.5;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = theme::SPACE_S;
-            if widgets::button(ui, "Back to Title", Tone::Stone, half, true, None).clicked() {
+            if reveal::element(ui, cas.at(7), |ui| {
+                widgets::button(ui, "Back to Title", Tone::Stone, half, true, None).clicked()
+            }) {
                 acts.push(Act::Save);
                 menu.go(Page::Title);
             }
-            if widgets::button(ui, "Quit", Tone::Stone, half, true, None).clicked() {
+            if reveal::element(ui, cas.at(8), |ui| {
+                widgets::button(ui, "Quit", Tone::Stone, half, true, None).clicked()
+            }) {
                 acts.push(Act::Quit);
             }
         });
@@ -410,21 +436,28 @@ fn picker(
                 season_family,
             ),
         };
+    // Items: the header (0), the title (1), each choice in order (2 on), the caption, then Back.
+    let cas = Cascade::new(menu.page_reveal, options.len() + 4, RISE);
     panel(ctx, id, PANEL_WIDTH, opacity, active, |ui| {
-        header(ui);
+        reveal::element(ui, cas.at(0), header);
         ui.add_space(theme::SPACE_M);
         ui.vertical_centered(|ui| {
-            ui.label(
-                RichText::new(title)
-                    .size(theme::SIZE_BODY)
-                    .color(color(theme::CREAM)),
-            );
+            reveal::element(ui, cas.at(1), |ui| {
+                ui.label(
+                    RichText::new(title)
+                        .size(theme::SIZE_BODY)
+                        .color(color(theme::CREAM)),
+                );
+            });
             ui.add_space(theme::SPACE_S);
             for row in options.chunks(2) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = theme::SPACE_S;
                     for o in row {
-                        if chip(ui, o, fam(o), *o == current).clicked() {
+                        let k = options.iter().position(|x| x == o).unwrap_or(0) + 2;
+                        if reveal::element(ui, cas.at(k), |ui| {
+                            chip(ui, o, fam(o), *o == current).clicked()
+                        }) {
                             match which {
                                 Picker::Time => {
                                     if let Some((_, hour)) =
@@ -448,51 +481,61 @@ fn picker(
         });
         ui.add_space(theme::SPACE_S);
         ui.vertical_centered(|ui| {
-            ui.label(
-                RichText::new("Changes the sky at once.")
-                    .size(theme::SIZE_CAPTION)
-                    .color(color(theme::MUTED)),
-            );
+            reveal::element(ui, cas.at(options.len() + 2), |ui| {
+                ui.label(
+                    RichText::new("Changes the sky at once.")
+                        .size(theme::SIZE_CAPTION)
+                        .color(color(theme::MUTED)),
+                );
+            });
         });
         ui.add_space(theme::SPACE_GROUP);
         let w = ui.available_width();
-        if widgets::button(ui, "Back", Tone::Stone, w, true, None).clicked() {
+        if reveal::element(ui, cas.at(options.len() + 3), |ui| {
+            widgets::button(ui, "Back", Tone::Stone, w, true, None).clicked()
+        }) {
             menu.go(Page::Pause);
         }
     });
 }
 
 fn seed_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &mut Vec<Act>) {
+    // Items: the header (0), the caption (1), the field (2), then the three buttons (3 to 5).
+    let cas = Cascade::new(menu.page_reveal, 6, RISE);
     panel(ctx, "seed_panel", PANEL_WIDTH, opacity, active, |ui| {
-        header(ui);
+        reveal::element(ui, cas.at(0), header);
         ui.add_space(theme::SPACE_SECTION);
-        ui.label(
-            RichText::new("Type a number or some words. Leave it empty for a random world.")
-                .size(theme::SIZE_CAPTION)
-                .color(color(theme::MUTED)),
-        );
+        reveal::element(ui, cas.at(1), |ui| {
+            ui.label(
+                RichText::new("Type a number or some words. Leave it empty for a random world.")
+                    .size(theme::SIZE_CAPTION)
+                    .color(color(theme::MUTED)),
+            );
+        });
         ui.add_space(theme::SPACE_GROUP);
         // A carved field: the shade colour sunk into the panel, so it reads as a hole to type in.
-        let field = egui::Frame::NONE
-            .fill(if liquid::on(ui.ctx()) {
-                alpha(theme::DUSK, 0.35)
-            } else {
-                color(theme::SHADE)
-            })
-            .stroke(Stroke::new(1.0_f32, color(theme::STROKE)))
-            .corner_radius(theme::CONTROL_RADIUS)
-            .inner_margin(Margin::symmetric(12, 9))
-            .show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::singleline(&mut menu.seed_text)
-                        .hint_text(RichText::new("Seed").color(color(theme::FAINT)))
-                        .font(body_font(theme::SIZE_BODY))
-                        .text_color(color(theme::CREAM))
-                        .frame(false)
-                        .desired_width(ui.available_width()),
-                )
-            })
-            .inner;
+        let field = reveal::element(ui, cas.at(2), |ui| {
+            egui::Frame::NONE
+                .fill(if liquid::on(ui.ctx()) {
+                    alpha(theme::DUSK, 0.35)
+                } else {
+                    color(theme::SHADE)
+                })
+                .stroke(Stroke::new(1.0_f32, color(theme::STROKE)))
+                .corner_radius(theme::CONTROL_RADIUS)
+                .inner_margin(Margin::symmetric(12, 9))
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut menu.seed_text)
+                            .hint_text(RichText::new("Seed").color(color(theme::FAINT)))
+                            .font(body_font(theme::SIZE_BODY))
+                            .text_color(color(theme::CREAM))
+                            .frame(false)
+                            .desired_width(ui.available_width()),
+                    )
+                })
+                .inner
+        });
         if menu.focus_seed {
             field.request_focus();
             menu.focus_seed = false;
@@ -500,15 +543,22 @@ fn seed_page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool, acts: &
         let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.add_space(theme::SPACE_GROUP);
         let w = ui.available_width();
-        if widgets::button(ui, "Use this seed", Tone::Primary, w, true, None).clicked() || entered {
+        let use_seed = reveal::element(ui, cas.at(3), |ui| {
+            widgets::button(ui, "Use this seed", Tone::Primary, w, true, None).clicked()
+        });
+        if use_seed || entered {
             acts.push(Act::UseSeed(menu.seed_text.clone()));
         }
         ui.add_space(theme::SPACE_GROUP);
-        if widgets::button(ui, "Random seed", Tone::Stone, w, true, None).clicked() {
+        if reveal::element(ui, cas.at(4), |ui| {
+            widgets::button(ui, "Random seed", Tone::Stone, w, true, None).clicked()
+        }) {
             acts.push(Act::RandomSeed);
         }
         ui.add_space(theme::SPACE_GROUP);
-        if widgets::button(ui, "Back", Tone::Stone, w, true, None).clicked() {
+        if reveal::element(ui, cas.at(5), |ui| {
+            widgets::button(ui, "Back", Tone::Stone, w, true, None).clicked()
+        }) {
             menu.escape();
         }
     });

@@ -8,6 +8,8 @@
 pub mod biome_card;
 mod craft;
 pub mod fps;
+pub mod hotbar;
+pub mod icons;
 pub mod item_title;
 pub mod model;
 pub mod pack;
@@ -15,11 +17,10 @@ pub(crate) mod preview;
 pub mod readout;
 
 use crate::actor::Frame;
-use crate::menu::liquid;
 use crate::menu::look;
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
-    Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
+    Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 use glam::Vec3;
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
@@ -31,6 +32,7 @@ use orvale_core::gameplay::slots::{self, Slot};
 use orvale_core::gameplay::tip;
 use orvale_core::theme::{self, Rgb};
 use terrane_core::spring;
+use terrane_ui::motion::Tween;
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
 pub const PICKUP_DELAY: f32 = 0.6;
@@ -73,8 +75,6 @@ const FULL_RANGE: f32 = 12.0;
 const NEAR_RANGE: f32 = 22.0;
 /// Most drops drawn in one frame: the nearest are kept.
 pub const DRAW_CAP: usize = 96;
-/// The slot colour, the darkest tone under a slot. Blue-purple, never black.
-const SLOT: Rgb = [0x16, 0x1A, 0x2C];
 
 /// An item lying in the world. It hovers over `ground`, bobs and spins, and glows in its rarity colour.
 pub struct Drop {
@@ -151,6 +151,15 @@ fn landing_height(age: f32) -> f32 {
 pub struct Hud {
     /// The Pack is open (E). While it is, the mouse is free and the world does not dig.
     pub pack_open: bool,
+    /// How far the Pack has opened: a shared `motion::Tween`, 0 shut to 1 open. It plays toward `pack_open`.
+    pub pack_motion: Tween,
+    /// The Pack shows its book (M) rather than gear and crafting (E). The flag and `book_t` change together.
+    pub book_open: bool,
+    /// How far the book has replaced gear and crafting: a shared `motion::Tween`, 0 gear to 1 book. Gear and crafting
+    /// shrink away and the book grows in, both vertically (see `pack::show`).
+    pub book_t: Tween,
+    /// What the book asked for in the last Pack frame (Options, Close). The app takes it once per frame.
+    pub book_act: Option<crate::game::BookAct>,
     pub drops: Vec<Drop>,
     /// The bag slot selected in the Pack; Q drops from it while the Pack is open.
     pub selected: usize,
@@ -168,8 +177,8 @@ pub struct Hud {
     pub demo_drops: Option<(Vec3, Vec3)>,
     /// The crafting window is open (from the Pack's crafting button).
     pub craft_open: bool,
-    /// How far the crafting window has slid in, from 0 (just opened) to 1 (in place).
-    pub craft_t: f32,
+    /// How far the crafting window has slid in: a shared `motion::Tween`, 0 just opened to 1 in place.
+    pub craft_t: Tween,
     /// What the crafting search bar holds.
     pub craft_search: String,
     /// The last craft failed, so the window says why.
@@ -196,6 +205,8 @@ pub struct Hud {
     pub demo: Option<Demo>,
     /// True while the hotbar is drawn under the glass (the Pack is open and glass is on). Set by the app each frame.
     pub under_glass: bool,
+    /// The hotbar's frame motion (`hotbar::Motion`), stepped each frame by `show_hotbar`.
+    pub hotbar_motion: hotbar::Motion,
 }
 
 /// A fresh profile for a new game: hotbar keys 1 to 9 point at bag slots 1 to 9.
@@ -330,6 +341,77 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
 }
 
 impl Hud {
+    /// Open or close the Pack. The flag and its open motion change together, so the Pack plays its own open or close.
+    pub fn set_pack_open(&mut self, open: bool) {
+        self.pack_open = open;
+        self.pack_motion.go(open);
+    }
+
+    /// Show the book (`true`) or gear and crafting (`false`) in the Pack. The swap plays from where it is, so a quick
+    /// second press turns it round without a jump. The crafting window closes: it belongs to the gear face.
+    pub fn set_book_open(&mut self, open: bool) {
+        if !self.book_t.moving() {
+            // At rest the tween takes the book's own timings (longer than a menu's, it is a bigger move).
+            let at = self.book_t.linear();
+            self.book_t = Tween::new(pack::BOOK_OPEN_SECS, pack::BOOK_CLOSE_SECS);
+            self.book_t.pose(at);
+        }
+        self.book_open = open;
+        self.book_t.go(open);
+        if open {
+            self.craft_open = false;
+        }
+    }
+
+    /// E: opens the Pack on gear and crafting; with the book showing it swaps back to gear; with gear showing it
+    /// closes the Pack. Returns what the app must do besides: `Some(true)` to take the mouse (Pack opened), `Some(false)`
+    /// to give it back (Pack closed), `None` for neither.
+    pub fn press_pack(&mut self) -> Option<bool> {
+        if self.pack_open {
+            if self.book_open {
+                self.set_book_open(false);
+                None
+            } else {
+                self.shut_pack();
+                Some(false)
+            }
+        } else {
+            self.show_pack(false);
+            Some(true)
+        }
+    }
+
+    /// M: opens the Pack on the book, swaps to the book from gear, or closes the Pack when the book is showing. The
+    /// second value is true when the book must start from its first page.
+    pub fn press_book(&mut self) -> (Option<bool>, bool) {
+        if self.pack_open {
+            if self.book_open {
+                self.shut_pack();
+                (Some(false), false)
+            } else {
+                self.set_book_open(true);
+                (None, true)
+            }
+        } else {
+            self.show_pack(true);
+            (Some(true), true)
+        }
+    }
+
+    /// Opens the Pack already on its book (`book`) or on gear and crafting.
+    pub fn show_pack(&mut self, book: bool) {
+        self.set_pack_open(true);
+        self.set_book_open(book);
+        self.book_t.pose(if book { 1.0 } else { 0.0 });
+    }
+
+    /// Closes the Pack and the crafting window.
+    pub fn shut_pack(&mut self) {
+        self.set_pack_open(false);
+        self.craft_open = false;
+        self.craft_t.pose(0.0);
+    }
+
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
     pub fn broke(&mut self, block: u8, cell: [i32; 3], now: f32) {
         self.broke_n(block, cell, 1, now);
@@ -421,6 +503,16 @@ impl Hud {
             .retain(|d| d.ghost.is_none_or(|g| now - g.start < MERGE_TIME));
     }
 
+    /// The items on the ground that a save keeps, with the ground under each. A drop that is sliding into another
+    /// one is left out: the one it joined keeps the count.
+    pub fn saved_drops(&self) -> Vec<(Stack, Vec3)> {
+        self.drops
+            .iter()
+            .filter(|d| d.ghost.is_none())
+            .map(|d| (d.stack.clone(), d.ground))
+            .collect()
+    }
+
     /// Puts an item on the ground at `ground`.
     pub fn spawn(&mut self, stack: Stack, ground: Vec3, now: f32) {
         if self.drops.len() >= DROP_CAP {
@@ -475,7 +567,7 @@ impl Hud {
                 if now - flight.start < FLY_TIME {
                     return true;
                 }
-                if profile.inventory.add_stack(d.stack.clone()).is_ok() {
+                if profile.add_stack(d.stack.clone()).is_ok() {
                     return false;
                 }
                 d.flight = None;
@@ -614,55 +706,35 @@ pub fn paint_slot_scaled(
     hovered: bool,
     scale: f32,
 ) {
-    let well = if hovered { theme::HAZE } else { SLOT };
-    p.rect_filled(r, 0.0, colour(well));
-    // A dark inner ring under the outline gives each cell a bevelled edge, the way the Hearthbook's sprites have one.
-    p.rect_stroke(
-        r.shrink(1.0),
-        0.0,
-        Stroke::new(1.0_f32, colour(theme::NIGHT)),
-        StrokeKind::Inside,
-    );
-    p.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(1.0_f32, colour(theme::RULE)),
-        StrokeKind::Inside,
-    );
-    if let Some(stack) = stack {
-        let rar = rarity::of(stack);
-        if rar != Rarity::Common {
-            p.rect_stroke(
-                r,
-                0.0,
-                Stroke::new(2.0_f32, colour(rar.colour())),
-                StrokeKind::Inside,
-            );
+    // The same beveled plate as the hotbar: one drawing for every slot, so the Pack and the bar always match. A hovered
+    // slot rises a little and brightens; the selected one gets the gold ticks and the inset outline.
+    let look = hotbar_look();
+    let r = if hovered {
+        r.translate(vec2(0.0, -SLOT_HOVER_RISE))
+    } else {
+        r
+    };
+    let cell = hotbar::Cell {
+        selected,
+        hovered,
+        key,
+        edge: stack.and_then(rarity_edge),
+        edge_alpha: 1.0,
+        look: &look,
+    };
+    hotbar::paint_cell(p, r, &cell, |p, r, sel| {
+        if let Some(stack) = stack {
+            let pick = if sel { 0.08 } else { 0.0 };
+            paint_stack(p, r, stack, scale * (1.0 + pick));
         }
-        paint_stack(p, r, stack, scale);
-    }
+    });
     if selected {
-        p.rect_stroke(
-            r.expand(1.0),
-            0.0,
-            Stroke::new(2.0_f32, colour(theme::EMBER)),
-            StrokeKind::Outside,
-        );
-    }
-    if let Some(k) = key {
-        p.text(
-            r.left_top() + vec2(4.0, 2.0),
-            Align2::LEFT_TOP,
-            k.to_string(),
-            body(14.0),
-            colour(if selected {
-                theme::FIRST_LIGHT
-            } else {
-                theme::MUTED
-            }),
-        );
+        hotbar::paint_outline(p, r, &look);
     }
 }
+
+/// How far a hovered Pack slot rises, in points.
+const SLOT_HOVER_RISE: f32 = 2.0;
 
 /// An item's icon and its stack count, centred in a bag or hotbar cell. The icon has a hard shadow and a dark
 /// outline; `scale` sizes it (1 is full size).
@@ -683,129 +755,174 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
     }
 }
 
-/// The hotbar's cell size, the gap between cells, and how far its foot sits above the screen's foot, in points.
-/// The bar and the chat's layout both read them, so the chat can keep clear of the bar.
-pub const BAR_SLOT: f32 = 56.0;
-pub const BAR_GAP: f32 = 6.0;
-pub const BAR_LIFT: f32 = 12.0;
+/// The hotbar's cell size, gap and lift, from `hotbar`. The bar and the chat's layout both read them, so the chat can
+/// keep clear of the bar.
+pub use hotbar::{BAR_GAP, BAR_LIFT, BAR_SLOT};
+/// The bar's keys and the bag's hotbar must be the same size.
+const _: () = assert!(hotbar::KEYS == HOTBAR_SIZE);
 
-/// Where the hotbar sits on the screen: centred along the bottom, as `hotbar` and `hotbar_under` anchor it.
+/// Where the hotbar's glass panel sits on the screen: centred along the bottom, with the same margin above and below its
+/// cells. The chat keeps clear of this rectangle.
 pub fn hotbar_rect(screen: Rect) -> Rect {
-    let width = HOTBAR_SIZE as f32 * BAR_SLOT + (HOTBAR_SIZE as f32 - 1.0) * BAR_GAP;
-    let height = BAR_SLOT + 8.0;
+    let width = hotbar::bar_width() + 2.0 * 18.0;
     let bottom = screen.bottom() - BAR_LIFT;
     Rect::from_min_max(
-        pos2(screen.center().x - width / 2.0, bottom - height),
+        pos2(
+            screen.center().x - width / 2.0,
+            screen.bottom() - hotbar::PANEL_RISE,
+        ),
         pos2(screen.center().x + width / 2.0, bottom),
     )
 }
 
-/// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open,
-/// and the Pack sits above it. Its cells are drop targets and show tooltips while the Pack is open.
-pub fn hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
-    const SLOT_PX: f32 = BAR_SLOT;
-    const GAP: f32 = BAR_GAP;
-    let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
+/// The bar's colours, from the game's palette.
+fn hotbar_look() -> hotbar::Look {
+    hotbar::Look {
+        shade: theme::SHADE,
+        panel: theme::PANEL,
+        panel_hi: theme::PANEL_HI,
+        haze: theme::HAZE,
+        night: theme::NIGHT,
+        rule: theme::RULE,
+        stroke: theme::STROKE,
+        glow: theme::GLOW,
+        ember: theme::EMBER,
+        muted: theme::MUTED,
+    }
+}
+
+/// The rarity edge a stack's cell gets: its rarity's colour, unless the stack is common.
+fn rarity_edge(stack: &Stack) -> Option<Rgb> {
+    let rar = rarity::of(stack);
+    (rar != Rarity::Common).then(|| rar.colour())
+}
+
+/// The hotbar along the bottom of the screen. The selected key is lit and lifted at once; only the frame slides to it.
+/// The bar stays up while the Pack is open, and then its cells are drop targets and tooltips.
+pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
     let tray = hud.pack_open;
     let pointer = ctx.input(|i| i.pointer.latest_pos());
+    let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
+    let selected = profile.hotbar.selected();
+    let look = hotbar_look();
     egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
+        .anchor(
+            Align2::CENTER_BOTTOM,
+            [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
+        )
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(width, SLOT_PX + 8.0), Sense::hover());
-            // While the Pack is open the hotbar sits on the blurred glass too: a clear window behind it, framed sharp.
-            if tray && liquid::on(ui.ctx()) {
-                let t = rect.expand(8.0);
-                liquid::window(ui.ctx(), t);
-                ui.painter().rect_stroke(
-                    t,
-                    0.0,
-                    Stroke::new(1.0_f32, colour(theme::STROKE)),
-                    StrokeKind::Inside,
-                );
-            }
+            let (bar, _) = ui.allocate_exact_size(
+                vec2(hotbar::bar_width(), hotbar::bar_height()),
+                Sense::hover(),
+            );
             let p = ui.painter().clone();
-            let selected = profile.hotbar.selected();
+            hotbar::back_panel(ui.ctx(), &p, bar, &look);
+            let hovered = if tray {
+                pointer.and_then(|q| {
+                    (0..HOTBAR_SIZE).find(|&k| hotbar::cell_rect(bar, k, 0.0, 0.0).contains(q))
+                })
+            } else {
+                None
+            };
+            if hud.hotbar_motion.step(dt, selected, hovered) {
+                ui.ctx().request_repaint();
+            }
             for k in 0..HOTBAR_SIZE {
-                let top = if k == selected { 0.0 } else { 8.0 };
-                let x = rect.left() + k as f32 * (SLOT_PX + GAP);
-                let r = Rect::from_min_size(pos2(x, rect.top() + top), vec2(SLOT_PX, SLOT_PX));
+                let is_selected = k == selected;
+                let r = hotbar::cell_rect(
+                    bar,
+                    k,
+                    hud.hotbar_motion.lift(k),
+                    hud.hotbar_motion.hover(k),
+                );
+                let slot = Slot::Hotbar(k);
                 let stack = profile
                     .hotbar
                     .binding(k)
                     .and_then(|s| profile.inventory.get(s));
-                // The hotbar cannot be clicked, so its cells are only drop targets and tooltips while the Pack is
-                // open and the pointer is on them.
-                let hovered = tray && pointer.is_some_and(|q| r.contains(q));
-                paint(
-                    hud,
-                    profile,
-                    &p,
-                    r,
-                    Slot::Hotbar(k),
-                    stack,
-                    k == selected,
-                    Some(k + 1),
-                    hovered,
-                );
+                hud.slots.push((slot, r));
+                let shown = if hides(hud, profile, slot) {
+                    None
+                } else {
+                    stack
+                };
+                let scale = pop_scale(hud, slot);
+                let cell = hotbar::Cell {
+                    selected: is_selected,
+                    hovered: hovered == Some(k),
+                    key: Some(k + 1),
+                    edge: shown.and_then(rarity_edge),
+                    edge_alpha: hotbar::edge_alpha(hud.hotbar_motion.slide(), k),
+                    look: &look,
+                };
+                hotbar::paint_cell(&p, r, &cell, |p, r, sel| {
+                    if let Some(stack) = shown {
+                        let pick = if sel { 0.08 } else { 0.0 };
+                        paint_stack(p, r, stack, scale * (1.0 + pick));
+                    }
+                });
+                if hovered == Some(k) {
+                    if let Some(stack) = stack {
+                        hud.tip = Some(stack.clone());
+                    }
+                }
             }
+            // The sliding frame is drawn last, so it stays visible over the cells it passes.
+            hotbar::paint_frame(&p, bar, hud.hotbar_motion.slide(), &look);
         });
 }
 
-/// The hotbar drawn under the glass while the Pack is open. It has no outline and no frame, so it blurs with the
-/// rest of the screen, and the raised selected cell is the only sign of the selection. It is not a drop target: the
-/// Pack's own hotbar row takes drops while the Pack is open.
+/// The hotbar drawn under the glass while the Pack is open. It is blurred with the rest of the screen, so it draws the
+/// cells only. It takes no drops: the Pack's own hotbar row does.
 pub fn hotbar_under(ctx: &Context, profile: &Profile) {
-    const SLOT_PX: f32 = BAR_SLOT;
-    const GAP: f32 = BAR_GAP;
-    let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
+    let look = hotbar_look();
+    let selected = profile.hotbar.selected();
     egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
+        .anchor(
+            Align2::CENTER_BOTTOM,
+            [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
+        )
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(width, SLOT_PX + 8.0), Sense::hover());
+            let (bar, _) = ui.allocate_exact_size(
+                vec2(hotbar::bar_width(), hotbar::bar_height()),
+                Sense::hover(),
+            );
             let p = ui.painter();
-            let selected = profile.hotbar.selected();
             for k in 0..HOTBAR_SIZE {
-                let top = if k == selected { 0.0 } else { 8.0 };
-                let x = rect.left() + k as f32 * (SLOT_PX + GAP);
-                let r = Rect::from_min_size(pos2(x, rect.top() + top), vec2(SLOT_PX, SLOT_PX));
+                let is_selected = k == selected;
+                let lift = if is_selected { hotbar::LIFT } else { 0.0 };
+                let r = hotbar::cell_rect(bar, k, lift, 0.0);
                 let stack = profile
                     .hotbar
                     .binding(k)
                     .and_then(|s| profile.inventory.get(s));
-                paint_slot_plain(p, r, stack, k == selected, Some(k + 1));
+                let cell = hotbar::Cell {
+                    selected: is_selected,
+                    hovered: false,
+                    key: Some(k + 1),
+                    edge: stack.and_then(rarity_edge),
+                    edge_alpha: 1.0,
+                    look: &look,
+                };
+                hotbar::paint_cell(p, r, &cell, |p, r, _| {
+                    if let Some(stack) = stack {
+                        paint_stack(p, r, stack, 1.0);
+                    }
+                });
             }
         });
 }
 
-/// A hotbar cell under the glass: the well, the item and the key number, with no outline, rarity frame or
-/// selection frame.
-fn paint_slot_plain(
-    p: &Painter,
-    r: Rect,
-    stack: Option<&Stack>,
-    selected: bool,
-    key: Option<usize>,
-) {
-    p.rect_filled(r, 0.0, colour(SLOT));
-    if let Some(stack) = stack {
-        paint_stack(p, r, stack, 1.0);
-    }
-    if let Some(k) = key {
-        p.text(
-            r.left_top() + vec2(4.0, 2.0),
-            Align2::LEFT_TOP,
-            k.to_string(),
-            body(14.0),
-            colour(if selected {
-                theme::FIRST_LIGHT
-            } else {
-                theme::MUTED
-            }),
-        );
+/// Holds a hotbar capture's frame mid-move, for the `hud_hotbar_slide` preset: the selection is key 6 and the frame is
+/// held between keys 3 and 4, so the shot shows a slot switch in progress.
+pub fn hotbar_capture_pose(hud: &mut Hud, profile: &mut Profile, name: &str) {
+    if name == "hud_hotbar_slide" {
+        profile.hotbar.select(5);
+        hud.hotbar_motion.pose(2.4);
     }
 }
 
@@ -825,7 +942,11 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
 /// buttons change the profile directly (select, bind, equip, craft); the app reads `hud.pack_open` to know the
 /// mouse is free.
-pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
+/// The game's book, as the Pack calls it: draw it in the room `BookFrame` gives and say what the player asked for.
+pub type BookDraw<'a> =
+    &'a dyn Fn(&Context, crate::game::BookFrame, &mut Hud, &mut Profile) -> crate::game::BookAct;
+
+pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: BookDraw) {
     let screen = ctx.screen_rect();
     hud.pointer = match hud.demo_pointer {
         Some([fx, fy]) => Some(egui::pos2(
@@ -841,10 +962,17 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     hud.tip_at = None;
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
-        hotbar(ctx, hud, profile);
+        show_hotbar(ctx, hud, profile);
     }
-    if hud.pack_open {
-        pack::show(ctx, hud, profile);
+    // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
+    let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
+    hud.pack_motion.step(dt);
+    hud.book_t.step(dt);
+    if hud.pack_motion.moving() || hud.book_t.moving() {
+        ctx.request_repaint();
+    }
+    if hud.pack_open || hud.pack_motion.moving() {
+        pack::show(ctx, hud, profile, book);
     }
     update(ctx, hud, profile);
     // The tooltip follows the pointer, or the demo's place for a capture. None while a drag carries its stack.
@@ -867,19 +995,20 @@ const LIFT_TIME: f32 = 0.14;
 const SETTLE_TIME: f32 = 0.2;
 /// Seconds an arriving slot takes to pop in.
 pub const POP_TIME: f32 = 0.26;
-/// The most a ghost can lean, in radians, and how far a sideways speed (points per second) leans it.
-const TILT_MAX: f32 = 0.3;
-const TILT_PER_SPEED: f32 = 0.0006;
-/// Spring stiffness (per second squared) and damping ratio for each phase. A ratio under 1 overshoots a little.
-const CARRY_K: f32 = 170.0;
-const CARRY_ZETA: f32 = 0.6;
-const LAND_K: f32 = 470.0;
-const LAND_ZETA: f32 = 0.55;
-const RETURN_K: f32 = 380.0;
-const RETURN_ZETA: f32 = 0.5;
-/// The lean spring: soft, so the ghost wobbles when it stops.
-const TILT_K: f32 = 150.0;
-const TILT_ZETA: f32 = 0.32;
+/// The most a ghost can lean, in radians, and how far a sideways speed (points per second) leans it. Slight.
+const TILT_MAX: f32 = 0.14;
+const TILT_PER_SPEED: f32 = 0.00035;
+/// Spring stiffness (per second squared) and damping ratio for each phase. Stiff and near critical: the ghost keeps
+/// tight to the pointer and snaps into its slot with no wobble.
+const CARRY_K: f32 = 1500.0;
+const CARRY_ZETA: f32 = 0.95;
+const LAND_K: f32 = 2400.0;
+const LAND_ZETA: f32 = 0.9;
+const RETURN_K: f32 = 2000.0;
+const RETURN_ZETA: f32 = 0.9;
+/// The lean spring: firm, so the tilt follows the motion and settles at once.
+const TILT_K: f32 = 700.0;
+const TILT_ZETA: f32 = 0.85;
 /// Within this many points, and this slow, a landing or return is done.
 const ARRIVE_DIST: f32 = 0.6;
 const ARRIVE_SPEED: f32 = 12.0;
@@ -917,6 +1046,11 @@ pub struct Drag {
     pub phase: Phase,
     /// Seconds since the phase began.
     pub t: f32,
+    /// Picked up by a click, not a drag: it stays on the pointer until the next click puts it down.
+    pub held: bool,
+    /// Whether a click-held stack has been through a frame since the click that picked it up, so that click's own
+    /// release is not taken as the click that puts it down.
+    pub armed: bool,
 }
 
 /// A demo drag or tooltip for a capture, set by the capture script and started once the Pack is drawn.
@@ -1019,8 +1153,56 @@ pub fn start(ctx: &Context, hud: &mut Hud, profile: &Profile, from: Slot, rect: 
         goal: pointer.to_vec2(),
         phase: Phase::Lift,
         t: 0.0,
+        held: false,
+        armed: true,
     });
     hud.tip = None;
+}
+
+/// A click on `slot`: with the hand empty it picks the slot's stack up onto the pointer (and returns true); with the
+/// hand full it returns true and does nothing, since the held stack is put down by `update` on that same click.
+/// Returns false for an empty slot with an empty hand, so the caller can do what a click on it did before.
+pub fn click_slot(ctx: &Context, hud: &mut Hud, profile: &Profile, slot: Slot, rect: Rect) -> bool {
+    if hud.drag.is_some() {
+        return true;
+    }
+    start(ctx, hud, profile, slot, rect);
+    match hud.drag.as_mut() {
+        Some(d) => {
+            d.held = true;
+            d.armed = false;
+            true
+        }
+        None => false,
+    }
+}
+
+/// Whether this frame's pointer release puts the stack down: always for a dragged stack, and for a click-held one only
+/// once it has been through a frame since the click that picked it up (that click's own release does not count).
+pub fn takes_release(d: &Drag, released: bool) -> bool {
+    released && (!d.held || d.armed)
+}
+
+/// What a release (the end of a drag, or the click that puts a held stack down) does to `d`. `target` is the slot
+/// under the pointer and its rectangle; `accepts` makes the move and says whether the slot took the stack. A slot that
+/// takes it sends the ghost flying into it; anything else sends it back to where it came from.
+pub fn release(
+    d: &mut Drag,
+    target: Option<(Slot, Rect)>,
+    accepts: impl FnOnce(Slot, Slot) -> bool,
+) {
+    let landed = target.filter(|(to, _)| accepts(d.from, *to));
+    match landed {
+        Some((to, r)) => {
+            d.phase = Phase::Land(to);
+            d.goal = r.center().to_vec2();
+        }
+        None => {
+            d.phase = Phase::Return;
+            d.goal = d.origin;
+        }
+    }
+    d.t = 0.0;
 }
 
 /// A demo for a capture: sets up the drag or tooltip the capture asked for, once the slots are known.
@@ -1075,6 +1257,8 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
                 goal: pos.to_vec2(),
                 phase: Phase::Carry,
                 t: 1.0,
+                held: true,
+                armed: true,
             });
         }
         // The tooltip is cleared every frame, so the demo sets it again every frame.
@@ -1105,25 +1289,16 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 
     match d.phase {
         Phase::Lift | Phase::Carry => {
-            if released {
+            // A held stack is put down by a click after the one that picked it up; a dragged one, by the release.
+            if takes_release(&d, released) {
                 let target = hud
                     .slots
                     .iter()
                     .find(|(_, r)| r.contains(p.to_pos2()))
                     .copied();
-                let landed =
-                    target.filter(|(to, _)| slots::apply(&mut hud.grid, profile, d.from, *to));
-                match landed {
-                    Some((to, r)) => {
-                        d.phase = Phase::Land(to);
-                        d.goal = r.center().to_vec2();
-                    }
-                    None => {
-                        d.phase = Phase::Return;
-                        d.goal = d.origin;
-                    }
-                }
-                d.t = 0.0;
+                release(&mut d, target, |from, to| {
+                    slots::apply(&mut hud.grid, profile, from, to)
+                });
             } else {
                 d.goal = p;
                 if d.phase == Phase::Lift {
@@ -1150,6 +1325,8 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         Phase::Land(_) => (LAND_K, LAND_ZETA),
         Phase::Return => (RETURN_K, RETURN_ZETA),
     };
+    // From the next frame on, a click-held stack takes clicks.
+    d.armed = true;
     let (mut pos, mut vel) = (d.pos, d.vel);
     spring(&mut pos, &mut vel, d.goal, k, zeta, dt);
     d.pos = pos;
@@ -1198,59 +1375,44 @@ fn spring(pos: &mut Vec2, vel: &mut Vec2, goal: Vec2, k: f32, zeta: f32, dt: f32
     *vel = vec2(vx, vy);
 }
 
-/// The corners of a square of half-width `half` centred on `c`, turned by `angle`.
-fn square(c: Pos2, half: f32, angle: f32) -> Vec<Pos2> {
-    let (s, co) = angle.sin_cos();
-    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
-        .iter()
-        .map(|(x, y)| {
-            let (x, y) = (x * half, y * half);
-            pos2(c.x + x * co - y * s, c.y + x * s + y * co)
-        })
-        .collect()
-}
-
-/// Draws the ghost: a hard shadow that grows as it lifts, the slot's well, a rarity outline, and the icon, all
-/// turned by the lean. It sits above the Pack and its tooltip.
+/// Draws the ghost: the slot's own bevelled plate and gold outline, lifted off the Pack with a slab edge and a hard
+/// shadow, the icon on it turned slightly by the lean. It sits above the Pack and its tooltip.
 fn paint_ghost(ctx: &Context, d: &Drag) {
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_drag")));
-    let centre = d.pos.to_pos2();
-    let scale = 1.0 + 0.08 * d.lift;
-    let half = 25.0 * scale;
-    let shadow_at = centre + vec2(0.0, 3.0 + 6.0 * d.lift);
-
-    p.add(Shape::convex_polygon(
-        square(shadow_at, half, d.tilt),
-        colour(theme::NIGHT),
-        Stroke::NONE,
-    ));
-    p.add(Shape::convex_polygon(
-        square(centre, half, d.tilt),
-        colour(theme::HAZE),
-        Stroke::NONE,
-    ));
-    let rar = rarity::of(&d.stack);
-    if rar != rarity::Rarity::Common {
-        let mut outline = square(centre, half, d.tilt);
-        outline.push(outline[0]);
-        p.add(Shape::line(
-            outline,
-            Stroke::new(2.0_f32, colour(rar.colour())),
-        ));
-    }
-    let icon = 16.0 * scale;
-    model::paint_icon_turned(&p, centre, icon + 2.0 * scale, d.tilt, &d.stack);
-    if let Stack::Material { count, .. } = d.stack {
-        if count > 1 {
-            p.text(
-                centre + vec2(half - 4.0, half - 2.0),
-                Align2::RIGHT_BOTTOM,
-                count.to_string(),
-                FontId::new(14.0, FontFamily::Proportional),
-                colour(theme::CREAM),
+    let scale = 1.0 + 0.1 * d.lift;
+    let side = 50.0 * scale;
+    let lifted = d.pos.to_pos2() - vec2(0.0, 5.0 * d.lift);
+    let r = Rect::from_center_size(lifted, vec2(side, side));
+    let look = hotbar_look();
+    hotbar::paint_held(
+        &p,
+        r,
+        d.lift,
+        d.tilt,
+        rarity_edge(&d.stack),
+        &look,
+        |p, r, _| {
+            let icon = 16.0 * scale;
+            model::paint_icon_turned(
+                p,
+                r.center() - vec2(0.0, 1.0),
+                icon + 2.0 * scale,
+                d.tilt,
+                &d.stack,
             );
-        }
-    }
+            if let Stack::Material { count, .. } = d.stack {
+                if count > 1 {
+                    p.text(
+                        r.right_bottom() + vec2(-4.0, -2.0),
+                        Align2::RIGHT_BOTTOM,
+                        count.to_string(),
+                        body(14.0),
+                        colour(theme::CREAM),
+                    );
+                }
+            }
+        },
+    );
 }
 
 /// The tooltip's layout, in egui points: a sharp panel of this width, with these paddings, lines and tags.
@@ -1410,11 +1572,165 @@ mod tests {
     use super::*;
     use orvale_core::gameplay::item::Gear;
 
+    fn bag_with_axe() -> (Hud, Profile) {
+        let hud = Hud::default();
+        let mut profile = fresh_profile();
+        for i in 0..8 {
+            profile.inventory.set_slot(i, None);
+        }
+        profile.inventory.set_slot(0, Some(oak_log(5)));
+        (hud, profile)
+    }
+
+    fn rect() -> Rect {
+        Rect::from_min_size(pos2(100.0, 100.0), vec2(50.0, 50.0))
+    }
+
+    #[test]
+    fn a_click_on_a_stack_picks_it_up_and_the_next_click_puts_it_down() {
+        let ctx = Context::default();
+        let (mut hud, profile) = bag_with_axe();
+        // Empty hand, empty slot: nothing to grab, the caller keeps its own click.
+        assert!(!click_slot(&ctx, &mut hud, &profile, Slot::Bag(3), rect()));
+        assert!(hud.drag.is_none());
+        // Empty hand, full slot: the stack is on the pointer, held by a click.
+        assert!(click_slot(&ctx, &mut hud, &profile, Slot::Bag(0), rect()));
+        let d = hud.drag.as_ref().unwrap();
+        assert!(d.held && !d.armed);
+        assert_eq!(d.from, Slot::Bag(0));
+        // The click that picked it up must not also put it down.
+        assert!(!takes_release(d, true));
+        // A click on another slot while holding is consumed (the old click action must not run) and changes nothing.
+        assert!(click_slot(&ctx, &mut hud, &profile, Slot::Bag(5), rect()));
+        assert_eq!(hud.drag.as_ref().unwrap().from, Slot::Bag(0));
+        // Once a frame has passed, a release puts it down.
+        hud.drag.as_mut().unwrap().armed = true;
+        assert!(takes_release(hud.drag.as_ref().unwrap(), true));
+        assert!(!takes_release(hud.drag.as_ref().unwrap(), false));
+    }
+
+    #[test]
+    fn a_dragged_stack_is_put_down_by_the_release_alone() {
+        let ctx = Context::default();
+        let (mut hud, profile) = bag_with_axe();
+        start(&ctx, &mut hud, &profile, Slot::Bag(0), rect());
+        let d = hud.drag.as_ref().unwrap();
+        assert!(!d.held);
+        assert!(takes_release(d, true));
+    }
+
+    #[test]
+    fn putting_down_flies_into_a_slot_that_takes_it_and_back_otherwise() {
+        let ctx = Context::default();
+        let (mut hud, profile) = bag_with_axe();
+        start(&ctx, &mut hud, &profile, Slot::Bag(0), rect());
+        let mut d = hud.drag.take().unwrap();
+        let there = Rect::from_min_size(pos2(300.0, 100.0), vec2(50.0, 50.0));
+        // Taken: lands in the slot, goal at its centre.
+        release(&mut d, Some((Slot::Bag(4), there)), |from, to| {
+            assert_eq!((from, to), (Slot::Bag(0), Slot::Bag(4)));
+            true
+        });
+        assert_eq!(d.phase, Phase::Land(Slot::Bag(4)));
+        assert_eq!(d.goal, there.center().to_vec2());
+        // Refused: back to where it came from.
+        release(&mut d, Some((Slot::Bag(4), there)), |_, _| false);
+        assert_eq!(d.phase, Phase::Return);
+        assert_eq!(d.goal, d.origin);
+        // Not over any slot: also back, and the move is never asked for.
+        release(&mut d, None, |_, _| panic!("no slot, no move"));
+        assert_eq!(d.phase, Phase::Return);
+    }
+
+    #[test]
+    fn tap_then_tap_moves_the_stack_between_slots() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        // Tap A: it is picked up.
+        assert!(click_slot(&ctx, &mut hud, &profile, Slot::Bag(0), rect()));
+        hud.drag.as_mut().unwrap().armed = true;
+        // Tap B: the release puts it down on B, and the inventory changes as one move.
+        let mut d = hud.drag.take().unwrap();
+        let there = Rect::from_min_size(pos2(300.0, 100.0), vec2(50.0, 50.0));
+        release(&mut d, Some((Slot::Bag(4), there)), |from, to| {
+            slots::apply(&mut hud.grid, &mut profile, from, to)
+        });
+        assert_eq!(d.phase, Phase::Land(Slot::Bag(4)));
+        assert!(profile.inventory.get(0).is_none());
+        assert_eq!(profile.inventory.get(4), Some(&oak_log(5)));
+    }
+
+    /// One Pack frame's motion, as `show` steps it.
+    fn frame(hud: &mut Hud, dt: f32) {
+        hud.pack_motion.step(dt);
+        hud.book_t.step(dt);
+    }
+
+    /// After any run of E, M and switch-chip presses at any pace, the Pack settles: open and fully shown with its face
+    /// at rest and live, or shut and hidden. (A Pack stuck part-way showed greyed out and took no clicks.)
+    #[test]
+    fn the_pack_always_settles_whatever_the_key_presses() {
+        let mut seed = 0x2545_F491_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for _ in 0..400 {
+            let mut hud = Hud::default();
+            for _ in 0..(next() % 14 + 1) {
+                match next() % 4 {
+                    0 => {
+                        hud.press_pack();
+                    }
+                    1 => {
+                        hud.press_book();
+                    }
+                    2 if hud.pack_open => hud.set_book_open(!hud.book_open),
+                    _ => {}
+                }
+                // Anything from a single frame to a good part of a second between presses.
+                for _ in 0..(next() % 40) {
+                    frame(&mut hud, 1.0 / 60.0);
+                }
+            }
+            for _ in 0..180 {
+                frame(&mut hud, 1.0 / 60.0);
+            }
+            if hud.pack_open {
+                assert!(hud.pack_motion.shown(), "open Pack stuck part-way");
+                if hud.book_open {
+                    assert!(hud.book_t.shown(), "book face stuck part-way");
+                } else {
+                    assert!(hud.book_t.hidden(), "gear face stuck part-way");
+                }
+            } else {
+                assert!(hud.pack_motion.hidden(), "shut Pack stuck part-way");
+            }
+        }
+    }
+
     fn oak_log(count: u32) -> Stack {
         Stack::Material {
             key: "orvale:oak_log",
             count,
         }
+    }
+
+    #[test]
+    fn a_save_keeps_the_resting_drops_and_not_one_sliding_into_another() {
+        let mut hud = Hud::default();
+        hud.spawn(oak_log(3), Vec3::new(1.0, 47.0, 2.0), 0.0);
+        hud.spawn(oak_log(2), Vec3::new(9.0, 47.0, 2.0), 0.0);
+        hud.drops[1].ghost = Some(Ghost {
+            to: Vec3::new(1.0, 47.0, 2.0),
+            start: 0.0,
+        });
+        let kept = hud.saved_drops();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].0, oak_log(3));
+        assert_eq!(kept[0].1, Vec3::new(1.0, 47.0, 2.0));
     }
 
     #[test]
@@ -1722,6 +2038,49 @@ mod tests {
         assert!(
             head(&later).abs() > head(&first).abs(),
             "the head keeps turning"
+        );
+    }
+}
+
+#[cfg(test)]
+mod hotbar_bench {
+    use super::*;
+    use egui::{pos2, vec2, Context, RawInput, Rect};
+
+    /// Times the hotbar's egui pass: the shapes, then tessellation, with the selection moving every 30 frames so the
+    /// slide and lift run. Ignored by default. Run with `cargo test --release -p terrane_app -- --ignored hotbar_draw_bench --nocapture`.
+    #[test]
+    #[ignore]
+    fn hotbar_draw_bench() {
+        let ctx = Context::default();
+        let mut hud = Hud::default();
+        let mut profile = fresh_profile();
+        let frames = 600;
+        let mut run_ms = 0.0_f64;
+        let mut tess_ms = 0.0_f64;
+        let mut meshes = 0;
+        for i in 0..frames {
+            if i % 30 == 0 {
+                profile.hotbar.select((i / 30) % HOTBAR_SIZE);
+            }
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0))),
+                ..Default::default()
+            };
+            let t0 = std::time::Instant::now();
+            let out = ctx.run(input, |c| show_hotbar(c, &mut hud, &profile));
+            let t1 = std::time::Instant::now();
+            let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+            let t2 = std::time::Instant::now();
+            meshes = prims.len();
+            run_ms += (t1 - t0).as_secs_f64() * 1000.0;
+            tess_ms += (t2 - t1).as_secs_f64() * 1000.0;
+        }
+        println!(
+            "hotbar: {:.3} ms a frame in egui, {:.3} ms tessellating, {} clipped meshes (over {frames} frames)",
+            run_ms / frames as f64,
+            tess_ms / frames as f64,
+            meshes
         );
     }
 }

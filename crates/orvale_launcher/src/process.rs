@@ -67,7 +67,7 @@ pub fn check(root: PathBuf, tx: Sender<Event>) {
 
 /// The status against origin/main, and the `git log` text when origin was reached.
 fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
-    if let Err(e) = git(root, &["fetch", "--quiet", "origin", "main"]) {
+    if let Err(e) = git(root, &["fetch", "--quiet", "--tags", "origin", "main"]) {
         return (Status::Offline(first_line(&e)), None);
     }
     let log = git(
@@ -78,7 +78,8 @@ fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
             "-n",
             "200",
             history::LOG_FORMAT,
-            "--date=short",
+            "--no-merges",
+            "--date=format:%Y-%m-%d %H:%M",
         ],
     )
     .ok();

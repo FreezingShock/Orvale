@@ -29,8 +29,11 @@ pub struct Tip {
     pub title: String,
     /// Built tier, as a roman numeral.
     pub tier: &'static str,
+    /// What the next press gains, boost included.
     pub gain: u64,
     pub gains: Stat,
+    /// The chain boost on this button, None for Fishing.
+    pub boost: Option<BoostLine>,
     /// The cost and what is paid, None for General.
     pub cost: Option<(u64, Stat)>,
     /// How many of the paid stat the player has.
@@ -43,6 +46,17 @@ pub struct Tip {
     pub xp_into: u64,
     pub xp_need: u64,
     pub perks: Vec<PerkLine>,
+}
+
+/// The chain boost on one button: which stat feeds it, its percent per point, and what the player's points add now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoostLine {
+    /// The stat one step up the line, e.g. Grain for Sapphire.
+    pub from: Stat,
+    /// Percent gain per point of `from`.
+    pub per_point: u64,
+    /// Points of `from` the player owns.
+    pub points: u64,
 }
 
 /// Roman numerals for tiers 1 to 4.
@@ -91,8 +105,16 @@ pub fn tip(ledger: &Ledger, skill: Skill) -> Tip {
         skill,
         title: format!("{} Shrine", skill.name()),
         tier: roman(1),
-        gain: def.gain,
+        gain: ledger.gain_now(&def),
         gains: skill.stat(),
+        boost: skill
+            .booster()
+            .zip(skill.boost_per_point())
+            .map(|(b, per)| BoostLine {
+                from: b.stat(),
+                per_point: per,
+                points: ledger.stat(b.stat()),
+            }),
         cost,
         have,
         affordable: affordable(ledger, &def),
@@ -186,7 +208,7 @@ mod tests {
             badges(&l, Skill::Mining).map(|b| b.open),
             [true, false, false, false]
         );
-        l.skill_xp[Skill::Mining.index()] = super::super::xp_for(25);
+        l.skill_xp[Skill::Mining.index()] = super::super::xp_for(8);
         assert_eq!(
             badges(&l, Skill::Mining).map(|b| b.open),
             [true, true, true, false]
@@ -205,5 +227,22 @@ mod tests {
         );
         assert!(r[9] > 0.0 && r[0] == 0.0, "recent on the right");
         assert!(rate(&presses, 40.0, 10.0, 10).iter().all(|&x| x == 0.0));
+    }
+
+    #[test]
+    fn the_tip_shows_the_boost_and_the_boosted_gain() {
+        let mut l = ledger();
+        l.stats[Stat::Hardness.index()] = 2;
+        let t = tip(&l, Skill::Foraging);
+        assert_eq!(t.gain, 4, "1 * (100 + 150 * 2) / 100");
+        assert_eq!(
+            t.boost,
+            Some(BoostLine {
+                from: Stat::Hardness,
+                per_point: 150,
+                points: 2
+            })
+        );
+        assert_eq!(tip(&l, Skill::Fishing).boost, None);
     }
 }

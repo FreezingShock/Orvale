@@ -6,6 +6,8 @@ use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::{Align2, Color32, Context, Pos2, Rect, Sense, Stroke, Vec2};
 use orvale_core::{theme, version};
+use terrane_ui::motion;
+use terrane_ui::reveal::{self, Cascade};
 
 /// Where the horizon sits on the screen, as a fraction of the height.
 const HORIZON: f32 = 0.60;
@@ -13,14 +15,21 @@ const HORIZON: f32 = 0.60;
 /// stays sharp and reads through it.
 const PANORAMA_TOP: liquid::Tint = ([0x1E, 0x22, 0x33], 0.10);
 const PANORAMA_BOTTOM: liquid::Tint = (theme::EMBER_SOFT, 0.18);
-/// The intro: when each part of the opening starts, in seconds from the title coming up.
-const TYPE_START: f32 = 0.35;
+/// The intro: when each part of the opening starts, in seconds from the title coming up. The wordmark, the
+/// subtitle and the buttons all start at once, so the whole opening lands in well under a second. Each group
+/// keeps a short stagger inside it: the letters, the three buttons.
+const TYPE_START: f32 = 0.0;
 /// Seconds between two letters of the wordmark.
-const TYPE_STEP: f32 = 0.12;
-const RULE_START: f32 = 1.25;
-const RULE_TIME: f32 = 0.7;
-const TAG_START: f32 = 1.9;
-const TAG_TIME: f32 = 0.8;
+const TYPE_STEP: f32 = 0.05;
+/// The rule grows out from the middle of the wordmark as its last letters land.
+const RULE_START: f32 = 0.15;
+const RULE_TIME: f32 = 0.35;
+/// The subtitle rises in with the buttons.
+const TAG_START: f32 = 0.0;
+const TAG_TIME: f32 = 0.4;
+/// The three buttons come in together, each a beat after the one before (see `reveal::Cascade`).
+const BUTTONS_START: f32 = 0.0;
+const BUTTONS_TIME: f32 = 0.45;
 const WORD: &str = "ORVALE";
 /// The version plate's colours, the same as the launcher's: gold number, gray dot, lifted gray commit id.
 const VERSION_NUMBER: theme::Rgb = theme::EMBER;
@@ -90,7 +99,7 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
         typed_word(ui, word, intro);
         let (ornament, _) =
             ui.allocate_exact_size(Vec2::new(theme::ORNAMENT_RULE_W * 2.0, 4.0), Sense::hover());
-        let grow = ease((intro - RULE_START) / RULE_TIME);
+        let grow = motion::out_cubic((intro - RULE_START) / RULE_TIME);
         let rule = Rect::from_center_size(
             ornament.center(),
             Vec2::new(ornament.width() * grow, ornament.height()),
@@ -110,7 +119,7 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
             Vec2::new(ui.available_width(), theme::SIZE_BODY * 1.6),
             Sense::hover(),
         );
-        let slide = ease((intro - TAG_START) / TAG_TIME);
+        let slide = motion::out_cubic((intro - TAG_START) / TAG_TIME);
         let at = tag.center() + Vec2::new(0.0, (1.0 - slide) * 12.0);
         let font = body_font(theme::SIZE_BODY);
         // A dark halo around the words, so the pale text reads against the bright sky.
@@ -138,7 +147,7 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
             font,
             alpha(theme::CREAM, slide),
         );
-        if intro < TAG_START + TAG_TIME {
+        if intro < BUTTONS_START + BUTTONS_TIME {
             ui.ctx().request_repaint();
         }
         ui.add_space(h * 0.14);
@@ -146,75 +155,119 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
         let slot = theme::LIFT + theme::BUTTON_HEIGHT + theme::SHADOW_STEP;
         let panel = Vec2::new(
             BUTTON_WIDTH + 2.0 * PANEL_PAD,
-            3.0 * slot + 2.0 * theme::SPACE_S + 2.0 * PANEL_PAD,
+            4.0 * slot + 3.0 * theme::SPACE_S + 2.0 * PANEL_PAD,
+        );
+        // The four buttons come in one after another, each with its icon, once the subtitle has arrived.
+        let cas = Cascade::new(
+            ((intro - BUTTONS_START) / BUTTONS_TIME).clamp(0.0, 1.0),
+            4,
+            reveal::RISE,
         );
         look::panel_box(ui, panel, PANEL_PAD, |ui| {
-            let play = widgets::button_lead(
-                ui,
-                "Play",
-                Tone::Primary,
-                BUTTON_WIDTH,
-                true,
-                None,
-                widgets::ICON_LEAD,
-            );
-            button_icon(
-                ui.painter(),
-                widgets::face_rect(&play),
-                Icon::Play,
-                theme::SHADE,
-            );
+            let play = reveal::element(ui, cas.at(0), |ui| {
+                let play = widgets::button_lead(
+                    ui,
+                    "Play",
+                    Tone::Primary,
+                    BUTTON_WIDTH,
+                    true,
+                    None,
+                    widgets::ICON_LEAD,
+                );
+                button_icon(
+                    ui.painter(),
+                    widgets::face_rect(&play),
+                    Icon::Play,
+                    theme::SHADE,
+                );
+                play
+            });
             if play.clicked() {
                 acts.push(Act::Resume);
             }
             ui.add_space(theme::SPACE_S);
             let force = (menu.hover_button == Some("Options")).then_some(widgets::State::Hover);
-            let options = widgets::button_lead(
-                ui,
-                "Options",
-                Tone::Stone,
-                BUTTON_WIDTH,
-                true,
-                force,
-                widgets::ICON_LEAD,
-            );
-            button_icon(
-                ui.painter(),
-                widgets::face_rect(&options).translate(Vec2::splat(1.5)),
-                Icon::Sliders,
-                theme::SHADE,
-            );
-            button_icon(
-                ui.painter(),
-                widgets::face_rect(&options),
-                Icon::Sliders,
-                theme::EMBER,
-            );
+            let options = reveal::element(ui, cas.at(1), |ui| {
+                let options = widgets::button_lead(
+                    ui,
+                    "Options",
+                    Tone::Stone,
+                    BUTTON_WIDTH,
+                    true,
+                    force,
+                    widgets::ICON_LEAD,
+                );
+                button_icon(
+                    ui.painter(),
+                    widgets::face_rect(&options).translate(Vec2::splat(1.5)),
+                    Icon::Sliders,
+                    theme::SHADE,
+                );
+                button_icon(
+                    ui.painter(),
+                    widgets::face_rect(&options),
+                    Icon::Sliders,
+                    theme::EMBER,
+                );
+                options
+            });
             if options.clicked() {
                 menu.options(Page::Title);
             }
             ui.add_space(theme::SPACE_S);
-            let quit = widgets::button_lead(
-                ui,
-                "Quit",
-                Tone::Stone,
-                BUTTON_WIDTH,
-                true,
-                None,
-                widgets::ICON_LEAD,
-            );
-            button_icon(
-                ui.painter(),
-                widgets::face_rect(&quit).translate(Vec2::splat(1.5)),
-                Icon::Cross,
-                theme::SHADE,
-            );
-            button_icon(
-                ui.painter(),
-                widgets::face_rect(&quit),
-                Icon::Cross,
-                theme::EMBER,
-            );
+            let force = (menu.hover_button == Some("Updates")).then_some(widgets::State::Hover);
+            let updates = reveal::element(ui, cas.at(2), |ui| {
+                let updates = widgets::button_lead(
+                    ui,
+                    "Updates",
+                    Tone::Stone,
+                    BUTTON_WIDTH,
+                    true,
+                    force,
+                    widgets::ICON_LEAD,
+                );
+                button_icon(
+                    ui.painter(),
+                    widgets::face_rect(&updates).translate(Vec2::splat(1.5)),
+                    Icon::Stack,
+                    theme::SHADE,
+                );
+                button_icon(
+                    ui.painter(),
+                    widgets::face_rect(&updates),
+                    Icon::Stack,
+                    theme::EMBER,
+                );
+                updates
+            });
+            if updates.clicked() {
+                menu.open_versions();
+            }
+            ui.add_space(theme::SPACE_S);
+            let quit = reveal::element(ui, cas.at(3), |ui| {
+                let quit = widgets::button_lead(
+                    ui,
+                    "Quit",
+                    Tone::Stone,
+                    BUTTON_WIDTH,
+                    true,
+                    None,
+                    widgets::ICON_LEAD,
+                );
+                button_icon(
+                    ui.painter(),
+                    widgets::face_rect(&quit).translate(Vec2::splat(1.5)),
+                    Icon::Cross,
+                    theme::SHADE,
+                );
+                button_icon(
+                    ui.painter(),
+                    widgets::face_rect(&quit),
+                    Icon::Cross,
+                    theme::EMBER,
+                );
+                quit
+            });
             if quit.clicked() {
                 acts.push(Act::Quit);
             }
@@ -287,11 +340,6 @@ fn typed_word(ui: &egui::Ui, word: Rect, intro: f32) {
             painter.rect_filled(caret, 0.0, color(theme::EMBER));
         }
     }
-}
-
-/// Ease out: fast at first, slowing into place. `t` runs from 0 to 1 and is clamped at both ends.
-fn ease(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
 /// The version in the bottom-left corner, in the launcher's colours: the number in gold, a gray dot, and the
@@ -370,6 +418,8 @@ enum Icon {
     Sliders,
     /// A cross: quit.
     Cross,
+    /// Three chevrons stacked up, like a list of releases: the updates.
+    Stack,
 }
 
 /// Draw `icon` at the left of a button's face, centred on its height, so it reads before the label.
@@ -400,6 +450,19 @@ fn button_icon(painter: &egui::Painter, button: Rect, icon: Icon, ink: theme::Rg
                     Stroke::new(1.5_f32, c),
                 );
                 painter.circle_filled(Pos2::new(x - 9.0 + 18.0 * knob, y + dy), 2.8, c);
+            }
+        }
+        Icon::Stack => {
+            for dy in [-6.0, 0.0, 6.0] {
+                let stroke = Stroke::new(1.8_f32, c);
+                painter.line_segment(
+                    [Pos2::new(x - 8.0, y + dy + 3.0), Pos2::new(x, y + dy - 3.0)],
+                    stroke,
+                );
+                painter.line_segment(
+                    [Pos2::new(x, y + dy - 3.0), Pos2::new(x + 8.0, y + dy + 3.0)],
+                    stroke,
+                );
             }
         }
         Icon::Cross => {

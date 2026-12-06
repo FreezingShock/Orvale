@@ -48,7 +48,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 
 | Variable | Read by | What it does |
 | --- | --- | --- |
-| `TERRANE_CAPTURE` | `app/mod.rs`, `capture.rs` | Turns on capture mode. Value is `preset:a,b,c` for built-in shots, or a path to a script file. See the capture section. The window stays hidden and no input is sent. |
+| `TERRANE_CAPTURE` | `app/mod.rs`, `capture.rs` | Turns on capture mode. Value is `preset:a,b,c` for built-in shots, or a path to a script file. See the capture section. The window stays hidden, inactive and never fullscreen, the cursor is never touched, and no input is sent. |
 | `TERRANE_CAPTURE_NOIMAGE` | `capture.rs` | Times each pose but writes no picture. Use it to time poses before and after a change. |
 | `TERRANE_CAPTURE_HOLD` | `capture.rs` | Seconds to hold each pose after the world answers, drawing every frame without a resync, so the frame log's settle gate can fire (#163). |
 | `TERRANE_CAPTURE_SIZE` | `capture.rs`, `app/mod.rs` | Picture size for a capture, `WIDTHxHEIGHT` (for example `1440x900`). Default 1280x720. |
@@ -66,6 +66,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_NOPAUSE` | `scripts/run.bat` | Set to `1` so `scripts/run.bat` does not wait at its `pause` line. Needed for automated runs. |
 | `TERRANE_MEMORY_MB` | `terrane_app/src/memory.rs` | Chunk memory budget in MiB, set by the launcher from its Memory setting (clamped to 1024 to 32768). Without it, the machine's own budget applies, and on Windows and Linux that is always the full budget. |
 | `TERRANE_CROSSFADE` | `terrane_app/src/render/mod.rs` | Set to `off` to send no crossfade boxes, so the shaders blend nothing. Diagnostic only. |
+| `TERRANE_LEAVES` | `terrane_app/src/render/draw.rs` | Set to `off` to skip the leaf draw pass (cutout, inner and shell leaves). Diagnostic only, to find which pass owns a seam. Default on. |
 | `TERRANE_ICON_SHEET` | `terrane_app/src/hud/model.rs` | A file path. Writes every item icon into one PNG sheet, for looking at by eye. |
 | `TERRANE_MORPH_FROM` | `orvale_game/src/menu/mod.rs` | `title` or `pause`: the menu a capture's morph starts from. Default `pause`. |
 | `TERRANE_MORPH_AT` | `orvale_game/src/menu/mod.rs` | Seconds into a menu change at which a capture holds the morph still. Unset means at rest. |
@@ -111,7 +112,7 @@ Built-in presets (from `presets()` and the lists in `capture.rs`):
 | Group | Presets |
 | --- | --- |
 | Menus and HUD | `spawn`, `title`, `pause`, `pause_menu`, `options`, `options_controls` (or `options_keys`), `options_sound`, `options_interface`, `seed`, `gallery`, `gallery_sliders`, `mode_switcher`, `mode_toast`, `chat_lines`, `chat_box`, `chat_tp`, `toast_stack`, `toast_burst`, `biome_card`, `biome_card_enter` |
-| Hearthbook | Open it with `+open<pct>` or `+slide<pct>` on a screen (session notes in `memory/sessions/archive/2026-12-04-hearthbook-hub.md`) |
+| Hearthbook (the Pack's book) | `hud_book`, `hud_book_<page>`, `hud_book_track_<skill>` (`_2` for levels 26 to 50), `hud_book_swap_<percent>` holds the Gear to book swap part-way; `+tipN` or `+tiphead` hold a tooltip |
 | Village and plaza | `plaza`, `stand_plaza`, `village_windows`, `night_village`, `noon_village`, `shadow_close`, `leaves`, `leaves_close`, `dwarf_lineup`, `dwarf_lineup_far`, `dwarf_action`, `dwarf_flight`, `dwarf_third_person`, `dwarf_fly_chase`, `dwarf_walk` (8 frames), `dwarf_run` (8 frames), `near_far` (4 frames), `hand_idle` and `hand_swing` (first-person hand, idle and mid-swing), `fps_counter` (the spawn view with the FPS counter on, and the coordinates above it, top left), `fps_debug` (the same view with the F3 panel open, top left, settled: the capture skips the opening motion), `fps_aim` (above the plaza looking down, with the F3 panel open, so the Target row names a block), `fps_ram` (the F3 panel open, settled, with the RAM group at the bottom: this process's memory as MiB and GB, its share of the Memory budget and of the system RAM. The budget share shows when the run sets `TERRANE_MEMORY_MB`, for example `4096`; without it the row reads `not set`), `hud_title` (the hotbar with the equipped-item title shown above it), `hud_chat_box` (the chat box open over the hotbar, for checking the two do not overlap) |
 | Spectator | `spectator_inside` (the eye 2.5 blocks under the plaza paving, inside the terrain; the app sets Spectator for any `spectator_` pose) |
 | Edit and breaking | `edit_target`, `edit_break`, `edit_place`, `edit_adventure`, `crack_<n>` (the list has `crack_2`, `crack_5` and `crack_8`; the number sets the break stage, capped at 9) |
@@ -135,9 +136,9 @@ Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
 | `cachebench` | `terrane_core` | Cold and warm chunk cache timings. |
 | `foliagesheet`, `lodsheet`, `treesheet`, `villagesheet` | `terrane_core` | Contact sheets for foliage, levels of detail, trees and the village. |
 | `propbench` | `terrane_props` | Prop layer cost. |
-| `placebench` | `orvale` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
-| `spritebench`, `spritesheet` | `orvale` | Sprite library timing and a sheet of the templates. |
-| `digest` | `orvale` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
+| `placebench` | `orvale_core` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
+| `spritebench`, `spritesheet` | `orvale_core` | Sprite library timing and a sheet of the templates. |
+| `digest` | `orvale_core` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
 
 Timing numbers depend on the machine. Record the core count and the seed with any number you quote.
 

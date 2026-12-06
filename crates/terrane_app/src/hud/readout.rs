@@ -1,6 +1,6 @@
 //! The debug readout in the top left corner. By default it shows the player's coordinates in a plate above the FPS
 //! counter. F3 opens a larger panel under the counter with more about the player and the world. The panel opens with
-//! an eased motion: it grows, and its rows and dividers come in one after another (`show`, `row_reveal`).
+//! an eased motion: it grows, and its rows and dividers come in one after another (`show`, `motion::stagger`).
 //!
 //! The numbers are plain functions (`block_of`, `chunk_of`, `speed`, `coords`, `rows`), so they are tested without a
 //! window. The plates use the shared sharp plate style (`menu/plate.rs`). Colours and type sizes come in through
@@ -11,6 +11,7 @@ use crate::menu::plate;
 use crate::ram::RamUse;
 use egui::{Align2, Context, Id, LayerId, Order, Painter, Pos2, Rect, Stroke, Vec2};
 use terrane_core::CS;
+use terrane_ui::motion;
 
 /// Gap from the top left corner of the screen to the first plate, in points.
 const INSET: f32 = 16.0;
@@ -24,8 +25,6 @@ const ROW: f32 = 20.0;
 const DIVIDER: f32 = 9.0;
 /// How far a row slides into place as it appears, in points.
 const SLIDE: f32 = 6.0;
-/// The most a row starts later than the one before it, as a share of the opening (see `row_reveal`).
-const STAGGER: f32 = 0.03;
 /// Width of the F3 panel, in points.
 const PANEL_W: f32 = 300.0;
 /// Size of the coordinate text and the panel's rows, in points.
@@ -290,25 +289,6 @@ pub fn panel_height(list: &[Row]) -> f32 {
             .sum::<f32>()
 }
 
-/// Ease-out cubic: fast at the start, slow into place. `t` is clamped to 0 to 1.
-pub fn ease_out(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    1.0 - (1.0 - t).powi(3)
-}
-
-/// How far row `index` (of `count` rows, dividers included) has come in, from 0 to 1, when the panel is `open` to
-/// `p` (0 to 1). Rows start one after another, `STAGGER` apart at most, and the last row lands exactly as the panel
-/// finishes, so every row is in at `p` = 1 and none is in at 0.
-pub fn row_reveal(index: usize, count: usize, p: f32) -> f32 {
-    if count <= 1 {
-        return ease_out(p);
-    }
-    let step = STAGGER.min(0.5 / (count - 1) as f32);
-    let window = 1.0 - step * (count - 1) as f32;
-    let local = (p - index as f32 * step) / window;
-    ease_out(local)
-}
-
 /// The temp-data key under which the readout publishes the bottom edge of its lowest top-left plate, in points. Other
 /// top-left HUD pieces (the stats sidebar) read it to sit under the readout, including the F3 panel while it animates.
 pub const BOTTOM_ID: &str = "hud.top_left_bottom";
@@ -379,8 +359,15 @@ pub fn show(ctx: &Context, meter: &FpsMeter, look: &Look, info: &Info) {
     // The F3 panel, under the FPS plate, while it opens or is open. The readout's bottom edge is the panel's
     // bottom while it is on screen, and the FPS plate's bottom otherwise.
     let mut bottom = top - STACK_GAP;
-    if meter.reveal > 0.0 {
-        bottom = panel(&painter, left, top, meter.reveal, &rows(info, meter), look);
+    if meter.reveal.linear() > 0.0 {
+        bottom = panel(
+            &painter,
+            left,
+            top,
+            meter.reveal.linear(),
+            &rows(info, meter),
+            look,
+        );
     }
     publish_bottom(ctx, bottom);
 }
@@ -389,7 +376,7 @@ pub fn show(ctx: &Context, meter: &FpsMeter, look: &Look, info: &Info) {
 /// place and fades in one after another, and the dividers draw outward from their middle. Anything past the grown
 /// edge is clipped, so a row never shows outside the panel.
 fn panel(painter: &Painter, left: f32, top: f32, p: f32, list: &[Row], look: &Look) -> f32 {
-    let grow = ease_out(p);
+    let grow = motion::out_cubic(p);
     let full = panel_height(list);
     let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(PANEL_W, full * grow));
     plate::panel(painter, rect, grow);
@@ -399,7 +386,7 @@ fn panel(painter: &Painter, left: f32, top: f32, p: f32, list: &[Row], look: &Lo
     let inner_right = rect.right() - PAD;
     let mut y = top + PAD;
     for (i, row) in list.iter().enumerate() {
-        let e = row_reveal(i, list.len(), p);
+        let e = motion::stagger(i, list.len(), p);
         match row {
             Row::Line(label, value) => {
                 let cy = y + ROW * 0.5 - (1.0 - e) * SLIDE;
@@ -540,8 +527,8 @@ mod tests {
     fn every_row_is_in_when_the_panel_is_open_and_none_when_shut() {
         let count = 24;
         for i in 0..count {
-            assert_eq!(row_reveal(i, count, 1.0), 1.0, "row {i} open");
-            assert_eq!(row_reveal(i, count, 0.0), 0.0, "row {i} shut");
+            assert_eq!(motion::stagger(i, count, 1.0), 1.0, "row {i} open");
+            assert_eq!(motion::stagger(i, count, 0.0), 0.0, "row {i} shut");
         }
     }
 
@@ -549,23 +536,23 @@ mod tests {
     fn rows_come_in_one_after_another() {
         let count = 24;
         let p = 0.3;
-        let first = row_reveal(0, count, p);
-        let last = row_reveal(count - 1, count, p);
+        let first = motion::stagger(0, count, p);
+        let last = motion::stagger(count - 1, count, p);
         assert!(first > last, "the first row leads: {first} vs {last}");
         for i in 1..count {
-            assert!(row_reveal(i - 1, count, p) >= row_reveal(i, count, p));
+            assert!(motion::stagger(i - 1, count, p) >= motion::stagger(i, count, p));
         }
     }
 
     #[test]
     fn easing_starts_fast_and_ends_at_one() {
-        assert_eq!(ease_out(0.0), 0.0);
-        assert_eq!(ease_out(1.0), 1.0);
+        assert_eq!(motion::out_cubic(0.0), 0.0);
+        assert_eq!(motion::out_cubic(1.0), 1.0);
         assert!(
-            ease_out(0.5) > 0.5,
+            motion::out_cubic(0.5) > 0.5,
             "ease-out is ahead of linear at the midpoint"
         );
-        assert_eq!(ease_out(2.0), 1.0);
+        assert_eq!(motion::out_cubic(2.0), 1.0);
     }
 
     #[test]

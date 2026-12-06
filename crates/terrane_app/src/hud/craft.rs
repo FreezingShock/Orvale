@@ -12,16 +12,16 @@ use egui::{
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe::{self, Recipe};
 use orvale_core::theme;
+use terrane_ui::motion;
 
 const W: f32 = 300.0;
 const H: f32 = 380.0;
 const ROW: f32 = 60.0;
 /// The gap between the Pack's right edge and the window.
 const GAP: f32 = 24.0;
-/// How far the window starts to the right of its resting place, in pixels, before it slides in.
+/// How far the window starts to the right of its resting place, in pixels, before it slides in. Its time and ease
+/// come from `motion` (the shared open time, out-cubic).
 const SLIDE_PX: f32 = 56.0;
-/// How fast the slide eases in, per second (an exponential ease).
-const SLIDE_RATE: f32 = 13.0;
 /// The recipe list's top, measured from the window's top, and the room kept under it for the note.
 const LIST_TOP: f32 = 116.0;
 const NOTE_ROOM: f32 = 44.0;
@@ -29,20 +29,19 @@ const NOTE_ROOM: f32 = 44.0;
 /// Draws the window to the right of the Pack, whose rectangle is `pack`, sliding it in from the right
 /// when it opens. Clicking a recipe crafts it. Does nothing while the window is closed.
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
-    // The slide: `craft_t` eases from 0 to 1 while the window is open. Closed, it rests at 0, so the next open slides in.
+    // The slide: `craft_t` plays from 0 to 1 while the window is open. Closed, it rests at 0, so the next open slides in.
     if !hud.craft_open {
-        hud.craft_t = 0.0;
+        hud.craft_t.pose(0.0);
         hud.craft_scroll = 0.0;
         return;
     }
     let dt = ctx.input(|i| i.stable_dt).min(0.1);
-    hud.craft_t =
-        (hud.craft_t + (1.0 - hud.craft_t) * (1.0 - (-SLIDE_RATE * dt).exp())).clamp(0.0, 1.0);
-    if hud.craft_t < 1.0 {
+    hud.craft_t.go(true);
+    if hud.craft_t.step(dt) {
         ctx.request_repaint();
     }
     let screen = ctx.screen_rect();
-    let away = (1.0 - hud.craft_t).powi(3) * SLIDE_PX;
+    let away = (1.0 - hud.craft_t.eased(motion::out_cubic)) * SLIDE_PX;
     let x = (pack.right() + GAP + away).min(screen.right() - W - 12.0);
     let o = pos2(x, pack.center().y - H * 0.5);
     let mut craft: Option<Recipe> = None;

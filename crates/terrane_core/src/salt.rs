@@ -29,6 +29,14 @@ pub const STEPPE_WHEAT: u64 = 0x5A;
 // --- terrain.rs: relief (PR 3) ---
 pub const OCEAN_BASIN: u64 = 0x5B;
 pub const ISLAND: u64 = 0x5C;
+// Islands (terrain.rs `island_rise`): the per-cell roll, centre, size and peak, a warp for the outline, and the hills.
+pub const ISLAND_WARP_X: u64 = 0x5D;
+pub const ISLAND_CENTRE_X: u64 = 0x61;
+pub const ISLAND_CENTRE_Z: u64 = 0x62;
+pub const ISLAND_SIZE: u64 = 0x63;
+pub const ISLAND_PEAK: u64 = 0x64;
+pub const ISLAND_HILLS: u64 = 0x60;
+pub const ISLAND_WARP_Z: u64 = 0x5E;
 pub const WOOD: u64 = 0x90D;
 pub const GROVE: u64 = 0x90E;
 // --- terrain.rs: spawn ring relief (rolling ground past the spawn pad) ---
@@ -38,6 +46,9 @@ pub const SPAWN_RING_MICRO: u64 = 0x5B7;
 pub const GRASS_SHADE: u64 = 0x5B0;
 pub const GRASS_FINE: u64 = 0x5B1;
 pub const GRASS_DRIFT: u64 = 0x5B2;
+// --- terrain.rs: spawn biome (the seed's pick for the village biome, and the dither at its edge) ---
+pub const SPAWN_BIOME: u64 = 0x5B8;
+pub const SPAWN_ZONE: u64 = 0x5B9;
 // --- terrain.rs: meadow copses (small clumps of trees in open meadow) ---
 pub const COPSE: u64 = 0x5B5;
 // --- plan.rs ---

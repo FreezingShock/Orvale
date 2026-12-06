@@ -160,13 +160,9 @@ fn ground_props(
                 if marks[(b >> 6) as usize] & (1 << (b & 63)) == 0 {
                     continue;
                 }
-                if let Some(prop) = plants.placed(b) {
-                    props.push(Prop::at(
-                        p.x * cs + lx as i32,
-                        y0 + ly as i32,
-                        p.z * cs + lz as i32,
-                        prop,
-                    ));
+                let (x, y, z) = (p.x * cs + lx as i32, y0 + ly as i32, p.z * cs + lz as i32);
+                if let Some(prop) = plants.placed(plan, x, y, z, &cols[lx + lz * CS], b) {
+                    props.push(prop);
                 }
             }
         }

@@ -35,5 +35,6 @@ pub mod sprites;
 pub mod start_error;
 pub mod theme;
 pub mod update;
+pub mod updates;
 pub mod version;
 pub mod village;

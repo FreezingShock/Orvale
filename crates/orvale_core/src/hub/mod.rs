@@ -5,6 +5,7 @@
 //! player's `Profile` and the gameplay tables. The menu code (`terrane_app/src/menu/hub.rs`) draws it.
 //! Systems that are not built yet (quests, companions, waystones, heirlooms, the calendar clock) show their
 //! designed content as locked slots with what opens them. Design: `docs/game/HEARTHBOOK.md`.
+pub mod skills;
 pub mod sprites;
 
 use crate::buttons::perks::Perk;
@@ -15,7 +16,7 @@ use crate::gameplay::inventory::{item_block, Stack};
 use crate::gameplay::item::Layer;
 use crate::gameplay::profile::Profile;
 use crate::gameplay::recipe::{self, Makes, Recipe};
-use crate::gameplay::stat::{self, Family, TrainedBy};
+use crate::gameplay::stat::{self, Family};
 
 /// One tile on the hub, and the page it opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -36,7 +37,7 @@ pub enum Tile {
 }
 
 impl Tile {
-    /// Hub order: Level is the big slot; the rest fill the grid left to right.
+    /// Every tile, in the order the tests and captures walk them. Profile is the big slot on the main page.
     pub const ALL: [Tile; 13] = [
         Tile::Level,
         Tile::Profile,
@@ -103,7 +104,7 @@ impl Tile {
         match self {
             Tile::Level => "One level for everything you do in Orvale.",
             Tile::Profile => "Your gear, your stats and where you stand.",
-            Tile::Skills => "Six crafts of the valley, trained one press at a time.",
+            Tile::Skills => "Seven skills of the valley, each trained one press at a time.",
             Tile::Collections => "Every material you have gathered, by family.",
             Tile::Recipes => "What you can make, and what it takes.",
             Tile::Quests => "Errands from the village and the roads beyond.",
@@ -159,7 +160,7 @@ pub struct Slot {
     /// Small progress pips under the name (0 to 5), or none.
     pub pips: Option<u8>,
     /// Clicking opens this skill's level track.
-    pub opens: Option<Action>,
+    pub opens: Option<skills::HubSkill>,
 }
 
 impl Slot {
@@ -183,10 +184,6 @@ impl Slot {
     }
     fn line(mut self, k: impl Into<String>, v: impl Into<String>) -> Slot {
         self.lines.push((k.into(), v.into()));
-        self
-    }
-    fn lines_from(mut self, rows: impl Iterator<Item = (String, String)>) -> Slot {
-        self.lines.extend(rows);
         self
     }
     fn locked(mut self) -> Slot {
@@ -365,20 +362,6 @@ pub const fn action_sprite(a: Action) -> &'static str {
     }
 }
 
-/// A skill's total XP: the summed XP of the stats it trains.
-fn skill_xp(p: &Profile, a: Action) -> f64 {
-    data::STATS
-        .iter()
-        .zip(p.xp_by_index())
-        .filter(|(s, _)| s.trained_by == TrainedBy::Press(a))
-        .map(|(_, &x)| x)
-        .sum()
-}
-
-pub fn skill_level(p: &Profile, a: Action) -> u32 {
-    stat::level_from_xp(skill_xp(p, a))
-}
-
 /// Seeds this profile would earn at the next harvest: one per 10 stat levels above 20, summed.
 pub fn heirloom_seeds(p: &Profile) -> u32 {
     p.xp_by_index()
@@ -398,7 +381,11 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
                 h.level + 1
             )
         }
-        Tile::Profile => format!("Hearth Level {}", hearth_level(p).level),
+        Tile::Profile => match p.equipment.iter().count() {
+            0 => "Nothing worn yet".into(),
+            1 => "1 piece worn".into(),
+            n => format!("{n} pieces worn"),
+        },
         Tile::Skills => format!("Total Lv {}", p.buttons.total_level()),
         Tile::Collections => {
             let found = data::MATERIALS
@@ -725,7 +712,6 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             }
             (
                 vec![
-                    level_chip,
                     ("Season", "Autumn".into()),
                     ("Seeds", heirloom_seeds(p).to_string()),
                 ],
@@ -733,40 +719,23 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             )
         }
         Tile::Skills => {
-            let s = Skill::ALL
+            let s = skills::overview(&p.buttons);
+            let trained = skills::HubSkill::ALL
                 .iter()
-                .map(|&k| {
-                    let (lvl, into, need) = p.buttons.skill_progress(k);
-                    let fill = into as f32 / need.max(1) as f32;
-                    Slot::new(
-                        skill_sprite(k),
-                        k.name(),
-                        format!("Lv {lvl}"),
-                        format!(
-                            "Press the {} button by the plaza. Each press gives +1 {}.",
-                            k.name(),
-                            k.stat().name()
-                        ),
-                    )
-                    .line("Level", lvl.to_string())
-                    .line("XP to next", format!("{into} / {need}"))
-                    .line("Presses", p.buttons.presses[k.index()].to_string())
-                    .line(k.stat().name(), p.buttons.stat(k.stat()).to_string())
-                    .lines_from(crate::buttons::perks::Perk::of(k).map(|perk| {
-                        (
-                            perk.name().to_string(),
-                            format!("+{:.0}%", p.buttons.perk(perk)),
-                        )
-                    }))
-                    .pips((fill * 5.0) as u32)
-                })
-                .collect();
-            note = Some("Press the six buttons beside the plaza to train these skills.");
-            let total = p.buttons.total_level();
+                .filter(|&&k| skills::level(&p.buttons, k) > 0)
+                .count();
+            let top = skills::HubSkill::ALL
+                .iter()
+                .map(|&k| skills::level(&p.buttons, k))
+                .max()
+                .unwrap_or(0);
             (
                 vec![
-                    ("Total level", total.to_string()),
-                    ("Max", crate::buttons::MAX_SKILL_LEVEL.to_string()),
+                    (
+                        "Trained",
+                        format!("{trained} of {}", skills::HubSkill::ALL.len()),
+                    ),
+                    ("Top", format!("{top} of {}", skills::LEVEL_CAP)),
                 ],
                 s,
             )
@@ -1243,114 +1212,6 @@ pub struct LevelSlot {
     pub lines: Vec<(String, String)>,
 }
 
-/// Levels shown on a track.
-pub const TRACK_LEN: u32 = 20;
-
-/// Per-level bonus, the stat it raises, and the milestones, for each skill. Placeholders for the balance pass.
-fn track_data(a: Action) -> (&'static str, &'static str, &'static [(u32, &'static str)]) {
-    match a {
-        Action::Chop => (
-            "+1% chop power",
-            "Grain",
-            &[
-                (3, "Sap drops twice as often"),
-                (5, "Old Oaks show their rings"),
-                (8, "Heartwood can drop"),
-                (10, "Oak Satchel recipe"),
-                (12, "Swift reforges roll higher"),
-                (15, "Ancient oaks in Ring 3"),
-                (20, "Title: Woodwarden"),
-            ],
-        ),
-        Action::Mine => (
-            "+1% mine power",
-            "Hardness",
-            &[
-                (3, "Veins glint at night"),
-                (5, "Iron Pickaxe II recipe"),
-                (8, "Deep ore in Ring 2"),
-                (10, "Iron Satchel recipe"),
-                (15, "Gem veins in Ring 3"),
-                (20, "Title: Stonekeeper"),
-            ],
-        ),
-        Action::Forage => (
-            "+1% forage yield",
-            "Nectar",
-            &[
-                (3, "Patches regrow 5% faster"),
-                (5, "Honey Sickle II recipe"),
-                (10, "Honey Satchel recipe"),
-                (15, "Royal comb can drop"),
-                (20, "Title: Meadowkin"),
-            ],
-        ),
-        Action::Fish => (
-            "+1% bite speed",
-            "Cast",
-            &[
-                (3, "The cove opens at dusk"),
-                (5, "Pearl Rod II recipe"),
-                (10, "Pearl Satchel recipe"),
-                (15, "Deep cove fish"),
-                (20, "Title: Tidecaller"),
-            ],
-        ),
-        Action::Fight => (
-            "+1% fight power",
-            "Ember",
-            &[
-                (5, "Ring 2 guardians"),
-                (10, "Elements Satchel recipe"),
-                (20, "Title: Wardbearer"),
-            ],
-        ),
-        Action::Craft => (
-            "+1% craft yield",
-            "Fire",
-            &[
-                (5, "Glazed clay"),
-                (10, "Clay Satchel recipe"),
-                (20, "Title: Kilnmaster"),
-            ],
-        ),
-    }
-}
-
-/// The skill's level track: every level up to `TRACK_LEN`, with its state and rewards.
-pub fn level_track(p: &Profile, a: Action) -> Vec<LevelSlot> {
-    let lv = skill_level(p, a);
-    let (per, stat_name, miles) = track_data(a);
-    (1..=TRACK_LEN)
-        .map(|n| {
-            let milestone = miles.iter().find(|m| m.0 == n).map(|m| m.1);
-            let state = match n {
-                n if n < lv => LevelState::Reached,
-                n if n == lv => LevelState::Current,
-                n if n == lv + 1 => LevelState::Next,
-                _ => LevelState::Later,
-            };
-            let mut lines = vec![
-                ("Bonus".to_string(), per.to_string()),
-                ("Stat".to_string(), format!("{stat_name} +1")),
-            ];
-            if let Some(m) = milestone {
-                lines.push(("Unlocks".to_string(), m.to_string()));
-            }
-            lines.push((
-                "Total XP".to_string(),
-                format!("{:.0}", stat::xp_for_level(n)),
-            ));
-            LevelSlot {
-                level: n,
-                state,
-                milestone,
-                lines,
-            }
-        })
-        .collect()
-}
-
 /// A profile with some progress, for capture presets and previews of the Hearthbook.
 pub fn sample_profile() -> Profile {
     let mut p = Profile::new();
@@ -1402,20 +1263,38 @@ mod tests {
     }
 
     #[test]
-    fn level_tracks_mark_the_current_level() {
-        let p = sample_profile();
-        let lv = skill_level(&p, Action::Chop);
-        let track = level_track(&p, Action::Chop);
-        assert_eq!(track.len(), TRACK_LEN as usize);
-        assert_eq!(track[lv as usize - 1].state, LevelState::Current);
-        assert!(track.iter().any(|l| l.milestone.is_some()));
-    }
-
-    #[test]
     fn hearth_level_grows_with_stats_and_collections() {
         assert_eq!(hearth_level(&Profile::new()).level, 0);
         assert!(hearth_level(&sample_profile()).level >= 1);
         assert_eq!(collection_tier(64), (2, Some(200)));
+    }
+
+    #[test]
+    fn your_profile_never_names_hearth_level() {
+        for p in [sample_profile(), Profile::new()] {
+            let view = page(Tile::Profile, &p);
+            let banner = hero(Tile::Profile, &p);
+            let mut words = vec![badge(Tile::Profile, &p), banner.title, banner.sub];
+            words.extend(
+                tile_lines(Tile::Profile, &p)
+                    .into_iter()
+                    .flat_map(|(a, b)| [a, b]),
+            );
+            words.extend(
+                view.chips
+                    .iter()
+                    .flat_map(|(a, b)| [a.to_string(), b.clone()]),
+            );
+            for s in &view.slots {
+                words.push(s.name.clone());
+                words.push(s.tag.clone());
+                words.push(s.blurb.clone());
+                words.extend(s.lines.iter().flat_map(|(a, b)| [a.clone(), b.clone()]));
+            }
+            for w in words {
+                assert!(!w.contains("Hearth Level"), "Your Profile says {w:?}");
+            }
+        }
     }
 }
 
@@ -1442,7 +1321,7 @@ pub fn hero(tile: Tile, p: &Profile) -> Hero {
                 Some(h.into as f32 / HEARTH_XP_PER_LEVEL as f32),
             )
         }
-        Tile::Profile => (format!("Hearth Level {}", hearth_level(p).level), None),
+        Tile::Profile => ("Your Profile".into(), None),
         Tile::Skills => {
             let sum = p.buttons.total_level();
             let max = Skill::ALL.len() as u32 * crate::buttons::MAX_SKILL_LEVEL;
