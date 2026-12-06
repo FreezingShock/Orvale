@@ -1,0 +1,55 @@
+ORVALE-SAVE 2
+crc d09f41f5
+saved 1765000000
+seed 2026
+mode creative
+eye 10.5 64 -3.25
+look 1.2 -0.3
+flying 1
+slots 36
+bag 0 material orvale:oak_log 64
+bag 1 material orvale:sap 5
+bag 2 gear orvale:oak_axe orvale:swift
+hotbar 0 0
+hotbar 1 -
+hotbar 2 -
+hotbar 3 26
+hotbar 4 -
+hotbar 5 -
+hotbar 6 -
+hotbar 7 -
+hotbar 8 -
+selected 3
+equip tool chop orvale:oak_axe orvale:swift
+xp grain 123.5
+xp hardness 0.25
+press chop 7
+press mine 1
+press forage 0
+press fish 0
+press fight 0
+press craft 2
+streak 4
+grid 0 orvale:oak_log 8
+grid 1 orvale:sap 2
+grid 2 -
+grid 3 -
+button stat.sapphire=40
+button stat.grain=3
+button stat.knot=1
+button stat.hardness=0
+button stat.ruby=0
+button stat.pearl=0
+button xp.general=90
+button presses.general=90
+button xp.farming=12
+button presses.farming=6
+button xp.foraging=3
+button presses.foraging=1
+button xp.mining=0
+button presses.mining=0
+button xp.combat=0
+button presses.combat=0
+button xp.fishing=0
+button presses.fishing=0
+end
