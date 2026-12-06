@@ -86,6 +86,36 @@ impl Skill {
     }
 }
 
+/// Chain boost, per step up the line. The button one step above a skill is its booster: each point of the
+/// booster's stat raises this skill's gain per press by a percentage. The percentage rises by `BOOST_STEP` per
+/// step, so Grain adds 100% per point to Sapphire, Knot 125% to Grain, Hardness 150% to Knot, Ruby 175% to
+/// Hardness and Pearl 200% to Ruby. Fishing has nothing above it, so it gets no boost. Costs never change.
+/// Direction and numbers as Nate asked on 6 Dec 2026; see `memory/decisions/2026/2026-12-06-stat-chain-boost.md`.
+pub const BOOST_STEP: u64 = 25;
+
+impl Skill {
+    /// The skill one step up the line, whose stat boosts this button's gain per press. Fishing has none.
+    pub const fn booster(self) -> Option<Skill> {
+        match self {
+            Skill::General => Some(Skill::Farming),
+            Skill::Farming => Some(Skill::Foraging),
+            Skill::Foraging => Some(Skill::Mining),
+            Skill::Mining => Some(Skill::Combat),
+            Skill::Combat => Some(Skill::Fishing),
+            Skill::Fishing => None,
+        }
+    }
+
+    /// Percent gain per point of the booster's stat, or None when the skill has no booster.
+    /// General 100, Farming 125, Foraging 150, Mining 175, Combat 200.
+    pub const fn boost_per_point(self) -> Option<u64> {
+        match self.booster() {
+            Some(_) => Some(100 + BOOST_STEP * self.index() as u64),
+            None => None,
+        }
+    }
+}
+
 /// The stats buttons trade in, one per skill, in `Skill::ALL` order. Names follow the stat families of the
 /// stat and gear loop (docs/game/STAT_GEAR_LOOP.md).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -333,9 +363,22 @@ impl Ledger {
         self.stats[s.index()]
     }
 
+    /// What one press of `def` gains right now: the base gain, plus the booster's percentage per point it owns.
+    /// Rounds down. With no booster points it is exactly `def.gain`.
+    pub fn gain_now(&self, def: &ButtonDef) -> u64 {
+        let Some(per) = def.skill.boost_per_point() else {
+            return def.gain;
+        };
+        let booster = def.skill.booster().unwrap_or(def.skill);
+        let points = self.stat(booster.stat());
+        let percent = 100u64.saturating_add(per.saturating_mul(points));
+        def.gain.saturating_mul(percent) / 100
+    }
+
     /// Apply one press of `def`, ignoring the cooldown. Refuses without change when the feeder stat is short.
     pub fn apply(&mut self, def: &ButtonDef) -> Outcome {
         let skill = def.skill;
+        let gained = self.gain_now(def);
         let spent = match skill.feeder() {
             Some(f) => {
                 let have = self.stats[f.stat().index()];
@@ -353,13 +396,12 @@ impl Ledger {
             None => None,
         };
         let i = skill.index();
-        self.stats[skill.stat().index()] =
-            self.stats[skill.stat().index()].saturating_add(def.gain);
+        self.stats[skill.stat().index()] = self.stats[skill.stat().index()].saturating_add(gained);
         self.skill_xp[i] = self.skill_xp[i].saturating_add(def.xp);
         self.presses[i] = self.presses[i].saturating_add(1);
         Outcome::Pressed {
             skill,
-            gained: def.gain,
+            gained,
             spent,
         }
     }
@@ -728,5 +770,68 @@ mod tests {
         assert_eq!(l.skill_progress(Skill::General), (2, 25, 75));
         l.skill_xp[0] = u64::MAX;
         assert_eq!(l.skill_level(Skill::General), MAX_SKILL_LEVEL);
+    }
+
+    #[test]
+    fn boost_table_steps_up_by_25_points() {
+        assert_eq!(Skill::General.boost_per_point(), Some(100));
+        assert_eq!(Skill::Farming.boost_per_point(), Some(125));
+        assert_eq!(Skill::Foraging.boost_per_point(), Some(150));
+        assert_eq!(Skill::Mining.boost_per_point(), Some(175));
+        assert_eq!(Skill::Combat.boost_per_point(), Some(200));
+        assert_eq!(Skill::Fishing.boost_per_point(), None);
+        assert_eq!(Skill::General.booster(), Some(Skill::Farming));
+        assert_eq!(Skill::Fishing.booster(), None);
+    }
+
+    #[test]
+    fn grain_doubles_sapphire_gain_per_point() {
+        let mut l = Ledger::default();
+        assert_eq!(l.gain_now(&BASE[0]), 1, "no grain, base gain");
+        l.stats[Stat::Grain.index()] = 1;
+        assert_eq!(l.gain_now(&BASE[0]), 2, "+100% per Grain");
+        l.stats[Stat::Grain.index()] = 3;
+        assert_eq!(l.gain_now(&BASE[0]), 4, "+100% per point, additive");
+    }
+
+    #[test]
+    fn knot_raises_grain_gain_by_125_percent_per_point() {
+        let mut l = Ledger::default();
+        l.stats[Stat::Knot.index()] = 2;
+        // 1 * (100 + 125 * 2) / 100 = 3.5, rounded down.
+        assert_eq!(l.gain_now(&BASE[1]), 3);
+    }
+
+    #[test]
+    fn fishing_gain_is_never_boosted() {
+        let mut l = Ledger::default();
+        l.stats[Stat::Pearl.index()] = 1000;
+        assert_eq!(l.gain_now(&BASE[5]), 1);
+    }
+
+    #[test]
+    fn pearl_boosts_combat_and_the_press_reports_it() {
+        let mut l = Ledger::default();
+        l.stats[Stat::Pearl.index()] = 1;
+        l.stats[Stat::Hardness.index()] = 5;
+        assert_eq!(
+            l.apply(&BASE[4]),
+            Outcome::Pressed {
+                skill: Skill::Combat,
+                gained: 3,
+                spent: Some((Stat::Hardness, 5)),
+            }
+        );
+    }
+
+    #[test]
+    fn boost_never_changes_the_cost() {
+        let mut l = Ledger::default();
+        l.stats[Stat::Grain.index()] = 50;
+        l.stats[Stat::Sapphire.index()] = 5;
+        match l.apply(&BASE[1]) {
+            Outcome::Pressed { spent, .. } => assert_eq!(spent, Some((Stat::Sapphire, 5))),
+            other => panic!("expected a press, got {other:?}"),
+        }
     }
 }
