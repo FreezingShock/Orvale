@@ -48,7 +48,8 @@ fn main() {
         "log",
         "-n",
         "1000",
-        "--date=short",
+        "--no-merges",
+        "--date=format:%Y-%m-%d %H:%M",
         "--format=%h%x09%ad%x09%s%x09%D",
     ]);
     // A full checkout with tags has many lines and at least one `tag: v`; anything less uses the snapshot.

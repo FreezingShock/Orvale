@@ -1971,13 +1971,14 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
     let total = feed.len();
     let visible = (*shown).min(total);
     let groups = updates::groups(&feed[..visible]);
-    ui.label(
-        RichText::new(
-            "Newest first, grouped by milestone. Kept on this PC, so it still shows offline.",
-        )
-        .size(14.0)
-        .color(color(theme::FAINT)),
-    );
+    let latest = match updates::latest(&groups) {
+        Some(commit) => format!(
+            "Latest update: {}  ·  {}. Newest first. Kept on this PC, so it still shows offline.",
+            commit.date, commit.hash
+        ),
+        None => "No update history yet.".to_string(),
+    };
+    ui.label(RichText::new(latest).size(14.0).color(color(theme::FAINT)));
     ui.add_space(8.0);
     let out = egui::ScrollArea::vertical()
         .max_height(height - 24.0)

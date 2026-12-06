@@ -167,6 +167,11 @@ pub fn bundled() -> &'static [Group] {
     GROUPS.get_or_init(|| groups(&crate::history::parse_log(crate::history::BUNDLED)))
 }
 
+/// The newest commit on the history, for the Updates screens' "latest update" line. `None` when there are no commits.
+pub fn latest(groups: &[Group]) -> Option<&Commit> {
+    groups.first()?.patches.first()?.changes.first()
+}
+
 /// A group started by its newest patch. The milestone card supplies the headline and date when it exists.
 fn new_group(minor: Option<(u32, u32)>, patch: Patch) -> Group {
     let (major, minor_no) = minor.unwrap_or((0, 0));
