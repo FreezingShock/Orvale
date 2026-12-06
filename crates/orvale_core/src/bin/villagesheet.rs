@@ -2,6 +2,7 @@
 //! A dev tool, like `treesheet`: no window, no input, no GPU. Flat shading, no textures.
 //! Usage: cargo run --release -p terrane_core --bin villagesheet -- [seed] [output folder] [half-width in blocks]
 use std::{fs, path::PathBuf, sync::Arc};
+use terrane_core::png;
 /// Four corners of a face, in blocks.
 type Quad = [(f32, f32, f32); 4];
 
@@ -132,7 +133,7 @@ fn main() -> std::io::Result<()> {
             fill(&q, col, &mut img, w, hh);
         }
     }
-    write_png(&out.join("village_oblique.png"), w, hh, &img)?;
+    png::write_rgb(&out.join("village_oblique.png"), w, hh, &img)?;
 
     // ---- top-down map: top block colour, shaded by the slope to the west and north ----
     let s = 8usize;
@@ -163,7 +164,7 @@ fn main() -> std::io::Result<()> {
             }
         }
     }
-    write_png(&out.join("village_top.png"), mw, mh, &map)?;
+    png::write_rgb(&out.join("village_top.png"), mw, mh, &map)?;
     println!(
         "seed {seed}: spawn ground {ground}, window {}x{} blocks, {} visible voxels; wrote {}",
         n,
@@ -237,60 +238,4 @@ fn fill(q: &[(f32, f32)], col: [u8; 3], img: &mut [u8], w: usize, h: usize) {
             }
         }
     }
-}
-
-/// Write an RGB image as an uncompressed PNG (stored deflate blocks). No dependencies.
-fn write_png(path: &PathBuf, w: usize, h: usize, rgb: &[u8]) -> std::io::Result<()> {
-    let mut raw = Vec::with_capacity(h * (w * 3 + 1));
-    for y in 0..h {
-        raw.push(0);
-        raw.extend_from_slice(&rgb[y * w * 3..(y + 1) * w * 3]);
-    }
-    let mut z = vec![0x78, 0x01];
-    let n = raw.chunks(65535).count();
-    for (i, c) in raw.chunks(65535).enumerate() {
-        z.push(if i + 1 == n { 1 } else { 0 });
-        let len = c.len() as u16;
-        z.extend_from_slice(&len.to_le_bytes());
-        z.extend_from_slice(&(!len).to_le_bytes());
-        z.extend_from_slice(c);
-    }
-    let (mut a, mut b) = (1u32, 0u32);
-    for &v in &raw {
-        a = (a + v as u32) % 65521;
-        b = (b + a) % 65521;
-    }
-    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
-    let mut out = vec![137, 80, 78, 71, 13, 10, 26, 10];
-    let mut ihdr = Vec::new();
-    ihdr.extend_from_slice(&(w as u32).to_be_bytes());
-    ihdr.extend_from_slice(&(h as u32).to_be_bytes());
-    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-    png_chunk(&mut out, b"IHDR", &ihdr);
-    png_chunk(&mut out, b"IDAT", &z);
-    png_chunk(&mut out, b"IEND", &[]);
-    fs::write(path, out)
-}
-
-fn png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-    let mut body = kind.to_vec();
-    body.extend_from_slice(data);
-    out.extend_from_slice(&body);
-    out.extend_from_slice(&crc32(&body).to_be_bytes());
-}
-
-fn crc32(data: &[u8]) -> u32 {
-    let mut c = 0xFFFF_FFFFu32;
-    for &b in data {
-        c ^= b as u32;
-        for _ in 0..8 {
-            c = if c & 1 != 0 {
-                0xEDB8_8320 ^ (c >> 1)
-            } else {
-                c >> 1
-            };
-        }
-    }
-    !c
 }
