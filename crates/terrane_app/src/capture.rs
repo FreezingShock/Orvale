@@ -528,6 +528,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "season_woods" => (Vec3::new(-150.0, 110.0, 60.0), 0.3, -0.3),
             // West of the plaza, looking east across the rolling ground past the village's farms (seed 7).
             "spawn_ring" => (Vec3::new(-95.0, ground + 18.0, -40.0), 0.4, -0.17),
+            // Straight down over the spawn village from 60 blocks up (seed 7 has grass round it). For the LOD seam
+            // stripes use `plaza` on seed 2026, where the plateau shows them at the level rings.
+            "spawn_top" => (Vec3::new(-6.0, ground + 60.0, -6.0), FRAC_PI_4, -1.35),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
