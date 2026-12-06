@@ -311,6 +311,7 @@ impl App {
         let title = &self.item_title;
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
+            accent: theme::GLOW,
             size: 18.0,
         };
         // The FPS counter's colours and type sizes, from the game's look (the counter itself names none).

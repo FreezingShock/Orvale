@@ -576,6 +576,13 @@ impl App {
                         .strip_prefix("hud_book_swap_")
                         .and_then(|n| n.parse::<f32>().ok())
                         .map(|n| (n / 100.0).clamp(0.0, 1.0));
+                    crate::hud::hotbar_capture_pose(
+                        &mut self.hud,
+                        &mut self.profile,
+                        p.name.as_str(),
+                    );
+                    self.item_title
+                        .hold((p.name == "hud_title_rise").then_some(0.45));
                     let pack_on = book_shot
                         || crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(

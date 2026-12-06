@@ -61,7 +61,8 @@ fn rest_rect(screen: Rect) -> Rect {
     let room = bar.left() - CLEAR - EDGE;
     if room >= MIN_BESIDE {
         Rect::from_min_size(
-            Pos2::new(EDGE, screen.bottom() - EDGE - BOX_H),
+            // Raised by the bar's lift, so its stack clears the hotbar's glass panel.
+            Pos2::new(EDGE, screen.bottom() - EDGE - BOX_H - hud::BAR_LIFT),
             Vec2::new(room.min(MAX_WIDTH), BOX_H),
         )
     } else {

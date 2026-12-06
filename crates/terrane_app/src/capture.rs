@@ -445,7 +445,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The HUD presets stand where `stand_plaza` does: the hotbar, the Pack, and the drops on the ground (seed 7).
             // The drops, the hotbar, the title and the chat box share a spot in open paving, 14 blocks north of the cairn:
             // the old spot at z 12 had a dark pavilion wall across the right half of the frame (seed 7).
-            "hud_drops" | "hud_hotbar" | "hud_title" | "hud_chat_box" => (
+            "hud_drops" | "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise"
+            | "hud_chat_box" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
