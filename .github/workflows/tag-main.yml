@@ -1,0 +1,68 @@
+name: Tag main
+
+# Every merge to main gets a version tag (Nate's standing rule, 5 Dec). Each push to main tags its commit
+# with the next patch version: v0.1.1, v0.1.2, and so on. The commit subject can bump more: "[minor]"
+# gives the next minor (v0.2.0) and "[major]" the next major (v1.0.0). Squash merges use the PR title as the
+# subject, so put the marker in the PR title. Scheme and reasons: docs/workflow/version-tags.md.
+#
+# The first run has no tag yet, so it starts from the version in crates/orvale_core/Cargo.toml (0.1.0).
+# A tag pushed with GITHUB_TOKEN does not start other workflows, so this run cannot loop.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tag-main
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: tag-main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out main with its tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Tag this commit with the next version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha="$(git rev-parse HEAD)"
+          subject="$(git log -1 --format=%s "$sha")"
+
+          if git tag --points-at "$sha" | grep -q '^v[0-9]'; then
+            echo "This commit already has a version tag. Nothing to do."
+            exit 0
+          fi
+
+          latest="$(git tag -l 'v[0-9]*' | sed 's/^v//' | sort -V | tail -1)"
+          if [ -z "$latest" ]; then
+            latest="$(sed -n 's/^version = "\([0-9][0-9.]*\)"/\1/p' crates/orvale_core/Cargo.toml | head -1)"
+          fi
+          IFS=. read -r major minor patch <<< "$latest"
+
+          case "$subject" in
+            *"[major]"*) major=$((major + 1)); minor=0; patch=0 ;;
+            *"[minor]"*) minor=$((minor + 1)); patch=0 ;;
+            *)           patch=$((patch + 1)) ;;
+          esac
+
+          tag="v${major}.${minor}.${patch}"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::Tag $tag already exists on another commit. Fix the tag by hand, then re-run."
+            exit 1
+          fi
+
+          git tag -a "$tag" -m "Release $tag: $subject" "$sha"
+          git push origin "refs/tags/$tag"
+          echo "Tagged $sha as $tag."
