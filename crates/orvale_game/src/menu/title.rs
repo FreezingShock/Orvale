@@ -15,17 +15,21 @@ const HORIZON: f32 = 0.60;
 /// stays sharp and reads through it.
 const PANORAMA_TOP: liquid::Tint = ([0x1E, 0x22, 0x33], 0.10);
 const PANORAMA_BOTTOM: liquid::Tint = (theme::EMBER_SOFT, 0.18);
-/// The intro: when each part of the opening starts, in seconds from the title coming up.
-const TYPE_START: f32 = 0.35;
+/// The intro: when each part of the opening starts, in seconds from the title coming up. The wordmark, the
+/// subtitle and the buttons all start at once, so the whole opening lands in well under a second. Each group
+/// keeps a short stagger inside it: the letters, the three buttons.
+const TYPE_START: f32 = 0.0;
 /// Seconds between two letters of the wordmark.
-const TYPE_STEP: f32 = 0.12;
-const RULE_START: f32 = 1.25;
-const RULE_TIME: f32 = 0.7;
-const TAG_START: f32 = 1.9;
-const TAG_TIME: f32 = 0.8;
-/// The three buttons come in one after another, after the subtitle.
-const BUTTONS_START: f32 = 2.3;
-const BUTTONS_TIME: f32 = 0.9;
+const TYPE_STEP: f32 = 0.05;
+/// The rule grows out from the middle of the wordmark as its last letters land.
+const RULE_START: f32 = 0.15;
+const RULE_TIME: f32 = 0.35;
+/// The subtitle rises in with the buttons.
+const TAG_START: f32 = 0.0;
+const TAG_TIME: f32 = 0.4;
+/// The three buttons come in together, each a beat after the one before (see `reveal::Cascade`).
+const BUTTONS_START: f32 = 0.0;
+const BUTTONS_TIME: f32 = 0.45;
 const WORD: &str = "ORVALE";
 /// The version plate's colours, the same as the launcher's: gold number, gray dot, lifted gray commit id.
 const VERSION_NUMBER: theme::Rgb = theme::EMBER;
