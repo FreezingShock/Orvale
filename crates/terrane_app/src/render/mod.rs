@@ -23,7 +23,7 @@ pub(crate) struct Globals {
     pub(crate) rings: [[f32; 4]; RING_SLOTS * 2],
     /// Lanterns nearest the camera, xyz and w 1 for a filled slot. See `pack_lamps`.
     pub(crate) lamps: [[f32; 4]; LAMP_SLOTS],
-    /// x: lantern light strength, y: night (0 day to 1 night), z and w unused.
+    /// x: lantern light strength, y: night (0 day to 1 night), z: smooth lighting (1 on, 0 off), w unused.
     pub(crate) env: [f32; 4],
     /// The sky's values: the true sun, the clock, the season weights, the moon and the place's tint.
     /// See atmosphere.wgsl for the meaning of each.

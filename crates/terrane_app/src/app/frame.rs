@@ -287,7 +287,15 @@ impl App {
             .as_ref()
             .and_then(|c| c.night())
             .unwrap_or(1.0 - self.sky.time.daylight(&self.sky.cal));
-        let env = [0.2 + 0.8 * night, night, 0.0, 0.0];
+        // z: smooth lighting on (1) or off (0). `TERRANE_AO=off` forces the flat look for an A/B check.
+        static AO_OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let ao_off = *AO_OFF.get_or_init(|| std::env::var("TERRANE_AO").as_deref() == Ok("off"));
+        let smooth = if ao_off || !self.settings.smooth_lighting {
+            0.0
+        } else {
+            1.0
+        };
+        let env = [0.2 + 0.8 * night, night, smooth, 0.0];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
