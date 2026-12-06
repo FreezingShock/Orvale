@@ -294,8 +294,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "options" | "options_controls" | "options_keys" | "options_sound"
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
             | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
-            | "noon_village" | "time" | "season" | "versions" | "hub" | "hub_recipes"
-            | "hub_storage" | "fps_counter" | "fps_debug" | "fps_ram" => {
+            | "noon_village" | "time" | "season" | "versions" | "fps_counter" | "fps_debug"
+            | "fps_ram" => {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -545,11 +545,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "plants_steppe" => (Vec3::new(139.0, 71.0, -133.0), FRAC_PI_4, -0.75),
             "plants_desert" => (Vec3::new(175.0, 73.0, -157.0), FRAC_PI_4, -0.75),
             "plants_snow" => (Vec3::new(-485.0, 122.0, 483.0), FRAC_PI_4, -0.75),
-            // Every Hearthbook page and skill page (`hub_skills`, `hub_track_mining_2`, ...) starts at the spawn view.
-            hub if hub.starts_with("hub_") => {
-                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
-                (Vec3::from_array(eye), yaw, pitch)
-            }
+            // The Pack's book: `hud_book`, `hud_book_skills`, `hud_book_track_mining_2`, and `hud_book_swap_40` for the
+            // swap between gear and the book held 40% through. They stand where the other Pack presets do.
+            book if book.starts_with("hud_book") => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
             // The title panorama with the camera turned to a fixed yaw in degrees (`title_yaw_90+title`). One shot
             // per side, so a check sees every direction the title camera can face (see `title_yaw` in frame.rs).
             turn if turn.starts_with("title_yaw_") => {

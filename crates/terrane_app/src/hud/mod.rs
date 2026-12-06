@@ -153,6 +153,13 @@ pub struct Hud {
     pub pack_open: bool,
     /// How far the Pack has opened: a shared `motion::Tween`, 0 shut to 1 open. It plays toward `pack_open`.
     pub pack_motion: Tween,
+    /// The Pack shows its book (M) rather than gear and crafting (E). The flag and `book_t` change together.
+    pub book_open: bool,
+    /// How far the book has replaced gear and crafting: a shared `motion::Tween`, 0 gear to 1 book. Gear and crafting
+    /// shrink away and the book grows in, both vertically (see `pack::show`).
+    pub book_t: Tween,
+    /// What the book asked for in the last Pack frame (Options, Close). The app takes it once per frame.
+    pub book_act: Option<crate::game::BookAct>,
     pub drops: Vec<Drop>,
     /// The bag slot selected in the Pack; Q drops from it while the Pack is open.
     pub selected: usize,
@@ -336,6 +343,22 @@ impl Hud {
     pub fn set_pack_open(&mut self, open: bool) {
         self.pack_open = open;
         self.pack_motion.go(open);
+    }
+
+    /// Show the book (`true`) or gear and crafting (`false`) in the Pack. The swap plays from where it is, so a quick
+    /// second press turns it round without a jump. The crafting window closes: it belongs to the gear face.
+    pub fn set_book_open(&mut self, open: bool) {
+        if !self.book_t.moving() {
+            // At rest the tween takes the book's own timings (longer than a menu's, it is a bigger move).
+            let at = self.book_t.linear();
+            self.book_t = Tween::new(pack::BOOK_OPEN_SECS, pack::BOOK_CLOSE_SECS);
+            self.book_t.pose(at);
+        }
+        self.book_open = open;
+        self.book_t.go(open);
+        if open {
+            self.craft_open = false;
+        }
     }
 
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
@@ -843,7 +866,11 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
 /// Everything the HUD draws this frame: the hotbar, and the Pack above it while the Pack is open. The Pack's
 /// buttons change the profile directly (select, bind, equip, craft); the app reads `hud.pack_open` to know the
 /// mouse is free.
-pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
+/// The game's book, as the Pack calls it: draw it in the room `BookFrame` gives and say what the player asked for.
+pub type BookDraw<'a> =
+    &'a dyn Fn(&Context, crate::game::BookFrame, &mut Hud, &mut Profile) -> crate::game::BookAct;
+
+pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: BookDraw) {
     let screen = ctx.screen_rect();
     hud.pointer = match hud.demo_pointer {
         Some([fx, fy]) => Some(egui::pos2(
@@ -864,11 +891,12 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     hud.pack_motion.step(dt);
-    if hud.pack_motion.moving() {
+    hud.book_t.step(dt);
+    if hud.pack_motion.moving() || hud.book_t.moving() {
         ctx.request_repaint();
     }
     if hud.pack_open || hud.pack_motion.moving() {
-        pack::show(ctx, hud, profile);
+        pack::show(ctx, hud, profile, book);
     }
     update(ctx, hud, profile);
     // The tooltip follows the pointer, or the demo's place for a capture. None while a drag carries its stack.
