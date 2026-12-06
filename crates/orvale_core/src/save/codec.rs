@@ -26,7 +26,7 @@
 //!
 //! Changing the format: bump `VERSION`, add one step to `MIGRATIONS` that rewrites the old lines into the new
 //! ones, and never edit a step that has shipped. Old files then load through the chain.
-use super::{Pose, Snapshot};
+use super::{GroundDrop, Pose, Snapshot};
 use crate::gameplay::{
     action::Action,
     data,
@@ -83,6 +83,8 @@ const ALIASES: &[(&str, &str)] = &[];
 
 /// Most bag slots a save may name, so a damaged header cannot ask for a huge bag.
 const MAX_SLOTS: usize = 512;
+/// Most ground drops a save keeps: the newest, when the world had more. Also the most a file may name.
+pub const MAX_DROPS: usize = 64;
 
 const NONE: &str = "-";
 
@@ -180,6 +182,24 @@ pub fn encode_body(s: &Snapshot) -> String {
             }
         }
     }
+    // Ground drops: `drop <x> <y> <z> material <key> <count>` or `drop <x> <y> <z> gear <item> <prefix|->`, newest last.
+    let kept = s.drops.len().saturating_sub(MAX_DROPS);
+    for drop in &s.drops[kept..] {
+        let [x, y, z] = drop.at;
+        match &drop.stack {
+            Stack::Material { key, count } => {
+                let _ = writeln!(o, "drop {x} {y} {z} material {key} {count}");
+            }
+            Stack::Gear(gear) => {
+                let _ = writeln!(
+                    o,
+                    "drop {x} {y} {z} gear {} {}",
+                    gear.item,
+                    prefix_key(gear)
+                );
+            }
+        }
+    }
     // Button lines: `button stat.grain=4`. Older versions skip the unknown first word, so no version bump.
     for line in crate::buttons::save::to_text(&s.profile.buttons).lines() {
         let _ = writeln!(o, "button {line}");
@@ -265,6 +285,12 @@ fn tokens(line: &str) -> Vec<&str> {
     line.split_whitespace().collect()
 }
 
+/// A position from three text values, when all three are finite numbers.
+fn point(v: [&str; 3]) -> Option<[f32; 3]> {
+    let [x, y, z] = v.map(|t| t.parse::<f32>().ok().and_then(finite));
+    Some([x?, y?, z?])
+}
+
 fn finite(v: f32) -> Option<f32> {
     v.is_finite().then_some(v)
 }
@@ -293,6 +319,7 @@ struct Reader {
     press: [u32; 6],
     streak: u32,
     grid: [Option<(&'static str, u32)>; 4],
+    drops: Vec<GroundDrop>,
     /// Keys this build does not have, to name in the notes.
     dropped: BTreeSet<String>,
     /// Known lines whose values would not parse.
@@ -331,6 +358,7 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
         press: [0; 6],
         streak: 0,
         grid: [None; 4],
+        drops: Vec::new(),
         dropped: BTreeSet::new(),
         bad_lines: 0,
         unknown_mode: None,
@@ -356,6 +384,9 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
         pitch,
         flying: r.flying,
     });
+    if r.drops.len() > MAX_DROPS {
+        r.drops.drain(..r.drops.len() - MAX_DROPS);
+    }
     let mut notes = Vec::new();
     if !r.dropped.is_empty() {
         let names: Vec<&str> = r.dropped.iter().map(String::as_str).collect();
@@ -382,6 +413,7 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
             pose,
             profile: r.profile,
             grid: r.grid,
+            drops: r.drops,
         },
         saved_at: r.saved_at.unwrap_or(0),
         notes,
@@ -497,6 +529,41 @@ impl Reader {
                     _ => false,
                 }
             }
+            ["drop", x, y, z, "material", key, count] => {
+                match (point([*x, *y, *z]), count.parse::<u32>()) {
+                    (Some(at), Ok(count)) if count > 0 => {
+                        match data::material(resolve(key)) {
+                            Some(def) => self.drops.push(GroundDrop {
+                                stack: Stack::Material {
+                                    key: def.key,
+                                    count: count.min(STACK_LIMIT),
+                                },
+                                at,
+                            }),
+                            None => {
+                                self.dropped.insert((*key).to_owned());
+                            }
+                        }
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            ["drop", x, y, z, "gear", item, prefix] => match point([*x, *y, *z]) {
+                Some(at) => {
+                    match self.gear(item, prefix) {
+                        Some(gear) => self.drops.push(GroundDrop {
+                            stack: Stack::Gear(gear),
+                            at,
+                        }),
+                        None => {
+                            self.dropped.insert((*item).to_owned());
+                        }
+                    }
+                    true
+                }
+                None => false,
+            },
             // A word this version does not know: a line from a newer minor change. Skip it.
             _ => true,
         }
@@ -651,6 +718,7 @@ pub(crate) mod tests {
                 None,
                 None,
             ],
+            drops: Vec::new(),
         }
     }
 
@@ -830,6 +898,76 @@ pub(crate) mod tests {
         let back = decode(&frame("seed 7\nfuture_thing 1 2 3\nend\n")).unwrap();
         assert_eq!(back.snapshot.seed, 7);
         assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn ground_drops_round_trip_in_order() {
+        let mut s = sample();
+        s.drops = vec![
+            GroundDrop {
+                stack: Stack::Material {
+                    key: "orvale:oak_log",
+                    count: 3,
+                },
+                at: [4.5, 47.0, -2.25],
+            },
+            GroundDrop {
+                stack: Stack::Gear(Gear {
+                    item: "orvale:oak_axe",
+                    prefix: Some("orvale:swift"),
+                }),
+                at: [0.0, 48.0, 0.0],
+            },
+        ];
+        let back = decode(&encode(&s, 9)).expect("reads back");
+        assert_eq!(back.snapshot.drops, s.drops);
+        assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn only_the_newest_64_ground_drops_are_written() {
+        let mut s = sample();
+        s.drops = (0..70)
+            .map(|i| GroundDrop {
+                stack: Stack::Material {
+                    key: "orvale:oak_log",
+                    count: 1,
+                },
+                at: [i as f32, 47.0, 0.0],
+            })
+            .collect();
+        let back = decode(&encode(&s, 9)).expect("reads back");
+        assert_eq!(back.snapshot.drops.len(), MAX_DROPS);
+        assert_eq!(back.snapshot.drops[0].at[0], 6.0);
+        assert_eq!(back.snapshot.drops[MAX_DROPS - 1].at[0], 69.0);
+    }
+
+    #[test]
+    fn a_ground_drop_of_an_unknown_item_is_skipped_and_named() {
+        let back = decode(&frame(
+            "seed 7\nslots 27\ndrop 1 47 2 material moon_dust 4\ndrop 3 47 4 material oak_log 2\ndrop 5 47 6 gear dragon_sword -\nend\n",
+        ))
+        .unwrap();
+        assert_eq!(
+            back.snapshot.drops,
+            vec![GroundDrop {
+                stack: Stack::Material {
+                    key: "orvale:oak_log",
+                    count: 2
+                },
+                at: [3.0, 47.0, 4.0],
+            }]
+        );
+        assert_eq!(back.notes.len(), 1);
+        assert!(back.notes[0].contains("moon_dust"));
+        assert!(back.notes[0].contains("dragon_sword"));
+    }
+
+    #[test]
+    fn a_ground_drop_with_a_bad_position_is_a_damaged_line() {
+        let back = decode(&frame("seed 7\ndrop x 47 2 material oak_log 2\nend\n")).unwrap();
+        assert!(back.snapshot.drops.is_empty());
+        assert_eq!(back.notes.len(), 1);
     }
 
     #[test]
