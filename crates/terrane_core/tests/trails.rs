@@ -95,9 +95,9 @@ fn trails_keep_their_grade_under_the_cap() {
     // the polyline the grade can read a little steeper, so 2.0 is the bound the test enforces.
     for seed in SEEDS {
         let plan = WorldPlan::new(seed);
-        for (line, &steep) in plan.trails.iter().zip(&plan.steep) {
-            // A steep fallback is the only way to join its two landmarks, so the cap does not apply to it.
-            if steep || line.is_empty() {
+        for line in plan.trails.iter() {
+            // Every trail, fallbacks included, is carved so no step runs over the cap.
+            if line.is_empty() {
                 continue;
             }
             let pts = samples(line);

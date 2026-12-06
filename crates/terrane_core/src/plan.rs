@@ -19,6 +19,8 @@ const ROUTE_MAX_GRADE: f32 = 1.5;
 const ROUTE_GRADE_COST: f32 = 6.0;
 /// Extra cost per unit of grade past `ROUTE_MAX_GRADE`. Only the fallback route takes such steps.
 const ROUTE_STEEP_COST: f32 = 30.0;
+/// Widest a switchback may swing sideways, in blocks, to keep its legs under the grade cap.
+const ROUTE_SWITCHBACK_WIDTH: f32 = 40.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -136,6 +138,70 @@ impl TrailIndex {
             .filter_map(move |c| self.cells.get(c))
             .flatten()
     }
+}
+
+/// Cuts each steep step of a fallback route into switchbacks: legs that zig-zag across the slope, so each one is
+/// under the grade cap. A step is only cut when every turn of the zig-zag is land, and only when the lateral room
+/// needed is at most `ROUTE_SWITCHBACK_WIDTH`; otherwise the step is kept as it was.
+fn carve_switchbacks(seed: u64, line: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let mut out = Vec::with_capacity(line.len());
+    if let Some(&first) = line.first() {
+        out.push(first);
+    }
+    for w in line.windows(2) {
+        let (p0, p1) = (w[0], w[1]);
+        let (h0, h1) = (
+            coarse_height(seed, p0.0, p0.1),
+            coarse_height(seed, p1.0, p1.1),
+        );
+        let d = ((p1.0 - p0.0).powi(2) + (p1.1 - p0.1).powi(2)).sqrt();
+        let dh = (h1 - h0).abs();
+        if d <= 0.0 || dh / d <= ROUTE_MAX_GRADE {
+            out.push(p1);
+            continue;
+        }
+        // Legs needed so each leg's grade is under the cap, with some margin: n legs of run d / n, each climbing dh / n.
+        let target = ROUTE_MAX_GRADE * 0.8;
+        let mut carved = None;
+        for n in 2..=24 {
+            let run = d / n as f32;
+            let rise = dh / n as f32;
+            let need = rise / target;
+            let half = if need * need > run * run {
+                ((need * need - run * run).sqrt()) / 2.0
+            } else {
+                0.0
+            };
+            if half > ROUTE_SWITCHBACK_WIDTH {
+                continue;
+            }
+            let (dx, dz) = ((p1.0 - p0.0) / d, (p1.1 - p0.1) / d);
+            let (nx, nz) = (-dz, dx);
+            let mut pts = Vec::with_capacity(2 * n);
+            let mut ok = true;
+            for k in 1..n {
+                let t = k as f32 / n as f32;
+                let base = (p0.0 + (p1.0 - p0.0) * t, p0.1 + (p1.1 - p0.1) * t);
+                let side = if k % 2 == 1 { half } else { -half };
+                let turn = (base.0 + nx * side, base.1 + nz * side);
+                if coarse_height(seed, turn.0, turn.1) < SEA as f32 {
+                    ok = false;
+                    break;
+                }
+                pts.push(turn);
+            }
+            if ok {
+                carved = Some(pts);
+                break;
+            }
+        }
+        match carved {
+            Some(pts) => out.extend(pts),
+            None => {}
+        }
+        out.push(p1);
+    }
+    out
 }
 
 /// The land route between two landmarks, as a polyline from one to the other. A* over a grid of `ROUTE_CELL`
@@ -442,7 +508,7 @@ impl WorldPlan {
                 let line = route_on_land(seed, &landmarks, a, b, ROUTE_MAX_GRADE);
                 steep.push(line.is_empty());
                 if line.is_empty() {
-                    route_on_land(seed, &landmarks, a, b, f32::INFINITY)
+                    carve_switchbacks(seed, &route_on_land(seed, &landmarks, a, b, f32::INFINITY))
                 } else {
                     line
                 }

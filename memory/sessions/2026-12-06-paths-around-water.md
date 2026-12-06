@@ -36,3 +36,10 @@
 - Caveat: fallback routes are not carved into switchbacks. They are A* paths that may climb steeper than the cap. The grade test skips them. Carving is not done yet.
 - Digests now: seed 7 91302008f474bace, seed 2026 d900dc5e22733cec, seed 1 b341f4f2b87eaefc.
 - Maps: `/mnt/project-files/ocean-islands/after_fallback_seed{7,2026}_map.png` and `before_fallback_seed{7,2026}_map.png` (before = main).
+
+## Switchback carving (PR 393)
+- `carve_switchbacks` cuts each steep fallback step into zig-zag legs, each under the cap (target 0.8 of the cap), swinging at most 40 blocks sideways. A step is only cut when every turn is land; otherwise it is kept.
+- Test `trails_keep_their_grade_under_the_cap` now covers every trail, fallbacks included. Measured worst grade over the polylines (cell-level): seed 7 0.59, seed 2026 0.98, seed 1 0.91, seed 42 1.12.
+- Digests unchanged by carving (spawn-area chunks do not touch those trails): seed 7 91302008f474bace, seed 2026 d900dc5e22733cec, seed 1 b341f4f2b87eaefc.
+- Bench `bench 7`: level 2 0.72 to 0.77 s here against 0.64 to 0.65 s on main; about 10%, the largest number so far. Needs a re-check on the PC.
+- Not captured in the renderer. Switchback routes are not in the posted maps either.
