@@ -666,90 +666,63 @@ fn slot_tip(s: &Slot) -> Tip {
     }
 }
 
-/// The breadcrumb: "Hearthbook > Skills > Mining". Parent crumbs are links back to their page; the last crumb is the
-/// page itself. Each parent turns lighter under the pointer.
-fn crumbs(ui: &mut Ui, at: Pos2, nav: &mut Nav, trail: &[(&str, Option<BookPage>)], beat: Beat) {
-    let p = faded(ui.painter(), beat);
-    let mut x = at.x;
-    for (i, (label, to)) in trail.iter().enumerate() {
-        if i > 0 {
-            plate::text(
-                &p,
-                Pos2::new(x + 6.0, at.y),
-                Align2::CENTER_CENTER,
-                "\u{203A}",
-                display_font(14.0),
-                theme::FAINT,
-                1.0,
-            );
-            x += 15.0;
-        }
-        let w = plate::measure(&p, label, display_font(15.0));
-        let rect = Rect::from_min_size(Pos2::new(x - 2.0, at.y - 11.0), Vec2::new(w + 4.0, 22.0));
-        let is_live = to.is_some();
-        let resp = ui.interact(
-            rect,
-            Id::new(("book_crumb", i, *label)),
-            if is_live { sense(ui) } else { Sense::hover() },
-        );
-        let (colour, alpha) = match (is_live, resp.hovered() && live(ui)) {
-            (true, true) => (theme::GLOW, 1.0),
-            (true, false) => (theme::CREAM, 0.72),
-            (false, _) => (theme::GLOW, 1.0),
-        };
-        plate::text(
-            &p,
-            Pos2::new(x, at.y),
-            Align2::LEFT_CENTER,
-            label,
-            display_font(15.0),
-            colour,
-            alpha,
-        );
-        if let (true, Some(page)) = (resp.clicked(), *to) {
-            nav.to = Some(page);
-        }
-        x += w;
-    }
-}
+/// The room kept at the foot of every page for the Back and Close slots.
+const FOOT_H: f32 = 46.0;
+const FOOT_SLOT: f32 = 40.0;
+const FOOT_GAP: f32 = 14.0;
 
-/// The room kept at the foot of every page for the Back and Close buttons.
-const FOOT_H: f32 = 36.0;
-const FOOT_BTN_W: f32 = 96.0;
-const FOOT_BTN_H: f32 = 28.0;
-
-/// The two buttons centred at the foot of a page: Back goes up one page (to `back`), Close shuts the whole Pack. They
+/// The two slots at the foot of a page, in the same raised-slot style as the HUD's buttons: Close (an X) in the centre,
+/// which shuts the whole Pack, and Back (an arrow) in the slot to its left, which goes up one page, to `back`. They
 /// rise in with the page's last beat.
 fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
     let p = faded(ui.painter(), beat);
-    let y = inner.bottom() - FOOT_H / 2.0 + beat.rise;
-    let gap = 12.0;
-    let x0 = inner.center().x - FOOT_BTN_W - gap / 2.0;
+    let top = inner.bottom() - FOOT_H + (FOOT_H - FOOT_SLOT) / 2.0 + beat.rise;
+    let cx = inner.center().x;
     for (i, label) in ["Back", "Close"].into_iter().enumerate() {
-        let rect = Rect::from_min_size(
-            Pos2::new(x0 + i as f32 * (FOOT_BTN_W + gap), y - FOOT_BTN_H / 2.0),
-            Vec2::new(FOOT_BTN_W, FOOT_BTN_H),
-        );
-        let (resp, hot, _) = hover(ui, Id::new(("book_foot", label)), rect, false);
+        let left = if i == 0 {
+            cx - FOOT_SLOT * 1.5 - FOOT_GAP
+        } else {
+            cx - FOOT_SLOT / 2.0
+        };
+        let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(FOOT_SLOT));
+        let (resp, hot, on) = hover(ui, Id::new(("book_foot", label)), rect, false);
         let face = raised(
             &p,
             rect,
             Look {
                 hot,
                 press: resp.is_pointer_button_down_on(),
-                small: true,
+                gold: true,
                 ..Look::default()
             },
         );
-        plate::text(
-            &p,
-            face.center(),
-            Align2::CENTER_CENTER,
-            label,
-            display_font(15.0),
-            if hot > 0.0 { theme::GLOW } else { theme::CREAM },
-            1.0,
-        );
+        let c = face.center();
+        let ink = col(if on { theme::GLOW } else { theme::CREAM }, 1.0);
+        let stroke = Stroke::new(3.0_f32, ink);
+        if i == 0 {
+            // An arrow pointing left.
+            p.line_segment([c + Vec2::new(8.0, 0.0), c + Vec2::new(-8.0, 0.0)], stroke);
+            p.line_segment(
+                [c + Vec2::new(-8.0, 0.0), c + Vec2::new(-1.0, -7.0)],
+                stroke,
+            );
+            p.line_segment([c + Vec2::new(-8.0, 0.0), c + Vec2::new(-1.0, 7.0)], stroke);
+        } else {
+            // An X.
+            p.line_segment([c + Vec2::new(-7.0, -7.0), c + Vec2::new(7.0, 7.0)], stroke);
+            p.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(7.0, -7.0)], stroke);
+        }
+        if on {
+            plate::text(
+                &p,
+                Pos2::new(rect.center().x, rect.top() - 9.0),
+                Align2::CENTER_CENTER,
+                label,
+                body_font(12.0),
+                theme::GLOW,
+                1.0,
+            );
+        }
         if resp.clicked() {
             if i == 0 {
                 nav.to = Some(back);
@@ -766,15 +739,18 @@ struct Head {
     icon_on: bool,
 }
 
-/// A header: the page icon (hoverable), the title or crumbs, and the chips at the
-/// right; a rule under it that draws in from the left. `trail` has one entry on the main page, where the title is the
-/// book's name.
+/// The height of a header whose icon stands over its title (a page's), against `HEAD_H` for the one-line kind.
+const HEAD_STACK_H: f32 = 70.0;
+
+/// A header: the page icon and the page's name, centred (the icon over the name when `stacked`, side by side
+/// otherwise), and the chips at the top right; a rule under it that draws in from the left.
+#[allow(clippy::too_many_arguments)]
 fn head(
     ui: &mut Ui,
     inner: Rect,
     book: &Book,
-    nav: &mut Nav,
-    trail: &[(&str, Option<BookPage>)],
+    title: &str,
+    stacked: bool,
     chips: &[(&str, String)],
     key: &str,
     rp: f32,
@@ -782,10 +758,27 @@ fn head(
     let p = ui.painter().clone();
     let cas = Cascade::new(rp, 2 + chips.len(), RISE);
     let y = inner.top() + HEAD_H / 2.0;
-    let x = inner.left();
-    // The page icon: a small raised slot, which rises into place with its beat.
+    let head_h = if stacked { HEAD_STACK_H } else { HEAD_H };
+    // The page icon: a raised slot, which rises into place with its beat.
     let icon_beat = cas.at(0);
-    let icon = Rect::from_min_size(Pos2::new(x, y - 13.0), Vec2::splat(26.0))
+    let (side, px) = if stacked {
+        (40.0, 2.4)
+    } else {
+        (26.0, PX_HEAD)
+    };
+    let title_font = display_font(if stacked { 19.0 } else { 20.0 });
+    let tw = plate::measure(&p, title, title_font.clone());
+    let icon_left = if stacked {
+        inner.center().x - side / 2.0
+    } else {
+        inner.center().x - (side + 10.0 + tw) / 2.0
+    };
+    let icon_top = if stacked {
+        inner.top() + 2.0
+    } else {
+        y - side / 2.0
+    };
+    let icon = Rect::from_min_size(Pos2::new(icon_left, icon_top), Vec2::splat(side))
         .translate(Vec2::new(0.0, icon_beat.rise));
     let icon_p = faded(&p, icon_beat);
     let (_, ihot, ion) = hover(
@@ -800,32 +793,35 @@ fn head(
         Look {
             hot: ihot,
             gold: true,
-            small: true,
+            small: !stacked,
             ..Look::default()
         },
     );
-    let s = sprite_size(PX_HEAD);
+    let s = sprite_size(px);
     sprite(
         &icon_p,
         key,
         face.center() - Vec2::splat(s / 2.0),
-        PX_HEAD,
+        px,
         false,
     );
-    let tx = icon.right() + 10.0;
-    if trail.len() > 1 {
-        crumbs(ui, Pos2::new(tx, y), nav, trail, cas.at(1));
+    let (tpos, talign) = if stacked {
+        (
+            Pos2::new(inner.center().x, icon.bottom() + 14.0),
+            Align2::CENTER_CENTER,
+        )
     } else {
-        reveal::words(
-            &p,
-            Pos2::new(tx, y),
-            Align2::LEFT_CENTER,
-            "Hearthbook",
-            display_font(20.0),
-            col(theme::CREAM, 1.0),
-            rp,
-        );
-    }
+        (Pos2::new(icon.right() + 10.0, y), Align2::LEFT_CENTER)
+    };
+    reveal::words(
+        &p,
+        tpos,
+        talign,
+        title,
+        title_font,
+        col(theme::CREAM, 1.0),
+        rp,
+    );
     // Chips on the right, each one after the last, from the rightmost: a small label and its value on one line.
     let mut rx = inner.right();
     for (k, (label, value)) in chips.iter().enumerate().rev() {
@@ -860,7 +856,7 @@ fn head(
         rx = r.left() - 8.0;
     }
     // The rule draws in from the left as the header arrives.
-    let rule_y = inner.top() + HEAD_H + 2.0;
+    let rule_y = inner.top() + head_h + 2.0;
     let rule_end = inner.left() + inner.width() * motion::out_cubic(rp);
     p.line_segment(
         [Pos2::new(inner.left(), rule_y), Pos2::new(rule_end, rule_y)],
@@ -1085,14 +1081,9 @@ fn page_rows(tile: Tile, n: usize) -> Vec<usize> {
     out
 }
 
-/// The trail a page shows: Hearthbook, then the page itself.
-fn page_trail(tile: Tile) -> Vec<(&'static str, Option<BookPage>)> {
-    vec![("Hearthbook", Some(BookPage::Main)), (tile.name(), None)]
-}
-
 /// The one-line banner under a header: the page's sprite, its headline and the line under it, and a bar when the page
 /// tracks progress. Drawn flat inside a lined plate so it reads as a heading, not a button.
-fn banner(p: &Painter, r: Rect, tile: Tile, h: &hub::Hero, chips: &[(&str, String)]) {
+fn banner(p: &Painter, r: Rect, tile: Tile, h: &hub::Hero) {
     plate::fill_bevel(p, r, CUT, col(theme::RULE, 0.9));
     plate::fill_bevel(p, r.shrink(1.0), CUT, col(theme::SHADE, 0.55));
     let s = sprite_size(PX_BANNER);
@@ -1124,50 +1115,12 @@ fn banner(p: &Painter, r: Rect, tile: Tile, h: &hub::Hero, chips: &[(&str, Strin
         theme::FAINT,
         1.0,
     );
-    // The page's counts as one quiet line over the bar, right-aligned: "TRAINED 1 of 7  ·  TOP 1 of 50".
-    let mut rx = right;
-    for (k, (label, value)) in chips.iter().enumerate().rev() {
-        if k + 1 < chips.len() {
-            plate::text(
-                &clip,
-                Pos2::new(rx - 8.0, r.center().y - 10.0),
-                Align2::CENTER_CENTER,
-                "\u{00B7}",
-                body_font(13.0),
-                theme::FAINT,
-                1.0,
-            );
-            rx -= 16.0;
-        }
-        let label = label.to_uppercase();
-        let vw = plate::measure(&clip, value, display_font(14.0));
-        plate::text(
-            &clip,
-            Pos2::new(rx, r.center().y - 10.0),
-            Align2::RIGHT_CENTER,
-            value,
-            display_font(14.0),
-            theme::GLOW,
-            1.0,
-        );
-        let lw = plate::measure(&clip, &label, display_font(10.5));
-        plate::text(
-            &clip,
-            Pos2::new(rx - vw - 5.0, r.center().y - 9.0),
-            Align2::RIGHT_CENTER,
-            &label,
-            display_font(10.5),
-            theme::FAINT,
-            1.0,
-        );
-        rx -= vw + 5.0 + lw;
-    }
     if let Some(f) = h.progress {
         bar(
             p,
             Rect::from_min_size(
-                Pos2::new(right - 110.0, r.center().y + 6.0),
-                Vec2::new(110.0, 7.0),
+                Pos2::new(right - 120.0, r.center().y - 4.0),
+                Vec2::new(120.0, 8.0),
             ),
             f,
         );
@@ -1198,17 +1151,17 @@ fn page_view(
     } else {
         rows as f32 * S + (rows as f32 - 1.0) * GAP + label_h
     };
-    let top0 = inner.top() + HEAD_H + HEAD_GAP;
+    let top0 = inner.top() + HEAD_STACK_H + HEAD_GAP;
     let room = inner.bottom() - FOOT_H - top0;
-    // The banner goes when a tall page has no room for it. With it, the page's chips live in it, not in the header.
-    let banner_on = BANNER_H + BANNER_GAP + grid_h + note_h <= room;
+    // The banner goes when a tall page has no room for it. The Skills page has none: its counts are the header's chips.
+    let banner_on = tile != Tile::Skills && BANNER_H + BANNER_GAP + grid_h + note_h <= room;
     let h = head(
         ui,
         inner,
         book,
-        nav,
-        &page_trail(tile),
-        if banner_on { &[] } else { &view.chips },
+        tile.name(),
+        true,
+        &view.chips,
         tile.key(),
         rp,
     );
@@ -1237,7 +1190,6 @@ fn page_view(
             ),
             tile,
             &hub::hero(tile, profile),
-            &view.chips,
         );
         grid_top += BANNER_H + BANNER_GAP;
     }
@@ -1338,17 +1290,12 @@ fn track_view(
 ) {
     let key = skill.sprite();
     let lv = skills::level(&profile.buttons, skill);
-    let trail = [
-        ("Hearthbook", Some(BookPage::Main)),
-        ("Skills", Some(BookPage::Tile(Tile::Skills))),
-        (skill.name(), None),
-    ];
     let h = head(
         ui,
         inner,
         book,
-        nav,
-        &trail,
+        skill.name(),
+        false,
         &[
             ("Level", lv.to_string()),
             ("Max", skills::LEVEL_CAP.to_string()),
