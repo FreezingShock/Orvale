@@ -839,26 +839,35 @@ impl App {
 }
 
 /// The name the item title shows for a stack in the hotbar: the material's or the gear's name.
-/// A block's key as a display name: its first letter capitalised and its underscores turned to spaces.
-fn block_title(key: &str) -> String {
-    let spaced = key.replace('_', " ");
-    let mut chars = spaced.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
 fn held_name(stack: &orvale_core::gameplay::inventory::Stack) -> String {
     use orvale_core::gameplay::inventory::Stack;
     match stack {
-        Stack::Material { key, .. } => orvale_core::gameplay::data::material(key).map_or_else(
-            // A block stack has no material row: its key is the block's name, shown as a title ("cobble" is "Cobble").
-            || block_title(key),
-            |m| m.name.to_string(),
-        ),
+        // A material's table name, or a block's Title Case name (`recipe::kind_name`, the same name the Pack and
+        // tooltips show), so the hotbar never shows a raw key.
+        Stack::Material { key, .. } => orvale_core::gameplay::recipe::kind_name(key),
         Stack::Gear(gear) => gear
             .def()
             .map_or_else(|| "Gear".to_string(), |d| d.name.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod held_name_tests {
+    use super::held_name;
+    use orvale_core::gameplay::inventory::Stack;
+
+    /// The hotbar title shows a block by its display name, not its save key.
+    #[test]
+    fn a_held_tuft_is_titled_grass() {
+        let s = Stack::Material {
+            key: "grass_tuft",
+            count: 1,
+        };
+        assert_eq!(held_name(&s), "Grass");
+        let c = Stack::Material {
+            key: "chiselled_stone",
+            count: 1,
+        };
+        assert_eq!(held_name(&c), "Chiselled Stone");
     }
 }
