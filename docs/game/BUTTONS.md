@@ -20,7 +20,7 @@ solid block. Left to right as you stand on the daises (west to east):
 | Combat | +1 Ruby | 5 Hardness | 5 | Tile | Sword in a stone, shield |
 | Fishing | +1 Pearl | 5 Ruby | 6 | Birch | Leaping fish over a pool, pearl shell |
 
-Each button spends the stat of the button before it. A press you cannot pay for is refused, changes nothing, and
+Each button spends the stat of the button before it. Each point of the stat one step up the line boosts this button's gain: Grain adds 100% per point to Sapphire, Knot 125% to Grain, Hardness 150% to Knot, Ruby 175% to Hardness, Pearl 200% to Ruby. Fishing has no boost. The tooltip's Boost row shows it. A press you cannot pay for is refused, changes nothing, and
 shows "Need 5 Grain (have 2)". Numbers are placeholders in `buttons::BASE`. Skill level n needs
 25 * n * (n + 1) / 2 XP, up to level 100. The Hearthbook Skills page shows the six button skills, and each
 skill level adds 10 Hearth XP.
