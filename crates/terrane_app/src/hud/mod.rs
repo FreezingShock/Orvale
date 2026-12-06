@@ -429,6 +429,16 @@ impl Hud {
             .retain(|d| d.ghost.is_none_or(|g| now - g.start < MERGE_TIME));
     }
 
+    /// The items on the ground that a save keeps, with the ground under each. A drop that is sliding into another
+    /// one is left out: the one it joined keeps the count.
+    pub fn saved_drops(&self) -> Vec<(Stack, Vec3)> {
+        self.drops
+            .iter()
+            .filter(|d| d.ghost.is_none())
+            .map(|d| (d.stack.clone(), d.ground))
+            .collect()
+    }
+
     /// Puts an item on the ground at `ground`.
     pub fn spawn(&mut self, stack: Stack, ground: Vec3, now: f32) {
         if self.drops.len() >= DROP_CAP {
@@ -1429,6 +1439,21 @@ mod tests {
             key: "orvale:oak_log",
             count,
         }
+    }
+
+    #[test]
+    fn a_save_keeps_the_resting_drops_and_not_one_sliding_into_another() {
+        let mut hud = Hud::default();
+        hud.spawn(oak_log(3), Vec3::new(1.0, 47.0, 2.0), 0.0);
+        hud.spawn(oak_log(2), Vec3::new(9.0, 47.0, 2.0), 0.0);
+        hud.drops[1].ghost = Some(Ghost {
+            to: Vec3::new(1.0, 47.0, 2.0),
+            start: 0.0,
+        });
+        let kept = hud.saved_drops();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].0, oak_log(3));
+        assert_eq!(kept[0].1, Vec3::new(1.0, 47.0, 2.0));
     }
 
     #[test]
