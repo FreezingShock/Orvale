@@ -44,6 +44,11 @@ fn unit_hash(key: [i32; 3], salt: u32) -> f32 {
     h ^= h >> 15;
     (h >> 8) as f32 / 16_777_216.0
 }
+/// Leaf cards and flat shells are off: the overhaul draws the leaf block's own faces with holes and puts the
+/// bushiness in the shader (`fs_leaf`). Set to `true` to bring back the old geometry for an A/B.
+const LEAF_CARDS: bool = false;
+const LEAF_SHELLS: bool = false;
+
 /// How far a bushy shell stands out from its leaf face, and how far it reaches past the face's edges (blocks).
 const SHELL_OUT: f32 = 0.3;
 const SHELL_GROW: f32 = 0.3;
@@ -92,8 +97,10 @@ pub(crate) fn expand(
     // (see `push_cards`) and hides the leaf block's own face near the camera (`fs_leaf`, kind 5). Quality 3 adds
     // the inner faces (the second layer behind a hole) and the flat shells. The coarser rings keep the holed faces.
     // `leaf` is the leaf quality: 0 solid, 1 holes, 2 cards, 3 adds inner faces and shells.
-    let cards = pos.lod == 0 && leaf >= 2;
-    let shells = pos.lod == 0 && leaf >= 3;
+    // Leaf overhaul (6 Dec): no extruded cards or flat shells. They are kept below behind `LEAF_CARDS` and
+    // `LEAF_SHELLS` (both false), so the look can be compared against the old geometry in one batch.
+    let cards = LEAF_CARDS && pos.lod == 0 && leaf >= 2;
+    let shells = LEAF_SHELLS && pos.lod == 0 && leaf >= 3;
     let mut out = Vec::with_capacity((mesh.quads.len() + mesh.cutout.len() * 2) * 6);
     let mut ground = ground_color::GroundColor::new(gen, pos);
     // One rectangle as two triangles. `mode` 0 is a plain face; `out_by` pushes it out along its normal and
