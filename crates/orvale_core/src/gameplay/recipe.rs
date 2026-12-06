@@ -366,4 +366,21 @@ mod tests {
             assert!(title_case(name), "{name:?} is not Title Case");
         }
     }
+
+    /// No name a player can read says "Tuft": the block's save key is `grass_tuft`, but its display name is "Grass".
+    /// Every item, material, recipe output and block is checked, so a new name that leaks the key fails here.
+    #[test]
+    fn no_display_name_says_tuft() {
+        let mut names: Vec<String> = data::MATERIALS.iter().map(|m| m.name.to_string()).collect();
+        names.extend(data::ITEMS.iter().map(|i| i.name.to_string()));
+        names.extend(data::BLOCK_RECIPES.iter().map(|r| r.name.to_string()));
+        names.extend(blocks::DEFS.iter().skip(1).map(|d| kind_name(d.name)));
+        for name in &names {
+            assert!(
+                !name.to_lowercase().contains("tuft"),
+                "{name:?} shows the key"
+            );
+        }
+        assert_eq!(kind_name("grass_tuft"), "Grass");
+    }
 }
