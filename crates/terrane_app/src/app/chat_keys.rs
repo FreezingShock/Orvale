@@ -351,6 +351,7 @@ impl App {
         let line = &self.buttons;
         let line_t = self.started.elapsed().as_secs_f32();
         let line_show = hud_on || self.capture.is_some();
+        let mut hud_click = None;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);
@@ -362,7 +363,7 @@ impl App {
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
-            game.hub_button(ctx, &hub_key);
+            hud_click = game.hud_buttons(ctx, hud_on, [&hub_key, "E", "Esc"]);
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
@@ -388,6 +389,9 @@ impl App {
             panels.extend(super::switcher::show(ctx, &switcher, glass));
             panels
         });
+        if let Some(act) = hud_click {
+            self.hud_clicked(act);
+        }
     }
 
     /// Capture presets for the chat. `chat_lines` shows the log alone; `chat_box` opens the box on the
