@@ -283,6 +283,42 @@ pub fn paint_window_frame(p: &Painter, r: Rect, look: &Look) {
     );
 }
 
+/// A cell lifted off the table and held in the hand: the slot's own bevelled plate and gold outline, a slab edge
+/// under it for thickness, and a hard shadow that grows with `lift` (0 flat to 1 fully up) and slides away from the
+/// lean (`lean`, radians), so a tilt reads as the plate turning in the light. `item` draws what it carries.
+pub fn paint_held(
+    p: &Painter,
+    r: Rect,
+    lift: f32,
+    lean: f32,
+    edge: Option<Rgb>,
+    look: &Look,
+    item: impl FnOnce(&Painter, Rect, bool),
+) {
+    plate::fill_bevel(
+        p,
+        r.translate(vec2(-lean * 36.0, 4.0 + 8.0 * lift)),
+        CELL_CUT,
+        c(look.night, 0.6),
+    );
+    plate::fill_bevel(
+        p,
+        r.translate(vec2(-lean * 12.0, 3.0)),
+        CELL_CUT,
+        c(look.shade, 1.0),
+    );
+    let cell = Cell {
+        selected: true,
+        hovered: true,
+        key: None,
+        edge,
+        edge_alpha: 1.0,
+        look,
+    };
+    paint_cell(p, r, &cell, item);
+    paint_outline(p, r, look);
+}
+
 /// The back panel for the bar. Glass when the glass pass is on, the sharp plate otherwise.
 pub fn back_panel(ctx: &Context, p: &Painter, bar: Rect, look: &Look) {
     let r = back_rect(bar);

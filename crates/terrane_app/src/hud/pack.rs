@@ -448,6 +448,8 @@ fn gear_face(
         let resp = ui.interact(r, Id::new(("gear", i)), click(Sense::click_and_drag()));
         if resp.drag_started() {
             super::start(ui.ctx(), hud, profile, Slot::Gear(i), r);
+        } else if resp.clicked() {
+            super::click_slot(ui.ctx(), hud, profile, Slot::Gear(i), r);
         }
         let stack = piece.map(Stack::Gear);
         super::paint(
@@ -485,7 +487,7 @@ fn gear_face(
         );
         // A click puts the selected material in the cell as one, or adds one more of the same kind, up to
         // GRID_MAX. The grid's counts are what the recipe is matched on.
-        if resp.clicked() {
+        if resp.clicked() && !super::click_slot(ui.ctx(), hud, profile, Slot::Craft(i), r) {
             if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
                 hud.grid[i] = Some(match hud.grid[i] {
                     Some((k, n)) if k == *key => (k, (n + 1).min(GRID_MAX)),
@@ -665,7 +667,10 @@ fn bag_grid_with(
                     Sense::click()
                 };
                 let resp = ui.interact(r, Id::new(("bag", i)), sense);
-                if resp.clicked() {
+                // A click picks the stack up (or puts the held one down); an empty slot just selects.
+                if resp.clicked()
+                    && !(g.drag && super::click_slot(ui.ctx(), hud, profile, Slot::Bag(i), r))
+                {
                     hud.selected = i;
                     profile.hotbar.bind(profile.hotbar.selected(), i);
                 }
@@ -707,7 +712,9 @@ fn bag_grid_with(
                     Sense::click()
                 };
                 let resp = ui.interact(r, Id::new(("hot", col)), sense);
-                if resp.clicked() {
+                if resp.clicked()
+                    && (!g.drag || !super::click_slot(ui.ctx(), hud, profile, Slot::Hotbar(col), r))
+                {
                     profile.hotbar.select(col);
                 }
                 if g.drag && resp.drag_started() {

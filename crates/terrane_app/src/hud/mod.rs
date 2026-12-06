@@ -19,7 +19,7 @@ use crate::actor::Frame;
 use crate::menu::look;
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
-    Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
+    Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 use glam::Vec3;
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
@@ -994,19 +994,20 @@ const LIFT_TIME: f32 = 0.14;
 const SETTLE_TIME: f32 = 0.2;
 /// Seconds an arriving slot takes to pop in.
 pub const POP_TIME: f32 = 0.26;
-/// The most a ghost can lean, in radians, and how far a sideways speed (points per second) leans it.
-const TILT_MAX: f32 = 0.3;
-const TILT_PER_SPEED: f32 = 0.0006;
-/// Spring stiffness (per second squared) and damping ratio for each phase. A ratio under 1 overshoots a little.
-const CARRY_K: f32 = 170.0;
-const CARRY_ZETA: f32 = 0.6;
-const LAND_K: f32 = 470.0;
-const LAND_ZETA: f32 = 0.55;
-const RETURN_K: f32 = 380.0;
-const RETURN_ZETA: f32 = 0.5;
-/// The lean spring: soft, so the ghost wobbles when it stops.
-const TILT_K: f32 = 150.0;
-const TILT_ZETA: f32 = 0.32;
+/// The most a ghost can lean, in radians, and how far a sideways speed (points per second) leans it. Slight.
+const TILT_MAX: f32 = 0.14;
+const TILT_PER_SPEED: f32 = 0.00035;
+/// Spring stiffness (per second squared) and damping ratio for each phase. Stiff and near critical: the ghost keeps
+/// tight to the pointer and snaps into its slot with no wobble.
+const CARRY_K: f32 = 1500.0;
+const CARRY_ZETA: f32 = 0.95;
+const LAND_K: f32 = 2400.0;
+const LAND_ZETA: f32 = 0.9;
+const RETURN_K: f32 = 2000.0;
+const RETURN_ZETA: f32 = 0.9;
+/// The lean spring: firm, so the tilt follows the motion and settles at once.
+const TILT_K: f32 = 700.0;
+const TILT_ZETA: f32 = 0.85;
 /// Within this many points, and this slow, a landing or return is done.
 const ARRIVE_DIST: f32 = 0.6;
 const ARRIVE_SPEED: f32 = 12.0;
@@ -1044,6 +1045,11 @@ pub struct Drag {
     pub phase: Phase,
     /// Seconds since the phase began.
     pub t: f32,
+    /// Picked up by a click, not a drag: it stays on the pointer until the next click puts it down.
+    pub held: bool,
+    /// Whether a click-held stack has been through a frame since the click that picked it up, so that click's own
+    /// release is not taken as the click that puts it down.
+    pub armed: bool,
 }
 
 /// A demo drag or tooltip for a capture, set by the capture script and started once the Pack is drawn.
@@ -1146,8 +1152,56 @@ pub fn start(ctx: &Context, hud: &mut Hud, profile: &Profile, from: Slot, rect: 
         goal: pointer.to_vec2(),
         phase: Phase::Lift,
         t: 0.0,
+        held: false,
+        armed: true,
     });
     hud.tip = None;
+}
+
+/// A click on `slot`: with the hand empty it picks the slot's stack up onto the pointer (and returns true); with the
+/// hand full it returns true and does nothing, since the held stack is put down by `update` on that same click.
+/// Returns false for an empty slot with an empty hand, so the caller can do what a click on it did before.
+pub fn click_slot(ctx: &Context, hud: &mut Hud, profile: &Profile, slot: Slot, rect: Rect) -> bool {
+    if hud.drag.is_some() {
+        return true;
+    }
+    start(ctx, hud, profile, slot, rect);
+    match hud.drag.as_mut() {
+        Some(d) => {
+            d.held = true;
+            d.armed = false;
+            true
+        }
+        None => false,
+    }
+}
+
+/// Whether this frame's pointer release puts the stack down: always for a dragged stack, and for a click-held one only
+/// once it has been through a frame since the click that picked it up (that click's own release does not count).
+pub fn takes_release(d: &Drag, released: bool) -> bool {
+    released && (!d.held || d.armed)
+}
+
+/// What a release (the end of a drag, or the click that puts a held stack down) does to `d`. `target` is the slot
+/// under the pointer and its rectangle; `accepts` makes the move and says whether the slot took the stack. A slot that
+/// takes it sends the ghost flying into it; anything else sends it back to where it came from.
+pub fn release(
+    d: &mut Drag,
+    target: Option<(Slot, Rect)>,
+    accepts: impl FnOnce(Slot, Slot) -> bool,
+) {
+    let landed = target.filter(|(to, _)| accepts(d.from, *to));
+    match landed {
+        Some((to, r)) => {
+            d.phase = Phase::Land(to);
+            d.goal = r.center().to_vec2();
+        }
+        None => {
+            d.phase = Phase::Return;
+            d.goal = d.origin;
+        }
+    }
+    d.t = 0.0;
 }
 
 /// A demo for a capture: sets up the drag or tooltip the capture asked for, once the slots are known.
@@ -1202,6 +1256,8 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
                 goal: pos.to_vec2(),
                 phase: Phase::Carry,
                 t: 1.0,
+                held: true,
+                armed: true,
             });
         }
         // The tooltip is cleared every frame, so the demo sets it again every frame.
@@ -1232,25 +1288,16 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 
     match d.phase {
         Phase::Lift | Phase::Carry => {
-            if released {
+            // A held stack is put down by a click after the one that picked it up; a dragged one, by the release.
+            if takes_release(&d, released) {
                 let target = hud
                     .slots
                     .iter()
                     .find(|(_, r)| r.contains(p.to_pos2()))
                     .copied();
-                let landed =
-                    target.filter(|(to, _)| slots::apply(&mut hud.grid, profile, d.from, *to));
-                match landed {
-                    Some((to, r)) => {
-                        d.phase = Phase::Land(to);
-                        d.goal = r.center().to_vec2();
-                    }
-                    None => {
-                        d.phase = Phase::Return;
-                        d.goal = d.origin;
-                    }
-                }
-                d.t = 0.0;
+                release(&mut d, target, |from, to| {
+                    slots::apply(&mut hud.grid, profile, from, to)
+                });
             } else {
                 d.goal = p;
                 if d.phase == Phase::Lift {
@@ -1277,6 +1324,8 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         Phase::Land(_) => (LAND_K, LAND_ZETA),
         Phase::Return => (RETURN_K, RETURN_ZETA),
     };
+    // From the next frame on, a click-held stack takes clicks.
+    d.armed = true;
     let (mut pos, mut vel) = (d.pos, d.vel);
     spring(&mut pos, &mut vel, d.goal, k, zeta, dt);
     d.pos = pos;
@@ -1325,59 +1374,44 @@ fn spring(pos: &mut Vec2, vel: &mut Vec2, goal: Vec2, k: f32, zeta: f32, dt: f32
     *vel = vec2(vx, vy);
 }
 
-/// The corners of a square of half-width `half` centred on `c`, turned by `angle`.
-fn square(c: Pos2, half: f32, angle: f32) -> Vec<Pos2> {
-    let (s, co) = angle.sin_cos();
-    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
-        .iter()
-        .map(|(x, y)| {
-            let (x, y) = (x * half, y * half);
-            pos2(c.x + x * co - y * s, c.y + x * s + y * co)
-        })
-        .collect()
-}
-
-/// Draws the ghost: a hard shadow that grows as it lifts, the slot's well, a rarity outline, and the icon, all
-/// turned by the lean. It sits above the Pack and its tooltip.
+/// Draws the ghost: the slot's own bevelled plate and gold outline, lifted off the Pack with a slab edge and a hard
+/// shadow, the icon on it turned slightly by the lean. It sits above the Pack and its tooltip.
 fn paint_ghost(ctx: &Context, d: &Drag) {
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_drag")));
-    let centre = d.pos.to_pos2();
-    let scale = 1.0 + 0.08 * d.lift;
-    let half = 25.0 * scale;
-    let shadow_at = centre + vec2(0.0, 3.0 + 6.0 * d.lift);
-
-    p.add(Shape::convex_polygon(
-        square(shadow_at, half, d.tilt),
-        colour(theme::NIGHT),
-        Stroke::NONE,
-    ));
-    p.add(Shape::convex_polygon(
-        square(centre, half, d.tilt),
-        colour(theme::HAZE),
-        Stroke::NONE,
-    ));
-    let rar = rarity::of(&d.stack);
-    if rar != rarity::Rarity::Common {
-        let mut outline = square(centre, half, d.tilt);
-        outline.push(outline[0]);
-        p.add(Shape::line(
-            outline,
-            Stroke::new(2.0_f32, colour(rar.colour())),
-        ));
-    }
-    let icon = 16.0 * scale;
-    model::paint_icon_turned(&p, centre, icon + 2.0 * scale, d.tilt, &d.stack);
-    if let Stack::Material { count, .. } = d.stack {
-        if count > 1 {
-            p.text(
-                centre + vec2(half - 4.0, half - 2.0),
-                Align2::RIGHT_BOTTOM,
-                count.to_string(),
-                FontId::new(14.0, FontFamily::Proportional),
-                colour(theme::CREAM),
+    let scale = 1.0 + 0.1 * d.lift;
+    let side = 50.0 * scale;
+    let lifted = d.pos.to_pos2() - vec2(0.0, 5.0 * d.lift);
+    let r = Rect::from_center_size(lifted, vec2(side, side));
+    let look = hotbar_look();
+    hotbar::paint_held(
+        &p,
+        r,
+        d.lift,
+        d.tilt,
+        rarity_edge(&d.stack),
+        &look,
+        |p, r, _| {
+            let icon = 16.0 * scale;
+            model::paint_icon_turned(
+                p,
+                r.center() - vec2(0.0, 1.0),
+                icon + 2.0 * scale,
+                d.tilt,
+                &d.stack,
             );
-        }
-    }
+            if let Stack::Material { count, .. } = d.stack {
+                if count > 1 {
+                    p.text(
+                        r.right_bottom() + vec2(-4.0, -2.0),
+                        Align2::RIGHT_BOTTOM,
+                        count.to_string(),
+                        body(14.0),
+                        colour(theme::CREAM),
+                    );
+                }
+            }
+        },
+    );
 }
 
 /// The tooltip's layout, in egui points: a sharp panel of this width, with these paddings, lines and tags.
@@ -1536,6 +1570,94 @@ fn text_width(ctx: &Context, text: &str) -> f32 {
 mod tests {
     use super::*;
     use orvale_core::gameplay::item::Gear;
+
+    fn bag_with_axe() -> (Hud, Profile) {
+        let hud = Hud::default();
+        let mut profile = fresh_profile();
+        for i in 0..8 {
+            profile.inventory.set_slot(i, None);
+        }
+        profile.inventory.set_slot(0, Some(oak_log(5)));
+        (hud, profile)
+    }
+
+    fn rect() -> Rect {
+        Rect::from_min_size(pos2(100.0, 100.0), vec2(50.0, 50.0))
+    }
+
+    #[test]
+    fn a_click_on_a_stack_picks_it_up_and_the_next_click_puts_it_down() {
+        let ctx = Context::default();
+        let (mut hud, profile) = bag_with_axe();
+        // Empty hand, empty slot: nothing to grab, the caller keeps its own click.
+        assert!(!click_slot(&ctx, &mut hud, &profile, Slot::Bag(3), rect()));
+        assert!(hud.drag.is_none());
+        // Empty hand, full slot: the stack is on the pointer, held by a click.
+        assert!(click_slot(&ctx, &mut hud, &profile, Slot::Bag(0), rect()));
+        let d = hud.drag.as_ref().unwrap();
+        assert!(d.held && !d.armed);
+        assert_eq!(d.from, Slot::Bag(0));
+        // The click that picked it up must not also put it down.
+        assert!(!takes_release(d, true));
+        // A click on another slot while holding is consumed (the old click action must not run) and changes nothing.
+        assert!(click_slot(&ctx, &mut hud, &profile, Slot::Bag(5), rect()));
+        assert_eq!(hud.drag.as_ref().unwrap().from, Slot::Bag(0));
+        // Once a frame has passed, a release puts it down.
+        hud.drag.as_mut().unwrap().armed = true;
+        assert!(takes_release(hud.drag.as_ref().unwrap(), true));
+        assert!(!takes_release(hud.drag.as_ref().unwrap(), false));
+    }
+
+    #[test]
+    fn a_dragged_stack_is_put_down_by_the_release_alone() {
+        let ctx = Context::default();
+        let (mut hud, profile) = bag_with_axe();
+        start(&ctx, &mut hud, &profile, Slot::Bag(0), rect());
+        let d = hud.drag.as_ref().unwrap();
+        assert!(!d.held);
+        assert!(takes_release(d, true));
+    }
+
+    #[test]
+    fn putting_down_flies_into_a_slot_that_takes_it_and_back_otherwise() {
+        let ctx = Context::default();
+        let (mut hud, profile) = bag_with_axe();
+        start(&ctx, &mut hud, &profile, Slot::Bag(0), rect());
+        let mut d = hud.drag.take().unwrap();
+        let there = Rect::from_min_size(pos2(300.0, 100.0), vec2(50.0, 50.0));
+        // Taken: lands in the slot, goal at its centre.
+        release(&mut d, Some((Slot::Bag(4), there)), |from, to| {
+            assert_eq!((from, to), (Slot::Bag(0), Slot::Bag(4)));
+            true
+        });
+        assert_eq!(d.phase, Phase::Land(Slot::Bag(4)));
+        assert_eq!(d.goal, there.center().to_vec2());
+        // Refused: back to where it came from.
+        release(&mut d, Some((Slot::Bag(4), there)), |_, _| false);
+        assert_eq!(d.phase, Phase::Return);
+        assert_eq!(d.goal, d.origin);
+        // Not over any slot: also back, and the move is never asked for.
+        release(&mut d, None, |_, _| panic!("no slot, no move"));
+        assert_eq!(d.phase, Phase::Return);
+    }
+
+    #[test]
+    fn tap_then_tap_moves_the_stack_between_slots() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        // Tap A: it is picked up.
+        assert!(click_slot(&ctx, &mut hud, &profile, Slot::Bag(0), rect()));
+        hud.drag.as_mut().unwrap().armed = true;
+        // Tap B: the release puts it down on B, and the inventory changes as one move.
+        let mut d = hud.drag.take().unwrap();
+        let there = Rect::from_min_size(pos2(300.0, 100.0), vec2(50.0, 50.0));
+        release(&mut d, Some((Slot::Bag(4), there)), |from, to| {
+            slots::apply(&mut hud.grid, &mut profile, from, to)
+        });
+        assert_eq!(d.phase, Phase::Land(Slot::Bag(4)));
+        assert!(profile.inventory.get(0).is_none());
+        assert_eq!(profile.inventory.get(4), Some(&oak_log(5)));
+    }
 
     /// One Pack frame's motion, as `show` steps it.
     fn frame(hud: &mut Hud, dt: f32) {
