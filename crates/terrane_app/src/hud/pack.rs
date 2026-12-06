@@ -366,7 +366,8 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &m
         .size()
         .x;
     let w = 26.0 + 8.0 + lw + 16.0;
-    let right = o.x + W - MARGIN - CRAFT_BUTTON - 12.0;
+    // Beside the crafting button on the gear face; at the far right once that button has gone with the swap.
+    let right = o.x + W - MARGIN - (CRAFT_BUTTON + 12.0) * (1.0 - swap);
     let chip = Rect::from_min_size(pos2(right - w, o.y + 14.0), vec2(w, 36.0));
     let resp = ui.interact(chip, Id::new("pack_switch"), Sense::click());
     if resp.clicked() {
