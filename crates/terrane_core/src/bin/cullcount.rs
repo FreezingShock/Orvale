@@ -5,6 +5,7 @@
 //! - `back`: faces whose normal points away from the camera (exact, per quad),
 //! - `kept`: faces left after per-direction chunk buckets (a chunk keeps a direction only when the
 //!   camera is on that side of the chunk, which is what the GPU would draw with bucket culling).
+//!
 //! Usage: cargo run --release -p terrane_core --bin cullcount -- [seed]
 use std::collections::HashSet;
 use terrane_core::{lod, world::World, ChunkPos, CS};

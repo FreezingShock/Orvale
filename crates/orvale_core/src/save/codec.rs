@@ -51,6 +51,8 @@ pub const MIGRATIONS: &[Step] = &[to_canonical_keys];
 /// Version 1 to 2: the content keys (materials, gear, prefixes) gain the `orvale:` namespace. Only the key fields of
 /// `bag ... material`, `bag ... gear`, `equip` and `grid` change, and a `-` (none) stays as it is. Reading accepts both
 /// forms, so a file that skipped this step would still load.
+// `Step` takes a `Vec` (a later step may push a line), so this must too: the lint does not apply.
+#[allow(clippy::ptr_arg)]
 fn to_canonical_keys(lines: &mut Vec<String>) {
     for line in lines.iter_mut() {
         let fields: &[usize] = {
@@ -807,7 +809,7 @@ pub(crate) mod tests {
     fn a_grid_line_without_a_count_reads_as_one() {
         // Saves from before the counts wrote `grid <cell> <key>`: the count defaults to 1.
         let body = "seed 7\ngrid 0 oak_log\nend\n";
-        let back = decode(&frame(&body)).expect("reads back");
+        let back = decode(&frame(body)).expect("reads back");
         assert_eq!(back.snapshot.grid[0], Some(("orvale:oak_log", 1)));
         assert_eq!(back.snapshot.grid[1], None);
     }
