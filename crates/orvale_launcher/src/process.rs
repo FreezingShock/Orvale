@@ -78,7 +78,8 @@ fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
             "-n",
             "200",
             history::LOG_FORMAT,
-            "--date=short",
+            "--no-merges",
+            "--date=format:%Y-%m-%d %H:%M",
         ],
     )
     .ok();
