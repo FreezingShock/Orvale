@@ -48,8 +48,9 @@ fn dither_t(frag: vec4<f32>) -> f32 {
 const SHADOW_GRID = 4.0;
 
 
-// Ambient occlusion darkens the ambient light toward blue-purple, never black. `ao` 0 is the deepest crease.
-const AO_SHADE = vec3<f32>(0.80, 0.77, 0.88);
+// Ambient occlusion darkens the light toward blue-purple, never black. `ao` 0 is the deepest crease, and it reaches
+// about half the open light there (was 0.80, too weak to read). The sun takes half of that darkening (see fs_main).
+const AO_SHADE = vec3<f32>(0.52, 0.49, 0.66);
 // Lantern light: warm, falls off to nothing at LAMP_REACH blocks. Walls stop it: each lantern is tested along
 // LAMP_SAMPLES points on the way to the surface (see `lamp_visible`).
 const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
@@ -181,8 +182,11 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> 
     let albedo = base * brighten * (0.955 + 0.09 * cell);
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
     // Halving that falloff keeps the three-tone faces but lets the step edges read as light turning.
-    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * mix(AO_SHADE, vec3<f32>(1.0), in.ao);
-    let lit = albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n))
+    // g.env.z is 1 with smooth lighting on, 0 for the flat look (the occlusion then drops out).
+    let occ = mix(vec3<f32>(1.0), mix(AO_SHADE, vec3<f32>(1.0), in.ao), g.env.z);
+    let sun_occ = mix(vec3<f32>(1.0), occ, 0.5);
+    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * occ;
+    let lit = albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
         + albedo * lamp_light(in.world, n);
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
