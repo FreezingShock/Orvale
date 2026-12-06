@@ -3,7 +3,7 @@
 Nathan runs a coordinator Claude and several worker threads at once. Each thread owns one part of the game or engine (a
 lane, section 8) and works on Nathan's PC or his MacBook. `CLAUDE.md` holds the rules. `docs/INDEX.md` says what to read
 for your area. This page is the sequence every thread follows, from the first read to the hand-back. Rarely needed
-detail (the machines' setup, the one-time update-rule setup) is in `docs/workflow/`.
+detail (the machines' setup, the one-time update-rule setup, the lane table) is in `docs/workflow/`.
 
 ## 1. Start
 
@@ -110,23 +110,9 @@ The table of machines, folders and worktree rules, and the notes on `update_and_
 
 ## 8. Parallel threads and lanes
 
-Run three or four code threads at once, each in its own lane. A lane is a set of folders that one thread owns. Two threads
-in different lanes rarely collide. The shared files are where they do.
-
-| Lane | Owns | Shared files: small edit, say so in the PR |
-| --- | --- | --- |
-| Engine rendering | `crates/terrane_app/src/render/`, `shader.wgsl`, `water.wgsl`, `atmosphere.wgsl`, `actor.wgsl`, `glass.rs`, `crates/terrane_props`, `crates/terrane_ui` | `app/mod.rs`, `render/mod.rs` |
-| Worldgen and terrain | `terrane_core/src/` `gen.rs`, `terrain.rs`, `tree.rs`, `foliage.rs`, `plan.rs`, `salt.rs`, `seabed.rs`, `gencache.rs` | `block.rs`, `lib.rs` |
-| Chunks, LOD, saves | `terrane_core/src/` `world.rs`, `chunk.rs`, `lod.rs`, `region.rs`, `edit.rs`, `mesh.rs`; `terrane_app/src/worker.rs`, `pool.rs`, `mesher.rs` | `worker.rs`, `lib.rs` |
-| Player and character | `terrane_core/src/` `player.rs`, `camera.rs`; `terrane_app/src/player.rs`, `actor.rs`, `app/character.rs`, `app/hand.rs`; `orvale/src/character*.rs` | `app/mod.rs` |
-| Menus, Hearthbook, HUD | `crates/orvale_game/src/menu/`, `terrane_app/src/menu/`, `terrane_app/src/hud/`, `orvale/src/hub/`, `orvale/src/buttons/` | `menu/mod.rs`, `settings.rs` |
-| Items, breaking, crafting | `orvale/src/gameplay/`, `breaking.rs`, `mining.rs`, `catalog.rs`, `item_look.rs` | `ids.rs`, `blocks.rs` |
-| Village and spawn | `orvale/src/village.rs`, `sea_props.rs`, `seasons.rs`, `ground.rs` | none |
-| Sound | `orvale/src/sound/` | `settings.rs` |
-| Launcher and updater | `crates/orvale_launcher/`, `orvale/src/update.rs`, `update_and_run.*`, `scripts/run.bat` | none |
-| Tooling, CI, docs | `.github/`, `tools/`, `docs/`, `memory/`, `PITFALLS.md`, `CLAUDE.md` | `ci.yml`, `CLAUDE.md`, `PITFALLS.md` |
-
-Rules that keep lanes apart:
+Run three or four code threads at once, each in its own lane: a set of folders that one thread owns. The lane table
+(which folders each lane owns, and the shared files) is in `docs/workflow/lanes.md`. Read only your row. Rules that keep
+lanes apart:
 
 - One part per thread, with its own files. Keep a change to a shared file small and say so in the PR.
 - A conflict in a `lib.rs`, `main.rs` or `mod.rs` list (`mod` and `pub use` lines) is the usual parallel-thread failure.
@@ -134,22 +120,14 @@ Rules that keep lanes apart:
 - Add lines to `PITFALLS.md` in the file for your area, so two threads rarely touch the same lines. On a conflict,
   keep both.
 - A PR that needs a file in another lane is the coordinator's call: say which file and why, and wait for that lane's PR.
-- A PR that sits open for days goes stale. `update-open-prs.yml` keeps an auto-merge PR current with `main` after each merge,
-  but it cannot resolve a conflict. A PR with a conflict is rebased by its thread, or the coordinator closes it. Do not leave a PR as a draft.
+- A PR that sits open for days goes stale. `update-open-prs.yml` keeps an auto-merge PR current with `main` after each merge
+  (section 9). A PR with a conflict is rebased by its thread, or the coordinator closes it. Do not leave a PR as a draft.
 
-## 9. Up to date with main: why
+## 9. Up to date with main
 
-**Why.** Two PRs can each pass CI on their own branch and still break `main` once both are merged. That happened on 4 Dec
-2026 with #283 and #286, and #288 fixed it. Requiring each PR to contain the latest `main` closes the gap: the checks
-then test the exact code that will land. Merge queue would do the same job, but GitHub offers it only for
-organization-owned repositories, and this one belongs to a user account.
-
-**What runs.** `.github/workflows/update-open-prs.yml` runs after every push to `main`. For each open, non-draft PR with
-auto-merge on, it merges `main` into the PR branch. The new head commit starts `core-tests`, `app-windows` and
-`app-macos` again, and auto-merge lands the PR once they pass against the new `main`. A PR that conflicts with `main`
-cannot be updated by the workflow. Its run then reports an error naming the PR, and that PR needs a rebase by its thread.
-
-**Setup.** Once, by Nathan: the token, the secret and the ruleset. The steps are in `docs/workflow/update-rule-setup.md`.
+Auto-merge PRs are merged with `main` after every push to `main` (`.github/workflows/update-open-prs.yml`), so the required
+checks always test the code that will land. A PR that conflicts with `main` needs a rebase by its thread. Why this rule
+exists, what runs, and the one-time setup are in `docs/workflow/up-to-date-rule.md`.
 
 ## Branch strategy
 

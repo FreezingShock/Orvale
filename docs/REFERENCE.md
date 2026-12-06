@@ -135,9 +135,9 @@ Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
 | `cachebench` | `terrane_core` | Cold and warm chunk cache timings. |
 | `foliagesheet`, `lodsheet`, `treesheet`, `villagesheet` | `terrane_core` | Contact sheets for foliage, levels of detail, trees and the village. |
 | `propbench` | `terrane_props` | Prop layer cost. |
-| `placebench` | `orvale` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
-| `spritebench`, `spritesheet` | `orvale` | Sprite library timing and a sheet of the templates. |
-| `digest` | `orvale` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
+| `placebench` | `orvale_core` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
+| `spritebench`, `spritesheet` | `orvale_core` | Sprite library timing and a sheet of the templates. |
+| `digest` | `orvale_core` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
 
 Timing numbers depend on the machine. Record the core count and the seed with any number you quote.
 
