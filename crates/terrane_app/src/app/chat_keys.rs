@@ -311,6 +311,7 @@ impl App {
         let title = &self.item_title;
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
+            accent: theme::GLOW,
             size: 18.0,
         };
         // The FPS counter's colours and type sizes, from the game's look (the counter itself names none).
@@ -335,9 +336,10 @@ impl App {
             let size = [gpu.config.width, gpu.config.height];
             let ppp = gpu.window.scale_factor() as f32;
             let profile = &self.profile;
+            let motion = &self.hud.hotbar_motion;
             gpu.under.run(size, ppp, |ctx| {
                 ctx.set_zoom_factor(scale);
-                crate::hud::hotbar_under(ctx, profile);
+                crate::hud::hotbar_under(ctx, profile, motion);
             });
         } else {
             gpu.under.clear();
