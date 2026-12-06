@@ -7,6 +7,7 @@
 
 mod craft;
 pub mod fps;
+pub mod hotbar;
 pub mod item_title;
 pub mod model;
 pub mod pack;
@@ -14,11 +15,10 @@ pub(crate) mod preview;
 pub mod readout;
 
 use crate::actor::Frame;
-use crate::menu::liquid;
 use crate::menu::look;
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
-    Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
+    Rect, Shape, Stroke, StrokeKind, Vec2,
 };
 use glam::Vec3;
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
@@ -198,6 +198,8 @@ pub struct Hud {
     pub demo: Option<Demo>,
     /// True while the hotbar is drawn under the glass (the Pack is open and glass is on). Set by the app each frame.
     pub under_glass: bool,
+    /// The hotbar's selection and hover motion (`hotbar::Motion`), stepped each frame by `hotbar::show`.
+    pub hotbar_motion: hotbar::Motion,
 }
 
 /// A fresh profile for a new game: hotbar keys 1 to 9 point at bag slots 1 to 9.
@@ -718,113 +720,10 @@ pub fn hotbar_rect(screen: Rect) -> Rect {
     )
 }
 
-/// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open,
-/// and the Pack sits above it. Its cells are drop targets and show tooltips while the Pack is open.
-pub fn hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
-    const SLOT_PX: f32 = BAR_SLOT;
-    const GAP: f32 = BAR_GAP;
-    let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
-    let tray = hud.pack_open;
-    let pointer = ctx.input(|i| i.pointer.latest_pos());
-    egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
-        .interactable(false)
-        .fade_in(false)
-        .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(width, SLOT_PX + 8.0), Sense::hover());
-            // While the Pack is open the hotbar sits on the blurred glass too: a clear window behind it, framed sharp.
-            if tray && liquid::on(ui.ctx()) {
-                let t = rect.expand(8.0);
-                liquid::window(ui.ctx(), t);
-                ui.painter().rect_stroke(
-                    t,
-                    0.0,
-                    Stroke::new(1.0_f32, colour(theme::STROKE)),
-                    StrokeKind::Inside,
-                );
-            }
-            let p = ui.painter().clone();
-            let selected = profile.hotbar.selected();
-            for k in 0..HOTBAR_SIZE {
-                let top = if k == selected { 0.0 } else { 8.0 };
-                let x = rect.left() + k as f32 * (SLOT_PX + GAP);
-                let r = Rect::from_min_size(pos2(x, rect.top() + top), vec2(SLOT_PX, SLOT_PX));
-                let stack = profile
-                    .hotbar
-                    .binding(k)
-                    .and_then(|s| profile.inventory.get(s));
-                // The hotbar cannot be clicked, so its cells are only drop targets and tooltips while the Pack is
-                // open and the pointer is on them.
-                let hovered = tray && pointer.is_some_and(|q| r.contains(q));
-                paint(
-                    hud,
-                    profile,
-                    &p,
-                    r,
-                    Slot::Hotbar(k),
-                    stack,
-                    k == selected,
-                    Some(k + 1),
-                    hovered,
-                );
-            }
-        });
-}
-
-/// The hotbar drawn under the glass while the Pack is open. It has no outline and no frame, so it blurs with the
-/// rest of the screen, and the raised selected cell is the only sign of the selection. It is not a drop target: the
-/// Pack's own hotbar row takes drops while the Pack is open.
-pub fn hotbar_under(ctx: &Context, profile: &Profile) {
-    const SLOT_PX: f32 = BAR_SLOT;
-    const GAP: f32 = BAR_GAP;
-    let width = HOTBAR_SIZE as f32 * SLOT_PX + (HOTBAR_SIZE as f32 - 1.0) * GAP;
-    egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
-        .interactable(false)
-        .fade_in(false)
-        .show(ctx, |ui| {
-            let (rect, _) = ui.allocate_exact_size(vec2(width, SLOT_PX + 8.0), Sense::hover());
-            let p = ui.painter();
-            let selected = profile.hotbar.selected();
-            for k in 0..HOTBAR_SIZE {
-                let top = if k == selected { 0.0 } else { 8.0 };
-                let x = rect.left() + k as f32 * (SLOT_PX + GAP);
-                let r = Rect::from_min_size(pos2(x, rect.top() + top), vec2(SLOT_PX, SLOT_PX));
-                let stack = profile
-                    .hotbar
-                    .binding(k)
-                    .and_then(|s| profile.inventory.get(s));
-                paint_slot_plain(p, r, stack, k == selected, Some(k + 1));
-            }
-        });
-}
-
-/// A hotbar cell under the glass: the well, the item and the key number, with no outline, rarity frame or
-/// selection frame.
-fn paint_slot_plain(
-    p: &Painter,
-    r: Rect,
-    stack: Option<&Stack>,
-    selected: bool,
-    key: Option<usize>,
-) {
-    p.rect_filled(r, 0.0, colour(SLOT));
-    if let Some(stack) = stack {
-        paint_stack(p, r, stack, 1.0);
-    }
-    if let Some(k) = key {
-        p.text(
-            r.left_top() + vec2(4.0, 2.0),
-            Align2::LEFT_TOP,
-            k.to_string(),
-            body(14.0),
-            colour(if selected {
-                theme::FIRST_LIGHT
-            } else {
-                theme::MUTED
-            }),
-        );
-    }
+/// The hotbar drawn under the glass while the Pack is open (see `hotbar::show_under`). It is blurred with the rest of
+/// the screen and takes no drops: the Pack's own hotbar row does.
+pub fn hotbar_under(ctx: &Context, profile: &Profile, motion: &hotbar::Motion) {
+    hotbar::show_under(ctx, profile, motion);
 }
 
 /// Where the pointer sits for a `hud_look_*` capture, as fractions of the screen. Only the capture presets use it: a
@@ -859,7 +758,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     hud.tip_at = None;
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
-        hotbar(ctx, hud, profile);
+        hotbar::show(ctx, hud, profile);
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);

@@ -557,6 +557,13 @@ impl App {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }
                     self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
+                    crate::hud::hotbar::capture_pose(
+                        &mut self.hud,
+                        &mut self.profile,
+                        p.name.as_str(),
+                    );
+                    self.item_title
+                        .hold((p.name == "hud_title_rise").then_some(0.45));
                     let pack_on = crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(
                             p.name.as_str(),
