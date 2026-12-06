@@ -1,4 +1,4 @@
-# How work happens on Orvale
+﻿# How work happens on Orvale
 
 Nathan runs a coordinator Claude and several worker threads at once. Each thread owns one part of the game or engine (a
 lane, section 8) and works on Nathan's PC or his MacBook. `CLAUDE.md` holds the rules. `docs/INDEX.md` says what to read
@@ -51,7 +51,7 @@ see running.
 
 ## 3. Screenshots: visual changes
 
-Detail (presets, capture variables, timing runs, what the PC run must check) is in `docs/workflow/screenshots-and-machines.md`. Short version: a visual PR adds a capture preset, runs it, looks at the PNGs, and says in the PR what it saw. Headless captures miss GPU-only bugs, so a render change also needs the PC run after merge. Post the screenshots in the hand-back, six at most per post.
+Detail (presets, capture variables, timing runs, what the PC run must check) is in `docs/workflow/screenshots-and-machines.md`. Short version: a visual PR adds a capture preset, runs it, looks at the PNGs, and says in the PR what it saw. Headless captures miss GPU-only bugs, so a render change also needs the PC run after merge. Do not write "unchecked on GPU" in a PR or hand-back. Once the GPU check (`docs/workflow/gpu-check.md`) is running, it runs every preset on the PC after each merge and diffs it against the accepted set. Name the check and its result instead: "GPU check pending" until its report exists, then "GPU check: pass" or "GPU check: differs on <shot>, Nathan to accept or fix". Give the report's path or the pictures, not a vague claim. Post the screenshots in the hand-back, six at most per post.
 
 ## 4. Commit, push and open the PR
 
