@@ -433,6 +433,27 @@ impl Frame {
         self.screen
             .extend_from_slice(&[q[0], q[1], q[2], q[0], q[2], q[3]]);
     }
+
+    /// A flat convex polygon in screen pixels (top left origin), filled as a fan. Points may wind either way.
+    pub fn poly(&mut self, screen: [f32; 2], pts: &[[f32; 2]], rgba: [u8; 4]) {
+        if pts.len() < 3 {
+            return;
+        }
+        let v = |p: [f32; 2]| Vert {
+            pos: [
+                p[0] / screen[0] * 2.0 - 1.0,
+                1.0 - p[1] / screen[1] * 2.0,
+                0.0,
+                SCREEN,
+            ],
+            nrm: [0.0; 3],
+            rgba,
+        };
+        for i in 1..pts.len() - 1 {
+            self.screen
+                .extend_from_slice(&[v(pts[0]), v(pts[i]), v(pts[i + 1])]);
+        }
+    }
 }
 
 /// Which list a shape goes in: the world, or the first-person hand's own pass.
