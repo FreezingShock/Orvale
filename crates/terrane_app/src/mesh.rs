@@ -16,6 +16,8 @@ const _: () = assert!(std::mem::size_of::<Vertex>() as u64 == pool::VERTEX_BYTES
 /// read again by `fs_leaf` in shader.wgsl: 0 solid, 1 holes in the face, 2 holes in an inner face,
 /// 3 a bushy shell standing off the face, 4 a second, sparser shell farther out, 5 a leaf block's own face (hidden
 /// near the camera, where the leaf cards stand in for it), 6 unused, 7 a leaf card (see `push_cards`).
+/// Alpha mode for a seam wall: the shader reads it and shades the face as ground (shader.wgsl `fs_main`).
+const SEAM_WALL_MODE: u8 = 6;
 const LEAF_HOLES: u8 = 1;
 const LEAF_INNER: u8 = 2;
 const LEAF_SHELL: u8 = 3;
@@ -100,6 +102,12 @@ pub(crate) fn expand(
     // `grow` widens it on all sides (both in blocks, for bushy shells). The colour is taken at the face's
     // own corners, so shells match the leaf blocks and the biome blend exactly.
     let mut emit = |out: &mut Vec<Vertex>, q: u64, mode: u8, out_by: f32, grow: f32| {
+        // A seam wall (a solid side quad on a walled LOD edge) takes mode 6, which the shader shades as ground.
+        let mode = if mode == 0 && (q >> terrane_core::world::SEAM_WALL_BIT) & 1 == 1 {
+            SEAM_WALL_MODE
+        } else {
+            mode
+        };
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,

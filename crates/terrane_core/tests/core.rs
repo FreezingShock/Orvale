@@ -193,6 +193,11 @@ fn seam_walls_appear_only_where_levels_meet() {
                 assert!(!is_open, "world floor must stay closed");
                 continue;
             }
+            // The top is never walled: a wall there is a flat face inside the terrain (see `lod::open_faces`).
+            if axis == 1 && step > 0 {
+                assert!(!is_open, "top faces must stay closed at chunk {p:?}");
+                continue;
+            }
             // Rings overlap in a band, so look for a same-level chunk across the face specifically.
             let across: Vec<&ChunkPos> = sel
                 .iter()
