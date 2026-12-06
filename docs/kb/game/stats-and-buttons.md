@@ -58,6 +58,9 @@ action -> `pipeline::derive` gives the numbers used in play.
 
 - A press you cannot pay for changes nothing (`TooPoor`). Keep it that way.
 - The cooldown is shared by every input. One press per 0.25 seconds in total.
+- Chain boost (decision 2026-12-06): a press gains `Ledger::gain_now`, not the base gain. Each point of the stat one step
+  up the line adds a percentage (Grain to Sapphire 100%, Knot to Grain 125%, up to Pearl to Ruby 200%). Fishing gets none.
+  Costs never change.
 - Button stats and attributes are separate lists. Buttons never change attributes.
 - Stat keys (`chop`, `grain`) are stable strings in saves. Adding a stat never shifts an old save.
 - Recipes need ingredients that drop in play (`docs/pitfalls/items-and-recipes.md`). A recipe with no source is not real.
