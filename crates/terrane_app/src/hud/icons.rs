@@ -1,4 +1,4 @@
-//! Small icons drawn from shapes on a 12 by 12 grid, the same each time: the Hearthbook's flame and the inventory's bag.
+//! Small icons drawn from shapes on a 12 by 12 grid, the same each time: a flame and the inventory's bag.
 //! The HUD's buttons use them at 3 points a cell; the Pack's header uses them larger.
 use egui::{Painter, Pos2, Rect, Vec2};
 use orvale_core::theme::{self, Rgb};
@@ -40,7 +40,7 @@ pub fn pixel_icon(
     }
 }
 
-/// The Hearthbook's icon: a flame with a bright core on a log, generated from shapes on a 12 by 12 grid.
+/// A flame icon: a flame with a bright core on a log, generated from shapes on a 12 by 12 grid.
 pub fn flame(p: &Painter, at: Pos2, px: f32) {
     let inside = |x: f32, y: f32| {
         let body = ((x - 6.0) / 4.3).powi(2) + ((y - 7.4) / 3.9).powi(2) <= 1.0 && y < 10.5;
