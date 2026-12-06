@@ -336,10 +336,9 @@ impl App {
             let size = [gpu.config.width, gpu.config.height];
             let ppp = gpu.window.scale_factor() as f32;
             let profile = &self.profile;
-            let motion = &self.hud.hotbar_motion;
             gpu.under.run(size, ppp, |ctx| {
                 ctx.set_zoom_factor(scale);
-                crate::hud::hotbar_under(ctx, profile, motion);
+                crate::hud::hotbar_under(ctx, profile);
             });
         } else {
             gpu.under.clear();

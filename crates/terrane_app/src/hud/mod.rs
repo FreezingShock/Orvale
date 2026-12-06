@@ -198,7 +198,7 @@ pub struct Hud {
     pub demo: Option<Demo>,
     /// True while the hotbar is drawn under the glass (the Pack is open and glass is on). Set by the app each frame.
     pub under_glass: bool,
-    /// The hotbar's selection and hover motion (`hotbar::Motion`), stepped each frame by `show_hotbar`.
+    /// The hotbar's frame motion (`hotbar::Motion`), stepped each frame by `show_hotbar`.
     pub hotbar_motion: hotbar::Motion,
 }
 
@@ -709,13 +709,16 @@ pub use hotbar::{BAR_GAP, BAR_LIFT, BAR_SLOT};
 /// The bar's keys and the bag's hotbar must be the same size.
 const _: () = assert!(hotbar::KEYS == HOTBAR_SIZE);
 
-/// Where the hotbar sits on the screen: centred along the bottom, as `show_hotbar` and `hotbar_under` anchor it.
+/// Where the hotbar's glass panel sits on the screen: centred along the bottom, with the same margin above and below its
+/// cells. The chat keeps clear of this rectangle.
 pub fn hotbar_rect(screen: Rect) -> Rect {
-    let width = HOTBAR_SIZE as f32 * BAR_SLOT + (HOTBAR_SIZE as f32 - 1.0) * BAR_GAP;
-    let height = BAR_SLOT + 8.0;
+    let width = hotbar::bar_width() + 2.0 * 18.0;
     let bottom = screen.bottom() - BAR_LIFT;
     Rect::from_min_max(
-        pos2(screen.center().x - width / 2.0, bottom - height),
+        pos2(
+            screen.center().x - width / 2.0,
+            screen.bottom() - hotbar::PANEL_RISE,
+        ),
         pos2(screen.center().x + width / 2.0, bottom),
     )
 }
@@ -742,8 +745,8 @@ fn rarity_edge(stack: &Stack) -> Option<Rgb> {
     (rar != Rarity::Common).then(|| rar.colour())
 }
 
-/// The hotbar along the bottom of the screen, with the selected key raised. It stays up while the Pack is open. Its
-/// cells are drop targets and tooltips while the Pack is open and the pointer is on them.
+/// The hotbar along the bottom of the screen. The selected key is lit and lifted at once; only the frame slides to it.
+/// The bar stays up while the Pack is open, and then its cells are drop targets and tooltips.
 pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
     let tray = hud.pack_open;
     let pointer = ctx.input(|i| i.pointer.latest_pos());
@@ -751,7 +754,10 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
     let selected = profile.hotbar.selected();
     let look = hotbar_look();
     egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
+        .anchor(
+            Align2::CENTER_BOTTOM,
+            [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
+        )
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
@@ -763,20 +769,17 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
             hotbar::back_panel(ui.ctx(), &p, bar, &look);
             let hovered = if tray {
                 pointer.and_then(|q| {
-                    (0..HOTBAR_SIZE).find(|&k| {
-                        hotbar::cell_rect(bar, k, hud.hotbar_motion.lit(k), 0.0).contains(q)
-                    })
+                    (0..HOTBAR_SIZE).find(|&k| hotbar::cell_rect(bar, k, false).contains(q))
                 })
             } else {
                 None
             };
-            if hud.hotbar_motion.step(dt, selected, hovered) {
+            if hud.hotbar_motion.step(dt, selected) {
                 ui.ctx().request_repaint();
             }
             for k in 0..HOTBAR_SIZE {
-                let lit = hud.hotbar_motion.lit(k);
-                let hover = hud.hotbar_motion.hover(k);
-                let r = hotbar::cell_rect(bar, k, lit, hover);
+                let is_selected = k == selected;
+                let r = hotbar::cell_rect(bar, k, is_selected);
                 let slot = Slot::Hotbar(k);
                 let stack = profile
                     .hotbar
@@ -790,34 +793,39 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
                 };
                 let scale = pop_scale(hud, slot);
                 let cell = hotbar::Cell {
-                    lit,
-                    hover,
+                    selected: is_selected,
+                    hovered: hovered == Some(k),
                     key: Some(k + 1),
                     edge: shown.and_then(rarity_edge),
                     look: &look,
                 };
-                hotbar::paint_cell(&p, r, &cell, |p, r, lit| {
+                hotbar::paint_cell(&p, r, &cell, |p, r, sel| {
                     if let Some(stack) = shown {
-                        paint_stack(p, r, stack, scale * (1.0 + 0.08 * lit));
+                        let pick = if sel { 0.08 } else { 0.0 };
+                        paint_stack(p, r, stack, scale * (1.0 + pick));
                     }
                 });
-                if tray && hover > 0.0 {
+                if hovered == Some(k) {
                     if let Some(stack) = stack {
                         hud.tip = Some(stack.clone());
                     }
                 }
             }
-            // The selection frame is drawn last, so it stays visible while it slides between two cells.
+            // The sliding frame is drawn last, so it stays visible over the cells it passes.
             hotbar::paint_frame(&p, bar, hud.hotbar_motion.slide(), &look);
         });
 }
 
-/// The hotbar drawn under the glass while the Pack is open. It is blurred with the rest of the screen, so it draws
-/// the cells only, with the live motion from the last frame. It takes no drops: the Pack's own hotbar row does.
-pub fn hotbar_under(ctx: &Context, profile: &Profile, motion: &hotbar::Motion) {
+/// The hotbar drawn under the glass while the Pack is open. It is blurred with the rest of the screen, so it draws the
+/// cells only. It takes no drops: the Pack's own hotbar row does.
+pub fn hotbar_under(ctx: &Context, profile: &Profile) {
     let look = hotbar_look();
+    let selected = profile.hotbar.selected();
     egui::Area::new(Id::new("hud_hotbar"))
-        .anchor(Align2::CENTER_BOTTOM, [0.0, -BAR_LIFT])
+        .anchor(
+            Align2::CENTER_BOTTOM,
+            [0.0, -(BAR_LIFT + hotbar::PANEL_PAD_Y)],
+        )
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
@@ -827,15 +835,15 @@ pub fn hotbar_under(ctx: &Context, profile: &Profile, motion: &hotbar::Motion) {
             );
             let p = ui.painter();
             for k in 0..HOTBAR_SIZE {
-                let lit = motion.lit(k);
-                let r = hotbar::cell_rect(bar, k, lit, 0.0);
+                let is_selected = k == selected;
+                let r = hotbar::cell_rect(bar, k, is_selected);
                 let stack = profile
                     .hotbar
                     .binding(k)
                     .and_then(|s| profile.inventory.get(s));
                 let cell = hotbar::Cell {
-                    lit,
-                    hover: 0.0,
+                    selected: is_selected,
+                    hovered: false,
                     key: Some(k + 1),
                     edge: stack.and_then(rarity_edge),
                     look: &look,
@@ -849,8 +857,8 @@ pub fn hotbar_under(ctx: &Context, profile: &Profile, motion: &hotbar::Motion) {
         });
 }
 
-/// Holds a hotbar capture's motion mid-move, for the `hud_hotbar_slide` preset: the selection is key 6 and the frame
-/// is held between keys 3 and 4, so the shot shows a slot switch in progress.
+/// Holds a hotbar capture's frame mid-move, for the `hud_hotbar_slide` preset: the selection is key 6 and the frame is
+/// held between keys 3 and 4, so the shot shows a slot switch in progress.
 pub fn hotbar_capture_pose(hud: &mut Hud, profile: &mut Profile, name: &str) {
     if name == "hud_hotbar_slide" {
         profile.hotbar.select(5);
