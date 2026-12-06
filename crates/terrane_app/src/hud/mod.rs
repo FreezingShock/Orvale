@@ -8,6 +8,7 @@
 mod craft;
 pub mod fps;
 pub mod hotbar;
+pub mod icons;
 pub mod item_title;
 pub mod model;
 pub mod pack;
@@ -73,8 +74,6 @@ const FULL_RANGE: f32 = 12.0;
 const NEAR_RANGE: f32 = 22.0;
 /// Most drops drawn in one frame: the nearest are kept.
 pub const DRAW_CAP: usize = 96;
-/// The slot colour, the darkest tone under a slot. Blue-purple, never black.
-const SLOT: Rgb = [0x16, 0x1A, 0x2C];
 
 /// An item lying in the world. It hovers over `ground`, bobs and spins, and glows in its rarity colour.
 pub struct Drop {
@@ -657,55 +656,35 @@ pub fn paint_slot_scaled(
     hovered: bool,
     scale: f32,
 ) {
-    let well = if hovered { theme::HAZE } else { SLOT };
-    p.rect_filled(r, 0.0, colour(well));
-    // A dark inner ring under the outline gives each cell a bevelled edge, the way the Hearthbook's sprites have one.
-    p.rect_stroke(
-        r.shrink(1.0),
-        0.0,
-        Stroke::new(1.0_f32, colour(theme::NIGHT)),
-        StrokeKind::Inside,
-    );
-    p.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(1.0_f32, colour(theme::RULE)),
-        StrokeKind::Inside,
-    );
-    if let Some(stack) = stack {
-        let rar = rarity::of(stack);
-        if rar != Rarity::Common {
-            p.rect_stroke(
-                r,
-                0.0,
-                Stroke::new(2.0_f32, colour(rar.colour())),
-                StrokeKind::Inside,
-            );
+    // The same beveled plate as the hotbar: one drawing for every slot, so the Pack and the bar always match. A hovered
+    // slot rises a little and brightens; the selected one gets the gold ticks and the inset outline.
+    let look = hotbar_look();
+    let r = if hovered {
+        r.translate(vec2(0.0, -SLOT_HOVER_RISE))
+    } else {
+        r
+    };
+    let cell = hotbar::Cell {
+        selected,
+        hovered,
+        key,
+        edge: stack.and_then(rarity_edge),
+        edge_alpha: 1.0,
+        look: &look,
+    };
+    hotbar::paint_cell(p, r, &cell, |p, r, sel| {
+        if let Some(stack) = stack {
+            let pick = if sel { 0.08 } else { 0.0 };
+            paint_stack(p, r, stack, scale * (1.0 + pick));
         }
-        paint_stack(p, r, stack, scale);
-    }
+    });
     if selected {
-        p.rect_stroke(
-            r.expand(1.0),
-            0.0,
-            Stroke::new(2.0_f32, colour(theme::EMBER)),
-            StrokeKind::Outside,
-        );
-    }
-    if let Some(k) = key {
-        p.text(
-            r.left_top() + vec2(4.0, 2.0),
-            Align2::LEFT_TOP,
-            k.to_string(),
-            body(14.0),
-            colour(if selected {
-                theme::FIRST_LIGHT
-            } else {
-                theme::MUTED
-            }),
-        );
+        hotbar::paint_outline(p, r, &look);
     }
 }
+
+/// How far a hovered Pack slot rises, in points.
+const SLOT_HOVER_RISE: f32 = 2.0;
 
 /// An item's icon and its stack count, centred in a bag or hotbar cell. The icon has a hard shadow and a dark
 /// outline; `scale` sizes it (1 is full size).
