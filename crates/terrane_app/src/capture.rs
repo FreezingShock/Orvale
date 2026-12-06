@@ -545,6 +545,11 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "plants_steppe" => (Vec3::new(139.0, 71.0, -133.0), FRAC_PI_4, -0.75),
             "plants_desert" => (Vec3::new(175.0, 73.0, -157.0), FRAC_PI_4, -0.75),
             "plants_snow" => (Vec3::new(-485.0, 122.0, 483.0), FRAC_PI_4, -0.75),
+            // Every Hearthbook page and skill page (`hub_skills`, `hub_track_mining_2`, ...) starts at the spawn view.
+            hub if hub.starts_with("hub_") => {
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                (Vec3::from_array(eye), yaw, pitch)
+            }
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {

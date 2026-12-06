@@ -17,8 +17,13 @@ and the animations have not been watched live. M opens it in the world; Esc step
   Resume play the close animation before the game resumes.
 - **Pages:** a back chip, a small icon for the page you are on (with its own tooltip), the title and chips.
   The page is a centred grid of icon slots; hovering a slot shows its details.
-- **Level tracks:** a skill slot opens that skill's track: 20 levels (`TRACK_LEN`), reached ones gold, the current one
-  pulsing, milestones marked with the skill's icon. Each level's tooltip lists its bonus, stat, unlock and XP.
+- **Skills page (6 Dec):** seven skills, five in the top row and two centred below: Combat, Mining, Foraging, Farming,
+  Fishing, Enchanting, Carpentry. Each has its own icon and tooltip. Enchanting and Carpentry have no pad button yet, so
+  they stay at level 0. General is a pad family, not a skill, and is not on this page.
+- **Skill pages:** a header slot at the top middle (the skill, its level, its blurb), a switcher for levels 1 to 25 and
+  26 to 50, and the levels as a snake of five-slot rows. Reached levels are gold, the current one pulses, milestones carry
+  the skill's icon. Each level's tooltip lists its bonus, stat, unlock and XP. Decision: `memory/decisions/2026/2026-12-06-hearthbook-skills-pages.md`.
+- **Breadcrumb:** every Hearthbook page shows its trail (Hearthbook > Skills > Mining). Parent links go back to that page.
 - **Nothing flat:** slots stand on a shadow step with a gradient face, a lit top line and a shaded foot; the
   edge turns gold on hover, the slot lifts, and a gold bar grows under it. Every sprite (40, in
   `orvale_core::hub::sprites`) is drawn with a dark outline, a lit top-left edge and a shaded bottom-right edge,
@@ -36,5 +41,5 @@ Code: data, sprites and page content in `crates/orvale_core/src/hub/` (no drawin
 `crates/orvale_game/src/menu/hub.rs`. Systems not built yet (quests, companions, waystones, heirlooms, the
 calendar clock) show their designed content as locked slots. There is no live player profile yet, so the
 game shows a fresh one; captures use a sample. Capture presets: `spawn+hub`, `spawn+hub_<page>`,
-`spawn+hub_track_<skill>`, with `+tipN` to open slot N's tooltip or `+tiphead` for the header icon (see
+`spawn+hub_track_<skill>` (and `hub_track_<skill>_2` for levels 26 to 50), with `+tipN` to open slot N's tooltip or `+tiphead` for the header icon (see
 `docs/REFERENCE.md`).

@@ -13,14 +13,16 @@ use super::look::{self, body_font, display_font};
 use super::plate::{self, col};
 use super::{liquid, Menu, Page};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
-use orvale_core::gameplay::action::Action;
 pub use orvale_core::gameplay::profile::Profile;
+use orvale_core::hub::skills::HubSkill;
 use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
 use orvale_core::theme::{self, Rgb};
 use terrane_ui::motion;
 
 /// The slot index `Menu::hub_tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
+/// The slot index for a skill page's header slot, so a tooltip can be forced there.
+const HEAD_SLOT: usize = usize::MAX - 1;
 
 /// Sheet width; its height follows the content.
 const SHEET_W: f32 = 820.0;
@@ -55,8 +57,8 @@ const RING_TOP: f32 = 9.0;
 pub const RING_TIME: f32 = 0.9;
 pub const RING_DELAY: f32 = 0.12;
 /// A level slot on a track: ten across, two rows.
-const LV_W: f32 = 64.0;
-const LV_H: f32 = 84.0;
+const LV_W: f32 = 112.0;
+const LV_H: f32 = 80.0;
 const LV_GAP: f32 = 10.0;
 /// Page slide: how far the page travels. Its time is `motion::BASE`.
 const SLIDE: f32 = 30.0;
@@ -178,11 +180,11 @@ pub fn show(
         Page::HubPage(Tile::Storage) => HERO_H + HERO_GAP + super::hub_storage::BAG_H + DROP,
         Page::HubPage(tile) => {
             let v = hub::page(tile, profile);
-            let rows = v.slots.len().div_ceil(COLS).max(1) as f32;
+            let rows = page_rows(tile, v.slots.len()).len().max(1) as f32;
             let note = if v.note.is_some() { 34.0 } else { 0.0 };
             HERO_H + HERO_GAP + rows * CELL + (rows - 1.0) * ROW_GAP + DROP + note
         }
-        Page::HubTrack(_) => 2.0 * LV_H + LV_GAP + DROP + 34.0,
+        Page::HubTrack(..) => track_content_h(screen.height()),
         _ => return act,
     };
     let size = Vec2::new(SHEET_W, PAD * 2.0 + HEAD_H + 22.0 + content_h + 28.0)
@@ -212,7 +214,9 @@ pub fn show(
                         bag_slot = super::hub_storage::body(ui, area, hud, profile);
                     }
                 }
-                Page::HubTrack(a) => track_view(ui, inner, menu, profile, a, &mut tips),
+                Page::HubTrack(skill, half) => {
+                    track_view(ui, inner, menu, profile, skill, half, &mut tips)
+                }
                 _ => {}
             }
             tooltip(ui, menu, tips);
@@ -879,6 +883,54 @@ fn key_hints(ui: &mut Ui, right: Pos2, hints: &[(&str, &str)]) -> Option<usize> 
 }
 
 /// A page's header: the back chip, the page icon (hoverable), the title and the chips. Returns the page icon's rect.
+/// The breadcrumb's own labels and links: "Hearthbook > Skills > Mining". Parents are links; the last crumb is here.
+fn crumbs(ui: &mut Ui, at: Pos2, menu: &mut Menu, trail: &[(&str, Option<Page>)]) {
+    let p = ui.painter().clone();
+    let mut x = at.x;
+    for (i, (label, to)) in trail.iter().enumerate() {
+        if i > 0 {
+            plate::text(
+                &p,
+                Pos2::new(x + 7.0, at.y),
+                Align2::CENTER_CENTER,
+                "\u{203A}",
+                display_font(14.0),
+                theme::FAINT,
+                1.0,
+            );
+            x += 18.0;
+        }
+        let w = plate::measure(&p, label, display_font(13.0));
+        let rect = Rect::from_min_size(Pos2::new(x - 2.0, at.y - 11.0), Vec2::new(w + 4.0, 22.0));
+        let live = to.is_some();
+        let resp = ui.interact(
+            rect,
+            Id::new(("hub_crumb", i, *label)),
+            if live { Sense::click() } else { Sense::hover() },
+        );
+        let (colour, alpha) = match (live, resp.hovered()) {
+            (true, true) => (theme::GLOW, 1.0),
+            (true, false) => (theme::CREAM, 0.72),
+            (false, _) => (theme::GLOW, 1.0),
+        };
+        plate::text(
+            &p,
+            Pos2::new(x, at.y),
+            Align2::LEFT_CENTER,
+            label,
+            display_font(13.0),
+            colour,
+            alpha,
+        );
+        if let (true, Some(page)) = (resp.clicked(), *to) {
+            menu.hub_go(page, -1.0);
+        }
+        x += w;
+    }
+}
+
+/// The header of every Hearthbook page: Back, the page icon, the title over a breadcrumb, and the chips on the right.
+#[allow(clippy::too_many_arguments)] // The header takes its page's parts one by one; a struct would only rename them.
 fn header(
     ui: &mut Ui,
     inner: Rect,
@@ -888,6 +940,7 @@ fn header(
     key: &str,
     title: &str,
     chips: &[(&str, String)],
+    trail: &[(&str, Option<Page>)],
 ) -> (Rect, bool) {
     let p = ui.painter().clone();
     let y = inner.top() + HEAD_H / 2.0;
@@ -920,12 +973,13 @@ fn header(
         PX_HEAD,
         false,
     );
+    crumbs(ui, Pos2::new(icon.right() + 14.0, y - 17.0), menu, trail);
     plate::text(
         &p,
-        Pos2::new(icon.right() + 14.0, y),
+        Pos2::new(icon.right() + 14.0, y + 7.0),
         Align2::LEFT_CENTER,
         title,
-        display_font(30.0),
+        display_font(26.0),
         theme::CREAM,
         1.0,
     );
@@ -982,6 +1036,33 @@ fn header(
     (icon, ion)
 }
 
+/// How many slots sit on each row of a page. The Skills page is five then two, centred; every other page fills rows
+/// of `COLS`.
+fn page_rows(tile: Tile, n: usize) -> Vec<usize> {
+    if tile == Tile::Skills && n == hub::skills::HubSkill::ALL.len() {
+        return hub::skills::HubSkill::ROWS.to_vec();
+    }
+    let mut out = Vec::new();
+    let mut left = n;
+    while left > 0 {
+        let k = left.min(COLS);
+        out.push(k);
+        left -= k;
+    }
+    out
+}
+
+/// The trail a Hearthbook page shows: Hearthbook, then its section, then the page itself.
+fn page_trail(tile: Tile) -> Vec<(&'static str, Option<Page>)> {
+    let mut t = vec![("Hearthbook", Some(Page::Hub))];
+    if tile == Tile::Skills {
+        t.push(("Skills", None));
+    } else {
+        t.push((tile.name(), None));
+    }
+    t
+}
+
 /// A page: its header, then its slots in a centred grid, and the page's note under it.
 fn page_view(
     ui: &mut Ui,
@@ -992,6 +1073,7 @@ fn page_view(
     tips: &mut Option<(Rect, usize, Tip)>,
 ) -> Option<Rect> {
     let view = hub::page(tile, profile);
+    let trail = page_trail(tile);
     let (icon, on) = header(
         ui,
         inner,
@@ -1001,6 +1083,7 @@ fn page_view(
         tile.key(),
         tile.name(),
         &view.chips,
+        &trail,
     );
     if on {
         let mut t = tile_tip(tile, profile);
@@ -1018,7 +1101,8 @@ fn page_view(
         return Some(Rect::from_min_max(Pos2::new(inner.left(), top), inner.max));
     }
     let n = view.slots.len();
-    let rows = n.div_ceil(COLS);
+    let rows_len = page_rows(tile, n);
+    let rows = rows_len.len();
     // A page taller than the sheet's room (a 1280x720 window fits three rows of slots) shrinks its cells and row
     // gaps together, so the last row stays on the sheet. A page that fits keeps the full size (k = 1).
     let note_h = if view.note.is_some() { 34.0 } else { 0.0 };
@@ -1031,12 +1115,12 @@ fn page_view(
     };
     let cell = CELL * k;
     let row_gap = ROW_GAP * k;
-    for r in 0..rows {
-        let in_row = (n - r * COLS).min(COLS);
+    let mut first = 0;
+    for (r, &in_row) in rows_len.iter().enumerate() {
         let row_w = in_row as f32 * cell + (in_row as f32 - 1.0) * GAP;
         let x0 = inner.center().x - row_w / 2.0;
         for c in 0..in_row {
-            let i = r * COLS + c;
+            let i = first + c;
             let s = &view.slots[i];
             let rect = Rect::from_min_size(
                 Pos2::new(
@@ -1065,11 +1149,12 @@ fn page_view(
                 *tips = Some((rect, i, slot_tip(s)));
             }
             if resp.clicked() {
-                if let (Some(a), false) = (s.opens, s.locked) {
-                    menu.hub_go(Page::HubTrack(a), 1.0);
+                if let (Some(skill), false) = (s.opens, s.locked) {
+                    menu.hub_go(Page::HubTrack(skill, 0), 1.0);
                 }
             }
         }
+        first += in_row;
     }
     if let Some(note) = view.note {
         let y = top + rows as f32 * (cell + row_gap) - row_gap + DROP + 18.0;
@@ -1153,16 +1238,51 @@ fn slot_tip(s: &Slot) -> Tip {
 }
 
 /// A skill's level track: twenty levels in two centred rows of ten.
+/// Height of the skill page's header slot, the gap under it, the switcher row, and the gap under the switcher.
+const TRACK_HEAD_H: f32 = 118.0;
+const TRACK_GAP: f32 = 14.0;
+const SWITCH_H: f32 = 32.0;
+const SWITCH_GAP: f32 = 16.0;
+const SWITCH_W: f32 = 150.0;
+const HEAD_SLOT_W: f32 = 560.0;
+/// The skill page's snake: five slots a row, five rows, so two screens of 25 levels.
+const SNAKE_COLS: usize = 5;
+
+/// What the skill page's header, switcher and snake take above the levels.
+const TRACK_HEAD: f32 = TRACK_HEAD_H + TRACK_GAP + SWITCH_H + SWITCH_GAP;
+
+/// The scale of the snake's slots that keeps the whole sheet on a window of this height. Never below 0.6.
+fn track_scale(screen_h: f32) -> f32 {
+    let frame = PAD * 2.0 + HEAD_H + 22.0 + 28.0;
+    let natural = 5.0 * LV_H + 4.0 * LV_GAP;
+    let avail = screen_h - 24.0 - frame - TRACK_HEAD - DROP - 34.0;
+    (avail / natural).clamp(0.6, 1.0)
+}
+
+/// The content height of a skill page, for the sheet's size.
+fn track_content_h(screen_h: f32) -> f32 {
+    let k = track_scale(screen_h);
+    TRACK_HEAD + (5.0 * LV_H + 4.0 * LV_GAP) * k + DROP + 34.0
+}
+
+/// A skill's page: the header, the skill's slot at the top middle, the switcher for levels 1 to 25 or 26 to 50, and the
+/// levels as a snake of five-slot rows.
 fn track_view(
     ui: &mut Ui,
     inner: Rect,
     menu: &mut Menu,
     profile: &Profile,
-    a: Action,
+    skill: HubSkill,
+    half: u8,
     tips: &mut Option<(Rect, usize, Tip)>,
 ) {
-    let lv = hub::skill_level(profile, a);
-    let key = hub::action_sprite(a);
+    let key = skill.sprite();
+    let lv = hub::skills::level(&profile.buttons, skill);
+    let trail = [
+        ("Hearthbook", Some(Page::Hub)),
+        ("Skills", Some(Page::HubPage(Tile::Skills))),
+        (skill.name(), None),
+    ];
     let (icon, on) = header(
         ui,
         inner,
@@ -1170,40 +1290,161 @@ fn track_view(
         Page::HubPage(Tile::Skills),
         "Skills",
         key,
-        a.name(),
-        &[("Level", lv.to_string()), ("Max", "99".into())],
+        skill.name(),
+        &[
+            ("Level", lv.to_string()),
+            ("Max", hub::skills::LEVEL_CAP.to_string()),
+        ],
+        &trail,
     );
+    let slot_here = hub::skills::overview(&profile.buttons)
+        .into_iter()
+        .find(|s| s.opens == Some(skill));
     if on {
-        let slots = hub::page(Tile::Skills, profile).slots;
-        if let Some(s) = slots.into_iter().find(|s| s.opens == Some(a)) {
-            let mut t = slot_tip(&s);
-            t.hint = "You are on this skill's level track";
+        if let Some(s) = &slot_here {
+            let mut t = slot_tip(s);
+            t.hint = "You are on this skill's page";
             *tips = Some((icon, HEAD_ICON, t));
         }
     }
-    let track = hub::level_track(profile, a);
-    let per_row = 10;
-    let row_w = per_row as f32 * LV_W + (per_row as f32 - 1.0) * LV_GAP;
+    let p = ui.painter().clone();
+
+    // The header slot, top middle: the same raised slot the skill was opened from, with the skill and its level.
+    let head = Rect::from_min_size(
+        Pos2::new(
+            inner.center().x - HEAD_SLOT_W / 2.0,
+            inner.top() + HEAD_H + 14.0,
+        ),
+        Vec2::new(HEAD_SLOT_W, TRACK_HEAD_H),
+    );
+    let (_, hhot, hon) = hover(ui, Id::new(("hub_skill_head", key)), head, false);
+    let face = raised(
+        &p,
+        head,
+        Look {
+            hot: hhot,
+            gold: true,
+            ..Look::default()
+        },
+    );
+    let s = sprite_size(4.5);
+    sprite(
+        &p,
+        key,
+        Pos2::new(face.left() + 22.0, face.center().y - s / 2.0),
+        4.5,
+        false,
+    );
+    let text_rect = Rect::from_min_max(
+        Pos2::new(face.left() + 22.0 + s + 22.0, face.top() + 12.0),
+        Pos2::new(face.right() - 18.0, face.bottom() - 8.0),
+    );
+    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(text_rect), |ui| {
+        ui.label(
+            egui::RichText::new(skill.name())
+                .font(display_font(20.0))
+                .color(col(theme::CREAM, 1.0)),
+        );
+        ui.label(
+            egui::RichText::new(format!("Level {lv} of {}", hub::skills::LEVEL_CAP))
+                .font(display_font(14.0))
+                .color(col(theme::GLOW, 1.0)),
+        );
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(skill.blurb())
+                    .font(body_font(12.0))
+                    .color(col(theme::FAINT, 1.0)),
+            )
+            .wrap(),
+        );
+    });
+    if hon && !on {
+        if let Some(s) = slot_here {
+            *tips = Some((head, HEAD_SLOT, slot_tip(&s)));
+        }
+    }
+
+    // The switcher: levels 1 to 25, then 26 to 50.
+    let sw_top = head.bottom() + TRACK_GAP;
+    let total_w = 2.0 * SWITCH_W + 12.0;
+    for h in 0..2u8 {
+        let x = inner.center().x - total_w / 2.0 + h as f32 * (SWITCH_W + 12.0);
+        let rect = Rect::from_min_size(Pos2::new(x, sw_top), Vec2::new(SWITCH_W, SWITCH_H));
+        let (resp, hot, _) = hover(
+            ui,
+            Id::new(("hub_half", skill.key(), h)),
+            rect,
+            menu.hub_tip == Some(100 + h as usize),
+        );
+        let active = h == half;
+        let chip = raised(
+            &p,
+            rect,
+            Look {
+                hot,
+                press: resp.is_pointer_button_down_on(),
+                gold: active,
+                ..Look::default()
+            },
+        );
+        plate::text(
+            &p,
+            chip.center(),
+            Align2::CENTER_CENTER,
+            hub::skills::HALVES[h as usize],
+            display_font(15.0),
+            if active { theme::GLOW } else { theme::CREAM },
+            1.0,
+        );
+        if resp.clicked() && !active {
+            let dir = if h > half { 1.0 } else { -1.0 };
+            menu.hub_go(Page::HubTrack(skill, h), dir);
+        }
+    }
+
+    // The snake: levels in order, row by row, each row running the other way from the one above.
+    let k = track_scale(ui.ctx().screen_rect().height());
+    let lh = LV_H * k;
+    let lg = LV_GAP * k;
+    let row_w = SNAKE_COLS as f32 * LV_W + (SNAKE_COLS as f32 - 1.0) * LV_GAP;
     let x0 = inner.center().x - row_w / 2.0;
-    let top = inner.top() + HEAD_H + 22.0;
+    let top = sw_top + SWITCH_H + SWITCH_GAP;
+    let track = hub::skills::track(&profile.buttons, skill);
+    let range = hub::skills::half_range(half);
+    let cells: Vec<Rect> = (0..range.len())
+        .map(|i| {
+            let (r, c) = (i / SNAKE_COLS, i % SNAKE_COLS);
+            let col_ = if r % 2 == 0 { c } else { SNAKE_COLS - 1 - c };
+            Rect::from_min_size(
+                Pos2::new(
+                    x0 + col_ as f32 * (LV_W + LV_GAP),
+                    top + r as f32 * (lh + lg),
+                ),
+                Vec2::new(LV_W, lh),
+            )
+        })
+        .collect();
+    // The path under the slots, so the snake reads as one line from level to level.
+    let path: Vec<Pos2> = cells.iter().map(|r| r.center()).collect();
+    p.add(egui::Shape::line(
+        path,
+        Stroke::new(3.0_f32, col(theme::RULE, 0.9)),
+    ));
+
     let pulse = ((ui.input(|i| i.time) as f32 * 3.4).sin() * 0.5 + 0.5)
         * if menu.hub_turned { 1.0 } else { 0.0 };
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(33));
-    let p = ui.painter().clone();
-    for (i, l) in track.iter().enumerate() {
-        let rect = Rect::from_min_size(
-            Pos2::new(
-                x0 + (i % per_row) as f32 * (LV_W + LV_GAP),
-                top + (i / per_row) as f32 * (LV_H + LV_GAP),
-            ),
-            Vec2::new(LV_W, LV_H),
-        );
+    for (i, rect) in cells.iter().enumerate() {
+        let idx = range.start + i;
+        let l = &track[idx];
+        let rect = *rect;
         let (resp, hot, on) = hover(
             ui,
-            Id::new(("hub_lv", key, i)),
+            Id::new(("hub_lv", skill.key(), idx)),
             rect,
-            menu.hub_tip == Some(i),
+            menu.hub_tip == Some(idx),
         );
         let current = l.state == LevelState::Current;
         let look_ = Look {
@@ -1221,17 +1462,17 @@ fn track_view(
             _ => theme::CREAM,
         };
         if l.milestone.is_some() {
-            let s = sprite_size(2.0);
+            let s = sprite_size(2.0 * k);
             sprite(
                 &p,
                 key,
-                Pos2::new(face.center().x - s / 2.0, face.top() + 8.0),
-                2.0,
+                Pos2::new(face.center().x - s / 2.0, face.top() + 4.0 * k),
+                2.0 * k,
                 look_.locked,
             );
             plate::text(
                 &p,
-                Pos2::new(face.center().x, face.top() + 8.0 + s + 10.0),
+                Pos2::new(face.center().x, face.bottom() - 30.0 * k),
                 Align2::CENTER_CENTER,
                 &l.level.to_string(),
                 display_font(18.0),
@@ -1241,7 +1482,7 @@ fn track_view(
         } else {
             plate::text(
                 &p,
-                Pos2::new(face.center().x, face.top() + 32.0),
+                Pos2::new(face.center().x, face.top() + 30.0 * k),
                 Align2::CENTER_CENTER,
                 &l.level.to_string(),
                 display_font(26.0),
@@ -1257,7 +1498,7 @@ fn track_view(
         };
         plate::text(
             &p,
-            Pos2::new(face.center().x, face.bottom() - 14.0),
+            Pos2::new(face.center().x, face.bottom() - 12.0),
             Align2::CENTER_CENTER,
             small,
             body_font(12.0),
@@ -1270,10 +1511,10 @@ fn track_view(
         if on {
             *tips = Some((
                 rect,
-                i,
+                idx,
                 Tip {
                     sprite: key,
-                    name: format!("{} {}", a.name(), l.level),
+                    name: format!("{} {}", skill.name(), l.level),
                     tag: match l.state {
                         LevelState::Reached => "Reached",
                         LevelState::Current => "Current level",
@@ -1283,7 +1524,7 @@ fn track_view(
                     .into(),
                     blurb: match l.milestone {
                         Some(m) => format!("Milestone: {m}."),
-                        None => format!("Another step in {}.", a.name()),
+                        None => format!("Another step in {}.", skill.name()),
                     },
                     lines: l.lines.clone(),
                     hint: "",
@@ -1291,7 +1532,7 @@ fn track_view(
             ));
         }
     }
-    let y = top + 2.0 * (LV_H + LV_GAP) + DROP + 8.0;
+    let y = top + 5.0 * (lh + lg) - lg + DROP + 14.0;
     plate::text(
         &p,
         Pos2::new(inner.center().x, y),
@@ -1669,7 +1910,10 @@ mod tests {
         let size = Vec2::new(1280.0, 720.0);
         let ctx = new_ctx();
         let mut pages: Vec<Page> = Tile::ALL.iter().map(|&t| Page::HubPage(t)).collect();
-        pages.extend(Action::ALL.iter().map(|&a| Page::HubTrack(a)));
+        for s in HubSkill::ALL {
+            pages.push(Page::HubTrack(s, 0));
+            pages.push(Page::HubTrack(s, 1));
+        }
         for page in pages {
             let mut m = open_menu();
             m.page = page;
@@ -1693,7 +1937,7 @@ mod tests {
     #[test]
     fn a_skill_opens_its_track_and_back_returns_to_skills() {
         let mut m = open_menu();
-        m.page = Page::HubTrack(Action::Chop);
+        m.page = Page::HubTrack(HubSkill::Mining, 0);
         assert!(!m.escape());
         assert_eq!(m.page, Page::HubPage(Tile::Skills));
         assert!(!m.escape());
