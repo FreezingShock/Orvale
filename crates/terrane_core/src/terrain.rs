@@ -256,6 +256,47 @@ pub fn spawn_biome(seed: u64) -> Biome {
     SPAWN_BIOMES[pick.min(SPAWN_BIOMES.len() - 1)]
 }
 
+/// The sea floor, its basins and the islands, applied to the raw land height `h`. Landmarks, trails and the shore
+/// profile come after this. A pure function of (seed, x, z).
+fn offshore(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
+    // Sea floor relief: rises and dips up to 5 blocks, so the seabed is not one smooth bowl.
+    // It fades out toward the shore, so the coastline and everything above the sea stay put.
+    // Max change keeps h below SEA, so relief never turns a dip into dry land.
+    let sea_w = 1.0 - smoothstep(SEA as f32 - 8.0, SEA as f32 - 1.0, h);
+    // Above the fade `sea_w` is exactly 0, so the relief would add nothing and is not sampled.
+    if sea_w > 0.0 {
+        h += (fbm(seed ^ salt::SEA_FLOOR, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
+    }
+    // Deep ocean: basins sink up to 12 blocks, leaving shelves between them. `deep` is 0 at the shore and 1 well
+    // out to sea, so the coastline stays put.
+    let deep = 1.0 - smoothstep(SEA as f32 - 10.0, SEA as f32 - 4.0, h);
+    if deep > 0.0 {
+        // One octave each: the basins are broad, and one value-noise call is about a third of the cost of fbm.
+        let basin = smoothstep(
+            0.45,
+            0.72,
+            value(seed ^ salt::OCEAN_BASIN, x * 0.003, z * 0.003),
+        );
+        h -= 12.0 * deep * basin;
+    }
+    // Islands rise out of the sea floor and fade out where the raw ground is already at or above the sea, so the
+    // coast and the hills stay put. Not gated on `deep`: a hard gate there would cut an island off along a contour.
+    let shelf = 1.0 - smoothstep(SEA as f32 - 4.0, SEA as f32 + 16.0, h);
+    // Added, not set: a set level would lift the sea floor to one height at every island's outline, a cliff.
+    // Past the fade `shelf` is 0, so the island cells are not looked at on land.
+    if shelf > 0.0 {
+        h += (island_rise(seed, x, z) - ISLAND_MIN_RISE).max(0.0) * shelf;
+    }
+    h
+}
+
+/// The ground height without landmarks, trails or the shore profile. The plan uses it to route trails around water
+/// before any chunk exists. The water test (`< SEA`) is the same as the terrain's, because the shore profile never
+/// moves a height across the sea.
+pub fn coarse_height(seed: u64, x: f32, z: f32) -> f32 {
+    offshore(seed, x, z, base_parts(seed, x, z).0)
+}
+
 impl Terrain {
     pub fn height(&self, x: f32, z: f32) -> (f32, bool) {
         self.shape(x, z, true)
@@ -266,34 +307,7 @@ impl Terrain {
         let seed = self.plan.seed;
         let (base, hills) = base_parts(seed, x, z);
         let mut h = base;
-        // Sea floor relief: rises and dips up to 5 blocks, so the seabed is not one smooth bowl.
-        // It fades out toward the shore, so the coastline and everything above the sea stay put.
-        // Max change keeps h below SEA, so relief never turns a dip into dry land.
-        let sea_w = 1.0 - smoothstep(SEA as f32 - 8.0, SEA as f32 - 1.0, h);
-        // Above the fade `sea_w` is exactly 0, so the relief would add nothing and is not sampled.
-        if sea_w > 0.0 {
-            h += (fbm(seed ^ salt::SEA_FLOOR, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
-        }
-        // Deep ocean: basins sink up to 12 blocks, leaving shelves between them. `deep` is 0 at the shore and 1 well
-        // out to sea, so the coastline stays put.
-        let deep = 1.0 - smoothstep(SEA as f32 - 10.0, SEA as f32 - 4.0, h);
-        if deep > 0.0 {
-            // One octave each: the basins are broad, and one value-noise call is about a third of the cost of fbm.
-            let basin = smoothstep(
-                0.45,
-                0.72,
-                value(seed ^ salt::OCEAN_BASIN, x * 0.003, z * 0.003),
-            );
-            h -= 12.0 * deep * basin;
-        }
-        // Islands rise out of the sea floor and fade out where the raw ground is already at or above the sea, so the
-        // coast and the hills stay put. Not gated on `deep`: a hard gate there would cut an island off along a contour.
-        let shelf = 1.0 - smoothstep(SEA as f32 - 4.0, SEA as f32 + 16.0, h);
-        // Added, not set: a set level would lift the sea floor to one height at every island's outline, a cliff.
-        // Past the fade `shelf` is 0, so the island cells are not looked at on land.
-        if shelf > 0.0 {
-            h += (island_rise(seed, x, z) - ISLAND_MIN_RISE).max(0.0) * shelf;
-        }
+        h = offshore(seed, x, z, h);
         // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
         h = shore_profile(h);
