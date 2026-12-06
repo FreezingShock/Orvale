@@ -672,7 +672,6 @@ fn bag_grid_with(
                     && !(g.drag && super::click_slot(ui.ctx(), hud, profile, Slot::Bag(i), r))
                 {
                     hud.selected = i;
-                    profile.hotbar.bind(profile.hotbar.selected(), i);
                 }
                 if resp.secondary_clicked() {
                     let _ = profile.equip(i);
