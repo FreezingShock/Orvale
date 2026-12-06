@@ -31,9 +31,9 @@ pub enum Page {
     /// The time-of-day picker and the season picker, opened from the pause chips.
     Time,
     Season,
-    /// One Versions card: the release at this index in `orvale_core::changelog` (0 is the newest). Opened from the
-    /// version plate on the title screen.
-    Release(usize),
+    /// The Updates screen: every milestone and its patch tags. Opened from the title's Updates button or the version
+    /// plate in the bottom left.
+    Updates,
     /// Every control in every state, in two captures. Reached only through capture presets.
     Gallery,
     GallerySliders,
@@ -131,6 +131,14 @@ impl Menu {
         }
     }
 
+    /// True while the title's panorama should keep its camera, blur and rotation: the title itself, and the Options
+    /// and Updates screens opened from it. Opening those must not move the background.
+    pub fn on_title_backdrop(&self) -> bool {
+        self.open
+            && (self.page == Page::Title
+                || (self.back == Page::Title && matches!(self.page, Page::Options | Page::Updates)))
+    }
+
     pub fn close(&mut self) {
         self.open = false;
         self.page = Page::Pause;
@@ -157,7 +165,7 @@ impl Menu {
                 self.go(Page::Pause);
                 false
             }
-            Page::Release(_) => {
+            Page::Updates => {
                 self.go(Page::Title);
                 false
             }
@@ -173,10 +181,10 @@ impl Menu {
         }
     }
 
-    /// Open the Versions cards from the title screen, newest first. Back returns to the title.
+    /// Open the Updates screen from the title screen. Back returns to the title.
     pub fn open_versions(&mut self) {
         self.back = Page::Title;
-        self.go(Page::Release(0));
+        self.go(Page::Updates);
     }
 
     /// Open the options page from `back`, which Back returns to.
@@ -236,7 +244,7 @@ fn morphs(page: Page) -> bool {
             | Page::Seed
             | Page::Time
             | Page::Season
-            | Page::Release(_)
+            | Page::Updates
     )
 }
 
@@ -269,7 +277,7 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "pause" | "pause_menu" => Some((Page::Pause, Tab::Graphics)),
         "seed" => Some((Page::Seed, Tab::Graphics)),
         "time" => Some((Page::Time, Tab::Graphics)),
-        "versions" => Some((Page::Release(0), Tab::Graphics)),
+        "versions" | "updates" => Some((Page::Updates, Tab::Graphics)),
         "season" => Some((Page::Season, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
         "options_sound" => Some((Page::Options, Tab::Sound)),
@@ -294,7 +302,7 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         | Page::Seed
         | Page::Time
         | Page::Season
-        | Page::Release(_) => pause::show(ctx, menu, settings, seed, &mut acts),
+        | Page::Updates => pause::show(ctx, menu, settings, seed, &mut acts),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
     }
@@ -347,7 +355,7 @@ impl terrane_app::game::Game for Builtin {
     }
 
     fn title_showing(&self) -> bool {
-        self.menu.open && self.menu.page == Page::Title
+        self.menu.on_title_backdrop()
     }
 
     fn book(

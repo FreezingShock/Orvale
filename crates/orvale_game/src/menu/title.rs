@@ -155,12 +155,12 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
         let slot = theme::LIFT + theme::BUTTON_HEIGHT + theme::SHADOW_STEP;
         let panel = Vec2::new(
             BUTTON_WIDTH + 2.0 * PANEL_PAD,
-            3.0 * slot + 2.0 * theme::SPACE_S + 2.0 * PANEL_PAD,
+            4.0 * slot + 3.0 * theme::SPACE_S + 2.0 * PANEL_PAD,
         );
-        // The three buttons come in one after another, each with its icon, once the subtitle has arrived.
+        // The four buttons come in one after another, each with its icon, once the subtitle has arrived.
         let cas = Cascade::new(
             ((intro - BUTTONS_START) / BUTTONS_TIME).clamp(0.0, 1.0),
-            3,
+            4,
             reveal::RISE,
         );
         look::panel_box(ui, panel, PANEL_PAD, |ui| {
@@ -215,7 +215,36 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
                 menu.options(Page::Title);
             }
             ui.add_space(theme::SPACE_S);
-            let quit = reveal::element(ui, cas.at(2), |ui| {
+            let force = (menu.hover_button == Some("Updates")).then_some(widgets::State::Hover);
+            let updates = reveal::element(ui, cas.at(2), |ui| {
+                let updates = widgets::button_lead(
+                    ui,
+                    "Updates",
+                    Tone::Stone,
+                    BUTTON_WIDTH,
+                    true,
+                    force,
+                    widgets::ICON_LEAD,
+                );
+                button_icon(
+                    ui.painter(),
+                    widgets::face_rect(&updates).translate(Vec2::splat(1.5)),
+                    Icon::Stack,
+                    theme::SHADE,
+                );
+                button_icon(
+                    ui.painter(),
+                    widgets::face_rect(&updates),
+                    Icon::Stack,
+                    theme::EMBER,
+                );
+                updates
+            });
+            if updates.clicked() {
+                menu.open_versions();
+            }
+            ui.add_space(theme::SPACE_S);
+            let quit = reveal::element(ui, cas.at(3), |ui| {
                 let quit = widgets::button_lead(
                     ui,
                     "Quit",
@@ -389,6 +418,8 @@ enum Icon {
     Sliders,
     /// A cross: quit.
     Cross,
+    /// Three chevrons stacked up, like a list of releases: the updates.
+    Stack,
 }
 
 /// Draw `icon` at the left of a button's face, centred on its height, so it reads before the label.
@@ -419,6 +450,19 @@ fn button_icon(painter: &egui::Painter, button: Rect, icon: Icon, ink: theme::Rg
                     Stroke::new(1.5_f32, c),
                 );
                 painter.circle_filled(Pos2::new(x - 9.0 + 18.0 * knob, y + dy), 2.8, c);
+            }
+        }
+        Icon::Stack => {
+            for dy in [-6.0, 0.0, 6.0] {
+                let stroke = Stroke::new(1.8_f32, c);
+                painter.line_segment(
+                    [Pos2::new(x - 8.0, y + dy + 3.0), Pos2::new(x, y + dy - 3.0)],
+                    stroke,
+                );
+                painter.line_segment(
+                    [Pos2::new(x, y + dy - 3.0), Pos2::new(x + 8.0, y + dy + 3.0)],
+                    stroke,
+                );
             }
         }
         Icon::Cross => {
