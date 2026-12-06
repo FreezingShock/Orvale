@@ -241,7 +241,7 @@ impl Shot {
     }
 }
 
-fn write_png(path: &Path, rgba: &[u8], width: u32, height: u32) -> std::io::Result<()> {
+pub(crate) fn write_png(path: &Path, rgba: &[u8], width: u32, height: u32) -> std::io::Result<()> {
     let mut enc = png::Encoder::new(BufWriter::new(File::create(path)?), width, height);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);

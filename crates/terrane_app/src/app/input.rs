@@ -94,6 +94,11 @@ impl App {
             self.input.grabbed = false;
             return;
         }
+        // Scripted input is headless too: the flag stands in for the grab, so a click captures as it does in play.
+        if self.script.is_some() {
+            self.input.grabbed = on;
+            return;
+        }
         let Some(gpu) = self.gpu.as_mut() else { return };
         if on {
             let _ = gpu

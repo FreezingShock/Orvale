@@ -51,6 +51,8 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_CAPTURE` | `app/mod.rs`, `capture.rs` | Turns on capture mode. Value is `preset:a,b,c` for built-in shots, or a path to a script file. See the capture section. The window stays hidden, inactive and never fullscreen, the cursor is never touched, and no input is sent. |
 | `TERRANE_CAPTURE_NOIMAGE` | `capture.rs` | Times each pose but writes no picture. Use it to time poses before and after a change. |
 | `TERRANE_CAPTURE_HOLD` | `capture.rs` | Seconds to hold each pose after the world answers, drawing every frame without a resync, so the frame log's settle gate can fire (#163). |
+| `TERRANE_INPUT` | `script_input.rs`, `app/script.rs` | Scripted input: a path to a script of timed keys, mouse, scroll, look, shots and checks, replayed in the app with the window hidden. See `docs/workflow/scripted-input.md`. Cannot be combined with `TERRANE_CAPTURE`. |
+| `TERRANE_INPUT_OUT` | `app/mod.rs` | Folder for a scripted-input run's PNGs and `report.txt`. Default `captures/input`. |
 | `TERRANE_CAPTURE_SIZE` | `capture.rs`, `app/mod.rs` | Picture size for a capture, `WIDTHxHEIGHT` (for example `1440x900`). Default 1280x720. |
 | `TERRANE_CAPTURE_VSYNC` | `app/mod.rs` | Capture runs with vsync off so frame times show the work. Set this to keep vsync on. |
 | `TERRANE_INTRO_AT` | `app/mod.rs` | Title intro time in seconds for a capture. Unset means the finished intro. |

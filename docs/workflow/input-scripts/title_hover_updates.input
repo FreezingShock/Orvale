@@ -1,0 +1,18 @@
+# Hover the UPDATES button on the title screen, then check the hover holds still.
+# The launch shine on hover once restarted each time the pointer moved onto a button. Two shots a
+# fixed time apart show whether the shine has settled or is still restarting (compare the two PNGs).
+# Coordinates are window pixels at the default 1280x720.
+wait_ms 3000
+mouse move 640 607
+wait 30
+shot hover_updates_a
+wait_ms 1000
+shot hover_updates_b
+# Move off and back on: a second entry should not restart the shine from zero.
+mouse move 640 300
+wait 20
+mouse move 640 607
+wait 30
+shot hover_updates_reenter
+expect menu open
+quit
