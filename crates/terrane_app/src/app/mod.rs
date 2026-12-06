@@ -24,7 +24,7 @@ use input::Input;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::mode::GameMode;
 use orvale_core::notice::Kind;
-use orvale_core::save::{Pose, Snapshot, Start};
+use orvale_core::save::{GroundDrop, Pose, Snapshot, Start};
 use orvale_core::settings::Settings;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -713,6 +713,10 @@ impl App {
         self.profile = s.profile;
         self.mode.reset(s.mode);
         self.hud.grid = s.grid;
+        let now = self.wave_clock();
+        for drop in s.drops {
+            self.hud.spawn(drop.stack, Vec3::from(drop.at), now);
+        }
         if let Some(pose) = s.pose {
             self.player.set_eye(Vec3::from(pose.eye));
             self.player.yaw = pose.yaw;
@@ -739,6 +743,15 @@ impl App {
             }),
             profile: self.profile.clone(),
             grid: self.hud.grid,
+            drops: self
+                .hud
+                .saved_drops()
+                .into_iter()
+                .map(|(stack, at)| GroundDrop {
+                    stack,
+                    at: at.to_array(),
+                })
+                .collect(),
         }
     }
 
