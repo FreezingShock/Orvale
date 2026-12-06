@@ -1928,7 +1928,7 @@ fn latest_body(ui: &mut egui::Ui, feed: &[Commit], height: f32) {
     );
     if let Some(pr) = current.pr {
         ui.label(
-            RichText::new(format!("Pull request #{pr}"))
+            RichText::new(format!("PR#{pr}"))
                 .size(14.0)
                 .color(color(ui::UPDATE_GREEN)),
         );
@@ -2092,7 +2092,7 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group) {
                     );
                     let pr = commit
                         .pr
-                        .map(|n| format!("  ·  Pull request #{n}"))
+                        .map(|n| format!("  ·  PR#{n}"))
                         .unwrap_or_default();
                     ui.label(
                         RichText::new(format!("{}  ·  {}{pr}", commit.hash, commit.date))

@@ -119,7 +119,7 @@ fn milestone(ui: &mut egui::Ui, group: &Group) {
                     );
                     let pr = commit
                         .pr
-                        .map(|n| format!("  ·  Pull request #{n}"))
+                        .map(|n| format!("  ·  PR#{n}"))
                         .unwrap_or_default();
                     ui.label(
                         RichText::new(format!("{}  ·  {}{pr}", commit.hash, commit.date))
