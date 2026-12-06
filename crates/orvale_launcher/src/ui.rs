@@ -586,7 +586,10 @@ pub fn bevel_button(
     );
     if style != Style::Secondary && enabled {
         lit_top(painter, face);
-        shine(ui, face, salt, hover_t > 0.5);
+        let shine_hover =
+            ui.ctx()
+                .animate_bool_with_time(id.with("shine"), enabled && response.hovered(), 0.5);
+        shine(ui, face, salt, shine_hover);
     }
     painter.text(
         face.center(),
@@ -617,44 +620,47 @@ fn lit_top(painter: &egui::Painter, face: Rect) {
 
 /// The shine: a soft band of light that sweeps across the face every few seconds, clipped to the bevel. The
 /// repaint is asked for only while a face is on screen, at about 20 frames a second.
-fn shine(ui: &egui::Ui, face: Rect, salt: &str, hovered: bool) {
-    // A pass every 3.2 seconds at rest, and every 1.1 seconds under the pointer.
-    let period: f64 = if hovered { 1.1 } else { 3.2 };
-    // The band is wide and crosses the whole face: it starts just off the left edge and ends just past the right.
+fn shine(ui: &egui::Ui, face: Rect, salt: &str, hover: f32) {
+    // The pass runs at 0.31 cycles a second at rest (about 3.2 seconds a pass) and 0.9 under the pointer. The speed
+    // eases with `hover` (0 to 1), so entering or leaving never jumps the band.
+    const REST: f32 = 0.31;
+    const HOT: f32 = 0.9;
+    let id = ui.scope_id().with(("shine_phase", salt));
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    let speed = REST + (HOT - REST) * hover;
+    // The phase only ever grows (then wraps at 1), so the band keeps going from where it is: a hover speeds it up in
+    // place rather than restarting it.
+    let phase = ui.ctx().data_mut(|d| {
+        let at: f32 = d.get_temp(id).unwrap_or(0.0);
+        let next = (at + dt * speed).fract();
+        d.insert_temp(id, next);
+        next
+    });
+    // The band starts fully off the left edge and leaves fully off the right, so each wrap is seamless.
     const BAND: f32 = 48.0;
-    let t = ui.input(|i| i.time);
-    // Each button starts its pass at a different moment, so two buttons on one screen do not flash together.
-    let offset = (salt.len() as f64) * 0.37;
-    let phase = ((t + offset) % period) / period;
-    // The pass fills the first 60 percent of each cycle; the rest is a pause.
-    const ACTIVE: f64 = 0.6;
     let travel = face.width() + 2.0 * BAND;
+    let x = face.left() - BAND + travel * phase;
+    let alpha = (phase * std::f32::consts::PI).sin();
     let painter = ui.painter().with_clip_rect(face);
-    if phase < ACTIVE {
-        let p = (phase / ACTIVE) as f32;
-        let x = face.left() - BAND + travel * p;
-        // Brightest mid-pass, fading in and out at the ends.
-        let alpha = (p * std::f32::consts::PI).sin();
-        let band = vec![
-            Pos2::new(x, face.top()),
-            Pos2::new(x + BAND, face.top()),
-            Pos2::new(x + BAND - 22.0, face.bottom()),
-            Pos2::new(x - 22.0, face.bottom()),
-        ];
-        painter.add(egui::Shape::convex_polygon(
-            band,
-            with_alpha(theme::CREAM, 0.55 * alpha),
-            Stroke::NONE,
-        ));
-    }
+    let band = vec![
+        Pos2::new(x, face.top()),
+        Pos2::new(x + BAND, face.top()),
+        Pos2::new(x + BAND - 22.0, face.bottom()),
+        Pos2::new(x - 22.0, face.bottom()),
+    ];
+    painter.add(egui::Shape::convex_polygon(
+        band,
+        with_alpha(theme::CREAM, 0.55 * alpha),
+        Stroke::NONE,
+    ));
     // A gentle gloss on the upper half, always on.
     painter.rect_filled(
         Rect::from_min_max(face.min, Pos2::new(face.right(), face.center().y)),
         0.0,
         with_alpha(theme::CREAM, 0.06),
     );
-    ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(33));
+    // Smooth motion needs a frame each vsync, so the shine asks for one every frame while it is on screen.
+    ui.ctx().request_repaint();
 }
 
 /// The Update and Play face as a progress bar while the update runs: the dark plate fills in ember from the left as
@@ -678,7 +684,7 @@ pub fn progress_button(ui: &mut egui::Ui, salt: &str, size: Vec2, progress: f32)
             Stroke::NONE,
         ));
         lit_top(&clipped, face);
-        shine(ui, fill, salt, false);
+        shine(ui, fill, salt, 0.0);
     }
     let painter = ui.painter();
     painter.add(egui::Shape::closed_line(
