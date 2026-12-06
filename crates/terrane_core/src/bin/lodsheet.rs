@@ -2,6 +2,7 @@
 //! generator's own chunks. A dev tool, like `villagesheet`: no window, no GPU. Flat shading, oblique view.
 //! Usage: cargo run --release -p terrane_core --bin lodsheet -- [seed] [output folder] [level] [half-width in blocks]
 use std::{collections::HashMap, fs, path::PathBuf};
+use terrane_core::png;
 use terrane_core::{
     block::{Block as B, COLORS},
     chunk::idx,
@@ -125,7 +126,7 @@ fn main() -> std::io::Result<()> {
         }
     }
     let path = out.join(format!("lod{lod}_oblique.png"));
-    write_png(&path, w, h, &img)?;
+    png::write_rgb(&path, w, h, &img)?;
     println!(
         "seed {seed} level {lod}: {} visible cells, wrote {}",
         vox.len(),
@@ -195,59 +196,4 @@ fn fill(q: &[(f32, f32)], col: [u8; 3], img: &mut [u8], w: usize, h: usize) {
             }
         }
     }
-}
-
-fn write_png(path: &PathBuf, w: usize, h: usize, rgb: &[u8]) -> std::io::Result<()> {
-    let mut raw = Vec::with_capacity(h * (w * 3 + 1));
-    for y in 0..h {
-        raw.push(0);
-        raw.extend_from_slice(&rgb[y * w * 3..(y + 1) * w * 3]);
-    }
-    let mut z = vec![0x78, 0x01];
-    let n = raw.chunks(65535).count();
-    for (i, c) in raw.chunks(65535).enumerate() {
-        z.push(if i + 1 == n { 1 } else { 0 });
-        let len = c.len() as u16;
-        z.extend_from_slice(&len.to_le_bytes());
-        z.extend_from_slice(&(!len).to_le_bytes());
-        z.extend_from_slice(c);
-    }
-    let (mut a, mut b) = (1u32, 0u32);
-    for &v in &raw {
-        a = (a + v as u32) % 65521;
-        b = (b + a) % 65521;
-    }
-    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
-    let mut out = vec![137, 80, 78, 71, 13, 10, 26, 10];
-    let mut ihdr = Vec::new();
-    ihdr.extend_from_slice(&(w as u32).to_be_bytes());
-    ihdr.extend_from_slice(&(h as u32).to_be_bytes());
-    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &ihdr);
-    chunk(&mut out, b"IDAT", &z);
-    chunk(&mut out, b"IEND", &[]);
-    fs::write(path, out)
-}
-
-fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-    let mut body = kind.to_vec();
-    body.extend_from_slice(data);
-    out.extend_from_slice(&body);
-    out.extend_from_slice(&crc32(&body).to_be_bytes());
-}
-
-fn crc32(data: &[u8]) -> u32 {
-    let mut c = 0xFFFF_FFFFu32;
-    for &b in data {
-        c ^= b as u32;
-        for _ in 0..8 {
-            c = if c & 1 != 0 {
-                0xEDB8_8320 ^ (c >> 1)
-            } else {
-                c >> 1
-            };
-        }
-    }
-    !c
 }
