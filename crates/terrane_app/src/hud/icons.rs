@@ -1,7 +1,13 @@
 //! Small icons drawn from shapes on a 12 by 12 grid, the same each time: a flame and the inventory's bag.
 //! The HUD's buttons use them at 3 points a cell; the Pack's header uses them larger.
 use egui::{Painter, Pos2, Rect, Vec2};
-use orvale_core::theme::{self, Rgb};
+
+/// A flat colour as three bytes.
+type Rgb = [u8; 3];
+const GLOW: Rgb = [0xFB, 0xD5, 0x8A];
+const EMBER: Rgb = [0xF7, 0xB4, 0x5A];
+const EMBER_PRESSED: Rgb = [0xD8, 0x91, 0x3F];
+const SHADE: Rgb = [0x16, 0x1A, 0x2C];
 
 /// Paints an `n` by `n` pixel icon centred on `at`, each cell `px` points across. A cell is part of the shape
 /// when `inside` says so at its centre. A part cell with a cell outside the shape beside it is the rim and takes
@@ -55,14 +61,14 @@ pub fn flame(p: &Painter, at: Pos2, px: f32) {
         }
         let d = (((x - 6.0) / 2.4).powi(2) + ((y - 8.0) / 2.4).powi(2)).sqrt();
         if d < 1.0 {
-            theme::GLOW
+            GLOW
         } else if d < 1.9 {
-            theme::EMBER
+            EMBER
         } else {
-            theme::EMBER_PRESSED
+            EMBER_PRESSED
         }
     };
-    pixel_icon(p, at, 12, px, inside, fill, theme::SHADE);
+    pixel_icon(p, at, 12, px, inside, fill, SHADE);
 }
 
 /// The Pack's icon: a leather bag with a handle and a flap, generated from shapes on a 12 by 12 grid.
@@ -84,5 +90,5 @@ pub fn bag(p: &Painter, at: Pos2, px: f32) {
             [0x8A, 0x5A, 0x3C]
         }
     };
-    pixel_icon(p, at, 12, px, inside, fill, theme::SHADE);
+    pixel_icon(p, at, 12, px, inside, fill, SHADE);
 }
