@@ -38,6 +38,9 @@ pub const SPAWN_RING_MICRO: u64 = 0x5B7;
 pub const GRASS_SHADE: u64 = 0x5B0;
 pub const GRASS_FINE: u64 = 0x5B1;
 pub const GRASS_DRIFT: u64 = 0x5B2;
+// --- terrain.rs: spawn biome (the seed's pick for the village biome, and the dither at its edge) ---
+pub const SPAWN_BIOME: u64 = 0x5B8;
+pub const SPAWN_ZONE: u64 = 0x5B9;
 // --- terrain.rs: meadow copses (small clumps of trees in open meadow) ---
 pub const COPSE: u64 = 0x5B5;
 // --- plan.rs ---
