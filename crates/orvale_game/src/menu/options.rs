@@ -155,7 +155,7 @@ fn rail(ui: &mut Ui, menu: &mut Menu, p: f32) {
 }
 
 fn graphics(ui: &mut Ui, s: &mut Settings, p: f32) {
-    let rows = Rows::new(p, 7);
+    let rows = Rows::new(p, 8);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Graphics"));
     if let Some(v) = reveal::element(ui, rows.next(), |ui| {
         widgets::slider(
@@ -209,6 +209,9 @@ fn graphics(ui: &mut Ui, s: &mut Settings, p: f32) {
     }) {
         s.leaf_quality = i as u8;
     }
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Smooth lighting", &mut s.smooth_lighting, None)
+    });
     ui.add_space(18.0);
     reveal::element(ui, rows.next(), |ui| {
         widgets::toggle(ui, "V-sync", &mut s.vsync, None)
