@@ -729,7 +729,6 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 .map(|&k| skills::level(&p.buttons, k))
                 .max()
                 .unwrap_or(0);
-            note = Some("Click a skill to open its 50 levels. Enchanting and Carpentry train once their systems are built.");
             (
                 vec![
                     (
