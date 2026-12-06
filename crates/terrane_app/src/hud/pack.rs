@@ -20,6 +20,7 @@ use orvale_core::gameplay::recipe;
 use orvale_core::gameplay::slots::Slot;
 use orvale_core::theme;
 use terrane_ui::motion;
+use terrane_ui::reveal;
 
 /// The panel's size in egui points.
 const W: f32 = 546.0;
@@ -151,12 +152,14 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
             if !glass {
                 panel(&p, o, W, H);
             }
-            p.text(
+            reveal::words(
+                &p,
                 o + vec2(MARGIN, 14.0),
                 Align2::LEFT_TOP,
                 "Pack",
                 display(24.0),
                 colour(theme::CREAM),
+                open,
             );
             p.rect_filled(
                 Rect::from_min_size(o + vec2(MARGIN, 46.0), vec2(40.0, 4.0)),
@@ -178,7 +181,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 
             // Gear: one column of four. Three armour pieces and the first accessory; the second accessory is not
             // shown yet.
-            section_label(&p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear");
+            section_label(&p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear", open);
             let gear: [Option<Gear>; 4] = [
                 profile.equipment.armour[0].clone(),
                 profile.equipment.armour[1].clone(),
@@ -213,7 +216,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 
             // The 2 by 2 crafting grid. Pick a bag material, then click a cell to place its kind there; a right
             // click clears the cell. The output shows the recipe the cells make from the bag, and a click crafts it.
-            section_label(&p, o + vec2(CRAFT_X, TOP_Y - 28.0), "Crafting");
+            section_label(&p, o + vec2(CRAFT_X, TOP_Y - 28.0), "Crafting", open);
             for i in 0..4 {
                 let (col, row) = (i % 2, i / 2);
                 let r = Rect::from_min_size(
@@ -287,13 +290,16 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
 }
 
 /// A small faint heading above a group, in Spectral's display face.
-fn section_label(p: &Painter, at: Pos2, text: &str) {
-    p.text(
+/// Its words come in one after another as the Pack opens (`open`, 0 to 1).
+fn section_label(p: &Painter, at: Pos2, text: &str, open: f32) {
+    reveal::words(
+        p,
         at,
         Align2::LEFT_TOP,
         text,
         display(18.0),
         colour(theme::FAINT),
+        open,
     );
 }
 
