@@ -173,7 +173,9 @@ fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @loc
 fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> vec4<f32> {
     var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
     let n = normals[min(face, 5u)];
-    let cell = hash3(floor(in.world - n * 0.5));
+    // Leaves take no per-block jitter and no corner occlusion: both change at block edges and draw a seam
+    // between adjacent leaf blocks. Their variation comes from the texel speckle in `fs_leaf` instead.
+    let cell = select(hash3(floor(in.world - n * 0.5)), 0.5, leaf > 0.5);
     var base = in.color;
     if (seasonal == 1u) { base = season_albedo(base, max(n.y, 0.0), leaf, cell); }
     if (seasonal == 2u) { base = winter_albedo(base, max(n.y, 0.0), leaf, cell); }
@@ -181,7 +183,7 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> 
     let albedo = base * brighten * (0.955 + 0.09 * cell);
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
     // Halving that falloff keeps the three-tone faces but lets the step edges read as light turning.
-    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * mix(AO_SHADE, vec3<f32>(1.0), in.ao);
+    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * mix(AO_SHADE, vec3<f32>(1.0), select(in.ao, 1.0, leaf > 0.5));
     let lit = albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n))
         + albedo * lamp_light(in.world, n);
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
