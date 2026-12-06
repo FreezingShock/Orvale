@@ -1104,4 +1104,15 @@ pub(crate) mod tests {
     fn there_is_one_migration_step_per_version_gap() {
         assert_eq!(MIGRATIONS.len() as u32, VERSION - 1);
     }
+
+    /// A version 2 save written by main (`encode(sample(), 1_765_000_000)` before the 3.7 and 3.8 work). Every later
+    /// change must still read it back as the same player, so a new line never breaks an old save.
+    #[test]
+    fn a_version_two_save_from_main_still_reads_back_the_same_player() {
+        let bytes = include_bytes!("testdata/main_v2.sav");
+        let back = decode(bytes).expect("the main save reads back");
+        assert_eq!(back.snapshot, sample());
+        assert_eq!(back.saved_at, 1_765_000_000);
+        assert!(back.notes.is_empty(), "{:?}", back.notes);
+    }
 }
