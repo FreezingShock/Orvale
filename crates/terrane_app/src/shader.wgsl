@@ -186,8 +186,13 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> 
     let occ = mix(vec3<f32>(1.0), mix(AO_SHADE, vec3<f32>(1.0), in.ao), g.env.z);
     let sun_occ = mix(vec3<f32>(1.0), occ, 0.5);
     let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * occ;
-    let lit = albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
-        + albedo * lamp_light(in.world, n);
+    // Smooth lighting only (g.env.z). Sky bounce: downward-facing sides catch sky light coming back up off the
+    // ground, so they pick up the sky's blue-purple. Dusk: creases take a little warm light from the low sun.
+    let smooth_on = g.env.z;
+    let bounce = ambient_sky() * 0.12 * (0.5 - 0.5 * n.y) * smooth_on;
+    let dusk = mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.80, 0.62), smooth_on * low_light() * 0.25 * (1.0 - in.ao));
+    let lit = (albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
+        + albedo * lamp_light(in.world, n) + albedo * bounce) * dusk;
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
