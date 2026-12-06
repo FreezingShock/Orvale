@@ -260,14 +260,9 @@ pub fn paint_frame(p: &Painter, bar: Rect, slide: f32, look: &Look) {
     let f = s - i as f32;
     let top = top_at(bar, i, s) * (1.0 - f) + top_at(bar, j, s) * f;
     let x = bar.left() + s * PITCH;
-    let r = Rect::from_min_size(pos2(x, top), vec2(BAR_SLOT, BAR_SLOT)).expand(2.0);
-    plate::stroke_bevel(p, r, CELL_CUT + 1.0, c(look.glow, 1.0));
-    p.rect_stroke(
-        r.shrink(1.0),
-        0.0,
-        Stroke::new(1.0_f32, c(look.ember, 1.0)),
-        StrokeKind::Inside,
-    );
+    // Sits inside the cell's outer bevel and above its lined border, so it reads as part of the slot's styling.
+    let r = Rect::from_min_size(pos2(x, top), vec2(BAR_SLOT, BAR_SLOT)).shrink(3.0);
+    plate::stroke_bevel(p, r, CELL_CUT - 2.0, c(look.glow, 1.0));
 }
 
 /// The back panel for the bar. Glass when the glass pass is on, the sharp plate otherwise.
