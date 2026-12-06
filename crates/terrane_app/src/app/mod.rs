@@ -848,6 +848,7 @@ impl App {
             .map(|m| m.key)
             .ok_or_else(|| "no such material".to_string())?;
         self.profile
+            .inventory
             .add_material(key, n)
             .map_err(|e| format!("{e:?}"))
     }
