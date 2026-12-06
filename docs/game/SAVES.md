@@ -29,9 +29,12 @@ Saves are never committed (`/saves` is in `.gitignore`).
 - The 2 by 2 crafting grid.
 - The button line's stats, skill XP and press counts, as `button stat.grain=4` lines (no version bump: older
   versions skip the unknown first word).
+- Items on the ground, as `drop <x> <y> <z> material <key> <count>` or `drop <x> <y> <z> gear <item> <prefix|->`
+  lines. At most 64 per world: the newest are kept. A drop with an item this build lacks is skipped and named in the
+  chat. Drops sliding into a merged stack are not saved; the stack they joined is. No version bump: a save with no drop
+  lines loads with no drops.
 
-Not saved: items lying on the ground (they are lost on quit, a known gap), the hub's open page, and camera
-settings (those are in `settings.txt` in the config folder).
+Not saved: the hub's open page, and camera settings (those are in `settings.txt` in the config folder).
 
 ## The format
 
