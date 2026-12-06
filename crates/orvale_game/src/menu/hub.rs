@@ -18,6 +18,7 @@ pub use orvale_core::gameplay::profile::Profile;
 use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
 use orvale_core::theme::{self, Rgb};
 use terrane_ui::motion;
+use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
 /// The slot index `Menu::hub_tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
@@ -201,7 +202,6 @@ pub fn show(
             ui.set_min_size(screen.size());
             ui.set_opacity(g);
             frame(ui, rect);
-            ui.set_opacity(e * g);
             let inner = rect.shrink(PAD).translate(shift);
             let mut tips: Option<(Rect, usize, Tip)> = None;
             let mut bag_slot = None;
@@ -209,7 +209,10 @@ pub fn show(
                 Page::Hub => hub_view(ui, inner, menu, profile, &mut tips, &mut act),
                 Page::HubPage(tile) => {
                     if let Some(area) = page_view(ui, inner, menu, profile, tile, &mut tips) {
-                        bag_slot = super::hub_storage::body(ui, area, hud, profile);
+                        let bag_beat = Cascade::new(reveal_p(menu), 2, RISE).at(1);
+                        bag_slot = reveal::element(ui, bag_beat, |ui| {
+                            super::hub_storage::body(ui, area, hud, profile)
+                        });
                     }
                 }
                 Page::HubTrack(a) => track_view(ui, inner, menu, profile, a, &mut tips),
@@ -253,6 +256,22 @@ fn frame(ui: &Ui, rect: Rect) {
         Stroke::new(1.0_f32, col(theme::RULE, 0.9)),
         egui::StrokeKind::Inside,
     );
+}
+
+/// The progress the hub's items reveal on: the hub's opening and the page's slide, the lower of the two. So the
+/// tiles come in as the sheet opens, and a page's items come in again on each page change. A capture holds its pose.
+fn reveal_p(menu: &Menu) -> f32 {
+    match menu.hub_pose {
+        Some(p) => p.0.min(p.1),
+        None => menu.hub_open.linear().min(menu.hub_slide.linear()),
+    }
+}
+
+/// `p` with `beat`'s fade applied: everything painted through it fades by `beat.alpha`.
+fn faded(p: &Painter, beat: Beat) -> Painter {
+    let mut q = p.clone();
+    q.multiply_opacity(beat.alpha);
+    q
 }
 
 fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
@@ -434,9 +453,12 @@ fn slot(
     pips: Option<u8>,
     look_: Look,
     forced: bool,
+    beat: Beat,
 ) -> (egui::Response, bool) {
+    let rect = rect.translate(Vec2::new(0.0, beat.rise));
     let (resp, hot, on) = hover(ui, id, rect, forced);
-    let p = ui.painter();
+    let painter = faded(ui.painter(), beat);
+    let p = &painter;
     let face = raised(
         p,
         rect,
@@ -542,19 +564,21 @@ fn hub_view(
     act: &mut HubAct,
 ) {
     let p = ui.painter().clone();
+    // Every tile is one item of the cascade: the profile slot first, then the rows in order.
+    let cas = Cascade::new(reveal_p(menu), HUB.len() + 1, RISE);
     let mark = Rect::from_min_size(
         Pos2::new(inner.left(), inner.top() + 6.0),
         Vec2::splat(sprite_size(PX_HEAD)),
     );
-    sprite(&p, "level", mark.min, PX_HEAD, false);
-    plate::text(
+    sprite(&faded(&p, cas.at(0)), "level", mark.min, PX_HEAD, false);
+    reveal::words(
         &p,
         Pos2::new(mark.right() + 12.0, mark.center().y),
         Align2::LEFT_CENTER,
         "Hearthbook",
         display_font(30.0),
-        theme::CREAM,
-        1.0,
+        col(theme::CREAM, 1.0),
+        reveal_p(menu),
     );
     let key = menu.hub_key.clone();
     if key_hints(
@@ -572,6 +596,10 @@ fn hub_view(
 
     // The big Your Profile slot, centred on its own row: the sprite on the left, the name and the gear line on the right.
     let big = Rect::from_center_size(Pos2::new(cx, top + BIG_H / 2.0), Vec2::new(row_w(3), BIG_H));
+    // The profile slot's own beat: it fades and rises with the rest of the cascade, and its painter is faded to match.
+    let big_beat = cas.at(0);
+    let big = big.translate(Vec2::new(0.0, big_beat.rise));
+    let p = faded(&p, big_beat);
     let id = Id::new("hub_profile");
     let (resp, hot, on) = hover(ui, id, big, menu.hub_tip == Some(0));
     let face = raised(
@@ -628,9 +656,15 @@ fn hub_view(
         let forced = menu.hub_tip == Some(index);
         let id = Id::new(("hub_cell", index));
         let (resp, on) = match e {
-            Entry::Tile(Tile::Level) => {
-                hearth_ring(ui, rect, id, profile, forced, menu.hearth_ring.linear())
-            }
+            Entry::Tile(Tile::Level) => hearth_ring(
+                ui,
+                rect,
+                id,
+                profile,
+                forced,
+                menu.hearth_ring.linear(),
+                cas.at(index),
+            ),
             Entry::Tile(t) => slot(
                 ui,
                 rect,
@@ -641,6 +675,7 @@ fn hub_view(
                 None,
                 Look::default(),
                 forced,
+                cas.at(index),
             ),
             Entry::Options => slot(
                 ui,
@@ -652,6 +687,7 @@ fn hub_view(
                 None,
                 Look::default(),
                 forced,
+                cas.at(index),
             ),
             Entry::Resume => slot(
                 ui,
@@ -663,6 +699,7 @@ fn hub_view(
                 None,
                 Look::default(),
                 forced,
+                cas.at(index),
             ),
         };
         if on {
@@ -707,9 +744,12 @@ fn hearth_ring(
     profile: &Profile,
     forced: bool,
     ring: f32,
+    beat: Beat,
 ) -> (egui::Response, bool) {
+    let rect = rect.translate(Vec2::new(0.0, beat.rise));
     let (resp, hot, on) = hover(ui, id, rect, forced);
-    let p = ui.painter();
+    let painter = faded(ui.painter(), beat);
+    let p = &painter;
     let face = raised(
         p,
         rect,
@@ -879,6 +919,7 @@ fn key_hints(ui: &mut Ui, right: Pos2, hints: &[(&str, &str)]) -> Option<usize> 
 }
 
 /// A page's header: the back chip, the page icon (hoverable), the title and the chips. Returns the page icon's rect.
+#[allow(clippy::too_many_arguments)]
 fn header(
     ui: &mut Ui,
     inner: Rect,
@@ -890,13 +931,19 @@ fn header(
     chips: &[(&str, String)],
 ) -> (Rect, bool) {
     let p = ui.painter().clone();
+    let rp = reveal_p(menu);
+    // Items: the page icon (0), the title (1, its words reveal on their own), then the chips in order.
+    let cas = Cascade::new(rp, 2 + chips.len(), RISE);
     let y = inner.top() + HEAD_H / 2.0;
     let (back, clicked) = back_hint(ui, Pos2::new(inner.left(), y), back_label);
     if clicked {
         menu.hub_go(back_to, -1.0);
     }
-    // The page icon: a small raised slot.
-    let icon = Rect::from_min_size(Pos2::new(back.right() + 16.0, y - 26.0), Vec2::splat(52.0));
+    // The page icon: a small raised slot, which rises into place with its beat.
+    let icon_beat = cas.at(0);
+    let icon = Rect::from_min_size(Pos2::new(back.right() + 16.0, y - 26.0), Vec2::splat(52.0))
+        .translate(Vec2::new(0.0, icon_beat.rise));
+    let icon_p = faded(&p, icon_beat);
     let (_, ihot, ion) = hover(
         ui,
         Id::new("hub_head_icon"),
@@ -904,7 +951,7 @@ fn header(
         menu.hub_tip == Some(HEAD_ICON),
     );
     let face = raised(
-        &p,
+        &icon_p,
         icon,
         Look {
             hot: ihot,
@@ -914,28 +961,31 @@ fn header(
     );
     let s = sprite_size(PX_HEAD);
     sprite(
-        &p,
+        &icon_p,
         key,
         face.center() - Vec2::splat(s / 2.0),
         PX_HEAD,
         false,
     );
-    plate::text(
+    reveal::words(
         &p,
         Pos2::new(icon.right() + 14.0, y),
         Align2::LEFT_CENTER,
         title,
         display_font(30.0),
-        theme::CREAM,
-        1.0,
+        col(theme::CREAM, 1.0),
+        rp,
     );
-    // Chips on the right.
+    // Chips on the right, each one after the last, from the rightmost.
     let mut x = inner.right();
-    for (label, value) in chips.iter().rev() {
+    for (k, (label, value)) in chips.iter().enumerate().rev() {
+        let chip_beat = cas.at(2 + k);
+        let p = faded(&p, chip_beat);
         let lw = plate::measure(&p, &label.to_uppercase(), display_font(11.0));
         let vw = plate::measure(&p, value, display_font(18.0));
         let w = lw.max(vw) + 28.0;
-        let r = Rect::from_min_size(Pos2::new(x - w, y - 24.0), Vec2::new(w, 48.0));
+        let r = Rect::from_min_size(Pos2::new(x - w, y - 24.0), Vec2::new(w, 48.0))
+            .translate(Vec2::new(0.0, chip_beat.rise));
         plate::fill_bevel(&p, r, plate::BEVEL_SMALL, col(theme::RULE, 1.0));
         plate::fill_bevel(
             &p,
@@ -964,11 +1014,10 @@ fn header(
         x = r.left() - 10.0;
     }
     let rule_y = inner.top() + HEAD_H + 8.0;
+    // The rule draws in from the left as the header arrives.
+    let rule_end = inner.left() + inner.width() * motion::out_cubic(rp);
     p.line_segment(
-        [
-            Pos2::new(inner.left(), rule_y),
-            Pos2::new(inner.right(), rule_y),
-        ],
+        [Pos2::new(inner.left(), rule_y), Pos2::new(rule_end, rule_y)],
         Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
     );
     p.rect_filled(
@@ -1011,7 +1060,15 @@ fn page_view(
         Pos2::new(inner.center().x, inner.top() + HEAD_H + 22.0 + HERO_H / 2.0),
         Vec2::new(COLS as f32 * CELL + (COLS as f32 - 1.0) * GAP, HERO_H),
     );
-    hero_banner(ui.painter(), banner, tile, &hub::hero(tile, profile));
+    // Items: the banner (0), each slot after it (1..), then the page's note.
+    let cas = Cascade::new(reveal_p(menu), view.slots.len() + 2, RISE);
+    let banner_beat = cas.at(0);
+    hero_banner(
+        &faded(ui.painter(), banner_beat),
+        banner.translate(Vec2::new(0.0, banner_beat.rise)),
+        tile,
+        &hub::hero(tile, profile),
+    );
     let top = banner.bottom() + HERO_GAP;
     // Storage's body is the player's real bag, which the caller draws in this area.
     if tile == Tile::Storage {
@@ -1060,6 +1117,7 @@ fn page_view(
                 s.pips,
                 look_,
                 menu.hub_tip == Some(i),
+                cas.at(i + 1),
             );
             if on {
                 *tips = Some((rect, i, slot_tip(s)));
@@ -1073,9 +1131,10 @@ fn page_view(
     }
     if let Some(note) = view.note {
         let y = top + rows as f32 * (cell + row_gap) - row_gap + DROP + 18.0;
+        let note_beat = cas.at(view.slots.len() + 1);
         plate::text(
-            ui.painter(),
-            Pos2::new(inner.center().x, y),
+            &faded(ui.painter(), note_beat),
+            Pos2::new(inner.center().x, y + note_beat.rise),
             Align2::CENTER_CENTER,
             note,
             body_font(14.0),
@@ -1191,14 +1250,19 @@ fn track_view(
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(33));
     let p = ui.painter().clone();
+    // Each level is one item of the cascade, in reading order; the caption under the track is the last.
+    let cas = Cascade::new(reveal_p(menu), track.len() + 1, RISE);
     for (i, l) in track.iter().enumerate() {
+        let beat = cas.at(i);
         let rect = Rect::from_min_size(
             Pos2::new(
                 x0 + (i % per_row) as f32 * (LV_W + LV_GAP),
                 top + (i / per_row) as f32 * (LV_H + LV_GAP),
             ),
             Vec2::new(LV_W, LV_H),
-        );
+        )
+        .translate(Vec2::new(0.0, beat.rise));
+        let p = faded(&p, beat);
         let (resp, hot, on) = hover(
             ui,
             Id::new(("hub_lv", key, i)),
@@ -1292,9 +1356,10 @@ fn track_view(
         }
     }
     let y = top + 2.0 * (LV_H + LV_GAP) + DROP + 8.0;
+    let note = cas.at(track.len());
     plate::text(
-        &p,
-        Pos2::new(inner.center().x, y),
+        &faded(&p, note),
+        Pos2::new(inner.center().x, y + note.rise),
         Align2::CENTER_CENTER,
         "Gold levels are reached. Milestones carry the skill's icon.",
         body_font(14.0),
