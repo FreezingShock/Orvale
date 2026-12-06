@@ -802,6 +802,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
                     hovered: hovered == Some(k),
                     key: Some(k + 1),
                     edge: shown.and_then(rarity_edge),
+                    edge_alpha: hotbar::edge_alpha(hud.hotbar_motion.slide(), k),
                     look: &look,
                 };
                 hotbar::paint_cell(&p, r, &cell, |p, r, sel| {
@@ -852,6 +853,7 @@ pub fn hotbar_under(ctx: &Context, profile: &Profile) {
                     hovered: false,
                     key: Some(k + 1),
                     edge: stack.and_then(rarity_edge),
+                    edge_alpha: 1.0,
                     look: &look,
                 };
                 hotbar::paint_cell(p, r, &cell, |p, r, _| {

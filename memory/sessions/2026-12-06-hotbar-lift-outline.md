@@ -5,6 +5,10 @@
   gold outline's top is the two spanned cells' tops interpolated, so it rides with the lifted slot.
 - Gold colour (ticks, glow, key number) stays on the selected cell only, at once.
 - Hover lift back: a spring per cell, up to 2.5 points, brightening the cell. The panel's 10-point margin is kept.
+- Selected slot lift is now `PANEL_PAD_Y + 4` (14 points), so the lifted slot breaks the glass top edge by 4 points.
+  Margins stay equal above and below.
+- Rarity edges fade out while the slide passes over a cell (`edge_alpha`: full on arrival, gone a fifth of a key away),
+  so the gold outline is not fighting green and blue edges mid-slide.
 - Outline moved inside the cell's outer bevel: inset 3 points, corner cut `CELL_CUT - 2`, one stroke. Nate said the
   outline covered most of the bevel. Captures in /mnt/project-files/hotbar/fix4/.
 
@@ -15,11 +19,9 @@
   3 and 4 at the mean height of the two lifted cells.
 
 ## Not verified
-- The inside-bevel outline at mid-slide still crosses the neighbouring cells' rarity edges (green on keys 3 and 5 in
-  fix4 zoom). Check on the PC before deciding whether to hide the rarity edge while the outline is between cells.
 - Not seen on a real GPU. The PC run is still needed.
-- The hover lift does not poke past the glass edge: the panel margin is 10 points and the lift is 2.5. Nate asked for
-  "poke past the edge"; the margin and the lift were kept as they are so the panel stays symmetric.
+- The 2.5-point hover lift stays inside the 10-point glass margin. Only the selected slot breaks the top edge. A hover
+  poke would need a margin under 2.5 points, which would undo the padding Nate asked for.
 - Under-glass hotbar (Pack open) uses the instant selection lift, not the slide.
 
 ## Next
