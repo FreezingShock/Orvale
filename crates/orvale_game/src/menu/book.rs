@@ -101,9 +101,8 @@ const MAIN: [Entry; 13] = [
 ];
 /// How many main-page entries sit on each row under the Profile slot.
 const MAIN_ROWS: [usize; 3] = [7, 3, 3];
-/// The gap before the last row, and the width of the Profile slot (three cells).
+/// The gap before the last row.
 const BLANK_H: f32 = 8.0;
-const PROFILE_W: f32 = 3.0 * S + 2.0 * GAP;
 
 /// One page of the book.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -910,19 +909,27 @@ fn head(
 fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
     let fixed = HEAD_H + HEAD_GAP + 4.0 * S + BLANK_H;
     let vg = ((inner.height() - fixed) / 3.0).clamp(1.0, 9.0);
-    let cx = inner.center().x;
+    // Seven columns across the full width: the first row fills them, the shorter rows take the middle ones, and the
+    // Profile slot spans the middle three.
+    let cols = MAIN_ROWS[0];
+    let pitch = (inner.width() - S) / (cols as f32 - 1.0);
+    let col_x = |c: usize| inner.left() + c as f32 * pitch;
     let mut y = inner.top() + HEAD_H + HEAD_GAP;
-    let profile = Rect::from_center_size(Pos2::new(cx, y + S / 2.0), Vec2::new(PROFILE_W, S));
+    let mid = (cols - 3) / 2;
+    let profile = Rect::from_min_max(
+        Pos2::new(col_x(mid), y),
+        Pos2::new(col_x(mid + 2) + S, y + S),
+    );
     y += S + vg;
     let mut cells = Vec::with_capacity(MAIN.len());
     for (r, &n) in MAIN_ROWS.iter().enumerate() {
         if r == MAIN_ROWS.len() - 1 {
             y += BLANK_H;
         }
-        let x0 = cx - (n as f32 * S + (n as f32 - 1.0) * GAP) / 2.0;
+        let first = (cols - n) / 2;
         for c in 0..n {
             cells.push(Rect::from_min_size(
-                Pos2::new(x0 + c as f32 * PITCH, y),
+                Pos2::new(col_x(first + c), y),
                 Vec2::splat(S),
             ));
         }

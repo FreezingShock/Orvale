@@ -17,5 +17,5 @@ Status: Accepted (Nate, 6 Dec: "hearthbook where the Gear and Crafting menu curr
 - The book is drawn by the game through the `Game::book` seam; the Pack owns the panel, glass and swap.
 
 ## Not decided
-- Whether the book's rows should spread across the full width (they now sit centred in 386 pt of 498).
+- (Decided later the same day: the main rows spread across the full width on a 7-column grid.)
 - Gear and crafting tooltips and the crafting window are unchanged.
