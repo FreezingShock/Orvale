@@ -32,6 +32,7 @@ pub mod player;
 pub mod pool;
 pub mod ram;
 pub mod render;
+pub mod script_input;
 pub mod seed;
 pub mod startup;
 pub mod toast;

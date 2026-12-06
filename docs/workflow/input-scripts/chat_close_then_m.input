@@ -1,0 +1,16 @@
+# Chat then M: open the chat, close it, press M. Bug this catches: the Pack greyed out after the chat
+# closed. M opens the Pack on its Hearthbook page, so the Pack should be open and not greyed.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+chat open
+wait 10
+expect chat open
+chat close
+wait 10
+expect chat closed
+key tap KeyM
+wait 40
+expect pack open
+shot pack_after_m
+quit

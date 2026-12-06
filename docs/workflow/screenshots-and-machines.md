@@ -25,6 +25,7 @@ Read this when your change is visual, or when you work on the PC or the Mac. The
   capture run after merge, and the PR must say so.
 - For timing, use `TERRANE_CAPTURE_HOLD` with `TERRANE_FRAME_LOG_SETTLED=1`, so the numbers start after loading. Compare
   captures against a baseline built from the same commit. An old binary once made a ribbon look new.
+- To check a click, a key or a hover (not just how a frame looks), use scripted input (`TERRANE_INPUT`). It runs the same headless way and writes PNGs and a PASS or FAIL report. See `docs/workflow/scripted-input.md`.
 - Post the screenshots in the hand-back message (six at most per post), so Nathan sees them without digging.
 
 ## 7. Machines and worktrees
