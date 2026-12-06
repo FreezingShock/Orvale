@@ -249,22 +249,33 @@ fn sky_rot(d: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(d.x * ca - d.z * sa, d.y, d.x * sa + d.z * ca);
 }
 // One star per cell, jittered. Brightness follows a power law: many faint stars, a few bright ones.
+// Each star lives in one cell, but its glow can reach over the cell wall. Summing the cell it is in and the
+// neighbours on the near side keeps a star whole at every wall: before, a star lying near a wall was cut off
+// at that wall, so the lattice showed as straight clipped edges across the stars.
 fn star_layer(p: vec3<f32>, sc: f32, dens: f32, gain: f32, px: f32) -> vec3<f32> {
     let q = p * sc;
-    let id = floor(q) + g.sky_time.w;
-    let f = fract(q);
-    let r = ah31(id);
-    if (r > dens) { return vec3<f32>(0.0); }
-    let pos = vec3<f32>(ah31(id + 1.7), ah31(id + 3.1), ah31(id + 5.3)) * 0.8 + 0.1;
-    let dd = length(f - pos) / sc * px;
-    let mag = pow(ah31(id + 7.7), 9.0);
-    let b = (0.04 + 2.2 * mag) * gain;
-    let core = exp(-dd * dd * (1.6 - 1.1 * mag));
-    let tw = 1.0 + 0.35 * sin(g.sky_time.z * (1.5 + ah31(id + 2.0) * 5.0) + r * 60.0) * (0.4 + mag);
-    let t = ah31(id + 9.0);
-    var tint = vec3<f32>(0.95, 0.94, 1.0);
-    if (t < 0.15) { tint = vec3<f32>(0.70, 0.78, 1.0); } else if (t > 0.85) { tint = vec3<f32>(1.0, 0.80, 0.62); }
-    return tint * core * b * tw;
+    let base = floor(q);
+    // Step toward the nearer side on each axis: the cells whose stars can reach this point.
+    let dir = select(vec3<f32>(-1.0), vec3<f32>(1.0), fract(q) > vec3<f32>(0.5));
+    var col = vec3<f32>(0.0);
+    for (var k = 0; k < 8; k++) {
+        let off = vec3<f32>(f32(k & 1), f32((k >> 1) & 1), f32((k >> 2) & 1)) * dir;
+        let cell = base + off;
+        let id = cell + g.sky_time.w;
+        let r = ah31(id);
+        if (r > dens) { continue; }
+        let pos = vec3<f32>(ah31(id + 1.7), ah31(id + 3.1), ah31(id + 5.3)) * 0.8 + 0.1;
+        let dd = length(q - (cell + pos)) / sc * px;
+        let mag = pow(ah31(id + 7.7), 9.0);
+        let b = (0.04 + 2.2 * mag) * gain;
+        let core = exp(-dd * dd * (1.6 - 1.1 * mag));
+        let tw = 1.0 + 0.35 * sin(g.sky_time.z * (1.5 + ah31(id + 2.0) * 5.0) + r * 60.0) * (0.4 + mag);
+        let t = ah31(id + 9.0);
+        var tint = vec3<f32>(0.95, 0.94, 1.0);
+        if (t < 0.15) { tint = vec3<f32>(0.70, 0.78, 1.0); } else if (t > 0.85) { tint = vec3<f32>(1.0, 0.80, 0.62); }
+        col += tint * core * b * tw;
+    }
+    return col;
 }
 fn seg_dist(p: vec3<f32>, a: vec3<f32>, b: vec3<f32>) -> f32 {
     let pa = p - a;
@@ -317,11 +328,16 @@ fn stars(d: vec3<f32>, vis: f32, px: f32) -> vec3<f32> {
     let b = dot(p, axis);
     let ea = normalize(cross(axis, vec3<f32>(0.0, 1.0, 0.0)));
     let eb = cross(axis, ea);
+    // The band's longitude. atan2 jumps by 2 pi across its cut (a meridian of the sky), and the noise
+    // sampled at lon jumped with it: that was the hard vertical seam. So the noise is sampled on a circle
+    // (cos, sin of lon) in 3D, which is continuous all the way round.
     let lon = atan2(dot(p, ea), dot(p, eb));
+    let cl = cos(lon);
+    let sl = sin(lon);
     let band = exp(-b * b * 22.0);
-    let core_g = exp(-b * b * 60.0) * exp(-pow(lon - 1.2, 2.0) * 0.8);
-    let n = afbm(vec2<f32>(lon * 3.0, b * 9.0) + 3.0);
-    let dust = smoothstep(0.42, 0.72, afbm(vec2<f32>(lon * 6.0, b * 26.0) + 11.0)) * exp(-b * b * 90.0);
+    let core_g = exp(-b * b * 60.0) * exp(-(1.0 - cos(lon - 1.2)) * 1.6);
+    let n = afbm3(vec3<f32>(cl * 3.0, sl * 3.0, b * 9.0) + vec3<f32>(3.0), 5);
+    let dust = smoothstep(0.42, 0.72, afbm3(vec3<f32>(cl * 6.0, sl * 6.0, b * 26.0) + vec3<f32>(11.0), 5)) * exp(-b * b * 90.0);
     var gal = mix(vec3<f32>(0.30, 0.26, 0.52), vec3<f32>(0.80, 0.66, 0.78), n) * band * (0.30 + 0.7 * n) + vec3<f32>(1.0, 0.85, 0.75) * core_g * 0.35;
     gal *= 1.0 - dust * 0.8;
     var col = gal * 1.1;
