@@ -18,7 +18,9 @@ Game data (`crates/orvale_core/src/hub/`):
   - `HearthLevel`, `hearth_level(profile)`: the Hearth Level in the centre, with `progress(xp)` for its bar.
   - `collection_tier(count)`, `skill_level(profile, action)`, `heirloom_seeds(profile)`, `badge(tile, profile)` (the small
     number on a tile), `tile_lines(tile, profile)` (the text lines for a tile).
-  - `LevelState`, `LevelSlot`, `level_track(profile, action)`: the level track a skill slot opens.
+  - `LevelState`, `LevelSlot`: one level on a skill page.
+- `skills.rs`: the Skills page. `HubSkill` (seven skills, each with its sprite, blurb and milestones), `overview`, `track` (50 levels),
+  `half_range` (levels 1 to 25 and 26 to 50) and `level`/`progress`. Enchanting and Carpentry have no button, so they read 0.
   - `set_now` and `now`: the world clock the calendar page shows.
   - `hero(tile, profile)`: the large picture on a page.
   - `sample_profile()`: a demo profile for captures.
@@ -76,4 +78,5 @@ Clock: the window calls `set_hub_time` every frame, so the calendar page is live
 - `memory/decisions/2026/2026-12-04-button-line.md` (status not set in the file): the button line at the hub.
 - `memory/decisions/2026/2026-12-04-crafting-recipes.md`: one recipe list for the grid, the window and the Recipe Book.
 - `memory/decisions/2026/2026-12-05-skill-stat-model.md`: stats grouped by skill, which the skill pages show.
+- `memory/decisions/2026/2026-12-06-hearthbook-skills-pages.md`: seven skills, the 5+2 page, the 50-level skill pages and the breadcrumb.
 - `memory/decisions/2026/2026-12-05-digest-baseline-buttons.md`: the button pad changed the spawn village.

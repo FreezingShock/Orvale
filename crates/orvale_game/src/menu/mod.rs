@@ -42,8 +42,8 @@ pub enum Page {
     Hub,
     /// One Hearthbook page.
     HubPage(orvale_core::hub::Tile),
-    /// One skill's level track, opened from the Skills page.
-    HubTrack(orvale_core::gameplay::action::Action),
+    /// One skill's page, opened from the Skills page. `half` is 0 for levels 1 to 25 and 1 for 26 to 50.
+    HubTrack(orvale_core::hub::skills::HubSkill, u8),
 }
 
 /// The tabs on the options page, stacked down its left side.
@@ -119,15 +119,32 @@ pub struct Menu {
     morph_last: Option<std::time::Instant>,
     /// Capture presets only: the morph is held at the frame a capture asked for, not advanced.
     morph_frozen: bool,
+    /// The progress of the page being drawn, 0 hidden to 1 shown, for its items to come in on. The pause family sets it
+    /// from each page's layer before drawing the page (`pause::show`).
+    pub page_reveal: f32,
+    /// The options tab's reveal: 0 just changed to the tab, 1 at rest. Rewound by `set_tab`, so each tab's rows come in
+    /// one after another when the tab is chosen. Start it at rest (`pose(1.0)`) wherever the menus are built.
+    pub tab_reveal: Tween,
 }
 
 impl Menu {
     /// The menus at start-up: the title screen.
     pub fn title() -> Menu {
-        Menu {
+        let mut menu = Menu {
             open: true,
             page: Page::Title,
             ..Default::default()
+        };
+        menu.tab_reveal.pose(1.0);
+        menu
+    }
+
+    /// Choose an options tab. Its rows come in again, one after another, from the start of the reveal.
+    pub fn set_tab(&mut self, tab: Tab) {
+        if self.tab != tab {
+            self.tab = tab;
+            self.tab_reveal.pose(0.0);
+            self.tab_reveal.go(true);
         }
     }
 
@@ -185,7 +202,7 @@ impl Menu {
                 self.hub_go(Page::Hub, -1.0);
                 false
             }
-            Page::HubTrack(_) => {
+            Page::HubTrack(..) => {
                 self.hub_go(Page::HubPage(orvale_core::hub::Tile::Skills), -1.0);
                 false
             }
@@ -212,7 +229,11 @@ impl Menu {
         self.open(Page::Hub);
         self.hub_key = key;
         self.hub_turned = false;
-        self.hub_slide.pose(1.0);
+        // The hub's items come in as it opens: the slide starts at 0 and runs with the opening, with no sideways
+        // shift (`hub_dir` 0), so the tiles rise into place rather than sliding in from a page.
+        self.hub_slide.pose(0.0);
+        self.hub_slide.go(true);
+        self.hub_dir = 0.0;
         self.hub_leaving = false;
         self.hub_open = Tween::new(motion::BASE, motion::CLOSE);
         self.hub_open.go(true);
@@ -270,6 +291,7 @@ impl Menu {
         self.hub_open.step(dt);
         self.hub_slide.step(dt);
         self.hearth_ring.step(dt);
+        self.tab_reveal.step(dt);
     }
 
     /// Capture presets only: hold the morph still on `to`. With `secs`, show the change from `from` to `to`, that many
@@ -347,10 +369,13 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         _ => {
             let rest = name.strip_prefix("hub_")?;
             if let Some(skill) = rest.strip_prefix("track_") {
-                return orvale_core::gameplay::action::Action::ALL
-                    .into_iter()
-                    .find(|a| a.name().eq_ignore_ascii_case(skill))
-                    .map(|a| (Page::HubTrack(a), Tab::Graphics));
+                // `hub_track_mining` is levels 1 to 25; `hub_track_mining_2` is 26 to 50.
+                let (name, half) = match skill.strip_suffix("_2") {
+                    Some(n) => (n, 1),
+                    None => (skill, 0),
+                };
+                return orvale_core::hub::skills::HubSkill::from_key(name)
+                    .map(|s| (Page::HubTrack(s, half), Tab::Graphics));
             }
             orvale_core::hub::Tile::from_key(rest).map(|t| (Page::HubPage(t), Tab::Graphics))
         }
@@ -381,7 +406,7 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         | Page::Release(_) => pause::show(ctx, menu, settings, seed, &mut acts),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
-        Page::Hub | Page::HubPage(_) | Page::HubTrack(_) => {
+        Page::Hub | Page::HubPage(_) | Page::HubTrack(..) => {
             let mut profile = std::mem::take(&mut menu.hub_profile);
             let mut hud = std::mem::take(&mut menu.hub_hud);
             orvale_core::hub::set_now(menu.hub_time);
@@ -429,7 +454,9 @@ impl Builtin {
     pub fn new() -> Builtin {
         let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
         let mut menu = if capture_on {
-            Menu::default()
+            let mut m = Menu::default();
+            m.tab_reveal.pose(1.0);
+            m
         } else {
             Menu::title()
         };
@@ -459,7 +486,7 @@ impl terrane_app::game::Game for Builtin {
     fn hub_showing(&self) -> bool {
         matches!(
             self.menu.page,
-            Page::Hub | Page::HubPage(_) | Page::HubTrack(_)
+            Page::Hub | Page::HubPage(_) | Page::HubTrack(..)
         )
     }
 
@@ -549,6 +576,7 @@ impl terrane_app::game::Game for Builtin {
                 // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
                 self.menu.hover_button = name.split('+').any(|s| s == "hover").then_some("Options");
                 self.menu.tab = preset.tab;
+                self.menu.tab_reveal.pose(1.0);
                 self.menu.glass = preset.glass;
                 // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
                 // from TERRANE_MORPH_FROM (`title` or `pause`, default pause).
