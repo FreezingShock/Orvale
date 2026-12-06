@@ -2,15 +2,17 @@
 //!
 //! The look is code-drawn, with no textures. Each cell is a sharp beveled plate (the shared `menu::plate` style 2:
 //! cut corners, a lined border, gold accents on the selected cell). The back panel is the glass style (style 1, the
-//! same blurred sheet as the menus), with the sharp plate as the fallback when glass is off. The panel has the same
+//! same blurred sheet as the menus), with the sharp plate as the fallback when glass is off. The panel keeps the same
 //! margin above and below the cells.
 //!
-//! The selection is logical and instant: the selected cell is lit and lifted the frame it is chosen, and no other cell
-//! is. Only the gold frame moves. Its position is one critically damped spring (`terrane_ui::motion::spring`) on a
-//! continuous "slide" value, so it glides to the new cell without overshooting and settles in about a fifth of a second.
-//!
-//! This file takes colours from a `Look` the caller fills in, and draws an item through a closure, so it names no
-//! game. The bag, the profile and the choice of which stack sits in which key live in `hud/mod.rs`.
+//! One spring drives the bar. `slide` is the continuous position of the selection, and it eases to the selected key
+//! on a critically damped spring (no overshoot). Every lift comes from it:
+//! - each cell rises by `LIFT` times how close the slide is to it, so the cell under the slide is fully up and the
+//!   cells on either side are partly up while it passes;
+//! - the gold outline sits at the height of those lifts, interpolated between the two cells it spans, so it rides up
+//!   and down with the lifted slot and never sits at panel level under a raised one.
+//! Gold colour (the ticks, the glow, the key number) is only on the selected cell, at once. Hover is a second spring
+//! per cell, a small lift that brightens the cell.
 
 use crate::menu::{liquid, plate};
 use egui::{pos2, vec2, Align2, Color32, Context, FontId, Painter, Rect, Stroke, StrokeKind};
@@ -29,12 +31,16 @@ pub const BAR_LIFT: f32 = 12.0;
 pub const PANEL_PAD_Y: f32 = 10.0;
 /// The margin on each side of the cells, sideways, in points.
 const PANEL_PAD_X: f32 = 18.0;
-/// How far the selected cell rises, in points. It stays inside the panel's top margin.
-const LIFT: f32 = 8.0;
-/// The frame's spring. Damping ratio 1 (c = 2 sqrt k): it glides to its cell and stops, with no overshoot.
+/// How far the selected cell rises, in points, and how far a hovered cell rises.
+pub const LIFT: f32 = 8.0;
+const HOVER_RISE: f32 = 2.5;
+/// The slide spring. Damping ratio 1 (c = 2 sqrt k): it glides to its key and stops, with no overshoot.
 const SLIDE_K: f32 = 420.0;
 const SLIDE_C: f32 = 41.0;
-/// Under a thousandth of a point, the spring has settled and stops asking for frames.
+/// The hover spring: quick and settled, so the lift does not bounce.
+const HOVER_K: f32 = 300.0;
+const HOVER_C: f32 = 26.0;
+/// Under a thousandth of a unit, a spring has settled and stops asking for frames.
 const SETTLED: f32 = 1e-3;
 /// The cut of a cell's corners and of the back panel's corners, in points.
 const CELL_CUT: f32 = 5.0;
@@ -69,20 +75,23 @@ pub struct Cell<'a> {
     pub look: &'a Look,
 }
 
-/// The hotbar's motion, kept between frames. Fixed size, so it never allocates.
+/// The bar's motion, kept between frames. Fixed size, so it never allocates.
 #[derive(Default)]
 pub struct Motion {
-    /// False until the first frame, which puts the frame on the selection without a move.
+    /// False until the first frame, which puts the slide on the selection without a move.
     primed: bool,
-    /// Where the frame is now, as a continuous key position (0 to KEYS - 1).
+    /// Where the selection is now, as a continuous key position (0 to KEYS - 1).
     slide: f32,
     slide_v: f32,
-    /// A capture holds the frame here. `None` in play.
+    /// How far each cell is hovered, 0 to 1.
+    hover: [f32; KEYS],
+    hover_v: [f32; KEYS],
+    /// A capture holds the slide here. `None` in play.
     held: Option<f32>,
 }
 
 impl Motion {
-    /// Holds the frame between two keys, for a capture that shows the move mid-way. It stays until it is set again.
+    /// Holds the slide between two keys, for a capture that shows the move mid-way. It stays until it is set again.
     pub fn pose(&mut self, at: f32) {
         self.primed = true;
         self.held = Some(at);
@@ -90,36 +99,62 @@ impl Motion {
         self.slide_v = 0.0;
     }
 
-    /// Where the frame is now, as a continuous key position.
+    /// Where the selection is now, as a continuous key position.
     pub fn slide(&self) -> f32 {
         self.slide
     }
 
-    /// Advances one frame toward the selected key. Returns true while the frame still moves, so the caller asks for a
-    /// repaint only then.
-    pub fn step(&mut self, dt: f32, selected: usize) -> bool {
+    /// How far cell `k` is lifted by the slide, in points: full under the slide, none a key away.
+    pub fn lift(&self, k: usize) -> f32 {
+        LIFT * (1.0 - (self.slide - k as f32).abs()).clamp(0.0, 1.0)
+    }
+
+    /// How far cell `k` is hovered, 0 to 1.
+    pub fn hover(&self, k: usize) -> f32 {
+        self.hover.get(k).copied().unwrap_or(0.0)
+    }
+
+    /// Advances one frame toward the selected key and the hovered cell. Returns true while anything still moves, so
+    /// the caller asks for a repaint only then.
+    pub fn step(&mut self, dt: f32, selected: usize, hovered: Option<usize>) -> bool {
         let target = selected as f32;
         if !self.primed {
             self.primed = true;
             self.slide = target;
         }
+        let mut moving = false;
         if let Some(held) = self.held {
             self.slide = held;
             self.slide_v = 0.0;
-            return false;
+        } else {
+            let (v, vel) = motion::spring(self.slide, self.slide_v, target, dt, SLIDE_K, SLIDE_C);
+            self.slide = v;
+            self.slide_v = vel;
+            moving = (self.slide - target).abs() > SETTLED || self.slide_v.abs() > SETTLED;
         }
-        let (v, vel) = motion::spring(self.slide, self.slide_v, target, dt, SLIDE_K, SLIDE_C);
-        self.slide = v;
-        self.slide_v = vel;
-        (self.slide - target).abs() > SETTLED || self.slide_v.abs() > SETTLED
+        for k in 0..KEYS {
+            let goal = if hovered == Some(k) { 1.0 } else { 0.0 };
+            let (v, vel) =
+                motion::spring(self.hover[k], self.hover_v[k], goal, dt, HOVER_K, HOVER_C);
+            self.hover[k] = v;
+            self.hover_v[k] = vel;
+            moving |= (v - goal).abs() > SETTLED || vel.abs() > SETTLED;
+        }
+        moving
     }
 }
 
-/// The cell's rectangle for key `k`: laid out along the bar, with the selected cell lifted.
-pub fn cell_rect(bar: Rect, k: usize, selected: bool) -> Rect {
+/// The cell's rectangle for key `k`: laid out along the bar, lifted by `lift` and by its hover.
+pub fn cell_rect(bar: Rect, k: usize, lift: f32, hover: f32) -> Rect {
     let x = bar.left() + k as f32 * PITCH;
-    let top = bar.top() - if selected { LIFT } else { 0.0 };
+    let top = bar.top() - lift - hover * HOVER_RISE;
     Rect::from_min_size(pos2(x, top), vec2(BAR_SLOT, BAR_SLOT))
+}
+
+/// The top of key `k` at the slide: the lift of its cell, with no hover. The outline reads these.
+fn top_at(bar: Rect, k: usize, slide: f32) -> f32 {
+    let lift = LIFT * (1.0 - (slide - k as f32).abs()).clamp(0.0, 1.0);
+    bar.top() - lift
 }
 
 /// The bar's full width for `KEYS` cells.
@@ -132,16 +167,15 @@ pub fn bar_height() -> f32 {
     BAR_SLOT
 }
 
-/// The glass panel around the resting row: the same margin on the top and the bottom.
+/// The glass panel around the resting row: the same margin above and below.
 pub fn back_rect(bar: Rect) -> Rect {
     bar.expand2(vec2(PANEL_PAD_X, PANEL_PAD_Y))
 }
 
 /// Paints one cell: the beveled well, its lined border, the selection's gold, the item (through `item`, which gets the
-/// cell's rectangle and its selection), and the key number.
+/// cell's rectangle and whether it is selected), and the key number.
 pub fn paint_cell(p: &Painter, r: Rect, cell: &Cell, item: impl FnOnce(&Painter, Rect, bool)) {
     let l = cell.look;
-    let lit = if cell.selected { 1.0 } else { 0.0 };
     // The bevel: a dark outer plate, a lighter inner well that brightens when hovered, and a lit top edge.
     plate::fill_bevel(p, r, CELL_CUT, c(l.shade, 1.0));
     let well = if cell.hovered { l.haze } else { l.panel };
@@ -170,7 +204,7 @@ pub fn paint_cell(p: &Painter, r: Rect, cell: &Cell, item: impl FnOnce(&Painter,
     // The outline: stone grey at rest, gold on the selected cell only.
     let edge = if cell.selected { l.glow } else { l.stroke };
     plate::stroke_bevel(p, r, CELL_CUT, c(edge, 1.0));
-    if lit > 0.0 {
+    if cell.selected {
         // Gold corner ticks, the sharp style's accent.
         let t = 7.0;
         let gold = c(l.ember, 1.0);
@@ -217,13 +251,15 @@ pub fn paint_cell(p: &Painter, r: Rect, cell: &Cell, item: impl FnOnce(&Painter,
     }
 }
 
-/// The sliding selection frame: a gold beveled outline at the slide's place. Between two keys it sits between the two
-/// cells' rows, and it is the only highlight that moves.
+/// The gold outline that marks the selection. It slides between keys on the slide, and its top is the cells' tops
+/// interpolated between the two keys it spans, so it rides with the lifted slot.
 pub fn paint_frame(p: &Painter, bar: Rect, slide: f32, look: &Look) {
-    let x = bar.left() + slide.clamp(0.0, (KEYS - 1) as f32) * PITCH;
-    // Halfway between two keys the frame is at the rest row, and on a key it is lifted like that cell.
-    let lift = (1.0 - (slide - slide.round()).abs()).clamp(0.0, 1.0);
-    let top = bar.top() - lift * LIFT;
+    let s = slide.clamp(0.0, (KEYS - 1) as f32);
+    let i = (s.floor() as usize).min(KEYS - 1);
+    let j = (i + 1).min(KEYS - 1);
+    let f = s - i as f32;
+    let top = top_at(bar, i, s) * (1.0 - f) + top_at(bar, j, s) * f;
+    let x = bar.left() + s * PITCH;
     let r = Rect::from_min_size(pos2(x, top), vec2(BAR_SLOT, BAR_SLOT)).expand(2.0);
     plate::stroke_bevel(p, r, CELL_CUT + 1.0, c(look.glow, 1.0));
     p.rect_stroke(
@@ -261,69 +297,101 @@ mod tests {
         let mut left = secs;
         while left > 0.0 {
             let h = left.min(1.0 / 60.0);
-            m.step(h, selected);
+            m.step(h, selected, None);
             peak = peak.max(m.slide());
             left -= h;
         }
         peak
     }
 
-    #[test]
-    fn the_first_frame_puts_the_frame_on_the_selection_without_a_move() {
-        let mut m = Motion::default();
-        m.step(1.0 / 60.0, 4);
-        assert!((m.slide() - 4.0).abs() < 1e-6);
-        assert!(!m.step(1.0 / 60.0, 4), "nothing moves at rest");
+    fn bar() -> Rect {
+        Rect::from_min_size(pos2(0.0, 100.0), vec2(bar_width(), bar_height()))
     }
 
     #[test]
-    fn a_frame_lands_on_its_key_and_then_stops_asking_for_frames() {
+    fn the_first_frame_puts_the_slide_on_the_selection_without_a_move() {
         let mut m = Motion::default();
-        m.step(1.0 / 60.0, 0);
+        m.step(1.0 / 60.0, 4, None);
+        assert!((m.slide() - 4.0).abs() < 1e-6);
+        assert!(!m.step(1.0 / 60.0, 4, None), "nothing moves at rest");
+    }
+
+    #[test]
+    fn a_slide_lands_on_its_key_and_then_stops_asking_for_frames() {
+        let mut m = Motion::default();
+        m.step(1.0 / 60.0, 0, None);
         run(&mut m, 7, 2.0);
         assert!((m.slide() - 7.0).abs() < SETTLED, "slide {}", m.slide());
-        assert!(!m.step(1.0 / 60.0, 7));
+        assert!(!m.step(1.0 / 60.0, 7, None));
     }
 
     #[test]
-    fn a_frame_never_overshoots_its_key() {
+    fn a_slide_never_overshoots_its_key() {
         let mut m = Motion::default();
-        m.step(1.0 / 60.0, 0);
+        m.step(1.0 / 60.0, 0, None);
         let peak = run(&mut m, 5, 2.0);
         assert!(peak <= 5.0 + 1e-3, "overshoot to {peak}");
     }
 
     #[test]
-    fn only_the_selected_cell_is_lifted() {
-        let bar = Rect::from_min_size(pos2(0.0, 100.0), vec2(bar_width(), bar_height()));
-        assert!(cell_rect(bar, 3, true).top() < cell_rect(bar, 3, false).top());
-        assert!((cell_rect(bar, 2, false).top() - bar.top()).abs() < 1e-6);
-        assert!((cell_rect(bar, 4, false).top() - bar.top()).abs() < 1e-6);
+    fn the_lift_follows_the_slide_and_is_full_only_on_its_key() {
+        let mut m = Motion::default();
+        m.pose(2.5);
+        assert!((m.lift(2) - LIFT * 0.5).abs() < 1e-6);
+        assert!((m.lift(3) - LIFT * 0.5).abs() < 1e-6);
+        assert!(m.lift(5).abs() < 1e-6);
+        m.pose(4.0);
+        assert!((m.lift(4) - LIFT).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_frame_sits_between_the_lifts_of_the_cells_it_spans() {
+        // Halfway between keys 2 and 3, the frame is at the mean of the two cells' tops.
+        let b = bar();
+        let mid = (top_at(b, 2, 2.5) + top_at(b, 3, 2.5)) / 2.0;
+        assert!((mid - (b.top() - LIFT * 0.5)).abs() < 1e-6);
+        // On a key, the frame's top is that cell's top.
+        assert!((top_at(b, 4, 4.0) - (b.top() - LIFT)).abs() < 1e-6);
     }
 
     #[test]
     fn the_panel_margin_is_the_same_above_and_below_the_cells() {
-        let bar = Rect::from_min_size(pos2(0.0, 100.0), vec2(bar_width(), bar_height()));
-        let glass = back_rect(bar);
-        assert!((bar.top() - glass.top()) - (glass.bottom() - bar.bottom()) < 1e-6);
-        assert!((bar.top() - glass.top() - PANEL_PAD_Y).abs() < 1e-6);
-        // The lifted cell stays inside the panel's top margin.
-        assert!(cell_rect(bar, 0, true).top() > glass.top());
+        let b = bar();
+        let glass = back_rect(b);
+        assert!(((b.top() - glass.top()) - (glass.bottom() - b.bottom())).abs() < 1e-6);
+        assert!((b.top() - glass.top() - PANEL_PAD_Y).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_hover_settles_and_then_stops() {
+        let mut m = Motion::default();
+        m.step(1.0 / 60.0, 0, None);
+        for _ in 0..60 {
+            m.step(1.0 / 60.0, 0, Some(2));
+        }
+        assert!((m.hover(2) - 1.0).abs() < SETTLED);
+        for _ in 0..120 {
+            m.step(1.0 / 60.0, 0, None);
+        }
+        assert!(m.hover(2).abs() < SETTLED);
     }
 
     #[test]
     fn a_held_pose_stays_still_for_a_capture() {
         let mut m = Motion::default();
         m.pose(2.4);
-        assert!(!m.step(1.0 / 30.0, 7), "a held pose asks for no frames");
+        assert!(
+            !m.step(1.0 / 30.0, 7, None),
+            "a held pose asks for no frames"
+        );
         assert!((m.slide() - 2.4).abs() < 1e-6);
     }
 
     #[test]
-    fn a_bad_clock_reading_does_not_move_the_frame() {
+    fn a_bad_clock_reading_does_not_move_the_slide() {
         let mut m = Motion::default();
-        m.step(1.0 / 60.0, 0);
-        m.step(f32::NAN, 6);
+        m.step(1.0 / 60.0, 0, None);
+        m.step(f32::NAN, 6, None);
         assert!(m.slide().is_finite() && m.slide().abs() < 1e-6);
     }
 }
