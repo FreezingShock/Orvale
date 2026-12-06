@@ -1,4 +1,4 @@
-//! A minimal PNG writer for the dev tools (the sheets and debug images under `src/bin/` and in `orvale_core`). It writes
+//! A minimal PNG writer for the dev tools (the sheet and debug-image tools under `src/bin/` and the game's tools). It writes
 //! 8-bit RGB with no filtering and stored (uncompressed) deflate blocks, so it needs no crate. Hand-written so
 //! `terrane_core` keeps zero dependencies.
 use std::{io, path::Path};
