@@ -58,6 +58,9 @@ pub struct Settings {
     /// Cloud quality: 0 off, 1 low (the default on macOS), 2 high. The volumetric clouds are the most
     /// expensive part of the sky.
     pub cloud_quality: u8,
+    /// Smooth lighting: soft darkening in the corners and creases where blocks meet (ambient occlusion), in the
+    /// blue-purple shade, never black. Off gives the flat look. The game also reads TERRANE_AO=off for an A/B check.
+    pub smooth_lighting: bool,
     // The launcher's own settings. The game reads the first three from the environment when it starts.
     /// Memory the game may use, in megabytes, 1024 to 32768. 0 means the Recommended value for this machine (see
     /// `memory::setting_for`). Passed to the game as TERRANE_MEMORY_MB.
@@ -99,6 +102,7 @@ impl Default for Settings {
             check_updates: true,
             leaf_quality: 2,
             cloud_quality: if cfg!(target_os = "macos") { 1 } else { 2 },
+            smooth_lighting: true,
             memory_mb: 0,
             worker_threads: 0,
             launch_args: String::new(),
@@ -146,6 +150,9 @@ impl Settings {
                 "detail_levels" => s.detail_levels = value.parse().unwrap_or(s.detail_levels),
                 "leaf_quality" => s.leaf_quality = value.parse().unwrap_or(s.leaf_quality),
                 "cloud_quality" => s.cloud_quality = value.parse().unwrap_or(s.cloud_quality),
+                "smooth_lighting" => {
+                    s.smooth_lighting = parse_bool(value).unwrap_or(s.smooth_lighting)
+                }
                 "check_updates" => s.check_updates = parse_bool(value).unwrap_or(s.check_updates),
                 "mouse_sensitivity" => {
                     s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
@@ -188,6 +195,7 @@ impl Settings {
              check_updates = {}\n\
              leaf_quality = {}\n\
              cloud_quality = {}\n\
+             smooth_lighting = {}\n\
              memory_mb = {}\n\
              worker_threads = {}\n\
              launch_args = {}\n\
@@ -211,6 +219,7 @@ impl Settings {
             self.check_updates,
             self.leaf_quality,
             self.cloud_quality,
+            self.smooth_lighting,
             self.memory_mb,
             self.worker_threads,
             self.launch_args,
