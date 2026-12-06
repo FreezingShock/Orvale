@@ -9,8 +9,8 @@ pub fn name(biome: Biome) -> &'static str {
         Biome::Beach => "Beach",
         Biome::Meadow => "Meadow",
         Biome::Forest => "Forest",
-        Biome::PineForest => "Pine forest",
-        Biome::Autumn => "Autumn woods",
+        Biome::PineForest => "Pine Forest",
+        Biome::Autumn => "Autumn Woods",
         Biome::Desert => "Desert",
         Biome::Snow => "Snow",
         Biome::Highland => "Highland",
@@ -41,5 +41,23 @@ mod tests {
         ] {
             assert!(!name(b).is_empty());
         }
+    }
+}
+
+/// The colour a biome's card wears: its plate border, flanking lines and name. Each is a bright enough hue to read
+/// on the dark plate (`theme::NIGHT`), and the set stays inside the Orvale look (sunset tones, blue-purple shade).
+pub fn color(biome: Biome) -> crate::theme::Rgb {
+    match biome {
+        Biome::Ocean => [0x4F, 0x9F, 0xD0],
+        Biome::Beach => [0xE8, 0xCB, 0x8C],
+        Biome::Meadow => [0xA3, 0xCC, 0x5E],
+        Biome::Forest => [0x5C, 0xA8, 0x6A],
+        Biome::PineForest => [0x3E, 0x9A, 0x8A],
+        Biome::Autumn => [0xE0, 0x84, 0x3E],
+        Biome::Desert => [0xEC, 0xB8, 0x52],
+        Biome::Snow => [0xCF, 0xEA, 0xF8],
+        Biome::Highland => [0x9E, 0x92, 0xD4],
+        Biome::Marsh => [0x8A, 0xA0, 0x6E],
+        Biome::Steppe => [0xC4, 0xA0, 0x72],
     }
 }

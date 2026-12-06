@@ -357,6 +357,7 @@ impl App {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
+            game.biome_card_ui(ctx, now);
             if fps_on {
                 crate::hud::readout::show(ctx, fps, &fps_look, readout);
             } else {
