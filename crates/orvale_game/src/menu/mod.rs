@@ -316,6 +316,8 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
 /// game crate. It is the only place the menus meet the seam's types.
 pub struct Builtin {
     menu: Menu,
+    /// The biome entry card: the rules and the card on screen (see `biome_card.rs`).
+    biome: crate::biome_card::BiomeCard,
     /// The Pack's book (M). The window draws the HUD through a shared reference, so the book sits in a cell.
     book: std::cell::RefCell<book::Book>,
 }
@@ -335,6 +337,7 @@ impl Builtin {
         menu.glass = wanted_by_env();
         Builtin {
             menu,
+            biome: Default::default(),
             book: Default::default(),
         }
     }
@@ -349,6 +352,18 @@ impl Default for Builtin {
 impl terrane_app::game::Game for Builtin {
     type Settings = orvale_core::settings::Settings;
     type Profile = orvale_core::gameplay::profile::Profile;
+
+    fn biome_sampled(&mut self, biome: terrane_core::terrain::Biome, now: f32) {
+        self.biome.sampled(biome, now);
+    }
+
+    fn biome_preset(&mut self, name: &str, now: f32) {
+        self.biome.preset(name, now);
+    }
+
+    fn biome_card_ui(&self, ctx: &Context, now: f32) {
+        self.biome.ui(ctx, now);
+    }
 
     fn menu_open(&self) -> bool {
         self.menu.open

@@ -293,9 +293,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "spawn" | "mode_switcher" | "mode_toast" | "pause_menu" | "pause" | "title"
             | "options" | "options_controls" | "options_keys" | "options_sound"
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
-            | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
-            | "noon_village" | "time" | "season" | "versions" | "fps_counter" | "fps_debug"
-            | "fps_ram" => {
+            | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "biome_card"
+            | "biome_card_enter" | "night_village" | "noon_village" | "time" | "season"
+            | "versions" | "fps_counter" | "fps_debug" | "fps_ram" => {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
