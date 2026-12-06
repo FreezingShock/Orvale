@@ -12,6 +12,8 @@ Engine (`crates/terrane_ui/src/`):
 - `lib.rs`: `Ui` (the egui context and its wgpu renderer, `new`, `ctx`, `on_event`, `forget_pointer`, `run(window, f)`,
   `paint(...)` into the frame's encoder after the world). `Under` (a second egui pass for the layer under the glass, such
   as the hotbar while the Pack is open: `new`, `run`, `clear`, `paint`).
+- `reveal.rs` (`terrane_ui`): the one reveal rule for every menu element and text line (`Beat`, `Cascade`, `element`,
+  `words`). Decision: `memory/decisions/2026/2026-12-06-menu-reveals.md`.
 - `glass.rs` (about 460 lines): `Panel` (rounded rectangle, tint, rim, sheen), `Glass` (`new`, `draw`). Draw order, per
   its module doc: copy the frame, blur it, bend the blur at each panel's rounded rim (refraction), tint, then add a rim line
   and a moving sheen. The app says where the panels are; nothing here knows the game.
