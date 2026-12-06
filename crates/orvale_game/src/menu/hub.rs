@@ -519,15 +519,18 @@ fn slot(
         name_c,
         fade,
     );
-    plate::text(
-        p,
-        Pos2::new(face.center().x, face.top() + 10.0 + s + 25.0),
-        Align2::CENTER_CENTER,
-        small,
-        body_font(12.5 * fit),
-        theme::FAINT,
-        fade,
-    );
+    // A slot with no small line (the Back and Close buttons) shows its name alone.
+    if !small.is_empty() {
+        plate::text(
+            p,
+            Pos2::new(face.center().x, face.top() + 10.0 + s + 25.0),
+            Align2::CENTER_CENTER,
+            small,
+            body_font(12.5 * fit),
+            theme::FAINT,
+            fade,
+        );
+    }
     if let Some(n) = pips {
         let y = face.bottom() - 11.0;
         for i in 0..5 {
@@ -959,16 +962,11 @@ fn nav_row(
 ) {
     // Back sits to the left of the centre, Close is centred.
     let nav = [
-        (
-            "back",
-            "Back",
-            "Hearthbook",
-            "Back to the Hearthbook main page.",
-        ),
+        ("back", "Back", "", "Back to the Hearthbook main page."),
         (
             "resume",
             "Close",
-            "Resume",
+            "",
             "Close the Hearthbook and go back to the valley.",
         ),
     ];
