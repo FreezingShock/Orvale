@@ -12,19 +12,28 @@ pub struct Commit {
     pub title: String,
     /// The pull request number, when the subject ends with ` (#N)`.
     pub pr: Option<u32>,
+    /// The version tag on this commit (`v0.2.9`), when it has one. Every merge to main gets a tag.
+    pub tag: Option<String>,
 }
 
-/// The `git log` format the launcher asks for: hash, short date, subject, separated by tabs, one commit per line.
-pub const LOG_FORMAT: &str = "--format=%h%x09%ad%x09%s";
+/// The `git log` format the launcher asks for: hash, short date, subject, ref decorations (which carry the
+/// version tag), separated by tabs, one commit per line.
+pub const LOG_FORMAT: &str = "--format=%h%x09%ad%x09%s%x09%D";
 
-/// Parse text in `LOG_FORMAT` (with `--date=short`). Lines that do not fit are skipped.
+/// The update history in `LOG_FORMAT`, newest first: the git log of the build when it had full history and tags, else
+/// the committed snapshot `data/updates.tsv`. `build.rs` picks one; `scripts/write_updates.sh` refreshes the snapshot.
+pub const BUNDLED: &str = include_str!(concat!(env!("OUT_DIR"), "/updates.tsv"));
+
+/// Parse text in `LOG_FORMAT` (with `--date=short`). Lines that do not fit are skipped. A line without the
+/// decorations column (an older cache) parses with no tag.
 pub fn parse_log(text: &str) -> Vec<Commit> {
     text.lines()
         .filter_map(|line| {
-            let mut parts = line.splitn(3, '\t');
+            let mut parts = line.splitn(4, '\t');
             let hash = parts.next()?.trim();
             let date = parts.next()?.trim();
             let subject = parts.next()?.trim();
+            let refs = parts.next().unwrap_or("").trim();
             if hash.is_empty() || date.is_empty() {
                 return None;
             }
@@ -34,9 +43,25 @@ pub fn parse_log(text: &str) -> Vec<Commit> {
                 date: date.to_string(),
                 title,
                 pr,
+                tag: version_tag(refs),
             })
         })
         .collect()
+}
+
+/// The version tag in a ref decoration list such as `HEAD -> main, tag: v0.2.9, origin/main`. Only `vX.Y.Z`
+/// tags count.
+pub fn version_tag(refs: &str) -> Option<String> {
+    refs.split(',').find_map(|r| {
+        let tag = r.trim().strip_prefix("tag: ")?.trim();
+        let digits = tag.strip_prefix('v')?;
+        let parts: Vec<&str> = digits.split('.').collect();
+        (parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())))
+        .then(|| tag.to_string())
+    })
 }
 
 /// `"Add launcher (#17)"` becomes `("Add launcher", Some(17))`. Anything else is returned unchanged.
@@ -99,5 +124,16 @@ mod tests {
         assert_eq!(commits[0].pr, Some(14));
         assert_eq!(commits[1].title, "Add launcher");
         assert_eq!(commits[1].pr, None);
+        assert_eq!(commits[1].tag, None);
+    }
+
+    #[test]
+    fn reads_the_version_tag_from_the_decorations() {
+        let text = "659167c\t2026-12-06\tPut the Hearthbook inside the Pack (#394)\tHEAD -> main, tag: v0.2.8, origin/main";
+        let commits = parse_log(text);
+        assert_eq!(commits[0].tag.as_deref(), Some("v0.2.8"));
+        assert_eq!(version_tag("tag: v0.2.10"), Some("v0.2.10".to_string()));
+        assert_eq!(version_tag("tag: latest, origin/main"), None);
+        assert_eq!(version_tag("tag: v1.2"), None);
     }
 }
