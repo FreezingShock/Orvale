@@ -513,7 +513,14 @@ impl ApplicationHandler for App {
             Some((w, h)) => winit::dpi::PhysicalSize::new(w, h).into(),
             None => winit::dpi::LogicalSize::new(1280.0, 720.0).into(),
         };
-        let attrs = Window::default_attributes()
+        #[cfg(target_os = "windows")]
+        let attrs = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            Window::default_attributes().with_skip_taskbar(capturing)
+        };
+        #[cfg(not(target_os = "windows"))]
+        let attrs = Window::default_attributes();
+        let attrs = attrs
             .with_title(format!("Orvale {}", orvale_core::version::label()))
             .with_window_icon(
                 winit::window::Icon::from_rgba(
@@ -534,6 +541,15 @@ impl ApplicationHandler for App {
         self.pacer.set_hz(self.hz);
         self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
         crate::startup::mark("gpu");
+        if capturing {
+            if let Some(gpu) = self.gpu.as_ref() {
+                let window = gpu.window.inner_size();
+                eprintln!(
+                    "capture: requested {:?}, window {}x{}, surface {}x{}",
+                    size, window.width, window.height, gpu.config.width, gpu.config.height
+                );
+            }
+        }
         if let Some(gpu) = self.gpu.as_ref() {
             self.game.apply_look(gpu.ui.ctx());
             self.game.apply_look(gpu.under.ctx());
