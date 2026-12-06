@@ -1,12 +1,16 @@
 # Hearthbook: the central game menu ("the hub")
 
-Status: built on main, 4 Dec 2026 (layout in #161), from the mockup Nathan approved (artifact "Orvale Hub Mockup").
+Status: built on main, 4 Dec 2026 (layout in #161); main page re-laid out 6 Dec 2026 (see the decision file), from the mockup Nathan approved (artifact "Orvale Hub Mockup").
 Checked with `cargo test -p orvale_core` and headless captures (Linux, lavapipe). Not yet seen on the PC GPU, and the M key
 and the animations have not been watched live. M opens it in the world; Esc steps back a page, then closes.
 
-- **Hub:** one centred grid. Hearth Level is the one big slot across the top. Below it, rows of 6, then 5, then a blank
-  row, then 3. Order: Profile, Skills, Collections, Recipe Book, Quests, Storage; Companions, Talismans, Workbench,
-  Heirlooms, Calendar; (blank row); Resume, Options, Waystones. The calendar's season is a fixed stub ("Autumn").
+- **Hub:** one centred grid. Your Profile is the one big slot across the top. Below it, rows of 7, then 4, then a blank
+  row, then 3. Order: Skills, Collections, Recipe Book, **Hearth Level** (a ring tile in the middle), Quests, Calendar,
+  Storage; Companions, Talismans, Workbench, Heirlooms; (blank row); Options, Resume, Waystones. The calendar's season is a
+  fixed stub ("Autumn"). Decision: `memory/decisions/2026/2026-12-06-hearthbook-main-layout.md` (supersedes the 4 Dec layout).
+- **Hearth Level ring:** the tile keeps the usual square and hover. Inside it, a gold ring fills to the next level (100 XP),
+  with the campfire, the level number and "XP/100". The fill eases in from empty over 0.9 s after each open. Your Profile
+  shows no Hearth Level; its line says how many pieces of gear you wear.
 - **Key hints:** two keycaps at the top right show the hub key (M, rebindable) as "Close" and Esc as "Back".
 - **Opening and closing:** the sheet rises 16 px and grows from 94% in 0.24 s on open, and closes in 0.16 s. Esc, M and
   Resume play the close animation before the game resumes.

@@ -1,7 +1,8 @@
 //! The Hearthbook ("the hub", M): the central game menu. The hub is one centred grid of bevelled tiles with
-//! the Hearth Level as its one big slot. Each tile opens a page: a small icon in the header says which page
-//! it is (with its own tooltip), and the page is a centred grid of icon slots whose tooltips show the
-//! details. A skill slot opens that skill's level track. Pages slide and fade as they change.
+//! Your Profile as its one big slot, and the Hearth Level as a ring tile in the middle of the second row. Each tile
+//! opens a page: a small icon in the header says which page it is (with its own tooltip), and the page is a centred
+//! grid of icon slots whose tooltips show the details. A skill slot opens that skill's level track. Pages slide and
+//! fade as they change.
 //!
 //! The look mixes the two menu styles: the sheet is liquid glass (style 1, or stone when glass is off), and
 //! everything on it is the plate style (style 2): cut corners, lined borders, gold accents, Marcellus names
@@ -28,9 +29,12 @@ const HEAD_H: f32 = 56.0;
 /// One square slot, and the gap between slots.
 const CELL: f32 = 106.0;
 const GAP: f32 = 14.0;
+/// The hub's own slot and gap: seven slots fit the sheet's width only at this size.
+const HUB_CELL: f32 = 96.0;
+const HUB_GAP: f32 = 10.0;
 /// Columns on the hub and on a page.
 const COLS: usize = 6;
-/// Sprite pixel size on a slot, on the big Level slot, in the header and in a tooltip.
+/// Sprite pixel size on a slot, on the big Profile slot, in the header and in a tooltip.
 const PX: f32 = 3.0;
 const PX_BIG: f32 = 6.0;
 const PX_HEAD: f32 = 2.5;
@@ -40,6 +44,14 @@ const CUT: f32 = 10.0;
 /// Shadow step and hover lift.
 const DROP: f32 = 5.0;
 const LIFT: f32 = 2.0;
+/// The Hearth Level ring: its centre-line radius and stroke width, the sprite size inside it, the gap from the
+/// top of the tile, and how the fill eases in after the Hearthbook opens (seconds, and the wait before it starts).
+const RING_R: f32 = 34.0;
+const RING_W: f32 = 6.0;
+const RING_PX: f32 = 1.3;
+const RING_TOP: f32 = 2.0;
+const RING_TIME: f32 = 0.9;
+const RING_DELAY: f32 = 0.12;
 /// A level slot on a track: ten across, two rows.
 const LV_W: f32 = 64.0;
 const LV_H: f32 = 84.0;
@@ -66,51 +78,49 @@ enum Entry {
     Resume,
 }
 
-/// The hub's cells after the big Level slot, left to right.
+/// The hub's cells after the big Your Profile slot, left to right. Row two has seven (Hearth Level in the middle),
+/// row three has four, then a blank row, then Options, Resume and Waystones.
 const HUB: [Entry; 14] = [
-    // Row under the Level slot.
-    Entry::Tile(Tile::Profile),
     Entry::Tile(Tile::Skills),
     Entry::Tile(Tile::Collections),
     Entry::Tile(Tile::Recipes),
+    Entry::Tile(Tile::Level),
     Entry::Tile(Tile::Quests),
+    Entry::Tile(Tile::Calendar),
     Entry::Tile(Tile::Storage),
-    // Middle row: Companions and Talismans, Workbench in the centre, Heirlooms and Calendar.
     Entry::Tile(Tile::Pets),
     Entry::Tile(Tile::Talismans),
     Entry::Tile(Tile::Crafting),
     Entry::Tile(Tile::Prestige),
-    Entry::Tile(Tile::Calendar),
-    // Bottom row, after a blank row.
-    Entry::Resume,
     Entry::Options,
+    Entry::Resume,
     Entry::Tile(Tile::Warps),
 ];
-/// How many hub entries sit on each row under the Level slot.
-const HUB_ROWS: [usize; 3] = [6, 5, 3];
-/// Height of the big Level slot, and of the blank row above the bottom row.
+/// How many hub entries sit on each row under the big Profile slot.
+const HUB_ROWS: [usize; 3] = [7, 4, 3];
+/// Height of the big Profile slot, and of the blank row above the bottom row.
 const BIG_H: f32 = 112.0;
 const BLANK_H: f32 = 44.0;
 /// A page's banner height, the space under it, and the gap between rows of slots on a page.
 const HERO_H: f32 = 92.0;
 const HERO_GAP: f32 = 20.0;
 const ROW_GAP: f32 = 20.0;
-const HUB_CONTENT_H: f32 = BIG_H + 3.0 * CELL + 3.0 * GAP + BLANK_H + DROP;
+const HUB_CONTENT_H: f32 = BIG_H + 3.0 * HUB_CELL + 3.0 * HUB_GAP + BLANK_H + DROP;
 
-/// Top-left corner of every hub cell under the Level slot, in `HUB` order: each row centred, a blank row before the last.
+/// Top-left corner of every hub cell under the Profile slot, in `HUB` order: each row centred, a blank row before the last.
 fn hub_cell_mins(inner: Rect) -> Vec<Pos2> {
     let cx = inner.center().x;
     let mut out = Vec::with_capacity(HUB.len());
-    let mut y = inner.top() + HEAD_H + 22.0 + BIG_H + GAP;
+    let mut y = inner.top() + HEAD_H + 22.0 + BIG_H + HUB_GAP;
     for (r, &n) in HUB_ROWS.iter().enumerate() {
         if r == HUB_ROWS.len() - 1 {
             y += BLANK_H;
         }
-        let x0 = cx - (n as f32 * CELL + (n as f32 - 1.0) * GAP) / 2.0;
+        let x0 = cx - (n as f32 * HUB_CELL + (n as f32 - 1.0) * HUB_GAP) / 2.0;
         for c in 0..n {
-            out.push(Pos2::new(x0 + c as f32 * (CELL + GAP), y));
+            out.push(Pos2::new(x0 + c as f32 * (HUB_CELL + HUB_GAP), y));
         }
-        y += CELL + GAP;
+        y += HUB_CELL + HUB_GAP;
     }
     out
 }
@@ -534,7 +544,7 @@ fn bar(p: &Painter, r: Rect, fill: f32) {
     plate::stroke_bevel(p, r, 3.0, col(theme::RULE, 1.0));
 }
 
-/// The hub: the book's name, then the centred grid with the big Level slot.
+/// The hub: the book's name, then the centred grid with the big Your Profile slot.
 fn hub_view(
     ui: &mut Ui,
     inner: Rect,
@@ -570,11 +580,11 @@ fn hub_view(
     }
     let top = inner.top() + HEAD_H + 22.0;
     let cx = inner.center().x;
-    let row_w = |n: usize| n as f32 * CELL + (n as f32 - 1.0) * GAP;
+    let row_w = |n: usize| n as f32 * HUB_CELL + (n as f32 - 1.0) * HUB_GAP;
 
-    // The big Level slot, centred on its own row: the hearth on the left, level and progress on the right.
+    // The big Your Profile slot, centred on its own row: the sprite on the left, the name and the gear line on the right.
     let big = Rect::from_center_size(Pos2::new(cx, top + BIG_H / 2.0), Vec2::new(row_w(3), BIG_H));
-    let id = Id::new("hub_level");
+    let id = Id::new("hub_profile");
     let (resp, hot, on) = hover(ui, id, big, menu.hub_tip == Some(0));
     let face = raised(
         &p,
@@ -588,54 +598,49 @@ fn hub_view(
     let s = sprite_size(PX_BIG);
     sprite(
         &p,
-        "level",
+        "profile",
         Pos2::new(face.left() + 26.0, face.center().y - s / 2.0),
         PX_BIG,
         false,
     );
-    let h = hub::hearth_level(profile);
     let tx = face.left() + 26.0 + s + 24.0;
     let tw = face.right() - 26.0 - tx;
     let tcx = tx + tw / 2.0;
     plate::text(
         &p,
-        Pos2::new(tcx, face.center().y - 22.0),
+        Pos2::new(tcx, face.center().y - 14.0),
         Align2::CENTER_CENTER,
-        &format!("Hearth Level {}", h.level),
+        Tile::Profile.name(),
         display_font(24.0),
         if on { theme::GLOW } else { theme::CREAM },
         1.0,
     );
-    bar(
-        &p,
-        Rect::from_center_size(Pos2::new(tcx, face.center().y + 4.0), Vec2::new(tw, 12.0)),
-        h.into as f32 / hub::HEARTH_XP_PER_LEVEL as f32,
-    );
     plate::text(
         &p,
-        Pos2::new(tcx, face.center().y + 26.0),
+        Pos2::new(tcx, face.center().y + 14.0),
         Align2::CENTER_CENTER,
-        &hub::badge(Tile::Level, profile),
+        &hub::badge(Tile::Profile, profile),
         body_font(13.0),
         theme::FAINT,
         1.0,
     );
     if on {
-        *tips = Some((big, 0, tile_tip(Tile::Level, profile)));
+        *tips = Some((big, 0, tile_tip(Tile::Profile, profile)));
     }
     if resp.clicked() {
-        menu.open_hub_page(Tile::Level);
+        menu.open_hub_page(Tile::Profile);
     }
 
     // The rows under it, each centred; a blank row before the last.
     let mut cells = hub_cell_mins(inner).into_iter();
     for (i, e) in HUB.iter().enumerate() {
         let Some(at) = cells.next() else { break };
-        let rect = Rect::from_min_size(at, Vec2::splat(CELL));
+        let rect = Rect::from_min_size(at, Vec2::splat(HUB_CELL));
         let index = i + 1;
         let forced = menu.hub_tip == Some(index);
         let id = Id::new(("hub_cell", index));
         let (resp, on) = match e {
+            Entry::Tile(Tile::Level) => hearth_ring(ui, rect, id, profile, forced, menu.hub_opened),
             Entry::Tile(t) => slot(
                 ui,
                 rect,
@@ -700,6 +705,95 @@ fn hub_view(
             }
         }
     }
+}
+
+/// The Hearth Level tile: the usual bevelled square with a ring that fills toward the next level. The ring eases in
+/// from empty each time the Hearthbook opens (`opened`); a capture has no open time, so it draws the ring full.
+fn hearth_ring(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    profile: &Profile,
+    forced: bool,
+    opened: Option<std::time::Instant>,
+) -> (egui::Response, bool) {
+    let (resp, hot, on) = hover(ui, id, rect, forced);
+    let p = ui.painter();
+    let face = raised(
+        p,
+        rect,
+        Look {
+            hot,
+            press: resp.is_pointer_button_down_on(),
+            ..Look::default()
+        },
+    );
+    let h = hub::hearth_level(profile);
+    let target = h.into as f32 / hub::HEARTH_XP_PER_LEVEL as f32;
+    let k = opened.map_or(1.0, |o| {
+        ((o.elapsed().as_secs_f32() - RING_DELAY) / RING_TIME).clamp(0.0, 1.0)
+    });
+    if k < 1.0 {
+        ui.ctx().request_repaint();
+    }
+    let fill = target * ease_out(k);
+    let c = Pos2::new(
+        face.center().x,
+        face.top() + RING_TOP + RING_R + RING_W / 2.0,
+    );
+    // The track, then the gold fill from twelve o'clock, clockwise.
+    p.circle_stroke(c, RING_R, Stroke::new(RING_W, col(theme::SHADE, 1.0)));
+    if fill > 0.002 {
+        let steps = ((fill * 120.0).ceil() as usize).max(2);
+        let pts: Vec<Pos2> = (0..=steps)
+            .map(|i| {
+                let a = -std::f32::consts::FRAC_PI_2
+                    + std::f32::consts::TAU * fill * i as f32 / steps as f32;
+                c + Vec2::new(a.cos(), a.sin()) * RING_R
+            })
+            .collect();
+        p.add(egui::Shape::line(
+            pts,
+            Stroke::new(RING_W, col(theme::EMBER, 1.0)),
+        ));
+    }
+    // Inside the ring: the campfire, the level, and the XP into the next level.
+    let s = sprite_size(RING_PX);
+    sprite(
+        p,
+        "level",
+        Pos2::new(c.x - s / 2.0, c.y - 21.0),
+        RING_PX,
+        false,
+    );
+    plate::text(
+        p,
+        Pos2::new(c.x, c.y + 7.0),
+        Align2::CENTER_CENTER,
+        &h.level.to_string(),
+        display_font(19.0),
+        if on { theme::GLOW } else { theme::CREAM },
+        1.0,
+    );
+    plate::text(
+        p,
+        Pos2::new(c.x, c.y + 23.0),
+        Align2::CENTER_CENTER,
+        &format!("{}/{}", h.into, hub::HEARTH_XP_PER_LEVEL),
+        body_font(9.0),
+        theme::FAINT,
+        1.0,
+    );
+    plate::text(
+        p,
+        Pos2::new(face.center().x, face.bottom() - 9.0),
+        Align2::CENTER_CENTER,
+        Tile::Level.name(),
+        display_font(13.5),
+        if on { theme::GLOW } else { theme::CREAM },
+        1.0,
+    );
+    (resp, on)
 }
 
 fn tile_tip(t: Tile, profile: &Profile) -> Tip {
@@ -1534,7 +1628,7 @@ mod tests {
         act
     }
 
-    /// The centre of every hub cell, in the same order as `HUB`, after the big Level slot.
+    /// The centre of every hub cell, in the same order as `HUB`, after the big Profile slot.
     fn hub_cells(size: Vec2) -> Vec<Pos2> {
         let h = PAD * 2.0 + HEAD_H + 22.0 + HUB_CONTENT_H + 28.0;
         let sheet = Rect::from_center_size(
@@ -1543,7 +1637,7 @@ mod tests {
         );
         hub_cell_mins(sheet.shrink(PAD))
             .into_iter()
-            .map(|m| m + Vec2::splat(CELL / 2.0))
+            .map(|m| m + Vec2::splat(HUB_CELL / 2.0))
             .collect()
     }
 
