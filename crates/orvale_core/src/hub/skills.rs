@@ -220,7 +220,17 @@ pub fn track(ledger: &Ledger, s: HubSkill) -> Vec<LevelSlot> {
     let lv = level(ledger, s);
     (1..=LEVEL_CAP)
         .map(|n| {
-            let milestone = s.milestones().iter().find(|m| m.0 == n).map(|m| m.1);
+            // Every fifth level is a milestone: the named unlock where the skill has one, else a plain step.
+            let milestone =
+                s.milestones()
+                    .iter()
+                    .find(|m| m.0 == n)
+                    .map(|m| m.1)
+                    .or(if n % 5 == 0 {
+                        Some("Milestone step")
+                    } else {
+                        None
+                    });
             let state = match n {
                 n if n < lv => LevelState::Reached,
                 n if n == lv => LevelState::Current,
