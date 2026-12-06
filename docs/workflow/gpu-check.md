@@ -1,4 +1,4 @@
-# GPU check on the PC
+﻿# GPU check on the PC
 
 Read this when you change how the game looks, or when you set up or debug the automatic check. The check runs the real
 game on Nathan's RTX 3060 Ti after each change lands on `main`, so a GPU-only bug shows up without someone asking for a
@@ -16,7 +16,8 @@ PC run.
 6. Compares each picture with the last accepted set (`baseline\`). It downscales both to 1/8 size with a bicubic filter, so
    a few pixels of grass or shadow jitter pass, while a moved shadow, a missing plant or a colour shift fails. A shot fails
    when more than 2% of coarse pixels move by more than 16 out of 255 in any channel.
-7. Writes the report and pictures to `C:\dev\gpu-check`.
+7. Runs every script in `docs/workflow/input-scripts/` (scripted input, `TERRANE_INPUT`), one hidden launch each, and records PASS or FAIL per script from its exit status.
+8. Writes the report and pictures to `C:\dev\gpu-check`.
 
 It never sends keystrokes or clicks, never changes focus, and never kills a running game.
 
@@ -68,8 +69,6 @@ newest run into `baseline\`. Do not accept a run you have not looked at.
 
 ## Not covered yet
 
-- **Scripted input.** The check does not yet run input scripts. It starts once the scripted input harness from the
-  "Build scripted input for capture mode" thread lands.
 - **Timing.** The check compares pictures only. Frame times need `TERRANE_CAPTURE_HOLD` with `TERRANE_FRAME_LOG_SETTLED=1`,
   which is a separate run.
 - **Threads reading results.** The report sits on the PC. A thread sees it when the coordinator or Nathan relays it.
