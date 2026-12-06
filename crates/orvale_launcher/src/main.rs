@@ -16,6 +16,7 @@ use eframe::egui::{
     ViewportCommand,
 };
 use orvale_core::history::{self, Commit};
+use orvale_core::updates;
 use orvale_core::memory as sizing;
 use orvale_core::settings::Settings;
 use orvale_core::update::{self, Status};
@@ -1964,13 +1965,15 @@ fn latest_body(ui: &mut egui::Ui, feed: &[Commit], height: f32) {
         });
 }
 
-/// The Updates sheet: the cached feed, newest first. More entries load as the user nears the bottom.
+/// The Updates sheet: the cached feed grouped into milestones, newest first, drawn with the same theme and layout as
+/// the game's Updates screen (see `orvale_core::updates`). More commits load as the user nears the bottom.
 fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f32) {
     let total = feed.len();
     let visible = (*shown).min(total);
+    let groups = updates::groups(&feed[..visible]);
     ui.label(
         RichText::new(
-            "Newest first, from origin/main. Kept on this PC, so it still shows offline.",
+            "Newest first, grouped by milestone. Kept on this PC, so it still shows offline.",
         )
         .size(14.0)
         .color(color(theme::FAINT)),
@@ -1982,28 +1985,9 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
         .show(ui, |ui| {
             // Keep the text clear of the scrollbar.
             ui.set_max_width(ui.available_width() - 12.0);
-            for commit in feed.iter().take(visible) {
-                ui.label(
-                    RichText::new(format!("{}  ·  {}", commit.date, commit.hash))
-                        .size(14.0)
-                        .color(color(theme::FAINT)),
-                );
-                ui.label(
-                    RichText::new(&commit.title)
-                        .family(FontFamily::Name("text-bold".into()))
-                        .size(15.0)
-                        .color(color(theme::CREAM)),
-                );
-                if let Some(pr) = commit.pr {
-                    ui.label(
-                        RichText::new(format!("Pull request #{pr}"))
-                            .size(14.0)
-                            .color(color(theme::EMBER)),
-                    );
-                }
-                ui.add_space(6.0);
-                ui.separator();
-                ui.add_space(6.0);
+            for group in &groups {
+                milestone_block(ui, group);
+                ui.add_space(14.0);
             }
             if total == 0 {
                 ui.label(
@@ -2036,5 +2020,118 @@ fn updates_body(ui: &mut egui::Ui, feed: &[Commit], shown: &mut usize, height: f
     if visible < total && bottom >= out.content_size.y - 120.0 {
         *shown = (visible + PAGE).min(total);
         ui.ctx().request_repaint();
+    }
+}
+
+/// One milestone: its themed header, then each patch tag with the changes it carries.
+fn milestone_block(ui: &mut egui::Ui, group: &updates::Group) {
+    let accent = color(group.theme.accent);
+    ui.horizontal_top(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(46.0), Sense::hover());
+        motif(ui.painter(), rect, group.theme.icon, accent);
+        ui.add_space(10.0);
+        ui.vertical(|ui| {
+            let name = match &group.milestone {
+                Some(v) => format!("v{v}"),
+                None => "Unreleased".to_string(),
+            };
+            ui.label(
+                RichText::new(name)
+                    .family(FontFamily::Name("text-bold".into()))
+                    .size(20.0)
+                    .color(accent),
+            );
+            ui.label(
+                RichText::new(&group.headline)
+                    .size(15.0)
+                    .color(color(theme::CREAM)),
+            );
+            let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
+            ui.label(
+                RichText::new(format!(
+                    "{}  ·  {}  ·  {} {}",
+                    group.date,
+                    group.theme.name,
+                    changes,
+                    if changes == 1 { "change" } else { "changes" }
+                ))
+                .size(13.0)
+                .color(color(theme::FAINT)),
+            );
+        });
+    });
+    ui.add_space(6.0);
+    let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
+    ui.painter().rect_filled(line, 0.0, color(group.theme.accent));
+    ui.add_space(8.0);
+    for patch in &group.patches {
+        let label = match &patch.version {
+            Some(v) => format!("v{v}"),
+            None => "Not tagged yet".to_string(),
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(label).size(15.0).color(accent));
+            ui.label(
+                RichText::new(&patch.date)
+                    .size(13.0)
+                    .color(color(theme::FAINT)),
+            );
+        });
+        for commit in &patch.changes {
+            ui.horizontal_top(|ui| {
+                ui.label(RichText::new("•").size(15.0).color(accent));
+                ui.vertical(|ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&commit.title)
+                                .size(15.0)
+                                .color(color(theme::CREAM)),
+                        )
+                        .wrap(),
+                    );
+                    let pr = commit
+                        .pr
+                        .map(|n| format!("  ·  Pull request #{n}"))
+                        .unwrap_or_default();
+                    ui.label(
+                        RichText::new(format!("{}  ·  {}{pr}", commit.hash, commit.date))
+                            .size(13.0)
+                            .color(color(theme::FAINT)),
+                    );
+                });
+            });
+            ui.add_space(4.0);
+        }
+        ui.add_space(6.0);
+    }
+}
+
+/// Paint a milestone's motif into `rect`, from the shared shapes in `orvale_core::updates::icon_prims`.
+fn motif(painter: &egui::Painter, rect: Rect, icon: updates::Icon, c: Color32) {
+    let at = |[x, y]: [f32; 2]| Pos2::new(rect.left() + x * rect.width(), rect.top() + y * rect.height());
+    for prim in updates::icon_prims(icon) {
+        match prim {
+            updates::Prim::Poly(points) => {
+                // The motifs are star-shaped around their middle, so a fan of triangles from the middle fills
+                // them, including the concave points that a single convex fill would clip.
+                let pts: Vec<Pos2> = points.iter().map(|&p| at(p)).collect();
+                let mid = Pos2::new(
+                    pts.iter().map(|p| p.x).sum::<f32>() / pts.len() as f32,
+                    pts.iter().map(|p| p.y).sum::<f32>() / pts.len() as f32,
+                );
+                for pair in pts.windows(2) {
+                    painter.add(egui::Shape::convex_polygon(vec![mid, pair[0], pair[1]], c, Stroke::NONE));
+                }
+                if let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
+                    painter.add(egui::Shape::convex_polygon(vec![mid, last, first], c, Stroke::NONE));
+                }
+            }
+            updates::Prim::Line([x0, y0, x1, y1]) => {
+                painter.line_segment([at([x0, y0]), at([x1, y1])], Stroke::new(2.0, c));
+            }
+            updates::Prim::Dot([x, y, r]) => {
+                painter.circle_filled(at([x, y]), r * rect.width(), c);
+            }
+        }
     }
 }

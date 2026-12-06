@@ -332,7 +332,7 @@ pub fn show(
         menu.page_reveal = layer.opacity();
         match layer.page {
             Page::Title => title::page(ctx, menu, acts, opacity, active),
-            Page::Release(i) => versions::page(ctx, menu, i, opacity, active),
+            Page::Updates => versions::page(ctx, menu, opacity, active),
             Page::Options => options::page(ctx, menu, settings, opacity, active),
             Page::Seed => seed_page(ctx, menu, opacity, active, acts),
             Page::Time => picker(ctx, menu, Picker::Time, opacity, active, acts),

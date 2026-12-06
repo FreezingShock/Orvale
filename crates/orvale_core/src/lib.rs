@@ -14,6 +14,7 @@ pub mod commands;
 pub mod gameplay;
 pub mod ground;
 pub mod history;
+pub mod updates;
 pub mod hub;
 pub mod icon;
 pub mod ids;
