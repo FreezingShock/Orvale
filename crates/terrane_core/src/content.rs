@@ -4,7 +4,13 @@
 //!
 //! A `WorldPlan` made with `WorldPlan::new` uses `NO_SPAWN`: the plaza ground with nothing built on it. That is
 //! what the engine's own tests and tools see. Anything that shows the game's world must use `with_spawn`.
-use crate::{block::Block, fine::Prop, plan::WorldPlan, terrain::Column, ChunkPos};
+use crate::{
+    block::Block,
+    fine::Prop,
+    plan::WorldPlan,
+    terrain::{Biome, Column},
+    ChunkPos,
+};
 
 /// What the spawn plaza draws above its ground. Every method is a pure function of its arguments, so the content
 /// keeps generation independent of load order (see `gen`).
@@ -15,6 +21,11 @@ pub trait SpawnContent: Sync {
     fn block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<Block>;
     /// The top block of a column at an offset from spawn, or None where the content leaves the ground alone.
     fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<Block>;
+    /// The same as `surface`, for the spawn plaza in biome `biome`. Content themes its ground per biome here.
+    /// The default ignores the biome, so a biome without its own blocks keeps the plain plaza.
+    fn surface_in(&self, _biome: Biome, dx: i32, dz: i32, seed: u64) -> Option<Block> {
+        self.surface(dx, dz, seed)
+    }
     /// The content's own source text. It is hashed into the generated-chunk cache's version, so changing the
     /// content clears the cache. Content with no source returns an empty string.
     fn source(&self) -> &'static str;

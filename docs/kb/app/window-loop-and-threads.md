@@ -65,7 +65,8 @@ frame. The app is the engine's window. The game (menus, hub, HUD content, rules)
 - Closing the game saves the world (`Act::Quit`, `Cmd::Quit`). A crash loses what changed since the last 30-second flush.
 - `terrane_app` depends on `orvale` (the game) for many types. A new engine file that names the game fails `core-tests`
   (`crates/terrane_core/tests/boundaries.rs`).
-- Captures never take focus or send keys. Keep it that way.
+- Captures never take focus, move or hide the cursor, go fullscreen, or send keys. The window is created with
+  `with_visible(false)` and `with_active(false)`, and `grab()` returns early in capture mode. Keep it that way.
 
 ## Performance mechanisms and toggles
 
