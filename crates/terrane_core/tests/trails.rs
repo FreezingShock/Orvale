@@ -95,7 +95,11 @@ fn trails_keep_their_grade_under_the_cap() {
     // the polyline the grade can read a little steeper, so 2.0 is the bound the test enforces.
     for seed in SEEDS {
         let plan = WorldPlan::new(seed);
-        for line in plan.trails.iter().filter(|l| !l.is_empty()) {
+        for (line, &steep) in plan.trails.iter().zip(&plan.steep) {
+            // A steep fallback is the only way to join its two landmarks, so the cap does not apply to it.
+            if steep || line.is_empty() {
+                continue;
+            }
             let pts = samples(line);
             for w in pts.windows(2) {
                 let near_lm = plan
@@ -107,10 +111,32 @@ fn trails_keep_their_grade_under_the_cap() {
                 }
                 let h0 = terrane_core::terrain::coarse_height(seed, w[0].0, w[0].1);
                 let h1 = terrane_core::terrain::coarse_height(seed, w[1].0, w[1].1);
-                let d = ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt().max(1e-3);
+                let d = ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2))
+                    .sqrt()
+                    .max(1e-3);
                 let grade = (h1 - h0).abs() / d;
-                assert!(grade <= 2.0, "seed {seed}: trail grade {grade:.2} at ({:.0}, {:.0})", w[0].0, w[0].1);
+                assert!(
+                    grade <= 2.0,
+                    "seed {seed}: trail grade {grade:.2} at ({:.0}, {:.0})",
+                    w[0].0,
+                    w[0].1
+                );
             }
         }
+    }
+}
+
+#[test]
+fn every_landmark_pair_that_land_can_join_is_joined() {
+    // The switchback fallback runs for any route the grade cap cuts off, so the trail count matches the count of
+    // pairs that land can join with no limit at all.
+    for seed in SEEDS {
+        let plan = WorldPlan::new(seed);
+        let routed = plan.trails.iter().filter(|l| !l.is_empty()).count();
+        assert_eq!(
+            routed,
+            plan.joinable_routes(),
+            "seed {seed}: trails joined {routed} of the joinable routes"
+        );
     }
 }

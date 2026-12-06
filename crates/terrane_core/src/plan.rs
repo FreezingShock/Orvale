@@ -17,6 +17,8 @@ const ROUTE_MARGIN: f32 = 320.0;
 const ROUTE_MAX_GRADE: f32 = 1.5;
 /// Extra cost per unit of grade on a step, so trails wind round hills and switchback up slopes.
 const ROUTE_GRADE_COST: f32 = 6.0;
+/// Extra cost per unit of grade past `ROUTE_MAX_GRADE`. Only the fallback route takes such steps.
+const ROUTE_STEEP_COST: f32 = 30.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -63,6 +65,8 @@ pub struct WorldPlan {
     /** The polyline each route follows, in blocks, parallel to `routes`. It runs over land only, bending round water.
      *  Empty when no land route joins the two landmarks, and then the route has no trail. */
     pub trails: Vec<Vec<(f32, f32)>>,
+    /// Per route: true when no route fits the grade cap, so the trail is a steep fallback (`ROUTE_STEEP_COST`).
+    pub steep: Vec<bool>,
     /// Trail segments by `TRAIL_BUCKET`-block square, so a point only checks the segments near it.
     trail_index: TrailIndex,
 }
@@ -138,7 +142,13 @@ impl TrailIndex {
 /// blocks, where a cell is passable when it is land (or inside a landmark's footprint, which is raised to land).
 /// Deterministic: the grid, the costs and the heap order depend only on the seed and the landmarks. Returns no points
 /// when the two cannot be joined by land inside the search box.
-fn route_on_land(seed: u64, landmarks: &[Landmark], a: usize, b: usize) -> Vec<(f32, f32)> {
+fn route_on_land(
+    seed: u64,
+    landmarks: &[Landmark],
+    a: usize,
+    b: usize,
+    max_grade: f32,
+) -> Vec<(f32, f32)> {
     let (pa, pb) = (&landmarks[a], &landmarks[b]);
     let (ax, az, bx, bz) = (pa.x as f32, pa.z as f32, pb.x as f32, pb.z as f32);
     let x0 = ax.min(bx) - ROUTE_MARGIN;
@@ -218,12 +228,15 @@ fn route_on_land(seed: u64, landmarks: &[Landmark], a: usize, b: usize) -> Vec<(
             let hc = height(i, j);
             let len = step * ROUTE_CELL;
             let grade = (hn - hc).abs() / len;
-            if grade > ROUTE_MAX_GRADE {
+            if grade > max_grade {
                 continue;
             }
             // Keep off the shore: near the sea the trail levelling would cut into the beach, so a low cell costs more.
             let low = if hn < SEA as f32 + 4.0 { 3.0 } else { 0.0 };
-            let climb = 1.0 + ROUTE_GRADE_COST * grade;
+            // Past the normal cap a step is only a fallback: it costs much more, so the search takes it only when
+            // no gentler route exists.
+            let over = (grade - ROUTE_MAX_GRADE).max(0.0);
+            let climb = 1.0 + ROUTE_GRADE_COST * grade + ROUTE_STEEP_COST * over;
             let ng = g + step * climb + low;
             let n = idx(ni, nj);
             if ng < best[n] {
@@ -420,9 +433,20 @@ impl WorldPlan {
             }
             routes.push((near.0, i));
         }
+        // Each route first tries the grade cap. A route the cap cuts off gets a steep fallback, at a high cost per step,
+        // so every landmark pair that can be joined by land is joined.
+        let mut steep = Vec::with_capacity(routes.len());
         let trails: Vec<Vec<(f32, f32)>> = routes
             .iter()
-            .map(|&(a, b)| route_on_land(seed, &landmarks, a, b))
+            .map(|&(a, b)| {
+                let line = route_on_land(seed, &landmarks, a, b, ROUTE_MAX_GRADE);
+                steep.push(line.is_empty());
+                if line.is_empty() {
+                    route_on_land(seed, &landmarks, a, b, f32::INFINITY)
+                } else {
+                    line
+                }
+            })
             .collect();
         let trail_index = TrailIndex::new(&trails);
         Self {
@@ -431,8 +455,18 @@ impl WorldPlan {
             landmarks,
             routes,
             trails,
+            steep,
             trail_index,
         }
+    }
+    /// How many routes land can join with no grade limit at all. The plan's trails should match this count.
+    pub fn joinable_routes(&self) -> usize {
+        self.routes
+            .iter()
+            .filter(|&&(a, b)| {
+                !route_on_land(self.seed, &self.landmarks, a, b, f32::INFINITY).is_empty()
+            })
+            .count()
     }
     /// The same plan with the game's spawn content. The plan itself does not depend on the content.
     pub fn with_spawn(seed: u64, spawn: &'static dyn SpawnContent) -> Self {

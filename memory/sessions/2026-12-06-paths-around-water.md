@@ -29,3 +29,10 @@
 
 ## Next
 - Look at a capture of a route around a lake (PC or capture preset).
+
+## Switchback fallback (PR 393)
+- A route that the grade cap cuts off gets a fallback at no grade cap, with a steep cost (`ROUTE_STEEP_COST` 30 per unit of grade past the cap). `WorldPlan.steep` marks those trails.
+- Routed now equals the number of pairs land can join at all (`joinable_routes`): seed 7 7/7, seed 2026 6/7, seed 1 7/7, seed 42 5/7. Four of the joins on 2026 and 42 are steep fallbacks. The two missing pairs on 2026 and 42 are separated by water in the grid; a wider search (margin 700) finds no land route for them either.
+- Caveat: fallback routes are not carved into switchbacks. They are A* paths that may climb steeper than the cap. The grade test skips them. Carving is not done yet.
+- Digests now: seed 7 91302008f474bace, seed 2026 d900dc5e22733cec, seed 1 b341f4f2b87eaefc.
+- Maps: `/mnt/project-files/ocean-islands/after_fallback_seed{7,2026}_map.png` and `before_fallback_seed{7,2026}_map.png` (before = main).
