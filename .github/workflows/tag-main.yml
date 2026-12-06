@@ -63,6 +63,9 @@ jobs:
             exit 1
           fi
 
+          # Annotated tags need a committer identity. Runners have none, so name the Actions bot.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$tag" -m "Release $tag: $subject" "$sha"
           git push origin "refs/tags/$tag"
           echo "Tagged $sha as $tag."
