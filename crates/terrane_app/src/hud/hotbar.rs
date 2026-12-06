@@ -7,8 +7,9 @@
 //! The motion is the shared system in `terrane_ui::motion`. The selection is one spring (`motion::spring`) on a
 //! continuous "slide" value, so a key press, a scroll step or a jump two keys away all glide to the new cell with
 //! a hair of overshoot. Each cell lifts by how close the slide is to it, so the cell under the frame rises and the
-//! cells it leaves settle back. Hover is a second spring per cell. Nothing here allocates per frame: the state is a
-//! fixed array of floats.
+//! cells it leaves settle back. Hover is a second spring per cell. The motion state is a fixed array of floats. The
+//! bevel helpers still build a small point list per shape, which the `hotbar_draw_bench` test shows is cheap: about
+//! 0.02 ms of egui work and 0.03 ms of tessellation a frame on the test machine (Linux, software fonts, no GPU).
 //!
 //! The slot drawing (`paint_cell`) is reusable: the Pack's own slots can call it when they are overhauled.
 //! `hud::paint_slot_scaled` is still what the Pack draws with, so this file changes nothing in the Pack.
@@ -403,6 +404,43 @@ mod tests {
             m.step(1.0 / 60.0, 0, None);
         }
         assert!(m.hover[2].abs() < SETTLED);
+    }
+
+    /// Times the hotbar's egui pass: the shapes, then tessellation, with the selection moving every 30 frames so the
+    /// slide and lift run. Ignored by default. Run with `cargo test --release -p terrane_app -- --ignored hotbar_draw_bench --nocapture`.
+    #[test]
+    #[ignore]
+    fn hotbar_draw_bench() {
+        let ctx = Context::default();
+        let mut hud = Hud::default();
+        let mut profile = crate::hud::fresh_profile();
+        let frames = 600;
+        let mut run_ms = 0.0_f64;
+        let mut tess_ms = 0.0_f64;
+        let mut shapes = 0;
+        for i in 0..frames {
+            if i % 30 == 0 {
+                profile.hotbar.select((i / 30) % HOTBAR_SIZE);
+            }
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(1280.0, 720.0))),
+                ..Default::default()
+            };
+            let t0 = std::time::Instant::now();
+            let out = ctx.run(input, |c| crate::hud::hotbar::show(c, &mut hud, &profile));
+            let t1 = std::time::Instant::now();
+            let prims = ctx.tessellate(out.shapes, out.pixels_per_point);
+            let t2 = std::time::Instant::now();
+            shapes = prims.len();
+            run_ms += (t1 - t0).as_secs_f64() * 1000.0;
+            tess_ms += (t2 - t1).as_secs_f64() * 1000.0;
+        }
+        println!(
+            "hotbar: {:.3} ms a frame in egui, {:.3} ms tessellating, {} clipped meshes (over {frames} frames)",
+            run_ms / frames as f64,
+            tess_ms / frames as f64,
+            shapes
+        );
     }
 
     #[test]
