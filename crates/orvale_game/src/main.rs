@@ -2,6 +2,9 @@
 //! Run: cargo run --release -p terrane_app -- <seed>
 //!
 //! The game records any panic in `last_error.txt` (see `orvale_core::start_error`), so the launcher can show why it stopped.
+//! Windows: a GUI-subsystem exe, so a capture run does not get a console window that takes focus. The game then
+//! prints nothing to a terminal; capture output is in `captures/` and the panic log is in `last_error.txt`.
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 fn main() {
     orvale_core::start_error::install_panic_hook();
     terrane_app::app::start_from_args(Box::new(orvale_game::menu::Builtin::new()));
