@@ -20,15 +20,15 @@ const FADE_RATE: f32 = 9.0;
 const LIFT_RATE: f32 = 12.0;
 /// Height of the hotbar's top edge above the bottom of the screen, in egui points: its bottom margin (12) and its
 /// height (64). The selected slot sits at this height, so the bars above it measure from here.
-pub const HOTBAR_RISE: f32 = 76.0;
+pub const HOTBAR_RISE: f32 = crate::hud::hotbar::PANEL_RISE;
 /// Gap between the sprint bar and the hotbar's top edge, in points.
 pub const BAR_GAP: f32 = 16.0;
 /// Height from the bottom of the screen to the bottom of the title, in points: the hotbar's top plus a gap.
-pub const ABOVE_HOTBAR: f32 = HOTBAR_RISE + 8.0;
+pub const ABOVE_HOTBAR: f32 = HOTBAR_RISE + 10.0;
 /// How far the sprint bar moves up while the title shows, in points: the title's height plus a gap.
-pub const LIFT: f32 = 34.0;
+pub const LIFT: f32 = H + 10.0;
 /// Height of the title's plate, in points.
-const H: f32 = 26.0;
+const H: f32 = 30.0;
 /// Padding either side of the item name, in points.
 const PAD: f32 = 22.0;
 /// How far the title rises into place as it appears, in points. It eases out, so it arrives fast and settles.
