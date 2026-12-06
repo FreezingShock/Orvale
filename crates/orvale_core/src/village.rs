@@ -15,6 +15,7 @@ use terrane_core::{
     content::SpawnContent,
     noise::{fbm, rand},
     salt,
+    terrain::Biome,
 };
 
 /// The spawn plaza's content, for `WorldPlan::with_spawn`.
@@ -32,6 +33,14 @@ impl SpawnContent for Spawn {
     }
     fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<B> {
         surface(dx, dz, seed)
+    }
+    fn surface_in(&self, biome: Biome, dx: i32, dz: i32, seed: u64) -> Option<B> {
+        // Themed ground goes here, one arm per biome. Only the autumn village is built so far; every other
+        // biome uses the plain village until its blocks are specified.
+        match biome {
+            Biome::Autumn => surface(dx, dz, seed),
+            _ => surface(dx, dz, seed),
+        }
     }
     fn source(&self) -> &'static str {
         // The button pad's paving and plinths are generated here too, so its layout is part of the hash.
