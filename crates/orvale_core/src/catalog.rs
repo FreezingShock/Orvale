@@ -280,4 +280,48 @@ mod tests {
         let e = find("orvale:oak_axe")[0];
         assert_eq!(e.id(), "orvale:oak_axe");
     }
+
+    #[test]
+    fn every_sound_prop_critter_item_and_material_key_resolves_to_its_kind() {
+        for name in crate::sound::names() {
+            assert!(
+                find(name).iter().any(|e| e.kind == Kind::Sound),
+                "sound key {name} does not resolve to a sound"
+            );
+            assert!(
+                find(&format!("{NAMESPACE}:{name}"))
+                    .iter()
+                    .any(|e| e.kind == Kind::Sound),
+                "canonical sound id {name} does not resolve"
+            );
+        }
+        for sprite in sprites::all() {
+            let kind = match sprite.kind {
+                sprites::Kind::Critter => Kind::Critter,
+                _ => Kind::Prop,
+            };
+            assert!(
+                find(sprite.name).iter().any(|e| e.kind == kind),
+                "sprite key {} does not resolve to a {}",
+                sprite.name,
+                kind.label()
+            );
+        }
+        for item in data::ITEMS {
+            let key = ids::bare(item.key);
+            assert!(
+                find(key).iter().any(|e| e.kind == Kind::Gear),
+                "item {} does not resolve to gear",
+                item.key
+            );
+        }
+        for material in data::MATERIALS {
+            let key = ids::bare(material.key);
+            assert!(
+                find(key).iter().any(|e| e.kind == Kind::Material),
+                "material {} does not resolve to a material",
+                material.key
+            );
+        }
+    }
 }
