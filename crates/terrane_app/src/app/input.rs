@@ -30,7 +30,7 @@ impl Input {
     }
 
     /// Whether the key for `action` is held down.
-    fn action_held(&self, action: Action) -> bool {
+    pub(super) fn action_held(&self, action: Action) -> bool {
         self.held(self.map.get(action))
     }
 
@@ -92,6 +92,11 @@ impl App {
         // Capture mode never grabs, confines, warps or hides the cursor: it must leave the pointer alone.
         if self.capture.is_some() {
             self.input.grabbed = false;
+            return;
+        }
+        // Scripted input is headless too: the flag stands in for the grab, so a click captures as it does in play.
+        if self.script.is_some() {
+            self.input.grabbed = on;
             return;
         }
         let Some(gpu) = self.gpu.as_mut() else { return };

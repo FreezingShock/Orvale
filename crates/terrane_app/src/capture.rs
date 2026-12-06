@@ -241,7 +241,7 @@ impl Shot {
     }
 }
 
-fn write_png(path: &Path, rgba: &[u8], width: u32, height: u32) -> std::io::Result<()> {
+pub(crate) fn write_png(path: &Path, rgba: &[u8], width: u32, height: u32) -> std::io::Result<()> {
     let mut enc = png::Encoder::new(BufWriter::new(File::create(path)?), width, height);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
@@ -293,9 +293,9 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             "spawn" | "mode_switcher" | "mode_toast" | "pause_menu" | "pause" | "title"
             | "options" | "options_controls" | "options_keys" | "options_sound"
             | "options_interface" | "seed" | "gallery" | "gallery_sliders" | "chat_lines"
-            | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "night_village"
-            | "noon_village" | "time" | "season" | "versions" | "fps_counter" | "fps_debug"
-            | "fps_ram" => {
+            | "chat_box" | "chat_tp" | "toast_stack" | "toast_burst" | "biome_card"
+            | "biome_card_enter" | "night_village" | "noon_village" | "time" | "season"
+            | "versions" | "fps_counter" | "fps_debug" | "fps_ram" => {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
@@ -446,7 +446,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The drops, the hotbar, the title and the chat box share a spot in open paving, 14 blocks north of the cairn:
             // the old spot at z 12 had a dark pavilion wall across the right half of the frame (seed 7).
             "hud_drops" | "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise"
-            | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty" => (
+            | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty"
+            | "hud_stamina_refuse" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,

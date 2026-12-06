@@ -129,4 +129,14 @@ pub trait Game {
     fn apply_look(&self, ctx: &Context);
     /// Capture presets only: show the menu page a preset name asks for, or close the menus when it asks for none.
     fn capture_menu(&mut self, name: &str);
+
+    /// The biome under the player, sampled about every half second by the sky (see `app/sky.rs`). `now` is on the
+    /// app's clock. Default: nothing.
+    fn biome_sampled(&mut self, _biome: terrane_core::terrain::Biome, _now: f32) {}
+
+    /// A capture preset that sets the biome card by hand. Default: nothing.
+    fn biome_preset(&mut self, _name: &str, _now: f32) {}
+
+    /// Draws the biome card under the season pill, in the chat's egui pass. Default: nothing.
+    fn biome_card_ui(&self, _ctx: &Context, _now: f32) {}
 }

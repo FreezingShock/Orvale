@@ -1,12 +1,14 @@
 //! The app: owns the window, the GPU, the world thread and the player, and runs the event loop.
 //! `frame.rs` is one frame; `input.rs` is keys, the mouse and the cursor grab. The map and the per-frame
 //! order are in docs/engine/APP_STRUCTURE.md.
+mod biome;
 mod character;
 mod chat_keys;
 mod frame;
 mod hand;
 mod input;
 mod notify;
+mod script;
 mod sky;
 mod switcher;
 
@@ -87,8 +89,12 @@ struct App {
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
+    /// Set when TERRANE_INPUT is on: scripted keys, mouse and checks replayed by `script.rs` (see `script_input`).
+    script: Option<crate::script_input::Runner>,
     /// What is drawn over the world and what the player asks for in it (see `game`).
     game: Box<dyn Game<Settings = Settings, Profile = Profile>>,
+    /// Set when a scripted-input run failed an expect: the process exits with status 1 after the report.
+    script_failed: bool,
     /// Set by "Save and quit" in the menu; the loop closes the window on the next turn.
     want_quit: bool,
     /// The world's last save failed and the player has been told. Cleared by the next save that writes.
@@ -141,7 +147,8 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
     crate::startup::begin();
     let typed: Option<u64> = std::env::args().nth(1).and_then(|s| s.parse().ok());
     // Capture mode keeps seed 7, the seed its presets were drawn on, and must not overwrite the player's last world.
-    let capturing = std::env::var_os("TERRANE_CAPTURE").is_some();
+    let capturing = std::env::var_os("TERRANE_CAPTURE").is_some()
+        || std::env::var_os("TERRANE_INPUT").is_some();
     let seed = match typed {
         Some(seed) => seed,
         None if capturing => 7,
@@ -175,6 +182,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         }
         None => None,
     };
+    let script = script_from_env();
+    if capture.is_some() && script.is_some() {
+        eprintln!("TERRANE_CAPTURE and TERRANE_INPUT cannot run together: use one");
+        std::process::exit(2);
+    }
     let keymap = crate::keys::Map::from_settings(&settings);
     crate::startup::mark("plan");
     let mut app = App {
@@ -218,6 +230,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         item_title: Default::default(),
         triangles: 0,
         capture,
+        script,
+        script_failed: false,
         game,
         want_quit: false,
         world_save_failing: false,
@@ -257,6 +271,24 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     }
     for t in app.retired.drain(..) {
         let _ = t.join();
+    }
+    if app.script_failed {
+        std::process::exit(1);
+    }
+}
+
+/// The scripted-input run from TERRANE_INPUT (a script file). Shots go to TERRANE_INPUT_OUT, else captures/input.
+fn script_from_env() -> Option<crate::script_input::Runner> {
+    let path = std::env::var_os("TERRANE_INPUT")?;
+    let out = std::env::var_os("TERRANE_INPUT_OUT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("captures/input"));
+    match crate::script_input::from_file(std::path::Path::new(&path)) {
+        Ok(ops) => Some(crate::script_input::Runner::new(ops, out)),
+        Err(e) => {
+            eprintln!("TERRANE_INPUT: {e}");
+            std::process::exit(2);
+        }
     }
 }
 
@@ -500,14 +532,13 @@ impl ApplicationHandler for App {
             return;
         }
         // Capture mode ignores the saved fullscreen setting: it never goes fullscreen, so it cannot take the screen.
-        let capturing = self.capture.is_some();
+        let capturing = self.headless();
         let fullscreen = (self.settings.fullscreen && !capturing)
             .then(|| winit::window::Fullscreen::Borderless(None));
         // Capture mode never shows the window: it draws offscreen-style and exits.
         // A capture draws at TERRANE_CAPTURE_SIZE when set (exact pixels), else at the usual 1280x720 window.
         let size: winit::dpi::Size = match self
-            .capture
-            .is_some()
+            .headless()
             .then(crate::capture::size_from_env)
             .flatten()
         {
@@ -540,7 +571,7 @@ impl ApplicationHandler for App {
         crate::startup::mark("window");
         self.hz = pacing::monitor_hz(&window);
         self.pacer.set_hz(self.hz);
-        self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
+        self.gpu = Some(pollster::block_on(Gpu::new(window, self.headless())));
         crate::startup::mark("gpu");
         if capturing {
             if let Some(gpu) = self.gpu.as_ref() {
@@ -559,7 +590,7 @@ impl ApplicationHandler for App {
         // The saved V-sync setting replaces the default of on. Capture runs turn it off, so their frame
         // times show the work done, not the monitor's refresh. TERRANE_CAPTURE_VSYNC=1 keeps it on.
         let capture_vsync_off =
-            self.capture.is_some() && std::env::var_os("TERRANE_CAPTURE_VSYNC").is_none();
+            self.headless() && std::env::var_os("TERRANE_CAPTURE_VSYNC").is_none();
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.set_vsync(self.vsync && !capture_vsync_off);
         }
@@ -644,6 +675,11 @@ impl ApplicationHandler for App {
             event_loop.exit();
             return;
         }
+        if self.script.as_ref().is_some_and(|s| s.done()) {
+            self.finish_script();
+            event_loop.exit();
+            return;
+        }
         if self.want_quit {
             self.want_quit = false;
             if self.shutdown() {
@@ -652,8 +688,8 @@ impl ApplicationHandler for App {
             return;
         }
         self.autosave();
-        if self.capture.is_some() {
-            // A hidden window gets no paint events, so capture mode draws from here and keeps polling.
+        if self.headless() {
+            // A hidden window gets no paint events, so capture and scripted-input runs draw from here and keep polling.
             event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
             self.frame();
         }
@@ -671,7 +707,7 @@ impl App {
     /// starts a new player where the caller put the camera. Each world has its own bag and progress.
     pub(super) fn load_player(&mut self, seed: u64) {
         self.hud.drops.clear();
-        if self.capture.is_some() {
+        if self.headless() {
             self.save.open(false);
             return;
         }
@@ -797,6 +833,24 @@ impl App {
                 );
             }
         }
+    }
+
+    /// Capture or scripted input: the window is hidden and never grabs the pointer, and no save is read or written.
+    pub(super) fn headless(&self) -> bool {
+        self.capture.is_some() || self.script.is_some()
+    }
+
+    /// Scripted `give`: puts `n` of a material in the bag, as a pickup would. `name` is a key from the material table.
+    pub(super) fn give_material(&mut self, name: &str, n: u32) -> Result<(), String> {
+        let key = orvale_core::gameplay::data::MATERIALS
+            .iter()
+            .find(|m| m.key == name)
+            .map(|m| m.key)
+            .ok_or_else(|| "no such material".to_string())?;
+        self.profile
+            .inventory
+            .add_material(key, n)
+            .map_err(|e| format!("{e:?}"))
     }
 
     /// Saves the player if the autosave interval has passed.

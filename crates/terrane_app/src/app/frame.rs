@@ -68,6 +68,7 @@ impl App {
         let mut lap = crate::frame_stats::Lap::start();
         crate::startup::mark("frame_start");
         self.capture_pose();
+        self.script_frame();
         self.game.set_hub_time(self.sky.time);
         self.menu_frame();
         lap.end(crate::frame_stats::MENU);
@@ -332,15 +333,21 @@ impl App {
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
-        let shooting = match self.capture.as_mut() {
-            Some(c) if !c.done && c.posed => {
-                if c.synced {
-                    c.waited += 1;
+        // A scripted `shot` line asks for a picture of this frame too (see `script.rs`).
+        let script_shot = self
+            .script
+            .as_ref()
+            .is_some_and(|s| s.shot_request().is_some());
+        let shooting = script_shot
+            || match self.capture.as_mut() {
+                Some(c) if !c.done && c.posed => {
+                    if c.synced {
+                        c.waited += 1;
+                    }
+                    c.waited >= 3 && !c.noimage && c.synced && c.hold_done()
                 }
-                c.waited >= 3 && !c.noimage && c.synced && c.hold_done()
-            }
-            _ => false,
-        };
+                _ => false,
+            };
         if let Some(c) = self.capture.as_mut() {
             if c.noimage && !c.done && c.synced && c.waited >= 33 && c.hold_done() {
                 c.skip();
@@ -377,6 +384,15 @@ impl App {
                 Err(e) => {
                     eprintln!("capture failed: {e}");
                     c.done = true;
+                }
+            }
+        }
+        if let (Some(shot), Some(s)) = (shot.as_ref(), self.script.as_mut()) {
+            if s.shot_request().is_some() {
+                let rgba = shot.read(&gpu.device);
+                match s.save_shot(&rgba, shot.width, shot.height) {
+                    Ok(path) => eprintln!("saved {}", path.display()),
+                    Err(e) => s.shot_failed(&e.to_string()),
                 }
             }
         }
@@ -637,6 +653,7 @@ impl App {
                 self.game.capture_menu(p.name.as_str());
                 self.chat_preset(p.name.as_str());
                 self.toast_preset(p.name.as_str());
+                self.biome_preset(p.name.as_str());
                 self.sky_preset(p.name.as_str());
                 self.mode_toast_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([

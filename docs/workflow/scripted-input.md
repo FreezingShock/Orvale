@@ -1,0 +1,126 @@
+# Scripted input (headless key, mouse and check runs)
+
+Read this when a bug depends on a key, a click, a hover, a drag, a scroll or a count, and a picture alone
+will not show it. A capture (`TERRANE_CAPTURE`) draws fixed poses and sends no input, so it cannot press a
+key. Scripted input (`TERRANE_INPUT`) replays timed input inside the app and checks the state it reaches.
+
+## What it does, and what it never does
+
+- The window is hidden and inactive, as in capture mode. The cursor is never moved, grabbed or hidden, and no
+  OS keystroke or click is sent. Every step goes to the app's own handlers (the same ones the window's events
+  call), so a run cannot reach the desktop it runs on.
+- Shots and the report go to a folder, `captures/input` by default, or `TERRANE_INPUT_OUT`.
+- No save is read or written. A run starts a sample player on seed 7, like a capture.
+- It does not run with `TERRANE_CAPTURE` at the same time: the app exits with status 2 if both are set.
+
+## Run it
+
+Linux (CI and cloud containers), under a virtual display:
+
+```sh
+cargo build --release -p orvale_game --locked
+TERRANE_INPUT=docs/workflow/input-scripts/pack_move_item_count.input \
+TERRANE_INPUT_OUT=/tmp/inp/pack \
+xvfb-run -a -s "-screen 0 1280x800x24" target/release/terrane_app 7
+cat /tmp/inp/pack/report.txt
+```
+
+Windows PC, in a worktree (never `C:\dev\Orvale`, which stays on `main` for the capture station), one run at a time:
+
+```powershell
+$env:TERRANE_INPUT = 'docs\workflow\input-scripts\pack_move_item_count.input'
+$env:TERRANE_INPUT_OUT = 'captures\input'
+.\target\release\terrane_app.exe 7
+Get-Content captures\input\report.txt
+```
+
+Mac: the same `TERRANE_INPUT=... target/release/terrane_app 7` line in a shell.
+
+The exit status is 0 when every check passes and 1 when one fails. The report has one line per check and per
+shot:
+
+```
+PASS expect pack open (got open)
+shot pack_before -> captures/input/pack_before.png
+log after_move: state pack open chat closed menu closed selected 0
+```
+
+## The script language
+
+One command per line. `#` starts a comment. Lines run in order. Only the waits take time.
+
+| Line | What it does |
+| --- | --- |
+| `wait <frames>` | Does nothing for N frames. Frames are the app's draw frames, so the wait is as long as the machine makes it. |
+| `wait_ms <ms>` | Does nothing for this long on the wall clock. Use it at start-up to let the world load. |
+| `key down\|up\|tap <Key>` | A key pressed, released, or pressed and released on the next frame. Key names are winit's `KeyCode` names: `KeyA`, `Digit1`, `Escape`, `Tab`, `ShiftLeft`, `ControlLeft`, `ArrowUp`, `F5`. |
+| `mouse move <x> <y>` | The pointer at window pixels x, y. The menus and hover see it through egui. |
+| `mouse down\|up left\|right` | A button pressed or released where the pointer is. |
+| `click left\|right [x y]` | Moves to x y if given, presses, releases on the next frame. |
+| `drag <x0> <y0> <x1> <y1> <n>` | Left button from x0,y0 to x1,y1 over n frames, then released. |
+| `scroll <lines>` | Wheel up (positive) or down (negative). It steps the hotbar in play. |
+| `look <dx> <dy>` | Raw mouse motion, as for turning the view. It turns the view only while the pointer is captured. |
+| `chat open\|close` | The chat box, as T and Escape. Typing into the box is not supported yet (see Limits). |
+| `give <item> <n>` | Puts n of a material in the bag, as a pickup would. Setup for a count check. Item names are the material table's keys, such as `orvale:oak_log`. |
+| `shot <name>` | A PNG named `<name>.png`, taken on this frame. The script waits until it is saved. |
+| `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, and the selected hotbar slot. |
+| `expect count <item> <n>` | The bag holds exactly n of the item. |
+| `expect pack\|chat\|menu open\|closed` | The state of that panel. |
+| `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
+| `quit` | Ends the run here. |
+
+Two shortcuts expand at parse time: `key tap` and `click` are a press and a release on the next frame, so a
+game that needs a frame between them sees one. `drag` is a press, one move per frame, and a release.
+
+## The example scripts
+
+All four live in `docs/workflow/input-scripts/`. Each one reproduces a case the threads could not reach
+before, and each checks what it can:
+
+| Script | Case | What it checks |
+| --- | --- | --- |
+| `title_hover_updates.input` | Hover on a title button, then move away and back | Two shots a fixed time apart, and a re-entry shot, to compare by eye (the shine must not restart). Checks the menu is open. |
+| `pack_move_item_count.input` | Inventory dupe: move a stack with two clicks | The count stays at 5 after the move. The duplicate bug changes it. Shots before and after. |
+| `chat_close_then_m.input` | Chat closes, then M | After the chat closes, M opens the Pack (on its book) and the expect passes. Shot to see the Pack is not greyed. |
+| `sprint_while_empty.input` | Sprint with an empty stamina bar | Holds Shift and W for about two seconds with shots. The stamina bar is checked by eye, because the game does not expose stamina to `expect` yet. |
+
+The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots
+of a run on Linux, so they hold for that size. For another `TERRANE_CAPTURE_SIZE`-style size, or after a
+layout change, run the script once, open the shot, and move the coordinates.
+
+## Adding a case
+
+1. Start the game and take a shot of the state before the step, with `shot`.
+2. Write the steps. Put a `wait` or `wait_ms` after any step that needs the app to react.
+3. Add `expect` lines for every state that can be checked. A check the game exposes (`pack`, `chat`, `menu`,
+   `selected`, `count`) is better than a look at a picture.
+4. Run it, read `report.txt`, and look at the PNGs. A FAIL is either the bug or a wrong coordinate. The
+   shot before the failing step tells which.
+5. Put the script in `docs/workflow/input-scripts/` and name the case in its first comment.
+
+## Limits
+
+- **Launcher not covered.** The launcher (`orvale_launcher`) is its own app and does not run this loop. The
+  title screen of the game is covered, including its UPDATES button. A launcher harness is a follow-up.
+- **Typing is not covered.** `chat open` opens the box, but no text goes into it. Keys sent while the chat is
+  open go to the game, not the box.
+- **Stamina and other numbers are not exposed to `expect`.** Add one by reading the state in `app/script.rs`
+  (`script_check`), not by reading pixels.
+- **Timing is not a check.** Shots and waits are frame-based or wall-clock-based, so a frame-rate change moves
+  them. Compare runs on the same machine.
+- **GPU-only bugs still need the PC.** A headless run uses a software renderer, so a render bug can pass here
+  and fail on the PC. A run here shows the logic; the PC run shows the look.
+- **Pointer over the 3D world.** Clicks reach the world's `on_click` and `on_place` as a real click does, but
+  the aim comes from the camera, so a block is hit only when the view is set up on purpose (a `look` line, or a
+  start point that faces one).
+
+## Where the code is
+
+- `crates/terrane_app/src/script_input.rs`: the parser, the runner and the report. It is engine code, so it
+  names no game.
+- `crates/terrane_app/src/app/script.rs`: runs each step through the app's handlers, and the checks.
+- `crates/terrane_app/src/app/frame.rs`: calls `script_frame` each frame, and takes a shot when one is asked for.
+- `crates/terrane_ui/src/lib.rs`: `inject_pointer` and `inject_button`, which give egui the pointer.
+- `crates/terrane_app/src/app/mod.rs`: `headless()`, `give_material`, and the exit status.
+
+Tests: `cargo test --release -p terrane_app script_input` (the parser, the key names, the wait logic).

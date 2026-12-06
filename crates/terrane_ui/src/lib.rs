@@ -69,6 +69,35 @@ impl Ui {
         response.consumed
     }
 
+    /// Move the pointer to `px` (window pixels), as if the mouse had moved there. Scripted input uses this, so
+    /// hover and clicks reach the menus without an OS pointer. Takes effect at the next `run`.
+    pub fn inject_pointer(&mut self, px: [f32; 2]) {
+        let pos = self.pixel_pos(px);
+        self.input
+            .egui_input_mut()
+            .events
+            .push(egui::Event::PointerMoved(pos));
+    }
+
+    /// A pointer button pressed or released at `px` (window pixels). Takes effect at the next `run`.
+    pub fn inject_button(&mut self, px: [f32; 2], button: egui::PointerButton, pressed: bool) {
+        let pos = self.pixel_pos(px);
+        self.input
+            .egui_input_mut()
+            .events
+            .push(egui::Event::PointerButton {
+                pos,
+                button,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            });
+    }
+
+    fn pixel_pos(&self, px: [f32; 2]) -> egui::Pos2 {
+        let ppp = self.ctx.pixels_per_point();
+        egui::pos2(px[0] / ppp, px[1] / ppp)
+    }
+
     /// Forget where the pointer was, so nothing shows hovered until the pointer moves again. Call it when
     /// the cursor is released from a grab: while it was hidden, egui kept the last position it saw, which
     /// can sit over a button in the middle of a menu.

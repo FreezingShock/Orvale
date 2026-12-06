@@ -95,14 +95,14 @@ impl App {
     }
 
     /// Open the box with `prefill` in it, and let go of the mouse so it can be used.
-    fn open_chat(&mut self, prefill: &str) {
+    pub(super) fn open_chat(&mut self, prefill: &str) {
         self.chat.open = true;
         self.chat.typing.open(prefill);
         self.grab(false);
     }
 
     /// Close the box without running anything, and take the mouse back for looking around.
-    fn close_chat(&mut self) {
+    pub(super) fn close_chat(&mut self) {
         self.chat.open = false;
         if !self.game.menu_open() {
             self.grab(true);
@@ -357,6 +357,7 @@ impl App {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
+            game.biome_card_ui(ctx, now);
             if fps_on {
                 crate::hud::readout::show(ctx, fps, &fps_look, readout);
             } else {
