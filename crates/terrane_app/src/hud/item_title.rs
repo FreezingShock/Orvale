@@ -6,7 +6,8 @@
 //! reads the item name and passes it to `update`. The plate is the shared sharp style (`menu/plate.rs`).
 use crate::menu::look::display_font;
 use crate::menu::plate;
-use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Vec2};
+use egui::{pos2, Align2, Context, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
+use terrane_ui::motion;
 
 /// An RGB colour, as the game's palette gives them.
 pub type Rgb = [u8; 3];
@@ -30,14 +31,19 @@ pub const LIFT: f32 = 34.0;
 const H: f32 = 26.0;
 /// Padding either side of the item name, in points.
 const PAD: f32 = 22.0;
-/// How far the title drops in as it appears, in points.
-const DROP: f32 = 6.0;
+/// How far the title rises into place as it appears, in points. It eases out, so it arrives fast and settles.
+const DROP: f32 = 10.0;
+/// The gold accent rules either side of the name: their length and their inset from the plate's edge, in points.
+const RULE_LEN: f32 = 10.0;
+const RULE_INSET: f32 = 6.0;
 
 /// The colours and type size the title is drawn with. The caller fills them in from the game's look.
 #[derive(Clone, Copy)]
 pub struct Look {
     /// The item's name.
     pub text: Rgb,
+    /// The gold accent rules either side of the name.
+    pub accent: Rgb,
     /// Size of the name, in points. The display face.
     pub size: f32,
 }
@@ -59,6 +65,8 @@ pub struct ItemTitle {
     show: f32,
     /// 0 to 1: how far the sprint bar has lifted out of the way.
     lift: f32,
+    /// A capture holds the title at this share of its rise, `None` in play.
+    held: Option<f32>,
 }
 
 impl ItemTitle {
@@ -91,6 +99,15 @@ impl ItemTitle {
         self.lift += (target - self.lift) * (1.0 - (-dt * LIFT_RATE).exp());
         self.show = self.show.clamp(0.0, 1.0);
         self.lift = self.lift.clamp(0.0, 1.0);
+        if let Some(h) = self.held {
+            self.show = h.clamp(0.0, 1.0);
+            self.lift = h.clamp(0.0, 1.0);
+        }
+    }
+
+    /// Holds the title at `at` (0 to 1) for a capture that shows the rise mid-way. `None` lets it play again.
+    pub fn hold(&mut self, at: Option<f32>) {
+        self.held = at;
     }
 
     /// Keep the title up (`on`), for a capture shot. Off again, it fades after its hold.
@@ -115,12 +132,22 @@ pub fn show(ctx: &Context, title: &ItemTitle, look: &Look) {
     let w = text_w + PAD * 2.0;
     let screen = ctx.screen_rect();
     let fade = title.show;
-    let bottom = screen.bottom() - ABOVE_HOTBAR + (1.0 - fade) * DROP;
+    // The rise eases out: most of the move happens early, so the title lands crisply.
+    let bottom = screen.bottom() - ABOVE_HOTBAR + (1.0 - motion::out_cubic(fade)) * DROP;
     let r = Rect::from_min_size(
         Pos2::new(screen.center().x - w * 0.5, bottom - H),
         Vec2::new(w, H),
     );
     plate::panel(&painter, r, fade);
+    // Gold accent rules inside the plate, either side of the name. They fade with it.
+    let mid = r.center().y;
+    let gold = plate::col(look.accent, fade);
+    for x0 in [r.left() + RULE_INSET, r.right() - RULE_INSET - RULE_LEN] {
+        painter.line_segment(
+            [pos2(x0, mid), pos2(x0 + RULE_LEN, mid)],
+            Stroke::new(1.0_f32, gold),
+        );
+    }
     plate::text(
         &painter,
         r.center(),

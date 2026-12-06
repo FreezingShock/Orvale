@@ -463,6 +463,18 @@ impl App {
     }
 
     fn title_yaw(&self) -> f32 {
+        // A `title_yaw_<deg>` preset pins its own side, so each side of the title panorama is one shot.
+        if let Some(deg) = self.capture.as_ref().filter(|c| !c.done).and_then(|c| {
+            c.current()
+                .name
+                .split('+')
+                .next()?
+                .strip_prefix("title_yaw_")?
+                .parse::<f32>()
+                .ok()
+        }) {
+            return deg.to_radians();
+        }
         if self.capture.is_some() {
             let pinned = std::env::var("TERRANE_TITLE_YAW")
                 .ok()
@@ -557,6 +569,13 @@ impl App {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }
                     self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
+                    crate::hud::hotbar_capture_pose(
+                        &mut self.hud,
+                        &mut self.profile,
+                        p.name.as_str(),
+                    );
+                    self.item_title
+                        .hold((p.name == "hud_title_rise").then_some(0.45));
                     let pack_on = crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(
                             p.name.as_str(),

@@ -17,6 +17,7 @@ pub use orvale_core::gameplay::profile::Profile;
 use orvale_core::hub::skills::{self, HubSkill};
 use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
 use orvale_core::theme::{self, Rgb};
+use terrane_app::game::HudAct;
 use terrane_ui::motion;
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
@@ -136,6 +137,8 @@ struct Tip {
     blurb: String,
     lines: Vec<(String, String)>,
     hint: &'static str,
+    /// The colour that tints the tooltip's border and bar. None keeps the gold accent.
+    accent: Option<Rgb>,
 }
 
 /// What the hub asks the menu to do this frame.
@@ -336,6 +339,47 @@ fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     }
 }
 
+/// The milestone star in one tint, drawn like `sprite`: the same dark outline and the same light from the top left,
+/// so it has the icons' edges but takes the level's state colour.
+fn star_tinted(p: &Painter, at: Pos2, px: f32, tint: Rgb) {
+    let s = sprites::get("star");
+    let on = |x: i32, y: i32| -> bool {
+        (0..12).contains(&x) && (0..12).contains(&y) && s[y as usize].as_bytes()[x as usize] != b'.'
+    };
+    let cell = |x: i32, y: i32| {
+        Rect::from_min_size(
+            at + Vec2::new((x + 1) as f32 * px, (y + 1) as f32 * px),
+            Vec2::splat(px),
+        )
+    };
+    for y in -1..13 {
+        for x in -1..13 {
+            if !on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) {
+                p.rect_filled(
+                    cell(x, y),
+                    0.0,
+                    Color32::from_rgba_unmultiplied(12, 14, 26, 235),
+                );
+            }
+        }
+    }
+    for y in 0..12 {
+        for x in 0..12 {
+            if !on(x, y) {
+                continue;
+            }
+            let c = if !on(x, y - 1) || !on(x - 1, y) {
+                lerp(tint, [255, 250, 220], 0.28)
+            } else if !on(x, y + 1) || !on(x + 1, y) {
+                lerp(tint, [20, 18, 40], 0.32)
+            } else {
+                tint
+            };
+            p.rect_filled(cell(x, y), 0.0, col(c, 1.0));
+        }
+    }
+}
+
 fn grey_of(c: Rgb) -> Rgb {
     let l = (c[0] as u32 * 3 + c[1] as u32 * 6 + c[2] as u32) / 10;
     let l = (l as f32 * 0.6) as u8;
@@ -501,15 +545,18 @@ fn slot(
         name_c,
         fade,
     );
-    plate::text(
-        p,
-        Pos2::new(face.center().x, face.top() + 10.0 + s + 25.0),
-        Align2::CENTER_CENTER,
-        small,
-        body_font(12.5 * fit),
-        theme::FAINT,
-        fade,
-    );
+    // A slot with no small line (the Back and Close buttons) shows its name alone.
+    if !small.is_empty() {
+        plate::text(
+            p,
+            Pos2::new(face.center().x, face.top() + 10.0 + s + 25.0),
+            Align2::CENTER_CENTER,
+            small,
+            body_font(12.5 * fit),
+            theme::FAINT,
+            fade,
+        );
+    }
     if let Some(n) = pips {
         let y = face.bottom() - 11.0;
         for i in 0..5 {
@@ -720,6 +767,7 @@ fn hub_view(
                     blurb: "Graphics, sound, controls and interface.".into(),
                     lines: vec![],
                     hint: "Click to open",
+                    accent: None,
                 },
                 Entry::Resume => Tip {
                     sprite: "resume",
@@ -728,6 +776,7 @@ fn hub_view(
                     blurb: "Close the Hearthbook and step back into the world.".into(),
                     lines: vec![],
                     hint: "Click, or press M",
+                    accent: None,
                 },
             };
             *tips = Some((rect, index, tip));
@@ -820,6 +869,7 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
         blurb: t.blurb().into(),
         lines: hub::tile_lines(t, profile),
         hint: "Click to open",
+        accent: None,
     }
 }
 
@@ -941,16 +991,11 @@ fn nav_row(
 ) {
     // Back sits to the left of the centre, Close is centred.
     let nav = [
-        (
-            "back",
-            "Back",
-            "Hearthbook",
-            "Back to the Hearthbook main page.",
-        ),
+        ("back", "Back", "", "Back to the Hearthbook main page."),
         (
             "resume",
             "Close",
-            "Resume",
+            "",
             "Close the Hearthbook and go back to the valley.",
         ),
     ];
@@ -986,6 +1031,7 @@ fn nav_row(
                     blurb: blurb.to_string(),
                     lines: Vec::new(),
                     hint: "",
+                    accent: None,
                 },
             ));
         }
@@ -1153,7 +1199,7 @@ fn header(
     );
     reveal::words(
         &p,
-        Pos2::new(icon.right() + 14.0, y + 7.0),
+        Pos2::new(icon.right() + 14.0, y),
         Align2::LEFT_CENTER,
         title,
         display_font(26.0),
@@ -1409,6 +1455,7 @@ fn slot_tip(s: &Slot) -> Tip {
         } else {
             ""
         },
+        accent: None,
     }
 }
 
@@ -1420,10 +1467,12 @@ const SWITCH_GAP: f32 = 16.0;
 const SWITCH_W: f32 = 150.0;
 /// The skill page's snake: five slots a row, five rows, so two screens of 25 levels.
 const SNAKE_COLS: usize = 5;
-/// Level colours: reached (green), in progress (yellow), locked (red).
-const LEVEL_DONE: Rgb = [0x7F, 0xD0, 0x7A];
-const LEVEL_NOW: Rgb = [0xF2, 0xCC, 0x5A];
-const LEVEL_LOCKED: Rgb = [0xD2, 0x5A, 0x52];
+/// Level colours from the Orvale palette: reached is the sage of the uncommon rarity, the level in progress is the
+/// gold glow, and locked is a rose lifted enough to read on the dark plate.
+/// Level states on the palette's saturated accents: a sunset-leaning green, gold and red, so each reads at a glance.
+const LEVEL_DONE: Rgb = [0x7C, 0xC4, 0x6A];
+const LEVEL_NOW: Rgb = [0xF6, 0xCB, 0x52];
+const LEVEL_LOCKED: Rgb = [0xD9, 0x5F, 0x5A];
 /// What the skill page's header, switcher and snake take above the levels.
 const TRACK_HEAD: f32 = TRACK_HEAD_H + TRACK_GAP + SWITCH_H + SWITCH_GAP;
 
@@ -1431,14 +1480,14 @@ const TRACK_HEAD: f32 = TRACK_HEAD_H + TRACK_GAP + SWITCH_H + SWITCH_GAP;
 fn track_scale(screen_h: f32) -> f32 {
     let frame = PAD * 2.0 + HEAD_H + 22.0 + 28.0;
     let natural = 5.0 * LV_H + 4.0 * LV_GAP;
-    let avail = screen_h - 24.0 - frame - TRACK_HEAD - DROP - 34.0 - 22.0 - NAV_H;
+    let avail = screen_h - 24.0 - frame - TRACK_HEAD - DROP - 34.0 - 4.0 - NAV_H;
     (avail / natural).clamp(0.6, 1.0)
 }
 
 /// The content height of a skill page, for the sheet's size.
 fn track_content_h(screen_h: f32) -> f32 {
     let k = track_scale(screen_h);
-    TRACK_HEAD + (5.0 * LV_H + 4.0 * LV_GAP) * k + DROP + 34.0 + 22.0 + NAV_H
+    TRACK_HEAD + (5.0 * LV_H + 4.0 * LV_GAP) * k + DROP + 34.0 + 4.0 + NAV_H
 }
 
 /// A skill's page: the header, the skill's slot at the top middle, the switcher for levels 1 to 25 or 26 to 50, and the
@@ -1583,32 +1632,64 @@ fn track_view(
             locked: l.state == LevelState::Later,
         };
         let lp = faded(&p, beat);
-        let face = raised(&lp, rect, look_);
         let fade = if look_.locked { 0.5 } else { 1.0 };
-        // Reached is green, the level in progress yellow, and everything still locked red.
+        // Reached is green, the level in progress gold, and everything still locked red.
         let state_c = match l.state {
             LevelState::Reached => LEVEL_DONE,
             LevelState::Current => LEVEL_NOW,
             _ => LEVEL_LOCKED,
         };
-        // The whole slot takes the state colour: a light wash over the face and a stroke round its edge.
-        lp.rect_filled(face, 6.0, col(state_c, 0.2));
-        lp.rect_stroke(
-            face.shrink(1.0),
-            6.0,
-            Stroke::new(2.0_f32, col(state_c, 0.95)),
-            egui::StrokeKind::Inside,
+        // Lift on hover (or press) like the other slots, then a beveled plate in the state colour.
+        let lift = if look_.press { -1.0 } else { LIFT * look_.hot };
+        let face = rect.translate(Vec2::new(0.0, -lift));
+        let cut = 5.0;
+        plate::fill_bevel(
+            &lp,
+            rect.translate(Vec2::new(0.0, DROP)),
+            cut,
+            col(theme::SHADE, 0.95),
         );
+        plate::fill_bevel(&lp, face, cut, col(lerp(state_c, theme::SHADE, 0.45), 1.0));
+        let body = face.shrink(1.5);
+        // A tint over the shade: lighter on hover, so the slot answers the pointer.
+        let wash = lerp(theme::SHADE, state_c, 0.26 + 0.14 * look_.hot);
+        plate::fill_bevel(&lp, body, cut - 1.0, col(wash, 1.0));
+        // A lined inner edge in the state colour, brighter on hover.
+        plate::stroke_bevel(
+            &lp,
+            face.shrink(3.5),
+            1.0,
+            col(state_c, 0.55 + 0.4 * look_.hot),
+        );
+        // Two short lines either side of the slot grow outward on hover, in the state colour.
+        if look_.hot > 0.01 {
+            let cy = face.center().y;
+            let reach = 12.0 * look_.hot;
+            let stroke = Stroke::new(2.0_f32, col(state_c, look_.hot));
+            lp.line_segment(
+                [
+                    Pos2::new(face.left() - 3.0 - reach, cy),
+                    Pos2::new(face.left() - 3.0, cy),
+                ],
+                stroke,
+            );
+            lp.line_segment(
+                [
+                    Pos2::new(face.right() + 3.0, cy),
+                    Pos2::new(face.right() + 3.0 + reach, cy),
+                ],
+                stroke,
+            );
+        }
         let num_c = state_c;
         if l.milestone.is_some() {
             let star_px = 3.2 * k;
             let s = sprite_size(star_px);
-            sprite(
+            star_tinted(
                 &lp,
-                "star",
                 Pos2::new(face.center().x - s / 2.0, face.top() + 5.0 * k),
                 star_px,
-                look_.locked,
+                state_c,
             );
             plate::text(
                 &lp,
@@ -1633,7 +1714,6 @@ fn track_view(
         let small = match l.state {
             LevelState::Reached => "Reached",
             LevelState::Current => "Current",
-            _ if l.milestone.is_some() => "Milestone",
             _ => "",
         };
         plate::text(
@@ -1668,22 +1748,18 @@ fn track_view(
                     },
                     lines: l.lines.clone(),
                     hint: "",
+                    accent: Some(match l.state {
+                        LevelState::Reached => LEVEL_DONE,
+                        LevelState::Current => LEVEL_NOW,
+                        _ => LEVEL_LOCKED,
+                    }),
                 },
             ));
         }
     }
     let y = top + 5.0 * (lh + lg) - lg + DROP + 14.0;
     let note = cas.at(3 + range.len());
-    plate::text(
-        &faded(&p, note),
-        Pos2::new(inner.center().x, y + note.rise),
-        Align2::CENTER_CENTER,
-        "Gold levels are reached. Stars mark milestones.",
-        body_font(14.0),
-        theme::FAINT,
-        1.0,
-    );
-    nav_row(ui, inner, menu, tips, y + 22.0, note);
+    nav_row(ui, inner, menu, tips, y + 10.0, note);
 }
 
 /// The tooltip for the hovered slot: a bevelled plate with a gold outer border, an inner lined border and a
@@ -1785,7 +1861,8 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
         8.0,
         col(theme::SHADE, 0.92 * a),
     );
-    plate::fill_bevel(&p, full, 8.0, col(theme::EMBER_SOFT, a));
+    let acc = t.accent.unwrap_or(theme::EMBER);
+    plate::fill_bevel(&p, full, 8.0, col(acc, a));
     plate::fill_bevel(&p, full.shrink(1.0), 7.0, col(theme::PANEL, 0.98 * a));
     p.rect_filled(
         Rect::from_min_max(
@@ -1793,7 +1870,7 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
             Pos2::new(full.right() - 8.0, full.top() + 2.0),
         ),
         0.0,
-        col(theme::GLOW, 0.5 * a),
+        col(lerp(acc, [255, 255, 255], 0.3), 0.5 * a),
     );
     p.rect_stroke(
         full.shrink(5.0),
@@ -1807,7 +1884,7 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
             Vec2::new(3.0, (h - 28.0) * e),
         ),
         0.0,
-        col(theme::EMBER, a),
+        col(acc, a),
     );
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
@@ -1828,7 +1905,7 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
         Align2::LEFT_CENTER,
         &t.tag.to_uppercase(),
         display_font(12.0),
-        theme::EMBER_SOFT,
+        acc,
         a,
     );
     cy += 34.0 + 6.0;
@@ -1885,47 +1962,160 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
     }
 }
 
-/// The hub button on the HUD, top right: the Hearthbook's flame in a raised slot with its key under it.
-/// It shows the player where the hub is and which key opens it.
-pub fn hud_button(ctx: &Context, key: &str) {
+/// The HUD's bottom-right buttons: the Hearthbook (M), the Pack (E) and the pause menu (Esc). Each is a raised
+/// gold-edged plate with its key under it, and it turns gold on hover and sinks on press. A click returns the
+/// button's action; the window does what its key does. Returns the one clicked this frame.
+pub fn hud_buttons(ctx: &Context, keys: [&str; 3]) -> Option<HudAct> {
+    const SIZE: f32 = 52.0;
+    const GAP: f32 = 12.0;
     let screen = ctx.screen_rect();
-    let size = 52.0;
-    let rect = Rect::from_min_size(
-        Pos2::new(
-            screen.right() - size - 24.0,
-            screen.bottom() - size - DROP - 28.0 - 24.0,
-        ),
-        Vec2::splat(size),
-    );
-    egui::Area::new(Id::new("hub_hud"))
-        .fixed_pos(Pos2::ZERO)
-        .order(Order::Background)
-        .interactable(false)
-        .show(ctx, |ui| {
-            let p = ui.painter();
-            let face = raised(
-                p,
-                rect,
-                Look {
-                    gold: true,
-                    ..Look::default()
-                },
+    let total = 3.0 * SIZE + 2.0 * GAP;
+    let left = screen.right() - total - 24.0;
+    let top = screen.bottom() - SIZE - DROP - 28.0 - 24.0;
+    let buttons = [
+        (HudAct::Hub, keys[0]),
+        (HudAct::Pack, keys[1]),
+        (HudAct::Pause, keys[2]),
+    ];
+    let mut clicked = None;
+    for (i, (act, key)) in buttons.into_iter().enumerate() {
+        let rect = Rect::from_min_size(
+            Pos2::new(left + i as f32 * (SIZE + GAP), top),
+            Vec2::splat(SIZE),
+        );
+        let id = Id::new(("hud_button", i));
+        egui::Area::new(id)
+            .fixed_pos(Pos2::ZERO)
+            .order(Order::Middle)
+            .show(ctx, |ui| {
+                let resp = ui.allocate_rect(rect, Sense::click());
+                let hot = ui
+                    .ctx()
+                    .animate_bool_with_time(id.with("hot"), resp.hovered(), 0.12);
+                let press = resp.is_pointer_button_down_on();
+                let p = ui.painter();
+                let face = raised(
+                    p,
+                    rect,
+                    Look {
+                        hot,
+                        press,
+                        gold: true,
+                        ..Look::default()
+                    },
+                );
+                match act {
+                    HudAct::Hub => hud_flame_icon(p, face.center()),
+                    HudAct::Pack => hud_bag_icon(p, face.center()),
+                    HudAct::Pause => hud_pause_icon(p, face.center()),
+                }
+                plate::key_badge(
+                    p,
+                    Pos2::new(rect.center().x, rect.bottom() + DROP + 14.0),
+                    key,
+                    1.0,
+                );
+                if resp.clicked() {
+                    clicked = Some(act);
+                }
+            });
+    }
+    clicked
+}
+
+/// Paints an `n` by `n` pixel icon centred on `at`, each cell `px` points across. A cell is part of the shape
+/// when `inside` says so at its centre. A part cell with a cell outside the shape beside it is the rim and takes
+/// `edge`; the other part cells take `fill`. The icon is generated from these rules, so it draws the same each time.
+#[allow(clippy::too_many_arguments)]
+fn pixel_icon(
+    p: &Painter,
+    at: Pos2,
+    n: i32,
+    px: f32,
+    inside: impl Fn(f32, f32) -> bool,
+    fill: impl Fn(f32, f32) -> Rgb,
+    edge: Rgb,
+) {
+    let origin = at - Vec2::splat(n as f32 * px / 2.0);
+    let on = |x: i32, y: i32| {
+        (0..n).contains(&x) && (0..n).contains(&y) && inside(x as f32 + 0.5, y as f32 + 0.5)
+    };
+    for y in 0..n {
+        for x in 0..n {
+            if !on(x, y) {
+                continue;
+            }
+            let rim = !on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1);
+            let c = if rim {
+                edge
+            } else {
+                fill(x as f32 + 0.5, y as f32 + 0.5)
+            };
+            p.rect_filled(
+                Rect::from_min_size(origin + Vec2::new(x as f32, y as f32) * px, Vec2::splat(px)),
+                0.0,
+                col(c, 1.0),
             );
-            let s = sprite_size(PX_HEAD);
-            sprite(
-                p,
-                "level",
-                face.center() - Vec2::splat(s / 2.0),
-                PX_HEAD,
-                false,
-            );
-            plate::key_badge(
-                p,
-                Pos2::new(rect.center().x, rect.bottom() + DROP + 14.0),
-                key,
-                1.0,
-            );
-        });
+        }
+    }
+}
+
+/// The Hearthbook's icon: a flame with a bright core on a log, generated from shapes on a 12 by 12 grid.
+fn hud_flame_icon(p: &Painter, at: Pos2) {
+    let inside = |x: f32, y: f32| {
+        let body = ((x - 6.0) / 4.3).powi(2) + ((y - 7.4) / 3.9).powi(2) <= 1.0 && y < 10.5;
+        let tip = ((x - 6.0) / 1.9).powi(2) + ((y - 3.0) / 2.6).powi(2) <= 1.0;
+        let flick = ((x - 3.6) / 1.1).powi(2) + ((y - 5.6) / 1.4).powi(2) <= 1.0;
+        let log = (1.5..=10.5).contains(&x) && (10.5..=11.8).contains(&y);
+        body || tip || flick || log
+    };
+    let fill = |x: f32, y: f32| {
+        if y >= 10.5 {
+            return [0x8A, 0x5A, 0x3C];
+        }
+        let d = (((x - 6.0) / 2.4).powi(2) + ((y - 8.0) / 2.4).powi(2)).sqrt();
+        if d < 1.0 {
+            theme::GLOW
+        } else if d < 1.9 {
+            theme::EMBER
+        } else {
+            theme::EMBER_PRESSED
+        }
+    };
+    pixel_icon(p, at, 12, 3.0, inside, fill, theme::SHADE);
+}
+
+/// The Pack's icon: a leather bag with a handle and a flap, generated from shapes on a 12 by 12 grid.
+fn hud_bag_icon(p: &Painter, at: Pos2) {
+    let inside = |x: f32, y: f32| {
+        let body = (2.5..=9.5).contains(&x) && (5.0..=10.6).contains(&y);
+        let d = ((x - 6.0).powi(2) + (y - 5.0).powi(2)).sqrt();
+        let handle = (2.0..=3.1).contains(&d) && y <= 5.0;
+        body || handle
+    };
+    let fill = |_x: f32, y: f32| {
+        if y < 5.0 {
+            [0x8A, 0x5A, 0x3C]
+        } else if y < 6.6 {
+            [0xB0, 0x7A, 0x4E]
+        } else if y < 7.4 {
+            [0x5E, 0x3A, 0x28]
+        } else {
+            [0x8A, 0x5A, 0x3C]
+        }
+    };
+    pixel_icon(p, at, 12, 3.0, inside, fill, theme::SHADE);
+}
+
+/// The pause menu's icon: two bars, as on a media key.
+fn hud_pause_icon(p: &Painter, at: Pos2) {
+    for dx in [-4.0_f32, 4.0] {
+        p.rect_filled(
+            Rect::from_center_size(at + Vec2::new(dx, 0.0), Vec2::new(4.0, 16.0)),
+            0.0,
+            col(theme::CREAM, 1.0),
+        );
+    }
 }
 
 #[cfg(test)]

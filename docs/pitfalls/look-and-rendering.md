@@ -42,6 +42,9 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   the next shot.
 - **The title camera is not the player's eye (#159).** It stands above the plaza cairn and turns slowly in place. A
   capture pins the yaw with `TERRANE_TITLE_YAW` (degrees) so two runs match.
+- **Check the `+` on the build label before blaming main.** The version label reads `<hash>+` when the tree had local
+  edits (`orvale_core/build.rs`). The title-panorama report (6 Dec) came from a `ce5682a+` build; clean main did not
+  show it headless. Use `title_yaw_<deg>+title` presets (0, 90, 180, 270) to check every side of the panorama in one run.
 - **Compare captures against a baseline built from the same commit.** On 4 Dec an older binary made a pale ribbon
   across the meadow and a dither over the water and far hill look new. Both were already on main (b5250f9, and
   the same frames from #237). Build the baseline from the same commit, then judge. The rendering thread owns the

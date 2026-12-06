@@ -360,6 +360,30 @@ impl App {
         }
     }
 
+    /// A click on a HUD button does what its key does. The buttons are not drawn over an open menu, so only the
+    /// chat and the switcher (which take their own keys) stop a click here.
+    pub(super) fn hud_clicked(&mut self, act: crate::game::HudAct) {
+        if self.chat.open || self.switcher.open || self.game.menu_open() {
+            return;
+        }
+        match act {
+            crate::game::HudAct::Hub => {
+                let key = crate::keys::label(&self.settings.keys[Action::Hub.index()]);
+                self.game.open_hub(key);
+                self.grab(false);
+            }
+            crate::game::HudAct::Pack => {
+                if self.mode.mode().can_interact() {
+                    self.toggle_pack();
+                }
+            }
+            crate::game::HudAct::Pause => {
+                self.game.open_pause();
+                self.grab(false);
+            }
+        }
+    }
+
     /// Closes the Pack and takes the mouse back for looking around.
     pub(super) fn close_pack(&mut self) {
         self.hud.set_pack_open(false);

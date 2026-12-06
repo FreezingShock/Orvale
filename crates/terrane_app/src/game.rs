@@ -31,6 +31,14 @@ pub enum Act {
     Quit,
 }
 
+/// A press on one of the HUD's bottom-right buttons: the hub, the Pack, or the pause menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HudAct {
+    Hub,
+    Pack,
+    Pause,
+}
+
 /// What the window lends the game for one frame of its menus.
 pub struct MenuIo<'a, Settings, Profile> {
     /// The world's seed, for the seed page and the hub.
@@ -82,8 +90,9 @@ pub trait Game {
     fn set_hub_time(&mut self, time: WorldTime);
     /// Draw the open menus into the frame's egui pass, and return what the player asked for.
     fn frame(&mut self, ctx: &Context, io: MenuIo<'_, Self::Settings, Self::Profile>) -> Vec<Act>;
-    /// Draw the hub button on the HUD, with its key. Drawn while the menus are closed.
-    fn hub_button(&self, ctx: &Context, key: &str);
+    /// Draw the HUD's bottom-right buttons (hub, Pack, pause), each with its key label, and return the one clicked
+    /// this frame. `shown` is false while the HUD is hidden. `keys` are the hub, Pack and pause key labels.
+    fn hud_buttons(&self, ctx: &Context, shown: bool, keys: [&str; 3]) -> Option<HudAct>;
     /// Set the menus' look once the egui context exists.
     fn apply_look(&self, ctx: &Context);
     /// Capture presets only: show the menu page a preset name asks for, or close the menus when it asks for none.
