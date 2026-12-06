@@ -43,3 +43,10 @@
 - Digests unchanged by carving (spawn-area chunks do not touch those trails): seed 7 91302008f474bace, seed 2026 d900dc5e22733cec, seed 1 b341f4f2b87eaefc.
 - Bench `bench 7`: level 2 0.72 to 0.77 s here against 0.64 to 0.65 s on main; about 10%, the largest number so far. Needs a re-check on the PC.
 - Not captured in the renderer. Switchback routes are not in the posted maps either.
+
+## Update: near-trail mask (PR 397)
+- Made: 16-block near-trail mask and 16-block trail query in plan.rs. Exact: digests unchanged, trails 5/5, ocean 9/9, core suite passes.
+- Bench (chunk level 2, fair vs main): main 0.66 to 0.74 s, branch 0.69 to 0.79 s, about 5%, inside noise.
+- Switchback capture: seed 2026 route 2 near (-64, 64). Before and after top views are identical (expected). A clear zig-zag is NOT confirmed in any capture. Frames: /mnt/project-files/ocean-islands/switchback/.
+- Not verified: GPU look check; PC bench recheck (waiting on the PC coordinator slot).
+- Next: confirm the switchback on a camera path that follows the trail, then decide on water-split pairs (bridges or ferries) with Nate.
