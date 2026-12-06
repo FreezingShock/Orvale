@@ -566,7 +566,7 @@ impl Hud {
                 if now - flight.start < FLY_TIME {
                     return true;
                 }
-                if profile.inventory.add_stack(d.stack.clone()).is_ok() {
+                if profile.add_stack(d.stack.clone()).is_ok() {
                     return false;
                 }
                 d.flight = None;
