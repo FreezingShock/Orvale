@@ -471,17 +471,20 @@ fn limb(f: &mut Frame, screen: [f32; 2], a: [f32; 2], b: [f32; 2], width: f32, r
 /// The running dwarf for the stamina chip: a head, a torso, two swinging arms and two legs, drawn in a sprint lean.
 /// `(cx, cy)` is the figure's centre and `u` one unit (one pixel at scale 1).
 fn sprint_icon(f: &mut Frame, screen: [f32; 2], cx: f32, cy: f32, u: f32, rgba: [u8; 4]) {
-    let p = |x: f32, y: f32| [cx + x * u, cy + y * u];
-    // Head, a small beveled square.
-    bevel(f, screen, p(0.9, -6.2), p(4.1, -2.9), 0.6 * u, rgba);
-    // Torso, leaning forward.
-    limb(f, screen, p(0.0, -2.0), p(1.6, 2.4), 2.8 * u, rgba);
-    // Arms: the front one reaches forward, the back one swings behind.
-    limb(f, screen, p(0.6, -1.2), p(4.8, 0.4), 1.8 * u, rgba);
-    limb(f, screen, p(0.2, -1.4), p(-3.2, -3.2), 1.8 * u, rgba);
-    // Legs: one stretched forward, one kicked back.
-    limb(f, screen, p(1.4, 2.2), p(5.0, 6.0), 2.1 * u, rgba);
-    limb(f, screen, p(1.2, 2.2), p(-2.2, 6.2), 2.1 * u, rgba);
+    // Points are drawn in a 9 by 11 unit box, centred on (0.8, 0.4), so the figure sits in the middle of its chip.
+    let p = |x: f32, y: f32| [cx + (x - 0.8) * u, cy + (y - 0.4) * u];
+    // Head: a round-cornered square above the shoulders, leaning with the body.
+    let head_min = p(1.5, -5.9);
+    let head_max = p(4.3, -3.2);
+    bevel(f, screen, head_min, head_max, 1.1 * u, rgba);
+    // Torso: hips to shoulders, leaning forward into the run.
+    limb(f, screen, p(-0.4, 2.0), p(1.4, -2.0), 2.4 * u, rgba);
+    // Arms oppose the legs: the front arm reaches forward and up, the back arm drives down and back.
+    limb(f, screen, p(1.4, -1.6), p(5.0, -0.8), 1.9 * u, rgba);
+    limb(f, screen, p(1.0, -1.8), p(-2.4, 0.6), 1.9 * u, rgba);
+    // Legs: one stretched forward from the hip, one kicked back.
+    limb(f, screen, p(-0.4, 2.0), p(3.6, 5.2), 2.2 * u, rgba);
+    limb(f, screen, p(-0.4, 2.0), p(-3.2, 5.2), 2.2 * u, rgba);
 }
 
 /// The sprint bar: a sharp, beveled bar with a running-dwarf chip at its left end, in a dusk frame. Its fill
@@ -507,7 +510,7 @@ fn sprint_bar(
     let border = 2.0 * scale;
     let cut = 3.0 * scale;
     // The chip sits at the bar's left end, its height the bar's plus the border.
-    let chip = h + 2.0 * border + 6.0 * scale;
+    let chip = h + 2.0 * border + 10.0 * scale;
     let gap = 4.0 * scale;
     let total = chip + gap + w;
     let x0 = (screen[0] - total) * 0.5 + chip + gap;
@@ -570,7 +573,7 @@ fn sprint_bar(
         screen,
         (chip_min[0] + chip_max[0]) * 0.5,
         cy_chip,
-        scale * 1.2,
+        scale * 1.5,
         icon_col,
     );
 
