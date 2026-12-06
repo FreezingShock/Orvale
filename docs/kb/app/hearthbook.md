@@ -3,7 +3,7 @@
 ## Purpose
 
 The Hearthbook is the Pack's second face. The Pack (E) is one glass panel over the bag and hotbar; its top part shows
-either gear and crafting (E) or the Hearthbook (M). One key opens the Pack on its face, the tabs by the Pack's name
+either gear and crafting (E) or the Hearthbook (M). One key opens the Pack on its face, the header chip (the other face's name and key)
 (Gear, Hearthbook) swap between them, and the swap is one motion: the gear well shrinks toward the bag while the book's
 well grows down from the top and the sheet grows taller upward, so the bag never moves. Every slot in the book is the
 Pack's slot (50 pt, 6 pt gap, nine across). The data behind it is pure game logic in `orvale_core::hub`.
@@ -11,7 +11,7 @@ Pack's slot (50 pt, 6 pt gap, nine across). The data behind it is pure game logi
 ## Key files and entry points
 
 - `crates/terrane_app/src/hud/pack.rs`: owns the panel. `faces(base, extra, swap)` gives the sheet and the two wells
-  (pure, tested). `show` draws the sheet, the tabs, the gear face (`gear_face`, clipped to its well and sinking as it
+  (pure, tested). `show` draws the sheet, the header (`header`, icons in `hud/icons.rs`), the gear face (`gear_face`, clipped to its well and sinking as it
   shrinks) and calls the game's book for the second well. `BOOK_OPEN_SECS`, `BOOK_CLOSE_SECS`, `BOOK_EXTRA`.
 - `crates/terrane_app/src/hud/mod.rs`: `Hud::book_open`, `Hud::book_t` (a `motion::Tween`), `Hud::set_book_open`,
   `Hud::book_act` (what the book asked for: Options, Close). `hud::show` takes the game's book as a closure.
