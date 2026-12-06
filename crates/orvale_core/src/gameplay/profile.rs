@@ -3,7 +3,7 @@
 use super::action::{judge_offset, Action, Judge, Streak};
 use super::data;
 use super::effect::Effect;
-use super::inventory::{Hotbar, InvError, Inventory, Stack, DEFAULT_SLOTS, HOTBAR_SIZE};
+use super::inventory::{Hotbar, Inventory, Stack, DEFAULT_SLOTS};
 use super::item::Gear;
 use super::pipeline::{derive, Derived};
 use super::rng::Rng;
@@ -107,50 +107,6 @@ impl Profile {
         }
     }
 
-    /// Which bag slots hold something, to compare with `bind_new` after an add.
-    fn occupied(&self) -> Vec<bool> {
-        self.inventory.slots().iter().map(Option::is_some).collect()
-    }
-
-    /// Gives every slot filled since `before` a hotbar key, when no key points at it yet: the first key that is
-    /// unbound, or bound to an empty slot, takes it. A picked-up stack therefore shows on an empty hotbar, wherever
-    /// in the bag it landed.
-    fn bind_new(&mut self, before: &[bool]) {
-        for slot in 0..self.inventory.slots().len() {
-            let was = before.get(slot).copied().unwrap_or(false);
-            if was || self.inventory.get(slot).is_none() {
-                continue;
-            }
-            let bound = (0..HOTBAR_SIZE).any(|k| self.hotbar.binding(k) == Some(slot));
-            if bound {
-                continue;
-            }
-            let free = (0..HOTBAR_SIZE).find(|&k| match self.hotbar.binding(k) {
-                None => true,
-                Some(b) => self.inventory.get(b).is_none(),
-            });
-            if let Some(k) = free {
-                self.hotbar.bind(k, slot);
-            }
-        }
-    }
-
-    /// `Inventory::add_material`, and an empty hotbar key takes any new stack it makes.
-    pub fn add_material(&mut self, key: &'static str, count: u32) -> Result<(), InvError> {
-        let before = self.occupied();
-        let r = self.inventory.add_material(key, count);
-        self.bind_new(&before);
-        r
-    }
-
-    /// `Inventory::add_stack` (a pickup), and an empty hotbar key takes any new stack it makes.
-    pub fn add_stack(&mut self, stack: Stack) -> Result<(), InvError> {
-        let before = self.occupied();
-        let r = self.inventory.add_stack(stack);
-        self.bind_new(&before);
-        r
-    }
-
     /// Total XP of the stat `key`. Zero for an unknown key.
     pub fn xp(&self, key: &str) -> f64 {
         data::stat_index(key).map_or(0.0, |i| self.stat_xp[i])
@@ -244,7 +200,7 @@ impl Profile {
         if let Some(key) = data::yield_for(action) {
             let count = stochastic_round(multiplier, rng);
             if count > 0 {
-                match self.add_material(key, count) {
+                match self.inventory.add_material(key, count) {
                     Ok(()) => yielded = count,
                     Err(_) => lost = true,
                 }
@@ -256,7 +212,6 @@ impl Profile {
         self.press_counts[index] += 1;
         let presses = self.press_counts[index];
         let mut drops = Vec::new();
-        let before = self.occupied();
         for gear in self.equipment.accessories.iter().flatten() {
             let effects: &[Effect] = match gear.def() {
                 Some(def) => def.effects,
@@ -278,8 +233,6 @@ impl Profile {
                 }
             }
         }
-
-        self.bind_new(&before);
 
         PressReport {
             judge,
@@ -322,67 +275,11 @@ fn stochastic_round(x: f32, rng: &mut Rng) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gameplay::inventory::InvError;
     use crate::gameplay::item::{craft, Armour};
     use crate::gameplay::reforge::reforge_with_roll;
 
     const OAK_TREE_HP: f32 = 24.0;
-
-    /// A hotbar bound to bag slots 20 to 28, as left behind by dragging things around.
-    fn rebound() -> Profile {
-        let mut p = Profile::new();
-        for k in 0..HOTBAR_SIZE {
-            p.hotbar.bind(k, 20 + k);
-        }
-        p
-    }
-
-    #[test]
-    fn a_pickup_lands_on_an_empty_hotbar_wherever_the_bag_put_it() {
-        // The bag fills from slot 0, but the hotbar looks at 20 to 28: the new stack must still show.
-        let mut p = rebound();
-        p.add_stack(Stack::Material {
-            key: "orvale:oak_log",
-            count: 3,
-        })
-        .unwrap();
-        assert_eq!(p.hotbar.binding(0), Some(0));
-        assert_eq!(
-            p.hotbar
-                .selected_stack(&p.inventory)
-                .map(|s| matches!(s, Stack::Material { .. })),
-            Some(true)
-        );
-        // A second kind takes the next empty key.
-        p.add_material("orvale:sap", 2).unwrap();
-        assert_eq!(p.hotbar.binding(1), Some(1));
-        // Topping up a stack already on the hotbar binds nothing new.
-        p.add_material("orvale:oak_log", 1).unwrap();
-        assert_eq!(p.hotbar.binding(2), Some(22));
-    }
-
-    #[test]
-    fn a_pickup_on_an_unbound_hotbar_binds_the_first_key() {
-        let mut p = Profile::new();
-        p.add_material("orvale:oak_log", 1).unwrap();
-        assert_eq!(p.hotbar.binding(0), Some(0));
-    }
-
-    #[test]
-    fn a_full_hotbar_leaves_its_bindings_alone() {
-        let mut p = Profile::new();
-        for k in 0..HOTBAR_SIZE {
-            p.add_stack(Stack::Material {
-                key: "orvale:oak_log",
-                count: crate::gameplay::inventory::STACK_LIMIT,
-            })
-            .unwrap();
-            assert_eq!(p.hotbar.binding(k), Some(k));
-        }
-        p.add_material("orvale:sap", 1).unwrap();
-        for k in 0..HOTBAR_SIZE {
-            assert_eq!(p.hotbar.binding(k), Some(k));
-        }
-    }
 
     fn near(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-4
