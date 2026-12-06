@@ -214,39 +214,13 @@ pub fn paint_cell(p: &Painter, r: Rect, cell: &Cell, item: impl FnOnce(&Painter,
     // The outline: stone grey at rest, gold on the selected cell only.
     let edge = if cell.selected { l.glow } else { l.stroke };
     plate::stroke_bevel(p, r, CELL_CUT, c(edge, 1.0));
-    if cell.selected {
-        // Gold corner ticks, the sharp style's accent.
-        let t = 7.0;
-        let gold = c(l.ember, 1.0);
-        for (corner, dx, dy) in [
-            (r.left_top(), 1.0_f32, 1.0_f32),
-            (r.right_top(), -1.0, 1.0),
-            (r.left_bottom(), 1.0, -1.0),
-            (r.right_bottom(), -1.0, -1.0),
-        ] {
-            let stroke = Stroke::new(1.5_f32, gold);
-            p.line_segment(
-                [
-                    corner + vec2(dx * 2.0, dy * 2.0),
-                    corner + vec2(dx * (2.0 + t), dy * 2.0),
-                ],
-                stroke,
-            );
-            p.line_segment(
-                [
-                    corner + vec2(dx * 2.0, dy * 2.0),
-                    corner + vec2(dx * 2.0, dy * (2.0 + t)),
-                ],
-                stroke,
-            );
-        }
-    }
     if let Some(rgb) = cell.edge.filter(|_| cell.edge_alpha > 0.0) {
-        p.rect_stroke(
-            r.shrink(1.0),
-            0.0,
-            Stroke::new(2.0_f32, c(rgb, cell.edge_alpha)),
-            StrokeKind::Inside,
+        // The rarity ring follows the cell's bevel and sits inside the selection outline, so the two never overlap.
+        plate::stroke_bevel(
+            p,
+            r.shrink(6.0),
+            (CELL_CUT - 3.0).max(1.0),
+            c(rgb, cell.edge_alpha),
         );
     }
     item(p, r, cell.selected);
@@ -279,6 +253,34 @@ pub fn paint_frame(p: &Painter, bar: Rect, slide: f32, look: &Look) {
 /// grids (the Pack's) draw it on their selected slot the same way.
 pub fn paint_outline(p: &Painter, r: Rect, look: &Look) {
     plate::stroke_bevel(p, r.shrink(3.0), CELL_CUT - 2.0, c(look.glow, 1.0));
+}
+
+/// The bevelled frame for a clear window (the player preview): the cell's lined border, lit top and dark bottom
+/// edges and stone outline, with no fill so the glass shows through.
+pub fn paint_window_frame(p: &Painter, r: Rect, look: &Look) {
+    let cut = CELL_CUT + 2.0;
+    plate::stroke_bevel(p, r, cut, c(look.stroke, 1.0));
+    plate::stroke_bevel(p, r.shrink(2.0), cut - 1.0, c(look.shade, 1.0));
+    p.line_segment(
+        [
+            pos2(r.left() + cut, r.top() + 3.5),
+            pos2(r.right() - cut, r.top() + 3.5),
+        ],
+        Stroke::new(1.0_f32, c(look.panel_hi, 1.0)),
+    );
+    p.line_segment(
+        [
+            pos2(r.left() + cut, r.bottom() - 3.5),
+            pos2(r.right() - cut, r.bottom() - 3.5),
+        ],
+        Stroke::new(1.0_f32, c(look.night, 1.0)),
+    );
+    p.rect_stroke(
+        r.shrink(5.0),
+        0.0,
+        Stroke::new(1.0_f32, c(look.rule, 1.0)),
+        StrokeKind::Inside,
+    );
 }
 
 /// The back panel for the bar. Glass when the glass pass is on, the sharp plate otherwise.

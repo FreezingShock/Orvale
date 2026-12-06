@@ -47,11 +47,11 @@ const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
-const GUTTER: f32 = 16.0;
+/// The preview is narrow (a little over two slots); the gutters take what that leaves, four equal ones between gear,
+/// preview, crafting grid, arrow zone and output, with the same margin at both sides.
+const PREVIEW_W: f32 = 112.0;
+const GUTTER: f32 = (W - 2.0 * MARGIN - 2.0 * SLOT - PREVIEW_W - CRAFT_W - ARROW_W) / 4.0;
 const PREVIEW_X: f32 = GEAR_X + SLOT + GUTTER;
-/// The preview takes what the gutters leave: gear, preview, crafting grid, arrow zone and output, with one gutter between
-/// each and the same margin at both sides.
-const PREVIEW_W: f32 = W - 2.0 * MARGIN - 2.0 * SLOT - 4.0 * GUTTER - CRAFT_W - ARROW_W;
 const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
@@ -233,6 +233,11 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
                 panel(&p, top_o, W, rect.height());
             }
             header(ui, &p, top_o, swap, open, hud);
+            if glass && cut_on {
+                let mut fp = p.clone();
+                fp.multiply_opacity(gear_alpha);
+                super::hotbar::paint_window_frame(&fp, cut, &super::hotbar_look());
+            }
 
             // The crafting button: opens or closes the crafting window beside the Pack. It goes with the gear face.
             if swap < 0.5 {
