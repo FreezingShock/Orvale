@@ -135,9 +135,7 @@ impl HubSkill {
                 (50, "Title: Ironwarden"),
             ],
             HubSkill::Mining => &[
-                (3, "Veins glint at night"),
                 (5, "Iron Pickaxe II recipe"),
-                (8, "Deep ore in Ring 2"),
                 (10, "Iron Satchel recipe"),
                 (15, "Gem veins in Ring 3"),
                 (20, "Title: Stonekeeper"),
@@ -145,7 +143,6 @@ impl HubSkill {
                 (50, "Title: Deepwarden"),
             ],
             HubSkill::Foraging => &[
-                (3, "Patches regrow 5% faster"),
                 (5, "Honey Sickle II recipe"),
                 (10, "Honey Satchel recipe"),
                 (15, "Royal comb can drop"),
@@ -154,7 +151,6 @@ impl HubSkill {
                 (50, "Title: Woodwarden"),
             ],
             HubSkill::Farming => &[
-                (3, "Crops ripen a little faster"),
                 (5, "Gilded crops unlock"),
                 (10, "Grain Satchel recipe"),
                 (20, "A second field opens"),
@@ -162,7 +158,6 @@ impl HubSkill {
                 (50, "Title: Harvestlord"),
             ],
             HubSkill::Fishing => &[
-                (3, "The cove opens at dusk"),
                 (5, "Pearl Rod II recipe"),
                 (10, "Pearl Satchel recipe"),
                 (15, "Deep cove fish"),
