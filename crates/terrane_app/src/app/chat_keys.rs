@@ -167,7 +167,7 @@ impl App {
                 let eye = Vec3::new(x as f32, y as f32 + EYE_HEIGHT, z as f32);
                 self.player.set_eye(eye);
                 self.spawn_settle = false;
-                self.last_cell = [i32::MAX; 3];
+                self.sent_centre = [i32::MAX; 3];
                 let _ = self.to_world.send(crate::worker::Cmd::Camera([
                     eye.x.floor() as i32,
                     eye.y.floor() as i32,

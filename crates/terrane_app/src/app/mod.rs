@@ -68,7 +68,8 @@ struct App {
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
-    last_cell: [i32; 3],
+    /// The stream centre last sent to the world thread (see `sync_stream_centre`). `i32::MAX` forces a send.
+    sent_centre: [i32; 3],
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
@@ -206,7 +207,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         started: Instant::now(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
-        last_cell: [i32::MAX; 3],
+        sent_centre: [i32::MAX; 3],
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
@@ -388,7 +389,7 @@ impl App {
         self.to_world = to_world;
         self.from_world = from_world;
         self.world_thread = Some(thread);
-        self.last_cell = [i32::MAX; 3];
+        self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.reset_world();
         }
