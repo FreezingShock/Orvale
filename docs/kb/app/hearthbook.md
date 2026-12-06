@@ -27,8 +27,8 @@ Game data (`crates/orvale_core/src/hub/`):
 - `hub/` tests live with the module; find them with `grep -n "#\[test\]" crates/orvale_core/src/hub/mod.rs`.
 
 Game menu (`crates/orvale_game/src/menu/`):
-- `hub.rs` (about 1,670 lines): the grid of bevelled tiles, the page morph, the hover tooltips, the Hearth Level tile,
-  the skill pages, Back and Close. Its page-change tween is not `menu/morph.rs`, which the module doc scopes to the
+- `hub.rs` (about 1,750 lines): the grid of bevelled tiles, the page morph, the hover tooltips, the Hearth Level ring tile
+  (`hearth_ring`), the Your Profile big slot, the skill pages, Back and Close. Its page-change tween is not `menu/morph.rs`, which the module doc scopes to the
   pause-family panels (inferred; check `hub.rs` before you assume a shared tween).
 - `hub_storage.rs`: the Storage page body. It draws the player's real bag and hotbar with the HUD's own grid
   (`hud::pack::bag_grid`), so clicks here act on the real inventory.
@@ -44,10 +44,13 @@ Clock: the window calls `set_hub_time` every frame, so the calendar page is live
 
 ## Invariants and gotchas
 
-- The tile list in code is not the 4 Dec mockup. The mockup (Nate's layout: Hearth Level centred, a row of Profile,
-  Skills, Collections, Recipe Book, Quests, Storage, then Companions, Talismans, Workbench, Heirlooms, Calendar, and
-  Resume, Options, Waystones at the bottom) uses names that differ from `Tile`. Check with Nate or the coordinator before
-  you rename a tile or move one; the code wins for what exists now.
+- The main page follows the 6 Dec layout (`memory/decisions/2026/2026-12-06-hearthbook-main-layout.md`): Your Profile is the
+  big slot (`HUB` in `hub.rs` lists the other 14 cells), and the Hearth Level is the ring tile in the middle of row two. The
+  code wins for what exists now: `HUB` and `HUB_ROWS` in `hub.rs`.
+- Hub slots are `HUB_CELL` (96 px) with `HUB_GAP` (10 px): seven fit the 820 px sheet only at that size. Pages keep `CELL` (106 px).
+- The Hearth Level ring is drawn in `hearth_ring` (`hub.rs`), not by `slot`. Its fill eases in from `menu.hub_opened`; a capture
+  has no open time, so it draws full.
+- Your Profile must not name Hearth Level (its badge, its page chips and its banner). A test for this is not yet written.
 - Sprites are 12 by 12, with a fixed palette. A new sprite must use Orvale palette colours only.
 - The hub is an Orvale look surface. New colours and type come from `orvale_core::theme`, not from literals.
 - `orvale_core::hub` has no drawing code by rule (its module doc). Keep it that way so `cargo test -p orvale_core` covers it.

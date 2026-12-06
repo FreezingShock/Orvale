@@ -36,7 +36,7 @@ pub enum Tile {
 }
 
 impl Tile {
-    /// Hub order: Level is the big slot; the rest fill the grid left to right.
+    /// Every tile, in the order the tests and captures walk them. Profile is the big slot on the main page.
     pub const ALL: [Tile; 13] = [
         Tile::Level,
         Tile::Profile,
@@ -398,7 +398,11 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
                 h.level + 1
             )
         }
-        Tile::Profile => format!("Hearth Level {}", hearth_level(p).level),
+        Tile::Profile => match p.equipment.iter().count() {
+            0 => "Nothing worn yet".into(),
+            1 => "1 piece worn".into(),
+            n => format!("{n} pieces worn"),
+        },
         Tile::Skills => format!("Total Lv {}", p.buttons.total_level()),
         Tile::Collections => {
             let found = data::MATERIALS
@@ -725,7 +729,6 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             }
             (
                 vec![
-                    level_chip,
                     ("Season", "Autumn".into()),
                     ("Seeds", heirloom_seeds(p).to_string()),
                 ],
@@ -1417,6 +1420,34 @@ mod tests {
         assert!(hearth_level(&sample_profile()).level >= 1);
         assert_eq!(collection_tier(64), (2, Some(200)));
     }
+
+    #[test]
+    fn your_profile_never_names_hearth_level() {
+        for p in [sample_profile(), Profile::new()] {
+            let view = page(Tile::Profile, &p);
+            let banner = hero(Tile::Profile, &p);
+            let mut words = vec![badge(Tile::Profile, &p), banner.title, banner.sub];
+            words.extend(
+                tile_lines(Tile::Profile, &p)
+                    .into_iter()
+                    .flat_map(|(a, b)| [a, b]),
+            );
+            words.extend(
+                view.chips
+                    .iter()
+                    .flat_map(|(a, b)| [a.to_string(), b.clone()]),
+            );
+            for s in &view.slots {
+                words.push(s.name.clone());
+                words.push(s.tag.clone());
+                words.push(s.blurb.clone());
+                words.extend(s.lines.iter().flat_map(|(a, b)| [a.clone(), b.clone()]));
+            }
+            for w in words {
+                assert!(!w.contains("Hearth Level"), "Your Profile says {w:?}");
+            }
+        }
+    }
 }
 
 /// The banner at the top of a page: a headline, a line under it, and a progress bar when the page has one.
@@ -1442,7 +1473,7 @@ pub fn hero(tile: Tile, p: &Profile) -> Hero {
                 Some(h.into as f32 / HEARTH_XP_PER_LEVEL as f32),
             )
         }
-        Tile::Profile => (format!("Hearth Level {}", hearth_level(p).level), None),
+        Tile::Profile => ("Your Profile".into(), None),
         Tile::Skills => {
             let sum = p.buttons.total_level();
             let max = Skill::ALL.len() as u32 * crate::buttons::MAX_SKILL_LEVEL;
