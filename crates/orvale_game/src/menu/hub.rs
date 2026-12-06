@@ -22,8 +22,8 @@ use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
 /// The slot index `Menu::hub_tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
-/// The slot index for a skill page's header slot, so a tooltip can be forced there.
-const HEAD_SLOT: usize = usize::MAX - 1;
+/// The corner cut of the header's sharp chips.
+const SHARP_CUT: f32 = 2.0;
 
 /// Sheet width; its height follows the content.
 const SHEET_W: f32 = 820.0;
@@ -179,6 +179,10 @@ pub fn show(
     let content_h = match menu.page {
         Page::Hub => HUB_CONTENT_H,
         Page::HubPage(Tile::Storage) => HERO_H + HERO_GAP + super::hub_storage::BAG_H + DROP,
+        Page::HubPage(Tile::Skills) => {
+            let rows = page_rows(Tile::Skills, hub::skills::HubSkill::ALL.len()).len() as f32;
+            rows * CELL + (rows - 1.0) * ROW_GAP + DROP + NAV_H + 12.0
+        }
         Page::HubPage(tile) => {
             let v = hub::page(tile, profile);
             let rows = page_rows(tile, v.slots.len()).len().max(1) as f32;
@@ -922,6 +926,78 @@ fn key_hints(ui: &mut Ui, right: Pos2, hints: &[(&str, &str)]) -> Option<usize> 
     clicked
 }
 
+/// The Back and Close row every Hearthbook page under the Skills tile shares: Close in the middle, Back to its left.
+const NAV_W: f32 = 104.0;
+const NAV_H: f32 = 84.0;
+const NAV_GAP: f32 = 14.0;
+
+fn nav_row(
+    ui: &mut Ui,
+    inner: Rect,
+    menu: &mut Menu,
+    tips: &mut Option<(Rect, usize, Tip)>,
+    y: f32,
+    beat: Beat,
+) {
+    // Back sits to the left of the centre, Close is centred.
+    let nav = [
+        (
+            "back",
+            "Back",
+            "Hearthbook",
+            "Back to the Hearthbook main page.",
+        ),
+        (
+            "resume",
+            "Close",
+            "Resume",
+            "Close the Hearthbook and go back to the valley.",
+        ),
+    ];
+    let cx = inner.center().x;
+    let rects = [
+        Rect::from_min_size(
+            Pos2::new(cx - NAV_W / 2.0 - NAV_GAP - NAV_W, y),
+            Vec2::new(NAV_W, NAV_H),
+        ),
+        Rect::from_min_size(Pos2::new(cx - NAV_W / 2.0, y), Vec2::new(NAV_W, NAV_H)),
+    ];
+    for (j, ((sprite_key, name, tag, blurb), rect)) in nav.iter().zip(rects).enumerate() {
+        let (resp, on) = slot(
+            ui,
+            rect,
+            Id::new(("hub_nav", j)),
+            sprite_key,
+            name,
+            tag,
+            None,
+            Look::default(),
+            menu.hub_tip == Some(200 + j),
+            beat,
+        );
+        if on {
+            *tips = Some((
+                rect,
+                200 + j,
+                Tip {
+                    sprite: sprite_key,
+                    name: name.to_string(),
+                    tag: tag.to_string(),
+                    blurb: blurb.to_string(),
+                    lines: Vec::new(),
+                    hint: "",
+                },
+            ));
+        }
+        if resp.clicked() {
+            match j {
+                0 => menu.hub_go(Page::Hub, -1.0),
+                _ => menu.hub_close(),
+            }
+        }
+    }
+}
+
 /// The breadcrumb: "Hearthbook > Skills > Mining". Parent crumbs are links back to their page; the last crumb is the
 /// page itself. It reveals with the header's title, and each parent turns lighter under the pointer.
 fn crumbs(ui: &mut Ui, at: Pos2, menu: &mut Menu, trail: &[(&str, Option<Page>)], beat: Beat) {
@@ -1099,13 +1175,10 @@ fn header(
         let w = lw.max(vw) + 28.0;
         let r = Rect::from_min_size(Pos2::new(x - w, y - 24.0), Vec2::new(w, 48.0))
             .translate(Vec2::new(0.0, chip_beat.rise));
-        plate::fill_bevel(&p, r, plate::BEVEL_SMALL, col(theme::RULE, 1.0));
-        plate::fill_bevel(
-            &p,
-            r.shrink(1.0),
-            plate::BEVEL_SMALL,
-            col(theme::SHADE, 0.95),
-        );
+        // Style 2: sharp corners, a lined border and a gold edge.
+        plate::fill_bevel(&p, r, SHARP_CUT, col(theme::RULE, 1.0));
+        plate::fill_bevel(&p, r.shrink(1.0), SHARP_CUT, col(theme::SHADE, 0.95));
+        plate::stroke_bevel(&p, r.shrink(3.0), 1.0, col(theme::EMBER, 0.7));
         plate::text(
             &p,
             Pos2::new(r.center().x, r.top() + 14.0),
@@ -1254,63 +1327,8 @@ fn page_view(
         first += in_row;
     }
     if skills_page {
-        // Back and Close on their own line under the skills, centred.
         let y = top + rows as f32 * (cell + row_gap) + DROP;
-        let nav = [
-            (
-                "back",
-                "Back",
-                "Hearthbook",
-                "Back to the Hearthbook main page.",
-            ),
-            (
-                "resume",
-                "Close",
-                "Resume",
-                "Close the Hearthbook and go back to the valley.",
-            ),
-        ];
-        let row_w = 2.0 * cell + GAP;
-        let x0 = inner.center().x - row_w / 2.0;
-        let beat = cas.at(view.slots.len() + 1);
-        for (j, (sprite_key, name, tag, blurb)) in nav.iter().enumerate() {
-            let rect = Rect::from_min_size(
-                Pos2::new(x0 + j as f32 * (cell + GAP), y),
-                Vec2::splat(cell),
-            );
-            let (resp, on) = slot(
-                ui,
-                rect,
-                Id::new(("hub_nav", j)),
-                sprite_key,
-                name,
-                tag,
-                None,
-                Look::default(),
-                menu.hub_tip == Some(200 + j),
-                beat,
-            );
-            if on {
-                *tips = Some((
-                    rect,
-                    200 + j,
-                    Tip {
-                        sprite: sprite_key,
-                        name: name.to_string(),
-                        tag: tag.to_string(),
-                        blurb: blurb.to_string(),
-                        lines: Vec::new(),
-                        hint: "",
-                    },
-                ));
-            }
-            if resp.clicked() {
-                match j {
-                    0 => menu.hub_go(Page::Hub, -1.0),
-                    _ => menu.hub_close(),
-                }
-            }
-        }
+        nav_row(ui, inner, menu, tips, y, cas.at(view.slots.len() + 1));
     }
     if let Some(note) = view.note {
         let y = top + rows as f32 * (cell + row_gap) - row_gap + DROP + 18.0;
@@ -1395,7 +1413,7 @@ fn slot_tip(s: &Slot) -> Tip {
 }
 
 /// Height of the skill page's header slot, the gap under it, the switcher row, and the gap under the switcher.
-const TRACK_HEAD_H: f32 = 74.0;
+const TRACK_HEAD_H: f32 = 0.0;
 const TRACK_GAP: f32 = 14.0;
 const SWITCH_H: f32 = 32.0;
 const SWITCH_GAP: f32 = 16.0;
@@ -1413,14 +1431,14 @@ const TRACK_HEAD: f32 = TRACK_HEAD_H + TRACK_GAP + SWITCH_H + SWITCH_GAP;
 fn track_scale(screen_h: f32) -> f32 {
     let frame = PAD * 2.0 + HEAD_H + 22.0 + 28.0;
     let natural = 5.0 * LV_H + 4.0 * LV_GAP;
-    let avail = screen_h - 24.0 - frame - TRACK_HEAD - DROP - 34.0;
+    let avail = screen_h - 24.0 - frame - TRACK_HEAD - DROP - 34.0 - 22.0 - NAV_H;
     (avail / natural).clamp(0.6, 1.0)
 }
 
 /// The content height of a skill page, for the sheet's size.
 fn track_content_h(screen_h: f32) -> f32 {
     let k = track_scale(screen_h);
-    TRACK_HEAD + (5.0 * LV_H + 4.0 * LV_GAP) * k + DROP + 34.0
+    TRACK_HEAD + (5.0 * LV_H + 4.0 * LV_GAP) * k + DROP + 34.0 + 22.0 + NAV_H
 }
 
 /// A skill's page: the header, the skill's slot at the top middle, the switcher for levels 1 to 25 or 26 to 50, and the
@@ -1455,7 +1473,7 @@ fn track_view(
             ("Max", skills::LEVEL_CAP.to_string()),
         ],
         &trail,
-        false,
+        true,
     );
     let slot_here = skills::overview(&profile.buttons)
         .into_iter()
@@ -1472,43 +1490,8 @@ fn track_view(
     // Items: the header slot (0), the two chips (1, 2), each level (3..), then the caption.
     let cas = Cascade::new(reveal_p(menu), 3 + range.len() + 1, RISE);
 
-    // The skill's icon at the top middle. Hovering it shows the skill, its level and its blurb.
-    let icon_size = 64.0;
-    let head = Rect::from_min_size(
-        Pos2::new(
-            inner.center().x - icon_size / 2.0,
-            inner.top() + HEAD_H + 10.0,
-        ),
-        Vec2::splat(icon_size),
-    );
-    let head_beat = cas.at(0);
-    let head_r = head.translate(Vec2::new(0.0, head_beat.rise));
-    let (_, hhot, hon) = hover(
-        ui,
-        Id::new(("hub_skill_head", key)),
-        head_r,
-        menu.hub_tip == Some(HEAD_SLOT),
-    );
-    let hp = faded(&p, head_beat);
-    let face = raised(
-        &hp,
-        head_r,
-        Look {
-            hot: hhot,
-            gold: true,
-            ..Look::default()
-        },
-    );
-    let s = sprite_size(3.5);
-    sprite(&hp, key, face.center() - Vec2::splat(s / 2.0), 3.5, false);
-    if hon && !on {
-        if let Some(s) = &slot_here {
-            *tips = Some((head_r, HEAD_SLOT, slot_tip(s)));
-        }
-    }
-
     // The switcher: levels 1 to 25, then 26 to 50.
-    let sw_top = head.bottom() + TRACK_GAP;
+    let sw_top = inner.top() + HEAD_H + 18.0;
     let total_w = 2.0 * SWITCH_W + 12.0;
     for h in 0..2u8 {
         let x = inner.center().x - total_w / 2.0 + h as f32 * (SWITCH_W + 12.0);
@@ -1608,14 +1591,23 @@ fn track_view(
             LevelState::Current => LEVEL_NOW,
             _ => LEVEL_LOCKED,
         };
+        // The whole slot takes the state colour: a light wash over the face and a stroke round its edge.
+        lp.rect_filled(face, 6.0, col(state_c, 0.2));
+        lp.rect_stroke(
+            face.shrink(1.0),
+            6.0,
+            Stroke::new(2.0_f32, col(state_c, 0.95)),
+            egui::StrokeKind::Inside,
+        );
         let num_c = state_c;
         if l.milestone.is_some() {
-            let s = sprite_size(2.0 * k);
+            let star_px = 3.2 * k;
+            let s = sprite_size(star_px);
             sprite(
                 &lp,
                 "star",
-                Pos2::new(face.center().x - s / 2.0, face.top() + 4.0 * k),
-                2.0 * k,
+                Pos2::new(face.center().x - s / 2.0, face.top() + 5.0 * k),
+                star_px,
                 look_.locked,
             );
             plate::text(
@@ -1691,6 +1683,7 @@ fn track_view(
         theme::FAINT,
         1.0,
     );
+    nav_row(ui, inner, menu, tips, y + 22.0, note);
 }
 
 /// The tooltip for the hovered slot: a bevelled plate with a gold outer border, an inner lined border and a
