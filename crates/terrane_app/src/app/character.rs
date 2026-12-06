@@ -6,6 +6,7 @@
 use super::hand::Hand;
 use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
+use crate::keys::Action;
 use crate::player::Perspective;
 use glam::{Vec2, Vec3};
 use orvale_core::character::{dwarf, Kind};
@@ -51,6 +52,8 @@ pub(crate) struct Character {
     bar_fill: f32,
     bar_ghost: f32,
     bar_alpha: f32,
+    /// Seconds left on the refused-sprint shake: set when sprint is held while the bar is still locked.
+    refuse: f32,
     time: f32,
     /// A small counter for spreading particles without a random source (keeps captures repeatable).
     spin: u32,
@@ -73,6 +76,7 @@ impl Character {
             bar_fill: 1.0,
             bar_ghost: 1.0,
             bar_alpha: 0.0,
+            refuse: 0.0,
             time: 0.0,
             spin: 0,
             speed: 1.0,
@@ -167,8 +171,15 @@ impl App {
         // The view is first person once the blend has mostly settled into it: the hand rises then.
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
         self.character.hand.update(dt, digging, speed, ready);
+        // Sprint held while the bar is still locked below the recover mark: the bar refuses it with a red shake.
+        let trying = b.exhausted && self.input.action_held(Action::Sprint);
         let ch = &mut self.character;
         ch.time += dt;
+        ch.refuse = if trying && ch.refuse <= 0.0 {
+            REFUSE_TIME
+        } else {
+            (ch.refuse - dt).max(0.0)
+        };
         if ev & EV_JUMP != 0 {
             ch.dust(feet, 6, 1.6, 0.4, 0.12);
         }
@@ -393,6 +404,19 @@ impl App {
                 (ch.bar_alpha, ch.bar_fill, ch.bar_ghost)
             };
             let exhausted = exhausted || pinned == Some(0.0);
+            let refusing = if pinned.is_some() {
+                let refuse_shot = self
+                    .capture
+                    .as_ref()
+                    .is_some_and(|c| c.current().name.starts_with("hud_stamina_refuse"));
+                if refuse_shot {
+                    0.5
+                } else {
+                    0.0
+                }
+            } else {
+                (self.character.refuse / REFUSE_TIME).clamp(0.0, 1.0)
+            };
             sprint_bar(
                 &mut frame,
                 screen,
@@ -400,6 +424,7 @@ impl App {
                 fill,
                 ghost,
                 exhausted,
+                refusing,
                 fade,
                 self.character.time,
                 self.item_title.lift(),
@@ -421,12 +446,23 @@ fn rgba(c: [u8; 3], a: f32) -> [u8; 4] {
     [c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8]
 }
 
+/// How long a refused sprint shakes the bar, in seconds, and the red it tints to.
+const REFUSE_TIME: f32 = 0.45;
+const REFUSE_RED: [u8; 3] = [0xE0, 0x4A, 0x4A];
+
+/// Mixes two colours by `t` (0 is `a`, 1 is `b`).
+fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [0, 1, 2].map(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t) as u8)
+}
+
 /// The stamina a `hud_stamina_*` capture preset pins the bar to: full, half, or empty (out of breath).
 fn stamina_shot(name: &str) -> Option<f32> {
     match name.split('+').next().unwrap_or("") {
         "hud_stamina_full" => Some(1.0),
         "hud_stamina_half" => Some(0.5),
         "hud_stamina_empty" => Some(0.0),
+        "hud_stamina_refuse" => Some(0.2),
         _ => None,
     }
 }
@@ -497,6 +533,7 @@ fn sprint_bar(
     stamina: f32,
     ghost: f32,
     exhausted: bool,
+    refusing: f32,
     fade: f32,
     time: f32,
     lift: f32,
@@ -521,6 +558,10 @@ fn sprint_bar(
         + lift * crate::hud::item_title::LIFT)
         * ppp;
     let y0 = screen[1] - rise - h;
+    // A refused sprint: the bar shakes sideways, decaying, and its fill and icon tint red.
+    let shake = refusing * 4.0 * scale * (refusing * 60.0).sin();
+    let x0 = x0 + shake;
+    let red = refusing;
     let a = |c: f32| (c * fade).clamp(0.0, 1.0);
     let rgb = |c: [u8; 3], al: f32| rgba(c, a(al));
     // Drop shadow under both pieces.
@@ -562,7 +603,9 @@ fn sprint_bar(
         cut * 0.5,
         rgb(theme::NIGHT, 0.92),
     );
-    let icon_col = if exhausted {
+    let icon_col = if red > 0.0 {
+        rgba(mix(theme::CREAM, REFUSE_RED, red), a(0.95))
+    } else if exhausted {
         let pulse = 0.75 + 0.25 * (time * 7.0).sin();
         rgba(theme::ROSE, a(pulse))
     } else {
@@ -589,7 +632,18 @@ fn sprint_bar(
         );
     }
     // The fill: a lit top band, the body, and a shaded foot, so it reads as a beveled bar of ember.
-    let (main, top, foot) = if exhausted {
+    let (main, top, foot) = if red > 0.0 {
+        let tint = |c: [u8; 3]| mix(c, REFUSE_RED, red);
+        (
+            tint(theme::EMBER),
+            tint(theme::GLOW),
+            tint([
+                (theme::EMBER[0] as f32 * 0.6) as u8,
+                (theme::EMBER[1] as f32 * 0.55) as u8,
+                (theme::EMBER[2] as f32 * 0.5) as u8,
+            ]),
+        )
+    } else if exhausted {
         let pulse = 0.75 + 0.25 * (time * 7.0).sin();
         let shade = |c: [u8; 3], k: f32| {
             [c[0] as f32 * k, c[1] as f32 * k, c[2] as f32 * k].map(|v| v as u8)
@@ -635,15 +689,6 @@ fn sprint_bar(
             [x - 0.75 * scale, y0 + 2.5 * scale],
             [x + 0.75 * scale, y0 + h - 2.5 * scale],
             rgb(theme::NIGHT, 0.85),
-        );
-    }
-    if exhausted {
-        let x = x0 + w * terrane_core::player::EXHAUST_RECOVER;
-        f.rect(
-            screen,
-            [x - scale, y0 - 3.0 * scale],
-            [x + scale, y0 + h + 3.0 * scale],
-            rgb(theme::CREAM, 0.9),
         );
     }
 }

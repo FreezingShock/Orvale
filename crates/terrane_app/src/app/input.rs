@@ -30,7 +30,7 @@ impl Input {
     }
 
     /// Whether the key for `action` is held down.
-    fn action_held(&self, action: Action) -> bool {
+    pub(super) fn action_held(&self, action: Action) -> bool {
         self.held(self.map.get(action))
     }
 
