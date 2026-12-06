@@ -180,6 +180,31 @@ fn trail_half_width(x: f32, z: f32) -> f32 {
     1.0 + 1.5 * smoothstep(60.0, 130.0, d)
 }
 
+/// Blocks past the spawn plaza's flat pad that the spawn biome covers in full: the village and the ground around it.
+pub const SPAWN_ZONE: f32 = 56.0;
+/// Blocks over which the spawn biome thins out past `SPAWN_ZONE`. A per-column dither decides, so no edge shows.
+pub const SPAWN_FEATHER: f32 = 16.0;
+/// Blocks over which the spawn grass colour fades out. Longer than `SPAWN_FEATHER`, so no colour step between
+/// neighbouring blocks is larger than the biome borders already allow.
+pub const SPAWN_GRASS_FEATHER: f32 = 40.0;
+/// The biomes a seed can give its spawn village. Shore and high ground are left out: a village sits on dry, flat ground.
+const SPAWN_BIOMES: [Biome; 8] = [
+    Biome::Meadow,
+    Biome::Forest,
+    Biome::PineForest,
+    Biome::Autumn,
+    Biome::Desert,
+    Biome::Snow,
+    Biome::Marsh,
+    Biome::Steppe,
+];
+
+/// The biome of the spawn village for `seed`. It is a function of the seed alone, so every chunk agrees.
+pub fn spawn_biome(seed: u64) -> Biome {
+    let pick = (rand(seed ^ salt::SPAWN_BIOME, 0, 0) * SPAWN_BIOMES.len() as f32) as usize;
+    SPAWN_BIOMES[pick.min(SPAWN_BIOMES.len() - 1)]
+}
+
 impl Terrain {
     pub fn height(&self, x: f32, z: f32) -> (f32, bool) {
         self.shape(x, z, true)
@@ -255,7 +280,7 @@ impl Terrain {
     /// The top block of a column in the spawn plaza's flat ground, or the block it already had.
     /// The paving is laid over the flat pad, a circle, so its edge is where the ground starts to bend
     /// and never a square cut into the ramp.
-    fn village_top(&self, x: i32, z: i32, height: i32, top: Block) -> Block {
+    fn village_top(&self, x: i32, z: i32, height: i32, top: Block, biome: Biome) -> Block {
         let spawn_lm = &self.plan.landmarks[0];
         let spawn = spawn_lm.ground as i32;
         let pad = spawn_lm.radius * spawn_lm.kind.blend_flat();
@@ -263,7 +288,18 @@ impl Terrain {
         if (height - spawn).abs() > 2 || far {
             return top;
         }
-        self.plan.spawn.surface(x, z, self.plan.seed).unwrap_or(top)
+        self.plan
+            .spawn
+            .surface_in(biome, x, z, self.plan.seed)
+            .unwrap_or(top)
+    }
+    /// How much of the spawn biome covers (x, z): 1 over the plaza and the ground round it, fading to 0 over
+    /// `feather` blocks past `SPAWN_ZONE`. Depends only on the seed and the position.
+    fn spawn_zone(&self, x: f32, z: f32, feather: f32) -> f32 {
+        let lm = &self.plan.landmarks[0];
+        let pad = lm.radius * lm.kind.blend_flat();
+        let rim = lm.rim_distance(x, z);
+        1.0 - smoothstep(pad + SPAWN_ZONE, pad + SPAWN_ZONE + feather, rim)
     }
     pub fn column(&self, x: i32, z: i32, slope: i32) -> Column {
         let (h, t) = self.height(x as f32, z as f32);
@@ -357,6 +393,19 @@ impl Terrain {
         } else {
             Biome::Meadow
         };
+        // The spawn biome: the seed's pick covers the village and the ground round it. Shore and sea keep their own
+        // biome. Past the full zone a dither, from the seed and the column, gives the feather its edge.
+        let zone = self.spawn_zone(xf, zf, SPAWN_FEATHER);
+        let grass_zone = self.spawn_zone(xf, zf, SPAWN_GRASS_FEATHER);
+        let spawn_b = spawn_biome(seed);
+        let biome = if above > 2
+            && zone > 0.0
+            && (zone >= 1.0 || rand(seed ^ salt::SPAWN_ZONE, x, z) < zone)
+        {
+            spawn_b
+        } else {
+            biome
+        };
         // Shore sand lies only where real shores put it: near the water, on gentle ground.
         let sand_here = if above < 0 {
             false
@@ -391,7 +440,10 @@ impl Terrain {
                     }
                 }
                 Biome::Marsh => {
-                    if fbm(seed ^ salt::MARSH_MUD, xf * 0.04, zf * 0.04, 2) > 0.58 {
+                    // Clay in broad patches near the water (a wide scale, so the map has no speckle).
+                    if fbm(seed ^ salt::MARSH_MUD, xf * 0.012, zf * 0.012, 2) > 0.58
+                        && self.water_within(x, z, 6.0)
+                    {
                         Block::Clay
                     } else {
                         Block::PineGrass
@@ -418,7 +470,7 @@ impl Terrain {
             }
         };
         // The spawn plaza's paving and paths, set on the column itself so every level of detail shows them.
-        let top = self.village_top(x, z, height, top);
+        let top = self.village_top(x, z, height, top, biome);
         // Only the biomes that plant trees sample the stand fields, so underwater and bare ground skip them.
         let tree_density = if on_trail || slope >= 3 || biome == Biome::Ocean {
             0.0
@@ -507,6 +559,11 @@ impl Terrain {
             for (m, &v) in mix.iter_mut().zip(c.iter()) {
                 *m += w * (v as f32 - *m);
             }
+        }
+        // The spawn biome's grass settles in over the zone, so no other green reaches the village.
+        let zone_grass = COLORS[grass_for(spawn_b) as usize];
+        for (m, &v) in mix.iter_mut().zip(zone_grass.iter()) {
+            *m += grass_zone * (v as f32 - *m);
         }
         // Wildflower drifts: in open meadow, soft drifts lean a little toward the warm wheat tone, so the
         // meadow is not one green. Only the colour changes here; the flowers themselves are plants.
