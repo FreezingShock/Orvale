@@ -337,6 +337,23 @@ fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     }
 }
 
+/// The milestone star as one flat colour: every lit pixel of the star sprite in `c`, on the same grid as `sprite`.
+fn star_flat(p: &Painter, at: Pos2, px: f32, c: Rgb) {
+    let s = sprites::get("star");
+    for y in 0..12 {
+        for x in 0..12 {
+            if s[y].as_bytes()[x] == b'.' {
+                continue;
+            }
+            let cell = Rect::from_min_size(
+                at + Vec2::new((x + 1) as f32 * px, (y + 1) as f32 * px),
+                Vec2::splat(px),
+            );
+            p.rect_filled(cell, 0.0, col(c, 1.0));
+        }
+    }
+}
+
 fn grey_of(c: Rgb) -> Rgb {
     let l = (c[0] as u32 * 3 + c[1] as u32 * 6 + c[2] as u32) / 10;
     let l = (l as f32 * 0.6) as u8;
@@ -502,15 +519,18 @@ fn slot(
         name_c,
         fade,
     );
-    plate::text(
-        p,
-        Pos2::new(face.center().x, face.top() + 10.0 + s + 25.0),
-        Align2::CENTER_CENTER,
-        small,
-        body_font(12.5 * fit),
-        theme::FAINT,
-        fade,
-    );
+    // A slot with no small line (the Back and Close buttons) shows its name alone.
+    if !small.is_empty() {
+        plate::text(
+            p,
+            Pos2::new(face.center().x, face.top() + 10.0 + s + 25.0),
+            Align2::CENTER_CENTER,
+            small,
+            body_font(12.5 * fit),
+            theme::FAINT,
+            fade,
+        );
+    }
     if let Some(n) = pips {
         let y = face.bottom() - 11.0;
         for i in 0..5 {
@@ -942,16 +962,11 @@ fn nav_row(
 ) {
     // Back sits to the left of the centre, Close is centred.
     let nav = [
-        (
-            "back",
-            "Back",
-            "Hearthbook",
-            "Back to the Hearthbook main page.",
-        ),
+        ("back", "Back", "", "Back to the Hearthbook main page."),
         (
             "resume",
             "Close",
-            "Resume",
+            "",
             "Close the Hearthbook and go back to the valley.",
         ),
     ];
@@ -1154,7 +1169,7 @@ fn header(
     );
     reveal::words(
         &p,
-        Pos2::new(icon.right() + 14.0, y + 7.0),
+        Pos2::new(icon.right() + 14.0, y),
         Align2::LEFT_CENTER,
         title,
         display_font(26.0),
@@ -1421,10 +1436,12 @@ const SWITCH_GAP: f32 = 16.0;
 const SWITCH_W: f32 = 150.0;
 /// The skill page's snake: five slots a row, five rows, so two screens of 25 levels.
 const SNAKE_COLS: usize = 5;
-/// Level colours: reached (green), in progress (yellow), locked (red).
-const LEVEL_DONE: Rgb = [0x7F, 0xD0, 0x7A];
-const LEVEL_NOW: Rgb = [0xF2, 0xCC, 0x5A];
-const LEVEL_LOCKED: Rgb = [0xD2, 0x5A, 0x52];
+/// Level colours from the Orvale palette: reached is the sage of the uncommon rarity, the level in progress is the
+/// gold glow, and locked is a rose lifted enough to read on the dark plate.
+/// Level states on the palette's saturated accents: a sunset-leaning green, gold and red, so each reads at a glance.
+const LEVEL_DONE: Rgb = [0x7C, 0xC4, 0x6A];
+const LEVEL_NOW: Rgb = [0xF6, 0xCB, 0x52];
+const LEVEL_LOCKED: Rgb = [0xD9, 0x5F, 0x5A];
 /// What the skill page's header, switcher and snake take above the levels.
 const TRACK_HEAD: f32 = TRACK_HEAD_H + TRACK_GAP + SWITCH_H + SWITCH_GAP;
 
@@ -1432,14 +1449,14 @@ const TRACK_HEAD: f32 = TRACK_HEAD_H + TRACK_GAP + SWITCH_H + SWITCH_GAP;
 fn track_scale(screen_h: f32) -> f32 {
     let frame = PAD * 2.0 + HEAD_H + 22.0 + 28.0;
     let natural = 5.0 * LV_H + 4.0 * LV_GAP;
-    let avail = screen_h - 24.0 - frame - TRACK_HEAD - DROP - 34.0 - 22.0 - NAV_H;
+    let avail = screen_h - 24.0 - frame - TRACK_HEAD - DROP - 34.0 - 4.0 - NAV_H;
     (avail / natural).clamp(0.6, 1.0)
 }
 
 /// The content height of a skill page, for the sheet's size.
 fn track_content_h(screen_h: f32) -> f32 {
     let k = track_scale(screen_h);
-    TRACK_HEAD + (5.0 * LV_H + 4.0 * LV_GAP) * k + DROP + 34.0 + 22.0 + NAV_H
+    TRACK_HEAD + (5.0 * LV_H + 4.0 * LV_GAP) * k + DROP + 34.0 + 4.0 + NAV_H
 }
 
 /// A skill's page: the header, the skill's slot at the top middle, the switcher for levels 1 to 25 or 26 to 50, and the
@@ -1592,8 +1609,8 @@ fn track_view(
             LevelState::Current => LEVEL_NOW,
             _ => LEVEL_LOCKED,
         };
-        // The whole slot takes the state colour: a light wash over the face and a stroke round its edge.
-        lp.rect_filled(face, 6.0, col(state_c, 0.2));
+        // The whole slot takes the state colour: a dark wash over the face (state colour mixed into the shade) and a stroke round its edge.
+        lp.rect_filled(face, 6.0, col(lerp(theme::SHADE, state_c, 0.3), 1.0));
         lp.rect_stroke(
             face.shrink(1.0),
             6.0,
@@ -1604,12 +1621,11 @@ fn track_view(
         if l.milestone.is_some() {
             let star_px = 3.2 * k;
             let s = sprite_size(star_px);
-            sprite(
+            star_flat(
                 &lp,
-                "star",
                 Pos2::new(face.center().x - s / 2.0, face.top() + 5.0 * k),
                 star_px,
-                look_.locked,
+                theme::PANEL,
             );
             plate::text(
                 &lp,
@@ -1679,7 +1695,7 @@ fn track_view(
         &faded(&p, note),
         Pos2::new(inner.center().x, y + note.rise),
         Align2::CENTER_CENTER,
-        "Gold levels are reached. Stars mark milestones.",
+        "Green levels are reached. Stars mark milestones.",
         body_font(14.0),
         theme::FAINT,
         1.0,
