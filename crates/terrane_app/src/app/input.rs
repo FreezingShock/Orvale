@@ -85,6 +85,11 @@ impl Input {
 
 impl App {
     pub(super) fn grab(&mut self, on: bool) {
+        // Capture mode never grabs, confines, warps or hides the cursor: it must leave the pointer alone.
+        if self.capture.is_some() {
+            self.input.grabbed = false;
+            return;
+        }
         let Some(gpu) = self.gpu.as_mut() else { return };
         if on {
             let _ = gpu
