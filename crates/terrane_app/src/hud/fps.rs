@@ -9,6 +9,7 @@
 use crate::menu::look::{body_font, display_font};
 use crate::menu::plate;
 use egui::{Align2, Painter, Pos2, Rect, Shape, Stroke};
+use terrane_ui::motion::{self, Tween};
 
 /// An RGB colour, as the game's palette gives them.
 pub type Rgb = [u8; 3];
@@ -42,7 +43,6 @@ pub struct Look {
 }
 
 /// The smoothed frame time, kept between frames.
-#[derive(Default)]
 pub struct FpsMeter {
     /// The smoothed frame time, in milliseconds.
     frame_ms: f32,
@@ -52,15 +52,25 @@ pub struct FpsMeter {
     pub capture_on: bool,
     /// The F3 panel is open. F3 toggles it; it starts closed.
     pub expanded: bool,
-    /// How far the F3 panel has opened, from 0 (shut) to 1 (open). It moves toward `expanded` over time (`animate`).
-    pub reveal: f32,
+    /// How far the F3 panel has opened: a shared `motion::Tween`, 0 shut to 1 open. It plays toward `expanded` (`animate`).
+    pub reveal: Tween,
     /// The app clock at the last `animate`, so the step is the time since then.
     last_animate: Option<f32>,
 }
 
-/// Seconds the F3 panel takes to open, and to shut. Closing is quicker, so the panel never lingers behind the key.
-const OPEN_SECONDS: f32 = 0.5;
-const CLOSE_SECONDS: f32 = 0.35;
+impl Default for FpsMeter {
+    fn default() -> Self {
+        FpsMeter {
+            frame_ms: 0.0,
+            primed: false,
+            capture_on: false,
+            expanded: false,
+            // The panel opens slowly enough to read its rows come in, and shuts on the shared close time.
+            reveal: Tween::new(motion::SLOW, motion::BASE),
+            last_animate: None,
+        }
+    }
+}
 
 impl FpsMeter {
     /// F3: open or close the expanded debug panel.
@@ -74,22 +84,12 @@ impl FpsMeter {
     pub fn animate(&mut self, now: f32) {
         let dt = self.last_animate.map_or(0.0, |t| (now - t).clamp(0.0, 0.1));
         self.last_animate = Some(now);
-        let target = if self.expanded { 1.0 } else { 0.0 };
         if self.capture_on {
-            self.reveal = target;
+            self.reveal.pose(if self.expanded { 1.0 } else { 0.0 });
             return;
         }
-        let seconds = if self.expanded {
-            OPEN_SECONDS
-        } else {
-            CLOSE_SECONDS
-        };
-        let step = dt / seconds;
-        self.reveal = if self.reveal < target {
-            (self.reveal + step).min(target)
-        } else {
-            (self.reveal - step).max(target)
-        };
+        self.reveal.go(self.expanded);
+        self.reveal.step(dt);
     }
 
     /// Add one frame that took `dt` seconds. A zero, negative or non-finite step is skipped, so a bad clock
@@ -262,28 +262,28 @@ mod tests {
         let mut m = FpsMeter::default();
         m.expanded = true;
         m.animate(0.0);
-        assert_eq!(m.reveal, 0.0, "nothing has moved yet");
+        assert_eq!(m.reveal.linear(), 0.0, "nothing has moved yet");
         for k in 1..=5 {
             m.animate(0.05 * k as f32);
         }
         assert!(
-            (m.reveal - 0.5).abs() < 1e-3,
+            (m.reveal.linear() - 0.5).abs() < 1e-3,
             "half way at 0.25 s: {}",
-            m.reveal
+            m.reveal.linear()
         );
         for k in 6..=12 {
             m.animate(0.05 * k as f32);
         }
-        assert_eq!(m.reveal, 1.0);
+        assert_eq!(m.reveal.linear(), 1.0);
         m.expanded = false;
         let t0 = 0.6;
-        // Shutting takes 0.35 s, so seven frames of 0.05 s close it; the opening took ten.
-        for k in 1..=7 {
+        // Shutting takes motion::BASE (0.24 s), so five frames of 0.05 s close it; the opening took ten.
+        for k in 1..=5 {
             m.animate(t0 + 0.05 * k as f32);
         }
-        assert_eq!(m.reveal, 0.0, "shut after 0.35 s");
+        assert_eq!(m.reveal.linear(), 0.0, "shut after 0.24 s");
         m.animate(t0 + 2.0);
-        assert_eq!(m.reveal, 0.0);
+        assert_eq!(m.reveal.linear(), 0.0);
     }
 
     #[test]
@@ -293,9 +293,9 @@ mod tests {
         m.animate(0.0);
         m.animate(30.0);
         assert!(
-            (m.reveal - 0.2).abs() < 1e-3,
+            (m.reveal.linear() - 0.2).abs() < 1e-3,
             "0.1 s of a 0.5 s opening: {}",
-            m.reveal
+            m.reveal.linear()
         );
     }
 
@@ -305,10 +305,10 @@ mod tests {
         m.capture_on = true;
         m.expanded = true;
         m.animate(0.0);
-        assert_eq!(m.reveal, 1.0);
+        assert_eq!(m.reveal.linear(), 1.0);
         m.expanded = false;
         m.animate(0.01);
-        assert_eq!(m.reveal, 0.0);
+        assert_eq!(m.reveal.linear(), 0.0);
     }
 
     #[test]

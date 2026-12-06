@@ -17,6 +17,7 @@ use orvale_core::gameplay::action::Action;
 pub use orvale_core::gameplay::profile::Profile;
 use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
 use orvale_core::theme::{self, Rgb};
+use terrane_ui::motion;
 
 /// The slot index `Menu::hub_tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
@@ -50,18 +51,17 @@ const RING_R: f32 = 36.0;
 const RING_W: f32 = 6.0;
 const RING_PX: f32 = 1.8;
 const RING_TOP: f32 = 9.0;
-const RING_TIME: f32 = 0.9;
-const RING_DELAY: f32 = 0.12;
+/// The Hearth Level ring's fill: how long it takes, and how long after the hub opens it starts.
+pub const RING_TIME: f32 = 0.9;
+pub const RING_DELAY: f32 = 0.12;
 /// A level slot on a track: ten across, two rows.
 const LV_W: f32 = 64.0;
 const LV_H: f32 = 84.0;
 const LV_GAP: f32 = 10.0;
-/// Page slide: time, and how far the page travels.
-const SLIDE_TIME: f32 = 0.26;
+/// Page slide: how far the page travels. Its time is `motion::BASE`.
 const SLIDE: f32 = 30.0;
-/// Opening and closing the hub: times, the starting scale, and how far below centre it starts.
-const OPEN_TIME: f32 = 0.24;
-const CLOSE_TIME: f32 = 0.16;
+/// Opening and closing the hub: the starting scale, and how far below centre it starts. The times are the shared
+/// `motion::BASE` (open) and `motion::CLOSE` (close), set in `Menu::open_hub`.
 const OPEN_SCALE: f32 = 0.94;
 const OPEN_RISE: f32 = 16.0;
 /// The tooltip's offset from the cursor.
@@ -149,34 +149,30 @@ pub fn show(
     hud: &mut terrane_app::hud::Hud,
 ) -> HubAct {
     backdrop(ctx);
-    // The slide between pages: 0 just changed, 1 at rest. Captures have no start time, so they are at rest.
-    let t = menu.hub_pose.map(|p| p.1).unwrap_or_else(|| {
-        menu.hub_since
-            .map_or(1.0, |s| (s.elapsed().as_secs_f32() / SLIDE_TIME).min(1.0))
-    });
-    if t < 1.0 {
+    // The slide between pages, eased. A capture holds its pose: it has no clock to run.
+    let e = match menu.hub_pose {
+        Some(p) => motion::out_cubic(p.1),
+        None => menu.hub_slide.eased(motion::out_cubic),
+    };
+    if menu.hub_pose.is_none()
+        && (menu.hub_slide.moving() || menu.hearth_ring.moving() || menu.hub_open.moving())
+    {
         ctx.request_repaint();
     }
-    let e = ease_out(t);
     let shift = Vec2::new((1.0 - e) * SLIDE * menu.hub_dir, 0.0);
     let screen = ctx.screen_rect();
     let mut act = HubAct::None;
     // Opening and closing: the sheet rises, grows and fades in; closing plays it backwards, then resumes.
-    let g = match (menu.hub_closing, menu.hub_opened) {
-        _ if menu.hub_pose.is_some() => menu.hub_pose.map_or(1.0, |p| ease_out(p.0)),
-        (Some(c), _) => {
-            let k = c.elapsed().as_secs_f32() / CLOSE_TIME;
-            if k >= 1.0 {
+    // Closing plays the open backwards, so it eases out of the shown pose: quick at first, slow into hidden.
+    let g = match menu.hub_pose {
+        Some(p) => motion::out_cubic(p.0),
+        None => {
+            if menu.hub_leaving && menu.hub_open.hidden() {
                 return HubAct::Resume;
             }
-            1.0 - ease_in(k)
+            menu.hub_open.eased(motion::out_cubic)
         }
-        (None, Some(o)) => ease_out(o.elapsed().as_secs_f32() / OPEN_TIME),
-        (None, None) => 1.0,
     };
-    if g < 1.0 {
-        ctx.request_repaint();
-    }
     let content_h = match menu.page {
         Page::Hub => HUB_CONTENT_H,
         Page::HubPage(Tile::Storage) => HERO_H + HERO_GAP + super::hub_storage::BAG_H + DROP,
@@ -257,14 +253,6 @@ fn frame(ui: &Ui, rect: Rect) {
         Stroke::new(1.0_f32, col(theme::RULE, 0.9)),
         egui::StrokeKind::Inside,
     );
-}
-
-fn ease_in(t: f32) -> f32 {
-    t.clamp(0.0, 1.0).powi(2)
-}
-
-fn ease_out(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
 fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
@@ -640,7 +628,9 @@ fn hub_view(
         let forced = menu.hub_tip == Some(index);
         let id = Id::new(("hub_cell", index));
         let (resp, on) = match e {
-            Entry::Tile(Tile::Level) => hearth_ring(ui, rect, id, profile, forced, menu.hub_opened),
+            Entry::Tile(Tile::Level) => {
+                hearth_ring(ui, rect, id, profile, forced, menu.hearth_ring.linear())
+            }
             Entry::Tile(t) => slot(
                 ui,
                 rect,
@@ -716,7 +706,7 @@ fn hearth_ring(
     id: Id,
     profile: &Profile,
     forced: bool,
-    opened: Option<std::time::Instant>,
+    ring: f32,
 ) -> (egui::Response, bool) {
     let (resp, hot, on) = hover(ui, id, rect, forced);
     let p = ui.painter();
@@ -731,13 +721,8 @@ fn hearth_ring(
     );
     let h = hub::hearth_level(profile);
     let target = h.into as f32 / hub::HEARTH_XP_PER_LEVEL as f32;
-    let k = opened.map_or(1.0, |o| {
-        ((o.elapsed().as_secs_f32() - RING_DELAY) / RING_TIME).clamp(0.0, 1.0)
-    });
-    if k < 1.0 {
-        ui.ctx().request_repaint();
-    }
-    let fill = target * ease_out(k);
+    // `ring` is the linear progress of the fill (`Menu::hearth_ring`); the ease gives the look.
+    let fill = target * motion::out_cubic(ring);
     let c = Pos2::new(
         face.center().x,
         face.top() + RING_TOP + RING_R + RING_W / 2.0,
@@ -1202,7 +1187,7 @@ fn track_view(
     let x0 = inner.center().x - row_w / 2.0;
     let top = inner.top() + HEAD_H + 22.0;
     let pulse = ((ui.input(|i| i.time) as f32 * 3.4).sin() * 0.5 + 0.5)
-        * if menu.hub_since.is_some() { 1.0 } else { 0.0 };
+        * if menu.hub_turned { 1.0 } else { 0.0 };
     ui.ctx()
         .request_repaint_after(std::time::Duration::from_millis(33));
     let p = ui.painter().clone();
@@ -1345,7 +1330,7 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
     if k < 1.0 {
         ctx.request_repaint();
     }
-    let e = ease_out(k);
+    let e = motion::out_cubic(k);
     let blurb = ui.painter().layout(
         t.blurb.clone(),
         body_font(14.5),
@@ -1672,10 +1657,7 @@ mod tests {
                         assert_eq!(m.page, Page::Hub);
                     }
                     Entry::Options => assert!(matches!(act, HubAct::Options)),
-                    Entry::Resume => assert!(
-                        m.hub_closing.is_some(),
-                        "Resume plays the closing animation"
-                    ),
+                    Entry::Resume => assert!(m.hub_leaving, "Resume plays the closing animation"),
                 }
             }
         }
@@ -1735,7 +1717,8 @@ mod tests {
             ),
             HubAct::None
         ));
-        std::thread::sleep(std::time::Duration::from_secs_f32(CLOSE_TIME + 0.05));
+        // The menu steps its motions once a frame (`Menu::step_motion`); the test runs that step itself.
+        m.hub_open.step(motion::CLOSE + 0.05);
         assert!(matches!(
             frame(
                 &ctx,

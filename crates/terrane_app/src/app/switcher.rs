@@ -8,6 +8,7 @@ use egui::{Align2, Context, Id, LayerId, Order, Pos2, Rect, Shape, Stroke, Vec2}
 use orvale_core::mode::GameMode;
 use orvale_core::theme;
 use terrane_ui::glass::Panel;
+use terrane_ui::motion::{self, Tween};
 
 /// Seconds without a press before the choice applies.
 const APPLY_AFTER: f32 = 1.1;
@@ -21,8 +22,9 @@ pub(crate) struct Switcher {
     pub(crate) sel: usize,
     /// Seconds since the last press.
     idle: f32,
-    /// Eased: how open the panel is (0..1) and where the highlight is (card index, fractional).
-    shown: f32,
+    /// How open the panel is: a shared `motion::Tween`, 0 shut to 1 open. The highlight's place is `glide`, eased.
+    shown: Tween,
+    /// Where the highlight is (card index, fractional), eased toward the chosen card.
     glide: f32,
 }
 
@@ -38,7 +40,7 @@ impl Switcher {
         } else {
             self.open = true;
             self.sel = index(current.next());
-            if self.shown < 0.05 {
+            if self.shown.linear() < 0.05 {
                 self.glide = self.sel as f32;
             }
         }
@@ -52,11 +54,8 @@ impl Switcher {
     /// Advance the animation. Returns a mode to switch to once the pause has passed.
     pub(crate) fn step(&mut self, dt: f32) -> Option<GameMode> {
         let ease = |a: f32, b: f32, rate: f32| a + (b - a) * (1.0 - (-rate * dt).exp());
-        self.shown = ease(
-            self.shown,
-            if self.open { 1.0 } else { 0.0 },
-            if self.open { 14.0 } else { 10.0 },
-        );
+        self.shown.go(self.open);
+        self.shown.step(dt);
         self.glide = ease(self.glide, self.sel as f32, 16.0);
         if self.open {
             self.idle += dt;
@@ -95,7 +94,7 @@ impl Switcher {
                 current,
             },
             None => View {
-                shown: self.shown,
+                shown: self.shown.linear(),
                 glide: self.glide,
                 sel: self.sel,
                 idle: self.idle,
@@ -126,8 +125,7 @@ pub(crate) fn show(ctx: &Context, v: &View, glass: bool) -> Vec<Panel> {
 /// the countdown and the key hint.
 fn picker(ctx: &Context, p: &egui::Painter, screen: Rect, v: &View, glass: bool) {
     // Smootherstep on the open amount: the sheet rises and grows into place, the text fades in.
-    let s = v.shown;
-    let t = s * s * s * (s * (s * 6.0 - 15.0) + 10.0);
+    let t = motion::smooth(v.shown);
     let a = t;
     // The blur of glass cannot fade, so the glass goes once the panel is nearly gone. Until then its tint fades
     // with the content (the layer's opacity), so the close leaves no empty panel behind.
@@ -451,14 +449,14 @@ mod tests {
         for _ in 0..40 {
             s.step(1.0 / 60.0);
         }
-        assert!(s.shown > 0.99);
+        assert!(s.shown.linear() > 0.99);
         s.cancel();
         let mut t = 0.0;
-        while s.shown >= 0.01 && t < 2.0 {
+        while s.shown.linear() >= 0.01 && t < 2.0 {
             s.step(1.0 / 60.0);
             t += 1.0 / 60.0;
         }
-        assert!(s.shown < 0.01, "still drawn after {t:.2} s");
+        assert!(s.shown.linear() < 0.01, "still drawn after {t:.2} s");
         assert!(t <= 0.5, "took {t:.2} s to leave");
     }
 

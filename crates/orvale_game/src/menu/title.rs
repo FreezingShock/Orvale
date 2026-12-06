@@ -6,6 +6,7 @@ use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::{Align2, Color32, Context, Pos2, Rect, Sense, Stroke, Vec2};
 use orvale_core::{theme, version};
+use terrane_ui::motion;
 
 /// Where the horizon sits on the screen, as a fraction of the height.
 const HORIZON: f32 = 0.60;
@@ -90,7 +91,7 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
         typed_word(ui, word, intro);
         let (ornament, _) =
             ui.allocate_exact_size(Vec2::new(theme::ORNAMENT_RULE_W * 2.0, 4.0), Sense::hover());
-        let grow = ease((intro - RULE_START) / RULE_TIME);
+        let grow = motion::out_cubic((intro - RULE_START) / RULE_TIME);
         let rule = Rect::from_center_size(
             ornament.center(),
             Vec2::new(ornament.width() * grow, ornament.height()),
@@ -110,7 +111,7 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
             Vec2::new(ui.available_width(), theme::SIZE_BODY * 1.6),
             Sense::hover(),
         );
-        let slide = ease((intro - TAG_START) / TAG_TIME);
+        let slide = motion::out_cubic((intro - TAG_START) / TAG_TIME);
         let at = tag.center() + Vec2::new(0.0, (1.0 - slide) * 12.0);
         let font = body_font(theme::SIZE_BODY);
         // A dark halo around the words, so the pale text reads against the bright sky.
@@ -287,11 +288,6 @@ fn typed_word(ui: &egui::Ui, word: Rect, intro: f32) {
             painter.rect_filled(caret, 0.0, color(theme::EMBER));
         }
     }
-}
-
-/// Ease out: fast at first, slowing into place. `t` runs from 0 to 1 and is clamped at both ends.
-fn ease(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
 /// The version in the bottom-left corner, in the launcher's colours: the number in gold, a gray dot, and the

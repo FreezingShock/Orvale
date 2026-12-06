@@ -28,7 +28,11 @@ App (`crates/terrane_app/src/menu/`):
 
 Game (`crates/orvale_game/src/menu/`):
 - `mod.rs`: `Menu`, `Preset`, and `show(ctx, menu, settings, seed) -> Vec<Act>`. The pages and the flow between them.
-- `morph.rs`: `Morph` and `Layer`. For the pause-family pages, each page is a layer whose opacity and scale a spring drives
+- `terrane_ui/src/motion.rs` (the shared motion system, pure maths, no egui): the durations (`FAST`, `BASE`, `SLOW`,
+  `CLOSE`, `STAGGER`), the easings (`out_cubic`, `in_cubic`, `out_back`, `smooth`), `Tween` (plays forward or back from
+  where it is; `linear` progress is eased by the caller), `stagger`, and `spring`. Every open, close, slide and reveal in
+  the menus and HUD uses it. Decision: `memory/decisions/2026/2026-12-06-one-motion-system.md`.
+- `morph.rs`: `Morph` and `Layer`. For the pause-family pages, each page is a layer whose opacity and scale `motion::spring` drives
   toward shown or hidden. A page that is already fading is retargeted, so presses never restart it. `go`, `leave_all`, `step(dt)`, `layers`,
   `settled`.
 - `pause.rs`: pause (Esc), the seed prompt, the time and season pickers. `title.rs`: the title screen with its live
@@ -49,7 +53,10 @@ egui paints the content. The window acts on the `Act`s (seed, time, season, save
 - Option rows put the label and choices on one line, active in gold, hover in a lighter gold, the rest gray (Nate's
   instruction, 3 Dec). Button hover is two orange lines that grow outward (4 Dec). Check these against the presets.
 - Pause-family pages (pause, seed, time, season) are tweened and spammable on `Morph`: a change never restarts an open page.
-  Keep new pages in that family on `Morph`. Other menus have their own tween (see `hub.rs`).
+  Keep new pages in that family on `Morph`.
+- Every other open, close and slide uses `motion::Tween` on `Menu` (`hub_open`, `hub_slide`, `hearth_ring`) or on the HUD
+  (`pack_motion`, `craft_t`, the F3 `reveal`, the mode switcher's `shown`). Step them once a frame with the real `dt`. Do not
+  keep an `Instant` for a motion: a capture cannot hold it, and it cannot be reversed mid-move.
 - The world ignores play keys and mouse input while a menu is open (`Game::menu_open`).
 - Menu text is egui text. The Orvale look's type is Marcellus (names, tags) and Spectral (text), per `plate.rs`. In-game
   text stays egui (decision 2026-11-30, `in-game-text-egui`).

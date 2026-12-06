@@ -17,6 +17,7 @@ use egui::Context;
 use orvale_core::settings::Settings;
 use terrane_app::menu::{liquid, look, plate, widgets};
 use terrane_ui::glass::Panel;
+use terrane_ui::motion::{self, Tween};
 
 /// Which screen of the menus is showing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -96,13 +97,18 @@ pub struct Menu {
     /// Capture presets only: show this slot hovered with its tooltip fully open (its index in the
     /// page's grid; `hub::HEAD_ICON` is the page icon in the header).
     pub hub_tip: Option<usize>,
-    /// When the shown Hearthbook page changed, for the slide between pages. None shows it at rest.
-    pub hub_since: Option<std::time::Instant>,
+    /// The slide between Hearthbook pages: 0 just changed, 1 at rest. Rewound on each page change (`hub_go`).
+    pub hub_slide: Tween,
+    /// True once a page has changed since the hub opened. It gates the level track's pulse.
+    pub hub_turned: bool,
     /// Which way the last page change went: 1 deeper, -1 back out.
     pub hub_dir: f32,
-    /// When the hub opened and when it started closing, for its open and close animation.
-    pub hub_opened: Option<std::time::Instant>,
-    pub hub_closing: Option<std::time::Instant>,
+    /// The hub's open and close: 0 hidden, 1 shown. It plays backwards to close, then the game resumes.
+    pub hub_open: Tween,
+    /// True once the hub has been asked to close (`hub_close`).
+    pub hub_leaving: bool,
+    /// The Hearth Level ring's fill. It starts a moment after the hub opens.
+    pub hearth_ring: Tween,
     /// Capture presets only: a fixed point in the open animation and in the page slide (0 to 1 each).
     pub hub_pose: Option<(f32, f32)>,
     /// The hub key's label ("M"), for the hint on the hub.
@@ -142,7 +148,7 @@ impl Menu {
 
     pub fn close(&mut self) {
         self.open = false;
-        self.hub_closing = None;
+        self.hub_leaving = false;
         self.page = Page::Pause;
         // The next open fades in from nothing, rather than resuming a page that was leaving.
         self.morph = morph::Morph::default();
@@ -205,22 +211,29 @@ impl Menu {
         self.hub_tip = None;
         self.open(Page::Hub);
         self.hub_key = key;
-        self.hub_since = None;
-        self.hub_closing = None;
-        self.hub_opened = Some(std::time::Instant::now());
+        self.hub_turned = false;
+        self.hub_slide.pose(1.0);
+        self.hub_leaving = false;
+        self.hub_open = Tween::new(motion::BASE, motion::CLOSE);
+        self.hub_open.go(true);
+        self.hearth_ring = Tween::new(hub::RING_TIME, hub::RING_TIME).delayed(hub::RING_DELAY);
+        self.hearth_ring.go(true);
     }
 
     /// Start closing the hub: it plays its closing animation, then the menus close and the game resumes.
     pub fn hub_close(&mut self) {
-        if self.hub_closing.is_none() {
-            self.hub_closing = Some(std::time::Instant::now());
+        if !self.hub_leaving {
+            self.hub_leaving = true;
+            self.hub_open.go(false);
         }
     }
 
     /// Move between Hearthbook pages with a slide: `dir` 1 goes deeper, -1 goes back.
     pub fn hub_go(&mut self, page: Page, dir: f32) {
         self.go(page);
-        self.hub_since = Some(std::time::Instant::now());
+        self.hub_slide.pose(0.0);
+        self.hub_slide.go(true);
+        self.hub_turned = true;
         self.hub_dir = dir;
     }
 
@@ -236,16 +249,17 @@ impl Menu {
         self.go(Page::Options);
     }
 
-    /// Bring the page morph up to the current page and advance it by the real time since the last frame. A page
+    /// Bring the page morph up to the current page, then advance every motion by the real time since the last frame:
+    /// the morph, the hub's open and close, its page slide and the Hearth Level ring. One clock for all of them. A page
     /// outside the pause family leaves the morph at once, so it fades back in when the family opens again.
-    fn step_morph(&mut self) {
+    fn step_motion(&mut self) {
         if morphs(self.page) {
             self.morph.go(self.page);
         } else {
             self.morph.leave_all();
         }
         let now = std::time::Instant::now();
-        // A long frame (a stall, a window drag) advances the morph by a quarter second at most.
+        // A long frame (a stall, a window drag) advances the motions by a quarter second at most.
         let dt = self
             .morph_last
             .replace(now)
@@ -253,6 +267,9 @@ impl Menu {
         if !self.morph_frozen {
             self.morph.step(dt);
         }
+        self.hub_open.step(dt);
+        self.hub_slide.step(dt);
+        self.hearth_ring.step(dt);
     }
 
     /// Capture presets only: hold the morph still on `to`. With `secs`, show the change from `from` to `to`, that many
@@ -352,7 +369,7 @@ pub fn preset_hub_tip(name: &str) -> Option<usize> {
 /// `settings` is changed in place by the sliders and switches; the app saves and applies it.
 pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) -> Vec<Act> {
     let mut acts = Vec::new();
-    menu.step_morph();
+    menu.step_motion();
     liquid::begin(ctx, menu.glass);
     match menu.page {
         Page::Title
@@ -545,8 +562,12 @@ impl terrane_app::game::Game for Builtin {
                 self.menu.rehearse_morph(from, preset.page, secs);
                 self.menu.hub_tip = preset_hub_tip(name);
                 self.menu.hub_profile = orvale_core::hub::sample_profile();
-                self.menu.hub_since = None;
-                self.menu.hub_opened = None;
+                // A capture holds the hub still: its pose below is the whole picture.
+                self.menu.hub_turned = false;
+                self.menu.hub_leaving = false;
+                self.menu.hub_open.pose(1.0);
+                self.menu.hub_slide.pose(1.0);
+                self.menu.hearth_ring.pose(1.0);
                 self.menu.hub_pose = preset_hub_pose(name);
                 self.menu.hub_dir = 1.0;
                 self.menu.hub_key = "M".into();

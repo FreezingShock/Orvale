@@ -9,6 +9,7 @@
 //!
 //! Versions: egui 0.31.1 with egui-wgpu 0.31.1 uses wgpu 24, the version Terrane is pinned to.
 pub mod glass;
+pub mod motion;
 
 use egui::epaint::ClippedPrimitive;
 use egui::{Context, FullOutput, TexturesDelta, ViewportId};
