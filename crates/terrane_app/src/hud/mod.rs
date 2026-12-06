@@ -362,6 +362,55 @@ impl Hud {
         }
     }
 
+    /// E: opens the Pack on gear and crafting; with the book showing it swaps back to gear; with gear showing it
+    /// closes the Pack. Returns what the app must do besides: `Some(true)` to take the mouse (Pack opened), `Some(false)`
+    /// to give it back (Pack closed), `None` for neither.
+    pub fn press_pack(&mut self) -> Option<bool> {
+        if self.pack_open {
+            if self.book_open {
+                self.set_book_open(false);
+                None
+            } else {
+                self.shut_pack();
+                Some(false)
+            }
+        } else {
+            self.show_pack(false);
+            Some(true)
+        }
+    }
+
+    /// M: opens the Pack on the book, swaps to the book from gear, or closes the Pack when the book is showing. The
+    /// second value is true when the book must start from its first page.
+    pub fn press_book(&mut self) -> (Option<bool>, bool) {
+        if self.pack_open {
+            if self.book_open {
+                self.shut_pack();
+                (Some(false), false)
+            } else {
+                self.set_book_open(true);
+                (None, true)
+            }
+        } else {
+            self.show_pack(true);
+            (Some(true), true)
+        }
+    }
+
+    /// Opens the Pack already on its book (`book`) or on gear and crafting.
+    pub fn show_pack(&mut self, book: bool) {
+        self.set_pack_open(true);
+        self.set_book_open(book);
+        self.book_t.pose(if book { 1.0 } else { 0.0 });
+    }
+
+    /// Closes the Pack and the crafting window.
+    pub fn shut_pack(&mut self) {
+        self.set_pack_open(false);
+        self.craft_open = false;
+        self.craft_t.pose(0.0);
+    }
+
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
     pub fn broke(&mut self, block: u8, cell: [i32; 3], now: f32) {
         self.broke_n(block, cell, 1, now);
@@ -1487,6 +1536,57 @@ fn text_width(ctx: &Context, text: &str) -> f32 {
 mod tests {
     use super::*;
     use orvale_core::gameplay::item::Gear;
+
+    /// One Pack frame's motion, as `show` steps it.
+    fn frame(hud: &mut Hud, dt: f32) {
+        hud.pack_motion.step(dt);
+        hud.book_t.step(dt);
+    }
+
+    /// After any run of E, M and switch-chip presses at any pace, the Pack settles: open and fully shown with its face
+    /// at rest and live, or shut and hidden. (A Pack stuck part-way showed greyed out and took no clicks.)
+    #[test]
+    fn the_pack_always_settles_whatever_the_key_presses() {
+        let mut seed = 0x2545_F491_u32;
+        let mut next = move || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for _ in 0..400 {
+            let mut hud = Hud::default();
+            for _ in 0..(next() % 14 + 1) {
+                match next() % 4 {
+                    0 => {
+                        hud.press_pack();
+                    }
+                    1 => {
+                        hud.press_book();
+                    }
+                    2 if hud.pack_open => hud.set_book_open(!hud.book_open),
+                    _ => {}
+                }
+                // Anything from a single frame to a good part of a second between presses.
+                for _ in 0..(next() % 40) {
+                    frame(&mut hud, 1.0 / 60.0);
+                }
+            }
+            for _ in 0..180 {
+                frame(&mut hud, 1.0 / 60.0);
+            }
+            if hud.pack_open {
+                assert!(hud.pack_motion.shown(), "open Pack stuck part-way");
+                if hud.book_open {
+                    assert!(hud.book_t.shown(), "book face stuck part-way");
+                } else {
+                    assert!(hud.book_t.hidden(), "gear face stuck part-way");
+                }
+            } else {
+                assert!(hud.pack_motion.hidden(), "shut Pack stuck part-way");
+            }
+        }
+    }
 
     fn oak_log(count: u32) -> Stack {
         Stack::Material {
