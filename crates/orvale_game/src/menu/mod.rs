@@ -42,8 +42,8 @@ pub enum Page {
     Hub,
     /// One Hearthbook page.
     HubPage(orvale_core::hub::Tile),
-    /// One skill's level track, opened from the Skills page.
-    HubTrack(orvale_core::gameplay::action::Action),
+    /// One skill's page, opened from the Skills page. `half` is 0 for levels 1 to 25 and 1 for 26 to 50.
+    HubTrack(orvale_core::hub::skills::HubSkill, u8),
 }
 
 /// The tabs on the options page, stacked down its left side.
@@ -202,7 +202,7 @@ impl Menu {
                 self.hub_go(Page::Hub, -1.0);
                 false
             }
-            Page::HubTrack(_) => {
+            Page::HubTrack(..) => {
                 self.hub_go(Page::HubPage(orvale_core::hub::Tile::Skills), -1.0);
                 false
             }
@@ -369,10 +369,13 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         _ => {
             let rest = name.strip_prefix("hub_")?;
             if let Some(skill) = rest.strip_prefix("track_") {
-                return orvale_core::gameplay::action::Action::ALL
-                    .into_iter()
-                    .find(|a| a.name().eq_ignore_ascii_case(skill))
-                    .map(|a| (Page::HubTrack(a), Tab::Graphics));
+                // `hub_track_mining` is levels 1 to 25; `hub_track_mining_2` is 26 to 50.
+                let (name, half) = match skill.strip_suffix("_2") {
+                    Some(n) => (n, 1),
+                    None => (skill, 0),
+                };
+                return orvale_core::hub::skills::HubSkill::from_key(name)
+                    .map(|s| (Page::HubTrack(s, half), Tab::Graphics));
             }
             orvale_core::hub::Tile::from_key(rest).map(|t| (Page::HubPage(t), Tab::Graphics))
         }
@@ -403,7 +406,7 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         | Page::Release(_) => pause::show(ctx, menu, settings, seed, &mut acts),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
-        Page::Hub | Page::HubPage(_) | Page::HubTrack(_) => {
+        Page::Hub | Page::HubPage(_) | Page::HubTrack(..) => {
             let mut profile = std::mem::take(&mut menu.hub_profile);
             let mut hud = std::mem::take(&mut menu.hub_hud);
             orvale_core::hub::set_now(menu.hub_time);
@@ -483,7 +486,7 @@ impl terrane_app::game::Game for Builtin {
     fn hub_showing(&self) -> bool {
         matches!(
             self.menu.page,
-            Page::Hub | Page::HubPage(_) | Page::HubTrack(_)
+            Page::Hub | Page::HubPage(_) | Page::HubTrack(..)
         )
     }
 

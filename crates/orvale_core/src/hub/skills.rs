@@ -1,0 +1,332 @@
+//! The Hearthbook's Skills page: seven skills, each with its own page of 50 levels.
+//!
+//! Five of the seven are trained by a button on the pad (`buttons::Skill`). Enchanting and Carpentry have no
+//! button yet, so they sit at level 0 until their system lands. General is a pad family, not a skill, so it is not
+//! listed here: its presses count only toward Hearth Level. Data only, no drawing.
+//!
+//! A skill page shows its levels 1 to 25 on one screen, and a switcher opens 26 to 50 (`PAGE_LEVELS`).
+use std::ops::Range;
+
+use super::{LevelSlot, LevelState, Slot};
+use crate::buttons::{self, Ledger, Skill};
+
+/// The highest level a Hearthbook skill shows. The pad's own ledger goes higher; the book stops here.
+pub const LEVEL_CAP: u32 = 50;
+/// Levels on one screen of a skill page. Two screens make `LEVEL_CAP`.
+pub const PAGE_LEVELS: u32 = 25;
+/// The switcher's two halves, in order.
+pub const HALVES: [&str; 2] = ["1 to 25", "26 to 50"];
+
+/// One skill on the Skills page. The order is the order on the page: five in the top row, two centred below.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum HubSkill {
+    Combat,
+    Mining,
+    Foraging,
+    Farming,
+    Fishing,
+    Enchanting,
+    Carpentry,
+}
+
+impl HubSkill {
+    pub const ALL: [HubSkill; 7] = [
+        HubSkill::Combat,
+        HubSkill::Mining,
+        HubSkill::Foraging,
+        HubSkill::Farming,
+        HubSkill::Fishing,
+        HubSkill::Enchanting,
+        HubSkill::Carpentry,
+    ];
+
+    /// The row sizes on the Skills page: five, then two.
+    pub const ROWS: [usize; 2] = [5, 2];
+
+    /// The name a capture preset uses: `hub_track_mining` opens Mining's first half.
+    pub const fn key(self) -> &'static str {
+        match self {
+            HubSkill::Combat => "combat",
+            HubSkill::Mining => "mining",
+            HubSkill::Foraging => "foraging",
+            HubSkill::Farming => "farming",
+            HubSkill::Fishing => "fishing",
+            HubSkill::Enchanting => "enchanting",
+            HubSkill::Carpentry => "carpentry",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<HubSkill> {
+        HubSkill::ALL.into_iter().find(|s| s.key() == k)
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            HubSkill::Combat => "Combat",
+            HubSkill::Mining => "Mining",
+            HubSkill::Foraging => "Foraging",
+            HubSkill::Farming => "Farming",
+            HubSkill::Fishing => "Fishing",
+            HubSkill::Enchanting => "Enchanting",
+            HubSkill::Carpentry => "Carpentry",
+        }
+    }
+
+    /// The skill's own icon. Each is unique: the five button skills use their tool, the two new ones their own sprite.
+    pub const fn sprite(self) -> &'static str {
+        match self {
+            HubSkill::Combat => "blade",
+            HubSkill::Mining => "pick",
+            HubSkill::Foraging => "axe",
+            HubSkill::Farming => "sickle",
+            HubSkill::Fishing => "rod",
+            HubSkill::Enchanting => "tome",
+            HubSkill::Carpentry => "hammer",
+        }
+    }
+
+    /// The pad button that trains this skill, if one exists yet.
+    pub const fn button(self) -> Option<Skill> {
+        match self {
+            HubSkill::Combat => Some(Skill::Combat),
+            HubSkill::Mining => Some(Skill::Mining),
+            HubSkill::Foraging => Some(Skill::Foraging),
+            HubSkill::Farming => Some(Skill::Farming),
+            HubSkill::Fishing => Some(Skill::Fishing),
+            HubSkill::Enchanting | HubSkill::Carpentry => None,
+        }
+    }
+
+    /// What the skill is, in one line for its header and tooltip. Unique per skill.
+    pub const fn blurb(self) -> &'static str {
+        match self {
+            HubSkill::Combat => "Fights in the rings. Every press of the Combat button trains Ruby, and Ruby lifts your fight.",
+            HubSkill::Mining => "Stone, ore and gems. Every press of the Mining button trains Hardness, and deeper veins open with the level.",
+            HubSkill::Foraging => "Wood, sap and the trees. Every press of the Foraging button trains Knot, and Knot speeds up your chopping.",
+            HubSkill::Farming => "Fields and crops. Every press of the Farming button trains Grain, and Grain lifts your harvest.",
+            HubSkill::Fishing => "The pond and the cove. Every press of the Fishing button trains Pearl, and Pearl makes fish bite sooner.",
+            HubSkill::Enchanting => "Runes and gilding. Enchanting trains once its table is built, so it stays at level 0 until then.",
+            HubSkill::Carpentry => "Planks, chests and barns. Carpentry trains once its bench is built, so it stays at level 0 until then.",
+        }
+    }
+
+    /// The bonus each level adds, in the words the tooltips use.
+    pub const fn bonus(self) -> &'static str {
+        match self {
+            HubSkill::Combat => "+1% fight power",
+            HubSkill::Mining => "+1% mine power",
+            HubSkill::Foraging => "+1% chop speed",
+            HubSkill::Farming => "+1% crop yield",
+            HubSkill::Fishing => "+1% bite speed",
+            HubSkill::Enchanting => "+1% enchant chance",
+            HubSkill::Carpentry => "+1% build speed",
+        }
+    }
+
+    /// Milestones on the track: the level, and what it opens. Other levels give only the bonus.
+    fn milestones(self) -> &'static [(u32, &'static str)] {
+        match self {
+            HubSkill::Combat => &[
+                (5, "Ring 2 guardians"),
+                (10, "Elements Satchel recipe"),
+                (20, "Title: Wardbearer"),
+                (30, "Ember blades can drop"),
+                (40, "Ring 3 guardians"),
+                (50, "Title: Ironwarden"),
+            ],
+            HubSkill::Mining => &[
+                (3, "Veins glint at night"),
+                (5, "Iron Pickaxe II recipe"),
+                (8, "Deep ore in Ring 2"),
+                (10, "Iron Satchel recipe"),
+                (15, "Gem veins in Ring 3"),
+                (20, "Title: Stonekeeper"),
+                (35, "Marble veins can drop"),
+                (50, "Title: Deepwarden"),
+            ],
+            HubSkill::Foraging => &[
+                (3, "Patches regrow 5% faster"),
+                (5, "Honey Sickle II recipe"),
+                (10, "Honey Satchel recipe"),
+                (15, "Royal comb can drop"),
+                (20, "Title: Meadowkin"),
+                (35, "Old oaks show their rings"),
+                (50, "Title: Woodwarden"),
+            ],
+            HubSkill::Farming => &[
+                (3, "Crops ripen a little faster"),
+                (5, "Gilded crops unlock"),
+                (10, "Grain Satchel recipe"),
+                (20, "A second field opens"),
+                (35, "Coloured barns unlock"),
+                (50, "Title: Harvestlord"),
+            ],
+            HubSkill::Fishing => &[
+                (3, "The cove opens at dusk"),
+                (5, "Pearl Rod II recipe"),
+                (10, "Pearl Satchel recipe"),
+                (15, "Deep cove fish"),
+                (20, "Title: Tidecaller"),
+                (40, "Night fish bite"),
+            ],
+            HubSkill::Enchanting => &[
+                (5, "First rune recipe"),
+                (10, "Enchanting table recipe"),
+                (20, "Talisman slot in the Pack"),
+                (35, "Gilded enchants"),
+                (50, "Title: Runesmith"),
+            ],
+            HubSkill::Carpentry => &[
+                (5, "Oak plank recipe"),
+                (10, "Chest recipe"),
+                (20, "Fence recipe"),
+                (35, "Barn recipe"),
+                (50, "Title: Joiner"),
+            ],
+        }
+    }
+}
+
+/// A skill's level on the book (0 to `LEVEL_CAP`). Untrained skills, and skills with no button yet, are 0.
+pub fn level(ledger: &Ledger, s: HubSkill) -> u32 {
+    s.button()
+        .map_or(0, |b| ledger.skill_level(b).min(LEVEL_CAP))
+}
+
+/// The level, the fill toward the next, and an "into / need" label, for the skill's slot and header.
+pub fn progress(ledger: &Ledger, s: HubSkill) -> (u32, f32, String) {
+    let lv = level(ledger, s);
+    if lv >= LEVEL_CAP {
+        return (lv, 1.0, "Max".into());
+    }
+    match s.button() {
+        Some(b) => {
+            let (_, into, need) = ledger.skill_progress(b);
+            let fill = into as f32 / need.max(1) as f32;
+            (lv, fill, format!("{into} / {need}"))
+        }
+        None => (0, 0.0, "Not built yet".into()),
+    }
+}
+
+/// The levels a skill page shows for `half` (0 for 1 to 25, 1 for 26 to 50).
+pub fn half_range(half: u8) -> Range<usize> {
+    let lo = half as usize * PAGE_LEVELS as usize;
+    lo..lo + PAGE_LEVELS as usize
+}
+
+/// The full track: every level up to `LEVEL_CAP`, with its state and what it opens.
+pub fn track(ledger: &Ledger, s: HubSkill) -> Vec<LevelSlot> {
+    let lv = level(ledger, s);
+    (1..=LEVEL_CAP)
+        .map(|n| {
+            let milestone = s.milestones().iter().find(|m| m.0 == n).map(|m| m.1);
+            let state = match n {
+                n if n < lv => LevelState::Reached,
+                n if n == lv => LevelState::Current,
+                n if n == lv + 1 => LevelState::Next,
+                _ => LevelState::Later,
+            };
+            let mut lines = vec![("Bonus".to_string(), s.bonus().to_string())];
+            match s.button() {
+                Some(b) => lines.push((
+                    "Stat".to_string(),
+                    format!("{} +1 per press", b.stat().name()),
+                )),
+                None => lines.push(("Trained by".to_string(), "Its button, once built".into())),
+            }
+            if let Some(m) = milestone {
+                lines.push(("Unlocks".to_string(), m.to_string()));
+            }
+            lines.push(("Total XP".to_string(), buttons::xp_for(n).to_string()));
+            LevelSlot {
+                level: n,
+                state,
+                milestone,
+                lines,
+            }
+        })
+        .collect()
+}
+
+/// The Skills page: one slot per skill, in `HubSkill::ALL` order. Each opens that skill's page.
+pub fn overview(ledger: &Ledger) -> Vec<Slot> {
+    HubSkill::ALL
+        .iter()
+        .map(|&s| {
+            let (lv, fill, label) = progress(ledger, s);
+            let mut slot = Slot::new(s.sprite(), s.name(), format!("Lv {lv}"), s.blurb())
+                .line("Level", format!("{lv} of {LEVEL_CAP}"))
+                .line("XP to next", label)
+                .line("Bonus per level", s.bonus())
+                .pips((fill * 5.0) as u32);
+            match s.button() {
+                Some(b) => {
+                    slot = slot.line(
+                        "Trained by",
+                        format!("The {} button by the plaza", b.name()),
+                    );
+                }
+                None => {
+                    slot = slot.line("Trained by", "Coming with its system").locked();
+                }
+            }
+            slot.opens = Some(s);
+            slot
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hub::sprites;
+
+    #[test]
+    fn every_skill_has_a_unique_sprite_and_key() {
+        for s in HubSkill::ALL {
+            assert_eq!(HubSkill::from_key(s.key()), Some(s));
+            assert!(
+                sprites::SPRITES.iter().any(|(k, _)| *k == s.sprite()),
+                "{s:?}"
+            );
+        }
+        for (i, a) in HubSkill::ALL.iter().enumerate() {
+            for b in &HubSkill::ALL[i + 1..] {
+                assert_ne!(a.sprite(), b.sprite(), "{a:?} and {b:?} share a sprite");
+            }
+        }
+    }
+
+    #[test]
+    fn the_page_is_five_then_two() {
+        assert_eq!(HubSkill::ROWS.iter().sum::<usize>(), HubSkill::ALL.len());
+        assert_eq!(overview(&Ledger::default()).len(), 7);
+    }
+
+    #[test]
+    fn a_track_has_fifty_levels_and_two_screens() {
+        let t = track(&Ledger::default(), HubSkill::Mining);
+        assert_eq!(t.len(), LEVEL_CAP as usize);
+        assert_eq!(half_range(0), 0..25);
+        assert_eq!(half_range(1), 25..50);
+        assert!(t.iter().any(|l| l.milestone.is_some()));
+    }
+
+    #[test]
+    fn new_skills_sit_at_zero_until_built() {
+        let l = Ledger::default();
+        assert_eq!(level(&l, HubSkill::Enchanting), 0);
+        assert_eq!(level(&l, HubSkill::Carpentry), 0);
+    }
+
+    #[test]
+    fn the_current_level_is_marked_on_a_track() {
+        let mut l = Ledger::default();
+        l.skill_xp[Skill::Mining.index()] = buttons::xp_for(7);
+        let t = track(&l, HubSkill::Mining);
+        assert_eq!(level(&l, HubSkill::Mining), 7);
+        assert_eq!(t[6].state, LevelState::Current);
+        assert_eq!(t[7].state, LevelState::Next);
+    }
+}
