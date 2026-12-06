@@ -463,6 +463,18 @@ impl App {
     }
 
     fn title_yaw(&self) -> f32 {
+        // A `title_yaw_<deg>` preset pins its own side, so each side of the title panorama is one shot.
+        if let Some(deg) = self.capture.as_ref().filter(|c| !c.done).and_then(|c| {
+            c.current()
+                .name
+                .split('+')
+                .next()?
+                .strip_prefix("title_yaw_")?
+                .parse::<f32>()
+                .ok()
+        }) {
+            return deg.to_radians();
+        }
         if self.capture.is_some() {
             let pinned = std::env::var("TERRANE_TITLE_YAW")
                 .ok()

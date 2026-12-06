@@ -551,6 +551,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
+            // The title panorama with the camera turned to a fixed yaw in degrees (`title_yaw_90+title`). One shot
+            // per side, so a check sees every direction the title camera can face (see `title_yaw` in frame.rs).
+            turn if turn.starts_with("title_yaw_") => {
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                (Vec3::from_array(eye), yaw, pitch)
+            }
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
