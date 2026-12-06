@@ -24,7 +24,7 @@ use terrane_ui::reveal;
 
 /// The panel's size in egui points.
 const W: f32 = 546.0;
-const H: f32 = 570.0;
+const H: f32 = BAG_Y + 3.0 * (SLOT + GAP) + HOTBAR_GAP + SLOT + MARGIN;
 const SLOT: f32 = 50.0;
 const GAP: f32 = 6.0;
 /// The most of one kind a crafting cell can hold, one stack's worth.
@@ -43,17 +43,24 @@ const BAG_BASE: usize = HOTBAR_SIZE;
 const CRAFT_BUTTON: f32 = 44.0;
 /// The side margin, and the top of the gear column, the preview and the crafting grid.
 const MARGIN: f32 = 24.0;
-const TOP_Y: f32 = 92.0;
+const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
-const PREVIEW_X: f32 = GEAR_X + SLOT + 14.0;
-const PREVIEW_W: f32 = 172.0;
+const GUTTER: f32 = 16.0;
+const PREVIEW_X: f32 = GEAR_X + SLOT + GUTTER;
+/// The preview takes what the gutters leave: gear, preview, crafting grid, arrow zone and output, with one gutter between
+/// each and the same margin at both sides.
+const PREVIEW_W: f32 = W - 2.0 * MARGIN - 2.0 * SLOT - 4.0 * GUTTER - CRAFT_W - ARROW_W;
 const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
-const CRAFT_X: f32 = 292.0;
-const ARROW_X: f32 = 412.0;
-const OUT_X: f32 = 470.0;
+const CRAFT_W: f32 = 2.0 * SLOT + GAP;
+const ARROW_W: f32 = 34.0;
+const CRAFT_X: f32 = PREVIEW_X + PREVIEW_W + GUTTER;
+const ARROW_X: f32 = CRAFT_X + CRAFT_W + GUTTER;
+const OUT_X: f32 = ARROW_X + ARROW_W + GUTTER;
+/// The crafting block sits level with the middle of the dwarf's frame, so the gear column, the frame and the grid read as one band.
+const CRAFT_Y: f32 = TOP_Y + (PREVIEW_H - CRAFT_W) / 2.0;
 /// The top of the bag grid.
 const BAG_Y: f32 = TOP_Y + PREVIEW_H + 16.0;
 /// The space kept clear under the Pack for the hotbar on the screen (its height and its margin).
@@ -225,21 +232,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
             if !glass {
                 panel(&p, top_o, W, rect.height());
             }
-            reveal::words(
-                &p,
-                top_o + vec2(MARGIN, 14.0),
-                Align2::LEFT_TOP,
-                "Pack",
-                display(24.0),
-                colour(theme::CREAM),
-                open,
-            );
-            p.rect_filled(
-                Rect::from_min_size(top_o + vec2(MARGIN, 46.0), vec2(40.0, 4.0)),
-                0.0,
-                colour(theme::EMBER),
-            );
-            tabs(ui, &p, top_o + vec2(MARGIN + 92.0, 22.0), swap, hud);
+            header(ui, &p, top_o, swap, open, hud);
 
             // The crafting button: opens or closes the crafting window beside the Pack. It goes with the gear face.
             if swap < 0.5 {
@@ -302,50 +295,118 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
     craft::show(ctx, hud, profile, rect);
 }
 
-/// The two tabs by the Pack's name: Gear (E) and Hearthbook (M). The ember bar under them slides between the two
-/// with the swap, so a click, a key and a half-finished swap all read the same.
-fn tabs(ui: &mut egui::Ui, p: &Painter, at: Pos2, swap: f32, hud: &mut Hud) {
-    const NAMES: [&str; 2] = ["Gear", "Hearthbook"];
-    const GAP_X: f32 = 26.0;
-    let font = display(18.0);
-    let widths: Vec<f32> = NAMES
-        .iter()
-        .map(|n| {
-            p.layout_no_wrap(n.to_string(), font.clone(), egui::Color32::WHITE)
-                .size()
-                .x
-        })
-        .collect();
-    let xs = [at.x, at.x + widths[0] + GAP_X];
-    for (i, name) in NAMES.iter().enumerate() {
-        let r = Rect::from_min_size(pos2(xs[i] - 6.0, at.y - 4.0), vec2(widths[i] + 12.0, 30.0));
-        let resp = ui.interact(r, Id::new(("pack_tab", i)), Sense::click());
-        let active = (i == 1) == hud.book_open;
-        if resp.clicked() && !active {
-            hud.set_book_open(i == 1);
+/// The icon's size in cells of 3 points (12 cells, so 36 points), and the room the header gives the title.
+const HEAD_ICON_PX: f32 = 3.0;
+/// How far a title and its icon travel as they slide out and in, in points.
+const HEAD_SLIDE: f32 = 18.0;
+
+/// The Pack's header: one title and one icon for the face showing, "Inventory" (the bag) or "Hearthbook" (the flame).
+/// On a swap the old pair slides up and fades while the new pair rises into its place from below (and the reverse
+/// back), on the same `swap` as the wells. The pair is a button, and a chip at the right names the other face and its
+/// key, so there is always one clear place to click to switch.
+fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &mut Hud) {
+    let faces: [(&str, fn(&Painter, Pos2, f32), f32, f32); 2] = [
+        (
+            "Inventory",
+            super::icons::bag,
+            1.0 - swap,
+            -swap * HEAD_SLIDE,
+        ),
+        (
+            "Hearthbook",
+            super::icons::flame,
+            swap,
+            (1.0 - swap) * HEAD_SLIDE,
+        ),
+    ];
+    let title_font = display(26.0);
+    for (name, icon, weight, dy) in faces {
+        // Each pair is gone by the middle of the swap, so the two never overlap.
+        let a = ((weight - 0.5) / 0.5).clamp(0.0, 1.0);
+        if a <= 0.0 {
+            continue;
         }
-        let c = if active {
-            theme::CREAM
-        } else if resp.hovered() {
-            theme::EMBER_SOFT
-        } else {
-            theme::FAINT
-        };
-        p.text(
-            pos2(xs[i], at.y),
-            Align2::LEFT_TOP,
+        let mut q = p.clone();
+        q.multiply_opacity(a * open);
+        let y = o.y + 32.0 + dy;
+        let icon_c = pos2(o.x + MARGIN + 18.0, y);
+        icon(&q, icon_c, HEAD_ICON_PX);
+        let tx = o.x + MARGIN + 36.0 + 12.0;
+        q.text(
+            pos2(tx, y),
+            Align2::LEFT_CENTER,
             name,
-            font.clone(),
-            colour(c),
+            title_font.clone(),
+            colour(theme::CREAM),
+        );
+        let w = p
+            .layout_no_wrap(name.to_string(), title_font.clone(), egui::Color32::WHITE)
+            .size()
+            .x;
+        q.rect_filled(
+            Rect::from_min_size(pos2(tx, y + 18.0), vec2(40.0_f32.min(w), 3.0)),
+            0.0,
+            colour(theme::EMBER),
         );
     }
-    // The bar: from under Gear to under Hearthbook, its width and place moving with `swap`.
-    let x = xs[0] + (xs[1] - xs[0]) * swap;
-    let w = widths[0] + (widths[1] - widths[0]) * swap;
-    p.rect_filled(
-        Rect::from_min_size(pos2(x, at.y + 26.0), vec2(w, 2.0)),
-        0.0,
-        colour(theme::EMBER),
+    // The switch: a chip left of the crafting button's place, naming the other face and the key that goes there.
+    let (label, key) = if hud.book_open {
+        ("Inventory", "E")
+    } else {
+        ("Hearthbook", "M")
+    };
+    let cap = display(15.0);
+    let lw = p
+        .layout_no_wrap(label.to_string(), cap.clone(), egui::Color32::WHITE)
+        .size()
+        .x;
+    let w = 26.0 + 8.0 + lw + 16.0;
+    let right = o.x + W - MARGIN - CRAFT_BUTTON - 12.0;
+    let chip = Rect::from_min_size(pos2(right - w, o.y + 14.0), vec2(w, 36.0));
+    let resp = ui.interact(chip, Id::new("pack_switch"), Sense::click());
+    if resp.clicked() {
+        hud.set_book_open(!hud.book_open);
+    }
+    let hot = ui
+        .ctx()
+        .animate_bool_with_time(Id::new("pack_switch_hot"), resp.hovered(), 0.12);
+    let mut q = p.clone();
+    q.multiply_opacity(open);
+    q.rect_filled(
+        chip,
+        2.0,
+        colour(theme::SHADE).gamma_multiply(0.5 + 0.2 * hot),
+    );
+    q.rect_stroke(
+        chip,
+        2.0,
+        Stroke::new(
+            1.0_f32,
+            colour(if hot > 0.5 { theme::EMBER } else { theme::RULE }),
+        ),
+        StrokeKind::Inside,
+    );
+    let keybox = Rect::from_min_size(chip.min + vec2(6.0, 6.0), vec2(26.0, 24.0));
+    q.rect_filled(keybox, 3.0, colour(theme::NIGHT));
+    q.rect_stroke(
+        keybox,
+        3.0,
+        Stroke::new(1.0_f32, colour(theme::STROKE)),
+        StrokeKind::Inside,
+    );
+    q.text(
+        keybox.center(),
+        Align2::CENTER_CENTER,
+        key,
+        display(14.0),
+        colour(theme::CREAM),
+    );
+    q.text(
+        pos2(keybox.right() + 8.0, chip.center().y),
+        Align2::LEFT_CENTER,
+        label,
+        cap,
+        colour(if hot > 0.5 { theme::GLOW } else { theme::FAINT }),
     );
 }
 
@@ -401,13 +462,13 @@ fn gear_face(
 
     // The 2 by 2 crafting grid. Pick a bag material, then click a cell to place its kind there; a right
     // click clears the cell. The output shows the recipe the cells make from the bag, and a click crafts it.
-    section_label(p, o + vec2(CRAFT_X, TOP_Y - 28.0), "Crafting", open);
+    section_label(p, o + vec2(CRAFT_X, CRAFT_Y - 28.0), "Crafting", open);
     for i in 0..4 {
         let (col, row) = (i % 2, i / 2);
         let r = Rect::from_min_size(
             o + vec2(
                 CRAFT_X + col as f32 * (SLOT + GAP),
-                TOP_Y + row as f32 * (SLOT + GAP),
+                CRAFT_Y + row as f32 * (SLOT + GAP),
             ),
             vec2(SLOT, SLOT),
         );
@@ -448,8 +509,8 @@ fn gear_face(
     let cells: Vec<(&str, u32)> = hud.grid.iter().flatten().copied().collect();
     let made = recipe::from_grid(&cells, &profile.inventory);
     // The arrow from the grid to the output, centred on the grid.
-    let mid = TOP_Y + (SLOT + GAP + SLOT) * 0.5;
-    arrow(p, o + vec2(ARROW_X + 16.0, mid));
+    let mid = CRAFT_Y + (SLOT + GAP + SLOT) * 0.5;
+    arrow(p, o + vec2(ARROW_X + ARROW_W / 2.0, mid));
     let out = Rect::from_min_size(o + vec2(OUT_X, mid - SLOT * 0.5), vec2(SLOT, SLOT));
     let out_resp = ui.interact(out, Id::new("craft_out"), click(Sense::click()));
     let out_stack = made.map(|r| r.output());
