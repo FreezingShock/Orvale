@@ -4,9 +4,15 @@ use crate::{
     content::{SpawnContent, NO_SPAWN},
     noise::*,
     salt,
-    terrain::base_height,
+    terrain::{base_height, coarse_height},
     SEA,
 };
+use std::{cmp::Reverse, collections::BinaryHeap};
+
+/// Side of a routing cell, in blocks. Trails are searched on this grid, so a route bends around a bay in steps of this size.
+const ROUTE_CELL: f32 = 16.0;
+/// How far past the two ends a trail search may look, in blocks. Enough to go round a bay or an island.
+const ROUTE_MARGIN: f32 = 200.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -50,6 +56,195 @@ pub struct WorldPlan {
     pub landmarks: Vec<Landmark>,
     /** pairs of landmark indices joined by a trail */
     pub routes: Vec<(usize, usize)>,
+    /** The polyline each route follows, in blocks, parallel to `routes`. It runs over land only, bending round water.
+     *  Empty when no land route joins the two landmarks, and then the route has no trail. */
+    pub trails: Vec<Vec<(f32, f32)>>,
+    /// Trail segments by `TRAIL_BUCKET`-block square, so a point only checks the segments near it.
+    trail_index: TrailIndex,
+}
+/// Side of a trail index square, in blocks. Larger than the longest distance a caller asks about (12 + the wander).
+const TRAIL_BUCKET: f32 = 64.0;
+
+/// Trail segments in a dense grid of `TRAIL_BUCKET` squares covering every trail. A lookup is an index, not a hash,
+/// because the terrain asks for every column.
+#[derive(Clone, Default)]
+struct TrailIndex {
+    origin: (i32, i32),
+    size: (i32, i32),
+    cells: Vec<Vec<[f32; 4]>>,
+}
+
+impl TrailIndex {
+    fn new(trails: &[Vec<(f32, f32)>]) -> Self {
+        let mut lo = (i32::MAX, i32::MAX);
+        let mut hi = (i32::MIN, i32::MIN);
+        for line in trails {
+            for p in line {
+                lo = (
+                    lo.0.min((p.0 / TRAIL_BUCKET).floor() as i32),
+                    lo.1.min((p.1 / TRAIL_BUCKET).floor() as i32),
+                );
+                hi = (
+                    hi.0.max((p.0 / TRAIL_BUCKET).floor() as i32),
+                    hi.1.max((p.1 / TRAIL_BUCKET).floor() as i32),
+                );
+            }
+        }
+        if lo.0 > hi.0 {
+            return Self::default();
+        }
+        let size = (hi.0 - lo.0 + 1, hi.1 - lo.1 + 1);
+        let mut cells = vec![Vec::new(); (size.0 * size.1) as usize];
+        for line in trails {
+            for w in line.windows(2) {
+                let seg = [w[0].0, w[0].1, w[1].0, w[1].1];
+                let i0 = (seg[0].min(seg[2]) / TRAIL_BUCKET).floor() as i32 - lo.0;
+                let i1 = (seg[0].max(seg[2]) / TRAIL_BUCKET).floor() as i32 - lo.0;
+                let j0 = (seg[1].min(seg[3]) / TRAIL_BUCKET).floor() as i32 - lo.1;
+                let j1 = (seg[1].max(seg[3]) / TRAIL_BUCKET).floor() as i32 - lo.1;
+                for i in i0..=i1 {
+                    for j in j0..=j1 {
+                        cells[(j * size.0 + i) as usize].push(seg);
+                    }
+                }
+            }
+        }
+        Self {
+            origin: lo,
+            size,
+            cells,
+        }
+    }
+    /// Segments in the squares a circle of `radius` around (x, z) touches. Empty outside the trails' bounds.
+    fn near(&self, x: f32, z: f32, radius: f32) -> impl Iterator<Item = &[f32; 4]> + '_ {
+        let i0 = ((x - radius) / TRAIL_BUCKET).floor() as i32 - self.origin.0;
+        let i1 = ((x + radius) / TRAIL_BUCKET).floor() as i32 - self.origin.0;
+        let j0 = ((z - radius) / TRAIL_BUCKET).floor() as i32 - self.origin.1;
+        let j1 = ((z + radius) / TRAIL_BUCKET).floor() as i32 - self.origin.1;
+        let (i0, i1) = (i0.max(0), i1.min(self.size.0 - 1));
+        let (j0, j1) = (j0.max(0), j1.min(self.size.1 - 1));
+        (j0..=j1)
+            .flat_map(move |j| (i0..=i1).map(move |i| (j * self.size.0 + i) as usize))
+            .filter_map(move |c| self.cells.get(c))
+            .flatten()
+    }
+}
+
+/// The land route between two landmarks, as a polyline from one to the other. A* over a grid of `ROUTE_CELL`
+/// blocks, where a cell is passable when it is land (or inside a landmark's footprint, which is raised to land).
+/// Deterministic: the grid, the costs and the heap order depend only on the seed and the landmarks. Returns no points
+/// when the two cannot be joined by land inside the search box.
+fn route_on_land(seed: u64, landmarks: &[Landmark], a: usize, b: usize) -> Vec<(f32, f32)> {
+    let (pa, pb) = (&landmarks[a], &landmarks[b]);
+    let (ax, az, bx, bz) = (pa.x as f32, pa.z as f32, pb.x as f32, pb.z as f32);
+    let x0 = ax.min(bx) - ROUTE_MARGIN;
+    let z0 = az.min(bz) - ROUTE_MARGIN;
+    let nx = ((ax.max(bx) + ROUTE_MARGIN - x0) / ROUTE_CELL).ceil() as i32 + 1;
+    let nz = ((az.max(bz) + ROUTE_MARGIN - z0) / ROUTE_CELL).ceil() as i32 + 1;
+    let cell_xz = |i: i32, j: i32| (x0 + i as f32 * ROUTE_CELL, z0 + j as f32 * ROUTE_CELL);
+    let land = |i: i32, j: i32| {
+        let (x, z) = cell_xz(i, j);
+        landmarks
+            .iter()
+            .any(|lm| lm.rim_distance(x, z) < lm.radius * 1.6)
+            || coarse_height(seed, x, z) >= SEA as f32
+    };
+    let idx = |i: i32, j: i32| (j * nx + i) as usize;
+    let start = (
+        ((ax - x0) / ROUTE_CELL).round() as i32,
+        ((az - z0) / ROUTE_CELL).round() as i32,
+    );
+    let goal = (
+        ((bx - x0) / ROUTE_CELL).round() as i32,
+        ((bz - z0) / ROUTE_CELL).round() as i32,
+    );
+    let heuristic = |i: i32, j: i32| {
+        let (dx, dz) = ((i - goal.0) as f32, (j - goal.1) as f32);
+        (dx * dx + dz * dz).sqrt()
+    };
+    let cells = (nx * nz) as usize;
+    let mut best = vec![f32::MAX; cells];
+    let mut came = vec![u32::MAX; cells];
+    let mut open = BinaryHeap::new();
+    best[idx(start.0, start.1)] = 0.0;
+    open.push(Reverse((0u64, idx(start.0, start.1) as u32)));
+    let mut found = false;
+    while let Some(Reverse((_, at))) = open.pop() {
+        let (i, j) = (at as i32 % nx, at as i32 / nx);
+        if (i, j) == goal {
+            found = true;
+            break;
+        }
+        let g = best[at as usize];
+        for (di, dj) in [
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (1, -1),
+            (-1, 1),
+            (-1, -1),
+        ] {
+            let (ni, nj) = (i + di, j + dj);
+            if ni < 0 || nj < 0 || ni >= nx || nj >= nz || !land(ni, nj) {
+                continue;
+            }
+            let step = if di != 0 && dj != 0 {
+                std::f32::consts::SQRT_2
+            } else {
+                1.0
+            };
+            // Keep off the shore: near the sea the trail levelling would cut into the beach, so a low cell costs more.
+            let low = {
+                let (x, z) = cell_xz(ni, nj);
+                if coarse_height(seed, x, z) < SEA as f32 + 4.0 {
+                    3.0
+                } else {
+                    0.0
+                }
+            };
+            let ng = g + step + low;
+            let n = idx(ni, nj);
+            if ng < best[n] {
+                best[n] = ng;
+                came[n] = at;
+                let f = ng + heuristic(ni, nj);
+                open.push(Reverse(((f * 1024.0) as u64, n as u32)));
+            }
+        }
+    }
+    if !found {
+        return Vec::new();
+    }
+    // Walk back from the goal, then put the exact landmark centres at the two ends.
+    let mut cells_on_route = vec![idx(goal.0, goal.1) as u32];
+    while *cells_on_route.last().unwrap() as usize != idx(start.0, start.1) {
+        cells_on_route.push(came[*cells_on_route.last().unwrap() as usize]);
+    }
+    let mut line: Vec<(f32, f32)> = cells_on_route
+        .iter()
+        .rev()
+        .map(|&c| {
+            let (i, j) = (c as i32 % nx, c as i32 / nx);
+            cell_xz(i, j)
+        })
+        .collect();
+    line[0] = (ax, az);
+    *line.last_mut().unwrap() = (bx, bz);
+    line
+}
+
+/// Distance from (x, z) to the segment from `a` to `b`.
+fn segment_distance(x: f32, z: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dz) = (b.0 - a.0, b.1 - a.1);
+    let len2 = dx * dx + dz * dz;
+    let t = if len2 > 0.0 {
+        (((x - a.0) * dx + (z - a.1) * dz) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    ((x - a.0 - dx * t).powi(2) + (z - a.1 - dz * t).powi(2)).sqrt()
 }
 
 impl Kind {
@@ -205,11 +400,18 @@ impl WorldPlan {
             }
             routes.push((near.0, i));
         }
+        let trails: Vec<Vec<(f32, f32)>> = routes
+            .iter()
+            .map(|&(a, b)| route_on_land(seed, &landmarks, a, b))
+            .collect();
+        let trail_index = TrailIndex::new(&trails);
         Self {
             seed,
             spawn: &NO_SPAWN,
             landmarks,
             routes,
+            trails,
+            trail_index,
         }
     }
     /// The same plan with the game's spawn content. The plan itself does not depend on the content.
@@ -225,35 +427,30 @@ impl WorldPlan {
     /// The terrain asks with `limit` = 12, where every answer it uses is a comparison against a value under 12.
     pub fn trail_distance_within(&self, x: f32, z: f32, limit: f32) -> f32 {
         let reach = limit + WANDER_REACH;
-        let near = self.routes.iter().any(|&(a, b)| {
-            let (a, b) = (&self.landmarks[a], &self.landmarks[b]);
-            let (ax, az, bx, bz) = (a.x as f32, a.z as f32, b.x as f32, b.z as f32);
-            let (dx, dz) = (bx - ax, bz - az);
-            let t = (((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
-            ((x - ax - dx * t).powi(2) + (z - az - dz * t).powi(2)).sqrt() <= reach
-        });
+        let near = self
+            .nearby_segments(x, z, reach)
+            .any(|seg| segment_distance(x, z, (seg[0], seg[1]), (seg[2], seg[3])) <= reach);
         if near {
             self.trail_distance(x, z)
         } else {
             f32::MAX
         }
     }
+    /// The trail segments in the index squares that a circle of `radius` around (x, z) touches.
+    fn nearby_segments(&self, x: f32, z: f32, radius: f32) -> impl Iterator<Item = &[f32; 4]> + '_ {
+        self.trail_index.near(x, z, radius)
+    }
     /// Distance in blocks from (x, z) to the nearest trail centre line, with a gentle wander.
+    /// Exact for distances under `TRAIL_BUCKET` blocks; `f32::MAX` when no trail segment is that near. Every caller
+    /// compares against a value under 12, so the result is the same as a search over every segment.
     pub fn trail_distance(&self, x: f32, z: f32) -> f32 {
         let (wx, wz) = (
             x + (fbm(self.seed ^ salt::TRAIL_WARP_X, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
             z + (fbm(self.seed ^ salt::TRAIL_WARP_Z, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
         );
         let mut best = f32::MAX;
-        for &(a, b) in &self.routes {
-            let (a, b) = (&self.landmarks[a], &self.landmarks[b]);
-            let (ax, az, bx, bz) = (a.x as f32, a.z as f32, b.x as f32, b.z as f32);
-            let (dx, dz) = (bx - ax, bz - az);
-            let t = (((wx - ax) * dx + (wz - az) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
-            let d = ((wx - ax - dx * t).powi(2) + (wz - az - dz * t).powi(2)).sqrt();
-            if d < best {
-                best = d;
-            }
+        for seg in self.nearby_segments(wx, wz, TRAIL_BUCKET) {
+            best = best.min(segment_distance(wx, wz, (seg[0], seg[1]), (seg[2], seg[3])));
         }
         best
     }
