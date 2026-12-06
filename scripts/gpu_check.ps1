@@ -184,6 +184,29 @@ foreach ($shot in $shots) {
     $rows += '| {0} | {1:P2} | {2} |' -f $shot.BaseName, $r.Fraction, $status
 }
 
+# ---- 7b. Scripted input: one hidden launch per script, in sequence ----------------------------
+$inputRows = @()
+$inputFails = 0
+$inputDir = Join-Path $runDir 'input'
+foreach ($script in Get-ChildItem (Join-Path $Repo 'docs\workflow\input-scripts') -Filter '*.input' -ErrorAction SilentlyContinue) {
+    $name = $script.BaseName
+    $outDir = Join-Path $inputDir $name
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    $env:TERRANE_INPUT = $script.FullName
+    $env:TERRANE_INPUT_OUT = $outDir
+    try {
+        $run = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $Repo -WindowStyle Hidden -PassThru
+        $finished = $run.WaitForExit($RunTimeoutMin * 60 * 1000)
+        if (-not $finished) { $run.Kill() }
+    } finally {
+        Remove-Item Env:TERRANE_INPUT, Env:TERRANE_INPUT_OUT -ErrorAction SilentlyContinue
+    }
+    if (-not $finished) { $inputRows += "| $name | timed out | FAIL |"; $inputFails++; continue }
+    if ($run.ExitCode -eq 0) { $status = 'PASS' } else { $status = 'FAIL'; $inputFails++ }
+    $inputRows += "| $name | exit $($run.ExitCode) | $status |"
+}
+$fails += $inputFails
+$inputTable = if ($inputRows.Count -gt 0) { $inputRows } else { @('| none | - | no scripts in docs/workflow/input-scripts |') }
 $report = @()
 $report += "# GPU check $short"
 $report += ''
@@ -197,11 +220,17 @@ $report += '|---|---|---|'
 $report += $rows
 $report += ''
 $report += if ($fails -eq 0 -and -not $missing) { 'Result: PASS' } else { "Result: CHECK ($fails differ, $($missing.Count) missing). Pictures: $runDir" }
-$report += "Scripted input scripts: not run (harness not landed)."
+$report += ''
+$report += '## Scripted input'
+$report += ''
+$report += '| script | run | result |'
+$report += '|---|---|---|'
+$report += $inputTable
 $report | Set-Content -Path (Join-Path $runDir 'report.md') -Encoding utf8
 Copy-Item (Join-Path $runDir 'report.md') $latestFile -Force
 
 Set-Content -Path $lastShaFile -Value $sha -Encoding ascii
 Write-Log "done ${short}: $fails differ, $($missing.Count) missing, $($shots.Count) pictures"
 exit 0
+
 
