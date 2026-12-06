@@ -74,7 +74,7 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Title | `menu/title.rs`, `menu/versions.rs` | `menus-ui.md` |
 | Pause | `menu/pause.rs` | `menus-ui.md` |
 | Options | `menu/options.rs` | `menus-ui.md` |
-| Hearthbook | `menu/hub.rs`, `menu/hub_storage.rs` | `menus-ui.md`, `button-hub-v2.md` |
+| Hearthbook | `orvale_game/src/menu/book.rs`, `terrane_app/src/hud/pack.rs` | `menus-ui.md`, `button-hub-v2.md` |
 | Morphs and gallery | `menu/morph.rs`, `menu/gallery.rs`, `menu/mod.rs` | `menus-ui.md` |
 
 ## Launcher and tooling

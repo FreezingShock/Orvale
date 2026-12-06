@@ -39,8 +39,8 @@ Game (`crates/orvale_game/src/menu/`):
   `settled`.
 - `pause.rs`: pause (Esc), the seed prompt, the time and season pickers. `title.rs`: the title screen with its live
   panorama. `options.rs`: tabs (Graphics, Sound, Controls, Interface) and their rows. `versions.rs`: one card per release
-  from `orvale_core::changelog`. `gallery.rs`: every control state on one page, for captures. `hub.rs` and `hub_storage.rs`:
-  the Hearthbook (see `app/hearthbook.md`).
+  from `orvale_core::changelog`. `gallery.rs`: every control state on one page, for captures. `book.rs`: the
+  Hearthbook, drawn inside the Pack (see `app/hearthbook.md`).
 - `crates/orvale_game/src/lib.rs` and `main.rs`: the game binary, which implements `Game` (`terrane_app/src/game.rs`).
 
 ## Data flow

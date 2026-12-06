@@ -311,6 +311,7 @@ impl App {
         let title = &self.item_title;
         let title_look = crate::hud::item_title::Look {
             text: theme::CREAM,
+            accent: theme::GLOW,
             size: 18.0,
         };
         // The FPS counter's colours and type sizes, from the game's look (the counter itself names none).
@@ -373,7 +374,9 @@ impl App {
             if hud_on {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
-                crate::hud::show(ctx, hud, profile);
+                crate::hud::show(ctx, hud, profile, &|ctx, frame, hud, profile| {
+                    game.book(ctx, frame, hud, profile)
+                });
                 super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);
@@ -389,6 +392,15 @@ impl App {
             panels.extend(super::switcher::show(ctx, &switcher, glass));
             panels
         });
+        match self.hud.book_act.take() {
+            Some(crate::game::BookAct::Options) => {
+                self.close_pack();
+                self.game.open_options();
+                self.grab(false);
+            }
+            Some(crate::game::BookAct::Close) => self.close_pack(),
+            _ => {}
+        }
         if let Some(act) = hud_click {
             self.hud_clicked(act);
         }

@@ -31,6 +31,30 @@ pub enum Act {
     Quit,
 }
 
+/// Where the Pack lends the game room for its book (the second face of the Pack, beside Gear), for one frame.
+#[derive(Clone, Copy, Debug)]
+pub struct BookFrame {
+    /// The room the book lays itself out in, at full size and in place. It is taller than `clip` while the book is
+    /// still opening, and the book keeps its layout fixed to its top edge.
+    pub rect: egui::Rect,
+    /// The part of `rect` that is visible now: the book's panel grows from nothing to `rect`, top first.
+    pub clip: egui::Rect,
+    /// 0 to 1: how far the book has come in. Content fades with it.
+    pub alpha: f32,
+    /// False while the Pack is moving between its faces: the book draws, but takes no clicks.
+    pub live: bool,
+}
+
+/// What the book asked for this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BookAct {
+    None,
+    /// Open the settings (the book's Options tile).
+    Options,
+    /// Close the Pack (the book's Resume tile).
+    Close,
+}
+
 /// A press on one of the HUD's bottom-right buttons: the hub, the Pack, or the pause menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HudAct {
@@ -63,12 +87,20 @@ pub trait Game {
     fn menu_open(&self) -> bool;
     /// Whether the title screen is the open page.
     fn title_showing(&self) -> bool;
-    /// Whether the hub, or one of its pages, is the open page.
-    fn hub_showing(&self) -> bool;
-    /// Open the hub. `key` is the label of the hub key, for the hints.
-    fn open_hub(&mut self, key: String);
-    /// Start closing the hub (its key pressed again, or Back on its first page).
-    fn hub_close(&mut self);
+    /// Draw the book inside the Pack (see `BookFrame`). The game keeps the book's page and motion itself.
+    fn book(
+        &self,
+        ctx: &Context,
+        frame: BookFrame,
+        hud: &mut Hud,
+        profile: &mut Self::Profile,
+    ) -> BookAct;
+    /// Esc inside the book: go back one page. Returns true when it did, false when the book is on its first page.
+    fn book_back(&self) -> bool;
+    /// The book opens on its first page (called when the Pack opens on the book, and when the book is left).
+    fn book_reset(&self);
+    /// Open the settings from the book. `key` is not needed: Back returns to the world.
+    fn open_options(&mut self);
     /// Open the pause menu (Esc in the world).
     fn open_pause(&mut self);
     /// Open the seed prompt (F7 in the world).

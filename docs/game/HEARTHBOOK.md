@@ -31,15 +31,15 @@ and the animations have not been watched live. M opens it in the world; Esc step
 - **Tooltips:** a bevelled plate with a gold outer border, an inner lined border and a gold bar down its left
   side. They unroll from the top, fade and slide in (0.2 s), restarting for each slot. They follow the cursor and flip
   to the left or above near a screen edge.
-- **Page changes** slide and fade (0.26 s): forward slides in from the right, back from the left.
+- **Page changes** rise and fade into place (0.24 s). Nothing slides sideways.
 - **Look:** the sheet is liquid glass (style 1); everything on it is the plate style (style 2).
 
 **Hearth Level** is the one level across the game: Hearth XP from stat levels (10 each), new materials (5),
 collection tiers (15) and gear worn (20); 100 XP per level (`HEARTH_XP_PER_LEVEL`). All numbers are placeholders.
 
 Code: data, sprites and page content in `crates/orvale_core/src/hub/` (no drawing, tested); drawing in
-`crates/orvale_game/src/menu/hub.rs`. Systems not built yet (quests, companions, waystones, heirlooms, the
+`crates/orvale_game/src/menu/book.rs`, inside the Pack (M opens the Pack on the book, E on gear and crafting). Systems not built yet (quests, companions, waystones, heirlooms, the
 calendar clock) show their designed content as locked slots. There is no live player profile yet, so the
-game shows a fresh one; captures use a sample. Capture presets: `spawn+hub`, `spawn+hub_<page>`,
-`spawn+hub_track_<skill>` (and `hub_track_<skill>_2` for levels 26 to 50), with `+tipN` to open slot N's tooltip or `+tiphead` for the header icon (see
+game shows a fresh one; captures use a sample. Capture presets: `hud_book`, `hud_book_<page>`,
+`hud_book_track_<skill>` (and `_2` for levels 26 to 50), `hud_book_swap_<percent>`, with `+tipN` to open slot N's tooltip or `+tiphead` for the header icon (see
 `docs/REFERENCE.md`).

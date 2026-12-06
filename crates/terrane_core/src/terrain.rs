@@ -11,8 +11,59 @@ use std::collections::HashMap;
 /// Entries kept in the shore height memo before it starts again. Each is about 24 bytes.
 const SHORE_MEMO_MAX: usize = 1 << 18;
 
-/// Island field level: the island noise above this value starts to rise out of the deep water.
-const ISLAND_LEVEL: f32 = 0.70;
+/// Islands are placed per cell of `ISLAND_CELL` blocks. A cell holds an island with chance `ISLAND_CHANCE`, its
+/// centre jittered inside the cell, so islands never pile up on one spot and the count is steady across the map.
+const ISLAND_CELL: f32 = 224.0;
+const ISLAND_CHANCE: f32 = 0.45;
+/// A dome must rise this far above the sea floor before it lifts anything. This removes the speck islands: small domes
+/// on a shallow shelf that only just poke above the sea. Continuous, because the lift is `rise - ISLAND_MIN_RISE` clamped at 0.
+const ISLAND_MIN_RISE: f32 = 4.5;
+
+/// How far an island rises at (x, z), as the height above the sea it reaches there. Zero off the islands.
+/// Each island is a dome: its height falls smoothly to zero at its warped, ragged outline, with hills on top.
+/// Only the 3 by 3 cells around (x, z) are looked at, and each is a hash of its own position, so the answer is a
+/// pure function of (seed, x, z) and chunk load order cannot change it.
+fn island_rise(seed: u64, x: f32, z: f32) -> f32 {
+    let (cx, cz) = (
+        (x / ISLAND_CELL).floor() as i32,
+        (z / ISLAND_CELL).floor() as i32,
+    );
+    // Warp and hills are shared by every island that reaches this point, so they are sampled once, and only when an
+    // island is close enough to matter. A point far from every island costs just the cell hashes.
+    let mut warp: Option<f32> = None;
+    let mut best = 0.0f32;
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            let (ix, iz) = (cx + dx, cz + dz);
+            if rand(seed ^ salt::ISLAND, ix, iz) > ISLAND_CHANCE {
+                continue;
+            }
+            let centre_x =
+                (ix as f32 + 0.2 + 0.6 * rand(seed ^ salt::ISLAND_CENTRE_X, ix, iz)) * ISLAND_CELL;
+            let centre_z =
+                (iz as f32 + 0.2 + 0.6 * rand(seed ^ salt::ISLAND_CENTRE_Z, ix, iz)) * ISLAND_CELL;
+            let radius = 40.0 + 40.0 * rand(seed ^ salt::ISLAND_SIZE, ix, iz);
+            let peak = 9.0 + 12.0 * rand(seed ^ salt::ISLAND_PEAK, ix, iz);
+            let (px, pz) = (x - centre_x, z - centre_z);
+            // The warp moves the distance by at most a quarter of the radius, so farther islands cannot reach (x, z).
+            if (px * px + pz * pz).sqrt() > radius * 1.3 {
+                continue;
+            }
+            // Warp the distance so the outline wanders instead of being a circle.
+            let w = *warp.get_or_insert_with(|| {
+                fbm(seed ^ salt::ISLAND_WARP_X, x * 0.02, z * 0.02, 3) - 0.5
+            });
+            let d = (px * px + pz * pz).sqrt() / radius + w * 0.5;
+            if d >= 1.0 {
+                continue;
+            }
+            let dome = (1.0 - d * d).max(0.0);
+            let hills = (fbm(seed ^ salt::ISLAND_HILLS, x * 0.05, z * 0.05, 3) - 0.5) * 6.0 * dome;
+            best = best.max(peak * dome + hills);
+        }
+    }
+    best.max(0.0)
+}
 
 /// Hash for the shore memo's (x, z, seed) keys. The memo only speeds up lookups, so any hash of the key does:
 /// a multiply and a mix replace SipHash, which cost about a tenth of level-0 generation in the shore search.
@@ -205,6 +256,47 @@ pub fn spawn_biome(seed: u64) -> Biome {
     SPAWN_BIOMES[pick.min(SPAWN_BIOMES.len() - 1)]
 }
 
+/// The sea floor, its basins and the islands, applied to the raw land height `h`. Landmarks, trails and the shore
+/// profile come after this. A pure function of (seed, x, z).
+fn offshore(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
+    // Sea floor relief: rises and dips up to 5 blocks, so the seabed is not one smooth bowl.
+    // It fades out toward the shore, so the coastline and everything above the sea stay put.
+    // Max change keeps h below SEA, so relief never turns a dip into dry land.
+    let sea_w = 1.0 - smoothstep(SEA as f32 - 8.0, SEA as f32 - 1.0, h);
+    // Above the fade `sea_w` is exactly 0, so the relief would add nothing and is not sampled.
+    if sea_w > 0.0 {
+        h += (fbm(seed ^ salt::SEA_FLOOR, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
+    }
+    // Deep ocean: basins sink up to 12 blocks, leaving shelves between them. `deep` is 0 at the shore and 1 well
+    // out to sea, so the coastline stays put.
+    let deep = 1.0 - smoothstep(SEA as f32 - 10.0, SEA as f32 - 4.0, h);
+    if deep > 0.0 {
+        // One octave each: the basins are broad, and one value-noise call is about a third of the cost of fbm.
+        let basin = smoothstep(
+            0.45,
+            0.72,
+            value(seed ^ salt::OCEAN_BASIN, x * 0.003, z * 0.003),
+        );
+        h -= 12.0 * deep * basin;
+    }
+    // Islands rise out of the sea floor and fade out where the raw ground is already at or above the sea, so the
+    // coast and the hills stay put. Not gated on `deep`: a hard gate there would cut an island off along a contour.
+    let shelf = 1.0 - smoothstep(SEA as f32 - 4.0, SEA as f32 + 16.0, h);
+    // Added, not set: a set level would lift the sea floor to one height at every island's outline, a cliff.
+    // Past the fade `shelf` is 0, so the island cells are not looked at on land.
+    if shelf > 0.0 {
+        h += (island_rise(seed, x, z) - ISLAND_MIN_RISE).max(0.0) * shelf;
+    }
+    h
+}
+
+/// The ground height without landmarks, trails or the shore profile. The plan uses it to route trails around water
+/// before any chunk exists. The water test (`< SEA`) is the same as the terrain's, because the shore profile never
+/// moves a height across the sea.
+pub fn coarse_height(seed: u64, x: f32, z: f32) -> f32 {
+    offshore(seed, x, z, base_parts(seed, x, z).0)
+}
+
 impl Terrain {
     pub fn height(&self, x: f32, z: f32) -> (f32, bool) {
         self.shape(x, z, true)
@@ -215,32 +307,7 @@ impl Terrain {
         let seed = self.plan.seed;
         let (base, hills) = base_parts(seed, x, z);
         let mut h = base;
-        // Sea floor relief: rises and dips up to 5 blocks, so the seabed is not one smooth bowl.
-        // It fades out toward the shore, so the coastline and everything above the sea stay put.
-        // Max change keeps h below SEA, so relief never turns a dip into dry land.
-        let sea_w = 1.0 - smoothstep(SEA as f32 - 8.0, SEA as f32 - 1.0, h);
-        // Above the fade `sea_w` is exactly 0, so the relief would add nothing and is not sampled.
-        if sea_w > 0.0 {
-            h += (fbm(seed ^ salt::SEA_FLOOR, x * 0.021, z * 0.021, 3) - 0.5) * 10.0 * sea_w;
-        }
-        // Deep ocean: basins sink up to 12 blocks, leaving shelves between them, and a few islands rise
-        // from the deepest water. `deep` is 0 at the shore and 1 well out to sea, so the coastline stays put.
-        let deep = 1.0 - smoothstep(SEA as f32 - 10.0, SEA as f32 - 4.0, h);
-        if deep > 0.0 {
-            // One octave each: the basins are broad, and one value-noise call is about a third of the cost of fbm.
-            let basin = smoothstep(
-                0.45,
-                0.72,
-                value(seed ^ salt::OCEAN_BASIN, x * 0.003, z * 0.003),
-            );
-            h -= 12.0 * deep * basin;
-            let isle = smoothstep(
-                ISLAND_LEVEL,
-                ISLAND_LEVEL + 0.04,
-                value(seed ^ salt::ISLAND, x * 0.011, z * 0.011),
-            );
-            h += (SEA as f32 + 2.0 - h) * isle * deep;
-        }
+        h = offshore(seed, x, z, h);
         // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
         h = shore_profile(h);
@@ -415,7 +482,8 @@ impl Terrain {
         } else {
             false
         };
-        let top = if on_trail {
+        // A trail is only land: the trail smoothing can drop a column under the sea, and that column stays seabed.
+        let top = if on_trail && above >= 0 {
             Block::Path
         } else if slope >= 3 {
             // A steep bank is stone at the shore, and stone or dark stone further up.
