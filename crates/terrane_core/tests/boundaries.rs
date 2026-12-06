@@ -42,6 +42,7 @@ const KNOWN_BREAKS: &[&str] = &[
     "terrane_app/src/render/mod.rs",
     "terrane_app/src/render/setup.rs",
     "terrane_app/src/seed.rs",
+    "terrane_app/src/shader.wgsl", // tolerated until the leaves lane frees it: memory/decisions/2026/2026-12-06-wgsl-guard.md
     "terrane_app/src/toast.rs",
     "terrane_app/src/worker.rs",
 ];
@@ -61,7 +62,7 @@ fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
                 continue;
             }
             collect(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs")
+        } else if path.extension().is_some_and(|e| e == "rs" || e == "wgsl")
             || path.file_name().is_some_and(|n| n == "Cargo.toml")
         {
             out.push(path);
