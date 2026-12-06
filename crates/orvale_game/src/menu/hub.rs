@@ -137,6 +137,8 @@ struct Tip {
     blurb: String,
     lines: Vec<(String, String)>,
     hint: &'static str,
+    /// The colour that tints the tooltip's border and bar. None keeps the gold accent.
+    accent: Option<Rgb>,
 }
 
 /// What the hub asks the menu to do this frame.
@@ -741,6 +743,7 @@ fn hub_view(
                     blurb: "Graphics, sound, controls and interface.".into(),
                     lines: vec![],
                     hint: "Click to open",
+                    accent: None,
                 },
                 Entry::Resume => Tip {
                     sprite: "resume",
@@ -749,6 +752,7 @@ fn hub_view(
                     blurb: "Close the Hearthbook and step back into the world.".into(),
                     lines: vec![],
                     hint: "Click, or press M",
+                    accent: None,
                 },
             };
             *tips = Some((rect, index, tip));
@@ -841,6 +845,7 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
         blurb: t.blurb().into(),
         lines: hub::tile_lines(t, profile),
         hint: "Click to open",
+        accent: None,
     }
 }
 
@@ -1002,6 +1007,7 @@ fn nav_row(
                     blurb: blurb.to_string(),
                     lines: Vec::new(),
                     hint: "",
+                    accent: None,
                 },
             ));
         }
@@ -1425,6 +1431,7 @@ fn slot_tip(s: &Slot) -> Tip {
         } else {
             ""
         },
+        accent: None,
     }
 }
 
@@ -1625,7 +1632,7 @@ fn track_view(
                 &lp,
                 Pos2::new(face.center().x - s / 2.0, face.top() + 5.0 * k),
                 star_px,
-                theme::PANEL,
+                state_c,
             );
             plate::text(
                 &lp,
@@ -1685,22 +1692,18 @@ fn track_view(
                     },
                     lines: l.lines.clone(),
                     hint: "",
+                    accent: Some(match l.state {
+                        LevelState::Reached => LEVEL_DONE,
+                        LevelState::Current => LEVEL_NOW,
+                        _ => LEVEL_LOCKED,
+                    }),
                 },
             ));
         }
     }
     let y = top + 5.0 * (lh + lg) - lg + DROP + 14.0;
     let note = cas.at(3 + range.len());
-    plate::text(
-        &faded(&p, note),
-        Pos2::new(inner.center().x, y + note.rise),
-        Align2::CENTER_CENTER,
-        "Green levels are reached. Stars mark milestones.",
-        body_font(14.0),
-        theme::FAINT,
-        1.0,
-    );
-    nav_row(ui, inner, menu, tips, y + 22.0, note);
+    nav_row(ui, inner, menu, tips, y + 10.0, note);
 }
 
 /// The tooltip for the hovered slot: a bevelled plate with a gold outer border, an inner lined border and a
@@ -1802,7 +1805,8 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
         8.0,
         col(theme::SHADE, 0.92 * a),
     );
-    plate::fill_bevel(&p, full, 8.0, col(theme::EMBER_SOFT, a));
+    let acc = t.accent.unwrap_or(theme::EMBER);
+    plate::fill_bevel(&p, full, 8.0, col(acc, a));
     plate::fill_bevel(&p, full.shrink(1.0), 7.0, col(theme::PANEL, 0.98 * a));
     p.rect_filled(
         Rect::from_min_max(
@@ -1810,7 +1814,7 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
             Pos2::new(full.right() - 8.0, full.top() + 2.0),
         ),
         0.0,
-        col(theme::GLOW, 0.5 * a),
+        col(lerp(acc, [255, 255, 255], 0.3), 0.5 * a),
     );
     p.rect_stroke(
         full.shrink(5.0),
@@ -1824,7 +1828,7 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
             Vec2::new(3.0, (h - 28.0) * e),
         ),
         0.0,
-        col(theme::EMBER, a),
+        col(acc, a),
     );
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
@@ -1845,7 +1849,7 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
         Align2::LEFT_CENTER,
         &t.tag.to_uppercase(),
         display_font(12.0),
-        theme::EMBER_SOFT,
+        acc,
         a,
     );
     cy += 34.0 + 6.0;
