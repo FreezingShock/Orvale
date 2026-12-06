@@ -32,13 +32,16 @@ const SLIDE_C: f32 = 24.0;
 /// The hover spring: a touch stiffer and more damped, so the cell rises and settles without bounce.
 const HOVER_K: f32 = 300.0;
 const HOVER_C: f32 = 26.0;
-/// How far a hovered cell rises, in points, at full hover.
-const HOVER_RISE: f32 = 2.0;
+/// How far a hovered cell rises, in points, at full hover. Zero: hover brightens the cell in place and does not lift it.
+const HOVER_RISE: f32 = 0.0;
 /// Under a tenth of a point and a tenth of a point a second, a spring has settled and stops asking for frames.
 const SETTLED: f32 = 1e-3;
 /// The cut of a cell's corners and of the back panel's corners, in points.
 const CELL_CUT: f32 = 5.0;
-const PANEL_CUT: f32 = 9.0;
+const PANEL_CUT: f32 = 10.0;
+/// The back panel's padding around the cells, in points: sideways and up or down.
+const PANEL_PAD_X: f32 = 18.0;
+const PANEL_PAD_Y: f32 = 12.0;
 /// Pitch between two cells' left edges.
 const PITCH: f32 = BAR_SLOT + BAR_GAP;
 
@@ -108,9 +111,10 @@ fn cell_rect(bar: Rect, k: usize, lit: f32, hover: f32) -> Rect {
     Rect::from_min_size(pos2(x, top), vec2(BAR_SLOT, BAR_SLOT))
 }
 
-/// The hotbar's glass plate: the bar with a margin, the same for the glass and the fallback.
+/// The hotbar's glass plate: the bar with room around it, the same for the glass and the fallback. The padding is
+/// wider at the sides than above and below, so the cells sit in a frame with even margins.
 fn back_rect(bar: Rect) -> Rect {
-    bar.expand2(vec2(10.0, 8.0))
+    bar.expand2(vec2(PANEL_PAD_X, PANEL_PAD_Y))
 }
 
 /// Paints one cell: the beveled well, its lined border, the selection's gold, the item, its key number. Reusable for
