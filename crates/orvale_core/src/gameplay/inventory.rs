@@ -240,23 +240,19 @@ impl Inventory {
     }
 }
 
-/// Nine quick keys. Each points at a bag slot, so a stack can be in the bag and selected at once.
+/// Nine quick keys. The hotbar is the first nine slots of the bag, nothing else: key `k` is bag slot `k`. There is
+/// no second place a stack can be listed, so a stack is never in the hotbar and the bag at once, and a pickup that fills
+/// the first free slot fills the hotbar first.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hotbar {
-    bindings: [Option<usize>; HOTBAR_SIZE],
     selected: usize,
 }
 
 impl Hotbar {
-    /// Points hotbar key `key` (0 to 8) at bag slot `slot`. False if `key` is out of range.
-    pub fn bind(&mut self, key: usize, slot: usize) -> bool {
-        match self.bindings.get_mut(key) {
-            Some(binding) => {
-                *binding = Some(slot);
-                true
-            }
-            None => false,
-        }
+    /// Kept for old callers and saves: a key always points at its own bag slot, so this changes nothing. False if
+    /// `key` is out of range.
+    pub fn bind(&mut self, key: usize, _slot: usize) -> bool {
+        key < HOTBAR_SIZE
     }
 
     /// Selects hotbar key `key`. False if it is out of range.
@@ -275,26 +271,25 @@ impl Hotbar {
             (self.selected as i64 + i64::from(steps)).rem_euclid(HOTBAR_SIZE as i64) as usize;
     }
 
-    /// The bag slot hotbar key `key` points at, if any.
+    /// The bag slot hotbar key `key` is: its own number, for the nine keys.
     pub fn binding(&self, key: usize) -> Option<usize> {
-        self.bindings.get(key).copied().flatten()
+        (key < HOTBAR_SIZE).then_some(key)
     }
 
     pub fn selected(&self) -> usize {
         self.selected
     }
 
-    /// The stack the selected key points at, if the bag still holds one there.
+    /// The stack the selected key holds, if the bag has one there.
     pub fn selected_stack<'a>(&self, bag: &'a Inventory) -> Option<&'a Stack> {
-        self.bindings[self.selected].and_then(|slot| bag.get(slot))
+        bag.get(self.selected)
     }
 
-    /// The bag slot the selected key points at, and the block that stack puts down. `None` for empty hands, gear,
+    /// The bag slot the selected key is, and the block that stack puts down. `None` for empty hands, gear,
     /// or a material that is not a block.
     pub fn held_block(&self, bag: &Inventory) -> Option<(usize, u8)> {
-        let slot = self.bindings[self.selected]?;
-        let block = placed_block(bag.get(slot)?)?;
-        Some((slot, block))
+        let block = placed_block(bag.get(self.selected)?)?;
+        Some((self.selected, block))
     }
 }
 
@@ -457,7 +452,6 @@ mod tests {
         let mut bag = Inventory::new(2);
         bag.add_material("orvale:sap", 1).unwrap();
         let mut hotbar = Hotbar::default();
-        hotbar.bind(0, 0);
         hotbar.select(0);
         assert!(hotbar.selected_stack(&bag).is_some());
         bag.take_material("orvale:sap", 1).unwrap();
@@ -469,9 +463,10 @@ mod tests {
         let mut bag = Inventory::new(4);
         bag.add_material("orvale:sap", 1).unwrap();
         let mut hotbar = Hotbar::default();
-        assert!(hotbar.bind(2, 0));
-        assert!(hotbar.select(2));
+        assert!(hotbar.select(0));
         assert_eq!(hotbar.selected_stack(&bag), bag.get(0));
+        assert!(hotbar.select(2));
+        assert_eq!(hotbar.selected_stack(&bag), None);
         assert!(!hotbar.select(9));
         assert!(!hotbar.bind(9, 0));
     }
