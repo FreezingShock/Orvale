@@ -66,6 +66,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 | `TERRANE_NOPAUSE` | `scripts/run.bat` | Set to `1` so `scripts/run.bat` does not wait at its `pause` line. Needed for automated runs. |
 | `TERRANE_MEMORY_MB` | `terrane_app/src/memory.rs` | Chunk memory budget in MiB, set by the launcher from its Memory setting (clamped to 1024 to 32768). Without it, the machine's own budget applies, and on Windows and Linux that is always the full budget. |
 | `TERRANE_CROSSFADE` | `terrane_app/src/render/mod.rs` | Set to `off` to send no crossfade boxes, so the shaders blend nothing. Diagnostic only. |
+| `TERRANE_LEAVES` | `terrane_app/src/render/draw.rs` | Set to `off` to skip the leaf draw pass (cutout, inner and shell leaves). Diagnostic only, to find which pass owns a seam. Default on. |
 | `TERRANE_ICON_SHEET` | `terrane_app/src/hud/model.rs` | A file path. Writes every item icon into one PNG sheet, for looking at by eye. |
 | `TERRANE_MORPH_FROM` | `orvale_game/src/menu/mod.rs` | `title` or `pause`: the menu a capture's morph starts from. Default `pause`. |
 | `TERRANE_MORPH_AT` | `orvale_game/src/menu/mod.rs` | Seconds into a menu change at which a capture holds the morph still. Unset means at rest. |
@@ -135,9 +136,9 @@ Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
 | `cachebench` | `terrane_core` | Cold and warm chunk cache timings. |
 | `foliagesheet`, `lodsheet`, `treesheet`, `villagesheet` | `terrane_core` | Contact sheets for foliage, levels of detail, trees and the village. |
 | `propbench` | `terrane_props` | Prop layer cost. |
-| `placebench` | `orvale` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
-| `spritebench`, `spritesheet` | `orvale` | Sprite library timing and a sheet of the templates. |
-| `digest` | `orvale` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
+| `placebench` | `orvale_core` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
+| `spritebench`, `spritesheet` | `orvale_core` | Sprite library timing and a sheet of the templates. |
+| `digest` | `orvale_core` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
 
 Timing numbers depend on the machine. Record the core count and the seed with any number you quote.
 

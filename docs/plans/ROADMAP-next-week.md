@@ -9,7 +9,7 @@ editing the same file. Where the game should go is in `docs/game/VISION.md` (liv
 - **The area plans replace the first roadmap.** The thirteen W-plans I wrote earlier were a duplicate of work the area
   threads had already planned in more depth. I removed them. Only `W03-pc-gpu-checks.md` is kept, because no area plan
   covers the PC checks.
-- **Start with four threads:** land #325 (button skills), the Title menu, IDs and saves, and the world's autumn spawn.
+- **Start with four threads:** #325 (button skills) is already merged, so start with the Title menu, IDs and saves, and the spawn biome (6 Dec: the seed picks it).
   Then the rest by wave.
 - **The PC checks come first in practice.** Nothing from 5 Dec has been seen on a GPU. The PC run in `W03` tells the
   plant-stall and overdraw work whether it is needed.
@@ -20,9 +20,9 @@ editing the same file. Where the game should go is in `docs/game/VISION.md` (liv
 
 | Item | Status | Plan |
 | --- | --- | --- |
-| #325 button skills: save, Hearthbook page, perks, chimes, tiers | Open, not merged | `systems-mechanics.md` 3.2 |
-| #343 leaves as volumetric bushes | Open, not GPU-checked | `leaves-bushiness.md` |
-| #334 F3 top-left debug readout | Open | `menus-ui.md` MU-12 (F3 thread) |
+| #325 button skills: save, Hearthbook page, perks, chimes, tiers | Merged (closed, checked 6 Dec 2026 on GitHub) | `systems-mechanics.md` 3.2 |
+| #343 leaves as volumetric bushes | Closed, merged (6 Dec); not GPU-checked | `leaves-bushiness.md` |
+| #334 F3 top-left debug readout | Closed, merged (6 Dec) | `menus-ui.md` MU-12 (F3 thread) |
 | #250 Mac updater | Open, not auto-merge | Needs Nate |
 | #76 fine water under coarse ground | Draft, no owner | Leave alone |
 | #95 stat and gear loop (old) | Closed, superseded by `skill-stats.md` | — |
@@ -50,7 +50,7 @@ Each wave runs at most four threads. A wave starts when the threads it needs hav
 
 | Thread | Plan and items | Owns |
 | --- | --- | --- |
-| A | Land #325; settle D1 with Nate | `buttons/*`, `hub/` (per #325) |
+| A | (#325 merged 6 Dec) settle D1 with Nate | `buttons/*`, `hub/` (per #325) |
 | B | `menus-ui` Title: MU-1, MU-2, MU-3 | `menu/title.rs`, `menu/look.rs`, camera hook in `app/frame.rs` |
 | C | `systems-mechanics` 3.7 IDs part 2, then 3.8 saves | `save/codec.rs`, `catalog.rs`, `terrane_core/src/ids.rs` |
 | D | `world-immersion` W1 autumn spawn (approved 5 Dec), W3 marsh speckle | `terrain.rs`, `gencache.rs` (list only), `tests/core.rs` |

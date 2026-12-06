@@ -17,7 +17,7 @@ This file holds what every thread needs: **Code** (rules for any change to the R
 
 ## Code
 
-- **The engine still names the game in 27 files (checked 4 Dec 2026).** `terrane_app` depends on `orvale` (see its
+- **The engine still names the game in 36 files (checked 6 Dec 2026, main `9bee40c`).** `terrane_app` depends on `orvale_core` (see its
   `Cargo.toml`), and the files in `KNOWN_BREAKS` (`crates/terrane_core/tests/boundaries.rs`) name the game. The spawn
   village (S1) and the plant rules (S3) have moved to the game. The rest moves in the stages of
   `memory/decisions/2026/2026-12-04-engine-game-split.md`. Do not add a file to the list: the guard fails the PR. Make the file
