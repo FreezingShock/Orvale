@@ -769,17 +769,22 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
             hotbar::back_panel(ui.ctx(), &p, bar, &look);
             let hovered = if tray {
                 pointer.and_then(|q| {
-                    (0..HOTBAR_SIZE).find(|&k| hotbar::cell_rect(bar, k, false).contains(q))
+                    (0..HOTBAR_SIZE).find(|&k| hotbar::cell_rect(bar, k, 0.0, 0.0).contains(q))
                 })
             } else {
                 None
             };
-            if hud.hotbar_motion.step(dt, selected) {
+            if hud.hotbar_motion.step(dt, selected, hovered) {
                 ui.ctx().request_repaint();
             }
             for k in 0..HOTBAR_SIZE {
                 let is_selected = k == selected;
-                let r = hotbar::cell_rect(bar, k, is_selected);
+                let r = hotbar::cell_rect(
+                    bar,
+                    k,
+                    hud.hotbar_motion.lift(k),
+                    hud.hotbar_motion.hover(k),
+                );
                 let slot = Slot::Hotbar(k);
                 let stack = profile
                     .hotbar
@@ -836,7 +841,8 @@ pub fn hotbar_under(ctx: &Context, profile: &Profile) {
             let p = ui.painter();
             for k in 0..HOTBAR_SIZE {
                 let is_selected = k == selected;
-                let r = hotbar::cell_rect(bar, k, is_selected);
+                let lift = if is_selected { hotbar::LIFT } else { 0.0 };
+                let r = hotbar::cell_rect(bar, k, lift, 0.0);
                 let stack = profile
                     .hotbar
                     .binding(k)
