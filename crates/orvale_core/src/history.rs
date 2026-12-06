@@ -20,9 +20,9 @@ pub struct Commit {
 /// version tag), separated by tabs, one commit per line.
 pub const LOG_FORMAT: &str = "--format=%h%x09%ad%x09%s%x09%D";
 
-/// The bundled snapshot of the history, in `LOG_FORMAT`, for the game (which has no git). Regenerate it with
-/// `scripts/write_updates.sh` after a merge that should show in the game's Updates screen.
-pub const BUNDLED: &str = include_str!("../data/updates.tsv");
+/// The update history in `LOG_FORMAT`, newest first: the git log of the build when it had full history and tags, else
+/// the committed snapshot `data/updates.tsv`. `build.rs` picks one; `scripts/write_updates.sh` refreshes the snapshot.
+pub const BUNDLED: &str = include_str!(concat!(env!("OUT_DIR"), "/updates.tsv"));
 
 /// Parse text in `LOG_FORMAT` (with `--date=short`). Lines that do not fit are skipped. A line without the
 /// decorations column (an older cache) parses with no tag.
