@@ -5,6 +5,8 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=../../.git/HEAD");
     println!("cargo:rerun-if-changed=../../.git/index");
+    println!("cargo:rerun-if-changed=../../.git/packed-refs");
+    println!("cargo:rerun-if-changed=../../.git/refs/tags");
     let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
     let git = |args: &[&str]| {
         Command::new("git")
@@ -23,4 +25,11 @@ fn main() {
         (false, false) => hash,
     };
     println!("cargo:rustc-env=ORVALE_GIT={label}");
+
+    // The newest version tag reachable from HEAD (`v0.1.1` becomes `0.1.1`), set by tag-main.yml. Empty when
+    // there is no checkout with tags (CI checks out without them), so the version falls back to Cargo.toml.
+    let tag = git(&["describe", "--tags", "--match", "v[0-9]*", "--abbrev=0"])
+        .map(|t| t.trim_start_matches('v').to_string())
+        .unwrap_or_default();
+    println!("cargo:rustc-env=ORVALE_TAG_VERSION={tag}");
 }
