@@ -1936,17 +1936,8 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 3]) -> Option<HudAct> {
                     },
                 );
                 match act {
-                    HudAct::Hub => {
-                        let s = sprite_size(PX_HEAD);
-                        sprite(
-                            p,
-                            "level",
-                            face.center() - Vec2::splat(s / 2.0),
-                            PX_HEAD,
-                            false,
-                        );
-                    }
-                    HudAct::Pack => hud_pack_icon(p, face.center(), hot),
+                    HudAct::Hub => hud_flame_icon(p, face.center()),
+                    HudAct::Pack => hud_bag_icon(p, face.center()),
                     HudAct::Pause => hud_pause_icon(p, face.center()),
                 }
                 plate::key_badge(
@@ -1963,18 +1954,88 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 3]) -> Option<HudAct> {
     clicked
 }
 
-/// The Pack's icon: a bag with a handle, drawn in cream and lifted in gold on hover.
-fn hud_pack_icon(p: &Painter, at: Pos2, hot: f32) {
-    let ink = lerp(theme::CREAM, theme::GLOW, hot);
-    let body = Rect::from_center_size(at + Vec2::new(0.0, 3.0), Vec2::new(18.0, 14.0));
-    p.rect_filled(body, 1.0, col(ink, 1.0));
-    p.rect_filled(body.shrink(2.5), 0.0, col(theme::SHADE, 0.9));
-    let handle = Stroke::new(2.0_f32, col(ink, 1.0));
-    let (l, r) = (at.x - 5.0, at.x + 5.0);
-    let (t, b) = (at.y - 8.0, body.top());
-    p.line_segment([Pos2::new(l, b), Pos2::new(l, t)], handle);
-    p.line_segment([Pos2::new(l, t), Pos2::new(r, t)], handle);
-    p.line_segment([Pos2::new(r, t), Pos2::new(r, b)], handle);
+/// Paints an `n` by `n` pixel icon centred on `at`, each cell `px` points across. A cell is part of the shape
+/// when `inside` says so at its centre. A part cell with a cell outside the shape beside it is the rim and takes
+/// `edge`; the other part cells take `fill`. The icon is generated from these rules, so it draws the same each time.
+#[allow(clippy::too_many_arguments)]
+fn pixel_icon(
+    p: &Painter,
+    at: Pos2,
+    n: i32,
+    px: f32,
+    inside: impl Fn(f32, f32) -> bool,
+    fill: impl Fn(f32, f32) -> Rgb,
+    edge: Rgb,
+) {
+    let origin = at - Vec2::splat(n as f32 * px / 2.0);
+    let on = |x: i32, y: i32| {
+        (0..n).contains(&x) && (0..n).contains(&y) && inside(x as f32 + 0.5, y as f32 + 0.5)
+    };
+    for y in 0..n {
+        for x in 0..n {
+            if !on(x, y) {
+                continue;
+            }
+            let rim = !on(x - 1, y) || !on(x + 1, y) || !on(x, y - 1) || !on(x, y + 1);
+            let c = if rim {
+                edge
+            } else {
+                fill(x as f32 + 0.5, y as f32 + 0.5)
+            };
+            p.rect_filled(
+                Rect::from_min_size(origin + Vec2::new(x as f32, y as f32) * px, Vec2::splat(px)),
+                0.0,
+                col(c, 1.0),
+            );
+        }
+    }
+}
+
+/// The Hearthbook's icon: a flame with a bright core on a log, generated from shapes on a 12 by 12 grid.
+fn hud_flame_icon(p: &Painter, at: Pos2) {
+    let inside = |x: f32, y: f32| {
+        let body = ((x - 6.0) / 4.3).powi(2) + ((y - 7.4) / 3.9).powi(2) <= 1.0 && y < 10.5;
+        let tip = ((x - 6.0) / 1.9).powi(2) + ((y - 3.0) / 2.6).powi(2) <= 1.0;
+        let flick = ((x - 3.6) / 1.1).powi(2) + ((y - 5.6) / 1.4).powi(2) <= 1.0;
+        let log = (1.5..=10.5).contains(&x) && (10.5..=11.8).contains(&y);
+        body || tip || flick || log
+    };
+    let fill = |x: f32, y: f32| {
+        if y >= 10.5 {
+            return [0x8A, 0x5A, 0x3C];
+        }
+        let d = (((x - 6.0) / 2.4).powi(2) + ((y - 8.0) / 2.4).powi(2)).sqrt();
+        if d < 1.0 {
+            theme::GLOW
+        } else if d < 1.9 {
+            theme::EMBER
+        } else {
+            theme::EMBER_PRESSED
+        }
+    };
+    pixel_icon(p, at, 12, 3.0, inside, fill, theme::SHADE);
+}
+
+/// The Pack's icon: a leather bag with a handle and a flap, generated from shapes on a 12 by 12 grid.
+fn hud_bag_icon(p: &Painter, at: Pos2) {
+    let inside = |x: f32, y: f32| {
+        let body = (2.5..=9.5).contains(&x) && (5.0..=10.6).contains(&y);
+        let d = ((x - 6.0).powi(2) + (y - 5.0).powi(2)).sqrt();
+        let handle = (2.0..=3.1).contains(&d) && y <= 5.0;
+        body || handle
+    };
+    let fill = |_x: f32, y: f32| {
+        if y < 5.0 {
+            [0x8A, 0x5A, 0x3C]
+        } else if y < 6.6 {
+            [0xB0, 0x7A, 0x4E]
+        } else if y < 7.4 {
+            [0x5E, 0x3A, 0x28]
+        } else {
+            [0x8A, 0x5A, 0x3C]
+        }
+    };
+    pixel_icon(p, at, 12, 3.0, inside, fill, theme::SHADE);
 }
 
 /// The pause menu's icon: two bars, as on a media key.

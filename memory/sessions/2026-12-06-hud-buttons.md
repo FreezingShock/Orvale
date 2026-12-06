@@ -19,3 +19,7 @@
 ## Next
 - Hearthbook and Pack overhaul (Nate's next step): replace these buttons' icons and actions with the integrated system.
 - Decide whether the HUD should free the cursor while the Hearthbook or Pack is shown, so the buttons can be clicked from play.
+
+## Follow-up (same PR)
+- Hearthbook and Pack icons are now drawn in code (`pixel_icon` in `orvale_game/src/menu/hub.rs`: a shape test per cell, a rim colour and a fill), not the old sprite and vector shapes. Pause icon unchanged.
+- Recaptured headless: /mnt/project-files/hud-buttons/hud_hotbar_v2.png. The flame still reads a little like a flask at this size; a bigger pixel size would help.
