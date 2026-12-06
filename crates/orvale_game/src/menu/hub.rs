@@ -1153,7 +1153,7 @@ fn header(
     );
     reveal::words(
         &p,
-        Pos2::new(icon.right() + 14.0, y + 7.0),
+        Pos2::new(icon.right() + 14.0, y),
         Align2::LEFT_CENTER,
         title,
         display_font(26.0),
