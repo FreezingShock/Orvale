@@ -124,22 +124,41 @@ pub fn craft(recipe: &Recipe, inventory: &mut Inventory) -> Result<(), InvError>
     }
 }
 
-/// A key's name for a player: a material's name, a block's key in sentence case (`chiselled_stone` is
-/// "Chiselled stone"), or the key itself when neither knows it.
+/// A key's name for a player, in Title Case: a material's name as its table gives it, a block's key with each word
+/// capitalised (`chiselled_stone` is "Chiselled Stone"), or the key itself when neither knows it. A block whose key
+/// is not its display name is in `BLOCK_NAMES`; the key (the save's id) never changes.
 pub fn kind_name(key: &str) -> String {
     if let Some(m) = data::material(key) {
         return m.name.to_string();
     }
     if let Some(id) = blocks::REGISTRY.id_of(key) {
         if id != AIR {
-            let spaced = key.replace('_', " ");
-            let mut chars = spaced.chars();
-            if let Some(first) = chars.next() {
-                return first.to_uppercase().chain(chars).collect();
-            }
+            return block_name(key);
         }
     }
     key.to_string()
+}
+
+/// Blocks whose player-facing name is not their key in Title Case. Only the display changes: the key is still the
+/// save's id, so an old save with a `grass_tuft` still loads.
+const BLOCK_NAMES: &[(&str, &str)] = &[("grass_tuft", "Grass")];
+
+/// A block's display name: its entry in `BLOCK_NAMES`, else its key with each word in Title Case.
+fn block_name(key: &str) -> String {
+    if let Some((_, name)) = BLOCK_NAMES.iter().find(|(k, _)| *k == key) {
+        return name.to_string();
+    }
+    key.split('_')
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().chain(chars).collect::<String>(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]
@@ -322,7 +341,29 @@ mod tests {
     #[test]
     fn kind_names_read_for_a_player() {
         assert_eq!(kind_name("orvale:oak_log"), "Oak Log");
-        assert_eq!(kind_name("chiselled_stone"), "Chiselled stone");
+        assert_eq!(kind_name("chiselled_stone"), "Chiselled Stone");
+        assert_eq!(kind_name("grass_tuft"), "Grass");
         assert_eq!(kind_name("air"), "air");
+    }
+
+    /// Every name a player can see for an item, material, recipe output or block is Title Case: each word starts with
+    /// a capital (so "Oak Log", not "oak log").
+    #[test]
+    fn every_item_name_is_title_case() {
+        fn title_case(name: &str) -> bool {
+            !name.is_empty()
+                && name
+                    .split(' ')
+                    .all(|w| w.chars().next().is_some_and(|f| f.is_uppercase()))
+        }
+        let mut names: Vec<String> = data::MATERIALS.iter().map(|m| m.name.to_string()).collect();
+        names.extend(data::ITEMS.iter().map(|i| i.name.to_string()));
+        names.extend(data::BLOCK_RECIPES.iter().map(|r| r.name.to_string()));
+        for def in blocks::DEFS.iter().skip(1) {
+            names.push(kind_name(def.name));
+        }
+        for name in &names {
+            assert!(title_case(name), "{name:?} is not Title Case");
+        }
     }
 }

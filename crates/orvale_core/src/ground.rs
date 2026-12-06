@@ -111,8 +111,26 @@ impl PlantContent for GroundPlants {
         crate::sea_props::fine_props(props)
     }
 
-    fn placed(&self, block: u8) -> Option<u32> {
-        sprites().get(crate::item_look::plant_sprite(block)?, None, 1)
+    fn placed(
+        &self,
+        plan: &WorldPlan,
+        x: i32,
+        y: i32,
+        z: i32,
+        c: &Column,
+        block: u8,
+    ) -> Option<Prop> {
+        let found = if crate::blocks::def(block)?.name == "grass_tuft" {
+            // A placed tuft draws from the generated grass's own variants, tinted and stepped the same way.
+            let p = placement::placed_grass(plan.seed, x, z, c);
+            sprites().get(p.name, p.tint, p.step)?
+        } else {
+            sprites().get(crate::item_look::plant_sprite(block)?, None, 1)?
+        };
+        Some(Prop {
+            place: placement::jitter(plan.seed, x, z),
+            ..Prop::at(x, y, z, found)
+        })
     }
 }
 
@@ -136,14 +154,23 @@ mod tests {
         let tuft = crate::blocks::REGISTRY.id_of("grass_tuft").unwrap();
         assert!(terrane_core::block::is_prop_block(tuft));
         assert!(!terrane_core::player::is_solid(tuft));
+        let plan = WorldPlan::new(7);
+        let c = Column {
+            height: terrane_core::SEA + 10,
+            low: terrane_core::SEA + 10,
+            top: terrane_core::terrain::grass_for(terrane_core::terrain::Biome::Meadow),
+            biome: terrane_core::terrain::Biome::Meadow,
+            tree_density: 0.0,
+            grass: [0; 3],
+        };
         assert!(
-            PLANTS.placed(tuft).is_some(),
+            PLANTS.placed(&plan, 0, 0, 0, &c, tuft).is_some(),
             "a placed tuft draws a sprite"
         );
         // Cubes stay cubes.
         let stone = crate::blocks::REGISTRY.id_of("stone").unwrap();
         assert!(!terrane_core::block::is_prop_block(stone));
-        assert!(PLANTS.placed(stone).is_none());
+        assert!(PLANTS.placed(&plan, 0, 0, 0, &c, stone).is_none());
     }
 
     #[test]

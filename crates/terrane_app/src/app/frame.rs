@@ -570,6 +570,13 @@ impl App {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }
                     self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
+                    let base = p.name.split('+').next().unwrap_or("");
+                    // `hud_book...` presets show the Pack on its book; `hud_book_swap_40` holds the swap 40% through.
+                    let book_shot = base.starts_with("hud_book");
+                    let swap = base
+                        .strip_prefix("hud_book_swap_")
+                        .and_then(|n| n.parse::<f32>().ok())
+                        .map(|n| (n / 100.0).clamp(0.0, 1.0));
                     crate::hud::hotbar_capture_pose(
                         &mut self.hud,
                         &mut self.profile,
@@ -577,7 +584,8 @@ impl App {
                     );
                     self.item_title
                         .hold((p.name == "hud_title_rise").then_some(0.45));
-                    let pack_on = crate::hud::demo_look(p.name.as_str()).is_some()
+                    let pack_on = book_shot
+                        || crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(
                             p.name.as_str(),
                             "hud_pack"
@@ -592,6 +600,14 @@ impl App {
                         );
                     self.hud.set_pack_open(pack_on);
                     self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
+                    self.hud.set_book_open(book_shot);
+                    self.hud
+                        .book_t
+                        .pose(swap.unwrap_or(if book_shot { 1.0 } else { 0.0 }));
+                    if book_shot {
+                        // The book reads the player's button progress, so the shot carries some.
+                        self.profile.buttons = orvale_core::hub::sample_profile().buttons;
+                    }
                     // The grid preset holds one log in the first cell, so the output shows the plank recipe.
                     if p.name == "hud_grid" {
                         self.hud.grid = [Some(("orvale:oak_log", 1)), None, None, None];

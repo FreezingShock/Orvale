@@ -67,10 +67,19 @@ pub trait PlantContent: Sync {
     ) -> Vec<Prop>;
     /// The seabed's rocks and seagrass of one chunk, as prop-layer props. `seabed::props` gives their places.
     fn seabed(&self, props: &[crate::seabed::Prop]) -> Vec<Prop>;
-    /// The prop drawn for a placed block that the game draws by the prop layer (`block::is_prop_block`), as a prop
-    /// id. `None` draws nothing.
-    fn placed(&self, block: u8) -> Option<u32> {
-        let _ = block;
+    /// The prop drawn for a placed block that the game draws by the prop layer (`block::is_prop_block`), at the cell
+    /// (`x`, `y`, `z`) of the ground column `c`. The prop must be a pure function of the plan, the cell and the block,
+    /// so a placed plant looks the same however its chunk loads. `None` draws nothing.
+    fn placed(
+        &self,
+        plan: &WorldPlan,
+        x: i32,
+        y: i32,
+        z: i32,
+        c: &Column,
+        block: u8,
+    ) -> Option<Prop> {
+        let _ = (plan, x, y, z, c, block);
         None
     }
 }

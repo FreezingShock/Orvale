@@ -110,14 +110,7 @@ impl Morph {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orvale_core::hub::Tile;
-
-    const PAGES: [Page; 4] = [
-        Page::Pause,
-        Page::Seed,
-        Page::Hub,
-        Page::HubPage(Tile::Skills),
-    ];
+    const PAGES: [Page; 4] = [Page::Pause, Page::Seed, Page::Options, Page::Time];
 
     fn settle(m: &mut Morph) {
         for _ in 0..600 {

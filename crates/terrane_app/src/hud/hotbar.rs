@@ -31,8 +31,9 @@ pub const BAR_LIFT: f32 = 12.0;
 pub const PANEL_PAD_Y: f32 = 10.0;
 /// The margin on each side of the cells, sideways, in points.
 const PANEL_PAD_X: f32 = 18.0;
-/// How far the selected cell rises, in points, and how far a hovered cell rises.
-pub const LIFT: f32 = 8.0;
+/// How far the selected cell rises, in points. It clears the glass's top margin by 4 points, so the lifted slot
+/// breaks the panel's top edge while the margin stays equal on both sides.
+pub const LIFT: f32 = PANEL_PAD_Y + 4.0;
 const HOVER_RISE: f32 = 2.5;
 /// The slide spring. Damping ratio 1 (c = 2 sqrt k): it glides to its key and stops, with no overshoot.
 const SLIDE_K: f32 = 420.0;
@@ -72,6 +73,8 @@ pub struct Cell<'a> {
     pub hovered: bool,
     pub key: Option<usize>,
     pub edge: Option<Rgb>,
+    /// How strongly the rarity edge shows, 0 to 1. The slide hides it while the outline passes over the cell.
+    pub edge_alpha: f32,
     pub look: &'a Look,
 }
 
@@ -142,6 +145,13 @@ impl Motion {
         }
         moving
     }
+}
+
+/// How much cell `k`'s rarity edge shows while the slide is at `slide`: full when the outline has arrived on it,
+/// gone once the slide is a fifth of a key away, so the edges do not fight the outline as it passes.
+pub fn edge_alpha(slide: f32, k: usize) -> f32 {
+    let d = (slide - k as f32).abs();
+    1.0 - ((d - 0.05) / 0.15).clamp(0.0, 1.0)
 }
 
 /// The cell's rectangle for key `k`: laid out along the bar, lifted by `lift` and by its hover.
@@ -231,11 +241,11 @@ pub fn paint_cell(p: &Painter, r: Rect, cell: &Cell, item: impl FnOnce(&Painter,
             );
         }
     }
-    if let Some(rgb) = cell.edge {
+    if let Some(rgb) = cell.edge.filter(|_| cell.edge_alpha > 0.0) {
         p.rect_stroke(
             r.shrink(1.0),
             0.0,
-            Stroke::new(2.0_f32, c(rgb, 1.0)),
+            Stroke::new(2.0_f32, c(rgb, cell.edge_alpha)),
             StrokeKind::Inside,
         );
     }
@@ -260,14 +270,9 @@ pub fn paint_frame(p: &Painter, bar: Rect, slide: f32, look: &Look) {
     let f = s - i as f32;
     let top = top_at(bar, i, s) * (1.0 - f) + top_at(bar, j, s) * f;
     let x = bar.left() + s * PITCH;
-    let r = Rect::from_min_size(pos2(x, top), vec2(BAR_SLOT, BAR_SLOT)).expand(2.0);
-    plate::stroke_bevel(p, r, CELL_CUT + 1.0, c(look.glow, 1.0));
-    p.rect_stroke(
-        r.shrink(1.0),
-        0.0,
-        Stroke::new(1.0_f32, c(look.ember, 1.0)),
-        StrokeKind::Inside,
-    );
+    // Sits inside the cell's outer bevel and above its lined border, so it reads as part of the slot's styling.
+    let r = Rect::from_min_size(pos2(x, top), vec2(BAR_SLOT, BAR_SLOT)).shrink(3.0);
+    plate::stroke_bevel(p, r, CELL_CUT - 2.0, c(look.glow, 1.0));
 }
 
 /// The back panel for the bar. Glass when the glass pass is on, the sharp plate otherwise.
@@ -360,6 +365,21 @@ mod tests {
         let glass = back_rect(b);
         assert!(((b.top() - glass.top()) - (glass.bottom() - b.bottom())).abs() < 1e-6);
         assert!((b.top() - glass.top() - PANEL_PAD_Y).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_lifted_slot_breaks_the_glass_top_edge() {
+        let b = bar();
+        let glass = back_rect(b);
+        let lifted = cell_rect(b, 4, LIFT, 0.0);
+        assert!(lifted.top() < glass.top());
+    }
+
+    #[test]
+    fn the_rarity_edge_shows_on_arrival_and_fades_out_mid_slide() {
+        assert!((edge_alpha(4.0, 4) - 1.0).abs() < 1e-6);
+        assert!(edge_alpha(4.5, 4) < 1e-6);
+        assert!(edge_alpha(4.1, 4) > 0.0 && edge_alpha(4.1, 4) < 1.0);
     }
 
     #[test]

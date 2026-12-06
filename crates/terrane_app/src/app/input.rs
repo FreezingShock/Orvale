@@ -143,6 +143,10 @@ impl App {
             return;
         }
         if self.hud.pack_open && code == KeyCode::Escape && !repeat {
+            // Inside the book, Esc steps back a page first; on its first page it closes the Pack like anywhere else.
+            if self.hud.book_open && self.game.book_back() {
+                return;
+            }
             self.close_pack();
             return;
         }
@@ -203,15 +207,10 @@ impl App {
                 self.last_space = Some(now);
             }
         }
-        // M opens the Hearthbook, the central game menu; M again closes it.
-        if code == self.input.map.get(Action::Hub) && !repeat {
-            if !self.game.menu_open() {
-                let key = crate::keys::label(&self.settings.keys[Action::Hub.index()]);
-                self.game.open_hub(key);
-                self.grab(false);
-                return;
-            } else if self.game.hub_showing() {
-                self.game.hub_close();
+        // M opens the Pack on its book (the Hearthbook); with the Pack open it swaps to the book, and M again closes.
+        if code == self.input.map.get(Action::Hub) && !repeat && !self.game.menu_open() {
+            if self.mode.mode().can_interact() {
+                self.toggle_book();
                 return;
             }
         }
@@ -351,13 +350,42 @@ fn digit_key(code: KeyCode) -> Option<usize> {
 
 impl App {
     /// Opens or closes the Pack (E). Open, the mouse is free and clicks go to the Pack.
+    /// With the book showing, E turns back to gear and crafting; otherwise it closes the Pack.
     pub(super) fn toggle_pack(&mut self) {
         if self.hud.pack_open {
-            self.close_pack();
+            if self.hud.book_open {
+                self.hud.set_book_open(false);
+            } else {
+                self.close_pack();
+            }
         } else {
-            self.hud.set_pack_open(true);
-            self.grab(false);
+            self.open_pack(false);
         }
+    }
+
+    /// M: opens the Pack on the book, swaps to the book from gear, or closes the Pack when the book is showing.
+    pub(super) fn toggle_book(&mut self) {
+        if self.hud.pack_open {
+            if self.hud.book_open {
+                self.close_pack();
+            } else {
+                self.game.book_reset();
+                self.hud.set_book_open(true);
+            }
+        } else {
+            self.open_pack(true);
+        }
+    }
+
+    /// Opens the Pack already on its book (`book`) or on gear and crafting, and frees the mouse.
+    fn open_pack(&mut self, book: bool) {
+        self.hud.set_pack_open(true);
+        self.hud.set_book_open(book);
+        self.hud.book_t.pose(if book { 1.0 } else { 0.0 });
+        if book {
+            self.game.book_reset();
+        }
+        self.grab(false);
     }
 
     /// A click on a HUD button does what its key does. The buttons are not drawn over an open menu, so only the
@@ -368,9 +396,9 @@ impl App {
         }
         match act {
             crate::game::HudAct::Hub => {
-                let key = crate::keys::label(&self.settings.keys[Action::Hub.index()]);
-                self.game.open_hub(key);
-                self.grab(false);
+                if self.mode.mode().can_interact() {
+                    self.toggle_book();
+                }
             }
             crate::game::HudAct::Pack => {
                 if self.mode.mode().can_interact() {

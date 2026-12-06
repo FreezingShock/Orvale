@@ -64,8 +64,12 @@ jobs:
               echo "#$number: already has the latest main."
             elif printf '%s' "$out" | grep -qi "expected head sha"; then
               echo "#$number: was pushed to while this ran. The next run covers it."
+            elif printf '%s' "$out" | grep -qiE "merge conflict|422"; then
+              # A conflict is that PR's own rebase to do, not a failure of this job. Report it and go on, so one
+              # conflicting PR cannot stop the others from being updated.
+              echo "::warning::#$number: has a merge conflict with main and needs a rebase by its thread. Skipped."
             else
-              echo "::error::#$number: could not update the branch. It likely has a conflict with main and needs a rebase. Detail: $out"
+              echo "::error::#$number: could not update the branch. Detail: $out"
               failed=1
             fi
           done < "$list"
