@@ -82,7 +82,20 @@ struct TrailIndex {
     origin: (i32, i32),
     size: (i32, i32),
     cells: Vec<Vec<[f32; 4]>>,
+    /// One flag per `MASK_CELL` square: true when a trail is within `MASK_REACH` of the square's centre. A column in a
+    /// square with no flag cannot be near a trail, so the terrain skips the segment search for it.
+    mask: Vec<bool>,
+    mask_origin: (i32, i32),
+    mask_size: (i32, i32),
 }
+
+/// How far `trail_distance` searches, in blocks. The terrain only compares its answer with values under 12, so 16 is enough.
+const TRAIL_QUERY: f32 = 16.0;
+/// Side of a near-trail mask square, in blocks.
+const MASK_CELL: f32 = 16.0;
+/// A square is flagged when a trail comes within this many blocks of its centre. Larger than the terrain's reach
+/// (12 plus the wander, 56) and the half diagonal of a square, so a flag never misses a column that is near a trail.
+const MASK_REACH: f32 = 68.0;
 
 impl TrailIndex {
     fn new(trails: &[Vec<(f32, f32)>]) -> Self {
@@ -119,11 +132,68 @@ impl TrailIndex {
                 }
             }
         }
-        Self {
+        let mut index = Self {
             origin: lo,
             size,
             cells,
+            ..Self::default()
+        };
+        index.build_mask(trails);
+        index
+    }
+    fn build_mask(&mut self, trails: &[Vec<(f32, f32)>]) {
+        let mut lo = (f32::MAX, f32::MAX);
+        let mut hi = (f32::MIN, f32::MIN);
+        for line in trails {
+            for p in line {
+                lo = (lo.0.min(p.0), lo.1.min(p.1));
+                hi = (hi.0.max(p.0), hi.1.max(p.1));
+            }
         }
+        if lo.0 > hi.0 {
+            return;
+        }
+        let origin = (
+            ((lo.0 - MASK_REACH) / MASK_CELL).floor() as i32,
+            ((lo.1 - MASK_REACH) / MASK_CELL).floor() as i32,
+        );
+        let size = (
+            ((hi.0 + MASK_REACH) / MASK_CELL).ceil() as i32 - origin.0 + 1,
+            ((hi.1 + MASK_REACH) / MASK_CELL).ceil() as i32 - origin.1 + 1,
+        );
+        let mut mask = vec![false; (size.0 * size.1) as usize];
+        for line in trails {
+            for w in line.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let i0 = ((a.0.min(b.0) - MASK_REACH) / MASK_CELL).floor() as i32 - origin.0;
+                let i1 = ((a.0.max(b.0) + MASK_REACH) / MASK_CELL).ceil() as i32 - origin.0;
+                let j0 = ((a.1.min(b.1) - MASK_REACH) / MASK_CELL).floor() as i32 - origin.1;
+                let j1 = ((a.1.max(b.1) + MASK_REACH) / MASK_CELL).ceil() as i32 - origin.1;
+                for j in j0.max(0)..=j1.min(size.1 - 1) {
+                    for i in i0.max(0)..=i1.min(size.0 - 1) {
+                        let c = (
+                            (origin.0 + i) as f32 * MASK_CELL + MASK_CELL * 0.5,
+                            (origin.1 + j) as f32 * MASK_CELL + MASK_CELL * 0.5,
+                        );
+                        if segment_distance(c.0, c.1, a, b) <= MASK_REACH {
+                            mask[(j * size.0 + i) as usize] = true;
+                        }
+                    }
+                }
+            }
+        }
+        self.mask = mask;
+        self.mask_origin = origin;
+        self.mask_size = size;
+    }
+    /// False when the square holding (x, z) is too far from every trail for `trail_distance_within` to find one.
+    fn may_be_near(&self, x: f32, z: f32) -> bool {
+        let i = (x / MASK_CELL).floor() as i32 - self.mask_origin.0;
+        let j = (z / MASK_CELL).floor() as i32 - self.mask_origin.1;
+        if i < 0 || j < 0 || i >= self.mask_size.0 || j >= self.mask_size.1 {
+            return false;
+        }
+        self.mask[(j * self.mask_size.0 + i) as usize]
     }
     /// Segments in the squares a circle of `radius` around (x, z) touches. Empty outside the trails' bounds.
     fn near(&self, x: f32, z: f32, radius: f32) -> impl Iterator<Item = &[f32; 4]> + '_ {
@@ -547,6 +617,9 @@ impl WorldPlan {
     /// The terrain asks with `limit` = 12, where every answer it uses is a comparison against a value under 12.
     pub fn trail_distance_within(&self, x: f32, z: f32, limit: f32) -> f32 {
         let reach = limit + WANDER_REACH;
+        if !self.trail_index.may_be_near(x, z) {
+            return f32::MAX;
+        }
         let near = self
             .nearby_segments(x, z, reach)
             .any(|seg| segment_distance(x, z, (seg[0], seg[1]), (seg[2], seg[3])) <= reach);
@@ -561,7 +634,7 @@ impl WorldPlan {
         self.trail_index.near(x, z, radius)
     }
     /// Distance in blocks from (x, z) to the nearest trail centre line, with a gentle wander.
-    /// Exact for distances under `TRAIL_BUCKET` blocks; `f32::MAX` when no trail segment is that near. Every caller
+    /// Exact for distances under `TRAIL_QUERY` blocks; `f32::MAX` when no trail segment is that near. Every caller
     /// compares against a value under 12, so the result is the same as a search over every segment.
     pub fn trail_distance(&self, x: f32, z: f32) -> f32 {
         let (wx, wz) = (
@@ -569,7 +642,7 @@ impl WorldPlan {
             z + (fbm(self.seed ^ salt::TRAIL_WARP_Z, x * 0.01, z * 0.01, 2) - 0.5) * 60.0,
         );
         let mut best = f32::MAX;
-        for seg in self.nearby_segments(wx, wz, TRAIL_BUCKET) {
+        for seg in self.nearby_segments(wx, wz, TRAIL_QUERY) {
             best = best.min(segment_distance(wx, wz, (seg[0], seg[1]), (seg[2], seg[3])));
         }
         best
