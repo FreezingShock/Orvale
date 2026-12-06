@@ -12,7 +12,15 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 /// Side of a routing cell, in blocks. Trails are searched on this grid, so a route bends around a bay in steps of this size.
 const ROUTE_CELL: f32 = 16.0;
 /// How far past the two ends a trail search may look, in blocks. Enough to go round a bay or an island.
-const ROUTE_MARGIN: f32 = 200.0;
+const ROUTE_MARGIN: f32 = 320.0;
+/// Steepest grade a trail may take, in blocks of height per block of distance. Steeper steps are not allowed.
+const ROUTE_MAX_GRADE: f32 = 1.5;
+/// Extra cost per unit of grade on a step, so trails wind round hills and switchback up slopes.
+const ROUTE_GRADE_COST: f32 = 6.0;
+/// Extra cost per unit of grade past `ROUTE_MAX_GRADE`. Only the fallback route takes such steps.
+const ROUTE_STEEP_COST: f32 = 30.0;
+/// Widest a switchback may swing sideways, in blocks, to keep its legs under the grade cap.
+const ROUTE_SWITCHBACK_WIDTH: f32 = 40.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -59,6 +67,8 @@ pub struct WorldPlan {
     /** The polyline each route follows, in blocks, parallel to `routes`. It runs over land only, bending round water.
      *  Empty when no land route joins the two landmarks, and then the route has no trail. */
     pub trails: Vec<Vec<(f32, f32)>>,
+    /// Per route: true when no route fits the grade cap, so the trail is a steep fallback (`ROUTE_STEEP_COST`).
+    pub steep: Vec<bool>,
     /// Trail segments by `TRAIL_BUCKET`-block square, so a point only checks the segments near it.
     trail_index: TrailIndex,
 }
@@ -130,11 +140,81 @@ impl TrailIndex {
     }
 }
 
+/// Cuts each steep step of a fallback route into switchbacks: legs that zig-zag across the slope, so each one is
+/// under the grade cap. A step is only cut when every turn of the zig-zag is land, and only when the lateral room
+/// needed is at most `ROUTE_SWITCHBACK_WIDTH`; otherwise the step is kept as it was.
+fn carve_switchbacks(seed: u64, line: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let mut out = Vec::with_capacity(line.len());
+    if let Some(&first) = line.first() {
+        out.push(first);
+    }
+    for w in line.windows(2) {
+        let (p0, p1) = (w[0], w[1]);
+        let (h0, h1) = (
+            coarse_height(seed, p0.0, p0.1),
+            coarse_height(seed, p1.0, p1.1),
+        );
+        let d = ((p1.0 - p0.0).powi(2) + (p1.1 - p0.1).powi(2)).sqrt();
+        let dh = (h1 - h0).abs();
+        if d <= 0.0 || dh / d <= ROUTE_MAX_GRADE {
+            out.push(p1);
+            continue;
+        }
+        // Legs needed so each leg's grade is under the cap, with some margin: n legs of run d / n, each climbing dh / n.
+        let target = ROUTE_MAX_GRADE * 0.8;
+        let mut carved = None;
+        for n in 2..=24 {
+            let run = d / n as f32;
+            let rise = dh / n as f32;
+            let need = rise / target;
+            let half = if need * need > run * run {
+                ((need * need - run * run).sqrt()) / 2.0
+            } else {
+                0.0
+            };
+            if half > ROUTE_SWITCHBACK_WIDTH {
+                continue;
+            }
+            let (dx, dz) = ((p1.0 - p0.0) / d, (p1.1 - p0.1) / d);
+            let (nx, nz) = (-dz, dx);
+            let mut pts = Vec::with_capacity(2 * n);
+            let mut ok = true;
+            for k in 1..n {
+                let t = k as f32 / n as f32;
+                let base = (p0.0 + (p1.0 - p0.0) * t, p0.1 + (p1.1 - p0.1) * t);
+                let side = if k % 2 == 1 { half } else { -half };
+                let turn = (base.0 + nx * side, base.1 + nz * side);
+                if coarse_height(seed, turn.0, turn.1) < SEA as f32 {
+                    ok = false;
+                    break;
+                }
+                pts.push(turn);
+            }
+            if ok {
+                carved = Some(pts);
+                break;
+            }
+        }
+        match carved {
+            Some(pts) => out.extend(pts),
+            None => {}
+        }
+        out.push(p1);
+    }
+    out
+}
+
 /// The land route between two landmarks, as a polyline from one to the other. A* over a grid of `ROUTE_CELL`
 /// blocks, where a cell is passable when it is land (or inside a landmark's footprint, which is raised to land).
 /// Deterministic: the grid, the costs and the heap order depend only on the seed and the landmarks. Returns no points
 /// when the two cannot be joined by land inside the search box.
-fn route_on_land(seed: u64, landmarks: &[Landmark], a: usize, b: usize) -> Vec<(f32, f32)> {
+fn route_on_land(
+    seed: u64,
+    landmarks: &[Landmark],
+    a: usize,
+    b: usize,
+    max_grade: f32,
+) -> Vec<(f32, f32)> {
     let (pa, pb) = (&landmarks[a], &landmarks[b]);
     let (ax, az, bx, bz) = (pa.x as f32, pa.z as f32, pb.x as f32, pb.z as f32);
     let x0 = ax.min(bx) - ROUTE_MARGIN;
@@ -142,12 +222,22 @@ fn route_on_land(seed: u64, landmarks: &[Landmark], a: usize, b: usize) -> Vec<(
     let nx = ((ax.max(bx) + ROUTE_MARGIN - x0) / ROUTE_CELL).ceil() as i32 + 1;
     let nz = ((az.max(bz) + ROUTE_MARGIN - z0) / ROUTE_CELL).ceil() as i32 + 1;
     let cell_xz = |i: i32, j: i32| (x0 + i as f32 * ROUTE_CELL, z0 + j as f32 * ROUTE_CELL);
-    let land = |i: i32, j: i32| {
-        let (x, z) = cell_xz(i, j);
-        landmarks
-            .iter()
-            .any(|lm| lm.rim_distance(x, z) < lm.radius * 1.6)
-            || coarse_height(seed, x, z) >= SEA as f32
+    // Ground height per cell, computed once. A cell is land when it is above the sea or inside a landmark's footprint.
+    let mut ground = vec![f32::NAN; (nx * nz) as usize];
+    let mut height = |i: i32, j: i32| -> f32 {
+        let k = (j * nx + i) as usize;
+        if ground[k].is_nan() {
+            let (x, z) = cell_xz(i, j);
+            let on_landmark = landmarks
+                .iter()
+                .any(|lm| lm.rim_distance(x, z) < lm.radius * 1.6);
+            ground[k] = if on_landmark {
+                SEA as f32 + 2.0
+            } else {
+                coarse_height(seed, x, z)
+            };
+        }
+        ground[k]
     };
     let idx = |i: i32, j: i32| (j * nx + i) as usize;
     let start = (
@@ -187,7 +277,11 @@ fn route_on_land(seed: u64, landmarks: &[Landmark], a: usize, b: usize) -> Vec<(
             (-1, -1),
         ] {
             let (ni, nj) = (i + di, j + dj);
-            if ni < 0 || nj < 0 || ni >= nx || nj >= nz || !land(ni, nj) {
+            if ni < 0 || nj < 0 || ni >= nx || nj >= nz {
+                continue;
+            }
+            let hn = height(ni, nj);
+            if hn < SEA as f32 {
                 continue;
             }
             let step = if di != 0 && dj != 0 {
@@ -195,16 +289,21 @@ fn route_on_land(seed: u64, landmarks: &[Landmark], a: usize, b: usize) -> Vec<(
             } else {
                 1.0
             };
+            // Grade: the height change per block over this step. Too steep is not walkable, so it is not allowed.
+            // Otherwise a steeper step costs more, so a climb winds across the slope instead of going straight up.
+            let hc = height(i, j);
+            let len = step * ROUTE_CELL;
+            let grade = (hn - hc).abs() / len;
+            if grade > max_grade {
+                continue;
+            }
             // Keep off the shore: near the sea the trail levelling would cut into the beach, so a low cell costs more.
-            let low = {
-                let (x, z) = cell_xz(ni, nj);
-                if coarse_height(seed, x, z) < SEA as f32 + 4.0 {
-                    3.0
-                } else {
-                    0.0
-                }
-            };
-            let ng = g + step + low;
+            let low = if hn < SEA as f32 + 4.0 { 3.0 } else { 0.0 };
+            // Past the normal cap a step is only a fallback: it costs much more, so the search takes it only when
+            // no gentler route exists.
+            let over = (grade - ROUTE_MAX_GRADE).max(0.0);
+            let climb = 1.0 + ROUTE_GRADE_COST * grade + ROUTE_STEEP_COST * over;
+            let ng = g + step * climb + low;
             let n = idx(ni, nj);
             if ng < best[n] {
                 best[n] = ng;
@@ -400,9 +499,20 @@ impl WorldPlan {
             }
             routes.push((near.0, i));
         }
+        // Each route first tries the grade cap. A route the cap cuts off gets a steep fallback, at a high cost per step,
+        // so every landmark pair that can be joined by land is joined.
+        let mut steep = Vec::with_capacity(routes.len());
         let trails: Vec<Vec<(f32, f32)>> = routes
             .iter()
-            .map(|&(a, b)| route_on_land(seed, &landmarks, a, b))
+            .map(|&(a, b)| {
+                let line = route_on_land(seed, &landmarks, a, b, ROUTE_MAX_GRADE);
+                steep.push(line.is_empty());
+                if line.is_empty() {
+                    carve_switchbacks(seed, &route_on_land(seed, &landmarks, a, b, f32::INFINITY))
+                } else {
+                    line
+                }
+            })
             .collect();
         let trail_index = TrailIndex::new(&trails);
         Self {
@@ -411,8 +521,18 @@ impl WorldPlan {
             landmarks,
             routes,
             trails,
+            steep,
             trail_index,
         }
+    }
+    /// How many routes land can join with no grade limit at all. The plan's trails should match this count.
+    pub fn joinable_routes(&self) -> usize {
+        self.routes
+            .iter()
+            .filter(|&&(a, b)| {
+                !route_on_land(self.seed, &self.landmarks, a, b, f32::INFINITY).is_empty()
+            })
+            .count()
     }
     /// The same plan with the game's spawn content. The plan itself does not depend on the content.
     pub fn with_spawn(seed: u64, spawn: &'static dyn SpawnContent) -> Self {
