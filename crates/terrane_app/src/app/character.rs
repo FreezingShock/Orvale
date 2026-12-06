@@ -1502,7 +1502,7 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     let screen = ctx.screen_rect();
     let skill_c = blook::colour(tip.skill);
     let w = 330.0;
-    let rows = 7.0 + tip.perks.len() as f32;
+    let rows = 8.0 + tip.perks.len() as f32;
     let h = 26.0 + rows * 22.0;
     let mut at = screen.center() + Vec2::new(24.0, -h * 0.35);
     if at.x + w > screen.right() - 8.0 {
@@ -1591,6 +1591,44 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
         body.clone(),
         muted,
     );
+    y += 22.0;
+    match tip.boost {
+        Some(b) => {
+            let extra = b.per_point * b.points;
+            spans(
+                &p,
+                Pos2::new(left, y),
+                &[
+                    ("Boost  ".into(), body.clone(), muted),
+                    (
+                        format!("+{extra}% from {} {}", b.points, b.from.name()),
+                        body.clone(),
+                        if b.points > 0 {
+                            alpha(skill_c, a)
+                        } else {
+                            poor
+                        },
+                    ),
+                ],
+            );
+            p.text(
+                Pos2::new(right, y),
+                Align2::RIGHT_CENTER,
+                format!("+{}% each", b.per_point),
+                body.clone(),
+                muted,
+            );
+        }
+        None => {
+            p.text(
+                Pos2::new(left, y),
+                Align2::LEFT_CENTER,
+                "Boost  none: the top of the chain",
+                body.clone(),
+                muted,
+            );
+        }
+    }
     y += 22.0;
     let have = match (tip.cost, tip.affordable) {
         (Some((_, s)), _) if tip.short > 0 => {

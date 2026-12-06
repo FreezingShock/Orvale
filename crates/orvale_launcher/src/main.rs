@@ -750,18 +750,12 @@ impl Launcher {
             Pos2::new(rect.right() - 132.0 - width, rect.center().y - 15.0),
             Vec2::new(width + 24.0, 30.0),
         );
-        painter.rect_filled(
-            plate.translate(Vec2::new(0.0, 2.0)),
-            3.0,
+        painter.add(egui::Shape::convex_polygon(
+            ui::bevel_points(plate.translate(Vec2::new(0.0, 2.0)), 5.0),
             color(theme::SHADE),
-        );
-        painter.rect_filled(plate, 3.0, color(VERSION_PLATE));
-        painter.rect_stroke(
-            plate,
-            3.0,
-            Stroke::new(1.0, color(theme::STROKE)),
-            egui::StrokeKind::Inside,
-        );
+            Stroke::NONE,
+        ));
+        ui::plate(painter, plate, 5.0, color(VERSION_PLATE), theme::STROKE);
         let mut x = plate.left() + 12.0;
         let y = plate.center().y - height / 2.0;
         for (galley, colour) in pieces {
@@ -811,8 +805,7 @@ impl Launcher {
         let shown = self.worlds.len().min(rows);
         let can_play = self.running.is_none() && !matches!(self.update, Status::Behind(_));
         let mut continue_seed = None;
-        let framed = ui::raised_frame(5, margin).show(ui, |ui| {
-            ui.set_width(ui.available_width());
+        let ((), _card) = ui::plate_card(ui, margin as f32, theme::STROKE, |ui| {
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new("YOUR WORLDS")
@@ -841,25 +834,20 @@ impl Launcher {
             for world in self.worlds.iter().take(shown) {
                 world_row(ui, world);
             }
-            ui.add_space(8.0);
-            // The same sharp button as How to play, in ember. It does nothing while an update is behind.
-            let response = ui
-                .add_enabled_ui(can_play, |ui| {
-                    ui::sheet_button(
-                        ui,
-                        Id::unique("continue_button"),
-                        "CONTINUE",
-                        ui.available_width(),
-                        theme::EMBER,
-                        theme::NIGHT,
-                    )
-                })
-                .inner;
+            ui.add_space(10.0);
+            // The one primary action on the screen. It is off while an update is behind.
+            let response = ui::bevel_button(
+                ui,
+                "continue_button",
+                "CONTINUE",
+                Vec2::new(ui.available_width(), 40.0),
+                ui::Style::Primary,
+                can_play,
+            );
             if response.clicked() && can_play {
                 continue_seed = Some(newest);
             }
         });
-        ui::inner_frame(ui.painter(), framed.response.rect);
         if let Some(seed) = continue_seed {
             self.play(ctx, Some(seed));
         }
@@ -867,14 +855,13 @@ impl Launcher {
 
     /// The How to play button under the worlds card. It opens the controls as a side sheet.
     fn help_button(&mut self, ui: &mut egui::Ui) {
-        let id = Id::unique("help_button");
-        let response = ui::sheet_button(
+        let response = ui::bevel_button(
             ui,
-            id,
+            "help_button",
             "How to play",
-            ui.available_width(),
-            theme::DUSK,
-            theme::CREAM,
+            Vec2::new(ui.available_width(), 36.0),
+            ui::Style::Secondary,
+            true,
         );
         if response.clicked() {
             self.sheet = Some(Sheet::Help);
@@ -1035,15 +1022,14 @@ impl Launcher {
                         at.elapsed().as_secs_f32(),
                     );
                 } else if let Some(run) = &self.running {
-                    let (rect, _) = ui.allocate_exact_size(slot, Sense::hover());
-                    ui::progress_bar(ui.painter(), rect.shrink(4.0), run.progress);
+                    ui::progress_button(ui, "play_button", slot, run.progress);
                 } else if matches!(self.update, Status::Behind(_)) {
-                    let clicked = ui::block_button(
+                    let clicked = ui::bevel_button(
                         ui,
-                        Id::unique("play_button"),
+                        "play_button",
                         "UPDATE",
                         slot,
-                        ui::UPDATE_GREEN,
+                        ui::Style::Update,
                         true,
                     )
                     .clicked();
@@ -1051,15 +1037,9 @@ impl Launcher {
                         self.begin_update();
                     }
                 } else {
-                    let clicked = ui::block_button(
-                        ui,
-                        Id::unique("play_button"),
-                        "PLAY",
-                        slot,
-                        theme::EMBER,
-                        false,
-                    )
-                    .clicked();
+                    let clicked =
+                        ui::bevel_button(ui, "play_button", "PLAY", slot, ui::Style::Primary, true)
+                            .clicked();
                     if clicked {
                         self.play(ctx, None);
                     }
@@ -1122,20 +1102,16 @@ impl Launcher {
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
                 // A dark stone card behind the text, so it reads over a bright sky or sand.
-                ui::raised_frame(4, 12).show(ui, |ui| {
+                ui::plate_card_sized(ui, 12.0, theme::STROKE, false, |ui| {
                     for (line, attention) in lines.into_iter().rev() {
                         if attention {
-                            // A row exactly one line tall, with the icon centred on the text.
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(ui.available_width(), 24.0),
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    let (icon, _) =
-                                        ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                                    ui::alert(ui.painter(), icon.center(), 8.0, theme::EMBER);
-                                    ui.label(line);
-                                },
-                            );
+                            // The icon sits on the left of the text, centred on it, and the row is only as wide as its content.
+                            ui.horizontal(|ui| {
+                                let (icon, _) =
+                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                                ui::alert(ui.painter(), icon.center(), 8.0, theme::EMBER);
+                                ui.label(line);
+                            });
                         } else {
                             ui.label(line);
                         }
@@ -1165,29 +1141,18 @@ impl Launcher {
             Pos2::new(x, screen.bottom() - 112.0),
             Vec2::new(galley.size().x + 36.0, 36.0),
         );
-        painter.rect_filled(
-            plate.translate(Vec2::new(0.0, 3.0)),
-            0.0,
+        // A sharp bevel with its shadow, the same plate as the cards.
+        painter.add(egui::Shape::convex_polygon(
+            ui::bevel_points(plate.translate(Vec2::new(0.0, 3.0)), ui::CUT),
             color(theme::SHADE),
-        );
-        painter.rect_filled(plate, 0.0, ui::with_alpha(theme::PANEL, 0.92));
-        painter.rect_stroke(
+            Stroke::NONE,
+        ));
+        ui::plate(
+            painter,
             plate,
-            0.0,
-            Stroke::new(1.0, color(theme::STROKE)),
-            egui::StrokeKind::Inside,
-        );
-        // The fine inner rule line, as on the buttons.
-        painter.rect_stroke(
-            plate.shrink(3.0),
-            0.0,
-            Stroke::new(1.0, ui::with_alpha(theme::RULE, 0.6)),
-            egui::StrokeKind::Inside,
-        );
-        painter.rect_filled(
-            Rect::from_min_size(plate.min, Vec2::new(5.0, plate.height())),
-            0.0,
-            color(theme::EMBER),
+            ui::CUT,
+            ui::with_alpha(theme::PANEL, 0.92),
+            theme::STROKE,
         );
         let text_pos = plate.left_top() + Vec2::new(18.0, (plate.height() - galley.size().y) / 2.0);
         painter.galley(text_pos, galley, color(theme::CREAM));
@@ -1416,7 +1381,7 @@ fn label(text: &str, size: f32, c: theme::Rgb) -> RichText {
 
 fn meta_line(commit: &Commit) -> String {
     match commit.pr {
-        Some(pr) => format!("{}  ·  PR #{pr}  ·  {}", commit.date, commit.hash),
+        Some(pr) => format!("{}  ·  PR#{pr}  ·  {}", commit.date, commit.hash),
         None => format!("{}  ·  {}", commit.date, commit.hash),
     }
 }
@@ -1605,14 +1570,12 @@ impl Launcher {
     /// The latest-update card, with a button to the full feed.
     fn latest(&mut self, ui: &mut egui::Ui, tight: bool) {
         let latest = self.feed.first().cloned();
-        let mut button_rect = Rect::NOTHING;
-        let (margin, gap) = if tight { (12, 6.0) } else { (16, 10.0) };
-        let framed = ui::raised_frame(5, margin).show(ui, |ui| {
-            ui.set_width(ui.available_width());
+        let (margin, gap) = if tight { (12.0, 6.0) } else { (16.0, 10.0) };
+        let (button_rect, card) = ui::plate_card(ui, margin, theme::STROKE, |ui| {
             ui.label(
                 RichText::new("LATEST UPDATE")
                     .size(14.0)
-                    .color(color(ui::UPDATE_GREEN)),
+                    .color(color(theme::EMBER)),
             );
             match &latest {
                 Some(commit) => {
@@ -1641,36 +1604,34 @@ impl Launcher {
                 }
             }
             ui.add_space(gap);
-            let response = ui::sheet_button(
+            let response = ui::bevel_button(
                 ui,
-                Id::unique("all_updates"),
+                "all_updates",
                 "All updates",
-                ui.available_width(),
-                ui::UPDATE_GREEN,
-                theme::NIGHT,
+                Vec2::new(ui.available_width(), 36.0),
+                ui::Style::Secondary,
+                true,
             );
-            button_rect = response.rect;
             if response.clicked() {
                 self.sheet = Some(Sheet::Updates);
             }
+            response.rect
         });
         // The whole card opens the detail view, except the button, which has its own action.
-        let card = framed.response.rect;
         let pointer = ui.input(|i| i.pointer.hover_pos());
         let over_card = pointer.is_some_and(|p| card.contains(p) && !button_rect.contains(p));
         if over_card {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
             ui.painter().rect_stroke(
                 card.shrink(1.0),
-                6.0,
-                Stroke::new(1.5, color(ui::UPDATE_GREEN)),
+                0.0,
+                Stroke::new(1.5, color(theme::EMBER)),
                 egui::StrokeKind::Inside,
             );
             if ui.input(|i| i.pointer.primary_clicked()) {
                 self.sheet = Some(Sheet::Latest);
             }
         }
-        ui::inner_frame(ui.painter(), card);
     }
 
     /// The side sheets: a dimmed backdrop, then whichever sheet is open sliding in from the right.
