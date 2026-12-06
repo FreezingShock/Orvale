@@ -12,7 +12,11 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 /// Side of a routing cell, in blocks. Trails are searched on this grid, so a route bends around a bay in steps of this size.
 const ROUTE_CELL: f32 = 16.0;
 /// How far past the two ends a trail search may look, in blocks. Enough to go round a bay or an island.
-const ROUTE_MARGIN: f32 = 200.0;
+const ROUTE_MARGIN: f32 = 320.0;
+/// Steepest grade a trail may take, in blocks of height per block of distance. Steeper steps are not allowed.
+const ROUTE_MAX_GRADE: f32 = 1.5;
+/// Extra cost per unit of grade on a step, so trails wind round hills and switchback up slopes.
+const ROUTE_GRADE_COST: f32 = 6.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
@@ -142,12 +146,22 @@ fn route_on_land(seed: u64, landmarks: &[Landmark], a: usize, b: usize) -> Vec<(
     let nx = ((ax.max(bx) + ROUTE_MARGIN - x0) / ROUTE_CELL).ceil() as i32 + 1;
     let nz = ((az.max(bz) + ROUTE_MARGIN - z0) / ROUTE_CELL).ceil() as i32 + 1;
     let cell_xz = |i: i32, j: i32| (x0 + i as f32 * ROUTE_CELL, z0 + j as f32 * ROUTE_CELL);
-    let land = |i: i32, j: i32| {
-        let (x, z) = cell_xz(i, j);
-        landmarks
-            .iter()
-            .any(|lm| lm.rim_distance(x, z) < lm.radius * 1.6)
-            || coarse_height(seed, x, z) >= SEA as f32
+    // Ground height per cell, computed once. A cell is land when it is above the sea or inside a landmark's footprint.
+    let mut ground = vec![f32::NAN; (nx * nz) as usize];
+    let mut height = |i: i32, j: i32| -> f32 {
+        let k = (j * nx + i) as usize;
+        if ground[k].is_nan() {
+            let (x, z) = cell_xz(i, j);
+            let on_landmark = landmarks
+                .iter()
+                .any(|lm| lm.rim_distance(x, z) < lm.radius * 1.6);
+            ground[k] = if on_landmark {
+                SEA as f32 + 2.0
+            } else {
+                coarse_height(seed, x, z)
+            };
+        }
+        ground[k]
     };
     let idx = |i: i32, j: i32| (j * nx + i) as usize;
     let start = (
@@ -187,7 +201,11 @@ fn route_on_land(seed: u64, landmarks: &[Landmark], a: usize, b: usize) -> Vec<(
             (-1, -1),
         ] {
             let (ni, nj) = (i + di, j + dj);
-            if ni < 0 || nj < 0 || ni >= nx || nj >= nz || !land(ni, nj) {
+            if ni < 0 || nj < 0 || ni >= nx || nj >= nz {
+                continue;
+            }
+            let hn = height(ni, nj);
+            if hn < SEA as f32 {
                 continue;
             }
             let step = if di != 0 && dj != 0 {
@@ -195,16 +213,18 @@ fn route_on_land(seed: u64, landmarks: &[Landmark], a: usize, b: usize) -> Vec<(
             } else {
                 1.0
             };
+            // Grade: the height change per block over this step. Too steep is not walkable, so it is not allowed.
+            // Otherwise a steeper step costs more, so a climb winds across the slope instead of going straight up.
+            let hc = height(i, j);
+            let len = step * ROUTE_CELL;
+            let grade = (hn - hc).abs() / len;
+            if grade > ROUTE_MAX_GRADE {
+                continue;
+            }
             // Keep off the shore: near the sea the trail levelling would cut into the beach, so a low cell costs more.
-            let low = {
-                let (x, z) = cell_xz(ni, nj);
-                if coarse_height(seed, x, z) < SEA as f32 + 4.0 {
-                    3.0
-                } else {
-                    0.0
-                }
-            };
-            let ng = g + step + low;
+            let low = if hn < SEA as f32 + 4.0 { 3.0 } else { 0.0 };
+            let climb = 1.0 + ROUTE_GRADE_COST * grade;
+            let ng = g + step * climb + low;
             let n = idx(ni, nj);
             if ng < best[n] {
                 best[n] = ng;
