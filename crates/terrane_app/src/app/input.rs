@@ -85,6 +85,10 @@ impl Input {
 
 impl App {
     pub(super) fn grab(&mut self, on: bool) {
+        // Something that needs the pointer is open (the Pack, a menu, the chat box, the time panel): looking around
+        // cannot take it back, whichever of the many closes asked. Taking it with the Pack still open left the
+        // Pack showing with the mouse captured, so nothing in it could be clicked.
+        let on = on && !self.mouse_needed();
         // Capture mode never grabs, confines, warps or hides the cursor: it must leave the pointer alone.
         if self.capture.is_some() {
             self.input.grabbed = false;
@@ -103,6 +107,11 @@ impl App {
         }
         gpu.window.set_cursor_visible(!on);
         self.input.grabbed = on;
+    }
+
+    /// True while the Pack, a menu, the chat box or the time panel is open and so needs a free pointer.
+    pub(super) fn mouse_needed(&self) -> bool {
+        self.hud.pack_open || self.game.menu_open() || self.chat.open || self.sky.panel
     }
 
     /// A key went down (`pressed`) or up. `repeat` is the OS auto-repeat of a held key.
@@ -352,40 +361,20 @@ impl App {
     /// Opens or closes the Pack (E). Open, the mouse is free and clicks go to the Pack.
     /// With the book showing, E turns back to gear and crafting; otherwise it closes the Pack.
     pub(super) fn toggle_pack(&mut self) {
-        if self.hud.pack_open {
-            if self.hud.book_open {
-                self.hud.set_book_open(false);
-            } else {
-                self.close_pack();
-            }
-        } else {
-            self.open_pack(false);
+        if let Some(grab) = self.hud.press_pack() {
+            self.grab(!grab);
         }
     }
 
-    /// M: opens the Pack on the book, swaps to the book from gear, or closes the Pack when the book is showing.
+    /// M: opens the Pack on its book, swaps to the book from gear, or closes the Pack when the book is showing.
     pub(super) fn toggle_book(&mut self) {
-        if self.hud.pack_open {
-            if self.hud.book_open {
-                self.close_pack();
-            } else {
-                self.game.book_reset();
-                self.hud.set_book_open(true);
-            }
-        } else {
-            self.open_pack(true);
-        }
-    }
-
-    /// Opens the Pack already on its book (`book`) or on gear and crafting, and frees the mouse.
-    fn open_pack(&mut self, book: bool) {
-        self.hud.set_pack_open(true);
-        self.hud.set_book_open(book);
-        self.hud.book_t.pose(if book { 1.0 } else { 0.0 });
-        if book {
+        let (grab, reset) = self.hud.press_book();
+        if reset {
             self.game.book_reset();
         }
-        self.grab(false);
+        if let Some(grab) = grab {
+            self.grab(!grab);
+        }
     }
 
     /// A click on a HUD button does what its key does. The buttons are not drawn over an open menu, so only the
@@ -414,9 +403,7 @@ impl App {
 
     /// Closes the Pack and takes the mouse back for looking around.
     pub(super) fn close_pack(&mut self) {
-        self.hud.set_pack_open(false);
-        self.hud.craft_open = false;
-        self.hud.craft_t.pose(0.0);
+        self.hud.shut_pack();
         self.grab(true);
     }
 
