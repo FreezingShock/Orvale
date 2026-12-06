@@ -20,6 +20,7 @@ const TITLE_EYE_XZ: f32 = 0.5;
 const TITLE_PITCH: f32 = -0.14;
 /// The view distance (in chunks) the world streams while the title screen is open. The title only shows the plaza
 /// and the land round it, so it loads this many chunks instead of the player's view; the rest streams after Play.
+// Note: `lod::select` raises any radius below MIN_RADIUS (6), so this 4 streams the same 3,056 chunks as 6.
 const TITLE_VIEW_CHUNKS: i32 = 4;
 use terrane_ui::glass::Panel;
 
@@ -619,6 +620,7 @@ impl App {
                     p.pos.y as i32,
                     p.pos.z as i32,
                 ]));
+                self.sent_centre = [i32::MAX; 3];
                 // The edit poses act on the aimed block once the camera is in place, so the shot shows the result.
                 let base = p.name.split('+').next().unwrap_or("");
                 self.crack_preview = base
@@ -761,18 +763,18 @@ impl App {
         }
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         self.audio.tick();
-        let cell = [
-            (self.player.pos.x / 16.0).floor() as i32,
-            (self.player.pos.y / 16.0).floor() as i32,
-            (self.player.pos.z / 16.0).floor() as i32,
-        ];
-        if cell != self.last_cell {
-            self.last_cell = cell;
-            let _ = self.to_world.send(Cmd::Camera([
-                self.player.pos.x as i32,
-                self.player.pos.y as i32,
-                self.player.pos.z as i32,
-            ]));
+        self.sync_stream_centre();
+    }
+
+    /// Tells the world thread where to stream from: the eye's block (see `stream_centre`). Only a change is sent.
+    /// The world is streamed round the title's cairn on the title screen, so going back to the title from far away
+    /// loads the spawn plaza, and the player's far chunks leave the view.
+    pub(super) fn sync_stream_centre(&mut self) {
+        let eye = self.camera_eye();
+        let centre = [eye.x as i32, eye.y as i32, eye.z as i32];
+        if centre != self.sent_centre {
+            self.sent_centre = centre;
+            let _ = self.to_world.send(Cmd::Camera(centre));
         }
     }
 
