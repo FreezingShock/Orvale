@@ -407,7 +407,8 @@ impl App {
                 gpu.set_vsync(now.vsync);
             }
         }
-        if now.fullscreen != before.fullscreen {
+        // Capture never goes fullscreen: a capture window must not take the screen or focus from the desktop.
+        if now.fullscreen != before.fullscreen && self.capture.is_none() {
             if let Some(gpu) = self.gpu.as_ref() {
                 let mode = now
                     .fullscreen
@@ -497,9 +498,9 @@ impl ApplicationHandler for App {
         if self.gpu.is_some() {
             return;
         }
-        let fullscreen = self
-            .settings
-            .fullscreen
+        // Capture mode ignores the saved fullscreen setting: it never goes fullscreen, so it cannot take the screen.
+        let capturing = self.capture.is_some();
+        let fullscreen = (self.settings.fullscreen && !capturing)
             .then(|| winit::window::Fullscreen::Borderless(None));
         // Capture mode never shows the window: it draws offscreen-style and exits.
         // A capture draws at TERRANE_CAPTURE_SIZE when set (exact pixels), else at the usual 1280x720 window.
@@ -524,7 +525,9 @@ impl ApplicationHandler for App {
             )
             .with_inner_size(size)
             .with_fullscreen(fullscreen)
-            .with_visible(self.capture.is_none());
+            .with_visible(!capturing)
+            // A capture window is created inactive, so it never takes keyboard focus from the desktop.
+            .with_active(!capturing);
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         crate::startup::mark("window");
         self.hz = pacing::monitor_hz(&window);

@@ -48,7 +48,7 @@ Set them in the shell before the app starts. On Windows cmd: `set NAME=value && 
 
 | Variable | Read by | What it does |
 | --- | --- | --- |
-| `TERRANE_CAPTURE` | `app/mod.rs`, `capture.rs` | Turns on capture mode. Value is `preset:a,b,c` for built-in shots, or a path to a script file. See the capture section. The window stays hidden and no input is sent. |
+| `TERRANE_CAPTURE` | `app/mod.rs`, `capture.rs` | Turns on capture mode. Value is `preset:a,b,c` for built-in shots, or a path to a script file. See the capture section. The window stays hidden, inactive and never fullscreen, the cursor is never touched, and no input is sent. |
 | `TERRANE_CAPTURE_NOIMAGE` | `capture.rs` | Times each pose but writes no picture. Use it to time poses before and after a change. |
 | `TERRANE_CAPTURE_HOLD` | `capture.rs` | Seconds to hold each pose after the world answers, drawing every frame without a resync, so the frame log's settle gate can fire (#163). |
 | `TERRANE_CAPTURE_SIZE` | `capture.rs`, `app/mod.rs` | Picture size for a capture, `WIDTHxHEIGHT` (for example `1440x900`). Default 1280x720. |

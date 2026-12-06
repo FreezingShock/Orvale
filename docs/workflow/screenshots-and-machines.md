@@ -9,6 +9,12 @@ Read this when your change is visual, or when you work on the PC or the Mac. The
   before merge. Say in the PR what you saw.
 - Capture mode draws the poses to PNG and exits. It hides the window and sends no keys, so it never takes focus from
   Nathan. Never send keystrokes or clicks to Nathan's PC.
+- **Focus-safe rule (6 Dec).** A capture on any machine must not steal focus, move the cursor or change the display.
+  The capture window is created hidden and inactive (`with_visible(false)`, `with_active(false)`), never fullscreen
+  (the saved fullscreen setting is ignored), and capture never grabs, confines, warps or hides the cursor (`App::grab`
+  returns early). Do not add `set_fullscreen`, `focus_window`, window levels or cursor calls to the capture path.
+- **One PC run at a time, batched.** Put every preset for a batch in one `TERRANE_CAPTURE=preset:a,b,c` launch, not one
+  launch per shot. Each launch opens a window and loads the world, so relaunching is the slow part. Build once per commit.
   ```powershell
   $env:TERRANE_CAPTURE = 'preset:spawn,ring_water,far_view,shadow_close'
   .\target\release\terrane_app.exe 7
