@@ -54,24 +54,6 @@ impl<T> LockCache<T> for Mutex<T> {
     }
 }
 
-#[cfg(test)]
-mod lock_tests {
-    use super::*;
-
-    #[test]
-    fn a_cache_lock_poisoned_by_a_panic_is_still_usable() {
-        let m = Arc::new(Mutex::new(7));
-        let held = m.clone();
-        let _ = std::thread::spawn(move || {
-            let _g = held.lock().unwrap();
-            panic!("a worker panics while it holds the cache");
-        })
-        .join();
-        assert!(m.is_poisoned());
-        assert_eq!(*m.lock_cache(), 7);
-    }
-}
-
 pub struct Generator {
     pub terrain: Terrain,
     columns: Mutex<ColumnMap>,
@@ -664,5 +646,23 @@ pub fn landmark_block(
             }
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn a_cache_lock_poisoned_by_a_panic_is_still_usable() {
+        let m = Arc::new(Mutex::new(7));
+        let held = m.clone();
+        let _ = std::thread::spawn(move || {
+            let _g = held.lock().unwrap();
+            panic!("a worker panics while it holds the cache");
+        })
+        .join();
+        assert!(m.is_poisoned());
+        assert_eq!(*m.lock_cache(), 7);
     }
 }
