@@ -74,6 +74,7 @@ impl App {
         self.sync_world_view();
         lap.end(crate::frame_stats::WORLD);
         self.toast_frame();
+        self.biome_card_frame();
         lap.end(crate::frame_stats::TOAST);
         self.chat_frame();
         lap.end(crate::frame_stats::CHAT);
@@ -589,6 +590,7 @@ impl App {
                 self.game.capture_menu(p.name.as_str());
                 self.chat_preset(p.name.as_str());
                 self.toast_preset(p.name.as_str());
+                self.biome_preset(p.name.as_str());
                 self.sky_preset(p.name.as_str());
                 self.mode_toast_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([

@@ -5,6 +5,7 @@
 //! figures and cubes (`draw_drops`, `draw_preview`). Nothing here touches the world directly: a block that
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
+pub mod biome_card;
 mod craft;
 pub mod fps;
 pub mod item_title;

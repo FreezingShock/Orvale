@@ -1,6 +1,7 @@
 //! The app: owns the window, the GPU, the world thread and the player, and runs the event loop.
 //! `frame.rs` is one frame; `input.rs` is keys, the mouse and the cursor grab. The map and the per-frame
 //! order are in docs/engine/APP_STRUCTURE.md.
+mod biome;
 mod character;
 mod chat_keys;
 mod frame;
@@ -125,6 +126,9 @@ struct App {
     sky: sky::Sky,
     /// The toasts on screen (see `toast.rs` and `notify.rs`).
     toasts: terrane_core::toast::Stack,
+    /// The biome entry rules and the card on screen (see `biome.rs` and `hud/biome_card.rs`).
+    biome_entry: orvale_core::biome_entry::BiomeEntry,
+    biome_card: Option<orvale_core::biome_entry::Card>,
     /// The view the world thread was last told to stream (see `sync_world_view`).
     world_view: (i32, u8),
     /// The skill buttons beside the plaza: ledger, press clock and effects (see `character.rs`).
@@ -236,6 +240,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         chat: Default::default(),
         sky: Default::default(),
         toasts: Default::default(),
+        biome_entry: Default::default(),
+        biome_card: None,
         world_view: view,
         buttons: Default::default(),
         startup_logged: false,
