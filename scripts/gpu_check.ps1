@@ -51,6 +51,17 @@ $latestFile  = Join-Path $WorkRoot 'latest.md'
 $exe         = Join-Path $Repo 'target\release\terrane_app.exe'
 New-Item -ItemType Directory -Force -Path $WorkRoot, $runsDir, $baseDir | Out-Null
 
+# Process.WaitForExit(ms) can leave ExitCode unset, which read as a failed build. Poll for HasExited instead,
+# then call the no-argument WaitForExit so ExitCode is filled in. Returns $false on timeout.
+function Wait-Exit($proc, [int]$ms) {
+    $deadline = (Get-Date).AddMilliseconds($ms)
+    while (-not $proc.HasExited) {
+        if ((Get-Date) -gt $deadline) { return $false }
+        Start-Sleep -Milliseconds 500
+    }
+    $proc.WaitForExit(); $proc.Refresh()
+    return $true
+}
 function Write-Log([string]$msg) {
     $line = '{0} {1}' -f (Get-Date -Format 's'), $msg
     Add-Content -Path (Join-Path $WorkRoot 'gpu_check.log') -Value $line
@@ -140,13 +151,18 @@ try {
     Write-Log "update failed for ${short}: $_"; exit 1
 }
 
-# ---- 5. Release build (same command as CI's app job) -----------------------------------------
+# ---- 5. Release build. Only orvale_game: the capture needs terrane_app.exe. Building the launcher too fails
+#         with 'Access is denied' when orvale_launcher.exe is open, which blocks the whole check.
+# ---------------------------------------------------------------------------------------------
 Push-Location $Repo
 try {
-    $build = Start-Process -FilePath 'cargo' -ArgumentList 'build', '--release', '-p', 'orvale_game', '-p', 'orvale_launcher', '--locked' `
-        -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $WorkRoot 'build.out.txt') -RedirectStandardError (Join-Path $WorkRoot 'build.err.txt')
-    if (-not $build.WaitForExit($BuildTimeoutMin * 60 * 1000)) { $build.Kill(); Write-Log "build timed out for $short"; exit 1 }
-    if ($build.ExitCode -ne 0) { Write-Log "build failed for $short, see build.err.txt"; exit 1 }
+    # Plain call, not Start-Process: its ExitCode was unreliable here and read every good build as failed.
+    $buildOut = Join-Path $WorkRoot 'build.out.txt'
+    $buildErr = Join-Path $WorkRoot 'build.err.txt'
+    # cargo writes progress to stderr; under 'Stop' that would become a terminating error, so relax it here.
+    $prevEap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { & cargo build --release -p orvale_game --locked > $buildOut 2> $buildErr } finally { $ErrorActionPreference = $prevEap }
+    if ($LASTEXITCODE -ne 0) { Write-Log "build failed for ${short}, see build.err.txt"; exit 1 }
 } finally { Pop-Location }
 
 # ---- 6. One batched capture launch -----------------------------------------------------------
@@ -160,7 +176,7 @@ $env:TERRANE_CAPTURE = 'preset:' + ($Presets -join ',')
 $env:TERRANE_CAPTURE_SIZE = '1280x720'
 try {
     $cap = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $Repo -WindowStyle Hidden -PassThru
-    if (-not $cap.WaitForExit($RunTimeoutMin * 60 * 1000)) { $cap.Kill(); Write-Log "capture timed out for $short"; exit 1 }
+    if (-not (Wait-Exit $cap ($RunTimeoutMin * 60 * 1000))) { $cap.Kill(); Write-Log "capture timed out for $short"; exit 1 }
 } finally {
     Remove-Item Env:TERRANE_CAPTURE, Env:TERRANE_CAPTURE_SIZE -ErrorAction SilentlyContinue
 }
@@ -196,7 +212,7 @@ foreach ($script in Get-ChildItem (Join-Path $Repo 'docs\workflow\input-scripts'
     $env:TERRANE_INPUT_OUT = $outDir
     try {
         $run = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $Repo -WindowStyle Hidden -PassThru
-        $finished = $run.WaitForExit($RunTimeoutMin * 60 * 1000)
+        $finished = (Wait-Exit $run ($RunTimeoutMin * 60 * 1000))
         if (-not $finished) { $run.Kill() }
     } finally {
         Remove-Item Env:TERRANE_INPUT, Env:TERRANE_INPUT_OUT -ErrorAction SilentlyContinue
@@ -232,5 +248,9 @@ Copy-Item (Join-Path $runDir 'report.md') $latestFile -Force
 Set-Content -Path $lastShaFile -Value $sha -Encoding ascii
 Write-Log "done ${short}: $fails differ, $($missing.Count) missing, $($shots.Count) pictures"
 exit 0
+
+
+
+
 
 
