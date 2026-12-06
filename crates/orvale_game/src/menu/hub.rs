@@ -137,6 +137,8 @@ struct Tip {
     blurb: String,
     lines: Vec<(String, String)>,
     hint: &'static str,
+    /// The colour that tints the tooltip's border and bar. None keeps the gold accent.
+    accent: Option<Rgb>,
 }
 
 /// What the hub asks the menu to do this frame.
@@ -337,19 +339,43 @@ fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     }
 }
 
-/// The milestone star as one flat colour: every lit pixel of the star sprite in `c`, on the same grid as `sprite`.
-fn star_flat(p: &Painter, at: Pos2, px: f32, c: Rgb) {
+/// The milestone star in one tint, drawn like `sprite`: the same dark outline and the same light from the top left,
+/// so it has the icons' edges but takes the level's state colour.
+fn star_tinted(p: &Painter, at: Pos2, px: f32, tint: Rgb) {
     let s = sprites::get("star");
+    let on = |x: i32, y: i32| -> bool {
+        (0..12).contains(&x) && (0..12).contains(&y) && s[y as usize].as_bytes()[x as usize] != b'.'
+    };
+    let cell = |x: i32, y: i32| {
+        Rect::from_min_size(
+            at + Vec2::new((x + 1) as f32 * px, (y + 1) as f32 * px),
+            Vec2::splat(px),
+        )
+    };
+    for y in -1..13 {
+        for x in -1..13 {
+            if !on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) {
+                p.rect_filled(
+                    cell(x, y),
+                    0.0,
+                    Color32::from_rgba_unmultiplied(12, 14, 26, 235),
+                );
+            }
+        }
+    }
     for y in 0..12 {
         for x in 0..12 {
-            if s[y].as_bytes()[x] == b'.' {
+            if !on(x, y) {
                 continue;
             }
-            let cell = Rect::from_min_size(
-                at + Vec2::new((x + 1) as f32 * px, (y + 1) as f32 * px),
-                Vec2::splat(px),
-            );
-            p.rect_filled(cell, 0.0, col(c, 1.0));
+            let c = if !on(x, y - 1) || !on(x - 1, y) {
+                lerp(tint, [255, 250, 220], 0.28)
+            } else if !on(x, y + 1) || !on(x + 1, y) {
+                lerp(tint, [20, 18, 40], 0.32)
+            } else {
+                tint
+            };
+            p.rect_filled(cell(x, y), 0.0, col(c, 1.0));
         }
     }
 }
@@ -741,6 +767,7 @@ fn hub_view(
                     blurb: "Graphics, sound, controls and interface.".into(),
                     lines: vec![],
                     hint: "Click to open",
+                    accent: None,
                 },
                 Entry::Resume => Tip {
                     sprite: "resume",
@@ -749,6 +776,7 @@ fn hub_view(
                     blurb: "Close the Hearthbook and step back into the world.".into(),
                     lines: vec![],
                     hint: "Click, or press M",
+                    accent: None,
                 },
             };
             *tips = Some((rect, index, tip));
@@ -841,6 +869,7 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
         blurb: t.blurb().into(),
         lines: hub::tile_lines(t, profile),
         hint: "Click to open",
+        accent: None,
     }
 }
 
@@ -1002,6 +1031,7 @@ fn nav_row(
                     blurb: blurb.to_string(),
                     lines: Vec::new(),
                     hint: "",
+                    accent: None,
                 },
             ));
         }
@@ -1425,6 +1455,7 @@ fn slot_tip(s: &Slot) -> Tip {
         } else {
             ""
         },
+        accent: None,
     }
 }
 
@@ -1601,31 +1632,64 @@ fn track_view(
             locked: l.state == LevelState::Later,
         };
         let lp = faded(&p, beat);
-        let face = raised(&lp, rect, look_);
         let fade = if look_.locked { 0.5 } else { 1.0 };
-        // Reached is green, the level in progress yellow, and everything still locked red.
+        // Reached is green, the level in progress gold, and everything still locked red.
         let state_c = match l.state {
             LevelState::Reached => LEVEL_DONE,
             LevelState::Current => LEVEL_NOW,
             _ => LEVEL_LOCKED,
         };
-        // The whole slot takes the state colour: a dark wash over the face (state colour mixed into the shade) and a stroke round its edge.
-        lp.rect_filled(face, 6.0, col(lerp(theme::SHADE, state_c, 0.3), 1.0));
-        lp.rect_stroke(
-            face.shrink(1.0),
-            6.0,
-            Stroke::new(2.0_f32, col(state_c, 0.95)),
-            egui::StrokeKind::Inside,
+        // Lift on hover (or press) like the other slots, then a beveled plate in the state colour.
+        let lift = if look_.press { -1.0 } else { LIFT * look_.hot };
+        let face = rect.translate(Vec2::new(0.0, -lift));
+        let cut = 5.0;
+        plate::fill_bevel(
+            &lp,
+            rect.translate(Vec2::new(0.0, DROP)),
+            cut,
+            col(theme::SHADE, 0.95),
         );
+        plate::fill_bevel(&lp, face, cut, col(lerp(state_c, theme::SHADE, 0.45), 1.0));
+        let body = face.shrink(1.5);
+        // A tint over the shade: lighter on hover, so the slot answers the pointer.
+        let wash = lerp(theme::SHADE, state_c, 0.26 + 0.14 * look_.hot);
+        plate::fill_bevel(&lp, body, cut - 1.0, col(wash, 1.0));
+        // A lined inner edge in the state colour, brighter on hover.
+        plate::stroke_bevel(
+            &lp,
+            face.shrink(3.5),
+            1.0,
+            col(state_c, 0.55 + 0.4 * look_.hot),
+        );
+        // Two short lines either side of the slot grow outward on hover, in the state colour.
+        if look_.hot > 0.01 {
+            let cy = face.center().y;
+            let reach = 12.0 * look_.hot;
+            let stroke = Stroke::new(2.0_f32, col(state_c, look_.hot));
+            lp.line_segment(
+                [
+                    Pos2::new(face.left() - 3.0 - reach, cy),
+                    Pos2::new(face.left() - 3.0, cy),
+                ],
+                stroke,
+            );
+            lp.line_segment(
+                [
+                    Pos2::new(face.right() + 3.0, cy),
+                    Pos2::new(face.right() + 3.0 + reach, cy),
+                ],
+                stroke,
+            );
+        }
         let num_c = state_c;
         if l.milestone.is_some() {
             let star_px = 3.2 * k;
             let s = sprite_size(star_px);
-            star_flat(
+            star_tinted(
                 &lp,
                 Pos2::new(face.center().x - s / 2.0, face.top() + 5.0 * k),
                 star_px,
-                theme::PANEL,
+                state_c,
             );
             plate::text(
                 &lp,
@@ -1650,7 +1714,6 @@ fn track_view(
         let small = match l.state {
             LevelState::Reached => "Reached",
             LevelState::Current => "Current",
-            _ if l.milestone.is_some() => "Milestone",
             _ => "",
         };
         plate::text(
@@ -1685,22 +1748,18 @@ fn track_view(
                     },
                     lines: l.lines.clone(),
                     hint: "",
+                    accent: Some(match l.state {
+                        LevelState::Reached => LEVEL_DONE,
+                        LevelState::Current => LEVEL_NOW,
+                        _ => LEVEL_LOCKED,
+                    }),
                 },
             ));
         }
     }
     let y = top + 5.0 * (lh + lg) - lg + DROP + 14.0;
     let note = cas.at(3 + range.len());
-    plate::text(
-        &faded(&p, note),
-        Pos2::new(inner.center().x, y + note.rise),
-        Align2::CENTER_CENTER,
-        "Green levels are reached. Stars mark milestones.",
-        body_font(14.0),
-        theme::FAINT,
-        1.0,
-    );
-    nav_row(ui, inner, menu, tips, y + 22.0, note);
+    nav_row(ui, inner, menu, tips, y + 10.0, note);
 }
 
 /// The tooltip for the hovered slot: a bevelled plate with a gold outer border, an inner lined border and a
@@ -1802,7 +1861,8 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
         8.0,
         col(theme::SHADE, 0.92 * a),
     );
-    plate::fill_bevel(&p, full, 8.0, col(theme::EMBER_SOFT, a));
+    let acc = t.accent.unwrap_or(theme::EMBER);
+    plate::fill_bevel(&p, full, 8.0, col(acc, a));
     plate::fill_bevel(&p, full.shrink(1.0), 7.0, col(theme::PANEL, 0.98 * a));
     p.rect_filled(
         Rect::from_min_max(
@@ -1810,7 +1870,7 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
             Pos2::new(full.right() - 8.0, full.top() + 2.0),
         ),
         0.0,
-        col(theme::GLOW, 0.5 * a),
+        col(lerp(acc, [255, 255, 255], 0.3), 0.5 * a),
     );
     p.rect_stroke(
         full.shrink(5.0),
@@ -1824,7 +1884,7 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
             Vec2::new(3.0, (h - 28.0) * e),
         ),
         0.0,
-        col(theme::EMBER, a),
+        col(acc, a),
     );
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
@@ -1845,7 +1905,7 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
         Align2::LEFT_CENTER,
         &t.tag.to_uppercase(),
         display_font(12.0),
-        theme::EMBER_SOFT,
+        acc,
         a,
     );
     cy += 34.0 + 6.0;
