@@ -11,7 +11,7 @@
 //! The look mixes the two menu styles: the glass is the Pack's (style 1), and everything on it is the plate style
 //! (style 2): cut corners, lined borders, gold accents, Marcellus names and Spectral text. What the pages say comes
 //! from `orvale_core::hub`, which is data only.
-use super::look::{self, body_font, display_font};
+use super::look::{body_font, display_font};
 use super::plate::{self, col};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 pub use orvale_core::gameplay::profile::Profile;
@@ -477,52 +477,6 @@ fn bar(p: &Painter, r: Rect, fill: f32) {
     plate::stroke_bevel(p, r, 3.0, col(theme::RULE, 1.0));
 }
 
-/// One key hint inside `hit`: a bevelled keycap `cw` wide showing `key`, then a muted label. It lights on hover
-/// and sinks when pressed.
-fn keycap(p: &Painter, hit: Rect, cw: f32, key: &str, label: &str, hot: bool, down: bool) {
-    let y = hit.center().y;
-    let sink = if down { 1.5 } else { 0.0 };
-    let cap = Rect::from_min_size(Pos2::new(hit.left(), y - 11.0 + sink), Vec2::new(cw, 22.0));
-    if !down {
-        plate::fill_bevel(
-            p,
-            cap.translate(Vec2::new(0.0, 2.0)),
-            4.0,
-            look::alpha(theme::SHADE, 0.6),
-        );
-    }
-    plate::fill_bevel(
-        p,
-        cap,
-        4.0,
-        look::alpha(theme::NIGHT, if hot { 0.95 } else { 0.8 }),
-    );
-    plate::stroke_bevel(
-        p,
-        cap,
-        4.0,
-        look::alpha(if hot { theme::EMBER } else { theme::STROKE }, 0.9),
-    );
-    plate::text(
-        p,
-        cap.center(),
-        Align2::CENTER_CENTER,
-        key,
-        display_font(14.0),
-        if hot { theme::GLOW } else { theme::CREAM },
-        1.0,
-    );
-    plate::text(
-        p,
-        Pos2::new(cap.right() + 7.0, y),
-        Align2::LEFT_CENTER,
-        label,
-        body_font(theme::SIZE_LABEL),
-        if hot { theme::CREAM } else { theme::FAINT },
-        1.0,
-    );
-}
-
 /// Hover state for a slot: the hot amount (or forced by a capture) and whether it is hovered. While the book is
 /// not live (the faces are swapping) nothing lights, so a pointer sweeping past does not flicker the slots.
 fn hover(ui: &Ui, id: Id, rect: Rect, forced: bool) -> (egui::Response, f32, bool) {
@@ -712,28 +666,6 @@ fn slot_tip(s: &Slot) -> Tip {
     }
 }
 
-/// The back hint at the left of a page header: an Esc keycap and the label. Returns its rect and whether it was clicked.
-fn back_hint(ui: &mut Ui, left: Pos2, label: &str) -> (Rect, bool) {
-    let p = ui.painter().clone();
-    let lw = plate::measure(&p, label, body_font(theme::SIZE_LABEL));
-    let cw = (plate::measure(&p, "Esc", display_font(14.0)) + 16.0).max(26.0);
-    let hit = Rect::from_min_size(
-        Pos2::new(left.x, left.y - 13.0),
-        Vec2::new(cw + 7.0 + lw, 26.0),
-    );
-    let resp = ui.interact(hit, Id::new("book_back"), sense(ui));
-    keycap(
-        &p,
-        hit,
-        cw,
-        "Esc",
-        label,
-        resp.hovered() && live(ui),
-        resp.is_pointer_button_down_on(),
-    );
-    (hit, resp.clicked())
-}
-
 /// The breadcrumb: "Hearthbook > Skills > Mining". Parent crumbs are links back to their page; the last crumb is the
 /// page itself. Each parent turns lighter under the pointer.
 fn crumbs(ui: &mut Ui, at: Pos2, nav: &mut Nav, trail: &[(&str, Option<BookPage>)], beat: Beat) {
@@ -781,13 +713,60 @@ fn crumbs(ui: &mut Ui, at: Pos2, nav: &mut Nav, trail: &[(&str, Option<BookPage>
     }
 }
 
+/// The room kept at the foot of every page for the Back and Close buttons.
+const FOOT_H: f32 = 36.0;
+const FOOT_BTN_W: f32 = 96.0;
+const FOOT_BTN_H: f32 = 28.0;
+
+/// The two buttons centred at the foot of a page: Back goes up one page (to `back`), Close shuts the whole Pack. They
+/// rise in with the page's last beat.
+fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
+    let p = faded(ui.painter(), beat);
+    let y = inner.bottom() - FOOT_H / 2.0 + beat.rise;
+    let gap = 12.0;
+    let x0 = inner.center().x - FOOT_BTN_W - gap / 2.0;
+    for (i, label) in ["Back", "Close"].into_iter().enumerate() {
+        let rect = Rect::from_min_size(
+            Pos2::new(x0 + i as f32 * (FOOT_BTN_W + gap), y - FOOT_BTN_H / 2.0),
+            Vec2::new(FOOT_BTN_W, FOOT_BTN_H),
+        );
+        let (resp, hot, _) = hover(ui, Id::new(("book_foot", label)), rect, false);
+        let face = raised(
+            &p,
+            rect,
+            Look {
+                hot,
+                press: resp.is_pointer_button_down_on(),
+                small: true,
+                ..Look::default()
+            },
+        );
+        plate::text(
+            &p,
+            face.center(),
+            Align2::CENTER_CENTER,
+            label,
+            display_font(15.0),
+            if hot > 0.0 { theme::GLOW } else { theme::CREAM },
+            1.0,
+        );
+        if resp.clicked() {
+            if i == 0 {
+                nav.to = Some(back);
+            } else {
+                nav.act = Some(BookAct::Close);
+            }
+        }
+    }
+}
+
 /// What a header reports: its icon's rectangle, and whether the pointer is on the icon or the title.
 struct Head {
     icon: Rect,
     icon_on: bool,
 }
 
-/// A header: on a page, the Back hint; then the page icon (hoverable), the title or crumbs, and the chips at the
+/// A header: the page icon (hoverable), the title or crumbs, and the chips at the
 /// right; a rule under it that draws in from the left. `trail` has one entry on the main page, where the title is the
 /// book's name.
 fn head(
@@ -803,14 +782,7 @@ fn head(
     let p = ui.painter().clone();
     let cas = Cascade::new(rp, 2 + chips.len(), RISE);
     let y = inner.top() + HEAD_H / 2.0;
-    let mut x = inner.left();
-    if trail.len() > 1 {
-        let (hit, clicked) = back_hint(ui, Pos2::new(x, y), "Back");
-        if clicked {
-            nav.to = trail[trail.len() - 2].1;
-        }
-        x = hit.right() + 12.0;
-    }
+    let x = inner.left();
     // The page icon: a small raised slot, which rises into place with its beat.
     let icon_beat = cas.at(0);
     let icon = Rect::from_min_size(Pos2::new(x, y - 13.0), Vec2::splat(26.0))
@@ -1120,7 +1092,7 @@ fn page_trail(tile: Tile) -> Vec<(&'static str, Option<BookPage>)> {
 
 /// The one-line banner under a header: the page's sprite, its headline and the line under it, and a bar when the page
 /// tracks progress. Drawn flat inside a lined plate so it reads as a heading, not a button.
-fn banner(p: &Painter, r: Rect, tile: Tile, h: &hub::Hero) {
+fn banner(p: &Painter, r: Rect, tile: Tile, h: &hub::Hero, chips: &[(&str, String)]) {
     plate::fill_bevel(p, r, CUT, col(theme::RULE, 0.9));
     plate::fill_bevel(p, r.shrink(1.0), CUT, col(theme::SHADE, 0.55));
     let s = sprite_size(PX_BANNER);
@@ -1152,12 +1124,50 @@ fn banner(p: &Painter, r: Rect, tile: Tile, h: &hub::Hero) {
         theme::FAINT,
         1.0,
     );
+    // The page's counts as one quiet line over the bar, right-aligned: "TRAINED 1 of 7  ·  TOP 1 of 50".
+    let mut rx = right;
+    for (k, (label, value)) in chips.iter().enumerate().rev() {
+        if k + 1 < chips.len() {
+            plate::text(
+                &clip,
+                Pos2::new(rx - 8.0, r.center().y - 10.0),
+                Align2::CENTER_CENTER,
+                "\u{00B7}",
+                body_font(13.0),
+                theme::FAINT,
+                1.0,
+            );
+            rx -= 16.0;
+        }
+        let label = label.to_uppercase();
+        let vw = plate::measure(&clip, value, display_font(14.0));
+        plate::text(
+            &clip,
+            Pos2::new(rx, r.center().y - 10.0),
+            Align2::RIGHT_CENTER,
+            value,
+            display_font(14.0),
+            theme::GLOW,
+            1.0,
+        );
+        let lw = plate::measure(&clip, &label, display_font(10.5));
+        plate::text(
+            &clip,
+            Pos2::new(rx - vw - 5.0, r.center().y - 9.0),
+            Align2::RIGHT_CENTER,
+            &label,
+            display_font(10.5),
+            theme::FAINT,
+            1.0,
+        );
+        rx -= vw + 5.0 + lw;
+    }
     if let Some(f) = h.progress {
         bar(
             p,
             Rect::from_min_size(
-                Pos2::new(right - 120.0, r.center().y - 4.0),
-                Vec2::new(120.0, 8.0),
+                Pos2::new(right - 110.0, r.center().y + 6.0),
+                Vec2::new(110.0, 7.0),
             ),
             f,
         );
@@ -1176,13 +1186,29 @@ fn page_view(
     tips: &mut Tips,
 ) {
     let view = hub::page(tile, profile);
+    let n = view.slots.len();
+    let rows_len = page_rows(tile, n);
+    let rows = rows_len.len();
+    // The Skills row is spread across the page with each skill's name and level under it.
+    let spread = tile == Tile::Skills && n == HubSkill::ALL.len();
+    let label_h = if spread { 40.0 } else { 0.0 };
+    let note_h = if view.note.is_some() { 22.0 } else { 0.0 };
+    let grid_h = if rows == 0 {
+        0.0
+    } else {
+        rows as f32 * S + (rows as f32 - 1.0) * GAP + label_h
+    };
+    let top0 = inner.top() + HEAD_H + HEAD_GAP;
+    let room = inner.bottom() - FOOT_H - top0;
+    // The banner goes when a tall page has no room for it. With it, the page's chips live in it, not in the header.
+    let banner_on = BANNER_H + BANNER_GAP + grid_h + note_h <= room;
     let h = head(
         ui,
         inner,
         book,
         nav,
         &page_trail(tile),
-        &view.chips,
+        if banner_on { &[] } else { &view.chips },
         tile.key(),
         rp,
     );
@@ -1191,28 +1217,15 @@ fn page_view(
         t.hint = "You are on this page";
         *tips = Some((h.icon, HEAD_ICON, t));
     }
-    let n = view.slots.len();
-    let rows_len = page_rows(tile, n);
-    let rows = rows_len.len();
-    let note_h = if view.note.is_some() { 22.0 } else { 0.0 };
-    let grid_h = if rows == 0 {
-        0.0
-    } else {
-        rows as f32 * S + (rows as f32 - 1.0) * GAP
-    };
-    let top0 = inner.top() + HEAD_H + HEAD_GAP;
-    let room = inner.bottom() - top0;
-    // The banner goes when a tall page has no room for it.
-    let banner_on = BANNER_H + BANNER_GAP + grid_h + note_h <= room;
     let used = if banner_on {
         BANNER_H + BANNER_GAP
     } else {
         0.0
     } + grid_h
         + note_h;
-    let top = top0 + ((room - used) * 0.3).max(0.0);
-    // Items: the banner (0), each slot after it (1..), then the page's note.
-    let cas = Cascade::new(rp, n + 2, RISE);
+    let top = top0 + ((room - used) * 0.4).max(0.0);
+    // Items: the banner (0), each slot after it (1..), the page's note, then the footer.
+    let cas = Cascade::new(rp, n + 3, RISE);
     let mut grid_top = top;
     if banner_on {
         let b = cas.at(0);
@@ -1224,6 +1237,7 @@ fn page_view(
             ),
             tile,
             &hub::hero(tile, profile),
+            &view.chips,
         );
         grid_top += BANNER_H + BANNER_GAP;
     }
@@ -1231,13 +1245,18 @@ fn page_view(
     for (r, &in_row) in rows_len.iter().enumerate() {
         let row_w = in_row as f32 * S + (in_row as f32 - 1.0) * GAP;
         let x0 = inner.center().x - row_w / 2.0;
+        // A spread row gives each slot an equal share of the full width instead.
+        let share = inner.width() / in_row as f32;
         for c in 0..in_row {
             let i = first + c;
             let s = &view.slots[i];
-            let rect = Rect::from_min_size(
-                Pos2::new(x0 + c as f32 * PITCH, grid_top + r as f32 * PITCH),
-                Vec2::splat(S),
-            );
+            let left = if spread {
+                inner.left() + share * (c as f32 + 0.5) - S / 2.0
+            } else {
+                x0 + c as f32 * PITCH
+            };
+            let rect =
+                Rect::from_min_size(Pos2::new(left, grid_top + r as f32 * PITCH), Vec2::splat(S));
             let look_ = Look {
                 gold: s.lit,
                 locked: s.locked,
@@ -1256,6 +1275,29 @@ fn page_view(
             );
             if on {
                 *tips = Some((rect, i, slot_tip(s)));
+            }
+            if spread {
+                let lp = faded(ui.painter(), cas.at(i + 1));
+                let cx = rect.center().x;
+                let dim = if s.locked { 0.5 } else { 1.0 };
+                plate::text(
+                    &lp,
+                    Pos2::new(cx, rect.bottom() + 12.0),
+                    Align2::CENTER_CENTER,
+                    &s.name,
+                    display_font(13.0),
+                    theme::CREAM,
+                    dim,
+                );
+                plate::text(
+                    &lp,
+                    Pos2::new(cx, rect.bottom() + 28.0),
+                    Align2::CENTER_CENTER,
+                    &s.tag,
+                    body_font(12.0),
+                    if s.lit { theme::GLOW } else { theme::FAINT },
+                    dim,
+                );
             }
             if resp.clicked() {
                 if let (Some(skill), false) = (s.opens, s.locked) {
@@ -1278,6 +1320,7 @@ fn page_view(
             1.0,
         );
     }
+    footer(ui, inner, BookPage::Main, nav, cas.at(n + 2));
 }
 
 /// A skill's levels: the switcher between levels 1 to 25 and 26 to 50, then the snake of levels, nine to a row, each
@@ -1326,7 +1369,7 @@ fn track_view(
     let p = ui.painter().clone();
     let range = skills::half_range(half);
     // Items: the two switcher chips (0, 1), then each level.
-    let cas = Cascade::new(rp, 2 + range.len(), RISE);
+    let cas = Cascade::new(rp, 3 + range.len(), RISE);
 
     // The switcher: levels 1 to 25, then 26 to 50.
     let sw_top = inner.top() + HEAD_H + HEAD_GAP;
@@ -1528,6 +1571,13 @@ fn track_view(
             ));
         }
     }
+    footer(
+        ui,
+        inner,
+        BookPage::Tile(Tile::Skills),
+        nav,
+        cas.at(2 + range.len()),
+    );
 }
 
 impl Book {
@@ -1863,6 +1913,7 @@ fn hud_pause_icon(p: &Painter, at: Pos2) {
 
 #[cfg(test)]
 mod tests {
+    use crate::menu::look;
     use super::*;
     use orvale_core::hub::sample_profile;
 
