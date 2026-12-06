@@ -750,18 +750,12 @@ impl Launcher {
             Pos2::new(rect.right() - 132.0 - width, rect.center().y - 15.0),
             Vec2::new(width + 24.0, 30.0),
         );
-        painter.rect_filled(
-            plate.translate(Vec2::new(0.0, 2.0)),
-            0.0,
+        painter.add(egui::Shape::convex_polygon(
+            ui::bevel_points(plate.translate(Vec2::new(0.0, 2.0)), 5.0),
             color(theme::SHADE),
-        );
-        painter.rect_filled(plate, 0.0, color(VERSION_PLATE));
-        painter.rect_stroke(
-            plate,
-            0.0,
-            Stroke::new(1.0, color(theme::STROKE)),
-            egui::StrokeKind::Inside,
-        );
+            Stroke::NONE,
+        ));
+        ui::plate(painter, plate, 5.0, color(VERSION_PLATE), theme::STROKE);
         let mut x = plate.left() + 12.0;
         let y = plate.center().y - height / 2.0;
         for (galley, colour) in pieces {
@@ -1028,15 +1022,14 @@ impl Launcher {
                         at.elapsed().as_secs_f32(),
                     );
                 } else if let Some(run) = &self.running {
-                    let (rect, _) = ui.allocate_exact_size(slot, Sense::hover());
-                    ui::progress_bar(ui.painter(), rect.shrink(4.0), run.progress);
+                    ui::progress_button(ui, "play_button", slot, run.progress);
                 } else if matches!(self.update, Status::Behind(_)) {
                     let clicked = ui::bevel_button(
                         ui,
                         "play_button",
                         "UPDATE",
                         slot,
-                        ui::Style::Primary,
+                        ui::Style::Update,
                         true,
                     )
                     .clicked();
@@ -1109,20 +1102,16 @@ impl Launcher {
         ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Max), |ui| {
                 // A dark stone card behind the text, so it reads over a bright sky or sand.
-                ui::plate_card(ui, 12.0, theme::STROKE, |ui| {
+                ui::plate_card_sized(ui, 12.0, theme::STROKE, false, |ui| {
                     for (line, attention) in lines.into_iter().rev() {
                         if attention {
-                            // A row exactly one line tall, with the icon centred on the text.
-                            ui.allocate_ui_with_layout(
-                                Vec2::new(ui.available_width(), 24.0),
-                                egui::Layout::left_to_right(egui::Align::Center),
-                                |ui| {
-                                    let (icon, _) =
-                                        ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
-                                    ui::alert(ui.painter(), icon.center(), 8.0, theme::EMBER);
-                                    ui.label(line);
-                                },
-                            );
+                            // The icon sits on the left of the text, centred on it, and the row is only as wide as its content.
+                            ui.horizontal(|ui| {
+                                let (icon, _) =
+                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::hover());
+                                ui::alert(ui.painter(), icon.center(), 8.0, theme::EMBER);
+                                ui.label(line);
+                            });
                         } else {
                             ui.label(line);
                         }
@@ -1152,29 +1141,18 @@ impl Launcher {
             Pos2::new(x, screen.bottom() - 112.0),
             Vec2::new(galley.size().x + 36.0, 36.0),
         );
-        painter.rect_filled(
-            plate.translate(Vec2::new(0.0, 3.0)),
-            0.0,
+        // A sharp bevel with its shadow, the same plate as the cards.
+        painter.add(egui::Shape::convex_polygon(
+            ui::bevel_points(plate.translate(Vec2::new(0.0, 3.0)), ui::CUT),
             color(theme::SHADE),
-        );
-        painter.rect_filled(plate, 0.0, ui::with_alpha(theme::PANEL, 0.92));
-        painter.rect_stroke(
+            Stroke::NONE,
+        ));
+        ui::plate(
+            painter,
             plate,
-            0.0,
-            Stroke::new(1.0, color(theme::STROKE)),
-            egui::StrokeKind::Inside,
-        );
-        // The fine inner rule line, as on the buttons.
-        painter.rect_stroke(
-            plate.shrink(3.0),
-            0.0,
-            Stroke::new(1.0, ui::with_alpha(theme::RULE, 0.6)),
-            egui::StrokeKind::Inside,
-        );
-        painter.rect_filled(
-            Rect::from_min_size(plate.min, Vec2::new(5.0, plate.height())),
-            0.0,
-            color(theme::EMBER),
+            ui::CUT,
+            ui::with_alpha(theme::PANEL, 0.92),
+            theme::STROKE,
         );
         let text_pos = plate.left_top() + Vec2::new(18.0, (plate.height() - galley.size().y) / 2.0);
         painter.galley(text_pos, galley, color(theme::CREAM));

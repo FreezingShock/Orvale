@@ -435,6 +435,25 @@ pub fn bevel_points(rect: Rect, cut: f32) -> Vec<Pos2> {
 /// Corner depth for the launcher's cards and buttons.
 pub const CUT: f32 = 6.0;
 
+/// A bevelled plate with a fill, an outline and the fine lined border inside it, at corner depth `cut`.
+pub fn plate(painter: &egui::Painter, rect: Rect, cut: f32, fill: Color32, edge: theme::Rgb) {
+    painter.add(egui::Shape::convex_polygon(
+        bevel_points(rect, cut),
+        fill,
+        Stroke::NONE,
+    ));
+    painter.add(egui::Shape::closed_line(
+        bevel_points(rect, cut),
+        Stroke::new(1.0, color(edge)),
+    ));
+    painter.rect_stroke(
+        rect.shrink(3.0),
+        0.0,
+        Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
+        egui::StrokeKind::Inside,
+    );
+}
+
 /// A card on a bevelled plate. The plate is painted behind the content, after it is laid out, so the card sizes to
 /// what it holds. Returns what `add` returns.
 pub fn plate_card<R>(
@@ -443,9 +462,22 @@ pub fn plate_card<R>(
     edge: theme::Rgb,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> (R, Rect) {
+    plate_card_sized(ui, margin, edge, true, add)
+}
+
+/// `plate_card`, or with `full_width` false, a card only as wide as its content (the status line).
+pub fn plate_card_sized<R>(
+    ui: &mut egui::Ui,
+    margin: f32,
+    edge: theme::Rgb,
+    full_width: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> (R, Rect) {
     let slot = ui.painter().add(egui::Shape::Noop);
     let framed = egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-        ui.set_width(ui.available_width());
+        if full_width {
+            ui.set_width(ui.available_width());
+        }
         add(ui)
     });
     let rect = framed.response.rect;
@@ -475,6 +507,8 @@ pub fn plate_card<R>(
 pub enum Style {
     Primary,
     Secondary,
+    /// The Update action: leaf green, so an available update reads apart from Play.
+    Update,
 }
 
 /// The launcher's one button: a sharp bevelled plate with an inset line, a hover lift and a press sink. A disabled
@@ -518,6 +552,11 @@ pub fn bevel_button(
             mix_rgb(theme::STROKE, theme::EMBER, hover_t),
             mix_rgb(theme::CREAM, theme::GLOW, hover_t),
         ),
+        Style::Update => (
+            mix_color(UPDATE_FACE, UPDATE_HOVER, hover_t),
+            UPDATE_EDGE,
+            theme::NIGHT,
+        ),
     };
     let fill = if enabled {
         fill
@@ -545,15 +584,9 @@ pub fn bevel_button(
         Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
         egui::StrokeKind::Inside,
     );
-    if style == Style::Primary && enabled {
-        painter.rect_filled(
-            Rect::from_min_size(
-                face.min + Vec2::new(CUT, 2.0),
-                Vec2::new(size.x - 2.0 * CUT, 2.0),
-            ),
-            0.0,
-            with_alpha(theme::CREAM, 0.45),
-        );
+    if style != Style::Secondary && enabled {
+        lit_top(painter, face);
+        shine(ui, face, salt);
     }
     painter.text(
         face.center(),
@@ -565,36 +598,117 @@ pub fn bevel_button(
     response
 }
 
+/// The Update button's green faces: the rest, the hover, and the edge.
+const UPDATE_FACE: Color32 = Color32::from_rgb(0x8F, 0xC2, 0x76);
+const UPDATE_HOVER: Color32 = Color32::from_rgb(0xA6, 0xD4, 0x8C);
+const UPDATE_EDGE: theme::Rgb = [0x5E, 0x8A, 0x4C];
+
+/// The lit line along the top of a button face, inside its bevel.
+fn lit_top(painter: &egui::Painter, face: Rect) {
+    painter.rect_filled(
+        Rect::from_min_size(
+            face.min + Vec2::new(CUT, 2.0),
+            Vec2::new(face.width() - 2.0 * CUT, 2.0),
+        ),
+        0.0,
+        with_alpha(theme::CREAM, 0.45),
+    );
+}
+
+/// The shine: a soft band of light that sweeps across the face every few seconds, clipped to the bevel. The
+/// repaint is asked for only while a face is on screen, at about 20 frames a second.
+fn shine(ui: &egui::Ui, face: Rect, salt: &str) {
+    const PERIOD: f64 = 3.6;
+    const BAND: f32 = 26.0;
+    let t = ui.input(|i| i.time);
+    // Each button starts its sweep at a different moment, so two buttons on one screen do not flash together.
+    let offset = (salt.len() as f64) * 0.37;
+    let phase = ((t + offset) % PERIOD) / PERIOD;
+    let travel = face.width() + 2.0 * BAND;
+    let x = face.left() - BAND + travel * phase as f32;
+    let painter = ui.painter().with_clip_rect(face);
+    let alpha = if (0.0..=0.22).contains(&phase) {
+        (phase / 0.22 * std::f64::consts::PI).sin() as f32
+    } else {
+        0.0
+    };
+    if alpha > 0.0 {
+        let band = vec![
+            Pos2::new(x, face.top()),
+            Pos2::new(x + BAND, face.top()),
+            Pos2::new(x + BAND - 12.0, face.bottom()),
+            Pos2::new(x - 12.0, face.bottom()),
+        ];
+        painter.add(egui::Shape::convex_polygon(
+            band,
+            with_alpha(theme::CREAM, 0.32 * alpha),
+            Stroke::NONE,
+        ));
+    }
+    // A gentle gloss on the upper half, always on.
+    painter.rect_filled(
+        Rect::from_min_max(face.min, Pos2::new(face.right(), face.center().y)),
+        0.0,
+        with_alpha(theme::CREAM, 0.06),
+    );
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(50));
+}
+
+/// The Update and Play face as a progress bar while the update runs: the dark plate fills in ember from the left as
+/// the update goes, with the shine across the fill and the percentage in the middle.
+pub fn progress_button(ui: &mut egui::Ui, salt: &str, size: Vec2, progress: f32) -> Response {
+    let (face, response) = ui.allocate_exact_size(size, Sense::hover());
+    let p = progress.clamp(0.0, 1.0);
+    let painter = ui.painter();
+    painter.add(egui::Shape::convex_polygon(
+        bevel_points(face, CUT),
+        color(theme::PANEL),
+        Stroke::NONE,
+    ));
+    let fill_w = (face.width() * p).max(0.0);
+    if fill_w > 0.5 {
+        let fill = Rect::from_min_size(face.min, Vec2::new(fill_w, face.height()));
+        let clipped = painter.with_clip_rect(fill);
+        clipped.add(egui::Shape::convex_polygon(
+            bevel_points(face, CUT),
+            color(theme::EMBER),
+            Stroke::NONE,
+        ));
+        lit_top(&clipped, face);
+        shine(ui, fill, salt);
+    }
+    let painter = ui.painter();
+    painter.add(egui::Shape::closed_line(
+        bevel_points(face, CUT),
+        Stroke::new(1.0, color(theme::STROKE)),
+    ));
+    painter.rect_stroke(
+        face.shrink(3.0),
+        0.0,
+        Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        face.center(),
+        Align2::CENTER_CENTER,
+        format!("{}%", (p * 100.0).round() as u32),
+        display(20.0),
+        color(theme::CREAM),
+    );
+    response
+}
+
+/// Blend two colours by `t`, for the Update face's hover.
+fn mix_color(a: Color32, b: Color32, t: f32) -> Color32 {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
 /// Blend two palette colours (the bevel's hover and press).
 fn mix_rgb(a: theme::Rgb, b: theme::Rgb, t: f32) -> theme::Rgb {
     let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
     [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2])]
-}
-
-/// A stone progress bar with the percentage in the middle: the update's progress, in the Play button's place.
-pub fn progress_bar(painter: &egui::Painter, rect: Rect, progress: f32) {
-    let p = progress.clamp(0.0, 1.0);
-    painter.rect_filled(
-        rect.translate(Vec2::new(0.0, 6.0)),
-        6.0,
-        color(theme::SHADE),
-    );
-    painter.rect_filled(rect, 6.0, color(theme::PANEL));
-    let fill = Rect::from_min_size(rect.min, Vec2::new(rect.width() * p, rect.height()));
-    painter.rect_filled(fill.shrink(5.0), 3.0, color(theme::EMBER));
-    painter.rect_stroke(
-        rect,
-        6.0,
-        Stroke::new(1.0, color(theme::STROKE)),
-        egui::StrokeKind::Inside,
-    );
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        format!("{}%", (p * 100.0).round() as u32),
-        display(26.0),
-        color(theme::CREAM),
-    );
 }
 
 /// The confirmation: a ring draws itself, then a tick. `t` is seconds since the update finished.
