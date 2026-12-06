@@ -75,7 +75,6 @@ impl App {
         self.sync_world_view();
         lap.end(crate::frame_stats::WORLD);
         self.toast_frame();
-        self.biome_card_frame();
         lap.end(crate::frame_stats::TOAST);
         self.chat_frame();
         lap.end(crate::frame_stats::CHAT);

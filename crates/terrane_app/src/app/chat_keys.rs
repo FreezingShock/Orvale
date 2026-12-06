@@ -307,7 +307,6 @@ impl App {
         let glass = gpu.glass_ok;
         // The toasts share this egui pass: a second `run` in one frame sends its font uploads to the wrong pass.
         let toasts = &self.toasts;
-        let biome_card = self.biome_card;
         let fps = &self.fps;
         let title = &self.item_title;
         let title_look = crate::hud::item_title::Look {
@@ -358,7 +357,7 @@ impl App {
             ctx.set_zoom_factor(scale);
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
-            crate::hud::biome_card::show(ctx, biome_card, now);
+            game.biome_card_ui(ctx, now);
             if fps_on {
                 crate::hud::readout::show(ctx, fps, &fps_look, readout);
             } else {

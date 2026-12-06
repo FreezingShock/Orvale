@@ -5,7 +5,9 @@
   Name reveals from the centre, flanking lines fade to clear.
 - `orvale_core::biome_entry`: dwell (2 s), per-biome cooldown (90 s), gap between cards (6 s), card timeline. Pure rules.
 - `biome_names::color`: one colour per biome.
-- `sky.watch_biome` now returns the sample it took; `App::observe_biome` feeds it.
+- `sky.watch_biome` now returns the sample it took. The engine forwards it through `Game::biome_sampled`; the card state and drawing live in `orvale_game/src/biome_card.rs`.
+- Moved out of `terrane_app` after CI's boundary guard failed on `core-tests` (new engine files named the game). Engine side has only the trait hooks.
+- Biome names in title case: "Pine Forest", "Autumn Woods".
 - Captures `biome_card` and `biome_card_enter`. Registered in `capture.rs` and `docs/REFERENCE.md`.
 - Doc: `docs/game/BIOME_CARD.md`.
 - Decision taken by me: the card is a separate plate under the season pill, not a stack entry in `terrane_core::toast`.

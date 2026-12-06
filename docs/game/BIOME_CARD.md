@@ -6,8 +6,10 @@ The name reveals from the centre outward, and two flanking lines reach out from 
 Code:
 - `crates/orvale_core/src/biome_entry.rs`: the rules (dwell, cooldown, gap) and the card's timeline. No graphics.
 - `crates/orvale_core/src/biome_names.rs`: the name and the colour of each biome (`color`).
-- `crates/terrane_app/src/app/biome.rs`: the App's state, the sample hook and the capture presets.
-- `crates/terrane_app/src/hud/biome_card.rs`: drawing, in the chat's egui pass with the sky HUD.
+- `crates/orvale_game/src/biome_card.rs`: the card's state, its presets and its drawing (game side).
+- `crates/terrane_app/src/game.rs` (`biome_sampled`, `biome_preset`, `biome_card_ui`): the engine's hooks, with no-op
+  defaults. `terrane_app/src/app/biome.rs` only forwards the sample and the preset. The card is drawn in the chat's
+  egui pass, next to the sky HUD.
 
 ## When a card shows
 
