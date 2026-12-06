@@ -557,7 +557,7 @@ impl App {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }
                     self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
-                    crate::hud::hotbar::capture_pose(
+                    crate::hud::hotbar_capture_pose(
                         &mut self.hud,
                         &mut self.profile,
                         p.name.as_str(),
