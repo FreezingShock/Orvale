@@ -17,6 +17,7 @@ pub use orvale_core::gameplay::profile::Profile;
 use orvale_core::hub::skills::{self, HubSkill};
 use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
 use orvale_core::theme::{self, Rgb};
+use terrane_app::game::HudAct;
 use terrane_ui::motion;
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
@@ -1892,47 +1893,99 @@ fn tooltip(ui: &Ui, menu: &Menu, tip: Option<(Rect, usize, Tip)>) {
     }
 }
 
-/// The hub button on the HUD, top right: the Hearthbook's flame in a raised slot with its key under it.
-/// It shows the player where the hub is and which key opens it.
-pub fn hud_button(ctx: &Context, key: &str) {
+/// The HUD's bottom-right buttons: the Hearthbook (M), the Pack (E) and the pause menu (Esc). Each is a raised
+/// gold-edged plate with its key under it, and it turns gold on hover and sinks on press. A click returns the
+/// button's action; the window does what its key does. Returns the one clicked this frame.
+pub fn hud_buttons(ctx: &Context, keys: [&str; 3]) -> Option<HudAct> {
+    const SIZE: f32 = 52.0;
+    const GAP: f32 = 12.0;
     let screen = ctx.screen_rect();
-    let size = 52.0;
-    let rect = Rect::from_min_size(
-        Pos2::new(
-            screen.right() - size - 24.0,
-            screen.bottom() - size - DROP - 28.0 - 24.0,
-        ),
-        Vec2::splat(size),
-    );
-    egui::Area::new(Id::new("hub_hud"))
-        .fixed_pos(Pos2::ZERO)
-        .order(Order::Background)
-        .interactable(false)
-        .show(ctx, |ui| {
-            let p = ui.painter();
-            let face = raised(
-                p,
-                rect,
-                Look {
-                    gold: true,
-                    ..Look::default()
-                },
-            );
-            let s = sprite_size(PX_HEAD);
-            sprite(
-                p,
-                "level",
-                face.center() - Vec2::splat(s / 2.0),
-                PX_HEAD,
-                false,
-            );
-            plate::key_badge(
-                p,
-                Pos2::new(rect.center().x, rect.bottom() + DROP + 14.0),
-                key,
-                1.0,
-            );
-        });
+    let total = 3.0 * SIZE + 2.0 * GAP;
+    let left = screen.right() - total - 24.0;
+    let top = screen.bottom() - SIZE - DROP - 28.0 - 24.0;
+    let buttons = [
+        (HudAct::Hub, keys[0]),
+        (HudAct::Pack, keys[1]),
+        (HudAct::Pause, keys[2]),
+    ];
+    let mut clicked = None;
+    for (i, (act, key)) in buttons.into_iter().enumerate() {
+        let rect = Rect::from_min_size(
+            Pos2::new(left + i as f32 * (SIZE + GAP), top),
+            Vec2::splat(SIZE),
+        );
+        let id = Id::new(("hud_button", i));
+        egui::Area::new(id)
+            .fixed_pos(Pos2::ZERO)
+            .order(Order::Middle)
+            .show(ctx, |ui| {
+                let resp = ui.allocate_rect(rect, Sense::click());
+                let hot = ui
+                    .ctx()
+                    .animate_bool_with_time(id.with("hot"), resp.hovered(), 0.12);
+                let press = resp.is_pointer_button_down_on();
+                let p = ui.painter();
+                let face = raised(
+                    p,
+                    rect,
+                    Look {
+                        hot,
+                        press,
+                        gold: true,
+                        ..Look::default()
+                    },
+                );
+                match act {
+                    HudAct::Hub => {
+                        let s = sprite_size(PX_HEAD);
+                        sprite(
+                            p,
+                            "level",
+                            face.center() - Vec2::splat(s / 2.0),
+                            PX_HEAD,
+                            false,
+                        );
+                    }
+                    HudAct::Pack => hud_pack_icon(p, face.center(), hot),
+                    HudAct::Pause => hud_pause_icon(p, face.center()),
+                }
+                plate::key_badge(
+                    p,
+                    Pos2::new(rect.center().x, rect.bottom() + DROP + 14.0),
+                    key,
+                    1.0,
+                );
+                if resp.clicked() {
+                    clicked = Some(act);
+                }
+            });
+    }
+    clicked
+}
+
+/// The Pack's icon: a bag with a handle, drawn in cream and lifted in gold on hover.
+fn hud_pack_icon(p: &Painter, at: Pos2, hot: f32) {
+    let ink = lerp(theme::CREAM, theme::GLOW, hot);
+    let body = Rect::from_center_size(at + Vec2::new(0.0, 3.0), Vec2::new(18.0, 14.0));
+    p.rect_filled(body, 1.0, col(ink, 1.0));
+    p.rect_filled(body.shrink(2.5), 0.0, col(theme::SHADE, 0.9));
+    let handle = Stroke::new(2.0_f32, col(ink, 1.0));
+    let (l, r) = (at.x - 5.0, at.x + 5.0);
+    let (t, b) = (at.y - 8.0, body.top());
+    p.line_segment([Pos2::new(l, b), Pos2::new(l, t)], handle);
+    p.line_segment([Pos2::new(l, t), Pos2::new(r, t)], handle);
+    p.line_segment([Pos2::new(r, t), Pos2::new(r, b)], handle);
+}
+
+/// The pause menu's icon: two bars, as on a media key.
+fn hud_pause_icon(p: &Painter, at: Pos2) {
+    for dx in [-4.0_f32, 4.0] {
+        p.rect_filled(
+            Rect::from_center_size(at + Vec2::new(dx, 0.0), Vec2::new(4.0, 16.0)),
+            0.0,
+            col(theme::CREAM, 1.0),
+        );
+    }
 }
 
 #[cfg(test)]
