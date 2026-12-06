@@ -13,12 +13,15 @@ Every merge to `main` gets a version tag. `.github/workflows/tag-main.yml` makes
 - Runs queue (`concurrency: tag-main`), so two quick merges get two different tags.
 - A commit that already has a version tag is skipped. A tag that exists on another commit fails the run; fix it by hand.
 
-## What this does not change
+## What the game shows
 
-The game's own version number, shown on the title screen and in the launcher, still comes from
-`crates/orvale_core/Cargo.toml`, and the Versions cards still come from `crates/orvale_core/data/changelog.txt`. Neither
-reads git tags. Bump `Cargo.toml` and add a changelog card by hand at a milestone, as before. Until that is linked, the
-git tag and the in-game version can differ (for example, tag `v0.1.7` with the game showing `v0.1.0`).
+The title screen and launcher label (`v0.1.1 · 3f2a9c1`) use the newest version tag reachable from the build
+(`crates/orvale_core/build.rs` reads it with `git describe`). A build without tags, such as CI's shallow checkout,
+falls back to the milestone version in `crates/orvale_core/Cargo.toml`.
+
+The Versions cards still come from `crates/orvale_core/data/changelog.txt`, one card per milestone. They are not
+written for every tag, so the newest card can be older than the label. Its version must match `Cargo.toml`, which
+a test enforces. Bump `Cargo.toml` and add a card by hand at a milestone, as before.
 
 ## Checking it
 

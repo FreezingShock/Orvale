@@ -2,6 +2,18 @@
 # A release starts with "## version | date | headline". Each "- " line under it is one note, in plain language:
 # what a player would notice. Edit this file to add a release; no code changes are needed.
 
+## 0.2.0 | 6 Dec 2026 | Hearthbook, skills and the sea
+- The Hearthbook is the main menu: press M, or click its button. Your profile sits on top with the Hearth Level ring, and the Skills pages run to 50 levels with a milestone every fifth level.
+- Skills: seven skills, each with its own page. Level colours and stars show what is done, what is next, and what is locked, with tooltips on hover.
+- The Pack holds the Hearthbook tabs, and F3 shows the debug counters.
+- The hotbar has a new look and motion, and clickable Hearthbook, Pack and pause buttons sit on the HUD.
+- Seed picks the village biome at spawn, so each world starts in a different place.
+- Ocean islands have rounded domes with beaches.
+- Menus and text animate as they open. The title screen panorama has set camera angles for each side.
+- Dropped items survive quitting the game.
+- Capture mode no longer takes focus, goes fullscreen or moves the cursor on your screen.
+- Every merge to main now gets a version tag, and the title label shows the newest one.
+
 ## 0.1.0 | 4 Dec 2026 | The Hearthbook and the light
 - Press M for the Hearthbook, a central menu with your profile, skills, collections, quests and more. Its pages turn and open with animation.
 - Pause menu transitions are liquid: Options, Seed and the time and season pages fade and grow in and out, and can be changed quickly without glitching.
