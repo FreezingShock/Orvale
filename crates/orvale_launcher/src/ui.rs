@@ -586,7 +586,7 @@ pub fn bevel_button(
     );
     if style != Style::Secondary && enabled {
         lit_top(painter, face);
-        shine(ui, face, salt);
+        shine(ui, face, salt, hover_t > 0.5);
     }
     painter.text(
         face.center(),
@@ -617,31 +617,33 @@ fn lit_top(painter: &egui::Painter, face: Rect) {
 
 /// The shine: a soft band of light that sweeps across the face every few seconds, clipped to the bevel. The
 /// repaint is asked for only while a face is on screen, at about 20 frames a second.
-fn shine(ui: &egui::Ui, face: Rect, salt: &str) {
-    const PERIOD: f64 = 3.6;
-    const BAND: f32 = 26.0;
+fn shine(ui: &egui::Ui, face: Rect, salt: &str, hovered: bool) {
+    // A pass every 3.2 seconds at rest, and every 1.1 seconds under the pointer.
+    let period: f64 = if hovered { 1.1 } else { 3.2 };
+    // The band is wide and crosses the whole face: it starts just off the left edge and ends just past the right.
+    const BAND: f32 = 48.0;
     let t = ui.input(|i| i.time);
-    // Each button starts its sweep at a different moment, so two buttons on one screen do not flash together.
+    // Each button starts its pass at a different moment, so two buttons on one screen do not flash together.
     let offset = (salt.len() as f64) * 0.37;
-    let phase = ((t + offset) % PERIOD) / PERIOD;
+    let phase = ((t + offset) % period) / period;
+    // The pass fills the first 60 percent of each cycle; the rest is a pause.
+    const ACTIVE: f64 = 0.6;
     let travel = face.width() + 2.0 * BAND;
-    let x = face.left() - BAND + travel * phase as f32;
     let painter = ui.painter().with_clip_rect(face);
-    let alpha = if (0.0..=0.22).contains(&phase) {
-        (phase / 0.22 * std::f64::consts::PI).sin() as f32
-    } else {
-        0.0
-    };
-    if alpha > 0.0 {
+    if phase < ACTIVE {
+        let p = (phase / ACTIVE) as f32;
+        let x = face.left() - BAND + travel * p;
+        // Brightest mid-pass, fading in and out at the ends.
+        let alpha = (p * std::f32::consts::PI).sin();
         let band = vec![
             Pos2::new(x, face.top()),
             Pos2::new(x + BAND, face.top()),
-            Pos2::new(x + BAND - 12.0, face.bottom()),
-            Pos2::new(x - 12.0, face.bottom()),
+            Pos2::new(x + BAND - 22.0, face.bottom()),
+            Pos2::new(x - 22.0, face.bottom()),
         ];
         painter.add(egui::Shape::convex_polygon(
             band,
-            with_alpha(theme::CREAM, 0.32 * alpha),
+            with_alpha(theme::CREAM, 0.55 * alpha),
             Stroke::NONE,
         ));
     }
@@ -652,7 +654,7 @@ fn shine(ui: &egui::Ui, face: Rect, salt: &str) {
         with_alpha(theme::CREAM, 0.06),
     );
     ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(50));
+        .request_repaint_after(std::time::Duration::from_millis(33));
 }
 
 /// The Update and Play face as a progress bar while the update runs: the dark plate fills in ember from the left as
@@ -676,7 +678,7 @@ pub fn progress_button(ui: &mut egui::Ui, salt: &str, size: Vec2, progress: f32)
             Stroke::NONE,
         ));
         lit_top(&clipped, face);
-        shine(ui, fill, salt);
+        shine(ui, fill, salt, false);
     }
     let painter = ui.painter();
     painter.add(egui::Shape::closed_line(
