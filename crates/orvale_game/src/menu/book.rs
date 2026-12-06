@@ -1913,8 +1913,8 @@ fn hud_pause_icon(p: &Painter, at: Pos2) {
 
 #[cfg(test)]
 mod tests {
-    use crate::menu::look;
     use super::*;
+    use crate::menu::look;
     use orvale_core::hub::sample_profile;
 
     /// The room the Pack lends the book at its full size (the Pack's well: 522 wide, 256 plus the growth tall).
