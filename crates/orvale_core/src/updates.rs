@@ -35,16 +35,44 @@ pub struct Theme {
 /// The milestone themes in the order they are used. A minor version picks one by its place in this list, so two
 /// neighbouring milestones never share a look.
 const THEMES: [Theme; 6] = [
-    Theme { name: "Ember", accent: [0xE0, 0x8A, 0x3C], icon: Icon::Ember },
-    Theme { name: "Moss", accent: [0x9C, 0xB8, 0x6E], icon: Icon::Leaf },
-    Theme { name: "Dusk", accent: [0x9A, 0x86, 0xD8], icon: Icon::Star },
-    Theme { name: "Tide", accent: [0x6A, 0xB8, 0xBE], icon: Icon::Wave },
-    Theme { name: "Lantern", accent: [0xE2, 0xBE, 0x62], icon: Icon::Lantern },
-    Theme { name: "Anvil", accent: [0xC0, 0x84, 0x6C], icon: Icon::Anvil },
+    Theme {
+        name: "Ember",
+        accent: [0xE0, 0x8A, 0x3C],
+        icon: Icon::Ember,
+    },
+    Theme {
+        name: "Moss",
+        accent: [0x9C, 0xB8, 0x6E],
+        icon: Icon::Leaf,
+    },
+    Theme {
+        name: "Dusk",
+        accent: [0x9A, 0x86, 0xD8],
+        icon: Icon::Star,
+    },
+    Theme {
+        name: "Tide",
+        accent: [0x6A, 0xB8, 0xBE],
+        icon: Icon::Wave,
+    },
+    Theme {
+        name: "Lantern",
+        accent: [0xE2, 0xBE, 0x62],
+        icon: Icon::Lantern,
+    },
+    Theme {
+        name: "Anvil",
+        accent: [0xC0, 0x84, 0x6C],
+        icon: Icon::Anvil,
+    },
 ];
 
 /// The look of the Unreleased group: pale gold with an hourglass, so new work reads as not yet tagged.
-const UNRELEASED: Theme = Theme { name: "Next", accent: [0xF0, 0xE6, 0xCC], icon: Icon::Hourglass };
+const UNRELEASED: Theme = Theme {
+    name: "Next",
+    accent: [0xF0, 0xE6, 0xCC],
+    icon: Icon::Hourglass,
+};
 
 /// One patch tag and the commits it carries, newest first. `version` is `None` for the Unreleased changes.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -98,11 +98,7 @@ fn milestone(ui: &mut egui::Ui, group: &Group) {
             None => "Not tagged yet".to_string(),
         };
         ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(label)
-                    .size(theme::SIZE_BODY)
-                    .color(accent),
-            );
+            ui.label(RichText::new(label).size(theme::SIZE_BODY).color(accent));
             ui.label(
                 RichText::new(&patch.date)
                     .size(theme::SIZE_CAPTION)
@@ -140,7 +136,12 @@ fn milestone(ui: &mut egui::Ui, group: &Group) {
 
 /// Paint a milestone's motif into `rect`, from the shared shapes in `orvale_core::updates::icon_prims`.
 fn motif(painter: &Painter, rect: Rect, icon: Icon, c: Color32) {
-    let at = |[x, y]: [f32; 2]| Pos2::new(rect.left() + x * rect.width(), rect.top() + y * rect.height());
+    let at = |[x, y]: [f32; 2]| {
+        Pos2::new(
+            rect.left() + x * rect.width(),
+            rect.top() + y * rect.height(),
+        )
+    };
     for prim in updates::icon_prims(icon) {
         match prim {
             Prim::Poly(points) => {
@@ -152,10 +153,18 @@ fn motif(painter: &Painter, rect: Rect, icon: Icon, c: Color32) {
                     pts.iter().map(|p| p.y).sum::<f32>() / pts.len() as f32,
                 );
                 for pair in pts.windows(2) {
-                    painter.add(Shape::convex_polygon(vec![mid, pair[0], pair[1]], c, Stroke::NONE));
+                    painter.add(Shape::convex_polygon(
+                        vec![mid, pair[0], pair[1]],
+                        c,
+                        Stroke::NONE,
+                    ));
                 }
                 if let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
-                    painter.add(Shape::convex_polygon(vec![mid, last, first], c, Stroke::NONE));
+                    painter.add(Shape::convex_polygon(
+                        vec![mid, last, first],
+                        c,
+                        Stroke::NONE,
+                    ));
                 }
             }
             Prim::Line([x0, y0, x1, y1]) => {

@@ -16,10 +16,10 @@ use eframe::egui::{
     ViewportCommand,
 };
 use orvale_core::history::{self, Commit};
-use orvale_core::updates;
 use orvale_core::memory as sizing;
 use orvale_core::settings::Settings;
 use orvale_core::update::{self, Status};
+use orvale_core::updates;
 use orvale_core::{theme, version};
 use process::Event;
 use std::path::PathBuf;
@@ -2062,7 +2062,8 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group) {
     });
     ui.add_space(6.0);
     let (line, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 2.0), Sense::hover());
-    ui.painter().rect_filled(line, 0.0, color(group.theme.accent));
+    ui.painter()
+        .rect_filled(line, 0.0, color(group.theme.accent));
     ui.add_space(8.0);
     for patch in &group.patches {
         let label = match &patch.version {
@@ -2108,7 +2109,12 @@ fn milestone_block(ui: &mut egui::Ui, group: &updates::Group) {
 
 /// Paint a milestone's motif into `rect`, from the shared shapes in `orvale_core::updates::icon_prims`.
 fn motif(painter: &egui::Painter, rect: Rect, icon: updates::Icon, c: Color32) {
-    let at = |[x, y]: [f32; 2]| Pos2::new(rect.left() + x * rect.width(), rect.top() + y * rect.height());
+    let at = |[x, y]: [f32; 2]| {
+        Pos2::new(
+            rect.left() + x * rect.width(),
+            rect.top() + y * rect.height(),
+        )
+    };
     for prim in updates::icon_prims(icon) {
         match prim {
             updates::Prim::Poly(points) => {
@@ -2120,10 +2126,18 @@ fn motif(painter: &egui::Painter, rect: Rect, icon: updates::Icon, c: Color32) {
                     pts.iter().map(|p| p.y).sum::<f32>() / pts.len() as f32,
                 );
                 for pair in pts.windows(2) {
-                    painter.add(egui::Shape::convex_polygon(vec![mid, pair[0], pair[1]], c, Stroke::NONE));
+                    painter.add(egui::Shape::convex_polygon(
+                        vec![mid, pair[0], pair[1]],
+                        c,
+                        Stroke::NONE,
+                    ));
                 }
                 if let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
-                    painter.add(egui::Shape::convex_polygon(vec![mid, last, first], c, Stroke::NONE));
+                    painter.add(egui::Shape::convex_polygon(
+                        vec![mid, last, first],
+                        c,
+                        Stroke::NONE,
+                    ));
                 }
             }
             updates::Prim::Line([x0, y0, x1, y1]) => {

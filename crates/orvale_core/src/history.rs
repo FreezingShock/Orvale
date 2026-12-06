@@ -56,8 +56,11 @@ pub fn version_tag(refs: &str) -> Option<String> {
         let tag = r.trim().strip_prefix("tag: ")?.trim();
         let digits = tag.strip_prefix('v')?;
         let parts: Vec<&str> = digits.split('.').collect();
-        (parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())))
-            .then(|| tag.to_string())
+        (parts.len() == 3
+            && parts
+                .iter()
+                .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())))
+        .then(|| tag.to_string())
     })
 }
 

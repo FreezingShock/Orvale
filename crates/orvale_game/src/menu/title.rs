@@ -455,8 +455,14 @@ fn button_icon(painter: &egui::Painter, button: Rect, icon: Icon, ink: theme::Rg
         Icon::Stack => {
             for dy in [-6.0, 0.0, 6.0] {
                 let stroke = Stroke::new(1.8_f32, c);
-                painter.line_segment([Pos2::new(x - 8.0, y + dy + 3.0), Pos2::new(x, y + dy - 3.0)], stroke);
-                painter.line_segment([Pos2::new(x, y + dy - 3.0), Pos2::new(x + 8.0, y + dy + 3.0)], stroke);
+                painter.line_segment(
+                    [Pos2::new(x - 8.0, y + dy + 3.0), Pos2::new(x, y + dy - 3.0)],
+                    stroke,
+                );
+                painter.line_segment(
+                    [Pos2::new(x, y + dy - 3.0), Pos2::new(x + 8.0, y + dy + 3.0)],
+                    stroke,
+                );
             }
         }
         Icon::Cross => {
