@@ -426,11 +426,6 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
     acts
 }
 
-/// The hub button on the HUD: shows where the hub is and its key. Drawn while the menus are closed.
-pub fn hub_button(ctx: &Context, key: &str) {
-    hub::hud_button(ctx, key);
-}
-
 /// A fixed animation point from a capture preset: `+open40` shows the hub 40% open, `+slide30` a page 30% slid in.
 pub fn preset_hub_pose(name: &str) -> Option<(f32, f32)> {
     let pct = |prefix: &str| {
@@ -561,8 +556,17 @@ impl terrane_app::game::Game for Builtin {
         acts
     }
 
-    fn hub_button(&self, ctx: &egui::Context, key: &str) {
-        hub_button(ctx, key);
+    fn hud_buttons(
+        &self,
+        ctx: &egui::Context,
+        shown: bool,
+        keys: [&str; 3],
+    ) -> Option<terrane_app::game::HudAct> {
+        // The buttons sit under the menus, so they are not drawn or clicked while the menus are open.
+        if !shown || self.menu.open {
+            return None;
+        }
+        hub::hud_buttons(ctx, keys)
     }
 
     fn apply_look(&self, ctx: &egui::Context) {
