@@ -9,7 +9,8 @@ and the animations have not been watched live. M opens it in the world; Esc step
   Storage; Companions, Talismans, Workbench, Heirlooms; (blank row); Options, Resume, Waystones. The calendar's season is a
   fixed stub ("Autumn"). Decision: `memory/decisions/2026/2026-12-06-hearthbook-main-layout.md` (supersedes the 4 Dec layout).
 - **Hearth Level ring:** the tile keeps the usual square and hover. Inside it, a gold ring fills to the next level (100 XP),
-  with the campfire, the level number and "XP/100". The fill eases in from empty over 0.9 s after each open. Your Profile
+  with the campfire and the level number; the XP into the level is in the tooltip. The tile has no label (its name is
+  in the tooltip). The fill eases in from empty over 0.9 s after each open. Your Profile
   shows no Hearth Level; its line says how many pieces of gear you wear.
 - **Key hints:** two keycaps at the top right show the hub key (M, rebindable) as "Close" and Esc as "Back".
 - **Opening and closing:** the sheet rises 16 px and grows from 94% in 0.24 s on open, and closes in 0.16 s. Esc, M and

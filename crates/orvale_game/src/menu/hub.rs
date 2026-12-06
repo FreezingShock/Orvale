@@ -46,10 +46,10 @@ const DROP: f32 = 5.0;
 const LIFT: f32 = 2.0;
 /// The Hearth Level ring: its centre-line radius and stroke width, the sprite size inside it, the gap from the
 /// top of the tile, and how the fill eases in after the Hearthbook opens (seconds, and the wait before it starts).
-const RING_R: f32 = 31.0;
+const RING_R: f32 = 36.0;
 const RING_W: f32 = 6.0;
-const RING_PX: f32 = 1.1;
-const RING_TOP: f32 = 8.0;
+const RING_PX: f32 = 1.8;
+const RING_TOP: f32 = 9.0;
 const RING_TIME: f32 = 0.9;
 const RING_DELAY: f32 = 0.12;
 /// A level slot on a track: ten across, two rows.
@@ -707,7 +707,8 @@ fn hub_view(
     }
 }
 
-/// The Hearth Level tile: the usual bevelled square with a ring that fills toward the next level. The ring eases in
+/// The Hearth Level tile: the usual bevelled square with a ring that fills toward the next level, and no label (its
+/// name is in the tooltip). The ring eases in
 /// from empty each time the Hearthbook opens (`opened`); a capture has no open time, so it draws the ring full.
 fn hearth_ring(
     ui: &Ui,
@@ -762,34 +763,16 @@ fn hearth_ring(
     sprite(
         p,
         "level",
-        Pos2::new(c.x - s / 2.0, c.y - 19.0),
+        Pos2::new(c.x - s / 2.0, c.y - 27.0),
         RING_PX,
         false,
     );
     plate::text(
         p,
-        Pos2::new(c.x, c.y + 5.0),
+        Pos2::new(c.x, c.y + 13.0),
         Align2::CENTER_CENTER,
         &h.level.to_string(),
-        display_font(17.0),
-        if on { theme::GLOW } else { theme::CREAM },
-        1.0,
-    );
-    plate::text(
-        p,
-        Pos2::new(c.x, c.y + 20.0),
-        Align2::CENTER_CENTER,
-        &format!("{}/{}", h.into, hub::HEARTH_XP_PER_LEVEL),
-        body_font(8.5),
-        theme::FAINT,
-        1.0,
-    );
-    plate::text(
-        p,
-        Pos2::new(face.center().x, face.bottom() - 9.0),
-        Align2::CENTER_CENTER,
-        Tile::Level.name(),
-        display_font(13.5),
+        display_font(24.0),
         if on { theme::GLOW } else { theme::CREAM },
         1.0,
     );
