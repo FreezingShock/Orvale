@@ -30,6 +30,7 @@ use orvale_core::gameplay::slots::{self, Slot};
 use orvale_core::gameplay::tip;
 use orvale_core::theme::{self, Rgb};
 use terrane_core::spring;
+use terrane_ui::motion::Tween;
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
 pub const PICKUP_DELAY: f32 = 0.6;
@@ -150,6 +151,8 @@ fn landing_height(age: f32) -> f32 {
 pub struct Hud {
     /// The Pack is open (E). While it is, the mouse is free and the world does not dig.
     pub pack_open: bool,
+    /// How far the Pack has opened: a shared `motion::Tween`, 0 shut to 1 open. It plays toward `pack_open`.
+    pub pack_motion: Tween,
     pub drops: Vec<Drop>,
     /// The bag slot selected in the Pack; Q drops from it while the Pack is open.
     pub selected: usize,
@@ -167,8 +170,8 @@ pub struct Hud {
     pub demo_drops: Option<(Vec3, Vec3)>,
     /// The crafting window is open (from the Pack's crafting button).
     pub craft_open: bool,
-    /// How far the crafting window has slid in, from 0 (just opened) to 1 (in place).
-    pub craft_t: f32,
+    /// How far the crafting window has slid in: a shared `motion::Tween`, 0 just opened to 1 in place.
+    pub craft_t: Tween,
     /// What the crafting search bar holds.
     pub craft_search: String,
     /// The last craft failed, so the window says why.
@@ -329,6 +332,12 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
 }
 
 impl Hud {
+    /// Open or close the Pack. The flag and its open motion change together, so the Pack plays its own open or close.
+    pub fn set_pack_open(&mut self, open: bool) {
+        self.pack_open = open;
+        self.pack_motion.go(open);
+    }
+
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
     pub fn broke(&mut self, block: u8, cell: [i32; 3], now: f32) {
         self.broke_n(block, cell, 1, now);
@@ -842,7 +851,13 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     if !hud.under_glass {
         hotbar(ctx, hud, profile);
     }
-    if hud.pack_open {
+    // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
+    let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
+    hud.pack_motion.step(dt);
+    if hud.pack_motion.moving() {
+        ctx.request_repaint();
+    }
+    if hud.pack_open || hud.pack_motion.moving() {
         pack::show(ctx, hud, profile);
     }
     update(ctx, hud, profile);

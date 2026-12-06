@@ -2,13 +2,12 @@
 //! that a spring drives toward 1 (shown) or 0 (leaving). A change never restarts a layer: a page that is already
 //! fading is retargeted from its current value and velocity, so a fast reversal carries on from where it is.
 use super::Page;
+use terrane_ui::motion;
 
 /// The spring: stiffness and damping per second. Slightly under critical damping, so the panel settles with a
-/// small, soft overshoot.
+/// small, soft overshoot. The step itself is `motion::spring`, shared with every other liquid move.
 const STIFFNESS: f32 = 170.0;
 const DAMPING: f32 = 22.0;
-/// The longest step the spring takes at once, so a long frame cannot make it unstable.
-const MAX_STEP: f32 = 1.0 / 30.0;
 /// A layer is gone once it is leaving and this faint.
 const GONE: f32 = 0.002;
 
@@ -87,15 +86,9 @@ impl Morph {
 
     /// Advance the springs by `dt` seconds, and drop the layers that have left.
     pub fn step(&mut self, dt: f32) {
-        let mut left = dt.max(0.0);
-        while left > 0.0 {
-            let h = left.min(MAX_STEP);
-            for l in &mut self.layers {
-                let force = (l.target - l.value) * STIFFNESS - DAMPING * l.velocity;
-                l.velocity += force * h;
-                l.value += l.velocity * h;
-            }
-            left -= h;
+        for l in &mut self.layers {
+            (l.value, l.velocity) =
+                motion::spring(l.value, l.velocity, l.target, dt, STIFFNESS, DAMPING);
         }
         self.layers
             .retain(|l| !(l.target <= 0.0 && l.opacity() <= GONE));

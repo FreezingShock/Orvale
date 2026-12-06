@@ -350,16 +350,16 @@ impl App {
         if self.hud.pack_open {
             self.close_pack();
         } else {
-            self.hud.pack_open = true;
+            self.hud.set_pack_open(true);
             self.grab(false);
         }
     }
 
     /// Closes the Pack and takes the mouse back for looking around.
     pub(super) fn close_pack(&mut self) {
-        self.hud.pack_open = false;
+        self.hud.set_pack_open(false);
         self.hud.craft_open = false;
-        self.hud.craft_t = 0.0;
+        self.hud.craft_t.pose(0.0);
         self.grab(true);
     }
 

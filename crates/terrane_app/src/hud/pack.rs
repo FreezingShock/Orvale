@@ -19,6 +19,7 @@ use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe;
 use orvale_core::gameplay::slots::Slot;
 use orvale_core::theme;
+use terrane_ui::motion;
 
 /// The panel's size in egui points.
 const W: f32 = 546.0;
@@ -27,6 +28,9 @@ const SLOT: f32 = 50.0;
 const GAP: f32 = 6.0;
 /// The most of one kind a crafting cell can hold, one stack's worth.
 const GRID_MAX: u32 = 64;
+/// How far the Pack rises into place as it opens, and how far each bag row sits low before its turn, in points.
+const PACK_RISE: f32 = 28.0;
+const ROW_RISE: f32 = 10.0;
 /// The gap between the bag's last row and the hotbar row, so the hotbar reads as its own row.
 const HOTBAR_GAP: f32 = 14.0;
 /// The bag is three rows of nine; the hotbar is a fourth row of nine below it.
@@ -115,19 +119,25 @@ pub fn preview_rect(screen: Rect) -> Rect {
 
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     let screen = ctx.screen_rect();
-    let rect = panel_rect(screen);
+    // The Pack's open motion, 0 shut to 1 open, eased. It rises into place and its glass and rows fade in.
+    let open = hud.pack_motion.eased(motion::out_cubic);
+    let lift = vec2(0.0, (1.0 - open) * PACK_RISE);
+    let rect = panel_rect(screen).translate(lift);
     let o = rect.min;
     let glass = liquid::on(ctx);
-    let cut = preview_rect(screen);
+    let cut = preview_rect(screen).translate(lift);
     // Without glass the dwarf has no cutout to stand in: the solid panel would cover it. So it is left out.
     hud.preview_rect = glass.then_some(cut);
 
     // The glass, in the order it is drawn: the world blurred and dimmed behind the Pack, the sheet, and the clear
-    // cutout on top of the sheet. The hotbar and the Pack's own shapes are drawn over it.
+    // cutout on top of the sheet. The hotbar and the Pack's own shapes are drawn over it. The layer opacity fades the
+    // glass with the open motion; it is cleared again so nothing after the Pack inherits it.
     if glass {
+        liquid::set_layer(ctx, open, 1.0);
         liquid::scrim(ctx, liquid::DIM_TOP, liquid::DIM_BOTTOM);
         liquid::sheet(ctx, rect);
         liquid::window(ctx, cut);
+        liquid::clear_layer(ctx);
     }
 
     egui::Area::new(Id::new("hud_pack"))
@@ -136,7 +146,8 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         .fade_in(false)
         .show(ctx, |ui| {
             ui.set_min_size(vec2(W, H));
-            let p = ui.painter().clone();
+            let mut p = ui.painter().clone();
+            p.set_opacity(open);
             if !glass {
                 panel(&p, o, W, H);
             }
@@ -267,7 +278,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 hud.tip = out_stack;
             }
 
-            bag_grid_with(ui, o + vec2(MARGIN, BAG_Y), hud, profile, PACK_GRID);
+            bag_grid_with(ui, o + vec2(MARGIN, BAG_Y), hud, profile, PACK_GRID, open);
         });
 
     // The crafting window is always asked: it slides in when open, and sits still while the Pack is open. It is
@@ -367,22 +378,28 @@ pub fn bag_grid(
     hud: &mut Hud,
     profile: &mut Profile,
 ) -> Option<usize> {
-    bag_grid_with(ui, origin, hud, profile, STORAGE_GRID)
+    // The Hearthbook's storage page is always open, so its rows sit still.
+    bag_grid_with(ui, origin, hud, profile, STORAGE_GRID, 1.0)
 }
 
-/// `bag_grid`, laid out with `g`.
+/// `bag_grid`, laid out with `g`. `open` is the grid's open motion (0 to 1): its rows come in one after another and
+/// fade in with it. A grid that is always open passes 1.
 fn bag_grid_with(
     ui: &mut egui::Ui,
     origin: egui::Pos2,
     hud: &mut Hud,
     profile: &mut Profile,
     g: Grid,
+    open: f32,
 ) -> Option<usize> {
-    let p = ui.painter().clone();
+    let mut p = ui.painter().clone();
+    p.set_opacity(open);
     let pitch = g.slot + g.gap;
     let mut hovered_bag = None;
     for row in 0..BAG_ROWS + 1 {
-        let y = row as f32 * pitch + if row == BAG_ROWS { g.hotbar_gap } else { 0.0 };
+        // Each row starts a little after the one above it, and sits ROW_RISE lower until its turn.
+        let rise = (1.0 - motion::stagger(row, BAG_ROWS + 1, open)) * ROW_RISE;
+        let y = row as f32 * pitch + if row == BAG_ROWS { g.hotbar_gap } else { 0.0 } + rise;
         for col in 0..BAG_COLS {
             let r = Rect::from_min_size(origin + vec2(col as f32 * pitch, y), vec2(g.slot, g.slot));
             if row < BAG_ROWS {

@@ -557,7 +557,7 @@ impl App {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }
                     self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
-                    self.hud.pack_open = crate::hud::demo_look(p.name.as_str()).is_some()
+                    let pack_on = crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(
                             p.name.as_str(),
                             "hud_pack"
@@ -570,6 +570,8 @@ impl App {
                                 | "hud_tools"
                                 | "hud_tip_tool"
                         );
+                    self.hud.set_pack_open(pack_on);
+                    self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
                     // The grid preset holds one log in the first cell, so the output shows the plank recipe.
                     if p.name == "hud_grid" {
                         self.hud.grid = [Some(("orvale:oak_log", 1)), None, None, None];
@@ -584,7 +586,9 @@ impl App {
                         _ => None,
                     };
                     // A capture shows the window settled, not partway through its slide.
-                    self.hud.craft_t = if self.hud.craft_open { 1.0 } else { 0.0 };
+                    self.hud
+                        .craft_t
+                        .pose(if self.hud.craft_open { 1.0 } else { 0.0 });
                 }
                 self.game.capture_menu(p.name.as_str());
                 self.chat_preset(p.name.as_str());
