@@ -186,7 +186,7 @@ mod tests {
             badges(&l, Skill::Mining).map(|b| b.open),
             [true, false, false, false]
         );
-        l.skill_xp[Skill::Mining.index()] = super::super::xp_for(25);
+        l.skill_xp[Skill::Mining.index()] = super::super::xp_for(8);
         assert_eq!(
             badges(&l, Skill::Mining).map(|b| b.open),
             [true, true, true, false]

@@ -68,11 +68,18 @@ In the world's player save (`saves/seed_<n>/player.sav`) as `button` lines, writ
 (every 30 s, on Back to Title, on quit and before a seed change). See `docs/game/SAVES.md`. A ledger from the old
 per-seed file (`<config>/buttons/<seed>.txt`, used only by #285) is read once when the save has no button lines.
 
-## Tiers (groundwork)
+## Tiers and level tracks
 
-`buttons::TIERS` holds four tiers (placeholders): tier n multiplies gain and XP by 5^(n-1) and cost by 4^(n-1),
-and opens at skill level 0, 10, 25 and 50. `buttons::button(skill, tier)` builds a tier's button and
-`Ledger::tier_open` checks it. Only tier 1 stands in the world; the later rows need a layout and models.
+`buttons::TIERS` is the tier table, from `docs/plans/skill-stats.md` section 1c. Tier n gains n primaries per press
+and costs 5 n, and opens at skill level 0, 3, 8 and 14 (the gates are placeholders for a playtest). `buttons::button(skill, tier)`
+builds a tier's button and `Ledger::tier_open` checks it.
+
+`buttons::tracks` reads the same table and adds the grouped stat-row schedule: a skill opens 4 rows at level 1, 6 at 2,
+7 at 3, 9 at 5, 11 at 8 and all 12 at 12. Level 0 opens no rows (the tier-1 button still works). Combat's rows stay locked
+until the enemy layer exists (`tracks::ENEMIES_BUILT`). `tracks::next_unlock` gives the next level that opens something,
+for "locked until level N" labels. Unlocks never close.
+
+Only tier 1 stands in the world. Tier 2 and up need a layout and models before they can be pressed.
 
 ## Sound
 
@@ -98,6 +105,6 @@ Hearthbook Profile page and in each skill's tooltip on the Skills page.
 
 ## Not done yet
 
-- Level tracks for the button skills (what each level gives).
+- Level tracks are data only (`buttons::tracks`). Nothing shows the rows on the Skills page yet.
 - Tier 2+ buttons in the world.
 - The stats do nothing in play yet (the existing gameplay `Profile` stats are separate).

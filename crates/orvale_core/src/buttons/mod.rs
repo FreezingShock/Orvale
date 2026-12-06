@@ -18,6 +18,7 @@ pub mod look;
 pub mod perks;
 pub mod save;
 pub mod sidebar;
+pub mod tracks;
 
 /// Seconds between two presses, whatever the input. One shared clock for every button and every input.
 pub const COOLDOWN: f64 = 0.25;
@@ -246,7 +247,8 @@ pub struct Tier {
     pub opens_at: u32,
 }
 
-/// Placeholder tiers, for the balance pass.
+/// Tiers from docs/plans/skill-stats.md section 1c (5 Dec): tier n gains n primaries and costs 5 n, and opens at
+/// skill level 0, 3, 8 and 14. The level gates are placeholders for a playtest. `tracks` reads this table.
 pub const TIERS: [Tier; 4] = [
     Tier {
         tier: 1,
@@ -256,21 +258,21 @@ pub const TIERS: [Tier; 4] = [
     },
     Tier {
         tier: 2,
-        gain_x: 5,
-        cost_x: 4,
-        opens_at: 10,
+        gain_x: 2,
+        cost_x: 2,
+        opens_at: 3,
     },
     Tier {
         tier: 3,
-        gain_x: 25,
-        cost_x: 16,
-        opens_at: 25,
+        gain_x: 3,
+        cost_x: 3,
+        opens_at: 8,
     },
     Tier {
         tier: 4,
-        gain_x: 125,
-        cost_x: 64,
-        opens_at: 50,
+        gain_x: 4,
+        cost_x: 4,
+        opens_at: 14,
     },
 ];
 
@@ -693,7 +695,7 @@ mod tests {
     fn tiers_scale_and_open_by_level() {
         assert_eq!(button(Skill::Farming, 1), Some(BASE[1]));
         let t2 = button(Skill::Farming, 2).unwrap();
-        assert_eq!((t2.gain, t2.cost, t2.xp), (5, 20, 10));
+        assert_eq!((t2.gain, t2.cost, t2.xp), (2, 10, 4));
         assert_eq!(
             button(Skill::General, 2).unwrap().cost,
             0,
@@ -703,11 +705,12 @@ mod tests {
         let mut l = Ledger::default();
         assert!(l.tier_open(Skill::Mining, 1));
         assert!(!l.tier_open(Skill::Mining, 2));
-        l.skill_xp[Skill::Mining.index()] = xp_for(10);
+        l.skill_xp[Skill::Mining.index()] = xp_for(3);
         assert!(l.tier_open(Skill::Mining, 2));
+        assert!(!l.tier_open(Skill::Mining, 3));
         assert!(!l.tier_open(Skill::Mining, 9));
         for w in TIERS.windows(2) {
-            assert!(w[1].gain_x > w[1].cost_x / 2 && w[1].opens_at > w[0].opens_at);
+            assert!(w[1].opens_at > w[0].opens_at && w[1].gain_x > w[0].gain_x);
         }
     }
 
