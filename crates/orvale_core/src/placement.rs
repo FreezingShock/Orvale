@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use terrane_core::{
     block::COLORS,
-    fine::Prop,
+    fine::{Place, Prop},
     noise::{fbm, hash, rand, smoothstep},
     plan::WorldPlan,
     terrain::{grass_for, Biome, Column},
@@ -29,6 +29,19 @@ const S_FILL: u64 = 0x0F1A_7009;
 const S_KIND: u64 = 0x0F1A_700A;
 const S_OWN_KIND: u64 = 0x0F1A_700B;
 const S_STEP: u64 = 0x0F1A_700C;
+/// Salts for a placed grass cell (the variant, sparse form, step and jitter), apart from the generated ones above.
+const S_GRASS_PICK: u64 = 0x0F1A_7010;
+const S_GRASS_SPARSE: u64 = 0x0F1A_7011;
+const S_GRASS_STEP: u64 = 0x0F1A_7012;
+const S_JITTER_X: u64 = 0x0F1A_7013;
+const S_JITTER_Z: u64 = 0x0F1A_7014;
+const S_TURN: u64 = 0x0F1A_7015;
+/// The placed grass's variants and weights: the meadow's grass mix (see `rules`), kept as one table so the two agree.
+const PLACED_GRASS_MIX: Mix = &[("grass_tall", 58), ("grass_short", 42)];
+/// Chance a placed grass cell uses the sparse form. Generated meadow grass is sparse at the edges of a patch.
+const PLACED_SPARSE: f32 = 0.33;
+/// How far a plant is moved off its cell corner, each way, in blocks. Small: the tuft stays on its own block.
+const JITTER: f32 = 0.15;
 
 const S_RING: u64 = 0x0F1A_700D;
 /// Where the bare ring around a trail starts to thin and ends, in blocks from its centre line.
@@ -409,6 +422,38 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     Some(Placed { name, tint, step })
 }
 
+/// The grass a player puts down (the `grass_tuft` block) at cell (`x`, `z`) on ground column `c`. It draws from the
+/// same variant set and weights as generated meadow grass, with the sparse form in about a third of cells, so a
+/// placed tuft matches the grass around it. Every choice is a hash of the seed and the cell, so it does not depend on
+/// load order and the same cell always draws the same tuft.
+pub fn placed_grass(seed: u64, x: i32, z: i32, c: &Column) -> Placed {
+    let mut name = pick(PLACED_GRASS_MIX, hash(seed ^ S_GRASS_PICK, x, z));
+    if rand(seed ^ S_GRASS_SPARSE, x, z) < PLACED_SPARSE {
+        name = sparse(name);
+    }
+    let tinted = TINTED.contains(&name);
+    let step = if tinted {
+        (hash(seed ^ S_GRASS_STEP, x, z) % 3) as u8
+    } else {
+        1
+    };
+    let tint = tinted.then(|| ground_tint(c.biome));
+    Placed { name, tint, step }
+}
+
+/// The offset and turn of a plant at cell (`x`, `z`): moved a little off its corner and turned by a random angle,
+/// both hashes of the seed and the cell. Generated plants and placed plants use this same rule, so a placed tuft
+/// sits like the grass around it. The turn is about the cell's middle (see `terrane_core::fine::Place`).
+pub fn jitter(seed: u64, x: i32, z: i32) -> Place {
+    let off = |salt: u64| (rand(seed ^ salt, x, z) * 2.0 - 1.0) * JITTER;
+    Place {
+        dx: off(S_JITTER_X),
+        dz: off(S_JITTER_Z),
+        turn: rand(seed ^ S_TURN, x, z) * std::f32::consts::TAU,
+        scale: 1.0,
+    }
+}
+
 /// Finds a sprite's library id from its name and tint.
 pub struct SpriteIndex {
     ids: HashMap<(&'static str, Option<[u8; 3]>, u8), u32>,
@@ -459,7 +504,10 @@ pub fn chunk_props(
             let (x, z) = (cx * CS as i32 + i as i32, cz * CS as i32 + k as i32);
             if let Some(p) = place(seed, plan, x, z, c) {
                 if let Some(id) = index.get(p.name, p.tint, p.step) {
-                    out.push(Prop::at(x, y, z, id));
+                    out.push(Prop {
+                        place: jitter(seed, x, z),
+                        ..Prop::at(x, y, z, id)
+                    });
                 }
             }
         }
@@ -602,6 +650,52 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn placed_grass_draws_the_generated_variant_set() {
+        let c = column(Biome::Meadow);
+        let mut seen = std::collections::HashSet::new();
+        for x in 0..200 {
+            for z in 0..20 {
+                let p = placed_grass(7, x, z, &c);
+                assert!(
+                    matches!(
+                        p.name,
+                        "grass_tall" | "grass_short" | "grass_tall_sparse" | "grass_short_sparse"
+                    ),
+                    "{} is not a grass variant",
+                    p.name
+                );
+                assert_eq!(
+                    p,
+                    placed_grass(7, x, z, &c),
+                    "the same cell draws the same tuft"
+                );
+                seen.insert(p.name);
+            }
+        }
+        assert_eq!(seen.len(), 4, "all four grass forms appear: {seen:?}");
+    }
+
+    #[test]
+    fn jitter_is_small_turned_and_repeats_per_cell() {
+        let mut turns = std::collections::HashSet::new();
+        for x in 0..50 {
+            for z in 0..50 {
+                let j = jitter(7, x, z);
+                assert!(j.dx.abs() <= JITTER && j.dz.abs() <= JITTER);
+                assert!((0.0..std::f32::consts::TAU).contains(&j.turn));
+                assert_eq!(j.scale, 1.0);
+                assert_eq!(j, jitter(7, x, z));
+                turns.insert((j.turn * 1000.0) as i32);
+            }
+        }
+        assert!(
+            turns.len() > 1000,
+            "turns vary across cells: {}",
+            turns.len()
+        );
     }
 }
 
