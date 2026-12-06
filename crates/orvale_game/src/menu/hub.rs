@@ -1420,10 +1420,11 @@ const SWITCH_GAP: f32 = 16.0;
 const SWITCH_W: f32 = 150.0;
 /// The skill page's snake: five slots a row, five rows, so two screens of 25 levels.
 const SNAKE_COLS: usize = 5;
-/// Level colours: reached (green), in progress (yellow), locked (red).
-const LEVEL_DONE: Rgb = [0x7F, 0xD0, 0x7A];
-const LEVEL_NOW: Rgb = [0xF2, 0xCC, 0x5A];
-const LEVEL_LOCKED: Rgb = [0xD2, 0x5A, 0x52];
+/// Level colours from the Orvale palette: reached is the sage of the uncommon rarity, the level in progress is the
+/// gold glow, and locked is a rose lifted enough to read on the dark plate.
+const LEVEL_DONE: Rgb = theme::RARITY_UNCOMMON;
+const LEVEL_NOW: Rgb = theme::GLOW;
+const LEVEL_LOCKED: Rgb = [0xC4, 0x8A, 0x96];
 /// What the skill page's header, switcher and snake take above the levels.
 const TRACK_HEAD: f32 = TRACK_HEAD_H + TRACK_GAP + SWITCH_H + SWITCH_GAP;
 
@@ -1431,14 +1432,14 @@ const TRACK_HEAD: f32 = TRACK_HEAD_H + TRACK_GAP + SWITCH_H + SWITCH_GAP;
 fn track_scale(screen_h: f32) -> f32 {
     let frame = PAD * 2.0 + HEAD_H + 22.0 + 28.0;
     let natural = 5.0 * LV_H + 4.0 * LV_GAP;
-    let avail = screen_h - 24.0 - frame - TRACK_HEAD - DROP - 34.0 - 22.0 - NAV_H;
+    let avail = screen_h - 24.0 - frame - TRACK_HEAD - DROP - 34.0 - 4.0 - NAV_H;
     (avail / natural).clamp(0.6, 1.0)
 }
 
 /// The content height of a skill page, for the sheet's size.
 fn track_content_h(screen_h: f32) -> f32 {
     let k = track_scale(screen_h);
-    TRACK_HEAD + (5.0 * LV_H + 4.0 * LV_GAP) * k + DROP + 34.0 + 22.0 + NAV_H
+    TRACK_HEAD + (5.0 * LV_H + 4.0 * LV_GAP) * k + DROP + 34.0 + 4.0 + NAV_H
 }
 
 /// A skill's page: the header, the skill's slot at the top middle, the switcher for levels 1 to 25 or 26 to 50, and the
@@ -1608,7 +1609,7 @@ fn track_view(
                 "star",
                 Pos2::new(face.center().x - s / 2.0, face.top() + 5.0 * k),
                 star_px,
-                look_.locked,
+                false,
             );
             plate::text(
                 &lp,
