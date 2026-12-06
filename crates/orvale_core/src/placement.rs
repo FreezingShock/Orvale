@@ -283,7 +283,9 @@ fn rules(biome: Biome) -> Option<Rules> {
             flower_lo: 0.55,
             lush: 0.0,
             fill: (0.10, 0.35),
-            mix: &[("grass_dry", 100)],
+            // The same tall and short grass as a placed tuft, tinted in snow white (see `placed_grass`), not the
+            // untinted beige `grass_dry`.
+            mix: &[("grass_tall", 58), ("grass_short", 42)],
             flowers: 0.0,
             flower_mix: &[],
         },
@@ -696,6 +698,30 @@ mod tests {
             "turns vary across cells: {}",
             turns.len()
         );
+    }
+
+    /// Generated grass on snow is the same white as a placed tuft: the same sprite family, the same tint from
+    /// `ground_tint`, and no beige `grass_dry`. Checked on real columns from three seeds.
+    #[test]
+    fn snow_grass_is_white_generated_and_placed_alike() {
+        let c = column(Biome::Snow);
+        let white = ground_tint(Biome::Snow);
+        let mut generated = 0;
+        for seed in [7u64, 2026, 99] {
+            let plan = WorldPlan::new(seed);
+            for x in 0..120 {
+                for z in 0..120 {
+                    if let Some(p) = place(seed, &plan, x, z, &c) {
+                        generated += 1;
+                        assert_ne!(p.name, "grass_dry", "beige grass on snow at {x},{z}");
+                        assert_eq!(p.tint, Some(white), "generated snow grass is not white");
+                        let placed = placed_grass(seed, x, z, &c);
+                        assert_eq!(placed.tint, Some(white), "placed snow grass is not white");
+                    }
+                }
+            }
+        }
+        assert!(generated > 0, "snow grows some grass to check");
     }
 }
 

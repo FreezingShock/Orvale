@@ -8,7 +8,6 @@ use orvale_core::theme;
 /// The Update button's green: a muted leaf green. The shared palette has no green, so it lives here, next to its use.
 pub const UPDATE_GREEN: theme::Rgb = [0x7F, 0xB0, 0x69];
 use std::f32::consts::{FRAC_PI_2, TAU};
-use std::time::Duration;
 
 pub fn color(c: theme::Rgb) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
@@ -136,7 +135,7 @@ pub fn raised_frame(drop: i8, margin: i8) -> egui::Frame {
     egui::Frame::new()
         .fill(color(theme::PANEL))
         .stroke(Stroke::new(1.0, color(theme::STROKE)))
-        .corner_radius(theme::CONTROL_RADIUS)
+        .corner_radius(0.0)
         .shadow(egui::Shadow {
             offset: [0, drop],
             blur: 0,
@@ -417,139 +416,159 @@ fn arc(center: Pos2, radius: f32, start: f32, sweep: f32) -> Vec<Pos2> {
 /// The big action button: Play, Update. A stepped stone rectangle, the same shape as the game's menu buttons: a hard
 /// `SHADE` shadow under it, an ember rim as its thickness, and a lit top edge. It lifts 2 px on hover with a soft
 /// halo, sinks 3 px while pressed, and `pulse` adds a slow ring to draw the eye (used for Update).
-pub fn block_button(
-    ui: &mut egui::Ui,
-    id: egui::Id,
-    label: &str,
-    size: Vec2,
-    accent: theme::Rgb,
-    pulse: bool,
-) -> Response {
-    const DEPTH: f32 = 6.0;
-    let (slot, response) =
-        ui.allocate_exact_size(Vec2::new(size.x, size.y + DEPTH), Sense::click());
-    let hover_t = ui
-        .ctx()
-        .animate_bool_with_time(id, response.hovered(), 0.16);
-    let pressed = response.is_pointer_button_down_on();
-    let lift = if pressed { 0.0 } else { 2.0 * hover_t };
-    let sink = if pressed { 3.0 } else { 0.0 };
-    let face = Rect::from_min_size(slot.min + Vec2::new(0.0, sink - lift), size);
-    let painter = ui.painter();
-    if hover_t > 0.0 {
-        painter.rect_stroke(
-            face.expand(4.0),
-            6.0,
-            Stroke::new(2.0, with_alpha(accent, 0.35 * hover_t)),
-            egui::StrokeKind::Outside,
-        );
-    }
-    if pulse {
-        let t = ui.ctx().input(|i| i.time) as f32;
-        let phase = (t * 2.2).sin() * 0.5 + 0.5;
-        painter.rect_stroke(
-            face.expand(4.0 + 8.0 * phase),
-            6.0,
-            Stroke::new(1.5, with_alpha(accent, 0.35 * (1.0 - phase))),
-            egui::StrokeKind::Outside,
-        );
-        // About 30 frames a second is plenty for a slow pulse.
-        ui.ctx().request_repaint_after(Duration::from_millis(33));
-    }
-    // The hard shadow stays put under the button, then the ember rim, then the face.
-    painter.rect_filled(
-        Rect::from_min_size(slot.min + Vec2::new(0.0, DEPTH), size),
-        6.0,
-        color(theme::SHADE),
-    );
-    painter.rect_filled(
-        face.translate(Vec2::new(0.0, 4.0)),
-        6.0,
-        mix(accent, theme::NIGHT, 0.35),
-    );
-    painter.rect_filled(face, 6.0, color(accent));
-    // A lit line along the top edge, and a fine inner frame in the RULE colour.
-    painter.rect_filled(
-        Rect::from_min_size(
-            face.min + Vec2::new(6.0, 2.0),
-            Vec2::new(size.x - 12.0, 2.0),
-        ),
-        0.0,
-        with_alpha(theme::CREAM, 0.35),
-    );
-    painter.rect_stroke(
-        face.shrink(5.0),
-        3.0,
-        Stroke::new(1.0, with_alpha(theme::SHADE, 0.35)),
-        egui::StrokeKind::Inside,
-    );
-    painter.text(
-        face.center(),
-        Align2::CENTER_CENTER,
-        label,
-        display(26.0),
-        color(theme::NIGHT),
-    );
-    response
+/// The bevel: a sharp plate with its corners cut at 45 degrees, as in the game's hotbar and menus. `cut` is the depth
+/// of each corner in pixels.
+pub fn bevel_points(rect: Rect, cut: f32) -> Vec<Pos2> {
+    let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom());
+    vec![
+        Pos2::new(l + cut, t),
+        Pos2::new(r - cut, t),
+        Pos2::new(r, t + cut),
+        Pos2::new(r, b - cut),
+        Pos2::new(r - cut, b),
+        Pos2::new(l + cut, b),
+        Pos2::new(l, b - cut),
+        Pos2::new(l, t + cut),
+    ]
 }
 
-/// A plain link-style button for opening a sheet: square corners, a lined border, and the label in `ink`. Hovering
-/// turns the label and border gold and slides an arrow in from the right, so it reads as clickable. `fill` is the
-/// face at rest (the How to play button uses DUSK; All updates uses its green). Pressing sinks it 1 px. Returns the
-/// response, so the caller can check `clicked()`.
-pub fn sheet_button(
+/// Corner depth for the launcher's cards and buttons.
+pub const CUT: f32 = 6.0;
+
+/// A card on a bevelled plate. The plate is painted behind the content, after it is laid out, so the card sizes to
+/// what it holds. Returns what `add` returns.
+pub fn plate_card<R>(
     ui: &mut egui::Ui,
-    id: egui::Id,
-    label: &str,
-    width: f32,
-    fill: theme::Rgb,
-    ink: theme::Rgb,
-) -> Response {
-    const HEIGHT: f32 = 34.0;
-    let (rect, response) = ui.allocate_exact_size(Vec2::new(width, HEIGHT), Sense::click());
-    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-    let t = ui
-        .ctx()
-        .animate_bool_with_time(id, response.hovered(), 0.16);
-    let pressed = response.is_pointer_button_down_on();
-    let face = rect.translate(Vec2::new(0.0, if pressed { 1.0 } else { 0.0 }));
-    let painter = ui.painter();
-    painter.rect_filled(face, 0.0, mix(fill, theme::HAZE, t));
-    // The outer border turns gold, and a fine inner line stays in the rule colour (the chat box's lined edge).
-    painter.rect_stroke(
-        face,
+    margin: f32,
+    edge: theme::Rgb,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> (R, Rect) {
+    let slot = ui.painter().add(egui::Shape::Noop);
+    let framed = egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui)
+    });
+    let rect = framed.response.rect;
+    let mut shapes = Vec::new();
+    shapes.push(egui::Shape::convex_polygon(
+        bevel_points(rect, CUT),
+        with_alpha(theme::PANEL, 0.97),
+        Stroke::NONE,
+    ));
+    shapes.push(egui::Shape::closed_line(
+        bevel_points(rect, CUT),
+        Stroke::new(1.0, color(edge)),
+    ));
+    ui.painter().set(slot, egui::Shape::Vec(shapes));
+    ui.painter().rect_stroke(
+        rect.shrink(3.0),
         0.0,
-        Stroke::new(1.0, mix(theme::STROKE, theme::EMBER, t)),
+        Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
         egui::StrokeKind::Inside,
     );
+    (framed.inner, rect)
+}
+
+/// The two button styles: `Primary` is the one action on a screen (ember, dark label), `Secondary` is everything else
+/// (panel, cream label, gold edge on hover).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Style {
+    Primary,
+    Secondary,
+}
+
+/// The launcher's one button: a sharp bevelled plate with an inset line, a hover lift and a press sink. A disabled
+/// button is drawn dim and does not respond.
+pub fn bevel_button(
+    ui: &mut egui::Ui,
+    salt: &str,
+    label: &str,
+    size: Vec2,
+    style: Style,
+    enabled: bool,
+) -> Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(size, sense);
+    let response = if enabled {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    };
+    // The hover animation is keyed by the button's place in the layout plus its name, so it persists across frames.
+    let id = ui.scope_id().with(salt);
+    let hover_t = ui
+        .ctx()
+        .animate_bool_with_time(id, enabled && response.hovered(), 0.12);
+    let pressed = enabled && response.is_pointer_button_down_on();
+    let lift = if pressed { 0.0 } else { 1.0 * hover_t };
+    let face = rect.translate(Vec2::new(0.0, if pressed { 1.0 } else { -lift }));
+    let painter = ui.painter();
+    let (fill, edge, ink) = match style {
+        Style::Primary => (
+            mix(theme::EMBER_SOFT, theme::EMBER, hover_t),
+            theme::EMBER_PRESSED,
+            theme::NIGHT,
+        ),
+        Style::Secondary => (
+            mix(theme::PANEL, theme::HAZE, hover_t),
+            mix_rgb(theme::STROKE, theme::EMBER, hover_t),
+            mix_rgb(theme::CREAM, theme::GLOW, hover_t),
+        ),
+    };
+    let fill = if enabled {
+        fill
+    } else {
+        with_alpha(theme::PANEL, 0.6)
+    };
+    let ink = if enabled {
+        color(ink)
+    } else {
+        with_alpha(theme::MUTED, 0.9)
+    };
+    painter.add(egui::Shape::convex_polygon(
+        bevel_points(face, CUT),
+        fill,
+        Stroke::NONE,
+    ));
+    painter.add(egui::Shape::closed_line(
+        bevel_points(face, CUT),
+        Stroke::new(1.0, color(edge)),
+    ));
+    // The inset line: a fine rule one step inside the edge, and a lit top edge on the primary.
     painter.rect_stroke(
         face.shrink(3.0),
         0.0,
         Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
         egui::StrokeKind::Inside,
     );
+    if style == Style::Primary && enabled {
+        painter.rect_filled(
+            Rect::from_min_size(
+                face.min + Vec2::new(CUT, 2.0),
+                Vec2::new(size.x - 2.0 * CUT, 2.0),
+            ),
+            0.0,
+            with_alpha(theme::CREAM, 0.45),
+        );
+    }
     painter.text(
         face.center(),
         Align2::CENTER_CENTER,
         label,
-        display(16.0),
-        mix(ink, theme::GLOW, t),
-    );
-    // The arrow: it fades from the fill colour to gold and slides 6 px in as the pointer arrives.
-    let arrow = mix(fill, theme::EMBER, t);
-    let tip_x = face.right() - 14.0 - 6.0 * (1.0 - t);
-    let y = face.center().y;
-    let stroke = Stroke::new(2.0, arrow);
-    painter.line_segment([Pos2::new(tip_x - 10.0, y), Pos2::new(tip_x, y)], stroke);
-    painter.line_segment(
-        [Pos2::new(tip_x - 4.0, y - 4.0), Pos2::new(tip_x, y)],
-        stroke,
-    );
-    painter.line_segment(
-        [Pos2::new(tip_x - 4.0, y + 4.0), Pos2::new(tip_x, y)],
-        stroke,
+        display(18.0),
+        ink,
     );
     response
+}
+
+/// Blend two palette colours (the bevel's hover and press).
+fn mix_rgb(a: theme::Rgb, b: theme::Rgb, t: f32) -> theme::Rgb {
+    let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
+    [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2])]
 }
 
 /// A stone progress bar with the percentage in the middle: the update's progress, in the Play button's place.
@@ -653,7 +672,7 @@ pub fn icon_button(
         .animate_bool_with_time(id, response.hovered(), 0.12);
     if hover_t > 0.0 {
         ui.painter()
-            .rect_filled(rect.shrink(2.0), 6.0, with_alpha(theme::HAZE, hover_t));
+            .rect_filled(rect.shrink(2.0), 0.0, with_alpha(theme::HAZE, hover_t));
     }
     let tint = if response.hovered() {
         theme::EMBER

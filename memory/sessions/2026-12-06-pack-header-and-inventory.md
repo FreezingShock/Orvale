@@ -15,3 +15,8 @@
 
 ## Next
 - PC look at the header slide and slot hover.
+
+## Follow-up (same day)
+- Book pages: Esc/Back row removed from the header; breadcrumb stays clean. Back (up one page) and Close (shuts the Pack) are buttons centred at the foot of every page and track. Esc still goes back.
+- Skills page: Trained/Top chips moved into the Total Level banner; the seven skills spread across the full width with name and level under each.
+- Switch chip sits at the far right on the Hearthbook face (no crafting button there).

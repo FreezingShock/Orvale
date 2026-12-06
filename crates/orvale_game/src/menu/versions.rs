@@ -31,7 +31,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
         ui.add_space(theme::SPACE_XS);
         reveal::element(ui, cas.at(1), |ui| {
             ui.label(
-                RichText::new("Newest first. Each milestone holds its patch tags; every merge to main is one tag.")
+                RichText::new(latest_line(groups))
                     .size(theme::SIZE_CAPTION)
                     .color(color(theme::FAINT)),
             );
@@ -119,7 +119,7 @@ fn milestone(ui: &mut egui::Ui, group: &Group) {
                     );
                     let pr = commit
                         .pr
-                        .map(|n| format!("  ·  Pull request #{n}"))
+                        .map(|n| format!("  ·  PR#{n}"))
                         .unwrap_or_default();
                     ui.label(
                         RichText::new(format!("{}  ·  {}{pr}", commit.hash, commit.date))
@@ -174,5 +174,16 @@ fn motif(painter: &Painter, rect: Rect, icon: Icon, c: Color32) {
                 painter.circle_filled(at([x, y]), r * rect.width(), c);
             }
         }
+    }
+}
+
+/// The caption under the title: the newest update's time, then the rule of the list.
+fn latest_line(groups: &[Group]) -> String {
+    match updates::latest(groups) {
+        Some(commit) => format!(
+            "Latest update: {}  ·  {}. Newest first.",
+            commit.date, commit.hash
+        ),
+        None => "No update history yet.".to_string(),
     }
 }
