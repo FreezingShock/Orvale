@@ -15,6 +15,10 @@
 - Capture presets: `hud_hotbar_slide` (selection on key 6, frame held at slide 2.4) and `hud_title_rise` (title held at
   0.45). `capture_pose` in hotbar.rs and a hold hook on `ItemTitle` drive them.
 - Old hotbar functions (`hotbar`, `hotbar_under`, `paint_slot_plain`) removed from `hud/mod.rs`.
+- Follow-up from Nate's comments: wider padding (slot gap 10, back panel pad 18 sideways and 10 up and down). The hover
+  rise is gone (`HOVER_RISE` 0): hover only brightens. `BAR_LIFT` stays 12 so the chat stack keeps clear of the bar.
+- `hotbar_draw_bench` (ignored test): about 0.02 ms of egui work and 0.03 ms of tessellation a frame on the test box.
+  The earlier module doc claimed no allocation, which was not checked; it now states the bench result.
 
 ## Verified (and how)
 - `cargo fmt --all -- --check` clean.
@@ -31,6 +35,8 @@
 - Real motion (springs over frames, scroll and number keys) not watched live. Only the held mid-move poses were captured.
 - Hover lift only shows while the Pack is open (the hotbar is a drop target then), so no capture of hover.
 - Pack and Hearthbook slots still use the old drawing, by design.
+- A first push failed `chat::bench::the_box_never_touches_the_hotbar_at_common_sizes` (the taller bar). Fixed by restoring
+  `BAR_LIFT` to 12. Final run: 171 passed, 0 failed.
 
 ## Next
 - PC run after merge (coordinator): look at the hotbar in play, the glass tint, and the slide feel while scrolling.
