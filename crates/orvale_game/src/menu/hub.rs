@@ -336,6 +336,23 @@ fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     }
 }
 
+/// The milestone star as one flat colour: every lit pixel of the star sprite in `c`, on the same grid as `sprite`.
+fn star_flat(p: &Painter, at: Pos2, px: f32, c: Rgb) {
+    let s = sprites::get("star");
+    for y in 0..12 {
+        for x in 0..12 {
+            if s[y].as_bytes()[x] == b'.' {
+                continue;
+            }
+            let cell = Rect::from_min_size(
+                at + Vec2::new((x + 1) as f32 * px, (y + 1) as f32 * px),
+                Vec2::splat(px),
+            );
+            p.rect_filled(cell, 0.0, col(c, 1.0));
+        }
+    }
+}
+
 fn grey_of(c: Rgb) -> Rgb {
     let l = (c[0] as u32 * 3 + c[1] as u32 * 6 + c[2] as u32) / 10;
     let l = (l as f32 * 0.6) as u8;
@@ -1422,9 +1439,10 @@ const SWITCH_W: f32 = 150.0;
 const SNAKE_COLS: usize = 5;
 /// Level colours from the Orvale palette: reached is the sage of the uncommon rarity, the level in progress is the
 /// gold glow, and locked is a rose lifted enough to read on the dark plate.
-const LEVEL_DONE: Rgb = theme::RARITY_UNCOMMON;
-const LEVEL_NOW: Rgb = theme::GLOW;
-const LEVEL_LOCKED: Rgb = [0xC4, 0x8A, 0x96];
+/// Level states on the palette's saturated accents: a sunset-leaning green, gold and red, so each reads at a glance.
+const LEVEL_DONE: Rgb = [0x7C, 0xC4, 0x6A];
+const LEVEL_NOW: Rgb = [0xF6, 0xCB, 0x52];
+const LEVEL_LOCKED: Rgb = [0xD9, 0x5F, 0x5A];
 /// What the skill page's header, switcher and snake take above the levels.
 const TRACK_HEAD: f32 = TRACK_HEAD_H + TRACK_GAP + SWITCH_H + SWITCH_GAP;
 
@@ -1592,8 +1610,8 @@ fn track_view(
             LevelState::Current => LEVEL_NOW,
             _ => LEVEL_LOCKED,
         };
-        // The whole slot takes the state colour: a light wash over the face and a stroke round its edge.
-        lp.rect_filled(face, 6.0, col(state_c, 0.2));
+        // The whole slot takes the state colour: a dark wash over the face (state colour mixed into the shade) and a stroke round its edge.
+        lp.rect_filled(face, 6.0, col(lerp(theme::SHADE, state_c, 0.3), 1.0));
         lp.rect_stroke(
             face.shrink(1.0),
             6.0,
@@ -1604,12 +1622,11 @@ fn track_view(
         if l.milestone.is_some() {
             let star_px = 3.2 * k;
             let s = sprite_size(star_px);
-            sprite(
+            star_flat(
                 &lp,
-                "star",
                 Pos2::new(face.center().x - s / 2.0, face.top() + 5.0 * k),
                 star_px,
-                false,
+                theme::PANEL,
             );
             plate::text(
                 &lp,
@@ -1679,7 +1696,7 @@ fn track_view(
         &faded(&p, note),
         Pos2::new(inner.center().x, y + note.rise),
         Align2::CENTER_CENTER,
-        "Gold levels are reached. Stars mark milestones.",
+        "Green levels are reached. Stars mark milestones.",
         body_font(14.0),
         theme::FAINT,
         1.0,
