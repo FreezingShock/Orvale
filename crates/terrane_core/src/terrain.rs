@@ -14,7 +14,10 @@ const SHORE_MEMO_MAX: usize = 1 << 18;
 /// Islands are placed per cell of `ISLAND_CELL` blocks. A cell holds an island with chance `ISLAND_CHANCE`, its
 /// centre jittered inside the cell, so islands never pile up on one spot and the count is steady across the map.
 const ISLAND_CELL: f32 = 224.0;
-const ISLAND_CHANCE: f32 = 0.6;
+const ISLAND_CHANCE: f32 = 0.45;
+/// A dome must rise this far above the sea floor before it lifts anything. This removes the speck islands: small domes
+/// on a shallow shelf that only just poke above the sea. Continuous, because the lift is `rise - ISLAND_MIN_RISE` clamped at 0.
+const ISLAND_MIN_RISE: f32 = 4.5;
 
 /// How far an island rises at (x, z), as the height above the sea it reaches there. Zero off the islands.
 /// Each island is a dome: its height falls smoothly to zero at its warped, ragged outline, with hills on top.
@@ -289,7 +292,7 @@ impl Terrain {
         // Added, not set: a set level would lift the sea floor to one height at every island's outline, a cliff.
         // Past the fade `shelf` is 0, so the island cells are not looked at on land.
         if shelf > 0.0 {
-            h += island_rise(seed, x, z) * shelf;
+            h += (island_rise(seed, x, z) - ISLAND_MIN_RISE).max(0.0) * shelf;
         }
         // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.

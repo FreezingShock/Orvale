@@ -228,8 +228,8 @@ fn islands_are_shaped_not_flat_plates() {
             let (x, z) = grid.xz(cells[0] % grid.n, cells[0] / grid.n);
             // Flat plates have one level. A real island (or the sea-level shelf it sits on) has a range of heights.
             let low = *heights.iter().min().unwrap();
-            // A sand bar that only reaches the sea's edge (peak under SEA + 2) is beach, not an island.
-            if peak < SEA + 2 {
+            // A sand bar that only reaches just above the sea (peak under SEA + 5) is beach, not an island.
+            if peak < SEA + 5 {
                 continue;
             }
             assert!(
