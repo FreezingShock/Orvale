@@ -707,7 +707,7 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
 /// The bar and the chat's layout both read them, so the chat can keep clear of the bar.
 pub const BAR_SLOT: f32 = 56.0;
 pub const BAR_GAP: f32 = 10.0;
-pub const BAR_LIFT: f32 = 18.0;
+pub const BAR_LIFT: f32 = 12.0;
 
 /// Where the hotbar sits on the screen: centred along the bottom, as `hotbar` and `hotbar_under` anchor it.
 pub fn hotbar_rect(screen: Rect) -> Rect {

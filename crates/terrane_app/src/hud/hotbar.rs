@@ -41,7 +41,7 @@ const CELL_CUT: f32 = 5.0;
 const PANEL_CUT: f32 = 10.0;
 /// The back panel's padding around the cells, in points: sideways and up or down.
 const PANEL_PAD_X: f32 = 18.0;
-const PANEL_PAD_Y: f32 = 12.0;
+const PANEL_PAD_Y: f32 = 10.0;
 /// Pitch between two cells' left edges.
 const PITCH: f32 = BAR_SLOT + BAR_GAP;
 
