@@ -17,3 +17,10 @@
 ## Next
 - Nate checks wheel and trackpad speed on the PC; tune POINTS_PER_ROW (50) if a notch still feels fast or slow.
 - Rarity outline rework, later, outside this PR.
+
+## Later the same day (7 Dec, PC feedback)
+- Root cause: egui 0.31 spreads a wheel notch (40 points for a line) over several frames in `smooth_scroll_delta`, and the old grid read that, so one notch moved several rows and kept moving. The grid now reads the raw events by unit: a mouse notch is exactly one row, trackpad distance needs 120 points per row (`terrane_app::menu::scroll`), and the grid snaps to its row instead of easing.
+- Shared scroll module `terrane_app::menu::scroll`: `wheel_rows`, `step_wheel` (tested), and `bar`, a bevelled sharp-plate scrollbar that drags, and jumps on a click on the track, with hover and press states. The creative grid uses it.
+- Not moved to the shared module yet: the Pack craft list (`hud/craft.rs`, the Pack thread owns it), the options and versions lists (egui ScrollArea), and the launcher. Each still uses its old scroll.
+- Tests: `terrane_app` 238 passed, 1 failed (`the_pack_clears_the_hotbar_at_common_sizes`, already failing on main, #564). `orvale_game` 14 passed.
+- Not verified: a live wheel and drag. The scripted runner sends scroll straight to the app and skips egui, so the wheel and bar are checked by unit tests of the arithmetic and by one still capture.
