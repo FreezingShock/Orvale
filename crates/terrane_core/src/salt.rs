@@ -110,3 +110,4 @@ pub const RIDGE_FINE: u64 = 0xC1F0;
 pub const RIVER_GREAT: u64 = 0xC200;
 pub const RIVER_POCKET: u64 = 0xC210;
 pub const RIVER_DEPTH: u64 = 0xC220;
+pub const GLADE: u64 = 0xC230;
