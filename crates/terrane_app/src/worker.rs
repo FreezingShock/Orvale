@@ -247,9 +247,9 @@ fn worker(
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
-    // The map reads generated chunks, not meshes. With `TERRANE_MAP_AHEAD` on (the default; `0` turns it off), the
+    // The map reads generated chunks, not meshes. With `TERRANE_MAP_AHEAD=1` (off by default until a PC run shows a gain), the
     // nearest queued map chunks are generated and sent to the map ahead of their mesh batch.
-    let map_ahead = std::env::var("TERRANE_MAP_AHEAD").as_deref() != Ok("0");
+    let map_ahead = std::env::var("TERRANE_MAP_AHEAD").as_deref() == Ok("1");
     let mut mapped: HashSet<ChunkPos> = HashSet::new();
     // `TERRANE_STREAM_LOG=1`: the wait from a chunk first being wanted to its batch starting, printed every 2 s.
     let stream_log = std::env::var_os("TERRANE_STREAM_LOG").is_some();
