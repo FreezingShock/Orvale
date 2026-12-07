@@ -31,7 +31,9 @@ if [ -n "$(find "$BUILDING" -mmin -20 2>/dev/null)" ]; then
   exit 0
 fi
 date > "$BUILDING"
+# Also clear the marker when the script is stopped by a signal (Terminal closed, Ctrl-C, a logout).
 trap 'rm -f "$BUILDING"' EXIT
+trap 'rm -f "$BUILDING"; exit 1' INT TERM HUP
 
 
 # A Mac started from Finder has a bare PATH, so look where the usual installs put cargo and git.
@@ -56,9 +58,15 @@ if ! git pull --ff-only; then
 fi
 
 echo "Building Orvale. The first build downloads crates and takes a few minutes..."
+HEAD_NOW="$(git rev-parse HEAD)"
 if ! cargo build --release -p orvale_launcher -p orvale_game > "$LOG" 2>&1; then
+  # Record the failure against this commit, so the launcher keeps Play locked until a build succeeds.
+  mkdir -p "$ROOT/target" && echo "$HEAD_NOW" > "$ROOT/target/build_failed.txt"
   fail "BUILD FAILED. The errors are in build_log.txt in the Orvale folder."
 fi
+# Same stamp the .bat writes: the commit this build came from, and no failure left for it.
+mkdir -p "$ROOT/target" && echo "$HEAD_NOW" > "$ROOT/target/built_head.txt"
+rm -f "$ROOT/target/build_failed.txt"
 
 LAUNCHER="$ROOT/target/release/orvale_launcher"
 if [ ! -x "$LAUNCHER" ]; then

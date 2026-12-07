@@ -45,6 +45,11 @@ behind origin). The game starts with environment variables from the settings: `T
 - The launcher runs `git` and `cargo` in the checkout that holds its own executable (`repo_root`). On the PC, that is
   `C:\dev\Orvale`, which stays on `main`. Never run the launcher's update inside a worktree; `scripts/update_and_run.bat` switches
   branches (`docs/workflow/screenshots-and-machines.md`).
+- A failed game build locks Play. `process::update` writes `target/build_failed.txt` (the commit) and the scripts do the
+  same on failure. `process::check` reports `Status::NeedsBuild` while that file names HEAD and `target/built_head.txt`
+  does not. Before this, a failed build after the pull left the old game exe playable, reported as up to date.
+- The `.bat` moves the running exes to `*.old` before a build. It now moves them back first, and deletes the `.old` copies
+  only after a successful build, so an interrupted build keeps a fallback.
 - Errors show in the launcher window, not in a console. `build_log.txt` has the build output (`docs/pitfalls/build-and-run.md`).
 - Only one launcher runs at a time, by the OS lock. Do not replace the lock with a file-existence check.
 - The feed shows even when origin cannot be reached (`history` cache).
