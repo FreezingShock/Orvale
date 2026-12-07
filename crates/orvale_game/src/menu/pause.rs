@@ -274,12 +274,6 @@ fn chips(ui: &mut Ui, menu: &mut Menu, seed: u64, cas: &Cascade) {
     });
 }
 
-/// Smooth step: 0 at `a`, 1 at `b`, eased in between.
-fn smooth(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// Draw the pause family: the dimmed world, then each page of the morph bottom to top. Pages fade and grow in and
 /// out, and a page that is leaving keeps drawing while it fades, so a change between them flows.
 pub fn show(
@@ -310,11 +304,14 @@ pub fn show(
         // The content's opacity, the layer's tint, and which glass it may draw (sheets, small pieces).
         let (opacity, tint, sheets, small) = match morph {
             None => (layer.opacity(), layer.opacity(), true, true),
-            Some(p) if layer.target >= 1.0 => {
-                (layer.opacity() * smooth(0.6, 1.0, p), 1.0, true, p >= 0.6)
-            }
+            Some(p) if layer.target >= 1.0 => (
+                layer.opacity() * terrane_core::noise::smoothstep(0.6, 1.0, p),
+                1.0,
+                true,
+                p >= 0.6,
+            ),
             Some(p) => (
-                layer.opacity() * (1.0 - smooth(0.0, 0.5, p)),
+                layer.opacity() * (1.0 - terrane_core::noise::smoothstep(0.0, 0.5, p)),
                 layer.opacity(),
                 false,
                 false,
