@@ -458,6 +458,12 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
             col(theme::EMBER, 1.0),
         );
     }
+    if let Some(a) = l.accent {
+        // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
+        let wash = Rect::from_center_size(face.center(), Vec2::splat(S - 10.0));
+        p.rect_filled(wash, 0.0, col(a, 0.12 + 0.08 * l.hot));
+        plate::stroke_bevel(p, face.shrink(2.0), cut, col(a, 0.7 + 0.25 * l.hot));
+    }
     face
 }
 
@@ -538,12 +544,6 @@ fn slot(
             ..look_
         },
     );
-    if let Some(a) = look_.accent {
-        // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
-        let wash = Rect::from_center_size(face.center(), Vec2::splat(S - 10.0));
-        p.rect_filled(wash, 0.0, col(a, 0.12 + 0.08 * hot));
-        plate::stroke_bevel(p, face.shrink(2.0), CUT, col(a, 0.7 + 0.25 * hot));
-    }
     let has_small = !small.is_empty() || pips.is_some();
     let s = sprite_size(PX);
     let top = if has_small {
@@ -567,7 +567,7 @@ fn slot(
                 Vec2::new(6.0, 3.0),
             );
             if i < n {
-                p.rect_filled(r, 0.0, col(theme::EMBER, fade));
+                p.rect_filled(r, 0.0, col(look_.accent.unwrap_or(theme::EMBER), fade));
             } else {
                 p.rect_filled(r, 0.0, col(theme::SHADE, 1.0));
                 p.rect_stroke(
@@ -781,6 +781,7 @@ fn head(
     chips: &[(&str, String)],
     key: &str,
     rp: f32,
+    hue: Option<Rgb>,
 ) -> Head {
     let p = ui.painter().clone();
     let cas = Cascade::new(rp, 2 + chips.len(), RISE);
@@ -821,6 +822,7 @@ fn head(
             hot: ihot,
             gold: true,
             small: !stacked,
+            accent: hue,
             ..Look::default()
         },
     );
@@ -1102,6 +1104,8 @@ struct PageSpec {
     icon_tip: Option<Tip>,
     /// A line under the header, such as "Collections > Combat".
     crumb: Option<String>,
+    /// The page's accent: a category's skill hue, None for neutral.
+    hue: Option<Rgb>,
     /// Where Back goes.
     back: BookPage,
     /// The one-line banner under the header, for a tile's page.
@@ -1127,6 +1131,7 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
         key: tile.key(),
         icon_tip: Some(icon_tip),
         crumb: None,
+        hue: None,
         back: BookPage::Main,
         banner: (tile != Tile::Skills).then_some(tile),
         label_h: match tile {
@@ -1163,6 +1168,7 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         key: cat.sprite(),
         icon_tip: Some(tip),
         crumb: Some(format!("{} > {}", tile.name(), cat.name())),
+        hue: accent::of_cat(cat),
         back: BookPage::Tile(tile),
         banner: None,
         label_h: 0.0,
@@ -1275,6 +1281,7 @@ fn page_view(
         &view.chips,
         spec.key,
         rp,
+        spec.hue,
     );
     if h.icon_on {
         if let Some(t) = spec.icon_tip {
@@ -1320,7 +1327,7 @@ fn page_view(
             Align2::CENTER_CENTER,
             crumb,
             body_font(13.0),
-            theme::GLOW,
+            spec.hue.unwrap_or(theme::GLOW),
             1.0,
         );
         grid_top += crumb_h;
@@ -1443,6 +1450,7 @@ fn track_view(
         ],
         key,
         rp,
+        accent::of_sprite(key),
     );
     if h.icon_on {
         if let Some(s) = skills::overview(&profile.buttons)

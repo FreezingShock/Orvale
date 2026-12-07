@@ -59,6 +59,7 @@ pub(super) fn view(
         &[],
         Tile::Profile.key(),
         rp,
+        None,
     );
     let top = inner.top() + HEAD_H + 14.0;
     let bottom = inner.bottom() - FOOT_H - 8.0;
@@ -226,7 +227,7 @@ fn skill_slot(
             locked: false,
             small: false,
             big: true,
-            accent: None,
+            accent: accent::of_button(skill),
         },
     );
     // The icon sits centred in the upper part of the slot; the level sits along the bottom. The name is in the
