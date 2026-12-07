@@ -69,7 +69,10 @@ const OUT_X: f32 = ARROW_X + ARROW_W + GUTTER;
 /// The crafting block sits level with the middle of the dwarf's frame, so the gear column, the frame and the grid read as one band.
 const CRAFT_Y: f32 = TOP_Y + (PREVIEW_H - CRAFT_W) / 2.0;
 /// The top of the bag grid.
-const BAG_Y: f32 = TOP_Y + PREVIEW_H + 16.0;
+/// The Hearthbook's Your Profile page needs room for four gear rows at the inventory slot size. The book area above
+/// the bag grows by that room, and the bag and hotbar move down with it.
+pub const PROFILE_ROOM: f32 = 40.0;
+const BAG_Y: f32 = TOP_Y + PREVIEW_H + 16.0 + PROFILE_ROOM;
 /// The space kept clear under the Pack for the hotbar on the screen (its height and its margin).
 pub const HOTBAR_RESERVE: f32 = 96.0;
 /// The space kept clear at the top for the time chip, which sits centred above the Pack.
