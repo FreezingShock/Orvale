@@ -114,13 +114,10 @@ fn load_and_settle(
     (before, blocks(&mut w, cells), changed)
 }
 
-/// Known gap, found 7 Dec 2026: generated river water is not a fixed point of the fluid rule. Touching every water
-/// cell in a 3 by 3 chunk window around a fall (seed 7) changes 848 cells, filling the banks beside the flow.
-/// Touching one water cell changes none. The app touches only the cell a break or placement changes, and does not
-/// settle on load, so a loaded river is not changed by loading. Ignored until the fluid or worldgen owner decides
-/// whether the generated river or the fluid rule should move. Run with `--ignored` to see the failure.
+/// Generated river water is a fixed point of the fluid rule: touching every water cell in a 3 by 3 chunk window
+/// around a fall changes nothing. Falls are generated as the rule settles them, and dry banks beside higher water
+/// stand at that water's top (before 7 Dec 2026 this changed 848 cells on seed 7).
 #[test]
-#[ignore = "generated rivers are not a fixed point of the fluid rule (7 Dec 2026, see the doc comment)"]
 fn a_loaded_river_is_already_settled() {
     for seed in SEEDS {
         let (fx, fz) = find_fall(&generator(seed))

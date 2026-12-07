@@ -38,9 +38,9 @@ fn window_low(hs: &[Surface], n: usize, i: usize, k: usize) -> i32 {
     low
 }
 /// Where a river steps down, the higher water spills over the lip onto the lower: a column of flowing water stands
-/// on the lower side, full blocks with a half block on top, so the step reads as a short fall instead of a wall of
-/// still water. Generated water is never woken at load (see `fluid.rs`), so these blocks stay as placed until a
-/// player changes something beside them. Level 0 only; `cols` holds each column's `fall`.
+/// on the lower side, full blocks with amount 7 on top, so the step reads as a short fall instead of a wall of
+/// still water. These are exactly the blocks the fluid rule settles to (`fluid.rs`), so an edit beside a fall changes
+/// nothing it does not touch (`tests/river_fluid.rs`). Level 0 only; `cols` holds each column's `fall`.
 fn add_falls(d: &mut [u8], cols: &[Column], oy: i32) {
     for (c_idx, c) in cols.iter().enumerate() {
         if c.fall == 0 {
@@ -55,7 +55,8 @@ fn add_falls(d: &mut [u8], cols: &[Column], oy: i32) {
             }
             let cell = &mut d[idx(i, j as usize, k)];
             if *cell == B::Air as u8 {
-                let amount = if y == top { 4 } else { 8 };
+                // What the fluid rule settles to: 7 beside the upper source, 8 under water.
+                let amount = if y == top { 7 } else { 8 };
                 *cell = crate::block::flow_block(amount).unwrap_or(B::Water as u8);
             }
         }
@@ -164,6 +165,18 @@ impl Generator {
                     slope,
                     &near,
                 );
+                if cell == 1 {
+                    let side = |a: usize| hs[a];
+                    crate::terrain::seal_bank(
+                        &mut c,
+                        [
+                            side(i + 1 + k * n),
+                            side(i - 1 + k * n),
+                            side(i + (k + 1) * n),
+                            side(i + (k - 1) * n),
+                        ],
+                    );
+                }
                 // A river steps down here when a wet neighbour's water stands higher than this column's.
                 if cell == 1 && c.height < c.water {
                     for a in [
