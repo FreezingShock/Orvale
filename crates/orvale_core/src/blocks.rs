@@ -13,7 +13,7 @@ use terrane_core::registry::{BlockDef, Material, Registry, Shape, Tool};
 pub const FIRST_NEW_ID: u8 = 42;
 
 /// Every block, by id. `DEFS[0]` is air.
-pub const DEFS: [BlockDef; 72] = [
+pub const DEFS: [BlockDef; 80] = [
     // Legacy blocks 0 to 41: the names and colours the world has always used. Hardness matches the old rules.
     BlockDef {
         solid: false,
@@ -131,7 +131,26 @@ pub const DEFS: [BlockDef; 72] = [
     ore("redspark_ore", [214, 52, 64], 3.4, 3), // 69
     ore("diamond_ore", [96, 214, 214], 4.5, 6), // 70
     ore("emerald_ore", [48, 186, 108], 5.0, 7), // 71
+    // Flowing water, amounts 1 to 8 (ids 72 to 79, `terrane_core::block::FLOW_BASE`). Amount 8 fills a block.
+    flowing("flowing_water_1"), // 72
+    flowing("flowing_water_2"), // 73
+    flowing("flowing_water_3"), // 74
+    flowing("flowing_water_4"), // 75
+    flowing("flowing_water_5"), // 76
+    flowing("flowing_water_6"), // 77
+    flowing("flowing_water_7"), // 78
+    flowing("flowing_water_8"), // 79
 ];
+
+/// Flowing water: not solid, cannot be broken, drawn as the water colour. Its level is its id, not its table entry.
+const fn flowing(name: &'static str) -> BlockDef {
+    BlockDef {
+        solid: false,
+        hardness: None,
+        material: Material::Water,
+        ..BlockDef::cube(name, [60, 140, 190], 0.0, Material::Water)
+    }
+}
 
 /// An ore: a stone cube that needs a pick of tier `power`.
 const fn ore(name: &'static str, color: [u8; 3], hardness: f32, power: u8) -> BlockDef {
@@ -226,7 +245,8 @@ mod tests {
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
-        assert_eq!(DEFS.len(), 72);
+        // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
+        assert_eq!(DEFS.len(), 80);
         assert_eq!(REGISTRY.id_of("chest"), Some(66));
         assert_eq!(REGISTRY.id_of("furnace"), Some(67));
         let mut names: Vec<&str> = DEFS.iter().map(|d| d.name).collect();
@@ -242,5 +262,24 @@ mod tests {
         assert!(coal.hardness.is_some());
         assert_eq!(color(0), [0, 0, 0]);
         assert_eq!(color(200), [255, 0, 255]);
+    }
+}
+
+#[cfg(test)]
+mod flow_tests {
+    use super::*;
+    use terrane_core::block::{flow_amount, is_flow, FLOW_BASE, FLOW_LEVELS};
+
+    #[test]
+    fn every_flow_id_has_its_amount_name_and_water_rules() {
+        for a in 1..=FLOW_LEVELS {
+            let id = FLOW_BASE + a - 1;
+            let d = &DEFS[id as usize];
+            assert_eq!(d.name, format!("flowing_water_{a}"));
+            assert!(!d.solid && d.hardness.is_none(), "{}", d.name);
+            assert_eq!(flow_amount(id), Some(a));
+        }
+        assert!(is_flow(FLOW_BASE) && !is_flow(FLOW_BASE + FLOW_LEVELS));
+        assert_eq!(REGISTRY.len(), DEFS.len());
     }
 }

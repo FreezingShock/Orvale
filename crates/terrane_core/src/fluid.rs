@@ -1,0 +1,138 @@
+//! Flowing water. A cell is re-checked from its six neighbours, so the water settles to one state that depends only
+//! on the cells around it, never on the order edits were made in.
+//!
+//! The rules, for a cell that is air or flowing water (the source and solid blocks never change here):
+//! - If the cell above is any water, the cell is flowing water of amount 8 (a falling column).
+//! - Otherwise it takes the best amount one step down from a horizontal neighbour: a source gives 7, flow of amount
+//!   `a` gives `a - 1`. A falling cell (amount 8) gives nothing sideways until it lands on something solid, so a
+//!   column in the air cannot spread out sideways level by level. A cell with no such neighbour is air.
+//! - Nothing is written below y = 0, which is the world's floor (the player treats it as solid too).
+//!
+//! When a cell changes, its six neighbours are re-checked, so a removed supply drains the water it fed and nothing
+//! keeps itself alive in a loop (every step down lowers the amount by one).
+//!
+//! The work is a sorted set of pending cells, so the same edits always give the same result. `tick` takes a budget
+//! of cell checks per call: the app spends a few thousand a frame, and a settle that is cut short resumes on the next
+//! tick with the same final state. Nothing runs at load: generated water is sources and never changes until an edit
+//! touches it.
+use crate::block::{flow_block, is_flow, is_water, AIR, FLOW_LEVELS};
+use std::collections::BTreeSet;
+
+/// Where the fluid reads and writes blocks. `World` implements it; tests use a plain grid.
+pub trait Cells {
+    fn block(&mut self, p: [i32; 3]) -> u8;
+    fn put(&mut self, p: [i32; 3], block: u8);
+}
+
+const SOURCE: u8 = crate::block::Block::Water as u8;
+
+/// The six face neighbours of a cell.
+fn around(p: [i32; 3]) -> [[i32; 3]; 6] {
+    [
+        [p[0] + 1, p[1], p[2]],
+        [p[0] - 1, p[1], p[2]],
+        [p[0], p[1] + 1, p[2]],
+        [p[0], p[1] - 1, p[2]],
+        [p[0], p[1], p[2] + 1],
+        [p[0], p[1], p[2] - 1],
+    ]
+}
+
+/// The block a cell should hold, given what it holds now and its neighbours. Only air and flowing water change.
+fn wanted(w: &mut impl Cells, p: [i32; 3], now: u8) -> u8 {
+    if p[1] < 0 || (now != AIR && !is_flow(now)) {
+        return now;
+    }
+    if is_water(w.block([p[0], p[1] + 1, p[2]])) {
+        return flow_block(FLOW_LEVELS).unwrap_or(now);
+    }
+    let mut best = 0u8;
+    for n in [
+        [p[0] + 1, p[1], p[2]],
+        [p[0] - 1, p[1], p[2]],
+        [p[0], p[1], p[2] + 1],
+        [p[0], p[1], p[2] - 1],
+    ] {
+        let b = w.block(n);
+        let amount = if b == SOURCE {
+            FLOW_LEVELS - 1
+        } else if let Some(a) = crate::block::flow_amount(b) {
+            // A falling cell spreads only once it has landed on something solid below it.
+            let below = w.block([n[0], n[1] - 1, n[2]]);
+            let landed = n[1] > 0 && below != AIR && !is_water(below);
+            if a == FLOW_LEVELS && !landed {
+                0
+            } else {
+                a.saturating_sub(1)
+            }
+        } else {
+            0
+        };
+        best = best.max(amount);
+    }
+    if best == 0 {
+        AIR
+    } else {
+        flow_block(best).unwrap_or(AIR)
+    }
+}
+
+/// The pending cells of the fluid. Cheap to keep; empty when the water is settled.
+#[derive(Default, Debug)]
+pub struct Fluid {
+    pending: BTreeSet<[i32; 3]>,
+    changed: Vec<[i32; 3]>,
+}
+
+impl Fluid {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A block at `p` changed: re-check it and its six neighbours on the next tick.
+    pub fn touch(&mut self, p: [i32; 3]) {
+        self.pending.insert(p);
+        self.pending.extend(around(p));
+    }
+
+    /// Cells still waiting to be checked. Zero means the water has settled.
+    pub fn pending(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// The cells that changed since the last call, in the order they changed. The app remeshes their chunks.
+    pub fn take_changed(&mut self) -> Vec<[i32; 3]> {
+        std::mem::take(&mut self.changed)
+    }
+
+    /// Check up to `budget` pending cells, in order. Returns how many were checked.
+    pub fn tick(&mut self, w: &mut impl Cells, budget: usize) -> usize {
+        let mut done = 0;
+        while done < budget {
+            let Some(p) = self.pending.pop_first() else {
+                break;
+            };
+            done += 1;
+            let now = w.block(p);
+            if now != AIR && !is_flow(now) {
+                continue;
+            }
+            let want = wanted(w, p, now);
+            if want != now {
+                w.put(p, want);
+                self.changed.push(p);
+                self.touch(p);
+            }
+        }
+        done
+    }
+
+    /// Check until nothing is pending, for tests and tools. The app never calls this: it spends a budget per frame.
+    pub fn settle(&mut self, w: &mut impl Cells) -> usize {
+        let mut total = 0;
+        while self.pending() > 0 {
+            total += self.tick(w, 4096);
+        }
+        total
+    }
+}

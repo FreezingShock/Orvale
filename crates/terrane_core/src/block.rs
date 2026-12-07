@@ -135,3 +135,45 @@ pub fn is_leaf(b: u8) -> bool {
         || b == Block::Palm as u8
         || (Block::LeafMeadow as u8..=Block::LeafPineLight as u8).contains(&b)
 }
+
+/// First id of flowing water. Ids `FLOW_BASE` to `FLOW_BASE + FLOW_LEVELS - 1` are flowing water of amount 1 to 8
+/// (amount 8 is a full block that is not a source). They come after the ids the block tables already use (72 of them),
+/// so no existing id moves. `Block::Water` is the source: it never runs out and never drains.
+/// The block table must hold one definition per flow id, named `flowing_water_<amount>`. A test in the game crate checks it.
+pub const FLOW_BASE: u8 = 72;
+/// How many amounts of flowing water there are. Amount 8 fills a block; a surface at amount `a` sits at `a / 8` up.
+pub const FLOW_LEVELS: u8 = 8;
+
+/// Whether `b` is any water: the source or a flowing amount. Engine code checks water with this, never `== Water`.
+#[inline]
+pub fn is_water(b: u8) -> bool {
+    b == Block::Water as u8 || is_flow(b)
+}
+
+/// Whether `b` is flowing water (not the source).
+#[inline]
+pub fn is_flow(b: u8) -> bool {
+    (FLOW_BASE..FLOW_BASE + FLOW_LEVELS).contains(&b)
+}
+
+/// The flowing-water id for amount `a` (1 to 8), or `None` outside that range.
+#[inline]
+pub fn flow_block(a: u8) -> Option<u8> {
+    (1..=FLOW_LEVELS).contains(&a).then(|| FLOW_BASE + a - 1)
+}
+
+/// The amount of flowing water in `b` (1 to 8), or `None` when `b` is not flowing water.
+#[inline]
+pub fn flow_amount(b: u8) -> Option<u8> {
+    is_flow(b).then(|| b - FLOW_BASE + 1)
+}
+
+/// Height of the water surface above the bottom of its cell, in blocks. The source and any full cell are 1.0.
+/// Air and solid blocks are not water and have no surface, so the caller checks `is_water` first.
+#[inline]
+pub fn water_surface(b: u8) -> f32 {
+    match flow_amount(b) {
+        Some(a) => a as f32 / FLOW_LEVELS as f32,
+        None => 1.0,
+    }
+}
