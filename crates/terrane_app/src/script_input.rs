@@ -497,13 +497,13 @@ mod tests {
 
     #[test]
     fn gear_and_position_checks_parse() {
-        let ops = parse("expect gear chest orvale:wood_chestplate\nexpect gear boots none\nexpect pos 1 62.5 -3\nexpect pos 1 62 -3 2").unwrap();
+        let ops = parse("expect gear chest wood_chestplate\nexpect gear boots none\nexpect pos 1 62.5 -3\nexpect pos 1 62 -3 2").unwrap();
         assert_eq!(
             ops[0],
             Op::Act(Act::Expect(Check::Gear {
                 slot: "chestplate",
                 index: 1,
-                item: "orvale:wood_chestplate".into(),
+                item: "wood_chestplate".into(),
             }))
         );
         assert_eq!(
@@ -529,7 +529,7 @@ mod tests {
             }))
         );
         assert!(
-            parse("expect gear ring orvale:x").is_err(),
+            parse("expect gear ring some_item").is_err(),
             "unknown slot is refused"
         );
         assert!(
