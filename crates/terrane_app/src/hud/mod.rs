@@ -1720,15 +1720,14 @@ const TIP_OFFSET: f32 = 18.0;
 /// The tooltip for an empty gear slot: the slot's name, and a line saying nothing is worn there. It uses the same
 /// plate and placement as `show_tip`, so a blank slot and an item read as one kind of hover.
 pub fn show_empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
-    let screen = ctx.screen_rect();
     let height = TIP_PAD + TIP_NAME_SIZE + 8.0 + TIP_LINE_H + TIP_PAD;
-    let mut at = pointer + vec2(TIP_OFFSET, TIP_OFFSET);
-    if at.x + TIP_WIDTH > screen.right() {
-        at.x = pointer.x - TIP_OFFSET - TIP_WIDTH;
-    }
-    if at.y + height > screen.bottom() {
-        at.y = pointer.y - TIP_OFFSET - height;
-    }
+    let at = follow_pos(
+        ctx,
+        Id::new("hud_tip_pos"),
+        pointer,
+        vec2(TIP_WIDTH, height),
+        vec2(TIP_OFFSET, TIP_OFFSET),
+    );
     let r = Rect::from_min_size(at, vec2(TIP_WIDTH, height));
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
     crate::menu::plate::tooltip_plate(&p, r, 1.0, theme::STROKE, theme::STROKE);
@@ -1751,6 +1750,45 @@ pub fn show_empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
 }
 
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
+/// Where a tooltip of `size` goes for the pointer at `pointer`: `offset` down and to the right of it, flipped to the
+/// left or up when it would leave the screen, and clamped inside the screen edge. The drawn spot eases to that target
+/// within a couple of frames, so it trails the pointer without a visible lag, and it snaps when the tooltip first
+/// appears or jumps far. `key` keeps the spot for one tooltip between frames.
+pub fn follow_pos(ctx: &Context, key: Id, pointer: Pos2, size: Vec2, offset: Vec2) -> Pos2 {
+    const EDGE: f32 = 8.0;
+    let screen = ctx.screen_rect();
+    let mut want = pointer + offset;
+    if want.x + size.x > screen.right() - EDGE {
+        want.x = pointer.x - offset.x - size.x;
+    }
+    if want.y + size.y > screen.bottom() - EDGE {
+        want.y = pointer.y - offset.y - size.y;
+    }
+    want.x = want.x.clamp(
+        screen.left() + EDGE,
+        (screen.right() - size.x - EDGE).max(screen.left() + EDGE),
+    );
+    want.y = want.y.clamp(
+        screen.top() + EDGE,
+        (screen.bottom() - size.y - EDGE).max(screen.top() + EDGE),
+    );
+    let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
+    // About 40 per second: a tooltip reaches the pointer within two frames at 60 fps.
+    let ease = 1.0 - (-dt * 40.0).exp();
+    let shown = ctx.data_mut(|d| {
+        let next = match d.get_temp::<Pos2>(key) {
+            Some(prev) if (prev - want).length() < 240.0 => prev + (want - prev) * ease,
+            _ => want,
+        };
+        d.insert_temp(key, next);
+        next
+    });
+    if (shown - want).length() > 0.25 {
+        ctx.request_repaint();
+    }
+    shown
+}
+
 pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>) {
     let Some(c) = tip::content(stack) else { return };
     let rar = rarity::of(stack).colour();
