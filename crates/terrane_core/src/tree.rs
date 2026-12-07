@@ -84,7 +84,22 @@ pub fn small_species(roll: f32) -> Species {
 }
 
 /// Which species grows on a column of this biome, given a roll in 0..1 and the ground height.
+/// The ground shapes the stand: broadleaf woods give way to spruce up the slopes (a mountain belt from about 50 blocks
+/// over the sea), and willows lean over the water on low banks in open country.
 pub fn choose(biome: Biome, ground: i32, roll: f32) -> Species {
+    let above = (ground - crate::SEA) as f32;
+    let broadleaf = matches!(
+        biome,
+        Biome::Forest | Biome::Autumn | Biome::Meadow | Biome::Steppe
+    );
+    // The roll decides both: a low roll on high ground is a spruce, so the belt thickens gradually upwards.
+    if broadleaf && roll < crate::noise::smoothstep(48.0, 85.0, above) * 0.9 {
+        return Species::Spruce;
+    }
+    if matches!(biome, Biome::Meadow | Biome::Autumn | Biome::Steppe) && above <= 3.0 && roll > 0.62
+    {
+        return Species::Willow;
+    }
     match biome {
         Biome::PineForest | Biome::Snow => Species::Spruce,
         Biome::Beach => Species::Palm,

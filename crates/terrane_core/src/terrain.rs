@@ -702,32 +702,50 @@ impl Terrain {
                     fbm(seed ^ salt::COPSE, xf * 0.055, zf * 0.055, 2),
                 )
             };
-            match biome {
-                Biome::Forest => (0.60 + 0.35 * wood()) * rim,
+            // Glades: open clearings inside the woods, a few dozen blocks across, so a forest has meadows in it.
+            let glade = || {
+                1.0 - 0.9
+                    * smoothstep(
+                        0.64,
+                        0.72,
+                        fbm(seed ^ salt::GLADE, xf * 0.011, zf * 0.011, 2),
+                    )
+            };
+            // Open plains keep only a light scatter, so meadows read as wide open country between the groves.
+            let open = landform::styles(clim).plains;
+            let stand = match biome {
+                Biome::Forest => (0.60 + 0.35 * wood()) * rim * glade(),
                 // Autumn is patchier: open glades between thick woods.
-                Biome::Autumn => (0.20 + 0.65 * wood()) * rim,
-                Biome::PineForest => (0.80 + 0.15 * wood()) * rim,
-                // Open meadow: a scatter of bushes and lone trees everywhere (the base), thicker groves on the
-                // grove field, copses that clump the trees close together, and a few more along the rim beside
-                // a wood, fading out away from it.
+                Biome::Autumn => (0.20 + 0.65 * wood()) * rim * glade(),
+                Biome::PineForest => (0.80 + 0.15 * wood()) * rim * glade(),
                 Biome::Meadow => {
-                    0.16 + 0.40 * grove() + 0.15 * copse() + 0.10 * smoothstep(0.34, 0.45, moist)
+                    (0.16 - 0.11 * open)
+                        + 0.40 * grove()
+                        + 0.15 * copse()
+                        + 0.10 * smoothstep(0.34, 0.45, moist)
                 }
                 Biome::Snow => 0.20,
-                // Scattered spruce on high ground, thinning toward bare rock.
                 Biome::Highland => 0.05 + 0.15 * grove(),
-                // Willow stands in the wet lowland, thicker in the wood fields.
                 Biome::Marsh => 0.30 + 0.30 * wood(),
-                // Lone acacias on the dry grass.
                 Biome::Steppe => 0.04 + 0.16 * grove(),
-                // Palm groves on the shore, thinning to single palms.
-                // Palms need sand under them; beach grass gets none.
-                // Only warm shores grow palms.
                 Biome::Beach if top == Block::Sand => {
                     (0.05 + 0.25 * grove()) * smoothstep(0.40, 0.50, temp)
                 }
                 _ => 0.0,
-            }
+            };
+            // The ground shapes every stand: trees thin on steep ground and stop at a tree line high up, and
+            // low banks beside water grow a fringe of trees (gallery woods along rivers and lakes).
+            let steep = 1.0 - 0.5 * smoothstep(0.5, 2.5, slope as f32);
+            let line = 1.0 - smoothstep(95.0, 135.0, above as f32);
+            let bank = if (1..=5).contains(&above)
+                && !matches!(biome, Biome::Desert | Biome::Beach | Biome::Snow)
+                && top != Block::Sand
+            {
+                0.25 * stand.max(0.3) * f32::from(self.water_within(x, z, 5.0))
+            } else {
+                0.0
+            };
+            ((stand + bank) * steep * line).min(MAX_TREE_DENSITY)
         };
         // Soft weights from the same fields that pick the biome, so the grass color changes gradually.
         let wet = smoothstep(0.42, 0.48, moist);

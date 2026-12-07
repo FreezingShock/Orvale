@@ -1,0 +1,21 @@
+# Creative menu, first open: E in Creative mode must show the All tab's items at once, with no tab click.
+# Before the fix the grid stayed invisible until a tab was clicked (its turn tween never started on open).
+# Window at 1280x720 as in creative_menu.input: the first grid cell is at (406, 231).
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+log creative_mode_set
+key tap KeyE
+wait_ms 1200
+expect pack open
+log first_open_all_tab
+shot creative_first_open
+key tap Escape
+wait 8
+expect pack closed
+log done
+quit
