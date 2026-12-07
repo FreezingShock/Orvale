@@ -47,6 +47,8 @@ pub struct Suggestion {
     pub recipe: Recipe,
     /// True when the bag holds every ingredient in full: craftable now.
     pub ready: bool,
+    /// How many times the bag holds the recipe in full right now (0 when it is short).
+    pub craftable: u32,
     /// Each ingredient the bag is short of, with how many more it needs. Empty when `ready`.
     pub missing: Vec<(&'static str, u32)>,
 }
@@ -156,10 +158,17 @@ pub fn suggest(bag: &Inventory) -> Vec<Suggestion> {
         let short: u32 = missing.iter().map(|&(_, n)| n).sum();
         let size: u32 = r.ingredients.iter().map(|&(_, n)| n).sum();
         let ready = missing.is_empty();
+        let craftable = r
+            .ingredients
+            .iter()
+            .map(|&(key, need)| bag.count(key) / need.max(1))
+            .min()
+            .unwrap_or(0);
         out.push((
             Suggestion {
                 recipe: r,
                 ready,
+                craftable,
                 missing,
             },
             short,
@@ -274,6 +283,7 @@ mod tests {
         assert!(s.len() <= SUGGESTIONS);
         assert!(s[0].ready);
         assert_eq!(s[0].recipe.key, "plank");
+        assert_eq!(s[0].craftable, 8);
         let axe = s.iter().find(|x| x.recipe.key == "orvale:oak_axe");
         if let Some(axe) = axe {
             assert!(!axe.ready);
