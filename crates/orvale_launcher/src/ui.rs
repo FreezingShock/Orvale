@@ -663,7 +663,13 @@ fn shine(ui: &egui::Ui, face: Rect, salt: &str, hover: f32) {
 
 /// The Update and Play face as a progress bar while the update runs: the dark plate fills in ember from the left as
 /// the update goes, with the shine across the fill and the percentage in the middle.
-pub fn progress_button(ui: &mut egui::Ui, salt: &str, size: Vec2, progress: f32) -> Response {
+pub fn progress_button(
+    ui: &mut egui::Ui,
+    salt: &str,
+    size: Vec2,
+    progress: f32,
+    stage: &str,
+) -> Response {
     let (face, response) = ui.allocate_exact_size(size, Sense::hover());
     // The bar eases toward the reported progress rather than jumping, so the build's steps read as motion. The
     // displayed value only ever moves toward the target and never passes it.
@@ -713,13 +719,24 @@ pub fn progress_button(ui: &mut egui::Ui, salt: &str, size: Vec2, progress: f32)
         Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
         egui::StrokeKind::Inside,
     );
+    // The percentage sits above the current stage, so a long build still says what it is doing.
+    let pct_at = face.center() - Vec2::new(0.0, 7.0);
     painter.text(
-        face.center(),
+        pct_at,
         Align2::CENTER_CENTER,
         format!("{}%", (p * 100.0).round() as u32),
         display(20.0),
         color(theme::CREAM),
     );
+    if !stage.is_empty() {
+        painter.text(
+            face.center() + Vec2::new(0.0, 13.0),
+            Align2::CENTER_CENTER,
+            stage,
+            display(11.0),
+            color(theme::FAINT),
+        );
+    }
     response
 }
 
