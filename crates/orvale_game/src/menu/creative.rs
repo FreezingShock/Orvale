@@ -21,6 +21,9 @@ const COLS: usize = 9;
 const ROWS: usize = 5;
 const MARGIN: f32 = 24.0;
 const SCROLL_W: f32 = 8.0;
+/// Wheel and trackpad distance, in egui points, that scrolls the item grid by one row. egui gives one wheel notch
+/// about 50 points, so a notch moves one row.
+const POINTS_PER_ROW: f32 = 50.0;
 /// The most of a stack one click takes: the bag's stack limit, shared with every stack in the game.
 const CLICK_STACK: u32 = STACK_LIMIT;
 const TAB_ROW_Y: f32 = 16.0;
@@ -29,7 +32,12 @@ const SEARCH_H: f32 = 32.0;
 const TITLE_Y: f32 = SEARCH_Y + SEARCH_H + 10.0;
 const GRID_Y: f32 = TITLE_Y + 30.0;
 const GRID_H: f32 = ROWS as f32 * SLOT + (ROWS as f32 - 1.0) * GAP;
-const HOT_Y: f32 = GRID_Y + GRID_H + 16.0;
+/// The padding inside the grid's panel: equal on the left and right of the slots, and the same above and below them.
+const PAD_X: f32 = 20.0;
+const PAD_Y: f32 = 12.0;
+/// The panel's full height: the visible rows plus the padding above and below.
+const PANEL_H: f32 = GRID_H + 2.0 * PAD_Y;
+const HOT_Y: f32 = GRID_Y + PANEL_H + 16.0;
 const FOOT_Y: f32 = HOT_Y + SLOT + 14.0;
 const FOOT_H: f32 = 36.0;
 const PACK_TAB_W: f32 = 110.0;
@@ -40,8 +48,9 @@ const TRASH_RED: [u8; 3] = [0xD9, 0x5F, 0x4F];
 const H: f32 = FOOT_Y + FOOT_H + 18.0;
 /// The inner width of the grid: nine slots and their gaps.
 const GRID_W: f32 = COLS as f32 * SLOT + (COLS as f32 - 1.0) * GAP;
-/// The whole window's width: the grid, a gap and the scrollbar, inside the margins.
-const W: f32 = MARGIN + GRID_W + 12.0 + SCROLL_W + MARGIN;
+/// The whole window's width: the grid with equal padding on each side, inside the margins. The scrollbar sits in the
+/// right padding, so the slots stay centred whether or not it shows.
+const W: f32 = 2.0 * MARGIN + GRID_W + 2.0 * PAD_X;
 /// The room the mode toast needs at the top centre, below the time chip.
 const TOAST_CLEAR: f32 = 50.0;
 /// How far a new tab's grid rises in, in points, as it fades in.
@@ -305,31 +314,52 @@ fn title(p: &Painter, o: egui::Pos2, hud: &Hud) {
     );
 }
 
+/// Turns wheel distance into whole rows. `dy` is egui's raw scroll delta (negative scrolls down); `carry` is the
+/// distance left over from earlier frames. Returns the rows to move (positive is down) and the new leftover.
+fn wheel_step(carry: f32, dy: f32) -> (i32, f32) {
+    let total = carry - dy;
+    let rows = (total / POINTS_PER_ROW).trunc();
+    (rows as i32, total - rows * POINTS_PER_ROW)
+}
+
 /// The item grid: nine columns, five rows at a time. The wheel scrolls it, easing toward each new row, and a new tab
 /// turns in. Hovering a slot shows the shared item tooltip; a click takes a stack, and a drag holds one.
 fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Profile) {
     let ctx = ui.ctx().clone();
     let tab = TABS[hud.creative_tab.min(TABS.len() - 1)];
     let items = creative::shown(tab, &hud.creative_search);
-    let well = Rect::from_min_size(pos2(o.x + MARGIN, o.y + GRID_Y), vec2(GRID_W, GRID_H));
     let whole = Rect::from_min_size(
         pos2(o.x + MARGIN, o.y + GRID_Y),
-        vec2(W - 2.0 * MARGIN, GRID_H),
+        vec2(W - 2.0 * MARGIN, PANEL_H),
     );
+    let well = Rect::from_min_size(whole.min + vec2(PAD_X, PAD_Y), vec2(GRID_W, GRID_H));
     // A bag or hotbar stack released over the grid is thrown away (see `hud::update`).
     hud.creative_trash = Some(whole);
     let rows = items.len().div_ceil(COLS);
     let max_scroll = rows.saturating_sub(ROWS);
 
+    // One row per wheel notch. egui's `raw_scroll_delta` is the unsmoothed wheel or trackpad input for this frame: a
+    // notch is `POINTS_PER_ROW` points, and a trackpad swipe gives pixel deltas that add up to rows at the same rate.
+    // The leftover fraction is kept between frames, so a slow swipe still moves the grid.
+    let wheel_id = ui.id().with("creative_wheel");
     let hovering = ui.rect_contains_pointer(whole);
+    let mut carry: f32 = ctx.data(|d| d.get_temp(wheel_id)).unwrap_or(0.0);
     if hovering {
-        let dy = ctx.input(|i| i.smooth_scroll_delta.y);
-        if dy < -1.0 {
-            hud.creative_scroll = (hud.creative_scroll + 1).min(max_scroll);
-        } else if dy > 1.0 {
-            hud.creative_scroll = hud.creative_scroll.saturating_sub(1);
+        let dy = ctx.input(|i| i.raw_scroll_delta.y);
+        let (rows, left) = wheel_step(carry, dy);
+        carry = left;
+        if rows != 0 {
+            let moved = hud.creative_scroll as i32 + rows;
+            hud.creative_scroll = moved.clamp(0, max_scroll as i32) as usize;
         }
+        // At either end there is nothing to scroll into, so the leftover does not build up.
+        if hud.creative_scroll == 0 || hud.creative_scroll >= max_scroll {
+            carry = 0.0;
+        }
+    } else {
+        carry = 0.0;
     }
+    ctx.data_mut(|d| d.insert_temp(wheel_id, carry));
     hud.creative_scroll = hud.creative_scroll.min(max_scroll);
     let pos = hud.creative_scroll_pos.clamp(0.0, max_scroll as f32);
     let turn = hud.creative_turn.eased(motion::out_cubic);
@@ -413,8 +443,8 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
     // The scrollbar: a thumb sized by how much of the list shows, placed by the eased scroll.
     if rows > ROWS {
         let track = Rect::from_min_size(
-            pos2(whole.right() - SCROLL_W - 4.0, whole.top() + 4.0),
-            vec2(SCROLL_W, whole.height() - 8.0),
+            pos2(whole.right() - SCROLL_W - 6.0, well.top()),
+            vec2(SCROLL_W, GRID_H),
         );
         p.rect_filled(track, 0.0, colour(theme::SHADE));
         let thumb_h = (track.height() * ROWS as f32 / rows as f32).max(20.0);
@@ -766,4 +796,37 @@ pub fn strip(ctx: &Context, rect: Rect, hud: &mut Hud, _profile: &mut Profile) {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{wheel_step, POINTS_PER_ROW};
+
+    #[test]
+    fn one_wheel_notch_moves_one_row() {
+        // egui gives a notch about 50 points: one row down (negative dy) and one row up.
+        assert_eq!(wheel_step(0.0, -POINTS_PER_ROW), (1, 0.0));
+        assert_eq!(wheel_step(0.0, POINTS_PER_ROW), (-1, 0.0));
+    }
+
+    #[test]
+    fn a_single_frame_never_jumps_several_rows() {
+        // A smoothed or large one-frame delta still moves at most the rows it covers, not a row per frame.
+        assert_eq!(wheel_step(0.0, -49.0), (0, 49.0));
+        assert_eq!(wheel_step(49.0, -2.0), (1, 1.0));
+    }
+
+    #[test]
+    fn a_trackpad_swipe_adds_up_over_frames() {
+        // Small pixel deltas over several frames add to one row, and the leftover carries on.
+        let mut carry = 0.0;
+        let mut rows = 0;
+        for _ in 0..10 {
+            let (r, c) = wheel_step(carry, -12.0);
+            rows += r;
+            carry = c;
+        }
+        assert_eq!(rows, 2);
+        assert!(carry >= 0.0 && carry < POINTS_PER_ROW);
+    }
 }
