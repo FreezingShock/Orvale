@@ -1,0 +1,311 @@
+//! Orvale's block art: the pixel pattern and colours of every block face, and the block palette.
+//!
+//! The patterns are drawn in the block shader from the world position (`terrane_core::art`), so there are no image
+//! files. This file picks a pattern per face and the colours for each block, by name, so it does not depend on the
+//! order of `blocks::DEFS`.
+//!
+//! The palette follows the Orvale look: warm lights, blue-purple shade, never black. Stone leans lavender, soil
+//! leans plum, wood leans amber. Grass and leaf greens are not set here: they are the biome colours
+//! (`blocks::DEFS` and the biome blend), so a block of grass always matches the leaves of its biome.
+use crate::blocks::{self, DEFS};
+use terrane_core::art::{Art, Pattern as P};
+
+// Shared tones, so stone, cobble and the ores sit in one family.
+const STONE: [u8; 3] = [138, 135, 140];
+const STONE_DARK: [u8; 3] = [104, 101, 114];
+const STONE_LIGHT: [u8; 3] = [170, 166, 166];
+const SOIL: [u8; 3] = [116, 84, 68];
+const SOIL_PEBBLE: [u8; 3] = [158, 132, 114];
+const MORTAR: [u8; 3] = [92, 89, 100];
+const MOSS: [u8; 3] = [98, 132, 72];
+
+/// The art for a block, by its name in `blocks::DEFS`. `color` is the block's table colour, used where the art keeps
+/// it (the biome greens, plants) and for anything this list does not name.
+pub fn art_for(name: &str, color: [u8; 3]) -> Art {
+    match name {
+        // Turf: the top is the grass colour itself, the sides hang a fringe of it over soil.
+        "grass" | "forest_grass" | "forest_light" | "olive_grass" | "olive_light"
+        | "pine_grass" | "pine_light" => {
+            Art::faces(P::Turf, P::TurfSide, P::UnderSoil, color, SOIL, SOIL_PEBBLE)
+        }
+        "worn_grass" => {
+            Art::faces(P::Turf, P::TurfSide, P::UnderSoil, color, SOIL, SOIL_PEBBLE).contrast(104)
+        }
+        "dirt" => Art::same(P::Soil, SOIL, [94, 66, 58], SOIL_PEBBLE),
+        "path" => Art::same(P::Plaster, [150, 124, 100], [118, 96, 80], [176, 152, 126]).seed(3),
+        "packed_earth" => {
+            Art::same(P::Plaster, [128, 98, 76], [100, 76, 64], [150, 124, 100]).seed(7)
+        }
+        "peat" => Art::same(P::Fibre, [74, 56, 52], [112, 84, 64], [56, 44, 50]),
+        "snow" => Art::same(P::Powder, [238, 242, 250], [206, 214, 240], [255, 250, 236]),
+
+        // Rock.
+        "stone" => Art::same(P::Rock, STONE, STONE_DARK, STONE_LIGHT),
+        "dark_stone" => Art::same(P::Rock, [102, 99, 110], [78, 76, 92], [128, 124, 132]).seed(11),
+        "cobble" => Art::same(P::Cobble, [152, 149, 152], MORTAR, STONE_LIGHT).contrast(112),
+        "mossy_cobble" => Art::same(P::MossyCobble, [142, 142, 140], MORTAR, MOSS),
+        "chiselled_stone" => Art::faces(
+            P::Framed,
+            P::Framed,
+            P::Rock,
+            [172, 170, 170],
+            [128, 125, 134],
+            [198, 194, 192],
+        ),
+        "marble" => Art::same(P::Veined, [234, 232, 226], [184, 178, 188], [248, 246, 238]),
+        "sandstone" => Art::faces(
+            P::Plaster,
+            P::Layers,
+            P::Plaster,
+            [218, 184, 128],
+            [200, 162, 110],
+            [232, 204, 152],
+        )
+        .contrast(100),
+
+        // Loose ground.
+        "sand" => Art::same(P::Grain, [224, 198, 148], [238, 218, 172], [198, 170, 126]),
+        "gravel" => Art::same(
+            P::Pebbles,
+            [140, 135, 132],
+            [158, 146, 132],
+            [112, 111, 122],
+        ),
+        "clay" => {
+            Art::same(P::Layers, [154, 154, 164], [142, 141, 154], [172, 172, 178]).contrast(80)
+        }
+
+        // Wood. Logs: bark on the sides, rings on the cut ends.
+        "trunk" => Art::faces(
+            P::Rings,
+            P::Bark,
+            P::Rings,
+            [96, 66, 52],
+            [60, 42, 42],
+            [184, 140, 92],
+        ),
+        "birch" => Art::faces(
+            P::Rings,
+            P::PaperBark,
+            P::Rings,
+            [238, 234, 222],
+            [62, 54, 70],
+            [218, 196, 152],
+        ),
+        "stripped_trunk" => Art::faces(
+            P::Rings,
+            P::Bark,
+            P::Rings,
+            [172, 124, 82],
+            [140, 98, 66],
+            [194, 150, 100],
+        )
+        .contrast(110),
+        "plank" => Art::same(P::Boards, [178, 126, 74], [112, 74, 50], [152, 104, 62]),
+        "dark_plank" => Art::same(P::Boards, [98, 64, 46], [62, 42, 40], [84, 54, 42]).seed(5),
+        "birch_plank" => {
+            Art::same(P::Boards, [222, 204, 166], [168, 146, 116], [204, 184, 146]).seed(9)
+        }
+        "timber_frame" => Art::same(P::Framed, [226, 214, 194], [82, 58, 46], [240, 232, 214]),
+
+        // Masonry and roofs.
+        "brick" => Art::same(P::Brick, [162, 88, 66], [178, 162, 156], [130, 68, 56]),
+        "dark_brick" => Art::same(P::Brick, [108, 70, 62], [70, 62, 76], [88, 56, 54]).seed(13),
+        "whitewash" => Art::same(
+            P::Plaster,
+            [236, 230, 216],
+            [214, 206, 196],
+            [248, 244, 232],
+        )
+        .contrast(70),
+        "tile" => Art::same(P::Tiles, [178, 90, 64], [104, 52, 50], [206, 120, 84]),
+        "thatch" => Art::same(P::Straw, [200, 156, 88], [138, 100, 58], [226, 188, 118]),
+
+        // Ores: the rock of the stone family with the ore set in it.
+        "coal_ore" => Art::same(P::Ore, STONE, [46, 40, 56], [88, 84, 104]),
+        "iron_ore" => Art::same(P::Ore, STONE, [204, 146, 116], [240, 200, 170]).seed(1),
+        "gold_ore" => Art::same(P::Ore, STONE, [236, 186, 64], [255, 236, 150])
+            .seed(2)
+            .glow(40),
+        "lapis_ore" => Art::same(P::Ore, STONE, [58, 84, 196], [130, 160, 246]).seed(3),
+        "redspark_ore" => Art::same(P::Ore, STONE, [214, 52, 64], [255, 136, 120])
+            .seed(4)
+            .glow(150),
+        "diamond_ore" => Art::same(P::Ore, STONE, [96, 214, 214], [214, 255, 250])
+            .seed(5)
+            .glow(50),
+        "emerald_ore" => Art::same(P::Ore, STONE, [48, 186, 108], [156, 244, 178])
+            .seed(6)
+            .glow(40),
+
+        // Light.
+        "glow_stone" => {
+            Art::same(P::Crystal, [238, 164, 80], [176, 98, 54], [255, 214, 140]).glow(70)
+        }
+        "lantern" => Art::same(P::Framed, [244, 172, 86], [64, 56, 74], [255, 220, 150]).glow(80),
+
+        // Everything else keeps its table colour, flat: leaves (the leaf pass draws their texels), water, glass,
+        // flowers and the plant props.
+        _ => Art::flat(color),
+    }
+}
+
+/// The art for a block id. An id past the table is flat magenta, as in `blocks::color`.
+pub fn art(id: u8) -> Art {
+    blocks::def(id).map_or(Art::flat([255, 0, 255]), |d| art_for(d.name, d.color))
+}
+
+/// The packed art of every id, 0 to 255, for the block shader. Ids past the table are flat magenta.
+pub fn table() -> [[u32; 4]; 256] {
+    let mut t = [Art::flat([255, 0, 255]).pack(); 256];
+    for (i, slot) in t.iter_mut().enumerate().take(DEFS.len()) {
+        *slot = art(i as u8).pack();
+    }
+    t
+}
+
+/// The block's face colour for icons, drops and anything else drawn flat: the art's base colour.
+pub fn base(id: u8) -> [u8; 3] {
+    art(id).base
+}
+
+/// The blocks shown in the block-art gallery capture, in order. Every cube block that has art of its own.
+pub const GALLERY: &[&str] = &[
+    "grass",
+    "dirt",
+    "stone",
+    "cobble",
+    "mossy_cobble",
+    "dark_stone",
+    "sand",
+    "gravel",
+    "clay",
+    "snow",
+    "trunk",
+    "birch",
+    "stripped_trunk",
+    "plank",
+    "dark_plank",
+    "birch_plank",
+    "coal_ore",
+    "iron_ore",
+    "gold_ore",
+    "glow_stone",
+    "brick",
+    "dark_brick",
+    "tile",
+    "thatch",
+    "sandstone",
+    "chiselled_stone",
+    "marble",
+    "whitewash",
+    "timber_frame",
+    "path",
+    "packed_earth",
+    "peat",
+    "lantern",
+    "forest_grass",
+    "olive_grass",
+    "pine_grass",
+];
+
+/// Where the gallery stands: its north-west corner, high over open ground so nothing hides it.
+pub const GALLERY_AT: [i32; 3] = [300, 180, 300];
+/// Patches per gallery row, and the gap between rows (in blocks).
+pub const GALLERY_ROW: usize = 4;
+const ROW_STEP: i32 = 12;
+const COL_STEP: i32 = 5;
+
+/// The blocks of the gallery: each block in `GALLERY` as a 4 by 4 patch two blocks tall, with one corner stepped down
+/// so a shot shows the top, two sides and an inner corner. Rows of `GALLERY_ROW` patches run along x.
+pub fn gallery_cells() -> Vec<([i32; 3], u8)> {
+    let mut out = Vec::new();
+    for (i, name) in GALLERY.iter().enumerate() {
+        let Some(id) = blocks::REGISTRY.id_of(name) else {
+            continue;
+        };
+        let (row, col) = ((i / GALLERY_ROW) as i32, (i % GALLERY_ROW) as i32);
+        let [x0, y0, z0] = GALLERY_AT;
+        let (x0, z0) = (x0 + col * COL_STEP, z0 + row * ROW_STEP);
+        for dx in 0..4 {
+            for dz in 0..4 {
+                let stepped = dx >= 2 && dz >= 2;
+                for dy in 0..if stepped { 1 } else { 2 } {
+                    out.push(([x0 + dx, y0 + dy, z0 + dz], id));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Camera for gallery row `row`: eye, yaw and pitch, looking north (-z) and down at the row.
+pub fn gallery_view(row: usize) -> ([f32; 3], f32, f32) {
+    let [x0, y0, z0] = GALLERY_AT;
+    let width = (GALLERY_ROW as i32 * COL_STEP - 1) as f32;
+    (
+        [
+            x0 as f32 + width / 2.0,
+            y0 as f32 + 8.0,
+            (z0 + row as i32 * ROW_STEP) as f32 + 11.0,
+        ],
+        -std::f32::consts::FRAC_PI_2,
+        -0.62,
+    )
+}
+
+/// How many rows the gallery has.
+pub fn gallery_rows() -> usize {
+    GALLERY.len().div_ceil(GALLERY_ROW)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_gallery_block_exists_and_has_art() {
+        for name in GALLERY {
+            let id = blocks::REGISTRY
+                .id_of(name)
+                .unwrap_or_else(|| panic!("{name}"));
+            assert_ne!(art(id).top, P::Flat, "{name} has no pattern");
+        }
+    }
+
+    #[test]
+    fn grass_keeps_its_biome_colour() {
+        // Leaves and ground grass share one colour per biome: the art must not change the grass colour.
+        for name in [
+            "grass",
+            "forest_grass",
+            "olive_grass",
+            "pine_grass",
+            "forest_light",
+        ] {
+            let id = blocks::REGISTRY.id_of(name).unwrap();
+            assert_eq!(art(id).base, blocks::DEFS[id as usize].color, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_tinted_art_slot_is_grass() {
+        // The shader draws biome-blended ground with the art of id 1 (shader.wgsl TINT_ART).
+        assert_eq!(DEFS[1].name, "grass");
+    }
+
+    #[test]
+    fn shade_tones_lean_blue_purple() {
+        // Shade is blue-purple, never black: the dark tones of the stone family have more blue than red or green.
+        for c in [STONE, STONE_DARK, MORTAR] {
+            assert!(c[2] > c[0] && c[2] > c[1], "{c:?}");
+        }
+    }
+
+    #[test]
+    fn table_is_magenta_past_the_blocks() {
+        let t = table();
+        assert_eq!(t[255][0] & 0xff_ffff, 0xff_00ff);
+        assert_eq!(t[0][3] & 0xff, 128);
+    }
+}

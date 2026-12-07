@@ -132,7 +132,13 @@ pub(crate) fn expand(
             let mut p = base;
             p[u] += w * a;
             p[v] += h * b;
-            let rgb = if grass { ground.corner_rgb(p) } else { rgb };
+            // Blended ground carries its biome colour (tint mode); every other block carries its id, and the
+            // shader takes its colours and pattern from the art table (see `surface`).
+            let rgb = if grass {
+                tinted(ground.corner_rgb(p))
+            } else {
+                by_id(block as u8, rgb)
+            };
             p[u] += grow * (2.0 * a - 1.0);
             p[v] += grow * (2.0 * b - 1.0);
             p[d] += sign * out_by;
@@ -312,12 +318,28 @@ fn push_cards(
                             origin[1] + p[1] * cell,
                             origin[2] + p[2] * cell,
                         ],
-                        color: [rgb[0], rgb[1], (rgb[2] & !3) | seasonal, alpha],
+                        color: {
+                            let t = tinted(rgb);
+                            [t[0], t[1], (t[2] & !3) | seasonal, alpha]
+                        },
                     });
                 }
             }
         }
     }
+}
+
+/// The colour bytes of a vertex that carries its own colour (tint mode): the low bit of green is set, so the shader
+/// knows to use the colour as it is. At most 1/255 off the colour.
+pub(crate) fn tinted(rgb: [u8; 3]) -> [u8; 3] {
+    [rgb[0], rgb[1] | 1, rgb[2]]
+}
+
+/// The colour bytes of a vertex that names its block (art mode): red is the block id and green is 0 (low bit clear),
+/// so the shader reads the block's colours and pattern from the art table. Blue keeps only the season bits, which
+/// `emit` adds. `_rgb` is the block's flat colour, unused here but kept so a caller can switch modes in one place.
+pub(crate) fn by_id(block: u8, _rgb: [u8; 3]) -> [u8; 3] {
+    [block, 0, 0]
 }
 
 /// How a block takes the seasons: 1 for green grass (meadow, forest, pine wood and marsh) and the leaves of the
