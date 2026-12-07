@@ -494,7 +494,7 @@ enum MenuAction {
 fn menu_body(ui: &mut egui::Ui, at: [f32; 2]) -> (Option<MenuAction>, Rect) {
     use crate::menu::look::{body_font, display_font};
     use crate::menu::plate;
-    use orvale_core::theme;
+    use crate::menu::plate::palette as theme;
     let items: [(&str, MenuAction); 3] = [
         ("Teleport here", MenuAction::Pick(MapPick::Teleport(at))),
         ("Set home here", MenuAction::Pick(MapPick::SetHome(at))),
