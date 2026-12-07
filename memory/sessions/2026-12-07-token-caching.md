@@ -32,8 +32,13 @@
 - `memory/decisions/` holds 2 top-level files and about 179 KB in total with the `2026/` folder.
 
 ## Next
-- Nate: replace the project instruction that tells threads to read `memory/decisions` and `memory/sessions` with the
-  shorter text in the coordinator's message. It sends threads to the index command and two or three files.
+- Nate: replace the project instruction that tells threads to read `memory/decisions` and `memory/sessions` with this
+  text (paste it as is):
+
+  > Before you change anything, read CLAUDE.md, docs/INDEX.md, PITFALLS.md and docs/WORKFLOW.md, then
+  > docs/workflow/read-cheaply.md. Do not open the memory/decisions or memory/sessions folders. To find decisions and
+  > session logs, run `tools/memory_index.sh decisions <keyword>` and `tools/memory_index.sh sessions <keyword>`, then open
+  > only the two or three files that match your area.
 - Archive the top-level session logs older than two days in a docs-only PR (rename only, fix links with
   `grep -rl 'memory/sessions/<date>'`).
 - Measure real cache hits on the next few threads, from the usage numbers, before tuning the prefix again.
