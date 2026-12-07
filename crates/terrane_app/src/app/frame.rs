@@ -571,6 +571,7 @@ impl App {
                 // Menu presets show a screen over the start view; every other preset has no menu.
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
                 self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
+                crate::gpu_time::set_label(&p.name);
                 self.fps.capture_on = p.name.starts_with("fps_");
                 self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
                 self.item_title.pin(p.name.starts_with("hud_title"));
