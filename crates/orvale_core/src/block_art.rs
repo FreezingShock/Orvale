@@ -19,9 +19,21 @@ const SOIL_PEBBLE: [u8; 3] = [158, 132, 114];
 const MORTAR: [u8; 3] = [92, 89, 100];
 const MOSS: [u8; 3] = [98, 132, 72];
 
+/// A log: bark on the sides, rings on the cut ends, in the wood's colours.
+fn log(bark: [u8; 3], bark_dark: [u8; 3], rings: [u8; 3]) -> Art {
+    Art::faces(P::Rings, P::Bark, P::Rings, bark, bark_dark, rings)
+}
+
 /// The art for a block, by its name in `blocks::DEFS`. `color` is the block's table colour, used where the art keeps
 /// it (the biome greens, plants) and for anything this list does not name.
 pub fn art_for(name: &str, color: [u8; 3]) -> Art {
+    // A slab is cut from its block and a fence is made of its plank: both wear that block's art.
+    if let Some(&(base, _, _)) = blocks::SLABS.iter().find(|s| s.1 == name || s.2 == name) {
+        return art_for(base, color);
+    }
+    if let Some(&(plank, _)) = blocks::FENCES.iter().find(|f| f.1 == name) {
+        return art_for(plank, color);
+    }
     match name {
         // Turf: the top is the grass colour itself, the sides hang a fringe of it over soil.
         "grass" | "forest_grass" | "forest_light" | "olive_grass" | "olive_light"
@@ -105,6 +117,27 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         "dark_plank" => Art::same(P::Boards, [98, 64, 46], [62, 42, 40], [84, 54, 42]).seed(5),
         "birch_plank" => {
             Art::same(P::Boards, [222, 204, 166], [168, 146, 116], [204, 184, 146]).seed(9)
+        }
+        // The species woods: bark and rings for each log, boards in the wood's own colours for each plank.
+        "spruce_log" => log([76, 58, 48], [46, 36, 36], [168, 134, 96]),
+        "maple_log" => log([118, 70, 54], [76, 44, 42], [206, 128, 80]),
+        "acacia_log" => log([128, 116, 106], [84, 74, 74], [208, 132, 84]),
+        "willow_log" => log([98, 96, 70], [62, 62, 52], [196, 178, 120]),
+        "palm_log" => log([140, 112, 80], [96, 74, 60], [226, 190, 122]),
+        "spruce_plank" => {
+            Art::same(P::Boards, [158, 124, 86], [104, 80, 58], [138, 106, 72]).seed(21)
+        }
+        "maple_plank" => {
+            Art::same(P::Boards, [196, 114, 70], [132, 72, 50], [176, 98, 60]).seed(23)
+        }
+        "acacia_plank" => {
+            Art::same(P::Boards, [202, 124, 78], [140, 80, 56], [184, 106, 66]).seed(27)
+        }
+        "willow_plank" => {
+            Art::same(P::Boards, [190, 172, 116], [132, 118, 84], [172, 154, 100]).seed(29)
+        }
+        "palm_plank" => {
+            Art::same(P::Boards, [222, 184, 114], [160, 124, 84], [204, 166, 98]).seed(31)
         }
         "timber_frame" => Art::same(P::Framed, [226, 214, 194], [82, 58, 46], [240, 232, 214]),
 
@@ -198,6 +231,16 @@ pub const GALLERY: &[&str] = &[
     "plank",
     "dark_plank",
     "birch_plank",
+    "spruce_log",
+    "maple_log",
+    "acacia_log",
+    "willow_log",
+    "palm_log",
+    "spruce_plank",
+    "maple_plank",
+    "acacia_plank",
+    "willow_plank",
+    "palm_plank",
     "coal_ore",
     "iron_ore",
     "gold_ore",

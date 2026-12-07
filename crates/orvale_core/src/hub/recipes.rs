@@ -29,6 +29,7 @@ pub fn category(r: &Recipe) -> Cat {
         },
         Makes::Items { key, .. } => match key {
             "plank" | "orvale:stick" => Cat::Foraging,
+            k if k.ends_with("_plank") => Cat::Foraging,
             "brick" | "chiselled_stone" => Cat::Mining,
             _ => Cat::General,
         },
@@ -45,6 +46,24 @@ pub fn source(key: &str) -> Option<&'static str> {
         "stone" | "cobble" => "Break stone",
         "iron_ore" => "Mine iron ore in the first ring",
         "sand" => "Break sand",
+        // The carpentry set's ingredients: blocks that drop themselves, and the planks a recipe or a village gives.
+        "birch" => "Chop birch trees",
+        "birch_plank" => "Crafted from a birch log",
+        "spruce_log" => "Chop spruce trees",
+        "spruce_plank" => "Crafted from a spruce log",
+        "maple_log" => "Chop maple trees",
+        "maple_plank" => "Crafted from a maple log",
+        "acacia_log" => "Chop acacia trees",
+        "acacia_plank" => "Crafted from a acacia log",
+        "willow_log" => "Chop willow trees",
+        "willow_plank" => "Crafted from a willow log",
+        "palm_log" => "Chop palm trees",
+        "palm_plank" => "Crafted from a palm log",
+        "dark_plank" => "Break a village building",
+        "grass" | "forest_grass" | "olive_grass" | "pine_grass" => "Dig grass",
+        "dirt" | "peat" | "packed_earth" => "Dig earth",
+        "snow" | "gravel" | "path" => "Dig it up",
+        "mossy_cobble" | "dark_stone" | "sandstone" => "Break the stone",
         "clay" => "Dig the riverbank",
         // Alloys: smelted in the furnace from the ore plan's tiers 4 to 6 (`gameplay/smelting.rs`).
         "orvale:sunbrass_ingot" | "orvale:azure_steel_ingot" | "orvale:glow_steel_ingot" => {
