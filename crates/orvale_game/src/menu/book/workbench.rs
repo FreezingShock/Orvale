@@ -1,7 +1,8 @@
-//! The Workbench page: a 3 by 3 crafting grid with its output on the left, and the three recipes the bag can make
-//! first on the right. Clicking a recommendation lays its ingredients into the grid. Clicking the output crafts once;
-//! shift-clicking crafts as many times as the bag allows. Right-clicking the grid clears it. The Reforge tab keeps
-//! the old gear list (the Smithy, the Kiln and the reforge rolls) one click away.
+//! The Workbench page: a 3 by 3 crafting grid, an arrow and the output, centred in the page, with the three recipes the
+//! bag can make first beside it as bag-sized icon slots. Each recommended slot shows how many times the bag can craft
+//! it in its bottom-right corner; its name and details are in the shared tooltip. Clicking a recommendation lays its
+//! ingredients into the grid. Clicking the output crafts once; shift-clicking crafts as many times as the bag allows.
+//! Right-clicking the grid clears it.
 //!
 //! The grid is a plan: nothing leaves the bag until a craft, and the output shows only when the bag holds the real
 //! counts. Recipes and their results come from the item registry (`orvale_core::gameplay::recipe`).
@@ -13,28 +14,29 @@ use orvale_core::gameplay::workbench::{self as wb, Craft, Grid, SIDE, SIZE};
 use orvale_core::hub::workbench as view;
 use terrane_app::hud::model::paint_icon;
 
-// The Hearthbook well is short at 1280x720: the page sits under a one-line header and above the foot, about 145 px
-// of body. So the grid is 3 by 3 cells of 40 px with 4 px gaps, the output beside it, and three rows on the right.
+// The Hearthbook well is short at 1280x720: the body is about 145 px between the one-line header and the foot. So the
+// grid is 3 by 3 cells of 40 px with 4 px gaps. The recommendations are bag slots (`S`, 50 px), the same size as the
+// bag's own slots at the bottom of the Pack.
 const CELL: f32 = 40.0;
 const CELL_GAP: f32 = 4.0;
 const PITCH: f32 = CELL + CELL_GAP;
 /// The grid's width and height.
 const GRID_W: f32 = SIDE as f32 * CELL + (SIDE as f32 - 1.0) * CELL_GAP;
-/// The space between the grid and the output, with the arrow in it.
+/// The room for the arrow between the grid and the output.
 const ARROW_ROOM: f32 = 42.0;
-/// The left block: the grid, the arrow room and the output.
-const LEFT_W: f32 = GRID_W + ARROW_ROOM + CELL;
-/// Between the left block and the recommendations.
-const COL_GAP: f32 = 18.0;
-/// The recommendation rows and the label over them.
-const ROW_H: f32 = 38.0;
-const ROW_GAP: f32 = 4.0;
-const LABEL_H: f32 = 16.0;
+/// The gap either side of the divider between the crafting block and the recommendations.
+const DIVIDER_GAP: f32 = 26.0;
+/// The recommendation slots: three bag-sized slots in a row.
+const REC_GAP: f32 = GAP;
+const REC_W: f32 = 3.0 * S + 2.0 * REC_GAP;
+/// The label over the recommendations.
+const LABEL_H: f32 = 14.0;
+const LABEL_GAP: f32 = 6.0;
+/// The whole composition's width: grid, arrow, output, divider room and the recommendations.
+const COMPOSE_W: f32 = GRID_W + ARROW_ROOM + CELL + DIVIDER_GAP + REC_W;
 /// The line of advice above the foot, and the room kept for it.
 const NOTE_H: f32 = 12.0;
 const NOTE_GAP: f32 = 8.0;
-/// The Craft/Reforge tab, to the right of Close in the foot.
-const TAB_W: f32 = 132.0;
 /// Tooltip indices: the cells, the output and the recommendations, apart from the slot indices of the other pages.
 const CELL_TIP: usize = 100;
 const OUT_TIP: usize = 200;
@@ -51,15 +53,12 @@ pub enum Act {
     Clear,
     /// Craft from the grid: once, or as many times as the bag allows.
     Craft { max: bool },
-    /// Switch between the Craft grid and the Reforge list.
-    Tab,
 }
 
-/// The Workbench's own state: the grid the player has laid out, which tab shows, and whether the last craft failed.
+/// The Workbench's own state: the grid the player has laid out, and whether the last craft failed.
 #[derive(Default)]
 pub struct Bench {
     grid: Grid,
-    reforge: bool,
     failed: bool,
 }
 
@@ -81,12 +80,11 @@ impl Bench {
                     Craft::Made(_)
                 );
             }
-            Act::Tab => self.reforge = !self.reforge,
         }
     }
 }
 
-/// Draws the Workbench page: the Craft grid, or the Reforge list when that tab is open.
+/// Draws the Workbench page: a one-line header, the crafting block and the recommendations, and the foot.
 pub fn view(
     ui: &mut Ui,
     inner: Rect,
@@ -98,12 +96,7 @@ pub fn view(
 ) {
     let spec = tile_spec(Tile::Crafting, profile);
     let page = hub::page(Tile::Crafting, profile);
-    let cas = Cascade::new(rp, 4, RISE);
-    if book.bench.reforge {
-        page_view(ui, inner, book, profile, spec, page, rp, nav, tips);
-        toggle(ui, inner, true, cas.at(3), nav);
-        return;
-    }
+    let cas = Cascade::new(rp, 3, RISE);
     let h = head(
         ui,
         inner,
@@ -121,12 +114,11 @@ pub fn view(
         }
     }
     craft_body(ui, inner, book, profile, &cas, nav, tips);
-    toggle(ui, inner, false, cas.at(3), nav);
-    footer(ui, inner, BookPage::Main, nav, cas.at(3));
+    footer(ui, inner, BookPage::Main, nav, cas.at(2));
 }
 
-/// The grid, the arrow, the output and the recommendations, centred in the room under the header, with a line of
-/// advice above the foot.
+/// The crafting block (grid, arrow, output) and the recommendations, centred side by side in the room under the header,
+/// with a line of advice above the foot.
 fn craft_body(
     ui: &mut Ui,
     inner: Rect,
@@ -142,24 +134,20 @@ fn craft_body(
     let top0 = inner.top() + HEAD_H + HEAD_GAP;
     let bottom = inner.bottom() - FOOT_H;
     let body_bottom = bottom - NOTE_H - NOTE_GAP;
-    let room = body_bottom - top0;
     let suggestions = wb::suggest(bag);
-    let right_w = (inner.width() - LEFT_W - COL_GAP).clamp(160.0, 240.0);
-    let total_w = LEFT_W + COL_GAP + right_w;
-    let x0 = inner.center().x - total_w / 2.0;
-    // The grid and the recommendations share one band, both centred in the room under the header.
-    let col_h = LABEL_H + 3.0 * ROW_H + 2.0 * ROW_GAP;
-    let block_h = GRID_W.max(col_h);
-    let block_top = top0 + ((room - block_h) * 0.5).max(0.0);
-    let y0 = block_top + (block_h - GRID_W) / 2.0;
 
-    // The grid: nine cells, each one kind and a count. A click on a filled cell empties it; a right-click empties all.
+    // One horizontal composition, centred in the page; its vertical centre sits in the room under the header.
+    let x0 = inner.center().x - COMPOSE_W / 2.0;
+    let cy = (top0 + body_bottom) / 2.0;
     let b = cas.at(0);
     let p = faded(ui.painter(), b);
+
+    // The grid: nine cells, each one kind and a count. A click on a filled cell empties it; a right-click empties all.
+    let grid_top = cy - GRID_W / 2.0 + b.rise;
     for i in 0..SIZE {
         let at = Pos2::new(
             x0 + (i % SIDE) as f32 * PITCH,
-            y0 + (i / SIDE) as f32 * PITCH + b.rise,
+            grid_top + (i / SIDE) as f32 * PITCH,
         );
         let rect = Rect::from_min_size(at, Vec2::splat(CELL));
         let cell = grid.cells()[i];
@@ -188,7 +176,7 @@ fn craft_body(
                 },
             );
             if c.count > 1 {
-                count_label(&p, face, c.count);
+                count_label(&p, face, c.count, 13.0);
             }
             if on {
                 let t = view::cell_slot(c, bag);
@@ -205,7 +193,7 @@ fn craft_body(
 
     // The output, with an arrow from the grid. Lit when the grid makes something from the bag now.
     let out_x = x0 + GRID_W + ARROW_ROOM;
-    let arrow_y = y0 + GRID_W / 2.0 + b.rise;
+    let arrow_y = cy + b.rise;
     let stroke = Stroke::new(2.5_f32, col(theme::GLOW, 1.0));
     p.line_segment(
         [
@@ -229,7 +217,7 @@ fn craft_body(
         stroke,
     );
     let out_rect = Rect::from_min_size(
-        Pos2::new(out_x, y0 + (GRID_W - CELL) / 2.0 + b.rise),
+        Pos2::new(out_x, cy - CELL / 2.0 + b.rise),
         Vec2::splat(CELL),
     );
     let made = grid.recipe(bag);
@@ -264,7 +252,7 @@ fn craft_body(
             );
             if let Stack::Material { count, .. } = stack {
                 if count > 1 {
-                    count_label(&p, out_face, count);
+                    count_label(&p, out_face, count, 13.0);
                 }
             }
             if out_on {
@@ -290,34 +278,36 @@ fn craft_body(
         nav.bench = Some(Act::Craft { max: shift });
     }
 
-    // The recommendations: a label, then three rows down the right.
-    let right_x = x0 + LEFT_W + COL_GAP;
-    let rows_top = block_top + LABEL_H + b.rise;
+    // A thin divider, then the recommendations: three bag-sized slots under a label.
+    let div_x = out_x + CELL + DIVIDER_GAP / 2.0;
+    p.line_segment(
+        [
+            Pos2::new(div_x, cy - GRID_W / 2.0 + b.rise),
+            Pos2::new(div_x, cy + GRID_W / 2.0 + b.rise),
+        ],
+        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
+    );
+    let rec_x = out_x + CELL + DIVIDER_GAP;
+    let rec_top = cy - S / 2.0 + LABEL_H / 2.0 + b.rise;
     plate::text(
         &p,
-        Pos2::new(right_x, block_top + b.rise),
-        Align2::LEFT_TOP,
+        Pos2::new(rec_x + REC_W / 2.0, rec_top - LABEL_GAP - LABEL_H / 2.0),
+        Align2::CENTER_CENTER,
         "Recommended",
-        display_font(13.0),
+        display_font(12.5),
         theme::CREAM,
         1.0,
     );
-    if suggestions.is_empty() {
-        plate::text(
-            &p,
-            Pos2::new(right_x, rows_top),
-            Align2::LEFT_TOP,
-            "Put materials in your bag to see recipes here.",
-            body_font(11.0),
-            theme::FAINT,
-            1.0,
-        );
-    }
-    for (i, s) in suggestions.iter().enumerate() {
+    for i in 0..3 {
         let rect = Rect::from_min_size(
-            Pos2::new(right_x, rows_top + i as f32 * (ROW_H + ROW_GAP)),
-            Vec2::new(right_w, ROW_H),
+            Pos2::new(rec_x + i as f32 * (S + REC_GAP), rec_top),
+            Vec2::splat(S),
         );
+        let Some(s) = suggestions.get(i) else {
+            // An empty bag slot keeps the three places.
+            raised(&p, rect, Look::default());
+            continue;
+        };
         let (resp, hot, on) = hover(
             ui,
             Id::new(("bench_rec", i)),
@@ -334,42 +324,14 @@ fn craft_body(
                 ..Look::default()
             },
         );
-        let clip = p.with_clip_rect(face.shrink(2.0));
-        let icon_c = Pos2::new(face.left() + 6.0 + 12.0, face.center().y);
         paint_icon(
-            &clip,
-            Rect::from_center_size(icon_c, Vec2::splat(24.0)),
+            &p,
+            Rect::from_center_size(face.center(), Vec2::splat(32.0)),
             &s.recipe.output(),
         );
-        let text_x = face.left() + 6.0 + 24.0 + 7.0;
-        plate::text(
-            &clip,
-            Pos2::new(text_x, face.top() + ROW_H * 0.32),
-            Align2::LEFT_CENTER,
-            s.recipe.name,
-            display_font(13.5),
-            theme::CREAM,
-            1.0,
-        );
-        let (status, ink) = if s.ready {
-            ("Ready to craft".to_string(), theme::GLOW)
-        } else {
-            let short: Vec<String> = s
-                .missing
-                .iter()
-                .map(|&(key, n)| format!("{n} {}", recipe::kind_name(key)))
-                .collect();
-            (format!("Needs {}", short.join(", ")), theme::FAINT)
-        };
-        plate::text(
-            &clip,
-            Pos2::new(text_x, face.top() + ROW_H * 0.74),
-            Align2::LEFT_CENTER,
-            &status,
-            body_font(10.5),
-            ink,
-            1.0,
-        );
+        if s.craftable > 0 {
+            count_label(&p, face, s.craftable, 14.0);
+        }
         if on {
             let t = view::suggestion_slot(s, profile);
             *tips = Some((rect, ROW_TIP + i, slot_tip(&t)));
@@ -382,6 +344,11 @@ fn craft_body(
     // One line of advice, or what went wrong, just above the foot.
     let (note, ink) = if bench.failed {
         ("Missing materials, or no room in the bag.", theme::EMBER)
+    } else if suggestions.is_empty() && grid.is_empty() {
+        (
+            "Put materials in your bag to see recipes here.",
+            theme::FAINT,
+        )
     } else if grid.is_empty() {
         (
             "Click a recommendation to lay it out from your bag.",
@@ -409,48 +376,15 @@ fn craft_body(
     );
 }
 
-/// The count in a cell's corner.
-fn count_label(p: &Painter, face: Rect, n: u32) {
+/// A count in a slot's bottom-right corner, read like a bag stack's count.
+fn count_label(p: &Painter, face: Rect, n: u32, size: f32) {
     plate::text(
         p,
-        Pos2::new(face.right() - 3.0, face.bottom() - 2.0),
+        Pos2::new(face.right() - 4.0, face.bottom() - 3.0),
         Align2::RIGHT_BOTTOM,
         &n.to_string(),
-        body_font(12.0),
+        body_font(size),
         theme::CREAM,
         1.0,
     );
-}
-
-/// The Craft/Reforge tab, to the right of Close in the foot. It keeps the Reforge list reachable from the grid, and
-/// the grid reachable from the Reforge list.
-fn toggle(ui: &mut Ui, inner: Rect, reforge: bool, beat: Beat, nav: &mut Nav) {
-    let p = faded(ui.painter(), beat);
-    let top = inner.bottom() - FOOT_H + (FOOT_H - FOOT_SLOT) / 2.0 + beat.rise;
-    let left = inner.center().x + FOOT_SLOT / 2.0 + FOOT_GAP;
-    let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::new(TAB_W, FOOT_SLOT));
-    let (resp, hot, on) = hover(ui, Id::new("bench_tab"), rect, false);
-    let face = raised(
-        &p,
-        rect,
-        Look {
-            hot,
-            press: resp.is_pointer_button_down_on(),
-            gold: true,
-            ..Look::default()
-        },
-    );
-    let label = if reforge { "< Craft" } else { "Reforge >" };
-    plate::text(
-        &p,
-        face.center(),
-        Align2::CENTER_CENTER,
-        label,
-        display_font(15.0),
-        if on { theme::GLOW } else { theme::CREAM },
-        1.0,
-    );
-    if resp.clicked() {
-        nav.bench = Some(Act::Tab);
-    }
 }
