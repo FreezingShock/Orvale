@@ -1199,6 +1199,10 @@ pub enum Demo {
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
 pub fn hides(hud: &Hud, profile: &Profile, slot: Slot) -> bool {
     let Some(d) = &hud.drag else { return false };
+    // A click-held stack has already left its slot (one item, or all of it), so the slot shows what is left.
+    if d.held {
+        return false;
+    }
     let bag = slots::bag_of(slot, profile);
     let same_bag = |s: Slot| bag.is_some() && bag == slots::bag_of(s, profile);
     if slot == d.from || same_bag(d.from) {
@@ -2074,6 +2078,29 @@ mod tests {
         ));
         assert!(hud.drag.is_none());
         assert_eq!(profile.inventory.get(5), Some(&oak_log(5)));
+    }
+
+    #[test]
+    fn a_right_click_pickup_leaves_the_rest_of_the_stack_showing_in_its_slot() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        profile.inventory.set_slot(0, Some(oak_log(97)));
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(0),
+            rect(),
+            true
+        ));
+        assert_eq!(hud.drag.as_ref().unwrap().stack, oak_log(1));
+        // The source slot keeps its 96 and is not hidden, unlike a dragged stack.
+        assert_eq!(profile.inventory.get(0), Some(&oak_log(96)));
+        assert!(!hides(&hud, &profile, Slot::Bag(0)));
+        // A dragged stack still hides its source.
+        hud.drag = None;
+        start(&ctx, &mut hud, &profile, Slot::Bag(0), rect());
+        assert!(hides(&hud, &profile, Slot::Bag(0)));
     }
 
     #[test]
