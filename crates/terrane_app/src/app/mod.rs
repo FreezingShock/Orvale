@@ -69,6 +69,8 @@ struct App {
     collision: crate::player::Collision,
     /// The blocks around the camera that stop lantern light, packed for the shaders. See `light_grid`.
     light: crate::light_grid::LightGrid,
+    /// Each lantern's fade in and out, so its light eases in and out instead of snapping. See `render::LampFade`.
+    lamp_fade: crate::render::LampFade,
     /// True until the body is set down on the ground under the spawn (see `App::update_player`).
     spawn_settle: bool,
     /// Where `/back` returns to: the feet's position before the last command move. Kept for this session only.
@@ -240,6 +242,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         collision: Default::default(),
         light: Default::default(),
+        lamp_fade: Default::default(),
         spawn_settle: true,
         back: None,
         home: None,
