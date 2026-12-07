@@ -102,7 +102,7 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32 };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32 };
 
 // 1.0 when the block cell at `cell` (in world block units) stops lantern light, 0.0 when it is open. Cells
 // outside the occupancy cube are open: lanterns past its edge light as they did before the cube existed.
@@ -158,9 +158,11 @@ const ASSEMBLE_RISE: f32 = 24.0;
 @vertex
 fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
-    // The draw's instance: the level of detail in the low four bits, the chunk's rise above them (pool.rs
-    // `instance_code`). A chunk that is still rising sits higher, and its lighting follows its position.
-    let rise = f32(inst >> 4u) / 255.0 * ASSEMBLE_RISE;
+    // The draw's instance: the level of detail in the low four bits, the chunk's rise in bits 4 to 11, and its rim
+    // glow in bits 12 to 19 (pool.rs `instance_code`). A chunk that is still rising sits higher, and its lighting
+    // follows its position.
+    let rise = f32((inst >> 4u) & 255u) / 255.0 * ASSEMBLE_RISE;
+    out.glow = f32((inst >> 12u) & 255u) / 255.0;
     let at = pos + vec3<f32>(0.0, rise, 0.0);
     out.clip = g.view_proj * vec4<f32>(at, 1.0);
     out.world = at;
@@ -215,7 +217,10 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     // steps where LOD rings meet read as ground and not as dark slivers. The geometry keeps its real face.
     let raw = u32(in.face * 255.0 + 0.5);
     let face = select(raw & 7u, 2u, ((raw >> 3u) & 7u) == 6u);
-    return shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0);
+    let base = shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0);
+    // The seed-switch front's rim: an ember glow that fades out behind the front (pool.rs `glow_at`).
+    let ember = vec3<f32>(0.969, 0.706, 0.353);
+    return vec4<f32>(mix(base.rgb, ember, in.glow * 0.55), base.a);
 }
 
 // Leaves, the way Minecraft's fancy leaves and bushy-leaf packs do them: no texture, a procedural mask and
