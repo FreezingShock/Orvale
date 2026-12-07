@@ -1864,14 +1864,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         Stroke::new(1.0_f32, col(theme::RULE, a)),
         egui::StrokeKind::Inside,
     );
-    p.rect_filled(
-        Rect::from_min_size(
-            Pos2::new(full.left() + 6.0, full.top() + 14.0),
-            Vec2::new(3.0, (h - 28.0) * e),
-        ),
-        0.0,
-        col(acc, a),
-    );
+    // No side bar: the bevelled border in the tooltip's hue carries the accent, and the title's own rule marks the head.
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
     let s = sprite_size(PX_TIP);
