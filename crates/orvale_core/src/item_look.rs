@@ -54,8 +54,8 @@ pub struct Look {
     pub glow: Rgb,
 }
 
-const DIRT: Rgb = [107, 84, 64];
-const DIRT_DARK: Rgb = [88, 68, 56];
+const DIRT: Rgb = [116, 84, 68];
+const DIRT_DARK: Rgb = [94, 66, 58];
 const WOOD: Rgb = [0x8A, 0x6A, 0x4F];
 const WOOD_LIGHT: Rgb = [0xC4, 0x9A, 0x62];
 const BARK: Rgb = [0x5E, 0x42, 0x3A];
@@ -290,7 +290,8 @@ fn cube_pieces(id: u8) -> Vec<Piece> {
     let Some(def) = blocks::def(id) else {
         return vec![boxed([0.0; 3], [1.0; 3], [255, 0, 255])];
     };
-    let c = def.color;
+    // The block palette (block_art), so a held or dropped block matches the placed one.
+    let c = crate::block_art::base(id);
     let name = def.name;
     if is_grassy(name) {
         // Dirt body, a grass cap, and a ragged lip of grass hanging over the sides.
@@ -314,11 +315,8 @@ fn cube_pieces(id: u8) -> Vec<Piece> {
     }
     if def.material == Material::Wood && matches!(name, "trunk" | "birch" | "stripped_trunk") {
         // Bark round the sides, the cut wood showing on top and bottom.
-        let inner = if name == "stripped_trunk" {
-            scale(c, 1.2)
-        } else {
-            WOOD_LIGHT
-        };
+        // The cut wood is the log's ring colour (block_art).
+        let inner = crate::block_art::art(id).accent2;
         return vec![
             piece([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], c),
             piece([-0.38, 0.5, -0.38], [0.38, 0.505, 0.38], inner),
@@ -348,7 +346,8 @@ fn cube_pieces(id: u8) -> Vec<Piece> {
     }
     if name.ends_with("_ore") {
         // Stone with specks of the ore standing out of each visible face.
-        let stone = blocks::color(blocks::REGISTRY.id_of("stone").unwrap_or(4));
+        let art = crate::block_art::art(id);
+        let (stone, c) = (art.base, art.accent);
         let mut v = vec![piece([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], stone)];
         let specks = [(-0.25, 0.2), (0.2, -0.2), (0.15, 0.3), (-0.2, -0.25)];
         for &(a, b) in &specks {

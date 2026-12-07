@@ -177,8 +177,14 @@ fn worker(
     tx: mpsc::Sender<Msg>,
     map: &mpsc::Sender<crate::map::Feed>,
 ) {
-    let store =
-        RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok();
+    // The block-art gallery (TERRANE_BLOCK_GALLERY, for captures) builds into a world with no saves, so it never
+    // lands in a real save.
+    let gallery = std::env::var_os("TERRANE_BLOCK_GALLERY").is_some();
+    let store = if gallery {
+        None
+    } else {
+        RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
+    };
     let budget = memory::budget();
     if budget.low_memory {
         eprintln!(
@@ -204,6 +210,11 @@ fn worker(
         ),
     ));
     world.inner_leaves = leaf >= 3;
+    if gallery {
+        for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
     // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).

@@ -5,6 +5,7 @@
 pub mod armour_model;
 pub mod biome_entry;
 pub mod biome_names;
+pub mod block_art;
 pub mod blocks;
 pub mod breaking;
 pub mod buttons;
