@@ -211,6 +211,9 @@ pub struct Hud {
     pub shift_held: bool,
     /// A stack dragged from the creative grid, held under the pointer until it is dropped on an empty hotbar slot.
     pub creative_held: Option<orvale_core::gameplay::inventory::Stack>,
+    /// A stack taken from the creative grid by a click, held on the pointer until a slot takes it. It is not in any
+    /// slot, so closing the creative window gives it back to the bag.
+    pub creative_hand: Option<orvale_core::gameplay::inventory::Stack>,
     /// The creative grid's rectangle while the window is open (set by the game each frame). A bag or hotbar stack
     /// released over it is thrown away.
     pub creative_trash: Option<Rect>,
@@ -1330,6 +1333,29 @@ pub fn hand_click(
     true
 }
 
+/// A click on `slot` while the creative window is open. A stack taken from the creative grid is placed on the slot
+/// (one item when `one`). Otherwise this is the Pack's hand click: it places a stack held by click, or takes one.
+pub fn creative_click(
+    ctx: &Context,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    slot: Slot,
+    rect: Rect,
+    one: bool,
+) -> bool {
+    let Some(stack) = hud.creative_hand.take() else {
+        return hand_click(ctx, hud, profile, slot, rect, one);
+    };
+    let mut hand = Some(stack);
+    let placed = slots::place_held(&mut hud.grid, profile, &mut hand, slot, one);
+    hud.creative_hand = hand;
+    if placed {
+        hud.pops.push((slot, 0.0));
+        hud.cues.push(orvale_core::sound::Event::SlotClick);
+    }
+    true
+}
+
 /// Shift-click in Creative mode clears a bag or hotbar slot: the stack is thrown away at once, as the creative
 /// trash does. Returns true when the click was taken this way. Survival never clears on shift.
 pub fn shift_clear(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Slot) -> bool {
@@ -1513,6 +1539,13 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
 /// Advances the drag one frame: the spring, the phases, and the drop. Draws the ghost, and takes the drop when
 /// the pointer is released. Called after the Pack and the hotbar are drawn, so `hud.slots` holds this frame's slots.
 pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
+    // The creative window closed with a stack from its grid in hand: it goes back into the bag, or stays held when
+    // the bag has no room.
+    if !hud.creative_open {
+        if let Some(stack) = hud.creative_hand.take() {
+            hud.creative_hand = slots::stow(profile, stack).err();
+        }
+    }
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     hud.pops.retain_mut(|(_, age)| {
         *age += dt;
@@ -2078,6 +2111,36 @@ mod tests {
         ));
         assert!(hud.drag.is_none());
         assert_eq!(profile.inventory.get(5), Some(&oak_log(5)));
+    }
+
+    #[test]
+    fn a_stack_taken_from_the_creative_grid_is_placed_whole_or_one_at_a_time() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        // Left click on the creative grid takes a full stack into the hand; a hotbar cell takes all of it.
+        hud.creative_hand = Some(oak_log(99));
+        assert!(creative_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Hotbar(3),
+            rect(),
+            false
+        ));
+        assert_eq!(profile.inventory.get(3), Some(&oak_log(99)));
+        assert!(hud.creative_hand.is_none());
+        // Right click takes one: one goes into an empty cell and the rest stay in the hand.
+        hud.creative_hand = Some(oak_log(99));
+        assert!(creative_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Hotbar(4),
+            rect(),
+            true
+        ));
+        assert_eq!(profile.inventory.get(4), Some(&oak_log(1)));
+        assert_eq!(hud.creative_hand, Some(oak_log(98)));
     }
 
     #[test]
