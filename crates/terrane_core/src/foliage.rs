@@ -9,7 +9,6 @@
 //! Generic on purpose: no landmark or story names here. The look (which plants sit where, their
 //! colors) is the theme described in `docs/game/FOLIAGE.md`.
 use crate::{
-    block::COLORS,
     noise::{fbm, hash, rand, smoothstep},
     plan::WorldPlan,
     salt,
@@ -59,9 +58,9 @@ pub struct Spot {
     pub variant: u8,
 }
 
-/// The grass color of a biome: the color of the ground block, so foliage reads as the ground under it.
+/// The grass color of a biome (`terrain::grass_color`), so foliage reads as the ground under it.
 pub fn tint(biome: Biome) -> [u8; 3] {
-    COLORS[grass_for(biome) as usize]
+    crate::terrain::grass_color(biome)
 }
 
 /// Where foliage may grow, and what. `x` and `z` are the world block coordinates of the column, and
