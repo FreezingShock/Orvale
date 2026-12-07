@@ -69,7 +69,7 @@ fn main() {
     let mut world = World::new(seed, budget_mib << 20, None);
     println!("seed {seed}, {steps} steps of {per_step} blocks along +x, budget {budget_mib} MiB");
     println!(
-        "{:>6} {:>8} {:>10} {:>10} {:>9} {:>9}",
+        "{:>6} {:>8} {:>10} {:>10} {:>9} {:>9} {:>9}",
         "step", "x", "loaded", "world_MiB", "live_MiB", "rss_MiB", "step_s"
     );
     let t0 = Instant::now();
