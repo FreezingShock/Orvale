@@ -1179,11 +1179,8 @@ pub struct Drag {
     pub phase: Phase,
     /// Seconds since the phase began.
     pub t: f32,
-    /// Picked up by a click, not a drag: it stays on the pointer until the next click puts it down.
+    /// Picked up by a click, not a drag: the stack has left its slot and stays on the pointer until clicks place it.
     pub held: bool,
-    /// Whether a click-held stack has been through a frame since the click that picked it up, so that click's own
-    /// release is not taken as the click that puts it down.
-    pub armed: bool,
 }
 
 /// A demo drag or tooltip for a capture, set by the capture script and started once the Pack is drawn.
@@ -1263,10 +1260,16 @@ pub fn start(ctx: &Context, hud: &mut Hud, profile: &Profile, from: Slot, rect: 
     let Some(stack) = slots::source_stack(&hud.grid, profile, from) else {
         return;
     };
+    hud.drag = Some(new_drag(ctx, from, stack, rect, false));
+    hud.tip = None;
+}
+
+/// A drag carrying `stack` from `from`, with the ghost over the slot's rectangle.
+fn new_drag(ctx: &Context, from: Slot, stack: Stack, rect: Rect, held: bool) -> Drag {
     let pointer = ctx
         .input(|i| i.pointer.latest_pos())
         .unwrap_or(rect.center());
-    hud.drag = Some(Drag {
+    Drag {
         from,
         stack,
         origin: rect.center().to_vec2(),
@@ -1278,28 +1281,51 @@ pub fn start(ctx: &Context, hud: &mut Hud, profile: &Profile, from: Slot, rect: 
         goal: pointer.to_vec2(),
         phase: Phase::Lift,
         t: 0.0,
-        held: false,
-        armed: true,
-    });
-    hud.tip = None;
+        held,
+    }
 }
 
-/// A click on `slot`: with the hand empty it picks the slot's stack up onto the pointer (and returns true); with the
-/// hand full it returns true and does nothing, since the held stack is put down by `update` on that same click.
-/// Returns false for an empty slot with an empty hand, so the caller can do what a click on it did before.
-pub fn click_slot(ctx: &Context, hud: &mut Hud, profile: &Profile, slot: Slot, rect: Rect) -> bool {
-    if hud.drag.is_some() {
+/// Whether a stack is held by click (on the pointer, from an earlier click).
+pub fn hand_held(hud: &Hud) -> bool {
+    hud.drag.as_ref().is_some_and(|d| d.held)
+}
+
+/// A click on `slot` with the Pack open. With a stack held by click, places it: all of it, or one item when `one`
+/// is set (the right click). With the hand empty, picks the slot's stack up: all of it, or one item. Returns true
+/// when the click was taken. Returns false for an empty slot with an empty hand, or a crafting cell with nothing to
+/// place, so the caller can do what a click on it did before. A dragged stack takes no clicks.
+pub fn hand_click(
+    ctx: &Context,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    slot: Slot,
+    rect: Rect,
+    one: bool,
+) -> bool {
+    if let Some(mut d) = hud.drag.take() {
+        if !d.held {
+            hud.drag = Some(d);
+            return true;
+        }
+        let mut hand = Some(d.stack.clone());
+        let placed = slots::place_held(&mut hud.grid, profile, &mut hand, slot, one);
+        if let Some(stack) = hand {
+            d.stack = stack;
+            hud.drag = Some(d);
+        }
+        if placed {
+            hud.pops.push((slot, 0.0));
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
+        }
         return true;
     }
-    start(ctx, hud, profile, slot, rect);
-    match hud.drag.as_mut() {
-        Some(d) => {
-            d.held = true;
-            d.armed = false;
-            true
-        }
-        None => false,
-    }
+    let Some(stack) = slots::pick(profile, slot, one) else {
+        return false;
+    };
+    hud.drag = Some(new_drag(ctx, slot, stack, rect, true));
+    hud.tip = None;
+    hud.cues.push(orvale_core::sound::Event::SlotClick);
+    true
 }
 
 /// Shift-click in Creative mode clears a bag or hotbar slot: the stack is thrown away at once, as the creative
@@ -1327,10 +1353,10 @@ pub fn shift_equip(ctx: &Context, hud: &mut Hud, profile: &mut Profile, bag: usi
     worn
 }
 
-/// Whether this frame's pointer release puts the stack down: always for a dragged stack, and for a click-held one only
-/// once it has been through a frame since the click that picked it up (that click's own release does not count).
+/// Whether this frame's pointer release puts the stack down. Only a dragged stack is put down by the release; a stack
+/// held by click is put down by the next click on a slot (see `hand_click`), so a release does not touch it.
 pub fn takes_release(d: &Drag, released: bool) -> bool {
-    released && (!d.held || d.armed)
+    released && !d.held
 }
 
 /// What a release (the end of a drag, or the click that puts a held stack down) does to `d`. `target` is the slot
@@ -1471,7 +1497,6 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
                 phase: Phase::Carry,
                 t: 1.0,
                 held: true,
-                armed: true,
             });
         }
         // The tooltip is cleared every frame, so the demo sets it again every frame.
@@ -1498,8 +1523,14 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     let Some(mut d) = hud.drag.take() else {
         return;
     };
-    // The Pack closed mid-drag: nothing was taken, so the drag is simply dropped.
+    // The Pack closed. A stack held by click goes back into the bag, or stays held when the bag has no room.
     if !hud.pack_open {
+        if d.held {
+            if let Err(stack) = slots::stow(profile, d.stack.clone()) {
+                d.stack = stack;
+                hud.drag = Some(d);
+            }
+        }
         return;
     }
     let p = pointer.map_or(d.goal, |q| q.to_vec2());
@@ -1561,8 +1592,6 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         Phase::Land(_) => (LAND_K, LAND_ZETA),
         Phase::Return => (RETURN_K, RETURN_ZETA),
     };
-    // From the next frame on, a click-held stack takes clicks.
-    d.armed = true;
     let (mut pos, mut vel) = (d.pos, d.vel);
     spring(&mut pos, &mut vel, d.goal, k, zeta, dt);
     d.pos = pos;
@@ -1985,26 +2014,124 @@ mod tests {
     }
 
     #[test]
-    fn a_click_on_a_stack_picks_it_up_and_the_next_click_puts_it_down() {
+    fn a_click_picks_the_whole_stack_up_and_the_next_click_puts_it_down() {
         let ctx = Context::default();
-        let (mut hud, profile) = bag_with_axe();
+        let (mut hud, mut profile) = bag_with_axe();
         // Empty hand, empty slot: nothing to grab, the caller keeps its own click.
-        assert!(!click_slot(&ctx, &mut hud, &profile, Slot::Bag(3), rect()));
+        assert!(!hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(3),
+            rect(),
+            false
+        ));
         assert!(hud.drag.is_none());
-        // Empty hand, full slot: the stack is on the pointer, held by a click.
-        assert!(click_slot(&ctx, &mut hud, &profile, Slot::Bag(0), rect()));
+        // Empty hand, full slot: the whole stack leaves the bag and is held by a click.
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(0),
+            rect(),
+            false
+        ));
         let d = hud.drag.as_ref().unwrap();
-        assert!(d.held && !d.armed);
+        assert!(d.held);
         assert_eq!(d.from, Slot::Bag(0));
-        // The click that picked it up must not also put it down.
-        assert!(!takes_release(d, true));
-        // A click on another slot while holding is consumed (the old click action must not run) and changes nothing.
-        assert!(click_slot(&ctx, &mut hud, &profile, Slot::Bag(5), rect()));
-        assert_eq!(hud.drag.as_ref().unwrap().from, Slot::Bag(0));
-        // Once a frame has passed, a release puts it down.
-        hud.drag.as_mut().unwrap().armed = true;
+        assert_eq!(d.stack, oak_log(5));
+        assert_eq!(profile.inventory.get(0), None);
+        // The release of a click-held stack does not put it down.
+        assert!(!takes_release(hud.drag.as_ref().unwrap(), true));
+        // A click on an empty slot puts the whole stack down there.
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(5),
+            rect(),
+            false
+        ));
+        assert!(hud.drag.is_none());
+        assert_eq!(profile.inventory.get(5), Some(&oak_log(5)));
+    }
+
+    #[test]
+    fn a_right_click_picks_one_and_places_one() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        // Empty hand: a right click takes one of the five logs.
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(0),
+            rect(),
+            true
+        ));
+        assert_eq!(hud.drag.as_ref().unwrap().stack, oak_log(1));
+        assert_eq!(profile.inventory.get(0), Some(&oak_log(4)));
+        // A right click on an empty slot places that one, and the hand empties.
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(5),
+            rect(),
+            true
+        ));
+        assert!(hud.drag.is_none());
+        assert_eq!(profile.inventory.get(5), Some(&oak_log(1)));
+        // A left click takes the four left in slot 0 as a whole stack.
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(0),
+            rect(),
+            false
+        ));
+        assert_eq!(hud.drag.as_ref().unwrap().stack, oak_log(4));
+        // A right click places one on the log stack in slot 5: it grows to two, three stay held.
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(5),
+            rect(),
+            true
+        ));
+        assert_eq!(profile.inventory.get(5), Some(&oak_log(2)));
+        assert_eq!(hud.drag.as_ref().unwrap().stack, oak_log(3));
+        // A left click places the three: the stack is five again, and the hand is empty.
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(5),
+            rect(),
+            false
+        ));
+        assert!(hud.drag.is_none());
+        assert_eq!(profile.inventory.get(5), Some(&oak_log(5)));
+    }
+
+    #[test]
+    fn a_dragged_stack_takes_no_click_and_is_put_down_by_the_release() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        start(&ctx, &mut hud, &profile, Slot::Bag(0), rect());
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(5),
+            rect(),
+            false
+        ));
+        assert!(!hud.drag.as_ref().unwrap().held);
+        assert_eq!(profile.inventory.get(5), None);
         assert!(takes_release(hud.drag.as_ref().unwrap(), true));
-        assert!(!takes_release(hud.drag.as_ref().unwrap(), false));
     }
 
     #[test]
@@ -2044,16 +2171,22 @@ mod tests {
     fn tap_then_tap_moves_the_stack_between_slots() {
         let ctx = Context::default();
         let (mut hud, mut profile) = bag_with_axe();
-        // Tap A: it is picked up.
-        assert!(click_slot(&ctx, &mut hud, &profile, Slot::Bag(0), rect()));
-        hud.drag.as_mut().unwrap().armed = true;
-        // Tap B: the release puts it down on B, and the inventory changes as one move.
-        let mut d = hud.drag.take().unwrap();
-        let there = Rect::from_min_size(pos2(300.0, 100.0), vec2(50.0, 50.0));
-        release(&mut d, Some((Slot::Bag(4), there)), |from, to| {
-            slots::apply(&mut hud.grid, &mut profile, from, to)
-        });
-        assert_eq!(d.phase, Phase::Land(Slot::Bag(4)));
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(0),
+            rect(),
+            false
+        ));
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(4),
+            rect(),
+            false
+        ));
         assert!(profile.inventory.get(0).is_none());
         assert_eq!(profile.inventory.get(4), Some(&oak_log(5)));
     }

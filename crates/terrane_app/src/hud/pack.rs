@@ -484,7 +484,9 @@ fn gear_face(
             if resp.drag_started() {
                 super::start(ui.ctx(), hud, profile, Slot::Gear(slot), r);
             } else if resp.clicked() {
-                super::click_slot(ui.ctx(), hud, profile, Slot::Gear(slot), r);
+                super::hand_click(ui.ctx(), hud, profile, Slot::Gear(slot), r, false);
+            } else if resp.secondary_clicked() {
+                super::hand_click(ui.ctx(), hud, profile, Slot::Gear(slot), r, true);
             }
             // A slot reads as empty when nothing is worn there, or when the piece worn there is being carried out of
             // it: the silhouette then shows under the lifted piece, as it does in an empty slot.
@@ -534,7 +536,7 @@ fn gear_face(
         );
         // A click puts the selected material in the cell as one, or adds one more of the same kind, up to
         // GRID_MAX. The grid's counts are what the recipe is matched on.
-        if resp.clicked() && !super::click_slot(ui.ctx(), hud, profile, Slot::Craft(i), r) {
+        if resp.clicked() && !super::hand_click(ui.ctx(), hud, profile, Slot::Craft(i), r, false) {
             if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
                 hud.grid[i] = Some(match hud.grid[i] {
                     Some((k, n)) if k == *key => (k, (n + 1).min(GRID_MAX)),
@@ -542,7 +544,10 @@ fn gear_face(
                 });
             }
         }
-        if resp.secondary_clicked() {
+        // A right click places one held item in the cell, or clears the cell when the hand is empty.
+        if resp.secondary_clicked()
+            && !super::hand_click(ui.ctx(), hud, profile, Slot::Craft(i), r, true)
+        {
             hud.grid[i] = None;
         }
         if resp.drag_started() {
@@ -758,13 +763,21 @@ fn bag_grid_with(
                     // Equipped: the piece went to its slot, so nothing else happens on this click.
                 } else if resp.clicked()
                     && !super::shift_clear(ui.ctx(), hud, profile, Slot::Bag(i))
-                    && !(g.drag && super::click_slot(ui.ctx(), hud, profile, Slot::Bag(i), r))
+                    && !(g.drag
+                        && super::hand_click(ui.ctx(), hud, profile, Slot::Bag(i), r, false))
                 {
                     hud.selected = i;
                     hud.cues.push(orvale_core::sound::Event::SlotClick);
                 }
-                if resp.secondary_clicked() && profile.equip(i).is_ok() {
-                    hud.cues.push(orvale_core::sound::Event::Equip);
+                if resp.secondary_clicked() {
+                    // Right click places one held item, else puts gear on, else picks one item up.
+                    if super::hand_held(hud) {
+                        super::hand_click(ui.ctx(), hud, profile, Slot::Bag(i), r, true);
+                    } else if profile.equip(i).is_ok() {
+                        hud.cues.push(orvale_core::sound::Event::Equip);
+                    } else if g.drag {
+                        super::hand_click(ui.ctx(), hud, profile, Slot::Bag(i), r, true);
+                    }
                 }
                 if resp.hovered() {
                     hovered_bag = Some(i);
@@ -805,13 +818,20 @@ fn bag_grid_with(
                 let bag = profile.hotbar.binding(col);
                 let worn = resp.clicked()
                     && bag.is_some_and(|a| super::shift_equip(ui.ctx(), hud, profile, a));
-                if resp.secondary_clicked() && bag.is_some_and(|a| profile.equip(a).is_ok()) {
-                    hud.cues.push(orvale_core::sound::Event::Equip);
+                if resp.secondary_clicked() {
+                    if super::hand_held(hud) {
+                        super::hand_click(ui.ctx(), hud, profile, Slot::Hotbar(col), r, true);
+                    } else if bag.is_some_and(|a| profile.equip(a).is_ok()) {
+                        hud.cues.push(orvale_core::sound::Event::Equip);
+                    } else if g.drag {
+                        super::hand_click(ui.ctx(), hud, profile, Slot::Hotbar(col), r, true);
+                    }
                 }
                 if resp.clicked()
                     && !worn
                     && !super::shift_clear(ui.ctx(), hud, profile, Slot::Hotbar(col))
-                    && (!g.drag || !super::click_slot(ui.ctx(), hud, profile, Slot::Hotbar(col), r))
+                    && (!g.drag
+                        || !super::hand_click(ui.ctx(), hud, profile, Slot::Hotbar(col), r, false))
                 {
                     profile.hotbar.select(col);
                 }
