@@ -692,6 +692,12 @@ impl Shared {
     /// The mesh of `pos` with these faces walled, as `World::mesh_seams`.
     pub fn mesh(&self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
         let p = self.padded(pos, open);
+        self.mesh_from(pos, open, &p)
+    }
+
+    /// The mesh of `pos` from its padded blocks `p` (as `padded` returns them), so a caller that also needs the
+    /// padded blocks, for block light, reads them once.
+    pub fn mesh_from(&self, pos: ChunkPos, open: [bool; 6], p: &[u8]) -> Mesh {
         // Only water quads read the seabed depth, so a chunk with no water skips the sampling.
         let depth = if p.contains(&WATER) {
             seabed::water_depths(&self.gen, pos)
@@ -699,7 +705,7 @@ impl Shared {
             Vec::new()
         };
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
-        let mut m = mesh_padded_opts(&p, &depth, pos.lod == 0 && self.inner_leaves);
+        let mut m = mesh_padded_opts(p, &depth, pos.lod == 0 && self.inner_leaves);
         mark_seam_walls(&mut m.quads, open);
         m
     }
