@@ -38,6 +38,15 @@ read on demand (the start page does not link it as required reading). Rules that
 - If no file changed since a run passed, do not run it again. Say the earlier result stands.
 - Never print a whole log, a whole bench table or a whole capture list into the thread. Grep it for the line you need.
 
+## Cargo build time
+
+- A thread's own machine keeps `target/`. On the PC, put all worktrees on one target folder so dependencies compile once:
+  `set CARGO_TARGET_DIR=C:\dev\orvale-target` (PowerShell: `$env:CARGO_TARGET_DIR = "C:\dev\orvale-target"`). Workspace
+  crates still rebuild per checkout, but wgpu and the other dependencies are reused.
+- A cloud session starts with an empty `target/`. Only `sccache` with a shared storage backend would carry builds between
+  sessions, and no backend is set up here. Not measured.
+- Never run `cargo clean` to fix a build. Re-run the one failing command first.
+
 ## Context and compaction
 
 - Long threads compact on their own when the context fills. Let it: do not stop a task early to avoid it.

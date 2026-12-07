@@ -17,7 +17,7 @@ call sites, not read in full. Check them before you rely on them.
 - Cite real paths (`crates/terrane_core/src/world.rs`). Do not paste code. Give function names, not line numbers, because
   line numbers drift.
 - Files under `engine/` and `rendering/` describe engine code. Keep game names, UI text and story out of them
-  (`CLAUDE.md`, "Engine vs game"). Say "the game" or "the content" instead.
+  (`docs/engine/BOUNDARY.md`). Say "the game" or "the content" instead.
 - Decisions live in `memory/decisions/`, found with `tools/memory_index.sh decisions <keyword>`. Link them, do not copy them.
 - A PR that changes a subsystem updates its file here in the same PR.
 
