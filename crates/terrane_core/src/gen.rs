@@ -421,7 +421,7 @@ impl Generator {
         if let Some(c) = shard.lock_cache().get(&(x, z)) {
             return *c;
         }
-        let c = self.terrain.column(x, z, 0);
+        let c = self.terrain.tree_ground(x, z);
         let mut map = shard.lock_cache();
         // Each shard holds its share of the whole cache's cap.
         if map.len() >= TREE_CACHE_CELLS / TREE_SHARDS {
