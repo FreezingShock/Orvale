@@ -58,10 +58,20 @@ impl App {
                 }
             }
             Act::Scroll(lines) => self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines)),
-            Act::Give { item, n } => match self.give_material(&item, n) {
-                Ok(_) => run.report.push(format!("give {item} {n}")),
-                Err(e) => run.record(false, format!("give {item} {n}: {e}")),
-            },
+            Act::Give { item, n, prefix } => {
+                let given = match &prefix {
+                    Some(p) => self.give_prefixed(&item, n, p),
+                    None => self.give_material(&item, n),
+                };
+                let label = match &prefix {
+                    Some(p) => format!("give {item} {n} {p}"),
+                    None => format!("give {item} {n}"),
+                };
+                match given {
+                    Ok(_) => run.report.push(label),
+                    Err(e) => run.record(false, format!("{label}: {e}")),
+                }
+            }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::Stand { at, yaw, pitch } => {
                 // No settle at the spawn: the script puts the body where it means it to be.

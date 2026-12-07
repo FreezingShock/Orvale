@@ -2704,27 +2704,39 @@ fn stat_row(
         p.text(at, anchor, text, font.clone(), c)
     };
     let name_rect = shadowed(pos2(name_x, y), Align2::LEFT_TOP, name, name_colour);
-    // The amount is one line of coloured segments, right-aligned, each with the same 1 px shadow.
-    let amount_job = |shadow: bool| {
+    // The amount is a line of coloured segments, right-aligned, each with the same 1 px shadow. When the name and the
+    // whole line will not fit side by side, the total stays on the row and the bracketed parts drop to a second line.
+    let job_of = |segs: &[(String, Color32)], shadow: bool| {
         let mut job = egui::text::LayoutJob::default();
-        for (text, c) in amount {
+        for (text, c) in segs {
             let c = if shadow { shadow_of(*c) } else { *c };
             job.append(text, 0.0, egui::text::TextFormat::simple(font.clone(), c));
         }
         job
     };
-    let width = p.layout_job(amount_job(false)).size().x;
+    let name_w = p.layout_no_wrap(name.to_string(), font.clone(), Color32::WHITE).size().x;
+    let full_w = p.layout_job(job_of(amount, false)).size().x;
+    let split = amount.len() > 1 && name_x + name_w + 12.0 + full_w > right;
+    let (row_segs, sub_segs): (&[(String, Color32)], &[(String, Color32)]) = if split {
+        (&amount[..1], &amount[1..])
+    } else {
+        (amount, &[])
+    };
+    let width = p.layout_job(job_of(row_segs, false)).size().x;
     let amount_left = (right - width).round();
-    p.galley(
-        pos2(amount_left + 1.0, y + 1.0),
-        p.layout_job(amount_job(true)),
-        Color32::WHITE,
-    );
-    p.galley(
-        pos2(amount_left, y),
-        p.layout_job(amount_job(false)),
-        Color32::WHITE,
-    );
+    for shadow in [true, false] {
+        let at = if shadow { pos2(amount_left + 1.0, y + 1.0) } else { pos2(amount_left, y) };
+        let galley = p.layout_job(job_of(row_segs, shadow));
+        p.galley(at, galley, Color32::WHITE);
+    }
+    if !sub_segs.is_empty() {
+        let sub_y = (y + 14.0).round();
+        for shadow in [true, false] {
+            let at = if shadow { pos2(name_x + 1.0, sub_y + 1.0) } else { pos2(name_x, sub_y) };
+            let galley = p.layout_job(job_of(sub_segs, shadow));
+            p.galley(at, galley, Color32::WHITE);
+        }
+    }
     let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, STAT_ROW_H));
     let baseline = (y + TIP_LINE_SIZE * 0.85).round();
     let mut dx = (name_rect.right() + 6.0).round();
