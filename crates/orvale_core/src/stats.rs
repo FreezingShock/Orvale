@@ -254,6 +254,15 @@ pub fn amount_text(stat: Stat, value: f32) -> String {
     }
 }
 
+/// A total as the profile shows it: the number, with a % for a percent stat. No sign.
+pub fn total_text(stat: Stat, value: f32) -> String {
+    if is_percent(stat) {
+        format!("{value:.0}%")
+    } else {
+        format!("{value:.0}")
+    }
+}
+
 /// The text of one stat line: the signed value, then the name. The icon is drawn in front of it, not in the text.
 /// Example: `+12 Health`.
 pub fn line_text(stat: Stat, value: f32) -> String {
@@ -346,15 +355,15 @@ pub const ICONS: &[(Stat, Sprite)] = &[
         Stat::Strength,
         [
             "............",
-            ".........ccc",
-            "........ccc.",
-            ".......ccc..",
-            "...w..ccc...",
-            ".W..wccc....",
-            "..W.ccc.....",
-            "...cccw.....",
+            ".........kck",
+            "........kck.",
+            "..w....kck..",
+            "...w..kck...",
+            "....wkck....",
+            ".W..kck.....",
+            "..Wkck......",
+            "...W........",
             "....W.......",
-            "............",
             "............",
             "............",
         ],
@@ -481,18 +490,18 @@ pub const ICONS: &[(Stat, Sprite)] = &[
     (
         Stat::ChopPower,
         [
-            "..kkkk......",
-            ".kSSSSk.....",
-            "kSSSSSSk....",
-            "kSSSSSSk....",
-            ".kSSSSk.kwk.",
-            "..kkkk..kwk.",
-            "........kwk.",
-            ".........kwk",
-            "..........kk",
-            "............",
-            "............",
-            "............",
+            ".......Skk..",
+            "......SSSdk.",
+            "......SSSddk",
+            "......SSSddk",
+            "......kSSddk",
+            ".....kwSSdk.",
+            "....kwkSkk..",
+            "...kwk......",
+            "..kwk.......",
+            ".kwk........",
+            "kwk.........",
+            "wk..........",
         ],
     ),
     (
@@ -532,15 +541,15 @@ pub const ICONS: &[(Stat, Sprite)] = &[
     (
         Stat::FishingSpeed,
         [
-            "...kkkkkk...",
-            "..kBBBBBBk..",
-            ".kBBBBBBBBk.",
-            "kBBBBBBBBBBk",
-            ".kBBBBBBBBk.",
-            "..kBBBBBBk.k",
-            "...kkkkkk.kk",
-            "......kkkkk.",
             "............",
+            "............",
+            "............",
+            "..BBBBBBB...",
+            ".BBBBBBBBB..",
+            "BBBkBBBBBBB.",
+            "bbbbbbbbbbb.",
+            ".bbbbbbbbb..",
+            "..bbbbbbb...",
             "............",
             "............",
             "............",
