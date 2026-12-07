@@ -58,3 +58,36 @@ does one table read.
 
 - Any frame time, GPU time, memory figure, or visual difference from the toggle.
 - The bit-identical claim for any future `cells()` change (only a proposal).
+
+## Mac GPU results (added 7 Dec 2026, after the merge)
+
+Machine: Nathan's MacBook Air, Apple M2 (Metal 4, Metal backend; driver macOS-managed, not reported). Build:
+`cargo build --release -p orvale_game --locked` at 8c582b7 (#516). Headless capture, no keystrokes. Numbers are the
+`gpu ms` lines of `TERRANE_GPU_TIME`, each a median of 60 frames; the table gives the median across the lines of a run.
+
+| Preset | Art | Run 1 | Run 2 | Run 3 | Median of runs |
+| --- | --- | --- | --- | --- | --- |
+| village_windows | on | 30.60 | 30.50 | 30.50 | 30.5 ms |
+| village_windows | off | 25.49 | 25.71 | 25.51 | 25.5 ms |
+| stand_plaza | on | 31.38 | 31.38 | 31.36 | 31.4 ms |
+| stand_plaza | off | 22.98 | 22.99 | 23.14 | 23.0 ms |
+
+So the patterns add about **5 ms** of GPU time at `village_windows` (about 20% more) and about **8 ms** at `stand_plaza`
+(about 37% more). The first lines of each run are a warm-up ramp (about 23 to 24 ms), so the minimums sit below the medians.
+
+Caveats, stated plainly:
+
+- **No CPU frame-time medians.** The frame log (`TERRANE_FRAME_LOG_SETTLED`) never wrote a line: the world kept streaming
+  through the 20 s hold (chunks stuck at 2979), so the settle gate never fired. The GPU numbers come from the separate
+  GPU-time output, taken while streaming was still running. Treat them as approximate. A rerun with a longer hold or a
+  quieter world would tighten them.
+- **Art-on runs printed `frame phase 'acquire' took 50 to 68 ms`** several times; art-off runs printed none. That is a
+  display wait, not GPU work, but it is not explained yet.
+- **Only the art-off PNGs were kept.** Each run overwrote the capture, so the art-on pictures need a re-capture before
+  anyone compares the look. Nothing was committed from the run; its output is on the Mac in
+  `/Users/natea/Projects/block-art-gpu-out/`.
+
+What this means: the pattern art is a real render cost on this Mac, and it is larger on the plaza than in the village.
+The per-face pattern sampling in the block shader is the first suspect (`surface()` and `pattern()` in `shader.wgsl`),
+not yet verified. The earlier "about 1 ms" threshold for acting on the Voronoi pattern is passed by these numbers, so
+the next step is a settled re-run and a per-pattern cost split, not a look change.
