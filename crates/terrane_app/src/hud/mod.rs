@@ -1663,6 +1663,12 @@ const TIP_TAG_SIZE: f32 = 12.5;
 const TIP_TAG_H: f32 = 20.0;
 const TIP_TAG_GAP: f32 = 6.0;
 const TIP_FOOT_H: f32 = 26.0;
+/// The tooltip header: the preview square, the name's size, and the pills' height and text size.
+const TIP_HEAD_ICON: f32 = 44.0;
+const TIP_HEAD_H: f32 = TIP_HEAD_ICON;
+const TIP_HEAD_NAME: f32 = 15.0;
+const TIP_PILL_H: f32 = 16.0;
+const TIP_PILL_SIZE: f32 = 10.0;
 /// How far the tooltip sits from the pointer.
 const TIP_OFFSET: f32 = 18.0;
 
@@ -1718,12 +1724,10 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
     let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h;
     let tags_h = tag_rows.len() as f32 * (TIP_TAG_H + TIP_TAG_GAP);
     let height = TIP_PAD
-        + TIP_NAME_SIZE
-        + 8.0
+        + TIP_HEAD_H
+        + 10.0
         + lines_h
         + if tags_h > 0.0 { 6.0 + tags_h } else { 0.0 }
-        + 8.0
-        + TIP_FOOT_H
         + TIP_PAD;
 
     let mut at = pointer + vec2(TIP_OFFSET, TIP_OFFSET);
@@ -1741,14 +1745,8 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
 
     let x = r.left() + TIP_PAD;
     let mut y = r.top() + TIP_PAD;
-    p.text(
-        pos2(x, y),
-        Align2::LEFT_TOP,
-        &c.name,
-        display(TIP_NAME_SIZE),
-        colour(rar),
-    );
-    y += TIP_NAME_SIZE + 8.0;
+    header(&p, x, y, stack, &c.name, rarity::of(stack));
+    y += TIP_HEAD_H + 10.0;
     if !c.stat_lines.is_empty() {
         p.line_segment(
             [pos2(x, y + 2.0), pos2(x + TIP_STAT_W, y + 2.0)],
@@ -1840,10 +1838,86 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
             y += TIP_TAG_H + TIP_TAG_GAP;
         }
     }
-    y += 2.0;
-    // The footer: the rarity and the kind, one full-width tab in the rarity colour.
-    let foot = Rect::from_min_size(pos2(x, y), vec2(TIP_WIDTH - 2.0 * TIP_PAD, TIP_FOOT_H));
-    tab(&p, foot, &c.footer, rar, rar);
+}
+
+/// The tooltip header: a square preview on the left (its background a dark shade of the rarity colour, its border a
+/// light shade), and the item's name beside it in the light shade. Under the name, the rarity pill (dark fill, light
+/// ink and border, a sparkle on each side for Legendary) and a grey pill with the kind: sword, drill, chestplate.
+fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
+    let base = rar.colour();
+    let dark = mix(base, [0, 0, 0], 0.62);
+    let light = mix(base, [255, 255, 255], 0.38);
+    let icon = Rect::from_min_size(pos2(x, y), vec2(TIP_HEAD_ICON, TIP_HEAD_ICON));
+    p.rect_filled(icon, 0.0, colour(dark));
+    p.rect_stroke(
+        icon,
+        0.0,
+        Stroke::new(1.0_f32, colour(light)),
+        egui::StrokeKind::Inside,
+    );
+    crate::hud::model::paint_icon(p, icon.shrink(7.0), stack);
+
+    let tx = x + TIP_HEAD_ICON + 10.0;
+    p.text(
+        pos2(tx, y - 1.0),
+        Align2::LEFT_TOP,
+        name,
+        display(TIP_HEAD_NAME),
+        colour(light),
+    );
+    let py = y + TIP_HEAD_ICON - TIP_PILL_H;
+    let label = rar.name().to_uppercase();
+    let stars = rar == Rarity::Legendary;
+    let rarity_w = pill_width(p, &label, stars);
+    let rarity_rect = Rect::from_min_size(pos2(tx, py), vec2(rarity_w, TIP_PILL_H));
+    pill(p, rarity_rect, &label, colour(dark), colour(light), colour(light));
+    if stars {
+        sparkle(p, pos2(rarity_rect.left() + 8.0, rarity_rect.center().y), colour(light));
+        sparkle(p, pos2(rarity_rect.right() - 8.0, rarity_rect.center().y), colour(light));
+    }
+
+    let kind = orvale_core::gameplay::kind::kind(stack);
+    let kind_w = pill_width(p, kind, false);
+    let kind_rect = Rect::from_min_size(
+        pos2(rarity_rect.right() + 6.0, py),
+        vec2(kind_w, TIP_PILL_H),
+    );
+    pill(
+        p,
+        kind_rect,
+        kind,
+        colour([44, 46, 58]),
+        colour([132, 136, 150]),
+        colour([210, 214, 224]),
+    );
+}
+
+/// The width of a pill: its text, the padding, and room for a sparkle on each side when it has them.
+fn pill_width(p: &Painter, text: &str, stars: bool) -> f32 {
+    let galley = p.layout_no_wrap(text.to_string(), body(TIP_PILL_SIZE), Color32::WHITE);
+    galley.size().x + 16.0 + if stars { 2.0 * 14.0 } else { 0.0 }
+}
+
+/// A sharp pill with its label centred.
+fn pill(p: &Painter, r: Rect, text: &str, fill: Color32, edge: Color32, ink: Color32) {
+    p.rect_filled(r, 0.0, fill);
+    p.rect_stroke(r, 0.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
+    p.text(r.center(), Align2::CENTER_CENTER, text, body(TIP_PILL_SIZE), ink);
+}
+
+/// A four-point sparkle: a long cross with short diagonals. Drawn as lines, so it stays sharp at any size.
+fn sparkle(p: &Painter, c: Pos2, ink: Color32) {
+    let stroke = Stroke::new(1.5_f32, ink);
+    p.line_segment([c - vec2(4.0, 0.0), c + vec2(4.0, 0.0)], stroke);
+    p.line_segment([c - vec2(0.0, 4.0), c + vec2(0.0, 4.0)], stroke);
+    p.line_segment([c - vec2(2.0, 2.0), c + vec2(2.0, 2.0)], Stroke::new(1.0_f32, ink));
+    p.line_segment([c - vec2(2.0, -2.0), c + vec2(2.0, -2.0)], Stroke::new(1.0_f32, ink));
+}
+
+/// Mixes a colour toward `target` by `t` (0 keeps `base`, 1 is `target`).
+fn mix(base: Rgb, target: Rgb, t: f32) -> Rgb {
+    let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+    [m(base[0], target[0]), m(base[1], target[1]), m(base[2], target[2])]
 }
 
 /// A small sharp tab: a panel fill, a 1 point outline, and the text in caps, centred.

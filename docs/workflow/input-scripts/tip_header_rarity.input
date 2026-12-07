@@ -1,0 +1,17 @@
+# Item tooltip header: a Legendary material (Rime Diamond Ingot) in the first bag cell shows the rarity pill with a
+# sparkle on each side, and the grey kind pill. Coordinates are window pixels at 1280x720 with the Pack open; the bag
+# row is y 584 and cell 1 is at x 416.
+give orvale:rime_diamond_ingot 1
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+mouse move 416 584
+wait 40
+shot tip_header_legendary
+key tap KeyE
+wait 20
+expect pack closed
+quit
