@@ -1,0 +1,20 @@
+# Stat registry, gear stats and profile totals
+
+Status: Accepted for display. Numbers and the stat list are placeholders for the balance pass.
+
+## Decision
+- One registry (`crates/orvale_core/src/stats.rs`) holds the 14 stats Orvale shows: name, inline glyph, group, text and a
+  "keep" reason. Tooltips, the Your Profile totals and the tests all read it.
+- Every armour piece gives Defense and Health, by its set's tier (Defense 2+2t, Health 5+5t per piece, t = set tier 0 to 8).
+- Tools give one stat each: Pick gives Mining Speed and Breaking Power, Shovel Mining Speed, Axe Chop Power; press tools give
+  Chop Power, Mining Speed, Foraging Fortune, Fishing Speed, Strength (Fight) and Farming Fortune (Craft). Scaled by tier.
+- Accessories give no stats yet.
+- Totals = the body base (Health 100, Speed 100, Strength 10, Defense 0 from `buttons::Attribute`) plus every equipped piece.
+- Effective Health = Health x (1 + Defense / 100), the wiki formula.
+- Inline icons are Unicode glyphs in front of the name (for example `♥ +12 Health`). Code-drawn icons are not built.
+
+## Source
+Hypixel SkyBlock wiki Stats page: https://hypixelskyblock.minecraft.wiki/w/Stats (stat table, Combat, Mining, Farming,
+Foraging, Fishing, Misc, Wisdom, Rift, Other). Orvale kept the stats that match one of its systems and dropped the rest,
+because they need content Orvale does not have (mana and abilities, pests, sea creatures, rift, hunting, pets).
+Per-stat reasons are in `REGISTRY` (`keep` field).
