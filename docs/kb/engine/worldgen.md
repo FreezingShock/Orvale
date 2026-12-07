@@ -12,7 +12,9 @@ explanation with numbers is `docs/engine/WORLDGEN.md`. This file is the code map
   landmark at the origin and the other landmarks (`UNIQUE`, seven kinds, each once per world). `WorldPlan::new`,
   `with_spawn` (the game passes its own spawn content), `rim_distance`, `tree_allowed`, `trail_distance`.
 - `crates/terrane_core/src/terrain.rs`: `base_height` and `base_parts` (continents, hills, ridges, warp), `Terrain::height`,
-  `Terrain::column` and `column_with` (one column: height, `low`, top block, biome, tree density, grass colour).
+  `Terrain::column` and `column_with` (one column: height, `water` level, `fall`, `low`, top block, biome, tree
+  density, grass colour). `Terrain::surface` gives height, trail and water level; `envelope`, `level_at`,
+  `river_level`, `lake_level`, `lake_allowed` and `water_top` pick water levels above the sea.
   `Biome` (11 variants: Ocean, Beach, Meadow, Forest, PineForest, Autumn, Desert, Snow, Highland, Marsh, Steppe).
   `grass_for` maps a biome to its ground block. `MAX_TREE_DENSITY` is 0.95.
 - `crates/terrane_core/src/landform.rs` (7 Dec): climate (`climate`, warped, broad), terrain styles (`styles`: plains,

@@ -7,7 +7,7 @@ use crate::{
     noise::rand,
     plan::{Kind, Landmark, WorldPlan},
     salt,
-    terrain::{Biome, Column, Terrain, MAX_TREE_DENSITY},
+    terrain::{Biome, Column, Surface, Terrain, MAX_TREE_DENSITY},
     tree::{self, Tree, MAX_HEIGHT, MAX_REACH},
     ChunkPos, CS, CS3, SEA,
 };
@@ -26,15 +26,40 @@ const TREE_SHARDS: usize = 16;
 const COLUMN_CACHE_SETS: usize = 2048;
 /// The lowest whole-block ground in the 3x3 window of `hs` centred on (`i`, `k`). `hs` is the padded
 /// grid of ground heights (row length `n`), so the window is always inside it.
-fn window_low(hs: &[(f32, bool)], n: usize, i: usize, k: usize) -> i32 {
+fn window_low(hs: &[Surface], n: usize, i: usize, k: usize) -> i32 {
     let mut low = i32::MAX;
     for b in k - 1..=k + 1 {
         for a in i - 1..=i + 1 {
-            low = low.min(hs[a + b * n].0.floor() as i32);
+            low = low.min(hs[a + b * n].h.floor() as i32);
         }
     }
     low
 }
+/// Where a river steps down, the higher water spills over the lip onto the lower: a column of flowing water stands
+/// on the lower side, full blocks with a half block on top, so the step reads as a short fall instead of a wall of
+/// still water. Generated water is never woken at load (see `fluid.rs`), so these blocks stay as placed until a
+/// player changes something beside them. Level 0 only; `cols` holds each column's `fall`.
+fn add_falls(d: &mut [u8], cols: &[Column], oy: i32) {
+    for (c_idx, c) in cols.iter().enumerate() {
+        if c.fall == 0 {
+            continue;
+        }
+        let (i, k) = (c_idx % CS, c_idx / CS);
+        let top = c.water + c.fall as i32;
+        for y in c.water + 1..=top {
+            let j = y - oy;
+            if !(0..CS as i32).contains(&j) {
+                continue;
+            }
+            let cell = &mut d[idx(i, j as usize, k)];
+            if *cell == B::Air as u8 {
+                let amount = if y == top { 4 } else { 8 };
+                *cell = crate::block::flow_block(amount).unwrap_or(B::Water as u8);
+            }
+        }
+    }
+}
+
 /// The index in a chunk's dense cells of block (`i`, `j`, `k`), or `None` when it lies outside the chunk.
 fn in_chunk(i: i32, j: i32, k: i32) -> Option<usize> {
     let inside = |v: i32| (0..CS as i32).contains(&v);
@@ -76,10 +101,15 @@ impl Generator {
         let cell = 1i32 << lod;
         let (ox, oz) = (cx * CS as i32 * cell, cz * CS as i32 * cell);
         let n = CS + 2;
-        let mut hs = vec![(0f32, false); n * n];
+        let blank = Surface {
+            h: 0.0,
+            on_trail: false,
+            water: SEA,
+        };
+        let mut hs = vec![blank; n * n];
         for k in 0..n {
             for i in 0..n {
-                hs[i + k * n] = self.terrain.height(
+                hs[i + k * n] = self.terrain.surface(
                     (ox + (i as i32 - 1) * cell + cell / 2) as f32,
                     (oz + (k as i32 - 1) * cell + cell / 2) as f32,
                 );
@@ -88,21 +118,36 @@ impl Generator {
         let mut cols = Vec::with_capacity(CS * CS);
         for k in 1..=CS {
             for i in 1..=CS {
-                let (h, trail) = hs[i + k * n];
-                let d = |a: usize| (hs[a].0 - h).abs();
+                let here = hs[i + k * n];
+                let h = here.h;
+                let d = |a: usize| (hs[a].h - h).abs();
                 let slope = (d(i - 1 + k * n)
                     .max(d(i + 1 + k * n))
                     .max(d(i + (k - 1) * n))
                     .max(d(i + (k + 1) * n))
                     / cell as f32)
                     .round() as i32;
-                cols.push(self.terrain.column_with(
+                let mut c = self.terrain.column_with(
                     ox + (i as i32 - 1) * cell + cell / 2,
                     oz + (k as i32 - 1) * cell + cell / 2,
-                    h,
-                    trail,
+                    here,
                     slope,
-                ));
+                );
+                // A river steps down here when a wet neighbour's water stands higher than this column's.
+                if cell == 1 && c.height < c.water {
+                    for a in [
+                        i - 1 + k * n,
+                        i + 1 + k * n,
+                        i + (k - 1) * n,
+                        i + (k + 1) * n,
+                    ] {
+                        let o = hs[a];
+                        if (o.h.floor() as i32) < o.water && o.water > c.water {
+                            c.fall = c.fall.max((o.water - c.water).min(8) as u8);
+                        }
+                    }
+                }
+                cols.push(c);
             }
         }
         // A coarse cell is water when any fine column under it is under water, so each column keeps the
@@ -114,46 +159,51 @@ impl Generator {
         if cell == 2 {
             // Level 1's top is the mean of its four fine heights, not the centre sample. A centre sample rounds
             // on its own, so flat ground at a ring edge sat a block off the fine columns beside it. The mean
-            // lands on the fine tops more often (tests/lod_match.rs: total mismatch down about a fifth).
+            // lands on the fine tops more often (tests/lod_match.rs: total mismatch down about a fifth). The same
+            // four samples give the exact lowest fine ground, and the highest water over any of them, so a cell is
+            // water wherever a fine column under it is, even where a river steps down inside the cell.
             for k in 1..=CS {
                 for i in 1..=CS {
                     let col = (i - 1) + (k - 1) * CS;
                     let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
-                    let (centre, _) = hs[i + k * n];
-                    let mut sum = centre;
+                    let centre = hs[i + k * n];
+                    let (mut sum, mut low) = (centre.h, centre.h.floor() as i32);
+                    let mut water = centre.water;
+                    let mut wet = (centre.h.floor() as i32) < centre.water;
                     for (a, b) in [(0, 0), (1, 0), (0, 1)] {
-                        sum += self.terrain.height((x0 + a) as f32, (z0 + b) as f32).0;
+                        let f = self.terrain.surface((x0 + a) as f32, (z0 + b) as f32);
+                        sum += f.h;
+                        low = low.min(f.h.floor() as i32);
+                        if (f.h.floor() as i32) < f.water {
+                            water = water.max(f.water);
+                            wet = true;
+                        }
                     }
-                    cols[col].height = (sum / 4.0).floor() as i32;
-                }
-            }
-            // Only ground near the water line can change whether a level-1 cell is water, so the four
-            // exact samples are taken only there. Well above or below the water line the 3x3 centre
-            // window already decides it, and that costs no extra height calls.
-            const NEAR_SEA: i32 = 12;
-            for k in 1..=CS {
-                for i in 1..=CS {
-                    let near = window_low(&hs, n, i, k);
-                    let col = (i - 1) + (k - 1) * CS;
-                    if !(SEA - NEAR_SEA..=SEA + NEAR_SEA).contains(&near) {
-                        cols[col].low = near;
-                        continue;
+                    let c = &mut cols[col];
+                    c.height = (sum / 4.0).floor() as i32;
+                    // A steep bank can lift the mean over the water: the cell then tops out at the water, as its
+                    // wet fine column does.
+                    if wet {
+                        c.height = c.height.min(water);
                     }
-                    // The centre sample is the fine column at (1, 1) of this cell, so only the other
-                    // three fine columns need a height call.
-                    let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
-                    let mut low = hs[i + k * n].0.floor() as i32;
-                    for (a, b) in [(0, 0), (1, 0), (0, 1)] {
-                        let (hf, _) = self.terrain.height((x0 + a) as f32, (z0 + b) as f32);
-                        low = low.min(hf.floor() as i32);
-                    }
-                    cols[col].low = low;
+                    c.low = low;
+                    c.water = water;
                 }
             }
         } else if cell > 2 {
             for k in 1..=CS {
                 for i in 1..=CS {
-                    cols[(i - 1) + (k - 1) * CS].low = window_low(&hs, n, i, k);
+                    let c = &mut cols[(i - 1) + (k - 1) * CS];
+                    c.low = window_low(&hs, n, i, k);
+                    // The highest water over any wet column in the window, as for level 1.
+                    for b in k - 1..=k + 1 {
+                        for a in i - 1..=i + 1 {
+                            let f = hs[a + b * n];
+                            if (f.h.floor() as i32) < f.water {
+                                c.water = c.water.max(f.water);
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -192,7 +242,7 @@ impl Generator {
         let plan = &self.terrain.plan;
         let cols = self.columns(pos.lod, pos.x, pos.z);
         let (lo, hi) = cols.iter().fold((i32::MAX, i32::MIN), |(a, b), c| {
-            (a.min(c.low), b.max(c.height))
+            (a.min(c.low), b.max(c.height).max(c.water))
         });
         let near: Vec<&Landmark> = plan
             .landmarks
@@ -209,7 +259,7 @@ impl Generator {
             .collect();
         if exits && near.is_empty() {
             // cheap exits: all sky, or all deep rock
-            if oy > hi.max(SEA) + 16 {
+            if oy > hi + 16 {
                 return Chunk::uniform(B::Air as u8);
             }
             if oy + span < lo - 4 * cell {
@@ -224,8 +274,10 @@ impl Generator {
         let mut top = [0u8; CS * CS];
         let mut under = [0u8; CS * CS];
         let mut height = [0i32; CS * CS];
+        let mut wet = [0i32; CS * CS];
         for (c_idx, c) in cols.iter().enumerate() {
             low[c_idx] = c.low;
+            wet[c_idx] = c.water;
             height[c_idx] = c.height;
             top[c_idx] = c.top as u8;
             under[c_idx] = match c.top {
@@ -238,9 +290,13 @@ impl Generator {
         let mut d = vec![0u8; CS3];
         for (j, layer) in d.chunks_exact_mut(CS * CS).enumerate() {
             let y = oy + j as i32 * cell;
-            let columns = layer.iter_mut().zip(low.iter()).zip(height.iter());
-            for (((out, &lo), &hi), (&t, &u)) in columns.zip(top.iter().zip(under.iter())) {
-                *out = if y <= SEA && y + cell - 1 > lo {
+            let columns = layer
+                .iter_mut()
+                .zip(low.iter())
+                .zip(height.iter())
+                .zip(wet.iter());
+            for ((((out, &lo), &hi), &w), (&t, &u)) in columns.zip(top.iter().zip(under.iter())) {
+                *out = if y <= w && y + cell - 1 > lo {
                     water
                 } else if y > hi {
                     air
@@ -282,6 +338,9 @@ impl Generator {
                 }
             }
         }
+        if cell == 1 {
+            add_falls(&mut d, &cols, oy);
+        }
         if pos.lod > 2 {
             self.far_carpet(&mut d, pos, &cols, ox, oy, oz);
         } else {
@@ -297,8 +356,8 @@ impl Generator {
         // position, so this answers exactly as the full column did, without building biome and colour.
         (0..cell).all(|a| {
             (0..cell).all(|b| {
-                let h = self.terrain.height((x0 + a) as f32, (z0 + b) as f32).0;
-                h.floor() as i32 >= SEA
+                let s = self.terrain.surface((x0 + a) as f32, (z0 + b) as f32);
+                s.h.floor() as i32 >= s.water
             })
         })
     }
@@ -335,7 +394,7 @@ impl Generator {
                 // The cheap tests come first. `cell_is_dry` samples cell * cell heights, so on a beach
                 // it is only asked for the few columns that could hold a tree at all. Every test is a
                 // pure function of (seed, x, z), so the order changes the time and never the answer.
-                if c.height <= SEA
+                if c.height <= c.water
                     || rand(seed ^ salt::FAR_TREE_ROLL, x, z) >= c.tree_density * 0.7
                     || self
                         .terrain
@@ -394,8 +453,8 @@ impl Generator {
                 }
                 let c = self.tree_column(tx, tz);
                 if r >= c.tree_density
-                    || (c.biome != Biome::Beach && c.height <= SEA + 2)
-                    || (c.biome == Biome::Beach && c.height < SEA)
+                    || (c.biome != Biome::Beach && c.height <= c.water + 2)
+                    || (c.biome == Biome::Beach && c.height < c.water)
                     || c.height + MAX_HEIGHT < oy
                     || c.height > oy + span
                 {
@@ -424,7 +483,7 @@ impl Generator {
                     species = tree::small_species(rand(seed ^ salt::TREE_SMALL_KIND, gx, gz));
                 }
                 // A palm stands on dry sand. Its fronds that would reach over the water are dropped below.
-                if species == tree::Species::Palm && c.height < SEA {
+                if species == tree::Species::Palm && c.height < c.water {
                     continue;
                 }
                 let tree = Tree {
