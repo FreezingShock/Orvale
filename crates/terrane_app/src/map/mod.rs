@@ -401,7 +401,7 @@ impl Worker {
             let read = map::Reader {
                 skip: &terrane_core::block::is_prop_block,
                 is_water: &|b| b == water,
-                is_leaf: &terrane_core::block::is_leaf,
+                is_leaf: &terrane_core::block::is_tree,
                 color: &blend,
             };
             let cells = map::summarize(lod, cx, cz, &chunks, &read);
