@@ -457,6 +457,20 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.3,
             ),
+            // Inside the plaster cottage at night (door north, lit), with a cobble block in the right hand. The
+            // room is lit by its own lantern and the window light, and the arm and held block stand in it. Checks that the
+            // figure and hand take the same light as the walls (player-lighting thread).
+            "night_indoor_block" => (
+                Vec3::new(16.5, ground + 1.0 + terrane_core::player::EYE_HEIGHT, 16.5),
+                -std::f32::consts::FRAC_PI_2,
+                -0.2,
+            ),
+            // The same cottage from its front, at night: the lit window and the door, with the hand in view.
+            "night_door_block" => (
+                Vec3::new(16.5, ground + terrane_core::player::EYE_HEIGHT, 6.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.1,
+            ),
             "hand_idle" | "hand_swing" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
@@ -674,16 +688,24 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             pitch,
             seed: None,
             sun: sea_sun(base),
-            night: night_of(base),
+            night: night_of(name),
         });
     }
     Ok(out)
 }
 
 /// The night for a named preset: the village at full night, lanterns lit. None keeps the game's time of day.
-fn night_of(base: &str) -> Option<f32> {
+/// Any preset with a `+night` part is at full night too (the clock is set in sky.rs), so a figure can stand there.
+fn night_of(name: &str) -> Option<f32> {
+    let base = name.split('+').next().unwrap_or(name);
+    let night_part = name.split('+').any(|p| p == "night");
     match base {
-        "night_village" | "village_tavern_night" | "village_lamppost_night" => Some(1.0),
+        _ if night_part => Some(1.0),
+        "night_village"
+        | "night_indoor_block"
+        | "night_door_block"
+        | "village_tavern_night"
+        | "village_lamppost_night" => Some(1.0),
         _ => None,
     }
 }

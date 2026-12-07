@@ -626,7 +626,13 @@ impl App {
                 self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
                 self.item_title.pin(p.name.starts_with("hud_title"));
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
-                if let Some(what) = p.name.strip_prefix("hand_hold_") {
+                // `night_*_block` presets are the same hold, at night (see capture.rs `presets`).
+                let held = p
+                    .name
+                    .strip_prefix("hand_hold_")
+                    .or((p.name.starts_with("night_") && p.name.ends_with("_block"))
+                        .then_some("block"));
+                if let Some(what) = held {
                     self.profile = crate::hud::fresh_profile();
                     crate::hud::demo_hold(&mut self.profile, what);
                 }
