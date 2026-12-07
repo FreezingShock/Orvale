@@ -343,7 +343,7 @@ pub fn progress(xp: f64) -> (u32, f32, String) {
 pub const fn family_sprite(f: Family) -> &'static str {
     match f {
         Family::Oak => "log",
-        Family::Iron => "ore",
+        Family::Iron | Family::Mineral => "ore",
         Family::Honey => "comb",
         Family::Pearl => "pearl",
         Family::Elements => "ember",
