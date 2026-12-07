@@ -513,10 +513,12 @@ fn grip_third(form: Form) -> Mat4 {
         // a pick is carried: its head well clear of the figure, its flat side facing out so the profile reads from the
         // side and from ahead at an angle. About as long as the arm.
         Form::Tool => {
-            aim(Vec3::new(-0.35, 0.45, 1.0), Vec3::Y) * Mat4::from_scale(Vec3::splat(0.78))
+            // x_hint down the arm: an axe blade (drawn on the model's -x side) then faces away from the hand, not over it.
+            aim(Vec3::new(-0.45, 0.45, 1.0), -Vec3::Y) * Mat4::from_scale(Vec3::splat(0.78))
         }
         Form::Small => {
-            Mat4::from_translation(Vec3::new(0.0, -0.12, 0.12))
+            // Sits on the knuckles, in front of the fist rather than buried in it.
+            Mat4::from_translation(Vec3::new(0.0, -0.02, 0.14))
                 * Mat4::from_scale(Vec3::splat(0.38))
         }
     }

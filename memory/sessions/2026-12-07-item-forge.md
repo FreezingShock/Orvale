@@ -38,6 +38,8 @@
   person).
 - Sword power numbers are placeholders until Nate sets them; combat is not built.
 
+- Third person: tool x axis now points down the arm so an axe blade faces away from the hand; small items sit on the knuckles. Checked in held_check_v3 (headless lavapipe).
+
 ## Next
 - Armour-piece icons in the forge style (coordinator asked, 7 Dec).
 - Armour and blocks are other threads' (`cube_pieces` untouched).
