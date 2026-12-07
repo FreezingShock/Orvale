@@ -196,6 +196,11 @@ pub fn derive(profile: &Profile) -> Derived {
         }
     }
 
+    // (3b) Armour sets: two worn pieces of one set add the set's bonus.
+    for effect in super::sets::active_bonuses(profile) {
+        mods.apply(effect, 0);
+    }
+
     // (4) Tools set each action's base power; (5) bonuses multiply it.
     let mut press_power = [BARE_HAND_POWER; 6];
     let mut action_speed = [1.0_f32; 6];
