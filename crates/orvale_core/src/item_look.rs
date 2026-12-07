@@ -14,7 +14,7 @@
 use crate::blocks;
 use crate::gameplay::action::Action;
 use crate::gameplay::inventory::{item_block, Stack};
-use crate::gameplay::item::{Armour, Layer, Trinket};
+use crate::gameplay::item::{Armour, Gear, Layer, Trinket};
 use crate::sprites;
 use std::sync::OnceLock;
 use terrane_core::registry::Tool;
@@ -62,8 +62,12 @@ const BARK: Rgb = [0x5E, 0x42, 0x3A];
 const IRON: Rgb = [0x9A, 0xA3, 0xB5];
 const STONE_GREY: Rgb = [0x8C, 0x8F, 0x98];
 const IRON_DARK: Rgb = [0x6E, 0x74, 0x88];
-const PLATE: Rgb = [0x6B, 0x5A, 0x6E];
-const PLATE_LIGHT: Rgb = [0x8E, 0x7C, 0x92];
+/// Rime: pale ice blue, the tier 7 set.
+const RIME: Rgb = [0xBF, 0xE3, 0xF0];
+/// Verdant: a deep green, the tier 8 set.
+const VERDANT: Rgb = [0x3F, 0x7D, 0x4E];
+/// Slate: grey-blue, the tier 2 set.
+const SLATE: Rgb = [0x5E, 0x66, 0x78];
 const GOLD: Rgb = [0xD9, 0xA4, 0x41];
 /// Sunbrass: a warm brass between iron and gold, the sunset palette.
 const SUNBRASS: Rgb = [0xD9, 0x9A, 0x3C];
@@ -420,6 +424,8 @@ fn material_look(key: &str) -> Option<Look> {
         "orvale:sunbrass_ingot" => ingot_look(SUNBRASS),
         "orvale:azure_steel_ingot" => ingot_look(AZURE),
         "orvale:glow_steel_ingot" => ingot_look(GLOW),
+        "orvale:rime_diamond_ingot" => ingot_look(RIME),
+        "orvale:verdant_ingot" => ingot_look(VERDANT),
         "orvale:oak_log" => Look {
             // A short log lying along x: bark, with cut ends.
             pieces: vec![
@@ -569,7 +575,28 @@ fn tier_metal(tier: u8) -> Rgb {
         3 => IRON,
         4 => SUNBRASS,
         5 => AZURE,
-        _ => GLOW,
+        6 => GLOW,
+        7 => RIME,
+        _ => VERDANT,
+    }
+}
+
+/// The key of a gear piece's item, or an empty string for an unknown key.
+fn def_key(gear: &Gear) -> &str {
+    gear.def().map_or("", |d| d.key)
+}
+
+/// An armour set's colour: its material's tier colour, so a set reads as one metal.
+fn set_colour(item_key: &str) -> Rgb {
+    match super::gameplay::sets::set_of(item_key).map(|s| s.key) {
+        Some("slate") => SLATE,
+        Some("forgeplate") => IRON_DARK,
+        Some("sunbrass") => SUNBRASS,
+        Some("azure") => AZURE,
+        Some("glow_steel") => GLOW,
+        Some("rime") => RIME,
+        Some("verdant") => VERDANT,
+        _ => WOOD_LIGHT,
     }
 }
 
@@ -678,9 +705,13 @@ pub fn of(stack: &Stack) -> Look {
                 }
             }
             Some(Layer::Armour(piece)) => Look {
-                pieces: armour_pieces(piece),
+                pieces: armour_pieces(
+                    piece,
+                    set_colour(def_key(gear)),
+                    scale(set_colour(def_key(gear)), 1.25),
+                ),
                 form: Form::Small,
-                glow: PLATE,
+                glow: set_colour(def_key(gear)),
             },
             Some(Layer::Accessory(Trinket::Belt)) => Look {
                 // A belt: a leather-brown band with a gold buckle.
@@ -729,35 +760,35 @@ pub fn of(stack: &Stack) -> Look {
 }
 
 /// The pieces of one armour piece: each slot has its own shape, all in the plate colours of the breastplate.
-fn armour_pieces(piece: Armour) -> Vec<Piece> {
+fn armour_pieces(piece: Armour, plate: Rgb, light: Rgb) -> Vec<Piece> {
     match piece {
         Armour::Helmet => vec![
             // A domed helm with a visor slit and a crest.
-            boxed([0.0, 0.1, 0.0], [0.5, 0.36, 0.5], PLATE),
-            boxed([0.0, -0.1, 0.24], [0.42, 0.08, 0.06], PLATE_LIGHT),
+            boxed([0.0, 0.1, 0.0], [0.5, 0.36, 0.5], plate),
+            boxed([0.0, -0.1, 0.24], [0.42, 0.08, 0.06], light),
             boxed([0.0, 0.32, 0.0], [0.1, 0.12, 0.1], GOLD),
         ],
         Armour::Chestplate => vec![
             // A breastplate: two plates, a lighter rim and a gold buckle.
-            boxed([0.0, 0.0, 0.0], [0.6, 0.62, 0.14], PLATE),
-            boxed([0.0, 0.33, 0.0], [0.34, 0.06, 0.16], PLATE_LIGHT),
-            boxed([-0.3, 0.26, 0.0], [0.14, 0.14, 0.16], PLATE_LIGHT),
-            boxed([0.3, 0.26, 0.0], [0.14, 0.14, 0.16], PLATE_LIGHT),
+            boxed([0.0, 0.0, 0.0], [0.6, 0.62, 0.14], plate),
+            boxed([0.0, 0.33, 0.0], [0.34, 0.06, 0.16], light),
+            boxed([-0.3, 0.26, 0.0], [0.14, 0.14, 0.16], light),
+            boxed([0.3, 0.26, 0.0], [0.14, 0.14, 0.16], light),
             boxed([0.0, -0.1, 0.08], [0.1, 0.1, 0.04], GOLD),
         ],
         Armour::Leggings => vec![
             // Two greaves under a waistband.
-            boxed([-0.16, -0.12, 0.0], [0.22, 0.66, 0.16], PLATE),
-            boxed([0.16, -0.12, 0.0], [0.22, 0.66, 0.16], PLATE),
-            boxed([0.0, 0.3, 0.0], [0.56, 0.12, 0.18], PLATE_LIGHT),
+            boxed([-0.16, -0.12, 0.0], [0.22, 0.66, 0.16], plate),
+            boxed([0.16, -0.12, 0.0], [0.22, 0.66, 0.16], plate),
+            boxed([0.0, 0.3, 0.0], [0.56, 0.12, 0.18], light),
             boxed([0.0, 0.3, 0.1], [0.1, 0.08, 0.04], GOLD),
         ],
         Armour::Boots => vec![
             // Two boots with a turned-up toe each.
-            boxed([-0.18, -0.16, 0.0], [0.2, 0.44, 0.24], PLATE),
-            boxed([0.18, -0.16, 0.0], [0.2, 0.44, 0.24], PLATE),
-            boxed([-0.18, -0.4, 0.1], [0.2, 0.1, 0.36], PLATE_LIGHT),
-            boxed([0.18, -0.4, 0.1], [0.2, 0.1, 0.36], PLATE_LIGHT),
+            boxed([-0.18, -0.16, 0.0], [0.2, 0.44, 0.24], plate),
+            boxed([0.18, -0.16, 0.0], [0.2, 0.44, 0.24], plate),
+            boxed([-0.18, -0.4, 0.1], [0.2, 0.1, 0.36], light),
+            boxed([0.18, -0.4, 0.1], [0.2, 0.1, 0.36], light),
         ],
     }
 }

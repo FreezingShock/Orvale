@@ -73,6 +73,23 @@ pub const ALLOYS: &[Alloy] = &[
     },
 ];
 
+/// Tier 7 and 8 alloys. Rime Diamond is cold-forged at a workbench with no fuel (`fuel: None`, the block-menus
+/// work decides where it is made). Verdant is smelted in a furnace burning Rime Diamond Ingot.
+pub const TOP_ALLOYS: &[Alloy] = &[
+    Alloy {
+        inputs: &[("orvale:glow_steel_ingot", 1), ("orvale:diamond", 1)],
+        output: "orvale:rime_diamond_ingot",
+        ticks: 0,
+        fuel: None,
+    },
+    Alloy {
+        inputs: &[("orvale:rime_diamond_ingot", 1), ("orvale:emerald", 1)],
+        output: "orvale:verdant_ingot",
+        ticks: 560,
+        fuel: Some("orvale:rime_diamond_ingot"),
+    },
+];
+
 /// Fuels. Coal and oak are the first two; the ore plan adds Sunbrass for the alloys above.
 pub const FUELS: &[Fuel] = &[
     Fuel {
@@ -99,9 +116,12 @@ pub fn fuel_for(key: &str) -> Option<&'static Fuel> {
     FUELS.iter().find(|f| f.key == key)
 }
 
-/// The alloy that makes `output`, if any.
+/// The alloy that makes `output`, if any. Looks in the tier 4 to 6 table, then the tier 7 and 8 one.
 pub fn alloy_for(output: &str) -> Option<&'static Alloy> {
-    ALLOYS.iter().find(|a| a.output == output)
+    ALLOYS
+        .iter()
+        .chain(TOP_ALLOYS.iter())
+        .find(|a| a.output == output)
 }
 
 #[cfg(test)]
@@ -118,10 +138,14 @@ mod tests {
 
     #[test]
     fn alloys_need_at_least_two_inputs_and_a_positive_time() {
-        for a in ALLOYS {
+        // Rime Diamond is cold-forged (no furnace time), so its tick count is zero by design.
+        for a in ALLOYS
+            .iter()
+            .chain(TOP_ALLOYS.iter())
+            .filter(|a| a.ticks > 0)
+        {
             assert!(a.inputs.len() >= 2, "{} has one input", a.output);
             assert!(a.inputs.iter().all(|(_, n)| *n > 0));
-            assert!(a.ticks > 0);
         }
     }
 

@@ -50,6 +50,10 @@ pub fn source(key: &str) -> Option<&'static str> {
         "orvale:sunbrass_ingot" | "orvale:azure_steel_ingot" | "orvale:glow_steel_ingot" => {
             "Smelt in the furnace (alloy)"
         }
+        "orvale:rime_diamond_ingot" => "Cold-forge a Glow Steel Ingot with a Diamond",
+        "orvale:verdant_ingot" => "Smelt a Rime Diamond Ingot with an Emerald",
+        "orvale:iron_bars" => "Break iron ore",
+        "orvale:diamond" => "Rare bonus from gravel and dark stone (Deepdelve floor)",
         _ => return None,
     })
 }
