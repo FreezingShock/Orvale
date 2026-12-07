@@ -306,10 +306,16 @@ pub fn demo_hold(profile: &mut Profile, what: &str) {
     let _ = match what {
         "grass" => profile.inventory.add_material("grass_tuft", 8),
         "block" => profile.inventory.add_material("cobble", 8),
-        _ => profile
+        "axe" => profile
             .inventory
             .add_gear(Gear::new("orvale:oak_axe"))
             .map(|_| ()),
+        // Any other name is a catalogue item (a block, material or gear piece), held as the creative menu gives it.
+        item => match orvale_core::gameplay::creative::stack_for(&format!("orvale:{item}"), 8) {
+            Some(Stack::Material { key, count }) => profile.inventory.add_material(key, count),
+            Some(Stack::Gear(gear)) => profile.inventory.add_gear(gear).map(|_| ()),
+            None => Ok(()),
+        },
     };
     profile.hotbar.bind(0, 0);
     profile.hotbar.select(0);
