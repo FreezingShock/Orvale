@@ -9,7 +9,9 @@ use orvale_core::gameplay::item::Gear;
 use orvale_core::profile_page::{self, Attribute};
 
 /// The vertical gap between gear slots.
-const GEAR_ROW_GAP: f32 = 5.0;
+const GEAR_ROW_GAP: f32 = 6.0;
+/// Gear slots match the inventory's slot size.
+const GEAR_S: f32 = 50.0;
 /// The gap between skill slots.
 const SKILL_GAP: f32 = 8.0;
 /// A sharp label panel's height.
@@ -67,7 +69,8 @@ pub(super) fn view(
 
     // Gear block at the left: the armour column, then the trinket column flush against it. Each slot is sized so
     // four rows fit the body.
-    let gear_s = ((body_h - 3.0 * GEAR_ROW_GAP) / 4.0).clamp(24.0, 60.0);
+    let gear_s = GEAR_S;
+    let _ = body_h;
     let gear_x = inner.left() + 16.0;
     let gear_w = gear_s * 2.0;
     label_panel(
@@ -169,7 +172,7 @@ fn gear_slot(ui: &mut Ui, p: &Painter, rect: Rect, icon: &str, worn: Option<&Gea
             gold: worn.is_some(),
             warm: false,
             locked: false,
-            small: true,
+            small: false,
             big: false,
             accent: None,
         },

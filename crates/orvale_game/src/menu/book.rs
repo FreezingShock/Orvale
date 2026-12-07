@@ -460,7 +460,8 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
     }
     if let Some(a) = l.accent {
         // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
-        let wash = Rect::from_center_size(face.center(), Vec2::splat(S - 10.0));
+        // The wash fills the face to the bevel, so the tint reaches the slot's edges.
+        let wash = face.shrink(1.0);
         p.rect_filled(wash, 0.0, col(a, 0.12 + 0.08 * l.hot));
         plate::stroke_bevel(p, face.shrink(2.0), cut, col(a, 0.7 + 0.25 * l.hot));
     }
