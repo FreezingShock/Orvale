@@ -94,7 +94,7 @@ mod tests {
             key: "orvale:gem_dust",
             count: 3,
         };
-        assert_eq!(content(&dust).unwrap().footer, "RARE BLOCK");
+        assert_eq!(content(&dust).unwrap().footer, "RARE MATERIAL");
         let axe = Stack::Gear(Gear::new("orvale:oak_axe"));
         assert_eq!(content(&axe).unwrap().footer, "COMMON AXE");
     }
