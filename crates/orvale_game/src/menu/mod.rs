@@ -17,6 +17,7 @@ pub use terrane_app::menu::look::apply as apply_look;
 
 use egui::Context;
 use orvale_core::settings::Settings;
+use orvale_core::theme;
 use terrane_app::menu::{liquid, look, plate, widgets};
 use terrane_ui::glass::Panel;
 use terrane_ui::motion::Tween;
@@ -285,6 +286,22 @@ pub struct Preset {
 /// optional parts after '+': a screen (`pause`, `options`, ...) and `glass`. For example
 /// `far_view+pause+glass` shows the pause menu in glass over the far view. A bare screen name
 /// (`title`, `pause_menu`) shows that screen over the start view.
+/// The Orvale look of every scrollbar: a sharp well, and a bevelled thumb that lights on hover.
+pub fn scroll_look() -> terrane_app::menu::scroll::BarLook {
+    let mix = |a: [u8; 3], b: [u8; 3], t: f32| {
+        std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8)
+    };
+    terrane_app::menu::scroll::BarLook {
+        well: mix(theme::SHADE, theme::NIGHT, 0.5),
+        rule: theme::RULE,
+        thumb: theme::STROKE,
+        lit: theme::PANEL_HI,
+        glow: theme::GLOW,
+        hover_ms: theme::MOTION_HOVER_MS,
+        press_ms: theme::MOTION_PRESS_MS,
+    }
+}
+
 pub fn preset_page(name: &str) -> Option<Preset> {
     let mut parts = name.split('+');
     let first = parts.next().unwrap_or("");
