@@ -7,6 +7,7 @@ use egui::{
 };
 use orvale_core::theme::{self, Rgb};
 use std::sync::Arc;
+use terrane_core::chamfer::chamfer_corners;
 
 pub fn color(c: Rgb) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
@@ -145,16 +146,10 @@ pub fn dim(painter: &Painter, rect: Rect, strength: f32) {
 
 /// The corners of a rectangle with each corner cut at 45 degrees by `c` px, clockwise from the top edge.
 pub fn chamfer_points(r: Rect, c: f32) -> Vec<Pos2> {
-    vec![
-        Pos2::new(r.left() + c, r.top()),
-        Pos2::new(r.right() - c, r.top()),
-        Pos2::new(r.right(), r.top() + c),
-        Pos2::new(r.right(), r.bottom() - c),
-        Pos2::new(r.right() - c, r.bottom()),
-        Pos2::new(r.left() + c, r.bottom()),
-        Pos2::new(r.left(), r.bottom() - c),
-        Pos2::new(r.left(), r.top() + c),
-    ]
+    chamfer_corners([r.left(), r.top()], [r.right(), r.bottom()], c)
+        .iter()
+        .map(|p| Pos2::new(p[0], p[1]))
+        .collect()
 }
 
 /// A filled rectangle with its corners cut at 45 degrees (the Orvale stone shape).

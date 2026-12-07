@@ -3,6 +3,7 @@
 pub mod anim;
 pub mod block;
 pub mod camera;
+pub mod chamfer;
 pub mod chat;
 pub mod chunk;
 pub mod command;
