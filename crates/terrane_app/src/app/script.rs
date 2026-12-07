@@ -42,6 +42,7 @@ impl App {
                 let egui_button = match button {
                     MouseKey::Left => egui::PointerButton::Primary,
                     MouseKey::Right => egui::PointerButton::Secondary,
+                    MouseKey::Middle => egui::PointerButton::Middle,
                 };
                 if let Some(gpu) = self.gpu.as_mut() {
                     gpu.ui.inject_button(run.pointer, egui_button, pressed);
@@ -50,6 +51,7 @@ impl App {
                 let key = match button {
                     MouseKey::Left => crate::keys::MouseKey::Left,
                     MouseKey::Right => crate::keys::MouseKey::Right,
+                    MouseKey::Middle => crate::keys::MouseKey::Middle,
                 };
                 if pressed {
                     self.on_mouse(key);
@@ -98,7 +100,8 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state pack {} chat {} menu {} selected {} mouse {} held {:?}",
+                    "state mode {:?} pack {} chat {} menu {} selected {} mouse {} held {:?} aimed {}",
+                    self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.chat.open),
                     open_word(self.game.menu_open()),
@@ -108,7 +111,8 @@ impl App {
                     } else {
                         "free"
                     },
-                    self.profile.hotbar.held_block(&self.profile.inventory)
+                    self.profile.hotbar.held_block(&self.profile.inventory),
+                    self.aimed_name()
                 );
                 let text = if label.is_empty() {
                     line
@@ -126,6 +130,13 @@ impl App {
     }
 
     /// Whether a checked state holds right now, and the line the report shows for it.
+    /// The name of the block the aim meets, as the blocks table names it (`none` when nothing is aimed at).
+    fn aimed_name(&self) -> &'static str {
+        self.aimed
+            .and_then(|a| orvale_core::blocks::def(terrane_core::model::base(a.id)))
+            .map_or("none", |d| d.name)
+    }
+
     fn script_check(&self, check: &Check) -> (bool, String) {
         match check {
             Check::Count { item, n } => {
@@ -152,6 +163,17 @@ impl App {
                     got == *want,
                     format!("expect menu {} (got {})", open_word(*want), open_word(got)),
                 )
+            }
+            Check::Held(item) => {
+                let got = match self.profile.hotbar.selected_stack(&self.profile.inventory) {
+                    Some(orvale_core::gameplay::inventory::Stack::Material { key, .. }) => *key,
+                    _ => "none",
+                };
+                (got == item, format!("expect held {item} (got {got})"))
+            }
+            Check::Aimed(name) => {
+                let got = self.aimed_name();
+                (got == name, format!("expect aimed {name} (got {got})"))
             }
             Check::Selected(n) => {
                 let got = self.profile.hotbar.selected();

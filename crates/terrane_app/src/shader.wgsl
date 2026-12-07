@@ -363,6 +363,8 @@ fn fs_snow(in: SkyOut) -> @location(0) vec4<f32> {
 
 // Target outline: one flat colour (the Orvale cream), drawn as lines over the world. No lighting, no fog.
 const OUTLINE = vec3<f32>(0.957, 0.922, 0.816);
+// The halo under the outline: a dark blue-purple, never black, so the cream line reads on pale ground.
+const OUTLINE_HALO = vec3<f32>(0.102, 0.094, 0.169);
 // The crack lines: a dark shade of the Orvale palette, never black.
 const CRACK = vec3<f32>(0.149, 0.133, 0.231);
 
@@ -374,6 +376,11 @@ fn vs_outline(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
 @fragment
 fn fs_outline() -> @location(0) vec4<f32> {
     return vec4<f32>(OUTLINE, 1.0);
+}
+
+@fragment
+fn fs_outline_halo() -> @location(0) vec4<f32> {
+    return vec4<f32>(OUTLINE_HALO, 1.0);
 }
 
 @fragment

@@ -392,6 +392,7 @@ impl App {
                 self.input.mouse_break = Some(button);
             }
             Some(Action::Place) => self.on_place(),
+            Some(Action::PickBlock) => self.on_pick_block(),
             _ => {}
         }
     }
@@ -416,6 +417,25 @@ impl App {
         let (eye, dir) = self.aim();
         let expect = self.aimed.map(|a| a.block);
         let _ = self.to_world.send(Cmd::Break { eye, dir, expect });
+    }
+
+    /// Creative pick-block (middle click by default): the aimed block goes into the hand, as Minecraft does it. Only
+    /// in Creative, and only while the mouse is captured and no menu is open, the same guards as placing.
+    pub(super) fn on_pick_block(&mut self) {
+        if self.game.menu_open() || self.chat.open || self.hud.pack_open || !self.input.grabbed {
+            return;
+        }
+        if self.mode.mode() != orvale_core::mode::GameMode::Creative {
+            return;
+        }
+        let Some(aimed) = self.aimed else {
+            return;
+        };
+        orvale_core::gameplay::inventory::pick_block(
+            &mut self.profile.inventory,
+            &mut self.profile.hotbar,
+            aimed.id,
+        );
     }
 
     /// The right mouse button went down. While the mouse is captured it puts the block held in the selected hotbar
