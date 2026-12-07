@@ -103,6 +103,26 @@ impl Default for Profile {
 }
 
 impl Profile {
+    /// Creative pick-block: the bag and hotbar change as `inventory::pick_block` says. True when the hand now holds
+    /// the block.
+    pub fn pick_block(&mut self, block: u8) -> bool {
+        super::inventory::pick_block(&mut self.inventory, &mut self.hotbar, block)
+    }
+
+    /// The bag key of the stack in the selected hotbar slot (`none` when the hand is empty).
+    pub fn held_key(&self) -> &'static str {
+        match self.hotbar.selected_stack(&self.inventory) {
+            Some(super::inventory::Stack::Material { key, .. }) => key,
+            _ => "none",
+        }
+    }
+
+    /// The name of the block a block id stands for, as the blocks table names it (its model base for a model
+    /// state). `none` when the id is not a block.
+    pub fn block_name(&self, block: u8) -> &'static str {
+        crate::blocks::def(terrane_core::model::base(block)).map_or("none", |d| d.name)
+    }
+
     /// A new player: no XP, an empty bag of `DEFAULT_SLOTS`, nothing equipped.
     pub fn new() -> Self {
         Self {

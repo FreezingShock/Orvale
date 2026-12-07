@@ -60,10 +60,20 @@ impl App {
                 }
             }
             Act::Scroll(lines) => self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines)),
-            Act::Give { item, n } => match self.give_material(&item, n) {
-                Ok(_) => run.report.push(format!("give {item} {n}")),
-                Err(e) => run.record(false, format!("give {item} {n}: {e}")),
-            },
+            Act::Give { item, n, prefix } => {
+                let given = match &prefix {
+                    Some(p) => self.give_prefixed(&item, n, p),
+                    None => self.give_material(&item, n),
+                };
+                let label = match &prefix {
+                    Some(p) => format!("give {item} {n} {p}"),
+                    None => format!("give {item} {n}"),
+                };
+                match given {
+                    Ok(_) => run.report.push(label),
+                    Err(e) => run.record(false, format!("{label}: {e}")),
+                }
+            }
             Act::Look(dx, dy) => self.on_look(dx, dy),
             Act::Stand { at, yaw, pitch } => {
                 // No settle at the spawn: the script puts the body where it means it to be.
@@ -100,7 +110,7 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} chat {} menu {} selected {} mouse {} held {:?} aimed {}",
+                    "state mode {:?} pack {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.chat.open),
@@ -112,7 +122,10 @@ impl App {
                         "free"
                     },
                     self.profile.hotbar.held_block(&self.profile.inventory),
-                    self.aimed_name()
+                    self.aimed_name(),
+                    self.player.body.feet[0],
+                    self.player.body.feet[1],
+                    self.player.body.feet[2],
                 );
                 let text = if label.is_empty() {
                     line
@@ -120,6 +133,21 @@ impl App {
                     format!("{label}: {line}")
                 };
                 run.report.push(format!("log {text}"));
+            }
+            Act::Mark => run.mark = Some(self.player.body.feet),
+            Act::Expect(Check::Moved { min }) => {
+                let feet = self.player.body.feet;
+                let (pass, text) = match run.mark {
+                    Some(at) => {
+                        let moved = ((feet[0] - at[0]).powi(2) + (feet[2] - at[2]).powi(2)).sqrt();
+                        (
+                            moved >= min,
+                            format!("expect moved {min} (moved {moved:.2} blocks on the ground)"),
+                        )
+                    }
+                    None => (false, "expect moved: no mark set".to_string()),
+                };
+                run.record(pass, text);
             }
             Act::Expect(check) => {
                 let (pass, text) = self.script_check(&check);
@@ -132,9 +160,7 @@ impl App {
     /// Whether a checked state holds right now, and the line the report shows for it.
     /// The name of the block the aim meets, as the blocks table names it (`none` when nothing is aimed at).
     fn aimed_name(&self) -> &'static str {
-        self.aimed
-            .and_then(|a| orvale_core::blocks::def(terrane_core::model::base(a.id)))
-            .map_or("none", |d| d.name)
+        self.aimed.map_or("none", |a| self.profile.block_name(a.id))
     }
 
     fn script_check(&self, check: &Check) -> (bool, String) {
@@ -165,10 +191,7 @@ impl App {
                 )
             }
             Check::Held(item) => {
-                let got = match self.profile.hotbar.selected_stack(&self.profile.inventory) {
-                    Some(orvale_core::gameplay::inventory::Stack::Material { key, .. }) => *key,
-                    _ => "none",
-                };
+                let got = self.profile.held_key();
                 (got == item, format!("expect held {item} (got {got})"))
             }
             Check::Aimed(name) => {
@@ -218,6 +241,8 @@ impl App {
                     format!("expect bind {action} {text} (got {got})"),
                 )
             }
+            // Handled in `script_act`, where the mark is kept.
+            Check::Moved { .. } => (false, "expect moved is read against a mark".to_string()),
         }
     }
 

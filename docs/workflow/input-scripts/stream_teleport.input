@@ -1,0 +1,19 @@
+# Streaming: teleport far away. Bug: coarse LOD meshes next to the player and a dither ghost layer afterwards.
+# Needs cheats = true in the settings file and TERRANE_CHUNK_LOG=<file> to log inserts and releases (see docs/workflow/scripted-input.md).
+wait_ms 4000
+click left 640 466
+wait_ms 20000
+say /gamemode creative
+wait_ms 500
+key tap KeyF
+wait_ms 500
+shot tp_0_start
+say /tp -386.5 89 -364.5
+wait_ms 1000
+shot tp_1_1s
+wait_ms 3000
+shot tp_2_4s
+wait_ms 8000
+shot tp_3_12s
+log end
+quit

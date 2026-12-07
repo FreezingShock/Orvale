@@ -425,17 +425,13 @@ impl App {
         if self.game.menu_open() || self.chat.open || self.hud.pack_open || !self.input.grabbed {
             return;
         }
-        if self.mode.mode() != orvale_core::mode::GameMode::Creative {
+        if self.mode.mode().stocks_blocks() {
             return;
         }
         let Some(aimed) = self.aimed else {
             return;
         };
-        orvale_core::gameplay::inventory::pick_block(
-            &mut self.profile.inventory,
-            &mut self.profile.hotbar,
-            aimed.id,
-        );
+        self.profile.pick_block(aimed.id);
     }
 
     /// The right mouse button went down. While the mouse is captured it puts the block held in the selected hotbar

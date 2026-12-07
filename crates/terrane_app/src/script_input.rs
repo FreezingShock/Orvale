@@ -74,6 +74,10 @@ pub enum Check {
         action: String,
         text: String,
     },
+    /// The player's feet moved at least `min` blocks across the ground (x and z) since the last `mark`.
+    Moved {
+        min: f32,
+    },
 }
 
 /// One thing the app does when a step runs.
@@ -102,6 +106,8 @@ pub enum Act {
     Give {
         item: String,
         n: u32,
+        /// A reforge prefix's bare name, e.g. `swift`, for gear.
+        prefix: Option<String>,
     },
     Chat(bool),
     /// Types this text into the open chat box, as keys would.
@@ -110,6 +116,8 @@ pub enum Act {
     ChatSend,
     Shot(String),
     Log(String),
+    /// Remembers where the feet are now, for a later `expect moved`.
+    Mark,
     Expect(Check),
     Quit,
 }
@@ -140,6 +148,8 @@ pub struct Runner {
     shot: Option<String>,
     /// The pointer as the script last moved it, in window pixels.
     pub pointer: [f32; 2],
+    /// The feet's place at the last `mark`, for `expect moved`.
+    pub mark: Option<[f32; 3]>,
     pub out: PathBuf,
     pub report: Vec<String>,
     pub failed: u32,
@@ -154,6 +164,7 @@ impl Runner {
             wait: Wait::Idle,
             shot: None,
             pointer: [0.0, 0.0],
+            mark: None,
             out,
             report: Vec::new(),
             failed: 0,
@@ -354,6 +365,8 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["chat", "send"] => ops.push(Op::Act(Act::ChatSend)),
         ["shot", name] => ops.push(Op::Act(Act::Shot(name.to_string()))),
         ["log"] => ops.push(Op::Act(Act::Log(String::new()))),
+        ["mark"] => ops.push(Op::Act(Act::Mark)),
+        ["expect", "moved", min] => ops.push(Op::Act(Act::Expect(Check::Moved { min: num(min)? }))),
         ["log", label @ ..] => ops.push(Op::Act(Act::Log(label.join(" ")))),
         ["expect", "count", item, n] => ops.push(Op::Act(Act::Expect(Check::Count {
             item: item.to_string(),
@@ -398,6 +411,12 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["give", item, n] => ops.push(Op::Act(Act::Give {
             item: item.to_string(),
             n: num(n)?,
+            prefix: None,
+        })),
+        ["give", item, n, prefix] => ops.push(Op::Act(Act::Give {
+            item: item.to_string(),
+            n: num(n)?,
+            prefix: Some(prefix.to_string()),
         })),
         ["quit"] => ops.push(Op::Act(Act::Quit)),
         _ => return Err("unknown line".into()),

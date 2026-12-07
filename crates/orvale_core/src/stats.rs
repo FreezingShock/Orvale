@@ -14,6 +14,7 @@ use crate::gameplay::action::Action;
 use crate::gameplay::data;
 use crate::gameplay::item::{Gear, Layer};
 use crate::gameplay::profile::Profile;
+use crate::gameplay::reforge::PrefixKind;
 use crate::gameplay::sets;
 use crate::hub::sprites::Sprite;
 use crate::theme::{self, Rgb};
@@ -244,13 +245,26 @@ pub fn is_percent(stat: Stat) -> bool {
     )
 }
 
-/// A value as the tooltips show it: `+2%` for a percent stat, `+5` otherwise.
+/// A number with a thousands comma, as the references write it: `3,260`.
+pub fn grouped(value: f32) -> String {
+    let whole = format!("{:.0}", value.abs());
+    let mut out = String::new();
+    for (i, ch) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// A value as the tooltips show it: `+2%` for a percent stat, `+5` otherwise, `-3` when it is negative.
 pub fn amount_text(stat: Stat, value: f32) -> String {
-    let sign = if value < 0.0 { "" } else { "+" };
+    let sign = if value < 0.0 { "-" } else { "+" };
     if is_percent(stat) {
-        format!("{sign}{value:.0}%")
+        format!("{sign}{:.0}%", value.abs())
     } else {
-        format!("{sign}{value:.0}")
+        format!("{sign}{}", grouped(value))
     }
 }
 
@@ -266,8 +280,106 @@ pub fn total_text(stat: Stat, value: f32) -> String {
 /// The text of one stat line: the signed value, then the name. The icon is drawn in front of it, not in the text.
 /// Example: `+12 Health`.
 pub fn line_text(stat: Stat, value: f32) -> String {
-    let sign = if value < 0.0 { "" } else { "+" };
-    format!("{sign}{value:.0} {}", stat.name())
+    let sign = if value < 0.0 { "-" } else { "+" };
+    format!("{sign}{} {}", grouped(value), stat.name())
+}
+
+/// Where a part of a stat's total comes from: the stat's base, the item's own line, its reforge prefix, or a set bonus.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Source {
+    Base,
+    Item,
+    Reforge,
+    Set,
+}
+
+/// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub stat: Stat,
+    pub source: Source,
+    pub value: f32,
+    pub label: String,
+}
+
+/// The parts one piece of gear gives: its item line for each stat, then its reforge prefix (if it has one). A
+/// ToolSpeed prefix adds its percent of the tool's own line; a PerfectChance prefix adds its percent to Perfect chance.
+pub fn piece_parts(gear: &Gear) -> Vec<Part> {
+    let mut out: Vec<Part> = gear_lines(gear)
+        .into_iter()
+        .map(|(stat, value)| Part {
+            stat,
+            source: Source::Item,
+            value,
+            label: "base".to_string(),
+        })
+        .collect();
+    let (Some(def), Some(key)) = (gear.def(), gear.prefix) else {
+        return out;
+    };
+    let Some(prefix) = data::prefix(key) else {
+        return out;
+    };
+    let share = prefix.value(def.tier);
+    match prefix.kind {
+        PrefixKind::PerfectChance => out.push(Part {
+            stat: Stat::PerfectChance,
+            source: Source::Reforge,
+            value: share * 100.0,
+            label: prefix.name.to_string(),
+        }),
+        PrefixKind::ToolSpeed => {
+            if let Some(line) = out.first().cloned() {
+                out.push(Part {
+                    stat: line.stat,
+                    source: Source::Reforge,
+                    value: line.value * share,
+                    label: prefix.name.to_string(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The parts of one stat's total, in order, with zero parts left out. They add up to `Totals::get`.
+pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
+    let mut parts = Vec::new();
+    let base = stat.base();
+    if base != 0.0 {
+        parts.push((Source::Base, base));
+    }
+    let item: f32 = worn_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat && part.source == Source::Item)
+        .map(|part| part.value)
+        .sum();
+    if item != 0.0 {
+        parts.push((Source::Item, item));
+    }
+    let reforge: f32 = worn_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat && part.source == Source::Reforge)
+        .map(|part| part.value)
+        .sum();
+    if reforge != 0.0 {
+        parts.push((Source::Reforge, reforge));
+    }
+    let set: f32 = set_bonus_total(profile, stat);
+    if set != 0.0 {
+        parts.push((Source::Set, set));
+    }
+    parts
+}
+
+/// The colour of a breakdown part's brackets: the base blue, the gear pink, the set gold.
+pub fn source_colour(source: Source) -> [u8; 3] {
+    match source {
+        Source::Base => [96, 170, 255],
+        Source::Item => [255, 104, 220],
+        Source::Reforge => [190, 140, 255],
+        Source::Set => [255, 196, 80],
+    }
 }
 
 /// What one piece of gear adds: its stat lines, in order. Armour gives Defense and Health by its set's tier. A tool
@@ -314,316 +426,272 @@ fn tool_stat(action: Action) -> Stat {
     }
 }
 
-/// Each stat's icon: 12 by 12, one character per pixel, in the Orvale palette (`hub::sprites::color`). `.` is clear.
-/// Drawn in code; no image files. Shapes are Orvale's own, not the wiki's icon art.
-pub const ICONS: &[(Stat, Sprite)] = &[
-    (
-        Stat::Health,
-        [
-            "..kk..kk....",
-            ".kRRkkRRk...",
-            "kRRRRRRRRk..",
-            "kRRWRRRRRk..",
-            "kRRRRRRRRk..",
-            ".kRRRRRRk...",
-            "..kRRRRk....",
-            "...kRRk.....",
-            "....kk......",
-            "............",
-            "............",
-            "............",
-        ],
-    ),
-    (
-        Stat::Defense,
-        [
-            ".....k......",
-            "....kSk.....",
-            "...kSSSk....",
-            "..kSSdSSk...",
-            ".kSSdddSSk..",
-            "kSSdddddSSk.",
-            ".kSSdddSSk..",
-            "..kSSdSSk...",
-            "...kSSSk....",
-            "....kSk.....",
-            ".....k......",
-            "............",
-        ],
-    ),
-    (
-        Stat::Strength,
-        [
-            "............",
-            ".........kck",
-            "........kck.",
-            "..w....kck..",
-            "...w..kck...",
-            "....wkck....",
-            ".W..kck.....",
-            "..Wkck......",
-            "...W........",
-            "....W.......",
-            "............",
-            "............",
-        ],
-    ),
-    (
-        Stat::Speed,
-        [
-            "............",
-            ".BB...BB....",
-            "..BB...BB...",
-            "...BB...BB..",
-            "....BB...BB.",
-            ".....BB...BB",
-            ".....BB...BB",
-            "....BB...BB.",
-            "...BB...BB..",
-            "..BB...BB...",
-            ".BB...BB....",
-            "............",
-        ],
-    ),
-    (
-        Stat::CritChance,
-        [
-            ".....G......",
-            ".....G......",
-            "....GGG.....",
-            "GGGGGGGGGGG.",
-            "....GGG.....",
-            ".....G......",
-            ".....G......",
-            "............",
-            "............",
-            "............",
-            "............",
-            "............",
-        ],
-    ),
-    (
-        Stat::CritDamage,
-        [
-            ".....gg.....",
-            ".....gg.....",
-            "..gg.gg.gg..",
-            "..gggggggg..",
-            "...ggGGgg...",
-            "ggggGGGGgggg",
-            "ggggGGGGgggg",
-            "...ggGGgg...",
-            "..gggggggg..",
-            "..gg.gg.gg..",
-            ".....gg.....",
-            ".....gg.....",
-        ],
-    ),
-    (
-        Stat::AttackSpeed,
-        [
-            "......GG....",
-            ".....GG.....",
-            "....GG......",
-            "...GGGGG....",
-            "......GG....",
-            ".....GG.....",
-            "....GG......",
-            "...GG.......",
-            "............",
-            "............",
-            "............",
-            "............",
-        ],
-    ),
-    (
-        Stat::MiningSpeed,
-        [
-            "..kkkkk.....",
-            ".kSSSSSk....",
-            "kSSkkkSSk...",
-            "kkk...kSSk..",
-            "......kwwk..",
-            ".......kwwk.",
-            "........kwk.",
-            ".........kk.",
-            "............",
-            "............",
-            "............",
-            "............",
-        ],
-    ),
-    (
-        Stat::BreakingPower,
-        [
-            "...kkkkk....",
-            "..kbbbbbk...",
-            ".kbBBbbbbk..",
-            "kbBbbbbbbbk.",
-            ".kbbbbbbbk..",
-            "..kbbbbbk...",
-            "...kbbbk....",
-            "....kbk.....",
-            "............",
-            "............",
-            "............",
-            "............",
-        ],
-    ),
-    (
-        Stat::MiningFortune,
-        [
-            "...kkkkk....",
-            "..kSSSSSk...",
-            ".kSkkSkkSk..",
-            "kSSSSSSSSSk.",
-            ".kSkkSkkSk..",
-            "..kSSSSSk...",
-            "...kkkkk....",
-            "............",
-            "............",
-            "............",
-            "............",
-            "............",
-        ],
-    ),
-    (
-        Stat::ChopPower,
-        [
-            ".......Skk..",
-            "......SSSdk.",
-            "......SSSddk",
-            "......SSSddk",
-            "......kSSddk",
-            ".....kwSSdk.",
-            "....kwkSkk..",
-            "...kwk......",
-            "..kwk.......",
-            ".kwk........",
-            "kwk.........",
-            "wk..........",
-        ],
-    ),
-    (
-        Stat::ForagingFortune,
-        [
-            "........kk..",
-            "......kllk..",
-            "....kkLllk..",
-            "...kLLlllk..",
-            "..kLLlllk...",
-            ".kLlllkk....",
-            "kllkkk......",
-            "kkk.........",
-            "............",
-            "............",
-            "............",
-            "............",
-        ],
-    ),
-    (
-        Stat::FarmingFortune,
-        [
-            "....G.......",
-            "...GGk......",
-            "....GGk.....",
-            "...GGk......",
-            "....GGk.....",
-            "...GGk......",
-            "....wwk.....",
-            "....wk......",
-            "............",
-            "............",
-            "............",
-            "............",
-        ],
-    ),
-    (
-        Stat::FishingSpeed,
-        [
-            "............",
-            "............",
-            "............",
-            "..BBBBBBB...",
-            ".BBBBBBBBB..",
-            "BBBkBBBBBBB.",
-            "bbbbbbbbbbb.",
-            ".bbbbbbbbb..",
-            "..bbbbbbb...",
-            "............",
-            "............",
-            "............",
-        ],
-    ),
-    (
-        Stat::PerfectChance,
-        [
-            "............",
-            "...GGGGGG...",
-            "..GGk..kGG..",
-            ".GG......GG.",
-            ".Gk.gggg.kG.",
-            ".G..gggg..G.",
-            ".G..gggg..G.",
-            ".Gk.gggg.kG.",
-            ".GG......GG.",
-            "..GGk..kGG..",
-            "...GGGGGG...",
-            "............",
-        ],
-    ),
-    (
-        Stat::XpGain,
-        [
-            "............",
-            ".....cc.....",
-            ".....cc.....",
-            ".....cc.....",
-            ".....cc.....",
-            ".cccccccccc.",
-            ".cccccccccc.",
-            ".....cc.....",
-            ".....cc.....",
-            ".....cc.....",
-            ".....cc.....",
-            "............",
-        ],
-    ),
-    (
-        Stat::PerfectYield,
-        [
-            "............",
-            "....wwww....",
-            "..wwGSSGww..",
-            "..wGSSGSSw..",
-            ".wGSSGSSGSw.",
-            ".wSSGSSGSSw.",
-            ".wSGSSGSSGw.",
-            ".wGSSGSSGSw.",
-            "..wSGSSGSw..",
-            "..wwSSGSww..",
-            "....wwww....",
-            "............",
-        ],
-    ),
-    (
-        Stat::Regeneration,
-        [
-            "............",
-            "....lLLl....",
-            "....lLLl....",
-            "....lLLl....",
-            ".llllllllll.",
-            ".LLLlLLlLLL.",
-            ".LLLlLLlLLL.",
-            ".llllllllll.",
-            "....lLLl....",
-            "....lLLl....",
-            "....lLLl....",
-            "............",
-        ],
-    ),
+/// The attribute glyphs: 12 by 12, one character per pixel. `X` is the stat colour, `x` its light edge, `d` its
+/// shade. The shadow is drawn by the menu, one pixel down and right, so none is written here.
+/// Each stat's colour is in `colour`, from the Minecraft chat palette.
+const GLYPH_AXE: Sprite = [
+    "............",
+    "....XXXX....",
+    "...XxXXXX...",
+    "...XxXXXXd..",
+    "...XxXXXXd..",
+    "...XxXXXd...",
+    "....XXd.....",
+    "....Xd......",
+    "...Xd.......",
+    "..Xd........",
+    ".Xd.........",
+    "dd..........",
 ];
+const GLYPH_BOOT: Sprite = [
+    "............",
+    "..XXXXX.....",
+    "..XxxXX.....",
+    "..XxxXX.....",
+    "..XxxXX.....",
+    "..XxxXXXXX..",
+    ".XXxxXXXXXX.",
+    ".XxxXXXXXXXd",
+    ".XXXXXXXXXXd",
+    "..dddddddddd",
+    "............",
+    "............",
+];
+const GLYPH_CLOVER: Sprite = [
+    "............",
+    "..xxx..xxx..",
+    ".xXXd..xXXx.",
+    ".xXXXxxXXXd.",
+    ".xdXd..xXdd.",
+    "...x....x...",
+    ".xxXx..xXxx.",
+    ".xXXXxxXXXd.",
+    ".xXXXXXXXXd.",
+    "..xddXXddd..",
+    ".....xd.....",
+    ".....xd.....",
+];
+const GLYPH_CRACK: Sprite = [
+    "............",
+    ".XXXXXXXXXX.",
+    ".XxxxxxxxxXd",
+    ".XxXXXXXdXXd",
+    ".XxXXXXdXXXd",
+    ".XxXXXXXdXXd",
+    ".XxXXdXXXXXd",
+    ".XxXXXXdXXXd",
+    ".XXXXXXXXXXd",
+    "..dddddddddd",
+    "............",
+    "............",
+];
+const GLYPH_CROSS: Sprite = [
+    "....XXXX....",
+    "....XxxX....",
+    "....XXXX....",
+    "XXXXXXXXXXXX",
+    "XxxxXXXXXXXd",
+    "XXXXXXXXXXXd",
+    "dddddddddddd",
+    "....XXXX....",
+    "....XXXX....",
+    "....dddd....",
+    "............",
+    "............",
+];
+const GLYPH_DIAMOND: Sprite = [
+    "............",
+    ".....xx.....",
+    "...xxXXx....",
+    "..xXXXXXxx..",
+    ".xXXXXXXXXx.",
+    "..xXXXXXXd..",
+    "..xXXXXXd...",
+    "...xXXXXd...",
+    "....xXXd....",
+    "....xXd.....",
+    ".....x......",
+    "............",
+];
+const GLYPH_HEART: Sprite = [
+    "............",
+    ".XXX....XXX.",
+    "XxxXX..XXXXX",
+    "XxXXXXXXXXXd",
+    "XXXXXXXXXXdd",
+    "XXXXXXXXXddd",
+    ".XXXXXXXXdd.",
+    "..XXXXXXddd.",
+    "...XXXXddd..",
+    "....XXddd...",
+    ".....dd.....",
+    "............",
+];
+const GLYPH_LIGHTNING_ROD: Sprite = [
+    "......XX....",
+    ".....XxXd...",
+    "....XXXXd...",
+    "....XXXXd...",
+    ".....XXd....",
+    ".....XXd....",
+    ".....XXd....",
+    ".....XXd....",
+    "....XXXXd...",
+    "...XXXXXXd..",
+    "..dddddddd..",
+    "............",
+];
+const GLYPH_PICKAXE: Sprite = [
+    "....XXXX....",
+    "..XXxxxxXX..",
+    ".XxX.XXXXdX.",
+    "XxX..XX..dXd",
+    "Xd...XXd...d",
+    "....XXd.....",
+    "...XXd......",
+    "..XXd.......",
+    ".XXd........",
+    ".Xd.........",
+    "Xd..........",
+    "d...........",
+];
+const GLYPH_ROD: Sprite = [
+    "...........X",
+    "..........XX",
+    ".........XXd",
+    "........XXd.",
+    ".......XXd..",
+    "......XXd...",
+    ".....XXd....",
+    "....XXd.....",
+    "....Xd......",
+    "....x.......",
+    "....x.......",
+    "...dX.......",
+];
+const GLYPH_SHIELD: Sprite = [
+    "............",
+    ".XXXXXXXXXX.",
+    "XxxxxXXXXXXd",
+    "XxXXXXXXXXdd",
+    "XxXXXXXXXddd",
+    "XxXXXXXXddd.",
+    "XXXXXXXXdd..",
+    ".XXXXXXddd..",
+    ".XXXXXXdd...",
+    "..XXXXddd...",
+    "...XXddd....",
+    "....dd......",
+];
+const GLYPH_SKULL: Sprite = [
+    "............",
+    "...xxxxx....",
+    "..xddXddx...",
+    "..x..x..x...",
+    "..x..x..x...",
+    "..xxxXxxd...",
+    "...xdddd....",
+    "....dddd....",
+    ".xxxx...xxxx",
+    ".....xxx....",
+    "...xxd.xxx..",
+    ".xx.......xx",
+];
+const GLYPH_STAR: Sprite = [
+    ".....x......",
+    ".....x......",
+    ".....x......",
+    "....xXx.....",
+    ".xxxXXXxxx..",
+    "..xXXXXXd...",
+    "...xXXXd....",
+    "...xXdXd....",
+    "...xd.xd....",
+    "..x.....x...",
+    "............",
+    "............",
+];
+const GLYPH_SWORD: Sprite = [
+    "..........xX",
+    ".........xXX",
+    "........xXXd",
+    ".......xXXd.",
+    "......xXXd..",
+    ".....xXXd...",
+    "d...xXXd....",
+    "dd.xXXd.....",
+    ".dXXXd......",
+    "..dXd.......",
+    ".dXXd.......",
+    "dddd........",
+];
+const GLYPH_TARGET: Sprite = [
+    "....XXXX....",
+    "..XXxxxxXX..",
+    ".XxXXXXXXdX.",
+    ".XxX....XdX.",
+    "XXX..XX..XXd",
+    "XxX.XXXX.XXd",
+    "XxX.XXXX.dXd",
+    "XdX..XX..dXd",
+    ".XdX....XdX.",
+    ".XddXXXXdd..",
+    "..ddddddd...",
+    "............",
+];
+const GLYPH_YINYANG: Sprite = [
+    "...XXXdd....",
+    "..XXXXddd...",
+    ".XXXddXddd..",
+    "XXXXddXdddd.",
+    "XXXXXXddddd.",
+    "XXXXXXddddd.",
+    "XXXXXXddddd.",
+    "XXXXXXddddd.",
+    ".XXXXXdddd..",
+    "..XXXXddd...",
+    "...XXXdd....",
+    "............",
+];
+
+/// The sprite of each attribute, by stat.
+pub const ICONS: &[(Stat, Sprite)] = &[
+    (Stat::Health, GLYPH_HEART),
+    (Stat::Defense, GLYPH_SHIELD),
+    (Stat::Strength, GLYPH_SWORD),
+    (Stat::Speed, GLYPH_BOOT),
+    (Stat::CritChance, GLYPH_TARGET),
+    (Stat::CritDamage, GLYPH_SKULL),
+    (Stat::AttackSpeed, GLYPH_LIGHTNING_ROD),
+    (Stat::MiningSpeed, GLYPH_PICKAXE),
+    (Stat::BreakingPower, GLYPH_CRACK),
+    (Stat::MiningFortune, GLYPH_CLOVER),
+    (Stat::ChopPower, GLYPH_AXE),
+    (Stat::FarmingFortune, GLYPH_CLOVER),
+    (Stat::ForagingFortune, GLYPH_CLOVER),
+    (Stat::FishingSpeed, GLYPH_ROD),
+    (Stat::PerfectChance, GLYPH_STAR),
+    (Stat::XpGain, GLYPH_YINYANG),
+    (Stat::PerfectYield, GLYPH_DIAMOND),
+    (Stat::Regeneration, GLYPH_CROSS),
+];
+
+/// The colour of each attribute, from the Minecraft chat palette: red for combat and health, gold for mining,
+/// dark aqua for wisdom, light purple for the Pristine stats. Shadows are darker versions of these.
+pub fn colour(stat: Stat) -> Rgb {
+    match stat {
+        Stat::Health | Stat::Strength => [0xFF, 0x55, 0x55],
+        Stat::Defense => [0x55, 0xFF, 0x55],
+        Stat::Speed => [0xFF, 0xFF, 0xFF],
+        Stat::CritChance | Stat::CritDamage => [0x55, 0x55, 0xFF],
+        Stat::AttackSpeed | Stat::FarmingFortune => [0xFF, 0xFF, 0x55],
+        Stat::MiningSpeed | Stat::BreakingPower | Stat::MiningFortune => [0xFF, 0xAA, 0x00],
+        Stat::ChopPower | Stat::ForagingFortune => [0x00, 0xAA, 0x00],
+        Stat::FishingSpeed => [0x55, 0xFF, 0xFF],
+        Stat::PerfectChance | Stat::PerfectYield | Stat::Regeneration => [0xFF, 0x55, 0xFF],
+        Stat::XpGain => [0x00, 0xAA, 0xAA],
+    }
+}
 
 /// One set bonus row: how many pieces of the set must be worn, the attribute it raises and by how much.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -817,17 +885,56 @@ impl Totals {
     }
 }
 
+/// How many armour pieces of one set are worn: the `n` in the set's `(n/4)`.
+pub fn worn_in_set(profile: &Profile, key: &str) -> usize {
+    profile
+        .equipment
+        .armour
+        .iter()
+        .flatten()
+        .filter(|piece| sets::set_of(piece.item).is_some_and(|set| set.key == key))
+        .count()
+}
+
+/// The pieces in every armour set.
+pub const SET_PIECES: usize = 4;
+
+/// The parts of every worn piece (armour, tools and trinkets).
+pub fn worn_parts(profile: &Profile) -> Vec<Part> {
+    profile.equipment.iter().flat_map(piece_parts).collect()
+}
+
+/// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
+fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
+    let mut counts: Vec<(&str, u8)> = Vec::new();
+    for piece in profile.equipment.armour.iter().flatten() {
+        if let Some(set) = sets::set_of(piece.item) {
+            match counts.iter_mut().find(|(k, _)| *k == set.key) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((set.key, 1)),
+            }
+        }
+    }
+    let mut total = 0.0;
+    for (key, worn) in counts {
+        for row in set_rows(key) {
+            if worn >= row.pieces && row.stat == stat {
+                total += row.amount;
+            }
+        }
+    }
+    total
+}
+
 /// Every stat's total for a profile: the base, plus every piece of equipment.
 pub fn totals(profile: &Profile) -> Totals {
     let mut values = [0.0_f32; REGISTRY.len()];
     for (i, row) in REGISTRY.iter().enumerate() {
         values[i] = row.stat.base();
     }
-    for gear in profile.equipment.iter() {
-        for (stat, v) in gear_lines(gear) {
-            if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
-                values[i] += v;
-            }
+    for part in worn_parts(profile) {
+        if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
+            values[i] += part.value;
         }
     }
     // Set bonuses: each set counts the armour pieces worn from it, and a row applies once enough are worn.
