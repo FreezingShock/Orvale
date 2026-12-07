@@ -402,10 +402,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.1,
             ),
-            // Close on the flower bed south-east of the plaza (x 12 to 13, z 13 to 15), to judge the plant sprites
-            // that stand in its cells (seed 7).
+            // Close on the flower bed south of the plaza (x 5 to 7, z 15 to 16), to judge the plant sprites that
+            // stand in its cells (seed 7).
             "village_flowers" => (
-                Vec3::new(12.9, ground + 2.6, 10.6),
+                Vec3::new(6.5, ground + 2.6, 12.4),
                 std::f32::consts::FRAC_PI_2,
                 -0.55,
             ),

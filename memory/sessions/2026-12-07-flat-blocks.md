@@ -18,5 +18,9 @@
 ## Not verified
 - Real GPU look and perf (PC GPU check after merge). Roses vanish beyond the finest ring like other ground plants.
 
+- Follow-up: flower beds moved to (5..7, 15..16) and (-18..-16, 1..2), open grass for seeds 0-39 (the old spots lay
+  across a winding road); roses grow only in turf; the cairn planter's ring inside the kerb is a turf strip.
+  Test `roses_stand_in_grass_only` (24 seeds).
+
 ## Next
-- Flower beds overlap the cobble path, so some roses stand on cobble. Worth moving the beds onto grass.
+- Nothing open from this pass.
