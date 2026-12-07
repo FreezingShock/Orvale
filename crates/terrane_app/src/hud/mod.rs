@@ -373,6 +373,21 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
 }
 
 impl Hud {
+    /// Advance the Pack's open motion and the book swap by `dt`. The swap must not outlive its own time on the wall
+    /// clock: the step moves a little per frame, so at a low frame rate a swap could run for seconds and keep the
+    /// book's clicks off. Past its longest span it lands, at any frame rate.
+    pub fn step_pack_motion(&mut self, dt: f32) {
+        self.pack_motion.step(dt);
+        self.book_t.step(dt);
+        if self.book_t.moving()
+            && self
+                .book_since
+                .is_some_and(|t| t.elapsed().as_secs_f32() > pack::BOOK_SWAP_MAX_SECS)
+        {
+            self.book_t.pose(if self.book_open { 1.0 } else { 0.0 });
+        }
+    }
+
     /// Open or close the Pack. The flag and its open motion change together, so the Pack plays its own open or close.
     pub fn set_pack_open(&mut self, open: bool) {
         if open != self.pack_open {
@@ -1052,17 +1067,7 @@ pub fn show(
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
-    hud.pack_motion.step(dt);
-    hud.book_t.step(dt);
-    // The swap must not outlive its own time on the wall clock: the step above moves a little per frame, so at a low
-    // frame rate a swap could run for seconds and keep the book's clicks off. Past its longest span it lands.
-    if hud.book_t.moving()
-        && hud
-            .book_since
-            .is_some_and(|t| t.elapsed().as_secs_f32() > pack::BOOK_SWAP_MAX_SECS)
-    {
-        hud.book_t.pose(if hud.book_open { 1.0 } else { 0.0 });
-    }
+    hud.step_pack_motion(dt);
     hud.creative_t.step(dt);
     hud.creative_turn.step(dt);
     // The grid's scroll eases toward its target: about a tenth of the gap per frame at 60 fps.
@@ -1780,8 +1785,41 @@ mod tests {
 
     /// One Pack frame's motion, as `show` steps it.
     fn frame(hud: &mut Hud, dt: f32) {
-        hud.pack_motion.step(dt);
-        hud.book_t.step(dt);
+        hud.step_pack_motion(dt);
+    }
+
+    /// Presses of M and E at 60 fps (1/60 s), each followed by three frames: each press restarts the swap from
+    /// wherever it is. After a second of rest with no presses, the Pack must sit shown on its face, not part-way.
+    #[test]
+    fn a_book_swap_restarted_every_few_frames_still_lands_at_60_fps() {
+        let mut hud = Hud::default();
+        let dt = 1.0 / 60.0;
+        for i in 0..240 {
+            if i % 2 == 0 {
+                hud.press_book();
+            } else {
+                hud.press_pack();
+            }
+            for _ in 0..3 {
+                frame(&mut hud, dt);
+            }
+        }
+        for _ in 0..60 {
+            frame(&mut hud, dt);
+        }
+        assert!(
+            hud.book_t.shown() || hud.book_t.hidden(),
+            "book swap stuck part-way"
+        );
+        assert!(
+            hud.pack_motion.shown() || hud.pack_motion.hidden(),
+            "Pack stuck part-way"
+        );
+        assert_eq!(
+            hud.book_open,
+            hud.book_t.shown(),
+            "the swap must end on the face that is open"
+        );
     }
 
     /// After any run of E, M and switch-chip presses at any pace, the Pack settles: open and fully shown with its face
