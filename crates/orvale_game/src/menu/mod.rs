@@ -77,6 +77,8 @@ pub struct Menu {
     /// The Controls row waiting for a new key (its index in `Settings::keys`), or None. The next key pressed
     /// becomes that action's key; Esc cancels.
     pub listening: Option<usize>,
+    /// The Controls tab's search text: it filters the binds by name, bind or section.
+    pub bind_query: String,
     /// Seconds since the title screen came up. It drives the title's opening animation; the app sets it
     /// each frame (real time in the game, a fixed time in captures).
     pub intro: f32,
@@ -382,6 +384,16 @@ impl terrane_app::game::Game for Builtin {
         profile: &mut Self::Profile,
     ) -> terrane_app::game::BookAct {
         self.book.borrow_mut().draw(ctx, frame, hud, profile)
+    }
+
+    fn creative_strip(
+        &self,
+        ctx: &egui::Context,
+        rect: egui::Rect,
+        hud: &mut terrane_app::hud::Hud,
+        profile: &mut Self::Profile,
+    ) {
+        creative::strip(ctx, rect, hud, profile);
     }
 
     fn creative(

@@ -132,9 +132,14 @@ fn rows(p: &Profile) -> Vec<Row> {
     let mut out: Vec<Row> = data::MATERIALS
         .iter()
         .map(|m| {
-            let cat = match m.family {
-                Family::Gems => Cat::General,
-                _ => Cat::Foraging,
+            let cat = match m.key {
+                "orvale:pearl" => Cat::Fishing,
+                "orvale:wool" => Cat::Farming,
+                "orvale:ember" => Cat::Special,
+                _ => match m.family {
+                    Family::Gems => Cat::General,
+                    _ => Cat::Foraging,
+                },
             };
             let sprite = match m.key {
                 "orvale:oak_log" => "log",
@@ -149,7 +154,7 @@ fn rows(p: &Profile) -> Vec<Row> {
                 name: m.name,
                 family: m.family.name(),
                 blurb: "",
-                count: p.inventory.count(m.key),
+                count: p.collections.count(m.key),
                 ladder: NO_LADDER,
             }
         })
@@ -163,39 +168,11 @@ fn rows(p: &Profile) -> Vec<Row> {
             "Shallow ore in the first ring.",
         ),
         (
-            Cat::Foraging,
-            "comb",
-            "Honeycomb",
-            "Honey",
-            "From the meadow patches past the clearing.",
-        ),
-        (
-            Cat::Fishing,
-            "pearl",
-            "Pearl",
-            "Pearl",
-            "Fish the deep cove to find one.",
-        ),
-        (
             Cat::Mining,
             "clay",
             "Clay",
             "Clay",
             "Dig at the riverbank once the Kiln stands.",
-        ),
-        (
-            Cat::Farming,
-            "wool",
-            "Wool",
-            "Wool",
-            "Shear the hill flocks.",
-        ),
-        (
-            Cat::Special,
-            "ember",
-            "Ember",
-            "Elements",
-            "Dropped by the guardians of the far rings.",
         ),
     ];
     for (cat, sp, name, fam, how) in undiscovered {

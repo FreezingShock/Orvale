@@ -51,12 +51,17 @@ impl App {
             if self.game.menu_open() || event.repeat {
                 return false;
             }
-            return match event.text.as_deref() {
-                Some("t") | Some("T") => {
+            // The chat binds (T and / by default) are read from the settings, by physical key.
+            let PhysicalKey::Code(code) = event.physical_key else {
+                return false;
+            };
+            let mods = crate::keys::Mods::from_keys(&self.input.keys);
+            return match self.input.map.key_action(code, mods) {
+                Some(crate::keys::Action::Chat) => {
                     self.open_chat("");
                     true
                 }
-                Some("/") => {
+                Some(crate::keys::Action::ChatCommand) => {
                     self.open_chat("/");
                     true
                 }
@@ -418,10 +423,20 @@ impl App {
             label_size: 15.0,
         };
         let sky = &mut self.sky;
-        let hub_key = crate::keys::label(&self.settings.keys[crate::keys::Action::Hub.index()]);
+        let bind_text = |action| {
+            self.input
+                .map
+                .bind(action)
+                .map_or_else(|| "no key".to_string(), |b| b.label())
+        };
+        let hub_key = bind_text(crate::keys::Action::Hub);
+        let pack_key = bind_text(crate::keys::Action::Pack);
+        self.hud.hub_key.clone_from(&hub_key);
+        self.hud.pack_key.clone_from(&pack_key);
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
         // Spectator has no hotbar: the bar is hidden, and only the Pack (closed there) would draw its own row.
         let hud_on = !self.hud.hidden && self.mode.mode().shows_body();
+        let creative_mode = self.mode.mode().is_creative();
         // While the Pack is open the hotbar is drawn under the glass, so the blur takes it with the world. The
         // under layer is laid out here and painted before the glass pass (see `Gpu::draw`).
         let under =
@@ -460,7 +475,7 @@ impl App {
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
-            hud_click = game.hud_buttons(ctx, hud_on, [&hub_key, "E", "Esc"]);
+            hud_click = game.hud_buttons(ctx, hud_on, [&hub_key, &pack_key, "Esc"]);
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
@@ -470,12 +485,14 @@ impl App {
             if hud_on {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
+                hud.creative_mode = creative_mode;
                 crate::hud::show(
                     ctx,
                     hud,
                     profile,
                     &|ctx, frame, hud, profile| game.book(ctx, frame, hud, profile),
                     &|ctx, hud, profile, open| game.creative(ctx, hud, profile, open),
+                    &|ctx, rect, hud, profile| game.creative_strip(ctx, rect, hud, profile),
                 );
                 super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
                 if title_on {

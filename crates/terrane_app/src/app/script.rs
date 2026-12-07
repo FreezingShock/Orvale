@@ -20,7 +20,18 @@ impl App {
 
     fn script_act(&mut self, run: &mut Runner, act: Act) {
         match act {
-            Act::Key { code, pressed } => self.on_key(code, pressed, false),
+            Act::Key { code, pressed } => {
+                // Shift is also a modifier for the UI, so a scripted shift-click reads as shift-click.
+                if matches!(
+                    code,
+                    winit::keyboard::KeyCode::ShiftLeft | winit::keyboard::KeyCode::ShiftRight
+                ) {
+                    if let Some(gpu) = self.gpu.as_mut() {
+                        gpu.ui.set_shift(pressed);
+                    }
+                }
+                self.on_key(code, pressed, false)
+            }
             Act::Move { x, y } => {
                 run.pointer = [x, y];
                 if let Some(gpu) = self.gpu.as_mut() {
@@ -36,11 +47,14 @@ impl App {
                     gpu.ui.inject_button(run.pointer, egui_button, pressed);
                 }
                 // The same calls as the window's mouse events in `window_event`.
-                match (button, pressed) {
-                    (MouseKey::Left, true) => self.on_click(),
-                    (MouseKey::Left, false) => self.input.mouse_left = false,
-                    (MouseKey::Right, true) => self.on_place(),
-                    (MouseKey::Right, false) => self.buttons.right_held = false,
+                let key = match button {
+                    MouseKey::Left => crate::keys::MouseKey::Left,
+                    MouseKey::Right => crate::keys::MouseKey::Right,
+                };
+                if pressed {
+                    self.on_mouse(key);
+                } else {
+                    self.on_mouse_release(key);
                 }
             }
             Act::Scroll(lines) => self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines)),
@@ -127,6 +141,15 @@ impl App {
             Check::Selected(n) => {
                 let got = self.profile.hotbar.selected();
                 (got == *n, format!("expect selected {n} (got {got})"))
+            }
+            Check::Bind { action, text } => {
+                let got = crate::keys::setting_index(action)
+                    .map(|i| self.settings.keys[i].clone())
+                    .unwrap_or_else(|| "no such action".into());
+                (
+                    got == *text,
+                    format!("expect bind {action} {text} (got {got})"),
+                )
             }
         }
     }

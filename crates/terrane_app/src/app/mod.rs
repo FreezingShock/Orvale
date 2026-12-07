@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use terrane_core::chat::Kind as ChatKind;
 use terrane_core::plan::WorldPlan;
 use winit::application::ApplicationHandler;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
@@ -173,6 +173,7 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
+    crate::render::set_assemble(settings.seed_switch == 1);
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let (to_world, from_world, world_thread) =
@@ -439,6 +440,10 @@ impl App {
         self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.reset_world();
+            // `TERRANE_SWITCH=assemble`: the new chunks rise into place as they arrive, instead of the ring.
+            if crate::render::switch_is_assemble() {
+                gpu.pool.begin_assembly();
+            }
         }
     }
 
@@ -446,6 +451,7 @@ impl App {
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
+        crate::render::set_assemble(now.seed_switch == 1);
         if now.leaf_quality != before.leaf_quality {
             let _ = self.to_world.send(Cmd::Leaf(now.leaf_quality));
         }
@@ -637,30 +643,19 @@ impl ApplicationHandler for App {
                     self.on_key(code, event.state == ElementState::Pressed, event.repeat);
                 }
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            } => self.on_click(),
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button: MouseButton::Left,
-                ..
-            } => self.input.mouse_left = false,
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Right,
-                ..
-            } => self.on_place(),
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button: MouseButton::Right,
-                ..
-            } => self.buttons.right_held = false,
+            WindowEvent::MouseInput { state, button, .. } => {
+                if let Some(key) = crate::keys::mouse_key(button) {
+                    match state {
+                        ElementState::Pressed => self.on_mouse(key),
+                        ElementState::Released => self.on_mouse_release(key),
+                    }
+                }
+            }
             WindowEvent::MouseWheel { delta, .. } => self.on_scroll(delta),
             WindowEvent::Focused(false) => {
                 // A release outside the window never arrives, so the held button is let go here.
                 self.input.mouse_left = false;
+                self.input.mouse_break = None;
                 self.buttons.right_held = false;
                 self.grab(false);
             }

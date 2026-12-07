@@ -17,7 +17,7 @@
 //! - `bag <slot> material <key> <count>` or `bag <slot> gear <item> <prefix|->`
 //! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
 //! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
-//! - `xp <stat key> <xp>`, `press <action key> <count>`, `streak <count>`
+//! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
 //! - `grid <cell 0-3> <material key|-> <count>`: the count is optional on read (a line without one is 1)
 //!
 //! Reading is forgiving on purpose: an unknown first word is skipped (a newer minor line), a missing line takes its
@@ -40,13 +40,16 @@ use std::fmt::Write as _;
 
 pub const MAGIC: &str = "ORVALE-SAVE";
 /// The version this build writes. Files with a higher number are refused (and never overwritten).
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 5;
 
 /// One migration step: rewrites the body lines from one version to the next.
 pub type Step = fn(&mut Vec<String>);
 
 /// `MIGRATIONS[v - 1]` takes version `v` to `v + 1`. Its length must stay `VERSION - 1` (a test checks it).
-pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets];
+pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets, to_milli_xp, to_collections];
+
+/// Milli-XP per XP. Stat XP is stored as a whole number of thousandths, so a save holds no float and reads back the same.
+pub const XP_SCALE: f64 = 1000.0;
 
 /// Version 2 to 3: the armour and trinket slots change. The cloak leaves armour for its trinket slot, and the four
 /// armour pieces are now helmet, chestplate, leggings and boots. Only the `equip armour cloak` line changes here.
@@ -58,6 +61,45 @@ fn to_trinkets(lines: &mut Vec<String>) {
         if line.starts_with("equip armour cloak ") {
             *line = line.replacen("equip armour cloak ", "equip accessory cloak ", 1);
         }
+    }
+}
+
+/// Version 3 to 4: stat XP is stored in milli-XP (a whole number, 1 XP = 1000) instead of a decimal. Every `xp` line in a
+/// version 3 body is XP, so every value is rounded to the nearest milli-XP. A value that is not a number is left for
+/// the reader to skip and name, as before.
+#[allow(clippy::ptr_arg)]
+fn to_milli_xp(lines: &mut Vec<String>) {
+    for line in lines.iter_mut() {
+        let t = tokens(line.as_str());
+        if let ["xp", key, value] = t.as_slice() {
+            if let Ok(v) = value.parse::<f64>() {
+                if v.is_finite() && v >= 0.0 {
+                    *line = format!("xp {key} {}", (v * XP_SCALE).round() as u64);
+                }
+            }
+        }
+    }
+}
+
+/// Version 4 to 5: the Collections store. Its counts were the bag's stacks until now, so each material's bag total
+/// becomes its starting count (lifetime counts can only grow from here). Tiers are claimed on load (see `settle`).
+#[allow(clippy::ptr_arg)]
+fn to_collections(lines: &mut Vec<String>) {
+    let mut totals: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    for line in lines.iter() {
+        if let ["bag", _, "material", key, count] = tokens(line.as_str()).as_slice() {
+            if let Ok(n) = count.parse::<u32>() {
+                let t = totals.entry((*key).to_owned()).or_insert(0);
+                *t = t.saturating_add(n);
+            }
+        }
+    }
+    let at = lines
+        .iter()
+        .rposition(|l| l == "end")
+        .unwrap_or(lines.len());
+    for (i, (key, n)) in totals.into_iter().enumerate() {
+        lines.insert(at + i, format!("collect {key} {n} 0"));
     }
 }
 
@@ -178,7 +220,8 @@ pub fn encode_body(s: &Snapshot) -> String {
     for (i, xp) in s.profile.xp_by_index().iter().enumerate() {
         if *xp != 0.0 {
             if let Some(stat) = data::STATS.get(i) {
-                let _ = writeln!(o, "xp {} {xp}", stat.key);
+                let milli = (xp * XP_SCALE).round() as u64;
+                let _ = writeln!(o, "xp {} {milli}", stat.key);
             }
         }
     }
@@ -218,6 +261,15 @@ pub fn encode_body(s: &Snapshot) -> String {
     // Button lines: `button stat.grain=4`. Older versions skip the unknown first word, so no version bump.
     for line in crate::buttons::save::to_text(&s.profile.buttons).lines() {
         let _ = writeln!(o, "button {line}");
+    }
+    for (key, count, tier) in s.profile.collections.items() {
+        let _ = writeln!(o, "collect {key} {count} {tier}");
+    }
+    for key in s.profile.collections.recipes() {
+        let _ = writeln!(o, "unlock recipe {key}");
+    }
+    for key in s.profile.collections.buffs() {
+        let _ = writeln!(o, "unlock buff {key}");
     }
     o.push_str("end\n");
     o
@@ -428,6 +480,8 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
             r.bad_lines
         ));
     }
+    // Tiers the counts reach but the save does not record (a save from before the store) are claimed here.
+    r.profile.collections.settle();
     Ok(Decoded {
         snapshot: Snapshot {
             seed,
@@ -500,9 +554,9 @@ impl Reader {
                 r.profile.hotbar.select(k);
             }),
             ["equip", group, name, item, prefix] => self.equip(group, name, item, prefix),
-            ["xp", key, xp] => match (data::stat_index(resolve(key)), xp.parse::<f64>()) {
-                (Some(i), Ok(v)) if v.is_finite() && v >= 0.0 => {
-                    self.xp[i] = v;
+            ["xp", key, xp] => match (data::stat_index(resolve(key)), xp.parse::<u64>()) {
+                (Some(i), Ok(milli)) => {
+                    self.xp[i] = milli as f64 / XP_SCALE;
                     true
                 }
                 (None, _) => {
@@ -525,6 +579,21 @@ impl Reader {
             ["button", kv] => {
                 self.buttons.push_str(kv);
                 self.buttons.push('\n');
+                true
+            }
+            ["collect", key, n, t] => match (n.parse::<u32>(), t.parse::<u32>()) {
+                (Ok(n), Ok(t)) => {
+                    self.profile.collections.restore(key, n, t);
+                    true
+                }
+                _ => false,
+            },
+            ["unlock", "recipe", key] => {
+                self.profile.collections.unlock_recipe(key);
+                true
+            }
+            ["unlock", "buff", key] => {
+                self.profile.collections.unlock_buff(key);
                 true
             }
             ["streak", n] => self.set(n.parse().ok(), |r, n| r.streak = n),
@@ -853,7 +922,8 @@ pub(crate) mod tests {
                 "equip accessory 0 orvale:seedling_charm orvale:keen",
                 "grid 2 -",
                 "press chop 7",
-                "xp grain 1.5",
+                "xp grain 1500",
+                "collect orvale:sap 4 0",
             ]
         );
     }
@@ -1071,6 +1141,50 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn xp_is_stored_in_milli_xp_and_migrates_from_v3() {
+        let stat = data::STATS[0].key;
+        let mut lines = vec![format!("xp {stat} 1.2346"), format!("xp {stat} 0.1")];
+        upgrade(&mut lines, 3, MIGRATIONS);
+        assert_eq!(lines, [format!("xp {stat} 1235"), format!("xp {stat} 100")]);
+    }
+
+    #[test]
+    fn xp_writes_whole_milli_xp_and_reads_back() {
+        let mut snap = sample();
+        snap.profile.restore_progress(
+            &data::STATS.iter().map(|_| 0.125).collect::<Vec<f64>>(),
+            [0; 6],
+            0,
+        );
+        let body = encode_body(&snap);
+        assert!(body.contains(&format!("xp {} 125\n", data::STATS[0].key)));
+        let back = decode(&frame(&body)).unwrap();
+        assert_eq!(back.snapshot.profile.xp(data::STATS[0].key), 0.125);
+    }
+
+    #[test]
+    fn collections_round_trip_with_their_tiers_and_unlocks() {
+        let mut snap = sample();
+        snap.profile.collections.restore("orvale:oak_log", 1234, 4);
+        snap.profile.collections.unlock_recipe("wood_plank");
+        snap.profile.collections.unlock_buff("keen_eye");
+        let back = decode(&frame(&encode_body(&snap))).unwrap();
+        assert_eq!(back.snapshot.profile.collections, snap.profile.collections);
+        assert_eq!(
+            back.snapshot
+                .profile
+                .collections
+                .claimed_tier("orvale:oak_log"),
+            4
+        );
+        assert!(back
+            .snapshot
+            .profile
+            .collections
+            .recipe_unlocked("wood_plank"));
+    }
+
+    #[test]
     fn a_bad_value_skips_that_line_and_says_so() {
         let stat = data::STATS[0].key;
         let body = format!("seed 7\nxp {stat} lots\nstreak 2\nend\n");
@@ -1213,7 +1327,15 @@ pub(crate) mod tests {
     fn a_version_two_save_from_main_still_reads_back_the_same_player() {
         let bytes = include_bytes!("testdata/main_v2.sav");
         let back = decode(bytes).expect("the main save reads back");
-        assert_eq!(back.snapshot, sample());
+        // The v4 to v5 step seeds the Collections counts from the bag, so the expected player has them too.
+        let mut want = sample();
+        for stack in want.profile.inventory.slots().iter().flatten() {
+            if let Stack::Material { key, count } = stack {
+                want.profile.collections.restore(key, *count, 0);
+            }
+        }
+        want.profile.collections.settle();
+        assert_eq!(back.snapshot, want);
         assert_eq!(back.saved_at, 1_765_000_000);
         assert!(back.notes.is_empty(), "{:?}", back.notes);
     }
