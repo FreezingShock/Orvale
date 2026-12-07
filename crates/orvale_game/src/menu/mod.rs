@@ -484,7 +484,7 @@ impl terrane_app::game::Game for Builtin {
         &self,
         ctx: &egui::Context,
         shown: bool,
-        keys: [&str; 3],
+        keys: [&str; 4],
     ) -> Option<terrane_app::game::HudAct> {
         // The buttons sit under the menus, so they are not drawn or clicked while the menus are open.
         if !shown || self.menu.open {

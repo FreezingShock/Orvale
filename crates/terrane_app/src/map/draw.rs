@@ -1,0 +1,753 @@
+//! Drawing the map: the tile meshes, clipped to any convex frame and turned with the player, the markers, the
+//! fullscreen map and the minimap. Colours and type come in as a `Style`, so this file names no game.
+use super::{Key, MapView};
+use egui::epaint::{Mesh, Vertex};
+use egui::{Align2, Color32, Context, FontId, Id, Order, Pos2, Rect, Sense, Shape, Stroke, Vec2};
+use terrane_core::map::{LEVELS, PX, TILE};
+
+/// The map's colours and type.
+#[derive(Clone, Debug)]
+pub struct Style {
+    /// Behind the map, and the plates.
+    pub night: Color32,
+    pub panel: Color32,
+    pub shade: Color32,
+    /// Thin outlines and inner rules.
+    pub stroke: Color32,
+    pub rule: Color32,
+    /// The accent (the rim, north, the player).
+    pub ember: Color32,
+    pub cream: Color32,
+    pub muted: Color32,
+    /// Flat cloud, drawn where no tile has arrived yet.
+    pub cloud: Color32,
+    pub title: fn(f32) -> FontId,
+    pub body: fn(f32) -> FontId,
+}
+
+/// What a map marker shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MarkerKind {
+    /// The player: an arrow pointing where they face.
+    Player,
+    /// Another person (a townsperson, later another player): a small ringed dot.
+    Person,
+    /// A creature: a small dot.
+    Creature,
+    /// A place (a landmark, later a waypoint): a diamond.
+    Place,
+}
+
+/// Something drawn over the map at a world position. The game fills the list; the map only draws it.
+#[derive(Clone, Copy, Debug)]
+pub struct Marker {
+    pub x: f32,
+    pub z: f32,
+    /// Facing, in radians, 0 north and turning clockwise (east is a quarter turn). Players only.
+    pub heading: f32,
+    pub kind: MarkerKind,
+    pub color: Color32,
+}
+
+/// Where the map is looked at from: the screen point the world centre sits on, the world column (x, z) there, points
+/// per block, and the turn (radians; the map turns by `-heading` so the player's facing points up).
+#[derive(Clone, Copy, Debug)]
+pub struct Camera {
+    pub origin: Pos2,
+    pub center: [f32; 2],
+    pub zoom: f32,
+    pub turn: f32,
+}
+
+impl Camera {
+    pub fn to_screen(&self, x: f32, z: f32) -> Pos2 {
+        let (dx, dz) = (
+            (x - self.center[0]) * self.zoom,
+            (z - self.center[1]) * self.zoom,
+        );
+        let (s, c) = self.turn.sin_cos();
+        self.origin + Vec2::new(dx * c - dz * s, dx * s + dz * c)
+    }
+
+    pub fn to_world(&self, p: Pos2) -> [f32; 2] {
+        let d = p - self.origin;
+        let (s, c) = (-self.turn).sin_cos();
+        let (dx, dz) = (d.x * c - d.y * s, d.x * s + d.y * c);
+        [
+            self.center[0] + dx / self.zoom,
+            self.center[1] + dz / self.zoom,
+        ]
+    }
+
+    /// The map level whose texels are at least as fine as the screen's pixels at this zoom.
+    pub fn level(&self, pixels_per_point: f32) -> u8 {
+        let texels = PX as f32 / (self.zoom * pixels_per_point).max(1e-3);
+        (texels.log2().floor().max(0.0) as u8).min(LEVELS - 1)
+    }
+}
+
+/// The frame shapes of the minimap. All are convex, so the map is clipped to them exactly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Frame {
+    /// A square with its corners cut, like the HUD buttons.
+    Plate,
+    Circle,
+    Rounded,
+    Hexagon,
+    Octagon,
+    Diamond,
+}
+
+impl Frame {
+    pub const ALL: [Frame; 6] = [
+        Frame::Plate,
+        Frame::Circle,
+        Frame::Rounded,
+        Frame::Hexagon,
+        Frame::Octagon,
+        Frame::Diamond,
+    ];
+
+    pub fn from_index(i: u8) -> Frame {
+        Self::ALL[(i as usize).min(Self::ALL.len() - 1)]
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Frame::Plate => "Plate",
+            Frame::Circle => "Circle",
+            Frame::Rounded => "Rounded",
+            Frame::Hexagon => "Hexagon",
+            Frame::Octagon => "Octagon",
+            Frame::Diamond => "Diamond",
+        }
+    }
+
+    /// The outline in `rect`, clockwise on screen (y down), grown by `grow` points.
+    pub fn outline(self, rect: Rect, grow: f32) -> Vec<Pos2> {
+        let c = rect.center();
+        let r = rect.width().min(rect.height()) / 2.0 + grow;
+        let ring = |n: usize, phase: f32, rad: f32| -> Vec<Pos2> {
+            (0..n)
+                .map(|i| {
+                    let a = phase + i as f32 / n as f32 * std::f32::consts::TAU;
+                    c + Vec2::new(a.cos(), a.sin()) * rad
+                })
+                .collect()
+        };
+        match self {
+            Frame::Circle => ring(64, 0.0, r),
+            // Flat top and bottom, points left and right; sized so its flats touch the square's edges.
+            Frame::Hexagon => ring(6, 0.0, r / (std::f32::consts::PI / 6.0).cos()),
+            Frame::Octagon => ring(
+                8,
+                std::f32::consts::PI / 8.0,
+                r / (std::f32::consts::PI / 8.0).cos(),
+            ),
+            Frame::Diamond => ring(4, -std::f32::consts::FRAC_PI_2, r * 1.2),
+            Frame::Plate => {
+                let k = r * 0.2 + grow * 0.4;
+                let (l, t, rr, b) = (c.x - r, c.y - r, c.x + r, c.y + r);
+                vec![
+                    Pos2::new(l + k, t),
+                    Pos2::new(rr - k, t),
+                    Pos2::new(rr, t + k),
+                    Pos2::new(rr, b - k),
+                    Pos2::new(rr - k, b),
+                    Pos2::new(l + k, b),
+                    Pos2::new(l, b - k),
+                    Pos2::new(l, t + k),
+                ]
+            }
+            Frame::Rounded => {
+                let rad = r * 0.28;
+                let mut pts = Vec::new();
+                for (cx, cy, a0) in [
+                    (c.x + r - rad, c.y - r + rad, -90.0f32),
+                    (c.x + r - rad, c.y + r - rad, 0.0),
+                    (c.x - r + rad, c.y + r - rad, 90.0),
+                    (c.x - r + rad, c.y - r + rad, 180.0),
+                ] {
+                    for k in 0..=6 {
+                        let a = (a0 + k as f32 * 15.0).to_radians();
+                        pts.push(Pos2::new(cx + rad * a.cos(), cy + rad * a.sin()));
+                    }
+                }
+                pts
+            }
+        }
+    }
+
+    /// Where the compass letter for a direction sits on the frame's edge: `dir` is a unit screen vector from the
+    /// centre. Found by walking out to the outline.
+    pub fn edge(self, rect: Rect, dir: Vec2) -> Pos2 {
+        let poly = self.outline(rect, 0.0);
+        let c = rect.center();
+        let mut best = c + dir * rect.width() / 2.0;
+        let mut best_t = f32::MAX;
+        for i in 0..poly.len() {
+            let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+            if let Some(t) = ray_hit(c, dir, a, b) {
+                if t < best_t {
+                    best_t = t;
+                    best = c + dir * t;
+                }
+            }
+        }
+        best
+    }
+}
+
+fn ray_hit(o: Pos2, d: Vec2, a: Pos2, b: Pos2) -> Option<f32> {
+    let e = b - a;
+    let den = d.x * e.y - d.y * e.x;
+    if den.abs() < 1e-6 {
+        return None;
+    }
+    let w = a - o;
+    let t = (w.x * e.y - w.y * e.x) / den;
+    let u = (w.x * d.y - w.y * d.x) / den;
+    (t > 0.0 && (0.0..=1.0).contains(&u)).then_some(t)
+}
+
+/// `subject` clipped to the convex polygon `clip` (Sutherland-Hodgman). Both in screen points; any winding.
+pub fn clip_convex(subject: &[Pos2], clip: &[Pos2]) -> Vec<Pos2> {
+    let area: f32 = (0..clip.len())
+        .map(|i| {
+            let (a, b) = (clip[i], clip[(i + 1) % clip.len()]);
+            a.x * b.y - b.x * a.y
+        })
+        .sum();
+    let sign = area.signum();
+    let inside =
+        |p: Pos2, a: Pos2, b: Pos2| ((b - a).x * (p - a).y - (b - a).y * (p - a).x) * sign >= 0.0;
+    let mut out: Vec<Pos2> = subject.to_vec();
+    for i in 0..clip.len() {
+        if out.is_empty() {
+            break;
+        }
+        let (a, b) = (clip[i], clip[(i + 1) % clip.len()]);
+        let input = std::mem::take(&mut out);
+        for j in 0..input.len() {
+            let (p, q) = (input[j], input[(j + 1) % input.len()]);
+            let (pin, qin) = (inside(p, a, b), inside(q, a, b));
+            if pin {
+                out.push(p);
+            }
+            if pin != qin {
+                // Where pq crosses the line ab.
+                let (d, e) = (q - p, b - a);
+                let den = d.x * e.y - d.y * e.x;
+                if den.abs() > 1e-9 {
+                    let t = ((a - p).x * e.y - (a - p).y * e.x) / den;
+                    out.push(p + d * t);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Draws the map tiles that `cam` sees, clipped to `clip`, multiplied by `tint`. `slot` names the view to the map
+/// thread (0 minimap, 1 fullscreen). Where a tile has not arrived, a coarser one stands in, or flat cloud.
+pub fn paint_tiles(
+    painter: &egui::Painter,
+    view: &mut MapView,
+    cam: &Camera,
+    clip: &[Pos2],
+    tint: Color32,
+    cloud: Color32,
+    slot: usize,
+) {
+    let ppp = painter.ctx().pixels_per_point();
+    let level = cam.level(ppp);
+    let span = (TILE << level) as f32;
+    // The world box under the clip polygon.
+    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    for p in clip {
+        let w = cam.to_world(*p);
+        for k in 0..2 {
+            lo[k] = lo[k].min(w[k]);
+            hi[k] = hi[k].max(w[k]);
+        }
+    }
+    let (t0x, t1x) = ((lo[0] / span).floor() as i32, (hi[0] / span).floor() as i32);
+    let (t0z, t1z) = ((lo[1] / span).floor() as i32, (hi[1] / span).floor() as i32);
+    let mut keys: Vec<Key> = Vec::new();
+    for tz in t0z..=t1z {
+        for tx in t0x..=t1x {
+            keys.push((level, tx, tz));
+        }
+    }
+    // Nearest the centre first, so the map fills from where the player looks.
+    let mid = [(lo[0] + hi[0]) / 2.0 / span, (lo[1] + hi[1]) / 2.0 / span];
+    keys.sort_by(|a, b| {
+        let d = |k: &Key| (k.1 as f32 + 0.5 - mid[0]).powi(2) + (k.2 as f32 + 0.5 - mid[1]).powi(2);
+        d(a).total_cmp(&d(b))
+    });
+    view.show(slot, keys.clone());
+    let mut flat: Vec<Vec<Pos2>> = Vec::new();
+    for key in keys {
+        let (x0, z0) = (key.1 as f32 * span, key.2 as f32 * span);
+        let quad = [
+            cam.to_screen(x0, z0),
+            cam.to_screen(x0 + span, z0),
+            cam.to_screen(x0 + span, z0 + span),
+            cam.to_screen(x0, z0 + span),
+        ];
+        let poly = clip_convex(&quad, clip);
+        if poly.len() < 3 {
+            continue;
+        }
+        match view.texture(key) {
+            Some((src, id)) => {
+                let s = (TILE << src.0) as f32;
+                let (sx, sz) = (src.1 as f32 * s, src.2 as f32 * s);
+                let mut mesh = Mesh::with_texture(id);
+                for p in &poly {
+                    let w = cam.to_world(*p);
+                    mesh.vertices.push(Vertex {
+                        pos: *p,
+                        uv: Pos2::new((w[0] - sx) / s, (w[1] - sz) / s),
+                        color: tint,
+                    });
+                }
+                for i in 1..poly.len() as u32 - 1 {
+                    mesh.indices.extend_from_slice(&[0, i, i + 1]);
+                }
+                painter.add(Shape::mesh(mesh));
+            }
+            None => flat.push(poly),
+        }
+    }
+    let cloud = multiply(cloud, tint);
+    for poly in flat {
+        painter.add(Shape::convex_polygon(poly, cloud, Stroke::NONE));
+    }
+}
+
+/// `a` times `b`, channel by channel.
+pub fn multiply(a: Color32, b: Color32) -> Color32 {
+    let m = |x: u8, y: u8| ((x as u16 * y as u16 + 127) / 255) as u8;
+    Color32::from_rgba_premultiplied(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()), a.a())
+}
+
+/// The daylight multiply as a colour (see `terrane_core::map::daylight`).
+pub fn tint(light: [f32; 3]) -> Color32 {
+    let c = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color32::from_rgb(c(light[0]), c(light[1]), c(light[2]))
+}
+
+/// Draws the markers that fall inside `clip`. The player is drawn last, on top.
+pub fn paint_markers(
+    painter: &egui::Painter,
+    cam: &Camera,
+    clip: &[Pos2],
+    markers: &[Marker],
+    style: &Style,
+    size: f32,
+) {
+    let inside = |p: Pos2| {
+        clip_convex(
+            &[p, p + Vec2::new(0.01, 0.0), p + Vec2::new(0.0, 0.01)],
+            clip,
+        )
+        .len()
+            >= 3
+    };
+    let mut order: Vec<&Marker> = markers.iter().collect();
+    order.sort_by_key(|m| m.kind == MarkerKind::Player);
+    for m in order {
+        let at = cam.to_screen(m.x, m.z);
+        if !inside(at) {
+            continue;
+        }
+        match m.kind {
+            MarkerKind::Player => arrow(painter, at, m.heading + cam.turn, size, m.color, style),
+            MarkerKind::Person => {
+                painter.circle_filled(at + Vec2::new(0.0, 1.5), size * 0.42, style.shade);
+                painter.circle(at, size * 0.36, m.color, Stroke::new(1.5_f32, style.cream));
+            }
+            MarkerKind::Creature => {
+                painter.circle_filled(at, size * 0.26, m.color);
+            }
+            MarkerKind::Place => {
+                let r = size * 0.45;
+                let pts = vec![
+                    at + Vec2::new(0.0, -r),
+                    at + Vec2::new(r, 0.0),
+                    at + Vec2::new(0.0, r),
+                    at + Vec2::new(-r, 0.0),
+                ];
+                painter.add(Shape::convex_polygon(
+                    pts,
+                    m.color,
+                    Stroke::new(1.5_f32, style.night),
+                ));
+            }
+        }
+    }
+}
+
+/// The player's arrow: an arrowhead with a notched tail, outlined in cream, with a shade under it.
+pub fn arrow(
+    painter: &egui::Painter,
+    at: Pos2,
+    heading: f32,
+    size: f32,
+    fill: Color32,
+    style: &Style,
+) {
+    let (s, c) = heading.sin_cos();
+    let pt = |x: f32, y: f32| at + Vec2::new(x * c - y * s, x * s + y * c) * size;
+    let pts = [
+        pt(0.0, -1.0),
+        pt(0.62, 0.72),
+        pt(0.0, 0.38),
+        pt(-0.62, 0.72),
+    ];
+    // The shade and the fill go as two triangles each: the arrow's outline is not convex.
+    let off = Vec2::new(1.5, 2.5);
+    for (tri, col) in [
+        ([pts[0] + off, pts[1] + off, pts[2] + off], style.shade),
+        ([pts[0] + off, pts[2] + off, pts[3] + off], style.shade),
+        ([pts[0], pts[1], pts[2]], fill),
+        ([pts[0], pts[2], pts[3]], fill),
+    ] {
+        painter.add(Shape::convex_polygon(tri.to_vec(), col, Stroke::NONE));
+    }
+    painter.add(Shape::closed_line(
+        pts.to_vec(),
+        Stroke::new(1.5_f32, style.cream),
+    ));
+}
+
+/// A heading from a look direction (x east, z south): 0 north, clockwise.
+pub fn heading(forward_x: f32, forward_z: f32) -> f32 {
+    forward_x.atan2(-forward_z)
+}
+
+/// The fullscreen map's state, kept between frames.
+#[derive(Clone, Debug)]
+pub struct Full {
+    pub open: bool,
+    /// The world column at the centre of the screen.
+    pub center: [f32; 2],
+    /// Points per block.
+    pub zoom: f32,
+    /// Keep the player in the middle. Dragging turns it off; recentring turns it back on.
+    pub follow: bool,
+}
+
+impl Default for Full {
+    fn default() -> Self {
+        Self {
+            open: false,
+            center: [0.0; 2],
+            zoom: 2.0,
+            follow: true,
+        }
+    }
+}
+
+/// Zoom limits of the fullscreen map, in points per block.
+pub const FULL_ZOOM: (f32, f32) = (0.1, 12.0);
+
+/// What the fullscreen map's numbers say: the top line and the footer.
+pub struct FullInfo<'a> {
+    pub player: [f32; 3],
+    pub biome: &'a str,
+    /// Chunk columns explored, shown in the top line.
+    pub explored: usize,
+    /// The map key's label, for the footer.
+    pub key: &'a str,
+    pub light: [f32; 3],
+}
+
+/// Draws the fullscreen map over the whole screen and handles its drag, scroll and keys. Returns true when the player
+/// asked to close it (a click on Close).
+pub fn fullscreen(
+    ctx: &Context,
+    view: &mut MapView,
+    style: &Style,
+    info: &FullInfo,
+    markers: &[Marker],
+) -> bool {
+    let screen = ctx.screen_rect();
+    let mut close = false;
+    egui::Area::new(Id::new("world_map_full"))
+        .fixed_pos(screen.min)
+        .order(Order::Foreground)
+        .show(ctx, |ui| {
+            let resp = ui.allocate_rect(screen, Sense::click_and_drag());
+            let painter = ui.painter_at(screen);
+            painter.rect_filled(screen, 0.0, style.night);
+            if view.full.follow {
+                view.full.center = [info.player[0], info.player[2]];
+            }
+            // Drag pans; the wheel zooms about the pointer; Space comes back to the player; + and - zoom too.
+            if resp.dragged() {
+                let d = resp.drag_delta() / view.full.zoom;
+                view.full.center[0] -= d.x;
+                view.full.center[1] -= d.y;
+                view.full.follow = false;
+            }
+            let (scroll, plus, minus, space) = ui.input(|i| {
+                (
+                    i.raw_scroll_delta.y,
+                    i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals),
+                    i.key_pressed(egui::Key::Minus),
+                    i.key_pressed(egui::Key::Space),
+                )
+            });
+            let mut factor = (scroll * 0.0025).exp();
+            if plus {
+                factor *= 1.5;
+            }
+            if minus {
+                factor /= 1.5;
+            }
+            if factor != 1.0 {
+                let pivot = ui
+                    .input(|i| i.pointer.hover_pos())
+                    .filter(|_| scroll != 0.0)
+                    .unwrap_or(screen.center());
+                let cam = Camera {
+                    origin: screen.center(),
+                    center: view.full.center,
+                    zoom: view.full.zoom,
+                    turn: 0.0,
+                };
+                let before = cam.to_world(pivot);
+                view.full.zoom = (view.full.zoom * factor).clamp(FULL_ZOOM.0, FULL_ZOOM.1);
+                let after = Camera {
+                    zoom: view.full.zoom,
+                    ..cam
+                }
+                .to_world(pivot);
+                if scroll != 0.0 {
+                    view.full.center[0] += before[0] - after[0];
+                    view.full.center[1] += before[1] - after[1];
+                    view.full.follow = false;
+                }
+            }
+            if space {
+                view.full.follow = true;
+                view.full.center = [info.player[0], info.player[2]];
+            }
+            let cam = Camera {
+                origin: screen.center(),
+                center: view.full.center,
+                zoom: view.full.zoom,
+                turn: 0.0,
+            };
+            let frame = vec![
+                screen.left_top(),
+                screen.right_top(),
+                screen.right_bottom(),
+                screen.left_bottom(),
+            ];
+            let t = tint(info.light);
+            paint_tiles(&painter, view, &cam, &frame, t, style.cloud, 1);
+            paint_markers(&painter, &cam, &frame, markers, style, 16.0);
+            close = bars(&painter, ui, screen, style, info, &cam);
+        });
+    close
+}
+
+/// The top bar and the hint footer of the fullscreen map, in the plate style. Returns true on a click on Close.
+fn bars(
+    painter: &egui::Painter,
+    ui: &mut egui::Ui,
+    screen: Rect,
+    style: &Style,
+    info: &FullInfo,
+    cam: &Camera,
+) -> bool {
+    let h = 40.0;
+    let top = Rect::from_min_size(screen.min, Vec2::new(screen.width(), h));
+    let bottom = Rect::from_min_max(Pos2::new(screen.left(), screen.bottom() - 34.0), screen.max);
+    for r in [top, bottom] {
+        painter.rect_filled(r, 0.0, style.night.gamma_multiply(0.92));
+    }
+    painter.line_segment(
+        [top.left_bottom(), top.right_bottom()],
+        Stroke::new(1.0_f32, style.rule),
+    );
+    painter.line_segment(
+        [bottom.left_top(), bottom.right_top()],
+        Stroke::new(1.0_f32, style.rule),
+    );
+    // A thin ember rule inside the top bar's edge: the plate style's lined border.
+    painter.line_segment(
+        [
+            top.left_bottom() + Vec2::new(0.0, -3.0),
+            top.right_bottom() + Vec2::new(0.0, -3.0),
+        ],
+        Stroke::new(1.0_f32, style.ember.gamma_multiply(0.35)),
+    );
+    let title = (style.title)(20.0);
+    let body = (style.body)(16.0);
+    let mut x = top.left() + 20.0;
+    let y = top.center().y;
+    let g = painter.text(
+        Pos2::new(x, y),
+        Align2::LEFT_CENTER,
+        "World Map",
+        title,
+        style.ember,
+    );
+    x = g.right() + 22.0;
+    let p = info.player;
+    let line = format!(
+        "{}   ·   {:.0}, {:.0}, {:.0}   ·   {} chunks explored",
+        info.biome, p[0], p[1], p[2], info.explored
+    );
+    painter.text(
+        Pos2::new(x, y),
+        Align2::LEFT_CENTER,
+        line,
+        body.clone(),
+        style.cream,
+    );
+    // The pointer's world column, on the right of the top bar.
+    let pointer = ui.input(|i| i.pointer.hover_pos());
+    let close_rect =
+        Rect::from_center_size(Pos2::new(top.right() - 60.0, y), Vec2::new(92.0, 28.0));
+    if let Some(at) = pointer.filter(|p| !top.contains(*p) && !bottom.contains(*p)) {
+        let w = cam.to_world(at);
+        painter.text(
+            Pos2::new(close_rect.left() - 18.0, y),
+            Align2::RIGHT_CENTER,
+            format!("{:.0}, {:.0}", w[0].floor(), w[1].floor()),
+            body.clone(),
+            style.muted,
+        );
+    }
+    let resp = ui.interact(close_rect, Id::new("world_map_close"), Sense::click());
+    let hot = resp.hovered();
+    let k = 6.0;
+    let r = close_rect;
+    let pts = vec![
+        Pos2::new(r.left() + k, r.top()),
+        Pos2::new(r.right() - k, r.top()),
+        Pos2::new(r.right(), r.top() + k),
+        Pos2::new(r.right(), r.bottom() - k),
+        Pos2::new(r.right() - k, r.bottom()),
+        Pos2::new(r.left() + k, r.bottom()),
+        Pos2::new(r.left(), r.bottom() - k),
+        Pos2::new(r.left(), r.top() + k),
+    ];
+    painter.add(Shape::convex_polygon(
+        pts,
+        if hot { style.panel } else { style.night },
+        Stroke::new(1.0_f32, if hot { style.ember } else { style.stroke }),
+    ));
+    painter.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        "Close",
+        (style.title)(16.0),
+        if hot { style.ember } else { style.cream },
+    );
+    let hints = format!(
+        "Drag to pan   ·   Scroll or + and - to zoom   ·   Space to centre on you   ·   {} or Esc to close",
+        info.key
+    );
+    painter.text(
+        bottom.center(),
+        Align2::CENTER_CENTER,
+        hints,
+        (style.body)(15.0),
+        style.muted,
+    );
+    resp.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn square(c: f32, r: f32) -> Vec<Pos2> {
+        vec![
+            Pos2::new(c - r, c - r),
+            Pos2::new(c + r, c - r),
+            Pos2::new(c + r, c + r),
+            Pos2::new(c - r, c + r),
+        ]
+    }
+
+    fn area(p: &[Pos2]) -> f32 {
+        (0..p.len())
+            .map(|i| {
+                let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                a.x * b.y - b.x * a.y
+            })
+            .sum::<f32>()
+            .abs()
+            / 2.0
+    }
+
+    #[test]
+    fn clipping_keeps_the_overlap() {
+        let a = square(0.0, 10.0);
+        let b = square(10.0, 10.0);
+        assert!((area(&clip_convex(&a, &b)) - 100.0).abs() < 0.01);
+        // Winding does not matter.
+        let rev: Vec<Pos2> = b.iter().rev().copied().collect();
+        assert!((area(&clip_convex(&a, &rev)) - 100.0).abs() < 0.01);
+        // Apart: nothing.
+        assert!(clip_convex(&a, &square(100.0, 5.0)).len() < 3);
+    }
+
+    #[test]
+    fn camera_round_trips_with_a_turn() {
+        let cam = Camera {
+            origin: Pos2::new(400.0, 300.0),
+            center: [120.0, -40.0],
+            zoom: 3.0,
+            turn: 0.7,
+        };
+        let p = cam.to_screen(133.0, -22.0);
+        let w = cam.to_world(p);
+        assert!((w[0] - 133.0).abs() < 1e-3 && (w[1] + 22.0).abs() < 1e-3);
+        assert_eq!(cam.to_screen(120.0, -40.0), Pos2::new(400.0, 300.0));
+    }
+
+    #[test]
+    fn the_level_follows_the_zoom() {
+        let cam = |zoom| Camera {
+            origin: Pos2::ZERO,
+            center: [0.0; 2],
+            zoom,
+            turn: 0.0,
+        };
+        assert_eq!(cam(4.0).level(1.0), 0);
+        assert_eq!(cam(1.0).level(2.0), 1);
+        assert_eq!(cam(1.0).level(1.0), 2);
+        assert_eq!(cam(0.05).level(1.0), LEVELS - 1);
+    }
+
+    #[test]
+    fn every_frame_is_convex_and_holds_its_centre() {
+        let r = Rect::from_center_size(Pos2::new(50.0, 50.0), Vec2::splat(80.0));
+        for f in Frame::ALL {
+            let poly = f.outline(r, 0.0);
+            let tiny = [
+                Pos2::new(50.0, 50.0),
+                Pos2::new(50.1, 50.0),
+                Pos2::new(50.0, 50.1),
+            ];
+            assert!(clip_convex(&tiny, &poly).len() >= 3, "{f:?}");
+            let n = f.edge(r, Vec2::new(0.0, -1.0));
+            assert!(n.y < 15.0 && n.y > 0.0, "{f:?} north at {n:?}");
+        }
+        assert_eq!(Frame::from_index(200), Frame::Diamond);
+    }
+
+    #[test]
+    fn heading_is_clockwise_from_north() {
+        assert!((heading(0.0, -1.0)).abs() < 1e-6);
+        assert!((heading(1.0, 0.0) - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+    }
+}

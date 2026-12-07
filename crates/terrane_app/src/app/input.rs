@@ -120,7 +120,29 @@ impl App {
 
     /// True while the Pack, a menu, the chat box or the time panel is open and so needs a free pointer.
     pub(super) fn mouse_needed(&self) -> bool {
-        self.hud.pack_open || self.game.menu_open() || self.chat.open || self.sky.panel
+        self.hud.pack_open
+            || self.game.menu_open()
+            || self.chat.open
+            || self.sky.panel
+            || self.map.full.open
+    }
+
+    /// Opens the fullscreen map on the player and frees the mouse for dragging it.
+    pub(super) fn open_map(&mut self) {
+        self.map.full.open = true;
+        self.map.full.follow = true;
+        // Held keys would keep walking under the map.
+        self.input.keys.clear();
+        self.input.mouse_left = false;
+        self.input.mouse_break = None;
+        self.grab(false);
+    }
+
+    /// Closes the fullscreen map and takes the mouse back.
+    pub(super) fn close_map(&mut self) {
+        self.map.full.open = false;
+        self.map.hide(1);
+        self.grab(true);
     }
 
     /// A key went down (`pressed`) or up. `repeat` is the OS auto-repeat of a held key.
@@ -184,6 +206,25 @@ impl App {
         let mods = Mods::from_keys(&self.input.keys);
         let action = self.input.map.key_action(code, mods);
         let is = |a: Action| action == Some(a);
+        // The fullscreen map takes every key while it is open: Esc and the map key close it, and its own pan and
+        // zoom keys reach it through egui. Nothing else plays.
+        if self.map.full.open {
+            self.input.keys.remove(&code);
+            if !repeat && (code == KeyCode::Escape || is(Action::Map)) {
+                self.close_map();
+            }
+            return;
+        }
+        if is(Action::Map)
+            && !repeat
+            && !self.game.menu_open()
+            && !self.chat.open
+            && !self.hud.pack_open
+            && !self.switcher.open
+        {
+            self.open_map();
+            return;
+        }
         // Escape closes the time panel first, then the mode switcher, without opening the pause menu.
         if code == KeyCode::Escape && !repeat && self.sky.panel && !self.game.menu_open() {
             self.toggle_time_panel();
@@ -328,7 +369,12 @@ impl App {
             return;
         }
         // The menu takes the click; egui has already handled it. So do the chat box, the Pack and the sky panel.
-        if self.game.menu_open() || self.chat.open || self.hud.pack_open || self.sky.panel {
+        if self.game.menu_open()
+            || self.chat.open
+            || self.hud.pack_open
+            || self.sky.panel
+            || self.map.full.open
+        {
             return;
         }
         if !self.input.grabbed {
@@ -465,6 +511,7 @@ impl App {
                 self.game.open_pause();
                 self.grab(false);
             }
+            crate::game::HudAct::Map => self.open_map(),
         }
     }
 
@@ -495,7 +542,7 @@ impl App {
 
     /// The scroll wheel moves the hotbar selection one key a notch, in play only.
     pub(super) fn on_scroll(&mut self, delta: MouseScrollDelta) {
-        if self.game.menu_open() || self.hud.pack_open {
+        if self.game.menu_open() || self.hud.pack_open || self.map.full.open {
             return;
         }
         let y = match delta {

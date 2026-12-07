@@ -2,6 +2,7 @@
 //! commands act on the world. The drawing is in `crate::chat`; the rules are in `terrane_core`.
 use super::App;
 use crate::chat::Chat;
+use crate::menu::plate;
 use glam::Vec3;
 use orvale_core::{
     commands::{self, Action},
@@ -429,6 +430,7 @@ impl App {
                 .bind(action)
                 .map_or_else(|| "no key".to_string(), |b| b.label())
         };
+        let map_key = bind_text(crate::keys::Action::Map);
         let hub_key = bind_text(crate::keys::Action::Hub);
         let pack_key = bind_text(crate::keys::Action::Pack);
         self.hud.hub_key.clone_from(&hub_key);
@@ -463,8 +465,40 @@ impl App {
         let line_t = self.started.elapsed().as_secs_f32();
         let line_show = hud_on || self.capture.is_some();
         let mut hud_click = None;
+        // The world map: the player's place and facing, the light of the hour, and the words on its bars.
+        let map = &mut self.map;
+        let map_style = map_style();
+        let forward = self.player.forward();
+        let feet = self.player.body.feet;
+        let map_markers = [crate::map::draw::Marker {
+            x: feet[0],
+            z: feet[2],
+            heading: crate::map::draw::heading(forward.x, forward.z),
+            kind: crate::map::draw::MarkerKind::Player,
+            color: plate::col(theme::EMBER, 1.0),
+        }];
+        let sun = sky.time.sun_dir(&sky.cal)[1];
+        let map_light = terrane_core::map::daylight(
+            sun,
+            terrane_core::noise::smoothstep(-0.1, 0.05, sun)
+                * (1.0 - terrane_core::noise::smoothstep(0.05, 0.35, sun)),
+        );
+        let map_biome = readout.biome.unwrap_or("Unknown");
+        let mut map_close = false;
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
+            map.pump(ctx);
+            if map.full.open {
+                let explored = map.explored();
+                let info = crate::map::draw::FullInfo {
+                    player: feet,
+                    biome: map_biome,
+                    explored,
+                    key: &map_key,
+                    light: map_light,
+                };
+                map_close = crate::map::draw::fullscreen(ctx, map, &map_style, &info, &map_markers);
+            }
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
@@ -475,7 +509,7 @@ impl App {
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
-            hud_click = game.hud_buttons(ctx, hud_on, [&hub_key, &pack_key, "Esc"]);
+            hud_click = game.hud_buttons(ctx, hud_on, [&map_key, &hub_key, &pack_key, "Esc"]);
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }
@@ -521,6 +555,9 @@ impl App {
         }
         if let Some(act) = hud_click {
             self.hud_clicked(act);
+        }
+        if map_close {
+            self.close_map();
         }
     }
 
@@ -568,5 +605,23 @@ impl App {
             self.chat.open = false;
             self.chat.typing.text.clear();
         }
+    }
+}
+
+/// The world map's colours and type, from the game's palette and fonts (the map's drawing names none).
+fn map_style() -> crate::map::draw::Style {
+    let c = |rgb| plate::col(rgb, 1.0);
+    crate::map::draw::Style {
+        night: c(theme::NIGHT),
+        panel: c(theme::PANEL),
+        shade: plate::col(theme::SHADE, 0.6),
+        stroke: c(theme::STROKE),
+        rule: c(theme::RULE),
+        ember: c(theme::EMBER),
+        cream: c(theme::CREAM),
+        muted: c(theme::MUTED),
+        cloud: c(crate::worker::MAP_LOOK.cloud[1]),
+        title: crate::menu::look::display_font,
+        body: crate::menu::look::body_font,
     }
 }

@@ -1953,17 +1953,18 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
 /// The HUD's bottom-right buttons: the Hearthbook (M), the Pack (E) and the pause menu (Esc). Each is a raised
 /// gold-edged plate with its key under it, and it turns gold on hover and sinks on press. A click returns the
 /// button's action; the window does what its key does. Returns the one clicked this frame.
-pub fn hud_buttons(ctx: &Context, keys: [&str; 3]) -> Option<HudAct> {
+pub fn hud_buttons(ctx: &Context, keys: [&str; 4]) -> Option<HudAct> {
     const SIZE: f32 = 52.0;
     const GAP: f32 = 12.0;
     let screen = ctx.screen_rect();
-    let total = 3.0 * SIZE + 2.0 * GAP;
+    let total = 4.0 * SIZE + 3.0 * GAP;
     let left = screen.right() - total - 24.0;
     let top = screen.bottom() - SIZE - DROP_BIG - 28.0 - 24.0;
     let buttons = [
-        (HudAct::Hub, keys[0]),
-        (HudAct::Pack, keys[1]),
-        (HudAct::Pause, keys[2]),
+        (HudAct::Map, keys[0]),
+        (HudAct::Hub, keys[1]),
+        (HudAct::Pack, keys[2]),
+        (HudAct::Pause, keys[3]),
     ];
     let mut clicked = None;
     for (i, (act, key)) in buttons.into_iter().enumerate() {
@@ -1997,6 +1998,7 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 3]) -> Option<HudAct> {
                     HudAct::Hub => icons::flame(p, face.center(), 3.0),
                     HudAct::Pack => icons::bag(p, face.center(), 3.0),
                     HudAct::Pause => hud_pause_icon(p, face.center()),
+                    HudAct::Map => hud_map_icon(p, face.center()),
                 }
                 plate::key_badge(
                     p,
@@ -2010,6 +2012,37 @@ pub fn hud_buttons(ctx: &Context, keys: [&str; 3]) -> Option<HudAct> {
             });
     }
     clicked
+}
+
+/// The world map's icon: a map folded in three panels, the middle one in shade, with a small cairn mark on it.
+fn hud_map_icon(p: &Painter, at: Pos2) {
+    let (w, h, dip) = (9.0_f32, 18.0_f32, 2.5_f32);
+    let left = at.x - 1.5 * w;
+    for i in 0..3 {
+        let x = left + i as f32 * w;
+        // Panels alternate high and low at their outer edges, as a folded sheet does.
+        let (a, b) = if i % 2 == 0 { (0.0, dip) } else { (dip, 0.0) };
+        let pts = vec![
+            Pos2::new(x, at.y - h / 2.0 + a),
+            Pos2::new(x + w, at.y - h / 2.0 + b),
+            Pos2::new(x + w, at.y + h / 2.0 + b),
+            Pos2::new(x, at.y + h / 2.0 + a),
+        ];
+        let fill = if i == 1 {
+            theme::EMBER_PRESSED
+        } else {
+            theme::EMBER_SOFT
+        };
+        p.add(egui::Shape::convex_polygon(
+            pts,
+            col(fill, 1.0),
+            egui::Stroke::NONE,
+        ));
+    }
+    // A cairn of three stones on the middle panel.
+    for (dy, r) in [(3.0_f32, 2.6_f32), (-1.2, 2.0), (-4.6, 1.4)] {
+        p.circle_filled(at + Vec2::new(0.0, dy), r, col(theme::CREAM, 1.0));
+    }
 }
 
 /// The pause menu's icon: two bars, as on a media key.

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// The actions that have a rebindable bind, in the order of `Settings::keys`. The file names them `key_<action>`.
 /// The game's `keys` module holds the matching `Action` enum; keep the two lists in the same order.
 /// `debug` is the F3 info key (its name predates the rest and is kept so old files still work).
-pub const KEY_ACTIONS: [&str; 34] = [
+pub const KEY_ACTIONS: [&str; 35] = [
     "forward",
     "left",
     "back",
@@ -43,12 +43,13 @@ pub const KEY_ACTIONS: [&str; 34] = [
     "vsync",
     "new_seed",
     "seed_prompt",
+    "map",
 ];
 
 /// The bind each action starts with, as text: a winit key name ("KeyW", "Space"), a modifier chord
 /// ("Ctrl+KeyS"), a mouse button ("MouseLeft"), or "none" for an action with no bind. Read by the game's `keys`
 /// module.
-pub const DEFAULT_KEYS: [&str; 34] = [
+pub const DEFAULT_KEYS: [&str; 35] = [
     "KeyW",
     "KeyA",
     "KeyS",
@@ -83,6 +84,7 @@ pub const DEFAULT_KEYS: [&str; 34] = [
     "KeyV",
     "F6",
     "F7",
+    "KeyN",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
