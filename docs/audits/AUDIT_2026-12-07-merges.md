@@ -114,7 +114,10 @@ Nothing is split in this PR. A split is a move, so it needs the owning thread to
 
 ## 7. Next
 
-1. Menu, map and launcher threads: take section 3b for their files. One `terrane_ui::color::mix_rgb`, checked by a before-and-after capture.
+1. Menu, map and launcher threads: take section 3b for their files, using `terrane_core::color::mix_rgb`.
+   **Open item:** the HUD, character and button tints moved to `mix_rgb` in #536, and two of them now round instead of
+   truncate, so a channel can shift by one level. No before-and-after capture was made (no Vulkan driver in the cloud
+   container). Accepted by the coordinator as a one-level shift. The PC's automatic GPU check covers it after merge.
 2. Move `out_cubic` into `terrane_core::anim` (section 3c). Its own small PR.
 3. HUD owner: split `hud/mod.rs` (section 5).
 4. Map thread: swap `map.rs` `smooth01` for `noise::smoothstep` and fix the `f64` warning.
