@@ -41,7 +41,7 @@ pub struct Item<'a> {
 /// An Orvale colour at `fade` (0 to 1).
 pub fn col(c: Rgb, fade: f32) -> Color32 {
     let a = (fade.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], a)
+    terrane_ui::colour::unmultiplied(c[0], c[1], c[2], a)
 }
 
 /// The corners of a rectangle cut at 45 degrees.

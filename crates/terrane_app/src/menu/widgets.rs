@@ -161,7 +161,7 @@ fn label_rules(
 /// A horizontal rule from `a` to `b`, `thickness` tall, solid at `a` and transparent at `b`.
 fn fade_rule(painter: &egui::Painter, a: Pos2, b: Pos2, thickness: f32, c: theme::Rgb) {
     let col =
-        |t: f32| egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (t * 255.0).round() as u8);
+        |t: f32| terrane_ui::colour::unmultiplied(c[0], c[1], c[2], (t * 255.0).round() as u8);
     let h = thickness * 0.5;
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(Pos2::new(a.x, a.y - h), col(1.0));
@@ -182,9 +182,9 @@ fn diagonal(rect: Rect, p: Pos2) -> f32 {
 
 /// A colour halfway between `c` and `to`, keeping `c`s alpha.
 fn halfway(c: egui::Color32, to: theme::Rgb) -> egui::Color32 {
-    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    let [r, g, b, a] = terrane_ui::colour::straight(c);
     let m = |x: u8, y: u8| ((x as u16 + y as u16) / 2) as u8;
-    egui::Color32::from_rgba_unmultiplied(m(r, to[0]), m(g, to[1]), m(b, to[2]), a)
+    terrane_ui::colour::unmultiplied(m(r, to[0]), m(g, to[1]), m(b, to[2]), a)
 }
 
 /// The face of a button, tinted from the top left corner. It starts clear there and reaches half the orange
@@ -198,7 +198,7 @@ fn face_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, hot: f32, pr
     };
     let col = |p: Pos2| {
         let a = (diagonal(body, p) * top * 255.0).round() as u8;
-        egui::Color32::from_rgba_unmultiplied(theme::EMBER[0], theme::EMBER[1], theme::EMBER[2], a)
+        terrane_ui::colour::unmultiplied(theme::EMBER[0], theme::EMBER[1], theme::EMBER[2], a)
     };
     let pts = super::look::chamfer_points(body, chamfer);
     let n = pts.len() as u32;
@@ -222,11 +222,11 @@ fn edge_gradient(painter: &egui::Painter, body: Rect, chamfer: f32, edge: egui::
     let far = halfway(edge, theme::EMBER);
     let col = |p: Pos2| {
         let t = diagonal(body, p);
-        let [r0, g0, b0, a0] = edge.to_srgba_unmultiplied();
-        let [r1, g1, b1, a1] = far.to_srgba_unmultiplied();
+        let [r0, g0, b0, a0] = terrane_ui::colour::straight(edge);
+        let [r1, g1, b1, a1] = terrane_ui::colour::straight(far);
         let mix = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * t).round() as u8;
         let a = mix(a0, a1) as f32 * (0.7 + 0.3 * hot);
-        egui::Color32::from_rgba_unmultiplied(mix(r0, r1), mix(g0, g1), mix(b0, b1), a as u8)
+        terrane_ui::colour::unmultiplied(mix(r0, r1), mix(g0, g1), mix(b0, b1), a as u8)
     };
     let n = outer.len();
     let mut mesh = egui::Mesh::default();

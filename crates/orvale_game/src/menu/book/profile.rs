@@ -376,7 +376,7 @@ fn attribute_tip(
     let hint_rule = rows_end + 6.0;
     let h = hint_rule + 34.0;
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let x = (at.x + 16.0).clamp(
         screen.left() + 8.0,
         (screen.right() - W - 8.0).max(screen.left() + 8.0),
@@ -588,7 +588,7 @@ fn stat_tip(
     let frame = hue.unwrap_or(theme::EMBER);
     let parts = stats::breakdown(profile, stat);
     let text_w = W - 2.0 * PAD;
-    let desc = ctx.fonts(|f| {
+    let desc = ctx.fonts_mut(|f| {
         f.layout(
             info.text.to_string(),
             body_font(11.0),
@@ -604,7 +604,7 @@ fn stat_tip(
     };
     let h = PAD + 34.0 + 10.0 + desc_h + 12.0 + 16.0 + parts_h + PAD;
 
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let x = (at.x + 8.0).clamp(
         screen.left() + 8.0,
         (screen.right() - W - 8.0).max(screen.left() + 8.0),

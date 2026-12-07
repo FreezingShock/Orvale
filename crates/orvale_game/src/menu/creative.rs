@@ -140,7 +140,7 @@ pub fn rect(screen: Rect, open: f32) -> Rect {
 
 /// Draws the creative window. `open` is its visibility, 0 hidden to 1 shown, eased.
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, open: f32) {
-    let r = rect(ctx.screen_rect(), open);
+    let r = rect(ctx.content_rect(), open);
     let glass = liquid::on(ctx);
     if glass {
         liquid::set_layer(ctx, open, 1.0);
@@ -177,7 +177,7 @@ fn pointer(ctx: &Context) -> Option<egui::Pos2> {
 
 /// A small tooltip for a tab or the footer: the shared tooltip plate with a title and a line beneath it.
 fn label_tip(ctx: &Context, title: &str, line: &str, edge: [u8; 3], at: egui::Pos2) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let width = 240.0;
     let height = 60.0;
     let mut o = at + vec2(16.0, 16.0);
@@ -258,7 +258,7 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
 /// The label size that fits `max_w`: 11 points, or smaller when the text is wider than that.
 fn fit_label(ui: &Ui, text: &str, max_w: f32) -> f32 {
     const BASE: f32 = 11.0;
-    let w = ui.fonts(|f| {
+    let w = ui.fonts_mut(|f| {
         f.layout_no_wrap(
             text.to_string(),
             FontId::proportional(BASE),
@@ -309,7 +309,7 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
         .id(id)
         .font(FontId::proportional(15.0))
         .text_color(colour(theme::CREAM))
-        .frame(false)
+        .frame(egui::Frame::NONE)
         .margin(egui::Margin::symmetric(10, 6))
         .desired_width(r.width());
     child.add_sized(r.size(), edit);

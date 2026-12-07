@@ -300,7 +300,7 @@ fn publish_bottom(ctx: &Context, bottom: f32) {
 
 /// Publish that the readout is off: nothing sits in the top left, so a HUD piece below it may sit at the top.
 pub fn clear_bottom(ctx: &Context) {
-    publish_bottom(ctx, ctx.screen_rect().top());
+    publish_bottom(ctx, ctx.content_rect().top());
 }
 
 /// Draw the readout for this frame in the top left corner: the coordinates, the FPS plate under them, and the F3
@@ -308,7 +308,7 @@ pub fn clear_bottom(ctx: &Context) {
 /// `fps_shown`).
 pub fn show(ctx: &Context, meter: &FpsMeter, look: &Look, info: &Info) {
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("readout")));
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let left = screen.left() + INSET;
     let mut top = screen.top() + INSET;
 

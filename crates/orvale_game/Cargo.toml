@@ -14,7 +14,7 @@ terrane_core = { path = "../terrane_core" }
 terrane_ui = { path = "../terrane_ui" }
 orvale_core = { path = "../orvale_core" }
 # Must match terrane_app: the menus pass egui contexts across the crate boundary.
-egui = "0.31.1"
+egui = "0.37.0"
 
 [target.'cfg(windows)'.build-dependencies]
 winres = "0.1.12"

@@ -334,7 +334,7 @@ pub fn back_panel(ctx: &Context, p: &Painter, bar: Rect, look: &Look) {
 /// A palette colour at an alpha, as egui wants it.
 fn c(rgb: Rgb, alpha: f32) -> Color32 {
     let a = (alpha.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Color32::from_rgba_unmultiplied(rgb[0], rgb[1], rgb[2], a)
+    terrane_ui::colour::unmultiplied(rgb[0], rgb[1], rgb[2], a)
 }
 
 #[cfg(test)]

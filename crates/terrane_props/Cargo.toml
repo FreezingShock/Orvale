@@ -7,7 +7,7 @@ description = "Terrane fine-voxel props: draws templates from terrane_core::fine
 [dependencies]
 terrane_core = { path = "../terrane_core" }
 # Same wgpu as terrane_app, on purpose; see the note there.
-wgpu = "24.0"
+wgpu = "30.0"
 bytemuck = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

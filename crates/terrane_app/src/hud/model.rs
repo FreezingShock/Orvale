@@ -97,7 +97,7 @@ pub fn texture(ctx: &Context, stack: &Stack) -> TextureHandle {
         return t;
     }
     let px = icon_pixels(stack);
-    let image = egui::ColorImage::from_rgba_unmultiplied([ICON_PX, ICON_PX], &px);
+    let image = terrane_ui::colour::image([ICON_PX, ICON_PX], &px);
     let t = ctx.load_texture(format!("item-{k}"), image, TextureOptions::LINEAR);
     ctx.data_mut(|d| d.insert_temp(id, t.clone()));
     t

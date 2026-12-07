@@ -16,7 +16,7 @@ pub fn color(c: Rgb) -> Color32 {
 /// A colour with an opacity from 0 to 1.
 pub fn alpha(c: Rgb, a: f32) -> Color32 {
     let a = (a.clamp(0.0, 1.0) * 255.0).round() as u8;
-    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], a)
+    terrane_ui::colour::unmultiplied(c[0], c[1], c[2], a)
 }
 
 /// Blend two colours by `t` (0 gives `a`, 1 gives `b`).
@@ -368,5 +368,5 @@ pub fn panel_box(ui: &mut egui::Ui, size: egui::Vec2, pad: f32, add: impl FnOnce
     } else {
         ui.painter().extend(panel_shapes(r));
     }
-    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(r.shrink(pad)), |ui| add(ui));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(r.shrink(pad)), |ui| add(ui));
 }

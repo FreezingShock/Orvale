@@ -254,7 +254,7 @@ pub(crate) fn make_pipeline(
     label: &str,
     vs: &str,
     fs: &str,
-    buffers: &[wgpu::VertexBufferLayout<'_>],
+    buffers: &[Option<wgpu::VertexBufferLayout<'_>>],
     depth_write: bool,
     compare: wgpu::CompareFunction,
     cull: Option<wgpu::Face>,
@@ -280,13 +280,13 @@ pub(crate) fn make_pipeline(
         },
         depth_stencil: Some(wgpu::DepthStencilState {
             format: DEPTH_FORMAT,
-            depth_write_enabled: depth_write,
-            depth_compare: compare,
+            depth_write_enabled: Some(depth_write),
+            depth_compare: Some(compare),
             stencil: Default::default(),
             bias: Default::default(),
         }),
         multisample: wgpu::MultisampleState::default(),
-        multiview: None,
+        multiview_mask: None,
         cache: None,
     })
 }

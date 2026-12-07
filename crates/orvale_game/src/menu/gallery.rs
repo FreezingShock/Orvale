@@ -20,9 +20,13 @@ pub enum Part {
 }
 
 pub fn show(ctx: &Context, part: Part) {
-    egui::CentralPanel::default()
-        .frame(egui::Frame::NONE)
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::new("gallery page"))
+        .fixed_pos(screen.min)
+        .order(egui::Order::Middle)
         .show(ctx, |ui| {
+            ui.set_min_size(screen.size());
+            ui.set_max_size(screen.size());
             look::dim(ui.painter(), ui.max_rect(), 0.94);
             ui.add_space(14.0);
             ui.horizontal_top(|ui| {

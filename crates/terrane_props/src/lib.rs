@@ -168,22 +168,22 @@ impl PropLayer {
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("fine props"),
-            bind_group_layouts: &[&group_layout, shadow_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&group_layout), Some(shadow_layout)],
+            immediate_size: 0,
         });
         let vertex_attrs = wgpu::vertex_attr_array![0 => Uint8x4, 1 => Unorm8x4];
         let origin_attrs = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32];
         let buffers = [
-            wgpu::VertexBufferLayout {
+            Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<GpuVert>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes: &vertex_attrs,
-            },
-            wgpu::VertexBufferLayout {
+            }),
+            Some(wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<Origin>() as u64,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes: &origin_attrs,
-            },
+            }),
         ];
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fine props"),
@@ -208,13 +208,13 @@ impl PropLayer {
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::LessEqual,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
                 bias: Default::default(),
             }),
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 

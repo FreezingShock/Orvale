@@ -53,7 +53,7 @@ const SMALL_WIDTH: f32 = 84.0;
 /// with the other pages. `opacity` fades it and `active` says whether it takes input. The dimmed world behind it is
 /// drawn by the morph too.
 pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, active: bool) {
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let width = PAGE_WIDTH.min(screen.width() - 64.0);
     let page =
         egui::Rect::from_center_size(screen.center(), egui::vec2(width, screen.height() - 64.0));
@@ -74,7 +74,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, acti
                 // A raised stone page: stepped shadow, face and double frame, under the content.
                 ui.painter().extend(look::panel_shapes(page));
             }
-            ui.allocate_new_ui(
+            ui.scope_builder(
                 egui::UiBuilder::new().max_rect(page.shrink(PAGE_PAD)),
                 |ui| {
                     // Everything below the header stays inside the panel: the rail and the scrolling settings are capped to it.
@@ -367,7 +367,7 @@ fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu, p: f32) {
                         )
                         .font(body_font(theme::SIZE_BODY))
                         .text_color(color(theme::CREAM))
-                        .frame(false)
+                        .frame(egui::Frame::NONE)
                         .desired_width(ui.available_width()),
                 );
             });

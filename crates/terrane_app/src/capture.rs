@@ -221,11 +221,11 @@ impl Shot {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        let _ = device.poll(wgpu::Maintain::Wait);
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
         rx.recv()
             .expect("map callback")
             .expect("map capture buffer");
-        let data = slice.get_mapped_range();
+        let data = slice.get_mapped_range().expect("capture buffer is mapped");
         let line = (self.width * 4) as usize;
         let mut out = Vec::with_capacity(line * self.height as usize);
         for y in 0..self.height as usize {

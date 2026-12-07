@@ -144,7 +144,7 @@ fn paint_bar(p: &Painter, panel: Rect, bar: &Bar) {
         p,
         frame.translate(vec2(0.0, 2.0)),
         BAR_CUT + 1.0,
-        Color32::from_rgba_unmultiplied(0x08, 0x06, 0x10, 0x90),
+        terrane_ui::colour::unmultiplied(0x08, 0x06, 0x10, 0x90),
     );
     crate::menu::plate::fill_bevel(p, frame, BAR_CUT + 1.0, rgb(OUTLINE));
     crate::menu::plate::fill_bevel(p, rect, BAR_CUT, rgb(bar.trough));

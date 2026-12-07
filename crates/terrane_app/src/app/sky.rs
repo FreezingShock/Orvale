@@ -327,7 +327,7 @@ fn col(c: Rgb) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
 }
 fn col_a(c: Rgb, a: f32) -> Color32 {
-    Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8)
+    terrane_ui::colour::unmultiplied(c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8)
 }
 fn display(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("display".into()))
@@ -339,7 +339,7 @@ fn body(size: f32) -> FontId {
 /// The little pill in the top right: season icon, season, day and time.
 fn hud(ctx: &Context, sky: &Sky) {
     let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("sky-hud")));
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let (season, day) = sky.date();
     let (clock, ampm) = seasons::clock(sky.time.hour());
     let name = seasons::NAMES[season as usize];

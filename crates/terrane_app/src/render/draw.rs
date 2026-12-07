@@ -31,8 +31,9 @@ impl Gpu {
         let mut lap = crate::frame_stats::Lap::start();
         let t_acquire = Instant::now();
         let frame = match self.surface.get_current_texture() {
-            Ok(f) => f,
-            Err(_) => {
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            _ => {
                 self.surface.configure(&self.device, &self.config);
                 self.shadow_key = None; // this frame's shadow pass never ran: draw it next time
                 return None;
@@ -54,6 +55,7 @@ impl Gpu {
             // Pass 1: depth from the sun. Only the two finest levels cast shadows, and only those
             // inside the sun's box are drawn.
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                multiview_mask: None,
                 label: Some("shadow"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
@@ -94,8 +96,10 @@ impl Gpu {
         {
             let timing = self.timer.as_ref().map(|t| t.render(gpu_time::MAIN));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                multiview_mask: None,
                 label: Some("main"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    depth_slice: None,
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -161,8 +165,10 @@ impl Gpu {
         {
             let timing = self.timer.as_ref().map(|t| t.render(gpu_time::WATER));
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                multiview_mask: None,
                 label: Some("main 2"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    depth_slice: None,
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -216,8 +222,10 @@ impl Gpu {
         // clips into a wall. It is lit and fogged like the world (same globals and shadow map).
         if self.actors.has_hand() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                multiview_mask: None,
                 label: Some("hand"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    depth_slice: None,
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -244,8 +252,10 @@ impl Gpu {
         // draws over it. Same attachments, with the depth kept.
         if self.actors.has_screen() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                multiview_mask: None,
                 label: Some("screen"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    depth_slice: None,
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -310,8 +320,10 @@ impl Gpu {
         // The Pack's dwarf: drawn after the glass, so a clear cutout in the blur shows the figure sharp, not blurred.
         if self.actors.has_preview() {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                multiview_mask: None,
                 label: Some("preview"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    depth_slice: None,
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -363,7 +375,7 @@ impl Gpu {
         }
         gpu_time::slow("timer", t_timer);
         let t_present = Instant::now();
-        frame.present();
+        self.queue.present(frame);
         gpu_time::slow("present", t_present);
         self.waits[2] = t_present.elapsed().as_secs_f32() * 1e3;
         Some(triangles)

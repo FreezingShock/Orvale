@@ -8,6 +8,7 @@
 //! with the world behind the glass. It has no input of its own.
 //!
 //! Versions: egui 0.31.1 with egui-wgpu 0.31.1 uses wgpu 24, the version Terrane is pinned to.
+pub mod colour;
 pub mod glass;
 pub mod motion;
 pub mod reveal;
@@ -24,6 +25,10 @@ pub struct Ui {
     renderer: egui_wgpu::Renderer,
     /// The last `run`'s output, waiting for `paint` in the same frame.
     pending: Option<Pending>,
+    /// Shift as scripted input wants it, and what egui was last told. egui 0.37 reads modifiers from events,
+    /// not from `RawInput`, so a change is sent as one `ModifiersChanged` event.
+    shift_held: bool,
+    shift_sent: bool,
 }
 
 struct Pending {
@@ -45,12 +50,14 @@ impl Ui {
             Some(device.limits().max_texture_dimension_2d as usize),
         );
         // No depth buffer: the UI is drawn after the world, on top of it.
-        let renderer = egui_wgpu::Renderer::new(device, format, None, 1, false);
+        let renderer = egui_wgpu::Renderer::new(device, format, no_depth_options());
         Ui {
             ctx,
             input,
             renderer,
             pending: None,
+            shift_held: false,
+            shift_sent: false,
         }
     }
 
@@ -72,7 +79,7 @@ impl Ui {
     /// Holds or lets go of Shift for the next frames, so a scripted shift-click reads as one (`ui.input(|i|
     /// i.modifiers.shift)`). The window sets this from its own modifier events; scripted input has none.
     pub fn set_shift(&mut self, held: bool) {
-        self.input.egui_input_mut().modifiers.shift = held;
+        self.shift_held = held;
     }
 
     /// Move the pointer to `px` (window pixels), as if the mouse had moved there. Scripted input uses this, so
@@ -117,12 +124,20 @@ impl Ui {
     /// Run the egui code for this frame. Returns what `f` returned. Call `paint` later in the
     /// same frame to draw it.
     pub fn run<R>(&mut self, window: &Window, f: impl FnOnce(&Context) -> R) -> R {
-        let raw = self.input.take_egui_input(window);
+        let mut raw = self.input.take_egui_input(window);
+        if self.shift_held != self.shift_sent {
+            raw.events
+                .push(egui::Event::ModifiersChanged(egui::Modifiers {
+                    shift: self.shift_held,
+                    ..Default::default()
+                }));
+            self.shift_sent = self.shift_held;
+        }
         let mut f = Some(f);
         let mut result = None;
-        let out: FullOutput = self.ctx.run(raw, |ctx| {
+        let out: FullOutput = self.ctx.run_ui(raw, |ui| {
             if let Some(f) = f.take() {
-                result = Some(f(ctx));
+                result = Some(f(ui.ctx()));
             }
         });
         self.input
@@ -171,7 +186,7 @@ impl Under {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Under {
         Under {
             ctx: Context::default(),
-            renderer: egui_wgpu::Renderer::new(device, format, None, 1, false),
+            renderer: egui_wgpu::Renderer::new(device, format, no_depth_options()),
             pending: None,
         }
     }
@@ -192,9 +207,9 @@ impl Under {
             .or_default()
             .native_pixels_per_point = Some(pixels_per_point);
         let mut f = Some(f);
-        let out: FullOutput = self.ctx.run(raw, |ctx| {
+        let out: FullOutput = self.ctx.run_ui(raw, |ui| {
             if let Some(f) = f.take() {
-                f(ctx);
+                f(ui.ctx());
             }
         });
         let primitives = self.ctx.tessellate(out.shapes, out.pixels_per_point);
@@ -245,8 +260,10 @@ fn paint_pending(
     let Some(pending) = pending else {
         return Vec::new();
     };
-    for (id, delta) in &pending.textures.set {
-        renderer.update_texture(device, queue, *id, delta);
+    for (id, deltas) in &pending.textures.set {
+        for delta in deltas {
+            renderer.update_texture(device, queue, *id, delta);
+        }
     }
     let screen = ScreenDescriptor {
         size_in_pixels: size,
@@ -256,8 +273,10 @@ fn paint_pending(
     {
         let mut pass = encoder
             .begin_render_pass(&wgpu::RenderPassDescriptor {
+                multiview_mask: None,
                 label: Some("ui"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    depth_slice: None,
                     view,
                     resolve_target: None,
                     ops: wgpu::Operations {
@@ -276,4 +295,14 @@ fn paint_pending(
         renderer.free_texture(id);
     }
     extra
+}
+
+/// egui draws with no depth buffer and no MSAA: the UI goes on top of the finished world.
+fn no_depth_options() -> egui_wgpu::RendererOptions {
+    egui_wgpu::RendererOptions {
+        msaa_samples: 1,
+        depth_stencil_format: None,
+        dithering: false,
+        predictable_texture_filtering: false,
+    }
 }

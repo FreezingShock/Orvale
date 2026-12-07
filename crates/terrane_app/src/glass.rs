@@ -101,7 +101,7 @@ impl Pass {
             "glass",
             "vs_glass",
             "fs_glass",
-            &[vertex_layout],
+            &[Some(vertex_layout)],
             false,
             wgpu::CompareFunction::Less,
             None,

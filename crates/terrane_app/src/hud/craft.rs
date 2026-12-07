@@ -42,7 +42,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     if hud.craft_t.step(dt) {
         ctx.request_repaint();
     }
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let away = (1.0 - hud.craft_t.eased(motion::out_cubic)) * SLIDE_PX;
     let x = (pack.right() + GAP + away).min(screen.right() - W - 12.0);
     let o = pos2(x, pack.center().y - H * 0.5);
@@ -94,7 +94,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                 .pointer_hover_pos()
                 .is_some_and(|pos| Rect::from_min_size(o, vec2(W, H)).contains(pos));
             if over {
-                let wheel = ctx.input(|i| i.raw_scroll_delta.y);
+                let wheel = ctx.input(|i| i.smooth_scroll_delta().y);
                 hud.craft_scroll -= wheel;
             }
             hud.craft_scroll = hud.craft_scroll.clamp(0.0, max_scroll);
@@ -239,7 +239,7 @@ fn draw_anvil(p: &Painter, at: Pos2, px: f32) {
             vec2(px, px),
         )
     };
-    let outline = Color32::from_rgba_unmultiplied(12, 14, 26, 235);
+    let outline = terrane_ui::colour::unmultiplied(12, 14, 26, 235);
     for y in -1..13 {
         for x in -1..13 {
             if !on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) {

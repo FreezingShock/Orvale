@@ -35,7 +35,7 @@ pub fn draw(p: &Painter, s: &Grid, palette: Palette, at: Pos2, px: f32, grey: bo
                 p.rect_filled(
                     cell(x, y),
                     0.0,
-                    Color32::from_rgba_unmultiplied(12, 14, 26, 235),
+                    terrane_ui::colour::unmultiplied(12, 14, 26, 235),
                 );
             }
         }

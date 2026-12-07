@@ -618,7 +618,7 @@ impl MapView {
             ..TextureOptions::LINEAR
         };
         for img in self.rx.try_iter().take(UPLOADS_PER_FRAME) {
-            let image = ColorImage::from_rgba_unmultiplied([TILE_PX, TILE_PX], &img.rgba);
+            let image = terrane_ui::colour::image([TILE_PX, TILE_PX], &img.rgba);
             match self.textures.get_mut(&img.key) {
                 Some((t, used)) => {
                     t.set(image, opts);

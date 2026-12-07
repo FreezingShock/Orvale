@@ -130,7 +130,7 @@ pub fn show(ctx: &Context, title: &ItemTitle, look: &Look) {
     let font = display_font(look.size);
     let text_w = plate::measure(&painter, &title.shown, font.clone());
     let w = text_w + PAD * 2.0;
-    let screen = ctx.screen_rect();
+    let screen = ctx.content_rect();
     let fade = title.show;
     // The rise eases out: most of the move happens early, so the title lands crisply.
     let bottom = screen.bottom() - ABOVE_HOTBAR + (1.0 - motion::out_cubic(fade)) * DROP;
