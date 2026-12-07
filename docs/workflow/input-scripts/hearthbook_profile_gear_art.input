@@ -1,0 +1,15 @@
+# Blank gear art: the Your Profile page and the Inventory's gear slots draw the same empty silhouettes. Opens the
+# Hearthbook, shows the profile page, then switches to the Inventory (E) for the same slots. Coordinates are window
+# pixels at 1280x720: the Your Profile slot at the top of the Hearthbook, centred at x 640, y 145.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyM
+wait 40
+click left 640 145
+wait 60
+shot profile_gear_art
+key tap KeyE
+wait 60
+shot pack_gear_art
+quit

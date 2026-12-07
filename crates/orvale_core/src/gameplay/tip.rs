@@ -56,6 +56,20 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         ));
         tags.push(breaks_word(class).to_uppercase());
     }
+    if let Some(set) = super::sets::set_of(def.key) {
+        if super::sets::piece_of(def.key).is_some() {
+            if let Some(effect) = super::sets::piece_effect(def.key) {
+                lines.push(format!("Piece: {}", effect_text(effect)));
+            }
+            lines.push(format!(
+                "Set {} ({} pieces): {}",
+                set.name,
+                super::sets::PIECES_FOR_BONUS,
+                set.bonus_text
+            ));
+            tags.push(set.name.to_uppercase());
+        }
+    }
     if let Some(prefix) = gear.prefix {
         let name = data::PREFIXES
             .iter()
@@ -70,6 +84,24 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         tags,
         footer,
     })
+}
+
+/// A flat effect in plain words: "+3% Perfect chance". Used for armour piece lines.
+fn effect_text(effect: super::effect::Effect) -> String {
+    use super::effect::{Effect, Target};
+    match effect {
+        Effect::Flat { target, amount } => {
+            let what = match target {
+                Target::PerfectChance => "Perfect chance".to_string(),
+                Target::PerfectYield => "Perfect yield".to_string(),
+                Target::XpAll => "XP to every skill".to_string(),
+                Target::Speed(action) => format!("{} speed", action.name()),
+                _ => "stat".to_string(),
+            };
+            format!("+{:.0}% {what}", amount * 100.0)
+        }
+        _ => String::new(),
+    }
 }
 
 /// The kind of block a break tool is faster on, in plain words for the tooltip.
@@ -124,5 +156,23 @@ mod tests {
         let c = content(&Stack::Gear(axe)).unwrap();
         assert!(c.tags.iter().any(|t| t == "SWIFT"));
         assert_eq!(c.footer, "UNCOMMON AXE");
+    }
+
+    #[test]
+    fn an_armour_piece_names_its_set_and_its_piece_stat() {
+        let c = content(&Stack::Gear(Gear::new("orvale:glow_steel_helmet"))).unwrap();
+        assert!(
+            c.lines.iter().any(|l| l.starts_with("Piece: +")),
+            "{:?}",
+            c.lines
+        );
+        assert!(
+            c.lines
+                .iter()
+                .any(|l| l == "Set Glow Steel (2 pieces): +10% Perfect yield"),
+            "{:?}",
+            c.lines
+        );
+        assert!(c.tags.iter().any(|t| t == "GLOW STEEL"));
     }
 }

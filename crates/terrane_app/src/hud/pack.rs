@@ -11,14 +11,14 @@ use super::craft;
 use super::{colour, display, paint_slot, Hud};
 use crate::menu::liquid;
 use egui::{
-    pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Shape, Stroke,
-    StrokeKind,
+    pos2, vec2, Align2, Context, Id, Order, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
 };
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
 use orvale_core::gameplay::item::Gear;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe;
 use orvale_core::gameplay::slots::Slot;
+use orvale_core::profile_page;
 use orvale_core::theme;
 use terrane_ui::motion;
 use terrane_ui::reveal;
@@ -497,7 +497,7 @@ fn gear_face(
                 resp.hovered() && live,
             );
             if empty {
-                blank_slot(p, r, slot, open);
+                blank_slot(p, r, slot);
                 if resp.hovered() && hud.drag.is_none() {
                     if let Some(at) = ui.ctx().input(|i| i.pointer.hover_pos()) {
                         super::show_empty_tip(ui.ctx(), GEAR_NAMES[slot], at);
@@ -582,34 +582,17 @@ fn gear_face(
     }
 }
 
-/// The silhouette of each armour piece on an 8 by 8 grid, drawn over an empty slot: helmet, chestplate, leggings and
-/// boots, in `Armour::ALL` order. `#` is a filled cell. Code-drawn, like the arrow: no textures.
-const BLANK_HELMET: [&str; 8] = [
-    "..####..", ".######.", "########", "##....##", "########", ".######.", "..####..", "........",
-];
-const BLANK_CHEST: [&str; 8] = [
-    "##.##.##", "########", "########", "########", "########", ".######.", "..####..", "........",
-];
-const BLANK_LEGGINGS: [&str; 8] = [
-    "########", "########", "########", "###..###", "##....##", "##....##", "##....##", "........",
-];
-const BLANK_BOOTS: [&str; 8] = [
-    "##......", "##......", "##......", "##......", "########", "########", "........", "........",
-];
-
-/// The silhouettes of the equipment column, in `Trinket::ALL` order (top to bottom): necklace, cloak, belt and gloves.
-/// Chosen from three drawn variants of each (see the PR's variants sheet); code-drawn, like the rest.
-const BLANK_NECKLACE: [&str; 8] = [
-    "#......#", ".#....#.", "..#..#..", "...##...", "..####..", "..####..", "...##...", "........",
-];
-const BLANK_CLOAK: [&str; 8] = [
-    "..####..", ".######.", "########", "########", "########", "########", "##....##", "#......#",
-];
-const BLANK_BELT: [&str; 8] = [
-    "........", "........", "########", "###..###", "###..###", "########", "........", "........",
-];
-const BLANK_GLOVES: [&str; 8] = [
-    "..####..", ".#######", "##.#####", "##.##.##", "########", ".######.", "..####..", "........",
+/// The art of each gear slot's empty silhouette, in gear-slot order (0 to 7): the armour pieces, then the equipment
+/// column top to bottom. These are the Your Profile page's own sprites (`profile_page::icon`), so the two match.
+const GEAR_ART: [&str; 8] = [
+    "gear_helmet",
+    "gear_chestplate",
+    "gear_leggings",
+    "gear_boots",
+    "trinket_necklace",
+    "trinket_cloak",
+    "trinket_belt",
+    "trinket_gloves",
 ];
 
 /// The name each gear slot is called in its empty tooltip, in gear-slot order (0 to 7).
@@ -624,35 +607,17 @@ const GEAR_NAMES: [&str; 8] = [
     "Gloves",
 ];
 
-/// The silhouette for gear slot `slot` (0 to 7): armour first, then the equipment column.
-fn blank_grid(slot: usize) -> &'static [&'static str; 8] {
-    match slot {
-        0 => &BLANK_HELMET,
-        1 => &BLANK_CHEST,
-        2 => &BLANK_LEGGINGS,
-        3 => &BLANK_BOOTS,
-        4 => &BLANK_NECKLACE,
-        5 => &BLANK_CLOAK,
-        6 => &BLANK_BELT,
-        _ => &BLANK_GLOVES,
-    }
-}
-
-/// Draws the faint silhouette of gear slot `slot` into its empty slot. `alpha` (0 to 1) is the Pack's open motion, so
-/// the art fades in with the rest of the face.
-fn blank_slot(p: &Painter, r: Rect, slot: usize, alpha: f32) {
-    let grid = blank_grid(slot);
-    let ink = Color32::from_rgba_unmultiplied(214, 196, 226, (46.0 * alpha) as u8);
-    let box_ = r.shrink(11.0);
-    let cell = box_.width() / 8.0;
-    for (row, line) in grid.iter().enumerate() {
-        for (col, ch) in line.chars().enumerate() {
-            if ch == '#' {
-                let at = box_.min + vec2(col as f32 * cell, row as f32 * cell);
-                p.rect_filled(Rect::from_min_size(at, vec2(cell, cell)), 0.0, ink);
-            }
-        }
-    }
+/// Draws the empty silhouette of gear slot `slot` (0 to 7), with the same shared sprite drawing the Your Profile page
+/// uses. The sprite fills 80 percent of the slot, as it does on the profile page. The Pack's own fade already sits on
+/// the painter, so it is not passed here.
+fn blank_slot(p: &Painter, r: Rect, slot: usize) {
+    let Some(art) = profile_page::icon(GEAR_ART[slot]) else {
+        return;
+    };
+    let px = r.width() * 0.8 / 12.0;
+    let size = crate::menu::sprite::size(px);
+    let at = pos2(r.center().x - size / 2.0, r.center().y - size / 2.0);
+    crate::menu::sprite::draw(p, art, orvale_core::hub::sprites::color, at, px, true);
 }
 
 /// A small faint heading above a group, in Spectral's display face.
@@ -947,13 +912,11 @@ mod tests {
     use orvale_core::gameplay::inventory::DEFAULT_SLOTS;
 
     #[test]
-    fn every_blank_silhouette_is_an_eight_by_eight_grid() {
-        for slot in 0..8 {
-            let grid = blank_grid(slot);
-            assert_eq!(grid.len(), 8, "{}", GEAR_NAMES[slot]);
+    fn every_gear_slot_has_its_profile_page_silhouette() {
+        for (slot, key) in GEAR_ART.iter().enumerate() {
             assert!(
-                grid.iter().all(|row| row.len() == 8),
-                "{}: {grid:?}",
+                profile_page::icon(key).is_some(),
+                "{} has no art: {key}",
                 GEAR_NAMES[slot]
             );
         }

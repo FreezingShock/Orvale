@@ -95,8 +95,6 @@ struct App {
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
     item_title: crate::hud::item_title::ItemTitle,
     triangles: u32,
-    /// Whether the window has been shown: it appears after its first drawn frame, not before.
-    window_shown: bool,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
     /// Set when TERRANE_INPUT is on: scripted keys, mouse and checks replayed by `script.rs` (see `script_input`).
@@ -181,7 +179,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let (to_world, from_world, world_thread, map_link) =
-        worker::start_world(seed, view, settings.leaf_quality);
+        worker::start_world(seed, view, settings.leaf_quality, false);
     crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
     let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(ground);
@@ -246,7 +244,6 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         world_stats: Default::default(),
         item_title: Default::default(),
         triangles: 0,
-        window_shown: false,
         capture,
         script,
         script_failed: false,
@@ -434,7 +431,7 @@ impl App {
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
         let (to_world, from_world, thread, map_link) =
-            worker::start_world(seed, view, self.settings.leaf_quality);
+            worker::start_world(seed, view, self.settings.leaf_quality, true);
         self.map.reset(map_link);
         let _ = to_world.send(Cmd::Camera([
             self.player.pos.x as i32,
@@ -447,9 +444,12 @@ impl App {
         self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.reset_world();
-            // `TERRANE_SWITCH=assemble`: the new chunks rise into place as they arrive, instead of the ring.
-            if crate::render::switch_is_assemble() {
-                gpu.pool.begin_assembly();
+            // The new chunks reveal from the spawn outwards in the switch's mode (see `render::SwitchMode`).
+            let origin = [eye[0], eye[1], eye[2]];
+            match crate::render::switch_mode() {
+                crate::render::SwitchMode::Front => gpu.pool.begin_front(origin),
+                crate::render::SwitchMode::Assemble => gpu.pool.begin_assembly(origin),
+                crate::render::SwitchMode::Screen => {}
             }
         }
     }
@@ -592,8 +592,7 @@ impl ApplicationHandler for App {
             )
             .with_inner_size(size)
             .with_fullscreen(fullscreen)
-            // Hidden until the first frame is drawn (see `frame.rs`), so the OS's blank white window never shows.
-            .with_visible(false)
+            .with_visible(!capturing)
             // A capture window is created inactive, so it never takes keyboard focus from the desktop.
             .with_active(!capturing);
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
