@@ -79,6 +79,8 @@ pub struct Profile {
     pub hotbar: Hotbar,
     /// The button line's stats, skill XP and presses (see `crate::buttons`). Kept apart from `stat_xp`.
     pub buttons: crate::buttons::Ledger,
+    /// Lifetime item counts, claimed collection tiers, and the recipes and buffs they unlocked.
+    pub collections: super::collection::Collections,
 }
 
 impl Default for Profile {
@@ -98,6 +100,7 @@ impl Profile {
             equipment: Equipment::default(),
             hotbar: Hotbar::default(),
             buttons: crate::buttons::Ledger::default(),
+            collections: super::collection::Collections::default(),
         }
     }
 
@@ -195,7 +198,10 @@ impl Profile {
             let count = stochastic_round(multiplier, rng);
             if count > 0 {
                 match self.inventory.add_material(key, count) {
-                    Ok(()) => yielded = count,
+                    Ok(()) => {
+                        yielded = count;
+                        self.collections.record(key, count);
+                    }
                     Err(_) => lost = true,
                 }
             }
@@ -220,7 +226,10 @@ impl Profile {
                 {
                     if due == action && n > 0 && presses.is_multiple_of(n) {
                         match self.inventory.add_material(drop, 1) {
-                            Ok(()) => drops.push(drop),
+                            Ok(()) => {
+                                drops.push(drop);
+                                self.collections.record(drop, 1);
+                            }
                             Err(_) => lost = true,
                         }
                     }

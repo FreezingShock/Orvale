@@ -2,6 +2,21 @@
 //! the device and pipelines, `draw.rs` records one frame, `shadow.rs` holds the sun's matrix.
 mod draw;
 mod ring;
+
+/// The Options choice "Seed switch" (Assemble), kept here so the draw code can read it without the settings.
+static ASSEMBLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Sets the seed-switch style from the settings. Called at start and after the menu changes it.
+pub(crate) fn set_assemble(on: bool) {
+    ASSEMBLE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// True when a seed switch makes the new chunks rise into place, with no ring: the Options choice, or the check
+/// variable `TERRANE_SWITCH=assemble`, which also counts for a check.
+pub(crate) fn switch_is_assemble() -> bool {
+    ASSEMBLE.load(std::sync::atomic::Ordering::Relaxed)
+        || std::env::var("TERRANE_SWITCH").as_deref() == Ok("assemble")
+}
 mod setup;
 pub(crate) mod shadow;
 
@@ -237,6 +252,11 @@ pub(crate) struct Gpu {
 }
 
 impl Gpu {
+    /// Advances the pool's clock, so chunks that are rising into place keep moving.
+    pub(crate) fn advance_pool(&mut self, dt: f32) {
+        self.pool.advance(&self.queue, dt);
+    }
+
     /// Forget every chunk on screen, used when the seed changes.
     pub(crate) fn reset_world(&mut self) {
         self.pool.clear();
