@@ -436,6 +436,11 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
                     // A full bag refuses the stack and nothing changes.
                     let _ = profile.inventory.add_stack(stack);
                 }
+            } else if resp.secondary_clicked() && pointer_in_well {
+                // Creative is its own source: a right click takes one item.
+                if let Some(stack) = creative::stack_for(&item.id, 1) {
+                    let _ = profile.inventory.add_stack(stack);
+                }
             }
         }
     }
@@ -558,7 +563,7 @@ fn footer(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     p.text(
         pos2(o.x + MARGIN, o.y + FOOT_Y + FOOT_H / 2.0),
         Align2::LEFT_CENTER,
-        "Click an item to take a stack. Esc closes.",
+        "Click an item to take a stack, right-click for one. Esc closes.",
         FontId::proportional(13.0),
         colour(theme::FAINT),
     );
