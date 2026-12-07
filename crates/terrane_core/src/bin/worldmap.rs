@@ -54,7 +54,7 @@ fn main() -> std::io::Result<()> {
                 let d = ((SEA - c.height) as f32 / 30.0).min(1.0);
                 rgb = [92.0 - 60.0 * d, 182.0 - 90.0 * d, 196.0 - 40.0 * d];
             } else if c.tree_density > 0.5 {
-                let leaf = COLORS[terrane_core::terrain::grass_for(c.biome) as usize];
+                let leaf = terrane_core::terrain::grass_color(c.biome);
                 for k in 0..3 {
                     rgb[k] = rgb[k] * 0.35 + leaf[k] as f32 * 0.65;
                 }

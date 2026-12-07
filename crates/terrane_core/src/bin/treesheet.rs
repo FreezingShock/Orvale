@@ -9,7 +9,7 @@ use terrane_core::{
     chunk::idx,
     gen::Generator,
     plan::WorldPlan,
-    terrain::{grass_for, Biome},
+    terrain::Biome,
     tree::{grow, Species, Tree},
     ChunkPos, CS,
 };
@@ -75,7 +75,7 @@ fn main() -> std::io::Result<()> {
                     y: -1,
                     z: b,
                     s: 1,
-                    c: COLORS[grass_for(biome) as usize],
+                    c: terrane_core::terrain::grass_color(biome),
                 });
             }
         }

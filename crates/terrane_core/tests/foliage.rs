@@ -1,6 +1,5 @@
 use std::sync::Arc;
 use terrane_core::{
-    block::COLORS,
     foliage::{spot, sprite, tint, variants, Plant, Spot, PLANTS, SUB},
     plan::WorldPlan,
     terrain::{grass_for, Biome, Terrain},
@@ -85,7 +84,7 @@ fn grass_tint_is_the_ground_block_color() {
         Biome::Autumn,
         Biome::PineForest,
     ] {
-        assert_eq!(tint(biome), COLORS[grass_for(biome) as usize]);
+        assert_eq!(tint(biome), terrane_core::terrain::grass_color(biome));
     }
 }
 
