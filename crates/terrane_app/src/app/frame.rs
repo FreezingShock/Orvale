@@ -367,6 +367,9 @@ impl App {
             &self.hud_panels
         };
         crate::startup::mark("drawn_before");
+        // The seed-switch reveal waits while the spawn's chunk is still loading (see render/ring.rs).
+        gpu.ring.clock.hold = self.spawn_settle;
+        gpu.ring.clock.tick(dt);
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
