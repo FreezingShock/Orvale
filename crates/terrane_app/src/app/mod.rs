@@ -77,6 +77,8 @@ struct App {
     back: Option<[f32; 3]>,
     /// This world's home point (`/home`), saved beside the world's player save.
     home: Option<[f32; 3]>,
+    /// This world's waypoints: the built-in Spawn and Home, and the player's own (`waypoint.rs`).
+    waypoints: orvale_core::waypoint::Waypoints,
     /// The running speed multiplier from `/speed` (1 is normal). Kept for this session only.
     cheat_speed: f32,
     last: Instant,
@@ -246,6 +248,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         spawn_settle: true,
         back: None,
         home: None,
+        waypoints: orvale_core::waypoint::Waypoints::new(),
         cheat_speed: 1.0,
         last: Instant::now(),
         started: Instant::now(),
@@ -807,12 +810,19 @@ impl App {
         // A new world has no way back and no home until its own are read.
         self.back = None;
         self.home = None;
+        // Waypoints are read even in a scripted run or a capture (read only), so their pictures show the player's list.
+        self.waypoints = orvale_core::save::waypoints::read(
+            std::path::Path::new(orvale_core::save::SAVES),
+            seed,
+        );
+        self.refresh_builtin_waypoints();
         if self.headless() {
             self.save.open(false);
             return;
         }
         self.home =
             orvale_core::save::home::read(std::path::Path::new(orvale_core::save::SAVES), seed);
+        self.refresh_builtin_waypoints();
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
         // A world with no player save yet may still have an old buttons file (from before player saves).
@@ -1008,4 +1018,41 @@ impl App {
             self.save_player();
         }
     }
+}
+
+// The waypoints on the map, as pins. The rules are in the game crate's `waypoint` module.
+use crate::map::draw::{Pin, PinShape};
+use orvale_core::waypoint::Waypoints;
+
+impl App {
+    /// Puts Spawn (the plaza at the seed's first landmark) and Home (if set) into the world's list. Called when a world
+    /// opens and when home changes; the player's own waypoints are left as they are.
+    fn refresh_builtin_waypoints(&mut self) {
+        let plan = terrane_core::plan::WorldPlan::new(self.seed);
+        let plaza = &plan.landmarks[0];
+        let spawn = [
+            plaza.x as f32 + 0.5,
+            plaza.ground + 1.0,
+            plaza.z as f32 + 0.5,
+        ];
+        self.waypoints.set_builtins(spawn, self.home);
+    }
+}
+
+/// The pins for every waypoint that is on the map.
+pub(super) fn pins_for(list: &Waypoints) -> Vec<Pin> {
+    list.all()
+        .iter()
+        .filter(|w| w.on_map)
+        .map(|w| {
+            let [r, g, b] = w.rgb();
+            Pin {
+                x: w.at[0],
+                z: w.at[2],
+                color: egui::Color32::from_rgb(r, g, b),
+                shape: PinShape::from_index(w.icon.map_shape()),
+                label: w.name.clone(),
+            }
+        })
+        .collect()
 }

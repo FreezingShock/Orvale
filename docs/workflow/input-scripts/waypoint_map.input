@@ -1,0 +1,13 @@
+# Waypoints on the maps: needs saves/seed_7/waypoints.txt in the run folder with a few waypoints (one hidden on the map).
+# Shots: the minimap with its labels, then the fullscreen map with its labels. Check the labels read and the hidden one is absent.
+wait_ms 3000
+click left 640 466
+wait_ms 14000
+shot wp_mini
+key tap KeyN
+wait_ms 2500
+shot wp_full
+key tap Escape
+wait 10
+expect menu closed
+quit
