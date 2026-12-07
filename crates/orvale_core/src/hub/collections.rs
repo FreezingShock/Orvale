@@ -121,9 +121,14 @@ fn rows(p: &Profile) -> Vec<Row> {
         .iter()
         .filter(|m| !MINING_ITEMS.iter().any(|i| i.key == m.key))
         .map(|m| {
-            let cat = match m.family {
-                Family::Gems => Cat::General,
-                _ => Cat::Foraging,
+            let cat = match m.key {
+                "orvale:pearl" => Cat::Fishing,
+                "orvale:wool" => Cat::Farming,
+                "orvale:ember" => Cat::Special,
+                _ => match m.family {
+                    Family::Gems => Cat::General,
+                    _ => Cat::Foraging,
+                },
             };
             let sprite = match m.key {
                 "orvale:oak_log" => "log",
@@ -152,47 +157,6 @@ fn rows(p: &Profile) -> Vec<Row> {
         count: p.collections.count(m.key),
         ladder: m.ladder,
     }));
-    let undiscovered = [
-        (
-            Cat::Foraging,
-            "comb",
-            "Honeycomb",
-            "Honey",
-            "From the meadow patches past the clearing.",
-        ),
-        (
-            Cat::Fishing,
-            "pearl",
-            "Pearl",
-            "Pearl",
-            "Fish the deep cove to find one.",
-        ),
-        (
-            Cat::Farming,
-            "wool",
-            "Wool",
-            "Wool",
-            "Shear the hill flocks.",
-        ),
-        (
-            Cat::Special,
-            "ember",
-            "Ember",
-            "Elements",
-            "Dropped by the guardians of the far rings.",
-        ),
-    ];
-    for (cat, sp, name, fam, how) in undiscovered {
-        out.push(Row {
-            cat,
-            sprite: sp,
-            name,
-            family: fam,
-            blurb: how,
-            count: 0,
-            ladder: NO_LADDER,
-        });
-    }
     out
 }
 

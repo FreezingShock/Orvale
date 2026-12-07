@@ -136,6 +136,8 @@ pub struct Book {
     turned: bool,
     /// Capture presets only: hold the page change at this point (0 to 1).
     pub pose: Option<f32>,
+    /// The Workbench's grid and tab. It keeps what the player laid out while the book is open.
+    bench: workbench::Bench,
 }
 
 impl Default for Book {
@@ -152,6 +154,7 @@ impl Default for Book {
             tip: None,
             turned: false,
             pose: None,
+            bench: Default::default(),
         }
     }
 }
@@ -222,7 +225,11 @@ pub fn page_named(name: &str) -> BookPage {
 struct Nav {
     to: Option<BookPage>,
     act: Option<BookAct>,
+    /// A Workbench control was pressed; applied to the Workbench state after the page is drawn.
+    bench: Option<workbench::Act>,
 }
+
+mod workbench;
 
 /// What the tooltip is for this frame: the slot's rectangle, its index and what it says.
 type Tips = Option<(Rect, usize, Tip)>;
@@ -1683,7 +1690,7 @@ impl Book {
         &mut self,
         ctx: &Context,
         frame: BookFrame,
-        _hud: &mut Hud,
+        hud: &mut Hud,
         profile: &mut Profile,
     ) -> BookAct {
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
@@ -1704,6 +1711,8 @@ impl Book {
         let mut nav = Nav::default();
         let mut tips: Tips = None;
         let book: &Book = self;
+        // The Your Profile page gives the Pack a cutout for the player figure; every other page gives none.
+        let mut figure = None;
         egui::Area::new(Id::new("hud_book"))
             .fixed_pos(frame.rect.min)
             .order(Order::Middle)
@@ -1715,7 +1724,10 @@ impl Book {
                 match book.page {
                     BookPage::Main => main_view(ui, inner, book, profile, rp, &mut nav, &mut tips),
                     BookPage::Tile(Tile::Profile) => {
-                        profile::view(ui, inner, book, profile, rp, &mut nav)
+                        figure = Some(profile::view(ui, inner, book, profile, rp, &mut nav));
+                    }
+                    BookPage::Tile(Tile::Crafting) => {
+                        workbench::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(t) => {
                         let spec = tile_spec(t, profile);
@@ -1736,10 +1748,15 @@ impl Book {
                     }
                 }
             });
+        // The figure is drawn only with liquid glass, as the Pack's own cutout is: the solid panel would cover it.
+        hud.preview_rect = figure.filter(|_| terrane_app::menu::liquid::on(ctx));
         if frame.live {
             tooltip(ctx, self.tip.is_some(), format!("{:?}", self.page), tips);
         } else {
             tooltip(ctx, false, String::new(), None);
+        }
+        if let Some(act) = nav.bench.take() {
+            self.bench.apply(act, profile);
         }
         if let Some(page) = nav.to {
             self.go(page);
