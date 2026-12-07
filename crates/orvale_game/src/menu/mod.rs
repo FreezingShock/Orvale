@@ -3,6 +3,7 @@
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod book;
 mod creative;
+mod credits;
 mod gallery;
 mod morph;
 mod options;
@@ -35,6 +36,8 @@ pub enum Page {
     /// The Updates screen: every milestone and its patch tags. Opened from the title's Updates button or the version
     /// plate in the bottom left.
     Updates,
+    /// The Credits screen: the makers, the engine and the font licences. Opened from the title's credits icon or pause.
+    Credits,
     /// Every control in every state, in two captures. Reached only through capture presets.
     Gallery,
     GallerySliders,
@@ -139,7 +142,8 @@ impl Menu {
     pub fn on_title_backdrop(&self) -> bool {
         self.open
             && (self.page == Page::Title
-                || (self.back == Page::Title && matches!(self.page, Page::Options | Page::Updates)))
+                || (self.back == Page::Title
+                    && matches!(self.page, Page::Options | Page::Updates | Page::Credits)))
     }
 
     pub fn close(&mut self) {
@@ -172,6 +176,10 @@ impl Menu {
                 self.go(Page::Title);
                 false
             }
+            Page::Credits => {
+                self.go(self.back);
+                false
+            }
         }
     }
 
@@ -188,6 +196,12 @@ impl Menu {
     pub fn open_versions(&mut self) {
         self.back = Page::Title;
         self.go(Page::Updates);
+    }
+
+    /// Open the Credits screen from `back`, which Back returns to.
+    pub fn open_credits(&mut self, back: Page) {
+        self.back = back;
+        self.go(Page::Credits);
     }
 
     /// Open the options page from `back`, which Back returns to.
@@ -248,6 +262,7 @@ fn morphs(page: Page) -> bool {
             | Page::Time
             | Page::Season
             | Page::Updates
+            | Page::Credits
     )
 }
 
@@ -305,7 +320,8 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         | Page::Seed
         | Page::Time
         | Page::Season
-        | Page::Updates => pause::show(ctx, menu, settings, seed, &mut acts),
+        | Page::Updates
+        | Page::Credits => pause::show(ctx, menu, settings, seed, &mut acts),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
     }
