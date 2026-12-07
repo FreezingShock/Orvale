@@ -8,7 +8,7 @@ use terrane_core::registry::Tool;
 use super::action::Action;
 use super::inventory::placed_block;
 use super::inventory::Stack;
-use super::item::{Armour, Layer};
+use super::item::{Armour, Layer, Trinket};
 use super::rarity;
 
 /// The kind of a stack, in caps.
@@ -19,8 +19,9 @@ pub fn kind(stack: &Stack) -> &'static str {
             Some(Layer::Tool(action)) => tool_kind(action),
             Some(Layer::Break(class)) => break_kind(class),
             Some(Layer::Armour(piece)) => armour_kind(piece),
-            Some(Layer::Accessory(_)) => "CHARM",
-            None => "ITEM",
+            Some(Layer::Accessory(slot)) => trinket_kind(slot),
+            // Gear that has no definition is never made by the game; the audit test keeps every real piece named.
+            None => "GEAR",
         },
     }
 }
@@ -53,6 +54,16 @@ pub const fn tool_kind(action: Action) -> &'static str {
         Action::Fish => "ROD",
         Action::Fight => "SWORD",
         Action::Craft => "HAMMER",
+    }
+}
+
+/// The kind of a trinket, by the slot it is worn in.
+pub const fn trinket_kind(slot: Trinket) -> &'static str {
+    match slot {
+        Trinket::Necklace => "NECKLACE",
+        Trinket::Cloak => "CLOAK",
+        Trinket::Belt => "BELT",
+        Trinket::Gloves => "GLOVES",
     }
 }
 
@@ -118,5 +129,31 @@ mod tests {
             "COMMON AXE"
         );
         assert_eq!(tool_kind(Action::Fight), "SWORD");
+    }
+
+    #[test]
+    fn every_item_and_material_has_a_real_type_label() {
+        // No generic label: each definition names its kind, so the tooltip footer never reads ITEM or GEAR.
+        for def in data::ITEMS {
+            let stack = Stack::Gear(Gear::new(def.key));
+            let kind = kind(&stack);
+            assert!(
+                kind != "ITEM" && kind != "GEAR",
+                "{} has no type: {kind}",
+                def.key
+            );
+        }
+        for def in data::MATERIALS {
+            let stack = Stack::Material {
+                key: def.key,
+                count: 1,
+            };
+            let kind = kind(&stack);
+            assert!(
+                kind == "MATERIAL" || kind == "BLOCK",
+                "{} has no type: {kind}",
+                def.key
+            );
+        }
     }
 }
