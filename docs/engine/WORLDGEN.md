@@ -25,7 +25,20 @@ Numbers come from `bench 7` and `worldmap 7` on the Linux build container (relea
 
 Everything is a pure function of the seed and position. `tests/load_order.rs` and `tests/gencache.rs` guard that.
 
-## Seed scheme (`salt.rs`)
+## Landforms and rivers (7 Dec 2026)
+
+The height now reads the climate. `landform.rs` holds the pieces; `memory/decisions/2026/2026-12-07-landforms-and-rivers.md`
+has the why and the numbers.
+
+- Climate is warped and broad: biomes about 1.5 times wider, ragged interlocking borders.
+- Styles from the climate: plains (low swells), woods (rolling), cold (rough), arid (terraced benches, stone risers),
+  wet (marsh flats with pools). Mountains are ridged.
+- Rare landforms per grid cell: tors (open grass), buttes (dry), spires (cold, high), lakes (lowland).
+- Rivers: streams (narrow, fordable, many) and great rivers (wide, deep, lake pockets, few), cut to below the sea so
+  the sea fills them. Valleys widen on higher ground; the carve fades into the ranges by the mountain mask.
+- Trails ford rivers on a causeway; the plan routes trails on `coarse_height`, which leaves rivers and landforms out.
+
+
 
 Every noise field is `seed ^ SALT`, with a salt named in `crates/terrane_core/src/salt.rs`. Fields inside one
 feature add `fbm` octave offsets (`i * 7919`), so a salt only has to differ from the others in its feature.
