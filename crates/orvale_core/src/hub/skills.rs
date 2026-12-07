@@ -105,8 +105,8 @@ impl HubSkill {
             HubSkill::Foraging => "Wood, sap and the trees. Every press of the Foraging button trains Knot, and Knot speeds up your chopping.",
             HubSkill::Farming => "Fields and crops. Every press of the Farming button trains Grain, and Grain lifts your harvest.",
             HubSkill::Fishing => "The pond and the cove. Every press of the Fishing button trains Pearl, and Pearl makes fish bite sooner.",
-            HubSkill::Enchanting => "Runes and gilding. Enchanting trains once its table is built, so it stays at level 0 until then.",
-            HubSkill::Carpentry => "Planks, chests and barns. Carpentry trains once its bench is built, so it stays at level 0 until then.",
+            HubSkill::Enchanting => "Runes and gilding. Enchanting trains once its table is built, so it stays at Lv 1 until then.",
+            HubSkill::Carpentry => "Planks, chests and barns. Carpentry trains once its bench is built, so it stays at Lv 1 until then.",
         }
     }
 
@@ -260,11 +260,19 @@ pub fn overview(ledger: &Ledger) -> Vec<Slot> {
         .iter()
         .map(|&s| {
             let (lv, fill, label) = progress(ledger, s);
-            let mut slot = Slot::new(s.sprite(), s.name(), format!("Lv {lv}"), s.blurb())
-                .line("Level", format!("{lv} of {LEVEL_CAP}"))
-                .line("XP to next", label)
-                .line("Bonus per level", s.bonus())
-                .pips((fill * 5.0) as u32);
+            let mut slot = Slot::new(
+                s.sprite(),
+                s.name(),
+                format!("Lv {}", buttons::shown_level(lv)),
+                s.blurb(),
+            )
+            .line(
+                "Level",
+                format!("{} of {LEVEL_CAP}", buttons::shown_level(lv)),
+            )
+            .line("XP to next", label)
+            .line("Bonus per level", s.bonus())
+            .pips((fill * 5.0) as u32);
             match s.button() {
                 Some(b) => {
                     slot = slot.line(

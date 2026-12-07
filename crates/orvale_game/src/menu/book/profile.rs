@@ -242,7 +242,7 @@ fn skill_slot(
         p,
         Pos2::new(face.center().x, face.bottom() - 7.0),
         Align2::CENTER_CENTER,
-        &format!("Lv {level}"),
+        &format!("Lv {}", orvale_core::buttons::shown_level(level)),
         body_font(11.0),
         if hot > 0.0 { theme::GLOW } else { theme::FAINT },
         1.0,
