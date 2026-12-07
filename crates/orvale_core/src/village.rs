@@ -35,11 +35,11 @@ impl SpawnContent for Spawn {
         surface(dx, dz, seed)
     }
     fn surface_in(&self, biome: Biome, dx: i32, dz: i32, seed: u64) -> Option<B> {
-        // Themed ground goes here, one arm per biome. Only the autumn village is built so far; every other
-        // biome uses the plain village until its blocks are specified.
-        match biome {
-            Biome::Autumn => surface(dx, dz, seed),
-            _ => surface(dx, dz, seed),
+        // Themed ground goes here, one arm per biome. Biomes without an entry in `VERGE` keep the plain village.
+        let plain = surface(dx, dz, seed)?;
+        match (plain, verge_for(biome)) {
+            (B::WornGrass, Some(verge)) => Some(verge),
+            _ => Some(plain),
         }
     }
     fn source(&self) -> &'static str {
@@ -462,6 +462,16 @@ const ROADS: [(&[(f32, f32)], bool); 6] = [
 /// shows at every level of detail: the coarse levels never sample the ground layer (`dy` 0) on their own.
 pub fn surface(dx: i32, dz: i32, seed: u64) -> Option<B> {
     ground(dx, 0, dz, seed)
+}
+
+/// The trodden verge beside a village road (`WornGrass`), per spawn biome. The grass verge is green, so on a
+/// biome whose ground is not green it reads as a stripe. A biome listed here swaps that verge for its own ground.
+/// Only snow is set so far (Nathan to pick the rest from the palette sheet in `docs/game/VILLAGE_PALETTE.md`).
+const VERGE: [(Biome, B); 1] = [(Biome::Snow, B::Snow)];
+
+/// The verge block for `biome`, or None where the village keeps the plain trodden grass.
+pub fn verge_for(biome: Biome) -> Option<B> {
+    VERGE.iter().find(|(b, _)| *b == biome).map(|(_, v)| *v)
 }
 
 /// Where the spawn camera starts: in the middle of the village, a few blocks south-west of the cairn on the
