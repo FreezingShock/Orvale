@@ -7,11 +7,11 @@ use orvale_core::gameplay::creative::{self, Category};
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE, STACK_LIMIT};
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::theme;
-use terrane_app::hud::icons::pixel_icon;
+use terrane_app::hud::icons::{self, pixel_icon};
 use terrane_app::hud::pack::{self, HOTBAR_RESERVE, PACK_RISE, TOP_CLEAR};
 use terrane_app::hud::{colour, paint_slot, show_tip, Hud};
 use terrane_app::menu::liquid;
-use terrane_app::menu::plate::tooltip_plate;
+use terrane_app::menu::plate::{self, tooltip_plate};
 use terrane_ui::motion;
 
 const SLOT: f32 = 50.0;
@@ -32,6 +32,8 @@ const HOT_Y: f32 = GRID_Y + GRID_H + 16.0;
 const FOOT_Y: f32 = HOT_Y + SLOT + 14.0;
 const FOOT_H: f32 = 36.0;
 const PACK_TAB_W: f32 = 110.0;
+/// The corner cut of the tabs and the Pack button, the same chamfer the Pack's own slots use.
+const TAB_CUT: f32 = 5.0;
 const H: f32 = FOOT_Y + FOOT_H + 18.0;
 /// The inner width of the grid: nine slots and their gaps.
 const GRID_W: f32 = COLS as f32 * SLOT + (COLS as f32 - 1.0) * GAP;
@@ -193,13 +195,8 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
         } else {
             theme::STROKE
         };
-        p.rect_filled(r, 0.0, colour(fill));
-        p.rect_stroke(
-            r,
-            0.0,
-            Stroke::new(1.0_f32, colour(edge)),
-            egui::StrokeKind::Inside,
-        );
+        plate::fill_bevel(p, r, TAB_CUT, colour(fill));
+        plate::stroke_bevel(p, r, TAB_CUT, colour(edge));
         let empty = creative::shown(*tab, "").is_empty();
         let ink = if empty {
             theme::FAINT.map(|c| c / 2)
@@ -511,16 +508,14 @@ fn footer(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     } else {
         theme::PANEL
     };
-    p.rect_filled(r, 0.0, colour(fill));
-    p.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(1.0_f32, colour(theme::EMBER)),
-        egui::StrokeKind::Inside,
-    );
+    plate::fill_bevel(p, r, TAB_CUT, colour(fill));
+    plate::stroke_bevel(p, r, TAB_CUT, colour(theme::EMBER));
+    // The bag icon sits left of the word, and the pair is centred on the button.
+    let cx = r.center().x;
+    icons::bag(p, pos2(cx - 22.0, r.center().y), 2.0);
     p.text(
-        r.center(),
-        Align2::CENTER_CENTER,
+        pos2(cx - 4.0, r.center().y),
+        Align2::LEFT_CENTER,
         "Pack",
         FontId::proportional(15.0),
         colour(theme::GLOW),
