@@ -63,6 +63,11 @@ pub(super) fn floor_of(collision: &crate::player::Collision, spot: Vec3) -> Vec3
 impl App {
     /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
     /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
+    /// True while a capture is taken with TERRANE_CAPTURE_CLEAN: no HUD, overlay or chat is drawn.
+    pub(super) fn capture_clean(&self) -> bool {
+        self.capture.as_ref().is_some_and(|c| c.clean)
+    }
+
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
         let mut lap = crate::frame_stats::Lap::start();
