@@ -64,6 +64,12 @@ struct App {
     light: crate::light_grid::LightGrid,
     /// True until the body is set down on the ground under the spawn (see `App::update_player`).
     spawn_settle: bool,
+    /// Where `/back` returns to: the feet's position before the last command move. Kept for this session only.
+    back: Option<[f32; 3]>,
+    /// This world's home point (`/home`), saved beside the world's player save.
+    home: Option<[f32; 3]>,
+    /// The running speed multiplier from `/speed` (1 is normal). Kept for this session only.
+    cheat_speed: f32,
     last: Instant,
     /// When the app started; the wave clock counts from here (see `wave_clock`).
     started: Instant,
@@ -215,6 +221,9 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         collision: Default::default(),
         light: Default::default(),
         spawn_settle: true,
+        back: None,
+        home: None,
+        cheat_speed: 1.0,
         last: Instant::now(),
         started: Instant::now(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
@@ -707,10 +716,15 @@ impl App {
     /// starts a new player where the caller put the camera. Each world has its own bag and progress.
     pub(super) fn load_player(&mut self, seed: u64) {
         self.hud.drops.clear();
+        // A new world has no way back and no home until its own are read.
+        self.back = None;
+        self.home = None;
         if self.headless() {
             self.save.open(false);
             return;
         }
+        self.home =
+            orvale_core::save::home::read(std::path::Path::new(orvale_core::save::SAVES), seed);
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
         let (restored, notes) = match start {
@@ -841,22 +855,16 @@ impl App {
     }
 
     /// Scripted `give`: puts `n` of a material in the bag, as a pickup would. `name` is a key from the material table.
-    pub(super) fn give_material(&mut self, name: &str, n: u32) -> Result<(), String> {
-        // A material, or a block item (its key is the block's name, such as `cobble`): both are bag stacks.
-        let key = orvale_core::gameplay::data::MATERIALS
-            .iter()
-            .find(|m| m.key == name)
-            .map(|m| m.key)
-            .or_else(|| {
-                orvale_core::gameplay::inventory::item_block(name)
-                    .and_then(orvale_core::blocks::def)
-                    .map(|block| block.name)
-            })
-            .ok_or_else(|| "no such material".to_string())?;
-        self.profile
-            .inventory
-            .add_material(key, n)
-            .map_err(|e| format!("{e:?}"))
+    /// The text is a bare name (`oak_log`) or a canonical key. Materials, blocks and gear all come from the item
+    /// registry (`inventory::giveable`). Returns the item's name for the chat.
+    pub(super) fn give_material(&mut self, text: &str, n: u32) -> Result<&'static str, String> {
+        use orvale_core::gameplay::inventory::{find_giveable, InvError};
+        let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
+        self.profile.inventory.give(item, n).map_err(|e| match e {
+            InvError::Full => format!("Your bag has no room for {n} {}.", item.name),
+            other => format!("Could not give {}: {other:?}.", item.name),
+        })?;
+        Ok(item.name)
     }
 
     /// Saves the player if the autosave interval has passed.

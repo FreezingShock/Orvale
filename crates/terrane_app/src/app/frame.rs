@@ -783,7 +783,7 @@ impl App {
     fn update_player(&mut self, dt: f32) {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
-        input.speed = self.character.speed;
+        input.speed = self.character.speed * self.cheat_speed;
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
         if !self.mode.mode().uses_stamina() {
