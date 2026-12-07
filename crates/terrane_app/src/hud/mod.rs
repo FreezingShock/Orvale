@@ -1665,6 +1665,39 @@ const TIP_FOOT_H: f32 = 26.0;
 /// How far the tooltip sits from the pointer.
 const TIP_OFFSET: f32 = 18.0;
 
+/// The tooltip for an empty gear slot: the slot's name, and a line saying nothing is worn there. It uses the same
+/// plate and placement as `show_tip`, so a blank slot and an item read as one kind of hover.
+pub fn show_empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
+    let screen = ctx.screen_rect();
+    let height = TIP_PAD + TIP_NAME_SIZE + 8.0 + TIP_LINE_H + TIP_PAD;
+    let mut at = pointer + vec2(TIP_OFFSET, TIP_OFFSET);
+    if at.x + TIP_WIDTH > screen.right() {
+        at.x = pointer.x - TIP_OFFSET - TIP_WIDTH;
+    }
+    if at.y + height > screen.bottom() {
+        at.y = pointer.y - TIP_OFFSET - height;
+    }
+    let r = Rect::from_min_size(at, vec2(TIP_WIDTH, height));
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
+    crate::menu::plate::tooltip_plate(&p, r, 1.0, theme::STROKE, theme::STROKE);
+    let x = r.left() + TIP_PAD;
+    let y = r.top() + TIP_PAD;
+    p.text(
+        pos2(x, y),
+        Align2::LEFT_TOP,
+        name,
+        display(TIP_NAME_SIZE),
+        colour(theme::MUTED),
+    );
+    p.text(
+        pos2(x, y + TIP_NAME_SIZE + 8.0),
+        Align2::LEFT_TOP,
+        "Empty",
+        body(TIP_LINE_SIZE),
+        colour(theme::FAINT),
+    );
+}
+
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
 pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
     let Some(c) = tip::content(stack) else { return };
