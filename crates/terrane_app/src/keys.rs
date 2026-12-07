@@ -400,10 +400,11 @@ pub enum Action {
     NewSeed,
     SeedPrompt,
     Map,
+    PickBlock,
 }
 
 impl Action {
-    pub const ALL: [Action; 35] = [
+    pub const ALL: [Action; 36] = [
         Action::Forward,
         Action::Left,
         Action::Back,
@@ -439,6 +440,7 @@ impl Action {
         Action::NewSeed,
         Action::SeedPrompt,
         Action::Map,
+        Action::PickBlock,
     ];
 
     /// The section this action is listed under.
@@ -446,7 +448,7 @@ impl Action {
         use Action::*;
         match self {
             Forward | Left | Back | Right | Up | Down | Sprint => Section::Movement,
-            Fly | Break | Place | Mode => Section::Gameplay,
+            Fly | Break | Place | Mode | PickBlock => Section::Gameplay,
             Pack | Drop | HotbarPrev | HotbarNext => Section::Inventory,
             Hotbar1 | Hotbar2 | Hotbar3 | Hotbar4 | Hotbar5 | Hotbar6 | Hotbar7 | Hotbar8
             | Hotbar9 => Section::Hotbar,
@@ -496,6 +498,7 @@ impl Action {
             NewSeed => "New random seed",
             SeedPrompt => "Enter a seed",
             Map => "Open the world map",
+            PickBlock => "Pick block (Creative): middle click",
         }
     }
 
@@ -757,7 +760,11 @@ mod tests {
 
     #[test]
     fn mouse_binds_match_with_modifiers() {
-        let m = map(&[(Action::Place.index(), "Ctrl+MouseMiddle")]);
+        // Pick block defaults to a plain middle click, so it is unbound here to leave the middle button free for Place.
+        let m = map(&[
+            (Action::Place.index(), "Ctrl+MouseMiddle"),
+            (Action::PickBlock.index(), "none"),
+        ]);
         assert_eq!(m.mouse_action(MouseKey::Middle, none()), None);
         assert_eq!(
             m.mouse_action(MouseKey::Middle, ctrl()),
