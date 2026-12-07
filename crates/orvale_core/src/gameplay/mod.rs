@@ -31,3 +31,4 @@ pub mod rng;
 pub mod slots;
 pub mod stat;
 pub mod tip;
+pub mod workbench;
