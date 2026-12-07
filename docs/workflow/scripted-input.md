@@ -84,6 +84,7 @@ before, and each checks what it can:
 | `title_hover_updates.input` | Hover on a title button, then move away and back | Two shots a fixed time apart, and a re-entry shot, to compare by eye (the shine must not restart). Checks the menu is open. |
 | `pack_move_item_count.input` | Inventory dupe: move a stack with two clicks | The count stays at 5 after the move. The duplicate bug changes it. Shots before and after. |
 | `chat_close_then_m.input` | Chat closes, then M | After the chat closes, M opens the Pack (on its book) and the expect passes. Shot to see the Pack is not greyed. |
+| `creative_menu.input` | Creative window: a click takes a stack, a drag from the grid drops one on an empty hotbar slot, and the Pack tab opens the gear face | Two stacks of 64 autumn leaf in the bag after the click and the drag. Needs `cheats = true` for `/gamemode`. |
 | `chat_commands.input` | Chat commands: /help, /home, /sethome, /give, /speed, /clear | The bag holds 16 oak logs after `/give`. Shots of the help list, the errors and the cleared log. Needs `cheats = true` in the settings file (`XDG_CONFIG_HOME` pointed at a folder with `orvale/settings.txt`). |
 | `sprint_while_empty.input` | Sprint with an empty stamina bar | Holds Shift and W for about two seconds with shots. The stamina bar is checked by eye, because the game does not expose stamina to `expect` yet. |
 

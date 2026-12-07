@@ -191,6 +191,8 @@ pub struct Hud {
     pub creative_search: String,
     /// The first visible row of the creative grid.
     pub creative_scroll: usize,
+    /// A stack dragged from the creative grid, held under the pointer until it is dropped on an empty hotbar slot.
+    pub creative_held: Option<orvale_core::gameplay::inventory::Stack>,
     /// The last craft failed, so the window says why.
     pub craft_failed: bool,
     /// How far the crafting window's recipe list is scrolled, in points from its top.
