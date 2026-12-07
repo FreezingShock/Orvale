@@ -1,10 +1,15 @@
-//! The Hearthbook's pixel sprites, drawn on a painter: a 12 by 12 grid, one character per pixel, in the Orvale palette.
-//! Each is drawn with a dark outline, a lit top-left edge and a shaded bottom-right edge, so none reads flat. The Your
-//! Profile page and the Pack's gear slots both draw their art through `draw`, so an empty slot looks the same on both.
+//! Pixel sprites drawn on a painter: a 12 by 12 grid, one character per pixel, in the palette the menus pass in.
+//! Each is drawn with a dark outline, a lit top-left edge and a shaded bottom-right edge, so none reads flat. The
+//! profile page and the Pack's gear slots both draw their art through `draw`, so an empty slot looks the same on both.
 use super::plate::col;
 use egui::{Color32, Painter, Pos2, Rect, Vec2};
-use orvale_core::hub::sprites::{self, Sprite};
-use orvale_core::theme::Rgb;
+
+/// One sprite: twelve rows of twelve characters. `.` is clear; `color` says what each other character draws.
+pub type Grid = [&'static str; 12];
+/// The colour of a sprite character, or None for clear.
+pub type Palette = fn(char) -> Option<Rgb>;
+
+type Rgb = [u8; 3];
 
 /// The pixel size of a sprite drawn `px` points a pixel, outline included.
 pub fn size(px: f32) -> f32 {
@@ -13,7 +18,7 @@ pub fn size(px: f32) -> f32 {
 
 /// Draws the sprite `s` with its outline at `at` (top-left), each pixel `px` points. `grey` dims it, as an empty
 /// slot's silhouette is drawn.
-pub fn draw(p: &Painter, s: &Sprite, at: Pos2, px: f32, grey: bool) {
+pub fn draw(p: &Painter, s: &Grid, palette: Palette, at: Pos2, px: f32, grey: bool) {
     let on = |x: i32, y: i32| -> bool {
         (0..12).contains(&x) && (0..12).contains(&y) && s[y as usize].as_bytes()[x as usize] != b'.'
     };
@@ -37,7 +42,7 @@ pub fn draw(p: &Painter, s: &Sprite, at: Pos2, px: f32, grey: bool) {
     }
     for y in 0..12 {
         for x in 0..12 {
-            let Some(c) = sprites::color(s[y as usize].as_bytes()[x as usize] as char) else {
+            let Some(c) = palette(s[y as usize].as_bytes()[x as usize] as char) else {
                 continue;
             };
             let c = if grey { grey_of(c) } else { c };

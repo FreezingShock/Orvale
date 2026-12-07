@@ -617,7 +617,7 @@ fn blank_slot(p: &Painter, r: Rect, slot: usize) {
     let px = r.width() * 0.8 / 12.0;
     let size = crate::menu::sprite::size(px);
     let at = pos2(r.center().x - size / 2.0, r.center().y - size / 2.0);
-    crate::menu::sprite::draw(p, art, at, px, true);
+    crate::menu::sprite::draw(p, art, orvale_core::hub::sprites::color, at, px, true);
 }
 
 /// A small faint heading above a group, in Spectral's display face.

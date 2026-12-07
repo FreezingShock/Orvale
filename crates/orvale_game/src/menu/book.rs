@@ -293,7 +293,7 @@ fn sprite_size(px: f32) -> f32 {
 /// one the Pack's gear slots draw too (`terrane_app::menu::sprite`), so an empty slot looks the same in both.
 fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     let s = profile_page::icon(key).unwrap_or_else(|| sprites::get(key));
-    terrane_app::menu::sprite::draw(p, s, at, px, grey);
+    terrane_app::menu::sprite::draw(p, s, sprites::color, at, px, grey);
 }
 
 /// The milestone star in one tint, drawn like `sprite`: the same dark outline and the same light from the top left,
