@@ -61,20 +61,7 @@ const WOOD: Rgb = [0x8A, 0x6A, 0x4F];
 const WOOD_LIGHT: Rgb = [0xC4, 0x9A, 0x62];
 const BARK: Rgb = [0x5E, 0x42, 0x3A];
 const IRON: Rgb = [0x9A, 0xA3, 0xB5];
-const IRON_DARK: Rgb = [0x6E, 0x74, 0x88];
-/// Rime: pale ice blue, the tier 7 set.
-const RIME: Rgb = [0xBF, 0xE3, 0xF0];
-/// Verdant: a deep green, the tier 8 set.
-const VERDANT: Rgb = [0x3F, 0x7D, 0x4E];
-/// Slate: grey-blue, the tier 2 set.
-const SLATE: Rgb = [0x5E, 0x66, 0x78];
 const GOLD: Rgb = [0xD9, 0xA4, 0x41];
-/// Sunbrass: a warm brass between iron and gold, the sunset palette.
-const SUNBRASS: Rgb = [0xD9, 0x9A, 0x3C];
-/// Azure Steel: blue-purple, never black.
-const AZURE: Rgb = [0x4A, 0x5C, 0xB8];
-/// Glow Steel: a pale green-yellow that reads as lit.
-const GLOW: Rgb = [0xC9, 0xE8, 0x7A];
 const EMBER: Rgb = [0xF7, 0xB4, 0x5A];
 const SAP: Rgb = [0xE0, 0x9A, 0x2E];
 const SAP_LIGHT: Rgb = [0xF5, 0xC8, 0x6A];
@@ -572,17 +559,17 @@ fn def_key(gear: &Gear) -> &str {
     gear.def().map_or("", |d| d.key)
 }
 
-/// An armour set's colour: its material's tier colour, so a set reads as one metal.
-fn set_colour(item_key: &str) -> Rgb {
+/// An armour set's tier, so a set is forged in the same metal as that tier's tools: wood 1 up to Verdant 8.
+fn set_tier(item_key: &str) -> u8 {
     match super::gameplay::sets::set_of(item_key).map(|s| s.key) {
-        Some("slate") => SLATE,
-        Some("forgeplate") => IRON_DARK,
-        Some("sunbrass") => SUNBRASS,
-        Some("azure") => AZURE,
-        Some("glow_steel") => GLOW,
-        Some("rime") => RIME,
-        Some("verdant") => VERDANT,
-        _ => WOOD_LIGHT,
+        Some("slate") => 2,
+        Some("forgeplate") => 3,
+        Some("sunbrass") => 4,
+        Some("azure") => 5,
+        Some("glow_steel") => 6,
+        Some("rime") => 7,
+        Some("verdant") => 8,
+        _ => 1,
     }
 }
 
@@ -653,15 +640,21 @@ pub fn of(stack: &Stack) -> Look {
                     glow: tier_metal(tier),
                 }
             }
-            Some(Layer::Armour(piece)) => Look {
-                pieces: armour_pieces(
-                    piece,
-                    set_colour(def_key(gear)),
-                    scale(set_colour(def_key(gear)), 1.25),
-                ),
-                form: Form::Small,
-                glow: set_colour(def_key(gear)),
-            },
+            Some(Layer::Armour(piece)) => {
+                let tier = set_tier(def_key(gear));
+                let slot = match piece {
+                    Armour::Helmet => 0,
+                    Armour::Chestplate => 1,
+                    Armour::Leggings => 2,
+                    Armour::Boots => 3,
+                };
+                Look {
+                    pieces: forge::armour(slot, tier),
+                    // Flat and upright, so its front-on silhouette reads, as a plant's does.
+                    form: Form::Plant,
+                    glow: tier_metal(tier),
+                }
+            }
             Some(Layer::Accessory(Trinket::Belt)) => Look {
                 // A belt: a leather-brown band with a gold buckle.
                 pieces: vec![
@@ -709,38 +702,6 @@ pub fn of(stack: &Stack) -> Look {
 }
 
 /// The pieces of one armour piece: each slot has its own shape, all in the plate colours of the breastplate.
-fn armour_pieces(piece: Armour, plate: Rgb, light: Rgb) -> Vec<Piece> {
-    match piece {
-        Armour::Helmet => vec![
-            // A domed helm with a visor slit and a crest.
-            boxed([0.0, 0.1, 0.0], [0.5, 0.36, 0.5], plate),
-            boxed([0.0, -0.1, 0.24], [0.42, 0.08, 0.06], light),
-            boxed([0.0, 0.32, 0.0], [0.1, 0.12, 0.1], GOLD),
-        ],
-        Armour::Chestplate => vec![
-            // A breastplate: two plates, a lighter rim and a gold buckle.
-            boxed([0.0, 0.0, 0.0], [0.6, 0.62, 0.14], plate),
-            boxed([0.0, 0.33, 0.0], [0.34, 0.06, 0.16], light),
-            boxed([-0.3, 0.26, 0.0], [0.14, 0.14, 0.16], light),
-            boxed([0.3, 0.26, 0.0], [0.14, 0.14, 0.16], light),
-            boxed([0.0, -0.1, 0.08], [0.1, 0.1, 0.04], GOLD),
-        ],
-        Armour::Leggings => vec![
-            // Two greaves under a waistband.
-            boxed([-0.16, -0.12, 0.0], [0.22, 0.66, 0.16], plate),
-            boxed([0.16, -0.12, 0.0], [0.22, 0.66, 0.16], plate),
-            boxed([0.0, 0.3, 0.0], [0.56, 0.12, 0.18], light),
-            boxed([0.0, 0.3, 0.1], [0.1, 0.08, 0.04], GOLD),
-        ],
-        Armour::Boots => vec![
-            // Two boots with a turned-up toe each.
-            boxed([-0.18, -0.16, 0.0], [0.2, 0.44, 0.24], plate),
-            boxed([0.18, -0.16, 0.0], [0.2, 0.44, 0.24], plate),
-            boxed([-0.18, -0.4, 0.1], [0.2, 0.1, 0.36], light),
-            boxed([0.18, -0.4, 0.1], [0.2, 0.1, 0.36], light),
-        ],
-    }
-}
 
 /// The model of a material key: its block if it is one, else its own shape.
 pub fn of_key(key: &str) -> Look {

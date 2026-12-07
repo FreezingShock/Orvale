@@ -363,6 +363,93 @@ pub fn hammer() -> Vec<Piece> {
     extrude(HAMMER, swatch(3))
 }
 
+/// A piece of armour as an icon and drop: 0 helmet, 1 chestplate, 2 leggings, 3 boots, in a tier's metal. Each has a
+/// clear front-on silhouette; the alloys add a glow inlay where wood, stone and iron show light metal.
+pub fn armour(piece: usize, tier: u8) -> Vec<Piece> {
+    let t = tier.clamp(1, 8);
+    extrude(ARMOUR[piece.min(3)], swatch(t))
+}
+
+const ARMOUR: [&[&str]; 4] = [
+    // Helmet: a dome with a crest inlay and a band, then a T-shaped visor: eye slits either side of a nose guard
+    // that runs down to an open mouth.
+    &[
+        "................",
+        ".....SSSSSS.....",
+        "...SMMMLLMMMS...",
+        "..SMMMMGGMMMMS..",
+        "..MMMMMMMMMMMM..",
+        ".SMMMMMMMMMMMMS.",
+        ".AAAAAAAAAAAAAA.",
+        ".MMM...MM...MMM.",
+        ".MMMM..MM..MMMM.",
+        ".MMMMM.MM.MMMMM.",
+        ".MMM...MM...MMM.",
+        ".RMM...MM...MMR.",
+        "..MM........MM..",
+        "................",
+        "................",
+        "................",
+    ],
+    // Chestplate: broad shoulder plates over a narrower body, a shallow neck, a glowing heart plate and a belt.
+    &[
+        "................",
+        "................",
+        ".SSSS......SSSS.",
+        ".MMMMSS..SSMMMM.",
+        ".MMMMMMSSMMMMMM.",
+        ".RMMMMMMMMMMMMR.",
+        "...MMMMLLMMMM...",
+        "...MMMLGGLMMM...",
+        "...MMMMLLMMMM...",
+        "...MMMMMMMMMM...",
+        "...AAAAAAAAAA...",
+        "...MMMMMMMMMM...",
+        "....MMMMMMMM....",
+        "................",
+        "................",
+        "................",
+    ],
+    // Leggings: a waistband over two long greaves with knee inlays and light cuffs.
+    &[
+        "................",
+        "...AAAAAAAAAA...",
+        "...MMMMLLMMMM...",
+        "...MMMMKKMMMM...",
+        "...MMMM..MMMM...",
+        "...RMMM..MMMR...",
+        "...MMMM..MMMM...",
+        "...MGMM..MMGM...",
+        "...MMMM..MMMM...",
+        "...MMMM..MMMM...",
+        "...MMMM..MMMM...",
+        "...LLLL..LLLL...",
+        "...MMMM..MMMM...",
+        "................",
+        "................",
+        "................",
+    ],
+    // Boots: a pair in profile, toes forward, gold cuffs, a glowing ankle stud and dark soles.
+    &[
+        "................",
+        "................",
+        "................",
+        "...SSSS.....SSSS",
+        "...AAAA.....AAAA",
+        "...MMMM.....MMMM",
+        "...MGMM.....MGMM",
+        "...RMMM.....RMMM",
+        "..MMMMM....MMMMM",
+        "MMMMMMM..MMMMMMM",
+        "MMMMMMM..MMMMMMM",
+        "KKKKKKK..KKKKKKK",
+        "................",
+        "................",
+        "................",
+        "................",
+    ],
+];
+
 const SICKLE: &[&str] = &[
     ".....SSSS.......",
     "...SMMMMMS......",
@@ -1282,6 +1369,13 @@ mod tests {
                 assert!(row.bytes().all(|c| b".MKLSGEARHW".contains(&c)), "{row}");
             }
         }
+        for p in ARMOUR {
+            assert_eq!(p.len(), 16);
+            for row in p.iter() {
+                assert_eq!(row.len(), 16, "{row}");
+                assert!(row.bytes().all(|c| b".MKLSGEARHW".contains(&c)), "{row}");
+            }
+        }
         for p in [SICKLE, HAMMER] {
             assert_eq!(p.len(), 16);
             assert!(p.iter().all(|r| r.len() == 16));
@@ -1307,6 +1401,7 @@ mod tests {
         for t in 1..=8 {
             all.extend([pickaxe(t), sword(t), axe(t), shovel(t)]);
             all.push(ingot(swatch(t)));
+            all.extend((0..4).map(|p| armour(p, t)));
         }
         all.push(bars(swatch(3)));
         all.push(brilliant([[0; 3]; 4], [0; 3]));

@@ -40,6 +40,8 @@
 
 - Third person: tool x axis now points down the arm so an axe blade faces away from the hand; small items sit on the knuckles. Checked in held_check_v3 (headless lavapipe).
 
+- Armour icons: `item_forge::armour(piece, tier)`, four 16x16 patterns (T-visor helmet, broad-shouldered chestplate, two-greave leggings, a pair of boots in profile) forged in each set's tier metal; glow inlays from Sunbrass up. Shown with the Plant icon view (upright, near front-on). Sheet: /mnt/project-files/item-style/armour_icons.png (icon baker, no GPU). Worn armour (armour_model.rs) untouched.
+
 ## Next
 - Armour-piece icons in the forge style (coordinator asked, 7 Dec).
 - Armour and blocks are other threads' (`cube_pieces` untouched).
