@@ -1,0 +1,20 @@
+# Seed switch: one switch must play one reveal, and no chunk that is already on screen may reveal again.
+# Check the chunk log: after the "seed switch" marker each footprint is inserted hidden at most once.
+wait_ms 4000
+click left 640 466
+wait_ms 5000
+shot sw_0_start
+key tap F6
+wait_ms 500
+shot sw_1_t500ms
+wait_ms 1500
+shot sw_2_t2s
+wait_ms 6000
+shot sw_3_settled
+key tap F6
+wait_ms 500
+shot sw_4_second_t500ms
+wait_ms 6000
+shot sw_5_second_settled
+log end
+quit

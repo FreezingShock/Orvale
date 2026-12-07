@@ -1,0 +1,20 @@
+# Streaming: fast flight forward for a few seconds. Bug: coarse meshes beside the player and dither ghosts after landing.
+# Needs cheats = true in the settings file and TERRANE_CHUNK_LOG=<file> to log inserts and releases (see docs/workflow/scripted-input.md).
+wait_ms 4000
+click left 640 466
+wait_ms 20000
+say /gamemode creative
+wait_ms 500
+key tap KeyF
+wait_ms 500
+shot fly_0_start
+key down ControlLeft
+key down KeyW
+wait_ms 20000
+shot fly_1_moving
+key up KeyW
+key up ControlLeft
+wait_ms 5000
+shot fly_2_settled
+log end
+quit
