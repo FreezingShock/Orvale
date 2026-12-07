@@ -47,6 +47,8 @@ struct App {
     audio: orvale_core::sound::playback::Audio,
     /// Metres walked on the ground since the last footstep sound (in blocks).
     walked: f32,
+    /// The hotbar slot last frame, so a change plays its sound. None until the first frame.
+    hotbar_seen: Option<usize>,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -202,11 +204,12 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         vsync: settings.vsync,
         audio: {
-            let audio = orvale_core::sound::playback::Audio::open();
+            let audio = orvale_core::sound::playback::Audio::open(settings.sound_prewarm);
             crate::startup::mark("audio");
             audio
         },
         walked: 0.0,
+        hotbar_seen: None,
         settings,
         gpu: None,
         to_world,

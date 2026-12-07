@@ -224,7 +224,7 @@ impl App {
                     }
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::placed(block) {
-                            self.audio.play(sound, self.settings.effects_gain());
+                            self.audio.play(sound, self.settings.world_gain());
                         }
                     }
                 }
@@ -240,7 +240,7 @@ impl App {
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
-                            self.audio.play(sound, self.settings.effects_gain());
+                            self.audio.play(sound, self.settings.world_gain());
                         }
                     }
                 }
@@ -813,6 +813,16 @@ impl App {
             self.player.step(&mut self.collision, input, dt);
             self.movement_effects(dt);
             self.walk_sounds(dt);
+        }
+        // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
+        // plays the same sound).
+        let slot = self.profile.hotbar.selected();
+        if self.hotbar_seen.is_some_and(|seen| seen != slot) {
+            self.play_event(orvale_core::sound::Event::HotbarSwitch);
+        }
+        self.hotbar_seen = Some(slot);
+        for event in std::mem::take(&mut self.hud.cues) {
+            self.play_event(event);
         }
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         self.audio.tick();
