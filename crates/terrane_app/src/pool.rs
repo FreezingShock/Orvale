@@ -323,6 +323,13 @@ pub fn glow_at(age: f32) -> u32 {
     ((1.0 - t) * 255.0).round() as u32
 }
 
+/// Revealed footprints kept before far ones are forgotten, and how near to the player they must be to stay.
+const MAX_REVEALS: usize = 20_000;
+const REVEAL_KEEP_BLOCKS: f32 = 1500.0;
+
+/// Coarsest level `Pool::on_screen` looks for.
+const MAX_LOD: u8 = 7;
+
 /// The record's and the draw's instance for a chunk: its level of detail in the low four bits, its rise above
 /// them in bits 4 to 11, and its rim glow in bits 12 to 19. The shader reads all three (see `vs_main`).
 pub fn instance_code(lod: u32, rise: u32, glow: u32) -> u32 {
@@ -351,6 +358,8 @@ pub struct Pool {
     /// When each chunk footprint (by its block origin) starts to rise in this switch. Kept, so a chunk that is
     /// remeshed or swaps level of detail keeps its place and does not play again.
     reveals: HashMap<[i32; 3], Reveal>,
+    /// True after a screen-ring switch: no chunk plays a reveal of its own.
+    plain: bool,
     /// Distance in blocks from the player to the nearest chunk the world thread has not sent yet (set by
     /// `set_pending`). Infinite when none is waiting.
     pending: f32,
@@ -399,7 +408,16 @@ impl Pool {
         self.begin_reveals(origin, true);
     }
 
+    /// A seed switch with no world-space reveal (the screen ring does the show): chunks appear as they arrive.
+    pub fn begin_plain(&mut self, origin: [f32; 3]) {
+        self.begin_reveals(origin, true);
+        self.plain = true;
+    }
+
     fn begin_reveals(&mut self, origin: [f32; 3], front: bool) {
+        self.plain = false;
+        self.assembling.clear();
+        self.pending = f32::INFINITY;
         self.origin = origin;
         self.reveals.clear();
         self.last_start = self.clock;
@@ -495,6 +513,36 @@ impl Pool {
         self.assembling.retain(|p| !done.contains(p));
     }
 
+    /// True when ground that `pos` covers is already drawn by a revealed chunk of any level: the chunk itself (a
+    /// remesh), a coarser chunk that contains it, or finer chunks inside it. Such a chunk only swaps what is on
+    /// screen (a level change, a remesh), so it shows at once and never plays a reveal.
+    fn on_screen(&self, pos: ChunkPos) -> bool {
+        let shown = |p: ChunkPos| self.chunks.get(&p).is_some_and(|e| e.released && !e.hidden);
+        if shown(pos) {
+            return true;
+        }
+        for lod in pos.lod + 1..=MAX_LOD {
+            let sh = (lod - pos.lod) as u32;
+            if shown(ChunkPos::new(lod, pos.x >> sh, pos.y >> sh, pos.z >> sh)) {
+                return true;
+            }
+        }
+        for lod in 0..pos.lod {
+            let f = 1i32 << (pos.lod - lod);
+            let (h, ox, oy, oz) = (f / 2, pos.x * f, pos.y * f, pos.z * f);
+            for dx in [h - 1, h] {
+                for dy in [h - 1, h] {
+                    for dz in [h - 1, h] {
+                        if shown(ChunkPos::new(lod, ox + dx, oy + dy, oz + dz)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
     /// Puts a chunk's vertices into the pool, replacing any copy already there. `vertices` holds
     /// `ranges.total` vertices of `VERTEX_BYTES` each.
     pub fn insert(
@@ -506,6 +554,15 @@ impl Pool {
         ranges: Ranges,
         lamps: Vec<[f32; 3]>,
     ) {
+        if self.reveals.len() > MAX_REVEALS {
+            // Footprints far from the player are forgotten: their chunks are long gone, and one that comes back
+            // that far away is new ground again.
+            let o = self.origin;
+            self.reveals.retain(|k, r| {
+                !r.released || (k[0] as f32 - o[0]).hypot(k[2] as f32 - o[2]) < REVEAL_KEEP_BLOCKS
+            });
+        }
+        let seen = self.on_screen(pos);
         self.remove(queue, pos);
         if ranges.total == 0 {
             return;
@@ -518,7 +575,17 @@ impl Pool {
         let min = [ox as f32, oy as f32, oz as f32];
         let max = [min[0] + size, min[1] + size, min[2] + size];
         let footprint = [ox, oy, oz];
-        let (start, rise, hidden, glow, released) = if !self.instant {
+        let (start, rise, hidden, glow, released) = if seen && !self.instant {
+            // Ground already on screen: no reveal, and the footprint counts as revealed for the world's life.
+            self.reveals.insert(
+                footprint,
+                Reveal {
+                    start: self.clock,
+                    released: true,
+                },
+            );
+            (self.clock, 0, false, 0, true)
+        } else if !self.instant && !self.plain {
             let now = self.clock;
             let reveal = match self.reveals.get(&footprint) {
                 Some(r) => *r,
@@ -774,6 +841,47 @@ pub fn chunk_dist2(pos: &ChunkPos, cam: [f32; 3]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shown_entry(pos: ChunkPos, released: bool, hidden: bool) -> Entry {
+        Entry {
+            pos,
+            page: 0,
+            first: 0,
+            ranges: Ranges {
+                solid: 0,
+                shadow: 0,
+                total: 0,
+            },
+            lamps: Vec::new(),
+            slots: [None, None],
+            start: 0.0,
+            counts: [0, 0],
+            hidden,
+            rise: 0,
+            glow: 0,
+            released,
+            blocked: 0.0,
+        }
+    }
+
+    #[test]
+    fn ground_already_on_screen_is_not_revealed_again() {
+        let mut pool = Pool::new();
+        // A revealed level-1 chunk stands for eight level-0 chunks, and a hidden one for nothing.
+        pool.chunks.insert(
+            ChunkPos::new(1, 2, 0, 3),
+            shown_entry(ChunkPos::new(1, 2, 0, 3), true, false),
+        );
+        pool.chunks.insert(
+            ChunkPos::new(1, 9, 0, 9),
+            shown_entry(ChunkPos::new(1, 9, 0, 9), false, true),
+        );
+        assert!(pool.on_screen(ChunkPos::new(0, 5, 1, 7))); // inside the coarse chunk
+        assert!(pool.on_screen(ChunkPos::new(2, 1, 0, 1))); // a coarser chunk over it
+        assert!(pool.on_screen(ChunkPos::new(1, 2, 0, 3))); // a remesh of itself
+        assert!(!pool.on_screen(ChunkPos::new(0, 6, 0, 7))); // beside it
+        assert!(!pool.on_screen(ChunkPos::new(0, 18, 1, 19))); // over a chunk that is still hidden
+    }
 
     #[test]
     fn the_reveal_grows_outwards_from_the_spawn() {
