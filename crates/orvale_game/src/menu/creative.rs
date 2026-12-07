@@ -16,6 +16,7 @@ use terrane_app::hud::{
 };
 use terrane_app::menu::liquid;
 use terrane_app::menu::plate::{self, tooltip_plate};
+use terrane_app::menu::scroll;
 use terrane_ui::motion;
 
 const SLOT: f32 = 50.0;
@@ -23,7 +24,6 @@ const GAP: f32 = 6.0;
 const COLS: usize = 9;
 const ROWS: usize = 5;
 const MARGIN: f32 = 24.0;
-const SCROLL_W: f32 = 8.0;
 /// The most of a stack one click takes: the bag's stack limit, shared with every stack in the game.
 const CLICK_STACK: u32 = STACK_LIMIT;
 const TAB_ROW_Y: f32 = 16.0;
@@ -32,7 +32,12 @@ const SEARCH_H: f32 = 32.0;
 const TITLE_Y: f32 = SEARCH_Y + SEARCH_H + 10.0;
 const GRID_Y: f32 = TITLE_Y + 30.0;
 const GRID_H: f32 = ROWS as f32 * SLOT + (ROWS as f32 - 1.0) * GAP;
-const HOT_Y: f32 = GRID_Y + GRID_H + 16.0;
+/// The padding inside the grid's panel: equal on the left and right of the slots, and the same above and below them.
+const PAD_X: f32 = 20.0;
+const PAD_Y: f32 = 12.0;
+/// The panel's full height: the visible rows plus the padding above and below.
+const PANEL_H: f32 = GRID_H + 2.0 * PAD_Y;
+const HOT_Y: f32 = GRID_Y + PANEL_H + 16.0;
 const FOOT_Y: f32 = HOT_Y + SLOT + 14.0;
 const FOOT_H: f32 = 36.0;
 const PACK_TAB_W: f32 = 110.0;
@@ -43,14 +48,23 @@ const TRASH_RED: [u8; 3] = [0xD9, 0x5F, 0x4F];
 const H: f32 = FOOT_Y + FOOT_H + 18.0;
 /// The inner width of the grid: nine slots and their gaps.
 const GRID_W: f32 = COLS as f32 * SLOT + (COLS as f32 - 1.0) * GAP;
-/// The whole window's width: the grid, a gap and the scrollbar, inside the margins.
-const W: f32 = MARGIN + GRID_W + 12.0 + SCROLL_W + MARGIN;
+/// The whole window's width: the grid with equal padding on each side, inside the margins. The scrollbar sits in the
+/// right padding, so the slots stay centred whether or not it shows.
+/// The panel that holds the tabs, search, grid, hotbar and footer: the grid with its even padding.
+const PANEL_W: f32 = GRID_W + 2.0 * PAD_X;
+/// The scrollbar's gap from the panel, and the width it takes: a gutter of its own outside the panel, so the panel
+/// and its slots stay centred in the window.
+const BAR_GAP: f32 = 10.0;
+const SIDE: f32 = BAR_GAP + scroll::BAR_W;
+/// Where the panel starts in the window, and the window's width: the panel centred, with the same gutter each side.
+const PANEL_X: f32 = MARGIN + SIDE;
+const W: f32 = 2.0 * PANEL_X + PANEL_W;
 /// The room the mode toast needs at the top centre, below the time chip.
 const TOAST_CLEAR: f32 = 50.0;
 /// How far a new tab's grid rises in, in points, as it fades in.
 const TURN_RISE: f32 = 14.0;
 
-/// The tab order: All first (the id-ordered list), then the eight categories.
+/// The tab order: All first (the id-ordered list), then the seven categories.
 const TABS: [Option<Category>; 8] = [
     None,
     Some(Category::Blocks),
@@ -61,6 +75,15 @@ const TABS: [Option<Category>; 8] = [
     Some(Category::Materials),
     Some(Category::Special),
 ];
+
+/// A tab is wider than a slot, so the longest label ("Equipment") fits inside its bevel.
+const TAB_W: f32 = 56.0;
+/// The tab row's width: every tab and the gaps between them.
+const TAB_ROW_W: f32 = TABS.len() as f32 * TAB_W + (TABS.len() as f32 - 1.0) * GAP;
+/// The tab icons' pixel grid, and the size of one cell on the window's tabs and on the Pack's strip.
+const ICON_N: i32 = 16;
+const ICON_PX: f32 = 2.25;
+const STRIP_ICON_PX: f32 = 1.5;
 
 fn tab_label(tab: Option<Category>) -> &'static str {
     tab.map_or("All", Category::label)
@@ -77,6 +100,15 @@ fn tab_blurb(tab: Option<Category>) -> &'static str {
         Some(Category::Food) => "Crops and things you can eat.",
         Some(Category::Materials) => "Gathered things for crafting.",
         Some(Category::Special) => "Rare and one-off items.",
+    }
+}
+
+/// The ink of a tab's icon: its category colour, or dimmed grey when the category holds nothing.
+fn tab_ink(tab: Option<Category>) -> [u8; 3] {
+    if creative::shown(tab, "").is_empty() {
+        theme::FAINT.map(|c| c / 2)
+    } else {
+        tab_colour(tab)
     }
 }
 
@@ -181,41 +213,32 @@ fn label_tip(ctx: &Context, title: &str, line: &str, edge: [u8; 3], at: egui::Po
 /// a tab's tooltip names it. A click switches the grid with a short turn.
 fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let ctx = ui.ctx().clone();
-    // The row is centred across the window: its width is the tabs and the gaps between them.
-    let row = TABS.len() as f32 * SLOT + (TABS.len() as f32 - 1.0) * GAP;
-    let start = o.x + (W - row) * 0.5;
+    let row_x = o.x + PANEL_X + (PANEL_W - TAB_ROW_W) / 2.0;
     for (i, tab) in TABS.iter().enumerate() {
-        let x = start + i as f32 * (SLOT + GAP);
-        let r = Rect::from_min_size(pos2(x, o.y + TAB_ROW_Y), vec2(SLOT, SLOT));
+        let x = row_x + i as f32 * (TAB_W + GAP);
+        let r = Rect::from_min_size(pos2(x, o.y + TAB_ROW_Y), vec2(TAB_W, SLOT));
         let resp = ui.interact(r, Id::new(("creative_tab", i)), Sense::click());
         if resp.clicked() && hud.creative_tab != i {
             switch_tab(hud, i);
         }
         let selected = hud.creative_tab == i;
-        let fill = if resp.hovered() || selected {
-            theme::PANEL_HI
-        } else {
-            theme::PANEL
-        };
-        let edge = if selected {
-            theme::EMBER
-        } else {
-            theme::STROKE
-        };
-        plate::fill_bevel(p, r, TAB_CUT, colour(fill));
-        plate::stroke_bevel(p, r, TAB_CUT, colour(edge));
-        let empty = creative::shown(*tab, "").is_empty();
-        let ink = if empty {
-            theme::FAINT.map(|c| c / 2)
-        } else {
-            tab_colour(*tab)
-        };
-        draw_tab_icon(p, r.center() - vec2(0.0, 6.0), *tab, ink, 3.0);
+        let r = bevel_button(
+            p,
+            r,
+            feel(ui, resp.id, &resp),
+            selected,
+            if selected {
+                theme::EMBER
+            } else {
+                theme::STROKE
+            },
+        );
+        draw_tab_icon(p, r.center() - vec2(0.0, 6.0), *tab, tab_ink(*tab), ICON_PX);
         p.text(
             r.center() + vec2(0.0, 14.0),
             Align2::CENTER_CENTER,
             tab_label(*tab),
-            FontId::proportional(11.0),
+            FontId::proportional(fit_label(ui, tab_label(*tab), TAB_W - 6.0)),
             colour(if selected { theme::GLOW } else { theme::FAINT }),
         );
         if resp.hovered() {
@@ -232,6 +255,25 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     }
 }
 
+/// The label size that fits `max_w`: 11 points, or smaller when the text is wider than that.
+fn fit_label(ui: &Ui, text: &str, max_w: f32) -> f32 {
+    const BASE: f32 = 11.0;
+    let w = ui.fonts(|f| {
+        f.layout_no_wrap(
+            text.to_string(),
+            FontId::proportional(BASE),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
+    });
+    if w <= max_w {
+        BASE
+    } else {
+        (BASE * max_w / w).max(8.0)
+    }
+}
+
 /// Starts a turn to a new tab: the grid rises and fades in over the next moments, and scrolls back to its top.
 fn switch_tab(hud: &mut Hud, tab: usize) {
     hud.creative_tab = tab;
@@ -243,23 +285,25 @@ fn switch_tab(hud: &mut Hud, tab: usize) {
 
 /// The search box under the tabs. Letters go to it while the window is open (the input path lets them through).
 fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
-    let r = Rect::from_min_size(
-        pos2(o.x + MARGIN, o.y + SEARCH_Y),
-        vec2(W - 2.0 * MARGIN, SEARCH_H),
-    );
+    let r = Rect::from_min_size(pos2(o.x + PANEL_X, o.y + SEARCH_Y), vec2(PANEL_W, SEARCH_H));
     let before = hud.creative_search.clone();
     let id = Id::new("creative_search");
     // The box's fill and edge go down first: the text is drawn over them. (Painting the fill after the field hid
     // the typed text and the caret.)
     let focused = ui.ctx().memory(|m| m.has_focus(id));
-    let edge = if focused { theme::EMBER } else { theme::RULE };
-    p.rect_filled(r, 0.0, colour(theme::SHADE));
-    p.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(1.0_f32, colour(edge)),
-        egui::StrokeKind::Inside,
+    let hover = ui.ctx().animate_bool_with_time(
+        id.with("hover"),
+        ui.rect_contains_pointer(r),
+        theme::MOTION_HOVER_MS as f32 / 1000.0,
     );
+    let edge = lerp3(
+        theme::RULE,
+        theme::EMBER,
+        if focused { 1.0 } else { 0.4 * hover },
+    );
+    let edge = colour(edge);
+    p.rect_filled(r, 0.0, colour(theme::SHADE));
+    p.rect_stroke(r, 0.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
     let edit = TextEdit::singleline(&mut hud.creative_search)
         .id(id)
@@ -291,7 +335,7 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
 fn title(p: &Painter, o: egui::Pos2, hud: &Hud) {
     let tab = TABS[hud.creative_tab.min(TABS.len() - 1)];
     let n = creative::shown(tab, &hud.creative_search).len();
-    let at = pos2(o.x + MARGIN, o.y + TITLE_Y);
+    let at = pos2(o.x + PANEL_X, o.y + TITLE_Y);
     p.text(
         at,
         Align2::LEFT_TOP,
@@ -300,7 +344,7 @@ fn title(p: &Painter, o: egui::Pos2, hud: &Hud) {
         colour(theme::CREAM),
     );
     p.text(
-        pos2(o.x + W - MARGIN, o.y + TITLE_Y + 4.0),
+        pos2(o.x + PANEL_X + PANEL_W, o.y + TITLE_Y + 4.0),
         Align2::RIGHT_TOP,
         format!("{n} items, ordered by id"),
         FontId::proportional(13.0),
@@ -310,30 +354,23 @@ fn title(p: &Painter, o: egui::Pos2, hud: &Hud) {
 
 /// The item grid: nine columns, five rows at a time. The wheel scrolls it, easing toward each new row, and a new tab
 /// turns in. Hovering a slot shows the shared item tooltip; a click takes a stack, and a drag holds one.
-fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Profile) {
+fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut Profile) {
     let ctx = ui.ctx().clone();
     let tab = TABS[hud.creative_tab.min(TABS.len() - 1)];
     let items = creative::shown(tab, &hud.creative_search);
-    let well = Rect::from_min_size(pos2(o.x + MARGIN, o.y + GRID_Y), vec2(GRID_W, GRID_H));
-    let whole = Rect::from_min_size(
-        pos2(o.x + MARGIN, o.y + GRID_Y),
-        vec2(W - 2.0 * MARGIN, GRID_H),
-    );
+    let whole = Rect::from_min_size(pos2(o.x + PANEL_X, o.y + GRID_Y), vec2(PANEL_W, PANEL_H));
+    let well = Rect::from_min_size(whole.min + vec2(PAD_X, PAD_Y), vec2(GRID_W, GRID_H));
     // A bag or hotbar stack released over the grid is thrown away (see `hud::update`).
     hud.creative_trash = Some(whole);
     let rows = items.len().div_ceil(COLS);
     let max_scroll = rows.saturating_sub(ROWS);
 
+    // The wheel moves the grid one row a notch, through the shared scroll module, and the grid snaps to the row.
     let hovering = ui.rect_contains_pointer(whole);
-    if hovering {
-        let dy = ctx.input(|i| i.smooth_scroll_delta.y);
-        if dy < -1.0 {
-            hud.creative_scroll = (hud.creative_scroll + 1).min(max_scroll);
-        } else if dy > 1.0 {
-            hud.creative_scroll = hud.creative_scroll.saturating_sub(1);
-        }
-    }
-    hud.creative_scroll = hud.creative_scroll.min(max_scroll);
+    let steps = scroll::wheel_rows(&ctx, Id::new("creative_grid"), hovering);
+    hud.creative_scroll = (hud.creative_scroll as i32 + steps).clamp(0, max_scroll as i32) as usize;
+    // The grid is snapped to its row: the position follows the target at once, so a notch stops crisply.
+    hud.creative_scroll_pos = hud.creative_scroll as f32;
     let pos = hud.creative_scroll_pos.clamp(0.0, max_scroll as f32);
     let turn = hud.creative_turn.eased(motion::out_cubic);
 
@@ -396,7 +433,15 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
             let live = pointer_in_well && resp.hovered();
             // Each grid item shows as one item, with no count. A click still takes a full stack.
             let stack: Option<Stack> = creative::stack_for(&item.id, 1);
-            paint_slot(&gp2, r, stack.as_ref(), false, None, live);
+            let sink = feel(ui, resp.id, &resp).down * PRESS_DROP * 0.75;
+            paint_slot(
+                &gp2,
+                r.translate(vec2(0.0, sink)),
+                stack.as_ref(),
+                false,
+                None,
+                live,
+            );
             if live && hud.creative_held.is_none() {
                 if let (Some(st), Some(at)) = (stack.as_ref(), pointer(&ctx)) {
                     show_tip(&ctx, st, at, None);
@@ -416,25 +461,22 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
         }
     }
 
-    // The scrollbar: a thumb sized by how much of the list shows, placed by the eased scroll.
-    if rows > ROWS {
-        let track = Rect::from_min_size(
-            pos2(whole.right() - SCROLL_W - 4.0, whole.top() + 4.0),
-            vec2(SCROLL_W, whole.height() - 8.0),
-        );
-        p.rect_filled(track, 0.0, colour(theme::SHADE));
-        let thumb_h = (track.height() * ROWS as f32 / rows as f32).max(20.0);
-        let travel = track.height() - thumb_h;
-        let t = if max_scroll == 0 {
-            0.0
-        } else {
-            pos / max_scroll as f32
-        };
-        let thumb = Rect::from_min_size(
-            pos2(track.left(), track.top() + travel * t),
-            vec2(SCROLL_W, thumb_h),
-        );
-        p.rect_filled(thumb, 0.0, colour(theme::STROKE));
+    // The scrollbar sits in the grid panel's right padding, inset from the frame, and can be dragged or clicked.
+    let track = Rect::from_min_size(
+        pos2(whole.right() + BAR_GAP, well.top()),
+        vec2(scroll::BAR_W, GRID_H),
+    );
+    if scroll::bar(
+        ui,
+        p,
+        Id::new("creative_bar"),
+        track,
+        rows,
+        ROWS,
+        &mut hud.creative_scroll,
+        &super::scroll_look(),
+    ) {
+        hud.creative_scroll_pos = hud.creative_scroll as f32;
     }
 }
 
@@ -443,9 +485,11 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
 fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Profile) {
     let ctx = ui.ctx().clone();
     let released = ctx.input(|input| input.pointer.any_released());
+    // The hotbar is the grid's width, centred in the panel the way the tabs are.
+    let hot_x = o.x + PANEL_X + PAD_X;
     for i in 0..HOTBAR_SIZE {
         let r = Rect::from_min_size(
-            pos2(o.x + MARGIN + i as f32 * (SLOT + GAP), o.y + HOT_Y),
+            pos2(hot_x + i as f32 * (SLOT + GAP), o.y + HOT_Y),
             vec2(SLOT, SLOT),
         );
         let resp = ui.interact(r, Id::new(("creative_hot", i)), Sense::click_and_drag());
@@ -504,6 +548,7 @@ fn trash_hint(ctx: &Context, hud: &Hud) {
         egui::Order::Foreground,
         Id::new("creative_trash_hint"),
     ));
+    p.rect_filled(r, 0.0, colour(TRASH_RED).gamma_multiply(0.12));
     p.rect_stroke(
         r.shrink(1.0),
         0.0,
@@ -544,27 +589,21 @@ fn held(ctx: &Context, p: &Painter, hud: &mut Hud) {
 fn footer(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let ctx = ui.ctx().clone();
     p.text(
-        pos2(o.x + MARGIN, o.y + FOOT_Y + FOOT_H / 2.0),
+        pos2(o.x + PANEL_X, o.y + FOOT_Y + FOOT_H / 2.0),
         Align2::LEFT_CENTER,
         "Click an item to take a stack, right-click for one. Esc closes.",
         FontId::proportional(13.0),
         colour(theme::FAINT),
     );
     let r = Rect::from_min_size(
-        pos2(o.x + W - MARGIN - PACK_TAB_W, o.y + FOOT_Y),
+        pos2(o.x + PANEL_X + PANEL_W - PACK_TAB_W, o.y + FOOT_Y),
         vec2(PACK_TAB_W, FOOT_H),
     );
     let resp = ui.interact(r, Id::new("creative_pack_tab"), Sense::click());
     if resp.clicked() {
         hud.show_pack(false);
     }
-    let fill = if resp.hovered() {
-        theme::PANEL_HI
-    } else {
-        theme::PANEL
-    };
-    plate::fill_bevel(p, r, TAB_CUT, colour(fill));
-    plate::stroke_bevel(p, r, TAB_CUT, colour(theme::EMBER));
+    let r = bevel_button(p, r, feel(ui, resp.id, &resp), false, theme::EMBER);
     // The bag icon sits left of the word, and the pair is centred on the button.
     let cx = r.center().x;
     icons::bag(p, pos2(cx - 22.0, r.center().y), 2.0);
@@ -588,128 +627,289 @@ fn footer(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     }
 }
 
-/// The code-drawn icon of a tab on a 12 by 12 grid, in `ink`. The All tab is four squares, and each category has its own
-/// shape, so each tab reads at a glance without any artwork.
+/// How far a bevelled control drops when it is pressed, in points.
+const PRESS_DROP: f32 = 2.0;
+
+/// The hover and press amounts of a bevelled control, each 0 to 1. The press eases out on the shared curve the title
+/// and pause buttons use (`motion::out_cubic`), so a click reads the same in every menu.
+#[derive(Clone, Copy)]
+struct Feel {
+    hover: f32,
+    down: f32,
+}
+
+fn feel(ui: &Ui, id: Id, resp: &egui::Response) -> Feel {
+    let ctx = ui.ctx();
+    let hover = ctx.animate_bool_with_time(
+        id.with("hover"),
+        resp.hovered(),
+        theme::MOTION_HOVER_MS as f32 / 1000.0,
+    );
+    let down = ctx.animate_bool_with_time(
+        id.with("down"),
+        resp.is_pointer_button_down_on(),
+        theme::MOTION_PRESS_MS as f32 / 1000.0,
+    );
+    Feel {
+        hover,
+        down: motion::out_cubic(down),
+    }
+}
+
+/// A colour `t` of the way from `a` to `b`, per channel.
+fn lerp3(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8)
+}
+
+/// Paints a bevelled control and returns the rectangle its content sits in. Hover lifts the face and warms the edge.
+/// A press sinks the control by `PRESS_DROP`, darkens the face a step and fades the top highlight, so the bevel
+/// seems to shift down under the pointer.
+fn bevel_button(p: &Painter, r: Rect, feel: Feel, lit: bool, edge: [u8; 3]) -> Rect {
+    let r = r.translate(vec2(0.0, PRESS_DROP * feel.down));
+    let lift = if lit { 1.0 } else { feel.hover };
+    let face = lerp3(theme::PANEL, theme::PANEL_HI, lift);
+    let face = lerp3(face, dim(face, 10), feel.down);
+    plate::fill_bevel(p, r, TAB_CUT, colour(face));
+    plate::stroke_bevel(
+        p,
+        r,
+        TAB_CUT,
+        colour(lerp3(edge, theme::GLOW, 0.35 * feel.hover)),
+    );
+    let highlight = lerp3(theme::PANEL_HI, theme::GLOW, 0.5 * lift);
+    let fade = (1.0 - feel.down).max(0.0);
+    p.line_segment(
+        [
+            r.left_top() + vec2(TAB_CUT, 1.5),
+            r.right_top() + vec2(-TAB_CUT, 1.5),
+        ],
+        Stroke::new(1.0_f32, colour(lerp3(face, highlight, fade))),
+    );
+    r
+}
+
+/// Darkens a colour by `by` in each channel, never below zero.
+fn dim(c: [u8; 3], by: u8) -> [u8; 3] {
+    c.map(|v| v.saturating_sub(by))
+}
+
+/// The code-drawn icon of a tab on a 16 by 16 grid, in `ink`. Each shape has a lit side and a shaded side, and the rim
+/// is the darker outline from `pixel_icon`, so the icons read as one set in the Orvale look. No artwork is loaded.
 fn draw_tab_icon(p: &Painter, at: egui::Pos2, tab: Option<Category>, ink: [u8; 3], px: f32) {
-    let rim = [
-        ink[0].saturating_sub(60),
-        ink[1].saturating_sub(60),
-        ink[2].saturating_sub(60),
-    ];
-    let inside_disc =
+    let rim = dim(ink, 60);
+    let shade = dim(ink, 28);
+    let wood = [0x8A, 0x5A, 0x3C];
+    let leaf = [0x9C, 0xC2, 0x7E];
+    let disc =
         |x: f32, y: f32, cx: f32, cy: f32, r: f32| (x - cx).powi(2) + (y - cy).powi(2) <= r * r;
+    let rect = |x: f32, y: f32, x0: f32, y0: f32, x1: f32, y1: f32| {
+        (x0..x1).contains(&x) && (y0..y1).contains(&y)
+    };
+    // A thick line from a to b, `w` cells across.
     let seg = |x: f32, y: f32, ax: f32, ay: f32, bx: f32, by: f32, w: f32| {
         let (dx, dy) = (bx - ax, by - ay);
         let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-        let (px, py) = (ax + t * dx, ay + t * dy);
-        (x - px).powi(2) + (y - py).powi(2) <= w * w
+        (x - (ax + t * dx)).powi(2) + (y - (ay + t * dy)).powi(2) <= w * w
     };
     match tab {
         None => pixel_icon(
             p,
             at,
-            12,
+            ICON_N,
             px,
             |x, y| {
-                let a = |v: f32| (1.0..5.0).contains(&v) || (7.0..11.0).contains(&v);
-                a(x) && a(y)
+                rect(x, y, 1.5, 1.5, 7.5, 7.5)
+                    || rect(x, y, 8.5, 1.5, 14.5, 7.5)
+                    || rect(x, y, 1.5, 8.5, 7.5, 14.5)
+                    || rect(x, y, 8.5, 8.5, 14.5, 14.5)
             },
-            |x, _| if x < 6.0 { ink } else { theme::GLOW },
+            |x, y| match (x < 8.0, y < 8.0) {
+                (true, true) | (false, true) => ink,
+                (true, false) => shade,
+                (false, false) => theme::GLOW,
+            },
             rim,
         ),
-        Some(Category::Blocks) => pixel_icon(
-            p,
-            at,
-            12,
-            px,
-            |x, y| (1.5..10.5).contains(&x) && (1.5..10.5).contains(&y),
-            |_, y| if y < 4.5 { theme::FIRST_LIGHT } else { ink },
-            rim,
-        ),
-        Some(Category::Decor) => pixel_icon(
-            p,
-            at,
-            12,
-            px,
-            |x, y| {
-                inside_disc(x, y, 6.0, 6.0, 1.8)
-                    || inside_disc(x, y, 6.0, 2.8, 1.7)
-                    || inside_disc(x, y, 6.0, 9.2, 1.7)
-                    || inside_disc(x, y, 2.8, 6.0, 1.7)
-                    || inside_disc(x, y, 9.2, 6.0, 1.7)
-            },
-            |x, y| {
-                if inside_disc(x, y, 6.0, 6.0, 1.8) {
-                    theme::GLOW
+        // A cube: a lit top face and two shaded sides.
+        Some(Category::Blocks) => {
+            let top = |x: f32, y: f32| (x - 8.0).abs() / 6.6 + (y - 4.6).abs() / 3.7 <= 1.0;
+            pixel_icon(
+                p,
+                at,
+                ICON_N,
+                px,
+                |x, y| top(x, y) || rect(x, y, 1.5, 7.5, 14.5, 14.5),
+                |x, y| {
+                    if top(x, y) {
+                        theme::FIRST_LIGHT
+                    } else if x < 8.0 {
+                        ink
+                    } else {
+                        shade
+                    }
+                },
+                rim,
+            )
+        }
+        // A flower: four petals round a gold centre, on a stem with a leaf.
+        Some(Category::Decor) => {
+            let petal = |x: f32, y: f32| {
+                disc(x, y, 5.5, 5.5, 2.5)
+                    || disc(x, y, 10.5, 5.5, 2.5)
+                    || disc(x, y, 5.5, 10.5, 2.5)
+                    || disc(x, y, 10.5, 10.5, 2.5)
+            };
+            pixel_icon(
+                p,
+                at,
+                ICON_N,
+                px,
+                |x, y| {
+                    disc(x, y, 8.0, 8.0, 2.0)
+                        || petal(x, y)
+                        || rect(x, y, 7.5, 10.5, 8.5, 15.5)
+                        || disc(x, y, 11.0, 13.0, 2.0)
+                },
+                |x, y| {
+                    if disc(x, y, 8.0, 8.0, 2.0) {
+                        theme::GLOW
+                    } else if rect(x, y, 7.5, 10.5, 8.5, 15.5) || disc(x, y, 11.0, 13.0, 2.0) {
+                        leaf
+                    } else if disc(x, y, 10.5, 10.5, 2.5) {
+                        shade
+                    } else {
+                        ink
+                    }
+                },
+                rim,
+            )
+        }
+        // A pickaxe: a steel head in an arc across the top left, and a wooden handle through its middle.
+        Some(Category::Tools) => {
+            let head = |x: f32, y: f32| {
+                let d = ((x - 14.5).powi(2) + (y - 14.5).powi(2)).sqrt();
+                (9.4..=10.8).contains(&d) && x < 13.0 && y < 13.0
+            };
+            let handle = |x: f32, y: f32| seg(x, y, 3.5, 12.5, 10.0, 6.0, 0.9);
+            pixel_icon(
+                p,
+                at,
+                ICON_N,
+                px,
+                |x, y| head(x, y) || handle(x, y),
+                |x, y| {
+                    if handle(x, y) {
+                        wood
+                    } else if x + y < 17.0 {
+                        theme::STONE_LIGHT
+                    } else {
+                        ink
+                    }
+                },
+                rim,
+            )
+        }
+        // A shield with a gem in its face: the armour and the trinkets together.
+        Some(Category::Equipment) => {
+            let shield = |x: f32, y: f32| {
+                if (2.0..8.6).contains(&y) {
+                    (x - 8.0).abs() < 5.2
                 } else {
-                    ink
+                    (8.6..14.6).contains(&y) && (x - 8.0).abs() < 5.2 * (14.6 - y) / 6.0
                 }
-            },
-            rim,
-        ),
-        Some(Category::Tools) => pixel_icon(
-            p,
-            at,
-            12,
-            px,
-            |x, y| seg(x, y, 2.5, 9.5, 8.5, 3.5, 0.9) || seg(x, y, 2.5, 3.0, 9.5, 3.0, 1.1),
-            |x, y| {
-                if seg(x, y, 2.5, 9.5, 8.5, 3.5, 0.9) {
-                    [0x8A, 0x5A, 0x3C]
-                } else {
-                    ink
-                }
-            },
-            rim,
-        ),
-        Some(Category::Equipment) => pixel_icon(
-            p,
-            at,
-            12,
-            px,
-            |x, y| {
-                (1.5..10.5).contains(&x) && (2.0..10.5).contains(&y) && !(5.0..7.0).contains(&x)
-                    || (5.0..7.0).contains(&x) && (4.0..10.5).contains(&y)
-            },
-            |_, _| ink,
-            rim,
-        ),
-        Some(Category::Food) => pixel_icon(
-            p,
-            at,
-            12,
-            px,
-            |x, y| inside_disc(x, y, 6.0, 7.0, 3.8) || inside_disc(x, y, 8.5, 2.5, 1.6),
-            |x, y| {
-                if inside_disc(x, y, 8.5, 2.5, 1.6) && !inside_disc(x, y, 6.0, 7.0, 3.8) {
-                    [0x9C, 0xC2, 0x7E]
-                } else {
-                    ink
-                }
-            },
-            rim,
-        ),
-        Some(Category::Materials) => pixel_icon(
-            p,
-            at,
-            12,
-            px,
-            |x, y| (1.5..10.5).contains(&x) && (3.5..8.5).contains(&y),
-            |x, _| if (5.5..6.5).contains(&x) { rim } else { ink },
-            rim,
-        ),
-        Some(Category::Special) => pixel_icon(
-            p,
-            at,
-            12,
-            px,
-            |x, y| {
-                let (dx, dy) = ((x - 6.0).abs(), (y - 6.0).abs());
-                dx + dy < 2.2 || (dx < 1.0 && dy < 5.0) || (dy < 1.0 && dx < 5.0)
-            },
-            |_, _| theme::EMBER,
-            rim,
-        ),
+            };
+            pixel_icon(
+                p,
+                at,
+                ICON_N,
+                px,
+                shield,
+                |x, y| {
+                    if disc(x, y, 8.0, 6.0, 1.8) {
+                        theme::GLOW
+                    } else if x < 8.0 {
+                        ink
+                    } else {
+                        shade
+                    }
+                },
+                rim,
+            )
+        }
+        // An apple with a leaf and a stalk, lit at the top left.
+        Some(Category::Food) => {
+            let body = |x: f32, y: f32| {
+                disc(x, y, 6.0, 9.4, 3.8)
+                    || disc(x, y, 10.0, 9.4, 3.8)
+                    || disc(x, y, 8.0, 10.8, 3.4)
+            };
+            pixel_icon(
+                p,
+                at,
+                ICON_N,
+                px,
+                |x, y| body(x, y) || rect(x, y, 7.5, 2.5, 8.5, 4.8) || disc(x, y, 11.0, 3.4, 1.8),
+                |x, y| {
+                    if disc(x, y, 4.6, 7.4, 1.2) {
+                        theme::GLOW
+                    } else if disc(x, y, 11.0, 3.4, 1.8) {
+                        leaf
+                    } else if rect(x, y, 7.5, 2.5, 8.5, 4.8) {
+                        wood
+                    } else if x >= 8.0 && y >= 9.0 {
+                        shade
+                    } else {
+                        ink
+                    }
+                },
+                rim,
+            )
+        }
+        // Two stacked ingots, each with a lit top edge.
+        Some(Category::Materials) => {
+            let ingot = |x: f32, y: f32| {
+                rect(x, y, 4.5, 3.5, 11.5, 8.0) || rect(x, y, 1.5, 8.5, 14.5, 13.5)
+            };
+            pixel_icon(
+                p,
+                at,
+                ICON_N,
+                px,
+                ingot,
+                |_x, y| {
+                    if (3.5..4.7).contains(&y) || (8.5..9.7).contains(&y) {
+                        theme::FIRST_LIGHT
+                    } else if y >= 12.0 {
+                        shade
+                    } else {
+                        ink
+                    }
+                },
+                rim,
+            )
+        }
+        // A four-point star with a bright core.
+        Some(Category::Special) => {
+            let star = |x: f32, y: f32| {
+                let (dx, dy) = ((x - 8.0).abs(), (y - 8.0).abs());
+                dx.powf(2.0 / 3.0) + dy.powf(2.0 / 3.0) <= 6.5_f32.powf(2.0 / 3.0)
+            };
+            pixel_icon(
+                p,
+                at,
+                ICON_N,
+                px,
+                star,
+                |x, y| {
+                    if disc(x, y, 8.0, 8.0, 1.6) {
+                        theme::GLOW
+                    } else {
+                        theme::EMBER
+                    }
+                },
+                rim,
+            )
+        }
     }
 }
 
@@ -747,12 +947,7 @@ pub fn strip(ctx: &Context, rect: Rect, hud: &mut Hud, _profile: &mut Profile) {
                     Stroke::new(1.0_f32, colour(theme::STROKE)),
                     egui::StrokeKind::Inside,
                 );
-                let ink = if creative::shown(*tab, "").is_empty() {
-                    theme::FAINT.map(|c| c / 2)
-                } else {
-                    tab_colour(*tab)
-                };
-                draw_tab_icon(&p, r.center(), *tab, ink, 2.0);
+                draw_tab_icon(&p, r.center(), *tab, tab_ink(*tab), STRIP_ICON_PX);
                 if resp.hovered() {
                     let count = creative::shown(*tab, "").len();
                     let title = format!("{} · {count} items", tab_label(*tab));
