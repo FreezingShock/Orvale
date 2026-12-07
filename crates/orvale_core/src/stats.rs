@@ -16,6 +16,7 @@ use crate::gameplay::item::{Gear, Layer};
 use crate::gameplay::profile::Profile;
 use crate::gameplay::sets;
 use crate::hub::sprites::Sprite;
+use crate::theme::{self, Rgb};
 use terrane_core::registry::Tool;
 
 /// One stat Orvale shows.
@@ -35,6 +36,10 @@ pub enum Stat {
     FarmingFortune,
     ForagingFortune,
     FishingSpeed,
+    PerfectChance,
+    XpGain,
+    PerfectYield,
+    Regeneration,
 }
 
 /// Where a stat is grouped on the profile.
@@ -46,6 +51,8 @@ pub enum Group {
     Foraging,
     Farming,
     Fishing,
+    /// Stats that come from set bonuses and the gameplay effects.
+    Bonus,
 }
 
 /// A stat's registry row.
@@ -159,6 +166,34 @@ pub const REGISTRY: &[Info] = &[
         text: "How fast a bite lands.",
         keep: "Wiki Fishing Speed. Fishing is not built, so it shows only.",
     },
+    Info {
+        stat: Stat::PerfectChance,
+        name: "Perfect Chance",
+        group: Group::Bonus,
+        text: "The chance a press lands a perfect judge.",
+        keep: "Gameplay effect of the wood, sunbrass, rime and some pieces. Shows as a set bonus.",
+    },
+    Info {
+        stat: Stat::XpGain,
+        name: "XP Gain",
+        group: Group::Bonus,
+        text: "Extra skill XP from every action.",
+        keep: "Stands in for wiki Wisdom. Set bonus on slate, azure and verdant.",
+    },
+    Info {
+        stat: Stat::PerfectYield,
+        name: "Perfect Yield",
+        group: Group::Bonus,
+        text: "Extra drops from a perfect press.",
+        keep: "Gameplay effect of forgeplate and glow steel. Set bonus only.",
+    },
+    Info {
+        stat: Stat::Regeneration,
+        name: "Regeneration",
+        group: Group::Bonus,
+        text: "Health you regain each second.",
+        keep: "Stands in for wiki Health Regen. Set bonus on rime.",
+    },
 ];
 
 impl Stat {
@@ -198,6 +233,33 @@ impl Stat {
     /// The value a new player starts with: the body's base, or zero.
     pub fn base(self) -> f32 {
         self.body().map_or(0.0, Attribute::base)
+    }
+}
+
+/// Whether a stat reads as a percent.
+pub fn is_percent(stat: Stat) -> bool {
+    matches!(
+        stat,
+        Stat::CritChance | Stat::PerfectChance | Stat::XpGain | Stat::PerfectYield
+    )
+}
+
+/// A value as the tooltips show it: `+2%` for a percent stat, `+5` otherwise.
+pub fn amount_text(stat: Stat, value: f32) -> String {
+    let sign = if value < 0.0 { "" } else { "+" };
+    if is_percent(stat) {
+        format!("{sign}{value:.0}%")
+    } else {
+        format!("{sign}{value:.0}")
+    }
+}
+
+/// A total as the profile shows it: the number, with a % for a percent stat. No sign.
+pub fn total_text(stat: Stat, value: f32) -> String {
+    if is_percent(stat) {
+        format!("{value:.0}%")
+    } else {
+        format!("{value:.0}")
     }
 }
 
@@ -293,15 +355,15 @@ pub const ICONS: &[(Stat, Sprite)] = &[
         Stat::Strength,
         [
             "............",
-            ".........ccc",
-            "........ccc.",
-            ".......ccc..",
-            "...w..ccc...",
-            ".W..wccc....",
-            "..W.ccc.....",
-            "...cccw.....",
+            ".........kck",
+            "........kck.",
+            "..w....kck..",
+            "...w..kck...",
+            "....wkck....",
+            ".W..kck.....",
+            "..Wkck......",
+            "...W........",
             "....W.......",
-            "............",
             "............",
             "............",
         ],
@@ -428,18 +490,18 @@ pub const ICONS: &[(Stat, Sprite)] = &[
     (
         Stat::ChopPower,
         [
-            "..kkkk......",
-            ".kSSSSk.....",
-            "kSSSSSSk....",
-            "kSSSSSSk....",
-            ".kSSSSk.kwk.",
-            "..kkkk..kwk.",
-            "........kwk.",
-            ".........kwk",
-            "..........kk",
-            "............",
-            "............",
-            "............",
+            ".......Skk..",
+            "......SSSdk.",
+            "......SSSddk",
+            "......SSSddk",
+            "......kSSddk",
+            ".....kwSSdk.",
+            "....kwkSkk..",
+            "...kwk......",
+            "..kwk.......",
+            ".kwk........",
+            "kwk.........",
+            "wk..........",
         ],
     ),
     (
@@ -479,21 +541,262 @@ pub const ICONS: &[(Stat, Sprite)] = &[
     (
         Stat::FishingSpeed,
         [
-            "...kkkkkk...",
-            "..kBBBBBBk..",
-            ".kBBBBBBBBk.",
-            "kBBBBBBBBBBk",
-            ".kBBBBBBBBk.",
-            "..kBBBBBBk.k",
-            "...kkkkkk.kk",
-            "......kkkkk.",
             "............",
+            "............",
+            "............",
+            "..BBBBBBB...",
+            ".BBBBBBBBB..",
+            "BBBkBBBBBBB.",
+            "bbbbbbbbbbb.",
+            ".bbbbbbbbb..",
+            "..bbbbbbb...",
             "............",
             "............",
             "............",
         ],
     ),
+    (
+        Stat::PerfectChance,
+        [
+            "............",
+            "...GGGGGG...",
+            "..GGk..kGG..",
+            ".GG......GG.",
+            ".Gk.gggg.kG.",
+            ".G..gggg..G.",
+            ".G..gggg..G.",
+            ".Gk.gggg.kG.",
+            ".GG......GG.",
+            "..GGk..kGG..",
+            "...GGGGGG...",
+            "............",
+        ],
+    ),
+    (
+        Stat::XpGain,
+        [
+            "............",
+            ".....cc.....",
+            ".....cc.....",
+            ".....cc.....",
+            ".....cc.....",
+            ".cccccccccc.",
+            ".cccccccccc.",
+            ".....cc.....",
+            ".....cc.....",
+            ".....cc.....",
+            ".....cc.....",
+            "............",
+        ],
+    ),
+    (
+        Stat::PerfectYield,
+        [
+            "............",
+            "....wwww....",
+            "..wwGSSGww..",
+            "..wGSSGSSw..",
+            ".wGSSGSSGSw.",
+            ".wSSGSSGSSw.",
+            ".wSGSSGSSGw.",
+            ".wGSSGSSGSw.",
+            "..wSGSSGSw..",
+            "..wwSSGSww..",
+            "....wwww....",
+            "............",
+        ],
+    ),
+    (
+        Stat::Regeneration,
+        [
+            "............",
+            "....lLLl....",
+            "....lLLl....",
+            "....lLLl....",
+            ".llllllllll.",
+            ".LLLlLLlLLL.",
+            ".LLLlLLlLLL.",
+            ".llllllllll.",
+            "....lLLl....",
+            "....lLLl....",
+            "....lLLl....",
+            "............",
+        ],
+    ),
 ];
+
+/// One set bonus row: how many pieces of the set must be worn, the attribute it raises and by how much.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SetRow {
+    pub pieces: u8,
+    pub stat: Stat,
+    pub amount: f32,
+}
+
+/// Each set's bonuses: a 2-piece row and a 4-piece row. The 4-piece bonus is on top of the 2-piece one.
+pub const SET_BONUSES: &[(&str, [SetRow; 2])] = &[
+    (
+        "wood",
+        [
+            SetRow {
+                pieces: 2,
+                stat: Stat::PerfectChance,
+                amount: 2.0,
+            },
+            SetRow {
+                pieces: 4,
+                stat: Stat::ChopPower,
+                amount: 5.0,
+            },
+        ],
+    ),
+    (
+        "slate",
+        [
+            SetRow {
+                pieces: 2,
+                stat: Stat::XpGain,
+                amount: 2.0,
+            },
+            SetRow {
+                pieces: 4,
+                stat: Stat::Defense,
+                amount: 5.0,
+            },
+        ],
+    ),
+    (
+        "forgeplate",
+        [
+            SetRow {
+                pieces: 2,
+                stat: Stat::PerfectYield,
+                amount: 5.0,
+            },
+            SetRow {
+                pieces: 4,
+                stat: Stat::MiningFortune,
+                amount: 10.0,
+            },
+        ],
+    ),
+    (
+        "sunbrass",
+        [
+            SetRow {
+                pieces: 2,
+                stat: Stat::PerfectChance,
+                amount: 3.0,
+            },
+            SetRow {
+                pieces: 4,
+                stat: Stat::CritChance,
+                amount: 5.0,
+            },
+        ],
+    ),
+    (
+        "azure",
+        [
+            SetRow {
+                pieces: 2,
+                stat: Stat::XpGain,
+                amount: 3.0,
+            },
+            SetRow {
+                pieces: 4,
+                stat: Stat::Speed,
+                amount: 5.0,
+            },
+        ],
+    ),
+    (
+        "glow_steel",
+        [
+            SetRow {
+                pieces: 2,
+                stat: Stat::PerfectYield,
+                amount: 10.0,
+            },
+            SetRow {
+                pieces: 4,
+                stat: Stat::Strength,
+                amount: 10.0,
+            },
+        ],
+    ),
+    (
+        "rime",
+        [
+            SetRow {
+                pieces: 2,
+                stat: Stat::PerfectChance,
+                amount: 5.0,
+            },
+            SetRow {
+                pieces: 4,
+                stat: Stat::Regeneration,
+                amount: 3.0,
+            },
+        ],
+    ),
+    (
+        "verdant",
+        [
+            SetRow {
+                pieces: 2,
+                stat: Stat::XpGain,
+                amount: 5.0,
+            },
+            SetRow {
+                pieces: 4,
+                stat: Stat::FarmingFortune,
+                amount: 10.0,
+            },
+        ],
+    ),
+];
+
+/// The bonus rows for one set key, or none for an unknown set.
+pub fn set_rows(key: &str) -> &'static [SetRow] {
+    SET_BONUSES
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map_or(&[], |(_, rows)| rows.as_slice())
+}
+
+/// Each set's colour in its tooltip header: a muted hue for the material. The pieces' bonus labels stay gold.
+pub fn set_colour(key: &str) -> Rgb {
+    match key {
+        "wood" => [0x9A, 0x6B, 0x3F],
+        "slate" => [0x6F, 0x7F, 0x96],
+        "forgeplate" => [0xB0, 0x7A, 0x4E],
+        "sunbrass" => [0xE0, 0xA0, 0x3C],
+        "azure" => [0x6F, 0xB8, 0xD0],
+        "glow_steel" => [0xB6, 0xE0, 0x5E],
+        "rime" => [0xB8, 0xD8, 0xE8],
+        "verdant" => [0x7F, 0xC8, 0x9A],
+        _ => theme::CREAM,
+    }
+}
+
+/// A set's tooltip section: its name, its colour and its rows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetSection {
+    pub name: &'static str,
+    pub key: &'static str,
+    pub rows: &'static [SetRow],
+}
+
+/// The set section for a piece of armour, or None if the item is not in a set.
+pub fn set_section(item_key: &str) -> Option<SetSection> {
+    let set = sets::set_of(item_key)?;
+    Some(SetSection {
+        name: set.name,
+        key: set.key,
+        rows: set_rows(set.key),
+    })
+}
 
 /// Every stat's total for a player: the base, plus what their worn and held gear adds.
 #[derive(Clone, Debug, PartialEq)]
@@ -524,6 +827,25 @@ pub fn totals(profile: &Profile) -> Totals {
         for (stat, v) in gear_lines(gear) {
             if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
                 values[i] += v;
+            }
+        }
+    }
+    // Set bonuses: each set counts the armour pieces worn from it, and a row applies once enough are worn.
+    let mut counts: Vec<(&str, u8)> = Vec::new();
+    for piece in profile.equipment.armour.iter().flatten() {
+        if let Some(set) = sets::set_of(piece.item) {
+            match counts.iter_mut().find(|(k, _)| *k == set.key) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((set.key, 1)),
+            }
+        }
+    }
+    for (key, worn) in counts {
+        for row in set_rows(key) {
+            if worn >= row.pieces {
+                if let Some(i) = REGISTRY.iter().position(|r| r.stat == row.stat) {
+                    values[i] += row.amount;
+                }
             }
         }
     }
@@ -605,6 +927,53 @@ mod tests {
         let t = totals(&p);
         let want = t.get(Stat::Health) * (1.0 + t.get(Stat::Defense) / 100.0);
         assert!((t.effective_health() - want).abs() < 1e-4);
+    }
+
+    #[test]
+    fn every_set_has_two_bonus_rows_that_raise_a_registered_stat() {
+        for key in [
+            "wood",
+            "slate",
+            "forgeplate",
+            "sunbrass",
+            "azure",
+            "glow_steel",
+            "rime",
+            "verdant",
+        ] {
+            let rows = set_rows(key);
+            assert_eq!(rows.len(), 2, "{key} needs a 2-piece and a 4-piece bonus");
+            assert_eq!(rows[0].pieces, 2);
+            assert_eq!(rows[1].pieces, 4);
+            assert!(rows.iter().all(|r| r.amount > 0.0));
+        }
+    }
+
+    #[test]
+    fn set_bonuses_count_worn_pieces() {
+        let mut p = Profile::new();
+        p.equipment.place(Gear::new("orvale:slate_helmet")).unwrap();
+        let one = totals(&p).get(Stat::XpGain);
+        p.equipment
+            .place(Gear::new("orvale:slate_chestplate"))
+            .unwrap();
+        let two = totals(&p).get(Stat::XpGain);
+        assert!(two > one, "two slate pieces raise XP Gain");
+        p.equipment
+            .place(Gear::new("orvale:slate_leggings"))
+            .unwrap();
+        p.equipment.place(Gear::new("orvale:slate_boots")).unwrap();
+        let four = totals(&p);
+        // Four slate pieces: 6 Defense each at tier 2, plus the 4-piece bonus of 5.
+        assert!((four.get(Stat::Defense) - 29.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn set_section_names_the_set_and_its_colour() {
+        let section = set_section("orvale:slate_helmet").expect("slate is a set");
+        assert_eq!(section.name, "Slate");
+        assert_eq!(section.rows.len(), 2);
+        assert_ne!(set_colour("slate"), theme::CREAM);
     }
 
     #[test]
