@@ -43,6 +43,8 @@ pub enum Feed {
     Columns {
         view: Shared,
         cols: Vec<(u8, i32, i32)>,
+        /// When the world thread sent this feed, for the lag log (`TERRANE_MAP_LOG`).
+        sent: Instant,
     },
     /// The tiles view `slot` shows now, and those of them it has no texture for (sent again even if sent before).
     Show {
@@ -157,6 +159,9 @@ struct Log {
     worst: Duration,
     saves: u32,
     save_total: Duration,
+    lags: u32,
+    lag_worst: Duration,
+    lag_last: Duration,
 }
 
 impl Log {
@@ -170,6 +175,9 @@ impl Log {
             worst: Duration::ZERO,
             saves: 0,
             save_total: Duration::ZERO,
+            lags: 0,
+            lag_worst: Duration::ZERO,
+            lag_last: Duration::ZERO,
         }
     }
 
@@ -184,6 +192,15 @@ impl Log {
         self.flush();
     }
 
+    /// How long a column feed waited between the world thread and this thread: the new-land latency.
+    fn lag(&mut self, waited: Duration) {
+        if self.on {
+            self.lags += 1;
+            self.lag_worst = self.lag_worst.max(waited);
+            self.lag_last = waited;
+        }
+    }
+
     fn save(&mut self, took: Duration) {
         if self.on {
             self.saves += 1;
@@ -194,6 +211,16 @@ impl Log {
     fn flush(&mut self) {
         if self.since.elapsed() < Duration::from_secs(2) {
             return;
+        }
+        if self.lags > 0 {
+            eprintln!(
+                "map: {} column feeds, lag {:.0} ms last, {:.0} ms worst",
+                self.lags,
+                self.lag_last.as_secs_f64() * 1e3,
+                self.lag_worst.as_secs_f64() * 1e3,
+            );
+            self.lags = 0;
+            self.lag_worst = Duration::ZERO;
         }
         if self.tiles > 0 || self.saves > 0 {
             eprintln!(
@@ -293,7 +320,10 @@ impl Worker {
             };
             for feed in first.into_iter().chain(rx.try_iter()) {
                 match feed {
-                    Feed::Columns { view, cols } => self.columns(&view, &cols),
+                    Feed::Columns { view, cols, sent } => {
+                        self.log.lag(sent.elapsed());
+                        self.columns(&view, &cols);
+                    }
                     Feed::Show {
                         slot,
                         keys,
@@ -377,7 +407,7 @@ impl Worker {
             let read = map::Reader {
                 skip: &terrane_core::block::is_prop_block,
                 is_water: &|b| b == water,
-                is_leaf: &terrane_core::block::is_leaf,
+                is_leaf: &terrane_core::block::is_tree,
                 color: &blend,
             };
             let cells = map::summarize(lod, cx, cz, &chunks, &read);

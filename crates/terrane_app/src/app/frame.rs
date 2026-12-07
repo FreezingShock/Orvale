@@ -360,7 +360,7 @@ impl App {
             sun: [sun.x, sun.y, sun.z, sky.light_strength],
             light_vp: light_vp.to_cols_array_2d(),
             rings: gpu.rings,
-            lamps: crate::render::pack_lamps(&gpu.pool, self.player.pos),
+            lamps: crate::render::pack_lamps(&mut self.lamp_fade, &gpu.pool, self.player.pos, dt),
             env,
             sky_sun: sky.sky_sun,
             sky_time: sky.sky_time,

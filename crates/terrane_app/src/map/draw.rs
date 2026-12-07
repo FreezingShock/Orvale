@@ -403,6 +403,140 @@ pub fn paint_markers(
     }
 }
 
+/// A named point on the map, such as a waypoint: a shape in its colour and, when asked, its name. The game fills the
+/// list (`app/waypoints.rs`); the map only draws it, so this file names no game.
+#[derive(Clone, Debug)]
+pub struct Pin {
+    pub x: f32,
+    pub z: f32,
+    pub color: Color32,
+    pub shape: PinShape,
+    pub label: String,
+}
+
+/// The shapes a pin can take. Each is drawn in code, with a dark outline so it reads on any tile.
+impl PinShape {
+    /// Every shape, in index order: `from_index` reads the same order.
+    pub const ALL: [PinShape; 6] = [
+        PinShape::Diamond,
+        PinShape::Square,
+        PinShape::Triangle,
+        PinShape::Star,
+        PinShape::Flag,
+        PinShape::Ring,
+    ];
+
+    /// The shape at this index, wrapping past the end so any index gives a shape.
+    pub fn from_index(i: u8) -> PinShape {
+        Self::ALL[i as usize % Self::ALL.len()]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinShape {
+    Diamond,
+    Square,
+    Triangle,
+    Star,
+    Flag,
+    Ring,
+}
+
+/// Draws pins over a map. A pin outside the clip is skipped. Its name, when `labels` is set and the name's
+/// anchor is inside the clip, sits to its right on a small dark plate.
+pub fn paint_pins(
+    painter: &egui::Painter,
+    cam: &Camera,
+    clip: &[Pos2],
+    pins: &[Pin],
+    style: &Style,
+    size: f32,
+    labels: bool,
+) {
+    let inside = |p: Pos2| {
+        clip_convex(
+            &[p, p + Vec2::new(0.01, 0.0), p + Vec2::new(0.0, 0.01)],
+            clip,
+        )
+        .len()
+            >= 3
+    };
+    let outline = Stroke::new(1.2_f32, style.night);
+    let r = size * 0.5;
+    for pin in pins {
+        let at = cam.to_screen(pin.x, pin.z);
+        if !inside(at) {
+            continue;
+        }
+        match pin.shape {
+            PinShape::Diamond => {
+                let pts = vec![
+                    at + Vec2::new(0.0, -r),
+                    at + Vec2::new(r, 0.0),
+                    at + Vec2::new(0.0, r),
+                    at + Vec2::new(-r, 0.0),
+                ];
+                painter.add(Shape::convex_polygon(pts, pin.color, outline));
+            }
+            PinShape::Square => {
+                let rect = Rect::from_center_size(at, Vec2::splat(r * 1.7));
+                painter.rect(rect, 0.0, pin.color, outline, egui::StrokeKind::Outside);
+            }
+            PinShape::Triangle => {
+                let pts = vec![
+                    at + Vec2::new(0.0, -r),
+                    at + Vec2::new(r, r * 0.8),
+                    at + Vec2::new(-r, r * 0.8),
+                ];
+                painter.add(Shape::convex_polygon(pts, pin.color, outline));
+            }
+            PinShape::Star => {
+                let pts: Vec<Pos2> = (0..10)
+                    .map(|i| {
+                        let a =
+                            -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+                        let k = if i % 2 == 0 { r } else { r * 0.45 };
+                        at + Vec2::new(a.cos(), a.sin()) * k
+                    })
+                    .collect();
+                painter.add(Shape::convex_polygon(pts, pin.color, outline));
+            }
+            PinShape::Flag => {
+                let pole = [at + Vec2::new(-r * 0.5, r), at + Vec2::new(-r * 0.5, -r)];
+                painter.line_segment(pole, Stroke::new(1.6_f32, style.cream));
+                let pts = vec![
+                    at + Vec2::new(-r * 0.5, -r),
+                    at + Vec2::new(r, -r * 0.45),
+                    at + Vec2::new(-r * 0.5, 0.05 * r),
+                ];
+                painter.add(Shape::convex_polygon(pts, pin.color, outline));
+            }
+            PinShape::Ring => {
+                painter.circle(at, r * 0.8, style.night, Stroke::new(2.2_f32, pin.color));
+            }
+        }
+        if labels && !pin.label.is_empty() {
+            let anchor = at + Vec2::new(r + 5.0, 0.0);
+            if !inside(anchor) {
+                continue;
+            }
+            let galley = painter.layout_no_wrap(pin.label.clone(), (style.body)(12.0), style.cream);
+            let size = galley.size();
+            let top_left = anchor - Vec2::new(0.0, size.y * 0.5);
+            let plate =
+                Rect::from_min_size(top_left - Vec2::new(4.0, 2.0), size + Vec2::new(8.0, 4.0));
+            painter.rect(
+                plate,
+                0.0,
+                style.night.gamma_multiply(0.82),
+                Stroke::new(1.0_f32, pin.color.gamma_multiply(0.8)),
+                egui::StrokeKind::Outside,
+            );
+            painter.galley(top_left, galley, style.cream);
+        }
+    }
+}
+
 /// The player's arrow: an arrowhead with a notched tail, outlined in cream, with a shade under it.
 pub fn arrow(
     painter: &egui::Painter,
@@ -591,6 +725,8 @@ pub struct FullInfo<'a> {
     /// The map key's label, for the footer.
     pub key: &'a str,
     pub light: [f32; 3],
+    /// The named points to draw (waypoints on the map), with their names.
+    pub pins: &'a [Pin],
 }
 
 /// Draws the fullscreen map over the whole screen and handles its drag, scroll, keys and right-click menu. Returns what the player
@@ -706,6 +842,7 @@ pub fn fullscreen(
             paint_tiles(&painter, view, &cam, &frame, t, style.cloud, 1);
             paint_markers(&painter, &cam, &frame, markers, style, 16.0);
             paint_border(&painter, &cam, style);
+            paint_pins(&painter, &cam, &frame, info.pins, style, 15.0, true);
             if view.full.anim >= 1.0 {
                 out.close = bars(&painter, ui, screen, style, info, &cam);
             }
@@ -896,6 +1033,8 @@ pub struct MiniInfo<'a> {
     pub span: f32,
     /// Turn the map with the player, so their facing is always up.
     pub rotate: bool,
+    /// The named points to draw (waypoints on the map), with their names.
+    pub pins: &'a [Pin],
 }
 
 /// Gap from the screen's top right corner to the minimap.
@@ -995,6 +1134,7 @@ pub fn minimap(
                 Stroke::new(1.0_f32, style.ember.gamma_multiply(0.7)),
             ));
             paint_markers(&painter, &cam, &clip, markers, style, 10.0);
+            paint_pins(&painter, &cam, &clip, info.pins, style, 9.0, true);
             // Compass letters on the rim. They turn with the map when it turns.
             let font = (style.title)(13.0);
             for (letter, angle) in [("N", 0.0f32), ("E", 90.0), ("S", 180.0), ("W", 270.0)] {
