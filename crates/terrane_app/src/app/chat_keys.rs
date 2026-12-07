@@ -537,7 +537,9 @@ impl App {
             // The map's glass (the right-click menu) is recorded on its own and drawn with the other panels.
             crate::menu::liquid::begin(ctx, glass);
             crate::menu::liquid::clear_layer(ctx);
-            if map.full.open {
+            let dt = ctx.input(|i| i.stable_dt).min(0.1);
+            let mini_grow = map.step_mini(dt, mini_on && !map.full.open);
+            if map.full.open || map.full.anim > 0.0 {
                 let explored = map.explored();
                 let info = crate::map::draw::FullInfo {
                     player: feet,
@@ -547,13 +549,13 @@ impl App {
                     light: map_light,
                 };
                 map_out = crate::map::draw::fullscreen(ctx, map, &map_style, &info, &map_markers);
-            } else if mini_on {
+            } else if mini_grow > 0.0 {
                 let info = crate::map::draw::MiniInfo {
                     player: feet,
                     biome: map_biome,
                     light: map_light,
                     frame: mini_frame,
-                    size: mini_size,
+                    size: (mini_size * terrane_ui::motion::out_cubic(mini_grow)).max(1.0),
                     span: mini_span,
                     rotate: mini_rotate,
                 };

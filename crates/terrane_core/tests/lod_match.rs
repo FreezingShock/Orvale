@@ -13,6 +13,10 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
             // Level-1 chunk (cx, cz) covers fine blocks [cx*2*CS, +2*CS). Fine columns come from level-0 chunks.
             for k in 0..CS {
                 for i in 0..CS {
+                    // Only a footprint's edge cells can meet level 0, where the rings join.
+                    if !(i == 0 || k == 0 || i == CS - 1 || k == CS - 1) {
+                        continue;
+                    }
                     let coarse_top = coarse[i + k * CS].height;
                     let mut differs = false;
                     for b in 0..2i32 {
@@ -42,10 +46,13 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
 /// Total absolute mismatch over a 4x4 block of level-1 chunks, per seed. Before the mean rule (centre sample) it was
 /// 5514, 19828 and 6013. The mean rule gives 4614, 15324 and 4919. A change that raises these fails the test.
 /// The landforms and rivers (7 Dec 2026) made the ground rougher: on that world the centre sample gives 6247, 23034
-/// and 6227, and the mean rule 5313, 17202 and 5233, which are the limits now.
+/// and 6227, and the mean rule 5313, 17202 and 5233. Rivers and lakes above the sea (7 Dec 2026, later) changed the
+/// ground again: the centre sample gives 6377, 22462 and 6389, the mean rule 5429, 16772 and 5401. The speed pass
+/// (7 Dec 2026) keeps the mean rule only on a footprint's edge cells, the only ones that meet level 0, and counts
+/// only those: the centre sample gives 849, 2589 and 720 there, the mean rule 711, 1935 and 616, the limits now.
 #[test]
 fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
-    for (seed, limit) in [(7u64, 5313i64), (2026, 17202), (1, 5233)] {
+    for (seed, limit) in [(7u64, 711i64), (2026, 1935), (1, 616)] {
         let (cells, bad, sum) = mismatch(seed, 2);
         eprintln!("LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum}");
         assert!(

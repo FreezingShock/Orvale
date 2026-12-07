@@ -241,3 +241,30 @@ fn the_spawn_world_has_the_plaza_cobble_and_the_lantern() {
         assert_eq!(w.get_block(0, g + 10, 0), B::Lantern as u8, "seed {seed}");
     }
 }
+
+/// Roses grow in turf: every rose in the village stands on a cell the plaza leaves as grass (or worn grass, or the
+/// planter's turf strip), never on cobble, gravel or a dirt road, whatever way the seed winds the roads.
+#[test]
+fn roses_stand_in_grass_only() {
+    use orvale_core::village::{block, surface};
+    let mut roses = 0;
+    for seed in 0..24u64 {
+        for dz in -40..=40 {
+            for dx in -40..=40 {
+                if block(dx, 1, dz, seed) != Some(B::Rose) {
+                    continue;
+                }
+                roses += 1;
+                let under = surface(dx, dz, seed);
+                assert!(
+                    matches!(under, None | Some(B::Grass) | Some(B::WornGrass)),
+                    "seed {seed}: rose at ({dx}, {dz}) stands on {under:?}"
+                );
+            }
+        }
+    }
+    assert!(
+        roses > 24 * 10,
+        "the village should still have roses: {roses}"
+    );
+}
