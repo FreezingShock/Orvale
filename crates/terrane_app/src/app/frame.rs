@@ -613,6 +613,7 @@ impl App {
                         || matches!(
                             p.name.as_str(),
                             "hud_pack"
+                                | "hud_creative"
                                 | "hud_craft"
                                 | "hud_grid"
                                 | "hud_storage"
@@ -637,6 +638,13 @@ impl App {
                         self.hud.grid = [Some(("orvale:oak_log", 1)), None, None, None];
                     }
                     self.hud.craft_open = p.name == "hud_craft";
+                    // The creative window opens on All, with nothing typed in its search.
+                    self.hud.creative_open = p.name == "hud_creative";
+                    if self.hud.creative_open {
+                        self.hud.creative_tab = 0;
+                        self.hud.creative_search.clear();
+                        self.hud.creative_scroll = 0;
+                    }
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
                     self.hud.demo = match p.name.as_str() {
                         "hud_drag" => Some(crate::hud::Demo::Carry),
@@ -673,6 +681,7 @@ impl App {
                 let want = match base {
                     "edit_adventure" => GameMode::Adventure,
                     "spectator_inside" => GameMode::Spectator,
+                    "hud_creative" => GameMode::Creative,
                     _ => GameMode::default(),
                 };
                 self.mode.reset(want);

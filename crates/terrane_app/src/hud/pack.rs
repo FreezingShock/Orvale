@@ -66,7 +66,7 @@ const BAG_Y: f32 = TOP_Y + PREVIEW_H + 16.0;
 /// The space kept clear under the Pack for the hotbar on the screen (its height and its margin).
 const HOTBAR_RESERVE: f32 = 96.0;
 /// The space kept clear at the top for the time chip, which sits centred above the Pack.
-const TOP_CLEAR: f32 = 54.0;
+pub(super) const TOP_CLEAR: f32 = 54.0;
 
 /// How a bag grid is laid out: the size of a slot, the gap between slots, and the extra gap above the hotbar row.
 #[derive(Clone, Copy)]
