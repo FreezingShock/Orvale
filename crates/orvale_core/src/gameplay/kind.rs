@@ -6,8 +6,8 @@
 use terrane_core::registry::Tool;
 
 use super::action::Action;
-use super::inventory::Stack;
 use super::inventory::placed_block;
+use super::inventory::Stack;
 use super::item::{Armour, Layer};
 use super::rarity;
 
