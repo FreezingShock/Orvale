@@ -102,7 +102,7 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) art_id: u32 };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32, @location(7) @interpolate(flat) art_id: u32, @location(8) bake: vec3<f32> };
 
 // 1.0 when the block cell at `cell` (in world block units) stops lantern light, 0.0 when it is open. Cells
 // outside the occupancy cube are open: lanterns past its edge light as they did before the cube existed.
@@ -158,18 +158,24 @@ const ASSEMBLE_RISE: f32 = 24.0;
 @vertex
 fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
-    // The draw's instance: the level of detail in the low four bits, the chunk's rise above them (pool.rs
-    // `instance_code`). A chunk that is still rising sits higher, and its lighting follows its position.
-    let rise = f32(inst >> 4u) / 255.0 * ASSEMBLE_RISE;
+    // The draw's instance: the level of detail in the low four bits, the chunk's rise in bits 4 to 11, and its rim
+    // glow in bits 12 to 19 (pool.rs `instance_code`). A chunk that is still rising sits higher, and its lighting
+    // follows its position.
+    let rise = f32((inst >> 4u) & 255u) / 255.0 * ASSEMBLE_RISE;
+    out.glow = f32((inst >> 12u) & 255u) / 255.0;
     let at = pos + vec3<f32>(0.0, rise, 0.0);
     out.clip = g.view_proj * vec4<f32>(at, 1.0);
     out.world = at;
     // The colour bytes: green's low bit clear means red is the block id and the colours come from the art table;
     // set means the vertex carries its own colour (biome-blended ground, leaf cards). See terrane_app::mesh.
     let g8 = u32(color.g * 255.0 + 0.5);
+    // In art mode green's bits 1-4 are the baked block light level, turned into the warm gain of mesh.rs `lit`.
+    out.bake = vec3<f32>(1.0);
     if ((g8 & 1u) == 0u) {
         out.art_id = u32(color.r * 255.0 + 0.5);
-        out.color = art_rgb(art[out.art_id].x);
+        let f = f32((g8 >> 1u) & 15u) / 15.0;
+        out.bake = vec3<f32>(1.0) + 1.2 * f * vec3<f32>(1.0, 0.74, 0.5);
+        out.color = art_rgb(art[out.art_id].x) * out.bake;
     } else {
         out.art_id = 256u;
         out.color = color.rgb;
@@ -227,7 +233,10 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     // steps where LOD rings meet read as ground and not as dark slivers. The geometry keeps its real face.
     let raw = u32(in.face * 255.0 + 0.5);
     let face = select(raw & 7u, 2u, ((raw >> 3u) & 7u) == 6u);
-    return shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0, surface(in, face));
+    let base = shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0, surface(in, face));
+    // The seed-switch front's rim: an ember glow that fades out behind the front (pool.rs `glow_at`).
+    let ember = vec3<f32>(0.969, 0.706, 0.353);
+    return vec4<f32>(mix(base.rgb, ember, in.glow * 0.55), base.a);
 }
 
 // Leaves, the way Minecraft's fancy leaves and bushy-leaf packs do them: no texture, a procedural mask and
@@ -735,7 +744,8 @@ fn surface(in: VOut, face: u32) -> Surf {
     let id = in.art_id & 255u;
     let tint = (in.art_id & 256u) != 0u;
     let w = art[select(id, TINT_ART, tint)];
-    let base = select(art_rgb(w.x), in.color, tint);
+    // Art mode: the table colour, times the baked block light (1 when off). Tint mode: the vertex colour, lit already.
+    let base = select(art_rgb(w.x) * in.bake, in.color, tint);
     let axis = face / 2u;
     var kind = w.x >> 24u;
     var top = 0;
@@ -744,8 +754,8 @@ fn surface(in: VOut, face: u32) -> Surf {
     } else {
         kind = w.y >> 24u;
     }
-    let a1 = art_rgb(w.y);
-    let a2 = art_rgb(w.z);
+    let a1 = art_rgb(w.y) * select(in.bake, vec3<f32>(1.0), tint);
+    let a2 = art_rgb(w.z) * select(in.bake, vec3<f32>(1.0), tint);
     let mean = pattern_mean(kind, base, a1, a2);
     if (kind == P_FLAT || !art_on()) { return mean; }
     // Texel size on screen: fade the pattern out where a texel falls under about a pixel.

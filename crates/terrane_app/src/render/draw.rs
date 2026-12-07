@@ -68,7 +68,7 @@ impl Gpu {
             pass.set_pipeline(&self.shadow_pipeline);
             pass.set_bind_group(0, &self.bind, &[]);
             for (pos, e) in self.pool.chunks.iter() {
-                if pos.lod > 1 || !chunk_in_light(&light, pos) {
+                if pos.lod > 1 || e.hidden || !chunk_in_light(&light, pos) {
                     continue;
                 }
                 pass.set_vertex_buffer(0, self.pool.pages[e.page].vertices.slice(..));
