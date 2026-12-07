@@ -650,9 +650,7 @@ fn hide_shell_faces(boxes: &[Bx], faces: &mut [u8]) {
         }
     }
     let covered = |face: usize, u: i32, v: i32| {
-        (0..TEXELS).contains(&u)
-            && (0..TEXELS).contains(&v)
-            && occ[face][(u * TEXELS + v) as usize]
+        (0..TEXELS).contains(&u) && (0..TEXELS).contains(&v) && occ[face][(u * TEXELS + v) as usize]
     };
     for (i, plate) in plates.iter().enumerate() {
         let Some((face, range)) = plate else { continue };
@@ -735,7 +733,10 @@ mod tests {
                 draw_held(&mut frame, &stack, Mat4::IDENTITY, 1.0, None);
             }
             let per = t.elapsed().as_secs_f64() * 1e3 / n as f64;
-            eprintln!("HELD_BENCH {key}: {per:.3} ms per frame, {} verts", frame.hand.len() + frame.world.len());
+            eprintln!(
+                "HELD_BENCH {key}: {per:.3} ms per frame, {} verts",
+                frame.hand.len() + frame.world.len()
+            );
         }
     }
 
