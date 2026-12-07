@@ -89,3 +89,24 @@ pub const FOLIAGE_PICK: u64 = 0xF15;
 pub const FOLIAGE_VARIANT: u64 = 0xF16;
 // --- noise.rs ---
 pub const PERLIN_GRADIENT: u64 = 0x9E37;
+// --- landform.rs: climate warp, rare landforms and rivers (worldgen overhaul, 7 Dec 2026) ---
+// Spaced by 0x10: a cell feature also uses its salt ^ 1 to ^ 4 for the site rolls (`landform::cell_site`).
+pub const CLIMATE_WARP_X: u64 = 0xC100;
+pub const CLIMATE_WARP_Z: u64 = 0xC110;
+pub const CLIMATE_EDGE: u64 = 0xC120;
+pub const TOR: u64 = 0xC130;
+pub const BUTTE: u64 = 0xC140;
+pub const BUTTE_WARP: u64 = 0xC150;
+pub const SPIRE: u64 = 0xC160;
+pub const LAKE: u64 = 0xC170;
+pub const LAKE_WARP: u64 = 0xC180;
+pub const RIVER: u64 = 0xC190;
+pub const RIVER_WARP_X: u64 = 0xC1A0;
+pub const RIVER_WARP_Z: u64 = 0xC1B0;
+pub const RIVER_WIDTH: u64 = 0xC1C0;
+pub const SWELL: u64 = 0xC1D0;
+pub const POND: u64 = 0xC1E0;
+pub const RIDGE_FINE: u64 = 0xC1F0;
+pub const RIVER_GREAT: u64 = 0xC200;
+pub const RIVER_POCKET: u64 = 0xC210;
+pub const RIVER_DEPTH: u64 = 0xC220;
