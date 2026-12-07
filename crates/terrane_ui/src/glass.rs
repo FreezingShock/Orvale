@@ -37,9 +37,12 @@ pub struct Panel {
     pub tint_bottom: [f32; 4],
     /// A scrim covers the whole frame: blur and tint only, no rim or refraction.
     pub scrim: bool,
+    /// How much of the panel shows, 0 (gone) to 1 (full). It fades the blur as well as the tint, so a panel that
+    /// opens or closes does not show the blurred world at full strength while its tint is still fading.
+    pub fade: f32,
 }
 
-/// Per-instance data as the shader reads it. Four vec4s, 64 bytes.
+/// Per-instance data as the shader reads it. Five vec4s, 80 bytes.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Instance {
@@ -47,6 +50,8 @@ struct Instance {
     shape: [f32; 4],
     tint_top: [f32; 4],
     tint_bottom: [f32; 4],
+    /// x: the fade, 0 to 1. The rest is padding.
+    fade: [f32; 4],
 }
 
 #[repr(C)]
@@ -205,7 +210,7 @@ impl Glass {
                 bind_group_layouts: &[&panel_layout],
                 push_constant_ranges: &[],
             });
-        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4];
+        let attrs = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4];
         let panel = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("glass panel"),
             layout: Some(&panel_pipeline_layout),
@@ -418,6 +423,7 @@ impl Glass {
                     ],
                     tint_top: p.tint_top,
                     tint_bottom: p.tint_bottom,
+                    fade: [p.fade.clamp(0.0, 1.0), 0.0, 0.0, 0.0],
                 }
             })
             .collect();
