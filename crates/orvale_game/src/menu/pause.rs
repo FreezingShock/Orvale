@@ -304,9 +304,12 @@ pub fn show(
         // The content's opacity, the layer's tint, and which glass it may draw (sheets, small pieces).
         let (opacity, tint, sheets, small) = match morph {
             None => (layer.opacity(), layer.opacity(), true, true),
-            Some(p) if layer.target >= 1.0 => {
-                (layer.opacity() * terrane_core::noise::smoothstep(0.6, 1.0, p), 1.0, true, p >= 0.6)
-            }
+            Some(p) if layer.target >= 1.0 => (
+                layer.opacity() * terrane_core::noise::smoothstep(0.6, 1.0, p),
+                1.0,
+                true,
+                p >= 0.6,
+            ),
             Some(p) => (
                 layer.opacity() * (1.0 - terrane_core::noise::smoothstep(0.0, 0.5, p)),
                 layer.opacity(),
