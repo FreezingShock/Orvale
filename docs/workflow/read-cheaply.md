@@ -43,8 +43,9 @@ read on demand (the start page does not link it as required reading). Rules that
 - A thread's own machine keeps `target/`. On the PC, put all worktrees on one target folder so dependencies compile once:
   `set CARGO_TARGET_DIR=C:\dev\orvale-target` (PowerShell: `$env:CARGO_TARGET_DIR = "C:\dev\orvale-target"`). Workspace
   crates still rebuild per checkout, but wgpu and the other dependencies are reused.
-- A cloud session starts with an empty `target/`. Only `sccache` with a shared storage backend would carry builds between
-  sessions, and no backend is set up here. Not measured.
+- A cloud session starts with an empty `target/`, so its first build is a cold one (about 160 s for the game and launcher
+  in release on 4 cores). `sccache` was tried on 7 Dec 2026: a second cold build into a different target folder got 0 cache
+  hits, so it is not used. Use `cargo check` to confirm code compiles (`docs/WORKFLOW.md`, the table's fast loop).
 - Never run `cargo clean` to fix a build. Re-run the one failing command first.
 
 ## Context and compaction
