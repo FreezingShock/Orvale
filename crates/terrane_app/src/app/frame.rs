@@ -222,7 +222,7 @@ impl App {
                 }
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
-                    gpu.set_outline(target.map(|a| a.block));
+                    gpu.set_outline(target.map(|a| (a.block, a.id)));
                 }
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
                 Ok(Msg::Placed(block, _cell, slot)) => {
@@ -877,7 +877,10 @@ impl App {
                 self.break_aimed();
                 None
             }
-            Step::Crack(stage) => aimed.map(|(cell, _)| (cell, stage)),
+            // A model block (a lantern) has no cube faces to crack: it shows the break as its own timing only.
+            Step::Crack(stage) => aimed
+                .filter(|&(_, id)| !terrane_core::model::is_model(id))
+                .map(|(cell, _)| (cell, stage)),
             Step::Idle => None,
         }
     }

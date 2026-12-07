@@ -13,7 +13,7 @@ use terrane_core::registry::{BlockDef, Material, Registry, Shape, Tool};
 pub const FIRST_NEW_ID: u8 = 42;
 
 /// Every block, by id. `DEFS[0]` is air.
-pub const DEFS: [BlockDef; 80] = [
+pub const DEFS: [BlockDef; 85] = [
     // Legacy blocks 0 to 41: the names and colours the world has always used. Hardness matches the old rules.
     BlockDef {
         solid: false,
@@ -35,10 +35,9 @@ pub const DEFS: [BlockDef; 80] = [
     BlockDef::cube("pine_leaf", [31, 90, 51], 0.6, Material::Leaf),
     BlockDef::cube("autumn_leaf", [217, 112, 42], 0.6, Material::Leaf),
     BlockDef::cube("gold_leaf", [201, 161, 58], 0.6, Material::Leaf),
-    BlockDef {
-        light: 12,
-        ..BlockDef::cube("lantern", [247, 180, 90], 0.6, Material::Metal)
-    },
+    // The lantern is a model block (`models`): this id is its floor state, the one the item places. The other states
+    // (hanging, four wall facings) are ids 80 to 84, at the end of the table.
+    lantern("lantern"),
     BlockDef {
         solid: false,
         hardness: None,
@@ -135,7 +134,25 @@ pub const DEFS: [BlockDef; 80] = [
     flowing("flowing_water_6"), // 77
     flowing("flowing_water_7"), // 78
     flowing("flowing_water_8"), // 79
+    // The other states of the lantern model (`models::LANTERN`). Never placed from an item: a placement picks the
+    // state from the face that was clicked (`terrane_core::model::choose`) and breaking one drops the base item.
+    lantern("lantern_hanging"), // 80
+    lantern("lantern_wall_e"),  // 81
+    lantern("lantern_wall_w"),  // 82
+    lantern("lantern_wall_s"),  // 83
+    lantern("lantern_wall_n"),  // 84
 ];
+
+/// One state of the lantern model: a small glowing model that the body walks through, drawn by the prop layer. The
+/// colour is only what the far map and the particles use.
+const fn lantern(name: &'static str) -> BlockDef {
+    BlockDef {
+        shape: Shape::Model,
+        solid: false,
+        light: 12,
+        ..BlockDef::cube(name, [247, 180, 90], 0.6, Material::Metal)
+    }
+}
 
 /// Flowing water: not solid, cannot be broken, drawn as the water colour. Its level is its id, not its table entry.
 const fn flowing(name: &'static str) -> BlockDef {
@@ -241,7 +258,7 @@ mod tests {
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
-        assert_eq!(DEFS.len(), 80);
+        assert_eq!(DEFS.len(), 85);
         assert_eq!(REGISTRY.id_of("chest"), Some(66));
         assert_eq!(REGISTRY.id_of("furnace"), Some(67));
         let mut names: Vec<&str> = DEFS.iter().map(|d| d.name).collect();

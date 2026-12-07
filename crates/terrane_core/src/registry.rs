@@ -23,6 +23,9 @@ pub enum Shape {
     /// Two crossed quads that the player walks through (grass, flowers). Declared for the shapes pass; no block uses
     /// it yet.
     Cross,
+    /// A model with states (`model`): drawn by the prop layer as fine voxels, never as a cube. The player walks
+    /// through it and the aim hits its box.
+    Model,
 }
 
 /// The tool class a block is best broken with. `Hand` means no tool class helps.
