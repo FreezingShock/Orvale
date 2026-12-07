@@ -245,14 +245,28 @@ impl App {
                     plain(right),
                     plain(up),
                 );
-                self.move_feet([x, y, z]);
+                // The world border stops a teleport at its edge, and the message says where the player landed.
+                // Only a target past the edge is changed, so an inside target keeps its exact numbers.
+                let [cx, cz] = crate::worker::world_limit().clamp_xz(x as f32, z as f32);
+                let edge = cx != x as f32 || cz != z as f32;
+                let (lx, lz) = if edge {
+                    (f64::from(cx), f64::from(cz))
+                } else {
+                    (x, z)
+                };
+                self.move_feet([lx, y, lz]);
                 self.say(
                     now,
                     format!(
-                        "Teleported to {} {} {}.",
-                        coord::tidy(x),
+                        "Teleported to {} {} {}.{}",
+                        coord::tidy(lx),
                         coord::tidy(y),
-                        coord::tidy(z)
+                        coord::tidy(lz),
+                        if edge {
+                            " The world border stopped you there."
+                        } else {
+                            ""
+                        }
                     ),
                 );
             }
@@ -361,6 +375,9 @@ impl App {
 
     /// Puts the eye at `eye` and tells the world where the camera is now, so the chunks around it load first.
     fn place_eye(&mut self, eye: Vec3) {
+        // The world border holds teleports too: a target past it lands on the edge.
+        let [x, z] = crate::worker::world_limit().clamp_xz(eye.x, eye.z);
+        let eye = Vec3::new(x, eye.y, z);
         self.player.set_eye(eye);
         self.spawn_settle = false;
         self.sent_centre = [i32::MAX; 3];

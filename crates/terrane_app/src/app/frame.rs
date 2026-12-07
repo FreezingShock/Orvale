@@ -915,6 +915,7 @@ impl App {
                 .loaded(self.player.body.feet, self.player.fall_reach(dt));
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
+            self.player.keep_inside(crate::worker::world_limit());
             self.movement_effects(dt);
             self.walk_sounds(dt);
         }
