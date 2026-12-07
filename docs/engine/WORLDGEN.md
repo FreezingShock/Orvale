@@ -43,15 +43,9 @@ has the why and the numbers.
 Water now has a level per column (`Column.water`, `Surface.water`): the highest block that holds water. The sea is
 still 47. `memory/decisions/2026/2026-12-07-stepped-rivers.md` has the why.
 
-- `terrain::envelope` is a smooth lower envelope of the land: the lowest `coarse_height` in a 3 x 3 block of 48-block
-  grid points, blended. `level_at` = sea + max(0, 0.6 x (envelope - sea) - 3). Water never stands over the land beside
-  it because the level stays under the envelope.
-- A river reads the level on its own middle line (`RiverCut.centre`, one Newton step), so the level is flat across the
-  channel. `water_top` rounds it down to a multiple of `WATER_STEP` = 2 over the sea: a river runs flat, then drops 2
-  blocks. The carve: banks `BANK` = 1.5 over the level, bed half a block under the top block's middle minus the depth.
-- Lakes are no longer in `base_parts`. `Terrain::shape` sinks them to 4 under their own level (`lake_level`: the lowest
-  level at the centre and 8 rim points), anywhere outside the high ranges; `lake_allowed` decides each lake once, at
-  its centre. Trails keep their ground through a lake.
+- Superseded the same day by the drainage network below: the envelope levels, `RiverCut.centre` and the noise-line
+  rivers are gone. `water_top` still rounds a level down to a multiple of `WATER_STEP` = 2 over the sea, and the carve
+  is still banks `BANK` = 1.5 over the level and a bed half a block under the top block's middle minus the depth.
 - Each step gets a short fall: the lower column's `fall` is how far the wet neighbour's water stands over it, and
   `add_falls` stacks flowing water there (full blocks, amount 7 on top): the state the fluid rule settles to.
   A dry bank beside higher water is raised to that water's top, so no river spills sideways once an edit wakes the
@@ -59,6 +53,34 @@ still 47. `memory/decisions/2026/2026-12-07-stepped-rivers.md` has the why.
 - Level 1 takes the highest water over its four fine columns and tops a wet cell at the water. Coarser levels take the
   highest water in the 3 x 3 window. Plants, trees, sand, seabed props and water depth all read `water`, not `SEA`.
 - Tests: `tests/rivers.rs` (banks hold, falls at most 2, falls are flowing water, lakes are flat).
+
+## Rivers as a drainage network (7 Dec 2026, later still)
+
+Nathan's screenshots showed water that did not read as natural: a pillar of water standing over a forest, canals
+crossing at right angles, parallel river pairs, strips of water on terrace edges, pond fields and a white rim round
+every lake. `memory/decisions/2026/2026-12-07-drainage-rivers.md` has the causes and the why.
+
+- `rivernet.rs`: nodes on a jittered 32-block grid carry `coarse_height`. Each drains to its steepest lower neighbour;
+  a shallow pit spills over its lowest rim neighbour whose downhill path reaches the sea or a lower pit (so the graph
+  never loops). `acc` counts the nodes draining through a node, capped at 220. From 14 a node carries a stream to the
+  node below; from 110 it is a great river. Width, depth and valley grow with `acc`.
+- A segment is a Hermite curve through the main stem's nodes plus a small seeded bend, so rivers turn smoothly and
+  tributaries join at a node, at an angle. `landform::river` adds a 9-block warp for meanders.
+- Levels: `level_for(h)` = sea + max(0, 0.6 x (h - sea) - 3) at a node, but never under the level of the node below
+  (`level`), so water never runs uphill. Along a segment the level is interpolated; `RiverCut.level` carries it.
+- Lakes: a closed pit draining 24 or more nodes, or a hollow a river spills out of draining 90 or more, holds a lake
+  at its node's level. The shore is lobed by a warp. Low ground round a lake rises to a rim 1.5 over the water before
+  the basin sinks, and a river inside a lake comes down to the lake's level.
+- Water stands only in a channel (`channel > 0`) or a lake. Everywhere else `Surface.water` is the sea's, so a dip
+  beside a river stays dry. Just outside a channel a levee lifts the ground to a block over the river's water.
+- `Surface.water_near` is the water top of a channel or lake within a few blocks. Level 1 reads it to find narrow
+  channels between its centre samples.
+- Wet lowland pools are fewer and broader (`base_parts`, pond noise at 0.009).
+- Water foam is drawn only at the sea's level (`water.wgsl`), so rivers and lakes above it have no white rim.
+- Cost: cold gen plus coarse water depths of the seed-7 view, 33.43G instructions before, 33.34G after. Segments and
+  lakes are memoized per node and gathered per 128-block square.
+- Tests: `tests/water_banks.rs` (no water more than a step over a dry bank, no two water surfaces side by side more
+  than two steps apart, the old icicle spots included).
 
 
 
