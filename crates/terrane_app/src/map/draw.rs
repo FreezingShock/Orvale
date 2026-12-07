@@ -1,9 +1,11 @@
 //! Drawing the map: the tile meshes, clipped to any convex frame and turned with the player, the markers, the
 //! fullscreen map and the minimap. Colours and type come in as a `Style`, so this file names no game.
 use super::{Key, MapView};
+use crate::menu::widgets::{self, Tone};
 use egui::epaint::{Mesh, Vertex};
 use egui::{Align2, Color32, Context, FontId, Id, Order, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use terrane_core::map::{LEVELS, PX, TILE};
+use terrane_ui::motion;
 
 /// The map's colours and type.
 #[derive(Clone, Debug)]
@@ -451,8 +453,15 @@ pub struct Full {
     pub follow: bool,
     /// Wheel notches waiting to zoom (up is in). The app's wheel handler adds them, so the map reads one source.
     pub wheel: f32,
+    /// How far the open animation has got, 0 (closed) to 1 (open). It runs back to 0 after `open` is cleared, so
+    /// the map shrinks back to the middle of the screen before it is gone.
+    pub anim: f32,
     /// The world (x, z) under the last right click: the spot the context menu acts on.
     pub menu_at: Option<[f32; 2]>,
+    /// Where the menu opened on screen, while it is open.
+    pub menu_px: Option<Pos2>,
+    /// The menu's rectangle on screen last frame, for the press-outside check.
+    pub menu_rect: Option<Rect>,
 }
 
 impl Default for Full {
@@ -463,9 +472,93 @@ impl Default for Full {
             zoom: 2.0,
             follow: true,
             wheel: 0.0,
+            anim: 0.0,
             menu_at: None,
+            menu_px: None,
+            menu_rect: None,
         }
     }
+}
+
+/// Width of the right-click menu, in points, and the height of its header.
+const MENU_WIDTH: f32 = 200.0;
+const MENU_HEAD: f32 = 30.0;
+/// What the right-click menu asked for this frame.
+enum MenuAction {
+    Pick(MapPick),
+    Centre,
+}
+
+/// The right-click menu, in the plate style (the chat and command box look): a bevelled panel, a gold coordinate
+/// header, and rows with a gold bar on the hovered one. Returns the action picked and the panel's rectangle.
+fn menu_body(ui: &mut egui::Ui, at: [f32; 2]) -> (Option<MenuAction>, Rect) {
+    use crate::menu::look::{body_font, display_font};
+    use crate::menu::plate;
+    use crate::menu::plate::palette as theme;
+    let items: [(&str, MenuAction); 3] = [
+        ("Teleport here", MenuAction::Pick(MapPick::Teleport(at))),
+        ("Set home here", MenuAction::Pick(MapPick::SetHome(at))),
+        ("Centre map here", MenuAction::Centre),
+    ];
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(
+            MENU_WIDTH,
+            MENU_HEAD + plate::ROW * items.len() as f32 + 8.0,
+        ),
+        Sense::hover(),
+    );
+    let p = ui.painter_at(rect);
+    plate::panel(&p, rect, 1.0);
+    p.text(
+        Pos2::new(rect.left() + plate::INSET, rect.top() + MENU_HEAD * 0.5),
+        Align2::LEFT_CENTER,
+        format!("{}, {}", at[0].floor() as i32, at[1].floor() as i32),
+        display_font(17.0),
+        plate::col(theme::EMBER, 1.0),
+    );
+    p.line_segment(
+        [
+            Pos2::new(rect.left() + 12.0, rect.top() + MENU_HEAD),
+            Pos2::new(rect.right() - 12.0, rect.top() + MENU_HEAD),
+        ],
+        egui::Stroke::new(1.0, plate::col(theme::RULE, 1.0)),
+    );
+    let mut action = None;
+    let mut picked = None;
+    for (i, (label, act)) in items.into_iter().enumerate() {
+        let row = Rect::from_min_size(
+            Pos2::new(
+                rect.left() + 6.0,
+                rect.top() + MENU_HEAD + 4.0 + i as f32 * plate::ROW,
+            ),
+            Vec2::new(rect.width() - 12.0, plate::ROW - 4.0),
+        );
+        let resp = ui.interact(row, ui.id().with(("map_menu_row", i)), Sense::click());
+        let hot = resp.hovered();
+        if hot {
+            p.rect_filled(row, 0.0, plate::col(theme::HAZE, 1.0));
+            p.rect_filled(
+                Rect::from_min_size(row.min, Vec2::new(plate::BAR, row.height())),
+                0.0,
+                plate::col(theme::EMBER, 1.0),
+            );
+        }
+        let color = if hot { theme::CREAM } else { theme::MUTED };
+        p.text(
+            Pos2::new(row.left() + plate::INSET, row.center().y),
+            Align2::LEFT_CENTER,
+            label,
+            body_font(18.0),
+            plate::col(color, 1.0),
+        );
+        if resp.clicked() {
+            picked = Some(act);
+        }
+    }
+    if let Some(a) = picked {
+        action = Some(a);
+    }
+    (action, rect)
 }
 
 /// What the fullscreen map's right-click menu asked for. The app acts on it (teleport and home are game rules).
@@ -511,24 +604,47 @@ pub fn fullscreen(
 ) -> FullOut {
     let screen = ctx.screen_rect();
     let mut out = FullOut::default();
+    // The map unravels out of the middle of the screen when it opens and folds back into it when it closes. Input
+    // works only once it has fully opened, so a closing map ignores keys and drags.
+    let dt = ctx.input(|i| i.stable_dt).min(0.1);
+    view.full.anim = if view.full.open {
+        (view.full.anim + dt / motion::BASE).min(1.0)
+    } else {
+        (view.full.anim - dt / motion::CLOSE).max(0.0)
+    };
+    if view.full.anim <= 0.0 {
+        return out;
+    }
+    let grow = motion::out_cubic(view.full.anim);
+    let shown = Rect::from_center_size(screen.center(), screen.size() * (0.3 + 0.7 * grow));
+    // Input works as soon as the map is opening, so a click or a key is never dropped. A close during the open
+    // reverses from wherever the animation has got to.
+    let live = view.full.open;
     egui::Area::new(Id::new("world_map_full"))
         .fixed_pos(screen.min)
         .order(Order::Foreground)
         .show(ctx, |ui| {
             let resp = ui.allocate_rect(screen, Sense::click_and_drag());
             let painter = ui.painter_at(screen);
-            painter.rect_filled(screen, 0.0, style.night);
+            painter.rect_filled(shown, 0.0, style.night);
+            painter.rect_stroke(
+                shown,
+                0.0,
+                Stroke::new(2.0, style.shade.gamma_multiply(0.8)),
+                egui::StrokeKind::Inside,
+            );
             if view.full.follow {
                 view.full.center = [info.player[0], info.player[2]];
             }
             // Drag pans; the wheel zooms about the pointer; Space comes back to the player; + and - zoom too.
-            if resp.dragged() {
+            if live && resp.dragged() {
                 let d = resp.drag_delta() / view.full.zoom;
                 view.full.center[0] -= d.x;
                 view.full.center[1] -= d.y;
                 view.full.follow = false;
             }
             let scroll = std::mem::take(&mut view.full.wheel);
+            let scroll = if live { scroll } else { 0.0 };
             let (plus, minus, space) = ui.input(|i| {
                 (
                     i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals),
@@ -536,6 +652,7 @@ pub fn fullscreen(
                     i.key_pressed(egui::Key::Space),
                 )
             });
+            let (plus, minus, space) = (live && plus, live && minus, live && space);
             let mut factor = (scroll * 0.15).exp();
             if plus {
                 factor *= 1.5;
@@ -578,48 +695,61 @@ pub fn fullscreen(
                 turn: 0.0,
             };
             let frame = vec![
-                screen.left_top(),
-                screen.right_top(),
-                screen.right_bottom(),
-                screen.left_bottom(),
+                shown.left_top(),
+                shown.right_top(),
+                shown.right_bottom(),
+                shown.left_bottom(),
             ];
             let t = tint(info.light);
             paint_tiles(&painter, view, &cam, &frame, t, style.cloud, 1);
             paint_markers(&painter, &cam, &frame, markers, style, 16.0);
-            out.close = bars(&painter, ui, screen, style, info, &cam);
+            if view.full.anim >= 1.0 {
+                out.close = bars(&painter, ui, screen, style, info, &cam);
+            }
             // The right-click menu acts on the column under the click, so remember it when the click happens.
+            let was_open = view.full.menu_px.is_some();
             if resp.secondary_clicked() {
                 if let Some(p) = resp.interact_pointer_pos() {
                     view.full.menu_at = Some(cam.to_world(p));
+                    view.full.menu_px = Some(p);
                 }
             }
-            let mut pick = None;
-            resp.context_menu(|ui| {
-                let Some(at) = view.full.menu_at else {
-                    ui.close_menu();
-                    return;
-                };
-                ui.label(format!(
-                    "{}, {}",
-                    at[0].floor() as i32,
-                    at[1].floor() as i32
-                ));
-                ui.separator();
-                if ui.button("Teleport here").clicked() {
-                    pick = Some(MapPick::Teleport(at));
-                    ui.close_menu();
+            if let (Some(px), Some(at)) = (view.full.menu_px, view.full.menu_at) {
+                let (action, rect) = egui::Area::new(Id::new("world_map_menu"))
+                    .fixed_pos(px)
+                    .order(Order::Tooltip)
+                    .show(ctx, |ui| menu_body(ui, at))
+                    .inner;
+                view.full.menu_rect = Some(rect);
+                match action {
+                    Some(MenuAction::Pick(pick_now)) => {
+                        out.pick = Some(pick_now);
+                        view.full.menu_px = None;
+                    }
+                    Some(MenuAction::Centre) => {
+                        view.full.center = at;
+                        view.full.follow = false;
+                        view.full.menu_px = None;
+                    }
+                    None => {}
                 }
-                if ui.button("Set home here").clicked() {
-                    pick = Some(MapPick::SetHome(at));
-                    ui.close_menu();
+                // Escape, or a press outside the menu, closes it. The press that opened it does not count.
+                let (esc, pressed, pos) = ui.input(|i| {
+                    (
+                        i.key_pressed(egui::Key::Escape),
+                        i.pointer.any_pressed(),
+                        i.pointer.interact_pos(),
+                    )
+                });
+                let inside = view
+                    .full
+                    .menu_rect
+                    .zip(pos)
+                    .is_some_and(|(r, p)| r.contains(p));
+                if esc || (was_open && pressed && !inside) {
+                    view.full.menu_px = None;
                 }
-                if ui.button("Centre map here").clicked() {
-                    view.full.center = at;
-                    view.full.follow = false;
-                    ui.close_menu();
-                }
-            });
-            out.pick = pick;
+            }
         });
     out
 }

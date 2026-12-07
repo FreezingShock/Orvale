@@ -30,8 +30,9 @@ use orvale_core::gameplay::rarity::{self, Rarity};
 use orvale_core::gameplay::slots::{self, Slot};
 use orvale_core::gameplay::tip;
 use orvale_core::theme::{self, Rgb};
+use terrane_core::noise::smoothstep;
 use terrane_core::spring;
-use terrane_ui::motion::Tween;
+use terrane_ui::motion::{self, Tween};
 
 /// A dropped item cannot be picked up for this long after it lands, so a drop is not taken straight back.
 pub const PICKUP_DELAY: f32 = 0.6;
@@ -727,11 +728,11 @@ impl Hud {
             let age = now - d.born;
             // A new drop falls onto its hover and bounces there (`landing_height`), sliding out from where it came
             // from; a flying drop follows its curve; a merged one slides into the drop it joined, shrinking.
-            let slide = smooth01(age / SCATTER_TIME);
+            let slide = smoothstep(0.0, 1.0, age / SCATTER_TIME);
             let rest = d.from.lerp(d.ground, slide);
             let (base, mut scale) = match (d.ghost, d.flight) {
                 (Some(g), _) => {
-                    let t = smooth01((now - g.start) / MERGE_TIME);
+                    let t = smoothstep(0.0, 1.0, (now - g.start) / MERGE_TIME);
                     let p = (d.ground + Vec3::Y * hover).lerp(g.to + Vec3::Y * hover, t);
                     (p, 1.0 - 0.7 * t)
                 }
@@ -762,12 +763,6 @@ impl Hud {
             model::draw_drop(frame, &mesh, base, spin, scale, copies, eye, rest, detail);
         }
     }
-}
-
-/// Smooth start and end for a 0..1 value (clamped).
-fn smooth01(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
 }
 
 /// The colour of a rarity, as egui wants it.
@@ -1225,18 +1220,8 @@ pub fn pop_scale(hud: &Hud, slot: Slot) -> f32 {
         .find(|(s, _)| *s == slot)
         .map_or(1.0, |(_, age)| {
             let t = (age / POP_TIME).clamp(0.0, 1.0);
-            0.72 + 0.28 * ease_out_back(t)
+            0.72 + 0.28 * motion::out_back(t)
         })
-}
-
-fn ease_out_back(x: f32) -> f32 {
-    let c1 = 1.70158;
-    let c3 = c1 + 1.0;
-    1.0 + c3 * (x - 1.0).powi(3) + c1 * (x - 1.0).powi(2)
-}
-
-fn ease_out_cubic(x: f32) -> f32 {
-    1.0 - (1.0 - x).powi(3)
 }
 
 /// Paints one slot in the Pack or on the hotbar. It records the slot's rectangle for drops, draws it empty while a
@@ -1552,7 +1537,7 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                 d.goal = p;
                 if d.phase == Phase::Lift {
                     d.t += dt;
-                    d.lift = ease_out_cubic((d.t / LIFT_TIME).min(1.0));
+                    d.lift = motion::out_cubic((d.t / LIFT_TIME).min(1.0));
                     if d.t >= LIFT_TIME {
                         d.phase = Phase::Carry;
                         d.t = 0.0;

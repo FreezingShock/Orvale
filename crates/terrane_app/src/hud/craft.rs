@@ -13,6 +13,7 @@ use egui::{
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe::{self, Recipe};
 use orvale_core::theme;
+use terrane_core::color::mix_rgb;
 use terrane_ui::motion;
 
 const W: f32 = 300.0;
@@ -257,21 +258,15 @@ fn draw_anvil(p: &Painter, at: Pos2, px: f32) {
             };
             // Lit where the top or the left is open, shaded where the bottom or the right is.
             let c = if !on(x, y - 1) || !on(x - 1, y) {
-                lerp_rgb(base, [255, 250, 220], 0.28)
+                mix_rgb(base, [255, 250, 220], 0.28)
             } else if !on(x, y + 1) || !on(x + 1, y) {
-                lerp_rgb(base, [20, 18, 40], 0.32)
+                mix_rgb(base, [20, 18, 40], 0.32)
             } else {
                 base
             };
             p.rect_filled(cell(x, y), 0.0, colour(c));
         }
     }
-}
-
-/// A straight blend of two colours: `t` of the way from `a` to `b`.
-fn lerp_rgb(a: theme::Rgb, b: theme::Rgb, t: f32) -> theme::Rgb {
-    let mix = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
-    [mix(0), mix(1), mix(2)]
 }
 
 #[cfg(test)]

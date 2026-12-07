@@ -6,6 +6,7 @@
 //! On Windows it is built without a console, so double-clicking it shows only this window.
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod panorama;
 mod process;
 mod single;
 mod ui;
@@ -121,6 +122,22 @@ const CONTROLS: [(&str, &str); 9] = [
 ];
 
 fn main() -> eframe::Result {
+    // `orvale_launcher --refresh-panoramas`: bake the carousel's pictures now, with no window, then exit.
+    if std::env::args().any(|arg| arg == "--refresh-panoramas") {
+        let settings = Settings::load();
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(PathBuf::from));
+        let root = std::env::current_exe()
+            .ok()
+            .and_then(|exe| update::repo_root(&exe));
+        let base = panorama::base(root.as_deref(), exe_dir.as_deref());
+        let code = match game_path(&settings.game_folder) {
+            Some(game) => panorama::refresh_cli(&base, &game),
+            None => 1,
+        };
+        std::process::exit(code);
+    }
     // A launcher started to reopen after a game has closed waits for that game first. It has no window meanwhile.
     if let Some(game) = process::reopen_after() {
         process::wait_until_exited(game);
@@ -195,15 +212,20 @@ struct Carousel {
 }
 
 impl Carousel {
-    fn new(ctx: &egui::Context) -> Self {
-        let slides = SHOTS
-            .iter()
-            .filter_map(|shot| {
-                let image = decode_shot(shot.bytes)?;
-                let texture = ctx.load_texture(shot.caption, image, egui::TextureOptions::LINEAR);
-                Some((texture, shot.caption))
-            })
-            .collect();
+    /// Slides from a baked set when `set` is complete, otherwise the PNGs built into the launcher.
+    fn new(ctx: &egui::Context, set: Option<&std::path::Path>) -> Self {
+        let baked = set.and_then(|dir| load_set(ctx, dir));
+        let slides = baked.unwrap_or_else(|| {
+            SHOTS
+                .iter()
+                .filter_map(|shot| {
+                    let image = decode_shot(shot.bytes)?;
+                    let texture =
+                        ctx.load_texture(shot.caption, image, egui::TextureOptions::LINEAR);
+                    Some((texture, shot.caption))
+                })
+                .collect()
+        });
         Carousel {
             slides,
             current: 0,
@@ -259,6 +281,22 @@ fn show_shot(painter: &egui::Painter, texture: egui::TextureId, rect: Rect, zoom
     let uv = Rect::from_center_size(Pos2::new(0.5, 0.5), size);
     let tint = Color32::from_white_alpha((alpha.clamp(0.0, 1.0) * 255.0).round() as u8);
     painter.image(texture, rect, uv, tint);
+}
+
+/// Load a baked set's pictures in preset order. None unless every one is there and decodes.
+fn load_set(
+    ctx: &egui::Context,
+    dir: &std::path::Path,
+) -> Option<Vec<(egui::TextureHandle, &'static str)>> {
+    panorama::PRESETS
+        .iter()
+        .map(|(preset, caption)| {
+            let bytes = std::fs::read(dir.join(format!("{preset}.png"))).ok()?;
+            let image = decode_shot(&bytes)?;
+            let texture = ctx.load_texture(*caption, image, egui::TextureOptions::LINEAR);
+            Some((texture, *caption))
+        })
+        .collect()
 }
 
 /// Decode one built-in PNG into an egui image. The shots are 8-bit RGB; anything else is skipped, and the
@@ -328,6 +366,8 @@ struct Launcher {
     feed_shown: usize,
     sheet: Option<Sheet>,
     carousel: Carousel,
+    /// A baked set that finished, to show on the next frame (see `panorama`).
+    pending_set: Option<PathBuf>,
     /// How far each icon-row pill is open, 0 closed to 1 open, eased frame by frame.
     icon_open: [f32; 4],
     /// Set once the launcher has started an update by itself, so a failed update is not retried on a loop.
@@ -382,7 +422,14 @@ impl Launcher {
             .ok()
             .and_then(|exe| update::repo_root(&exe));
         let (tx, rx) = mpsc::channel();
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(PathBuf::from));
+        let panoramas = panorama::base(root.as_deref(), exe_dir.as_deref());
+        let game = game_path(&settings.game_folder);
         let mut launcher = Launcher {
+            carousel: Carousel::new(ctx, panorama::newest(&panoramas).as_deref()),
+            pending_set: None,
             settings,
             status: String::new(),
             ram: read_ram(),
@@ -395,7 +442,6 @@ impl Launcher {
             feed: history::load_cache(),
             feed_shown: PAGE,
             sheet: None,
-            carousel: Carousel::new(ctx),
             icon_open: [0.0; 4],
             auto_started: false,
             game_started: false,
@@ -418,6 +464,10 @@ impl Launcher {
             tx,
             rx,
         };
+        // Bake this milestone's panoramas in the background if there are none yet (see `panorama`).
+        if let Some(game) = game {
+            panorama::ensure(panoramas, game, launcher.tx.clone());
+        }
         launcher.start_check();
         launcher
     }
@@ -532,6 +582,8 @@ impl Launcher {
                     }
                 }
                 Event::History(commits) => self.feed = commits,
+                Event::Panoramas(Ok(dir)) => self.pending_set = Some(dir),
+                Event::Panoramas(Err(message)) => eprintln!("{message}"),
                 Event::Stage { label, progress } => {
                     if let Some(run) = self.running.as_mut() {
                         run.label = label;
@@ -637,6 +689,10 @@ impl Launcher {
     /// The whole main screen: the slideshow, the top strip, the left column, the carousel controls and the status
     /// line. The round Play button is drawn after this, in its own layer (see `play_slot`).
     fn main_screen(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, screen: Rect) {
+        // A bake that just finished replaces the carousel's pictures (see `panorama`).
+        if let Some(dir) = self.pending_set.take() {
+            self.carousel = Carousel::new(ctx, Some(&dir));
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(color(theme::NIGHT)))
             .show(ui, |ui| {

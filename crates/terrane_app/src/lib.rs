@@ -32,6 +32,7 @@ pub mod mesher;
 pub mod pacing;
 pub mod player;
 pub mod pool;
+mod power;
 pub mod ram;
 pub mod render;
 pub mod script_input;

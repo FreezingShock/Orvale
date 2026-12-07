@@ -5,7 +5,7 @@
 //! Every function here is a pure function of (seed, x, z): no neighbour, no cache, no order. A cell feature looks
 //! only at the 3 by 3 cells around the point, and each cell is a hash of its own position, so any chunk computes the
 //! same answer for the same column.
-use crate::{noise::*, salt, SEA};
+use crate::{noise::*, salt};
 
 /// Climate at a column, before height. Both fields are 0..=1 and centred near 0.5 like `fbm`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -253,10 +253,20 @@ pub fn spires(seed: u64, x: f32, z: f32) -> f32 {
     best
 }
 
-/// Lakes: how strongly a lake basin pulls the ground at (x, z) down to its bed, 0..=1. A basin only forms on low
-/// ground (the caller scales it by height), so a lake sits in the lowland and its shore follows the land.
-pub fn lake(seed: u64, x: f32, z: f32) -> f32 {
-    let mut best = 0.0f32;
+/// A lake basin near a column: how strongly it pulls the ground down to its bed (0..=1), and the basin's centre and
+/// radius. The terrain gives each lake one flat water level from the land round its rim (`terrain::lake_level`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lake {
+    pub strength: f32,
+    pub x: f32,
+    pub z: f32,
+    pub r: f32,
+}
+
+/// The strongest lake basin at (x, z), or `None` outside every basin. `allowed(x, z, roll)` says whether the basin
+/// centred at (x, z) exists, from a roll in 0..1 that belongs to that basin alone.
+pub fn lake(seed: u64, x: f32, z: f32, allowed: &dyn Fn(f32, f32, f32) -> bool) -> Option<Lake> {
+    let mut best: Option<Lake> = None;
     let mut warp: Option<f32> = None;
     near_sites(
         seed ^ salt::LAKE,
@@ -265,17 +275,30 @@ pub fn lake(seed: u64, x: f32, z: f32) -> f32 {
         LAKE_CELL,
         LAKE_CHANCE,
         120.0,
-        &mut |dx, dz, a, _| {
+        &mut |dx, dz, a, roll| {
             let r = 40.0 + 55.0 * a;
             let w = *warp
                 .get_or_insert_with(|| fbm(seed ^ salt::LAKE_WARP, x * 0.012, z * 0.012, 3) - 0.5);
             let d = (dx * dx + dz * dz).sqrt() / r + w * 0.7;
             if d < 1.0 {
-                best = best.max(smoothstep(1.0, 0.35, d));
+                let strength = smoothstep(1.0, 0.35, d);
+                if best.is_none_or(|b| strength > b.strength) && allowed(x - dx, z - dz, roll) {
+                    best = Some(Lake {
+                        strength,
+                        x: x - dx,
+                        z: z - dz,
+                        r,
+                    });
+                }
             }
         },
     );
     best
+}
+
+/// Lake strength alone, 0..=1, for tests and tools.
+pub fn lake_strength(seed: u64, x: f32, z: f32) -> f32 {
+    lake(seed, x, z, &|_, _, _| true).map_or(0.0, |l| l.strength)
 }
 
 /// One river class: how often its rivers run, how wide the channel is, how far the valley reaches and how deep the
@@ -310,27 +333,36 @@ const GREAT: RiverClass = RiverClass {
     depth: (2.5, 5.0),
 };
 
-/// A river's cut at one column: the bed height, how strongly the channel holds the column (0..=1), and how far the
-/// column is past the channel's edge. `carve_river` turns it into a height.
+/// A river's cut at one column: the water depth on the channel, how strongly the channel holds the column (0..=1),
+/// how far the column is past the channel's edge, and the nearest point on the river's middle line. `carve_river`
+/// turns it into a height, under the water level the terrain picks for the river (`terrain::river_level`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RiverCut {
-    pub bed: f32,
+    pub depth: f32,
     pub channel: f32,
     /// Blocks past the channel's edge (0 at the edge, `f32::MAX` with no river near).
     pub past: f32,
     /// The valley's half-width on flat ground, in blocks. Higher ground widens it (`carve_river`).
     pub valley: f32,
     pub great: bool,
+    /// The nearest point on the middle line, for columns in or beside the channel (`None` farther out). The water
+    /// level is read there, so it is the same right across the channel and only steps along the river's course.
+    pub centre: Option<(f32, f32)>,
 }
 
 impl RiverCut {
     pub const NONE: RiverCut = RiverCut {
-        bed: SEA as f32,
+        depth: 0.0,
         channel: 0.0,
         past: f32::MAX,
         valley: 1.0,
         great: false,
+        centre: None,
     };
+    /// Whether a river is near enough to shape this column at all.
+    pub fn present(&self) -> bool {
+        self.past != f32::MAX
+    }
     /// How strongly the river shapes this column on flat ground, 0..=1. The vegetation reads it.
     pub fn strength(&self) -> f32 {
         if self.past == f32::MAX {
@@ -348,25 +380,39 @@ fn shoulder(past: f32, valley: f32) -> f32 {
 
 /// The most a valley widens on high ground, as a multiple of its flat width.
 const VALLEY_WIDEN: f32 = 3.0;
+/// Columns this many blocks past the channel's edge or closer find their nearest middle-line point.
+const CENTRE_REACH: f32 = 6.0;
 
-/// Rivers at (x, z). Water in this world stands at the sea's level, so a river is a channel cut below the sea that
-/// the sea fills, as in the classic block games: it joins the ocean, lakes and other rivers wherever its line meets
-/// them, and a valley slopes down to it from either side, so the land reads as draining toward the water. Both river
-/// lines are the middle lines of warped gradient-noise fields: long, winding and branching, a pure function of
-/// (seed, x, z).
+/// The signed river field of one class at warped point (wx, wz): zero on the river's middle line.
+#[inline]
+fn river_field(seed: u64, class: &RiverClass, (wx, wz): (f32, f32)) -> f32 {
+    perlin(seed ^ class.salt, wx * class.freq, wz * class.freq) - 0.5
+}
+
+/// Two warps: a broad one for the big bends and a tighter one for meanders along them. Shared by both classes.
+#[inline]
+fn river_warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
+    (
+        x + (value(seed ^ salt::RIVER_WARP_X, x * 0.005, z * 0.005) - 0.5) * 110.0
+            + (value(seed ^ salt::RIVER_WARP_Z, x * 0.017, z * 0.017) - 0.5) * 24.0,
+        z + (value(seed ^ salt::RIVER_WARP_Z, x * 0.005, z * 0.005) - 0.5) * 110.0
+            + (value(seed ^ salt::RIVER_WARP_X, x * 0.017, z * 0.017) - 0.5) * 24.0,
+    )
+}
+
+/// Rivers at (x, z). Each river line is the middle line of a warped gradient-noise field: long, winding and
+/// branching, a pure function of (seed, x, z). A river is a channel cut under its own water level, which the terrain
+/// picks from the land it crosses (`terrain::river_level`): high in the hills, stepping down a block at a time in
+/// short rapids, and at the sea's level where it meets the coast. A valley slopes down to it from either side.
 pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
-    // Two warps: a broad one for the big bends and a tighter one for meanders along them. Shared by both classes.
-    let wx = x
-        + (value(seed ^ salt::RIVER_WARP_X, x * 0.005, z * 0.005) - 0.5) * 110.0
-        + (value(seed ^ salt::RIVER_WARP_Z, x * 0.017, z * 0.017) - 0.5) * 24.0;
-    let wz = z
-        + (value(seed ^ salt::RIVER_WARP_Z, x * 0.005, z * 0.005) - 0.5) * 110.0
-        + (value(seed ^ salt::RIVER_WARP_X, x * 0.017, z * 0.017) - 0.5) * 24.0;
+    let warped = river_warp(seed, x, z);
+    // The warped points one block along x and z, for the middle-line search. Both classes share them.
+    let mut steps: Option<((f32, f32), (f32, f32))> = None;
     let mut out = Rivers([RiverCut::NONE; 2]);
     for (slot, class) in [&GREAT, &STREAMS].into_iter().enumerate() {
-        let n = (perlin(seed ^ class.salt, wx * class.freq, wz * class.freq) - 0.5).abs();
+        let f = river_field(seed, class, warped);
         // Distance from the river's middle line in blocks: the field changes by about 0.8 * freq per block.
-        let d = n / (class.freq * 0.8);
+        let d = f.abs() / (class.freq * 0.8);
         if d > class.half.1 * 5.0 + class.valley * VALLEY_WIDEN {
             continue;
         }
@@ -383,13 +429,25 @@ pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
             half *= 1.0 + 4.0 * pocket;
         }
         let deep = value(seed ^ salt::RIVER_DEPTH ^ class.salt, x * 0.02, z * 0.02);
-        let depth = class.depth.0 + (class.depth.1 - class.depth.0) * deep;
+        let past = (d - half).max(0.0);
+        // One Newton step along the field's gradient finds the nearest middle-line point. Near the channel the field
+        // is close to linear, so one step lands within a block or so of the line.
+        let centre = (past <= CENTRE_REACH).then(|| {
+            let (sx, sz) = *steps.get_or_insert_with(|| {
+                (river_warp(seed, x + 1.0, z), river_warp(seed, x, z + 1.0))
+            });
+            let gx = river_field(seed, class, sx) - f;
+            let gz = river_field(seed, class, sz) - f;
+            let g2 = (gx * gx + gz * gz).max(1e-12);
+            (x - f * gx / g2, z - f * gz / g2)
+        });
         out.0[slot] = RiverCut {
-            bed: SEA as f32 - depth,
+            depth: class.depth.0 + (class.depth.1 - class.depth.0) * deep,
             channel: smoothstep(half + 2.5, half - 0.5, d),
-            past: (d - half).max(0.0),
+            past,
             valley: class.valley,
             great,
+            centre,
         };
     }
     out
@@ -405,11 +463,18 @@ impl Rivers {
     pub fn strength(&self) -> f32 {
         self.0[0].strength().max(self.0[1].strength())
     }
+    /// The great river's cut (slot 0) and the stream's (slot 1).
+    pub fn great(&self) -> &RiverCut {
+        &self.0[0]
+    }
+    pub fn stream(&self) -> &RiverCut {
+        &self.0[1]
+    }
 }
 
 /// How far a river's carve reaches into mountain country. `mountains` is the smooth mountain mask (0 in the
 /// lowland and hills, 1 in the ranges). It is a broad field, not the local height, so the fade never makes a cliff:
-/// a stream dies out into a dry gully as the ranges begin, and a great river runs a little farther in.
+/// a stream thins to a spring and then a dry gully as the ranges begin, and a great river runs a little farther in.
 fn reach(mountains: f32, great: bool) -> f32 {
     if great {
         1.0 - smoothstep(0.35, 0.85, mountains)
@@ -421,33 +486,43 @@ fn reach(mountains: f32, great: bool) -> f32 {
 /// Rivers only change ground between these heights (blocks relative to the sea), so the caller can skip the
 /// river fields everywhere else: the deep sea and the high peaks.
 pub const RIVER_SPAN: (f32, f32) = (-8.0, 140.0);
+/// How high a river's banks stand over its water, in blocks.
+pub const BANK: f32 = 1.5;
 
-/// Applies a river cut (from `river`) to height `h`, scaled by `fade` (0..=1, for trail fords). The valley widens
-/// with the height of the land it cuts, so a stream in the hills lies in a broad valley with walkable sides rather
-/// than a ravine. The result is never above `h`.
-pub fn carve_river(h: f32, rivers: Rivers, mountains: f32, fade: f32) -> f32 {
+/// Applies a river cut (from `river`) to height `h`, under the water level `level` (a height in blocks) whose highest
+/// water block is `top`, scaled by `fade` (0..=1, for trail fords). The valley floor slopes down to banks `BANK`
+/// blocks over the level and the channel sinks under the water's top. The valley widens with the height of the land over
+/// the water, so a stream in the hills lies in a broad valley with walkable sides rather than a ravine. The result is
+/// never above `h`.
+pub fn carve_river(h: f32, rivers: Rivers, mountains: f32, fade: f32, level: f32, top: i32) -> f32 {
     rivers
         .0
         .iter()
-        .map(|&cut| carve_one(h, cut, mountains, fade))
+        .map(|&cut| carve_one(h, cut, mountains, fade, level, top))
         .fold(h, f32::min)
 }
 
-fn carve_one(h: f32, cut: RiverCut, mountains: f32, fade: f32) -> f32 {
-    if cut.past == f32::MAX || fade <= 0.0 {
+fn carve_one(h: f32, cut: RiverCut, mountains: f32, fade: f32, level: f32, top: i32) -> f32 {
+    if !cut.present() || fade <= 0.0 {
         return h;
     }
-    let a = h - SEA as f32;
+    let a = h - level;
     let valley = cut.valley * (1.0 + a.max(0.0) / 20.0).min(VALLEY_WIDEN);
     let s = shoulder(cut.past, valley);
+    let r = reach(mountains, cut.great) * fade;
     // 0.97 at the channel's edge: the bank is a step of a block or two and the valley floor lies low beside it.
-    let w = cut.channel.max(0.97 * s * s) * reach(mountains, cut.great) * fade;
-    (h + (cut.bed - h) * w).min(h)
+    let bank = level + BANK;
+    let floor = h + (bank - h) * (0.97 * s * s * r);
+    // Half a block under the top block's middle, so even the shallowest ford holds a block of water.
+    let bed = top as f32 + 0.5 - cut.depth;
+    let carved = floor + (bed - floor) * (cut.channel * r);
+    carved.min(h)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::SEA;
 
     #[test]
     fn terraces_keep_the_order_of_heights() {
@@ -466,16 +541,16 @@ mod tests {
                 (i * 37 % 3000) as f32 - 1500.0,
                 (i * 91 % 3000) as f32 - 1500.0,
             );
-            for f in [tors, buttes, spires, lake] {
+            for f in [tors, buttes, spires, lake_strength] {
                 let v = f(7, x, z);
                 assert_eq!(v, f(7, x, z));
                 assert!((0.0..=60.0).contains(&v), "{v}");
             }
             let r = river(7, x, z);
-            assert!(lake(7, x, z) <= 1.0 && (0.0..=1.0).contains(&r.strength()));
+            assert!(lake_strength(7, x, z) <= 1.0 && (0.0..=1.0).contains(&r.strength()));
             assert!(
-                r.0.iter().all(|c| c.bed <= SEA as f32),
-                "a river bed is at or under the sea level"
+                r.0.iter().all(|c| c.depth >= 0.0),
+                "a river's water depth is never negative"
             );
         }
     }
@@ -486,7 +561,9 @@ mod tests {
             let h = SEA as f32 - 10.0 + i as f32;
             for k in 0..40 {
                 let cut = river(7, k as f32 * 3.0, 11.0);
-                assert!(carve_river(h, cut, 0.0, 1.0) <= h);
+                for level in [SEA as f32, SEA as f32 + 20.5] {
+                    assert!(carve_river(h, cut, 0.0, 1.0, level, level as i32) <= h);
+                }
             }
         }
     }

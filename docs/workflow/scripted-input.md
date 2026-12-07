@@ -69,6 +69,8 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
 | `expect pack\|chat\|menu open\|closed` | The state of that panel. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
+| `expect gear <slot> <item>` | The armour slot `helmet`, `chestplate` (or `chest`), `leggings` or `boots` holds the item key, such as `orvale:wood_helmet`. `none` means the slot is empty. |
+| `expect pos <x> <y> <z> [tol]` | The player's feet are within `tol` blocks (default 0.5) of x, y, z on every axis. |
 | `expect bind <name> <text>` | The bind text in the settings for an action, by its file name (`forward`, `pack`, `hotbar_3`). Text is `Ctrl+KeyP`, `MouseLeft` or `none`. |
 | `quit` | Ends the run here. |
 

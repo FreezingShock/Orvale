@@ -38,6 +38,26 @@ has the why and the numbers.
   the sea fills them. Valleys widen on higher ground; the carve fades into the ranges by the mountain mask.
 - Trails ford rivers on a causeway; the plan routes trails on `coarse_height`, which leaves rivers and landforms out.
 
+## Rivers and lakes above the sea (7 Dec 2026, later)
+
+Water now has a level per column (`Column.water`, `Surface.water`): the highest block that holds water. The sea is
+still 47. `memory/decisions/2026/2026-12-07-stepped-rivers.md` has the why.
+
+- `terrain::envelope` is a smooth lower envelope of the land: the lowest `coarse_height` in a 3 x 3 block of 48-block
+  grid points, blended. `level_at` = sea + max(0, 0.6 x (envelope - sea) - 3). Water never stands over the land beside
+  it because the level stays under the envelope.
+- A river reads the level on its own middle line (`RiverCut.centre`, one Newton step), so the level is flat across the
+  channel. `water_top` rounds it down to a multiple of `WATER_STEP` = 2 over the sea: a river runs flat, then drops 2
+  blocks. The carve: banks `BANK` = 1.5 over the level, bed half a block under the top block's middle minus the depth.
+- Lakes are no longer in `base_parts`. `Terrain::shape` sinks them to 4 under their own level (`lake_level`: the lowest
+  level at the centre and 8 rim points), anywhere outside the high ranges; `lake_allowed` decides each lake once, at
+  its centre. Trails keep their ground through a lake.
+- Each step gets a short fall: the lower column's `fall` is how far the wet neighbour's water stands over it, and
+  `add_falls` stacks flowing water there (full blocks, half on top). Generated water is never woken at load.
+- Level 1 takes the highest water over its four fine columns and tops a wet cell at the water. Coarser levels take the
+  highest water in the 3 x 3 window. Plants, trees, sand, seabed props and water depth all read `water`, not `SEA`.
+- Tests: `tests/rivers.rs` (banks hold, falls at most 2, falls are flowing water, lakes are flat).
+
 
 
 Every noise field is `seed ^ SALT`, with a salt named in `crates/terrane_core/src/salt.rs`. Fields inside one

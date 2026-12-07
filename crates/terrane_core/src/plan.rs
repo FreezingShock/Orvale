@@ -323,6 +323,8 @@ fn route_on_land(
         (dx * dx + dz * dz).sqrt()
     };
     let cells = (nx * nz) as usize;
+    // Whether the middle of each step is land, on a half-cell grid: 0 not yet known, 1 land, 2 water.
+    let mut mid_dry = vec![0u8; (4 * nx * nz) as usize];
     let mut best = vec![f32::MAX; cells];
     let mut came = vec![u32::MAX; cells];
     let mut open = BinaryHeap::new();
@@ -352,6 +354,24 @@ fn route_on_land(
             }
             let hn = height(ni, nj);
             if hn < SEA as f32 {
+                continue;
+            }
+            // The step's middle must be land too, so a trail never cuts across a narrow inlet or pond between two
+            // dry cells.
+            let mk = ((2 * j + dj) * (2 * nx) + 2 * i + di) as usize;
+            if mid_dry[mk] == 0 {
+                let (mx, mz) = cell_xz(i, j);
+                let (mx, mz) = (
+                    mx + di as f32 * ROUTE_CELL * 0.5,
+                    mz + dj as f32 * ROUTE_CELL * 0.5,
+                );
+                let dry = coarse_height(seed, mx, mz) >= SEA as f32
+                    || landmarks
+                        .iter()
+                        .any(|lm| lm.rim_distance(mx, mz) < lm.radius * 1.6);
+                mid_dry[mk] = if dry { 1 } else { 2 };
+            }
+            if mid_dry[mk] == 2 {
                 continue;
             }
             let step = if di != 0 && dj != 0 {

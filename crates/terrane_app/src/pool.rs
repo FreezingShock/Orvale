@@ -518,7 +518,6 @@ impl Pool {
         let min = [ox as f32, oy as f32, oz as f32];
         let max = [min[0] + size, min[1] + size, min[2] + size];
         let footprint = [ox, oy, oz];
-        let footprint = [ox, oy, oz];
         let (start, rise, hidden, glow, released) = if !self.instant {
             let now = self.clock;
             let reveal = match self.reveals.get(&footprint) {

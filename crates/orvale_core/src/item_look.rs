@@ -112,6 +112,8 @@ pub fn plant_sprite(block: u8) -> Option<&'static str> {
         "bush" => "fern",
         "mushroom" => "mushroom_red",
         "pebble" => "pebbles",
+        "rose" => "rose",
+        "wheat" => "wheat",
         _ => return None,
     })
 }

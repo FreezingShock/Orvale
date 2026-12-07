@@ -140,7 +140,13 @@ impl App {
         let mut msgs = 0u32;
         for _ in 0..48 {
             let received = self.from_world.try_recv();
-            msgs += received.is_ok() as u32;
+            // Only streaming work counts toward the settle gate. The stats heartbeat, the aim target and the
+            // pending count are not chunk work, so a still camera with nothing to load can still settle.
+            msgs += (received.is_ok()
+                && !matches!(
+                    received,
+                    Ok(Msg::Stats(_)) | Ok(Msg::Target(_)) | Ok(Msg::Pending(_))
+                )) as u32;
             match received {
                 Ok(Msg::Pending(blocks)) => gpu.pool.set_pending(blocks),
                 Ok(Msg::Mesh(p, verts, ranges, extra, lamps)) => {
@@ -300,7 +306,11 @@ impl App {
         // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
         // The light comes from the sun by day and the moon by night (see app/sky.rs).
-        let sky = self.sky.uniforms(self.settings.cloud_quality, self.seed);
+        let sky = self.sky.uniforms(
+            self.settings
+                .effective_cloud_quality(self.settings.saver_on(self.on_battery)),
+            self.seed,
+        );
         let sun_override = self.capture.as_ref().and_then(|c| c.sun());
         if sky.light_moved || sun_override.is_some() {
             gpu.shadow_dirty = true;
@@ -407,8 +417,6 @@ impl App {
             .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
         gpu.pool.instant = self.capture.is_some();
         gpu.advance_pool(dt, self.spawn_settle);
-        // Field access (not `self.headless()`) so the borrow of `self.gpu` above stays disjoint.
-        let show_window = self.capture.is_none() && self.script.is_none();
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };

@@ -6,7 +6,7 @@ use crate::{
     block::Block,
     gen::Generator,
     noise::{hash, perlin, rand},
-    ChunkPos, CS, SEA,
+    ChunkPos, CS,
 };
 use std::collections::BTreeMap;
 
@@ -58,16 +58,16 @@ pub fn water_depths(gen: &Generator, pos: ChunkPos) -> Vec<u8> {
     let mut out = Vec::with_capacity(n * n);
     for z in 0..n {
         for x in 0..n {
-            let h = match &cols {
-                Some(c) if x < CS && z < CS => c[x + z * CS].height,
+            let (h, water) = match &cols {
+                Some(c) if x < CS && z < CS => (c[x + z * CS].height, c[x + z * CS].water),
                 _ => {
-                    let (h, _) = gen
+                    let s = gen
                         .terrain
-                        .height((ox + x as i32 * cell) as f32, (oz + z as i32 * cell) as f32);
-                    h.floor() as i32
+                        .surface((ox + x as i32 * cell) as f32, (oz + z as i32 * cell) as f32);
+                    (s.h.floor() as i32, s.water)
                 }
             };
-            out.push((SEA - h).clamp(0, 255) as u8);
+            out.push((water - h).clamp(0, 255) as u8);
         }
     }
     out
@@ -87,7 +87,7 @@ pub fn props(gen: &Generator, pos: ChunkPos) -> Vec<Prop> {
     for k in 0..CS {
         for i in 0..CS {
             let c = cols[i + k * CS];
-            let depth = SEA - c.height;
+            let depth = c.water - c.height;
             // Water only: no water over the column, no props. A trail column is land.
             if depth < 1 || c.top == Block::Path {
                 continue;
@@ -398,7 +398,7 @@ mod tests {
         for z in 0..CS {
             for x in 0..CS {
                 let c = &cols[x + z * CS];
-                assert_eq!(d[x + z * n] as i32, (SEA - c.height).clamp(0, 255));
+                assert_eq!(d[x + z * n] as i32, (c.water - c.height).clamp(0, 255));
             }
         }
     }

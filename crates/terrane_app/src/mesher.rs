@@ -144,7 +144,13 @@ fn build_one(
     let light = block_light_on().then(|| block_light(world, pos, &padded));
     let mesh = world.mesh_from(pos, open, &padded);
     let extra = water::Extra {
-        water: water::water_vertices(pos, &mesh.water, &mesh.water_corners, &mesh.water_depths),
+        water: water::water_vertices(
+            pos,
+            &mesh.water,
+            &mesh.water_corners,
+            &mesh.water_depths,
+            light.as_deref(),
+        ),
         glass: crate::glass::vertices(pos, &mesh.glass, light.as_deref()),
     };
     let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());

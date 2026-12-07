@@ -534,7 +534,12 @@ impl App {
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             map.pump(ctx);
-            if map.full.open {
+            // The map's glass (the right-click menu) is recorded on its own and drawn with the other panels.
+            crate::menu::liquid::begin(ctx, glass);
+            crate::menu::liquid::clear_layer(ctx);
+            let dt = ctx.input(|i| i.stable_dt).min(0.1);
+            let mini_grow = map.step_mini(dt, mini_on && !map.full.open);
+            if map.full.open || map.full.anim > 0.0 {
                 let explored = map.explored();
                 let info = crate::map::draw::FullInfo {
                     player: feet,
@@ -544,13 +549,13 @@ impl App {
                     light: map_light,
                 };
                 map_out = crate::map::draw::fullscreen(ctx, map, &map_style, &info, &map_markers);
-            } else if mini_on {
+            } else if mini_grow > 0.0 {
                 let info = crate::map::draw::MiniInfo {
                     player: feet,
                     biome: map_biome,
                     light: map_light,
                     frame: mini_frame,
-                    size: mini_size,
+                    size: (mini_size * terrane_ui::motion::out_cubic(mini_grow)).max(1.0),
                     span: mini_span,
                     rotate: mini_rotate,
                 };
@@ -558,6 +563,7 @@ impl App {
             } else {
                 map.hide(0);
             }
+            let map_panels = crate::menu::liquid::end(ctx);
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
@@ -578,7 +584,7 @@ impl App {
             }
             // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
             // starts its own record, and drawn first, so the switcher's panels still come last.
-            let mut panels = Vec::new();
+            let mut panels = map_panels;
             if hud_on {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
