@@ -431,6 +431,8 @@ impl App {
         };
         let hub_key = bind_text(crate::keys::Action::Hub);
         let pack_key = bind_text(crate::keys::Action::Pack);
+        self.hud.hub_key.clone_from(&hub_key);
+        self.hud.pack_key.clone_from(&pack_key);
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
         // Spectator has no hotbar: the bar is hidden, and only the Pack (closed there) would draw its own row.
         let hud_on = !self.hud.hidden && self.mode.mode().shows_body();
