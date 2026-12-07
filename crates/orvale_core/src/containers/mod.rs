@@ -425,19 +425,19 @@ mod tests {
         b.set_slot(
             0,
             Some(Stack::Material {
-                key: "cobble",
+                key: "dirt",
                 count: 2,
             }),
         );
         assert_eq!(
             f.shift_from_bag(&mut b, 0),
             0,
-            "cobble is neither smeltable nor fuel"
+            "dirt is neither smeltable nor fuel"
         );
         assert_eq!(
             b.get(0),
             Some(&Stack::Material {
-                key: "cobble",
+                key: "dirt",
                 count: 2
             })
         );

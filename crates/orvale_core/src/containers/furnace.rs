@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn a_non_smeltable_input_does_not_burn_fuel() {
-        let mut c = furnace_with(Some(("cobble", 4)), Some((first_fuel().key, 3)));
+        let mut c = furnace_with(Some(("dirt", 4)), Some((first_fuel().key, 3)));
         tick(&mut c);
         assert_eq!(
             c.slots[1],
