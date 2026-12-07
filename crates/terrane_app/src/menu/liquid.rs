@@ -140,6 +140,7 @@ fn in_layer(ctx: &Context, mut p: Panel) -> Panel {
     let (opacity, scale) = layer(ctx);
     p.tint_top[3] *= opacity;
     p.tint_bottom[3] *= opacity;
+    p.fade *= opacity;
     if scale != 1.0 && !p.scrim {
         let ppp = ctx.pixels_per_point();
         let c = ctx.screen_rect().center();
@@ -200,6 +201,7 @@ fn panel_at(
             tint_top: tint4(top),
             tint_bottom: tint4(bottom),
             scrim: false,
+            fade: 1.0,
         },
     );
 }
@@ -233,6 +235,7 @@ pub fn scrim(ctx: &Context, top: Tint, bottom: Tint) {
             tint_top: tint4(top),
             tint_bottom: tint4(bottom),
             scrim: true,
+            fade: 1.0,
         },
     );
 }
@@ -250,6 +253,7 @@ pub fn reserve(ctx: &Context) -> usize {
             tint_top: [0.0; 4],
             tint_bottom: [0.0; 4],
             scrim: false,
+            fade: 1.0,
         });
         v.len() - 1
     })
@@ -279,6 +283,7 @@ pub fn sheet_at(ctx: &Context, index: usize, rect: Rect) {
             tint_top: top,
             tint_bottom: bottom,
             scrim: false,
+            fade: 1.0,
         },
     );
     ctx.data_mut(|d| {
