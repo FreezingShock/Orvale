@@ -87,6 +87,19 @@ fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
         Ok(out) => update::status_from_count(&out),
         Err(e) => Status::Offline(first_line(&e)),
     };
+    // Up to date with origin, but the last build of this commit failed: the game on disk is older, so lock Play.
+    let status = match (status, git(root, &["rev-parse", "HEAD"])) {
+        (Status::UpToDate, Ok(head)) => {
+            let built = read_target(root, update::BUILT_HEAD_FILE);
+            let failed = read_target(root, update::FAILED_HEAD_FILE);
+            if update::build_failed_for(built.as_deref(), failed.as_deref(), &head) {
+                Status::NeedsBuild
+            } else {
+                Status::UpToDate
+            }
+        }
+        (other, _) => other,
+    };
     (status, log)
 }
 
@@ -135,11 +148,34 @@ pub fn update(root: PathBuf, tx: Sender<Event>) {
             )?;
             Ok(())
         })();
+        // Record the outcome against the commit now checked out, so a failed build keeps Play locked
+        // (`fetch_and_count` reads these files), and a good build clears the failure.
+        let head = git(&root, &["rev-parse", "HEAD"]).map(|h| h.trim().to_string());
+        if let Ok(head) = head {
+            let target = root.join("target");
+            let _ = std::fs::create_dir_all(&target);
+            match result {
+                Ok(()) => {
+                    let _ =
+                        std::fs::write(target.join(update::BUILT_HEAD_FILE), format!("{head}\n"));
+                    let _ = std::fs::remove_file(target.join(update::FAILED_HEAD_FILE));
+                }
+                Err(_) => {
+                    let _ =
+                        std::fs::write(target.join(update::FAILED_HEAD_FILE), format!("{head}\n"));
+                }
+            }
+        }
         let _ = tx.send(match result {
             Ok(()) => Event::Updated,
             Err(e) => Event::Failed(e),
         });
     });
+}
+
+/// Read a small text file under `target/`, trimmed. Missing files give None.
+fn read_target(root: &Path, name: &str) -> Option<String> {
+    std::fs::read_to_string(root.join("target").join(name)).ok()
 }
 
 fn stage(tx: &Sender<Event>, label: &'static str, progress: f32) {

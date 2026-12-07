@@ -11,6 +11,7 @@ set "CARGO_TARGET_DIR=%ROOT%\target"
 set "LAUNCHER=%ROOT%\target\release\orvale_launcher.exe"
 set "GAME=%ROOT%\target\release\terrane_app.exe"
 set "STAMP=%ROOT%\target\built_head.txt"
+set "FAILED=%ROOT%\target\build_failed.txt"
 set "FALLBACK="
 git switch main
 if errorlevel 1 (
@@ -51,7 +52,10 @@ if errorlevel 1 (
 rem Windows will not overwrite or delete an exe that is still running, but it does let one be renamed.
 rem So the running copies are moved aside first, and cargo writes new ones under the usual names.
 rem If the build fails, the old copies are moved back and the previous version is started instead.
-del /f /q "%ROOT%\target\release\orvale_launcher.old.exe" "%ROOT%\target\release\terrane_app.old.exe" >nul 2>nul
+rem A build that was stopped half way (window closed, PC shut down) leaves the previous exes parked as .old with no
+rem exe in place. Move them back first, so the old copies are never deleted while they are the only ones left.
+call :restore "%LAUNCHER%"
+call :restore "%GAME%"
 call :park "%LAUNCHER%"
 call :park "%GAME%"
 echo Building Orvale. The first build downloads crates and takes a few minutes...
@@ -59,6 +63,7 @@ cargo build --release -p orvale_launcher -p orvale_game > "%ROOT%\build_log.txt"
 if errorlevel 1 (
   call :restore "%LAUNCHER%"
   call :restore "%GAME%"
+  echo %HEAD_NOW%> "%FAILED%"
   if exist "%LAUNCHER%" (
     echo BUILD FAILED. Starting the previous version of Orvale. The errors are in build_log.txt.
     echo BUILD FAILED. Starting the previous version of Orvale. The errors are in build_log.txt. >> "%ROOT%\build_log.txt"
@@ -69,6 +74,7 @@ if errorlevel 1 (
   exit /b 1
 )
 if not exist "%LAUNCHER%" (
+  echo %HEAD_NOW%> "%FAILED%"
   echo The build finished but the launcher is not at %LAUNCHER%. Details are in build_log.txt.
   echo. >> "%ROOT%\build_log.txt"
   echo Launcher missing after build: %LAUNCHER% >> "%ROOT%\build_log.txt"
@@ -77,6 +83,8 @@ if not exist "%LAUNCHER%" (
 )
 rem Record the commit this build came from, so the next run can skip the build when nothing changed.
 echo %HEAD_NOW%> "%STAMP%"
+del /f /q "%FAILED%" >nul 2>nul
+del /f /q "%ROOT%\target\release\orvale_launcher.old.exe" "%ROOT%\target\release\terrane_app.old.exe" >nul 2>nul
 exit /b 0
 
 rem Move a file aside (name.old.exe), so the build can write a new one, even if the old one is running.
