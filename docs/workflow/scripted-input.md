@@ -10,6 +10,7 @@ key. Scripted input (`TERRANE_INPUT`) replays timed input inside the app and che
   OS keystroke or click is sent. Every step goes to the app's own handlers (the same ones the window's events
   call), so a run cannot reach the desktop it runs on.
 - Shots and the report go to a folder, `captures/input` by default, or `TERRANE_INPUT_OUT`.
+- A script that uses `/gamemode` needs `cheats = true` in the settings file. On Linux that file is `$XDG_CONFIG_HOME/orvale/settings.txt`, so point `XDG_CONFIG_HOME` at a temp folder with that line rather than editing your own settings.
 - No save is read or written, and a run never writes the player's `settings.txt`, even when a step rebinds a key
   (7 Dec: a rebind check saved an unbound Walk forward into a real settings file). A run starts a sample player on seed 7, like a capture.
 - It does not run with `TERRANE_CAPTURE` at the same time: the app exits with status 2 if both are set.
@@ -56,8 +57,8 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `wait_ms <ms>` | Does nothing for this long on the wall clock. Use it at start-up to let the world load. |
 | `key down\|up\|tap <Key>` | A key pressed, released, or pressed and released on the next frame. Key names are winit's `KeyCode` names: `KeyA`, `Digit1`, `Escape`, `Tab`, `ShiftLeft`, `ControlLeft`, `ArrowUp`, `F5`. `ShiftLeft` or `ShiftRight` held also sets Shift for the UI, so a click with it held is a shift-click. |
 | `mouse move <x> <y>` | The pointer at window pixels x, y. The menus and hover see it through egui. |
-| `mouse down\|up left\|right` | A button pressed or released where the pointer is. |
-| `click left\|right [x y]` | Moves to x y if given, presses, releases on the next frame. |
+| `mouse down\|up left\|right\|middle` | A button pressed or released where the pointer is. |
+| `click left\|right\|middle [x y]` | Moves to x y if given, presses, releases on the next frame. |
 | `drag <x0> <y0> <x1> <y1> <n>` | Left button from x0,y0 to x1,y1 over n frames, then released. |
 | `stand <x> <y> <z> <yaw> <pitch>` | Puts the feet and the view at a place (yaw = atan2(dz, dx), radians; pitch up positive) and zeroes the velocity. For placing and breaking at an exact aim. |
 | `scroll <lines>` | Wheel up (positive) or down (negative). It steps the hotbar in play. |
@@ -71,6 +72,8 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
 | `expect pack\|chat\|menu open\|closed` | The state of that panel. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
+| `expect held <item>` | The bag key of the stack in the selected hotbar slot, or `none`. |
+| `expect aimed <name>` | The block the aim meets, by its block name (`gold_leaf`, `cobble`), or `none`. |
 | `expect gear <slot> <item>` | The armour slot `helmet`, `chestplate` (or `chest`), `leggings` or `boots` holds the item key, such as `orvale:wood_helmet`. `none` means the slot is empty. |
 | `expect pos <x> <y> <z> [tol]` | The player's feet are within `tol` blocks (default 0.5) of x, y, z on every axis. |
 | `expect bind <name> <text>` | The bind text in the settings for an action, by its file name (`forward`, `pack`, `hotbar_3`). Text is `Ctrl+KeyP`, `MouseLeft` or `none`. |
