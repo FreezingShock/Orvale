@@ -1,4 +1,4 @@
-//! Translucent colours the way egui 0.31 made them, so the Orvale look does not shift on the egui 0.37 upgrade.
+//! Translucent colours the way egui 0.31 made them, so the shipped look does not shift on the egui 0.37 upgrade.
 //!
 //! egui 0.37 multiplies a translucent colour by its alpha in sRGB space. egui 0.31 did it in linear light, which is
 //! the light the menus and HUD were tuned on: a 0.31 translucent orange over glass comes out lighter than the same
