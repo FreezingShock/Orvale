@@ -42,6 +42,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
             egui::Id::new("versions_list"),
             list_h,
             terrane_app::menu::scroll::NOTCH_PX,
+            &super::scroll_look(),
             |ui| {
                 for group in groups {
                     milestone(ui, group);

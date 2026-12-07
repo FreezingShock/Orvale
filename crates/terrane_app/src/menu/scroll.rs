@@ -5,7 +5,27 @@ use super::plate::{fill_bevel, stroke_bevel};
 use egui::{
     pos2, vec2, Color32, Context, Event, Id, MouseWheelUnit, Painter, Rect, Sense, Stroke, Ui,
 };
-use orvale_core::theme::{self, Rgb};
+/// An RGB colour, as the menus pass them in.
+pub type Rgb = [u8; 3];
+
+/// The look and timings of a scrollbar. The game fills this from its theme, so the engine module names no game colours.
+#[derive(Clone, Copy, Debug)]
+pub struct BarLook {
+    /// The track's well.
+    pub well: Rgb,
+    /// The track's edge.
+    pub rule: Rgb,
+    /// The thumb at rest.
+    pub thumb: Rgb,
+    /// The thumb when the pointer is on it.
+    pub lit: Rgb,
+    /// The glow the thumb's edge warms to on hover.
+    pub glow: Rgb,
+    /// How long hover takes to light the thumb, in milliseconds.
+    pub hover_ms: u32,
+    /// How long a press takes to dim the thumb, in milliseconds.
+    pub press_ms: u32,
+}
 use terrane_ui::motion;
 
 /// Trackpad distance, in points, that moves a list by one row. A mouse notch is one line and always one row, so only
@@ -84,13 +104,14 @@ pub fn bar(
     rows: usize,
     visible: usize,
     target: &mut usize,
+    look: &BarLook,
 ) -> bool {
     let max = rows.saturating_sub(visible);
     if max == 0 {
         return false;
     }
     let mut t = *target as f32 / max as f32;
-    let changed = bar_core(ui, p, id, track, visible as f32 / rows as f32, &mut t);
+    let changed = bar_core(ui, p, id, track, visible as f32 / rows as f32, &mut t, look);
     *target = (t * max as f32).round() as usize;
     changed
 }
@@ -104,20 +125,29 @@ pub fn bar_px(
     content: f32,
     view: f32,
     offset: &mut f32,
+    look: &BarLook,
 ) -> bool {
     let max = (content - view).max(0.0);
     if max <= 0.0 || content <= 0.0 {
         return false;
     }
     let mut t = *offset / max;
-    let changed = bar_core(ui, p, id, track, view / content, &mut t);
+    let changed = bar_core(ui, p, id, track, view / content, &mut t, look);
     *offset = t * max;
     changed
 }
 
 /// The bar's drawing and pointer work. `frac` is the share of the list that shows, and `t` the position from 0 (top)
 /// to 1 (bottom), set in place while the pointer is on the bar.
-fn bar_core(ui: &Ui, p: &Painter, id: Id, track: Rect, frac: f32, t: &mut f32) -> bool {
+fn bar_core(
+    ui: &Ui,
+    p: &Painter,
+    id: Id,
+    track: Rect,
+    frac: f32,
+    t: &mut f32,
+    look: &BarLook,
+) -> bool {
     let ctx = ui.ctx();
     let grab = Rect::from_center_size(track.center(), vec2(HIT_W, track.height()));
     let resp = ui.interact(grab, id, Sense::click_and_drag());
@@ -136,12 +166,12 @@ fn bar_core(ui: &Ui, p: &Painter, id: Id, track: Rect, frac: f32, t: &mut f32) -
     let hover = ctx.animate_bool_with_time(
         id.with("hover"),
         resp.hovered() || resp.dragged(),
-        theme::MOTION_HOVER_MS as f32 / 1000.0,
+        look.hover_ms as f32 / 1000.0,
     );
     let down = motion::out_cubic(ctx.animate_bool_with_time(
         id.with("down"),
         resp.is_pointer_button_down_on(),
-        theme::MOTION_PRESS_MS as f32 / 1000.0,
+        look.press_ms as f32 / 1000.0,
     ));
     let top = track.top() + travel * *t;
     let thumb = Rect::from_min_size(
@@ -149,21 +179,21 @@ fn bar_core(ui: &Ui, p: &Painter, id: Id, track: Rect, frac: f32, t: &mut f32) -
         vec2(BAR_W - 3.0, thumb_h - 3.0),
     );
     // The track is a sharp well inside the frame, and the thumb a bevelled plate that lights on hover and dims on press.
-    p.rect_filled(track, 0.0, colour(mix(theme::SHADE, theme::NIGHT, 0.5)));
+    p.rect_filled(track, 0.0, colour(look.well));
     p.rect_stroke(
         track,
         0.0,
-        Stroke::new(1.0_f32, colour(theme::RULE)),
+        Stroke::new(1.0_f32, colour(look.rule)),
         egui::StrokeKind::Inside,
     );
-    let face = mix(theme::STROKE, theme::PANEL_HI, hover);
+    let face = mix(look.thumb, look.lit, hover);
     let face = mix(face, dim(face, 14), down);
     fill_bevel(p, thumb, THUMB_CUT, colour(face));
     stroke_bevel(
         p,
         thumb,
         THUMB_CUT,
-        colour(mix(theme::STROKE, theme::GLOW, 0.5 * hover)),
+        colour(mix(look.thumb, look.glow, 0.5 * hover)),
     );
     changed
 }
@@ -205,6 +235,7 @@ pub fn area<R>(
     id: Id,
     max_h: f32,
     px_per_notch: f32,
+    look: &BarLook,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> R {
     let ctx = ui.ctx().clone();
@@ -238,6 +269,7 @@ pub fn area<R>(
         out.content_size.y,
         inner.height(),
         &mut offset,
+        look,
     );
     ctx.data_mut(|d| d.insert_temp(key, offset));
     out.inner

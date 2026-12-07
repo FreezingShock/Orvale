@@ -471,6 +471,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
         rows,
         ROWS,
         &mut hud.creative_scroll,
+        &super::scroll_look(),
     ) {
         hud.creative_scroll_pos = hud.creative_scroll as f32;
     }

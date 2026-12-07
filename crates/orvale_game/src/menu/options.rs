@@ -97,6 +97,7 @@ pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, acti
                                 egui::Id::new(("options_tab", tab as u8)),
                                 body_h,
                                 terrane_app::menu::scroll::NOTCH_PX,
+                                &super::scroll_look(),
                                 |ui| match tab {
                                     Tab::Graphics => graphics(ui, s, tab_p),
                                     Tab::Sound => sound(ui, s, tab_p),
