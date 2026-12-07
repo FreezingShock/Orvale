@@ -1128,13 +1128,14 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
         banner: (tile != Tile::Skills).then_some(tile),
         label_h: match tile {
             Tile::Skills => 40.0,
-            Tile::Collections => 28.0,
+            Tile::Collections | Tile::Recipes => 28.0,
             _ => 0.0,
         },
         spread: tile == Tile::Skills,
         rows: match tile {
             Tile::Skills => Some(vec![HubSkill::ALL.len()]),
             Tile::Collections => Some(vec![Cat::TOP_ROW, Cat::ALL.len() - Cat::TOP_ROW]),
+            Tile::Recipes => Some(vec![3, 3]),
             _ => None,
         },
         align_left: false,
@@ -2128,6 +2129,9 @@ mod tests {
         let mut pages: Vec<BookPage> = Tile::ALL.iter().map(|&t| BookPage::Tile(t)).collect();
         for cat in Cat::ALL {
             pages.push(BookPage::Category(Tile::Collections, cat));
+        }
+        for cat in Cat::RECIPES {
+            pages.push(BookPage::Category(Tile::Recipes, cat));
         }
         for skill in HubSkill::ALL {
             pages.push(BookPage::Track(skill, 0));

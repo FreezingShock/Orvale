@@ -34,6 +34,16 @@ impl Cat {
     /// The top row's size. The rest sit on the row below, centred.
     pub const TOP_ROW: usize = 5;
 
+    /// The Recipe Book's categories: the five skills and General. Special and enchanting have no recipes.
+    pub const RECIPES: [Cat; 6] = [
+        Cat::Combat,
+        Cat::Fishing,
+        Cat::Foraging,
+        Cat::Mining,
+        Cat::Farming,
+        Cat::General,
+    ];
+
     pub const fn key(self) -> &'static str {
         match self {
             Cat::Combat => "combat",
