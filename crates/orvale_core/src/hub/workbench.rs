@@ -32,7 +32,7 @@ pub fn output_slot(r: &Recipe, p: &Profile, max: u32) -> Slot {
 
 /// A recommended recipe's tooltip: the recipe, and the ingredients the bag is short of.
 pub fn suggestion_slot(s: &Suggestion, p: &Profile) -> Slot {
-    let slot = recipe_slot(&s.recipe, p);
+    let slot = recipe_slot(&s.recipe, p).line("Craftable", s.craftable.to_string());
     if s.ready {
         return slot.line("Bag", "Holds every ingredient");
     }

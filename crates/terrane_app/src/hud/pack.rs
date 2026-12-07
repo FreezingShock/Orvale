@@ -698,6 +698,7 @@ fn bag_grid_with(
                 let resp = ui.interact(r, Id::new(("bag", i)), sense);
                 // A click picks the stack up (or puts the held one down); an empty slot just selects.
                 if resp.clicked()
+                    && !super::shift_clear(ui.ctx(), hud, profile, Slot::Bag(i))
                     && !(g.drag && super::click_slot(ui.ctx(), hud, profile, Slot::Bag(i), r))
                 {
                     hud.selected = i;
@@ -742,6 +743,7 @@ fn bag_grid_with(
                 };
                 let resp = ui.interact(r, Id::new(("hot", col)), sense);
                 if resp.clicked()
+                    && !super::shift_clear(ui.ctx(), hud, profile, Slot::Hotbar(col))
                     && (!g.drag || !super::click_slot(ui.ctx(), hud, profile, Slot::Hotbar(col), r))
                 {
                     profile.hotbar.select(col);
