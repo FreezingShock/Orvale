@@ -21,18 +21,27 @@
   128 MiB budget and fell back to 115 MiB at step 240, so chunk memory is bounded. RSS rose from 104 to 284 MiB
   and was still creeping (about 0.4 MiB a step over the last 90 steps). Not resolved.
 
+## RSS creep, second pass
+- `memwalk` now has a counting allocator (live_MiB = bytes the program holds). Run at 128 MiB over 240 steps:
+  world 115 MiB at the end. Live 214 MiB, RSS 284 MiB. RSS was flat from step 210 to 240 (284 both times).
+- Live minus world is 65 to 100 MiB and does not climb steadily. It is the generator's caches: the column cache
+  (2048 sets, about 20 KB each, cleared in full when full) plus the tree cache and the memos. All are capped.
+- RSS minus live is 30 to 70 MiB, allocator overhead. Capping glibc per-thread arenas (`MALLOC_ARENA_MAX=2`) at
+  step 120 gave 206 MiB against 211 without it, so the arena cap is not the cause and is not shipped.
+- Conclusion: no unbounded cache found. Peak memory is about budget + 45 MiB of generator caches + allocator slack.
+  At the default 768 MiB budget that means roughly 900 MiB RSS by design, not a leak. Not run at full budget yet.
+
 ## Not verified
 - The Mac endless-message report is not reproduced. Nothing here runs the window, and the cloud box has no
   graphics adapter, so the frame log and the settle gate were not seen running.
 - The GPU-side memory (vertex pages, buffers, map tiles, menus, sound) has not been measured.
-- The RSS creep after the world fills is not explained. It may be allocator retention or the generator's
-  column cache, which clears in full when it fills (`gen.rs`, 2048 sets). Unproven.
+- Full-budget (768 MiB) run: not done.
 - The +250 MB flight climb: the default budget is 768 MiB, so chunk memory fills to that by design. That is
   probably the climb reported, but it is not measured at full budget.
 - The 250 ms `Msg::Stats` heartbeat still runs. It is excluded from the settle gate but still sends.
 
 ## Next
 - Run the settle gate on the Mac or PC at a fixed camera and confirm `TERRANE_FRAME_LOG_SETTLED` fires.
-- Run `memwalk` at the 768 MiB default with the gencache on, and leave it long enough to see the plateau.
+- Run `memwalk` at the 768 MiB default and confirm RSS plateaus near budget plus about 100 MiB.
 - Check the GPU pages (`pool.rs`) and the map tile cache on a real GPU, with RSS and VRAM logged.
 - Gate `Msg::Stats` on change, or slow it when the world is idle.
