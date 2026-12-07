@@ -533,7 +533,9 @@ pub fn fullscreen(
     }
     let grow = motion::out_cubic(view.full.anim);
     let shown = Rect::from_center_size(screen.center(), screen.size() * (0.3 + 0.7 * grow));
-    let live = view.full.open && view.full.anim >= 1.0;
+    // Input works as soon as the map is opening, so a click or a key is never dropped. A close during the open
+    // reverses from wherever the animation has got to.
+    let live = view.full.open;
     egui::Area::new(Id::new("world_map_full"))
         .fixed_pos(screen.min)
         .order(Order::Foreground)
@@ -617,7 +619,7 @@ pub fn fullscreen(
             let t = tint(info.light);
             paint_tiles(&painter, view, &cam, &frame, t, style.cloud, 1);
             paint_markers(&painter, &cam, &frame, markers, style, 16.0);
-            if live {
+            if view.full.anim >= 1.0 {
                 out.close = bars(&painter, ui, screen, style, info, &cam);
             }
             // The right-click menu acts on the column under the click, so remember it when the click happens.
