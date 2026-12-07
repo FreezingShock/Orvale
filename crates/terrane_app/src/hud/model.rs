@@ -560,14 +560,14 @@ fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
 /// Draws a held item. `arm` is the right arm's matrix (arm model units in, world blocks out) and `unit` blocks per
 /// model unit. `first` is `Some(view_to_arm)` for the first-person hand (its own pass), `None` for a figure.
 pub fn draw_held(frame: &mut Frame, stack: &Stack, arm: Mat4, unit: f32, first: Option<Mat4>) {
-    let look = item_look::of(stack);
+    let held = held_mesh(stack);
     let grip = match first {
-        Some(to_arm) => grip_first(look.form, to_arm),
-        None => grip_third(look.form),
+        Some(to_arm) => grip_first(held.form, to_arm),
+        None => grip_third(held.form),
     };
     // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
     // on a figure it sits in the fist.
-    let at = if look.form == Form::Tool || first.is_none() {
+    let at = if held.form == Form::Tool || first.is_none() {
         FIST
     } else {
         GRIP
@@ -576,13 +576,138 @@ pub fn draw_held(frame: &mut Frame, stack: &Stack, arm: Mat4, unit: f32, first: 
         * Mat4::from_translation(at)
         * Mat4::from_scale(Vec3::splat(1.0 / unit))
         * grip
-        * Mat4::from_translation(-grip_point(&look));
+        * Mat4::from_translation(-held.grip);
     let layer = if first.is_some() {
         Layer::Hand
     } else {
         Layer::World
     };
-    frame.boxes(layer, m, &boxes(&look), 255);
+    frame.boxes_faces(layer, m, &held.boxes, Some(&held.faces), 255);
+}
+
+/// A held item's model as the hand draws it, built once per item and kept (as `DropMesh` is for drops): the boxes,
+/// the faces each box shows, and where it is gripped. Rebuilding a patterned block's 1,000-plus plates every frame
+/// cost more than the rest of the held frame.
+pub struct HeldMesh {
+    pub boxes: Vec<Bx>,
+    /// Bit `f` set for each face of a box that is drawn (+x, -x, +y, -y, +z, -z). A plate of a block's shell does not
+    /// draw the face inside the block, which nothing outside can see.
+    pub faces: Vec<u8>,
+    pub form: Form,
+    pub grip: Vec3,
+}
+
+thread_local! {
+    static HELD_MESHES: RefCell<HashMap<String, Rc<HeldMesh>>> = RefCell::new(HashMap::new());
+}
+
+/// Hides the faces of a block's shell that nothing outside can see: a plate's inward face, and the edge of a plate
+/// that meets another plate of the same face (the same layer of texels). A plate is 1/16 thick on one axis and flush
+/// with the cube's face. The occupancy is on the texel grid of each face (16 by 16), so a neighbour is any texel.
+fn hide_shell_faces(boxes: &[Bx], faces: &mut [u8]) {
+    const TEXELS: i32 = 16;
+    const PLATE: f32 = 1.0 / 16.0;
+    // Each plate: the face it lies on (+x 0, -x 1, +y 2, -y 3, +z 4, -z 5) and its texel range on the two other axes.
+    let mut plates: Vec<Option<(usize, [(i32, i32); 3])>> = Vec::with_capacity(boxes.len());
+    for b in boxes {
+        let mut found = None;
+        for axis in 0..3 {
+            if ((b.max[axis] - b.min[axis]) - PLATE).abs() > 1e-4 {
+                continue;
+            }
+            let face = if (b.max[axis] - 0.5).abs() < 1e-4 {
+                2 * axis
+            } else if (b.min[axis] + 0.5).abs() < 1e-4 {
+                2 * axis + 1
+            } else {
+                continue;
+            };
+            let mut range = [(0, 0); 3];
+            for k in 0..3 {
+                range[k] = (
+                    ((b.min[k] + 0.5) * TEXELS as f32).round() as i32,
+                    ((b.max[k] + 0.5) * TEXELS as f32).round() as i32,
+                );
+            }
+            found = Some((face, range));
+            break;
+        }
+        plates.push(found);
+    }
+    // Occupancy: which texels of each face hold a plate.
+    let mut occ = vec![vec![false; (TEXELS * TEXELS) as usize]; 6];
+    for (face, range) in plates.iter().flatten() {
+        let axis = face / 2;
+        let (b, c) = match axis {
+            0 => (1, 2),
+            1 => (0, 2),
+            _ => (0, 1),
+        };
+        for u in range[b].0..range[b].1 {
+            for v in range[c].0..range[c].1 {
+                occ[*face][(u * TEXELS + v) as usize] = true;
+            }
+        }
+    }
+    let covered = |face: usize, u: i32, v: i32| {
+        (0..TEXELS).contains(&u)
+            && (0..TEXELS).contains(&v)
+            && occ[face][(u * TEXELS + v) as usize]
+    };
+    for (i, plate) in plates.iter().enumerate() {
+        let Some((face, range)) = plate else { continue };
+        // The inward face is hidden (the cube is hollow inside).
+        faces[i] &= !(1 << (face ^ 1));
+        let axis = face / 2;
+        let (b, c) = match axis {
+            0 => (1, 2),
+            1 => (0, 2),
+            _ => (0, 1),
+        };
+        let (b0, b1) = range[b];
+        let (c0, c1) = range[c];
+        // Every texel along an edge has a neighbour on the same face: the edge is hidden.
+        if (c0..c1).all(|v| covered(*face, b0 - 1, v)) {
+            faces[i] &= !(1 << (2 * b + 1));
+        }
+        if (c0..c1).all(|v| covered(*face, b1, v)) {
+            faces[i] &= !(1 << (2 * b));
+        }
+        if (b0..b1).all(|u| covered(*face, u, c0 - 1)) {
+            faces[i] &= !(1 << (2 * c + 1));
+        }
+        if (b0..b1).all(|u| covered(*face, u, c1)) {
+            faces[i] &= !(1 << (2 * c));
+        }
+    }
+}
+
+/// A stack's held model, built the first time it is held and kept.
+pub fn held_mesh(stack: &Stack) -> Rc<HeldMesh> {
+    let k = key(stack);
+    HELD_MESHES.with(|cache| {
+        if let Some(m) = cache.borrow().get(&k) {
+            return m.clone();
+        }
+        let m = Rc::new(build_held(stack));
+        cache.borrow_mut().insert(k, m.clone());
+        m
+    })
+}
+
+fn build_held(stack: &Stack) -> HeldMesh {
+    let look = item_look::of(stack);
+    let boxes = boxes(&look);
+    let mut faces = vec![0x3Fu8; boxes.len()];
+    if look.form == Form::Block {
+        hide_shell_faces(&boxes, &mut faces);
+    }
+    HeldMesh {
+        grip: grip_point(&look),
+        form: look.form,
+        boxes,
+        faces,
+    }
 }
 
 #[cfg(test)]
@@ -592,6 +717,26 @@ mod tests {
 
     fn mat(key: &'static str) -> Stack {
         Stack::Material { key, count: 1 }
+    }
+
+    /// CPU cost of one held frame's model: the look, its boxes and the vertices pushed for them. Run with
+    /// `cargo test --release -p terrane_app held_block_bench -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn held_block_bench() {
+        use crate::actor::Frame;
+        for key in ["brick", "coal_ore", "trunk"] {
+            let stack = mat(Box::leak(key.to_string().into_boxed_str()));
+            let t = std::time::Instant::now();
+            let mut frame = Frame::default();
+            let n = 200;
+            for _ in 0..n {
+                frame.clear();
+                draw_held(&mut frame, &stack, Mat4::IDENTITY, 1.0, None);
+            }
+            let per = t.elapsed().as_secs_f64() * 1e3 / n as f64;
+            eprintln!("HELD_BENCH {key}: {per:.3} ms per frame, {} verts", frame.hand.len() + frame.world.len());
+        }
     }
 
     #[test]
