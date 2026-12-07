@@ -5,6 +5,7 @@ mod book;
 mod creative;
 mod credits;
 mod gallery;
+mod icons;
 mod morph;
 mod options;
 mod pause;
@@ -173,7 +174,7 @@ impl Menu {
                 false
             }
             Page::Updates => {
-                self.go(Page::Title);
+                self.go(self.back);
                 false
             }
             Page::Credits => {
@@ -194,7 +195,12 @@ impl Menu {
 
     /// Open the Updates screen from the title screen. Back returns to the title.
     pub fn open_versions(&mut self) {
-        self.back = Page::Title;
+        self.open_updates(Page::Title);
+    }
+
+    /// Open the Updates screen from `back`, which Back returns to.
+    pub fn open_updates(&mut self, back: Page) {
+        self.back = back;
         self.go(Page::Updates);
     }
 
