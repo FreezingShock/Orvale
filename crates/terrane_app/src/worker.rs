@@ -169,6 +169,9 @@ pub(crate) fn start_world(
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
 /// `view` is (chunks each way per level, detail levels) from the settings file.
+/// Blocks the camera must move before the view is selected again.
+const CAMERA_STEP: i32 = 4;
+
 /// Longest the ring bounds wait for the queue to empty before they are sent anyway.
 const RINGS_WAIT: Duration = Duration::from_millis(500);
 
@@ -233,7 +236,8 @@ fn worker(
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
-    // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
+    let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
+                                         // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
@@ -288,13 +292,19 @@ fn worker(
             match c {
                 Cmd::Camera(p) => {
                     cam = p;
-                    dirty = true;
+                    // The selection only changes after the camera has moved a few blocks (`Hold` keeps each ring
+                    // for half a chunk), so smaller moves skip the whole reselect.
+                    let moved = (0..3).map(|a| (p[a] - sel_cam[a]).abs()).max().unwrap_or(0);
+                    if moved >= CAMERA_STEP {
+                        dirty = true;
+                    }
                 }
                 Cmd::Sync(id) => sync = Some(id),
                 Cmd::View(v) => {
                     view = v;
                     dirty = true;
                 }
+                Cmd::Leaf(q) if q == leaf => {}
                 Cmd::Leaf(q) => {
                     // Every chunk is drawn again with the new leaf quality.
                     leaf = q;
@@ -383,6 +393,7 @@ fn worker(
         }
         if dirty {
             dirty = false;
+            sel_cam = cam;
             let selection = hold.select((cam[0], cam[1], cam[2]), view.0, view.1);
             let bounds = hold.bounds(view.0);
             // A jump: the new finest ring barely meets the one on screen. Nothing on screen stands for the new ground,

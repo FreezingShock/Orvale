@@ -323,6 +323,10 @@ pub fn glow_at(age: f32) -> u32 {
     ((1.0 - t) * 255.0).round() as u32
 }
 
+/// Revealed footprints kept before far ones are forgotten, and how near to the player they must be to stay.
+const MAX_REVEALS: usize = 20_000;
+const REVEAL_KEEP_BLOCKS: f32 = 1500.0;
+
 /// Coarsest level `Pool::on_screen` looks for.
 const MAX_LOD: u8 = 7;
 
@@ -550,6 +554,14 @@ impl Pool {
         ranges: Ranges,
         lamps: Vec<[f32; 3]>,
     ) {
+        if self.reveals.len() > MAX_REVEALS {
+            // Footprints far from the player are forgotten: their chunks are long gone, and one that comes back
+            // that far away is new ground again.
+            let o = self.origin;
+            self.reveals.retain(|k, r| {
+                !r.released || (k[0] as f32 - o[0]).hypot(k[2] as f32 - o[2]) < REVEAL_KEEP_BLOCKS
+            });
+        }
         let seen = self.on_screen(pos);
         self.remove(queue, pos);
         if ranges.total == 0 {

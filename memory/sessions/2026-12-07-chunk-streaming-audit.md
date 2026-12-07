@@ -31,3 +31,9 @@
 ## Next
 - GPU check: stream_fly_up, stream_fast_flight, stream_teleport, seed_switch_twice with TERRANE_CHUNK_LOG.
 - PR 2: leaf-quality remesh, camera command throttling, bounded reveals map.
+
+## Part 2 (same PR)
+- Cmd::Leaf with the quality already set no longer clears `sent` (no full remesh). Camera commands reselect the view
+  only after a move of 4 blocks (`CAMERA_STEP`); `Hold` keeps rings for half a chunk, so nothing is missed.
+  The reveals map drops released footprints over 1500 blocks away once it passes 20,000 entries.
+- Verified: app build, `cargo test -p terrane_app --lib` (same single pack failure, fixed in #555). Not seen running.
