@@ -564,17 +564,14 @@ mod give_tests {
 
     #[test]
     fn every_shared_creative_item_can_be_given() {
-        // Entries the creative list shows that `/give` cannot hand out: air and water are terrain, never bag items
-        // (`item_block` refuses them). The list is owned by the creative menu, so this test names the gap.
+        // Every entry the creative list shows can be given. Air and water are terrain, not bag items, so the creative
+        // list leaves them out and nothing is refused.
         let refused: Vec<String> = creative::items()
             .iter()
             .filter(|l| find_giveable(crate::ids::bare(&l.id)).is_none())
             .map(|l| l.id.clone())
             .collect();
-        assert_eq!(
-            refused,
-            vec!["orvale:air".to_string(), "orvale:water".to_string()]
-        );
+        assert_eq!(refused, Vec::<String>::new());
     }
 
     #[test]
