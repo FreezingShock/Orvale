@@ -48,13 +48,12 @@ const TOAST_CLEAR: f32 = 50.0;
 const TURN_RISE: f32 = 14.0;
 
 /// The tab order: All first (the id-ordered list), then the eight categories.
-const TABS: [Option<Category>; 9] = [
+const TABS: [Option<Category>; 8] = [
     None,
     Some(Category::Blocks),
     Some(Category::Decor),
     Some(Category::Tools),
-    Some(Category::Armour),
-    Some(Category::Trinkets),
+    Some(Category::Equipment),
     Some(Category::Food),
     Some(Category::Materials),
     Some(Category::Special),
@@ -71,8 +70,7 @@ fn tab_blurb(tab: Option<Category>) -> &'static str {
         Some(Category::Blocks) => "Blocks you can place.",
         Some(Category::Decor) => "Flowers, plants and fittings.",
         Some(Category::Tools) => "Pickaxes, axes and shovels.",
-        Some(Category::Armour) => "Pieces you wear.",
-        Some(Category::Trinkets) => "Charms for the four trinket slots.",
+        Some(Category::Equipment) => "Pieces you wear and charms for the trinket slots.",
         Some(Category::Food) => "Crops and things you can eat.",
         Some(Category::Materials) => "Gathered things for crafting.",
         Some(Category::Special) => "Rare and one-off items.",
@@ -86,8 +84,7 @@ fn tab_colour(tab: Option<Category>) -> [u8; 3] {
         Some(Category::Blocks) => theme::STONE_LIGHT,
         Some(Category::Decor) => theme::ROSE,
         Some(Category::Tools) => theme::STONE,
-        Some(Category::Armour) => theme::STROKE,
-        Some(Category::Trinkets) => theme::GLOW,
+        Some(Category::Equipment) => theme::STROKE,
         Some(Category::Food) => theme::EMBER_SOFT,
         Some(Category::Materials) => theme::SLATE,
         Some(Category::Special) => theme::EMBER,
@@ -181,8 +178,11 @@ fn label_tip(ctx: &Context, title: &str, line: &str, edge: [u8; 3], at: egui::Po
 /// a tab's tooltip names it. A click switches the grid with a short turn.
 fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let ctx = ui.ctx().clone();
+    // The row is centred across the window: its width is the tabs and the gaps between them.
+    let row = TABS.len() as f32 * SLOT + (TABS.len() as f32 - 1.0) * GAP;
+    let start = o.x + (W - row) * 0.5;
     for (i, tab) in TABS.iter().enumerate() {
-        let x = o.x + MARGIN + i as f32 * (SLOT + GAP);
+        let x = start + i as f32 * (SLOT + GAP);
         let r = Rect::from_min_size(pos2(x, o.y + TAB_ROW_Y), vec2(SLOT, SLOT));
         let resp = ui.interact(r, Id::new(("creative_tab", i)), Sense::click());
         if resp.clicked() && hud.creative_tab != i {
@@ -395,7 +395,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
             paint_slot(&gp2, r, stack.as_ref(), false, None, live);
             if live && hud.creative_held.is_none() {
                 if let (Some(st), Some(at)) = (stack.as_ref(), pointer(&ctx)) {
-                    show_tip(&ctx, st, at);
+                    show_tip(&ctx, st, at, None);
                 }
             }
             if resp.drag_started() {
@@ -474,7 +474,7 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
         );
         if resp.hovered() && hud.creative_held.is_none() {
             if let (Some(st), Some(at)) = (profile.inventory.get(i), pointer(&ctx)) {
-                show_tip(&ctx, st, at);
+                show_tip(&ctx, st, at, None);
             }
         }
     }
@@ -649,7 +649,7 @@ fn draw_tab_icon(p: &Painter, at: egui::Pos2, tab: Option<Category>, ink: [u8; 3
             },
             rim,
         ),
-        Some(Category::Armour) => pixel_icon(
+        Some(Category::Equipment) => pixel_icon(
             p,
             at,
             12,
@@ -659,24 +659,6 @@ fn draw_tab_icon(p: &Painter, at: egui::Pos2, tab: Option<Category>, ink: [u8; 3
                     || (5.0..7.0).contains(&x) && (4.0..10.5).contains(&y)
             },
             |_, _| ink,
-            rim,
-        ),
-        Some(Category::Trinkets) => pixel_icon(
-            p,
-            at,
-            12,
-            px,
-            |x, y| {
-                let d = ((x - 6.0).powi(2) + (y - 6.5).powi(2)).sqrt();
-                (2.8..4.2).contains(&d) || inside_disc(x, y, 6.0, 1.8, 1.2)
-            },
-            |x, y| {
-                if inside_disc(x, y, 6.0, 1.8, 1.2) {
-                    theme::EMBER
-                } else {
-                    ink
-                }
-            },
             rim,
         ),
         Some(Category::Food) => pixel_icon(

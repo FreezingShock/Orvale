@@ -11,8 +11,8 @@ use orvale_core::profile_page::{self, Attribute};
 
 /// The vertical gap between gear slots.
 const GEAR_ROW_GAP: f32 = 4.0;
-/// Gear slots match the inventory's slot size.
-const GEAR_S: f32 = 50.0;
+/// Gear slots match the Hearthbook slot size.
+const GEAR_S: f32 = 40.0;
 /// The gap between skill slots.
 const SKILL_GAP: f32 = 8.0;
 /// A sharp label panel's height.
@@ -134,7 +134,7 @@ pub(super) fn view(
     // Skills block at the right: a 3 by 2 grid of slots under an ATTRIBUTES panel, sized to the width left over.
     let region_left = fig.right() + FIG_GAP;
     let region_right = inner.right() - 16.0;
-    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0).clamp(36.0, 72.0);
+    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0).clamp(36.0, 60.0);
     let skills_w = skill_s * 3.0 + SKILL_GAP * 2.0;
     let skills_x = region_left + ((region_right - region_left) - skills_w) / 2.0;
     label_panel(
@@ -174,41 +174,13 @@ pub(super) fn view(
         );
     }
 
-    // Stat totals under the skills, on one line so it fits the panel: the base plus every worn and held piece.
+    // The full stat totals show on hover over the attribute tiles, so the panel has no text line under them.
     let totals = orvale_core::stats::totals(profile);
-    let tot_y = skills_top + 2.0 * (skill_s + SKILL_GAP) + 6.0;
-    let cells = [
-        (
-            Some(orvale_core::stats::Stat::Health),
-            orvale_core::stats::line_text(
-                orvale_core::stats::Stat::Health,
-                totals.get(orvale_core::stats::Stat::Health),
-            ),
-        ),
-        (
-            Some(orvale_core::stats::Stat::Defense),
-            orvale_core::stats::line_text(
-                orvale_core::stats::Stat::Defense,
-                totals.get(orvale_core::stats::Stat::Defense),
-            ),
-        ),
-        (None, format!("EHP {:.0}", totals.effective_health())),
-    ];
-    // The Back and Close buttons sit on the same line at the figure's foot, so the row starts after them.
-    let row_x = skills_x + 46.0;
-    let cell_w = (skills_w - 46.0) / cells.len() as f32;
-    for (c, (_stat, text)) in cells.iter().enumerate() {
-        let x = row_x + c as f32 * cell_w;
-        p.text(
-            Pos2::new(x, tot_y + 7.0),
-            Align2::LEFT_CENTER,
-            text,
-            egui::FontId::proportional(11.0),
-            col(theme::CREAM, 1.0),
-        );
-    }
     // Every total, not only the three on the row: hover the row for the full list, with the set attributes.
-    let row_rect = Rect::from_min_size(Pos2::new(row_x, tot_y), Vec2::new(skills_w - 46.0, 16.0));
+    let row_rect = Rect::from_min_size(
+        Pos2::new(skills_x, skills_top),
+        Vec2::new(skills_w, 2.0 * skill_s + SKILL_GAP),
+    );
     ui.interact(row_rect, Id::new("pf_totals"), egui::Sense::hover())
         .on_hover_ui(|ui| {
             ui.label(egui::RichText::new("All totals").strong());
@@ -217,10 +189,26 @@ pub(super) fn view(
                 if value == 0.0 && row.stat.base() == 0.0 {
                     continue;
                 }
+                let tint = profile_page::tint(row.name);
+                let total = orvale_core::stats::amount_text(row.stat, value);
                 ui.horizontal(|ui| {
-                    ui.label(row.name);
+                    ui.label(egui::RichText::new(row.name).color(col_of(tint)));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(orvale_core::stats::total_text(row.stat, value));
+                        // Right to left: the parts go last-first, so the total ends up leftmost in the row.
+                        let parts = orvale_core::stats::breakdown(profile, row.stat);
+                        for (source, part) in parts.iter().rev() {
+                            let text = orvale_core::stats::amount_text(row.stat, *part);
+                            let (open, close) = match source {
+                                orvale_core::stats::Source::Item
+                                | orvale_core::stats::Source::Reforge => ("(", ")"),
+                                _ => ("[", "]"),
+                            };
+                            ui.label(
+                                egui::RichText::new(format!("{open}{text}{close}"))
+                                    .color(col_of(orvale_core::stats::source_colour(*source))),
+                            );
+                        }
+                        ui.label(egui::RichText::new(total).strong().color(col_of(tint)));
                     });
                 });
             }
@@ -369,7 +357,8 @@ fn skill_slot(
         nav.to = Some(BookPage::Tile(Tile::Skills));
     }
     if resp.hovered() {
-        let at = resp.hover_pos().unwrap_or(rect.center());
+        // The card sits beside the tile, not over it, so a click on the card cannot reach the tile and open Skills.
+        let at = Pos2::new(rect.right() + 8.0, rect.top());
         attribute_tip(ui.ctx(), at, skill, name, level, attrs);
     }
 }
@@ -478,4 +467,9 @@ fn attribute_tip(
         hue,
         1.0,
     );
+}
+
+/// An RGB triple as an egui colour.
+fn col_of(rgb: [u8; 3]) -> egui::Color32 {
+    egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2])
 }
