@@ -309,8 +309,20 @@ fn fs_glass(i: GlassOut) -> @location(0) vec4<f32> {
     let fres = pow(1.0 - max(dot(view, n), 0.0), 3.0);
     let lit = i.tint * (0.75 + 0.25 * max(dot(n, g.sun.xyz), 0.0));
     let seen = sky_color(reflect(-view, n));
-    let col = mix(lit, seen, 0.5 * fres);
-    let alpha = mix(0.3, 0.7, fres);
+    var col = mix(lit, seen, 0.5 * fres);
+    var alpha = mix(0.3, 0.7, fres);
+    // Pixel art on the pane, on the same 16-per-block grid as the blocks: a pale rim round each block and two
+    // diagonal glints. Fades out where a pixel is smaller than a screen pixel, so far glass does not shimmer.
+    let a = i.face / 2u;
+    let uv = select(select(i.world.xy, i.world.xz, a == 1u), i.world.zy, a == 0u) * 16.0;
+    let px = floor(uv - floor(uv / 16.0) * 16.0);
+    let rim = f32(px.x < 0.5 || px.x > 14.5 || px.y < 0.5 || px.y > 14.5);
+    let d = px.x + px.y;
+    let glint = f32((d > 8.5 && d < 10.5) || (d > 12.5 && d < 13.5)) * f32(px.x > 2.5 && px.x < 12.5);
+    let sharp = 1.0 - smoothstep(0.6, 1.2, max(length(fwidth(uv)), 1e-4));
+    let mark = sharp * max(rim * 0.6, glint * 0.45);
+    col = mix(col, vec3<f32>(0.96, 0.95, 1.0), mark);
+    alpha = mix(alpha, 0.85, mark);
     return vec4<f32>(fog_mix(col, i.world), alpha);
 }
 

@@ -312,8 +312,9 @@ const LONE_TREES: [(i32, i32); 15] = [
 const BUSHES: [(i32, i32); 3] = [(8, 14), (-27, -2), (30, -14)];
 /// Barrels: a trunk two blocks high.
 const BARRELS: [(i32, i32); 5] = [(-16, -4), (-15, -4), (-5, -26), (-4, -25), (2, 17)];
-/// Flower beds, inclusive rectangles at dy 1: x0, x1, z0, z1.
-const FLOWER_BEDS: [(i32, i32, i32, i32); 2] = [(12, 13, 13, 15), (-18, -16, 13, 14)];
+/// Flower beds, inclusive rectangles at dy 1: x0, x1, z0, z1. Both sit in open grass for every seed checked
+/// (0 to 39): the old spots, (12, 13, 13, 15) and (-18, -16, 13, 14), lay across a winding road (7 Dec 2026).
+const FLOWER_BEDS: [(i32, i32, i32, i32); 2] = [(5, 7, 15, 16), (-18, -16, 1, 2)];
 /// Low fences, from one end to the other, axis-aligned.
 const FENCES: [((i32, i32), (i32, i32)); 2] = [((-9, 13), (-9, 24)), ((-9, 24), (-18, 24))];
 /// Haystacks in the pasture: inclusive rectangles at dy 1, with a cap on the corner block at dy 2.
@@ -911,15 +912,17 @@ fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     }
     for &(x0, x1, z0, z1) in FLOWER_BEDS.iter() {
         if (x0..=x1).contains(&dx) && (z0..=z1).contains(&dz) && dy == 1 {
+            // Roses grow in turf only: the roads wobble with the seed, so a bed cell on a road stays bare.
             let r = rand(seed ^ salt::VILLAGE_ROCK, dx, dz);
-            return (r < 0.35).then_some(B::Rose);
+            let turf = matches!(surface(dx, dz, seed), None | Some(B::WornGrass));
+            return (turf && r < 0.6).then_some(B::Rose);
         }
     }
     None
 }
 
 /// The planted centrepiece round the cairn: a stone kerb six blocks out (a square ring), a cushion of leaves on
-/// the kerb, and a band of roses just inside it. The cairn's own tiers stay within three blocks.
+/// the kerb, and a band of roses in the turf strip just inside it (`ground`). The cairn's own tiers stay within three blocks.
 fn planter(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let m = dx.abs().max(dz.abs());
     let r = rand(seed ^ salt::VILLAGE_ROCK, dx, dz);
@@ -1017,6 +1020,10 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let r = ((dx * dx + dz * dz) as f32).sqrt();
     let edge = disc_edge(dx, dz, seed);
     if r < edge {
+        // The planter's bed just inside its kerb (`planter`) is turf, so its roses stand in grass, not on paving.
+        if dx.abs().max(dz.abs()) == 5 {
+            return Some(B::Grass);
+        }
         return Some(if r > edge - 1.4 { B::Marble } else { B::Cobble });
     }
     if let Some(b) = crate::buttons::layout::ground(dx, dz) {

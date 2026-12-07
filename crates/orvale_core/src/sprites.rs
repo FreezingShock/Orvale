@@ -506,6 +506,37 @@ fn buttercup() -> Vec<Voxel> {
     c.done()
 }
 
+/// A small rose bush: three woody stems with paired leaves, each topped by a layered bloom (dark heart, petals
+/// curling out lighter), and a bud on the shortest. The rose block's sprite: village flower beds and planters.
+fn rose() -> Vec<Voxel> {
+    const PETAL: Rgb = [0xBA, 0x42, 0x62];
+    let mut c = Canvas::new();
+    for &(x, z, h, bloom) in &[(4, 4, 6, true), (2, 6, 4, true), (7, 3, 5, false)] {
+        c.column(x, z, 0, h - 1, LEAF_D);
+        c.set(x, 0, z, BARK);
+        // paired leaves, alternating sides up the stem
+        for y in (1..h - 1).step_by(2) {
+            let (dx, dz) = if (y / 2) % 2 == 0 { (1, 0) } else { (0, 1) };
+            c.set(x + dx, y, z + dz, LEAF);
+            c.set(x - dx, y + 1, z - dz, LEAF_L);
+        }
+        if bloom {
+            // a 2x2 cup of petals, lighter at the rim, with the dark heart on top
+            c.fill((x - 1, x), (h, h), (z - 1, z), CRIMSON);
+            c.fill((x - 1, x), (h + 1, h + 1), (z - 1, z), PETAL);
+            c.set(x + 1, h + 1, z, mix(PETAL, PINK, 0.4));
+            c.set(x - 2, h + 1, z - 1, mix(PETAL, PINK, 0.4));
+            c.set(x, h + 1, z - 2, mix(PETAL, PINK, 0.25));
+            c.set(x, h + 2, z, PETAL);
+            c.set(x - 1, h + 2, z - 1, CRIMSON);
+        } else {
+            c.set(x, h, z, LEAF);
+            c.set(x, h + 1, z, CRIMSON);
+        }
+    }
+    c.done()
+}
+
 fn foxglove() -> Vec<Voxel> {
     let mut c = Canvas::new();
     c.column(4, 4, 0, 9, LEAF);
@@ -1237,6 +1268,7 @@ pub fn all() -> Vec<Sprite> {
         s("lavender", Flower, lavender()),
         s("buttercup", Flower, buttercup()),
         s("foxglove", Flower, foxglove()),
+        s("rose", Flower, rose()),
         s("clover", Flower, clover()),
         s("yarrow", Flower, yarrow()),
         s("mushroom_red", Fungus, mushroom_red()),
@@ -1409,7 +1441,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 50);
+        assert_eq!(all.len(), 51);
     }
 
     #[test]
