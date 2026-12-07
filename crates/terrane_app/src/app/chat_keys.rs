@@ -484,6 +484,7 @@ impl App {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
                 hud.creative_mode = creative_mode;
+                hud.shift_held = crate::keys::Mods::from_keys(&self.input.keys).shift;
                 crate::hud::show(
                     ctx,
                     hud,
