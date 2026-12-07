@@ -2,7 +2,8 @@
 //! `save::codec`). Unknown lines are skipped and missing ones stay zero, so old and new saves both load.
 //!
 //! Before the ledger moved into the player save it had its own file, `buttons/<seed>.txt` in the config folder.
-//! `load` still reads that file once, so stats pressed then are kept.
+//! `load_legacy` reads that file only when a player save has no ledger of its own, and `retire` renames it once
+//! the values are saved, so it is never read again.
 
 use super::{Ledger, Skill, Stat};
 use std::{fs, path::PathBuf};
@@ -55,12 +56,23 @@ pub fn from_text(text: &str) -> Ledger {
     l
 }
 
-/// Read world `seed`'s old ledger file. A missing or broken file gives a fresh ledger.
-pub fn load(seed: u64) -> Ledger {
+/// World `seed`'s old ledger file, read once when its player save has no ledger of its own. None when the file is
+/// missing or unreadable.
+pub fn load_legacy(seed: u64) -> Option<Ledger> {
     path(seed)
         .and_then(|p| fs::read_to_string(p).ok())
         .map(|t| from_text(&t))
-        .unwrap_or_default()
+}
+
+/// Renames world `seed`'s old ledger file to `<seed>.txt.imported` once its values are in the player save. The file
+/// is kept, not deleted, so a player's old numbers are never lost. A failed rename is ignored: the save already
+/// holds the ledger, so the file is not read again either way.
+pub fn retire(seed: u64) {
+    if let Some(p) = path(seed) {
+        let mut kept = p.clone().into_os_string();
+        kept.push(".imported");
+        let _ = fs::rename(&p, kept);
+    }
 }
 
 #[cfg(test)]
