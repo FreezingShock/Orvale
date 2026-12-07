@@ -261,6 +261,23 @@ impl Player {
 
     /// Put the eye at `eye` and stop the body there: no velocity, not on the ground. Used when the seed
     /// changes and when a capture run puts the camera on a pose. The fly setting is kept.
+    /// Keeps the body inside the world border on x and z (`limit`). The camera moves by the same amount, so the view
+    /// stays put relative to the body. Called after every step, so walking into the border stops there.
+    pub fn keep_inside(&mut self, limit: terrane_core::bounds::Limit) {
+        let f = self.body.feet;
+        let [x, z] = limit.clamp_xz(f[0], f[2]);
+        if x != f[0] {
+            self.pos.x += x - f[0];
+            self.body.feet[0] = x;
+            self.body.vel[0] = 0.0;
+        }
+        if z != f[2] {
+            self.pos.z += z - f[2];
+            self.body.feet[2] = z;
+            self.body.vel[2] = 0.0;
+        }
+    }
+
     pub fn set_eye(&mut self, eye: Vec3) {
         self.pos = eye;
         self.body.feet = feet_of(eye);

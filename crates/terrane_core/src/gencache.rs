@@ -65,6 +65,7 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("content.rs", include_str!("content.rs")),
     ("fine.rs", include_str!("fine.rs")),
     ("gen.rs", include_str!("gen.rs")),
+    ("bounds.rs", include_str!("bounds.rs")),
     ("noise.rs", include_str!("noise.rs")),
     ("plan.rs", include_str!("plan.rs")),
     ("terrain.rs", include_str!("terrain.rs")),

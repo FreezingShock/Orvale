@@ -87,6 +87,8 @@ pub struct Generator {
     columns: Mutex<ColumnMap>,
     /// Exact ground under tree candidates, split across `TREE_SHARDS` locks by position (see `tree_column`).
     tree_cols: [Mutex<HashMap<(i32, i32), Column>>; TREE_SHARDS],
+    /// The world border, if the game sets one. A chunk that does not overlap it is never generated: it is air.
+    pub limit: Option<crate::bounds::Limit>,
 }
 impl Generator {
     pub fn new(plan: Arc<WorldPlan>) -> Self {
@@ -94,7 +96,12 @@ impl Generator {
             terrain: Terrain { plan },
             columns: Mutex::new(HashMap::new()),
             tree_cols: std::array::from_fn(|_| Mutex::new(HashMap::new())),
+            limit: None,
         }
+    }
+    /// Whether `pos` lies wholly past the world border, so it is not generated and reads as air.
+    pub fn outside(&self, pos: ChunkPos) -> bool {
+        self.limit.is_some_and(|l| !l.contains_chunk(pos))
     }
     /// The 32x32 columns under a chunk. Shared by every chunk stacked above the same ground.
     pub fn columns(&self, lod: u8, cx: i32, cz: i32) -> Arc<Vec<Column>> {
@@ -298,6 +305,9 @@ impl Generator {
         self.put_columns(lod, cx, cz, Arc::new(cols));
     }
     pub fn generate(&self, pos: ChunkPos) -> Chunk {
+        if self.outside(pos) {
+            return Chunk::uniform(B::Air as u8);
+        }
         self.build(pos, true)
     }
     /// The same chunk as `generate`, but never takes the cheap exits. Tests use it to prove the exits change nothing.
