@@ -587,19 +587,42 @@ fn periodic(x: f32, z: f32, period: i32, salt: u32) -> f32 {
     a + (b - a) * sz
 }
 
-/// Cloud density at world block (x, z), 0 to 1. Repeats every `CLOUD_PERIOD` tiles.
-pub fn cloud_density(x: i32, z: i32) -> f32 {
-    let span = TILE * CLOUD_PERIOD; // blocks per repeat
-    let mut n = 0.0;
-    let mut amp = 0.55;
-    let mut total = 0.0;
-    for (o, cells) in [8, 16, 32].into_iter().enumerate() {
-        let f = cells as f32 / span as f32;
-        n += periodic(x as f32 * f, z as f32 * f, cells, 0x51ab_0000 + o as u32) * amp;
+/// Unbounded value noise at (x, z), 0 to 1: smooth between hashed lattice points, with no repeat anywhere.
+fn value(x: f32, z: f32, salt: u32) -> f32 {
+    let (fx, fz) = (x.floor(), z.floor());
+    let (ix, iz) = (fx as i32, fz as i32);
+    let (tx, tz) = (x - fx, z - fz);
+    let (sx, sz) = (tx * tx * (3.0 - 2.0 * tx), tz * tz * (3.0 - 2.0 * tz));
+    let a = hash(ix, iz, salt) + (hash(ix + 1, iz, salt) - hash(ix, iz, salt)) * sx;
+    let b = hash(ix, iz + 1, salt) + (hash(ix + 1, iz + 1, salt) - hash(ix, iz + 1, salt)) * sx;
+    a + (b - a) * sz
+}
+
+/// Fractal noise over a few octaves of `value`, 0 to 1.
+fn fractal(x: f32, z: f32, salt: u32) -> f32 {
+    let (mut n, mut amp, mut total) = (0.0, 0.5, 0.0);
+    let (mut fx, mut fz) = (x, z);
+    for o in 0..4u32 {
+        n += value(fx, fz, salt + o * 0x9e37) * amp;
         total += amp;
         amp *= 0.5;
+        // Each octave turns a little and doubles, so the layers do not line up on a grid.
+        let (c, s) = (0.8f32, 0.6f32);
+        let (rx, rz) = (c * fx - s * fz, s * fx + c * fz);
+        fx = rx * 2.03 + 17.1;
+        fz = rz * 2.03 - 9.7;
     }
     n / total
+}
+
+/// Cloud density at world block (x, z), 0 to 1. Procedural and unbounded: a domain warp bends the sample point by two
+/// slow noises, so the cloud's shapes have no grid and no repeat. The warp is the same at every map level.
+pub fn cloud_density(x: i32, z: i32) -> f32 {
+    let (fx, fz) = (x as f32 / 90.0, z as f32 / 90.0);
+    let wx = fractal(fx, fz, 0x51ab_1000);
+    let wz = fractal(fx + 3.7, fz - 1.9, 0x51ab_2000);
+    let (px, pz) = (fx + (wx - 0.5) * 2.4, fz + (wz - 0.5) * 2.4);
+    fractal(px * 1.1, pz * 1.1, 0x51ab_3000)
 }
 
 /// Fine noise for the cloud's edge, so the explored ground's rim is ragged at the scale of a few blocks.
@@ -623,15 +646,22 @@ fn rim(x: i32, z: i32) -> f32 {
 /// The colour of cloud at block (x, z), in three flat bands, and the darker underside where the cloud thins
 /// (`edge` 0 to 1, 1 at the rim over explored ground).
 fn cloud_rgb(look: &Look, x: i32, z: i32, edge: f32) -> [f32; 3] {
-    let d = cloud_density(x, z);
-    let band = if d > 0.52 {
-        look.cloud[0]
-    } else if d > 0.4 {
-        look.cloud[1]
-    } else {
-        look.cloud[2]
-    };
-    mix(f3(band), look.shade, (edge * 0.3).min(0.3))
+    mix(
+        band_rgb(look, cloud_density(x, z)),
+        look.shade,
+        (edge * 0.3).min(0.3),
+    )
+}
+
+/// The cloud colour for a density `d`: three palette bands blended across a soft edge rather than stepped, so there
+/// are no hard rings.
+fn band_rgb(look: &Look, d: f32) -> [f32; 3] {
+    let hi = ((d - 0.44) / 0.14).clamp(0.0, 1.0);
+    let lo = ((d - 0.30) / 0.14).clamp(0.0, 1.0);
+    let (hi, lo) = (hi * hi * (3.0 - 2.0 * hi), lo * lo * (3.0 - 2.0 * lo));
+    let lerp = |a: [f32; 3], b: [f32; 3], t: f32| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t);
+    let mid = lerp(f3(look.cloud[2]), f3(look.cloud[1]), lo);
+    lerp(mid, f3(look.cloud[0]), hi)
 }
 
 /// Draws tile `key` of `store` at the finest level into `out` (`TILE_PX` square, RGBA, row by row). Ground not yet
@@ -812,13 +842,31 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
 /// The cloud alone, for a tile never seen, at map level `level`. The pattern repeats every `CLOUD_PERIOD` level-0
 /// tiles, so at level 0 the app needs only `CLOUD_PERIOD` squared of these images.
 pub fn cloud_tile(key: (i32, i32), level: u8, look: &Look, out: &mut [u8]) {
+    // The density is smooth, so it is sampled on a coarse grid and filled in bilinearly. Sampling every pixel
+    // cost a few hundred milliseconds a tile at the far zoom.
+    const G: usize = 33;
     let span = TILE << level;
     let step = span as f32 / TILE_PX as f32; // blocks per pixel
+    let last = (TILE_PX - 1) as f32;
+    let mut grid = [0f32; G * G];
+    for gy in 0..G {
+        for gx in 0..G {
+            let wx = key.0 * span + (gx as f32 * last / (G - 1) as f32 * step) as i32;
+            let wz = key.1 * span + (gy as f32 * last / (G - 1) as f32 * step) as i32;
+            grid[gy * G + gx] = cloud_density(wx, wz);
+        }
+    }
     for py in 0..TILE_PX {
+        let fz = py as f32 * (G - 1) as f32 / last;
+        let (z0, tz) = (fz.floor() as usize, fz.fract());
+        let z1 = (z0 + 1).min(G - 1);
         for px in 0..TILE_PX {
-            let wx = key.0 * span + (px as f32 * step) as i32;
-            let wz = key.1 * span + (py as f32 * step) as i32;
-            let c = cloud_rgb(look, wx, wz, 0.0);
+            let fx = px as f32 * (G - 1) as f32 / last;
+            let (x0, tx) = (fx.floor() as usize, fx.fract());
+            let x1 = (x0 + 1).min(G - 1);
+            let top = grid[z0 * G + x0] + (grid[z0 * G + x1] - grid[z0 * G + x0]) * tx;
+            let bot = grid[z1 * G + x0] + (grid[z1 * G + x1] - grid[z1 * G + x0]) * tx;
+            let c = band_rgb(look, top + (bot - top) * tz);
             let i = (px + py * TILE_PX) * 4;
             out[i] = c[0] as u8;
             out[i + 1] = c[1] as u8;
@@ -1007,9 +1055,19 @@ mod tests {
         assert!(out.chunks(4).all(|p| p[3] == 255));
         let mut cloud = vec![0u8; TILE_PX * TILE_PX * 4];
         cloud_tile((3, 3), 0, &LOOK, &mut cloud);
-        assert_eq!(
-            out, cloud,
-            "the raster's cloud and the shared cloud images agree"
+        // The shared image samples the density on a grid and fills in between, so it can differ a little from the
+        // per-pixel raster. Both are the same cloud: they must agree to within a few levels per channel.
+        let worst = out
+            .iter()
+            .zip(&cloud)
+            .enumerate()
+            .filter(|(i, _)| i % 4 != 3)
+            .map(|(_, (a, b))| (*a as i32 - *b as i32).abs())
+            .max()
+            .unwrap_or(0);
+        assert!(
+            worst <= 24,
+            "the raster's cloud and the shared cloud images agree (worst {worst})"
         );
     }
 
