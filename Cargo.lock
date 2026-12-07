@@ -2272,6 +2272,7 @@ dependencies = [
  "orvale_core",
  "png",
  "sysinfo",
+ "terrane_core",
  "winres",
 ]
 
