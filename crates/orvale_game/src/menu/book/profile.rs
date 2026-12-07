@@ -42,7 +42,12 @@ const SKILLS: [(Skill, &str, &str); 6] = [
     (Skill::Fishing, "skill_fishing", "Fishing"),
 ];
 
-/// Draws the Your Profile page and returns nothing; a click on a skill or Back moves the book through `nav`.
+/// The figure's cutout: its width, and the gap that separates it from the gear and from the skills.
+const FIG_W: f32 = 112.0;
+const FIG_GAP: f32 = 12.0;
+
+/// Draws the Your Profile page. A click on a skill or Back moves the book through `nav`. It returns the cutout the
+/// player figure stands in, in screen points, for the Pack to draw the dwarf there.
 pub(super) fn view(
     ui: &mut Ui,
     inner: Rect,
@@ -50,7 +55,7 @@ pub(super) fn view(
     profile: &Profile,
     rp: f32,
     nav: &mut Nav,
-) {
+) -> Rect {
     let p = ui.painter().clone();
     // A one-line header keeps the body tall enough for four gear rows in the Hearthbook's frame.
     let _ = head(
@@ -108,12 +113,23 @@ pub(super) fn view(
         );
     }
 
-    // Skills block at the right: one row of six slots under an ATTRIBUTES panel, sized to the width left over.
-    // The skills row is centred in the space right of the gear block.
-    let region_left = gear_x + gear_w + 16.0;
+    // The figure's cutout: a sharp frame as tall as the gear, between the gear and the skills. The Pack draws the
+    // dwarf inside it, so the frame stays clear.
+    let gear_bottom = gear_top + 4.0 * gear_s + 3.0 * GEAR_ROW_GAP;
+    let fig_x = gear_x + gear_w + FIG_GAP;
+    let fig = Rect::from_min_max(Pos2::new(fig_x, top), Pos2::new(fig_x + FIG_W, gear_bottom));
+    p.rect_stroke(
+        fig,
+        0.0,
+        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
+        egui::StrokeKind::Inside,
+    );
+
+    // Skills block at the right: a 3 by 2 grid of slots under an ATTRIBUTES panel, sized to the width left over.
+    let region_left = fig.right() + FIG_GAP;
     let region_right = inner.right() - 16.0;
-    let skill_s = ((region_right - region_left - 5.0 * SKILL_GAP) / 6.0).clamp(36.0, 72.0);
-    let skills_w = skill_s * 6.0 + SKILL_GAP * 5.0;
+    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0).clamp(36.0, 72.0);
+    let skills_w = skill_s * 3.0 + SKILL_GAP * 2.0;
     let skills_x = region_left + ((region_right - region_left) - skills_w) / 2.0;
     label_panel(
         &p,
@@ -122,7 +138,11 @@ pub(super) fn view(
     );
     let skills_top = top + LABEL_H + 6.0;
     for (i, (skill, key, name)) in SKILLS.iter().enumerate() {
-        let at = Pos2::new(skills_x + i as f32 * (skill_s + SKILL_GAP), skills_top);
+        let (col, row) = (i % 3, i / 3);
+        let at = Pos2::new(
+            skills_x + col as f32 * (skill_s + SKILL_GAP),
+            skills_top + row as f32 * (skill_s + SKILL_GAP),
+        );
         let level = profile_page::level(profile, *skill);
         // A capture preset with `tip<n>` opens that skill's card without a pointer, so the look can be checked headless.
         if book.tip == Some(i) {
@@ -149,6 +169,7 @@ pub(super) fn view(
     }
 
     footer(ui, inner, BookPage::Main, nav, Beat::SHOWN);
+    fig
 }
 
 /// A sharp label panel with a caption, in the Hearthbook's shade and rule colours.
