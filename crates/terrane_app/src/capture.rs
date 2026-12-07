@@ -522,6 +522,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
+            // `dwarf_armour_<set>_<front|side|back>` and `dwarf_armour_pieces_<view>`: armour sets, four dwarves each.
+            n if n.starts_with("dwarf_armour_") => (
+                Vec3::new(6.0, ground + 1.9, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
             // The play view: a sprinting dwarf from the third-person camera's spot, with the sprint bar (seed 7).
             "dwarf_third_person" => (
                 Vec3::new(0.0, ground + crate::player::PIVOT_HEIGHT + 0.3, 12.0),
