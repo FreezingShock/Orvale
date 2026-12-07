@@ -36,8 +36,10 @@ pub const BASE: i32 = SEA + 1;
 pub const REGION: i32 = 24;
 /// The most a column is raised, in blocks above the ground around it.
 pub const MAX_RISE: i32 = 48;
-/// Map levels: level n tiles cover `TILE << n` blocks in the same `TILE_PX` pixels.
-pub const LEVELS: u8 = 4;
+/// Map levels: level n tiles cover `TILE << n` blocks in the same `TILE_PX` pixels. Level 4 (1024 blocks a tile) is
+/// the far zoom: at the fullscreen map's lowest zoom the view would otherwise need some 350 tiles on screen, more
+/// than the caches hold, and the far map flickered to cloud while they were redrawn.
+pub const LEVELS: u8 = 5;
 /// The cloud pattern repeats every this many tiles, so a tile that has never been seen can share one of a few images.
 pub const CLOUD_PERIOD: i32 = 8;
 

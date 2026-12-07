@@ -285,7 +285,19 @@ pub fn paint_tiles(
         let d = |k: &Key| (k.1 as f32 + 0.5 - mid[0]).powi(2) + (k.2 as f32 + 0.5 - mid[1]).powi(2);
         d(a).total_cmp(&d(b))
     });
-    view.show(slot, keys.clone());
+    // The view also asks for the tiles one level coarser over the same ground. They are the fallback while this level's
+    // tiles render (a zoom step would otherwise show bare cloud for a moment), and they are cheap: a quarter as many.
+    let mut asked = keys.clone();
+    if level + 1 < LEVELS {
+        let mut parents: Vec<Key> = keys
+            .iter()
+            .map(|k| (level + 1, k.1.div_euclid(2), k.2.div_euclid(2)))
+            .collect();
+        parents.sort_unstable();
+        parents.dedup();
+        asked.extend(parents);
+    }
+    view.show(slot, asked);
     let mut flat: Vec<Vec<Pos2>> = Vec::new();
     for key in keys {
         let (x0, z0) = (key.1 as f32 * span, key.2 as f32 * span);
@@ -439,6 +451,8 @@ pub struct Full {
     pub follow: bool,
     /// Wheel notches waiting to zoom (up is in). The app's wheel handler adds them, so the map reads one source.
     pub wheel: f32,
+    /// The world (x, z) under the last right click: the spot the context menu acts on.
+    pub menu_at: Option<[f32; 2]>,
 }
 
 impl Default for Full {
@@ -449,8 +463,27 @@ impl Default for Full {
             zoom: 2.0,
             follow: true,
             wheel: 0.0,
+            menu_at: None,
         }
     }
+}
+
+/// What the fullscreen map's right-click menu asked for. The app acts on it (teleport and home are game rules).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MapPick {
+    /// Move the player to this world (x, z) column, standing on its surface.
+    Teleport([f32; 2]),
+    /// Make this world (x, z) column the home point.
+    SetHome([f32; 2]),
+}
+
+/// What the fullscreen map reports back each frame.
+#[derive(Default)]
+pub struct FullOut {
+    /// The player clicked Close.
+    pub close: bool,
+    /// The player picked a menu item.
+    pub pick: Option<MapPick>,
 }
 
 /// Zoom limits of the fullscreen map, in points per block.
@@ -467,17 +500,17 @@ pub struct FullInfo<'a> {
     pub light: [f32; 3],
 }
 
-/// Draws the fullscreen map over the whole screen and handles its drag, scroll and keys. Returns true when the player
-/// asked to close it (a click on Close).
+/// Draws the fullscreen map over the whole screen and handles its drag, scroll, keys and right-click menu. Returns what the player
+/// asked for: Close, or a menu pick.
 pub fn fullscreen(
     ctx: &Context,
     view: &mut MapView,
     style: &Style,
     info: &FullInfo,
     markers: &[Marker],
-) -> bool {
+) -> FullOut {
     let screen = ctx.screen_rect();
-    let mut close = false;
+    let mut out = FullOut::default();
     egui::Area::new(Id::new("world_map_full"))
         .fixed_pos(screen.min)
         .order(Order::Foreground)
@@ -553,9 +586,42 @@ pub fn fullscreen(
             let t = tint(info.light);
             paint_tiles(&painter, view, &cam, &frame, t, style.cloud, 1);
             paint_markers(&painter, &cam, &frame, markers, style, 16.0);
-            close = bars(&painter, ui, screen, style, info, &cam);
+            out.close = bars(&painter, ui, screen, style, info, &cam);
+            // The right-click menu acts on the column under the click, so remember it when the click happens.
+            if resp.secondary_clicked() {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    view.full.menu_at = Some(cam.to_world(p));
+                }
+            }
+            let mut pick = None;
+            resp.context_menu(|ui| {
+                let Some(at) = view.full.menu_at else {
+                    ui.close_menu();
+                    return;
+                };
+                ui.label(format!(
+                    "{}, {}",
+                    at[0].floor() as i32,
+                    at[1].floor() as i32
+                ));
+                ui.separator();
+                if ui.button("Teleport here").clicked() {
+                    pick = Some(MapPick::Teleport(at));
+                    ui.close_menu();
+                }
+                if ui.button("Set home here").clicked() {
+                    pick = Some(MapPick::SetHome(at));
+                    ui.close_menu();
+                }
+                if ui.button("Centre map here").clicked() {
+                    view.full.center = at;
+                    view.full.follow = false;
+                    ui.close_menu();
+                }
+            });
+            out.pick = pick;
         });
-    close
+    out
 }
 
 /// The top bar and the hint footer of the fullscreen map, in the plate style. Returns true on a click on Close.

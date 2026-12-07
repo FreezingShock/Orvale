@@ -166,6 +166,62 @@ impl App {
         }
     }
 
+    /// Makes `feet` this world's home point: saved with the world (not when headless or read-only), and said in chat.
+    fn set_home(&mut self, feet: [f32; 3], now: f32) {
+        // A capture or a scripted run writes nothing, and neither does a world a newer Orvale saved.
+        let written = if self.headless() || !self.save.writable() {
+            Ok(())
+        } else {
+            orvale_core::save::home::write(
+                std::path::Path::new(orvale_core::save::SAVES),
+                self.seed,
+                feet,
+            )
+        };
+        self.home = Some(feet);
+        match written {
+            Ok(()) => self.say(now, format!("Home set at {}.", spot(feet))),
+            Err(e) => self.chat.log.push(
+                Kind::Error,
+                format!("Home is set for this visit, but could not be saved ({e})."),
+                now,
+            ),
+        }
+    }
+
+    /// Acts on a pick from the fullscreen map's right-click menu. A teleport lands on the map's surface there.
+    fn map_pick(&mut self, pick: crate::map::draw::MapPick, now: f32) {
+        use crate::map::draw::MapPick;
+        use terrane_core::coord::Coord;
+        match pick {
+            MapPick::Teleport([x, z]) => {
+                let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+                let feet_y = self.player.body.feet[1];
+                let y = self
+                    .map
+                    .surface_at(bx, bz)
+                    .map_or(feet_y, |s| (s + 1) as f32);
+                self.run_action(
+                    Action::Teleport([
+                        Coord::Absolute(f64::from(bx) + 0.5),
+                        Coord::Absolute(f64::from(y)),
+                        Coord::Absolute(f64::from(bz) + 0.5),
+                    ]),
+                    now,
+                );
+            }
+            MapPick::SetHome([x, z]) => {
+                let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+                let feet_y = self.player.body.feet[1];
+                let y = self
+                    .map
+                    .surface_at(bx, bz)
+                    .map_or(feet_y, |s| (s + 1) as f32);
+                self.set_home([bx as f32 + 0.5, y, bz as f32 + 0.5], now);
+            }
+        }
+    }
+
     fn run_action(&mut self, action: Action, now: f32) {
         match action {
             Action::GameMode(mode) => {
@@ -212,25 +268,7 @@ impl App {
             },
             Action::SetHome => {
                 let feet = self.player.body.feet;
-                // A capture or a scripted run writes nothing, and neither does a world a newer Orvale saved.
-                let written = if self.headless() || !self.save.writable() {
-                    Ok(())
-                } else {
-                    orvale_core::save::home::write(
-                        std::path::Path::new(orvale_core::save::SAVES),
-                        self.seed,
-                        feet,
-                    )
-                };
-                self.home = Some(feet);
-                match written {
-                    Ok(()) => self.say(now, format!("Home set at {}.", spot(feet))),
-                    Err(e) => self.chat.log.push(
-                        Kind::Error,
-                        format!("Home is set for this visit, but could not be saved ({e})."),
-                        now,
-                    ),
-                }
+                self.set_home(feet, now);
             }
             Action::Back => match self.back {
                 Some(target) => {
@@ -484,7 +522,7 @@ impl App {
                 * (1.0 - terrane_core::noise::smoothstep(0.05, 0.35, sun)),
         );
         let map_biome = readout.biome.unwrap_or("Unknown");
-        let mut map_close = false;
+        let mut map_out = crate::map::draw::FullOut::default();
         // The minimap: with the HUD, but not under the Pack or the fullscreen map.
         let mini_on = hud_on && self.settings.minimap && title_on;
         let mini_frame = crate::map::draw::Frame::from_index(self.settings.minimap_shape);
@@ -505,7 +543,7 @@ impl App {
                     key: &map_key,
                     light: map_light,
                 };
-                map_close = crate::map::draw::fullscreen(ctx, map, &map_style, &info, &map_markers);
+                map_out = crate::map::draw::fullscreen(ctx, map, &map_style, &info, &map_markers);
             } else if mini_on {
                 let info = crate::map::draw::MiniInfo {
                     player: feet,
@@ -581,7 +619,11 @@ impl App {
         if let Some(act) = hud_click {
             self.hud_clicked(act);
         }
-        if map_close {
+        if let Some(pick) = map_out.pick {
+            self.map_pick(pick, now);
+            self.close_map();
+        }
+        if map_out.close {
             self.close_map();
         }
     }
