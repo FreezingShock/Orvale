@@ -49,7 +49,7 @@ pub type Step = fn(&mut Vec<String>);
 pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets, to_milli_xp, to_collections];
 
 /// Milli-XP per XP. Stat XP is stored as a whole number of thousandths, so a save holds no float and reads back the same.
-pub const XP_SCALE: f64 = 1000.0;
+pub use crate::gameplay::profile::XP_SCALE;
 
 /// Version 2 to 3: the armour and trinket slots change. The cloak leaves armour for its trinket slot, and the four
 /// armour pieces are now helmet, chestplate, leggings and boots. Only the `equip armour cloak` line changes here.
@@ -218,10 +218,9 @@ pub fn encode_body(s: &Snapshot) -> String {
     for (trinket, gear) in Trinket::ALL.iter().zip(&eq.accessories) {
         write_gear(&mut o, "accessory", trinket.key(), gear.as_ref());
     }
-    for (i, xp) in s.profile.xp_by_index().iter().enumerate() {
-        if *xp != 0.0 {
+    for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
+        if *milli != 0 {
             if let Some(stat) = data::STATS.get(i) {
-                let milli = (xp * XP_SCALE).round() as u64;
                 let _ = writeln!(o, "xp {} {milli}", stat.key);
             }
         }
