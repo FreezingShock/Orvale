@@ -11,6 +11,7 @@ mod notify;
 mod script;
 mod sky;
 mod switcher;
+pub(crate) mod waypoints;
 
 use crate::capture::Capture;
 
@@ -75,6 +76,8 @@ struct App {
     back: Option<[f32; 3]>,
     /// This world's home point (`/home`), saved beside the world's player save.
     home: Option<[f32; 3]>,
+    /// This world's waypoints: the built-in Spawn and Home, and the player's own (`waypoint.rs`).
+    waypoints: orvale_core::waypoint::Waypoints,
     /// The running speed multiplier from `/speed` (1 is normal). Kept for this session only.
     cheat_speed: f32,
     last: Instant,
@@ -241,6 +244,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         spawn_settle: true,
         back: None,
         home: None,
+        waypoints: orvale_core::waypoint::Waypoints::new(),
         cheat_speed: 1.0,
         last: Instant::now(),
         started: Instant::now(),
@@ -796,12 +800,19 @@ impl App {
         // A new world has no way back and no home until its own are read.
         self.back = None;
         self.home = None;
+        // Waypoints are read even in a scripted run or a capture (read only), so their pictures show the player's list.
+        self.waypoints = orvale_core::save::waypoints::read(
+            std::path::Path::new(orvale_core::save::SAVES),
+            seed,
+        );
+        self.refresh_builtin_waypoints();
         if self.headless() {
             self.save.open(false);
             return;
         }
         self.home =
             orvale_core::save::home::read(std::path::Path::new(orvale_core::save::SAVES), seed);
+        self.refresh_builtin_waypoints();
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
         // A world with no player save yet may still have an old buttons file (from before player saves).

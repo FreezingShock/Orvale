@@ -179,6 +179,7 @@ impl App {
             )
         };
         self.home = Some(feet);
+        self.refresh_builtin_waypoints();
         match written {
             Ok(()) => self.say(now, format!("Home set at {}.", spot(feet))),
             Err(e) => self.chat.log.push(
@@ -508,6 +509,7 @@ impl App {
         let map_style = map_style();
         let forward = self.player.forward();
         let feet = self.player.body.feet;
+        let map_pins = crate::app::waypoints::pins_for(&self.waypoints);
         let map_markers = [crate::map::draw::Marker {
             x: feet[0],
             z: feet[2],
@@ -547,6 +549,7 @@ impl App {
                     explored,
                     key: &map_key,
                     light: map_light,
+                    pins: &map_pins,
                 };
                 map_out = crate::map::draw::fullscreen(ctx, map, &map_style, &info, &map_markers);
             } else if mini_grow > 0.0 {
@@ -558,6 +561,7 @@ impl App {
                     size: (mini_size * terrane_ui::motion::out_cubic(mini_grow)).max(1.0),
                     span: mini_span,
                     rotate: mini_rotate,
+                    pins: &map_pins,
                 };
                 crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
             } else {
