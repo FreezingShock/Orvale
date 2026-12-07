@@ -268,7 +268,8 @@ impl App {
             "sky_noon" | "sky_clouds" | "noon_village" => Some((1, 6, 12.5)),
             "sky_golden" | "sky_rays" => Some((2, 12, 15.4)),
             "sky_dusk" => Some((2, 12, 17.6)),
-            "sky_night" | "night_village" | "night_seam" => Some((2, 4, 23.0)),
+            "sky_night" | "night_village" | "night_seam" | "night_indoor_block"
+            | "night_door_block" => Some((2, 4, 23.0)),
             "sky_aurora" | "night_sky_up" => Some((3, 12, 1.0)),
             "season_spring" => Some((0, 12, 13.0)),
             "season_summer" => Some((1, 12, 13.0)),
@@ -285,6 +286,10 @@ impl App {
             self.sky.time = WorldTime::at(&self.sky.cal, s, d, h);
         }
         for part in parts {
+            // `+night` is 23:00 of the same night as the night presets, whatever the base preset is.
+            if part == "night" {
+                self.sky.time = WorldTime::at(&self.sky.cal, 2, 4, 23.0);
+            }
             if let Some(h) = part.strip_prefix("h=").and_then(|v| v.parse::<f64>().ok()) {
                 self.sky.time.set_hour(h);
             }

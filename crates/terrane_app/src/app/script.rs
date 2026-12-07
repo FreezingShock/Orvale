@@ -63,6 +63,15 @@ impl App {
                 Err(e) => run.record(false, format!("give {item} {n}: {e}")),
             },
             Act::Look(dx, dy) => self.on_look(dx, dy),
+            Act::Stand { at, yaw, pitch } => {
+                // No settle at the spawn: the script puts the body where it means it to be.
+                self.spawn_settle = false;
+                self.player.body.feet = at;
+                self.player.body.vel = [0.0; 3];
+                self.player.yaw = yaw;
+                self.player.pitch = pitch;
+                self.player.pos = glam::Vec3::from_array(self.player.body.eye());
+            }
             Act::Chat(true) => {
                 if !self.chat.open {
                     self.open_chat("");
@@ -89,11 +98,20 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state pack {} chat {} menu {} selected {}",
+                    "state pack {} chat {} menu {} selected {} mouse {} held {:?} feet {:.2} {:.2} {:.2}",
                     open_word(self.hud.pack_open),
                     open_word(self.chat.open),
                     open_word(self.game.menu_open()),
-                    self.profile.hotbar.selected()
+                    self.profile.hotbar.selected(),
+                    if self.input.grabbed {
+                        "captured"
+                    } else {
+                        "free"
+                    },
+                    self.profile.hotbar.held_block(&self.profile.inventory),
+                    self.player.body.feet[0],
+                    self.player.body.feet[1],
+                    self.player.body.feet[2],
                 );
                 let text = if label.is_empty() {
                     line
@@ -101,6 +119,21 @@ impl App {
                     format!("{label}: {line}")
                 };
                 run.report.push(format!("log {text}"));
+            }
+            Act::Mark => run.mark = Some(self.player.body.feet),
+            Act::Expect(Check::Moved { min }) => {
+                let feet = self.player.body.feet;
+                let (pass, text) = match run.mark {
+                    Some(at) => {
+                        let moved = ((feet[0] - at[0]).powi(2) + (feet[2] - at[2]).powi(2)).sqrt();
+                        (
+                            moved >= min,
+                            format!("expect moved {min} (moved {moved:.2} blocks on the ground)"),
+                        )
+                    }
+                    None => (false, "expect moved: no mark set".to_string()),
+                };
+                run.record(pass, text);
             }
             Act::Expect(check) => {
                 let (pass, text) = self.script_check(&check);
@@ -181,6 +214,8 @@ impl App {
                     format!("expect bind {action} {text} (got {got})"),
                 )
             }
+            // Handled in `script_act`, where the mark is kept.
+            Check::Moved { .. } => (false, "expect moved is read against a mark".to_string()),
         }
     }
 

@@ -36,6 +36,9 @@ pub const BASE: i32 = SEA + 1;
 pub const REGION: i32 = 24;
 /// The most a column is raised, in blocks above the ground around it.
 pub const MAX_RISE: i32 = 48;
+/// The most a foliage column is raised, in blocks. A canopy is many columns of ragged height: lifting each by its full
+/// height stacked the crown into disc-shaped bands, so foliage lifts only this far and draws no south face.
+pub const LEAF_RISE: i32 = 10;
 /// Map levels: level n tiles cover `TILE << n` blocks in the same `TILE_PX` pixels. Level 4 (1024 blocks a tile) is
 /// the far zoom: at the fullscreen map's lowest zoom the view would otherwise need some 350 tiles on screen, more
 /// than the caches hold, and the far map flickered to cloud while they were redrawn.
@@ -516,7 +519,12 @@ impl Window {
             return 0;
         }
         let g = self.ground[(i + j * self.w) as usize];
-        ((c.surface() as f32 - g).round() as i32).clamp(0, MAX_RISE) * LIFT
+        let cap = if c.kind == KIND_LEAF {
+            LEAF_RISE
+        } else {
+            MAX_RISE
+        };
+        ((c.surface() as f32 - g).round() as i32).clamp(0, cap) * LIFT
     }
 
     #[inline]
@@ -754,7 +762,8 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
                 col = mix(scale(col, 1.0 - 0.16 * k), look.shade, 0.3 * k);
             }
             // South face: from under the top face down to the ground in front, where that ground does not cover it.
-            if l > 0 {
+            // Foliage has no face: a canopy's underside is open air, not a wall of leaves.
+            if l > 0 && c.kind != KIND_LEAF {
                 let front = win.get(x, z + 1);
                 // Unknown ground in front: draw no face, rather than a wall down to nothing.
                 let front_top = if front.known() {
@@ -1068,6 +1077,46 @@ mod tests {
         assert!(
             worst <= 24,
             "the raster's cloud and the shared cloud images agree (worst {worst})"
+        );
+    }
+
+    #[test]
+    fn a_tall_canopy_lifts_a_little_and_draws_no_wall() {
+        let mut s = MapStore::new();
+        for cz in 0..2 {
+            for cx in 0..2 {
+                s.put(0, cx, cz, &plain(BASE as u16));
+            }
+        }
+        // A canopy 40 blocks above the plain, at (20, 20): far taller than the cap on foliage lift.
+        let mut cells = plain(BASE as u16);
+        cells[20 + 20 * CS] = Cell {
+            h: BASE as u16 + 40,
+            rgb: [200, 200, 200],
+            water: 0,
+            kind: KIND_LEAF,
+        };
+        s.put(0, 0, 0, &cells);
+        let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+        raster(&s, (0, 0), &LOOK, &mut out);
+        let at = |x: i32, y: i32| {
+            let i = ((x + y * TILE_PX as i32) * 4) as usize;
+            [out[i], out[i + 1], out[i + 2]]
+        };
+        let (xp, yp) = (20 * PX + 1, 20 * PX);
+        // The top sits at the cap, not at the full 40-block height (which would be 80 pixels up).
+        let top = at(xp, yp - LEAF_RISE * LIFT + 1);
+        assert!(top[0] > 150, "the canopy top is drawn: {top:?}");
+        let uncapped = at(xp, yp - 40 * LIFT + 1);
+        assert!(
+            uncapped[0] < 150,
+            "the canopy is not lifted past the cap: {uncapped:?}"
+        );
+        // The band below the top is open ground, not a leaf-coloured wall.
+        let under = at(xp, yp - LEAF_RISE * LIFT / 2);
+        assert!(
+            under[0] < top[0],
+            "no wall under the canopy: {under:?} vs {top:?}"
         );
     }
 

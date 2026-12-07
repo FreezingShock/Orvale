@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use terrane_core::block::{Block, AIR};
+use terrane_core::model::{self, Attach};
 use terrane_core::player::{EYE_HEIGHT, HALF_WIDTH, HEIGHT};
 use terrane_core::ray::{self, Hit};
 use terrane_core::registry::{Material, Shape};
@@ -186,7 +187,9 @@ fn worker(
     // The block-art gallery (TERRANE_BLOCK_GALLERY, for captures) builds into a world with no saves, so it never
     // lands in a real save.
     let gallery = std::env::var_os("TERRANE_BLOCK_GALLERY").is_some();
-    let store = if gallery {
+    // The lantern lab (TERRANE_LANTERN_LAB) is the same kind of capture fixture: a platform with every lantern state.
+    let lab = std::env::var_os("TERRANE_LANTERN_LAB").is_some();
+    let store = if gallery || lab {
         None
     } else {
         RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
@@ -218,6 +221,11 @@ fn worker(
     world.inner_leaves = leaf >= 3;
     if gallery {
         for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if lab {
+        for ([x, y, z], id) in orvale_core::models::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -329,6 +337,11 @@ fn worker(
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Broke(block, cell));
+                        // What leaned on the broken block falls with it, and drops like a break of its own.
+                        for (fell, at) in drop_unsupported(&mut world, &mut sent, cell) {
+                            fluid.touch(at);
+                            let _ = tx.send(Msg::Broke(fell, at));
+                        }
                     }
                 }
                 Cmd::Place {
@@ -654,7 +667,33 @@ fn break_block(
     let was = world.get_block(x, y, z);
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
-    Some((was, hit.block))
+    // A model block (a lantern in any state) breaks as its base item, whichever state it was in.
+    Some((model::base(was), hit.block))
+}
+
+/// The model blocks (lanterns) that leaned on the block just broken at `cell`: each is removed, and returned as its
+/// base id and cell, so the caller drops them like any other break. Nothing else falls: a lantern is the only thing
+/// that can lean on a block, and a lantern does not hold another.
+fn drop_unsupported(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cell: [i32; 3],
+) -> Vec<(u8, [i32; 3])> {
+    let leaning = model::dependents(cell, |p| world.get_block(p[0], p[1], p[2]));
+    let mut fell = Vec::new();
+    for (at, id) in leaning {
+        let attach = model::info(id).map(|i| i.attach);
+        let held = attach.is_some_and(|a| {
+            let s = a.support_cell(at);
+            orvale_core::models::supports(world.get_block(s[0], s[1], s[2]), a)
+        });
+        if !held {
+            world.set_block(at[0], at[1], at[2], AIR);
+            remesh(sent, at);
+            fell.push((model::base(id), at));
+        }
+    }
+    fell
 }
 
 /// Place a block on the face the aim meets. Refused when the aim began inside a block, when the cell is
@@ -669,10 +708,25 @@ fn place_block(
 ) -> Option<[i32; 3]> {
     let hit = edit_hit(world, eye, dir)?;
     let cell = hit.cell_in_front()?;
-    if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {
+    // A model block (a lantern) takes the state that fits the face clicked and what holds it there. It is a small
+    // model the body walks through, so it never refuses for the player standing in its cell.
+    let placed = if model::is_model(block) {
+        let held: [bool; 6] = Attach::ALL.map(|a| {
+            let s = a.support_cell(cell);
+            orvale_core::models::supports(world.get_block(s[0], s[1], s[2]), a)
+        });
+        model::choose(block, hit.normal, dir, |a| held[a.index()])?
+    } else {
+        block
+    };
+    let walk_through = model::is_model(placed);
+    if cell[1] < 1
+        || (!walk_through && overlaps_player(cell, eye))
+        || !may_place(world, cell, placed)
+    {
         return None;
     }
-    world.set_block(cell[0], cell[1], cell[2], block);
+    world.set_block(cell[0], cell[1], cell[2], placed);
     remesh(sent, cell);
     Some(cell)
 }
@@ -685,6 +739,10 @@ fn may_place(world: &mut World, cell: [i32; 3], block: u8) -> bool {
         return false;
     };
     let here = world.get_block(cell[0], cell[1], cell[2]);
+    if def.shape == Shape::Model {
+        // Only into open air: a model is not placed into water or into another block.
+        return here == AIR;
+    }
     if def.shape == Shape::Cross {
         if here != AIR {
             return false;
@@ -801,6 +859,220 @@ mod edit_tests {
         for y in 240..=262 {
             world.set_block(x, y, z, AIR);
         }
+    }
+
+    /// A world with a stone block at (x, 250, z) in clear air, and the lantern model registered.
+    fn lantern_scene(x: i32, z: i32) -> World {
+        orvale_core::ground::mark_prop_blocks();
+        let mut world = World::new(5, 1 << 28, None);
+        for dx in -3..=3 {
+            for dz in -3..=3 {
+                clear(&mut world, x + dx, z + dz);
+            }
+        }
+        world.set_block(x, 250, z, Block::Stone as u8);
+        world
+    }
+
+    fn lantern_id(name: &str) -> u8 {
+        orvale_core::blocks::REGISTRY.id_of(name).expect(name)
+    }
+
+    #[test]
+    fn a_lantern_takes_the_state_of_the_face_that_is_clicked() {
+        let (x, z) = (40, 40);
+        let mut world = lantern_scene(x, z);
+        let mut sent = HashSet::new();
+        let base = lantern_id("lantern");
+        let (cx, cz) = (x as f32 + 0.5, z as f32 + 0.5);
+        // (where the eye is, where it looks, the cell the lantern lands in, the state it takes)
+        let cases = [
+            ([cx, 252.5, cz], [0.0, -1.0, 0.0], [x, 251, z], "lantern"),
+            (
+                [cx, 248.5, cz],
+                [0.0, 1.0, 0.0],
+                [x, 249, z],
+                "lantern_hanging",
+            ),
+            (
+                [x as f32 + 3.5, 250.5, cz],
+                [-1.0, 0.0, 0.0],
+                [x + 1, 250, z],
+                "lantern_wall_w",
+            ),
+            (
+                [x as f32 - 2.5, 250.5, cz],
+                [1.0, 0.0, 0.0],
+                [x - 1, 250, z],
+                "lantern_wall_e",
+            ),
+            (
+                [cx, 250.5, z as f32 + 3.5],
+                [0.0, 0.0, -1.0],
+                [x, 250, z + 1],
+                "lantern_wall_n",
+            ),
+            (
+                [cx, 250.5, z as f32 - 2.5],
+                [0.0, 0.0, 1.0],
+                [x, 250, z - 1],
+                "lantern_wall_s",
+            ),
+        ];
+        for (eye, dir, cell, state) in cases {
+            let placed = place_block(&mut world, &mut sent, eye, dir, base);
+            assert_eq!(placed, Some(cell), "{state}: where it went");
+            assert_eq!(
+                world.get_block(cell[0], cell[1], cell[2]),
+                lantern_id(state),
+                "{state}: which state"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lantern_is_refused_where_nothing_can_hold_it() {
+        let (x, z) = (60, 60);
+        let mut world = lantern_scene(x, z);
+        let mut sent = HashSet::new();
+        let base = lantern_id("lantern");
+        // A lantern stands on the stone. A click on the top of the lantern asks for a cell with only a lantern under
+        // it, and no side or ceiling there holds anything.
+        let eye = [x as f32 + 0.5, 252.9, z as f32 + 0.5];
+        assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base).is_some());
+        let again = place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base);
+        assert_eq!(
+            again, None,
+            "nothing under or beside the new cell can hold it"
+        );
+        assert_eq!(world.get_block(x, 252, z), AIR);
+        // And it never goes into water or over a block.
+        world.set_block(x + 2, 250, z, Block::Water as u8);
+        world.set_block(x + 2, 249, z, Block::Stone as u8);
+        let eye = [x as f32 + 2.5, 252.5, z as f32 + 0.5];
+        assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base).is_none());
+    }
+
+    #[test]
+    fn a_broken_lantern_drops_the_base_item_whatever_its_state() {
+        let (x, z) = (80, 80);
+        let mut world = lantern_scene(x, z);
+        let mut sent = HashSet::new();
+        for state in ["lantern", "lantern_hanging", "lantern_wall_w"] {
+            let (cell, eye, dir) = match state {
+                "lantern" => (
+                    [x, 251, z],
+                    [x as f32 + 0.5, 253.5, z as f32 + 0.5],
+                    [0.0, -1.0, 0.0],
+                ),
+                "lantern_hanging" => (
+                    [x, 249, z],
+                    [x as f32 + 0.5, 247.5, z as f32 + 0.5],
+                    [0.0, 1.0, 0.0],
+                ),
+                _ => (
+                    [x + 1, 250, z],
+                    [x as f32 + 3.5, 250.4, z as f32 + 0.5],
+                    [-1.0, 0.0, 0.0],
+                ),
+            };
+            world.set_block(cell[0], cell[1], cell[2], lantern_id(state));
+            let broke = break_block(&mut world, &mut sent, eye, dir, None);
+            assert_eq!(broke, Some((lantern_id("lantern"), cell)), "{state}");
+            assert_eq!(world.get_block(cell[0], cell[1], cell[2]), AIR, "{state}");
+        }
+        assert_eq!(
+            world.get_block(x, 250, z),
+            Block::Stone as u8,
+            "the stone is untouched"
+        );
+    }
+
+    #[test]
+    fn the_aim_goes_through_the_empty_part_of_a_lantern_cell() {
+        let (x, z) = (100, 100);
+        let mut world = lantern_scene(x, z);
+        // A hanging lantern in the cell below the stone: a ray down the cell's edge misses its box and meets the floor.
+        world.set_block(x + 3, 249, z, Block::Stone as u8);
+        world.set_block(x + 3, 250, z, lantern_id("lantern"));
+        let edge = ray::cast(
+            &mut world,
+            [x as f32 + 3.05, 253.0, z as f32 + 0.5],
+            [0.0, -1.0, 0.0],
+            8.0,
+        )
+        .unwrap();
+        assert_eq!((edge.block, edge.id), ([x + 3, 249, z], Block::Stone as u8));
+        let middle = ray::cast(
+            &mut world,
+            [x as f32 + 3.5, 253.0, z as f32 + 0.5],
+            [0.0, -1.0, 0.0],
+            8.0,
+        )
+        .unwrap();
+        assert_eq!(
+            (middle.block, middle.id),
+            ([x + 3, 250, z], lantern_id("lantern"))
+        );
+        assert_eq!(middle.normal, [0, 1, 0]);
+    }
+
+    #[test]
+    fn breaking_the_support_drops_every_lantern_that_leaned_on_it() {
+        let (x, z) = (120, 120);
+        let mut world = lantern_scene(x, z);
+        let mut sent = HashSet::new();
+        // One lantern on each side of the stone, one on top, one under it, and one standing on the far ground.
+        let around = [
+            ([x, 251, z], "lantern"),
+            ([x, 249, z], "lantern_hanging"),
+            ([x + 1, 250, z], "lantern_wall_w"),
+            ([x - 1, 250, z], "lantern_wall_e"),
+            ([x, 250, z + 1], "lantern_wall_n"),
+            ([x, 250, z - 1], "lantern_wall_s"),
+        ];
+        for (c, state) in around {
+            world.set_block(c[0], c[1], c[2], lantern_id(state));
+        }
+        world.set_block(x + 3, 250, z, lantern_id("lantern"));
+        world.set_block(x + 3, 249, z, Block::Stone as u8);
+        // A lantern leaning on something else is not touched.
+        world.set_block(x, 250, z, AIR);
+        let mut fell = drop_unsupported(&mut world, &mut sent, [x, 250, z]);
+        fell.sort();
+        assert_eq!(fell.len(), 6, "{fell:?}");
+        assert!(
+            fell.iter().all(|&(id, _)| id == lantern_id("lantern")),
+            "each drops the base item"
+        );
+        for (c, state) in around {
+            assert_eq!(world.get_block(c[0], c[1], c[2]), AIR, "{state} fell");
+        }
+        assert_eq!(
+            world.get_block(x + 3, 250, z),
+            lantern_id("lantern"),
+            "an unrelated lantern stays"
+        );
+    }
+
+    #[test]
+    fn a_wall_lantern_falls_when_its_support_across_a_chunk_border_is_broken() {
+        // The stone is in the chunk x 1 (x 32), the lantern on its west face in chunk x 0 (x 31).
+        let (x, z) = (32, 140);
+        let mut world = lantern_scene(x, z);
+        let mut sent = HashSet::new();
+        world.set_block(x - 1, 250, z, lantern_id("lantern_wall_e"));
+        let (lantern_chunk, stone_chunk) = (ChunkPos::new(0, 0, 7, 4), ChunkPos::new(0, 1, 7, 4));
+        sent.insert(lantern_chunk);
+        sent.insert(stone_chunk);
+        world.set_block(x, 250, z, AIR);
+        let fell = drop_unsupported(&mut world, &mut sent, [x, 250, z]);
+        assert_eq!(fell, vec![(lantern_id("lantern"), [x - 1, 250, z])]);
+        assert_eq!(world.get_block(x - 1, 250, z), AIR);
+        assert!(
+            !sent.contains(&lantern_chunk),
+            "the lantern's chunk is meshed again"
+        );
     }
 
     #[test]
