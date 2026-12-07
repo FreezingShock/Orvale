@@ -175,12 +175,19 @@ Remove-Item (Join-Path $capDir '*.png') -ErrorAction SilentlyContinue   # genera
 $env:TERRANE_CAPTURE = 'preset:' + ($Presets -join ',')
 $env:TERRANE_CAPTURE_SIZE = '1280x720'
 try {
-    $cap = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $Repo -WindowStyle Hidden -PassThru
+    # The app prints a "saved" line per shot on stderr. Keep it in the run folder, not on the console.
+    $capOut = Join-Path $runDir 'capture.out.txt'
+    $capErr = Join-Path $runDir 'capture.err.txt'
+    $cap = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $Repo -WindowStyle Hidden -PassThru -RedirectStandardOutput $capOut -RedirectStandardError $capErr
     if (-not (Wait-Exit $cap ($RunTimeoutMin * 60 * 1000))) { $cap.Kill(); Write-Log "capture timed out for $short"; exit 1 }
 } finally {
     Remove-Item Env:TERRANE_CAPTURE, Env:TERRANE_CAPTURE_SIZE -ErrorAction SilentlyContinue
 }
 
+if (Test-Path $capErr) {
+    $capFails = @(Select-String -Path $capErr -Pattern 'capture failed' -SimpleMatch)
+    if ($capFails.Count -gt 0) { Write-Log "capture reported $($capFails.Count) failed shot(s), see $capErr" }
+}
 $shots = Get-ChildItem $capDir -Filter '*.png'
 $missing = $Presets | Where-Object { -not (Test-Path (Join-Path $capDir "$_.png")) }
 Copy-Item (Join-Path $capDir '*.png') $runDir -ErrorAction SilentlyContinue
