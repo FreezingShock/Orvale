@@ -12,6 +12,8 @@ Engine (`crates/terrane_ui/src/`):
 - `lib.rs`: `Ui` (the egui context and its wgpu renderer, `new`, `ctx`, `on_event`, `forget_pointer`, `run(window, f)`,
   `paint(...)` into the frame's encoder after the world). `Under` (a second egui pass for the layer under the glass, such
   as the hotbar while the Pack is open: `new`, `run`, `clear`, `paint`).
+- `reveal.rs` (`terrane_ui`): the one reveal rule for every menu element and text line (`Beat`, `Cascade`, `element`,
+  `words`). Decision: `memory/decisions/2026/2026-12-06-menu-reveals.md`.
 - `glass.rs` (about 460 lines): `Panel` (rounded rectangle, tint, rim, sheen), `Glass` (`new`, `draw`). Draw order, per
   its module doc: copy the frame, blur it, bend the blur at each panel's rounded rim (refraction), tint, then add a rim line
   and a moving sheen. The app says where the panels are; nothing here knows the game.
@@ -28,13 +30,17 @@ App (`crates/terrane_app/src/menu/`):
 
 Game (`crates/orvale_game/src/menu/`):
 - `mod.rs`: `Menu`, `Preset`, and `show(ctx, menu, settings, seed) -> Vec<Act>`. The pages and the flow between them.
-- `morph.rs`: `Morph` and `Layer`. For the pause-family pages, each page is a layer whose opacity and scale a spring drives
+- `terrane_ui/src/motion.rs` (the shared motion system, pure maths, no egui): the durations (`FAST`, `BASE`, `SLOW`,
+  `CLOSE`, `STAGGER`), the easings (`out_cubic`, `in_cubic`, `out_back`, `smooth`), `Tween` (plays forward or back from
+  where it is; `linear` progress is eased by the caller), `stagger`, and `spring`. Every open, close, slide and reveal in
+  the menus and HUD uses it. Decision: `memory/decisions/2026/2026-12-06-one-motion-system.md`.
+- `morph.rs`: `Morph` and `Layer`. For the pause-family pages, each page is a layer whose opacity and scale `motion::spring` drives
   toward shown or hidden. A page that is already fading is retargeted, so presses never restart it. `go`, `leave_all`, `step(dt)`, `layers`,
   `settled`.
 - `pause.rs`: pause (Esc), the seed prompt, the time and season pickers. `title.rs`: the title screen with its live
   panorama. `options.rs`: tabs (Graphics, Sound, Controls, Interface) and their rows. `versions.rs`: one card per release
-  from `orvale_core::changelog`. `gallery.rs`: every control state on one page, for captures. `hub.rs` and `hub_storage.rs`:
-  the Hearthbook (see `app/hearthbook.md`).
+  from `orvale_core::changelog`. `gallery.rs`: every control state on one page, for captures. `book.rs`: the
+  Hearthbook, drawn inside the Pack (see `app/hearthbook.md`).
 - `crates/orvale_game/src/lib.rs` and `main.rs`: the game binary, which implements `Game` (`terrane_app/src/game.rs`).
 
 ## Data flow
@@ -49,7 +55,10 @@ egui paints the content. The window acts on the `Act`s (seed, time, season, save
 - Option rows put the label and choices on one line, active in gold, hover in a lighter gold, the rest gray (Nate's
   instruction, 3 Dec). Button hover is two orange lines that grow outward (4 Dec). Check these against the presets.
 - Pause-family pages (pause, seed, time, season) are tweened and spammable on `Morph`: a change never restarts an open page.
-  Keep new pages in that family on `Morph`. Other menus have their own tween (see `hub.rs`).
+  Keep new pages in that family on `Morph`.
+- Every other open, close and slide uses `motion::Tween` on `Menu` (`hub_open`, `hub_slide`, `hearth_ring`) or on the HUD
+  (`pack_motion`, `craft_t`, the F3 `reveal`, the mode switcher's `shown`). Step them once a frame with the real `dt`. Do not
+  keep an `Instant` for a motion: a capture cannot hold it, and it cannot be reversed mid-move.
 - The world ignores play keys and mouse input while a menu is open (`Game::menu_open`).
 - Menu text is egui text. The Orvale look's type is Marcellus (names, tags) and Spectral (text), per `plate.rs`. In-game
   text stays egui (decision 2026-11-30, `in-game-text-egui`).

@@ -120,11 +120,17 @@ impl Gpu {
                 None => self.pool.draw_visible(&mut pass, cpu_frustum, OPAQUE, eye),
             };
             // Leaves after the opaque world, so the holes' early depth tests have something to reject against.
-            pass.set_pipeline(&self.leaf_pipeline);
-            calls += match self.culler {
-                Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
-                None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
-            };
+            // Diagnostic: `TERRANE_LEAVES=off` skips this pass, to find which pass owns a seam. Read once.
+            static LEAVES_OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let leaves_off =
+                *LEAVES_OFF.get_or_init(|| std::env::var("TERRANE_LEAVES").as_deref() == Ok("off"));
+            if !leaves_off {
+                pass.set_pipeline(&self.leaf_pipeline);
+                calls += match self.culler {
+                    Some(_) => self.pool.draw_indirect(&mut pass, LEAVES),
+                    None => self.pool.draw_visible(&mut pass, cpu_frustum, LEAVES, eye),
+                };
+            }
             // Ground plants after the leaves. Their pipeline sets its own bind group, and this pass ends here.
             self.props.write_globals(&self.queue, bytemuck::bytes_of(g));
             self.props.draw(
@@ -277,6 +283,12 @@ impl Gpu {
             &view,
             [self.config.width, self.config.height],
         );
+        // Seed-switch reveal: keep the world-only frame for the next switch, then draw the ring over the new world.
+        let size = [self.config.width, self.config.height];
+        self.ring
+            .copy_backdrop(&self.device, &mut encoder, &frame.texture, size);
+        self.ring
+            .draw(&self.device, &self.queue, &mut encoder, &view, size);
         if self.glass_ok && !panels.is_empty() {
             // Liquid glass: blur the finished world, then draw the glass panels over it.
             let size = [self.config.width, self.config.height];

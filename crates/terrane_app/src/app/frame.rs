@@ -20,6 +20,7 @@ const TITLE_EYE_XZ: f32 = 0.5;
 const TITLE_PITCH: f32 = -0.14;
 /// The view distance (in chunks) the world streams while the title screen is open. The title only shows the plaza
 /// and the land round it, so it loads this many chunks instead of the player's view; the rest streams after Play.
+// Note: `lod::select` raises any radius below MIN_RADIUS (6), so this 4 streams the same 3,056 chunks as 6.
 const TITLE_VIEW_CHUNKS: i32 = 4;
 use terrane_ui::glass::Panel;
 
@@ -67,6 +68,7 @@ impl App {
         let mut lap = crate::frame_stats::Lap::start();
         crate::startup::mark("frame_start");
         self.capture_pose();
+        self.script_frame();
         self.game.set_hub_time(self.sky.time);
         self.menu_frame();
         lap.end(crate::frame_stats::MENU);
@@ -222,7 +224,7 @@ impl App {
                     }
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::placed(block) {
-                            self.audio.play(sound, self.settings.effects_gain());
+                            self.audio.play(sound, self.settings.world_gain());
                         }
                     }
                 }
@@ -238,7 +240,7 @@ impl App {
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
-                            self.audio.play(sound, self.settings.effects_gain());
+                            self.audio.play(sound, self.settings.world_gain());
                         }
                     }
                 }
@@ -286,7 +288,15 @@ impl App {
             .as_ref()
             .and_then(|c| c.night())
             .unwrap_or(1.0 - self.sky.time.daylight(&self.sky.cal));
-        let env = [0.2 + 0.8 * night, night, 0.0, 0.0];
+        // z: smooth lighting on (1) or off (0). `TERRANE_AO=off` forces the flat look for an A/B check.
+        static AO_OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let ao_off = *AO_OFF.get_or_init(|| std::env::var("TERRANE_AO").as_deref() == Ok("off"));
+        let smooth = if ao_off || !self.settings.smooth_lighting {
+            0.0
+        } else {
+            1.0
+        };
+        let env = [0.2 + 0.8 * night, night, smooth, 0.0];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
@@ -323,15 +333,21 @@ impl App {
         };
         lap.end(crate::frame_stats::UNIFORMS);
         // Capture mode: once the world has answered for this pose, let the frame be read back.
-        let shooting = match self.capture.as_mut() {
-            Some(c) if !c.done && c.posed => {
-                if c.synced {
-                    c.waited += 1;
+        // A scripted `shot` line asks for a picture of this frame too (see `script.rs`).
+        let script_shot = self
+            .script
+            .as_ref()
+            .is_some_and(|s| s.shot_request().is_some());
+        let shooting = script_shot
+            || match self.capture.as_mut() {
+                Some(c) if !c.done && c.posed => {
+                    if c.synced {
+                        c.waited += 1;
+                    }
+                    c.waited >= 3 && !c.noimage && c.synced && c.hold_done()
                 }
-                c.waited >= 3 && !c.noimage && c.synced && c.hold_done()
-            }
-            _ => false,
-        };
+                _ => false,
+            };
         if let Some(c) = self.capture.as_mut() {
             if c.noimage && !c.done && c.synced && c.waited >= 33 && c.hold_done() {
                 c.skip();
@@ -351,6 +367,10 @@ impl App {
             &self.hud_panels
         };
         crate::startup::mark("drawn_before");
+        // The seed-switch reveal waits while the spawn's chunk is still loading (see render/ring.rs).
+        gpu.ring.clock.hold = self.spawn_settle;
+        gpu.ring.clock.tick(dt);
+        gpu.advance_pool(dt);
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
@@ -368,6 +388,15 @@ impl App {
                 Err(e) => {
                     eprintln!("capture failed: {e}");
                     c.done = true;
+                }
+            }
+        }
+        if let (Some(shot), Some(s)) = (shot.as_ref(), self.script.as_mut()) {
+            if s.shot_request().is_some() {
+                let rgba = shot.read(&gpu.device);
+                match s.save_shot(&rgba, shot.width, shot.height) {
+                    Ok(path) => eprintln!("saved {}", path.display()),
+                    Err(e) => s.shot_failed(&e.to_string()),
                 }
             }
         }
@@ -463,6 +492,18 @@ impl App {
     }
 
     fn title_yaw(&self) -> f32 {
+        // A `title_yaw_<deg>` preset pins its own side, so each side of the title panorama is one shot.
+        if let Some(deg) = self.capture.as_ref().filter(|c| !c.done).and_then(|c| {
+            c.current()
+                .name
+                .split('+')
+                .next()?
+                .strip_prefix("title_yaw_")?
+                .parse::<f32>()
+                .ok()
+        }) {
+            return deg.to_radians();
+        }
         if self.capture.is_some() {
             let pinned = std::env::var("TERRANE_TITLE_YAW")
                 .ok()
@@ -557,10 +598,27 @@ impl App {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
                     }
                     self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
-                    self.hud.pack_open = crate::hud::demo_look(p.name.as_str()).is_some()
+                    let base = p.name.split('+').next().unwrap_or("");
+                    // `hud_book...` presets show the Pack on its book; `hud_book_swap_40` holds the swap 40% through.
+                    let book_shot = base.starts_with("hud_book");
+                    let swap = base
+                        .strip_prefix("hud_book_swap_")
+                        .and_then(|n| n.parse::<f32>().ok())
+                        .map(|n| (n / 100.0).clamp(0.0, 1.0));
+                    crate::hud::hotbar_capture_pose(
+                        &mut self.hud,
+                        &mut self.profile,
+                        p.name.as_str(),
+                    );
+                    self.item_title
+                        .hold((p.name == "hud_title_rise").then_some(0.45));
+                    let pack_on = book_shot
+                        || crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(
                             p.name.as_str(),
                             "hud_pack"
+                                | "hud_creative"
+                                | "hud_creative_pack"
                                 | "hud_craft"
                                 | "hud_grid"
                                 | "hud_storage"
@@ -570,11 +628,33 @@ impl App {
                                 | "hud_tools"
                                 | "hud_tip_tool"
                         );
+                    self.hud.set_pack_open(pack_on);
+                    self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
+                    self.hud.set_book_open(book_shot);
+                    self.hud
+                        .book_t
+                        .pose(swap.unwrap_or(if book_shot { 1.0 } else { 0.0 }));
+                    if book_shot {
+                        // The book reads the player's button progress, so the shot carries some.
+                        self.profile.buttons = orvale_core::hub::sample_profile().buttons;
+                    }
                     // The grid preset holds one log in the first cell, so the output shows the plank recipe.
                     if p.name == "hud_grid" {
                         self.hud.grid = [Some(("orvale:oak_log", 1)), None, None, None];
                     }
                     self.hud.craft_open = p.name == "hud_craft";
+                    // The creative window opens on All, with nothing typed in its search.
+                    self.hud.creative_open = p.name == "hud_creative";
+                    // The capture shows the window settled: no rise, no turn.
+                    self.hud
+                        .creative_t
+                        .pose(if self.hud.creative_open { 1.0 } else { 0.0 });
+                    self.hud.creative_turn.pose(1.0);
+                    if self.hud.creative_open {
+                        self.hud.creative_tab = 0;
+                        self.hud.creative_search.clear();
+                        self.hud.creative_scroll = 0;
+                    }
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
                     self.hud.demo = match p.name.as_str() {
                         "hud_drag" => Some(crate::hud::Demo::Carry),
@@ -584,11 +664,14 @@ impl App {
                         _ => None,
                     };
                     // A capture shows the window settled, not partway through its slide.
-                    self.hud.craft_t = if self.hud.craft_open { 1.0 } else { 0.0 };
+                    self.hud
+                        .craft_t
+                        .pose(if self.hud.craft_open { 1.0 } else { 0.0 });
                 }
                 self.game.capture_menu(p.name.as_str());
                 self.chat_preset(p.name.as_str());
                 self.toast_preset(p.name.as_str());
+                self.biome_preset(p.name.as_str());
                 self.sky_preset(p.name.as_str());
                 self.mode_toast_preset(p.name.as_str());
                 let _ = self.to_world.send(Cmd::Camera([
@@ -596,6 +679,7 @@ impl App {
                     p.pos.y as i32,
                     p.pos.z as i32,
                 ]));
+                self.sent_centre = [i32::MAX; 3];
                 // The edit poses act on the aimed block once the camera is in place, so the shot shows the result.
                 let base = p.name.split('+').next().unwrap_or("");
                 self.crack_preview = base
@@ -607,6 +691,7 @@ impl App {
                 let want = match base {
                     "edit_adventure" => GameMode::Adventure,
                     "spectator_inside" => GameMode::Spectator,
+                    "hud_creative" | "hud_creative_pack" => GameMode::Creative,
                     _ => GameMode::default(),
                 };
                 self.mode.reset(want);
@@ -708,7 +793,7 @@ impl App {
     fn update_player(&mut self, dt: f32) {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
-        input.speed = self.character.speed;
+        input.speed = self.character.speed * self.cheat_speed;
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
         if !self.mode.mode().uses_stamina() {
@@ -736,20 +821,30 @@ impl App {
             self.movement_effects(dt);
             self.walk_sounds(dt);
         }
+        // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
+        // plays the same sound).
+        let slot = self.profile.hotbar.selected();
+        if self.hotbar_seen.is_some_and(|seen| seen != slot) {
+            self.play_event(orvale_core::sound::Event::HotbarSwitch);
+        }
+        self.hotbar_seen = Some(slot);
+        for event in std::mem::take(&mut self.hud.cues) {
+            self.play_event(event);
+        }
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         self.audio.tick();
-        let cell = [
-            (self.player.pos.x / 16.0).floor() as i32,
-            (self.player.pos.y / 16.0).floor() as i32,
-            (self.player.pos.z / 16.0).floor() as i32,
-        ];
-        if cell != self.last_cell {
-            self.last_cell = cell;
-            let _ = self.to_world.send(Cmd::Camera([
-                self.player.pos.x as i32,
-                self.player.pos.y as i32,
-                self.player.pos.z as i32,
-            ]));
+        self.sync_stream_centre();
+    }
+
+    /// Tells the world thread where to stream from: the eye's block (see `stream_centre`). Only a change is sent.
+    /// The world is streamed round the title's cairn on the title screen, so going back to the title from far away
+    /// loads the spawn plaza, and the player's far chunks leave the view.
+    pub(super) fn sync_stream_centre(&mut self) {
+        let eye = self.camera_eye();
+        let centre = [eye.x as i32, eye.y as i32, eye.z as i32];
+        if centre != self.sent_centre {
+            self.sent_centre = centre;
+            let _ = self.to_world.send(Cmd::Camera(centre));
         }
     }
 
@@ -798,26 +893,35 @@ impl App {
 }
 
 /// The name the item title shows for a stack in the hotbar: the material's or the gear's name.
-/// A block's key as a display name: its first letter capitalised and its underscores turned to spaces.
-fn block_title(key: &str) -> String {
-    let spaced = key.replace('_', " ");
-    let mut chars = spaced.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
 fn held_name(stack: &orvale_core::gameplay::inventory::Stack) -> String {
     use orvale_core::gameplay::inventory::Stack;
     match stack {
-        Stack::Material { key, .. } => orvale_core::gameplay::data::material(key).map_or_else(
-            // A block stack has no material row: its key is the block's name, shown as a title ("cobble" is "Cobble").
-            || block_title(key),
-            |m| m.name.to_string(),
-        ),
+        // A material's table name, or a block's Title Case name (`recipe::kind_name`, the same name the Pack and
+        // tooltips show), so the hotbar never shows a raw key.
+        Stack::Material { key, .. } => orvale_core::gameplay::recipe::kind_name(key),
         Stack::Gear(gear) => gear
             .def()
             .map_or_else(|| "Gear".to_string(), |d| d.name.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod held_name_tests {
+    use super::held_name;
+    use orvale_core::gameplay::inventory::Stack;
+
+    /// The hotbar title shows a block by its display name, not its save key.
+    #[test]
+    fn a_held_tuft_is_titled_grass() {
+        let s = Stack::Material {
+            key: "grass_tuft",
+            count: 1,
+        };
+        assert_eq!(held_name(&s), "Grass");
+        let c = Stack::Material {
+            key: "chiselled_stone",
+            count: 1,
+        };
+        assert_eq!(held_name(&c), "Chiselled Stone");
     }
 }

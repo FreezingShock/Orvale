@@ -1,123 +1,189 @@
-//! The Versions cards: one card per release from `orvale_core::changelog`, newest first. Each card is its own page of the
-//! menu morph, so moving between cards uses the same spring fade and grow as the pause menu, and a quick run of
-//! presses carries on rather than restarting. The arrow keys move between cards too.
+//! The Updates screen: every milestone from `orvale_core::updates`, newest first. Each milestone is a themed block with
+//! its own accent colour and a code-drawn motif in its header, then its patch tags, each with the changes it carries.
+//! The launcher draws the same groups with the same theme (see `orvale_core::updates`), so the two screens match.
 use super::look::{self, color, display};
 use super::pause;
 use super::widgets::{self, Tone};
-use super::{Menu, Page};
-use egui::{Context, Key, RichText};
+use super::Menu;
+use egui::{Color32, Context, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, Vec2};
 use orvale_core::theme;
+use orvale_core::updates::{self, Group, Icon, Prim};
+use terrane_ui::reveal::{self, Cascade, RISE};
 
-/// The width of a card's panel.
-const CARD_WIDTH: f32 = 560.0;
-/// The gap between the two step buttons.
-const STEP_GAP: f32 = 12.0;
+/// The width of the Updates panel.
+const PANEL_WIDTH: f32 = 560.0;
+/// The side of a milestone's motif.
+const MOTIF: f32 = 46.0;
 
-/// One card: the release at `index` in the changelog (0 is the newest).
-pub fn page(ctx: &Context, menu: &mut Menu, index: usize, opacity: f32, active: bool) {
-    let all = orvale_core::changelog::releases();
-    let Some(release) = all.get(index) else {
-        return;
-    };
-    let older = (index + 1 < all.len()).then_some(index + 1);
-    let newer = index.checked_sub(1);
-    if active {
-        let (left, right) = ctx.input(|i| {
-            (
-                i.key_pressed(Key::ArrowLeft),
-                i.key_pressed(Key::ArrowRight),
-            )
-        });
-        if left {
-            if let Some(i) = older {
-                menu.go(Page::Release(i));
-            }
-        }
-        if right {
-            if let Some(i) = newer {
-                menu.go(Page::Release(i));
-            }
-        }
-    }
-    // The notes scroll inside what is left of the screen, so a long card still fits and Back stays on screen.
-    let list_h = (ctx.screen_rect().height() - 400.0).max(120.0);
-    pause::panel(ctx, "versions_panel", CARD_WIDTH, opacity, active, |ui| {
-        ui.vertical_centered(|ui| {
-            ui.label(display("Versions", theme::SIZE_HEADING, theme::CREAM));
+/// The Updates screen over the title or pause menu.
+pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
+    let groups = updates::bundled();
+    // The list scrolls inside what is left of the screen, so Back stays on screen.
+    let list_h = (ctx.screen_rect().height() - 330.0).max(160.0);
+    let cas = Cascade::new(menu.page_reveal, 3, RISE);
+    pause::panel(ctx, "updates_panel", PANEL_WIDTH, opacity, active, |ui| {
+        reveal::element(ui, cas.at(0), |ui| {
+            ui.vertical_centered(|ui| {
+                ui.label(display("Updates", theme::SIZE_HEADING, theme::CREAM));
+            });
         });
         look::rule(ui, theme::RULE);
-        ui.add_space(theme::SPACE_S);
-        ui.vertical_centered(|ui| {
+        ui.add_space(theme::SPACE_XS);
+        reveal::element(ui, cas.at(1), |ui| {
             ui.label(
-                RichText::new(format!("v{}", release.version))
-                    .size(theme::SIZE_HEADING)
-                    .color(color(theme::EMBER)),
-            );
-            ui.label(
-                RichText::new(&release.date)
+                RichText::new(latest_line(groups))
                     .size(theme::SIZE_CAPTION)
                     .color(color(theme::FAINT)),
             );
-            ui.add_space(theme::SPACE_XS);
-            ui.label(
-                RichText::new(&release.headline)
-                    .size(theme::SIZE_BODY)
-                    .color(color(theme::CREAM)),
-            );
         });
-        ui.add_space(theme::SPACE_S);
-        look::rule(ui, theme::RULE);
-        ui.add_space(theme::SPACE_S);
+        ui.add_space(theme::SPACE_XS);
         egui::ScrollArea::vertical()
             .max_height(list_h)
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                for note in &release.notes {
-                    ui.horizontal_top(|ui| {
-                        ui.label(
-                            RichText::new("•")
-                                .size(theme::SIZE_BODY)
-                                .color(color(theme::EMBER)),
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(note)
-                                    .size(theme::SIZE_BODY)
-                                    .color(color(theme::CREAM)),
-                            )
-                            .wrap(),
-                        );
-                    });
-                    ui.add_space(theme::SPACE_XS);
+                ui.set_max_width(ui.available_width() - 12.0);
+                for group in groups {
+                    milestone(ui, group);
+                    ui.add_space(theme::SPACE_M);
                 }
             });
         ui.add_space(theme::SPACE_S);
-        ui.vertical_centered(|ui| {
-            ui.label(
-                RichText::new(format!("{} of {}", index + 1, all.len()))
-                    .size(theme::SIZE_CAPTION)
-                    .color(color(theme::MUTED)),
-            );
-        });
-        ui.add_space(theme::SPACE_XS);
-        ui.horizontal(|ui| {
-            let w = (ui.available_width() - STEP_GAP) / 2.0;
-            if widgets::button(ui, "Older", Tone::Stone, w, older.is_some(), None).clicked() {
-                if let Some(i) = older {
-                    menu.go(Page::Release(i));
-                }
-            }
-            ui.add_space(STEP_GAP);
-            if widgets::button(ui, "Newer", Tone::Stone, w, newer.is_some(), None).clicked() {
-                if let Some(i) = newer {
-                    menu.go(Page::Release(i));
-                }
-            }
-        });
-        ui.add_space(theme::SPACE_S);
         let w = ui.available_width();
-        if widgets::button(ui, "Back", Tone::Stone, w, true, None).clicked() {
+        if reveal::element(ui, cas.at(2), |ui| {
+            widgets::button(ui, "Back", Tone::Stone, w, true, None).clicked()
+        }) {
             menu.escape();
         }
     });
+}
+
+/// One milestone: the themed header, then each patch with its changes.
+fn milestone(ui: &mut egui::Ui, group: &Group) {
+    let accent = color(group.theme.accent);
+    ui.horizontal_top(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(MOTIF), Sense::hover());
+        motif(ui.painter(), rect, group.theme.icon, accent);
+        ui.add_space(theme::SPACE_S);
+        ui.vertical(|ui| {
+            let name = match &group.milestone {
+                Some(v) => format!("v{v}"),
+                None => "Unreleased".to_string(),
+            };
+            ui.label(display(&name, theme::SIZE_HEADING, group.theme.accent));
+            ui.label(
+                RichText::new(&group.headline)
+                    .size(theme::SIZE_BODY)
+                    .color(color(theme::CREAM)),
+            );
+            let changes: usize = group.patches.iter().map(|p| p.changes.len()).sum();
+            ui.label(
+                RichText::new(format!(
+                    "{} · {} · {} {}",
+                    group.date,
+                    group.theme.name,
+                    changes,
+                    if changes == 1 { "change" } else { "changes" }
+                ))
+                .size(theme::SIZE_CAPTION)
+                .color(color(theme::FAINT)),
+            );
+        });
+    });
+    ui.add_space(theme::SPACE_XS);
+    look::rule(ui, group.theme.accent);
+    ui.add_space(theme::SPACE_XS);
+    for patch in &group.patches {
+        let label = match &patch.version {
+            Some(v) => format!("v{v}"),
+            None => "Not tagged yet".to_string(),
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(label).size(theme::SIZE_BODY).color(accent));
+            ui.label(
+                RichText::new(&patch.date)
+                    .size(theme::SIZE_CAPTION)
+                    .color(color(theme::FAINT)),
+            );
+        });
+        for commit in &patch.changes {
+            ui.horizontal_top(|ui| {
+                ui.label(RichText::new("•").size(theme::SIZE_BODY).color(accent));
+                ui.vertical(|ui| {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&commit.title)
+                                .size(theme::SIZE_BODY)
+                                .color(color(theme::CREAM)),
+                        )
+                        .wrap(),
+                    );
+                    let pr = commit
+                        .pr
+                        .map(|n| format!("  ·  PR#{n}"))
+                        .unwrap_or_default();
+                    ui.label(
+                        RichText::new(format!("{}  ·  {}{pr}", commit.hash, commit.date))
+                            .size(theme::SIZE_CAPTION)
+                            .color(color(theme::FAINT)),
+                    );
+                });
+            });
+            ui.add_space(theme::SPACE_XS);
+        }
+        ui.add_space(theme::SPACE_XS);
+    }
+}
+
+/// Paint a milestone's motif into `rect`, from the shared shapes in `orvale_core::updates::icon_prims`.
+fn motif(painter: &Painter, rect: Rect, icon: Icon, c: Color32) {
+    let at = |[x, y]: [f32; 2]| {
+        Pos2::new(
+            rect.left() + x * rect.width(),
+            rect.top() + y * rect.height(),
+        )
+    };
+    for prim in updates::icon_prims(icon) {
+        match prim {
+            Prim::Poly(points) => {
+                // The motifs are star-shaped around their middle, so a fan of triangles from the middle fills
+                // them, including the concave points that a single convex fill would clip.
+                let pts: Vec<Pos2> = points.iter().map(|&p| at(p)).collect();
+                let mid = Pos2::new(
+                    pts.iter().map(|p| p.x).sum::<f32>() / pts.len() as f32,
+                    pts.iter().map(|p| p.y).sum::<f32>() / pts.len() as f32,
+                );
+                for pair in pts.windows(2) {
+                    painter.add(Shape::convex_polygon(
+                        vec![mid, pair[0], pair[1]],
+                        c,
+                        Stroke::NONE,
+                    ));
+                }
+                if let (Some(&first), Some(&last)) = (pts.first(), pts.last()) {
+                    painter.add(Shape::convex_polygon(
+                        vec![mid, last, first],
+                        c,
+                        Stroke::NONE,
+                    ));
+                }
+            }
+            Prim::Line([x0, y0, x1, y1]) => {
+                painter.line_segment([at([x0, y0]), at([x1, y1])], Stroke::new(2.0, c));
+            }
+            Prim::Dot([x, y, r]) => {
+                painter.circle_filled(at([x, y]), r * rect.width(), c);
+            }
+        }
+    }
+}
+
+/// The caption under the title: the newest update's time, then the rule of the list.
+fn latest_line(groups: &[Group]) -> String {
+    match updates::latest(groups) {
+        Some(commit) => format!(
+            "Latest update: {}  ·  {}. Newest first.",
+            commit.date, commit.hash
+        ),
+        None => "No update history yet.".to_string(),
+    }
 }

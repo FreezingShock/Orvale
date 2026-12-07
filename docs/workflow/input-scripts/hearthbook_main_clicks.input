@@ -1,0 +1,98 @@
+# Hearthbook main page: M opens it, then every main slot is clicked and its page shot, then Escape goes back.
+# Checks nothing by itself: read captures/report and the shots. Run: see docs/workflow/scripted-input.md.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+key tap KeyM
+wait_ms 2500
+click left 640 145
+wait_ms 1200
+shot c_profile
+log profile
+key tap Escape
+wait_ms 900
+shot back_profile
+click left 416 204
+wait_ms 1200
+shot c_skills
+log skills
+key tap Escape
+wait_ms 900
+shot back_skills
+click left 490 204
+wait_ms 1200
+shot c_collections
+log collections
+key tap Escape
+wait_ms 900
+shot back_collections
+click left 565 204
+wait_ms 1200
+shot c_recipes
+log recipes
+key tap Escape
+wait_ms 900
+shot back_recipes
+click left 640 204
+wait_ms 1200
+shot c_level
+log level
+key tap Escape
+wait_ms 900
+shot back_level
+click left 714 204
+wait_ms 1200
+shot c_quests
+log quests
+key tap Escape
+wait_ms 900
+shot back_quests
+click left 789 204
+wait_ms 1200
+shot c_calendar
+log calendar
+key tap Escape
+wait_ms 900
+shot back_calendar
+click left 863 204
+wait_ms 1200
+shot c_pets
+log pets
+key tap Escape
+wait_ms 900
+shot back_pets
+click left 565 263
+wait_ms 1200
+shot c_talismans
+log talismans
+key tap Escape
+wait_ms 900
+shot back_talismans
+click left 640 263
+wait_ms 1200
+shot c_crafting
+log crafting
+key tap Escape
+wait_ms 900
+shot back_crafting
+click left 714 263
+wait_ms 1200
+shot c_prestige
+log prestige
+key tap Escape
+wait_ms 900
+shot back_prestige
+click left 714 329
+wait_ms 1200
+shot c_warps
+log warps
+key tap Escape
+wait_ms 900
+shot back_warps
+click left 565 329
+wait_ms 1200
+shot c_options
+log options
+key tap Escape
+wait_ms 900
+shot back_options

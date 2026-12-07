@@ -64,6 +64,9 @@ the bag. Drawing: egui for the 2D panels; `draw_drops` and the held model use `a
 - `cargo test --release -p orvale_core` covers the gameplay rules: `slots`, `inventory`, `recipe`, `tip`, `rarity`, `item_look`
   (each has tests; find them with `grep -rn "#\[test\]" crates/orvale_core/src/gameplay`).
 - `cargo test --release -p terrane_app` covers `hud/` helpers (readout rows, item title, preview).
+- The Pack's open and close is `Hud::pack_motion` (a `motion::Tween`, set with `Hud::set_pack_open`). The Pack rises 28 px and
+  fades with its glass layer; the bag rows come in one after another. The Pack is drawn while that motion runs. Its rows
+  are recorded where they are drawn, so drops hit the rows the player sees.
 - Look: capture `hud_chat_box`, `hud_drops_close`, `hud_tip_tool`, `fps_debug`, `fps_aim`, `item_feel`
   (`rendering/capture-and-profiling.md`). Drops and feel need a run.
 

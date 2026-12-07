@@ -1,0 +1,539 @@
+//! Scripted input: a text file of timed key, mouse, scroll and look steps, state checks and screenshots,
+//! replayed inside the app. Turn it on with TERRANE_INPUT=<script file>. The window stays hidden and inactive,
+//! the cursor is never touched, and no OS input is sent: every step goes to the app's own handlers, so a run
+//! cannot reach the desktop it runs on.
+//!
+//! Script lines ('#' starts a comment; blank lines are skipped). Lines run in order. Only the waits take time:
+//!   wait <frames>                 do nothing for N frames
+//!   wait_ms <milliseconds>        do nothing for this long (wall clock)
+//!   key down|up|tap <Key>         a key pressed, released, or pressed and released on the next frame
+//!   mouse move <x> <y>            the pointer at window pixels x, y (menus and hover see it)
+//!   mouse down|up left|right      a button pressed or released where the pointer is
+//!   click left|right [x y]        move (when x y are given), press, release on the next frame
+//!   drag <x0> <y0> <x1> <y1> <n>  left button from x0,y0 to x1,y1 over n frames
+//!   scroll <lines>                wheel up (positive) or down (negative)
+//!   look <dx> <dy>                raw mouse motion, as turning the view
+//!   chat open|close               the chat box, as T and Escape
+//!   chat type <text>              types text into the open box (spaces kept)
+//!   chat send                     sends the open box's line, as Enter
+//!   shot <name>                   a PNG named <name>.png in the output folder, taken on this frame
+//!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
+//!   expect count <item> <n>       the bag holds exactly n of <item>
+//!   expect pack|chat|menu open|closed
+//!   expect selected <slot>        the hotbar slot picked, 0 to 8
+//!   give <item> <n>               put n of <item> in the bag, as a pickup would (setup for a check)
+//!   quit                          end the run here
+//!
+//! Key names are winit's KeyCode names: KeyA to KeyZ, Digit0 to Digit9, Escape, Tab, Space, Enter, Backspace,
+//! ShiftLeft, ControlLeft, AltLeft, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, F1 to F12.
+//!
+//! The report (`report.txt` in the output folder) lists each log line and each expect, PASS or FAIL. A run with
+//! a failed expect exits with status 1.
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use winit::keyboard::KeyCode;
+
+/// A mouse button in a script.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseKey {
+    Left,
+    Right,
+}
+
+/// A state the app reports and a script checks with `expect`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Check {
+    Count {
+        item: String,
+        n: u32,
+    },
+    Pack(bool),
+    Chat(bool),
+    Menu(bool),
+    Selected(usize),
+    /// The settings' bind text for an action, by its file name (`key_<name>`), e.g. `pack` = `Ctrl+KeyP`.
+    Bind {
+        action: String,
+        text: String,
+    },
+}
+
+/// One thing the app does when a step runs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    Key {
+        code: KeyCode,
+        pressed: bool,
+    },
+    Move {
+        x: f32,
+        y: f32,
+    },
+    Button {
+        button: MouseKey,
+        pressed: bool,
+    },
+    Scroll(f32),
+    Look(f64, f64),
+    Give {
+        item: String,
+        n: u32,
+    },
+    Chat(bool),
+    /// Types this text into the open chat box, as keys would.
+    ChatType(String),
+    /// Sends the open chat box's line, as Enter does.
+    ChatSend,
+    Shot(String),
+    Log(String),
+    Expect(Check),
+    Quit,
+}
+
+/// A parsed line: an action, or a wait between actions.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Op {
+    Act(Act),
+    Frames(u32),
+    Millis(u64),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Wait {
+    Idle,
+    Frames(u32),
+    Until(Instant),
+    /// A shot was asked for and has not been saved yet.
+    Shot,
+}
+
+/// Replays a parsed script one frame at a time, and keeps the report.
+pub struct Runner {
+    ops: Vec<Op>,
+    pc: usize,
+    wait: Wait,
+    /// The name of the shot the app must take this frame, while one is asked for.
+    shot: Option<String>,
+    /// The pointer as the script last moved it, in window pixels.
+    pub pointer: [f32; 2],
+    pub out: PathBuf,
+    pub report: Vec<String>,
+    pub failed: u32,
+    pub quit: bool,
+}
+
+impl Runner {
+    pub fn new(ops: Vec<Op>, out: PathBuf) -> Runner {
+        Runner {
+            ops,
+            pc: 0,
+            wait: Wait::Idle,
+            shot: None,
+            pointer: [0.0, 0.0],
+            out,
+            report: Vec::new(),
+            failed: 0,
+            quit: false,
+        }
+    }
+
+    /// The actions due on this frame. Call once per frame, before the frame draws. Stops at the next wait.
+    pub fn advance(&mut self, now: Instant) -> Vec<Act> {
+        let mut due = Vec::new();
+        match self.wait {
+            Wait::Frames(n) if n > 1 => {
+                self.wait = Wait::Frames(n - 1);
+                return due;
+            }
+            Wait::Frames(_) => self.wait = Wait::Idle,
+            Wait::Until(t) if now < t => return due,
+            Wait::Until(_) => self.wait = Wait::Idle,
+            Wait::Shot => return due,
+            Wait::Idle => {}
+        }
+        while self.wait == Wait::Idle && self.pc < self.ops.len() && !self.quit {
+            let op = self.ops[self.pc].clone();
+            self.pc += 1;
+            match op {
+                Op::Act(Act::Quit) => self.quit = true,
+                Op::Act(Act::Shot(name)) => {
+                    self.shot = Some(name.clone());
+                    self.wait = Wait::Shot;
+                    due.push(Act::Shot(name));
+                }
+                Op::Act(act) => due.push(act),
+                Op::Frames(n) => self.wait = Wait::Frames(n),
+                Op::Millis(ms) => self.wait = Wait::Until(now + Duration::from_millis(ms)),
+            }
+        }
+        due
+    }
+
+    /// True when every line has run and no wait or shot is pending: the app may close and write the report.
+    pub fn done(&self) -> bool {
+        self.wait == Wait::Idle && (self.quit || self.pc >= self.ops.len())
+    }
+
+    /// The shot name to take on this frame, if one is asked for and not yet taken.
+    pub fn shot_request(&self) -> Option<&str> {
+        self.shot.as_deref()
+    }
+
+    /// Save the frame the app just read back as the requested shot, then carry on with the script.
+    pub fn save_shot(&mut self, rgba: &[u8], width: u32, height: u32) -> std::io::Result<PathBuf> {
+        let name = self.shot.take().unwrap_or_else(|| "shot".to_string());
+        std::fs::create_dir_all(&self.out)?;
+        let path = self.out.join(format!("{name}.png"));
+        crate::capture::write_png(&path, rgba, width, height)?;
+        self.wait = Wait::Idle;
+        self.report
+            .push(format!("shot {name} -> {}", path.display()));
+        Ok(path)
+    }
+
+    /// Record a shot that could not be saved, and let the script go on.
+    pub fn shot_failed(&mut self, why: &str) {
+        let name = self.shot.take().unwrap_or_default();
+        self.wait = Wait::Idle;
+        self.failed += 1;
+        self.report.push(format!("FAIL shot {name}: {why}"));
+    }
+
+    /// Record one checked state.
+    pub fn record(&mut self, pass: bool, text: String) {
+        if !pass {
+            self.failed += 1;
+        }
+        self.report
+            .push(format!("{} {text}", if pass { "PASS" } else { "FAIL" }));
+    }
+
+    /// Write the report file. Returns its path.
+    pub fn write_report(&self) -> std::io::Result<PathBuf> {
+        std::fs::create_dir_all(&self.out)?;
+        let path = self.out.join("report.txt");
+        std::fs::write(&path, self.report.join("\n") + "\n")?;
+        Ok(path)
+    }
+}
+
+/// Parse a whole script. Errors name the line number.
+pub fn parse(text: &str) -> Result<Vec<Op>, String> {
+    let mut ops = Vec::new();
+    for (i, raw) in text.lines().enumerate() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let at = |msg: String| format!("line {}: {msg} ('{line}')", i + 1);
+        parse_line(line, &mut ops).map_err(at)?;
+    }
+    Ok(ops)
+}
+
+fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
+    // The text of `chat type` keeps its spaces and slashes, so it is taken from the raw line.
+    if let Some(text) = line.trim().strip_prefix("chat type ") {
+        ops.push(Op::Act(Act::ChatType(text.to_string())));
+        return Ok(());
+    }
+    let w: Vec<&str> = line.split_whitespace().collect();
+    match w.as_slice() {
+        ["wait", n] => {
+            let n = num::<u32>(n)?;
+            if n > 0 {
+                ops.push(Op::Frames(n));
+            }
+        }
+        ["wait_ms", ms] => ops.push(Op::Millis(num(ms)?)),
+        ["key", state, name] => {
+            let code = key_code(name).ok_or_else(|| format!("unknown key {name}"))?;
+            match *state {
+                "down" => ops.push(Op::Act(Act::Key {
+                    code,
+                    pressed: true,
+                })),
+                "up" => ops.push(Op::Act(Act::Key {
+                    code,
+                    pressed: false,
+                })),
+                "tap" => {
+                    ops.push(Op::Act(Act::Key {
+                        code,
+                        pressed: true,
+                    }));
+                    ops.push(Op::Frames(1));
+                    ops.push(Op::Act(Act::Key {
+                        code,
+                        pressed: false,
+                    }));
+                }
+                _ => return Err("key takes down, up or tap".into()),
+            }
+        }
+        ["mouse", "move", x, y] => ops.push(Op::Act(Act::Move {
+            x: num(x)?,
+            y: num(y)?,
+        })),
+        ["mouse", "down", b] => ops.push(Op::Act(Act::Button {
+            button: button(b)?,
+            pressed: true,
+        })),
+        ["mouse", "up", b] => ops.push(Op::Act(Act::Button {
+            button: button(b)?,
+            pressed: false,
+        })),
+        ["click", b] => click(button(b)?, None, ops),
+        ["click", b, x, y] => click(button(b)?, Some((num(x)?, num(y)?)), ops),
+        ["drag", x0, y0, x1, y1, n] => {
+            let (x0, y0, x1, y1): (f32, f32, f32, f32) = (num(x0)?, num(y0)?, num(x1)?, num(y1)?);
+            let n: u32 = num(n)?;
+            if n == 0 {
+                return Err("drag needs at least 1 step".into());
+            }
+            ops.push(Op::Act(Act::Move { x: x0, y: y0 }));
+            ops.push(Op::Act(Act::Button {
+                button: MouseKey::Left,
+                pressed: true,
+            }));
+            for i in 1..=n {
+                let t = i as f32 / n as f32;
+                ops.push(Op::Frames(1));
+                ops.push(Op::Act(Act::Move {
+                    x: x0 + (x1 - x0) * t,
+                    y: y0 + (y1 - y0) * t,
+                }));
+            }
+            ops.push(Op::Frames(1));
+            ops.push(Op::Act(Act::Button {
+                button: MouseKey::Left,
+                pressed: false,
+            }));
+        }
+        ["scroll", n] => ops.push(Op::Act(Act::Scroll(num(n)?))),
+        ["look", dx, dy] => ops.push(Op::Act(Act::Look(num(dx)?, num(dy)?))),
+        ["chat", "open"] => ops.push(Op::Act(Act::Chat(true))),
+        ["chat", "close"] => ops.push(Op::Act(Act::Chat(false))),
+        ["chat", "send"] => ops.push(Op::Act(Act::ChatSend)),
+        ["shot", name] => ops.push(Op::Act(Act::Shot(name.to_string()))),
+        ["log"] => ops.push(Op::Act(Act::Log(String::new()))),
+        ["log", label @ ..] => ops.push(Op::Act(Act::Log(label.join(" ")))),
+        ["expect", "count", item, n] => ops.push(Op::Act(Act::Expect(Check::Count {
+            item: item.to_string(),
+            n: num(n)?,
+        }))),
+        ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
+        ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
+        ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
+        ["expect", "bind", action, text] => ops.push(Op::Act(Act::Expect(Check::Bind {
+            action: action.to_string(),
+            text: text.to_string(),
+        }))),
+        ["expect", "selected", n] => {
+            let n: usize = num(n)?;
+            if n > 8 {
+                return Err("the hotbar has slots 0 to 8".into());
+            }
+            ops.push(Op::Act(Act::Expect(Check::Selected(n))));
+        }
+        ["give", item, n] => ops.push(Op::Act(Act::Give {
+            item: item.to_string(),
+            n: num(n)?,
+        })),
+        ["quit"] => ops.push(Op::Act(Act::Quit)),
+        _ => return Err("unknown line".into()),
+    }
+    Ok(())
+}
+
+/// A click: move (when a place is given), press now, release on the next frame.
+fn click(button: MouseKey, at: Option<(f32, f32)>, ops: &mut Vec<Op>) {
+    if let Some((x, y)) = at {
+        ops.push(Op::Act(Act::Move { x, y }));
+    }
+    ops.push(Op::Act(Act::Button {
+        button,
+        pressed: true,
+    }));
+    ops.push(Op::Frames(1));
+    ops.push(Op::Act(Act::Button {
+        button,
+        pressed: false,
+    }));
+}
+
+fn num<T: std::str::FromStr>(s: &str) -> Result<T, String> {
+    s.parse().map_err(|_| format!("'{s}' is not a number"))
+}
+
+fn button(s: &str) -> Result<MouseKey, String> {
+    match s {
+        "left" => Ok(MouseKey::Left),
+        "right" => Ok(MouseKey::Right),
+        _ => Err("the mouse button is left or right".into()),
+    }
+}
+
+fn open(s: &str) -> Result<bool, String> {
+    match s {
+        "open" => Ok(true),
+        "closed" => Ok(false),
+        _ => Err("say open or closed".into()),
+    }
+}
+
+/// The winit key for a script's key name (see the module's list).
+pub fn key_code(name: &str) -> Option<KeyCode> {
+    use KeyCode::*;
+    const LETTERS: [KeyCode; 26] = [
+        KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO,
+        KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW, KeyX, KeyY, KeyZ,
+    ];
+    const DIGITS: [KeyCode; 10] = [
+        Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9,
+    ];
+    const FUNCTION: [KeyCode; 12] = [F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12];
+    if let Some(l) = name.strip_prefix("Key") {
+        let b = l.as_bytes();
+        if b.len() == 1 && b[0].is_ascii_uppercase() {
+            return Some(LETTERS[(b[0] - b'A') as usize]);
+        }
+    }
+    if let Some(d) = name.strip_prefix("Digit") {
+        if let Ok(i) = d.parse::<usize>() {
+            return DIGITS.get(i).copied();
+        }
+    }
+    if let Some(f) = name.strip_prefix('F') {
+        if let Ok(i) = f.parse::<usize>() {
+            if (1..=12).contains(&i) {
+                return Some(FUNCTION[i - 1]);
+            }
+        }
+    }
+    Some(match name {
+        "Escape" => Escape,
+        "Tab" => Tab,
+        "Space" => Space,
+        "Enter" => Enter,
+        "Backspace" => Backspace,
+        "ShiftLeft" => ShiftLeft,
+        "ShiftRight" => ShiftRight,
+        "ControlLeft" => ControlLeft,
+        "ControlRight" => ControlRight,
+        "AltLeft" => AltLeft,
+        "ArrowUp" => ArrowUp,
+        "ArrowDown" => ArrowDown,
+        "ArrowLeft" => ArrowLeft,
+        "ArrowRight" => ArrowRight,
+        _ => return None,
+    })
+}
+
+/// Read the script file named by TERRANE_INPUT and parse it.
+pub fn from_file(path: &Path) -> Result<Vec<Op>, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    parse(&text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn click_is_press_then_release_next_frame() {
+        let ops = parse("click left 10 20").unwrap();
+        assert_eq!(ops[0], Op::Act(Act::Move { x: 10.0, y: 20.0 }));
+        assert_eq!(
+            ops[1],
+            Op::Act(Act::Button {
+                button: MouseKey::Left,
+                pressed: true
+            })
+        );
+        assert_eq!(ops[2], Op::Frames(1));
+        assert_eq!(
+            ops[3],
+            Op::Act(Act::Button {
+                button: MouseKey::Left,
+                pressed: false
+            })
+        );
+    }
+
+    #[test]
+    fn tap_presses_and_releases_with_a_frame_between() {
+        let ops = parse("key tap KeyM").unwrap();
+        assert_eq!(ops.len(), 3);
+        assert_eq!(ops[1], Op::Frames(1));
+    }
+
+    #[test]
+    fn drag_steps_interpolate_and_end_released() {
+        let ops = parse("drag 0 0 100 0 4").unwrap();
+        let moves: Vec<f32> = ops
+            .iter()
+            .filter_map(|o| match o {
+                Op::Act(Act::Move { x, .. }) => Some(*x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(moves, vec![0.0, 25.0, 50.0, 75.0, 100.0]);
+        assert_eq!(
+            ops.last(),
+            Some(&Op::Act(Act::Button {
+                button: MouseKey::Left,
+                pressed: false
+            }))
+        );
+    }
+
+    #[test]
+    fn checks_and_comments_parse() {
+        let ops =
+            parse("# a comment\nexpect count stone 3 # trailing\nexpect pack closed\nwait_ms 50")
+                .unwrap();
+        assert_eq!(
+            ops,
+            vec![
+                Op::Act(Act::Expect(Check::Count {
+                    item: "stone".into(),
+                    n: 3
+                })),
+                Op::Act(Act::Expect(Check::Pack(false))),
+                Op::Millis(50),
+            ]
+        );
+    }
+
+    #[test]
+    fn bad_lines_name_their_number() {
+        let err = parse("wait 2\nkey down Nope").unwrap_err();
+        assert!(err.starts_with("line 2"), "{err}");
+        assert!(parse("expect selected 9").is_err());
+        assert!(parse("mouse move x 2").is_err());
+    }
+
+    #[test]
+    fn key_names_map_to_winit_codes() {
+        assert_eq!(key_code("KeyM"), Some(KeyCode::KeyM));
+        assert_eq!(key_code("Digit3"), Some(KeyCode::Digit3));
+        assert_eq!(key_code("F12"), Some(KeyCode::F12));
+        assert_eq!(key_code("ShiftLeft"), Some(KeyCode::ShiftLeft));
+        assert_eq!(key_code("Bogus"), None);
+    }
+
+    #[test]
+    fn runner_waits_for_frames_and_stops_at_a_shot() {
+        let ops = parse("key down KeyW\nwait 2\nkey up KeyW\nshot a\nkey down KeyS").unwrap();
+        let mut r = Runner::new(ops, PathBuf::from("/tmp/x"));
+        let now = Instant::now();
+        assert_eq!(r.advance(now).len(), 1); // key down, then the wait of 2 frames starts
+        assert!(r.advance(now).is_empty()); // frame 1 of 2
+        assert_eq!(r.advance(now).len(), 2); // wait over: key up, then the shot starts
+        assert_eq!(r.shot_request(), Some("a"));
+        assert!(r.advance(now).is_empty()); // held until the shot is saved
+        assert!(!r.done());
+    }
+}

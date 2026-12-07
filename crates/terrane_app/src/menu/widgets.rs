@@ -23,6 +23,8 @@ pub enum State {
 pub enum Tone {
     Primary,
     Stone,
+    /// A bind that clashes with another: a dark red stone with red type.
+    Clash,
 }
 
 /// The state a control is shown in: the forced one if there is one, else what the pointer says.
@@ -204,6 +206,12 @@ pub fn face_rect(resp: &Response) -> Rect {
         .unwrap_or(resp.rect)
 }
 
+/// The clash tone: a dark red stone with red type, for a bind another action also uses.
+const CLASH_REST: theme::Rgb = [0x5A, 0x22, 0x2A];
+const CLASH_OVER: theme::Rgb = [0x72, 0x2C, 0x36];
+const CLASH_PRESSED: theme::Rgb = [0x42, 0x18, 0x20];
+const CLASH_WORD: theme::Rgb = [0xFF, 0x8E, 0x8E];
+
 /// A stone button of the given width. Returns the response; `clicked()` says it was pressed.
 pub fn button(
     ui: &mut Ui,
@@ -274,6 +282,7 @@ pub fn button_lead(
             theme::NIGHT,
         ),
         Tone::Stone => (theme::DUSK, theme::HAZE, theme::NIGHT, theme::CREAM),
+        Tone::Clash => (CLASH_REST, CLASH_OVER, CLASH_PRESSED, CLASH_WORD),
     };
     let (fill, ink, edge) = match state {
         State::Disabled => (
@@ -729,14 +738,20 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bo
             chamfer_fill(painter, rect, 4.0, alpha(theme::DUSK, 1.0));
             bevel(painter, rect, 4.0, alpha(theme::STROKE, 1.0), 0.20);
         }
-        // The gold stripe is the tab's own outline cut to 3 px, so it bends round the chamfered corners.
-        let stripe =
-            super::look::clip_left(&super::look::chamfer_points(rect, 4.0), rect.left() + 3.0);
-        painter.add(egui::Shape::convex_polygon(
-            stripe,
+        // The mark of a selected tab: a gold diamond by the label, and a gold foot rule that fades to the right.
+        super::plate::diamond(
+            painter,
+            Pos2::new(rect.left() + 9.0, rect.center().y),
+            3.5,
             alpha(theme::EMBER, 1.0),
-            egui::Stroke::NONE,
-        ));
+        );
+        fade_rule(
+            painter,
+            Pos2::new(rect.left() + 6.0, rect.bottom() - 1.0),
+            Pos2::new(rect.right() - 6.0, rect.bottom() - 1.0),
+            1.5,
+            theme::EMBER,
+        );
     }
     let text = if selected {
         theme::EMBER

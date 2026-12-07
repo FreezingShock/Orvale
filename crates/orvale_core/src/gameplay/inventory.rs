@@ -1,9 +1,11 @@
 //! The bag and the hotbar. The bag holds material stacks and gear. The hotbar points at bag slots, so the
 //! player can select a stack with a number key.
 
+use super::creative;
 use super::data;
 use super::item::{Cost, Gear};
 use crate::blocks;
+use std::sync::OnceLock;
 use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 
@@ -34,6 +36,59 @@ pub fn placed_block(stack: &Stack) -> Option<u8> {
 }
 
 /// Most of one material in one stack.
+/// One thing `/give` can hand out: its canonical key (what the bag stores) and its name for the chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Giveable {
+    pub key: &'static str,
+    pub name: &'static str,
+}
+
+/// Every item `/give` accepts, in the order of the shared creative list (`creative::items`), built once. Each
+/// listing is matched back to its table row, so the key the bag stores is the table's own. A block with no item
+/// form is skipped, as `item_block` would refuse it.
+pub fn giveable() -> &'static [Giveable] {
+    static LIST: OnceLock<Vec<Giveable>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        creative::items()
+            .iter()
+            .filter_map(|listing| {
+                let bare = crate::ids::bare(&listing.id);
+                if let Some(m) = data::MATERIALS
+                    .iter()
+                    .find(|m| crate::ids::bare(m.key) == bare)
+                {
+                    return Some(Giveable {
+                        key: m.key,
+                        name: m.name,
+                    });
+                }
+                if let Some(i) = data::ITEMS.iter().find(|i| crate::ids::bare(i.key) == bare) {
+                    return Some(Giveable {
+                        key: i.key,
+                        name: i.name,
+                    });
+                }
+                blocks::DEFS
+                    .iter()
+                    .find(|b| b.name == bare && item_block(b.name).is_some())
+                    .map(|b| Giveable {
+                        key: b.name,
+                        name: b.name,
+                    })
+            })
+            .collect()
+    })
+}
+
+/// The entry `text` names: a bare name such as `oak_log`, or a canonical `orvale:` key. Case is ignored. The first
+/// match in `giveable` wins, so a name two tables share gives the material.
+pub fn find_giveable(text: &str) -> Option<&'static Giveable> {
+    let want = crate::ids::bare(text);
+    giveable()
+        .iter()
+        .find(|g| crate::ids::bare(g.key).eq_ignore_ascii_case(want))
+}
+
 pub const STACK_LIMIT: u32 = 99;
 /// Number of hotbar keys. The hotbar's stacks live in the first `HOTBAR_SIZE` bag slots.
 pub const HOTBAR_SIZE: usize = 9;
@@ -225,6 +280,22 @@ impl Inventory {
         Ok(())
     }
 
+    /// Puts `count` of `item` in the bag. Materials and blocks stack. Gear takes one slot each. Refused, with the bag
+    /// unchanged, when there is no room for all of it.
+    pub fn give(&mut self, item: &Giveable, count: u32) -> Result<(), InvError> {
+        if data::item(item.key).is_some() {
+            if count as usize > self.free_slots() {
+                return Err(InvError::Full);
+            }
+            for _ in 0..count {
+                self.add_gear(Gear::new(item.key))?;
+            }
+            Ok(())
+        } else {
+            self.add_material(item.key, count)
+        }
+    }
+
     /// Puts gear in the first free slot and returns that slot.
     pub fn add_gear(&mut self, gear: Gear) -> Result<usize, InvError> {
         if data::item(gear.item).is_none() {
@@ -240,23 +311,19 @@ impl Inventory {
     }
 }
 
-/// Nine quick keys. Each points at a bag slot, so a stack can be in the bag and selected at once.
+/// Nine quick keys. The hotbar is the first nine slots of the bag, nothing else: key `k` is bag slot `k`. There is
+/// no second place a stack can be listed, so a stack is never in the hotbar and the bag at once, and a pickup that fills
+/// the first free slot fills the hotbar first.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Hotbar {
-    bindings: [Option<usize>; HOTBAR_SIZE],
     selected: usize,
 }
 
 impl Hotbar {
-    /// Points hotbar key `key` (0 to 8) at bag slot `slot`. False if `key` is out of range.
-    pub fn bind(&mut self, key: usize, slot: usize) -> bool {
-        match self.bindings.get_mut(key) {
-            Some(binding) => {
-                *binding = Some(slot);
-                true
-            }
-            None => false,
-        }
+    /// Kept for old callers and saves: a key always points at its own bag slot, so this changes nothing. False if
+    /// `key` is out of range.
+    pub fn bind(&mut self, key: usize, _slot: usize) -> bool {
+        key < HOTBAR_SIZE
     }
 
     /// Selects hotbar key `key`. False if it is out of range.
@@ -275,26 +342,25 @@ impl Hotbar {
             (self.selected as i64 + i64::from(steps)).rem_euclid(HOTBAR_SIZE as i64) as usize;
     }
 
-    /// The bag slot hotbar key `key` points at, if any.
+    /// The bag slot hotbar key `key` is: its own number, for the nine keys.
     pub fn binding(&self, key: usize) -> Option<usize> {
-        self.bindings.get(key).copied().flatten()
+        (key < HOTBAR_SIZE).then_some(key)
     }
 
     pub fn selected(&self) -> usize {
         self.selected
     }
 
-    /// The stack the selected key points at, if the bag still holds one there.
+    /// The stack the selected key holds, if the bag has one there.
     pub fn selected_stack<'a>(&self, bag: &'a Inventory) -> Option<&'a Stack> {
-        self.bindings[self.selected].and_then(|slot| bag.get(slot))
+        bag.get(self.selected)
     }
 
-    /// The bag slot the selected key points at, and the block that stack puts down. `None` for empty hands, gear,
+    /// The bag slot the selected key is, and the block that stack puts down. `None` for empty hands, gear,
     /// or a material that is not a block.
     pub fn held_block(&self, bag: &Inventory) -> Option<(usize, u8)> {
-        let slot = self.bindings[self.selected]?;
-        let block = placed_block(bag.get(slot)?)?;
-        Some((slot, block))
+        let block = placed_block(bag.get(self.selected)?)?;
+        Some((self.selected, block))
     }
 }
 
@@ -457,7 +523,6 @@ mod tests {
         let mut bag = Inventory::new(2);
         bag.add_material("orvale:sap", 1).unwrap();
         let mut hotbar = Hotbar::default();
-        hotbar.bind(0, 0);
         hotbar.select(0);
         assert!(hotbar.selected_stack(&bag).is_some());
         bag.take_material("orvale:sap", 1).unwrap();
@@ -469,10 +534,57 @@ mod tests {
         let mut bag = Inventory::new(4);
         bag.add_material("orvale:sap", 1).unwrap();
         let mut hotbar = Hotbar::default();
-        assert!(hotbar.bind(2, 0));
-        assert!(hotbar.select(2));
+        assert!(hotbar.select(0));
         assert_eq!(hotbar.selected_stack(&bag), bag.get(0));
+        assert!(hotbar.select(2));
+        assert_eq!(hotbar.selected_stack(&bag), None);
         assert!(!hotbar.select(9));
         assert!(!hotbar.bind(9, 0));
+    }
+}
+
+#[cfg(test)]
+mod give_tests {
+    use super::*;
+
+    #[test]
+    fn every_registered_item_can_be_given() {
+        assert!(giveable().len() > data::ITEMS.len() + data::MATERIALS.len());
+        for item in giveable() {
+            let mut bag = Inventory::new(DEFAULT_SLOTS);
+            assert_eq!(bag.give(item, 1), Ok(()), "{} cannot be given", item.key);
+            assert_eq!(
+                find_giveable(crate::ids::bare(item.key)).map(|g| g.key),
+                Some(item.key),
+                "{} is not found by its bare name",
+                item.key
+            );
+        }
+    }
+
+    #[test]
+    fn every_shared_creative_item_can_be_given() {
+        // Every entry the creative list shows can be given. Air and water are terrain, not bag items, so the creative
+        // list leaves them out and nothing is refused.
+        let refused: Vec<String> = creative::items()
+            .iter()
+            .filter(|l| find_giveable(crate::ids::bare(&l.id)).is_none())
+            .map(|l| l.id.clone())
+            .collect();
+        assert_eq!(refused, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_full_bag_takes_nothing() {
+        let mut bag = Inventory::new(1);
+        let gear = find_giveable("oak_axe").unwrap();
+        assert_eq!(bag.give(gear, 2), Err(InvError::Full));
+        assert_eq!(bag.free_slots(), 1, "a refused give changes nothing");
+        assert_eq!(bag.give(gear, 1), Ok(()));
+    }
+
+    #[test]
+    fn unknown_names_are_not_found() {
+        assert!(find_giveable("no_such_thing").is_none());
     }
 }

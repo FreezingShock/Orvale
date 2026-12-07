@@ -48,8 +48,9 @@ fn dither_t(frag: vec4<f32>) -> f32 {
 const SHADOW_GRID = 4.0;
 
 
-// Ambient occlusion darkens the ambient light toward blue-purple, never black. `ao` 0 is the deepest crease.
-const AO_SHADE = vec3<f32>(0.80, 0.77, 0.88);
+// Ambient occlusion darkens the light toward blue-purple, never black. `ao` 0 is the deepest crease, and it reaches
+// about half the open light there (was 0.80, too weak to read). The sun takes half of that darkening (see fs_main).
+const AO_SHADE = vec3<f32>(0.52, 0.49, 0.66);
 // Lantern light: warm, falls off to nothing at LAMP_REACH blocks. Walls stop it: each lantern is tested along
 // LAMP_SAMPLES points on the way to the surface (see `lamp_visible`).
 const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
@@ -151,15 +152,21 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 }
 
 
+// How far a chunk starts above its place while it assembles, in blocks. Matches ASSEMBLE_RISE in pool.rs.
+const ASSEMBLE_RISE: f32 = 24.0;
+
 @vertex
 fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
-    out.clip = g.view_proj * vec4<f32>(pos, 1.0);
-    out.world = pos;
+    // The draw's instance: the level of detail in the low four bits, the chunk's rise above them (pool.rs
+    // `instance_code`). A chunk that is still rising sits higher, and its lighting follows its position.
+    let rise = f32(inst >> 4u) / 255.0 * ASSEMBLE_RISE;
+    let at = pos + vec3<f32>(0.0, rise, 0.0);
+    out.clip = g.view_proj * vec4<f32>(at, 1.0);
+    out.world = at;
     out.color = color.rgb;
     out.face = color.a;
-    // The draw's instance is the chunk's level of detail (see Pool::draw_visible).
-    out.lod = f32(inst);
+    out.lod = f32(inst & 15u);
     // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
     out.ao = f32((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) / 3.0;
     // The low two bits of blue hold the season mode (see terrane_app::mesh): 0 none, 1 full, 2 winter snow only.
@@ -181,9 +188,17 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> 
     let albedo = base * brighten * (0.955 + 0.09 * cell);
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
     // Halving that falloff keeps the three-tone faces but lets the step edges read as light turning.
-    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * mix(AO_SHADE, vec3<f32>(1.0), in.ao);
-    let lit = albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n))
-        + albedo * lamp_light(in.world, n);
+    // g.env.z is 1 with smooth lighting on, 0 for the flat look (the occlusion then drops out).
+    let occ = mix(vec3<f32>(1.0), mix(AO_SHADE, vec3<f32>(1.0), in.ao), g.env.z);
+    let sun_occ = mix(vec3<f32>(1.0), occ, 0.5);
+    let ambient = mix(ambient_ground(), ambient_sky(), n.y * 0.5 + 0.5) * (1.0 - 0.035 * abs(n.x) - 0.06 * abs(n.z)) * occ;
+    // Smooth lighting only (g.env.z). Sky bounce: downward-facing sides catch sky light coming back up off the
+    // ground, so they pick up the sky's blue-purple. Dusk: creases take a little warm light from the low sun.
+    let smooth_on = g.env.z;
+    let bounce = ambient_sky() * 0.12 * (0.5 - 0.5 * n.y) * smooth_on;
+    let dusk = mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.80, 0.62), smooth_on * low_light() * 0.25 * (1.0 - in.ao));
+    let lit = (albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
+        + albedo * lamp_light(in.world, n) + albedo * bounce) * dusk;
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
@@ -196,7 +211,11 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
         discard;
     }
     // Bits 0-2 are the face; bits 6-7 the occlusion level, read in vs_main. The season mode rides in in.seasonal.
-    return shade(in, u32(in.face * 255.0 + 0.5) & 7u, vec3<f32>(1.0), in.seasonal, 0.0);
+    // Mode 6 in bits 3-5 marks a seam wall (mesh.rs SEAM_WALL_MODE): it is shaded as a top face, so the one-block
+    // steps where LOD rings meet read as ground and not as dark slivers. The geometry keeps its real face.
+    let raw = u32(in.face * 255.0 + 0.5);
+    let face = select(raw & 7u, 2u, ((raw >> 3u) & 7u) == 6u);
+    return shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0);
 }
 
 // Leaves, the way Minecraft's fancy leaves and bushy-leaf packs do them: no texture, a procedural mask and

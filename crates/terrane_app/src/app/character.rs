@@ -6,6 +6,7 @@
 use super::hand::Hand;
 use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
+use crate::keys::Action;
 use crate::player::Perspective;
 use glam::{Vec2, Vec3};
 use orvale_core::character::{dwarf, Kind};
@@ -51,6 +52,8 @@ pub(crate) struct Character {
     bar_fill: f32,
     bar_ghost: f32,
     bar_alpha: f32,
+    /// Seconds left on the refused-sprint shake: set when sprint is held while the bar is still locked.
+    refuse: f32,
     time: f32,
     /// A small counter for spreading particles without a random source (keeps captures repeatable).
     spin: u32,
@@ -73,6 +76,7 @@ impl Character {
             bar_fill: 1.0,
             bar_ghost: 1.0,
             bar_alpha: 0.0,
+            refuse: 0.0,
             time: 0.0,
             spin: 0,
             speed: 1.0,
@@ -153,8 +157,14 @@ impl App {
             return;
         }
         if let Some(sound) = sound {
-            self.audio.play(sound, self.settings.effects_gain());
+            let gain = self.settings.gain_for(sound.category());
+            self.audio.play(sound, gain);
         }
+    }
+
+    /// Plays the sound of a game event (see `sound::events`), at its category's level.
+    pub(super) fn play_event(&mut self, event: orvale_core::sound::Event) {
+        self.play_sound(Some(orvale_core::sound::sound_for(event)));
     }
 
     pub(super) fn movement_effects(&mut self, dt: f32) {
@@ -167,8 +177,15 @@ impl App {
         // The view is first person once the blend has mostly settled into it: the hand rises then.
         let ready = self.player.view == Perspective::First && self.player.blend >= 0.7;
         self.character.hand.update(dt, digging, speed, ready);
+        // Sprint held while the bar is still locked below the recover mark: the bar refuses it with a red shake.
+        let trying = b.exhausted && self.input.action_held(Action::Sprint);
         let ch = &mut self.character;
         ch.time += dt;
+        ch.refuse = if trying && ch.refuse <= 0.0 {
+            REFUSE_TIME
+        } else {
+            (ch.refuse - dt).max(0.0)
+        };
         if ev & EV_JUMP != 0 {
             ch.dust(feet, 6, 1.6, 0.4, 0.12);
         }
@@ -377,13 +394,34 @@ impl App {
             .map_or(1.0, |g| g.window.scale_factor() as f32)
             * self.settings.gui_scale;
         // The HUD shows in play, and in capture only on the dwarf showcases.
-        if !menu_open && (self.capture.is_none() || showcase.is_some()) {
+        let pinned = self
+            .capture
+            .as_ref()
+            .filter(|c| !c.done)
+            .and_then(|c| stamina_shot(&c.current().name));
+        if !menu_open && (self.capture.is_none() || showcase.is_some() || pinned.is_some()) {
             let ch = &self.character;
             let (fade, fill, ghost) = if showcase.is_some() {
                 (1.0, stamina, stamina + 0.12)
+            } else if let Some(s) = pinned {
+                (1.0, s, s)
             } else {
                 let _ = stamina;
                 (ch.bar_alpha, ch.bar_fill, ch.bar_ghost)
+            };
+            let exhausted = exhausted || pinned == Some(0.0);
+            let refusing = if pinned.is_some() {
+                let refuse_shot = self
+                    .capture
+                    .as_ref()
+                    .is_some_and(|c| c.current().name.starts_with("hud_stamina_refuse"));
+                if refuse_shot {
+                    0.5
+                } else {
+                    0.0
+                }
+            } else {
+                (self.character.refuse / REFUSE_TIME).clamp(0.0, 1.0)
             };
             sprint_bar(
                 &mut frame,
@@ -392,6 +430,7 @@ impl App {
                 fill,
                 ghost,
                 exhausted,
+                refusing,
                 fade,
                 self.character.time,
                 self.item_title.lift(),
@@ -413,8 +452,85 @@ fn rgba(c: [u8; 3], a: f32) -> [u8; 4] {
     [c[0], c[1], c[2], (a.clamp(0.0, 1.0) * 255.0) as u8]
 }
 
-/// The sprint bar: a slim ember bar low in the middle of the screen, in a dusk frame. It fades out once full,
-/// and turns rose and pulses while the dwarf is out of breath.
+/// How long a refused sprint shakes the bar, in seconds, and the red it tints to.
+const REFUSE_TIME: f32 = 0.45;
+const REFUSE_RED: [u8; 3] = [0xE0, 0x4A, 0x4A];
+
+/// Mixes two colours by `t` (0 is `a`, 1 is `b`).
+fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    let t = t.clamp(0.0, 1.0);
+    [0, 1, 2].map(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t) as u8)
+}
+
+/// The stamina a `hud_stamina_*` capture preset pins the bar to: full, half, or empty (out of breath).
+fn stamina_shot(name: &str) -> Option<f32> {
+    match name.split('+').next().unwrap_or("") {
+        "hud_stamina_full" => Some(1.0),
+        "hud_stamina_half" => Some(0.5),
+        "hud_stamina_empty" => Some(0.0),
+        "hud_stamina_refuse" => Some(0.2),
+        _ => None,
+    }
+}
+
+/// The sharp bevel for a rectangle: its four corners cut at `cut`, the same silhouette as the hotbar's slot plates.
+fn bevel_points(min: [f32; 2], max: [f32; 2], cut: f32) -> [[f32; 2]; 8] {
+    [
+        [min[0] + cut, min[1]],
+        [max[0] - cut, min[1]],
+        [max[0], min[1] + cut],
+        [max[0], max[1] - cut],
+        [max[0] - cut, max[1]],
+        [min[0] + cut, max[1]],
+        [min[0], max[1] - cut],
+        [min[0], min[1] + cut],
+    ]
+}
+
+/// A beveled, sharp-cornered rectangle, filled.
+fn bevel(f: &mut Frame, screen: [f32; 2], min: [f32; 2], max: [f32; 2], cut: f32, rgba: [u8; 4]) {
+    f.poly(screen, &bevel_points(min, max, cut), rgba);
+}
+
+/// A thick line from `a` to `b`, as a convex quad.
+fn limb(f: &mut Frame, screen: [f32; 2], a: [f32; 2], b: [f32; 2], width: f32, rgba: [u8; 4]) {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len = (dx * dx + dy * dy).sqrt().max(1e-4);
+    let hw = width * 0.5;
+    let (nx, ny) = (-dy / len * hw, dx / len * hw);
+    f.poly(
+        screen,
+        &[
+            [a[0] + nx, a[1] + ny],
+            [b[0] + nx, b[1] + ny],
+            [b[0] - nx, b[1] - ny],
+            [a[0] - nx, a[1] - ny],
+        ],
+        rgba,
+    );
+}
+
+/// The running dwarf for the stamina chip: a head, a torso, two swinging arms and two legs, drawn in a sprint lean.
+/// `(cx, cy)` is the figure's centre and `u` one unit (one pixel at scale 1).
+fn sprint_icon(f: &mut Frame, screen: [f32; 2], cx: f32, cy: f32, u: f32, rgba: [u8; 4]) {
+    // Points are drawn in a 9 by 11 unit box, centred on (0.8, 0.4), so the figure sits in the middle of its chip.
+    let p = |x: f32, y: f32| [cx + (x - 0.8) * u, cy + (y - 0.4) * u];
+    // Head: a round-cornered square above the shoulders, leaning with the body.
+    let head_min = p(1.5, -5.9);
+    let head_max = p(4.3, -3.2);
+    bevel(f, screen, head_min, head_max, 1.1 * u, rgba);
+    // Torso: hips to shoulders, leaning forward into the run.
+    limb(f, screen, p(-0.4, 2.0), p(1.4, -2.0), 2.4 * u, rgba);
+    // Arms oppose the legs: the front arm reaches forward and up, the back arm drives down and back.
+    limb(f, screen, p(1.4, -1.6), p(5.0, -0.8), 1.9 * u, rgba);
+    limb(f, screen, p(1.0, -1.8), p(-2.4, 0.6), 1.9 * u, rgba);
+    // Legs: one stretched forward from the hip, one kicked back.
+    limb(f, screen, p(-0.4, 2.0), p(3.6, 5.2), 2.2 * u, rgba);
+    limb(f, screen, p(-0.4, 2.0), p(-3.2, 5.2), 2.2 * u, rgba);
+}
+
+/// The sprint bar: a sharp, beveled bar with a running-dwarf chip at its left end, in a dusk frame. Its fill
+/// drains with a trail that lags behind it, and it turns rose and pulses while the dwarf is out of breath.
 #[allow(clippy::too_many_arguments)]
 fn sprint_bar(
     f: &mut Frame,
@@ -423,6 +539,7 @@ fn sprint_bar(
     stamina: f32,
     ghost: f32,
     exhausted: bool,
+    refusing: f32,
     fade: f32,
     time: f32,
     lift: f32,
@@ -432,8 +549,14 @@ fn sprint_bar(
     }
     let scale = (screen[1] / 1080.0).clamp(0.7, 2.0);
     let w = 260.0 * scale;
-    let h = 10.0 * scale;
-    let x0 = (screen[0] - w) * 0.5;
+    let h = 12.0 * scale;
+    let border = 2.0 * scale;
+    let cut = 3.0 * scale;
+    // The chip sits at the bar's left end, its height the bar's plus the border.
+    let chip = h + 2.0 * border + 10.0 * scale;
+    let gap = 4.0 * scale;
+    let total = chip + gap + w;
+    let x0 = (screen[0] - total) * 0.5 + chip + gap;
     // Above the hotbar with a clear gap (both measured in egui points, so `ppp` turns them into pixels), and up out
     // of the item title's way while it shows.
     let rise = (crate::hud::item_title::HOTBAR_RISE
@@ -441,26 +564,68 @@ fn sprint_bar(
         + lift * crate::hud::item_title::LIFT)
         * ppp;
     let y0 = screen[1] - rise - h;
-    let border = 2.0 * scale;
-    // Drop shadow, outline, trough.
-    f.rect(
+    // A refused sprint: the bar shakes sideways, decaying, and its fill and icon tint red.
+    let shake = refusing * 4.0 * scale * (refusing * 60.0).sin();
+    let x0 = x0 + shake;
+    let red = refusing;
+    let a = |c: f32| (c * fade).clamp(0.0, 1.0);
+    let rgb = |c: [u8; 3], al: f32| rgba(c, a(al));
+    // Drop shadow under both pieces.
+    bevel(
+        f,
         screen,
         [x0 - border, y0 - border + 3.0 * scale],
         [x0 + w + border, y0 + h + border + 3.0 * scale],
-        rgba(theme::NIGHT, 0.45 * fade),
+        cut,
+        rgb(theme::NIGHT, 0.45),
     );
-    f.rect(
+    // Outer frame, then the trough inside it. The frame is the bevel ring that reads as the plate's edge.
+    bevel(
+        f,
         screen,
         [x0 - border, y0 - border],
         [x0 + w + border, y0 + h + border],
-        rgba(theme::STROKE, 0.9 * fade),
+        cut,
+        rgb(theme::STROKE, 0.9),
     );
-    f.rect(
+    bevel(
+        f,
         screen,
         [x0, y0],
         [x0 + w, y0 + h],
-        rgba(theme::NIGHT, 0.92 * fade),
+        cut * 0.5,
+        rgb(theme::NIGHT, 0.92),
     );
+    // The chip: the same frame, holding the running dwarf.
+    let cy_chip = y0 + h * 0.5;
+    let chip_min = [x0 - gap - chip, cy_chip - chip * 0.5];
+    let chip_max = [x0 - gap, cy_chip + chip * 0.5];
+    bevel(f, screen, chip_min, chip_max, cut, rgb(theme::STROKE, 0.9));
+    bevel(
+        f,
+        screen,
+        [chip_min[0] + border, chip_min[1] + border],
+        [chip_max[0] - border, chip_max[1] - border],
+        cut * 0.5,
+        rgb(theme::NIGHT, 0.92),
+    );
+    let icon_col = if red > 0.0 {
+        rgba(mix(theme::CREAM, REFUSE_RED, red), a(0.95))
+    } else if exhausted {
+        let pulse = 0.75 + 0.25 * (time * 7.0).sin();
+        rgba(theme::ROSE, a(pulse))
+    } else {
+        rgb(theme::CREAM, 0.95)
+    };
+    sprint_icon(
+        f,
+        screen,
+        (chip_min[0] + chip_max[0]) * 0.5,
+        cy_chip,
+        scale * 1.5,
+        icon_col,
+    );
+
     // The drain trail: what was just spent, fading behind the fill.
     let fill = w * stamina.clamp(0.0, 1.0);
     let trail = w * ghost.clamp(0.0, 1.0);
@@ -469,76 +634,67 @@ fn sprint_bar(
             screen,
             [x0 + fill, y0],
             [x0 + trail, y0 + h],
-            rgba(theme::EMBER_PRESSED, 0.55 * fade),
+            rgb(theme::EMBER_PRESSED, 0.55),
         );
     }
-    // The fill, with a lighter top line for depth.
-    let (main, top) = if exhausted {
+    // The fill: a lit top band, the body, and a shaded foot, so it reads as a beveled bar of ember.
+    let (main, top, foot) = if red > 0.0 {
+        let tint = |c: [u8; 3]| mix(c, REFUSE_RED, red);
+        (
+            tint(theme::EMBER),
+            tint(theme::GLOW),
+            tint([
+                (theme::EMBER[0] as f32 * 0.6) as u8,
+                (theme::EMBER[1] as f32 * 0.55) as u8,
+                (theme::EMBER[2] as f32 * 0.5) as u8,
+            ]),
+        )
+    } else if exhausted {
         let pulse = 0.75 + 0.25 * (time * 7.0).sin();
+        let shade = |c: [u8; 3], k: f32| {
+            [c[0] as f32 * k, c[1] as f32 * k, c[2] as f32 * k].map(|v| v as u8)
+        };
         (
             theme::ROSE,
-            [
-                (theme::ROSE[0] as f32 * 1.25).min(255.0) as u8,
-                theme::ROSE[1],
-                theme::ROSE[2],
-            ]
-            .map(|c| (c as f32 * pulse) as u8),
+            shade(theme::ROSE, 1.2 * pulse),
+            shade(theme::ROSE, 0.6),
         )
     } else {
-        (theme::EMBER, theme::GLOW)
+        (
+            theme::EMBER,
+            theme::GLOW,
+            [
+                (theme::EMBER[0] as f32 * 0.6) as u8,
+                (theme::EMBER[1] as f32 * 0.55) as u8,
+                (theme::EMBER[2] as f32 * 0.5) as u8,
+            ],
+        )
     };
     if fill > 0.5 {
-        f.rect(screen, [x0, y0], [x0 + fill, y0 + h], rgba(main, fade));
+        f.rect(screen, [x0, y0], [x0 + fill, y0 + h], rgb(main, 1.0));
+        f.rect(screen, [x0, y0], [x0 + fill, y0 + h * 0.3], rgb(top, 0.8));
         f.rect(
             screen,
-            [x0, y0],
-            [x0 + fill, y0 + h * 0.35],
-            rgba(top, fade),
+            [x0, y0 + h * 0.78],
+            [x0 + fill, y0 + h],
+            rgb(foot, 0.9),
         );
         // A bright tip at the end of the fill.
         f.rect(
             screen,
             [x0 + fill - 2.0 * scale, y0],
             [x0 + fill, y0 + h],
-            rgba(theme::FIRST_LIGHT, 0.9 * fade),
+            rgb(theme::FIRST_LIGHT, 0.9),
         );
     }
-    // Ticks at quarters, and the recover line while exhausted.
+    // Segment dividers at quarters: short inset gaps in the trough, not full-height lines, so they read as segments.
     for q in [0.25, 0.5, 0.75] {
         let x = x0 + w * q;
         f.rect(
             screen,
-            [x - 0.5 * scale, y0],
-            [x + 0.5 * scale, y0 + h],
-            rgba(theme::DUSK, 0.8 * fade),
-        );
-    }
-    if exhausted {
-        let x = x0 + w * terrane_core::player::EXHAUST_RECOVER;
-        f.rect(
-            screen,
-            [x - scale, y0 - 3.0 * scale],
-            [x + scale, y0 + h + 3.0 * scale],
-            rgba(theme::CREAM, 0.9 * fade),
-        );
-    }
-    // A small cairn mark at the left end: three stacked stones.
-    let cx = x0 - 16.0 * scale;
-    let cy = y0 + h * 0.5;
-    for (i, (sw, sh)) in [(10.0, 4.0), (8.0, 3.5), (5.0, 3.0)].iter().enumerate() {
-        let yb = cy + 6.0 * scale - i as f32 * 4.5 * scale;
-        f.rect(
-            screen,
-            [cx - sw * 0.5 * scale, yb - sh * scale],
-            [cx + sw * 0.5 * scale, yb],
-            rgba(
-                if i == 2 {
-                    theme::EMBER
-                } else {
-                    theme::STONE_LIGHT
-                },
-                fade,
-            ),
+            [x - 0.75 * scale, y0 + 2.5 * scale],
+            [x + 0.75 * scale, y0 + h - 2.5 * scale],
+            rgb(theme::NIGHT, 0.85),
         );
     }
 }
@@ -1111,6 +1267,7 @@ impl App {
                     self.profile.buttons.skill_xp[i].saturating_sub(btn::BASE[i].xp),
                 );
                 if level > before {
+                    self.play_event(orvale_core::sound::Event::LevelUp);
                     self.buttons.level_up[i] = Some(t);
                 }
                 let line = &mut self.buttons;
@@ -1394,13 +1551,13 @@ fn spans(
 
 /// The shrine tooltip: style 2 (sharp chamfered plate, lined border, gold accents), right of the crosshair.
 fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
-    use crate::menu::look::{self, alpha, body_font, display_font};
+    use crate::menu::look::{alpha, body_font, display_font};
     use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
     let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-tip")));
     let screen = ctx.screen_rect();
     let skill_c = blook::colour(tip.skill);
     let w = 330.0;
-    let rows = 7.0 + tip.perks.len() as f32;
+    let rows = 8.0 + tip.perks.len() as f32;
     let h = 26.0 + rows * 22.0;
     let mut at = screen.center() + Vec2::new(24.0, -h * 0.35);
     if at.x + w > screen.right() - 8.0 {
@@ -1408,26 +1565,7 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     }
     at.y = at.y.clamp(screen.top() + 8.0, screen.bottom() - h - 8.0);
     let r = Rect::from_min_size(at + Vec2::new(0.0, 6.0 * (1.0 - a)), Vec2::new(w, h));
-    let c = 6.0;
-    look::chamfer_fill(
-        &p,
-        r.translate(Vec2::new(0.0, 3.0)),
-        c,
-        alpha(theme::SHADE, 0.5 * a),
-    );
-    look::chamfer_fill(&p, r, c, alpha(theme::NIGHT, 0.94 * a));
-    look::chamfer_line(
-        &p,
-        r,
-        c,
-        Stroke::new(1.0_f32, alpha(theme::STROKE, 0.8 * a)),
-    );
-    look::chamfer_line(
-        &p,
-        r.shrink(4.0),
-        c - 2.0,
-        Stroke::new(1.0_f32, alpha(theme::EMBER, 0.45 * a)),
-    );
+    crate::menu::plate::tooltip_plate(&p, r, a, theme::STROKE, theme::EMBER);
     let left = r.left() + 16.0;
     let right = r.right() - 16.0;
     let mut y = r.top() + 22.0;
@@ -1489,6 +1627,44 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
         body.clone(),
         muted,
     );
+    y += 22.0;
+    match tip.boost {
+        Some(b) => {
+            let extra = b.per_point * b.points;
+            spans(
+                &p,
+                Pos2::new(left, y),
+                &[
+                    ("Boost  ".into(), body.clone(), muted),
+                    (
+                        format!("+{extra}% from {} {}", b.points, b.from.name()),
+                        body.clone(),
+                        if b.points > 0 {
+                            alpha(skill_c, a)
+                        } else {
+                            poor
+                        },
+                    ),
+                ],
+            );
+            p.text(
+                Pos2::new(right, y),
+                Align2::RIGHT_CENTER,
+                format!("+{}% each", b.per_point),
+                body.clone(),
+                muted,
+            );
+        }
+        None => {
+            p.text(
+                Pos2::new(left, y),
+                Align2::LEFT_CENTER,
+                "Boost  none: the top of the chain",
+                body.clone(),
+                muted,
+            );
+        }
+    }
     y += 22.0;
     let have = match (tip.cost, tip.affordable) {
         (Some((_, s)), _) if tip.short > 0 => {
@@ -1667,7 +1843,7 @@ pub(super) fn buttons_sidebar(
     p.text(
         Pos2::new(right, y),
         Align2::RIGHT_CENTER,
-        format!("Skill level {}", ledger.total_level()),
+        format!("Skill level {}", ledger.shown_total_level()),
         body_font(14.0),
         muted,
     );
@@ -1688,8 +1864,12 @@ pub(super) fn buttons_sidebar(
         );
         if active == Some(k) {
             p.rect_filled(row, 0.0, alpha(theme::DUSK, 0.55 * a));
+            // The active row is marked by a thin gold foot rule, not a one-sided bar.
             p.rect_filled(
-                Rect::from_min_size(row.min, Vec2::new(3.0, row.height())),
+                Rect::from_min_size(
+                    Pos2::new(row.left() + 4.0, row.bottom() - 1.0),
+                    Vec2::new(row.width() - 8.0, 1.0),
+                ),
                 0.0,
                 gold,
             );
@@ -1818,7 +1998,7 @@ pub(super) fn buttons_sidebar(
         p.text(
             Pos2::new(left + 96.0, y - 4.0),
             Align2::LEFT_CENTER,
-            ledger.skill_level(*s).to_string(),
+            btn::shown_level(ledger.skill_level(*s)).to_string(),
             display_font(15.0),
             alpha(c, a),
         );

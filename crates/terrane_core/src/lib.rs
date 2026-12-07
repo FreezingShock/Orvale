@@ -21,6 +21,7 @@ pub mod noise;
 pub mod par;
 pub mod plan;
 pub mod player;
+pub mod png;
 pub mod ray;
 pub mod region;
 pub mod registry;

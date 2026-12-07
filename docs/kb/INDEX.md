@@ -7,7 +7,7 @@ Start from `docs/INDEX.md` (the row for your area names the file below). Read `C
 files below that match your task. Then open the code. The code wins over any file here: if a path or name has moved, fix
 the file in your PR.
 
-Checked against `main` at `c75a0b9` (5 Dec 2026). Lines marked **(inferred)** were worked out from module headers, names and
+Checked against `main` at `9bee40c` (6 Dec 2026). The module list is in `MODULE_MAP.md`; the subsystem files below were last checked on 5 Dec, so check their names before you rely on them. Lines marked **(inferred)** were worked out from module headers, names and
 call sites, not read in full. Check them before you rely on them.
 
 ## Rules for these files
@@ -17,7 +17,7 @@ call sites, not read in full. Check them before you rely on them.
 - Cite real paths (`crates/terrane_core/src/world.rs`). Do not paste code. Give function names, not line numbers, because
   line numbers drift.
 - Files under `engine/` and `rendering/` describe engine code. Keep game names, UI text and story out of them
-  (`CLAUDE.md`, "Engine vs game"). Say "the game" or "the content" instead.
+  (`docs/engine/BOUNDARY.md`). Say "the game" or "the content" instead.
 - Decisions live in `memory/decisions/`, found with `tools/memory_index.sh decisions <keyword>`. Link them, do not copy them.
 - A PR that changes a subsystem updates its file here in the same PR.
 
@@ -57,12 +57,12 @@ terrane_core     world, chunks, gen, mesh, lod, region saves, gencache, player, 
 terrane_props    fine-voxel prop draw (wgpu), frame plan                                                   (engine)
 terrane_ui       egui over the wgpu frame, liquid glass                                                    (engine)
 terrane_app      window, renderer, world thread, frame loop, capture, HUD and menu drawing              (engine+game)
-orvale           game rules and data: blocks, gameplay, buttons, hub data, village, save, settings, sound (game)
+orvale_core      game rules and data: blocks, gameplay, buttons, hub data, village, save, settings, sound  (game)
 orvale_game      the game binary (named terrane_app.exe), its menus                                       (game)
 orvale_launcher  the launcher window                                                                       (tooling)
 ```
 
-Note: `terrane_app` depends on `orvale`, so it still names the game in about 27 files. The list is `KNOWN_BREAKS` in
+Note: `terrane_app` depends on `orvale_core`, so it still names the game in about 36 files (6 Dec 2026). The list is `KNOWN_BREAKS` in
 `crates/terrane_core/tests/boundaries.rs`. The split is planned in `memory/decisions/2026/2026-12-04-engine-game-split.md`.
 
 ## Fast facts every thread uses

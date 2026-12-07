@@ -1,0 +1,168 @@
+//! Smelting and alloy recipes, and fuel values, as tables. The furnace block, its menu and its slot rules belong
+//! to the block-menus work and are not here. This file only says what can be made and what burns.
+//!
+//! Keys are materials as the catalogue names them. Ingots the chain needs but the catalogue does not yet register
+//! are listed too; `every_key_is_registered` in `data.rs` must allow them when they land (stage 1 of
+//! `docs/plans/ore-progression.md`).
+
+/// One single-input smelt: an input material, what it makes, and how many ticks the furnace takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Smelt {
+    pub input: &'static str,
+    pub output: &'static str,
+    pub ticks: u32,
+}
+
+/// One alloy: two or more inputs, what it makes, and the ticks. `fuel` names the item an alloy must burn when it
+/// is set (the ore plan's Sunbrass fuel for Azure Steel and later). `None` means any fuel from `FUELS` works.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Alloy {
+    pub inputs: &'static [(&'static str, u32)],
+    pub output: &'static str,
+    pub ticks: u32,
+    pub fuel: Option<&'static str>,
+}
+
+/// One fuel: a material and how many ticks one of it burns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fuel {
+    pub key: &'static str,
+    pub ticks: u32,
+}
+
+/// Single-input smelts, the first two metals.
+pub const SMELTS: &[Smelt] = &[
+    Smelt {
+        input: "orvale:iron_ore",
+        output: "orvale:iron_ingot",
+        ticks: 200,
+    },
+    Smelt {
+        input: "orvale:gold_ore",
+        output: "orvale:gold_ingot",
+        ticks: 240,
+    },
+];
+
+/// The alloys of the ore plan, tiers 4 to 8. Tier 4 (Sunbrass) is the bridge from iron. Tiers 5 to 8 need the
+/// tier before them, and burn Sunbrass as fuel.
+pub const ALLOYS: &[Alloy] = &[
+    // Tier 4: bridge from iron and gold, coal fuel.
+    Alloy {
+        inputs: &[("orvale:iron_ingot", 2), ("orvale:gold_ingot", 1)],
+        output: "orvale:sunbrass_ingot",
+        ticks: 320,
+        fuel: None,
+    },
+    // Tier 5: iron plus lapis, fuelled with Sunbrass.
+    Alloy {
+        inputs: &[("orvale:iron_ingot", 1), ("orvale:lapis_gem", 1)],
+        output: "orvale:azure_steel_ingot",
+        ticks: 400,
+        fuel: Some("orvale:sunbrass_ingot"),
+    },
+    // Tier 6: Azure Steel plus glowstone dust, fuelled with Sunbrass.
+    Alloy {
+        inputs: &[
+            ("orvale:azure_steel_ingot", 1),
+            ("orvale:glowstone_dust", 1),
+        ],
+        output: "orvale:glow_steel_ingot",
+        ticks: 480,
+        fuel: Some("orvale:sunbrass_ingot"),
+    },
+];
+
+/// Fuels. Coal and oak are the first two; the ore plan adds Sunbrass for the alloys above.
+pub const FUELS: &[Fuel] = &[
+    Fuel {
+        key: "orvale:coal_lump",
+        ticks: 800,
+    },
+    Fuel {
+        key: "orvale:oak_log",
+        ticks: 300,
+    },
+    Fuel {
+        key: "orvale:sunbrass_ingot",
+        ticks: 1200,
+    },
+];
+
+/// The smelt for an input, if any.
+pub fn smelt_for(input: &str) -> Option<&'static Smelt> {
+    SMELTS.iter().find(|s| s.input == input)
+}
+
+/// The fuel for a key, if it burns.
+pub fn fuel_for(key: &str) -> Option<&'static Fuel> {
+    FUELS.iter().find(|f| f.key == key)
+}
+
+/// The alloy that makes `output`, if any.
+pub fn alloy_for(output: &str) -> Option<&'static Alloy> {
+    ALLOYS.iter().find(|a| a.output == output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smelts_turn_an_ore_into_a_different_ingot() {
+        for s in SMELTS {
+            assert_ne!(s.input, s.output);
+            assert!(s.ticks > 0);
+        }
+    }
+
+    #[test]
+    fn alloys_need_at_least_two_inputs_and_a_positive_time() {
+        for a in ALLOYS {
+            assert!(a.inputs.len() >= 2, "{} has one input", a.output);
+            assert!(a.inputs.iter().all(|(_, n)| *n > 0));
+            assert!(a.ticks > 0);
+        }
+    }
+
+    #[test]
+    fn each_alloy_tier_needs_the_tier_before_it() {
+        // Azure Steel uses Iron Ingot, Glow Steel uses Azure Steel, so the chain never skips a metal.
+        assert!(alloy_for("orvale:sunbrass_ingot")
+            .unwrap()
+            .inputs
+            .iter()
+            .any(|(k, _)| *k == "orvale:iron_ingot"));
+        assert!(alloy_for("orvale:azure_steel_ingot")
+            .unwrap()
+            .inputs
+            .iter()
+            .any(|(k, _)| *k == "orvale:iron_ingot"));
+        assert!(alloy_for("orvale:glow_steel_ingot")
+            .unwrap()
+            .inputs
+            .iter()
+            .any(|(k, _)| *k == "orvale:azure_steel_ingot"));
+    }
+
+    #[test]
+    fn sunbrass_fuels_the_later_alloys_and_burns_longest() {
+        let sb = fuel_for("orvale:sunbrass_ingot").expect("sunbrass burns");
+        assert!(sb.ticks > fuel_for("orvale:coal_lump").unwrap().ticks);
+        assert_eq!(
+            alloy_for("orvale:azure_steel_ingot").unwrap().fuel,
+            Some("orvale:sunbrass_ingot")
+        );
+    }
+
+    #[test]
+    fn fuel_keys_are_unique() {
+        for (i, f) in FUELS.iter().enumerate() {
+            assert!(
+                FUELS[i + 1..].iter().all(|g| g.key != f.key),
+                "{} listed twice",
+                f.key
+            );
+        }
+    }
+}

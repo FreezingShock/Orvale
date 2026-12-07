@@ -9,8 +9,10 @@
 //! `Snapshot` from its state and applies a loaded one back to it (`terrane_app/src/app/persist.rs`).
 //! The format is described in `docs/game/SAVES.md`.
 pub mod codec;
+pub mod home;
 pub mod store;
 
+use crate::gameplay::inventory::Stack;
 use crate::gameplay::profile::Profile;
 use crate::mode::GameMode;
 use std::{
@@ -35,6 +37,14 @@ pub struct Pose {
     pub flying: bool,
 }
 
+/// An item lying on the ground when the player left: what it is and the ground under it, in blocks. Saved as `drop`
+/// lines, most recent last, at most `codec::MAX_DROPS`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroundDrop {
+    pub stack: Stack,
+    pub at: [f32; 3],
+}
+
 /// One player's whole saved state, for one world.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot {
@@ -46,6 +56,8 @@ pub struct Snapshot {
     pub profile: Profile,
     /// The 2 by 2 crafting grid: the material key and how many of it in each cell, if any.
     pub grid: [Option<(&'static str, u32)>; 4],
+    /// Items on the ground in this world. Empty for a save with no `drop` lines (every save before 3.5).
+    pub drops: Vec<GroundDrop>,
 }
 
 /// What reading a world's player save found.

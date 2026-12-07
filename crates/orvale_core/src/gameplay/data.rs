@@ -5,7 +5,7 @@
 
 use super::action::Action;
 use super::effect::{Effect, Target};
-use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef};
+use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef, Trinket};
 use super::recipe::{Makes, Recipe};
 use super::reforge::{Prefix, PrefixKind};
 use super::stat::{Family, StatDef, TrainedBy};
@@ -38,6 +38,27 @@ pub const MATERIALS: &[MaterialDef] = &[
         key: "orvale:gem_dust",
         name: "Gem Dust",
         family: Family::Gems,
+    },
+    // Collection drops. Awaiting Nate's numbers; no recipe or drop source yet.
+    MaterialDef {
+        key: "orvale:honeycomb",
+        name: "Honeycomb",
+        family: Family::Honey,
+    },
+    MaterialDef {
+        key: "orvale:pearl",
+        name: "Pearl",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:wool",
+        name: "Wool",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:ember",
+        name: "Ember",
+        family: Family::Elements,
     },
 ];
 
@@ -151,7 +172,7 @@ pub const ITEMS: &[ItemDef] = &[
     ItemDef {
         key: "orvale:hearth_cloak",
         name: "Hearth Cloak",
-        layer: Layer::Armour(Armour::Cloak),
+        layer: Layer::Accessory(Trinket::Cloak),
         tier: 1,
         power: 0.0,
         recipe: &[("orvale:oak_log", 4), ("orvale:sap", 4)],
@@ -229,7 +250,7 @@ pub const ITEMS: &[ItemDef] = &[
     ItemDef {
         key: "orvale:seedling_charm",
         name: "Seedling Charm",
-        layer: Layer::Accessory,
+        layer: Layer::Accessory(Trinket::Necklace),
         tier: 1,
         power: 0.0,
         recipe: &[("orvale:oak_log", 2), ("orvale:gem_dust", 1)],
@@ -240,7 +261,47 @@ pub const ITEMS: &[ItemDef] = &[
             drop: "orvale:sapling",
         }],
     },
+    // Basic armour, one tier. Awaiting Nate's numbers: no stats yet, so no effects, and no recipe.
+    armour("orvale:wood_helmet", "Wood Helmet", Armour::Helmet),
+    armour(
+        "orvale:wood_chestplate",
+        "Wood Chestplate",
+        Armour::Chestplate,
+    ),
+    armour("orvale:wood_leggings", "Wood Leggings", Armour::Leggings),
+    armour("orvale:wood_boots", "Wood Boots", Armour::Boots),
+    // Belt and Gloves trinkets. Awaiting Nate's numbers: no effects and no recipe yet.
+    trinket("orvale:twine_belt", "Twine Belt", Trinket::Belt),
+    trinket("orvale:bark_gloves", "Bark Gloves", Trinket::Gloves),
 ];
+
+/// A basic piece of armour: one tier, no stats, no recipe yet.
+const fn armour(key: &'static str, name: &'static str, piece: Armour) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Armour(piece),
+        tier: 1,
+        power: 0.0,
+        recipe: &[],
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
+
+/// A trinket with no effects and no recipe yet.
+const fn trinket(key: &'static str, name: &'static str, slot: Trinket) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Accessory(slot),
+        tier: 1,
+        power: 0.0,
+        recipe: &[],
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
 
 /// Reforge prefixes. Two of the nine in the design doc, the two the Oak chain needs.
 pub const PREFIXES: &[Prefix] = &[

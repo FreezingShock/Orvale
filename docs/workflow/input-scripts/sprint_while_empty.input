@@ -1,0 +1,18 @@
+# Sprint while the stamina bar is empty: hold ShiftLeft and W for about two seconds, then release.
+# Bug this catches: a sprint that still ran with no stamina. The stamina bar is in the shots (the check
+# is by eye until the game exposes stamina to `expect`). Run it with the bag empty (the default start).
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key down ShiftLeft
+key down KeyW
+wait 60
+shot sprinting_a
+wait 60
+shot sprinting_b
+key up KeyW
+key up ShiftLeft
+wait 20
+expect menu closed
+log after_sprint
+quit

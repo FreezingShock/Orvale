@@ -1,12 +1,14 @@
 //! The app: owns the window, the GPU, the world thread and the player, and runs the event loop.
 //! `frame.rs` is one frame; `input.rs` is keys, the mouse and the cursor grab. The map and the per-frame
 //! order are in docs/engine/APP_STRUCTURE.md.
+mod biome;
 mod character;
 mod chat_keys;
 mod frame;
 mod hand;
 mod input;
 mod notify;
+mod script;
 mod sky;
 mod switcher;
 
@@ -24,14 +26,14 @@ use input::Input;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::mode::GameMode;
 use orvale_core::notice::Kind;
-use orvale_core::save::{Pose, Snapshot, Start};
+use orvale_core::save::{GroundDrop, Pose, Snapshot, Start};
 use orvale_core::settings::Settings;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 use terrane_core::chat::Kind as ChatKind;
 use terrane_core::plan::WorldPlan;
 use winit::application::ApplicationHandler;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
@@ -45,6 +47,8 @@ struct App {
     audio: orvale_core::sound::playback::Audio,
     /// Metres walked on the ground since the last footstep sound (in blocks).
     walked: f32,
+    /// The hotbar slot last frame, so a change plays its sound. None until the first frame.
+    hotbar_seen: Option<usize>,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -62,13 +66,20 @@ struct App {
     light: crate::light_grid::LightGrid,
     /// True until the body is set down on the ground under the spawn (see `App::update_player`).
     spawn_settle: bool,
+    /// Where `/back` returns to: the feet's position before the last command move. Kept for this session only.
+    back: Option<[f32; 3]>,
+    /// This world's home point (`/home`), saved beside the world's player save.
+    home: Option<[f32; 3]>,
+    /// The running speed multiplier from `/speed` (1 is normal). Kept for this session only.
+    cheat_speed: f32,
     last: Instant,
     /// When the app started; the wave clock counts from here (see `wave_clock`).
     started: Instant,
     pacer: pacing::Pacer,
     vsync: bool,
     hz: f32,
-    last_cell: [i32; 3],
+    /// The stream centre last sent to the world thread (see `sync_stream_centre`). `i32::MAX` forces a send.
+    sent_centre: [i32; 3],
     frames: u32,
     fps_at: Instant,
     /// Set when TERRANE_FRAME_LOG is set: frame-time percentiles go to that file.
@@ -86,8 +97,12 @@ struct App {
     triangles: u32,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
+    /// Set when TERRANE_INPUT is on: scripted keys, mouse and checks replayed by `script.rs` (see `script_input`).
+    script: Option<crate::script_input::Runner>,
     /// What is drawn over the world and what the player asks for in it (see `game`).
     game: Box<dyn Game<Settings = Settings, Profile = Profile>>,
+    /// Set when a scripted-input run failed an expect: the process exits with status 1 after the report.
+    script_failed: bool,
     /// Set by "Save and quit" in the menu; the loop closes the window on the next turn.
     want_quit: bool,
     /// The world's last save failed and the player has been told. Cleared by the next save that writes.
@@ -140,7 +155,8 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
     crate::startup::begin();
     let typed: Option<u64> = std::env::args().nth(1).and_then(|s| s.parse().ok());
     // Capture mode keeps seed 7, the seed its presets were drawn on, and must not overwrite the player's last world.
-    let capturing = std::env::var_os("TERRANE_CAPTURE").is_some();
+    let capturing = std::env::var_os("TERRANE_CAPTURE").is_some()
+        || std::env::var_os("TERRANE_INPUT").is_some();
     let seed = match typed {
         Some(seed) => seed,
         None if capturing => 7,
@@ -157,6 +173,7 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
+    crate::render::set_assemble(settings.seed_switch == 1);
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let (to_world, from_world, world_thread) =
@@ -174,6 +191,11 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         }
         None => None,
     };
+    let script = script_from_env();
+    if capture.is_some() && script.is_some() {
+        eprintln!("TERRANE_CAPTURE and TERRANE_INPUT cannot run together: use one");
+        std::process::exit(2);
+    }
     let keymap = crate::keys::Map::from_settings(&settings);
     crate::startup::mark("plan");
     let mut app = App {
@@ -183,11 +205,12 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         vsync: settings.vsync,
         audio: {
-            let audio = orvale_core::sound::playback::Audio::open();
+            let audio = orvale_core::sound::playback::Audio::open(settings.sound_prewarm);
             crate::startup::mark("audio");
             audio
         },
         walked: 0.0,
+        hotbar_seen: None,
         settings,
         gpu: None,
         to_world,
@@ -202,11 +225,14 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         collision: Default::default(),
         light: Default::default(),
         spawn_settle: true,
+        back: None,
+        home: None,
+        cheat_speed: 1.0,
         last: Instant::now(),
         started: Instant::now(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
         hz: pacing::FALLBACK_HZ,
-        last_cell: [i32::MAX; 3],
+        sent_centre: [i32::MAX; 3],
         frames: 0,
         fps_at: Instant::now(),
         frame_stats: frame_stats::FrameStats::from_env(),
@@ -217,6 +243,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         item_title: Default::default(),
         triangles: 0,
         capture,
+        script,
+        script_failed: false,
         game,
         want_quit: false,
         world_save_failing: false,
@@ -256,6 +284,24 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     }
     for t in app.retired.drain(..) {
         let _ = t.join();
+    }
+    if app.script_failed {
+        std::process::exit(1);
+    }
+}
+
+/// The scripted-input run from TERRANE_INPUT (a script file). Shots go to TERRANE_INPUT_OUT, else captures/input.
+fn script_from_env() -> Option<crate::script_input::Runner> {
+    let path = std::env::var_os("TERRANE_INPUT")?;
+    let out = std::env::var_os("TERRANE_INPUT_OUT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("captures/input"));
+    match crate::script_input::from_file(std::path::Path::new(&path)) {
+        Ok(ops) => Some(crate::script_input::Runner::new(ops, out)),
+        Err(e) => {
+            eprintln!("TERRANE_INPUT: {e}");
+            std::process::exit(2);
+        }
     }
 }
 
@@ -375,6 +421,9 @@ impl App {
         self.collision = Default::default();
         self.light.mark_dirty();
         self.spawn_settle = true;
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.ring.start();
+        }
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
@@ -388,9 +437,13 @@ impl App {
         self.to_world = to_world;
         self.from_world = from_world;
         self.world_thread = Some(thread);
-        self.last_cell = [i32::MAX; 3];
+        self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.reset_world();
+            // `TERRANE_SWITCH=assemble`: the new chunks rise into place as they arrive, instead of the ring.
+            if crate::render::switch_is_assemble() {
+                gpu.pool.begin_assembly();
+            }
         }
     }
 
@@ -398,6 +451,7 @@ impl App {
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
+        crate::render::set_assemble(now.seed_switch == 1);
         if now.leaf_quality != before.leaf_quality {
             let _ = self.to_world.send(Cmd::Leaf(now.leaf_quality));
         }
@@ -407,7 +461,8 @@ impl App {
                 gpu.set_vsync(now.vsync);
             }
         }
-        if now.fullscreen != before.fullscreen {
+        // Capture never goes fullscreen: a capture window must not take the screen or focus from the desktop.
+        if now.fullscreen != before.fullscreen && self.capture.is_none() {
             if let Some(gpu) = self.gpu.as_ref() {
                 let mode = now
                     .fullscreen
@@ -497,22 +552,28 @@ impl ApplicationHandler for App {
         if self.gpu.is_some() {
             return;
         }
-        let fullscreen = self
-            .settings
-            .fullscreen
+        // Capture mode ignores the saved fullscreen setting: it never goes fullscreen, so it cannot take the screen.
+        let capturing = self.headless();
+        let fullscreen = (self.settings.fullscreen && !capturing)
             .then(|| winit::window::Fullscreen::Borderless(None));
         // Capture mode never shows the window: it draws offscreen-style and exits.
         // A capture draws at TERRANE_CAPTURE_SIZE when set (exact pixels), else at the usual 1280x720 window.
         let size: winit::dpi::Size = match self
-            .capture
-            .is_some()
+            .headless()
             .then(crate::capture::size_from_env)
             .flatten()
         {
             Some((w, h)) => winit::dpi::PhysicalSize::new(w, h).into(),
             None => winit::dpi::LogicalSize::new(1280.0, 720.0).into(),
         };
-        let attrs = Window::default_attributes()
+        #[cfg(target_os = "windows")]
+        let attrs = {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            Window::default_attributes().with_skip_taskbar(capturing)
+        };
+        #[cfg(not(target_os = "windows"))]
+        let attrs = Window::default_attributes();
+        let attrs = attrs
             .with_title(format!("Orvale {}", orvale_core::version::label()))
             .with_window_icon(
                 winit::window::Icon::from_rgba(
@@ -524,13 +585,24 @@ impl ApplicationHandler for App {
             )
             .with_inner_size(size)
             .with_fullscreen(fullscreen)
-            .with_visible(self.capture.is_none());
+            .with_visible(!capturing)
+            // A capture window is created inactive, so it never takes keyboard focus from the desktop.
+            .with_active(!capturing);
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
         crate::startup::mark("window");
         self.hz = pacing::monitor_hz(&window);
         self.pacer.set_hz(self.hz);
-        self.gpu = Some(pollster::block_on(Gpu::new(window, self.capture.is_some())));
+        self.gpu = Some(pollster::block_on(Gpu::new(window, self.headless())));
         crate::startup::mark("gpu");
+        if capturing {
+            if let Some(gpu) = self.gpu.as_ref() {
+                let window = gpu.window.inner_size();
+                eprintln!(
+                    "capture: requested {:?}, window {}x{}, surface {}x{}",
+                    size, window.width, window.height, gpu.config.width, gpu.config.height
+                );
+            }
+        }
         if let Some(gpu) = self.gpu.as_ref() {
             self.game.apply_look(gpu.ui.ctx());
             self.game.apply_look(gpu.under.ctx());
@@ -539,7 +611,7 @@ impl ApplicationHandler for App {
         // The saved V-sync setting replaces the default of on. Capture runs turn it off, so their frame
         // times show the work done, not the monitor's refresh. TERRANE_CAPTURE_VSYNC=1 keeps it on.
         let capture_vsync_off =
-            self.capture.is_some() && std::env::var_os("TERRANE_CAPTURE_VSYNC").is_none();
+            self.headless() && std::env::var_os("TERRANE_CAPTURE_VSYNC").is_none();
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.set_vsync(self.vsync && !capture_vsync_off);
         }
@@ -571,30 +643,19 @@ impl ApplicationHandler for App {
                     self.on_key(code, event.state == ElementState::Pressed, event.repeat);
                 }
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            } => self.on_click(),
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button: MouseButton::Left,
-                ..
-            } => self.input.mouse_left = false,
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Right,
-                ..
-            } => self.on_place(),
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button: MouseButton::Right,
-                ..
-            } => self.buttons.right_held = false,
+            WindowEvent::MouseInput { state, button, .. } => {
+                if let Some(key) = crate::keys::mouse_key(button) {
+                    match state {
+                        ElementState::Pressed => self.on_mouse(key),
+                        ElementState::Released => self.on_mouse_release(key),
+                    }
+                }
+            }
             WindowEvent::MouseWheel { delta, .. } => self.on_scroll(delta),
             WindowEvent::Focused(false) => {
                 // A release outside the window never arrives, so the held button is let go here.
                 self.input.mouse_left = false;
+                self.input.mouse_break = None;
                 self.buttons.right_held = false;
                 self.grab(false);
             }
@@ -624,6 +685,11 @@ impl ApplicationHandler for App {
             event_loop.exit();
             return;
         }
+        if self.script.as_ref().is_some_and(|s| s.done()) {
+            self.finish_script();
+            event_loop.exit();
+            return;
+        }
         if self.want_quit {
             self.want_quit = false;
             if self.shutdown() {
@@ -632,8 +698,8 @@ impl ApplicationHandler for App {
             return;
         }
         self.autosave();
-        if self.capture.is_some() {
-            // A hidden window gets no paint events, so capture mode draws from here and keeps polling.
+        if self.headless() {
+            // A hidden window gets no paint events, so capture and scripted-input runs draw from here and keep polling.
             event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
             self.frame();
         }
@@ -651,10 +717,15 @@ impl App {
     /// starts a new player where the caller put the camera. Each world has its own bag and progress.
     pub(super) fn load_player(&mut self, seed: u64) {
         self.hud.drops.clear();
-        if self.capture.is_some() {
+        // A new world has no way back and no home until its own are read.
+        self.back = None;
+        self.home = None;
+        if self.headless() {
             self.save.open(false);
             return;
         }
+        self.home =
+            orvale_core::save::home::read(std::path::Path::new(orvale_core::save::SAVES), seed);
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
         let (restored, notes) = match start {
@@ -713,6 +784,10 @@ impl App {
         self.profile = s.profile;
         self.mode.reset(s.mode);
         self.hud.grid = s.grid;
+        let now = self.wave_clock();
+        for drop in s.drops {
+            self.hud.spawn(drop.stack, Vec3::from(drop.at), now);
+        }
         if let Some(pose) = s.pose {
             self.player.set_eye(Vec3::from(pose.eye));
             self.player.yaw = pose.yaw;
@@ -739,6 +814,15 @@ impl App {
             }),
             profile: self.profile.clone(),
             grid: self.hud.grid,
+            drops: self
+                .hud
+                .saved_drops()
+                .into_iter()
+                .map(|(stack, at)| GroundDrop {
+                    stack,
+                    at: at.to_array(),
+                })
+                .collect(),
         }
     }
 
@@ -764,6 +848,24 @@ impl App {
                 );
             }
         }
+    }
+
+    /// Capture or scripted input: the window is hidden and never grabs the pointer, and no save is read or written.
+    pub(super) fn headless(&self) -> bool {
+        self.capture.is_some() || self.script.is_some()
+    }
+
+    /// Scripted `give`: puts `n` of a material in the bag, as a pickup would. `name` is a key from the material table.
+    /// The text is a bare name (`oak_log`) or a canonical key. Materials, blocks and gear all come from the item
+    /// registry (`inventory::giveable`). Returns the item's name for the chat.
+    pub(super) fn give_material(&mut self, text: &str, n: u32) -> Result<&'static str, String> {
+        use orvale_core::gameplay::inventory::{find_giveable, InvError};
+        let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
+        self.profile.inventory.give(item, n).map_err(|e| match e {
+            InvError::Full => format!("Your bag has no room for {n} {}.", item.name),
+            other => format!("Could not give {}: {other:?}.", item.name),
+        })?;
+        Ok(item.name)
     }
 
     /// Saves the player if the autosave interval has passed.

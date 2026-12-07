@@ -109,3 +109,10 @@ Graphics, Sound, Controls and Interface, and the built UI says ORVALE. The compa
 - Voxel Style Lab: browser study of the whole look. Copy in `reference/style-lab/`.
 - Voxel Engine Blueprint: long-form engine design. Short form in `docs/engine/ENGINE_NOTES.md`.
 - Voxel game brand directions: the three boards. Copies in `brand/`.
+
+## Awaiting Nate's numbers
+
+- Basic armour (Wood Helmet, Wood Chestplate, Wood Leggings, Wood Boots), Twine Belt and Bark Gloves: registered with
+  no stats, no effects and no recipes. Necklace (Seedling Charm) and Cloak (Hearth Cloak) were already in.
+- Honeycomb, Pearl, Wool and Ember: registered as materials with placeholder rarity. No recipes or drop sources yet.
+- Decision: memory/decisions/2026/2026-12-07-missing-items-awaiting-numbers.md.

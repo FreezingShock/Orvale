@@ -18,7 +18,7 @@ pub fn kind(stack: &Stack) -> &'static str {
             Some(Layer::Tool(action)) => tool_kind(action),
             Some(Layer::Break(class)) => break_kind(class),
             Some(Layer::Armour(piece)) => armour_kind(piece),
-            Some(Layer::Accessory) => "CHARM",
+            Some(Layer::Accessory(_)) => "CHARM",
             None => "ITEM",
         },
     }
@@ -48,8 +48,9 @@ pub const fn tool_kind(action: Action) -> &'static str {
 
 const fn armour_kind(piece: Armour) -> &'static str {
     match piece {
-        Armour::Cloak => "CLOAK",
-        Armour::Vest => "VEST",
+        Armour::Helmet => "HELMET",
+        Armour::Chestplate => "CHESTPLATE",
+        Armour::Leggings => "LEGGINGS",
         Armour::Boots => "BOOTS",
     }
 }

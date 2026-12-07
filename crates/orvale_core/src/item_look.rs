@@ -14,7 +14,7 @@
 use crate::blocks;
 use crate::gameplay::action::Action;
 use crate::gameplay::inventory::{item_block, Stack};
-use crate::gameplay::item::Layer;
+use crate::gameplay::item::{Armour, Layer, Trinket};
 use crate::sprites;
 use std::sync::OnceLock;
 use terrane_core::registry::Tool;
@@ -73,6 +73,14 @@ const GEM_LIGHT: Rgb = [0xD2, 0xF0, 0xF6];
 const LEAF: Rgb = [0x6F, 0x8F, 0x3A];
 const LEAF_LIGHT: Rgb = [0xA3, 0xB5, 0x52];
 const STEM: Rgb = [0x66, 0x44, 0x3A];
+const HONEY: Rgb = [0xE8, 0xB0, 0x3A];
+const HONEY_DARK: Rgb = [0xB9, 0x7E, 0x22];
+const PEARL: Rgb = [0xF2, 0xEE, 0xE6];
+const PEARL_SHADE: Rgb = [0xC9, 0xC4, 0xD6];
+const WOOL: Rgb = [0xEE, 0xEA, 0xE0];
+const WOOL_SHADE: Rgb = [0xC8, 0xC2, 0xB6];
+const COAL: Rgb = [0x4A, 0x2A, 0x24];
+const EMBER_HOT: Rgb = [0xF7, 0x8A, 0x3A];
 
 fn piece(min: [f32; 3], max: [f32; 3], rgb: Rgb) -> Piece {
     Piece {
@@ -470,6 +478,75 @@ fn material_look(key: &str) -> Option<Look> {
                 glow: LEAF,
             }
         }
+        "orvale:honeycomb" => {
+            // A comb block: a honey-gold slab with a grid of cells pressed into its face.
+            let mut pieces = vec![boxed([0.0; 3], [0.7, 0.7, 0.3], HONEY)];
+            for &(x, y) in &[
+                (-0.2, 0.18),
+                (0.2, 0.18),
+                (-0.2, -0.18),
+                (0.2, -0.18),
+                (0.0, 0.0),
+            ] {
+                pieces.push(boxed([x, y, 0.16], [0.16, 0.16, 0.04], HONEY_DARK));
+            }
+            Look {
+                pieces,
+                form: Form::Small,
+                glow: HONEY,
+            }
+        }
+        "orvale:pearl" => {
+            // A round pearl: a stepped sphere with a bright highlight on one shoulder.
+            let mut pieces = vec![
+                boxed([0.0, 0.0, 0.0], [0.5, 0.5, 0.5], PEARL),
+                boxed([0.0, 0.0, 0.0], [0.62, 0.3, 0.3], PEARL),
+                boxed([0.0, 0.0, 0.0], [0.3, 0.62, 0.3], PEARL_SHADE),
+            ];
+            pieces.push(boxed(
+                [-0.14, 0.14, 0.2],
+                [0.12, 0.12, 0.06],
+                [0xFF, 0xFD, 0xF8],
+            ));
+            Look {
+                pieces,
+                form: Form::Small,
+                glow: PEARL,
+            }
+        }
+        "orvale:wool" => {
+            // A tuft of wool: four soft puffs in a loose cluster, shaded at the foot.
+            let mut pieces = Vec::new();
+            for &(c, s, rgb) in &[
+                ([0.0, 0.0, 0.0], [0.5, 0.4, 0.4], WOOL),
+                ([-0.18, 0.12, 0.1], [0.3, 0.26, 0.3], WOOL),
+                ([0.2, 0.1, -0.1], [0.28, 0.24, 0.28], WOOL),
+                ([0.0, -0.22, 0.0], [0.56, 0.12, 0.44], WOOL_SHADE),
+            ] {
+                pieces.push(boxed(c, s, rgb));
+            }
+            Look {
+                pieces,
+                form: Form::Small,
+                glow: WOOL,
+            }
+        }
+        "orvale:ember" => {
+            // A glowing coal: a dark core with hot ember faces and a few sparks.
+            let mut pieces = vec![
+                boxed([0.0, -0.1, 0.0], [0.5, 0.36, 0.5], COAL),
+                boxed([0.0, 0.0, 0.0], [0.34, 0.3, 0.34], EMBER_HOT),
+                boxed([0.0, 0.1, 0.0], [0.16, 0.16, 0.16], EMBER),
+            ];
+            for &(x, z) in &[(-0.3, 0.2), (0.28, -0.22)] {
+                pieces.push(boxed([x, 0.22, z], [0.08, 0.08, 0.08], EMBER));
+            }
+            Look {
+                pieces,
+                form: Form::Small,
+                glow: EMBER_HOT,
+            }
+        }
         _ => return None,
     })
 }
@@ -576,19 +653,37 @@ pub fn of(stack: &Stack) -> Look {
                     glow: tier_metal(tier),
                 }
             }
-            Some(Layer::Armour(_)) => Look {
-                // A breastplate: two plates, a lighter rim and a gold buckle.
-                pieces: vec![
-                    boxed([0.0, 0.0, 0.0], [0.6, 0.62, 0.14], PLATE),
-                    boxed([0.0, 0.33, 0.0], [0.34, 0.06, 0.16], PLATE_LIGHT),
-                    boxed([-0.3, 0.26, 0.0], [0.14, 0.14, 0.16], PLATE_LIGHT),
-                    boxed([0.3, 0.26, 0.0], [0.14, 0.14, 0.16], PLATE_LIGHT),
-                    boxed([0.0, -0.1, 0.08], [0.1, 0.1, 0.04], GOLD),
-                ],
+            Some(Layer::Armour(piece)) => Look {
+                pieces: armour_pieces(piece),
                 form: Form::Small,
                 glow: PLATE,
             },
-            Some(Layer::Accessory) => Look {
+            Some(Layer::Accessory(Trinket::Belt)) => Look {
+                // A belt: a leather-brown band with a gold buckle.
+                pieces: vec![
+                    boxed([0.0, 0.0, 0.0], [0.9, 0.18, 0.2], WOOD),
+                    boxed([0.0, 0.0, 0.1], [0.9, 0.04, 0.02], WOOD_LIGHT),
+                    boxed([0.0, 0.0, 0.12], [0.2, 0.22, 0.06], GOLD),
+                    boxed([0.0, 0.0, 0.16], [0.1, 0.1, 0.04], SAP_LIGHT),
+                ],
+                form: Form::Small,
+                glow: WOOD_LIGHT,
+            },
+            Some(Layer::Accessory(Trinket::Gloves)) => Look {
+                // A glove: a palm, four fingers and a thumb.
+                pieces: vec![
+                    boxed([0.0, -0.1, 0.0], [0.4, 0.4, 0.16], WOOD_LIGHT),
+                    boxed([-0.15, 0.3, 0.0], [0.08, 0.26, 0.1], WOOD_LIGHT),
+                    boxed([-0.05, 0.34, 0.0], [0.08, 0.3, 0.1], WOOD_LIGHT),
+                    boxed([0.05, 0.34, 0.0], [0.08, 0.3, 0.1], WOOD_LIGHT),
+                    boxed([0.15, 0.3, 0.0], [0.08, 0.26, 0.1], WOOD_LIGHT),
+                    boxed([0.26, -0.02, 0.0], [0.1, 0.22, 0.12], WOOD),
+                    boxed([0.0, -0.1, 0.1], [0.36, 0.06, 0.04], BARK),
+                ],
+                form: Form::Small,
+                glow: WOOD_LIGHT,
+            },
+            Some(Layer::Accessory(_)) => Look {
                 // A charm: a gold ring with a stone hanging in it.
                 pieces: vec![
                     boxed([0.0, 0.24, 0.0], [0.24, 0.06, 0.06], GOLD),
@@ -606,6 +701,40 @@ pub fn of(stack: &Stack) -> Look {
                 glow: IRON,
             },
         },
+    }
+}
+
+/// The pieces of one armour piece: each slot has its own shape, all in the plate colours of the breastplate.
+fn armour_pieces(piece: Armour) -> Vec<Piece> {
+    match piece {
+        Armour::Helmet => vec![
+            // A domed helm with a visor slit and a crest.
+            boxed([0.0, 0.1, 0.0], [0.5, 0.36, 0.5], PLATE),
+            boxed([0.0, -0.1, 0.24], [0.42, 0.08, 0.06], PLATE_LIGHT),
+            boxed([0.0, 0.32, 0.0], [0.1, 0.12, 0.1], GOLD),
+        ],
+        Armour::Chestplate => vec![
+            // A breastplate: two plates, a lighter rim and a gold buckle.
+            boxed([0.0, 0.0, 0.0], [0.6, 0.62, 0.14], PLATE),
+            boxed([0.0, 0.33, 0.0], [0.34, 0.06, 0.16], PLATE_LIGHT),
+            boxed([-0.3, 0.26, 0.0], [0.14, 0.14, 0.16], PLATE_LIGHT),
+            boxed([0.3, 0.26, 0.0], [0.14, 0.14, 0.16], PLATE_LIGHT),
+            boxed([0.0, -0.1, 0.08], [0.1, 0.1, 0.04], GOLD),
+        ],
+        Armour::Leggings => vec![
+            // Two greaves under a waistband.
+            boxed([-0.16, -0.12, 0.0], [0.22, 0.66, 0.16], PLATE),
+            boxed([0.16, -0.12, 0.0], [0.22, 0.66, 0.16], PLATE),
+            boxed([0.0, 0.3, 0.0], [0.56, 0.12, 0.18], PLATE_LIGHT),
+            boxed([0.0, 0.3, 0.1], [0.1, 0.08, 0.04], GOLD),
+        ],
+        Armour::Boots => vec![
+            // Two boots with a turned-up toe each.
+            boxed([-0.18, -0.16, 0.0], [0.2, 0.44, 0.24], PLATE),
+            boxed([0.18, -0.16, 0.0], [0.2, 0.44, 0.24], PLATE),
+            boxed([-0.18, -0.4, 0.1], [0.2, 0.1, 0.36], PLATE_LIGHT),
+            boxed([0.18, -0.4, 0.1], [0.2, 0.1, 0.36], PLATE_LIGHT),
+        ],
     }
 }
 
@@ -689,6 +818,10 @@ mod tests {
             "orvale:sap",
             "orvale:gem_dust",
             "orvale:sapling",
+            "orvale:honeycomb",
+            "orvale:pearl",
+            "orvale:wool",
+            "orvale:ember",
             "stone",
             "grass",
         ] {
@@ -698,6 +831,12 @@ mod tests {
             "orvale:oak_axe",
             "orvale:hearth_cloak",
             "orvale:seedling_charm",
+            "orvale:wood_helmet",
+            "orvale:wood_chestplate",
+            "orvale:wood_leggings",
+            "orvale:wood_boots",
+            "orvale:twine_belt",
+            "orvale:bark_gloves",
         ] {
             assert!(!of(&Stack::Gear(Gear::new(key))).pieces.is_empty(), "{key}");
         }

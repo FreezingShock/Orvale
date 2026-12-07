@@ -1,9 +1,9 @@
 //! The game's menus, drawn with egui over the world: the title screen, the pause menu, the options
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
+mod book;
+mod creative;
 mod gallery;
-mod hub;
-mod hub_storage;
 mod morph;
 mod options;
 mod pause;
@@ -17,6 +17,7 @@ use egui::Context;
 use orvale_core::settings::Settings;
 use terrane_app::menu::{liquid, look, plate, widgets};
 use terrane_ui::glass::Panel;
+use terrane_ui::motion::Tween;
 
 /// Which screen of the menus is showing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -31,18 +32,12 @@ pub enum Page {
     /// The time-of-day picker and the season picker, opened from the pause chips.
     Time,
     Season,
-    /// One Versions card: the release at this index in `orvale_core::changelog` (0 is the newest). Opened from the
-    /// version plate on the title screen.
-    Release(usize),
+    /// The Updates screen: every milestone and its patch tags. Opened from the title's Updates button or the version
+    /// plate in the bottom left.
+    Updates,
     /// Every control in every state, in two captures. Reached only through capture presets.
     Gallery,
     GallerySliders,
-    /// The Hearthbook hub (M in the world).
-    Hub,
-    /// One Hearthbook page.
-    HubPage(orvale_core::hub::Tile),
-    /// One skill's level track, opened from the Skills page.
-    HubTrack(orvale_core::gameplay::action::Action),
 }
 
 /// The tabs on the options page, stacked down its left side.
@@ -82,46 +77,45 @@ pub struct Menu {
     /// The Controls row waiting for a new key (its index in `Settings::keys`), or None. The next key pressed
     /// becomes that action's key; Esc cancels.
     pub listening: Option<usize>,
+    /// The Controls tab's search text: it filters the binds by name, bind or section.
+    pub bind_query: String,
     /// Seconds since the title screen came up. It drives the title's opening animation; the app sets it
     /// each frame (real time in the game, a fixed time in captures).
     pub intro: f32,
     /// When the title came up, for the intro clock.
     intro_since: Option<std::time::Instant>,
-    /// The profile the Hearthbook shows. A fresh one until the game keeps a real profile; captures use a sample.
-    pub hub_profile: orvale_core::gameplay::profile::Profile,
-    /// The HUD state (bag selection), lent by the app while the menu is open, for the Storage page's bag.
-    pub hub_hud: terrane_app::hud::Hud,
-    /// The world clock, copied in each frame, for the Calendar page.
-    pub hub_time: terrane_core::sky::WorldTime,
-    /// Capture presets only: show this slot hovered with its tooltip fully open (its index in the
-    /// page's grid; `hub::HEAD_ICON` is the page icon in the header).
-    pub hub_tip: Option<usize>,
-    /// When the shown Hearthbook page changed, for the slide between pages. None shows it at rest.
-    pub hub_since: Option<std::time::Instant>,
-    /// Which way the last page change went: 1 deeper, -1 back out.
-    pub hub_dir: f32,
-    /// When the hub opened and when it started closing, for its open and close animation.
-    pub hub_opened: Option<std::time::Instant>,
-    pub hub_closing: Option<std::time::Instant>,
-    /// Capture presets only: a fixed point in the open animation and in the page slide (0 to 1 each).
-    pub hub_pose: Option<(f32, f32)>,
-    /// The hub key's label ("M"), for the hint on the hub.
-    pub hub_key: String,
     /// The pause-family pages (Pause, Options, Seed, Time, Season) morph into each other; see `morph`.
     pub morph: morph::Morph,
     /// When the morph last advanced, for its real-time step.
     morph_last: Option<std::time::Instant>,
     /// Capture presets only: the morph is held at the frame a capture asked for, not advanced.
     morph_frozen: bool,
+    /// The progress of the page being drawn, 0 hidden to 1 shown, for its items to come in on. The pause family sets it
+    /// from each page's layer before drawing the page (`pause::show`).
+    pub page_reveal: f32,
+    /// The options tab's reveal: 0 just changed to the tab, 1 at rest. Rewound by `set_tab`, so each tab's rows come in
+    /// one after another when the tab is chosen. Start it at rest (`pose(1.0)`) wherever the menus are built.
+    pub tab_reveal: Tween,
 }
 
 impl Menu {
     /// The menus at start-up: the title screen.
     pub fn title() -> Menu {
-        Menu {
+        let mut menu = Menu {
             open: true,
             page: Page::Title,
             ..Default::default()
+        };
+        menu.tab_reveal.pose(1.0);
+        menu
+    }
+
+    /// Choose an options tab. Its rows come in again, one after another, from the start of the reveal.
+    pub fn set_tab(&mut self, tab: Tab) {
+        if self.tab != tab {
+            self.tab = tab;
+            self.tab_reveal.pose(0.0);
+            self.tab_reveal.go(true);
         }
     }
 
@@ -140,9 +134,16 @@ impl Menu {
         }
     }
 
+    /// True while the title's panorama should keep its camera, blur and rotation: the title itself, and the Options
+    /// and Updates screens opened from it. Opening those must not move the background.
+    pub fn on_title_backdrop(&self) -> bool {
+        self.open
+            && (self.page == Page::Title
+                || (self.back == Page::Title && matches!(self.page, Page::Options | Page::Updates)))
+    }
+
     pub fn close(&mut self) {
         self.open = false;
-        self.hub_closing = None;
         self.page = Page::Pause;
         // The next open fades in from nothing, rather than resuming a page that was leaving.
         self.morph = morph::Morph::default();
@@ -167,20 +168,8 @@ impl Menu {
                 self.go(Page::Pause);
                 false
             }
-            Page::Release(_) => {
+            Page::Updates => {
                 self.go(Page::Title);
-                false
-            }
-            Page::Hub => {
-                self.hub_close();
-                false
-            }
-            Page::HubPage(_) => {
-                self.hub_go(Page::Hub, -1.0);
-                false
-            }
-            Page::HubTrack(_) => {
-                self.hub_go(Page::HubPage(orvale_core::hub::Tile::Skills), -1.0);
                 false
             }
         }
@@ -195,39 +184,10 @@ impl Menu {
         }
     }
 
-    /// Open one Hearthbook page.
-    pub fn open_hub_page(&mut self, tile: orvale_core::hub::Tile) {
-        self.hub_go(Page::HubPage(tile), 1.0);
-    }
-
-    /// Open the hub with its opening animation. `key` is the hub key's label for the hints.
-    pub fn open_hub(&mut self, key: String) {
-        self.hub_tip = None;
-        self.open(Page::Hub);
-        self.hub_key = key;
-        self.hub_since = None;
-        self.hub_closing = None;
-        self.hub_opened = Some(std::time::Instant::now());
-    }
-
-    /// Start closing the hub: it plays its closing animation, then the menus close and the game resumes.
-    pub fn hub_close(&mut self) {
-        if self.hub_closing.is_none() {
-            self.hub_closing = Some(std::time::Instant::now());
-        }
-    }
-
-    /// Move between Hearthbook pages with a slide: `dir` 1 goes deeper, -1 goes back.
-    pub fn hub_go(&mut self, page: Page, dir: f32) {
-        self.go(page);
-        self.hub_since = Some(std::time::Instant::now());
-        self.hub_dir = dir;
-    }
-
-    /// Open the Versions cards from the title screen, newest first. Back returns to the title.
+    /// Open the Updates screen from the title screen. Back returns to the title.
     pub fn open_versions(&mut self) {
         self.back = Page::Title;
-        self.go(Page::Release(0));
+        self.go(Page::Updates);
     }
 
     /// Open the options page from `back`, which Back returns to.
@@ -236,16 +196,17 @@ impl Menu {
         self.go(Page::Options);
     }
 
-    /// Bring the page morph up to the current page and advance it by the real time since the last frame. A page
+    /// Bring the page morph up to the current page, then advance every motion by the real time since the last frame:
+    /// the morph and the options tab. One clock for both. A page
     /// outside the pause family leaves the morph at once, so it fades back in when the family opens again.
-    fn step_morph(&mut self) {
+    fn step_motion(&mut self) {
         if morphs(self.page) {
             self.morph.go(self.page);
         } else {
             self.morph.leave_all();
         }
         let now = std::time::Instant::now();
-        // A long frame (a stall, a window drag) advances the morph by a quarter second at most.
+        // A long frame (a stall, a window drag) advances the motions by a quarter second at most.
         let dt = self
             .morph_last
             .replace(now)
@@ -253,6 +214,7 @@ impl Menu {
         if !self.morph_frozen {
             self.morph.step(dt);
         }
+        self.tab_reveal.step(dt);
     }
 
     /// Capture presets only: hold the morph still on `to`. With `secs`, show the change from `from` to `to`, that many
@@ -285,7 +247,7 @@ fn morphs(page: Page) -> bool {
             | Page::Seed
             | Page::Time
             | Page::Season
-            | Page::Release(_)
+            | Page::Updates
     )
 }
 
@@ -318,7 +280,7 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "pause" | "pause_menu" => Some((Page::Pause, Tab::Graphics)),
         "seed" => Some((Page::Seed, Tab::Graphics)),
         "time" => Some((Page::Time, Tab::Graphics)),
-        "versions" => Some((Page::Release(0), Tab::Graphics)),
+        "versions" | "updates" => Some((Page::Updates, Tab::Graphics)),
         "season" => Some((Page::Season, Tab::Graphics)),
         "options" => Some((Page::Options, Tab::Graphics)),
         "options_sound" => Some((Page::Options, Tab::Sound)),
@@ -326,33 +288,15 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
         "options_interface" => Some((Page::Options, Tab::Interface)),
         "gallery" => Some((Page::Gallery, Tab::Graphics)),
         "gallery_sliders" => Some((Page::GallerySliders, Tab::Graphics)),
-        "hub" => Some((Page::Hub, Tab::Graphics)),
-        _ => {
-            let rest = name.strip_prefix("hub_")?;
-            if let Some(skill) = rest.strip_prefix("track_") {
-                return orvale_core::gameplay::action::Action::ALL
-                    .into_iter()
-                    .find(|a| a.name().eq_ignore_ascii_case(skill))
-                    .map(|a| (Page::HubTrack(a), Tab::Graphics));
-            }
-            orvale_core::hub::Tile::from_key(rest).map(|t| (Page::HubPage(t), Tab::Graphics))
-        }
+        _ => None,
     }
-}
-
-/// The slot a capture preset shows with its tooltip open: `+tip3` hovers slot 3, `+tiphead` the header icon.
-pub fn preset_hub_tip(name: &str) -> Option<usize> {
-    name.split('+').find_map(|p| match p.strip_prefix("tip")? {
-        "head" => Some(hub::HEAD_ICON),
-        n => n.parse().ok(),
-    })
 }
 
 /// Draw the menu for this frame and return what the player asked for.
 /// `settings` is changed in place by the sliders and switches; the app saves and applies it.
 pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) -> Vec<Act> {
     let mut acts = Vec::new();
-    menu.step_morph();
+    menu.step_motion();
     liquid::begin(ctx, menu.glass);
     match menu.page {
         Page::Title
@@ -361,22 +305,9 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
         | Page::Seed
         | Page::Time
         | Page::Season
-        | Page::Release(_) => pause::show(ctx, menu, settings, seed, &mut acts),
+        | Page::Updates => pause::show(ctx, menu, settings, seed, &mut acts),
         Page::Gallery => gallery::show(ctx, gallery::Part::Basics),
         Page::GallerySliders => gallery::show(ctx, gallery::Part::Sliders),
-        Page::Hub | Page::HubPage(_) | Page::HubTrack(_) => {
-            let mut profile = std::mem::take(&mut menu.hub_profile);
-            let mut hud = std::mem::take(&mut menu.hub_hud);
-            orvale_core::hub::set_now(menu.hub_time);
-            let act = hub::show(ctx, menu, &mut profile, &mut hud);
-            menu.hub_profile = profile;
-            menu.hub_hud = hud;
-            match act {
-                hub::HubAct::Options => menu.options(Page::Hub),
-                hub::HubAct::Resume => acts.push(Act::Resume),
-                hub::HubAct::None => {}
-            }
-        }
     }
     menu.panels = liquid::end(ctx);
     // Keep every value inside the range the game can draw.
@@ -384,26 +315,14 @@ pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) 
     acts
 }
 
-/// The hub button on the HUD: shows where the hub is and its key. Drawn while the menus are closed.
-pub fn hub_button(ctx: &Context, key: &str) {
-    hub::hud_button(ctx, key);
-}
-
-/// A fixed animation point from a capture preset: `+open40` shows the hub 40% open, `+slide30` a page 30% slid in.
-pub fn preset_hub_pose(name: &str) -> Option<(f32, f32)> {
-    let pct = |prefix: &str| {
-        name.split('+')
-            .find_map(|p| p.strip_prefix(prefix)?.parse::<f32>().ok())
-            .map(|v| (v / 100.0).clamp(0.0, 1.0))
-    };
-    let (open, slide) = (pct("open"), pct("slide"));
-    (open.is_some() || slide.is_some()).then(|| (open.unwrap_or(1.0), slide.unwrap_or(1.0)))
-}
-
 /// The menus as the window's game seam sees them: the `Game` the binary passes in until the menus move into their own
 /// game crate. It is the only place the menus meet the seam's types.
 pub struct Builtin {
     menu: Menu,
+    /// The biome entry card: the rules and the card on screen (see `biome_card.rs`).
+    biome: crate::biome_card::BiomeCard,
+    /// The Pack's book (M). The window draws the HUD through a shared reference, so the book sits in a cell.
+    book: std::cell::RefCell<book::Book>,
 }
 
 impl Builtin {
@@ -412,12 +331,18 @@ impl Builtin {
     pub fn new() -> Builtin {
         let capture_on = std::env::var_os("TERRANE_CAPTURE").is_some();
         let mut menu = if capture_on {
-            Menu::default()
+            let mut m = Menu::default();
+            m.tab_reveal.pose(1.0);
+            m
         } else {
             Menu::title()
         };
         menu.glass = wanted_by_env();
-        Builtin { menu }
+        Builtin {
+            menu,
+            biome: Default::default(),
+            book: Default::default(),
+        }
     }
 }
 
@@ -431,27 +356,67 @@ impl terrane_app::game::Game for Builtin {
     type Settings = orvale_core::settings::Settings;
     type Profile = orvale_core::gameplay::profile::Profile;
 
+    fn biome_sampled(&mut self, biome: terrane_core::terrain::Biome, now: f32) {
+        self.biome.sampled(biome, now);
+    }
+
+    fn biome_preset(&mut self, name: &str, now: f32) {
+        self.biome.preset(name, now);
+    }
+
+    fn biome_card_ui(&self, ctx: &Context, now: f32) {
+        self.biome.ui(ctx, now);
+    }
+
     fn menu_open(&self) -> bool {
         self.menu.open
     }
 
     fn title_showing(&self) -> bool {
-        self.menu.open && self.menu.page == Page::Title
+        self.menu.on_title_backdrop()
     }
 
-    fn hub_showing(&self) -> bool {
-        matches!(
-            self.menu.page,
-            Page::Hub | Page::HubPage(_) | Page::HubTrack(_)
-        )
+    fn book(
+        &self,
+        ctx: &egui::Context,
+        frame: terrane_app::game::BookFrame,
+        hud: &mut terrane_app::hud::Hud,
+        profile: &mut Self::Profile,
+    ) -> terrane_app::game::BookAct {
+        self.book.borrow_mut().draw(ctx, frame, hud, profile)
     }
 
-    fn open_hub(&mut self, key: String) {
-        self.menu.open_hub(key);
+    fn creative_strip(
+        &self,
+        ctx: &egui::Context,
+        rect: egui::Rect,
+        hud: &mut terrane_app::hud::Hud,
+        profile: &mut Self::Profile,
+    ) {
+        creative::strip(ctx, rect, hud, profile);
     }
 
-    fn hub_close(&mut self) {
-        self.menu.hub_close();
+    fn creative(
+        &self,
+        ctx: &egui::Context,
+        hud: &mut terrane_app::hud::Hud,
+        profile: &mut Self::Profile,
+        open: f32,
+    ) {
+        creative::show(ctx, hud, profile, open);
+    }
+
+    fn book_back(&self) -> bool {
+        self.book.borrow_mut().back()
+    }
+
+    fn book_reset(&self) {
+        self.book.borrow_mut().reset();
+    }
+
+    fn open_options(&mut self) {
+        self.menu.open(Page::Pause);
+        self.menu.options(Page::Pause);
     }
 
     fn open_pause(&mut self) {
@@ -493,7 +458,7 @@ impl terrane_app::game::Game for Builtin {
     }
 
     fn set_hub_time(&mut self, time: terrane_core::sky::WorldTime) {
-        self.menu.hub_time = time;
+        self.book.get_mut().time = time;
     }
 
     fn frame(
@@ -504,21 +469,20 @@ impl terrane_app::game::Game for Builtin {
         if !io.glass_ok {
             self.menu.glass = false;
         }
-        // The hub shows the player's own profile and bag, moved in for the frame and moved back after.
-        if io.lend {
-            self.menu.hub_profile = std::mem::take(io.profile);
-            self.menu.hub_hud = std::mem::take(io.hud);
-        }
-        let acts = show(ctx, &mut self.menu, io.settings, io.seed);
-        if io.lend {
-            *io.profile = std::mem::take(&mut self.menu.hub_profile);
-            *io.hud = std::mem::take(&mut self.menu.hub_hud);
-        }
-        acts
+        show(ctx, &mut self.menu, io.settings, io.seed)
     }
 
-    fn hub_button(&self, ctx: &egui::Context, key: &str) {
-        hub_button(ctx, key);
+    fn hud_buttons(
+        &self,
+        ctx: &egui::Context,
+        shown: bool,
+        keys: [&str; 3],
+    ) -> Option<terrane_app::game::HudAct> {
+        // The buttons sit under the menus, so they are not drawn or clicked while the menus are open.
+        if !shown || self.menu.open {
+            return None;
+        }
+        book::hud_buttons(ctx, keys)
     }
 
     fn apply_look(&self, ctx: &egui::Context) {
@@ -526,12 +490,31 @@ impl terrane_app::game::Game for Builtin {
     }
 
     fn capture_menu(&mut self, name: &str) {
+        // `hud_book_<page>` shows the Pack's book on that page: `hud_book`, `hud_book_skills`, `hud_book_track_mining`
+        // (`_2` for levels 26 to 50). `+tip3` holds slot 3 hovered with its tooltip open, `+tiphead` the header icon.
+        if let Some(rest) = name
+            .split('+')
+            .next()
+            .and_then(|b| b.strip_prefix("hud_book"))
+        {
+            self.menu.close();
+            let mut book = self.book.borrow_mut();
+            *book = book::Book::default();
+            book.pose = Some(1.0);
+            book.tip = name.split('+').find_map(|p| match p.strip_prefix("tip")? {
+                "head" => Some(book::HEAD_ICON),
+                n => n.parse().ok(),
+            });
+            book.page = book::page_named(rest.trim_start_matches('_'));
+            return;
+        }
         match preset_page(name) {
             Some(preset) => {
                 self.menu.open(preset.page);
                 // A `hover` preset holds the Options button in its hover pose (see `Menu::hover_button`).
                 self.menu.hover_button = name.split('+').any(|s| s == "hover").then_some("Options");
                 self.menu.tab = preset.tab;
+                self.menu.tab_reveal.pose(1.0);
                 self.menu.glass = preset.glass;
                 // The morph is held still in a capture: at rest, or at TERRANE_MORPH_AT seconds into a change
                 // from TERRANE_MORPH_FROM (`title` or `pause`, default pause).
@@ -543,13 +526,6 @@ impl terrane_app::game::Game for Builtin {
                     _ => Page::Pause,
                 };
                 self.menu.rehearse_morph(from, preset.page, secs);
-                self.menu.hub_tip = preset_hub_tip(name);
-                self.menu.hub_profile = orvale_core::hub::sample_profile();
-                self.menu.hub_since = None;
-                self.menu.hub_opened = None;
-                self.menu.hub_pose = preset_hub_pose(name);
-                self.menu.hub_dir = 1.0;
-                self.menu.hub_key = "M".into();
             }
             None => self.menu.close(),
         }

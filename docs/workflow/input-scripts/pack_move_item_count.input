@@ -1,0 +1,25 @@
+# Inventory dupe check: give 5 oak logs (they land in hotbar slot 1, at the bottom left of the Pack), move
+# them into the bag with two clicks (pick up, then place), and check that the count is still 5. Bug this
+# catches: a stack that duplicated when it moved through the hotbar binding. Slot centres are window pixels
+# at 1280x720: hotbar slot 1 at (416, 584); bag row 1 starts at (416, 402) with 56 px steps.
+give orvale:oak_log 5
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+shot pack_before
+expect count orvale:oak_log 5
+# Tap-tap move: first click picks the stack up from the hotbar, second click places it in bag slot 2.
+click left 416 584
+wait 10
+click left 472 402
+wait 20
+shot pack_after
+expect count orvale:oak_log 5
+log after_move
+key tap KeyE
+wait 20
+expect pack closed
+quit

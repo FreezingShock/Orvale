@@ -246,6 +246,12 @@ pub fn open_faces(selected: &HashSet<ChunkPos>, pos: ChunkPos) -> [bool; 6] {
             *o = false;
             continue;
         }
+        // The top is never walled: the air above a finer chunk's top is the coarser chunk's data, and a
+        // wall there is a flat face inside the terrain, which shows as stripes on flat ground.
+        if axis == 1 && step > 0 {
+            *o = false;
+            continue;
+        }
         if selected.contains(&ChunkPos::new(pos.lod, n[0], n[1], n[2])) {
             *o = false;
         }

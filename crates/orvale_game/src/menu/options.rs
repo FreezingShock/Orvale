@@ -2,13 +2,38 @@
 //! of the chosen tab on the right. Opened from the title screen or the pause menu; Back or Esc returns to
 //! where it was opened from.
 use super::liquid;
+use super::look::body_font;
 use super::look::{self, color, display};
 use super::widgets::{self, Tone};
 use super::{Menu, Tab};
-use egui::{Align, Context, Layout, RichText, Ui};
-use orvale_core::settings::Settings;
+use egui::{Align, Context, Layout, Margin, RichText, Stroke, Ui};
+use orvale_core::settings::{Settings, DEFAULT_KEYS};
 use orvale_core::theme;
-use terrane_app::keys::{self, Action};
+use std::cell::Cell;
+use terrane_app::keys::{Action, Map, Section};
+use terrane_ui::reveal::{self, Beat, Cascade, RISE};
+
+/// The items of one options tab in reading order (its heading, then each row). `next` hands out the next item's beat,
+/// so the rows come in one after another as the tab is chosen.
+struct Rows {
+    cas: Cascade,
+    n: Cell<usize>,
+}
+
+impl Rows {
+    fn new(p: f32, count: usize) -> Rows {
+        Rows {
+            cas: Cascade::new(p, count, RISE),
+            n: Cell::new(0),
+        }
+    }
+
+    fn next(&self) -> Beat {
+        let i = self.n.get();
+        self.n.set(i + 1);
+        self.cas.at(i)
+    }
+}
 
 /// Width of the tab column.
 const RAIL: f32 = 200.0;
@@ -20,6 +45,8 @@ const PAGE_PAD: f32 = 28.0;
 const HEADER_HEIGHT: f32 = 56.0 + 1.0 + 16.0 + 4.0;
 /// Width of the key buttons on the Controls tab.
 const KEY_WIDTH: f32 = 170.0;
+/// Width of the Reset and Unbind buttons beside a bind.
+const SMALL_WIDTH: f32 = 84.0;
 
 /// The options page, drawn as one layer of the pause morph (see `pause::show`), so it fades and grows in and out
 /// with the other pages. `opacity` fades it and `active` says whether it takes input. The dimmed world behind it is
@@ -51,24 +78,26 @@ pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, acti
                 |ui| {
                     // Everything below the header stays inside the panel: the rail and the scrolling settings are capped to it.
                     let body_h = page.shrink(PAGE_PAD).height() - HEADER_HEIGHT;
-                    header(ui);
+                    reveal::element(ui, Cascade::new(menu.page_reveal, 1, RISE).at(0), header);
                     ui.add_space(16.0);
                     ui.horizontal_top(|ui| {
                         // The rail ends at the panel's inner edge: the page padding on each side and the header are taken off.
                         ui.allocate_ui(egui::vec2(RAIL, body_h), |ui| {
-                            rail(ui, menu);
+                            rail(ui, menu, menu.page_reveal);
                         });
                         ui.add_space(28.0);
                         ui.vertical(|ui| {
                             let tab = menu.tab;
+                            // The tab's own reveal runs on top of the page's: its rows come in when the tab is chosen.
+                            let tab_p = menu.page_reveal.min(menu.tab_reveal.linear());
                             egui::ScrollArea::vertical()
                                 .max_height(body_h)
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| match tab {
-                                    Tab::Graphics => graphics(ui, s),
-                                    Tab::Sound => sound(ui, s),
-                                    Tab::Controls => controls(ui, s, menu),
-                                    Tab::Interface => interface(ui, s),
+                                    Tab::Graphics => graphics(ui, s, tab_p),
+                                    Tab::Sound => sound(ui, s, tab_p),
+                                    Tab::Controls => controls(ui, s, menu, tab_p),
+                                    Tab::Interface => interface(ui, s, tab_p),
                                 });
                         });
                     });
@@ -96,186 +125,345 @@ fn header(ui: &mut Ui) {
 }
 
 /// The tabs, stacked one under another down the left, with Back at the bottom.
-fn rail(ui: &mut Ui, menu: &mut Menu) {
+fn rail(ui: &mut Ui, menu: &mut Menu, p: f32) {
+    // The tabs and Back come in one after another, as the page opens (items 1 to 5; the header is 0).
+    let cas = Cascade::new(p, 6, RISE);
     ui.with_layout(Layout::top_down(Align::LEFT), |ui| {
         ui.set_width(RAIL);
-        for (label, tab) in [
+        for (k, (label, tab)) in [
             ("Graphics", Tab::Graphics),
             ("Sound", Tab::Sound),
             ("Controls", Tab::Controls),
             ("Interface", Tab::Interface),
-        ] {
-            if widgets::tab(ui, label, menu.tab == tab, None) {
-                menu.tab = tab;
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let current = menu.tab == tab;
+            if reveal::element(ui, cas.at(k + 1), |ui| {
+                widgets::tab(ui, label, current, None)
+            }) {
+                menu.set_tab(tab);
             }
             ui.add_space(4.0);
         }
         ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-            if widgets::button(ui, "Back", Tone::Stone, RAIL, true, None).clicked() {
+            if reveal::element(ui, cas.at(5), |ui| {
+                widgets::button(ui, "Back", Tone::Stone, RAIL, true, None).clicked()
+            }) {
                 menu.escape();
             }
         });
     });
 }
 
-fn graphics(ui: &mut Ui, s: &mut Settings) {
-    widgets::heading(ui, "Graphics");
-    if let Some(v) = widgets::slider(
-        ui,
-        "Render distance",
-        s.view_distance as f64,
-        (2.0, 12.0),
-        Some(2.0),
-        &format!("{} chunks", s.view_distance),
-        None,
-    ) {
+fn graphics(ui: &mut Ui, s: &mut Settings, p: f32) {
+    let rows = Rows::new(p, 9);
+    reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Graphics"));
+    if let Some(v) = reveal::element(ui, rows.next(), |ui| {
+        widgets::slider(
+            ui,
+            "Render distance",
+            s.view_distance as f64,
+            (2.0, 12.0),
+            Some(2.0),
+            &format!("{} chunks", s.view_distance),
+            None,
+        )
+    }) {
         s.view_distance = v.round() as i32;
     }
     ui.add_space(10.0);
-    if let Some(v) = widgets::slider(
-        ui,
-        "Detail levels",
-        s.detail_levels as f64,
-        (3.0, 6.0),
-        Some(1.0),
-        &format!("{}", s.detail_levels),
-        None,
-    ) {
+    if let Some(v) = reveal::element(ui, rows.next(), |ui| {
+        widgets::slider(
+            ui,
+            "Detail levels",
+            s.detail_levels as f64,
+            (3.0, 6.0),
+            Some(1.0),
+            &format!("{}", s.detail_levels),
+            None,
+        )
+    }) {
         s.detail_levels = v.round() as u8;
     }
     ui.add_space(10.0);
-    if let Some(v) = widgets::slider(
-        ui,
-        "Field of view",
-        s.fov_deg as f64,
-        (40.0, 90.0),
-        Some(1.0),
-        &format!("{:.0}°", s.fov_deg),
-        None,
-    ) {
+    if let Some(v) = reveal::element(ui, rows.next(), |ui| {
+        widgets::slider(
+            ui,
+            "Field of view",
+            s.fov_deg as f64,
+            (40.0, 90.0),
+            Some(1.0),
+            &format!("{:.0}°", s.fov_deg),
+            None,
+        )
+    }) {
         s.fov_deg = v as f32;
     }
     ui.add_space(10.0);
-    if let Some(i) = choice(
-        ui,
-        "Leaf quality",
-        &["Solid", "Fast", "Balanced", "Fancy"],
-        s.leaf_quality.min(3) as usize,
-    ) {
+    if let Some(i) = reveal::element(ui, rows.next(), |ui| {
+        choice(
+            ui,
+            "Leaf quality",
+            &["Solid", "Fast", "Balanced", "Fancy"],
+            s.leaf_quality.min(3) as usize,
+        )
+    }) {
         s.leaf_quality = i as u8;
     }
+    if let Some(i) = reveal::element(ui, rows.next(), |ui| {
+        choice(
+            ui,
+            "Seed switch",
+            &["Ring", "Assemble"],
+            s.seed_switch.min(1) as usize,
+        )
+    }) {
+        s.seed_switch = i as u8;
+    }
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Smooth lighting", &mut s.smooth_lighting, None)
+    });
     ui.add_space(18.0);
-    widgets::toggle(ui, "V-sync", &mut s.vsync, None);
-    widgets::toggle(ui, "Fullscreen", &mut s.fullscreen, None);
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "V-sync", &mut s.vsync, None)
+    });
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Fullscreen", &mut s.fullscreen, None)
+    });
 }
 
-fn sound(ui: &mut Ui, s: &mut Settings) {
-    widgets::heading(ui, "Sound");
-    // The master and effects levels set the world's sounds (placing, breaking, walking). There is no music yet.
-    ui.label(
-        RichText::new(
-            "Master and effects levels set the sounds of blocks. Music is not in the game yet.",
-        )
-        .size(theme::SIZE_CAPTION)
-        .color(color(theme::FAINT)),
-    );
+fn sound(ui: &mut Ui, s: &mut Settings, p: f32) {
+    let rows = Rows::new(p, 5);
+    reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Sound"));
+    // Master scales everything. World is blocks, footsteps and landings; UI is menus, slots, chat and levels.
+    reveal::element(ui, rows.next(), |ui| {
+        ui.label(
+            RichText::new(
+                "Master scales every sound. World covers blocks and footsteps; UI covers menus and slots. Music is not in the game yet.",
+            )
+            .size(theme::SIZE_CAPTION)
+            .color(color(theme::FAINT)),
+        );
+    });
     ui.add_space(14.0);
     for (label, value) in [
         ("Master volume", &mut s.master_volume),
         ("Music volume", &mut s.music_volume),
-        ("Effects volume", &mut s.effects_volume),
+        ("World volume", &mut s.effects_volume),
+        ("UI volume", &mut s.ui_volume),
     ] {
-        if let Some(v) = widgets::slider(
-            ui,
-            label,
-            *value as f64,
-            (0.0, 100.0),
-            Some(5.0),
-            &format!("{}%", *value),
-            None,
-        ) {
+        if let Some(v) = reveal::element(ui, rows.next(), |ui| {
+            widgets::slider(
+                ui,
+                label,
+                *value as f64,
+                (0.0, 100.0),
+                Some(5.0),
+                &format!("{}%", *value),
+                None,
+            )
+        }) {
             *value = v.round() as u8;
         }
         ui.add_space(10.0);
     }
 }
 
-fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu) {
-    widgets::heading(ui, "Controls");
-    if let Some(v) = widgets::slider(
-        ui,
-        "Mouse sensitivity",
-        s.mouse_sensitivity as f64,
-        (0.25, 3.0),
-        None,
-        &format!("{:.2}×", s.mouse_sensitivity),
-        None,
-    ) {
+/// The Controls tab's bind text for an action: its bind on screen, or "Unbound".
+fn bind_text(map: &Map, action: Action) -> String {
+    map.bind(action)
+        .map_or_else(|| "Unbound".to_string(), |b| b.label())
+}
+
+/// The label colour of a bind that clashes with another.
+const CLASH_INK: [u8; 3] = [0xFF, 0x8E, 0x8E];
+
+fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu, p: f32) {
+    let map = Map::from_settings(s);
+    // The search matches an action's name, its bind text or its section, without case.
+    let query = menu.bind_query.trim().to_lowercase();
+    let shown: Vec<Action> = Action::ALL
+        .into_iter()
+        .filter(|a| {
+            query.is_empty()
+                || a.label().to_lowercase().contains(&query)
+                || bind_text(&map, *a).to_lowercase().contains(&query)
+                || a.section().title().to_lowercase().contains(&query)
+        })
+        .collect();
+    let sections: Vec<Section> = Section::ALL
+        .into_iter()
+        .filter(|sec| shown.iter().any(|a| a.section() == *sec))
+        .collect();
+    // Heading, sensitivity, invert, Keys heading, caption, search, one heading per section and one row per bind,
+    // then Reset all.
+    let rows = Rows::new(p, 7 + sections.len() + shown.len());
+    reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Controls"));
+    if let Some(v) = reveal::element(ui, rows.next(), |ui| {
+        widgets::slider(
+            ui,
+            "Mouse sensitivity",
+            s.mouse_sensitivity as f64,
+            (0.25, 3.0),
+            None,
+            &format!("{:.2}×", s.mouse_sensitivity),
+            None,
+        )
+    }) {
         s.mouse_sensitivity = v as f32;
     }
     ui.add_space(10.0);
-    widgets::toggle(ui, "Invert vertical look", &mut s.invert_y, None);
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Invert vertical look", &mut s.invert_y, None)
+    });
     ui.add_space(18.0);
-    widgets::heading(ui, "Keys");
-    ui.label(
-        RichText::new("Press a key button, then the key you want. Esc cancels.")
+    reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Keys"));
+    reveal::element(ui, rows.next(), |ui| {
+        ui.label(
+            RichText::new(
+                "Click a bind, then press the key you want. Hold Ctrl, Alt or Shift for a combo, or press a \
+                 mouse button. Backspace clears it, Esc cancels. Esc itself is never bound. Red binds clash.",
+            )
             .size(theme::SIZE_CAPTION)
             .color(color(theme::FAINT)),
-    );
-    ui.add_space(10.0);
-    for action in Action::ALL {
-        let i = action.index();
-        let listening = menu.listening == Some(i);
-        let text = if listening {
-            "Press a key…".to_string()
-        } else {
-            keys::label(&s.keys[i])
-        };
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), theme::BUTTON_HEIGHT),
-            Layout::left_to_right(Align::Center),
-            |ui| {
-                ui.label(
-                    RichText::new(action.label())
-                        .size(theme::SIZE_BODY)
-                        .color(color(theme::MUTED)),
-                );
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let tone = if listening {
-                        Tone::Primary
-                    } else {
-                        Tone::Stone
-                    };
-                    if widgets::button(ui, &text, tone, KEY_WIDTH, true, None).clicked() {
-                        menu.listening = Some(i);
-                    }
-                });
-            },
         );
-        ui.add_space(6.0);
+    });
+    ui.add_space(10.0);
+    reveal::element(ui, rows.next(), |ui| {
+        egui::Frame::new()
+            .fill(color(theme::SHADE))
+            .stroke(Stroke::new(1.0_f32, color(theme::STROKE)))
+            .corner_radius(theme::CONTROL_RADIUS)
+            .inner_margin(Margin::symmetric(12, 9))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut menu.bind_query)
+                        .hint_text(
+                            RichText::new("Search by name or key").color(color(theme::FAINT)),
+                        )
+                        .font(body_font(theme::SIZE_BODY))
+                        .text_color(color(theme::CREAM))
+                        .frame(false)
+                        .desired_width(ui.available_width()),
+                );
+            });
+    });
+    ui.add_space(6.0);
+    for section in sections {
+        ui.add_space(10.0);
+        reveal::element(ui, rows.next(), |ui| widgets::heading(ui, section.title()));
+        for action in shown.iter().copied().filter(|a| a.section() == section) {
+            bind_row(ui, rows.next(), s, &map, menu, action);
+            ui.add_space(6.0);
+        }
+    }
+    if shown.is_empty() {
+        reveal::element(ui, rows.next(), |ui| {
+            ui.label(
+                RichText::new("No bind matches that search.")
+                    .size(theme::SIZE_BODY)
+                    .color(color(theme::MUTED)),
+            );
+        });
     }
     ui.add_space(12.0);
-    if widgets::button(ui, "Reset keys", Tone::Stone, KEY_WIDTH, true, None).clicked() {
+    if reveal::element(ui, rows.next(), |ui| {
+        widgets::button(ui, "Reset all binds", Tone::Stone, KEY_WIDTH, true, None).clicked()
+    }) {
         s.keys = Settings::default().keys;
         menu.listening = None;
     }
 }
 
-fn interface(ui: &mut Ui, s: &mut Settings) {
-    widgets::heading(ui, "Interface");
-    if let Some(v) = widgets::slider(
-        ui,
-        "Menu and HUD size",
-        s.gui_scale as f64,
-        (0.75, 1.5),
-        Some(0.25),
-        &format!("{:.0}%", s.gui_scale * 100.0),
-        None,
-    ) {
+/// One bind on the Controls tab: its name, then the bind button, then Reset (back to the default) and Unbind.
+/// A bind that another action also uses is shown in red, and its tooltip names the other action.
+fn bind_row(ui: &mut Ui, beat: Beat, s: &mut Settings, map: &Map, menu: &mut Menu, action: Action) {
+    let i = action.index();
+    let listening = menu.listening == Some(i);
+    let clashes = map.conflicts(action);
+    let text = if listening {
+        "Press a key…".to_string()
+    } else {
+        bind_text(map, action)
+    };
+    let is_default = s.keys[i] == DEFAULT_KEYS[i];
+    let is_unbound = s.keys[i] == "none";
+    reveal::element(ui, beat, |ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), theme::BUTTON_HEIGHT),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                let ink = if clashes.is_empty() {
+                    theme::MUTED
+                } else {
+                    CLASH_INK
+                };
+                ui.label(
+                    RichText::new(action.label())
+                        .size(theme::SIZE_BODY)
+                        .color(color(ink)),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::button(ui, "Unbind", Tone::Stone, SMALL_WIDTH, !is_unbound, None)
+                        .clicked()
+                    {
+                        s.keys[i] = "none".to_string();
+                        if listening {
+                            menu.listening = None;
+                        }
+                    }
+                    if widgets::button(ui, "Reset", Tone::Stone, SMALL_WIDTH, !is_default, None)
+                        .clicked()
+                    {
+                        s.keys[i] = DEFAULT_KEYS[i].to_string();
+                        if listening {
+                            menu.listening = None;
+                        }
+                    }
+                    let tone = if !clashes.is_empty() {
+                        Tone::Clash
+                    } else if listening {
+                        Tone::Primary
+                    } else {
+                        Tone::Stone
+                    };
+                    let resp = widgets::button(ui, &text, tone, KEY_WIDTH, true, None);
+                    if !clashes.is_empty() {
+                        let names: Vec<&str> = clashes.iter().map(|a| a.label()).collect();
+                        resp.clone()
+                            .on_hover_text(format!("Also bound to: {}", names.join(", ")));
+                    }
+                    if resp.clicked() {
+                        menu.listening = Some(i);
+                    }
+                });
+            },
+        );
+    });
+}
+
+fn interface(ui: &mut Ui, s: &mut Settings, p: f32) {
+    let rows = Rows::new(p, 3);
+    reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Interface"));
+    if let Some(v) = reveal::element(ui, rows.next(), |ui| {
+        widgets::slider(
+            ui,
+            "Menu and HUD size",
+            s.gui_scale as f64,
+            (0.75, 1.5),
+            Some(0.25),
+            &format!("{:.0}%", s.gui_scale * 100.0),
+            None,
+        )
+    }) {
         s.gui_scale = v as f32;
     }
     ui.add_space(10.0);
-    widgets::toggle(ui, "FPS counter", &mut s.show_fps, None);
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "FPS counter", &mut s.show_fps, None)
+    });
 }
 
 /// A row of choices as text, for a setting with a few named values. The label sits on the left and the choices on

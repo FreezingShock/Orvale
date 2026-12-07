@@ -45,28 +45,29 @@ pub fn source_stack(
     }
 }
 
+/// Gear slots 0 to 3 are the four armour pieces; 4 to 7 are the four trinket slots.
 fn gear_slot(profile: &Profile, i: usize) -> &Option<Gear> {
-    if i < 3 {
+    if i < 4 {
         &profile.equipment.armour[i]
     } else {
-        &profile.equipment.accessories[0]
+        &profile.equipment.accessories[i - 4]
     }
 }
 
 fn gear_slot_mut(profile: &mut Profile, i: usize) -> &mut Option<Gear> {
-    if i < 3 {
+    if i < 4 {
         &mut profile.equipment.armour[i]
     } else {
-        &mut profile.equipment.accessories[0]
+        &mut profile.equipment.accessories[i - 4]
     }
 }
 
-/// Whether gear fits gear slot `i`: a piece in its armour slot, or a charm in the accessory slot.
+/// Whether gear fits gear slot `i`: a piece in its armour slot, or a trinket in its own trinket slot.
 fn gear_fits(i: usize, gear: &Gear) -> bool {
     use super::item::Layer;
     match gear.def().map(|d| d.layer) {
-        Some(Layer::Armour(piece)) => i < 3 && piece.index() == i,
-        Some(Layer::Accessory) => i == 3,
+        Some(Layer::Armour(piece)) => i < 4 && piece.index() == i,
+        Some(Layer::Accessory(t)) => i == 4 + t.index(),
         Some(Layer::Tool(_)) | Some(Layer::Break(_)) | None => false,
     }
 }
@@ -98,19 +99,8 @@ pub fn apply(
             }
             _ => false,
         },
-        Slot::Hotbar(j) => match from {
-            // Two hotbar keys swap the bag slots they point at.
-            Slot::Hotbar(k) => match (profile.hotbar.binding(k), profile.hotbar.binding(j)) {
-                (Some(a), Some(b)) => {
-                    profile.hotbar.bind(k, b);
-                    profile.hotbar.bind(j, a);
-                    true
-                }
-                _ => false,
-            },
-            Slot::Bag(a) => profile.hotbar.bind(j, a),
-            _ => false,
-        },
+        // A hotbar key is its own bag slot, so a drop on it is a drop on that slot.
+        Slot::Hotbar(j) => to_bag(profile, from, j, stack),
         Slot::Gear(i) => {
             let (Stack::Gear(gear), Some(a)) = (&stack, bag_of(from, profile)) else {
                 return false;
@@ -295,10 +285,10 @@ mod tests {
             .set_slot(5, Some(Stack::Gear(Gear::new("orvale:hearth_cloak"))));
         // An axe is a tool, which has no gear slot here.
         assert!(!apply(&mut grid, &mut profile, Slot::Bag(4), Slot::Gear(0)));
-        // The cloak is armour slot 0.
-        assert!(apply(&mut grid, &mut profile, Slot::Bag(5), Slot::Gear(0)));
+        // The cloak is the cloak trinket, gear slot 5 (4 + its trinket index 1).
+        assert!(apply(&mut grid, &mut profile, Slot::Bag(5), Slot::Gear(5)));
         assert_eq!(
-            profile.equipment.armour[0],
+            profile.equipment.accessories[1],
             Some(Gear::new("orvale:hearth_cloak"))
         );
         assert_eq!(profile.inventory.get(5), None);
@@ -307,7 +297,7 @@ mod tests {
     #[test]
     fn gear_taken_off_goes_back_to_the_bag_and_swaps_with_fitting_gear() {
         let (mut grid, mut profile) = setup();
-        profile.equipment.armour[0] = Some(Gear::new("orvale:hearth_cloak"));
+        profile.equipment.accessories[1] = Some(Gear::new("orvale:hearth_cloak"));
         profile.inventory.set_slot(
             7,
             Some(Stack::Material {
@@ -316,43 +306,105 @@ mod tests {
             }),
         );
         // Moving the cloak onto a material is refused: a cloak cannot be a material.
-        assert!(!apply(&mut grid, &mut profile, Slot::Gear(0), Slot::Bag(7)));
+        assert!(!apply(&mut grid, &mut profile, Slot::Gear(5), Slot::Bag(7)));
         profile.inventory.set_slot(8, None);
-        assert!(apply(&mut grid, &mut profile, Slot::Gear(0), Slot::Bag(8)));
-        assert_eq!(profile.equipment.armour[0], None);
+        assert!(apply(&mut grid, &mut profile, Slot::Gear(5), Slot::Bag(8)));
+        assert_eq!(profile.equipment.accessories[1], None);
         assert_eq!(
             profile.inventory.get(8),
             Some(&Stack::Gear(Gear::new("orvale:hearth_cloak")))
         );
     }
 
+    /// The number of `key` in the whole bag, plus what the crafting grid and gear hold (the grid only mirrors counts).
+    fn total(profile: &Profile, key: &str) -> u32 {
+        profile.inventory.count(key)
+    }
+
     #[test]
-    fn a_hotbar_key_takes_the_bag_slot_dropped_on_it() {
+    fn a_hotbar_key_is_its_own_bag_slot_so_a_stack_is_never_listed_twice() {
         let (mut grid, mut profile) = setup();
         profile.inventory.set_slot(20, Some(log(2)));
+        // Dropping bag slot 20 on key 5 moves the stack into slot 5. Slot 20 is empty afterwards.
         assert!(apply(
             &mut grid,
             &mut profile,
             Slot::Bag(20),
             Slot::Hotbar(5)
         ));
-        assert_eq!(profile.hotbar.binding(5), Some(20));
+        assert_eq!(profile.inventory.get(5), Some(&log(2)));
+        assert_eq!(profile.inventory.get(20), None);
+        assert_eq!(profile.hotbar.binding(5), Some(5));
+        assert_eq!(total(&profile, "orvale:oak_log"), 2);
     }
 
     #[test]
-    fn two_hotbar_keys_swap_their_bindings() {
+    fn two_hotbar_keys_swap_their_stacks() {
         let (mut grid, mut profile) = setup();
-        // Both keys point at bag slots that hold something, or there is nothing to drag.
         profile.inventory.set_slot(0, Some(log(1)));
-        profile.inventory.set_slot(1, Some(log(2)));
+        profile.inventory.set_slot(
+            1,
+            Some(Stack::Material {
+                key: "orvale:sap",
+                count: 2,
+            }),
+        );
         assert!(apply(
             &mut grid,
             &mut profile,
             Slot::Hotbar(0),
             Slot::Hotbar(1)
         ));
-        assert_eq!(profile.hotbar.binding(0), Some(1));
-        assert_eq!(profile.hotbar.binding(1), Some(0));
+        assert_eq!(
+            profile.inventory.get(0),
+            Some(&Stack::Material {
+                key: "orvale:sap",
+                count: 2
+            })
+        );
+        assert_eq!(profile.inventory.get(1), Some(&log(1)));
+    }
+
+    #[test]
+    fn item_counts_are_conserved_by_pickup_grab_place_and_tap_tap() {
+        let (mut grid, mut profile) = setup();
+        let key = "orvale:oak_log";
+        // Pickups fill the hotbar first (slots 0 to 8), then the rest of the bag.
+        profile.inventory.add_material(key, 5).unwrap();
+        assert_eq!(profile.inventory.get(0), Some(&log(5)));
+        profile.inventory.set_slot(14, Some(log(3)));
+        assert_eq!(total(&profile, key), 8);
+        // Grab is not a move: the stack stays in its slot until a place is accepted.
+        assert_eq!(source_stack(&grid, &profile, Slot::Bag(14)), Some(log(3)));
+        assert_eq!(total(&profile, key), 8);
+        // Place bag 14 on hotbar 0: the two stacks merge, once, with nothing left behind or copied.
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::Bag(14),
+            Slot::Hotbar(0)
+        ));
+        assert_eq!(profile.inventory.get(0), Some(&log(8)));
+        assert_eq!(profile.inventory.get(14), None);
+        assert_eq!(total(&profile, key), 8);
+        // Tap hotbar 0, tap bag 20: it moves whole.
+        assert!(apply(
+            &mut grid,
+            &mut profile,
+            Slot::Hotbar(0),
+            Slot::Bag(20)
+        ));
+        assert_eq!(profile.inventory.get(20), Some(&log(8)));
+        assert_eq!(profile.inventory.get(0), None);
+        assert_eq!(total(&profile, key), 8);
+        // A refused move changes nothing.
+        assert!(!apply(
+            &mut grid,
+            &mut profile,
+            Slot::Bag(20),
+            Slot::Bag(20)
+        ));
+        assert_eq!(total(&profile, key), 8);
     }
 
     #[test]

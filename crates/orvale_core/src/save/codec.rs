@@ -17,7 +17,7 @@
 //! - `bag <slot> material <key> <count>` or `bag <slot> gear <item> <prefix|->`
 //! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
 //! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
-//! - `xp <stat key> <xp>`, `press <action key> <count>`, `streak <count>`
+//! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
 //! - `grid <cell 0-3> <material key|-> <count>`: the count is optional on read (a line without one is 1)
 //!
 //! Reading is forgiving on purpose: an unknown first word is skipped (a newer minor line), a missing line takes its
@@ -26,12 +26,12 @@
 //!
 //! Changing the format: bump `VERSION`, add one step to `MIGRATIONS` that rewrites the old lines into the new
 //! ones, and never edit a step that has shipped. Old files then load through the chain.
-use super::{Pose, Snapshot};
+use super::{GroundDrop, Pose, Snapshot};
 use crate::gameplay::{
     action::Action,
     data,
     inventory::{Hotbar, Inventory, Stack, DEFAULT_SLOTS, HOTBAR_SIZE, STACK_LIMIT},
-    item::{Armour, Gear},
+    item::{Armour, Gear, Trinket},
     profile::Profile,
 };
 use crate::mode::GameMode;
@@ -40,17 +40,74 @@ use std::fmt::Write as _;
 
 pub const MAGIC: &str = "ORVALE-SAVE";
 /// The version this build writes. Files with a higher number are refused (and never overwritten).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 5;
 
 /// One migration step: rewrites the body lines from one version to the next.
 pub type Step = fn(&mut Vec<String>);
 
 /// `MIGRATIONS[v - 1]` takes version `v` to `v + 1`. Its length must stay `VERSION - 1` (a test checks it).
-pub const MIGRATIONS: &[Step] = &[to_canonical_keys];
+pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets, to_milli_xp, to_collections];
+
+/// Milli-XP per XP. Stat XP is stored as a whole number of thousandths, so a save holds no float and reads back the same.
+pub const XP_SCALE: f64 = 1000.0;
+
+/// Version 2 to 3: the armour and trinket slots change. The cloak leaves armour for its trinket slot, and the four
+/// armour pieces are now helmet, chestplate, leggings and boots. Only the `equip armour cloak` line changes here.
+/// The loader places each piece by its item, so an `equip accessory N` line from an old save still finds its slot.
+// Takes a `Vec` like every step; the lint does not apply.
+#[allow(clippy::ptr_arg)]
+fn to_trinkets(lines: &mut Vec<String>) {
+    for line in lines.iter_mut() {
+        if line.starts_with("equip armour cloak ") {
+            *line = line.replacen("equip armour cloak ", "equip accessory cloak ", 1);
+        }
+    }
+}
+
+/// Version 3 to 4: stat XP is stored in milli-XP (a whole number, 1 XP = 1000) instead of a decimal. Every `xp` line in a
+/// version 3 body is XP, so every value is rounded to the nearest milli-XP. A value that is not a number is left for
+/// the reader to skip and name, as before.
+#[allow(clippy::ptr_arg)]
+fn to_milli_xp(lines: &mut Vec<String>) {
+    for line in lines.iter_mut() {
+        let t = tokens(line.as_str());
+        if let ["xp", key, value] = t.as_slice() {
+            if let Ok(v) = value.parse::<f64>() {
+                if v.is_finite() && v >= 0.0 {
+                    *line = format!("xp {key} {}", (v * XP_SCALE).round() as u64);
+                }
+            }
+        }
+    }
+}
+
+/// Version 4 to 5: the Collections store. Its counts were the bag's stacks until now, so each material's bag total
+/// becomes its starting count (lifetime counts can only grow from here). Tiers are claimed on load (see `settle`).
+#[allow(clippy::ptr_arg)]
+fn to_collections(lines: &mut Vec<String>) {
+    let mut totals: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    for line in lines.iter() {
+        if let ["bag", _, "material", key, count] = tokens(line.as_str()).as_slice() {
+            if let Ok(n) = count.parse::<u32>() {
+                let t = totals.entry((*key).to_owned()).or_insert(0);
+                *t = t.saturating_add(n);
+            }
+        }
+    }
+    let at = lines
+        .iter()
+        .rposition(|l| l == "end")
+        .unwrap_or(lines.len());
+    for (i, (key, n)) in totals.into_iter().enumerate() {
+        lines.insert(at + i, format!("collect {key} {n} 0"));
+    }
+}
 
 /// Version 1 to 2: the content keys (materials, gear, prefixes) gain the `orvale:` namespace. Only the key fields of
 /// `bag ... material`, `bag ... gear`, `equip` and `grid` change, and a `-` (none) stays as it is. Reading accepts both
 /// forms, so a file that skipped this step would still load.
+// `Step` takes a `Vec` (a later step may push a line), so this must too: the lint does not apply.
+#[allow(clippy::ptr_arg)]
 fn to_canonical_keys(lines: &mut Vec<String>) {
     for line in lines.iter_mut() {
         let fields: &[usize] = {
@@ -83,6 +140,8 @@ const ALIASES: &[(&str, &str)] = &[];
 
 /// Most bag slots a save may name, so a damaged header cannot ask for a huge bag.
 const MAX_SLOTS: usize = 512;
+/// Most ground drops a save keeps: the newest, when the world had more. Also the most a file may name.
+pub const MAX_DROPS: usize = 64;
 
 const NONE: &str = "-";
 
@@ -155,13 +214,14 @@ pub fn encode_body(s: &Snapshot) -> String {
     for (armour, gear) in Armour::ALL.iter().zip(&eq.armour) {
         write_gear(&mut o, "armour", armour_key(*armour), gear.as_ref());
     }
-    for (i, gear) in eq.accessories.iter().enumerate() {
-        write_gear(&mut o, "accessory", &i.to_string(), gear.as_ref());
+    for (trinket, gear) in Trinket::ALL.iter().zip(&eq.accessories) {
+        write_gear(&mut o, "accessory", trinket.key(), gear.as_ref());
     }
     for (i, xp) in s.profile.xp_by_index().iter().enumerate() {
         if *xp != 0.0 {
             if let Some(stat) = data::STATS.get(i) {
-                let _ = writeln!(o, "xp {} {xp}", stat.key);
+                let milli = (xp * XP_SCALE).round() as u64;
+                let _ = writeln!(o, "xp {} {milli}", stat.key);
             }
         }
     }
@@ -180,9 +240,36 @@ pub fn encode_body(s: &Snapshot) -> String {
             }
         }
     }
+    // Ground drops: `drop <x> <y> <z> material <key> <count>` or `drop <x> <y> <z> gear <item> <prefix|->`, newest last.
+    let kept = s.drops.len().saturating_sub(MAX_DROPS);
+    for drop in &s.drops[kept..] {
+        let [x, y, z] = drop.at;
+        match &drop.stack {
+            Stack::Material { key, count } => {
+                let _ = writeln!(o, "drop {x} {y} {z} material {key} {count}");
+            }
+            Stack::Gear(gear) => {
+                let _ = writeln!(
+                    o,
+                    "drop {x} {y} {z} gear {} {}",
+                    gear.item,
+                    prefix_key(gear)
+                );
+            }
+        }
+    }
     // Button lines: `button stat.grain=4`. Older versions skip the unknown first word, so no version bump.
     for line in crate::buttons::save::to_text(&s.profile.buttons).lines() {
         let _ = writeln!(o, "button {line}");
+    }
+    for (key, count, tier) in s.profile.collections.items() {
+        let _ = writeln!(o, "collect {key} {count} {tier}");
+    }
+    for key in s.profile.collections.recipes() {
+        let _ = writeln!(o, "unlock recipe {key}");
+    }
+    for key in s.profile.collections.buffs() {
+        let _ = writeln!(o, "unlock buff {key}");
     }
     o.push_str("end\n");
     o
@@ -200,8 +287,9 @@ fn prefix_key(gear: &Gear) -> &'static str {
 
 fn armour_key(armour: Armour) -> &'static str {
     match armour {
-        Armour::Cloak => "cloak",
-        Armour::Vest => "vest",
+        Armour::Helmet => "helmet",
+        Armour::Chestplate => "chestplate",
+        Armour::Leggings => "leggings",
         Armour::Boots => "boots",
     }
 }
@@ -257,12 +345,14 @@ pub fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-fn armour_from(key: &str) -> Option<Armour> {
-    Armour::ALL.iter().copied().find(|a| armour_key(*a) == key)
-}
-
 fn tokens(line: &str) -> Vec<&str> {
     line.split_whitespace().collect()
+}
+
+/// A position from three text values, when all three are finite numbers.
+fn point(v: [&str; 3]) -> Option<[f32; 3]> {
+    let [x, y, z] = v.map(|t| t.parse::<f32>().ok().and_then(finite));
+    Some([x?, y?, z?])
 }
 
 fn finite(v: f32) -> Option<f32> {
@@ -271,6 +361,16 @@ fn finite(v: f32) -> Option<f32> {
 
 /// The item key a file names, after any rename. A canonical `orvale:` id names the same key as the bare one, so
 /// a file written either way reads the same. `None` when this build has no such key.
+/// The static key of a stack a save names: a material (`orvale:oak_log`) or a block item (`cobble`, `grass_tuft`).
+/// `None` for a key this build does not have. Air and water are not items, so they are `None` too.
+fn stack_key(key: &str) -> Option<&'static str> {
+    data::material(resolve(key)).map(|def| def.key).or_else(|| {
+        crate::gameplay::inventory::item_block(resolve(key))
+            .and_then(crate::blocks::def)
+            .map(|block| block.name)
+    })
+}
+
 fn resolve(key: &str) -> &str {
     let key = key.strip_prefix("orvale:").unwrap_or(key);
     ALIASES
@@ -293,6 +393,7 @@ struct Reader {
     press: [u32; 6],
     streak: u32,
     grid: [Option<(&'static str, u32)>; 4],
+    drops: Vec<GroundDrop>,
     /// Keys this build does not have, to name in the notes.
     dropped: BTreeSet<String>,
     /// Known lines whose values would not parse.
@@ -331,6 +432,7 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
         press: [0; 6],
         streak: 0,
         grid: [None; 4],
+        drops: Vec::new(),
         dropped: BTreeSet::new(),
         bad_lines: 0,
         unknown_mode: None,
@@ -356,6 +458,9 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
         pitch,
         flying: r.flying,
     });
+    if r.drops.len() > MAX_DROPS {
+        r.drops.drain(..r.drops.len() - MAX_DROPS);
+    }
     let mut notes = Vec::new();
     if !r.dropped.is_empty() {
         let names: Vec<&str> = r.dropped.iter().map(String::as_str).collect();
@@ -375,6 +480,8 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
             r.bad_lines
         ));
     }
+    // Tiers the counts reach but the save does not record (a save from before the store) are claimed here.
+    r.profile.collections.settle();
     Ok(Decoded {
         snapshot: Snapshot {
             seed,
@@ -382,6 +489,7 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
             pose,
             profile: r.profile,
             grid: r.grid,
+            drops: r.drops,
         },
         saved_at: r.saved_at.unwrap_or(0),
         notes,
@@ -446,9 +554,9 @@ impl Reader {
                 r.profile.hotbar.select(k);
             }),
             ["equip", group, name, item, prefix] => self.equip(group, name, item, prefix),
-            ["xp", key, xp] => match (data::stat_index(resolve(key)), xp.parse::<f64>()) {
-                (Some(i), Ok(v)) if v.is_finite() && v >= 0.0 => {
-                    self.xp[i] = v;
+            ["xp", key, xp] => match (data::stat_index(resolve(key)), xp.parse::<u64>()) {
+                (Some(i), Ok(milli)) => {
+                    self.xp[i] = milli as f64 / XP_SCALE;
                     true
                 }
                 (None, _) => {
@@ -473,6 +581,21 @@ impl Reader {
                 self.buttons.push('\n');
                 true
             }
+            ["collect", key, n, t] => match (n.parse::<u32>(), t.parse::<u32>()) {
+                (Ok(n), Ok(t)) => {
+                    self.profile.collections.restore(key, n, t);
+                    true
+                }
+                _ => false,
+            },
+            ["unlock", "recipe", key] => {
+                self.profile.collections.unlock_recipe(key);
+                true
+            }
+            ["unlock", "buff", key] => {
+                self.profile.collections.unlock_buff(key);
+                true
+            }
             ["streak", n] => self.set(n.parse().ok(), |r, n| r.streak = n),
             ["grid", cell, key, rest @ ..] => {
                 let count = match rest {
@@ -485,8 +608,8 @@ impl Reader {
                         if *key == NONE {
                             self.grid[i] = None;
                         } else {
-                            match data::material(resolve(key)) {
-                                Some(def) => self.grid[i] = Some((def.key, n)),
+                            match stack_key(key) {
+                                Some(name) => self.grid[i] = Some((name, n)),
                                 None => {
                                     self.dropped.insert((*key).to_owned());
                                 }
@@ -497,6 +620,41 @@ impl Reader {
                     _ => false,
                 }
             }
+            ["drop", x, y, z, "material", key, count] => {
+                match (point([*x, *y, *z]), count.parse::<u32>()) {
+                    (Some(at), Ok(count)) if count > 0 => {
+                        match data::material(resolve(key)) {
+                            Some(def) => self.drops.push(GroundDrop {
+                                stack: Stack::Material {
+                                    key: def.key,
+                                    count: count.min(STACK_LIMIT),
+                                },
+                                at,
+                            }),
+                            None => {
+                                self.dropped.insert((*key).to_owned());
+                            }
+                        }
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            ["drop", x, y, z, "gear", item, prefix] => match point([*x, *y, *z]) {
+                Some(at) => {
+                    match self.gear(item, prefix) {
+                        Some(gear) => self.drops.push(GroundDrop {
+                            stack: Stack::Gear(gear),
+                            at,
+                        }),
+                        None => {
+                            self.dropped.insert((*item).to_owned());
+                        }
+                    }
+                    true
+                }
+                None => false,
+            },
             // A word this version does not know: a line from a newer minor change. Skip it.
             _ => true,
         }
@@ -520,10 +678,10 @@ impl Reader {
         if slot >= bag || count == 0 {
             return false;
         }
-        match data::material(resolve(key)) {
-            Some(def) => {
+        match stack_key(key) {
+            Some(name) => {
                 let stack = Stack::Material {
-                    key: def.key,
+                    key: name,
                     count: count.min(STACK_LIMIT),
                 };
                 self.profile.inventory.set_slot(slot, Some(stack));
@@ -560,25 +718,36 @@ impl Reader {
             self.dropped.insert(item.to_owned());
             return true;
         };
-        let target = match group {
-            "tool" => Action::ALL
+        if group == "tool" {
+            let target = Action::ALL
                 .iter()
                 .position(|a| a.key() == name)
-                .map(|i| &mut self.profile.equipment.tools[i]),
-            "armour" => armour_from(name).map(|a| &mut self.profile.equipment.armour[a.index()]),
-            "accessory" => name
-                .parse::<usize>()
-                .ok()
-                .filter(|i| *i < 2)
-                .map(|i| &mut self.profile.equipment.accessories[i]),
-            _ => return true,
+                .map(|i| &mut self.profile.equipment.tools[i]);
+            return match target {
+                Some(slot) => {
+                    *slot = Some(gear);
+                    true
+                }
+                None => false,
+            };
+        }
+        // Armour and trinkets go where their item says. A piece that cannot be worn (two claim one slot) goes to
+        // the bag, so no saved item is lost on load.
+        let spare = gear.clone();
+        let Ok(displaced) = self.profile.equipment.place(gear) else {
+            self.to_bag(spare);
+            return true;
         };
-        match target {
-            Some(slot) => {
-                *slot = Some(gear);
-                true
-            }
-            None => false,
+        if let Some(old) = displaced {
+            self.to_bag(old);
+        }
+        true
+    }
+
+    /// Puts a piece the loader could not wear into the first free bag slot.
+    fn to_bag(&mut self, gear: Gear) {
+        if self.profile.inventory.add_gear(gear.clone()).is_err() {
+            self.dropped.insert(gear.item.to_owned());
         }
     }
 
@@ -651,7 +820,40 @@ pub(crate) mod tests {
                 None,
                 None,
             ],
+            drops: Vec::new(),
         }
+    }
+
+    #[test]
+    fn block_stacks_in_the_bag_survive_a_save() {
+        // A block item (cobble, grass tuft) is a bag stack like any material. It must come back from a save.
+        let mut s = sample();
+        s.profile.inventory.set_slot(
+            30,
+            Some(Stack::Material {
+                key: "cobble",
+                count: 12,
+            }),
+        );
+        s.profile.inventory.set_slot(
+            31,
+            Some(Stack::Material {
+                key: "grass_tuft",
+                count: 7,
+            }),
+        );
+        let read = decode(&encode(&s, 0)).expect("a fresh save reads back");
+        let bag = read.snapshot.profile.inventory.slots();
+        assert_eq!(
+            bag[30],
+            s.profile.inventory.get(30).cloned(),
+            "a cobble stack was dropped on load"
+        );
+        assert_eq!(
+            bag[31],
+            s.profile.inventory.get(31).cloned(),
+            "a grass tuft stack was dropped on load"
+        );
     }
 
     /// Wraps a body in a valid header, so a test can check the body rules alone.
@@ -720,7 +922,8 @@ pub(crate) mod tests {
                 "equip accessory 0 orvale:seedling_charm orvale:keen",
                 "grid 2 -",
                 "press chop 7",
-                "xp grain 1.5",
+                "xp grain 1500",
+                "collect orvale:sap 4 0",
             ]
         );
     }
@@ -739,7 +942,7 @@ pub(crate) mod tests {
     fn a_grid_line_without_a_count_reads_as_one() {
         // Saves from before the counts wrote `grid <cell> <key>`: the count defaults to 1.
         let body = "seed 7\ngrid 0 oak_log\nend\n";
-        let back = decode(&frame(&body)).expect("reads back");
+        let back = decode(&frame(body)).expect("reads back");
         assert_eq!(back.snapshot.grid[0], Some(("orvale:oak_log", 1)));
         assert_eq!(back.snapshot.grid[1], None);
     }
@@ -833,6 +1036,76 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn ground_drops_round_trip_in_order() {
+        let mut s = sample();
+        s.drops = vec![
+            GroundDrop {
+                stack: Stack::Material {
+                    key: "orvale:oak_log",
+                    count: 3,
+                },
+                at: [4.5, 47.0, -2.25],
+            },
+            GroundDrop {
+                stack: Stack::Gear(Gear {
+                    item: "orvale:oak_axe",
+                    prefix: Some("orvale:swift"),
+                }),
+                at: [0.0, 48.0, 0.0],
+            },
+        ];
+        let back = decode(&encode(&s, 9)).expect("reads back");
+        assert_eq!(back.snapshot.drops, s.drops);
+        assert!(back.notes.is_empty());
+    }
+
+    #[test]
+    fn only_the_newest_64_ground_drops_are_written() {
+        let mut s = sample();
+        s.drops = (0..70)
+            .map(|i| GroundDrop {
+                stack: Stack::Material {
+                    key: "orvale:oak_log",
+                    count: 1,
+                },
+                at: [i as f32, 47.0, 0.0],
+            })
+            .collect();
+        let back = decode(&encode(&s, 9)).expect("reads back");
+        assert_eq!(back.snapshot.drops.len(), MAX_DROPS);
+        assert_eq!(back.snapshot.drops[0].at[0], 6.0);
+        assert_eq!(back.snapshot.drops[MAX_DROPS - 1].at[0], 69.0);
+    }
+
+    #[test]
+    fn a_ground_drop_of_an_unknown_item_is_skipped_and_named() {
+        let back = decode(&frame(
+            "seed 7\nslots 27\ndrop 1 47 2 material moon_dust 4\ndrop 3 47 4 material oak_log 2\ndrop 5 47 6 gear dragon_sword -\nend\n",
+        ))
+        .unwrap();
+        assert_eq!(
+            back.snapshot.drops,
+            vec![GroundDrop {
+                stack: Stack::Material {
+                    key: "orvale:oak_log",
+                    count: 2
+                },
+                at: [3.0, 47.0, 4.0],
+            }]
+        );
+        assert_eq!(back.notes.len(), 1);
+        assert!(back.notes[0].contains("moon_dust"));
+        assert!(back.notes[0].contains("dragon_sword"));
+    }
+
+    #[test]
+    fn a_ground_drop_with_a_bad_position_is_a_damaged_line() {
+        let back = decode(&frame("seed 7\ndrop x 47 2 material oak_log 2\nend\n")).unwrap();
+        assert!(back.snapshot.drops.is_empty());
+        assert_eq!(back.notes.len(), 1);
+    }
+
+    #[test]
     fn an_item_this_build_lacks_is_dropped_and_named() {
         let back = decode(&frame(
             "seed 7\nslots 27\nbag 0 material moon_dust 9\nbag 1 gear dragon_sword -\nbag 2 material oak_log 3\nend\n",
@@ -865,6 +1138,50 @@ pub(crate) mod tests {
         assert_eq!(g.item, "orvale:oak_axe");
         assert_eq!(g.prefix, None);
         assert!(back.notes[0].contains("mythic"));
+    }
+
+    #[test]
+    fn xp_is_stored_in_milli_xp_and_migrates_from_v3() {
+        let stat = data::STATS[0].key;
+        let mut lines = vec![format!("xp {stat} 1.2346"), format!("xp {stat} 0.1")];
+        upgrade(&mut lines, 3, MIGRATIONS);
+        assert_eq!(lines, [format!("xp {stat} 1235"), format!("xp {stat} 100")]);
+    }
+
+    #[test]
+    fn xp_writes_whole_milli_xp_and_reads_back() {
+        let mut snap = sample();
+        snap.profile.restore_progress(
+            &data::STATS.iter().map(|_| 0.125).collect::<Vec<f64>>(),
+            [0; 6],
+            0,
+        );
+        let body = encode_body(&snap);
+        assert!(body.contains(&format!("xp {} 125\n", data::STATS[0].key)));
+        let back = decode(&frame(&body)).unwrap();
+        assert_eq!(back.snapshot.profile.xp(data::STATS[0].key), 0.125);
+    }
+
+    #[test]
+    fn collections_round_trip_with_their_tiers_and_unlocks() {
+        let mut snap = sample();
+        snap.profile.collections.restore("orvale:oak_log", 1234, 4);
+        snap.profile.collections.unlock_recipe("wood_plank");
+        snap.profile.collections.unlock_buff("keen_eye");
+        let back = decode(&frame(&encode_body(&snap))).unwrap();
+        assert_eq!(back.snapshot.profile.collections, snap.profile.collections);
+        assert_eq!(
+            back.snapshot
+                .profile
+                .collections
+                .claimed_tier("orvale:oak_log"),
+            4
+        );
+        assert!(back
+            .snapshot
+            .profile
+            .collections
+            .recipe_unlocked("wood_plank"));
     }
 
     #[test]
@@ -936,9 +1253,46 @@ pub(crate) mod tests {
     fn every_action_and_armour_piece_has_a_stable_key() {
         let keys: Vec<&str> = Action::ALL.iter().map(|a| a.key()).collect();
         assert_eq!(keys, ["chop", "mine", "forage", "fish", "fight", "craft"]);
-        for armour in Armour::ALL {
-            assert_eq!(armour_from(armour_key(armour)), Some(armour));
-        }
+        let mut keys: Vec<&str> = Armour::ALL.iter().map(|a| armour_key(*a)).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), Armour::ALL.len());
+    }
+
+    #[test]
+    fn a_version_two_save_moves_its_cloak_and_keeps_every_charm() {
+        // Version 2 wore the cloak under armour and charms by number. Version 3 has a cloak trinket and typed
+        // trinket slots. Two charms share one necklace slot, so the second one goes to the bag, not lost.
+        let old = "seed 7\nmode survival\nslots 2\n\
+                   equip armour cloak orvale:hearth_cloak -\n\
+                   equip accessory 0 orvale:seedling_charm -\n\
+                   equip accessory 1 orvale:seedling_charm -\nend\n";
+        let read = decode(&frame_at(2, old)).expect("a version 2 save reads");
+        let eq = &read.snapshot.profile.equipment;
+        assert_eq!(
+            eq.accessories[Trinket::Cloak.index()],
+            Some(Gear::new("orvale:hearth_cloak")),
+            "the cloak moves from armour to its trinket slot"
+        );
+        assert_eq!(
+            eq.accessories[Trinket::Necklace.index()],
+            Some(Gear::new("orvale:seedling_charm"))
+        );
+        assert!(eq.armour.iter().all(Option::is_none));
+        let bagged = read
+            .snapshot
+            .profile
+            .inventory
+            .slots()
+            .iter()
+            .filter(|s| matches!(s, Some(Stack::Gear(g)) if g.item == "orvale:seedling_charm"))
+            .count();
+        assert_eq!(bagged, 1, "the second charm is kept in the bag");
+        assert!(
+            read.notes.is_empty(),
+            "nothing was dropped: {:?}",
+            read.notes
+        );
     }
 
     #[test]
@@ -965,5 +1319,24 @@ pub(crate) mod tests {
     #[test]
     fn there_is_one_migration_step_per_version_gap() {
         assert_eq!(MIGRATIONS.len() as u32, VERSION - 1);
+    }
+
+    /// A version 2 save written by main (`encode(sample(), 1_765_000_000)` before the 3.7 and 3.8 work). Every later
+    /// change must still read it back as the same player, so a new line never breaks an old save.
+    #[test]
+    fn a_version_two_save_from_main_still_reads_back_the_same_player() {
+        let bytes = include_bytes!("testdata/main_v2.sav");
+        let back = decode(bytes).expect("the main save reads back");
+        // The v4 to v5 step seeds the Collections counts from the bag, so the expected player has them too.
+        let mut want = sample();
+        for stack in want.profile.inventory.slots().iter().flatten() {
+            if let Stack::Material { key, count } = stack {
+                want.profile.collections.restore(key, *count, 0);
+            }
+        }
+        want.profile.collections.settle();
+        assert_eq!(back.snapshot, want);
+        assert_eq!(back.saved_at, 1_765_000_000);
+        assert!(back.notes.is_empty(), "{:?}", back.notes);
     }
 }

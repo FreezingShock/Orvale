@@ -1,0 +1,56 @@
+# Chat commands: types a few commands into the chat box, then checks what they did.
+# Needs Allow cheats on. Run with a settings file that has `cheats = true` (see the run note in docs/workflow/scripted-input.md).
+# Bugs this catches: /give not reaching the bag, /help and the suggestions, /clear emptying the log, /speed and /home messages.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+chat open
+wait 10
+chat type /help
+wait 10
+shot 01_help_typed
+chat send
+wait 15
+shot 02_help_listed
+chat open
+wait 5
+chat type /home
+chat send
+wait 15
+chat open
+wait 5
+chat type /sethome
+chat send
+wait 15
+shot 03_sethome
+chat open
+wait 5
+chat type /give oak_log 16
+chat send
+wait 15
+expect count orvale:oak_log 16
+chat open
+wait 5
+chat type /give nonsense
+chat send
+wait 15
+shot 04_give_unknown
+chat open
+wait 5
+chat type /speed 2
+chat send
+wait 15
+chat open
+wait 5
+chat type /give oak_log 0
+chat send
+wait 15
+shot 05_bad_count
+chat open
+wait 5
+chat type /clear
+chat send
+wait 15
+shot 06_cleared
+log chat commands
+quit

@@ -1,4 +1,4 @@
-# Screenshots and machines (detail for WORKFLOW sections 3 and 7)
+﻿# Screenshots and machines (detail for WORKFLOW sections 3 and 7)
 
 Read this when your change is visual, or when you work on the PC or the Mac. The steps are in `docs/WORKFLOW.md`.
 
@@ -9,6 +9,12 @@ Read this when your change is visual, or when you work on the PC or the Mac. The
   before merge. Say in the PR what you saw.
 - Capture mode draws the poses to PNG and exits. It hides the window and sends no keys, so it never takes focus from
   Nathan. Never send keystrokes or clicks to Nathan's PC.
+- **Focus-safe rule (6 Dec).** A capture on any machine must not steal focus, move the cursor or change the display.
+  The capture window is created hidden and inactive (`with_visible(false)`, `with_active(false)`), never fullscreen
+  (the saved fullscreen setting is ignored), and capture never grabs, confines, warps or hides the cursor (`App::grab`
+  returns early). Do not add `set_fullscreen`, `focus_window`, window levels or cursor calls to the capture path.
+- **One PC run at a time, batched.** Put every preset for a batch in one `TERRANE_CAPTURE=preset:a,b,c` launch, not one
+  launch per shot. Each launch opens a window and loads the world, so relaunching is the slow part. Build once per commit.
   ```powershell
   $env:TERRANE_CAPTURE = 'preset:spawn,ring_water,far_view,shadow_close'
   .\target\release\terrane_app.exe 7
@@ -19,6 +25,8 @@ Read this when your change is visual, or when you work on the PC or the Mac. The
   capture run after merge, and the PR must say so.
 - For timing, use `TERRANE_CAPTURE_HOLD` with `TERRANE_FRAME_LOG_SETTLED=1`, so the numbers start after loading. Compare
   captures against a baseline built from the same commit. An old binary once made a ribbon look new.
+- **Automatic check.** After each merge, the PC runs every preset and diffs it against the accepted set (scripts/gpu_check.ps1, see docs/workflow/gpu-check.md). It does not replace the look check above; it catches a change the diff shows, and it needs Nathan to accept new pictures.
+- To check a click, a key or a hover (not just how a frame looks), use scripted input (`TERRANE_INPUT`). It runs the same headless way and writes PNGs and a PASS or FAIL report. See `docs/workflow/scripted-input.md`.
 - Post the screenshots in the hand-back message (six at most per post), so Nathan sees them without digging.
 
 ## 7. Machines and worktrees

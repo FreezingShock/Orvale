@@ -1,0 +1,179 @@
+//! Scripted input (TERRANE_INPUT): the script's steps run through the same handlers the window's events use
+//! (keys, clicks, scroll, look, the chat box), the pointer goes to egui, and the checks read the state the app
+//! already keeps. The parsing, the timing and the report are in `script_input.rs`; this file only connects them.
+use super::App;
+use crate::script_input::{Act, Check, MouseKey, Runner};
+use std::time::Instant;
+use winit::event::MouseScrollDelta;
+
+impl App {
+    /// Run the steps due on this frame. Called at the top of each frame, before the frame draws.
+    pub(super) fn script_frame(&mut self) {
+        let Some(mut run) = self.script.take() else {
+            return;
+        };
+        for act in run.advance(Instant::now()) {
+            self.script_act(&mut run, act);
+        }
+        self.script = Some(run);
+    }
+
+    fn script_act(&mut self, run: &mut Runner, act: Act) {
+        match act {
+            Act::Key { code, pressed } => {
+                // Shift is also a modifier for the UI, so a scripted shift-click reads as shift-click.
+                if matches!(
+                    code,
+                    winit::keyboard::KeyCode::ShiftLeft | winit::keyboard::KeyCode::ShiftRight
+                ) {
+                    if let Some(gpu) = self.gpu.as_mut() {
+                        gpu.ui.set_shift(pressed);
+                    }
+                }
+                self.on_key(code, pressed, false)
+            }
+            Act::Move { x, y } => {
+                run.pointer = [x, y];
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.ui.inject_pointer(run.pointer);
+                }
+            }
+            Act::Button { button, pressed } => {
+                let egui_button = match button {
+                    MouseKey::Left => egui::PointerButton::Primary,
+                    MouseKey::Right => egui::PointerButton::Secondary,
+                };
+                if let Some(gpu) = self.gpu.as_mut() {
+                    gpu.ui.inject_button(run.pointer, egui_button, pressed);
+                }
+                // The same calls as the window's mouse events in `window_event`.
+                let key = match button {
+                    MouseKey::Left => crate::keys::MouseKey::Left,
+                    MouseKey::Right => crate::keys::MouseKey::Right,
+                };
+                if pressed {
+                    self.on_mouse(key);
+                } else {
+                    self.on_mouse_release(key);
+                }
+            }
+            Act::Scroll(lines) => self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines)),
+            Act::Give { item, n } => match self.give_material(&item, n) {
+                Ok(_) => run.report.push(format!("give {item} {n}")),
+                Err(e) => run.record(false, format!("give {item} {n}: {e}")),
+            },
+            Act::Look(dx, dy) => self.on_look(dx, dy),
+            Act::Chat(true) => {
+                if !self.chat.open {
+                    self.open_chat("");
+                }
+            }
+            Act::Chat(false) => {
+                if self.chat.open {
+                    self.close_chat();
+                }
+            }
+            Act::ChatType(text) => {
+                if self.chat.open {
+                    self.chat.typing.type_text(&text);
+                } else {
+                    run.record(false, format!("chat type {text}: the chat box is closed"));
+                }
+            }
+            Act::ChatSend => {
+                if self.chat.open {
+                    self.send_chat();
+                }
+            }
+            // The frame takes the picture (see `frame.rs`); the runner holds the script until it is saved.
+            Act::Shot(_) => {}
+            Act::Log(label) => {
+                let line = format!(
+                    "state pack {} chat {} menu {} selected {}",
+                    open_word(self.hud.pack_open),
+                    open_word(self.chat.open),
+                    open_word(self.game.menu_open()),
+                    self.profile.hotbar.selected()
+                );
+                let text = if label.is_empty() {
+                    line
+                } else {
+                    format!("{label}: {line}")
+                };
+                run.report.push(format!("log {text}"));
+            }
+            Act::Expect(check) => {
+                let (pass, text) = self.script_check(&check);
+                run.record(pass, text);
+            }
+            Act::Quit => {}
+        }
+    }
+
+    /// Whether a checked state holds right now, and the line the report shows for it.
+    fn script_check(&self, check: &Check) -> (bool, String) {
+        match check {
+            Check::Count { item, n } => {
+                let got = self.profile.inventory.count(item);
+                (got == *n, format!("expect count {item} {n} (got {got})"))
+            }
+            Check::Pack(want) => {
+                let got = self.hud.pack_open;
+                (
+                    got == *want,
+                    format!("expect pack {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::Chat(want) => {
+                let got = self.chat.open;
+                (
+                    got == *want,
+                    format!("expect chat {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::Menu(want) => {
+                let got = self.game.menu_open();
+                (
+                    got == *want,
+                    format!("expect menu {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::Selected(n) => {
+                let got = self.profile.hotbar.selected();
+                (got == *n, format!("expect selected {n} (got {got})"))
+            }
+            Check::Bind { action, text } => {
+                let got = crate::keys::setting_index(action)
+                    .map(|i| self.settings.keys[i].clone())
+                    .unwrap_or_else(|| "no such action".into());
+                (
+                    got == *text,
+                    format!("expect bind {action} {text} (got {got})"),
+                )
+            }
+        }
+    }
+
+    /// Write the report and note whether a check failed. Called once, when the script is done.
+    pub(super) fn finish_script(&mut self) {
+        let Some(run) = self.script.as_ref() else {
+            return;
+        };
+        match run.write_report() {
+            Ok(path) => eprintln!("script: report {}", path.display()),
+            Err(e) => eprintln!("script: report not written: {e}"),
+        }
+        self.script_failed = run.failed > 0;
+        if run.failed > 0 {
+            eprintln!("script: {} check(s) failed", run.failed);
+        }
+    }
+}
+
+fn open_word(open: bool) -> &'static str {
+    if open {
+        "open"
+    } else {
+        "closed"
+    }
+}

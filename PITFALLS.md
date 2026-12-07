@@ -17,7 +17,7 @@ This file holds what every thread needs: **Code** (rules for any change to the R
 
 ## Code
 
-- **The engine still names the game in 27 files (checked 4 Dec 2026).** `terrane_app` depends on `orvale` (see its
+- **The engine still names the game in 26 files (checked 6 Dec 2026, main `120531c`; the 5 Dec count of 36 was stale).** `terrane_app` depends on `orvale_core` (see its
   `Cargo.toml`), and the files in `KNOWN_BREAKS` (`crates/terrane_core/tests/boundaries.rs`) name the game. The spawn
   village (S1) and the plant rules (S3) have moved to the game. The rest moves in the stages of
   `memory/decisions/2026/2026-12-04-engine-game-split.md`. Do not add a file to the list: the guard fails the PR. Make the file
@@ -32,8 +32,8 @@ This file holds what every thread needs: **Code** (rules for any change to the R
   everything from the seed and world position. Landmark shapes are functions for the same reason.
 - **rustfmt is clean on main; keep it that way.** Run `cargo fmt --all` before every PR. Do not mix a
   whole-repo reformat into a feature PR; do it as its own PR.
-- **Clippy on `terrane_core` was clean on 3 Dec 2026, and two warnings in `anim.rs` were reported on 4 Dec** (from the animation work, not yet fixed; check before you claim zero). The old count of 23 is gone. Keep it at zero;
-  check with `cargo clippy --release -p terrane_core --all-targets`. Lint fixes still belong in a small PR of their own.
+- **Clippy on `terrane_core` must stay at zero warnings, and two were reported on 4 Dec in `anim.rs`.** Check the count
+  on your branch (`docs/WORKFLOW.md`, section 2). Lint fixes go in a small PR of their own.
 - **A speed change that must not change the world needs a digest.** #162 (chunk decode, water faces, noise) was
   checked by an FNV digest over every chunk's blocks and mesh quads, on seeds 7, 2026 and 1. Do the same for any
   generation or meshing change, or it is not known to be bit-identical.
@@ -74,9 +74,8 @@ This file holds what every thread needs: **Code** (rules for any change to the R
 - **Open the PR ready, with auto-merge on, in the same step.** A draft left until it turns green sits there, and
   GitHub refuses auto-merge once a PR is already clean. Nathan then has to press merge by hand. Open it ready,
   turn on `gh pr merge --auto --squash` at once, and let the required checks decide.
-- **Cloud sessions cannot use GitHub's GraphQL API.** `gh pr create`, `gh pr merge` and `gh pr view` fail there
-  with a 403 that names the REST routes. Use `gh api repos/FreezingShock/Orvale/pulls ...` and the `ccr` routes
-  for auto-merge (see `docs/WORKFLOW.md`).
+- **Cloud sessions cannot use GitHub's GraphQL API.** `gh pr create` and `gh pr merge` fail there. Use the REST
+  routes in `docs/WORKFLOW.md`, section 4.
 - **Check a PR number before you call it merged or open.** On 4 Dec 2026 a coordinator note listed #163 as merged
   while it was still open, and the docs were then written against that. #163 merged later that day. Run
   `gh api repos/FreezingShock/Orvale/pulls/<n>` (or read `git log origin/main`) before you describe a PR.
