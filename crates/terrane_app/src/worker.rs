@@ -488,6 +488,7 @@ fn worker(
         if !map_cols.is_empty() {
             let view = world.shared_for(&crate::map::positions_of(&map_cols));
             let _ = map.send(crate::map::Feed::Columns {
+                sent: std::time::Instant::now(),
                 view,
                 cols: map_cols,
             });
