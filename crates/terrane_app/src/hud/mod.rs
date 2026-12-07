@@ -1655,6 +1655,8 @@ const TIP_PAD: f32 = 14.0;
 const TIP_NAME_SIZE: f32 = 22.0;
 const TIP_LINE_SIZE: f32 = 15.0;
 const TIP_LINE_H: f32 = 20.0;
+/// The width of the tooltip's stats section: the content width, from its left edge to the amounts' right edge.
+const TIP_STAT_W: f32 = TIP_WIDTH - 2.0 * TIP_PAD;
 const TIP_TAG_SIZE: f32 = 12.5;
 const TIP_TAG_H: f32 = 20.0;
 const TIP_TAG_GAP: f32 = 6.0;
@@ -1702,7 +1704,12 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
     let screen = ctx.screen_rect();
 
     let tag_rows = tag_rows(ctx, &c.tags);
-    let lines_h = c.lines.len() as f32 * TIP_LINE_H;
+    let stats_h = if c.stat_lines.is_empty() {
+        0.0
+    } else {
+        8.0 + c.stat_lines.len() as f32 * TIP_LINE_H
+    };
+    let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H;
     let tags_h = tag_rows.len() as f32 * (TIP_TAG_H + TIP_TAG_GAP);
     let height = TIP_PAD
         + TIP_NAME_SIZE
@@ -1736,6 +1743,48 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
         colour(rar),
     );
     y += TIP_NAME_SIZE + 8.0;
+    if !c.stat_lines.is_empty() {
+        p.line_segment(
+            [pos2(x, y + 2.0), pos2(x + TIP_STAT_W, y + 2.0)],
+            Stroke::new(1.0_f32, colour(theme::RULE)),
+        );
+        y += 8.0;
+    }
+    // The stats section: one row per stat, its icon, its name, a dotted leader, and the amount on the right in white.
+    for (stat, value) in &c.stat_lines {
+        let row_y = y + 1.0;
+        crate::menu::sprite::draw(
+            &p,
+            stat.icon(),
+            orvale_core::hub::sprites::color,
+            pos2(x, row_y),
+            1.1,
+            false,
+        );
+        let amount = format!("{}{value:.0}", if *value < 0.0 { "" } else { "+" });
+        let right = x + TIP_STAT_W;
+        let amount_rect = p.text(
+            pos2(right, y),
+            Align2::RIGHT_TOP,
+            &amount,
+            body(TIP_LINE_SIZE),
+            colour(theme::CREAM),
+        );
+        let name_rect = p.text(
+            pos2(x + 18.0, y),
+            Align2::LEFT_TOP,
+            stat.name(),
+            body(TIP_LINE_SIZE),
+            colour(theme::MUTED),
+        );
+        // Dots from the end of the name to the start of the amount, one every 4 points.
+        let mut dx = name_rect.right() + 6.0;
+        while dx < amount_rect.left() - 6.0 {
+            p.circle_filled(pos2(dx, y + TIP_LINE_H * 0.5), 0.8, colour(theme::FAINT));
+            dx += 4.0;
+        }
+        y += TIP_LINE_H;
+    }
     for line in &c.lines {
         p.text(
             pos2(x, y),

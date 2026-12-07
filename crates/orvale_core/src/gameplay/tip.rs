@@ -11,6 +11,8 @@ use super::recipe;
 pub struct Content {
     pub name: String,
     pub lines: Vec<String>,
+    /// Stat lines, each with its icon. Drawn before `lines`.
+    pub stat_lines: Vec<(crate::stats::Stat, f32)>,
     /// Small tags above the footer. Each has its text and whether it is a highlight (drawn in the rarity colour).
     pub tags: Vec<String>,
     /// The bottom line: rarity and kind, in caps.
@@ -30,6 +32,7 @@ pub fn content(stack: &Stack) -> Option<Content> {
             Some(Content {
                 name,
                 lines: Vec::new(),
+                stat_lines: Vec::new(),
                 tags,
                 footer,
             })
@@ -44,10 +47,8 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     if def.power > 0.0 {
         lines.push(format!("Power {:.1}", def.power));
     }
-    // Stat lines first: the icon and the value, as the Your Profile page shows them.
-    for (stat, value) in crate::stats::gear_lines(gear) {
-        lines.push(crate::stats::line_text(stat, value));
-    }
+    // Stat lines first, each with its icon, as the Your Profile page shows them.
+    let stat_lines = crate::stats::gear_lines(gear);
     let mut tags = vec![format!("TIER {}", def.tier)];
     if let Layer::Tool(action) = def.layer {
         tags.push(action.name().to_uppercase());
@@ -85,6 +86,7 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     Some(Content {
         name: def.name.to_string(),
         lines,
+        stat_lines,
         tags,
         footer,
     })
