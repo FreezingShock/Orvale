@@ -159,7 +159,7 @@ fn rail(ui: &mut Ui, menu: &mut Menu, p: f32) {
 }
 
 fn graphics(ui: &mut Ui, s: &mut Settings, p: f32) {
-    let rows = Rows::new(p, 11);
+    let rows = Rows::new(p, 12);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Graphics"));
     if let Some(v) = reveal::element(ui, rows.next(), |ui| {
         widgets::slider(
@@ -239,6 +239,9 @@ fn graphics(ui: &mut Ui, s: &mut Settings, p: f32) {
     }
     reveal::element(ui, rows.next(), |ui| {
         widgets::toggle(ui, "Battery saver", &mut s.battery_saver, None)
+    });
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Saver on battery", &mut s.auto_battery_saver, None)
     });
     reveal::element(ui, rows.next(), |ui| {
         widgets::toggle(ui, "V-sync", &mut s.vsync, None)

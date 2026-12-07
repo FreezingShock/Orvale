@@ -24,3 +24,8 @@
 ## Next
 - Bench the frame cap (frame_stats `present_max` / frame log) on the Mac and PC, before and after.
 - Expose block art as a setting; coordinate with "Audit block art performance" first.
+
+## Update (same PR)
+- Auto battery saver: `auto_battery_saver` (on by default on macOS). `power.rs` reads `pmset -g batt` at start and every 30 s; on battery the saver turns on by itself. Options > Graphics > "Saver on battery".
+- The saver is now computed as `Settings::saver_on(on_battery)`; the effective_* helpers take that flag. The leaf setting remeshes when the saver changes.
+- Still open: block art and block light as live settings (block art is a GPU value written once at upload, so it needs a buffer rewrite; block light needs a remesh; coordinated with the block-art audit thread), shadows, grass density, render distance presets, the Mac bench.

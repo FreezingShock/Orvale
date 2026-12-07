@@ -30,6 +30,7 @@ pub mod menu;
 pub mod mesh;
 pub mod mesher;
 pub mod pacing;
+mod power;
 pub mod player;
 pub mod pool;
 pub mod ram;

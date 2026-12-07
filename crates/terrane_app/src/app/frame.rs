@@ -300,7 +300,10 @@ impl App {
         // A capture pose may carry its own sun (the sea presets); otherwise the game's sun applies. A pose
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
         // The light comes from the sun by day and the moon by night (see app/sky.rs).
-        let sky = self.sky.uniforms(self.settings.effective_cloud_quality(), self.seed);
+        let sky = self.sky.uniforms(
+            self.settings.effective_cloud_quality(self.settings.saver_on(self.on_battery)),
+            self.seed,
+        );
         let sun_override = self.capture.as_ref().and_then(|c| c.sun());
         if sky.light_moved || sun_override.is_some() {
             gpu.shadow_dirty = true;
