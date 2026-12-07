@@ -21,3 +21,11 @@
 ## Next
 - Fluid owner: decide whether generated river water or the fluid rule should move, then un-ignore `a_loaded_river_is_already_settled`. Repro: `cargo test --release -p terrane_core --test river_fluid -- --ignored`.
 - Input-script coverage for the creative menu and armour equip, on a PC or Mac run.
+
+## Input scripts run (added after the first push)
+- The creative, teleport and armour-equip scripts already exist (`creative_menu.input`, `world_map_menu.input`, `pack_armour_equip.input`). No new script was written: a copy would test nothing new.
+- Run under `xvfb-run -a -s "-screen 0 1280x720x24"` in the cloud, with `cheats = true` in `$XDG_CONFIG_HOME/orvale/settings.txt`, Mesa Vulkan drivers installed (without them the app panics at surface creation):
+  - `creative_menu`: 6 PASS, 0 FAIL. Counts 0, 99, 198 autumn leaves and the Pack state.
+  - `pack_armour_equip`: 2 PASS, 0 FAIL. Pack open and closed only.
+  - `world_map_menu`: ran; the toast reads "Teleported to -43.5 63 -33.5" and the HUD matches it. The script has no position assertion, so this was checked by eye.
+- The armour script checks gear only by eye (shots): the scripting language has no `expect` for gear slots or position. Adding `expect gear <slot> <item>` and `expect pos` is an app tooling change, not a test change, so it is left for the coordinator to route.
