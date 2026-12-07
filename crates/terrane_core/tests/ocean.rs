@@ -274,8 +274,11 @@ fn island_ground_has_gentle_slopes() {
                 // Mountains are steep on purpose; the rule is for the sea, its shore and its islands.
                 // The shore band only: inland of it the landforms (terraces, tors, river banks) are steep on purpose.
                 // River banks are left out too: a river is cut from the land behind it, so its bank can be a short step.
-                let river =
-                    |x: i32| terrane_core::terrain::river_strength(seed, x as f32, z as f32) > 0.2;
+                // Lake shores too: a lake now sits wherever its basin is, at its own level, with a shore of its own.
+                let river = |x: i32| {
+                    terrane_core::terrain::river_strength(seed, x as f32, z as f32) > 0.2
+                        || terrane_core::landform::lake_strength(seed, x as f32, z as f32) > 0.0
+                };
                 if a.min(b) >= SEA - 6 && a.max(b) < SEA + 8 && !river(x) && !river(x + grid.step) {
                     assert!(
                         (a - b).abs() as f32 <= 1.5 * grid.step as f32,

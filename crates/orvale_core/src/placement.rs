@@ -8,13 +8,15 @@
 //! The grass-like sprites (`TINTED`) are drawn in the colour of the ground block of their biome, so the plants
 //! read as the ground under them (the same colour the ground and the leaves share).
 use std::collections::HashMap;
+#[cfg(test)]
+use terrane_core::SEA;
 use terrane_core::{
     block::COLORS,
     fine::{Place, Prop},
     noise::{fbm, hash, rand, smoothstep},
     plan::WorldPlan,
     terrain::{grass_for, Biome, Column},
-    CS, SEA,
+    CS,
 };
 
 // Salts for this module. Any value that no other salt uses; changing one re-rolls that choice for every seed.
@@ -349,7 +351,7 @@ fn sparse(name: &'static str) -> &'static str {
 /// Plants come in clumps: a cover field decides where grass grows at all, a jittered grid of clumps (6 blocks)
 /// gives each its own fill, kind and lightness, and thin variants sit at clump edges and in sparse clumps.
 pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<Placed> {
-    if c.height <= SEA + 1 || c.top != grass_for(c.biome) {
+    if c.height <= c.water + 1 || c.top != grass_for(c.biome) {
         return None;
     }
     let rules = rules(c.biome)?;
@@ -525,6 +527,8 @@ mod tests {
     fn column(biome: Biome) -> Column {
         Column {
             height: SEA + 10,
+            water: SEA,
+            fall: 0,
             low: SEA + 10,
             top: grass_for(biome),
             biome,
@@ -735,6 +739,8 @@ mod cover_report {
         for b in BIOMES {
             let c = Column {
                 height: SEA + 10,
+                water: SEA,
+                fall: 0,
                 low: SEA + 10,
                 top: grass_for(b),
                 biome: b,

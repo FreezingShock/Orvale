@@ -14,7 +14,6 @@ use crate::{
     plan::WorldPlan,
     salt,
     terrain::{grass_for, Biome, Column},
-    SEA,
 };
 
 pub use crate::fine::{Voxel, SUB};
@@ -68,7 +67,7 @@ pub fn tint(biome: Biome) -> [u8; 3] {
 /// `c` is that column. Returns None for bare ground, sand, stone, snow, water, trails and landmarks.
 pub fn spot(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<Spot> {
     // Only the grass the biome sets: trails, stone slopes and sand all fail this test.
-    if c.height <= SEA + 1 || c.top != grass_for(c.biome) {
+    if c.height <= c.water + 1 || c.top != grass_for(c.biome) {
         return None;
     }
     let base = match c.biome {
