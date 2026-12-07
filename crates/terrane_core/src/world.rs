@@ -555,14 +555,17 @@ impl World {
     /// `open[f]` (faces in -x, +x, -y, +y, -z, +z order) treats that neighbour as empty, so the chunk
     /// gets a wall on that face. Use it on faces where the neighbour is drawn at another level.
     pub fn padded(&mut self, pos: ChunkPos, open: [bool; 6]) -> Vec<u8> {
-        self.prepare(&Self::padding_positions(pos, open), 1);
-        self.shared().padded(pos, open)
+        let reads = Self::padding_positions(pos, open);
+        self.prepare(&reads, 1);
+        // Only the chunks the mesh reads: `shared()` would copy every loaded chunk's handle on each call.
+        self.shared_for(&reads).padded(pos, open)
     }
 
     /// Mesh with the given faces walled. All faces closed is the plain mesh.
     pub fn mesh_seams(&mut self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
-        self.prepare(&Self::padding_positions(pos, open), 1);
-        self.shared().mesh(pos, open)
+        let reads = Self::padding_positions(pos, open);
+        self.prepare(&reads, 1);
+        self.shared_for(&reads).mesh(pos, open)
     }
 
     pub fn mesh(&mut self, pos: ChunkPos) -> Mesh {
