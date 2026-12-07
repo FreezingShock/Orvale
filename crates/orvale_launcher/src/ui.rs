@@ -4,6 +4,7 @@ use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Pos2, Rect, Response, Sense, Stroke, Vec2,
 };
 use orvale_core::theme;
+use terrane_core::chamfer::chamfer_corners;
 
 /// The Update button's green: a muted leaf green. The shared palette has no green, so it lives here, next to its use.
 pub const UPDATE_GREEN: theme::Rgb = [0x7F, 0xB0, 0x69];
@@ -419,17 +420,14 @@ fn arc(center: Pos2, radius: f32, start: f32, sweep: f32) -> Vec<Pos2> {
 /// The bevel: a sharp plate with its corners cut at 45 degrees, as in the game's hotbar and menus. `cut` is the depth
 /// of each corner in pixels.
 pub fn bevel_points(rect: Rect, cut: f32) -> Vec<Pos2> {
-    let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom());
-    vec![
-        Pos2::new(l + cut, t),
-        Pos2::new(r - cut, t),
-        Pos2::new(r, t + cut),
-        Pos2::new(r, b - cut),
-        Pos2::new(r - cut, b),
-        Pos2::new(l + cut, b),
-        Pos2::new(l, b - cut),
-        Pos2::new(l, t + cut),
-    ]
+    chamfer_corners(
+        [rect.left(), rect.top()],
+        [rect.right(), rect.bottom()],
+        cut,
+    )
+    .iter()
+    .map(|p| Pos2::new(p[0], p[1]))
+    .collect()
 }
 
 /// Corner depth for the launcher's cards and buttons.
@@ -665,9 +663,33 @@ fn shine(ui: &egui::Ui, face: Rect, salt: &str, hover: f32) {
 
 /// The Update and Play face as a progress bar while the update runs: the dark plate fills in ember from the left as
 /// the update goes, with the shine across the fill and the percentage in the middle.
-pub fn progress_button(ui: &mut egui::Ui, salt: &str, size: Vec2, progress: f32) -> Response {
+pub fn progress_button(
+    ui: &mut egui::Ui,
+    salt: &str,
+    size: Vec2,
+    progress: f32,
+    stage: &str,
+) -> Response {
     let (face, response) = ui.allocate_exact_size(size, Sense::hover());
-    let p = progress.clamp(0.0, 1.0);
+    // The bar eases toward the reported progress rather than jumping, so the build's steps read as motion. The
+    // displayed value only ever moves toward the target and never passes it.
+    let id = ui.scope_id().with(("progress_shown", salt));
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    let target = progress.clamp(0.0, 1.0);
+    let p = ui.ctx().data_mut(|d| {
+        let shown: f32 = d.get_temp(id).unwrap_or(target);
+        let eased = shown + (target - shown) * (1.0 - (-dt * 8.0).exp());
+        let next = if (target - eased).abs() < 0.001 {
+            target
+        } else {
+            eased
+        };
+        d.insert_temp(id, next);
+        next
+    });
+    if (target - p).abs() > 0.0005 {
+        ui.ctx().request_repaint();
+    }
     let painter = ui.painter();
     painter.add(egui::Shape::convex_polygon(
         bevel_points(face, CUT),
@@ -697,13 +719,24 @@ pub fn progress_button(ui: &mut egui::Ui, salt: &str, size: Vec2, progress: f32)
         Stroke::new(1.0, with_alpha(theme::RULE, 0.6)),
         egui::StrokeKind::Inside,
     );
+    // The percentage sits above the current stage, so a long build still says what it is doing.
+    let pct_at = face.center() - Vec2::new(0.0, 7.0);
     painter.text(
-        face.center(),
+        pct_at,
         Align2::CENTER_CENTER,
         format!("{}%", (p * 100.0).round() as u32),
         display(20.0),
         color(theme::CREAM),
     );
+    if !stage.is_empty() {
+        painter.text(
+            face.center() + Vec2::new(0.0, 13.0),
+            Align2::CENTER_CENTER,
+            stage,
+            display(11.0),
+            color(theme::FAINT),
+        );
+    }
     response
 }
 

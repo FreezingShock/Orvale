@@ -7,6 +7,7 @@ use egui::{
 };
 use orvale_core::theme::{self, Rgb};
 use std::sync::Arc;
+use terrane_core::chamfer::chamfer_corners;
 
 pub fn color(c: Rgb) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
@@ -145,16 +146,10 @@ pub fn dim(painter: &Painter, rect: Rect, strength: f32) {
 
 /// The corners of a rectangle with each corner cut at 45 degrees by `c` px, clockwise from the top edge.
 pub fn chamfer_points(r: Rect, c: f32) -> Vec<Pos2> {
-    vec![
-        Pos2::new(r.left() + c, r.top()),
-        Pos2::new(r.right() - c, r.top()),
-        Pos2::new(r.right(), r.top() + c),
-        Pos2::new(r.right(), r.bottom() - c),
-        Pos2::new(r.right() - c, r.bottom()),
-        Pos2::new(r.left() + c, r.bottom()),
-        Pos2::new(r.left(), r.bottom() - c),
-        Pos2::new(r.left(), r.top() + c),
-    ]
+    chamfer_corners([r.left(), r.top()], [r.right(), r.bottom()], c)
+        .iter()
+        .map(|p| Pos2::new(p[0], p[1]))
+        .collect()
 }
 
 /// A filled rectangle with its corners cut at 45 degrees (the Orvale stone shape).
@@ -164,26 +159,6 @@ pub fn chamfer_fill(painter: &Painter, r: Rect, c: f32, fill: Color32) {
         fill,
         egui::Stroke::NONE,
     ));
-}
-
-/// The part of a convex polygon with x at most `x_max`, as a new polygon. Used to cut an accent stripe so it
-/// follows the chamfered edge of the shape it sits on.
-pub fn clip_left(poly: &[Pos2], x_max: f32) -> Vec<Pos2> {
-    let mut out = Vec::with_capacity(poly.len() + 2);
-    for i in 0..poly.len() {
-        let a = poly[i];
-        let b = poly[(i + 1) % poly.len()];
-        let a_in = a.x <= x_max;
-        let b_in = b.x <= x_max;
-        if a_in {
-            out.push(a);
-        }
-        if a_in != b_in {
-            let t = (x_max - a.x) / (b.x - a.x);
-            out.push(Pos2::new(x_max, a.y + (b.y - a.y) * t));
-        }
-    }
-    out
 }
 
 /// The outline of a chamfered rectangle, in `stroke`.

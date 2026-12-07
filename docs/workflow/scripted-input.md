@@ -53,20 +53,23 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | --- | --- |
 | `wait <frames>` | Does nothing for N frames. Frames are the app's draw frames, so the wait is as long as the machine makes it. |
 | `wait_ms <ms>` | Does nothing for this long on the wall clock. Use it at start-up to let the world load. |
-| `key down\|up\|tap <Key>` | A key pressed, released, or pressed and released on the next frame. Key names are winit's `KeyCode` names: `KeyA`, `Digit1`, `Escape`, `Tab`, `ShiftLeft`, `ControlLeft`, `ArrowUp`, `F5`. |
+| `key down\|up\|tap <Key>` | A key pressed, released, or pressed and released on the next frame. Key names are winit's `KeyCode` names: `KeyA`, `Digit1`, `Escape`, `Tab`, `ShiftLeft`, `ControlLeft`, `ArrowUp`, `F5`. `ShiftLeft` or `ShiftRight` held also sets Shift for the UI, so a click with it held is a shift-click. |
 | `mouse move <x> <y>` | The pointer at window pixels x, y. The menus and hover see it through egui. |
 | `mouse down\|up left\|right` | A button pressed or released where the pointer is. |
 | `click left\|right [x y]` | Moves to x y if given, presses, releases on the next frame. |
 | `drag <x0> <y0> <x1> <y1> <n>` | Left button from x0,y0 to x1,y1 over n frames, then released. |
 | `scroll <lines>` | Wheel up (positive) or down (negative). It steps the hotbar in play. |
 | `look <dx> <dy>` | Raw mouse motion, as for turning the view. It turns the view only while the pointer is captured. |
-| `chat open\|close` | The chat box, as T and Escape. Typing into the box is not supported yet (see Limits). |
+| `chat open\|close` | The chat box, as T and Escape. |
+| `chat type <text>` | Types the text into the open box, spaces and slashes kept. Fails the run if the box is closed. |
+| `chat send` | Sends the open box's line, as Enter does (the box closes). |
 | `give <item> <n>` | Puts n of a material in the bag, as a pickup would. Setup for a count check. Item names are the material table's keys, such as `orvale:oak_log`. |
 | `shot <name>` | A PNG named `<name>.png`, taken on this frame. The script waits until it is saved. |
 | `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, and the selected hotbar slot. |
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
 | `expect pack\|chat\|menu open\|closed` | The state of that panel. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
+| `expect bind <name> <text>` | The bind text in the settings for an action, by its file name (`forward`, `pack`, `hotbar_3`). Text is `Ctrl+KeyP`, `MouseLeft` or `none`. |
 | `quit` | Ends the run here. |
 
 Two shortcuts expand at parse time: `key tap` and `click` are a press and a release on the next frame, so a
@@ -82,7 +85,11 @@ before, and each checks what it can:
 | `title_hover_updates.input` | Hover on a title button, then move away and back | Two shots a fixed time apart, and a re-entry shot, to compare by eye (the shine must not restart). Checks the menu is open. |
 | `pack_move_item_count.input` | Inventory dupe: move a stack with two clicks | The count stays at 5 after the move. The duplicate bug changes it. Shots before and after. |
 | `chat_close_then_m.input` | Chat closes, then M | After the chat closes, M opens the Pack (on its book) and the expect passes. Shot to see the Pack is not greyed. |
+| `creative_menu.input` | Creative window: a click takes a stack, a drag from the grid drops one on an empty hotbar slot, and the Pack tab opens the gear face | Two stacks of 64 autumn leaf in the bag after the click and the drag. Needs `cheats = true` for `/gamemode`. |
+| `chat_commands.input` | Chat commands: /help, /home, /sethome, /give, /speed, /clear | The bag holds 16 oak logs after `/give`. Shots of the help list, the errors and the cleared log. Needs `cheats = true` in the settings file (`XDG_CONFIG_HOME` pointed at a folder with `orvale/settings.txt`). |
 | `sprint_while_empty.input` | Sprint with an empty stamina bar | Holds Shift and W for about two seconds with shots. The stamina bar is checked by eye, because the game does not expose stamina to `expect` yet. |
+| `workbench_grid_craft.input` | Workbench grid: fill from a recommendation, craft once, shift-craft the bag, right-click to clear | Eight checks on the bag's counts after each craft. Holding `key down ShiftLeft` makes the next click a shift-click. |
+| `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots
 of a run on Linux, so they hold for that size. For another `TERRANE_CAPTURE_SIZE`-style size, or after a
@@ -102,8 +109,8 @@ layout change, run the script once, open the shot, and move the coordinates.
 
 - **Launcher not covered.** The launcher (`orvale_launcher`) is its own app and does not run this loop. The
   title screen of the game is covered, including its UPDATES button. A launcher harness is a follow-up.
-- **Typing is not covered.** `chat open` opens the box, but no text goes into it. Keys sent while the chat is
-  open go to the game, not the box.
+- **Typing is by text, not keys.** `chat type` puts text in the box directly. Keys pressed while the chat is open
+  still go to the box through the key path, but the scripts do not press them.
 - **Stamina and other numbers are not exposed to `expect`.** Add one by reading the state in `app/script.rs`
   (`script_check`), not by reading pixels.
 - **Timing is not a check.** Shots and waits are frame-based or wall-clock-based, so a frame-rate change moves

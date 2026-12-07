@@ -2,10 +2,12 @@
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod book;
+mod creative;
 mod gallery;
 mod morph;
 mod options;
 mod pause;
+mod splash;
 mod title;
 mod versions;
 
@@ -54,6 +56,8 @@ pub use terrane_app::game::Act;
 
 #[derive(Default)]
 pub struct Menu {
+    /// The launch splash, drawn in place of the title until it fades.
+    pub splash: splash::Splash,
     pub open: bool,
     pub page: Page,
     pub tab: Tab,
@@ -76,6 +80,8 @@ pub struct Menu {
     /// The Controls row waiting for a new key (its index in `Settings::keys`), or None. The next key pressed
     /// becomes that action's key; Esc cancels.
     pub listening: Option<usize>,
+    /// The Controls tab's search text: it filters the binds by name, bind or section.
+    pub bind_query: String,
     /// Seconds since the title screen came up. It drives the title's opening animation; the app sets it
     /// each frame (real time in the game, a fixed time in captures).
     pub intro: f32,
@@ -101,6 +107,7 @@ impl Menu {
         let mut menu = Menu {
             open: true,
             page: Page::Title,
+            splash: splash::Splash::default(),
             ..Default::default()
         };
         menu.tab_reveal.pose(1.0);
@@ -292,6 +299,9 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
 /// Draw the menu for this frame and return what the player asked for.
 /// `settings` is changed in place by the sliders and switches; the app saves and applies it.
 pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) -> Vec<Act> {
+    if menu.splash.paint(ctx, std::time::Instant::now()) {
+        return Vec::new();
+    }
     let mut acts = Vec::new();
     menu.step_motion();
     liquid::begin(ctx, menu.glass);
@@ -335,6 +345,7 @@ impl Builtin {
             Menu::title()
         };
         menu.glass = wanted_by_env();
+        menu.splash = splash::from_env();
         Builtin {
             menu,
             biome: Default::default(),
@@ -381,6 +392,26 @@ impl terrane_app::game::Game for Builtin {
         profile: &mut Self::Profile,
     ) -> terrane_app::game::BookAct {
         self.book.borrow_mut().draw(ctx, frame, hud, profile)
+    }
+
+    fn creative_strip(
+        &self,
+        ctx: &egui::Context,
+        rect: egui::Rect,
+        hud: &mut terrane_app::hud::Hud,
+        profile: &mut Self::Profile,
+    ) {
+        creative::strip(ctx, rect, hud, profile);
+    }
+
+    fn creative(
+        &self,
+        ctx: &egui::Context,
+        hud: &mut terrane_app::hud::Hud,
+        profile: &mut Self::Profile,
+        open: f32,
+    ) {
+        creative::show(ctx, hud, profile, open);
     }
 
     fn book_back(&self) -> bool {

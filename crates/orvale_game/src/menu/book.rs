@@ -15,13 +15,18 @@ use super::look::{body_font, display_font};
 use super::plate::{self, col};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 pub use orvale_core::gameplay::profile::Profile;
+use orvale_core::hub::accent;
+use orvale_core::hub::collections::Cat;
 use orvale_core::hub::skills::{self, HubSkill};
 use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
+use orvale_core::profile_page;
 use orvale_core::theme::{self, Rgb};
 use terrane_app::game::{BookAct, BookFrame, HudAct};
 use terrane_app::hud::{icons, Hud};
 use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
+
+mod profile;
 
 /// The slot index `Book::tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
@@ -103,7 +108,11 @@ const MAIN: [Entry; 13] = [
 const MAIN_ROWS: [usize; 3] = [7, 3, 3];
 /// The gap above the main page's first row (the Pack's header already names the book), and before the last row.
 const MAIN_TOP: f32 = 4.0;
-const BLANK_H: f32 = 8.0;
+/// The open space under the Workbench row, before Options, Resume and Waystones. It sets that row apart from the rest.
+const BLANK_H: f32 = 18.0;
+/// The bounds the row gap may take. Below the minimum the rows touch; above the maximum they float apart.
+const GAP_MIN: f32 = 6.0;
+const GAP_MAX: f32 = 40.0;
 
 /// One page of the book.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,6 +121,8 @@ pub enum BookPage {
     Tile(Tile),
     /// One skill's levels. `half` is 0 for levels 1 to 25 and 1 for 26 to 50.
     Track(HubSkill, u8),
+    /// One category's items, under the tile it belongs to (Collections).
+    Category(Tile, Cat),
 }
 
 /// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
@@ -129,6 +140,8 @@ pub struct Book {
     turned: bool,
     /// Capture presets only: hold the page change at this point (0 to 1).
     pub pose: Option<f32>,
+    /// The Workbench's grid and tab. It keeps what the player laid out while the book is open.
+    bench: workbench::Bench,
 }
 
 impl Default for Book {
@@ -145,6 +158,7 @@ impl Default for Book {
             tip: None,
             turned: false,
             pose: None,
+            bench: Default::default(),
         }
     }
 }
@@ -181,6 +195,10 @@ impl Book {
                 self.go(BookPage::Tile(Tile::Skills));
                 true
             }
+            BookPage::Category(tile, _) => {
+                self.go(BookPage::Tile(tile));
+                true
+            }
         }
     }
 }
@@ -188,6 +206,14 @@ impl Book {
 /// The page a capture preset name asks for: empty is the main page, a tile's key is its page, and `track_<skill>`
 /// (with `_2` for levels 26 to 50) is a skill's levels. Anything else falls back to the main page.
 pub fn page_named(name: &str) -> BookPage {
+    if let Some(rest) = name.strip_prefix("cat_") {
+        // `cat_collections_combat`: a tile, then its category.
+        let (tile, cat) = rest.split_once('_').unwrap_or((rest, ""));
+        return match (Tile::from_key(tile), Cat::from_key(cat)) {
+            (Some(t), Some(c)) => BookPage::Category(t, c),
+            _ => BookPage::Main,
+        };
+    }
     if let Some(skill) = name.strip_prefix("track_") {
         let (name, half) = match skill.strip_suffix("_2") {
             Some(n) => (n, 1),
@@ -203,7 +229,11 @@ pub fn page_named(name: &str) -> BookPage {
 struct Nav {
     to: Option<BookPage>,
     act: Option<BookAct>,
+    /// A Workbench control was pressed; applied to the Workbench state after the page is drawn.
+    bench: Option<workbench::Act>,
 }
+
+mod workbench;
 
 /// What the tooltip is for this frame: the slot's rectangle, its index and what it says.
 type Tips = Option<(Rect, usize, Tip)>;
@@ -236,7 +266,7 @@ struct Tip {
     tag: String,
     blurb: String,
     lines: Vec<(String, String)>,
-    hint: &'static str,
+    hint: String,
     /// The colour that tints the tooltip's border and bar. None keeps the gold accent.
     accent: Option<Rgb>,
 }
@@ -261,7 +291,7 @@ fn sprite_size(px: f32) -> f32 {
 
 /// Draw a sprite with its outline at `at` (top-left), each pixel `px` points. Grey for locked slots.
 fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
-    let s = sprites::get(key);
+    let s = profile_page::icon(key).unwrap_or_else(|| sprites::get(key));
     let on = |x: i32, y: i32| -> bool {
         (0..12).contains(&x) && (0..12).contains(&y) && s[y as usize].as_bytes()[x as usize] != b'.'
     };
@@ -364,6 +394,8 @@ struct Look {
     small: bool,
     /// The bigger slot the HUD's own buttons keep.
     big: bool,
+    /// A skill's accent hue: a faint tint behind the icon and a thin edge. None for slots that are not skills.
+    accent: Option<Rgb>,
 }
 
 /// A raised bevelled slot: a shadow step, a gradient face, a lit top edge, a shaded foot and an edge that
@@ -436,6 +468,12 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
             0.0,
             col(theme::EMBER, 1.0),
         );
+    }
+    if let Some(a) = l.accent {
+        // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
+        // The wash follows the slot's bevel, so its corners are cut like the slot's own.
+        plate::fill_bevel(p, face.shrink(1.5), cut - 1.0, col(a, 0.12 + 0.08 * l.hot));
+        plate::stroke_bevel(p, face.shrink(2.0), cut, col(a, 0.7 + 0.25 * l.hot));
     }
     face
 }
@@ -540,7 +578,7 @@ fn slot(
                 Vec2::new(6.0, 3.0),
             );
             if i < n {
-                p.rect_filled(r, 0.0, col(theme::EMBER, fade));
+                p.rect_filled(r, 0.0, col(look_.accent.unwrap_or(theme::EMBER), fade));
             } else {
                 p.rect_filled(r, 0.0, col(theme::SHADE, 1.0));
                 p.rect_stroke(
@@ -639,7 +677,7 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
         tag: hub::badge(t, profile),
         blurb: t.blurb().into(),
         lines: hub::tile_lines(t, profile),
-        hint: "Click to open",
+        hint: "Click to open".into(),
         accent: None,
     }
 }
@@ -661,8 +699,9 @@ fn slot_tip(s: &Slot) -> Tip {
             "Click to see every level"
         } else {
             ""
-        },
-        accent: None,
+        }
+        .into(),
+        accent: accent::of_sprite(s.sprite),
     }
 }
 
@@ -754,6 +793,7 @@ fn head(
     chips: &[(&str, String)],
     key: &str,
     rp: f32,
+    hue: Option<Rgb>,
 ) -> Head {
     let p = ui.painter().clone();
     let cas = Cascade::new(rp, 2 + chips.len(), RISE);
@@ -794,6 +834,7 @@ fn head(
             hot: ihot,
             gold: true,
             small: !stacked,
+            accent: hue,
             ..Look::default()
         },
     );
@@ -876,14 +917,17 @@ fn head(
 /// Where the main page puts its slots in `inner`: the wide Profile slot, then every cell of `MAIN` in order. The rows
 /// keep their gap while the well is short and spread out a little when it is tall.
 fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
-    let fixed = MAIN_TOP + 4.0 * S + BLANK_H;
-    let vg = ((inner.height() - fixed) / 3.0).clamp(1.0, 9.0);
+    // The rows share one gap that fills the well's height: the room left after the four slot rows, the blank row and
+    // a top and bottom margin, split across the three gaps. The block is then centred in the well.
+    let content = 4.0 * S + BLANK_H;
+    let vg = ((inner.height() - content - 2.0 * MAIN_TOP) / 3.0).clamp(GAP_MIN, GAP_MAX);
+    let top = inner.top() + (inner.height() - (content + 3.0 * vg)) / 2.0;
     // Seven columns across the full width: the first row fills them, the shorter rows take the middle ones, and the
-    // Profile slot spans the middle three.
+    // Profile slot spans the middle three. The column gap is the same wherever the row sits.
     let cols = MAIN_ROWS[0];
     let pitch = (inner.width() - S) / (cols as f32 - 1.0);
     let col_x = |c: usize| inner.left() + c as f32 * pitch;
-    let mut y = inner.top() + MAIN_TOP;
+    let mut y = top;
     let mid = (cols - 3) / 2;
     let profile = Rect::from_min_max(
         Pos2::new(col_x(mid), y),
@@ -916,6 +960,7 @@ fn main_view(
     rp: f32,
     nav: &mut Nav,
     tips: &mut Tips,
+    hub_key: &str,
 ) {
     let p = ui.painter().clone();
     // Every slot is one item of the cascade: the profile slot first, then the rows in order.
@@ -1039,7 +1084,7 @@ fn main_view(
                         tag: "Settings".into(),
                         blurb: "Graphics, sound, controls and interface.".into(),
                         lines: vec![],
-                        hint: "Click to open",
+                        hint: "Click to open".into(),
                         accent: None,
                     },
                     Entry::Resume => Tip {
@@ -1048,7 +1093,7 @@ fn main_view(
                         tag: "Close".into(),
                         blurb: "Close the Pack and step back into the world.".into(),
                         lines: vec![],
-                        hint: "Click, or press M",
+                        hint: format!("Click, or press {}", hub_key),
                         accent: None,
                     },
                 };
@@ -1065,11 +1110,97 @@ fn main_view(
     }
 }
 
-/// How many slots sit on each row of a page. The Skills page is one row of seven; every other page fills rows of
-/// `COLS`.
-fn page_rows(tile: Tile, n: usize) -> Vec<usize> {
-    if tile == Tile::Skills && n == HubSkill::ALL.len() {
-        return vec![n];
+/// How a page is laid out and what it shows around its grid.
+struct PageSpec {
+    /// The tile this page belongs to (a category's parent).
+    tile: Tile,
+    title: String,
+    key: &'static str,
+    /// The header icon's tooltip. None when the header has none.
+    icon_tip: Option<Tip>,
+    /// A line under the header, such as "Collections > Combat".
+    crumb: Option<String>,
+    /// The page's accent: a category's skill hue, None for neutral.
+    hue: Option<Rgb>,
+    /// Where Back goes.
+    back: BookPage,
+    /// The one-line banner under the header, for a tile's page.
+    banner: Option<Tile>,
+    /// The band under each slot for its name and tag (0 for none).
+    label_h: f32,
+    /// The slots spread across the full width on one row (the Skills page).
+    spread: bool,
+    /// Slots per row. None fills rows of `COLS` from the left, or centres a single row.
+    rows: Option<Vec<usize>>,
+    /// Rows start at the page's left edge instead of centred (a category's items).
+    align_left: bool,
+    /// Keys the slots' ids, so two pages never share one.
+    id: String,
+}
+
+fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
+    let mut icon_tip = tile_tip(tile, profile);
+    icon_tip.hint = "You are on this page".into();
+    PageSpec {
+        tile,
+        title: tile.name().into(),
+        key: tile.key(),
+        icon_tip: Some(icon_tip),
+        crumb: None,
+        hue: None,
+        back: BookPage::Main,
+        banner: (tile != Tile::Skills).then_some(tile),
+        label_h: match tile {
+            Tile::Skills => 40.0,
+            Tile::Collections | Tile::Recipes => 28.0,
+            _ => 0.0,
+        },
+        spread: tile == Tile::Skills,
+        rows: match tile {
+            Tile::Skills => Some(vec![HubSkill::ALL.len()]),
+            Tile::Collections => Some(vec![Cat::TOP_ROW, Cat::ALL.len() - Cat::TOP_ROW]),
+            Tile::Recipes => Some(vec![3, 3]),
+            _ => None,
+        },
+        align_left: false,
+        id: tile.key().into(),
+    }
+}
+
+fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
+    let lines = hub::category_page(tile, cat, profile).chips;
+    let tip = Tip {
+        sprite: cat.sprite(),
+        name: cat.name().into(),
+        tag: String::new(),
+        blurb: cat.blurb().into(),
+        lines: lines.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+        hint: "You are on this page".into(),
+        accent: None,
+    };
+    PageSpec {
+        tile,
+        title: cat.name().into(),
+        key: cat.sprite(),
+        icon_tip: Some(tip),
+        crumb: Some(format!("{} > {}", tile.name(), cat.name())),
+        hue: accent::of_cat(cat),
+        back: BookPage::Tile(tile),
+        banner: None,
+        label_h: 0.0,
+        spread: false,
+        rows: None,
+        align_left: true,
+        id: format!("{}_{}", tile.key(), cat.key()),
+    }
+}
+
+/// How many slots sit on each row of a page, from its spec.
+fn page_rows(spec: &PageSpec, n: usize) -> Vec<usize> {
+    if let Some(rows) = &spec.rows {
+        if rows.iter().sum::<usize>() == n {
+            return rows.clone();
+        }
     }
     let mut out = Vec::new();
     let mut left = n;
@@ -1127,97 +1258,128 @@ fn banner(p: &Painter, r: Rect, tile: Tile, h: &hub::Hero) {
     }
 }
 
-/// A page: its header, a one-line banner, then its slots in centred rows, and the page's note under them.
+/// A page: its header, a crumb or a one-line banner, then its slots in rows, and the page's note under them.
 fn page_view(
     ui: &mut Ui,
     inner: Rect,
     book: &Book,
     profile: &Profile,
-    tile: Tile,
+    spec: PageSpec,
+    view: hub::PageView,
     rp: f32,
     nav: &mut Nav,
     tips: &mut Tips,
 ) {
-    let view = hub::page(tile, profile);
     let n = view.slots.len();
-    let rows_len = page_rows(tile, n);
+    let rows_len = page_rows(&spec, n);
     let rows = rows_len.len();
-    // The Skills row is spread across the page with each skill's name and level under it.
-    let spread = tile == Tile::Skills && n == HubSkill::ALL.len();
-    let label_h = if spread { 40.0 } else { 0.0 };
+    let label_h = spec.label_h;
     let note_h = if view.note.is_some() { 22.0 } else { 0.0 };
+    let crumb_h = if spec.crumb.is_some() { 22.0 } else { 0.0 };
+    // A row is its slots and, when they have labels, the labels under them; rows are GAP apart.
+    let row_h = S + label_h;
+    let row_pitch = row_h + GAP;
     let grid_h = if rows == 0 {
         0.0
     } else {
-        rows as f32 * S + (rows as f32 - 1.0) * GAP + label_h
+        rows as f32 * row_h + (rows as f32 - 1.0) * GAP
     };
     let top0 = inner.top() + HEAD_STACK_H + HEAD_GAP;
     let room = inner.bottom() - FOOT_H - top0;
-    // The banner goes when a tall page has no room for it. The Skills page has none: its counts are the header's chips.
-    let banner_on = tile != Tile::Skills && BANNER_H + BANNER_GAP + grid_h + note_h <= room;
+    // The banner goes when a tall page has no room for it. Skills' counts are the header's chips.
+    let banner_on = spec.banner.is_some() && BANNER_H + BANNER_GAP + grid_h + note_h <= room;
     let h = head(
         ui,
         inner,
         book,
-        tile.name(),
+        &spec.title,
         true,
         &view.chips,
-        tile.key(),
+        spec.key,
         rp,
+        spec.hue,
     );
     if h.icon_on {
-        let mut t = tile_tip(tile, profile);
-        t.hint = "You are on this page";
-        *tips = Some((h.icon, HEAD_ICON, t));
+        if let Some(t) = spec.icon_tip {
+            *tips = Some((h.icon, HEAD_ICON, t));
+        }
     }
     let used = if banner_on {
         BANNER_H + BANNER_GAP
     } else {
         0.0
-    } + grid_h
+    } + crumb_h
+        + grid_h
         + note_h;
-    let top = top0 + ((room - used) * 0.4).max(0.0);
+    // A category's items start at the top; a tile's page centres its grid in the room.
+    let top = if spec.align_left {
+        top0
+    } else {
+        top0 + ((room - used) * 0.4).max(0.0)
+    };
     // Items: the banner (0), each slot after it (1..), the page's note, then the footer.
     let cas = Cascade::new(rp, n + 3, RISE);
     let mut grid_top = top;
     if banner_on {
+        if let Some(tile) = spec.banner {
+            let b = cas.at(0);
+            banner(
+                &faded(ui.painter(), b),
+                Rect::from_min_size(
+                    Pos2::new(inner.left(), top + b.rise),
+                    Vec2::new(inner.width(), BANNER_H),
+                ),
+                tile,
+                &hub::hero(tile, profile),
+            );
+            grid_top += BANNER_H + BANNER_GAP;
+        }
+    }
+    if let Some(crumb) = &spec.crumb {
         let b = cas.at(0);
-        banner(
+        plate::text(
             &faded(ui.painter(), b),
-            Rect::from_min_size(
-                Pos2::new(inner.left(), top + b.rise),
-                Vec2::new(inner.width(), BANNER_H),
-            ),
-            tile,
-            &hub::hero(tile, profile),
+            Pos2::new(inner.center().x, grid_top + b.rise + crumb_h / 2.0),
+            Align2::CENTER_CENTER,
+            crumb,
+            body_font(13.0),
+            spec.hue.unwrap_or(theme::GLOW),
+            1.0,
         );
-        grid_top += BANNER_H + BANNER_GAP;
+        grid_top += crumb_h;
     }
     let mut first = 0;
     for (r, &in_row) in rows_len.iter().enumerate() {
         let row_w = in_row as f32 * S + (in_row as f32 - 1.0) * GAP;
-        let x0 = inner.center().x - row_w / 2.0;
+        let x0 = if spec.align_left {
+            inner.left()
+        } else {
+            inner.center().x - row_w / 2.0
+        };
         // A spread row gives each slot an equal share of the full width instead.
         let share = inner.width() / in_row as f32;
         for c in 0..in_row {
             let i = first + c;
             let s = &view.slots[i];
-            let left = if spread {
+            let left = if spec.spread {
                 inner.left() + share * (c as f32 + 0.5) - S / 2.0
             } else {
                 x0 + c as f32 * PITCH
             };
-            let rect =
-                Rect::from_min_size(Pos2::new(left, grid_top + r as f32 * PITCH), Vec2::splat(S));
+            let rect = Rect::from_min_size(
+                Pos2::new(left, grid_top + r as f32 * row_pitch),
+                Vec2::splat(S),
+            );
             let look_ = Look {
                 gold: s.lit,
                 locked: s.locked,
+                accent: accent::of_sprite(s.sprite),
                 ..Look::default()
             };
             let (resp, on) = slot(
                 ui,
                 rect,
-                Id::new(("book_slot", tile.key(), i)),
+                Id::new(("book_slot", spec.id.as_str(), i)),
                 s.sprite,
                 if s.pips.is_some() { "" } else { &s.tag },
                 s.pips,
@@ -1228,13 +1390,13 @@ fn page_view(
             if on {
                 *tips = Some((rect, i, slot_tip(s)));
             }
-            if spread {
+            if label_h > 0.0 {
                 let lp = faded(ui.painter(), cas.at(i + 1));
                 let cx = rect.center().x;
                 let dim = if s.locked { 0.5 } else { 1.0 };
                 plate::text(
                     &lp,
-                    Pos2::new(cx, rect.bottom() + 12.0),
+                    Pos2::new(cx, rect.bottom() + label_h * 0.3),
                     Align2::CENTER_CENTER,
                     &s.name,
                     display_font(13.0),
@@ -1243,7 +1405,7 @@ fn page_view(
                 );
                 plate::text(
                     &lp,
-                    Pos2::new(cx, rect.bottom() + 28.0),
+                    Pos2::new(cx, rect.bottom() + label_h * 0.7),
                     Align2::CENTER_CENTER,
                     &s.tag,
                     body_font(12.0),
@@ -1251,9 +1413,11 @@ fn page_view(
                     dim,
                 );
             }
-            if resp.clicked() {
-                if let (Some(skill), false) = (s.opens, s.locked) {
+            if resp.clicked() && !s.locked {
+                if let Some(skill) = s.opens {
                     nav.to = Some(BookPage::Track(skill, 0));
+                } else if let Some(cat) = s.opens_category {
+                    nav.to = Some(BookPage::Category(spec.tile, cat));
                 }
             }
         }
@@ -1272,7 +1436,7 @@ fn page_view(
             1.0,
         );
     }
-    footer(ui, inner, BookPage::Main, nav, cas.at(n + 2));
+    footer(ui, inner, spec.back, nav, cas.at(n + 2));
 }
 
 /// A skill's levels: the switcher between levels 1 to 25 and 26 to 50, then the snake of levels, nine to a row, each
@@ -1302,6 +1466,7 @@ fn track_view(
         ],
         key,
         rp,
+        accent::of_sprite(key),
     );
     if h.icon_on {
         if let Some(s) = skills::overview(&profile.buttons)
@@ -1309,7 +1474,7 @@ fn track_view(
             .find(|s| s.opens == Some(skill))
         {
             let mut t = slot_tip(&s);
-            t.hint = "You are on this skill's page";
+            t.hint = "You are on this skill's page".into();
             *tips = Some((h.icon, HEAD_ICON, t));
         }
     }
@@ -1512,7 +1677,7 @@ fn track_view(
                         None => format!("Another step in {}.", skill.name()),
                     },
                     lines: l.lines.clone(),
-                    hint: "",
+                    hint: "".into(),
                     accent: Some(state_c),
                 },
             ));
@@ -1534,9 +1699,11 @@ impl Book {
         &mut self,
         ctx: &Context,
         frame: BookFrame,
-        _hud: &mut Hud,
+        hud: &mut Hud,
         profile: &mut Profile,
     ) -> BookAct {
+        // The key that opens the book, as the player bound it (Settings). The Resume tip names it.
+        let hub_key = hud.hub_key.clone();
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         if self.pose.is_none() {
             self.slide.step(dt);
@@ -1555,6 +1722,8 @@ impl Book {
         let mut nav = Nav::default();
         let mut tips: Tips = None;
         let book: &Book = self;
+        // The Your Profile page gives the Pack a cutout for the player figure; every other page gives none.
+        let mut figure = None;
         egui::Area::new(Id::new("hud_book"))
             .fixed_pos(frame.rect.min)
             .order(Order::Middle)
@@ -1564,19 +1733,43 @@ impl Book {
                 ui.set_min_size(frame.rect.size());
                 ui.set_opacity(frame.alpha.clamp(0.0, 1.0));
                 match book.page {
-                    BookPage::Main => main_view(ui, inner, book, profile, rp, &mut nav, &mut tips),
+                    BookPage::Main => {
+                        main_view(ui, inner, book, profile, rp, &mut nav, &mut tips, &hub_key)
+                    }
+                    BookPage::Tile(Tile::Profile) => {
+                        figure = Some(profile::view(ui, inner, book, profile, rp, &mut nav));
+                    }
+                    BookPage::Tile(Tile::Crafting) => {
+                        workbench::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
+                    }
                     BookPage::Tile(t) => {
-                        page_view(ui, inner, book, profile, t, rp, &mut nav, &mut tips)
+                        let spec = tile_spec(t, profile);
+                        let view = hub::page(t, profile);
+                        page_view(
+                            ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
+                        )
                     }
                     BookPage::Track(s, h) => {
                         track_view(ui, inner, book, profile, s, h, rp, &mut nav, &mut tips)
                     }
+                    BookPage::Category(t, c) => {
+                        let spec = category_spec(t, c, profile);
+                        let view = hub::category_page(t, c, profile);
+                        page_view(
+                            ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
+                        )
+                    }
                 }
             });
+        // The figure is drawn only with liquid glass, as the Pack's own cutout is: the solid panel would cover it.
+        hud.preview_rect = figure.filter(|_| terrane_app::menu::liquid::on(ctx));
         if frame.live {
             tooltip(ctx, self.tip.is_some(), format!("{:?}", self.page), tips);
         } else {
             tooltip(ctx, false, String::new(), None);
+        }
+        if let Some(act) = nav.bench.take() {
+            self.bench.apply(act, profile);
         }
         if let Some(page) = nav.to {
             self.go(page);
@@ -1678,37 +1871,9 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         .layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")))
         .with_clip_rect(shown);
     let a = e;
-    plate::fill_bevel(
-        &p,
-        full.translate(Vec2::new(0.0, DROP)),
-        8.0,
-        col(theme::SHADE, 0.92 * a),
-    );
     let acc = t.accent.unwrap_or(theme::EMBER);
-    plate::fill_bevel(&p, full, 8.0, col(acc, a));
-    plate::fill_bevel(&p, full.shrink(1.0), 7.0, col(theme::PANEL, 0.98 * a));
-    p.rect_filled(
-        Rect::from_min_max(
-            full.min + Vec2::new(8.0, 1.0),
-            Pos2::new(full.right() - 8.0, full.top() + 2.0),
-        ),
-        0.0,
-        col(lerp(acc, [255, 255, 255], 0.3), 0.5 * a),
-    );
-    p.rect_stroke(
-        full.shrink(5.0),
-        0.0,
-        Stroke::new(1.0_f32, col(theme::RULE, a)),
-        egui::StrokeKind::Inside,
-    );
-    p.rect_filled(
-        Rect::from_min_size(
-            Pos2::new(full.left() + 6.0, full.top() + 14.0),
-            Vec2::new(3.0, (h - 28.0) * e),
-        ),
-        0.0,
-        col(acc, a),
-    );
+    terrane_app::menu::plate::tooltip_plate(&p, full, a, acc, acc);
+    // No side bar: the bevelled border in the tooltip's hue carries the accent, and the title's own rule marks the head.
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
     let s = sprite_size(PX_TIP);
@@ -1777,7 +1942,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             &p,
             Pos2::new(x0, cy + 15.0),
             Align2::LEFT_CENTER,
-            t.hint,
+            &t.hint,
             body_font(13.0),
             theme::EMBER_SOFT,
             a,
@@ -1978,6 +2143,12 @@ mod tests {
         let frame = room(300.0);
         let ctx = new_ctx();
         let mut pages: Vec<BookPage> = Tile::ALL.iter().map(|&t| BookPage::Tile(t)).collect();
+        for cat in Cat::ALL {
+            pages.push(BookPage::Category(Tile::Collections, cat));
+        }
+        for cat in Cat::RECIPES {
+            pages.push(BookPage::Category(Tile::Recipes, cat));
+        }
         for skill in HubSkill::ALL {
             pages.push(BookPage::Track(skill, 0));
             pages.push(BookPage::Track(skill, 1));
@@ -2002,6 +2173,15 @@ mod tests {
     }
 
     #[test]
+    fn a_category_goes_back_to_its_grid_then_the_main_page() {
+        let mut book = Book::default();
+        book.page = BookPage::Category(Tile::Collections, Cat::Mining);
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Collections));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Main);
+    }
+
     fn a_track_goes_back_to_skills_then_the_main_page_then_nowhere() {
         let mut book = Book::default();
         book.page = BookPage::Track(HubSkill::Mining, 0);
@@ -2034,6 +2214,10 @@ mod tests {
         assert_eq!(
             page_named("track_mining_2"),
             BookPage::Track(HubSkill::Mining, 1)
+        );
+        assert_eq!(
+            page_named("cat_collections_combat"),
+            BookPage::Category(Tile::Collections, Cat::Combat)
         );
         assert_eq!(page_named("nonsense"), BookPage::Main);
     }

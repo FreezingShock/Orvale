@@ -11,7 +11,8 @@ use super::craft;
 use super::{colour, display, paint_slot, Hud};
 use crate::menu::liquid;
 use egui::{
-    pos2, vec2, Align2, Context, Id, Order, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
+    pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Shape, Stroke,
+    StrokeKind,
 };
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
 use orvale_core::gameplay::item::Gear;
@@ -30,7 +31,7 @@ const GAP: f32 = 6.0;
 /// The most of one kind a crafting cell can hold, one stack's worth.
 const GRID_MAX: u32 = 64;
 /// How far the Pack rises into place as it opens, and how far each bag row sits low before its turn, in points.
-const PACK_RISE: f32 = 28.0;
+pub const PACK_RISE: f32 = 28.0;
 const ROW_RISE: f32 = 10.0;
 /// The gap between the bag's last row and the hotbar row, so the hotbar reads as its own row.
 const HOTBAR_GAP: f32 = 14.0;
@@ -47,16 +48,22 @@ const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
-/// The preview is narrow (a little over two slots); the gutters take what that leaves, four equal ones between gear,
-/// preview, crafting grid, arrow zone and output, with the same margin at both sides.
-const PREVIEW_W: f32 = 112.0;
-const GUTTER: f32 = (W - 2.0 * MARGIN - 2.0 * SLOT - PREVIEW_W - CRAFT_W - ARROW_W) / 4.0;
-const PREVIEW_X: f32 = GEAR_X + SLOT + GUTTER;
+/// The preview is wider than before (about 2.5 slots) and sits `PREVIEW_GAP` right of the armour column. The trinket
+/// column stands right of the preview and touches it. The gutters share what is left, between trinkets, crafting
+/// grid, arrow zone and output (the output slot takes one slot of the width).
+const PREVIEW_W: f32 = 128.0;
+const PREVIEW_GAP: f32 = 12.0;
+const GUTTER: f32 =
+    (W - 2.0 * MARGIN - 3.0 * SLOT - 2.0 * PREVIEW_GAP - PREVIEW_W - CRAFT_W - ARROW_W) / 3.0;
+const PREVIEW_X: f32 = GEAR_X + SLOT + PREVIEW_GAP;
+/// The equipment column (the Pack calls the trinket slots Equipment): four slots down, with the same gap to the
+/// preview as the gear column has on the other side, so the dwarf sits centred between the two columns.
+const TRINKET_X: f32 = PREVIEW_X + PREVIEW_W + PREVIEW_GAP;
 const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
 const ARROW_W: f32 = 34.0;
-const CRAFT_X: f32 = PREVIEW_X + PREVIEW_W + GUTTER;
+const CRAFT_X: f32 = TRINKET_X + SLOT + GUTTER;
 const ARROW_X: f32 = CRAFT_X + CRAFT_W + GUTTER;
 const OUT_X: f32 = ARROW_X + ARROW_W + GUTTER;
 /// The crafting block sits level with the middle of the dwarf's frame, so the gear column, the frame and the grid read as one band.
@@ -64,9 +71,9 @@ const CRAFT_Y: f32 = TOP_Y + (PREVIEW_H - CRAFT_W) / 2.0;
 /// The top of the bag grid.
 const BAG_Y: f32 = TOP_Y + PREVIEW_H + 16.0;
 /// The space kept clear under the Pack for the hotbar on the screen (its height and its margin).
-const HOTBAR_RESERVE: f32 = 96.0;
+pub const HOTBAR_RESERVE: f32 = 96.0;
 /// The space kept clear at the top for the time chip, which sits centred above the Pack.
-const TOP_CLEAR: f32 = 54.0;
+pub const TOP_CLEAR: f32 = 54.0;
 
 /// How a bag grid is laid out: the size of a slot, the gap between slots, and the extra gap above the hotbar row.
 #[derive(Clone, Copy)]
@@ -107,6 +114,18 @@ pub fn panel_rect(screen: Rect) -> Rect {
     Rect::from_min_size(pos2(left, top), vec2(W, H))
 }
 
+/// The height of the creative tab strip in the Pack's gear face.
+pub const TAB_STRIP_H: f32 = 25.0;
+
+/// The strip of creative tabs in the Pack's gear face (Creative mode only): the room beside the crafting grid and
+/// above the bag, from the crafting column to the panel's right margin. `panel` is the Pack's rectangle.
+pub fn tab_strip(panel: Rect) -> Rect {
+    let left = panel.left() + CRAFT_X;
+    let right = panel.right() - MARGIN;
+    let top = panel.top() + BAG_Y - 12.0 - TAB_STRIP_H;
+    Rect::from_min_max(pos2(left, top), pos2(right, top + TAB_STRIP_H))
+}
+
 /// The centre of bag slot `i` (0 to 26) in the Pack, on a screen (egui points). Used by the capture demo.
 pub fn bag_centre(screen: Rect, i: usize) -> egui::Pos2 {
     let pitch = SLOT + GAP;
@@ -128,6 +147,8 @@ pub fn preview_rect(screen: Rect) -> Rect {
 /// Seconds for the Pack to turn from gear and crafting to the book, and back.
 pub const BOOK_OPEN_SECS: f32 = 0.42;
 pub const BOOK_CLOSE_SECS: f32 = 0.32;
+/// The longest a book swap may run on the wall clock before it lands: its longer span plus a margin.
+pub const BOOK_SWAP_MAX_SECS: f32 = 0.7;
 /// How much taller the Pack grows for the book, at most. The bag and hotbar stay put; the top edge rises.
 pub const BOOK_EXTRA: f32 = 44.0;
 /// The wells: the two inset panels (gear and crafting, and the book) that share the room above the bag. The room
@@ -355,17 +376,26 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &m
         );
     }
     // The switch: a chip left of the crafting button's place, naming the other face and the key that goes there.
+    // The key is the player's own bind (Settings), so a rebind shows here at once.
     let (label, key) = if hud.book_open {
-        ("Inventory", "E")
+        ("Inventory", hud.pack_key.clone())
     } else {
-        ("Hearthbook", "M")
+        ("Hearthbook", hud.hub_key.clone())
     };
     let cap = display(15.0);
     let lw = p
         .layout_no_wrap(label.to_string(), cap.clone(), egui::Color32::WHITE)
         .size()
         .x;
-    let w = 26.0 + 8.0 + lw + 16.0;
+    // The key box is at least 26 wide, and grows for a longer label such as "Ctrl + Z" or "no key".
+    let kw = (p
+        .layout_no_wrap(key.clone(), display(14.0), egui::Color32::WHITE)
+        .size()
+        .x
+        + 12.0)
+        .max(26.0);
+    // Chip: 6 pt margin, key box, 8 pt, label, 10 pt margin (the same margins as before a longer key was allowed).
+    let w = 6.0 + kw + 8.0 + lw + 10.0;
     // Beside the crafting button on the gear face; at the far right once that button has gone with the swap.
     let right = o.x + W - MARGIN - (CRAFT_BUTTON + 12.0) * (1.0 - swap);
     let chip = Rect::from_min_size(pos2(right - w, o.y + 14.0), vec2(w, 36.0));
@@ -392,7 +422,7 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &m
         ),
         StrokeKind::Inside,
     );
-    let keybox = Rect::from_min_size(chip.min + vec2(6.0, 6.0), vec2(26.0, 24.0));
+    let keybox = Rect::from_min_size(chip.min + vec2(6.0, 6.0), vec2(kw, 24.0));
     q.rect_filled(keybox, 3.0, colour(theme::NIGHT));
     q.rect_stroke(
         keybox,
@@ -431,38 +461,50 @@ fn gear_face(
 ) {
     let o = g;
     let click = |s: Sense| if live { s } else { Sense::hover() };
-    // Gear: one column of four. Three armour pieces and the first accessory; the second accessory is not
-    // shown yet.
+    // Gear: two columns of four. The left column is the armour (gear slots 0 to 3), the right one the trinkets
+    // (gear slots 4 to 7, in `Trinket::ALL` order). Both use the same slot size and gap.
     section_label(p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear", open);
-    let gear: [Option<Gear>; 4] = [
-        profile.equipment.armour[0].clone(),
-        profile.equipment.armour[1].clone(),
-        profile.equipment.armour[2].clone(),
-        profile.equipment.accessories[0].clone(),
-    ];
-    for (i, piece) in gear.into_iter().enumerate() {
-        let r = Rect::from_min_size(
-            o + vec2(GEAR_X, TOP_Y + i as f32 * (SLOT + GAP)),
-            vec2(SLOT, SLOT),
-        );
-        let resp = ui.interact(r, Id::new(("gear", i)), click(Sense::click_and_drag()));
-        if resp.drag_started() {
-            super::start(ui.ctx(), hud, profile, Slot::Gear(i), r);
-        } else if resp.clicked() {
-            super::click_slot(ui.ctx(), hud, profile, Slot::Gear(i), r);
+    section_label(p, o + vec2(TRINKET_X, TOP_Y - 28.0), "Equipment", open);
+    let armour: [Option<Gear>; 4] = profile.equipment.armour.clone();
+    let trinkets: [Option<Gear>; 4] = profile.equipment.accessories.clone();
+    let columns = [(GEAR_X, 0usize, armour), (TRINKET_X, 4usize, trinkets)];
+    for (x, base, pieces) in columns {
+        for (row, piece) in pieces.into_iter().enumerate() {
+            let slot = base + row;
+            let r = Rect::from_min_size(
+                o + vec2(x, TOP_Y + row as f32 * (SLOT + GAP)),
+                vec2(SLOT, SLOT),
+            );
+            let resp = ui.interact(r, Id::new(("gear", slot)), click(Sense::click_and_drag()));
+            if resp.drag_started() {
+                super::start(ui.ctx(), hud, profile, Slot::Gear(slot), r);
+            } else if resp.clicked() {
+                super::click_slot(ui.ctx(), hud, profile, Slot::Gear(slot), r);
+            }
+            // A slot reads as empty when nothing is worn there, or when the piece worn there is being carried out of
+            // it: the silhouette then shows under the lifted piece, as it does in an empty slot.
+            let empty = piece.is_none() || super::hides(hud, profile, Slot::Gear(slot));
+            let stack = piece.map(Stack::Gear);
+            super::paint(
+                hud,
+                profile,
+                p,
+                r,
+                Slot::Gear(slot),
+                stack.as_ref(),
+                false,
+                None,
+                resp.hovered() && live,
+            );
+            if empty {
+                blank_slot(p, r, slot, open);
+                if resp.hovered() && hud.drag.is_none() {
+                    if let Some(at) = ui.ctx().input(|i| i.pointer.hover_pos()) {
+                        super::show_empty_tip(ui.ctx(), GEAR_NAMES[slot], at);
+                    }
+                }
+            }
         }
-        let stack = piece.map(Stack::Gear);
-        super::paint(
-            hud,
-            profile,
-            p,
-            r,
-            Slot::Gear(i),
-            stack.as_ref(),
-            false,
-            None,
-            resp.hovered() && live,
-        );
     }
 
     // The dwarf's cutout: a sharp frame. The glass inside it is clear, and the dwarf is drawn over it.
@@ -537,6 +579,79 @@ fn gear_face(
     }
     if out_resp.hovered() && live && hud.drag.is_none() {
         hud.tip = out_stack;
+    }
+}
+
+/// The silhouette of each armour piece on an 8 by 8 grid, drawn over an empty slot: helmet, chestplate, leggings and
+/// boots, in `Armour::ALL` order. `#` is a filled cell. Code-drawn, like the arrow: no textures.
+const BLANK_HELMET: [&str; 8] = [
+    "..####..", ".######.", "########", "##....##", "########", ".######.", "..####..", "........",
+];
+const BLANK_CHEST: [&str; 8] = [
+    "##.##.##", "########", "########", "########", "########", ".######.", "..####..", "........",
+];
+const BLANK_LEGGINGS: [&str; 8] = [
+    "########", "########", "########", "###..###", "##....##", "##....##", "##....##", "........",
+];
+const BLANK_BOOTS: [&str; 8] = [
+    "##......", "##......", "##......", "##......", "########", "########", "........", "........",
+];
+
+/// The silhouettes of the equipment column, in `Trinket::ALL` order (top to bottom): necklace, cloak, belt and gloves.
+/// Chosen from three drawn variants of each (see the PR's variants sheet); code-drawn, like the rest.
+const BLANK_NECKLACE: [&str; 8] = [
+    "#......#", ".#....#.", "..#..#..", "...##...", "..####..", "..####..", "...##...", "........",
+];
+const BLANK_CLOAK: [&str; 8] = [
+    "..####..", ".######.", "########", "########", "########", "########", "##....##", "#......#",
+];
+const BLANK_BELT: [&str; 8] = [
+    "........", "........", "########", "###..###", "###..###", "########", "........", "........",
+];
+const BLANK_GLOVES: [&str; 8] = [
+    "..####..", ".#######", "##.#####", "##.##.##", "########", ".######.", "..####..", "........",
+];
+
+/// The name each gear slot is called in its empty tooltip, in gear-slot order (0 to 7).
+const GEAR_NAMES: [&str; 8] = [
+    "Helmet",
+    "Chestplate",
+    "Leggings",
+    "Boots",
+    "Necklace",
+    "Cloak",
+    "Belt",
+    "Gloves",
+];
+
+/// The silhouette for gear slot `slot` (0 to 7): armour first, then the equipment column.
+fn blank_grid(slot: usize) -> &'static [&'static str; 8] {
+    match slot {
+        0 => &BLANK_HELMET,
+        1 => &BLANK_CHEST,
+        2 => &BLANK_LEGGINGS,
+        3 => &BLANK_BOOTS,
+        4 => &BLANK_NECKLACE,
+        5 => &BLANK_CLOAK,
+        6 => &BLANK_BELT,
+        _ => &BLANK_GLOVES,
+    }
+}
+
+/// Draws the faint silhouette of gear slot `slot` into its empty slot. `alpha` (0 to 1) is the Pack's open motion, so
+/// the art fades in with the rest of the face.
+fn blank_slot(p: &Painter, r: Rect, slot: usize, alpha: f32) {
+    let grid = blank_grid(slot);
+    let ink = Color32::from_rgba_unmultiplied(214, 196, 226, (46.0 * alpha) as u8);
+    let box_ = r.shrink(11.0);
+    let cell = box_.width() / 8.0;
+    for (row, line) in grid.iter().enumerate() {
+        for (col, ch) in line.chars().enumerate() {
+            if ch == '#' {
+                let at = box_.min + vec2(col as f32 * cell, row as f32 * cell);
+                p.rect_filled(Rect::from_min_size(at, vec2(cell, cell)), 0.0, ink);
+            }
+        }
     }
 }
 
@@ -667,14 +782,19 @@ fn bag_grid_with(
                     Sense::click()
                 };
                 let resp = ui.interact(r, Id::new(("bag", i)), sense);
-                // A click picks the stack up (or puts the held one down); an empty slot just selects.
-                if resp.clicked()
+                // Shift-click puts gear on; a right click does the same. A click picks the stack up (or puts the
+                // held one down); an empty slot just selects.
+                if resp.clicked() && super::shift_equip(ui.ctx(), hud, profile, i) {
+                    // Equipped: the piece went to its slot, so nothing else happens on this click.
+                } else if resp.clicked()
+                    && !super::shift_clear(ui.ctx(), hud, profile, Slot::Bag(i))
                     && !(g.drag && super::click_slot(ui.ctx(), hud, profile, Slot::Bag(i), r))
                 {
                     hud.selected = i;
+                    hud.cues.push(orvale_core::sound::Event::SlotClick);
                 }
-                if resp.secondary_clicked() {
-                    let _ = profile.equip(i);
+                if resp.secondary_clicked() && profile.equip(i).is_ok() {
+                    hud.cues.push(orvale_core::sound::Event::Equip);
                 }
                 if resp.hovered() {
                     hovered_bag = Some(i);
@@ -711,7 +831,16 @@ fn bag_grid_with(
                     Sense::click()
                 };
                 let resp = ui.interact(r, Id::new(("hot", col)), sense);
+                // A hotbar cell is a bag slot, so shift-click and right click put its gear on, as in the bag.
+                let bag = profile.hotbar.binding(col);
+                let worn = resp.clicked()
+                    && bag.is_some_and(|a| super::shift_equip(ui.ctx(), hud, profile, a));
+                if resp.secondary_clicked() && bag.is_some_and(|a| profile.equip(a).is_ok()) {
+                    hud.cues.push(orvale_core::sound::Event::Equip);
+                }
                 if resp.clicked()
+                    && !worn
+                    && !super::shift_clear(ui.ctx(), hud, profile, Slot::Hotbar(col))
                     && (!g.drag || !super::click_slot(ui.ctx(), hud, profile, Slot::Hotbar(col), r))
                 {
                     profile.hotbar.select(col);
@@ -758,7 +887,7 @@ pub fn bag_tooltip(ctx: &Context, profile: &Profile, slot: Option<usize>) {
 
 /// The panel drawn solid, for when there is no glass: a chamfered fill in the panel colour, a stroke outline, a hard
 /// shadow underneath, and an inner rule. The glass sheet replaces it when the glass is on.
-pub(super) fn panel(p: &Painter, o: egui::Pos2, w: f32, h: f32) {
+pub fn panel(p: &Painter, o: egui::Pos2, w: f32, h: f32) {
     let c = 6.0;
     let outline = |dy: f32| {
         vec![
@@ -816,6 +945,27 @@ mod tests {
     }
 
     use orvale_core::gameplay::inventory::DEFAULT_SLOTS;
+
+    #[test]
+    fn every_blank_silhouette_is_an_eight_by_eight_grid() {
+        for slot in 0..8 {
+            let grid = blank_grid(slot);
+            assert_eq!(grid.len(), 8, "{}", GEAR_NAMES[slot]);
+            assert!(
+                grid.iter().all(|row| row.len() == 8),
+                "{}: {grid:?}",
+                GEAR_NAMES[slot]
+            );
+        }
+    }
+
+    #[test]
+    fn the_preview_has_the_same_gap_on_both_sides() {
+        // The gear column ends at GEAR_X + SLOT; the equipment column starts at TRINKET_X.
+        let left = PREVIEW_X - (GEAR_X + SLOT);
+        let right = TRINKET_X - (PREVIEW_X + PREVIEW_W);
+        assert!((left - right).abs() < 1e-3, "left {left} right {right}");
+    }
 
     #[test]
     fn the_bag_is_three_rows_of_nine_and_matches_the_inventory() {

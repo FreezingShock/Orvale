@@ -53,6 +53,11 @@ impl Log {
         });
     }
 
+    /// Drops every line. `/clear` uses it.
+    pub fn clear(&mut self) {
+        self.lines.clear();
+    }
+
     /// The last `n` lines, oldest first.
     pub fn recent(&self, n: usize) -> impl Iterator<Item = &Line> {
         let skip = self.lines.len().saturating_sub(n);

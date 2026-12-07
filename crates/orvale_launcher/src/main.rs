@@ -803,7 +803,7 @@ impl Launcher {
         };
         let rows = (((room - fixed) / WORLD_ROW).floor().max(1.0) as usize).min(WORLDS_MAX);
         let shown = self.worlds.len().min(rows);
-        let can_play = self.running.is_none() && !matches!(self.update, Status::Behind(_));
+        let can_play = self.running.is_none() && !self.update.locks_play();
         let mut continue_seed = None;
         let ((), _card) = ui::plate_card(ui, margin as f32, theme::STROKE, |ui| {
             ui.horizontal(|ui| {
@@ -1022,8 +1022,8 @@ impl Launcher {
                         at.elapsed().as_secs_f32(),
                     );
                 } else if let Some(run) = &self.running {
-                    ui::progress_button(ui, "play_button", slot, run.progress);
-                } else if matches!(self.update, Status::Behind(_)) {
+                    ui::progress_button(ui, "play_button", slot, run.progress, run.label);
+                } else if matches!(self.update, Status::Behind(_) | Status::NeedsBuild) {
                     let clicked = ui::bevel_button(
                         ui,
                         "play_button",
@@ -1085,7 +1085,7 @@ impl Launcher {
         } else if self.game_started {
             lines.push((label("Game is running.", 20.0, theme::CREAM).into(), false));
         } else {
-            let attention = matches!(self.update, Status::Behind(_));
+            let attention = matches!(self.update, Status::Behind(_) | Status::NeedsBuild);
             lines.push((status_job(&self.update).into(), attention));
         }
         if let Some(error) = &self.update_error {
@@ -1396,6 +1396,10 @@ fn status_line(status: &Status) -> (String, theme::Rgb) {
                 "origin/main has {n} new commit{}.",
                 if *n == 1 { "" } else { "s" }
             ),
+            theme::CREAM,
+        ),
+        Status::NeedsBuild => (
+            "The last build of origin/main failed. Press Update to build it again.".into(),
             theme::CREAM,
         ),
         Status::Offline(reason) => (

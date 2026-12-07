@@ -1,8 +1,19 @@
-//! Rebindable keys. The settings file names each key (`key_forward = KeyW`); this module turns those names
-//! into winit key codes, and back into names and labels for the Controls tab. Only the keys in `KEYS` can be
-//! bound, so every name the file can hold maps to a key the game can see. Esc is never bound: it always opens
-//! and closes the menus.
-use orvale_core::settings::{Settings, DEFAULT_KEYS};
+//! Rebindable controls. The settings file names each bind (`key_forward = KeyW`, `key_sprint = Ctrl+ShiftLeft`,
+//! `key_break = MouseLeft`, `key_hotbar_prev = none`); this module turns those names into bindings and back, and
+//! answers the questions the game asks: which action a press or a held key means, and which binds clash.
+//! Only the keys in `KEYS` and the mouse buttons in `MouseKey` can be bound. Esc is never bound: it always
+//! opens and closes the menus.
+//!
+//! Matching rules (the same for keys and mouse buttons):
+//! - A bind with no modifier fires with Ctrl and Alt released. Shift is ignored unless the bind asks for it,
+//!   because Shift is the run key and must not stop E or a digit working.
+//! - When two binds match one press, the one with more modifiers wins (Ctrl+1 beats 1).
+//! - Held actions (walking, jumping, sprint, breaking) only need their own modifiers held, so holding Ctrl to
+//!   crouch still walks.
+//! - A conflict is two actions with the very same bind, modifiers included. Ctrl+S and S do not clash.
+use orvale_core::settings::{Settings, DEFAULT_KEYS, KEY_ACTIONS};
+use std::collections::HashSet;
+use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 /// Every key that can be bound, as its name in the settings file and its code.
@@ -57,6 +68,11 @@ pub const KEYS: &[(&str, KeyCode)] = &[
     ("ArrowDown", KeyCode::ArrowDown),
     ("ArrowLeft", KeyCode::ArrowLeft),
     ("ArrowRight", KeyCode::ArrowRight),
+    ("Home", KeyCode::Home),
+    ("End", KeyCode::End),
+    ("PageUp", KeyCode::PageUp),
+    ("PageDown", KeyCode::PageDown),
+    ("Insert", KeyCode::Insert),
     ("Backquote", KeyCode::Backquote),
     ("Minus", KeyCode::Minus),
     ("Equal", KeyCode::Equal),
@@ -68,17 +84,224 @@ pub const KEYS: &[(&str, KeyCode)] = &[
     ("Comma", KeyCode::Comma),
     ("Period", KeyCode::Period),
     ("Slash", KeyCode::Slash),
+    ("F1", KeyCode::F1),
+    ("F2", KeyCode::F2),
     ("F3", KeyCode::F3),
+    ("F4", KeyCode::F4),
+    ("F5", KeyCode::F5),
+    ("F6", KeyCode::F6),
+    ("F7", KeyCode::F7),
+    ("F8", KeyCode::F8),
+    ("F9", KeyCode::F9),
+    ("F10", KeyCode::F10),
+    ("F11", KeyCode::F11),
+    ("F12", KeyCode::F12),
 ];
+
+/// The mouse buttons that can be bound. Their names in the settings file are `MouseLeft` and so on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MouseKey {
+    Left,
+    Right,
+    Middle,
+    Back,
+    Forward,
+}
+
+impl MouseKey {
+    pub const ALL: [MouseKey; 5] = [
+        MouseKey::Left,
+        MouseKey::Right,
+        MouseKey::Middle,
+        MouseKey::Back,
+        MouseKey::Forward,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            MouseKey::Left => "MouseLeft",
+            MouseKey::Right => "MouseRight",
+            MouseKey::Middle => "MouseMiddle",
+            MouseKey::Back => "MouseBack",
+            MouseKey::Forward => "MouseForward",
+        }
+    }
+
+    /// The name on screen: "Left click", "Mouse 4" and so on.
+    pub fn label(self) -> &'static str {
+        match self {
+            MouseKey::Left => "Left click",
+            MouseKey::Right => "Right click",
+            MouseKey::Middle => "Middle click",
+            MouseKey::Back => "Mouse 4",
+            MouseKey::Forward => "Mouse 5",
+        }
+    }
+
+    fn from_name(name: &str) -> Option<MouseKey> {
+        MouseKey::ALL.into_iter().find(|m| m.name() == name)
+    }
+}
+
+/// The bindable mouse button for a window mouse button (the wheel and extra buttons past 5 are not bindable).
+pub fn mouse_key(button: MouseButton) -> Option<MouseKey> {
+    Some(match button {
+        MouseButton::Left => MouseKey::Left,
+        MouseButton::Right => MouseKey::Right,
+        MouseButton::Middle => MouseKey::Middle,
+        MouseButton::Back => MouseKey::Back,
+        MouseButton::Forward => MouseKey::Forward,
+        MouseButton::Other(_) => return None,
+    })
+}
+
+/// The modifier keys held with a bind or a press.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub ctrl: bool,
+    pub shift: bool,
+    pub alt: bool,
+}
+
+impl Mods {
+    pub fn count(self) -> usize {
+        self.ctrl as usize + self.shift as usize + self.alt as usize
+    }
+
+    /// The modifiers held in a set of pressed keys (left or right, either counts).
+    pub fn from_keys(keys: &HashSet<KeyCode>) -> Mods {
+        Mods {
+            ctrl: keys.contains(&KeyCode::ControlLeft) || keys.contains(&KeyCode::ControlRight),
+            shift: keys.contains(&KeyCode::ShiftLeft) || keys.contains(&KeyCode::ShiftRight),
+            alt: keys.contains(&KeyCode::AltLeft) || keys.contains(&KeyCode::AltRight),
+        }
+    }
+}
+
+/// The key or mouse button that starts a bind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    Key(KeyCode),
+    Mouse(MouseKey),
+}
+
+/// One bind: a key or mouse button with optional modifiers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bind {
+    pub mods: Mods,
+    pub input: Input,
+}
+
+impl Bind {
+    pub fn key(code: KeyCode) -> Bind {
+        Bind {
+            mods: Mods::default(),
+            input: Input::Key(code),
+        }
+    }
+
+    /// The settings-file text: `Ctrl+Alt+Shift+KeyS`, `MouseLeft`. Modifiers come in Ctrl, Alt, Shift order.
+    pub fn to_text(self) -> String {
+        let mut out = String::new();
+        if self.mods.ctrl {
+            out.push_str("Ctrl+");
+        }
+        if self.mods.alt {
+            out.push_str("Alt+");
+        }
+        if self.mods.shift {
+            out.push_str("Shift+");
+        }
+        match self.input {
+            Input::Key(code) => out.push_str(name(code).unwrap_or("none")),
+            Input::Mouse(m) => out.push_str(m.name()),
+        }
+        out
+    }
+
+    /// Reads the settings-file text. `none` is an unbound action (`Ok(None)`); anything else that does not
+    /// name a bindable key or button is an error.
+    pub fn from_text(text: &str) -> Result<Option<Bind>, ()> {
+        let text = text.trim();
+        if text == "none" {
+            return Ok(None);
+        }
+        let mut mods = Mods::default();
+        let mut rest = text;
+        loop {
+            if let Some(r) = rest.strip_prefix("Ctrl+") {
+                mods.ctrl = true;
+                rest = r;
+            } else if let Some(r) = rest.strip_prefix("Alt+") {
+                mods.alt = true;
+                rest = r;
+            } else if let Some(r) = rest.strip_prefix("Shift+") {
+                mods.shift = true;
+                rest = r;
+            } else {
+                break;
+            }
+        }
+        if let Some(m) = MouseKey::from_name(rest) {
+            // A mouse bind keeps its modifiers; Ctrl+Left click is a real bind.
+            return Ok(Some(Bind {
+                mods,
+                input: Input::Mouse(m),
+            }));
+        }
+        let code = code(rest).ok_or(())?;
+        Ok(Some(Bind {
+            mods,
+            input: Input::Key(code),
+        }))
+    }
+
+    /// The label on screen: "Ctrl + S", "Shift + Digit 1" becomes "Shift + 1", "Left click".
+    pub fn label(self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if self.mods.ctrl {
+            parts.push("Ctrl".into());
+        }
+        if self.mods.alt {
+            parts.push("Alt".into());
+        }
+        if self.mods.shift {
+            parts.push("Shift".into());
+        }
+        match self.input {
+            Input::Key(code) => parts.push(label(name(code).unwrap_or("none"))),
+            Input::Mouse(m) => parts.push(m.label().to_string()),
+        }
+        parts.join(" + ")
+    }
+}
 
 /// The code for a key name, or None for a name that cannot be bound.
 pub fn code(name: &str) -> Option<KeyCode> {
     KEYS.iter().find(|(n, _)| *n == name).map(|(_, c)| *c)
 }
 
-/// The name for a key code, or None for a key that cannot be bound (Esc, function keys and the like).
+/// The name for a key code, or None for a key that cannot be bound (Esc and the like).
 pub fn name(code: KeyCode) -> Option<&'static str> {
     KEYS.iter().find(|(_, c)| *c == code).map(|(n, _)| *n)
+}
+
+/// The position in `Settings::keys` of the action with this settings-file name (`forward`, `pack`), for checks.
+pub fn setting_index(name: &str) -> Option<usize> {
+    KEY_ACTIONS.iter().position(|a| *a == name)
+}
+
+/// True for Shift, Ctrl and Alt, the keys that only ever add to a bind.
+pub fn is_modifier(code: KeyCode) -> bool {
+    matches!(
+        code,
+        KeyCode::ShiftLeft
+            | KeyCode::ShiftRight
+            | KeyCode::ControlLeft
+            | KeyCode::ControlRight
+            | KeyCode::AltLeft
+            | KeyCode::AltRight
+    )
 }
 
 /// What a key is called on screen: "W", "5", "Space", "Shift Left", "Arrow Up".
@@ -100,6 +323,45 @@ pub fn label(name: &str) -> String {
     out
 }
 
+/// The sections the Controls tab groups the binds into, in the order they are shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Section {
+    Movement,
+    Gameplay,
+    Inventory,
+    Hotbar,
+    Interface,
+    Chat,
+    Camera,
+    Debug,
+}
+
+impl Section {
+    pub const ALL: [Section; 8] = [
+        Section::Movement,
+        Section::Gameplay,
+        Section::Inventory,
+        Section::Hotbar,
+        Section::Interface,
+        Section::Chat,
+        Section::Camera,
+        Section::Debug,
+    ];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Section::Movement => "Movement",
+            Section::Gameplay => "Gameplay",
+            Section::Inventory => "Inventory",
+            Section::Hotbar => "Hotbar slots 1 to 9",
+            Section::Interface => "Interface and Hearthbook",
+            Section::Chat => "Chat",
+            Section::Camera => "Camera",
+            Section::Debug => "Debug",
+        }
+    }
+}
+
 /// The actions that can be rebound, in the order of `orvale_core::settings::KEY_ACTIONS`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -110,14 +372,37 @@ pub enum Action {
     Up,
     Down,
     Sprint,
-    View,
     Fly,
+    Break,
+    Place,
+    Mode,
+    Pack,
+    Drop,
+    HotbarPrev,
+    HotbarNext,
+    Hotbar1,
+    Hotbar2,
+    Hotbar3,
+    Hotbar4,
+    Hotbar5,
+    Hotbar6,
+    Hotbar7,
+    Hotbar8,
+    Hotbar9,
     Hub,
+    Buttons,
+    Time,
+    Chat,
+    ChatCommand,
+    View,
     Info,
+    Vsync,
+    NewSeed,
+    SeedPrompt,
 }
 
 impl Action {
-    pub const ALL: [Action; 11] = [
+    pub const ALL: [Action; 34] = [
         Action::Forward,
         Action::Left,
         Action::Back,
@@ -125,26 +410,89 @@ impl Action {
         Action::Up,
         Action::Down,
         Action::Sprint,
-        Action::View,
         Action::Fly,
+        Action::Break,
+        Action::Place,
+        Action::Mode,
+        Action::Pack,
+        Action::Drop,
+        Action::HotbarPrev,
+        Action::HotbarNext,
+        Action::Hotbar1,
+        Action::Hotbar2,
+        Action::Hotbar3,
+        Action::Hotbar4,
+        Action::Hotbar5,
+        Action::Hotbar6,
+        Action::Hotbar7,
+        Action::Hotbar8,
+        Action::Hotbar9,
         Action::Hub,
+        Action::Buttons,
+        Action::Time,
+        Action::Chat,
+        Action::ChatCommand,
+        Action::View,
         Action::Info,
+        Action::Vsync,
+        Action::NewSeed,
+        Action::SeedPrompt,
     ];
+
+    /// The section this action is listed under.
+    pub fn section(self) -> Section {
+        use Action::*;
+        match self {
+            Forward | Left | Back | Right | Up | Down | Sprint => Section::Movement,
+            Fly | Break | Place | Mode => Section::Gameplay,
+            Pack | Drop | HotbarPrev | HotbarNext => Section::Inventory,
+            Hotbar1 | Hotbar2 | Hotbar3 | Hotbar4 | Hotbar5 | Hotbar6 | Hotbar7 | Hotbar8
+            | Hotbar9 => Section::Hotbar,
+            Hub | Buttons | Time => Section::Interface,
+            Chat | ChatCommand => Section::Chat,
+            View => Section::Camera,
+            Info | Vsync | NewSeed | SeedPrompt => Section::Debug,
+        }
+    }
 
     /// The row's name on the Controls tab.
     pub fn label(self) -> &'static str {
+        use Action::*;
         match self {
-            Action::Forward => "Walk forward",
-            Action::Left => "Walk left",
-            Action::Back => "Walk back",
-            Action::Right => "Walk right",
-            Action::Up => "Jump, or fly up",
-            Action::Down => "Crouch, or fly down",
-            Action::Sprint => "Run",
-            Action::View => "Change camera view",
-            Action::Fly => "Fly (Creative)",
-            Action::Hub => "Open the Hearthbook",
-            Action::Info => "Show the debug info (F3)",
+            Forward => "Walk forward",
+            Left => "Walk left",
+            Back => "Walk back",
+            Right => "Walk right",
+            Up => "Jump, or fly up",
+            Down => "Crouch, or fly down",
+            Sprint => "Run",
+            Fly => "Fly (Creative)",
+            Break => "Break block",
+            Place => "Place block",
+            Mode => "Mode switcher",
+            Pack => "Open the Pack",
+            Drop => "Drop the selected item",
+            HotbarPrev => "Previous hotbar slot",
+            HotbarNext => "Next hotbar slot",
+            Hotbar1 => "Hotbar slot 1",
+            Hotbar2 => "Hotbar slot 2",
+            Hotbar3 => "Hotbar slot 3",
+            Hotbar4 => "Hotbar slot 4",
+            Hotbar5 => "Hotbar slot 5",
+            Hotbar6 => "Hotbar slot 6",
+            Hotbar7 => "Hotbar slot 7",
+            Hotbar8 => "Hotbar slot 8",
+            Hotbar9 => "Hotbar slot 9",
+            Hub => "Open the Hearthbook",
+            Buttons => "Pin the button sidebar",
+            Time => "Time panel",
+            Chat => "Open chat",
+            ChatCommand => "Open chat with a command",
+            View => "Change camera view",
+            Info => "Show the debug info (F3)",
+            Vsync => "Toggle vsync",
+            NewSeed => "New random seed",
+            SeedPrompt => "Enter a seed",
         }
     }
 
@@ -152,23 +500,100 @@ impl Action {
     pub fn index(self) -> usize {
         self as usize
     }
+
+    /// The hotbar slot (0 to 8) an action selects, if it is one of the nine slot binds.
+    pub fn hotbar_slot(self) -> Option<usize> {
+        let i = self.index();
+        let first = Action::Hotbar1.index();
+        (i >= first && i < first + 9).then(|| i - first)
+    }
 }
 
-/// The key code each action uses, read from the settings. A name that is not bound-able uses the default.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Map([KeyCode; 11]);
+/// Every bind, by action. `None` is an unbound action.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Map([Option<Bind>; KEY_ACTIONS.len()]);
 
 impl Map {
+    /// The binds in the settings. A name that is not bindable falls back to the action's default.
     pub fn from_settings(s: &Settings) -> Map {
         Map(std::array::from_fn(|i| {
-            code(&s.keys[i])
-                .unwrap_or_else(|| code(DEFAULT_KEYS[i]).expect("a default key is bindable"))
+            let text = s.keys.get(i).map(String::as_str).unwrap_or(DEFAULT_KEYS[i]);
+            match Bind::from_text(text) {
+                Ok(bind) => bind,
+                Err(()) => Bind::from_text(DEFAULT_KEYS[i]).ok().flatten(),
+            }
         }))
     }
 
-    pub fn get(&self, action: Action) -> KeyCode {
+    pub fn bind(&self, action: Action) -> Option<Bind> {
         self.0[action.index()]
     }
+
+    /// The other actions that use exactly this action's bind. Empty when the action is unbound or has no clash.
+    pub fn conflicts(&self, action: Action) -> Vec<Action> {
+        let Some(bind) = self.bind(action) else {
+            return Vec::new();
+        };
+        Action::ALL
+            .into_iter()
+            .filter(|other| *other != action && self.bind(*other) == Some(bind))
+            .collect()
+    }
+
+    /// True when this action's bind is shared with another action.
+    pub fn clashes(&self, action: Action) -> bool {
+        !self.conflicts(action).is_empty()
+    }
+
+    /// The action a key press means, given the modifiers held. The most specific bind wins.
+    pub fn key_action(&self, code: KeyCode, held: Mods) -> Option<Action> {
+        self.best(held, |b| b.input == Input::Key(code))
+    }
+
+    /// The action a mouse button press means, given the modifiers held.
+    pub fn mouse_action(&self, button: MouseKey, held: Mods) -> Option<Action> {
+        self.best(held, |b| b.input == Input::Mouse(button))
+    }
+
+    /// The action whose bind is a key currently held down. Modifiers in the bind must be held; extra ones do not
+    /// matter, so walking still works with Ctrl or Shift down.
+    pub fn held(&self, action: Action, keys: &HashSet<KeyCode>) -> bool {
+        let Some(bind) = self.bind(action) else {
+            return false;
+        };
+        let Input::Key(code) = bind.input else {
+            return false;
+        };
+        let held = Mods::from_keys(keys);
+        keys.contains(&code)
+            && (!bind.mods.ctrl || held.ctrl)
+            && (!bind.mods.alt || held.alt)
+            && (!bind.mods.shift || held.shift)
+    }
+
+    /// The action whose bind passes `hit`, with the modifiers held. The most specific bind wins; ties go to the
+    /// earlier action.
+    fn best(&self, held: Mods, hit: impl Fn(&Bind) -> bool) -> Option<Action> {
+        let mut best: Option<(usize, Action)> = None;
+        for action in Action::ALL {
+            let Some(bind) = self.bind(action) else {
+                continue;
+            };
+            if !hit(&bind) || !mods_match(bind.mods, held) {
+                continue;
+            }
+            let score = bind.mods.count();
+            if best.is_none_or(|(s, _)| score > s) {
+                best = Some((score, action));
+            }
+        }
+        best.map(|(_, a)| a)
+    }
+}
+
+/// Ctrl and Alt must match exactly. Shift must match only when the bind asks for it.
+fn mods_match(bind: Mods, held: Mods) -> bool {
+    bind.ctrl == held.ctrl && bind.alt == held.alt && (!bind.shift || held.shift)
 }
 
 impl Default for Map {
@@ -180,7 +605,25 @@ impl Default for Map {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use orvale_core::settings::KEY_ACTIONS;
+
+    fn map(lines: &[(usize, &str)]) -> Map {
+        let mut s = Settings::default();
+        for (i, text) in lines {
+            s.keys[*i] = text.to_string();
+        }
+        Map::from_settings(&s)
+    }
+
+    fn none() -> Mods {
+        Mods::default()
+    }
+
+    fn ctrl() -> Mods {
+        Mods {
+            ctrl: true,
+            ..Mods::default()
+        }
+    }
 
     #[test]
     fn every_bindable_key_round_trips_through_its_name() {
@@ -191,14 +634,137 @@ mod tests {
     }
 
     #[test]
-    fn defaults_are_bindable_and_match_the_old_controls() {
+    fn defaults_are_the_old_controls_plus_the_new_ones() {
         let m = Map::default();
-        assert_eq!(m.get(Action::Forward), KeyCode::KeyW);
-        assert_eq!(m.get(Action::Up), KeyCode::Space);
-        assert_eq!(m.get(Action::Down), KeyCode::KeyC);
-        assert_eq!(m.get(Action::Sprint), KeyCode::ShiftLeft);
-        assert_eq!(m.get(Action::View), KeyCode::KeyR);
-        assert_eq!(m.get(Action::Fly), KeyCode::KeyF);
+        assert_eq!(m.bind(Action::Forward), Some(Bind::key(KeyCode::KeyW)));
+        assert_eq!(m.bind(Action::Up), Some(Bind::key(KeyCode::Space)));
+        assert_eq!(m.bind(Action::Down), Some(Bind::key(KeyCode::KeyC)));
+        assert_eq!(m.bind(Action::Sprint), Some(Bind::key(KeyCode::ShiftLeft)));
+        assert_eq!(m.bind(Action::View), Some(Bind::key(KeyCode::KeyR)));
+        assert_eq!(m.bind(Action::Fly), Some(Bind::key(KeyCode::KeyF)));
+        assert_eq!(m.bind(Action::Hotbar1), Some(Bind::key(KeyCode::Digit1)));
+        assert_eq!(
+            m.bind(Action::Break).unwrap().input,
+            Input::Mouse(MouseKey::Left)
+        );
+        assert_eq!(m.bind(Action::HotbarPrev), None);
+        assert!(Map::default().conflicts(Action::Break).is_empty());
+    }
+
+    #[test]
+    fn a_modifier_chord_round_trips_through_its_text() {
+        for text in [
+            "Ctrl+KeyS",
+            "Ctrl+Alt+Shift+Digit4",
+            "Shift+ArrowUp",
+            "MouseForward",
+            "Ctrl+MouseLeft",
+        ] {
+            let bind = Bind::from_text(text).unwrap().unwrap();
+            assert_eq!(bind.to_text(), text);
+        }
+        assert_eq!(Bind::from_text("none"), Ok(None));
+        assert!(Bind::from_text("Ctrl+Key-!").is_err());
+    }
+
+    #[test]
+    fn old_settings_files_still_read_the_same_binds() {
+        // The file names from before this change: `debug` was the F3 info key, `hub` the Hearthbook.
+        let s = Settings::from_text("key_forward = ArrowUp\nkey_debug = F4\nkey_hub = KeyN");
+        let m = Map::from_settings(&s);
+        assert_eq!(m.bind(Action::Forward), Some(Bind::key(KeyCode::ArrowUp)));
+        assert_eq!(m.bind(Action::Info), Some(Bind::key(KeyCode::F4)));
+        assert_eq!(m.bind(Action::Hub), Some(Bind::key(KeyCode::KeyN)));
+        assert_eq!(
+            m.bind(Action::Back),
+            Some(Bind::key(KeyCode::KeyS)),
+            "untouched actions keep defaults"
+        );
+    }
+
+    #[test]
+    fn a_modifier_bind_does_not_fire_without_its_modifier() {
+        let m = map(&[(Action::Hotbar1.index(), "Ctrl+Digit1")]);
+        assert_eq!(m.key_action(KeyCode::Digit1, none()), None);
+        assert_eq!(m.key_action(KeyCode::Digit1, ctrl()), Some(Action::Hotbar1));
+    }
+
+    #[test]
+    fn a_bare_key_still_works_with_shift_held_for_running() {
+        let m = Map::default();
+        let shift = Mods {
+            shift: true,
+            ..Mods::default()
+        };
+        assert_eq!(m.key_action(KeyCode::KeyE, shift), Some(Action::Pack));
+    }
+
+    #[test]
+    fn the_more_specific_bind_wins() {
+        let m = map(&[
+            (Action::Pack.index(), "Shift+KeyE"),
+            (Action::Hub.index(), "KeyE"),
+        ]);
+        let shift = Mods {
+            shift: true,
+            ..Mods::default()
+        };
+        assert_eq!(m.key_action(KeyCode::KeyE, shift), Some(Action::Pack));
+        assert_eq!(m.key_action(KeyCode::KeyE, none()), Some(Action::Hub));
+    }
+
+    #[test]
+    fn a_conflict_is_the_same_whole_combo() {
+        let m = map(&[
+            (Action::Chat.index(), "KeyZ"),
+            (Action::Pack.index(), "Ctrl+KeyZ"),
+        ]);
+        assert!(
+            m.conflicts(Action::Chat).is_empty(),
+            "Z and Ctrl+Z are different combos"
+        );
+        let m = map(&[
+            (Action::Chat.index(), "Ctrl+KeyS"),
+            (Action::Pack.index(), "Ctrl+KeyS"),
+        ]);
+        assert_eq!(m.conflicts(Action::Chat), vec![Action::Pack]);
+        assert_eq!(m.conflicts(Action::Pack), vec![Action::Chat]);
+    }
+
+    #[test]
+    fn unbound_actions_never_clash() {
+        let m = map(&[
+            (Action::HotbarPrev.index(), "none"),
+            (Action::HotbarNext.index(), "none"),
+        ]);
+        assert!(m.conflicts(Action::HotbarPrev).is_empty());
+        assert_eq!(m.key_action(KeyCode::KeyZ, none()), None);
+    }
+
+    #[test]
+    fn held_movement_ignores_extra_modifiers_but_needs_its_own() {
+        let m = Map::default();
+        let mut keys = HashSet::new();
+        keys.insert(KeyCode::KeyW);
+        keys.insert(KeyCode::ControlLeft);
+        assert!(m.held(Action::Forward, &keys), "Ctrl does not stop walking");
+        let m = map(&[(Action::Forward.index(), "Shift+KeyW")]);
+        assert!(!m.held(Action::Forward, &keys), "a Shift bind needs Shift");
+    }
+
+    #[test]
+    fn mouse_binds_match_with_modifiers() {
+        let m = map(&[(Action::Place.index(), "Ctrl+MouseMiddle")]);
+        assert_eq!(m.mouse_action(MouseKey::Middle, none()), None);
+        assert_eq!(
+            m.mouse_action(MouseKey::Middle, ctrl()),
+            Some(Action::Place)
+        );
+        assert_eq!(
+            m.mouse_action(MouseKey::Right, none()),
+            None,
+            "right click was moved"
+        );
     }
 
     #[test]
@@ -208,19 +774,32 @@ mod tests {
         assert_eq!(label("ShiftLeft"), "Shift Left");
         assert_eq!(label("ArrowUp"), "Arrow Up");
         assert_eq!(label("Space"), "Space");
+        assert_eq!(
+            Bind::from_text("Ctrl+KeyS").unwrap().unwrap().label(),
+            "Ctrl + S"
+        );
+        assert_eq!(
+            Bind::from_text("MouseLeft").unwrap().unwrap().label(),
+            "Left click"
+        );
     }
 
     #[test]
     fn actions_line_up_with_the_settings_file() {
-        for (a, name) in Action::ALL.iter().zip(KEY_ACTIONS) {
-            assert_eq!(name, KEY_ACTIONS[a.index()]);
+        assert_eq!(Action::ALL.len(), KEY_ACTIONS.len());
+        for a in Action::ALL {
+            assert_eq!(Action::ALL[a.index()], a);
         }
+        assert_eq!(KEY_ACTIONS[Action::Info.index()], "debug");
     }
 
     #[test]
     fn unknown_names_fall_back_to_the_default_key() {
         let mut s = Settings::default();
         s.keys[0] = "NotAKey".into();
-        assert_eq!(Map::from_settings(&s).get(Action::Forward), KeyCode::KeyW);
+        assert_eq!(
+            Map::from_settings(&s).bind(Action::Forward),
+            Some(Bind::key(KeyCode::KeyW))
+        );
     }
 }

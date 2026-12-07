@@ -7,7 +7,8 @@ use super::pack::panel;
 use super::{body, colour, display, Hud};
 use crate::menu::{liquid, look};
 use egui::{
-    pos2, vec2, Align2, Context, Id, Order, Painter, Rect, Sense, Stroke, StrokeKind, TextEdit,
+    pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke,
+    StrokeKind, TextEdit,
 };
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe::{self, Recipe};
@@ -200,11 +201,77 @@ pub fn paint_button(p: &Painter, r: Rect, hovered: bool, open: bool) {
         (cut - theme::PANEL_FRAME_INSET).max(1.0),
         Stroke::new(1.0_f32, colour(theme::RULE)),
     );
-    let ink = colour(if open { theme::CREAM } else { theme::EMBER });
-    let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(r.min + vec2(x, y), vec2(w, h));
-    p.rect_filled(at(9.0, 12.0, 26.0, 7.0), 0.0, ink); // the face
-    p.rect_filled(at(16.0, 19.0, 12.0, 7.0), 0.0, ink); // the waist
-    p.rect_filled(at(11.0, 26.0, 22.0, 6.0), 0.0, ink); // the base
+    // The anvil: a 12 by 12 sprite drawn like the Hearthbook's icons. Each pixel is a palette colour, with a dark
+    // outline and light from the top left, so the anvil has the same edges and depth as the book's sprites.
+    let (ox, oy) = (r.left() + 1.0, r.top() + 1.0);
+    let px = (r.width() - 2.0) / 14.0;
+    draw_anvil(p, pos2(ox, oy), px);
+}
+
+/// The anvil sprite: 12 by 12, `.` is clear. `G` and `g` are the ember top, `S` and `s` the iron body.
+const ANVIL: [&str; 12] = [
+    "............",
+    "..GGGGGGGG..",
+    ".gggggggggg.",
+    "SSSSSSSSSSSS",
+    "SSSSSSSSSSss",
+    ".SSSSSSSSss.",
+    "..sSSSSSss..",
+    "...sSSSss...",
+    "...sSSSss...",
+    "..sSSSSSSs..",
+    ".sSSSSSSSSs.",
+    "..ssssssss..",
+];
+
+/// Draws `ANVIL` at `at` (top-left of the sprite's outline), `px` points a pixel, with the Hearthbook's outline and
+/// top-left light.
+fn draw_anvil(p: &Painter, at: Pos2, px: f32) {
+    let on = |x: i32, y: i32| {
+        (0..12).contains(&x)
+            && (0..12).contains(&y)
+            && ANVIL[y as usize].as_bytes()[x as usize] != b'.'
+    };
+    let cell = |x: i32, y: i32| {
+        Rect::from_min_size(
+            at + vec2((x + 1) as f32 * px, (y + 1) as f32 * px),
+            vec2(px, px),
+        )
+    };
+    let outline = Color32::from_rgba_unmultiplied(12, 14, 26, 235);
+    for y in -1..13 {
+        for x in -1..13 {
+            if !on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) {
+                p.rect_filled(cell(x, y), 0.0, outline);
+            }
+        }
+    }
+    for y in 0..12 {
+        for x in 0..12 {
+            let base = match ANVIL[y as usize].as_bytes()[x as usize] {
+                b'G' => theme::GLOW,
+                b'g' => theme::EMBER,
+                b'S' => theme::STONE_LIGHT,
+                b's' => theme::STONE,
+                _ => continue,
+            };
+            // Lit where the top or the left is open, shaded where the bottom or the right is.
+            let c = if !on(x, y - 1) || !on(x - 1, y) {
+                lerp_rgb(base, [255, 250, 220], 0.28)
+            } else if !on(x, y + 1) || !on(x + 1, y) {
+                lerp_rgb(base, [20, 18, 40], 0.32)
+            } else {
+                base
+            };
+            p.rect_filled(cell(x, y), 0.0, colour(c));
+        }
+    }
+}
+
+/// A straight blend of two colours: `t` of the way from `a` to `b`.
+fn lerp_rgb(a: theme::Rgb, b: theme::Rgb, t: f32) -> theme::Rgb {
+    let mix = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+    [mix(0), mix(1), mix(2)]
 }
 
 #[cfg(test)]

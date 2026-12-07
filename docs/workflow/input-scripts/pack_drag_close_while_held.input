@@ -1,0 +1,28 @@
+# Held-stack check: give 5 oak logs, press on their slot and hold the button, open and close the Pack with E
+# while the stack is on the pointer, then release over empty space. The count must stay 5 and the Pack must
+# come back shut with nothing stuck. Bug this catches: a stack lost or duplicated when the Pack closes mid-drag,
+# or a cursor left captured after it. Coordinates are window pixels at 1280x720.
+give orvale:oak_log 5
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+mouse move 416 584
+mouse down left
+wait 15
+mouse move 470 430
+wait 10
+key tap KeyE
+wait 20
+expect pack closed
+mouse up left
+wait 20
+expect count orvale:oak_log 5
+key tap KeyE
+wait 20
+expect pack open
+shot after_reopen
+expect count orvale:oak_log 5
+quit

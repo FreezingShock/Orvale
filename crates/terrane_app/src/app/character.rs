@@ -157,8 +157,14 @@ impl App {
             return;
         }
         if let Some(sound) = sound {
-            self.audio.play(sound, self.settings.effects_gain());
+            let gain = self.settings.gain_for(sound.category());
+            self.audio.play(sound, gain);
         }
+    }
+
+    /// Plays the sound of a game event (see `sound::events`), at its category's level.
+    pub(super) fn play_event(&mut self, event: orvale_core::sound::Event) {
+        self.play_sound(Some(orvale_core::sound::sound_for(event)));
     }
 
     pub(super) fn movement_effects(&mut self, dt: f32) {
@@ -467,23 +473,13 @@ fn stamina_shot(name: &str) -> Option<f32> {
     }
 }
 
-/// The sharp bevel for a rectangle: its four corners cut at `cut`, the same silhouette as the hotbar's slot plates.
-fn bevel_points(min: [f32; 2], max: [f32; 2], cut: f32) -> [[f32; 2]; 8] {
-    [
-        [min[0] + cut, min[1]],
-        [max[0] - cut, min[1]],
-        [max[0], min[1] + cut],
-        [max[0], max[1] - cut],
-        [max[0] - cut, max[1]],
-        [min[0] + cut, max[1]],
-        [min[0], max[1] - cut],
-        [min[0], min[1] + cut],
-    ]
-}
-
-/// A beveled, sharp-cornered rectangle, filled.
+/// A beveled, sharp-cornered rectangle, filled: its corners cut at `cut`, the same silhouette as the hotbar's slot plates.
 fn bevel(f: &mut Frame, screen: [f32; 2], min: [f32; 2], max: [f32; 2], cut: f32, rgba: [u8; 4]) {
-    f.poly(screen, &bevel_points(min, max, cut), rgba);
+    f.poly(
+        screen,
+        &terrane_core::chamfer::chamfer_corners(min, max, cut),
+        rgba,
+    );
 }
 
 /// A thick line from `a` to `b`, as a convex quad.
@@ -1261,6 +1257,7 @@ impl App {
                     self.profile.buttons.skill_xp[i].saturating_sub(btn::BASE[i].xp),
                 );
                 if level > before {
+                    self.play_event(orvale_core::sound::Event::LevelUp);
                     self.buttons.level_up[i] = Some(t);
                 }
                 let line = &mut self.buttons;
@@ -1544,7 +1541,7 @@ fn spans(
 
 /// The shrine tooltip: style 2 (sharp chamfered plate, lined border, gold accents), right of the crosshair.
 fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
-    use crate::menu::look::{self, alpha, body_font, display_font};
+    use crate::menu::look::{alpha, body_font, display_font};
     use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
     let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-tip")));
     let screen = ctx.screen_rect();
@@ -1558,26 +1555,7 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     }
     at.y = at.y.clamp(screen.top() + 8.0, screen.bottom() - h - 8.0);
     let r = Rect::from_min_size(at + Vec2::new(0.0, 6.0 * (1.0 - a)), Vec2::new(w, h));
-    let c = 6.0;
-    look::chamfer_fill(
-        &p,
-        r.translate(Vec2::new(0.0, 3.0)),
-        c,
-        alpha(theme::SHADE, 0.5 * a),
-    );
-    look::chamfer_fill(&p, r, c, alpha(theme::NIGHT, 0.94 * a));
-    look::chamfer_line(
-        &p,
-        r,
-        c,
-        Stroke::new(1.0_f32, alpha(theme::STROKE, 0.8 * a)),
-    );
-    look::chamfer_line(
-        &p,
-        r.shrink(4.0),
-        c - 2.0,
-        Stroke::new(1.0_f32, alpha(theme::EMBER, 0.45 * a)),
-    );
+    crate::menu::plate::tooltip_plate(&p, r, a, theme::STROKE, theme::EMBER);
     let left = r.left() + 16.0;
     let right = r.right() - 16.0;
     let mut y = r.top() + 22.0;
@@ -1855,7 +1833,7 @@ pub(super) fn buttons_sidebar(
     p.text(
         Pos2::new(right, y),
         Align2::RIGHT_CENTER,
-        format!("Skill level {}", ledger.total_level()),
+        format!("Skill level {}", ledger.shown_total_level()),
         body_font(14.0),
         muted,
     );
@@ -1876,8 +1854,12 @@ pub(super) fn buttons_sidebar(
         );
         if active == Some(k) {
             p.rect_filled(row, 0.0, alpha(theme::DUSK, 0.55 * a));
+            // The active row is marked by a thin gold foot rule, not a one-sided bar.
             p.rect_filled(
-                Rect::from_min_size(row.min, Vec2::new(3.0, row.height())),
+                Rect::from_min_size(
+                    Pos2::new(row.left() + 4.0, row.bottom() - 1.0),
+                    Vec2::new(row.width() - 8.0, 1.0),
+                ),
                 0.0,
                 gold,
             );
@@ -2006,7 +1988,7 @@ pub(super) fn buttons_sidebar(
         p.text(
             Pos2::new(left + 96.0, y - 4.0),
             Align2::LEFT_CENTER,
-            ledger.skill_level(*s).to_string(),
+            btn::shown_level(ledger.skill_level(*s)).to_string(),
             display_font(15.0),
             alpha(c, a),
         );

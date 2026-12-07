@@ -14,6 +14,9 @@ pub enum Status {
     Behind(u32),
     /// origin could not be reached, or git failed. Play is allowed on the current build, with this reason shown.
     Offline(String),
+    /// The checkout has `origin/main`, but the last build of it failed, so the game on disk is an older build.
+    /// Play is locked until Update runs again.
+    NeedsBuild,
     /// The user turned update checks off in settings.
     Skipped,
     /// The program is not inside a git checkout (for example, a copied exe). Updates are not available.
@@ -21,9 +24,9 @@ pub enum Status {
 }
 
 impl Status {
-    /// Play is locked only when the checkout is known to be behind.
+    /// Play is locked when the checkout is behind, or when its newest build failed.
     pub fn locks_play(&self) -> bool {
-        matches!(self, Status::Behind(_))
+        matches!(self, Status::Behind(_) | Status::NeedsBuild)
     }
 }
 
@@ -46,6 +49,20 @@ pub fn repo_root(exe: &Path) -> Option<PathBuf> {
         }
         dir = dir.parent()?;
     }
+}
+
+/// File under `target/` holding the commit the game was last built from. Written by the updater scripts and the launcher.
+pub const BUILT_HEAD_FILE: &str = "built_head.txt";
+
+/// File under `target/` holding the commit whose build failed most recently. Removed by a successful build.
+pub const FAILED_HEAD_FILE: &str = "build_failed.txt";
+
+/// True when the newest recorded build attempt for `head` failed: a failure is recorded for `head` and no
+/// successful build of `head` is. A checkout that was never built by the launcher has neither file, so it is not
+/// treated as failed.
+pub fn build_failed_for(built: Option<&str>, failed: Option<&str>, head: &str) -> bool {
+    let head = head.trim();
+    !head.is_empty() && failed.map(str::trim) == Some(head) && built.map(str::trim) != Some(head)
 }
 
 /// Whether a line of cargo output says a crate was compiled.
@@ -97,6 +114,16 @@ mod tests {
             assert!(f > last && f <= 0.99, "{n} gave {f}");
             last = f;
         }
+    }
+
+    #[test]
+    fn failed_build_of_head_is_recorded_until_a_build_succeeds() {
+        assert!(build_failed_for(None, Some("abc\n"), "abc"));
+        assert!(!build_failed_for(Some("abc"), Some("abc"), "abc"));
+        assert!(!build_failed_for(None, Some("old"), "abc"));
+        assert!(!build_failed_for(None, None, "abc"));
+        assert!(!build_failed_for(None, Some(""), ""));
+        assert!(Status::NeedsBuild.locks_play());
     }
 
     #[test]

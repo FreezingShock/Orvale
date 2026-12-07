@@ -5,11 +5,15 @@
 //! player's `Profile` and the gameplay tables. The menu code (`terrane_app/src/menu/hub.rs`) draws it.
 //! Systems that are not built yet (quests, companions, waystones, heirlooms, the calendar clock) show their
 //! designed content as locked slots with what opens them. Design: `docs/game/HEARTHBOOK.md`.
+pub mod accent;
+pub mod collections;
+pub mod recipes;
 pub mod skills;
 pub mod sprites;
+pub mod workbench;
 
-use crate::buttons::perks::Perk;
 use crate::buttons::Skill;
+use crate::buttons::{self, perks::Perk};
 use crate::gameplay::action::Action;
 use crate::gameplay::data;
 use crate::gameplay::inventory::{item_block, Stack};
@@ -161,6 +165,8 @@ pub struct Slot {
     pub pips: Option<u8>,
     /// Clicking opens this skill's level track.
     pub opens: Option<skills::HubSkill>,
+    /// Clicking opens this category's page (the Collections grid).
+    pub opens_category: Option<collections::Cat>,
 }
 
 impl Slot {
@@ -180,7 +186,16 @@ impl Slot {
             lit: false,
             pips: None,
             opens: None,
+            opens_category: None,
         }
+    }
+    fn opens_category(mut self, c: collections::Cat) -> Slot {
+        self.opens_category = Some(c);
+        self
+    }
+    fn locked_if(mut self, on: bool) -> Slot {
+        self.locked = on;
+        self
     }
     fn line(mut self, k: impl Into<String>, v: impl Into<String>) -> Slot {
         self.lines.push((k.into(), v.into()));
@@ -209,6 +224,36 @@ pub struct PageView {
     pub note: Option<&'static str>,
 }
 
+/// A category's page (a Collections or Recipe Book category): its chips and its items, in grid order.
+pub fn category_page(tile: Tile, cat: collections::Cat, p: &Profile) -> PageView {
+    match tile {
+        Tile::Collections => {
+            let (found, total) = collections::counts(p, cat);
+            PageView {
+                chips: vec![
+                    ("Found", format!("{found} / {total}")),
+                    ("Tiers", COLLECTION_TIERS.len().to_string()),
+                ],
+                slots: collections::items(p, cat),
+                note: None,
+            }
+        }
+        Tile::Recipes => {
+            let (known, total) = recipes::counts(p, cat);
+            PageView {
+                chips: vec![("Known", format!("{known} / {total}"))],
+                slots: recipes::items(p, cat),
+                note: None,
+            }
+        }
+        _ => PageView {
+            chips: Vec::new(),
+            slots: Vec::new(),
+            note: None,
+        },
+    }
+}
+
 /// Hearth XP per Hearth Level. Flat for now; the balance pass tunes it.
 pub const HEARTH_XP_PER_LEVEL: u32 = 100;
 
@@ -228,11 +273,11 @@ fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u3
         .sum();
     let found = data::MATERIALS
         .iter()
-        .filter(|m| p.inventory.count(m.key) > 0)
+        .filter(|m| p.collections.count(m.key) > 0)
         .count() as u32;
     let tiers: u32 = data::MATERIALS
         .iter()
-        .map(|m| collection_tier(p.inventory.count(m.key)).0)
+        .map(|m| collection_tier(p.collections.count(m.key)).0)
         .sum();
     let gear = p.equipment.iter().count() as u32;
     let button_levels = p.buttons.total_level();
@@ -270,13 +315,7 @@ pub fn hearth_level(p: &Profile) -> HearthLevel {
 }
 
 /// Collection tiers: the count needed for each. Placeholders for the balance pass.
-pub const COLLECTION_TIERS: [u32; 5] = [10, 50, 200, 500, 1500];
-
-/// The tier reached for `count`, and the count the next tier needs (None at the top).
-pub fn collection_tier(count: u32) -> (u32, Option<u32>) {
-    let reached = COLLECTION_TIERS.iter().filter(|&&n| count >= n).count() as u32;
-    (reached, COLLECTION_TIERS.get(reached as usize).copied())
-}
+pub use crate::gameplay::collection::{collection_tier, COLLECTION_TIERS};
 
 fn roman(n: u32) -> &'static str {
     ["0", "I", "II", "III", "IV", "V", "VI", "VII"]
@@ -304,7 +343,7 @@ pub fn progress(xp: f64) -> (u32, f32, String) {
 pub const fn family_sprite(f: Family) -> &'static str {
     match f {
         Family::Oak => "log",
-        Family::Iron => "ore",
+        Family::Iron | Family::Mineral => "ore",
         Family::Honey => "comb",
         Family::Pearl => "pearl",
         Family::Elements => "ember",
@@ -317,9 +356,6 @@ pub const fn family_sprite(f: Family) -> &'static str {
 /// What a skill attribute does, for its slot.
 fn perk_text(perk: Perk) -> &'static str {
     match perk {
-        Perk::DoubleOre => {
-            "Chance for stone and metal blocks to drop an extra item. Over 100% drops more."
-        }
         Perk::DoubleCrop => "Chance for crops and plants to drop an extra item.",
         Perk::ForagingSpeed => "Wood breaks this much faster.",
         Perk::DoubleLog => "Chance for wood to drop an extra log.",
@@ -386,13 +422,10 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
             1 => "1 piece worn".into(),
             n => format!("{n} pieces worn"),
         },
-        Tile::Skills => format!("Total Lv {}", p.buttons.total_level()),
+        Tile::Skills => format!("Total Lv {}", p.buttons.shown_total_level()),
         Tile::Collections => {
-            let found = data::MATERIALS
-                .iter()
-                .filter(|m| p.inventory.count(m.key) > 0)
-                .count();
-            format!("{found} / {} found", collections(p).len())
+            let (found, total) = collections::totals(p);
+            format!("{found} / {total} found")
         }
         Tile::Recipes => format!(
             "{} ready",
@@ -437,7 +470,11 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
             vec![
                 v(
                     "Highest",
-                    format!("{} {}", best.name(), p.buttons.skill_level(best)),
+                    format!(
+                        "{} {}",
+                        best.name(),
+                        buttons::shown_level(p.buttons.skill_level(best))
+                    ),
                 ),
                 v("Skills", "6".into()),
             ]
@@ -472,7 +509,10 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
 fn worn_talismans(p: &Profile) -> usize {
     p.equipment
         .iter()
-        .filter(|g| g.def().is_some_and(|d| d.layer == Layer::Accessory))
+        .filter(|g| {
+            g.def()
+                .is_some_and(|d| matches!(d.layer, Layer::Accessory(_)))
+        })
         .count()
 }
 
@@ -480,69 +520,8 @@ fn layer_name(l: Layer) -> &'static str {
     match l {
         Layer::Tool(_) | Layer::Break(_) => "Tool",
         Layer::Armour(_) => "Armour",
-        Layer::Accessory => "Talisman",
+        Layer::Accessory(_) => "Talisman",
     }
-}
-
-fn collections(p: &Profile) -> Vec<Slot> {
-    let mut out: Vec<Slot> = data::MATERIALS
-        .iter()
-        .map(|m| {
-            let n = p.inventory.count(m.key);
-            let (tier, next) = collection_tier(n);
-            let sprite = match m.key {
-                "orvale:oak_log" => "log",
-                "orvale:sap" => "orvale:sap",
-                "orvale:sapling" => "orvale:sapling",
-                "orvale:gem_dust" => "dust",
-                _ => family_sprite(m.family),
-            };
-            let s = Slot::new(
-                sprite,
-                m.name,
-                format!("Tier {}", roman(tier)),
-                format!("A {} material.", m.family.name()),
-            )
-            .line("Collected", n.to_string())
-            .pips(tier);
-            match next {
-                Some(next) => s.line("Next tier", next.to_string()),
-                None => s.line("Tiers", "Complete").lit(true),
-            }
-        })
-        .collect();
-    let undiscovered = [
-        ("ore", "Iron Ore", "Iron", "Shallow ore in the first ring."),
-        (
-            "comb",
-            "Honeycomb",
-            "Honey",
-            "From the meadow patches past the clearing.",
-        ),
-        ("pearl", "Pearl", "Pearl", "Fish the deep cove to find one."),
-        (
-            "clay",
-            "Clay",
-            "Clay",
-            "Dig at the riverbank once the Kiln stands.",
-        ),
-        ("wool", "Wool", "Wool", "Shear the hill flocks."),
-        (
-            "ember",
-            "Ember",
-            "Elements",
-            "Dropped by the guardians of the far rings.",
-        ),
-    ];
-    for (sp, n, fam, how) in undiscovered {
-        out.push(
-            Slot::new(sp, n, "?", how)
-                .line("Family", fam)
-                .line("Found", "Not yet")
-                .locked(),
-        );
-    }
-    out
 }
 
 fn quests(p: &Profile) -> Vec<Slot> {
@@ -740,35 +719,8 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 s,
             )
         }
-        Tile::Collections => {
-            let s = collections(p);
-            let found = s
-                .iter()
-                .filter(|x| !x.locked && x.lines[0].1 != "0")
-                .count();
-            (
-                vec![
-                    ("Found", format!("{found} / {}", s.len())),
-                    ("Tiers", COLLECTION_TIERS.len().to_string()),
-                ],
-                s,
-            )
-        }
-        Tile::Recipes => {
-            let mut s: Vec<Slot> = recipe::all().iter().map(|r| recipe_slot(r, p)).collect();
-            for (sp, n, how) in [
-                ("sickle", "Honey Sickle", "Honey collection Tier I"),
-                ("rod", "Pearl Rod", "Pearl collection Tier I"),
-                ("wool", "Mossweave Vest", "Wool collection Tier II"),
-            ] {
-                s.push(
-                    Slot::new(sp, n, "Unknown", "A recipe still to find.")
-                        .line("Reveals at", how)
-                        .locked(),
-                );
-            }
-            (vec![("Known", recipe::all().len().to_string())], s)
-        }
+        Tile::Collections => collections::grid(p),
+        Tile::Recipes => recipes::grid(p),
         Tile::Quests => {
             let s = quests(p);
             (
@@ -1146,7 +1098,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
                     Layer::Tool(a) => action_sprite(a),
                     Layer::Break(class) => break_sprite(class),
                     Layer::Armour(_) => "profile",
-                    Layer::Accessory => "charm",
+                    Layer::Accessory(_) => "charm",
                 },
                 if ready {
                     "Ready".into()

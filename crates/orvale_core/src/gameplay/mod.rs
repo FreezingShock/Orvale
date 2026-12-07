@@ -12,9 +12,13 @@
 //! Oak chain and the pieces it needs. The rest are rows to add later.
 
 pub mod action;
+pub mod collection;
+pub mod creative;
 pub mod data;
 pub mod effect;
 pub mod inventory;
+#[cfg(test)]
+mod inventory_fuzz;
 pub mod item;
 pub mod kind;
 pub mod loot;
@@ -24,6 +28,9 @@ pub mod rarity;
 pub mod recipe;
 pub mod reforge;
 pub mod rng;
+pub mod sets;
 pub mod slots;
+pub mod smelting;
 pub mod stat;
 pub mod tip;
+pub mod workbench;

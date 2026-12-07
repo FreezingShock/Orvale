@@ -5,14 +5,50 @@ use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-/// The actions that have a rebindable key, in the order of `Settings::keys`. The file names them `key_<action>`.
-pub const KEY_ACTIONS: [&str; 11] = [
-    "forward", "left", "back", "right", "up", "down", "sprint", "view", "fly", "hub", "debug",
+/// The actions that have a rebindable bind, in the order of `Settings::keys`. The file names them `key_<action>`.
+/// The game's `keys` module holds the matching `Action` enum; keep the two lists in the same order.
+/// `debug` is the F3 info key (its name predates the rest and is kept so old files still work).
+pub const KEY_ACTIONS: [&str; 34] = [
+    "forward",
+    "left",
+    "back",
+    "right",
+    "up",
+    "down",
+    "sprint",
+    "fly",
+    "break",
+    "place",
+    "mode",
+    "pack",
+    "drop",
+    "hotbar_prev",
+    "hotbar_next",
+    "hotbar_1",
+    "hotbar_2",
+    "hotbar_3",
+    "hotbar_4",
+    "hotbar_5",
+    "hotbar_6",
+    "hotbar_7",
+    "hotbar_8",
+    "hotbar_9",
+    "hub",
+    "buttons",
+    "time",
+    "chat",
+    "chat_command",
+    "view",
+    "debug",
+    "vsync",
+    "new_seed",
+    "seed_prompt",
 ];
 
-/// The key each action starts with: W A S D to walk, Space to jump and rise, C to crouch and sink, Shift to
-/// sprint, R to change the camera view, F to fly, M to open the Hearthbook and F3 to show the debug info. These are winit key names (see the game's `keys` module).
-pub const DEFAULT_KEYS: [&str; 11] = [
+/// The bind each action starts with, as text: a winit key name ("KeyW", "Space"), a modifier chord
+/// ("Ctrl+KeyS"), a mouse button ("MouseLeft"), or "none" for an action with no bind. Read by the game's `keys`
+/// module.
+pub const DEFAULT_KEYS: [&str; 34] = [
     "KeyW",
     "KeyA",
     "KeyS",
@@ -20,10 +56,33 @@ pub const DEFAULT_KEYS: [&str; 11] = [
     "Space",
     "KeyC",
     "ShiftLeft",
-    "KeyR",
     "KeyF",
+    "MouseLeft",
+    "MouseRight",
+    "KeyG",
+    "KeyE",
+    "KeyQ",
+    "none",
+    "none",
+    "Digit1",
+    "Digit2",
+    "Digit3",
+    "Digit4",
+    "Digit5",
+    "Digit6",
+    "Digit7",
+    "Digit8",
+    "Digit9",
     "KeyM",
+    "KeyK",
+    "KeyY",
+    "KeyT",
+    "Slash",
+    "KeyR",
     "F3",
+    "KeyV",
+    "F6",
+    "F7",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -44,12 +103,18 @@ pub struct Settings {
     pub invert_y: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
-    /// Sound levels, 0 to 100 percent. The game has no sound yet, so these are kept for when it does.
+    /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
+    /// the body); `ui_volume` is the interface (menus, the Pack, slots, chat, levels). The key names stay as they were
+    /// so saved files still load.
     pub master_volume: u8,
     pub music_volume: u8,
     pub effects_volume: u8,
-    /// The key for each action in `KEY_ACTIONS`, as a winit key name such as "KeyW" or "Space".
-    pub keys: [String; 11],
+    pub ui_volume: u8,
+    /// Renders every sound's clips in a background thread when the game starts, so the first use of each is instant.
+    /// Off, clips are made on first use instead. A perf toggle: it changes timing only, never the sound.
+    pub sound_prewarm: bool,
+    /// The bind for each action in `KEY_ACTIONS`, as text (see `DEFAULT_KEYS`).
+    pub keys: Vec<String>,
     /// Check origin/main when the launcher starts.
     pub check_updates: bool,
     /// Leaf quality: 0 solid cubes, 1 holes only, 2 holes and bushy edge (default), 3 fancy (adds inner leaves
@@ -61,6 +126,9 @@ pub struct Settings {
     /// Smooth lighting: soft darkening in the corners and creases where blocks meet (ambient occlusion), in the
     /// blue-purple shade, never black. Off gives the flat look. The game also reads TERRANE_AO=off for an A/B check.
     pub smooth_lighting: bool,
+    /// How a new world comes in on a seed switch: 0 ring (the old frame, with the new world growing in from the
+    /// middle, the default), 1 assemble (new chunks rise into place as they arrive).
+    pub seed_switch: u8,
     // The launcher's own settings. The game reads the first three from the environment when it starts.
     /// Memory the game may use, in megabytes, 1024 to 32768. 0 means the Recommended value for this machine (see
     /// `memory::setting_for`). Passed to the game as TERRANE_MEMORY_MB.
@@ -98,11 +166,14 @@ impl Default for Settings {
             master_volume: 80,
             music_volume: 60,
             effects_volume: 80,
-            keys: std::array::from_fn(|i| DEFAULT_KEYS[i].to_string()),
+            ui_volume: 80,
+            sound_prewarm: true,
+            keys: DEFAULT_KEYS.iter().map(|k| k.to_string()).collect(),
             check_updates: true,
             leaf_quality: 2,
             cloud_quality: if cfg!(target_os = "macos") { 1 } else { 2 },
             smooth_lighting: true,
+            seed_switch: 0,
             memory_mb: 0,
             worker_threads: 0,
             launch_args: String::new(),
@@ -117,10 +188,24 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// The level of the world's sounds (placing, breaking, walking), from 0 to 1: master times effects.
-    pub fn effects_gain(&self) -> f32 {
+    /// The level of the world's sounds (placing, breaking, walking, landing), from 0 to 1: master times World.
+    pub fn world_gain(&self) -> f32 {
         let level = |v: u8| f32::from(v.min(100)) / 100.0;
         level(self.master_volume) * level(self.effects_volume)
+    }
+
+    /// The level of the interface sounds (menus, slots, chat, levels), from 0 to 1: master times UI.
+    pub fn ui_gain(&self) -> f32 {
+        let level = |v: u8| f32::from(v.min(100)) / 100.0;
+        level(self.master_volume) * level(self.ui_volume)
+    }
+
+    /// The level for a sound in `category`.
+    pub fn gain_for(&self, category: crate::sound::Category) -> f32 {
+        match category {
+            crate::sound::Category::Ui => self.ui_gain(),
+            crate::sound::Category::World => self.world_gain(),
+        }
     }
 
     /// Read settings from text. Missing or bad lines keep their defaults.
@@ -153,6 +238,7 @@ impl Settings {
                 "smooth_lighting" => {
                     s.smooth_lighting = parse_bool(value).unwrap_or(s.smooth_lighting)
                 }
+                "seed_switch" => s.seed_switch = value.parse().unwrap_or(s.seed_switch),
                 "check_updates" => s.check_updates = parse_bool(value).unwrap_or(s.check_updates),
                 "mouse_sensitivity" => {
                     s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
@@ -162,6 +248,8 @@ impl Settings {
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
                 "effects_volume" => s.effects_volume = value.parse().unwrap_or(s.effects_volume),
+                "ui_volume" => s.ui_volume = value.parse().unwrap_or(s.ui_volume),
+                "sound_prewarm" => s.sound_prewarm = parse_bool(value).unwrap_or(s.sound_prewarm),
                 "memory_mb" => s.memory_mb = value.parse().unwrap_or(s.memory_mb),
                 "worker_threads" => s.worker_threads = value.parse().unwrap_or(s.worker_threads),
                 "launch_args" => s.launch_args = value.to_string(),
@@ -192,10 +280,12 @@ impl Settings {
              master_volume = {}\n\
              music_volume = {}\n\
              effects_volume = {}\n\
+             ui_volume = {}\n\
              check_updates = {}\n\
              leaf_quality = {}\n\
              cloud_quality = {}\n\
              smooth_lighting = {}\n\
+             seed_switch = {}\n\
              memory_mb = {}\n\
              worker_threads = {}\n\
              launch_args = {}\n\
@@ -204,7 +294,8 @@ impl Settings {
              auto_update = {}\n\
              game_folder = {}\n\
              close_on_play = {}\n\
-             show_fps = {}\n",
+             show_fps = {}\n\
+             sound_prewarm = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
@@ -216,10 +307,12 @@ impl Settings {
             self.master_volume,
             self.music_volume,
             self.effects_volume,
+            self.ui_volume,
             self.check_updates,
             self.leaf_quality,
             self.cloud_quality,
             self.smooth_lighting,
+            self.seed_switch,
             self.memory_mb,
             self.worker_threads,
             self.launch_args,
@@ -229,6 +322,7 @@ impl Settings {
             self.game_folder,
             self.close_on_play,
             self.show_fps,
+            self.sound_prewarm,
         );
         for (action, key) in KEY_ACTIONS.iter().zip(&self.keys) {
             text.push_str(&format!("key_{action} = {key}\n"));
@@ -246,7 +340,9 @@ impl Settings {
         self.master_volume = self.master_volume.min(100);
         self.music_volume = self.music_volume.min(100);
         self.effects_volume = self.effects_volume.min(100);
+        self.ui_volume = self.ui_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
+        self.seed_switch = self.seed_switch.min(1);
         self.cloud_quality = self.cloud_quality.min(2);
         // 0 means the Recommended value for this machine (resolved by the launcher).
         if self.memory_mb != 0 {
@@ -259,16 +355,21 @@ impl Settings {
         if self.update_channel != "stable" {
             self.update_channel = "main".into();
         }
-        // A key name is letters and digits only. Anything else falls back to that action's default.
-        self.keys = std::array::from_fn(|i| {
-            let k = &self.keys[i];
-            let plausible = !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric());
-            if plausible {
-                k.clone()
-            } else {
-                DEFAULT_KEYS[i].to_string()
-            }
-        });
+        // A bind is letters, digits and '+' (for modifiers) only. Anything else falls back to that action's
+        // default. The game's `keys` module checks the bind itself and falls back the same way.
+        let keys = std::mem::take(&mut self.keys);
+        self.keys = (0..DEFAULT_KEYS.len())
+            .map(|i| {
+                let plausible = keys.get(i).is_some_and(|k| {
+                    !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '+')
+                });
+                if plausible {
+                    keys[i].clone()
+                } else {
+                    DEFAULT_KEYS[i].to_string()
+                }
+            })
+            .collect();
         self
     }
 
@@ -372,20 +473,24 @@ mod tests {
             master_volume: 30,
             music_volume: 0,
             effects_volume: 100,
-            keys: [
-                "KeyI",
-                "KeyJ",
-                "KeyK",
-                "KeyL",
-                "Digit1",
-                "KeyN",
-                "ControlLeft",
-                "KeyT",
-                "KeyG",
-                "KeyH",
-                "F3",
-            ]
-            .map(String::from),
+            keys: {
+                let mut keys: Vec<String> = DEFAULT_KEYS.iter().map(|k| k.to_string()).collect();
+                for (i, k) in [
+                    "KeyI",
+                    "KeyJ",
+                    "KeyK",
+                    "KeyL",
+                    "Digit1",
+                    "KeyN",
+                    "ControlLeft",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    keys[i] = k.to_string();
+                }
+                keys
+            },
             check_updates: false,
             leaf_quality: 3,
             ..Settings::default()
@@ -427,7 +532,7 @@ mod tests {
         let s = Settings::from_text("key_forward = ArrowUp\nkey_fly = Key-!\nkey_bogus = KeyZ");
         assert_eq!(s.keys[0], "ArrowUp");
         assert_eq!(
-            s.keys[8], "KeyF",
+            s.keys[7], "KeyF",
             "a name with a symbol falls back to the default"
         );
         assert_eq!(
@@ -437,15 +542,20 @@ mod tests {
     }
 
     #[test]
-    fn world_sound_level_is_master_times_effects() {
+    fn world_and_ui_levels_are_master_times_their_slider() {
+        use crate::sound::Category;
         let mut s = Settings::default();
-        assert!((s.effects_gain() - 0.64).abs() < 1e-6);
+        assert!((s.world_gain() - 0.64).abs() < 1e-6);
+        assert!((s.ui_gain() - 0.64).abs() < 1e-6);
         s.master_volume = 100;
         s.effects_volume = 50;
-        assert!((s.effects_gain() - 0.5).abs() < 1e-6);
+        assert!((s.world_gain() - 0.5).abs() < 1e-6);
         s.effects_volume = 0;
-        assert_eq!(s.effects_gain(), 0.0);
+        assert_eq!(s.world_gain(), 0.0);
         s.effects_volume = 250;
-        assert!((s.effects_gain() - 1.0).abs() < 1e-6);
+        assert!((s.world_gain() - 1.0).abs() < 1e-6);
+        s.ui_volume = 20;
+        assert!((s.gain_for(Category::Ui) - 0.2).abs() < 1e-6);
+        assert_eq!(s.gain_for(Category::World), s.world_gain());
     }
 }

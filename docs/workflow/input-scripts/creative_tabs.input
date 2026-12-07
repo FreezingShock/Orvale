@@ -1,0 +1,27 @@
+# Creative tabs check: open the creative window (E in Creative mode), click the Armour tab, then the Special tab,
+# and shoot each. Window at 1280x720 in the 1280x800 screen: the tab row sits at y 144, Armour at x 630 and Special at x 852.
+# Needs `cheats = true` in the settings file for /gamemode (see docs/workflow/scripted-input.md).
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+key tap KeyE
+wait 8
+expect pack open
+mouse move 630 144
+wait 4
+click left 630 144
+wait 10
+shot creative_armour_tab
+mouse move 852 144
+wait 4
+click left 852 144
+wait 10
+shot creative_special_tab
+key tap Escape
+wait 8
+expect pack closed
+quit

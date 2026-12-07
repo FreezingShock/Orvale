@@ -14,6 +14,8 @@
 //!   scroll <lines>                wheel up (positive) or down (negative)
 //!   look <dx> <dy>                raw mouse motion, as turning the view
 //!   chat open|close               the chat box, as T and Escape
+//!   chat type <text>              types text into the open box (spaces kept)
+//!   chat send                     sends the open box's line, as Enter
 //!   shot <name>                   a PNG named <name>.png in the output folder, taken on this frame
 //!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
 //!   expect count <item> <n>       the bag holds exactly n of <item>
@@ -41,23 +43,47 @@ pub enum MouseKey {
 /// A state the app reports and a script checks with `expect`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Check {
-    Count { item: String, n: u32 },
+    Count {
+        item: String,
+        n: u32,
+    },
     Pack(bool),
     Chat(bool),
     Menu(bool),
     Selected(usize),
+    /// The settings' bind text for an action, by its file name (`key_<name>`), e.g. `pack` = `Ctrl+KeyP`.
+    Bind {
+        action: String,
+        text: String,
+    },
 }
 
 /// One thing the app does when a step runs.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
-    Key { code: KeyCode, pressed: bool },
-    Move { x: f32, y: f32 },
-    Button { button: MouseKey, pressed: bool },
+    Key {
+        code: KeyCode,
+        pressed: bool,
+    },
+    Move {
+        x: f32,
+        y: f32,
+    },
+    Button {
+        button: MouseKey,
+        pressed: bool,
+    },
     Scroll(f32),
     Look(f64, f64),
-    Give { item: String, n: u32 },
+    Give {
+        item: String,
+        n: u32,
+    },
     Chat(bool),
+    /// Types this text into the open chat box, as keys would.
+    ChatType(String),
+    /// Sends the open chat box's line, as Enter does.
+    ChatSend,
     Shot(String),
     Log(String),
     Expect(Check),
@@ -206,6 +232,11 @@ pub fn parse(text: &str) -> Result<Vec<Op>, String> {
 }
 
 fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
+    // The text of `chat type` keeps its spaces and slashes, so it is taken from the raw line.
+    if let Some(text) = line.trim().strip_prefix("chat type ") {
+        ops.push(Op::Act(Act::ChatType(text.to_string())));
+        return Ok(());
+    }
     let w: Vec<&str> = line.split_whitespace().collect();
     match w.as_slice() {
         ["wait", n] => {
@@ -283,6 +314,7 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["look", dx, dy] => ops.push(Op::Act(Act::Look(num(dx)?, num(dy)?))),
         ["chat", "open"] => ops.push(Op::Act(Act::Chat(true))),
         ["chat", "close"] => ops.push(Op::Act(Act::Chat(false))),
+        ["chat", "send"] => ops.push(Op::Act(Act::ChatSend)),
         ["shot", name] => ops.push(Op::Act(Act::Shot(name.to_string()))),
         ["log"] => ops.push(Op::Act(Act::Log(String::new()))),
         ["log", label @ ..] => ops.push(Op::Act(Act::Log(label.join(" ")))),
@@ -293,6 +325,10 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
+        ["expect", "bind", action, text] => ops.push(Op::Act(Act::Expect(Check::Bind {
+            action: action.to_string(),
+            text: text.to_string(),
+        }))),
         ["expect", "selected", n] => {
             let n: usize = num(n)?;
             if n > 8 {

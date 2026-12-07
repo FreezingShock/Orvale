@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use terrane_core::chat::Kind as ChatKind;
 use terrane_core::plan::WorldPlan;
 use winit::application::ApplicationHandler;
-use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::window::{Window, WindowId};
@@ -47,6 +47,8 @@ struct App {
     audio: orvale_core::sound::playback::Audio,
     /// Metres walked on the ground since the last footstep sound (in blocks).
     walked: f32,
+    /// The hotbar slot last frame, so a change plays its sound. None until the first frame.
+    hotbar_seen: Option<usize>,
     gpu: Option<Gpu>,
     to_world: mpsc::Sender<Cmd>,
     from_world: mpsc::Receiver<Msg>,
@@ -64,6 +66,12 @@ struct App {
     light: crate::light_grid::LightGrid,
     /// True until the body is set down on the ground under the spawn (see `App::update_player`).
     spawn_settle: bool,
+    /// Where `/back` returns to: the feet's position before the last command move. Kept for this session only.
+    back: Option<[f32; 3]>,
+    /// This world's home point (`/home`), saved beside the world's player save.
+    home: Option<[f32; 3]>,
+    /// The running speed multiplier from `/speed` (1 is normal). Kept for this session only.
+    cheat_speed: f32,
     last: Instant,
     /// When the app started; the wave clock counts from here (see `wave_clock`).
     started: Instant,
@@ -87,6 +95,8 @@ struct App {
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
     item_title: crate::hud::item_title::ItemTitle,
     triangles: u32,
+    /// Whether the window has been shown: it appears after its first drawn frame, not before.
+    window_shown: bool,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
     /// Set when TERRANE_INPUT is on: scripted keys, mouse and checks replayed by `script.rs` (see `script_input`).
@@ -165,6 +175,7 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
+    crate::render::set_assemble(settings.seed_switch == 1);
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let (to_world, from_world, world_thread) =
@@ -196,11 +207,12 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         },
         vsync: settings.vsync,
         audio: {
-            let audio = orvale_core::sound::playback::Audio::open();
+            let audio = orvale_core::sound::playback::Audio::open(settings.sound_prewarm);
             crate::startup::mark("audio");
             audio
         },
         walked: 0.0,
+        hotbar_seen: None,
         settings,
         gpu: None,
         to_world,
@@ -215,6 +227,9 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         collision: Default::default(),
         light: Default::default(),
         spawn_settle: true,
+        back: None,
+        home: None,
+        cheat_speed: 1.0,
         last: Instant::now(),
         started: Instant::now(),
         pacer: pacing::Pacer::new(pacing::FALLBACK_HZ),
@@ -229,6 +244,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         world_stats: Default::default(),
         item_title: Default::default(),
         triangles: 0,
+        window_shown: false,
         capture,
         script,
         script_failed: false,
@@ -408,6 +424,9 @@ impl App {
         self.collision = Default::default();
         self.light.mark_dirty();
         self.spawn_settle = true;
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.ring.start();
+        }
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
@@ -424,6 +443,10 @@ impl App {
         self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.reset_world();
+            // `TERRANE_SWITCH=assemble`: the new chunks rise into place as they arrive, instead of the ring.
+            if crate::render::switch_is_assemble() {
+                gpu.pool.begin_assembly();
+            }
         }
     }
 
@@ -431,6 +454,7 @@ impl App {
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
+        crate::render::set_assemble(now.seed_switch == 1);
         if now.leaf_quality != before.leaf_quality {
             let _ = self.to_world.send(Cmd::Leaf(now.leaf_quality));
         }
@@ -564,7 +588,8 @@ impl ApplicationHandler for App {
             )
             .with_inner_size(size)
             .with_fullscreen(fullscreen)
-            .with_visible(!capturing)
+            // Hidden until the first frame is drawn (see `frame.rs`), so the OS's blank white window never shows.
+            .with_visible(false)
             // A capture window is created inactive, so it never takes keyboard focus from the desktop.
             .with_active(!capturing);
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));
@@ -622,30 +647,19 @@ impl ApplicationHandler for App {
                     self.on_key(code, event.state == ElementState::Pressed, event.repeat);
                 }
             }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            } => self.on_click(),
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button: MouseButton::Left,
-                ..
-            } => self.input.mouse_left = false,
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Right,
-                ..
-            } => self.on_place(),
-            WindowEvent::MouseInput {
-                state: ElementState::Released,
-                button: MouseButton::Right,
-                ..
-            } => self.buttons.right_held = false,
+            WindowEvent::MouseInput { state, button, .. } => {
+                if let Some(key) = crate::keys::mouse_key(button) {
+                    match state {
+                        ElementState::Pressed => self.on_mouse(key),
+                        ElementState::Released => self.on_mouse_release(key),
+                    }
+                }
+            }
             WindowEvent::MouseWheel { delta, .. } => self.on_scroll(delta),
             WindowEvent::Focused(false) => {
                 // A release outside the window never arrives, so the held button is let go here.
                 self.input.mouse_left = false;
+                self.input.mouse_break = None;
                 self.buttons.right_held = false;
                 self.grab(false);
             }
@@ -707,10 +721,15 @@ impl App {
     /// starts a new player where the caller put the camera. Each world has its own bag and progress.
     pub(super) fn load_player(&mut self, seed: u64) {
         self.hud.drops.clear();
+        // A new world has no way back and no home until its own are read.
+        self.back = None;
+        self.home = None;
         if self.headless() {
             self.save.open(false);
             return;
         }
+        self.home =
+            orvale_core::save::home::read(std::path::Path::new(orvale_core::save::SAVES), seed);
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
         let (restored, notes) = match start {
@@ -841,16 +860,16 @@ impl App {
     }
 
     /// Scripted `give`: puts `n` of a material in the bag, as a pickup would. `name` is a key from the material table.
-    pub(super) fn give_material(&mut self, name: &str, n: u32) -> Result<(), String> {
-        let key = orvale_core::gameplay::data::MATERIALS
-            .iter()
-            .find(|m| m.key == name)
-            .map(|m| m.key)
-            .ok_or_else(|| "no such material".to_string())?;
-        self.profile
-            .inventory
-            .add_material(key, n)
-            .map_err(|e| format!("{e:?}"))
+    /// The text is a bare name (`oak_log`) or a canonical key. Materials, blocks and gear all come from the item
+    /// registry (`inventory::giveable`). Returns the item's name for the chat.
+    pub(super) fn give_material(&mut self, text: &str, n: u32) -> Result<&'static str, String> {
+        use orvale_core::gameplay::inventory::{find_giveable, InvError};
+        let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
+        self.profile.inventory.give(item, n).map_err(|e| match e {
+            InvError::Full => format!("Your bag has no room for {n} {}.", item.name),
+            other => format!("Could not give {}: {other:?}.", item.name),
+        })?;
+        Ok(item.name)
     }
 
     /// Saves the player if the autosave interval has passed.

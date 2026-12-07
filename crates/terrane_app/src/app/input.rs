@@ -3,7 +3,7 @@
 //! mouse motion, `Input::body` for the movement keys. A new control goes in one of these. The movement and
 //! action keys are rebindable (see `keys`); the rest are fixed.
 use super::App;
-use crate::keys::{self, Action, Map};
+use crate::keys::{self, Action, Bind, Input as KeyInput, Map, Mods, MouseKey};
 use crate::seed;
 use crate::worker::Cmd;
 use glam::Vec3;
@@ -21,6 +21,10 @@ pub(crate) struct Input {
     pub(crate) grabbed: bool,
     /// The left mouse button is held down. A held button breaks the aimed block over the block's hardness.
     pub(crate) mouse_left: bool,
+    /// The mouse button that is breaking, so releasing that button (and no other) stops it.
+    pub(crate) mouse_break: Option<MouseKey>,
+    /// A modifier pressed alone on the Controls tab, waiting to see whether a key follows it.
+    pub(crate) pending_mod: Option<KeyCode>,
     pub(crate) map: Map,
 }
 
@@ -29,9 +33,9 @@ impl Input {
         self.keys.contains(&k)
     }
 
-    /// Whether the key for `action` is held down.
+    /// Whether the bind for `action` is held down (see `Map::held` for the modifier rule).
     pub(super) fn action_held(&self, action: Action) -> bool {
-        self.held(self.map.get(action))
+        self.map.held(action, &self.keys)
     }
 
     /// The body's input for this frame. Walking moves along the level part of the view and flying along all of
@@ -122,28 +126,70 @@ impl App {
     /// A key went down (`pressed`) or up. `repeat` is the OS auto-repeat of a held key.
     pub(super) fn on_key(&mut self, code: KeyCode, pressed: bool, repeat: bool) {
         if !pressed {
+            // A modifier pressed alone on the Controls tab binds itself when let go, if no other key came with it.
+            if self.input.pending_mod.take() == Some(code) && self.game.listening().is_some() {
+                if let Some(index) = self.game.listening() {
+                    self.rebind(index, Some(Bind::key(code)));
+                }
+            }
             self.input.keys.remove(&code);
             return;
         }
-        // The Controls tab is waiting for a key to bind: this press is that key, and Esc cancels.
+        // The Controls tab is waiting for a bind: this press is it. Esc cancels; Backspace or Delete unbinds.
         if let Some(index) = self.game.listening() {
-            if !repeat {
-                self.rebind(index, code);
+            if repeat {
+                return;
+            }
+            match code {
+                KeyCode::Escape => {
+                    self.input.pending_mod = None;
+                    self.game.set_listening(None);
+                }
+                KeyCode::Backspace | KeyCode::Delete => {
+                    self.input.pending_mod = None;
+                    self.rebind(index, None);
+                }
+                _ if keys::is_modifier(code) => {
+                    // Ctrl, Shift or Alt: the next key makes a combo. Let go alone, it binds by itself.
+                    self.input.keys.insert(code);
+                    self.input.pending_mod = Some(code);
+                }
+                _ => {
+                    let mods = Mods::from_keys(&self.input.keys);
+                    self.input.pending_mod = None;
+                    if keys::name(code).is_some() {
+                        self.rebind(
+                            index,
+                            Some(Bind {
+                                mods,
+                                input: KeyInput::Key(code),
+                            }),
+                        );
+                    }
+                }
             }
             return;
         }
         // While the crafting search has the keyboard, keys are typed into it and do not play: only Escape acts.
-        if self.hud.craft_open && code != KeyCode::Escape {
+        // Modifiers still count while a menu has the keyboard, so Shift-click works in the creative window.
+        if (self.hud.craft_open || self.hud.creative_open)
+            && code != KeyCode::Escape
+            && !keys::is_modifier(code)
+        {
             self.input.keys.remove(&code);
             return;
         }
         self.input.keys.insert(code);
+        // What this press means, with the modifiers held. Binds are read from the settings (see `keys`).
+        let mods = Mods::from_keys(&self.input.keys);
+        let action = self.input.map.key_action(code, mods);
+        let is = |a: Action| action == Some(a);
         // Escape closes the time panel first, then the mode switcher, without opening the pause menu.
         if code == KeyCode::Escape && !repeat && self.sky.panel && !self.game.menu_open() {
             self.toggle_time_panel();
             return;
         }
-        if code == KeyCode::KeyY && !repeat && !self.game.menu_open() && !self.chat.open {
+        if is(Action::Time) && !repeat && !self.game.menu_open() && !self.chat.open {
             self.toggle_time_panel();
             return;
         }
@@ -165,15 +211,21 @@ impl App {
             return;
         }
         if !repeat && !self.game.menu_open() && !self.switcher.open {
-            if let Some(key) = digit_key(code) {
-                self.profile.hotbar.select(key);
+            if let Some(slot) = action.and_then(Action::hotbar_slot) {
+                self.profile.hotbar.select(slot);
             }
-            // Spectator has nothing to pick, carry or drop, so the Pack and Q do nothing there.
+            if is(Action::HotbarPrev) {
+                self.profile.hotbar.step(-1);
+            }
+            if is(Action::HotbarNext) {
+                self.profile.hotbar.step(1);
+            }
+            // Spectator has nothing to pick, carry or drop, so the Pack and the drop bind do nothing there.
             let interact = self.mode.mode().can_interact();
-            if code == KeyCode::KeyE && interact {
+            if is(Action::Pack) && interact {
                 self.toggle_pack();
             }
-            if code == KeyCode::KeyQ && interact {
+            if is(Action::Drop) && interact {
                 self.drop_selected();
             }
         }
@@ -187,20 +239,20 @@ impl App {
                 self.grab(false);
             }
         }
-        if code == KeyCode::F7 && !repeat {
+        if is(Action::SeedPrompt) && !repeat {
             self.game.open_seed();
             self.grab(false);
         }
-        // The info key (F3 by default, rebindable in Controls) opens and closes the debug panel in the top right.
-        if code == self.input.map.get(Action::Info) && !repeat && !self.game.menu_open() {
+        // The info bind (F3 by default) opens and closes the debug panel in the top right.
+        if is(Action::Info) && !repeat && !self.game.menu_open() {
             self.fps.toggle_expanded();
         }
-        if code == KeyCode::F6 && !repeat {
+        if is(Action::NewSeed) && !repeat {
             self.set_seed(seed::random());
         }
-        // The fly key flies, in Creative only (landing is always allowed). Spectator is always flying, so F does nothing.
+        // The fly bind flies, in Creative only (landing is always allowed). Spectator is always flying, so it does nothing.
         let mode = self.mode.mode();
-        if code == self.input.map.get(Action::Fly)
+        if is(Action::Fly)
             && !repeat
             && !self.game.menu_open()
             && !mode.flight_locked()
@@ -208,8 +260,8 @@ impl App {
         {
             self.player.toggle_fly();
         }
-        // A double tap of the jump key toggles flight too, in Creative (Minecraft style).
-        if code == self.input.map.get(Action::Up) && !repeat && !self.game.menu_open() {
+        // A double tap of the jump bind toggles flight too, in Creative (Minecraft style).
+        if is(Action::Up) && !repeat && !self.game.menu_open() {
             let now = std::time::Instant::now();
             let double = self
                 .last_space
@@ -221,73 +273,92 @@ impl App {
                 self.last_space = Some(now);
             }
         }
-        // M opens the Pack on its book (the Hearthbook); with the Pack open it swaps to the book, and M again closes.
-        if code == self.input.map.get(Action::Hub) && !repeat && !self.game.menu_open() {
-            if self.mode.mode().can_interact() {
-                self.toggle_book();
-                return;
-            }
+        // The Hearthbook bind opens the Pack on its book; with the Pack open it swaps to the book, and again closes.
+        if is(Action::Hub) && !repeat && !self.game.menu_open() && self.mode.mode().can_interact() {
+            self.toggle_book();
+            return;
         }
-        // K pins the button stats sidebar open (or lets it slide away again off the pad).
-        if code == KeyCode::KeyK && !repeat && !self.game.menu_open() && !self.chat.open {
+        // The buttons bind pins the button stats sidebar open (or lets it slide away again off the pad).
+        if is(Action::Buttons) && !repeat && !self.game.menu_open() && !self.chat.open {
             self.buttons.pinned = !self.buttons.pinned;
         }
-        if code == KeyCode::KeyG && !repeat && !self.game.menu_open() {
+        if is(Action::Mode) && !repeat && !self.game.menu_open() {
             self.switcher.press(self.mode.mode());
         }
         // Spectator is first person only: there is no body for the other views to orbit.
-        if code == self.input.map.get(Action::View)
+        if is(Action::View)
             && !repeat
             && !self.game.menu_open()
             && !self.mode.mode().flight_locked()
         {
             self.player.cycle_view();
         }
-        if code == KeyCode::KeyV && !repeat && !self.game.menu_open() {
+        if is(Action::Vsync) && !repeat && !self.game.menu_open() {
             let before = self.settings.clone();
             self.settings.vsync = !self.settings.vsync;
             self.apply_settings(&before);
         }
     }
 
-    /// Bind `code` to the action at `index` in `Settings::keys`. A key another action already uses moves to
-    /// the action's old key, so no two actions share a key. Esc, and keys that cannot be bound, leave the
-    /// Controls tab waiting for another press.
-    fn rebind(&mut self, index: usize, code: KeyCode) {
-        if code == KeyCode::Escape {
-            self.game.set_listening(None);
-            return;
-        }
-        let Some(name) = keys::name(code) else { return };
+    /// Set the bind of the action at `index` in `Settings::keys`, or clear it (`None`) for an unbound action, and
+    /// leave the Controls tab. Nothing is moved: a bind another action also uses is a conflict, which the Controls
+    /// tab shows in red, and both actions keep it until one is changed.
+    fn rebind(&mut self, index: usize, bind: Option<Bind>) {
         let before = self.settings.clone();
-        let old = std::mem::replace(&mut self.settings.keys[index], name.to_string());
-        let other = self
-            .settings
-            .keys
-            .iter()
-            .enumerate()
-            .position(|(j, k)| j != index && k == name);
-        if let Some(j) = other {
-            self.settings.keys[j] = old;
-        }
+        self.settings.keys[index] = bind.map_or_else(|| "none".to_string(), |b| b.to_text());
         self.game.set_listening(None);
         self.apply_settings(&before);
     }
 
-    /// The left mouse button went down. Outside the menu it captures the mouse when free, and breaks the
-    /// block under the aim when captured.
-    pub(super) fn on_click(&mut self) {
+    /// A mouse button went down. On the Controls tab it becomes that action's bind (the menu keeps the left and
+    /// right buttons, which it uses). Outside the menu the left button captures the mouse when free, and the
+    /// buttons bound to break and place act while it is captured.
+    pub(super) fn on_mouse(&mut self, button: MouseKey) {
+        if let Some(index) = self.game.listening() {
+            if !matches!(button, MouseKey::Left | MouseKey::Right) {
+                let mods = Mods::from_keys(&self.input.keys);
+                self.rebind(
+                    index,
+                    Some(Bind {
+                        mods,
+                        input: KeyInput::Mouse(button),
+                    }),
+                );
+            }
+            return;
+        }
         // The menu takes the click; egui has already handled it. So do the chat box, the Pack and the sky panel.
         if self.game.menu_open() || self.chat.open || self.hud.pack_open || self.sky.panel {
             return;
         }
         if !self.input.grabbed {
-            self.grab(true);
+            if button == MouseKey::Left {
+                self.grab(true);
+            }
             return;
         }
-        // The button is held from here. `update_mining` breaks the aimed block, and keeps breaking while it is
-        // held: over the hardness in Survival, at a steady repeat in Creative. Adventure never breaks.
-        self.input.mouse_left = true;
+        let mods = Mods::from_keys(&self.input.keys);
+        match self.input.map.mouse_action(button, mods) {
+            // The button is held from here. `update_mining` breaks the aimed block, and keeps breaking while it is
+            // held: over the hardness in Survival, at a steady repeat in Creative. Adventure never breaks.
+            Some(Action::Break) => {
+                self.input.mouse_left = true;
+                self.input.mouse_break = Some(button);
+            }
+            Some(Action::Place) => self.on_place(),
+            _ => {}
+        }
+    }
+
+    /// A mouse button went up. Releasing the button that breaks stops the breaking.
+    pub(super) fn on_mouse_release(&mut self, button: MouseKey) {
+        if self.input.mouse_break == Some(button) {
+            self.input.mouse_break = None;
+            self.input.mouse_left = false;
+        }
+        if button == MouseKey::Right {
+            self.buttons.right_held = false;
+        }
     }
 
     /// Send a break for the block under the aim. Adventure never breaks, so nothing is sent there.
@@ -346,26 +417,17 @@ impl App {
     }
 }
 
-/// The hotbar key a number key picks: 1 to 9 give 0 to 8.
-fn digit_key(code: KeyCode) -> Option<usize> {
-    Some(match code {
-        KeyCode::Digit1 => 0,
-        KeyCode::Digit2 => 1,
-        KeyCode::Digit3 => 2,
-        KeyCode::Digit4 => 3,
-        KeyCode::Digit5 => 4,
-        KeyCode::Digit6 => 5,
-        KeyCode::Digit7 => 6,
-        KeyCode::Digit8 => 7,
-        KeyCode::Digit9 => 8,
-        _ => return None,
-    })
-}
-
 impl App {
     /// Opens or closes the Pack (E). Open, the mouse is free and clicks go to the Pack.
     /// With the book showing, E turns back to gear and crafting; otherwise it closes the Pack.
     pub(super) fn toggle_pack(&mut self) {
+        // In Creative mode E opens the creative window; the Pack's gear face is one of its tabs.
+        if self.mode.mode().is_creative() {
+            if let Some(grab) = self.hud.press_creative() {
+                self.grab(!grab);
+            }
+            return;
+        }
         if let Some(grab) = self.hud.press_pack() {
             self.grab(!grab);
         }

@@ -224,7 +224,7 @@ impl App {
                     }
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::placed(block) {
-                            self.audio.play(sound, self.settings.effects_gain());
+                            self.audio.play(sound, self.settings.world_gain());
                         }
                     }
                 }
@@ -236,11 +236,25 @@ impl App {
                         block,
                         cell,
                     );
-                    self.hud.broke_n(block, cell, count, now);
+                    // Mining Fortune can add a copy of a Mining block's main drop.
+                    let mods = orvale_core::gameplay::pipeline::mining_mods(&self.profile);
+                    let count = count
+                        + orvale_core::gameplay::loot::fortune_extra(block, cell, mods.fortune);
+                    // Collections count what the break gives, the same drops the world spawns.
+                    if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
+                    {
+                        self.profile.collections.record(key, count);
+                    }
+                    if let Some(key) =
+                        orvale_core::gameplay::loot::bonus_drop(block, cell, mods.ore_luck)
+                    {
+                        self.profile.collections.record(key, 1);
+                    }
+                    self.hud.broke_n(block, cell, count, mods.ore_luck, now);
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
-                            self.audio.play(sound, self.settings.effects_gain());
+                            self.audio.play(sound, self.settings.world_gain());
                         }
                     }
                 }
@@ -367,10 +381,28 @@ impl App {
             &self.hud_panels
         };
         crate::startup::mark("drawn_before");
+        // The seed-switch reveal waits while the spawn's chunk is still loading (see render/ring.rs).
+        gpu.ring.clock.hold = self.spawn_settle;
+        gpu.ring.clock.tick(dt);
+        gpu.advance_pool(dt);
+        // Field access (not `self.headless()`) so the borrow of `self.gpu` above stays disjoint.
+        let show_window = self.capture.is_none() && self.script.is_none();
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
+            // A frame that could not be drawn. Show the window anyway, so a GPU that never delivers a frame is
+            // visible to the player rather than an invisible window.
+            if !self.window_shown {
+                self.window_shown = true;
+                gpu.window.set_visible(show_window);
+            }
             return;
         };
         self.triangles = triangles;
+        // The window was created hidden. Show it now that a frame has been drawn: the launch splash is on screen.
+        // A capture never shows its window.
+        if !self.window_shown {
+            self.window_shown = true;
+            gpu.window.set_visible(show_window);
+        }
         // The draw's own spans come from inside `draw`; the time since the last mark is the draw's share.
         let mut spans = lap.ms;
         for (s, &d) in spans.iter_mut().zip(gpu.spans.iter()) {
@@ -614,6 +646,9 @@ impl App {
                         || matches!(
                             p.name.as_str(),
                             "hud_pack"
+                                | "hud_creative"
+                                | "hud_creative_pack"
+                                | "hud_creative_search"
                                 | "hud_craft"
                                 | "hud_grid"
                                 | "hud_storage"
@@ -638,6 +673,23 @@ impl App {
                         self.hud.grid = [Some(("orvale:oak_log", 1)), None, None, None];
                     }
                     self.hud.craft_open = p.name == "hud_craft";
+                    // The creative window opens on All, with nothing typed in its search.
+                    self.hud.creative_open =
+                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search");
+                    // The capture shows the window settled: no rise, no turn.
+                    self.hud
+                        .creative_t
+                        .pose(if self.hud.creative_open { 1.0 } else { 0.0 });
+                    self.hud.creative_turn.pose(1.0);
+                    if self.hud.creative_open {
+                        self.hud.creative_tab = 0;
+                        self.hud.creative_search.clear();
+                        // The search preset shows typed text in the box, so the fix can be seen in a shot.
+                        if p.name == "hud_creative_search" {
+                            self.hud.creative_search.push_str("stone");
+                        }
+                        self.hud.creative_scroll = 0;
+                    }
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
                     self.hud.demo = match p.name.as_str() {
                         "hud_drag" => Some(crate::hud::Demo::Carry),
@@ -674,6 +726,9 @@ impl App {
                 let want = match base {
                     "edit_adventure" => GameMode::Adventure,
                     "spectator_inside" => GameMode::Spectator,
+                    "hud_creative" | "hud_creative_pack" | "hud_creative_search" => {
+                        GameMode::Creative
+                    }
                     _ => GameMode::default(),
                 };
                 self.mode.reset(want);
@@ -713,6 +768,26 @@ impl App {
                             block: crate::worker::PLACE_BLOCK,
                             slot: None,
                         });
+                    }
+                    // `edit_place_item_<item>`: put down the block that item places, so each placeable item can be
+                    // checked placed next to its held model.
+                    other if mode.can_place() && other.starts_with("edit_place_item_") => {
+                        let what = &other["edit_place_item_".len()..];
+                        let stack = orvale_core::gameplay::creative::stack_for(
+                            &format!("orvale:{what}"),
+                            1,
+                        );
+                        if let Some(block) = stack
+                            .as_ref()
+                            .and_then(orvale_core::gameplay::inventory::placed_block)
+                        {
+                            let _ = self.to_world.send(Cmd::Place {
+                                eye,
+                                dir,
+                                block,
+                                slot: None,
+                            });
+                        }
                     }
                     _ => {}
                 }
@@ -760,6 +835,9 @@ impl App {
             return breaking.map(|(cell, _)| (cell, stage));
         }
         self.mining.wood_speed = self.profile.buttons.wood_speed();
+        let mining = orvale_core::gameplay::pipeline::mining_mods(&self.profile);
+        self.mining.mine_bonus = mining.mining_speed;
+        self.mining.ore_bonus = mining.breaking_power;
         match self.mining.update(dt, mode, held, aimed, holding) {
             Step::Break => {
                 self.break_aimed();
@@ -775,7 +853,7 @@ impl App {
     fn update_player(&mut self, dt: f32) {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
-        input.speed = self.character.speed;
+        input.speed = self.character.speed * self.cheat_speed;
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
         if !self.mode.mode().uses_stamina() {
@@ -802,6 +880,16 @@ impl App {
             self.player.step(&mut self.collision, input, dt);
             self.movement_effects(dt);
             self.walk_sounds(dt);
+        }
+        // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
+        // plays the same sound).
+        let slot = self.profile.hotbar.selected();
+        if self.hotbar_seen.is_some_and(|seen| seen != slot) {
+            self.play_event(orvale_core::sound::Event::HotbarSwitch);
+        }
+        self.hotbar_seen = Some(slot);
+        for event in std::mem::take(&mut self.hud.cues) {
+            self.play_event(event);
         }
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         self.audio.tick();

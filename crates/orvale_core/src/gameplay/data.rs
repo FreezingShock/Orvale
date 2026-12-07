@@ -5,7 +5,7 @@
 
 use super::action::Action;
 use super::effect::{Effect, Target};
-use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef};
+use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef, Trinket};
 use super::recipe::{Makes, Recipe};
 use super::reforge::{Prefix, PrefixKind};
 use super::stat::{Family, StatDef, TrainedBy};
@@ -36,8 +36,90 @@ pub const MATERIALS: &[MaterialDef] = &[
     },
     MaterialDef {
         key: "orvale:gem_dust",
-        name: "Gem Dust",
+        name: "Glowstone Dust",
         family: Family::Gems,
+    },
+    MaterialDef {
+        key: "orvale:coal",
+        name: "Coal",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:iron_bars",
+        name: "Iron Bars",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:gold_bars",
+        name: "Gold Bars",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:lapis_lazuli",
+        name: "Lapis Lazuli",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        // Named Redspark by Nate (7 Dec). The key stays orvale:redspark_dust so saves stay valid.
+        key: "orvale:redspark_dust",
+        name: "Redspark",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:diamond",
+        name: "Diamond",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:sunbrass_ingot",
+        name: "Sunbrass Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:azure_steel_ingot",
+        name: "Azure Steel Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:glow_steel_ingot",
+        name: "Glow Steel Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:rime_diamond_ingot",
+        name: "Rime Diamond Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:verdant_ingot",
+        name: "Verdant Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:emerald",
+        name: "Emerald",
+        family: Family::Mineral,
+    },
+    // Collection drops. Awaiting Nate's numbers; no recipe or drop source yet.
+    MaterialDef {
+        key: "orvale:honeycomb",
+        name: "Honeycomb",
+        family: Family::Honey,
+    },
+    MaterialDef {
+        key: "orvale:pearl",
+        name: "Pearl",
+        family: Family::Pearl,
+    },
+    MaterialDef {
+        key: "orvale:wool",
+        name: "Wool",
+        family: Family::Wool,
+    },
+    MaterialDef {
+        key: "orvale:ember",
+        name: "Ember",
+        family: Family::Elements,
     },
 ];
 
@@ -114,7 +196,7 @@ pub const STATS: &[StatDef] = &[
     },
 ];
 
-/// A break tool: a pickaxe, axe or shovel of a class and a tier (1 wood, 2 stone, 3 iron). Its power is zero:
+/// A break tool: a pickaxe, axe or shovel of a class and a tier (1 wood, 2 stone, 3 iron, 4 to 6 the alloy picks). Its power is zero:
 /// a break tool's strength is its tier (`breaking::SPEED_PER_TIER`), not a press power.
 const fn breaker(
     key: &'static str,
@@ -151,7 +233,7 @@ pub const ITEMS: &[ItemDef] = &[
     ItemDef {
         key: "orvale:hearth_cloak",
         name: "Hearth Cloak",
-        layer: Layer::Armour(Armour::Cloak),
+        layer: Layer::Accessory(Trinket::Cloak),
         tier: 1,
         power: 0.0,
         recipe: &[("orvale:oak_log", 4), ("orvale:sap", 4)],
@@ -176,6 +258,61 @@ pub const ITEMS: &[ItemDef] = &[
         Tool::Pick,
         2,
         &[("orvale:oak_log", 2), ("orvale:sap", 2), ("cobble", 3)],
+    ),
+    breaker(
+        "orvale:sunbrass_pickaxe",
+        "Sunbrass Pickaxe",
+        Tool::Pick,
+        4,
+        &[
+            ("orvale:sunbrass_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
+    ),
+    breaker(
+        "orvale:azure_pickaxe",
+        "Azure Pickaxe",
+        Tool::Pick,
+        5,
+        &[
+            ("orvale:azure_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
+    ),
+    breaker(
+        "orvale:glow_steel_pickaxe",
+        "Glow Steel Pickaxe",
+        Tool::Pick,
+        6,
+        &[
+            ("orvale:glow_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
+    ),
+    breaker(
+        "orvale:rime_pickaxe",
+        "Rime Pickaxe",
+        Tool::Pick,
+        7,
+        &[
+            ("orvale:rime_diamond_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
+    ),
+    breaker(
+        "orvale:verdant_pickaxe",
+        "Verdant Pickaxe",
+        Tool::Pick,
+        8,
+        &[
+            ("orvale:verdant_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
     ),
     breaker(
         "orvale:iron_pickaxe",
@@ -229,7 +366,7 @@ pub const ITEMS: &[ItemDef] = &[
     ItemDef {
         key: "orvale:seedling_charm",
         name: "Seedling Charm",
-        layer: Layer::Accessory,
+        layer: Layer::Accessory(Trinket::Necklace),
         tier: 1,
         power: 0.0,
         recipe: &[("orvale:oak_log", 2), ("orvale:gem_dust", 1)],
@@ -240,7 +377,329 @@ pub const ITEMS: &[ItemDef] = &[
             drop: "orvale:sapling",
         }],
     },
+    // Ore chain armour sets, tiers 2 to 8 (docs/plans/ore-progression.md). Each piece carries no stats of its own:
+    // the set's two-piece bonus lives in `gameplay/sets.rs`.
+    ItemDef {
+        key: "orvale:slate_helmet",
+        name: "Slate Helmet",
+        layer: Layer::Armour(Armour::Helmet),
+        tier: 2,
+        power: 0.0,
+        recipe: &[("cobble", 5)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:slate_chestplate",
+        name: "Slate Chestplate",
+        layer: Layer::Armour(Armour::Chestplate),
+        tier: 2,
+        power: 0.0,
+        recipe: &[("cobble", 8)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:slate_leggings",
+        name: "Slate Leggings",
+        layer: Layer::Armour(Armour::Leggings),
+        tier: 2,
+        power: 0.0,
+        recipe: &[("cobble", 7)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:slate_boots",
+        name: "Slate Boots",
+        layer: Layer::Armour(Armour::Boots),
+        tier: 2,
+        power: 0.0,
+        recipe: &[("cobble", 4)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:forgeplate_helmet",
+        name: "Forgeplate Helmet",
+        layer: Layer::Armour(Armour::Helmet),
+        tier: 3,
+        power: 0.0,
+        recipe: &[("orvale:iron_bars", 5)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:forgeplate_chestplate",
+        name: "Forgeplate Chestplate",
+        layer: Layer::Armour(Armour::Chestplate),
+        tier: 3,
+        power: 0.0,
+        recipe: &[("orvale:iron_bars", 8)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:forgeplate_leggings",
+        name: "Forgeplate Leggings",
+        layer: Layer::Armour(Armour::Leggings),
+        tier: 3,
+        power: 0.0,
+        recipe: &[("orvale:iron_bars", 7)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:forgeplate_boots",
+        name: "Forgeplate Boots",
+        layer: Layer::Armour(Armour::Boots),
+        tier: 3,
+        power: 0.0,
+        recipe: &[("orvale:iron_bars", 4)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:sunbrass_helmet",
+        name: "Sunbrass Helmet",
+        layer: Layer::Armour(Armour::Helmet),
+        tier: 4,
+        power: 0.0,
+        recipe: &[("orvale:sunbrass_ingot", 5)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:sunbrass_chestplate",
+        name: "Sunbrass Chestplate",
+        layer: Layer::Armour(Armour::Chestplate),
+        tier: 4,
+        power: 0.0,
+        recipe: &[("orvale:sunbrass_ingot", 8)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:sunbrass_leggings",
+        name: "Sunbrass Leggings",
+        layer: Layer::Armour(Armour::Leggings),
+        tier: 4,
+        power: 0.0,
+        recipe: &[("orvale:sunbrass_ingot", 7)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:sunbrass_boots",
+        name: "Sunbrass Boots",
+        layer: Layer::Armour(Armour::Boots),
+        tier: 4,
+        power: 0.0,
+        recipe: &[("orvale:sunbrass_ingot", 4)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:azure_helmet",
+        name: "Azure Helmet",
+        layer: Layer::Armour(Armour::Helmet),
+        tier: 5,
+        power: 0.0,
+        recipe: &[("orvale:azure_steel_ingot", 5)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:azure_chestplate",
+        name: "Azure Chestplate",
+        layer: Layer::Armour(Armour::Chestplate),
+        tier: 5,
+        power: 0.0,
+        recipe: &[("orvale:azure_steel_ingot", 8)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:azure_leggings",
+        name: "Azure Leggings",
+        layer: Layer::Armour(Armour::Leggings),
+        tier: 5,
+        power: 0.0,
+        recipe: &[("orvale:azure_steel_ingot", 7)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:azure_boots",
+        name: "Azure Boots",
+        layer: Layer::Armour(Armour::Boots),
+        tier: 5,
+        power: 0.0,
+        recipe: &[("orvale:azure_steel_ingot", 4)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:glow_steel_helmet",
+        name: "Glow Steel Helmet",
+        layer: Layer::Armour(Armour::Helmet),
+        tier: 6,
+        power: 0.0,
+        recipe: &[("orvale:glow_steel_ingot", 5)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:glow_steel_chestplate",
+        name: "Glow Steel Chestplate",
+        layer: Layer::Armour(Armour::Chestplate),
+        tier: 6,
+        power: 0.0,
+        recipe: &[("orvale:glow_steel_ingot", 8)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:glow_steel_leggings",
+        name: "Glow Steel Leggings",
+        layer: Layer::Armour(Armour::Leggings),
+        tier: 6,
+        power: 0.0,
+        recipe: &[("orvale:glow_steel_ingot", 7)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:glow_steel_boots",
+        name: "Glow Steel Boots",
+        layer: Layer::Armour(Armour::Boots),
+        tier: 6,
+        power: 0.0,
+        recipe: &[("orvale:glow_steel_ingot", 4)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:rime_helmet",
+        name: "Rime Helmet",
+        layer: Layer::Armour(Armour::Helmet),
+        tier: 7,
+        power: 0.0,
+        recipe: &[("orvale:rime_diamond_ingot", 5)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:rime_chestplate",
+        name: "Rime Chestplate",
+        layer: Layer::Armour(Armour::Chestplate),
+        tier: 7,
+        power: 0.0,
+        recipe: &[("orvale:rime_diamond_ingot", 8)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:rime_leggings",
+        name: "Rime Leggings",
+        layer: Layer::Armour(Armour::Leggings),
+        tier: 7,
+        power: 0.0,
+        recipe: &[("orvale:rime_diamond_ingot", 7)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:rime_boots",
+        name: "Rime Boots",
+        layer: Layer::Armour(Armour::Boots),
+        tier: 7,
+        power: 0.0,
+        recipe: &[("orvale:rime_diamond_ingot", 4)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:verdant_helmet",
+        name: "Verdant Helmet",
+        layer: Layer::Armour(Armour::Helmet),
+        tier: 8,
+        power: 0.0,
+        recipe: &[("orvale:verdant_ingot", 5)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:verdant_chestplate",
+        name: "Verdant Chestplate",
+        layer: Layer::Armour(Armour::Chestplate),
+        tier: 8,
+        power: 0.0,
+        recipe: &[("orvale:verdant_ingot", 8)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:verdant_leggings",
+        name: "Verdant Leggings",
+        layer: Layer::Armour(Armour::Leggings),
+        tier: 8,
+        power: 0.0,
+        recipe: &[("orvale:verdant_ingot", 7)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    ItemDef {
+        key: "orvale:verdant_boots",
+        name: "Verdant Boots",
+        layer: Layer::Armour(Armour::Boots),
+        tier: 8,
+        power: 0.0,
+        recipe: &[("orvale:verdant_ingot", 4)],
+        reforge_cost: &[],
+        effects: &[],
+    },
+    // Basic armour, one tier. Awaiting Nate's numbers: no stats yet, so no effects, and no recipe.
+    armour("orvale:wood_helmet", "Wood Helmet", Armour::Helmet),
+    armour(
+        "orvale:wood_chestplate",
+        "Wood Chestplate",
+        Armour::Chestplate,
+    ),
+    armour("orvale:wood_leggings", "Wood Leggings", Armour::Leggings),
+    armour("orvale:wood_boots", "Wood Boots", Armour::Boots),
+    // Belt and Gloves trinkets. Awaiting Nate's numbers: no effects and no recipe yet.
+    trinket("orvale:twine_belt", "Twine Belt", Trinket::Belt),
+    trinket("orvale:bark_gloves", "Bark Gloves", Trinket::Gloves),
 ];
+
+/// A basic piece of armour: one tier, no stats, no recipe yet.
+const fn armour(key: &'static str, name: &'static str, piece: Armour) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Armour(piece),
+        tier: 1,
+        power: 0.0,
+        recipe: &[],
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
+
+/// A trinket with no effects and no recipe yet.
+const fn trinket(key: &'static str, name: &'static str, slot: Trinket) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Accessory(slot),
+        tier: 1,
+        power: 0.0,
+        recipe: &[],
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
 
 /// Reforge prefixes. Two of the nine in the design doc, the two the Oak chain needs.
 pub const PREFIXES: &[Prefix] = &[
@@ -410,10 +869,10 @@ mod tests {
     }
 
     #[test]
-    fn tiers_are_one_to_three_and_tools_have_power() {
+    fn tiers_are_one_to_eight_and_tools_have_power() {
         for item in ITEMS {
             assert!(
-                (1..=3).contains(&item.tier),
+                (1..=8).contains(&item.tier),
                 "{} has tier {}",
                 item.key,
                 item.tier
