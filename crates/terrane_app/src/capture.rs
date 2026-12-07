@@ -402,6 +402,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.1,
             ),
+            // Close on the flower bed south-east of the plaza (x 12 to 13, z 13 to 15), to judge the plant sprites
+            // that stand in its cells (seed 7).
+            "village_flowers" => (
+                Vec3::new(12.9, ground + 2.6, 10.6),
+                std::f32::consts::FRAC_PI_2,
+                -0.55,
+            ),
             // Among broadleaf trees west of the village, a few blocks off the canopy, to judge see-through,
             // bushy leaves (seed 7).
             "leaves" => (Vec3::new(-205.0, 80.0, 85.0), 0.3, -0.15),
