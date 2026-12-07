@@ -1,4 +1,4 @@
-//! The spawn village's windows: dark houses have glass in their front windows, and lit houses keep a lantern.
+//! The spawn village's windows: every house has glass in its front windows, and the lit ones are lit by lanterns on their walls.
 use orvale_core::village;
 use terrane_core::block::Block;
 
@@ -9,10 +9,11 @@ fn village_has_glass_windows_and_lanterns() {
     for dx in -40..40 {
         for dz in -40..40 {
             for dy in 0..10 {
-                match village::block(dx, dy, dz, seed) {
-                    Some(Block::Glass) => glass += 1,
-                    Some(Block::Lantern) => lantern += 1,
-                    _ => {}
+                if village::block(dx, dy, dz, seed) == Some(Block::Glass) {
+                    glass += 1;
+                }
+                if village::state_block(dx, dy, dz).is_some() {
+                    lantern += 1;
                 }
             }
         }
