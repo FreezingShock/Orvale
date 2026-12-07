@@ -301,6 +301,7 @@ pub fn paint_tiles(
     }
     view.show(slot, asked);
     let mut flat: Vec<Vec<Pos2>> = Vec::new();
+    let reveal = Some(painter.ctx().input(|i| i.time));
     for key in keys {
         let (x0, z0) = (key.1 as f32 * span, key.2 as f32 * span);
         let quad = [
@@ -317,13 +318,22 @@ pub fn paint_tiles(
             Some((src, id)) => {
                 let s = (TILE << src.0) as f32;
                 let (sx, sz) = (src.1 as f32 * s, src.2 as f32 * s);
+                // A tile just explored fades in over its cloud: the cloud thins as the ground comes through.
+                let mut color = tint;
+                if let Some(t) = reveal.and_then(|now| view.reveal(key, now)) {
+                    if src == key {
+                        let under = multiply(cloud, tint).gamma_multiply(1.0 - t);
+                        painter.add(Shape::convex_polygon(poly.clone(), under, Stroke::NONE));
+                        color = tint.gamma_multiply(t);
+                    }
+                }
                 let mut mesh = Mesh::with_texture(id);
                 for p in &poly {
                     let w = cam.to_world(*p);
                     mesh.vertices.push(Vertex {
                         pos: *p,
                         uv: Pos2::new((w[0] - sx) / s, (w[1] - sz) / s),
-                        color: tint,
+                        color,
                     });
                 }
                 for i in 1..poly.len() as u32 - 1 {
@@ -337,6 +347,9 @@ pub fn paint_tiles(
     let cloud = multiply(cloud, tint);
     for poly in flat {
         painter.add(Shape::convex_polygon(poly, cloud, Stroke::NONE));
+    }
+    if view.revealing() {
+        painter.ctx().request_repaint();
     }
 }
 
@@ -779,6 +792,8 @@ pub fn fullscreen(
                 view.full.center[1] -= d.y;
                 view.full.follow = false;
             }
+            // The world border: the view stops panning at its edge.
+            view.full.center = clamp_center(view.full.center);
             let scroll = std::mem::take(&mut view.full.wheel);
             let scroll = if live { scroll } else { 0.0 };
             let (plus, minus, space) = ui.input(|i| {
@@ -839,6 +854,7 @@ pub fn fullscreen(
             let t = tint(info.light);
             paint_tiles(&painter, view, &cam, &frame, t, style.cloud, 1);
             paint_markers(&painter, &cam, &frame, markers, style, 16.0);
+            paint_border(&painter, &cam, style);
             paint_pins(&painter, &cam, &frame, info.pins, style, 15.0, true);
             if view.full.anim >= 1.0 {
                 out.close = bars(&painter, ui, screen, style, info, &cam);
@@ -998,6 +1014,24 @@ fn bars(
         style.muted,
     );
     resp.clicked()
+}
+
+/// The view centre kept inside the world border, so the map cannot pan past the edge of the world.
+fn clamp_center(c: [f32; 2]) -> [f32; 2] {
+    let h = crate::worker::world_limit().half as f32;
+    [c[0].clamp(-h, h), c[1].clamp(-h, h)]
+}
+
+/// Draws the world border as a line round the playable square, so the edge reads on the map.
+fn paint_border(painter: &egui::Painter, cam: &Camera, style: &Style) {
+    let h = crate::worker::world_limit().half as f32;
+    let (a, b) = (cam.to_screen(-h, -h), cam.to_screen(h, h));
+    painter.rect_stroke(
+        Rect::from_two_pos(a, b),
+        0.0,
+        Stroke::new(2.0, style.shade),
+        egui::StrokeKind::Middle,
+    );
 }
 
 /// The minimap's settings and words, read fresh each frame.

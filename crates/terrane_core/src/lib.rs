@@ -2,7 +2,9 @@
 //! The renderer (wgpu, later) only consumes the packed quads that `mesh` produces.
 pub mod anim;
 pub mod art;
+pub mod art_paint;
 pub mod block;
+pub mod bounds;
 pub mod camera;
 pub mod chamfer;
 pub mod chat;
@@ -32,6 +34,7 @@ pub mod png;
 pub mod ray;
 pub mod region;
 pub mod registry;
+pub mod rivernet;
 pub mod salt;
 pub mod seabed;
 pub mod sky;

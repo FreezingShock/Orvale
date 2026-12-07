@@ -134,8 +134,9 @@ fn a_lake_is_flat() {
                 let level = terrane_core::terrain::water_top(terrane_core::terrain::lake_level(
                     seed, &lake,
                 ));
-                // A river or a trail can cross a lake; elsewhere the deep middle holds the lake's level.
-                if terrane_core::terrain::river_strength(seed, x, z) > 0.0 || s.on_trail {
+                // A trail can cross a lake on a causeway; elsewhere the deep middle holds the lake's level, rivers
+                // running in or out included.
+                if s.on_trail {
                     continue;
                 }
                 assert_eq!(s.water, level, "seed {seed} lake at ({x}, {z})");

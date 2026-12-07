@@ -246,7 +246,7 @@ impl Gpu {
         })];
         // Target outline and crack lines: line lists, one flat colour each. Position only, no vertex colour.
         let outline_attrs = wgpu::vertex_attr_array![0 => Float32x3];
-        let line_pipeline = |label: &str, fragment: &str| {
+        let line_pipeline = |label: &str, fragment: &str, topology: wgpu::PrimitiveTopology| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -267,7 +267,7 @@ impl Gpu {
                     compilation_options: Default::default(),
                 }),
                 primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::LineList,
+                    topology,
                     ..Default::default()
                 },
                 depth_stencil: Some(wgpu::DepthStencilState {
@@ -288,6 +288,7 @@ impl Gpu {
             sky_pipeline,
             snow_pipeline,
             outline,
+            outline_halo,
             crack,
             water,
             actors,
@@ -366,12 +367,23 @@ impl Gpu {
                 p
             });
             let outline = s.spawn(|| {
-                let p = line_pipeline("outline", "fs_outline");
+                let p = line_pipeline(
+                    "outline",
+                    "fs_outline",
+                    wgpu::PrimitiveTopology::TriangleList,
+                );
                 startup::mark("outline_pipe");
                 p
             });
+            let outline_halo = s.spawn(|| {
+                line_pipeline(
+                    "outline_halo",
+                    "fs_outline_halo",
+                    wgpu::PrimitiveTopology::TriangleList,
+                )
+            });
             let crack = s.spawn(|| {
-                let p = line_pipeline("crack", "fs_crack");
+                let p = line_pipeline("crack", "fs_crack", wgpu::PrimitiveTopology::LineList);
                 startup::mark("crack_pipe");
                 p
             });
@@ -423,6 +435,7 @@ impl Gpu {
                 sky.join().expect("sky pipeline thread"),
                 snow.join().expect("snow pipeline thread"),
                 outline.join().expect("outline pipeline thread"),
+                outline_halo.join().expect("outline halo pipeline thread"),
                 crack.join().expect("crack pipeline thread"),
                 water.join().expect("water thread"),
                 actors.join().expect("actor thread"),
@@ -432,7 +445,8 @@ impl Gpu {
         });
         let outline_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("outline"),
-            size: 24 * 12,
+            // Two quads (six vertices) per edge, twelve edges, for the halo and the line: 144 vertices of 12 bytes.
+            size: 144 * 12,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -500,8 +514,11 @@ impl Gpu {
             shadow_dirty: true,
             rings: [[0.0; 4]; super::RING_SLOTS * 2],
             outline,
+            outline_halo,
             outline_buf,
             outline_count: 0,
+            outline_halo_count: 0,
+            outline_block: None,
             crack,
             crack_buf,
             crack_count: 0,

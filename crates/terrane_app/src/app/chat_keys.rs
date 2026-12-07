@@ -34,6 +34,54 @@ fn plain(v: Vec3) -> [f64; 3] {
     [v.x as f64, v.y as f64, v.z as f64]
 }
 
+/// Every overlay drawn in the chat frame's egui pass: the corner readouts, the time panel, the buttons, the minimap,
+/// the chat box, the toasts, the biome entry card, the hotbar and the Pack. They all sit in that one pass, which
+/// `chat_frame` returns from before drawing when this is false. A clean capture (TERRANE_CAPTURE_CLEAN) never draws
+/// them, and neither does an open game menu.
+pub(crate) const OVERLAY_LAYERS: [&str; 10] = [
+    "readout",
+    "time panel",
+    "buttons",
+    "minimap",
+    "chat",
+    "toasts",
+    "biome card",
+    "hotbar",
+    "pack",
+    "sidebar",
+];
+
+/// True when the overlay pass runs this frame.
+pub(crate) fn overlays_shown(menu_open: bool, clean: bool) -> bool {
+    !menu_open && !clean
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+
+    #[test]
+    fn a_clean_capture_draws_no_overlay_layer() {
+        for menu_open in [false, true] {
+            assert!(
+                !overlays_shown(menu_open, true),
+                "clean capture drew an overlay (menu_open={menu_open})"
+            );
+        }
+        assert_eq!(
+            OVERLAY_LAYERS.len(),
+            10,
+            "a new overlay layer must be listed here and gated in the same pass"
+        );
+    }
+
+    #[test]
+    fn an_ordinary_frame_draws_the_overlays_unless_a_menu_is_open() {
+        assert!(overlays_shown(false, false));
+        assert!(!overlays_shown(true, false));
+    }
+}
+
 impl App {
     /// The chat gets each key press before the game does. Returns true when the chat took it, so the game
     /// must not. Releases always go to the game, so a key held when the box opened is let go properly.
@@ -246,14 +294,28 @@ impl App {
                     plain(right),
                     plain(up),
                 );
-                self.move_feet([x, y, z]);
+                // The world border stops a teleport at its edge, and the message says where the player landed.
+                // Only a target past the edge is changed, so an inside target keeps its exact numbers.
+                let [cx, cz] = crate::worker::world_limit().clamp_xz(x as f32, z as f32);
+                let edge = cx != x as f32 || cz != z as f32;
+                let (lx, lz) = if edge {
+                    (f64::from(cx), f64::from(cz))
+                } else {
+                    (x, z)
+                };
+                self.move_feet([lx, y, lz]);
                 self.say(
                     now,
                     format!(
-                        "Teleported to {} {} {}.",
-                        coord::tidy(x),
+                        "Teleported to {} {} {}.{}",
+                        coord::tidy(lx),
                         coord::tidy(y),
-                        coord::tidy(z)
+                        coord::tidy(lz),
+                        if edge {
+                            " The world border stopped you there."
+                        } else {
+                            ""
+                        }
                     ),
                 );
             }
@@ -362,6 +424,9 @@ impl App {
 
     /// Puts the eye at `eye` and tells the world where the camera is now, so the chunks around it load first.
     fn place_eye(&mut self, eye: Vec3) {
+        // The world border holds teleports too: a target past it lands on the edge.
+        let [x, z] = crate::worker::world_limit().clamp_xz(eye.x, eye.z);
+        let eye = Vec3::new(x, eye.y, z);
         self.player.set_eye(eye);
         self.spawn_settle = false;
         self.sent_centre = [i32::MAX; 3];
@@ -435,7 +500,8 @@ impl App {
         for change in self.take_mode_events() {
             self.say(now, change.message());
         }
-        if self.game.menu_open() {
+        // A clean capture (the launcher's panorama bake) draws no overlay at all. See `overlays_shown`.
+        if !overlays_shown(self.game.menu_open(), self.capture_clean()) {
             return;
         }
         // Capture runs show the settled box, with no open motion.

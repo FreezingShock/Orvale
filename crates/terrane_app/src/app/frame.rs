@@ -63,6 +63,11 @@ pub(super) fn floor_of(collision: &crate::player::Collision, spot: Vec3) -> Vec3
 impl App {
     /// One frame of the app. The order is load-bearing (capture poses first, then the menu, then the player,
     /// then the world's chunks, then the draw). See docs/engine/APP_STRUCTURE.md.
+    /// True while a capture is taken with TERRANE_CAPTURE_CLEAN: no HUD, overlay or chat is drawn.
+    pub(super) fn capture_clean(&self) -> bool {
+        self.capture.as_ref().is_some_and(|c| c.clean)
+    }
+
     pub(super) fn frame(&mut self) {
         let t_frame = Instant::now();
         let mut lap = crate::frame_stats::Lap::start();
@@ -331,13 +336,10 @@ impl App {
         } else {
             1.0
         };
-        // x: the per-pixel lantern strength. Off when block light is baked into the meshes (mesh.rs), which
-        // would otherwise light every lantern twice.
-        let lantern = if crate::mesh::block_light_on() {
-            0.0
-        } else {
-            0.2 + 0.8 * night
-        };
+        // x: the per-pixel lantern strength. It stays on with block light baked in (mesh.rs): zeroing it made the
+        // A/B night shots darker and flatter, since the baked corners only add a small warm lift. The baked light
+        // then sits on top of the pools, so B is brighter and warmer than A, not a replacement for it.
+        let lantern = 0.2 + 0.8 * night;
         let env = [lantern, night, smooth, 0.0];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
@@ -360,7 +362,7 @@ impl App {
             sun: [sun.x, sun.y, sun.z, sky.light_strength],
             light_vp: light_vp.to_cols_array_2d(),
             rings: gpu.rings,
-            lamps: crate::render::pack_lamps(&gpu.pool, self.player.pos),
+            lamps: crate::render::pack_lamps(&mut self.lamp_fade, &gpu.pool, self.player.pos, dt),
             env,
             sky_sun: sky.sky_sun,
             sky_time: sky.sky_time,
@@ -915,6 +917,7 @@ impl App {
                 .loaded(self.player.body.feet, self.player.fall_reach(dt));
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
+            self.player.keep_inside(crate::worker::world_limit());
             self.movement_effects(dt);
             self.walk_sounds(dt);
         }

@@ -144,7 +144,8 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var acc = 0.0;
     for (var i = 0u; i < 16u; i = i + 1u) {
         let l = g.lamps[i];
-        if (l.w < 0.5) { continue; }
+        // l.w is the lantern's fade (0 to 1, see render/mod.rs `LampFade`); 0 is an empty or fully faded slot.
+        if (l.w <= 0.0) { continue; }
         let v = l.xyz - world;
         let d = length(v);
         let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
@@ -158,7 +159,7 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         // Start from the centre of the air cell in front of the face, so every face of a block shares one answer
         // and the edges of a shadowed area follow the block grid (no curved bands from sampling).
         let seen = lamp_visible(floor(world + n * 0.05) + vec3<f32>(0.5), l.xyz);
-        acc = acc + fall * facing * seen * own;
+        acc = acc + fall * facing * seen * own * l.w;
     }
     // Lanterns do not add without end: a cluster of them (a village street) saturates towards one full lantern's
     // worth instead of summing past white. The baked block light in the vertex colour already carries part of it.
@@ -380,6 +381,8 @@ fn fs_snow(in: SkyOut) -> @location(0) vec4<f32> {
 
 // Target outline: one flat colour (the Orvale cream), drawn as lines over the world. No lighting, no fog.
 const OUTLINE = vec3<f32>(0.957, 0.922, 0.816);
+// The halo under the outline: a dark blue-purple, never black, so the cream line reads on pale ground.
+const OUTLINE_HALO = vec3<f32>(0.102, 0.094, 0.169);
 // The crack lines: a dark shade of the Orvale palette, never black.
 const CRACK = vec3<f32>(0.149, 0.133, 0.231);
 
@@ -391,6 +394,11 @@ fn vs_outline(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
 @fragment
 fn fs_outline() -> @location(0) vec4<f32> {
     return vec4<f32>(OUTLINE, 1.0);
+}
+
+@fragment
+fn fs_outline_halo() -> @location(0) vec4<f32> {
+    return vec4<f32>(OUTLINE_HALO, 1.0);
 }
 
 @fragment
