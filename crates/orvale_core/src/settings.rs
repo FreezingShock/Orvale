@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// The actions that have a rebindable bind, in the order of `Settings::keys`. The file names them `key_<action>`.
 /// The game's `keys` module holds the matching `Action` enum; keep the two lists in the same order.
 /// `debug` is the F3 info key (its name predates the rest and is kept so old files still work).
-pub const KEY_ACTIONS: [&str; 34] = [
+pub const KEY_ACTIONS: [&str; 35] = [
     "forward",
     "left",
     "back",
@@ -43,12 +43,13 @@ pub const KEY_ACTIONS: [&str; 34] = [
     "vsync",
     "new_seed",
     "seed_prompt",
+    "map",
 ];
 
 /// The bind each action starts with, as text: a winit key name ("KeyW", "Space"), a modifier chord
 /// ("Ctrl+KeyS"), a mouse button ("MouseLeft"), or "none" for an action with no bind. Read by the game's `keys`
 /// module.
-pub const DEFAULT_KEYS: [&str; 34] = [
+pub const DEFAULT_KEYS: [&str; 35] = [
     "KeyW",
     "KeyA",
     "KeyS",
@@ -83,6 +84,7 @@ pub const DEFAULT_KEYS: [&str; 34] = [
     "KeyV",
     "F6",
     "F7",
+    "KeyN",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -150,6 +152,17 @@ pub struct Settings {
     pub close_on_play: bool,
     /// Show the frame rate in the top left corner of the game. Options > Interface turns it on and off.
     pub show_fps: bool,
+    /// Show the minimap in the top right corner. Options > Interface.
+    pub minimap: bool,
+    /// The minimap's frame: 0 plate (bevelled, the default), 1 circle, 2 rounded square, 3 hexagon, 4 octagon,
+    /// 5 diamond.
+    pub minimap_shape: u8,
+    /// The minimap's width in interface points, 120 to 280.
+    pub minimap_size: u16,
+    /// Blocks across the minimap, 48 to 512. Fewer is closer.
+    pub minimap_span: u16,
+    /// Turn the minimap with the player (facing up) instead of keeping north up.
+    pub minimap_rotate: bool,
 }
 
 impl Default for Settings {
@@ -183,6 +196,11 @@ impl Default for Settings {
             game_folder: String::new(),
             close_on_play: true,
             show_fps: true,
+            minimap: true,
+            minimap_shape: 0,
+            minimap_size: 180,
+            minimap_span: 160,
+            minimap_rotate: false,
         }
     }
 }
@@ -259,6 +277,13 @@ impl Settings {
                 "game_folder" => s.game_folder = value.to_string(),
                 "close_on_play" => s.close_on_play = parse_bool(value).unwrap_or(s.close_on_play),
                 "show_fps" => s.show_fps = parse_bool(value).unwrap_or(s.show_fps),
+                "minimap" => s.minimap = parse_bool(value).unwrap_or(s.minimap),
+                "minimap_shape" => s.minimap_shape = value.parse().unwrap_or(s.minimap_shape),
+                "minimap_size" => s.minimap_size = value.parse().unwrap_or(s.minimap_size),
+                "minimap_span" => s.minimap_span = value.parse().unwrap_or(s.minimap_span),
+                "minimap_rotate" => {
+                    s.minimap_rotate = parse_bool(value).unwrap_or(s.minimap_rotate)
+                }
                 _ => {}
             }
         }
@@ -295,7 +320,12 @@ impl Settings {
              game_folder = {}\n\
              close_on_play = {}\n\
              show_fps = {}\n\
-             sound_prewarm = {}\n",
+             sound_prewarm = {}\n\
+             minimap = {}\n\
+             minimap_shape = {}\n\
+             minimap_size = {}\n\
+             minimap_span = {}\n\
+             minimap_rotate = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
@@ -323,6 +353,11 @@ impl Settings {
             self.close_on_play,
             self.show_fps,
             self.sound_prewarm,
+            self.minimap,
+            self.minimap_shape,
+            self.minimap_size,
+            self.minimap_span,
+            self.minimap_rotate,
         );
         for (action, key) in KEY_ACTIONS.iter().zip(&self.keys) {
             text.push_str(&format!("key_{action} = {key}\n"));
@@ -344,6 +379,9 @@ impl Settings {
         self.leaf_quality = self.leaf_quality.min(3);
         self.seed_switch = self.seed_switch.min(1);
         self.cloud_quality = self.cloud_quality.min(2);
+        self.minimap_shape = self.minimap_shape.min(5);
+        self.minimap_size = self.minimap_size.clamp(120, 280);
+        self.minimap_span = self.minimap_span.clamp(48, 512);
         // 0 means the Recommended value for this machine (resolved by the launcher).
         if self.memory_mb != 0 {
             self.memory_mb = self
@@ -457,6 +495,30 @@ mod tests {
         };
         assert!(!Settings::from_text(&off.to_text()).show_fps);
         assert!(Settings::from_text(&Settings::default().to_text()).show_fps);
+    }
+
+    #[test]
+    fn minimap_settings_round_trip_and_clamp() {
+        let s = Settings {
+            minimap: false,
+            minimap_shape: 3,
+            minimap_size: 240,
+            minimap_span: 96,
+            minimap_rotate: true,
+            ..Settings::default()
+        };
+        let back = Settings::from_text(&s.to_text());
+        assert!(!back.minimap && back.minimap_rotate);
+        assert_eq!(
+            (back.minimap_shape, back.minimap_size, back.minimap_span),
+            (3, 240, 96)
+        );
+        let wild =
+            Settings::from_text("minimap_shape = 9\nminimap_size = 5\nminimap_span = 9000\n");
+        assert_eq!(
+            (wild.minimap_shape, wild.minimap_size, wild.minimap_span),
+            (5, 120, 512)
+        );
     }
 
     #[test]

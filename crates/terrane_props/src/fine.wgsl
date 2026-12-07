@@ -113,7 +113,7 @@ struct VOut {
 // output; otherwise xf.xy moves it inside its cell, xf.z turns it about the cell's middle, and xf.w scales it, with a
 // negative xf.w mirroring it across x first.
 @vertex
-fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>) -> VOut {
+fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location(2) origin4: vec4<f32>, @location(3) xf: vec4<f32>, @location(4) light: f32) -> VOut {
     var out: VOut;
     let origin = origin4.xyz;
     // origin4.w packs the wind sway (0 to 1) and, plus 2, the seasonal flag.
@@ -171,7 +171,10 @@ fn vs_prop(@location(0) pos: vec4<u32>, @location(1) color: vec4<f32>, @location
     out.clip = g.view_proj * vec4<f32>(world, 1.0);
     out.world = world;
     out.face = pos.w;
-    out.albedo = color.rgb;
+    // Baked block light (TERRANE_BLOCK_LIGHT): `light` is (level + 1) / 16, or 0 when not baked. The warm gain
+    // matches terrane_app `mesh::lit` (BAKE_GAIN 1.2, warm weights 1.0, 0.74, 0.5), and it only brightens.
+    let level = select(0.0, light * 16.0 - 1.0, light > 0.0) / 15.0;
+    out.albedo = color.rgb * (vec3<f32>(1.0) + 1.2 * level * vec3<f32>(1.0, 0.74, 0.5));
     out.seasonal = seasonal;
     out.cell = hash21(origin.xz + 7.0);
     out.center = anchor + vec3<f32>(0.5, 0.2, 0.5);

@@ -1,0 +1,27 @@
+# World map: the minimap in the top right, then N opens the fullscreen map; scroll zooms, drag pans,
+# Space recentres, Escape closes. Shots of each step to check by eye.
+wait_ms 3000
+click left 640 466
+wait_ms 14000
+shot map_mini
+look 400 0
+wait_ms 1500
+shot map_mini_turned
+key tap KeyN
+wait_ms 2500
+shot map_full
+scroll -4
+wait_ms 2500
+shot map_full_out
+drag 640 360 420 260 20
+wait_ms 1500
+shot map_full_panned
+key tap Space
+scroll 8
+wait_ms 2000
+shot map_full_in
+key tap Escape
+wait 10
+expect menu closed
+shot map_closed
+quit

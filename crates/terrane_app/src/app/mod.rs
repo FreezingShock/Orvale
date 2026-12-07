@@ -147,6 +147,8 @@ struct App {
     /// Whether the launch timeline was written after the first frame, and after the window first settled.
     startup_logged: bool,
     startup_settled: bool,
+    /// The world map: its thread's link, the tile textures and the fullscreen map's state (see `map`).
+    map: crate::map::MapView,
 }
 
 /// The window's entry point. The seed comes from the first command-line argument, else the launcher's last world
@@ -176,8 +178,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     crate::render::set_assemble(settings.seed_switch == 1);
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
-    let (to_world, from_world, world_thread) =
-        worker::start_world(seed, view, settings.leaf_quality, false);
+    let (to_world, from_world, world_thread, map_link) =
+        worker::start_world(seed, view, settings.leaf_quality);
     crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
     let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(ground);
@@ -268,6 +270,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         buttons: Default::default(),
         startup_logged: false,
         startup_settled: false,
+        map: crate::map::MapView::new(map_link),
     };
     // The player saved for this world (a capture run keeps its sample player and writes nothing).
     app.load_player(seed);
@@ -427,8 +430,9 @@ impl App {
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
-        let (to_world, from_world, thread) =
-            worker::start_world(seed, view, self.settings.leaf_quality, true);
+        let (to_world, from_world, thread, map_link) =
+            worker::start_world(seed, view, self.settings.leaf_quality);
+        self.map.reset(map_link);
         let _ = to_world.send(Cmd::Camera([
             self.player.pos.x as i32,
             self.player.pos.y as i32,
@@ -639,7 +643,10 @@ impl ApplicationHandler for App {
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 // The chat takes the presses it needs (T, /, and the keys in the box). The rest go to the game.
-                if event.state == ElementState::Pressed && self.chat_key(&event) {
+                if event.state == ElementState::Pressed
+                    && !self.map.full.open
+                    && self.chat_key(&event)
+                {
                     return;
                 }
                 if let PhysicalKey::Code(code) = event.physical_key {

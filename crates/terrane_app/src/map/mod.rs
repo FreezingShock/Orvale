@@ -1,0 +1,499 @@
+//! The world map, app side: the map thread, the tile textures, and the views that draw them (`draw`).
+//!
+//! The world thread sends the map thread each chunk column it has loaded at level `MAX_LOD` or finer, as a cheap
+//! `Shared` view (the chunks are `Arc`s, nothing is copied). The map thread summarises them into its `MapStore`,
+//! draws the tiles the views show (`terrane_core::map::raster`), builds the coarser levels from the finer ones, and
+//! saves the store beside the world. The views tell it which tiles they show; it sends back RGBA images, and only for
+//! those. The frame thread only uploads finished images, a few per frame.
+pub mod draw;
+
+use egui::{ColorImage, Context, TextureFilter, TextureHandle, TextureOptions};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc};
+use std::thread;
+use std::time::{Duration, Instant};
+use terrane_core::map::{self, Look, MapStore, CLOUD_PERIOD, LEVELS, TILE_PX};
+use terrane_core::world::Shared;
+use terrane_core::{ChunkPos, CS, WORLD_CHUNKS_Y};
+
+/// The coarsest level of detail the map reads. Level 1 cells are two blocks wide. Coarser rings reach to the horizon,
+/// and the map marks only what the player has been near as explored.
+pub const MAX_LOD: u8 = 1;
+/// The most tile images the map thread keeps (each 256 KB).
+const THREAD_IMAGES: usize = 192;
+/// The most tile textures the views keep on the GPU (each 256 KB).
+const TEXTURES: usize = 160;
+/// Tile images uploaded per frame at most, so a burst of tiles never stalls a frame.
+const UPLOADS_PER_FRAME: usize = 6;
+/// The map thread spends at most this long drawing before it reads its messages again.
+const DRAW_SLICE: Duration = Duration::from_millis(12);
+/// The store is saved this often, and when the world closes.
+const SAVE_EVERY: Duration = Duration::from_secs(30);
+
+/// A tile: map level, then its x and z in tiles of that level.
+pub type Key = (u8, i32, i32);
+
+/// What the map thread is told.
+pub enum Feed {
+    /// Chunk columns (level of detail, x, z) the world thread has loaded, and a view holding their chunks.
+    Columns {
+        view: Shared,
+        cols: Vec<(u8, i32, i32)>,
+    },
+    /// The tiles view `slot` shows now, and those of them it has no texture for (sent again even if sent before).
+    Show {
+        slot: usize,
+        keys: Vec<Key>,
+        missing: Vec<Key>,
+    },
+    Save,
+    Quit,
+}
+
+/// A finished tile image, `TILE_PX` square, RGBA.
+pub struct Image {
+    pub key: Key,
+    pub rgba: Vec<u8>,
+}
+
+/// What the map reads blocks with: each block's colour (the game's palette), the walk-through blocks it looks past,
+/// and the map's own colours.
+#[derive(Clone, Copy)]
+pub struct Palette {
+    pub color: fn(u8) -> [u8; 3],
+    pub water: u8,
+    pub look: Look,
+}
+
+/// The chunk columns among `batch` that the map reads, each once.
+pub fn columns_of(batch: impl Iterator<Item = ChunkPos>) -> Vec<(u8, i32, i32)> {
+    let mut seen = HashSet::new();
+    batch
+        .filter(|p| p.lod <= MAX_LOD)
+        .map(|p| (p.lod, p.x, p.z))
+        .filter(|c| seen.insert(*c))
+        .collect()
+}
+
+/// Every chunk position of the chunk columns `cols`, bottom to top: what the map needs in its view.
+pub fn positions_of(cols: &[(u8, i32, i32)]) -> Vec<ChunkPos> {
+    cols.iter()
+        .flat_map(|&(lod, x, z)| (0..stack(lod)).map(move |y| ChunkPos::new(lod, x, y, z)))
+        .collect()
+}
+
+/// Chunks in one column at level `lod`.
+fn stack(lod: u8) -> i32 {
+    (WORLD_CHUNKS_Y + (1 << lod) - 1) >> lod
+}
+
+/// Start the map thread. `dir` is where the store is kept (None: not saved, for captures).
+pub fn start(dir: Option<PathBuf>, pal: Palette) -> (Link, thread::JoinHandle<()>) {
+    let (tx, rx) = mpsc::channel();
+    let (img_tx, img_rx) = mpsc::channel();
+    let explored = Arc::new(AtomicUsize::new(0));
+    let count = explored.clone();
+    let handle = thread::Builder::new()
+        .name("map".into())
+        .spawn(move || Worker::new(dir, pal, img_tx, count).run(rx))
+        .expect("start map thread");
+    (
+        Link {
+            tx,
+            rx: img_rx,
+            explored,
+        },
+        handle,
+    )
+}
+
+/// The views' end of the map thread: requests out, finished tiles in, and the count of explored chunk columns.
+pub struct Link {
+    pub tx: mpsc::Sender<Feed>,
+    pub rx: mpsc::Receiver<Image>,
+    pub explored: Arc<AtomicUsize>,
+}
+
+struct Worker {
+    dir: Option<PathBuf>,
+    pal: Palette,
+    out: mpsc::Sender<Image>,
+    store: MapStore,
+    /// Tiles at every level that hold some explored ground (others are plain cloud).
+    occupied: HashSet<Key>,
+    images: HashMap<Key, (Vec<u8>, u64)>,
+    clouds: HashMap<Key, Vec<u8>>,
+    shown: [HashSet<Key>; 2],
+    sent: HashSet<Key>,
+    tick: u64,
+    last_save: Instant,
+    explored: Arc<AtomicUsize>,
+}
+
+impl Worker {
+    fn new(
+        dir: Option<PathBuf>,
+        pal: Palette,
+        out: mpsc::Sender<Image>,
+        explored: Arc<AtomicUsize>,
+    ) -> Self {
+        let store = dir.as_deref().map(MapStore::load).unwrap_or_default();
+        let mut w = Self {
+            dir,
+            pal,
+            out,
+            store,
+            occupied: HashSet::new(),
+            images: HashMap::new(),
+            clouds: HashMap::new(),
+            shown: Default::default(),
+            sent: HashSet::new(),
+            tick: 0,
+            last_save: Instant::now(),
+            explored,
+        };
+        let keys: Vec<(i32, i32)> = w.store.tiles().map(|(k, _)| *k).collect();
+        for k in keys {
+            w.occupy(k);
+        }
+        w.count();
+        w
+    }
+
+    /// Counts the explored chunk columns for the views.
+    fn count(&self) {
+        let n: usize = self
+            .store
+            .tiles()
+            .map(|(_, t)| t.detail.iter().filter(|&&d| d != 255).count())
+            .sum();
+        self.explored.store(n, Ordering::Relaxed);
+    }
+
+    fn occupy(&mut self, k: (i32, i32)) {
+        for l in 0..LEVELS {
+            self.occupied.insert((l, k.0 >> l, k.1 >> l));
+        }
+    }
+
+    fn run(mut self, rx: mpsc::Receiver<Feed>) {
+        loop {
+            let busy = self.wanted().next().is_some();
+            let first = if busy {
+                rx.try_recv().ok()
+            } else {
+                match rx.recv_timeout(Duration::from_millis(250)) {
+                    Ok(f) => Some(f),
+                    Err(mpsc::RecvTimeoutError::Timeout) => None,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        self.save();
+                        return;
+                    }
+                }
+            };
+            for feed in first.into_iter().chain(rx.try_iter()) {
+                match feed {
+                    Feed::Columns { view, cols } => self.columns(&view, &cols),
+                    Feed::Show {
+                        slot,
+                        keys,
+                        missing,
+                    } => {
+                        for m in missing {
+                            self.sent.remove(&m);
+                        }
+                        self.shown[slot.min(1)] = keys.into_iter().collect();
+                    }
+                    Feed::Save => self.save(),
+                    Feed::Quit => {
+                        self.save();
+                        return;
+                    }
+                }
+            }
+            if self.last_save.elapsed() >= SAVE_EVERY {
+                self.save();
+            }
+            // Draw what the views show and lack, nearest the front of their lists first, for one slice.
+            let start = Instant::now();
+            let mut todo: Vec<Key> = self.wanted().collect();
+            todo.sort_by_key(|k| k.0); // coarse first: one coarse tile fills a lot of screen
+            for k in todo {
+                if start.elapsed() > DRAW_SLICE {
+                    break;
+                }
+                let rgba = self.image(k).to_vec();
+                self.sent.insert(k);
+                if self.out.send(Image { key: k, rgba }).is_err() {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Tiles shown by a view and not sent since they last changed.
+    fn wanted(&self) -> impl Iterator<Item = Key> + '_ {
+        self.shown[0]
+            .union(&self.shown[1])
+            .copied()
+            .filter(|k| !self.sent.contains(k))
+    }
+
+    fn save(&mut self) {
+        self.last_save = Instant::now();
+        if let Some(dir) = &self.dir {
+            if let Err(e) = self.store.save(dir) {
+                eprintln!("map: could not save to {}: {e}", dir.display());
+            }
+        }
+    }
+
+    fn columns(&mut self, view: &Shared, cols: &[(u8, i32, i32)]) {
+        let water = self.pal.water;
+        let color = self.pal.color;
+        let mut changed: HashSet<(i32, i32)> = HashSet::new();
+        for &(lod, cx, cz) in cols {
+            let chunks: Vec<_> = (0..stack(lod))
+                .map(|y| view.loaded(ChunkPos::new(lod, cx, y, cz)))
+                .collect();
+            if chunks.iter().all(|c| c.is_none()) {
+                continue;
+            }
+            let ground = view.gen().columns(lod, cx, cz);
+            let blend = |b: u8, x: i32, z: i32| {
+                if crate::ground_color::is_blended(b as usize) {
+                    let lx = (x >> lod) - cx * CS as i32;
+                    let lz = (z >> lod) - cz * CS as i32;
+                    ground[(lx + lz * CS as i32) as usize].grass
+                } else {
+                    color(b)
+                }
+            };
+            let read = map::Reader {
+                skip: &terrane_core::block::is_prop_block,
+                is_water: &|b| b == water,
+                is_leaf: &terrane_core::block::is_leaf,
+                color: &blend,
+            };
+            let cells = map::summarize(lod, cx, cz, &chunks, &read);
+            changed.extend(self.store.put(lod, cx, cz, &cells));
+        }
+        if !changed.is_empty() {
+            self.count();
+        }
+        for k in changed {
+            self.occupy(k);
+            for d in self.store.dependents(k) {
+                for l in 0..LEVELS {
+                    let key = (l, d.0 >> l, d.1 >> l);
+                    self.images.remove(&key);
+                    self.sent.remove(&key);
+                }
+            }
+        }
+    }
+
+    /// Whether tile `k` or any tile beside it holds explored ground.
+    fn near_ground(&self, k: Key) -> bool {
+        (-1..=1).any(|dz| (-1..=1).any(|dx| self.occupied.contains(&(k.0, k.1 + dx, k.2 + dz))))
+    }
+
+    /// The image of tile `k`, drawn now if it is not kept.
+    fn image(&mut self, k: Key) -> &[u8] {
+        self.tick += 1;
+        if !self.images.contains_key(&k) {
+            let img = if !self.near_ground(k) {
+                self.cloud(k)
+            } else if k.0 == 0 {
+                let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+                map::raster(&self.store, (k.1, k.2), &self.pal.look, &mut out);
+                out
+            } else {
+                let l = k.0 - 1;
+                let kids = [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dz)| {
+                    let c = (l, k.1 * 2 + dx, k.2 * 2 + dz);
+                    self.image(c).to_vec()
+                });
+                let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+                map::downsample([&kids[0], &kids[1], &kids[2], &kids[3]], &mut out);
+                out
+            };
+            if self.images.len() >= THREAD_IMAGES {
+                // Drop the least recently used image that no view shows.
+                let old = self
+                    .images
+                    .iter()
+                    .filter(|(k, _)| !self.shown[0].contains(*k) && !self.shown[1].contains(*k))
+                    .min_by_key(|(_, (_, t))| *t)
+                    .map(|(k, _)| *k);
+                if let Some(old) = old {
+                    self.images.remove(&old);
+                }
+            }
+            self.images.insert(k, (img, self.tick));
+        }
+        let e = self.images.get_mut(&k).expect("just inserted");
+        e.1 = self.tick;
+        &e.0
+    }
+
+    /// Plain cloud for a tile far from any explored ground. The pattern repeats, so a few images serve every tile.
+    fn cloud(&mut self, k: Key) -> Vec<u8> {
+        let p = (CLOUD_PERIOD >> k.0).max(1);
+        let rep = (k.0, k.1.rem_euclid(p), k.2.rem_euclid(p));
+        let look = self.pal.look;
+        self.clouds
+            .entry(rep)
+            .or_insert_with(|| {
+                let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
+                map::cloud_tile((rep.1, rep.2), rep.0, &look, &mut out);
+                out
+            })
+            .clone()
+    }
+}
+
+/// The views' side: the link to the map thread and the tile textures.
+pub struct MapView {
+    tx: mpsc::Sender<Feed>,
+    rx: mpsc::Receiver<Image>,
+    explored: Arc<AtomicUsize>,
+    textures: HashMap<Key, (TextureHandle, u64)>,
+    frame: u64,
+    shown: [Vec<Key>; 2],
+    asked: [u64; 2],
+    /// The fullscreen map's state.
+    pub full: draw::Full,
+}
+
+impl MapView {
+    pub fn new(link: Link) -> Self {
+        Self {
+            tx: link.tx,
+            rx: link.rx,
+            explored: link.explored,
+            textures: HashMap::new(),
+            frame: 0,
+            shown: Default::default(),
+            asked: [0; 2],
+            full: draw::Full::default(),
+        }
+    }
+
+    /// A new world: a new map thread, and none of the old world's tiles.
+    pub fn reset(&mut self, link: Link) {
+        let full = std::mem::take(&mut self.full);
+        *self = Self::new(link);
+        self.full.open = full.open;
+    }
+
+    /// Chunk columns explored in this world.
+    pub fn explored(&self) -> usize {
+        self.explored.load(Ordering::Relaxed)
+    }
+
+    /// Uploads a few finished tiles. Call once per frame, before drawing a view.
+    pub fn pump(&mut self, ctx: &Context) {
+        self.frame += 1;
+        let opts = TextureOptions {
+            magnification: TextureFilter::Nearest,
+            minification: TextureFilter::Linear,
+            ..TextureOptions::LINEAR
+        };
+        for img in self.rx.try_iter().take(UPLOADS_PER_FRAME) {
+            let image = ColorImage::from_rgba_unmultiplied([TILE_PX, TILE_PX], &img.rgba);
+            match self.textures.get_mut(&img.key) {
+                Some((t, used)) => {
+                    t.set(image, opts);
+                    *used = self.frame;
+                }
+                None => {
+                    let t = ctx.load_texture(format!("map-{:?}", img.key), image, opts);
+                    self.textures.insert(img.key, (t, self.frame));
+                }
+            }
+        }
+        if self.textures.len() > TEXTURES {
+            let mut by_age: Vec<(Key, u64)> =
+                self.textures.iter().map(|(k, (_, t))| (*k, *t)).collect();
+            by_age.sort_by_key(|e| e.1);
+            for (k, t) in by_age.into_iter().take(self.textures.len() - TEXTURES) {
+                if t + 2 < self.frame {
+                    self.textures.remove(&k);
+                }
+            }
+        }
+    }
+
+    /// The texture for `key`, or the nearest coarser one that covers it, with its key.
+    pub(crate) fn texture(&mut self, key: Key) -> Option<(Key, egui::TextureId)> {
+        let mut k = key;
+        loop {
+            if let Some((t, used)) = self.textures.get_mut(&k) {
+                *used = self.frame;
+                return Some((k, t.id()));
+            }
+            if k.0 + 1 >= LEVELS {
+                return None;
+            }
+            k = (k.0 + 1, k.1 >> 1, k.2 >> 1);
+        }
+    }
+
+    /// Tells the map thread which tiles view `slot` (0 the minimap, 1 the fullscreen map) shows this frame.
+    pub(crate) fn show(&mut self, slot: usize, keys: Vec<Key>) {
+        let missing: Vec<Key> = keys
+            .iter()
+            .copied()
+            .filter(|k| !self.textures.contains_key(k))
+            .collect();
+        // Ask again when the set changes, and now and then while some are missing (a texture may have been dropped).
+        let again = !missing.is_empty() && self.frame >= self.asked[slot] + 30;
+        if keys != self.shown[slot] || again {
+            self.asked[slot] = self.frame;
+            let _ = self.tx.send(Feed::Show {
+                slot,
+                keys: keys.clone(),
+                missing,
+            });
+            self.shown[slot] = keys;
+        }
+    }
+
+    /// A view is closed: its tiles need no updates.
+    pub fn hide(&mut self, slot: usize) {
+        if !self.shown[slot].is_empty() {
+            self.shown[slot].clear();
+            let _ = self.tx.send(Feed::Show {
+                slot,
+                keys: Vec::new(),
+                missing: Vec::new(),
+            });
+        }
+    }
+
+    /// Tiles uploaded now, for the debug readout and tests.
+    pub fn textures(&self) -> usize {
+        self.textures.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_batch_names_each_column_once_and_skips_far_levels() {
+        let batch = [
+            ChunkPos::new(0, 1, 2, 3),
+            ChunkPos::new(0, 1, 3, 3),
+            ChunkPos::new(1, 1, 0, 3),
+            ChunkPos::new(3, 0, 0, 0),
+        ];
+        assert_eq!(columns_of(batch.into_iter()), vec![(0, 1, 3), (1, 1, 3)]);
+        assert_eq!(positions_of(&[(0, 1, 3)]).len(), WORLD_CHUNKS_Y as usize);
+        assert_eq!(positions_of(&[(1, 1, 3)]).len(), 5);
+    }
+}
