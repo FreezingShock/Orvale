@@ -454,6 +454,32 @@ pub fn draw_drop(
 /// builds the arm 3 wide from x -7, with the fist at y 4).
 pub const GRIP: Vec3 = Vec3::new(-5.5, 3.7, 0.5);
 
+/// The middle of the right fist, in the arm's model units: a tool's handle passes through it, so the fist closes on
+/// the handle rather than the tool resting under the hand.
+pub const FIST: Vec3 = Vec3::new(-5.5, 4.5, 0.5);
+
+/// The point of a model the hand closes on, in model units. A tool is held near the end of its handle: the middle of
+/// the lowest fifth of its voxels, a tenth of its length up from the end. Anything else is held at its middle.
+pub fn grip_point(look: &Look) -> Vec3 {
+    if look.form != Form::Tool {
+        return Vec3::ZERO;
+    }
+    let (lo, hi) = item_look::bounds(&look.pieces);
+    let h = hi[1] - lo[1];
+    let low: Vec<_> = look
+        .pieces
+        .iter()
+        .filter(|p| (p.min[1] + p.max[1]) * 0.5 < lo[1] + 0.2 * h)
+        .collect();
+    if low.is_empty() {
+        return Vec3::new(0.0, lo[1] + 0.1 * h, 0.0);
+    }
+    let n = low.len() as f32;
+    let x = low.iter().map(|p| (p.min[0] + p.max[0]) * 0.5).sum::<f32>() / n;
+    let z = low.iter().map(|p| (p.min[2] + p.max[2]) * 0.5).sum::<f32>() / n;
+    Vec3::new(x, lo[1] + 0.1 * h, z)
+}
+
 /// A turn whose y axis is `y` and whose x axis is as near `x_hint` as it can be, both in the same frame.
 fn aim(y: Vec3, x_hint: Vec3) -> Mat4 {
     let y = y.normalize();
@@ -473,9 +499,9 @@ fn grip_third(form: Form) -> Mat4 {
     match form {
         // A block rests in the palm, a quarter of a block, turned so two sides show.
         Form::Block => {
-            Mat4::from_translation(Vec3::new(0.0, -0.1, 0.1))
+            Mat4::from_translation(Vec3::new(0.0, -0.02, 0.14))
                 * Mat4::from_rotation_y(0.5)
-                * Mat4::from_scale(Vec3::splat(0.25))
+                * Mat4::from_scale(Vec3::splat(0.3))
         }
         // A plant is held by its stem, pointing forward and up out of the fist.
         Form::Plant => {
@@ -483,16 +509,15 @@ fn grip_third(form: Form) -> Mat4 {
                 * Mat4::from_translation(Vec3::new(0.0, 0.16, 0.0))
                 * Mat4::from_scale(Vec3::splat(0.4))
         }
-        // A tool is held low on its handle, upright and leaning forward, its head above the fist and its flat face
-        // to the front, leaning out from the body so a wide head clears it. Pointing it straight forward hid the head
-        // end-on.
+        // A tool is gripped at the end of its handle and points forward, up and a little out from the body, the way
+        // a pick is carried: its head well clear of the figure, its flat side facing out so the profile reads from the
+        // side and from ahead at an angle. About as long as the arm.
         Form::Tool => {
-            aim(Vec3::new(-0.4, 1.0, 0.55), Vec3::X)
-                * Mat4::from_scale(Vec3::splat(0.6))
-                * Mat4::from_translation(Vec3::new(0.0, 0.28, 0.0))
+            aim(Vec3::new(-0.35, 0.45, 1.0), Vec3::Y) * Mat4::from_scale(Vec3::splat(0.78))
         }
         Form::Small => {
-            Mat4::from_translation(Vec3::new(0.0, -0.1, 0.1)) * Mat4::from_scale(Vec3::splat(0.3))
+            Mat4::from_translation(Vec3::new(0.0, -0.12, 0.12))
+                * Mat4::from_scale(Vec3::splat(0.38))
         }
     }
 }
@@ -503,9 +528,9 @@ fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
     let view = match form {
         // A block sits on the knuckles, turned so its top and two sides show.
         Form::Block => {
-            Mat4::from_translation(Vec3::new(-0.06, 0.22, 0.14))
+            Mat4::from_translation(Vec3::new(-0.06, 0.24, 0.16))
                 * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
-                * Mat4::from_scale(Vec3::splat(0.25))
+                * Mat4::from_scale(Vec3::splat(0.3))
         }
         // A plant stands up out of the fist, leaning away and a little to the left.
         Form::Plant => {
@@ -513,18 +538,18 @@ fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
                 * Mat4::from_translation(Vec3::new(0.0, 0.17, 0.0))
                 * Mat4::from_scale(Vec3::splat(0.4))
         }
-        // A tool points up and away to the left, its head at the top and its blade turned outward.
+        // A tool is gripped at the end of its handle and leans up and to the left across the view, tipped a little
+        // away, its head's span square to the handle so the whole outline shows, as large as a forearm.
         Form::Tool => {
-            aim(Vec3::new(-0.4, 0.85, 0.45), Vec3::new(-1.0, 0.0, 0.25))
-                * Mat4::from_scale(Vec3::splat(0.58))
-                * Mat4::from_translation(Vec3::new(0.0, 0.3, 0.0))
+            aim(Vec3::new(-0.55, 0.8, 0.3), Vec3::new(0.8, 0.55, 0.0))
+                * Mat4::from_scale(Vec3::splat(0.95))
         }
         // A small thing rests on the knuckles like a block, a little smaller, so it shows above the fist rather than
         // inside it (an ingot, a gem or a pile of dust would otherwise hide in the hand).
         Form::Small => {
-            Mat4::from_translation(Vec3::new(-0.06, 0.2, 0.14))
+            Mat4::from_translation(Vec3::new(-0.06, 0.2, 0.12))
                 * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
-                * Mat4::from_scale(Vec3::splat(0.28))
+                * Mat4::from_scale(Vec3::splat(0.5))
         }
     };
     to_arm * view
@@ -538,7 +563,18 @@ pub fn draw_held(frame: &mut Frame, stack: &Stack, arm: Mat4, unit: f32, first: 
         Some(to_arm) => grip_first(look.form, to_arm),
         None => grip_third(look.form),
     };
-    let m = arm * Mat4::from_translation(GRIP) * Mat4::from_scale(Vec3::splat(1.0 / unit)) * grip;
+    // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
+    // on a figure it sits in the fist.
+    let at = if look.form == Form::Tool || first.is_none() {
+        FIST
+    } else {
+        GRIP
+    };
+    let m = arm
+        * Mat4::from_translation(at)
+        * Mat4::from_scale(Vec3::splat(1.0 / unit))
+        * grip
+        * Mat4::from_translation(-grip_point(&look));
     let layer = if first.is_some() {
         Layer::Hand
     } else {

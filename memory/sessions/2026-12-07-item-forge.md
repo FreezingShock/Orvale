@@ -16,10 +16,16 @@
 - Icon sheet test lists every forged material and every gear item first.
 - Input script `docs/workflow/input-scripts/forge_items.input`: creative Tools and Materials tabs.
 
-- Held check (Nate: "make sure everything is held well in the hand"): small materials now rest on the first-person
-  knuckles (they hid inside the fist before); third-person tools are held upright and leaning out, head above the
-  fist (they pointed at the viewer end-on before). Presets `hand_hold_<key>`, `dwarf_hold_forge`, `dwarf_hold_forge2`.
-  Sheet: `/mnt/project-files/item-style/held_check.png`.
+- Held items, reworked after Nate rejected the first pass ("those aren't good scales or holding for any") and sent a
+  reference of a figure carrying a pickaxe: a tool's handle now goes through the middle of the fist (`FIST`, grip point
+  near the handle's end from `grip_point`), first person about forearm size leaning up-left with the head square to
+  the handle, third person about arm length pointing forward, up and out from the body, and the figure's right arm is
+  brought forward 0.55 rad while it holds anything (`holding` in `app/character.rs`). Small things and blocks are
+  bigger on the first-person knuckles and sit in the fist on a figure.
+- Eight tier swords registered (`data.rs`, `sword()`): Fight tools, power 4 to 25 (placeholder, three a tier),
+  recipes from each tier's material plus oak log and sap.
+- Presets `hand_hold_<key>` (from main), `dwarf_hold_forge`, `dwarf_hold_forge2`. Sheet:
+  `/mnt/project-files/item-style/held_check_v2.png`.
 
 ## Verified (and how)
 - `cargo test --release -p orvale_core`, `-p terrane_core`, `-p terrane_app`: pass. New tests: pattern shape and roles,
@@ -30,8 +36,8 @@
 ## Not verified
 - Not seen on a GPU: GPU check pending after merge. Held views seen on lavapipe only (17 items first person, 8 third
   person).
-- Swords have models but no items yet (waits for PR #488, which edits `data.rs`).
+- Sword power numbers are placeholders until Nate sets them; combat is not built.
 
 ## Next
-- Register the eight tier swords with recipes after #488 merges, and add a capture preset that holds a tier 6 to 8 tool.
+- Armour-piece icons in the forge style (coordinator asked, 7 Dec).
 - Armour and blocks are other threads' (`cube_pieces` untouched).
