@@ -210,7 +210,9 @@ impl Reveal {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, enabled: bool) -> Reveal {
         // Checks only. `TERRANE_RING=off` turns the reveal and its frame copy off, to measure their cost.
         // `TERRANE_RING_PIN=<0..1>` holds the ring at that size, so a capture can show it mid-run.
-        let enabled = enabled && std::env::var("TERRANE_RING").as_deref() != Ok("off");
+        let enabled = enabled
+            && std::env::var("TERRANE_RING").as_deref() != Ok("off")
+            && !super::switch_is_assemble();
         let pin = std::env::var("TERRANE_RING_PIN")
             .ok()
             .and_then(|v| v.parse::<f32>().ok());
