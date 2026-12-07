@@ -49,6 +49,9 @@ struct Origin {
     /// turn in radians about the cell's middle, and [3] the scale, negated to mirror across x. [3] is 0 for an
     /// untransformed prop (every plant), so the shader skips the transform and the output stays exactly as before.
     xf: [f32; 4],
+    /// Block light at the prop's cell, baked by the mesher (see terrane_app `mesh::lit`): 0 when not baked, else
+    /// `(level + 1) / 16`. `fine.wgsl` warms the prop's colour by it.
+    light: f32,
 }
 
 /// What a library prop does in the world, besides being drawn.
@@ -81,7 +84,7 @@ pub struct PropLayer {
     indices: wgpu::Buffer,
     plan: Plan,
     chunks: HashMap<[i32; 3], Chunk>,
-    pending: HashMap<[i32; 3], ([f32; 3], [f32; 3], Vec<Prop>)>,
+    pending: HashMap<[i32; 3], ([f32; 3], [f32; 3], Vec<Prop>, HashMap<[i32; 3], Option<u8>>)>,
     /// Wind sway per library prop id. Empty means every prop is stiff.
     traits: Vec<f32>,
     globals_bytes: usize,
@@ -169,7 +172,7 @@ impl PropLayer {
             push_constant_ranges: &[],
         });
         let vertex_attrs = wgpu::vertex_attr_array![0 => Uint8x4, 1 => Unorm8x4];
-        let origin_attrs = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4];
+        let origin_attrs = wgpu::vertex_attr_array![2 => Float32x4, 3 => Float32x4, 4 => Float32];
         let buffers = [
             wgpu::VertexBufferLayout {
                 array_stride: std::mem::size_of::<GpuVert>() as u64,
@@ -248,6 +251,7 @@ impl PropLayer {
         min: [f32; 3],
         max: [f32; 3],
         props: &[Prop],
+        light: &HashMap<[i32; 3], Option<u8>>,
     ) {
         if props.is_empty() {
             self.remove_chunk(key);
@@ -258,7 +262,7 @@ impl PropLayer {
         let far_offset = (lay.sorted.len() * std::mem::size_of::<Origin>()) as u64;
         let all: Vec<Prop> = lay.sorted.iter().chain(lay.far.iter()).copied().collect();
         let chunk = Chunk {
-            origins: origin_buffer(device, "props instances", &all, &self.traits),
+            origins: origin_buffer(device, "props instances", &all, &self.traits, light),
             far_offset,
         };
         self.chunks.insert(key, chunk);
@@ -271,8 +275,15 @@ impl PropLayer {
     }
 
     /// Queues a chunk's props to be uploaded by `pump`, so a burst of chunks does not stall one frame.
-    pub fn queue_chunk(&mut self, key: [i32; 3], min: [f32; 3], max: [f32; 3], props: Vec<Prop>) {
-        self.pending.insert(key, (min, max, props));
+    pub fn queue_chunk(
+        &mut self,
+        key: [i32; 3],
+        min: [f32; 3],
+        max: [f32; 3],
+        props: Vec<Prop>,
+        light: HashMap<[i32; 3], Option<u8>>,
+    ) {
+        self.pending.insert(key, (min, max, props, light));
     }
 
     /// Uploads queued chunks until `budget` has passed (always at least one). Returns how many are left.
@@ -283,8 +294,8 @@ impl PropLayer {
             if done > 0 && start.elapsed() >= budget {
                 break;
             }
-            let (min, max, props) = self.pending.remove(&key).unwrap();
-            self.set_chunk(device, key, min, max, &props);
+            let (min, max, props, light) = self.pending.remove(&key).unwrap();
+            self.set_chunk(device, key, min, max, &props, &light);
             done += 1;
         }
         self.pending.len()
@@ -356,10 +367,16 @@ impl PropLayer {
 /// One instance per prop: its cell, its traits, and its placement. A prop at the identity placement gets `xf` of
 /// zero, so the shader skips its transform and draws it exactly as before. Any other placement sends
 /// `[dx, dz, turn, scale]`, which `fine.wgsl` reads as the offset, turn and size (negative scale mirrors).
-fn origin_values(props: &[Prop], traits: &[f32]) -> Vec<Origin> {
+fn origin_values(
+    props: &[Prop],
+    traits: &[f32],
+    light: &HashMap<[i32; 3], Option<u8>>,
+) -> Vec<Origin> {
     props
         .iter()
         .map(|p| {
+            let baked = light.get(&[p.x, p.y, p.z]).copied().flatten();
+            let light = baked.map_or(0.0, |l| (l as f32 + 1.0) / 16.0);
             let place = p.place;
             debug_assert!(place.scale != 0.0, "a prop needs a non-zero scale");
             let xf = if place == Place::IDENTITY {
@@ -371,6 +388,7 @@ fn origin_values(props: &[Prop], traits: &[f32]) -> Vec<Origin> {
                 p: [p.x as f32, p.y as f32, p.z as f32],
                 traits: traits.get(p.prop as usize).copied().unwrap_or(0.0),
                 xf,
+                light,
             }
         })
         .collect()
@@ -381,8 +399,9 @@ fn origin_buffer(
     label: &str,
     props: &[Prop],
     traits: &[f32],
+    light: &HashMap<[i32; 3], Option<u8>>,
 ) -> wgpu::Buffer {
-    let origins = origin_values(props, traits);
+    let origins = origin_values(props, traits, light);
     device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some(label),
         contents: bytemuck::cast_slice(&origins),
@@ -430,11 +449,15 @@ mod tests {
     }
 
     #[test]
-    fn origin_is_two_vec4s_and_an_untransformed_prop_has_no_placement() {
-        // The shader reads the instance as two vec4s (locations 2 and 3). An untransformed prop has xf.w = 0, so
-        // `vs_prop` skips its transform and a plant draws exactly as it did before the placement was added.
-        assert_eq!(std::mem::size_of::<super::Origin>(), 32);
-        let o = super::origin_values(&[Prop::at(3, 4, 5, 0)], &[0.5]);
+    fn origin_is_two_vec4s_and_a_float_and_an_untransformed_prop_has_no_placement() {
+        // The shader reads the instance as two vec4s (locations 2 and 3) and one f32 (location 4, the baked light).
+        // An untransformed prop has xf.w = 0, so `vs_prop` skips its transform and a plant draws exactly as before.
+        assert_eq!(std::mem::size_of::<super::Origin>(), 36);
+        let o = super::origin_values(
+            &[Prop::at(3, 4, 5, 0)],
+            &[0.5],
+            &std::collections::HashMap::new(),
+        );
         assert_eq!(o[0].xf, [0.0; 4]);
         assert_eq!(o[0].p, [3.0, 4.0, 5.0]);
         assert_eq!(o[0].traits, 0.5);
@@ -461,13 +484,18 @@ mod tests {
             },
             ..Prop::at(7, 0, 9, 0)
         };
-        let o = super::origin_values(&[a, b], &[0.0]);
+        let o = super::origin_values(&[a, b], &[0.0], &std::collections::HashMap::new());
         assert_eq!(o[0].p, [7.0, 0.0, 9.0]);
         assert_eq!(o[0].xf, [0.25, 0.75, 1.5, 0.8]);
         assert_eq!(o[1].xf, [0.5, 0.5, 0.0, -1.0]);
         // The identity is the only placement that leaves the shader's transform off.
         assert_eq!(
-            super::origin_values(&[Prop::at(0, 0, 0, 0)], &[0.0])[0].xf,
+            super::origin_values(
+                &[Prop::at(0, 0, 0, 0)],
+                &[0.0],
+                &std::collections::HashMap::new()
+            )[0]
+            .xf,
             [0.0; 4]
         );
     }

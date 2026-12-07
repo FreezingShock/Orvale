@@ -50,8 +50,17 @@ pub fn cost(b: u8) -> Option<u8> {
 ///
 /// The fill is a bucket queue: it spreads the brightest level first, so each cell settles at its highest level.
 pub fn flood(p: &[u8], light: &mut [u8]) {
-    assert_eq!(p.len(), PADDED_LEN, "padded blocks");
-    assert_eq!(light.len(), PADDED_LEN, "padded light");
+    flood_n(p, light, P);
+}
+
+/// The reach of a lantern in blocks: the cells this far out from a chunk can carry its light in.
+pub const REACH: usize = EMIT_LANTERN as usize - 1;
+
+/// `flood` on a cube `n` cells on a side, in the layout `x + z * n + y * n * n`. A wider window lets a chunk see
+/// the lanterns of its neighbours (see `crop`).
+pub fn flood_n(p: &[u8], light: &mut [u8], n: usize) {
+    assert_eq!(p.len(), n * n * n, "blocks");
+    assert_eq!(light.len(), n * n * n, "light");
 
     let mut buckets: Vec<Vec<usize>> = vec![Vec::new(); LIGHT_MAX as usize + 1];
     for (i, &b) in p.iter().enumerate() {
@@ -65,17 +74,17 @@ pub fn flood(p: &[u8], light: &mut [u8]) {
     }
 
     // Strides match `mesh::pidx`: x 1, z P, y P*P.
-    let strides = [1usize, P, P * P];
+    let strides = [1usize, n, n * n];
     for level in (1..=LIGHT_MAX as usize).rev() {
         while let Some(i) = buckets[level].pop() {
             // A cell can be queued again at a higher level later; skip the stale entry.
             if light[i] as usize != level {
                 continue;
             }
-            let (x, z, y) = (i % P, (i / P) % P, i / (P * P));
+            let (x, z, y) = (i % n, (i / n) % n, i / (n * n));
             for (axis, &s) in strides.iter().enumerate() {
-                let coord = [x, y, z][axis];
-                for (dir, ok) in [(-1isize, coord > 0), (1isize, coord + 1 < P)] {
+                let coord = [x, z, y][axis];
+                for (dir, ok) in [(-1isize, coord > 0), (1isize, coord + 1 < n)] {
                     if !ok {
                         continue;
                     }
@@ -121,6 +130,26 @@ pub fn corner_level(light: &[u8], cells: [[i32; 3]; 4]) -> u8 {
         .map(|c| local_level(light, c[0], c[1], c[2]) as u32)
         .sum();
     ((sum + 2) / 4) as u8
+}
+
+/// The padded view (`PADDED_LEN`, the mesher's layout) of a wider window: `wide` is a cube of side
+/// `chunk + 2 * margin` in the `flood_n` layout, with the chunk's own cell (0, 0, 0) at `margin` on each axis.
+pub fn crop(wide: &[u8], chunk: usize, margin: usize) -> Vec<u8> {
+    let n = chunk + 2 * margin;
+    assert_eq!(wide.len(), n * n * n, "wide light");
+    let mut out = vec![0u8; PADDED_LEN];
+    for y in -1..=chunk as i32 {
+        for z in -1..=chunk as i32 {
+            for x in -1..=chunk as i32 {
+                let wx = (x + margin as i32) as usize;
+                let wy = (y + margin as i32) as usize;
+                let wz = (z + margin as i32) as usize;
+                out[crate::mesh::pidx((x + 1) as usize, (y + 1) as usize, (z + 1) as usize)] =
+                    wide[wx + wz * n + wy * n * n];
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -308,5 +337,60 @@ mod tests {
         }
         let mesh_ms = t.elapsed().as_secs_f64() * 1e3 / runs as f64;
         println!("flood {flood_ms:.3} ms, mesh_padded {mesh_ms:.3} ms per chunk (avg of {runs})");
+    }
+
+    #[test]
+    fn a_lantern_in_the_neighbour_lights_across_the_seam() {
+        // Wide window: chunk side 32, margin REACH. A lantern sits 2 cells outside the chunk's +x face.
+        let chunk = crate::CS;
+        let m = REACH;
+        let n = chunk + 2 * m;
+        let mut wide = vec![0u8; n * n * n];
+        let lx = m + chunk + 1; // chunk cell 33 is the neighbour's cell 1
+        let c = m + chunk / 2;
+        wide[lx + c * n + c * n * n] = LANTERN;
+        let mut l = vec![0u8; n * n * n];
+        flood_n(&wide, &mut l, n);
+        let view = crop(&l, chunk, m);
+        // Cell at chunk x = chunk - 1 is 2 steps from the lantern: 12.
+        let got = view[crate::mesh::pidx(chunk, chunk / 2 + 1, chunk / 2 + 1)];
+        assert_eq!(got, EMIT_LANTERN - 2);
+    }
+
+    /// Timing for the finest level's wide window (chunk plus `REACH` each side): flood and crop.
+    #[test]
+    #[ignore]
+    fn bench_wide_flood() {
+        let n = crate::CS + 2 * REACH;
+        let mut p = vec![0u8; n * n * n];
+        for (i, b) in p.iter_mut().enumerate() {
+            if i % 97 == 0 {
+                *b = LANTERN;
+            } else if (i / (n * n)) < 3 {
+                *b = Block::Stone as u8;
+            }
+        }
+        let runs = 20;
+        let t = std::time::Instant::now();
+        for _ in 0..runs {
+            let mut l = vec![0u8; p.len()];
+            flood_n(&p, &mut l, n);
+            let _ = crop(&l, crate::CS, REACH);
+        }
+        println!(
+            "wide flood + crop {:.3} ms per chunk (avg of {runs})",
+            t.elapsed().as_secs_f64() * 1e3 / runs as f64
+        );
+    }
+
+    #[test]
+    fn light_does_not_wrap_around_the_padded_edge() {
+        let (mut p, mut l) = empty();
+        let c = P / 2;
+        // A lantern on the +x edge of the padding: its light must not reappear on the -x edge of the next row.
+        p[pidx(P - 1, c, c)] = LANTERN;
+        flood(&p, &mut l);
+        assert_eq!(level_at(&l, 0, c, c), 0);
+        assert_eq!(level_at(&l, 0, c + 1, c), 0);
     }
 }

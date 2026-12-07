@@ -92,6 +92,12 @@ impl Chunk {
     }
     /// Every block in index order. Same result as `get` on each index, but it walks each packed word once
     /// instead of dividing for every block.
+    /// Whether block `b` may be in the chunk. Reads only the palette, so it can say yes for a block the chunk has
+    /// since lost, but never no for one it holds: a cheap first test before a full `to_dense`.
+    pub fn may_contain(&self, b: u8) -> bool {
+        self.palette.contains(&b)
+    }
+
     pub fn to_dense(&self) -> Vec<u8> {
         if self.bits == 0 {
             return vec![self.palette[0]; CS3];
