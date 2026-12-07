@@ -57,21 +57,66 @@ if ! git pull --ff-only; then
   fail "git pull failed. Local main has diverged from GitHub; ask Claude to sort it out."
 fi
 
-echo "Building Orvale. The first build downloads crates and takes a few minutes..."
 HEAD_NOW="$(git rev-parse HEAD)"
-if ! cargo build --release -p orvale_launcher -p orvale_game > "$LOG" 2>&1; then
-  # Record the failure against this commit, so the launcher keeps Play locked until a build succeeds.
-  mkdir -p "$ROOT/target" && echo "$HEAD_NOW" > "$ROOT/target/build_failed.txt"
-  fail "BUILD FAILED. The errors are in build_log.txt in the Orvale folder."
-fi
-# Same stamp the .bat writes: the commit this build came from, and no failure left for it.
-mkdir -p "$ROOT/target" && echo "$HEAD_NOW" > "$ROOT/target/built_head.txt"
-rm -f "$ROOT/target/build_failed.txt"
-
 LAUNCHER="$ROOT/target/release/orvale_launcher"
+GAME="$ROOT/target/release/terrane_app"
+# Same stamp the .bat writes: the commit the last successful build came from.
+STAMP="$ROOT/target/built_head.txt"
+# Written when a build of HEAD fails; the launcher keeps Play locked until a build of that commit succeeds.
+FAILED="$ROOT/target/build_failed.txt"
+FALLBACK=""
+
+# The first source file under crates/ (or the workspace manifests) that is newer than the game, if any. A successful
+# build always relinks the game, so a newer source means cargo left an old game in place. That game is never started.
+newer_source() {
+  find "$ROOT/crates" "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" -type f \
+    \( -name '*.rs' -o -name '*.toml' -o -name '*.wgsl' -o -name '*.lock' \) -newer "$GAME" 2>/dev/null | head -1
+}
+
+# The build is skipped only when the last successful build was of this exact commit, both programs are there, no
+# failure is recorded for it, and no source has changed since the game was built.
+up_to_date() {
+  [ -x "$LAUNCHER" ] && [ -x "$GAME" ] && [ -f "$STAMP" ] && [ "$(cat "$STAMP")" = "$HEAD_NOW" ] \
+    && [ ! -f "$FAILED" ] && [ -z "$(newer_source)" ]
+}
+
+if up_to_date; then
+  echo "Orvale is already up to date. Skipping the build."
+elif echo "Building Orvale. The first build downloads crates and takes a few minutes..." \
+  && cargo build --release -p orvale_launcher -p orvale_game > "$LOG" 2>&1; then
+  if [ ! -x "$LAUNCHER" ]; then
+    echo "Launcher missing after build: $LAUNCHER" >> "$LOG"
+    fail "The build finished but the launcher is missing. Details are in build_log.txt."
+  fi
+  if [ ! -x "$GAME" ]; then
+    echo "Game missing after build: $GAME" >> "$LOG"
+    fail "The build finished but the game is missing. Details are in build_log.txt."
+  fi
+  if [ -n "$(newer_source)" ]; then
+    echo "Game not rebuilt: $(newer_source) is newer than $GAME" >> "$LOG"
+    fail "The build finished but the game was not rebuilt from the latest sources. Details are in build_log.txt."
+  fi
+  mkdir -p "$ROOT/target" && echo "$HEAD_NOW" > "$STAMP"
+  rm -f "$FAILED"
+else
+  mkdir -p "$ROOT/target" && echo "$HEAD_NOW" > "$FAILED"
+  # cargo leaves the old programs in place when a build fails, so the last good version can still be started.
+  # Exit code 3 tells Orvale.command and the launcher that the previous version was started, not the new one.
+  if [ -x "$LAUNCHER" ] && [ -x "$GAME" ]; then
+    FALLBACK=1
+    echo "BUILD FAILED. Starting the previous version of Orvale. The errors are in build_log.txt."
+  else
+    fail "BUILD FAILED. The errors are in build_log.txt in the Orvale folder."
+  fi
+fi
+
 if [ ! -x "$LAUNCHER" ]; then
-  echo "Launcher missing after build: $LAUNCHER" >> "$LOG"
-  fail "The build finished but the launcher is missing. Details are in build_log.txt."
+  echo "Launcher missing: $LAUNCHER" >> "$LOG"
+  fail "The launcher is missing. Details are in build_log.txt."
+fi
+if [ -n "$FALLBACK" ] && command -v osascript >/dev/null 2>&1; then
+  # Shown without waiting, so the launcher is not held up by the dialog.
+  osascript -e "display alert \"Orvale started the previous version\" message \"The new build failed. The errors are in build_log.txt in the Orvale folder.\"" >/dev/null 2>&1 &
 fi
 
 # Start the launcher with its output in launcher_log.txt. The old version sent that to /dev/null, so a launcher
@@ -86,3 +131,6 @@ if ! kill -0 "$PID" 2>/dev/null; then
   fail "The launcher quit straight after it started (exit code $status). Its output is in launcher_log.txt in the Orvale folder."
 fi
 echo "Orvale launcher is running (process $PID). Its output goes to launcher_log.txt."
+if [ -n "$FALLBACK" ]; then
+  exit 3
+fi
