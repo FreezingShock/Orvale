@@ -6,7 +6,6 @@
 //! breaks reaches it through `Msg::Broke`, and a drop leaves the world through pickup.
 
 mod craft;
-pub mod creative;
 pub mod fps;
 pub mod hotbar;
 pub mod icons;
@@ -973,8 +972,17 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
 /// The game's book, as the Pack calls it: draw it in the room `BookFrame` gives and say what the player asked for.
 pub type BookDraw<'a> =
     &'a dyn Fn(&Context, crate::game::BookFrame, &mut Hud, &mut Profile) -> crate::game::BookAct;
+/// The game's creative window, drawn in the Pack's place while `Hud::creative_open` is set. The last argument is the
+/// Pack's open motion (0 shut to 1 open).
+pub type CreativeDraw<'a> = &'a dyn Fn(&Context, &mut Hud, &mut Profile, f32);
 
-pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: BookDraw) {
+pub fn show(
+    ctx: &Context,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    book: BookDraw,
+    creative: CreativeDraw,
+) {
     let screen = ctx.screen_rect();
     hud.pointer = match hud.demo_pointer {
         Some([fx, fy]) => Some(egui::pos2(
@@ -1002,7 +1010,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: BookDraw)
     if hud.pack_open || hud.pack_motion.moving() {
         if hud.creative_open {
             let open = hud.pack_motion.eased(terrane_ui::motion::out_cubic);
-            creative::show(ctx, hud, profile, open);
+            creative(ctx, hud, profile, open);
         } else {
             pack::show(ctx, hud, profile, book);
         }

@@ -3,7 +3,7 @@
 ## Made
 - `orvale_core::gameplay::creative`: the item list built from the registry, Decor and Food tags, id order, category and
   search filter, `stack_for` (a listing to a bag stack). Air and water are left out (`item_block` refuses them).
-- `terrane_app::hud::creative`: the creative window. In Creative mode E opens it (all items ordered by id, tabs for All
+- `orvale_game::menu::creative` (drawn by the game through `Game::creative`; the engine only holds the Hud state and the closure): the creative window. In Creative mode E opens it (all items ordered by id, tabs for All
   and the eight categories, a search box, a 9-wide scrolling grid, the bag's hotbar, and a Pack tab that opens the survival
   gear face). A click takes a stack into the bag.
 - Input: E in Creative mode calls `Hud::press_creative`. M while the creative window is open switches to the Hearthbook.

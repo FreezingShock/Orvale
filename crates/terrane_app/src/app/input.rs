@@ -366,8 +366,8 @@ impl App {
     /// Opens or closes the Pack (E). Open, the mouse is free and clicks go to the Pack.
     /// With the book showing, E turns back to gear and crafting; otherwise it closes the Pack.
     pub(super) fn toggle_pack(&mut self) {
-        // In Creative mode E opens the creative window (every item, by id); the Pack's gear face is one of its tabs.
-        if self.mode.mode() == orvale_core::mode::GameMode::Creative {
+        // In Creative mode E opens the creative window; the Pack's gear face is one of its tabs.
+        if self.mode.mode().is_creative() {
             if let Some(grab) = self.hud.press_creative() {
                 self.grab(!grab);
             }

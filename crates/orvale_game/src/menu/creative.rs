@@ -1,13 +1,13 @@
-//! The creative menu: the Pack's face in Creative mode (E). Every item in the registry, ordered by id, under a row of
+//! The creative menu (drawn by the game): the Pack's face in Creative mode (E). Every item in the registry, ordered by id, under a row of
 //! category tabs, with a search box. A click puts a full stack in the bag. The Pack tab at the bottom opens the survival
-//! gear and crafting face. The window is laid out like the Hearthbook: one glass sheet, bevelled slots, gold accents.
-use super::{colour, paint_slot, Hud};
-use crate::menu::liquid;
+//! gear and crafting face. The window is laid out like the book face: one glass sheet, bevelled slots, gold accents.
 use egui::{pos2, vec2, Context, FontId, Id, Painter, Rect, Sense, Stroke, TextEdit, Ui};
 use orvale_core::gameplay::creative::{self, Category};
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::theme;
+use terrane_app::hud::{colour, paint_slot, Hud};
+use terrane_app::menu::liquid;
 
 const SLOT: f32 = 50.0;
 const GAP: f32 = 6.0;
@@ -69,7 +69,7 @@ fn tab_colour(tab: Option<Category>) -> [u8; 3] {
 /// Where the window sits: centred, below the time chip, and as tall as its content.
 pub fn rect(screen: Rect) -> Rect {
     let x = screen.center().x - W / 2.0;
-    let top = screen.top() + super::pack::TOP_CLEAR;
+    let top = screen.top() + terrane_app::hud::pack::TOP_CLEAR;
     Rect::from_min_size(pos2(x, top), vec2(W, H))
 }
 
@@ -93,7 +93,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, open: f32) {
             let mut p = ui.painter().clone();
             p.set_opacity(open);
             if !glass {
-                super::pack::panel(&p, r.min, W, H);
+                terrane_app::hud::pack::panel(&p, r.min, W, H);
             }
             tabs(ui, &p, r.min, hud);
             search(ui, r.min, hud);
