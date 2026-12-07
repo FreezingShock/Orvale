@@ -8,6 +8,7 @@
 //! Refused: the model shakes and the rim dims to the shade colour.
 
 use super::Skill;
+use terrane_core::color::mix_rgb;
 
 /// One box of a model: corners in blocks, colour, and whether it glows (drawn unlit).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -308,7 +309,7 @@ pub fn shrine(s: Skill, st: ShrineState) -> Vec<Part> {
         glow,
     };
     let frame = frame_rgb(s);
-    let dark = mix(frame, STONE_D, 0.45);
+    let dark = mix_rgb(frame, STONE_D, 0.45);
     let c = colour(s);
     let shade = [110, 100, 150];
     let top = (0.14 - st.sink).max(0.04);
@@ -397,9 +398,9 @@ pub fn shrine(s: Skill, st: ShrineState) -> Vec<Part> {
     // The rim light along the front edge: lit up to the level progress, dim after.
     let fill = st.progress.clamp(0.0, 1.0);
     let lit = if st.refused > 0.0 {
-        mix(c, shade, st.refused)
+        mix_rgb(c, shade, st.refused)
     } else {
-        mix(c, [255, 244, 220], st.flash.max(0.4 * st.pulse))
+        mix_rgb(c, [255, 244, 220], st.flash.max(0.4 * st.pulse))
     };
     let x_mid = -1.4 + 2.8 * fill;
     if fill > 0.0 {
@@ -413,16 +414,11 @@ pub fn shrine(s: Skill, st: ShrineState) -> Vec<Part> {
             1.4,
             0.07,
             1.5,
-            mix(c, STONE_D, 0.75),
+            mix_rgb(c, STONE_D, 0.75),
             false,
         ));
     }
     v
-}
-
-fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
-    let t = t.clamp(0.0, 1.0);
-    std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t) as u8)
 }
 
 /// The plate's colour: the skill colour mixed with the paving, brighter while it flashes.
