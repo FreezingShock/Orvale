@@ -27,3 +27,10 @@
 ## Next
 - Nate picks village blocks per biome (mockup sheet from the Snow and Desert seeds first).
 - Then: `surface_in` arms for each picked biome, with a digest check and a headless shot per biome.
+
+## Update: snow verge shipped, palette sheet (same PR)
+- `VERGE` table in `village.rs`: Snow swaps the trodden verge (`WornGrass`) for `Snow`. Other biomes unchanged.
+- Test `snow_spawn_verge_is_snow_and_other_biomes_keep_grass` (seeds 0 to 39). Passes with the fit test.
+- Palette sheet `/mnt/project-files/village-polish/palette_mockup.png` and table `docs/game/VILLAGE_PALETTE.md`.
+  Rendered headless; viewed by eye. Walls, roofs, planter turf, tufts not mocked.
+- Changes generation for snow-spawn seeds only (digest for those seeds moves). Not checked on GPU.

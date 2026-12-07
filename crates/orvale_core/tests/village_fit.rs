@@ -27,3 +27,39 @@ fn spawn_area_is_dry_and_has_no_wheat_ground_for_sixty_seeds() {
         }
     }
 }
+
+/// On a snow spawn the village's road verge is snow, not green trodden grass. Every other biome keeps the plain
+/// verge, so their village is unchanged.
+#[test]
+fn snow_spawn_verge_is_snow_and_other_biomes_keep_grass() {
+    use orvale_core::village::{surface, SPAWN};
+    use terrane_core::{content::SpawnContent, terrain::Biome};
+    let mut verges = 0;
+    for seed in 0..40u64 {
+        for dz in -40..=40i32 {
+            for dx in -40..=40i32 {
+                let plain = surface(dx, dz, seed);
+                let snow = SPAWN.surface_in(Biome::Snow, dx, dz, seed);
+                let meadow = SPAWN.surface_in(Biome::Meadow, dx, dz, seed);
+                assert_eq!(
+                    meadow, plain,
+                    "seed {seed}: meadow must keep the plain village"
+                );
+                if plain == Some(B::WornGrass) {
+                    verges += 1;
+                    assert_eq!(
+                        snow,
+                        Some(B::Snow),
+                        "seed {seed}: snow verge at ({dx}, {dz})"
+                    );
+                } else {
+                    assert_eq!(snow, plain, "seed {seed}: snow changes only the verge");
+                }
+            }
+        }
+    }
+    assert!(
+        verges > 40 * 10,
+        "the villages should have verges: {verges}"
+    );
+}
