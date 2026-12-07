@@ -71,6 +71,21 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Mineral,
     },
     MaterialDef {
+        key: "orvale:sunbrass_ingot",
+        name: "Sunbrass Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:azure_steel_ingot",
+        name: "Azure Steel Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:glow_steel_ingot",
+        name: "Glow Steel Ingot",
+        family: Family::Mineral,
+    },
+    MaterialDef {
         key: "orvale:emerald",
         name: "Emerald",
         family: Family::Mineral,
@@ -171,7 +186,7 @@ pub const STATS: &[StatDef] = &[
     },
 ];
 
-/// A break tool: a pickaxe, axe or shovel of a class and a tier (1 wood, 2 stone, 3 iron). Its power is zero:
+/// A break tool: a pickaxe, axe or shovel of a class and a tier (1 wood, 2 stone, 3 iron, 4 to 6 the alloy picks). Its power is zero:
 /// a break tool's strength is its tier (`breaking::SPEED_PER_TIER`), not a press power.
 const fn breaker(
     key: &'static str,
@@ -233,6 +248,39 @@ pub const ITEMS: &[ItemDef] = &[
         Tool::Pick,
         2,
         &[("orvale:oak_log", 2), ("orvale:sap", 2), ("cobble", 3)],
+    ),
+    breaker(
+        "orvale:sunbrass_pickaxe",
+        "Sunbrass Pickaxe",
+        Tool::Pick,
+        4,
+        &[
+            ("orvale:sunbrass_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
+    ),
+    breaker(
+        "orvale:azure_pickaxe",
+        "Azure Pickaxe",
+        Tool::Pick,
+        5,
+        &[
+            ("orvale:azure_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
+    ),
+    breaker(
+        "orvale:glow_steel_pickaxe",
+        "Glow Steel Pickaxe",
+        Tool::Pick,
+        6,
+        &[
+            ("orvale:glow_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
     ),
     breaker(
         "orvale:iron_pickaxe",
@@ -507,10 +555,10 @@ mod tests {
     }
 
     #[test]
-    fn tiers_are_one_to_three_and_tools_have_power() {
+    fn tiers_are_one_to_six_and_tools_have_power() {
         for item in ITEMS {
             assert!(
-                (1..=3).contains(&item.tier),
+                (1..=6).contains(&item.tier),
                 "{} has tier {}",
                 item.key,
                 item.tier
