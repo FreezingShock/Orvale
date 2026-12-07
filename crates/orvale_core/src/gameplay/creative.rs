@@ -136,9 +136,63 @@ pub fn items() -> Vec<Listing> {
         .collect()
 }
 
+/// The items the creative menu shows, ordered by id, as the menu's grid reads them. Ids are unique, so the order is
+/// total and the same on every run.
+pub fn by_id() -> Vec<Listing> {
+    let mut listed = items();
+    listed.sort_by(|a, b| a.id.cmp(&b.id));
+    listed
+}
+
+/// The grid's contents for a category tab and a search. `None` is the All view. The search is case-insensitive and
+/// matches the shown name or the id, so `stone` finds `Stone` and `orvale:stone`. An empty search matches everything.
+/// The order is `by_id`.
+pub fn shown(category: Option<Category>, search: &str) -> Vec<Listing> {
+    let needle = search.trim().to_lowercase();
+    by_id()
+        .into_iter()
+        .filter(|l| category.is_none_or(|c| l.category == c))
+        .filter(|l| {
+            needle.is_empty()
+                || l.name.to_lowercase().contains(&needle)
+                || l.id.to_lowercase().contains(&needle)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn by_id_is_sorted_and_covers_every_item() {
+        let listed = by_id();
+        assert_eq!(listed.len(), items().len());
+        assert!(listed.windows(2).all(|w| w[0].id < w[1].id));
+    }
+
+    #[test]
+    fn the_all_view_shows_everything_in_id_order() {
+        assert_eq!(shown(None, ""), by_id());
+    }
+
+    #[test]
+    fn a_category_tab_shows_only_its_items() {
+        let blocks = shown(Some(Category::Blocks), "");
+        assert!(!blocks.is_empty());
+        assert!(blocks.iter().all(|l| l.category == Category::Blocks));
+        assert!(shown(Some(Category::Armour), "").is_empty());
+    }
+
+    #[test]
+    fn search_is_case_insensitive_and_matches_name_or_id() {
+        let by_name = shown(None, "OAK AXE");
+        assert!(by_name.iter().any(|l| l.name == "Oak Axe"));
+        assert!(shown(None, "orvale:oak_axe")
+            .iter()
+            .any(|l| l.name == "Oak Axe"));
+        assert!(shown(None, "zzz-no-such-item").is_empty());
+    }
 
     /// Every registered block, material and gear piece is in the list, in a category.
     #[test]
