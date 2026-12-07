@@ -23,8 +23,8 @@ Rule: every new metal is smelted from the metal before it, or its ore needs the 
 | 3 | Iron | Iron Ingot (Iron Ore, coal) | Gold Ore in gallery walls, ring 1 Iron Galleries. Gives Gold Ingot | Iron pick | 10 | 6x | Forgeplate: iron rivets, warm tin lacquer | Double Ore +4% (the existing Mining perk) |
 | 4 | Sunbrass (bridge) | **2 Iron Ingot + 1 Gold Ingot**, alloy, coal fuel. Uses the tier 3 metals | Nothing mined. Made at the forge | Sunbrass pick (made from Sunbrass Ingot) mines Lapis Ore | 15 | 8x | Sunbrass Harness: brass and gold, the Orvale sunset palette | Dusk Shine: Double Ore +6% between dusk and dawn |
 | 5 | Azure Steel | **1 Iron Ingot + 1 Lapis Gem**, fuelled with **Sunbrass Ingot** (not coal). Needs tier 4 to refine | Lapis Ore in cave lakes, ring 2 Gilded Deeps. Mined with the Sunbrass pick | Azure pick (made from Azure Steel) mines Glowstone | 20 | 10x | Azure Plate: blue-purple shade, never black | Deep Tint: ore veins show through stone at 12 blocks |
-| 6 | Glowsteel | **1 Azure Steel Ingot + 1 Glowstone Dust**, fuelled with Sunbrass. Needs tier 5 | Glowstone in Deepdelve ledges, which give the light. Mined with the Azure pick | Glowsteel pick mines Diamond | 25 | 12x | Glowsteel Mantle: glows faintly, lantern light | Lantern Pack: gear adds a light radius for the cave |
-| 7 | Rime Diamond | **1 Glowsteel Ingot + 1 Diamond Gem**, cold-forged at a workbench (no furnace). Needs tier 6 | Diamond Ore on the Deepdelve floor, ring 2. Mined with the Glowsteel pick | Rime pick mines Emerald | 30 | 14x | Rimecrystal: pale ice-blue plates | Frost Edge: ore breaks 10% faster in a cold season |
+| 6 | Glow Steel | **1 Azure Steel Ingot + 1 Glowstone Dust**, fuelled with Sunbrass. Needs tier 5 | Glowstone in Deepdelve ledges, which give the light. Mined with the Azure pick | Glow Steel pick mines Diamond | 25 | 12x | Glow Steel Mantle: glows faintly, lantern light | Lantern Pack: gear adds a light radius for the cave |
+| 7 | Rime Diamond | **1 Glow Steel Ingot + 1 Diamond Gem**, cold-forged at a workbench (no furnace). Needs tier 6 | Diamond Ore on the Deepdelve floor, ring 2. Mined with the Glow Steel pick | Rime pick mines Emerald | 30 | 14x | Rimecrystal: pale ice-blue plates | Frost Edge: ore breaks 10% faster in a cold season |
 | 8 | Verdant | **1 Rime Diamond Ingot + 1 Emerald**, furnace, Rime fuel. Needs tier 7 | Emerald Ore on far ledges, ring 3 (300+) Far Deeps. Mined with the Rime pick | Verdant pick (top tier) | 40 | 16x | Verdant Mantle: green and gold, moss stitch | Grove Mend: slow regeneration while standing in grass |
 
 ### How each step connects (what Nate asked for)
@@ -33,8 +33,8 @@ Rule: every new metal is smelted from the metal before it, or its ore needs the 
 - **2 to 3:** Iron Ingot is the first metal. Gold Ore is found with the iron pick.
 - **3 to 4:** Sunbrass is a gold and iron alloy, so it bridges straight from iron. It is the first tier where the furnace's fuel changes.
 - **4 to 5:** Azure Steel is iron (tier 3) plus lapis, and it is refined with Sunbrass as fuel. The Sunbrass pick is the only tool that breaks lapis.
-- **5 to 6:** Glowsteel is Azure Steel plus glowstone. The Azure pick is the only tool that breaks glowstone.
-- **6 to 7:** Rime Diamond is Glowsteel plus diamond. The Glowsteel pick is the only tool that breaks diamond.
+- **5 to 6:** Glow Steel is Azure Steel plus glowstone. The Azure pick is the only tool that breaks glowstone.
+- **6 to 7:** Rime Diamond is Glow Steel plus diamond. The Glow Steel pick is the only tool that breaks diamond.
 - **7 to 8:** Verdant is Rime Diamond plus emerald. The Rime pick is the only tool that breaks emerald.
 
 So every ore is broken by the pick one tier below it, and every ingot is made from the metal one tier below it, plus its own ore or a lower-tier metal.
@@ -66,6 +66,6 @@ Notes:
 
 - **A. Alloys.** The chain now depends on them (tiers 4 to 8). Say if you want plain ores in place of any of them.
 - **B. Set bonus.** Two-piece bonus on each set (recommended, it makes a full set worth wearing) or perk per piece only.
-- **C. Tier count and names.** Eight tiers (this draft) or six (drop Glowsteel and Verdant, keep Rime Diamond as the top). Ember Ore and Crystal Ore from skill-areas are folded into Verdant and Rime Diamond.
+- **C. Tier count and names.** Eight tiers (this draft) or six (drop Glow Steel and Verdant, keep Rime Diamond as the top). Ember Ore and Crystal Ore from skill-areas are folded into Verdant and Rime Diamond.
 - **D. Caves.** Tiers 5 to 8 need caves, which do not exist yet and change every seed's digest. Caves are parked until you OK them.
 - **E. Signature perks.** The one-line perks above are my first pass. Pick which to keep or swap.
