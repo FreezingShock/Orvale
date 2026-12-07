@@ -16,6 +16,11 @@ const GEAR_ROW_GAP: f32 = 4.0;
 const GEAR_S: f32 = 40.0;
 /// The gap between skill slots.
 const SKILL_GAP: f32 = 8.0;
+/// The attribute grid's slot size and gap, the Hearthbook's own slot size.
+const ATTR_SLOT: f32 = 64.0;
+const ATTR_GAP: f32 = 14.0;
+/// The most columns the attribute grid shows, so a group reads as a block.
+const ATTR_COLS: usize = 4;
 /// A sharp label panel's height.
 const LABEL_H: f32 = 14.0;
 
@@ -480,7 +485,8 @@ fn page_stats(skill: Skill) -> Vec<stats::Stat> {
         .collect()
 }
 
-/// One attribute subpage: the group's header, then one row per stat, then Back and Close.
+/// One attribute subpage: the group's header, an ordered grid with one icon slot per stat, then Back and Close. The
+/// slot's hover card explains the stat: what it does, where its total comes from, and the total.
 pub(super) fn attrs_view(
     ui: &mut Ui,
     inner: Rect,
@@ -503,83 +509,195 @@ pub(super) fn attrs_view(
     let bottom = inner.bottom() - FOOT_H - 8.0;
     let list = page_stats(skill);
     let totals = stats::totals(profile);
-    let n = list.len().max(1) as f32;
-    let gap = 5.0;
-    let row_h = ((bottom - top - (n - 1.0) * gap) / n).clamp(26.0, 46.0);
-    let x0 = inner.left() + 16.0;
-    let w = inner.width() - 32.0;
+    let accent_hue = accent::of_button(skill);
+
+    // The grid: up to four columns, in the registry's order, centred in the body.
+    let width = inner.width() - 32.0;
+    let fit = (((width + ATTR_GAP) / (ATTR_SLOT + ATTR_GAP)).floor() as usize).max(1);
+    let cols = fit.min(ATTR_COLS);
+    let grid_w = cols as f32 * ATTR_SLOT + (cols as f32 - 1.0) * ATTR_GAP;
+    let x0 = inner.center().x - grid_w / 2.0;
     for (i, stat) in list.iter().enumerate() {
-        let r = Rect::from_min_size(
-            Pos2::new(x0, top + i as f32 * (row_h + gap)),
-            Vec2::new(w, row_h),
+        let (c, r) = (i % cols, i / cols);
+        let rect = Rect::from_min_size(
+            Pos2::new(
+                x0 + c as f32 * (ATTR_SLOT + ATTR_GAP),
+                top + r as f32 * (ATTR_SLOT + ATTR_GAP),
+            ),
+            Vec2::splat(ATTR_SLOT),
         );
-        attr_row(&p, r, profile, &totals, *stat);
+        if rect.bottom() > bottom {
+            break;
+        }
+        let (resp, hot, _) = hover(ui, Id::new(("attr_slot", i)), rect, false);
+        let face = raised(
+            &p,
+            rect,
+            Look {
+                hot,
+                press: resp.is_pointer_button_down_on(),
+                gold: hot > 0.0,
+                warm: false,
+                locked: false,
+                small: false,
+                big: false,
+                accent: accent_hue,
+            },
+        );
+        // The stat's own 12 pixel icon, three points a pixel, centred in the slot.
+        let px = 3.0;
+        let s = 12.0 * px;
+        terrane_app::menu::sprite::draw(
+            &p,
+            stat.icon(),
+            sprites::color,
+            face.center() - Vec2::new(s / 2.0, s / 2.0),
+            px,
+            false,
+        );
+        if resp.hovered() {
+            stat_tip(
+                ui.ctx(),
+                rect.right_top(),
+                *stat,
+                profile,
+                &totals,
+                accent_hue,
+            );
+        }
     }
 
     footer(ui, inner, BookPage::Tile(Tile::Profile), nav, Beat::SHOWN);
 }
 
-/// One stat row: a tint bar, the stat's icon, its name and a line of what it does, then its breakdown and total at
-/// the right, the parts in their source colours.
-fn attr_row(p: &Painter, r: Rect, profile: &Profile, totals: &stats::Totals, stat: stats::Stat) {
+/// The hover card for one stat: its name in its colour, its total at the right, what it does, then the parts that
+/// make the total in their source colours. It uses the universal tooltip plate and sits beside the slot.
+fn stat_tip(
+    ctx: &Context,
+    at: Pos2,
+    stat: stats::Stat,
+    profile: &Profile,
+    totals: &stats::Totals,
+    hue: Option<Rgb>,
+) {
+    const W: f32 = 260.0;
+    const PAD: f32 = 14.0;
+    const PART_H: f32 = 18.0;
     let info = stat.info();
     let tint = profile_page::tint(info.name);
-    p.rect_filled(r, 0.0, col(theme::SHADE, 0.6));
-    p.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(1.0_f32, col(theme::RULE, 0.8)),
-        egui::StrokeKind::Inside,
+    let frame = hue.unwrap_or(theme::EMBER);
+    let parts = stats::breakdown(profile, stat);
+    let text_w = W - 2.0 * PAD;
+    let desc = ctx.fonts(|f| {
+        f.layout(
+            info.text.to_string(),
+            body_font(11.0),
+            col(theme::MUTED, 1.0),
+            text_w,
+        )
+    });
+    let desc_h = desc.size().y;
+    let parts_h = if parts.is_empty() {
+        PART_H
+    } else {
+        parts.len() as f32 * PART_H
+    };
+    let h = PAD + 34.0 + 10.0 + desc_h + 12.0 + 16.0 + parts_h + PAD;
+
+    let screen = ctx.screen_rect();
+    let x = (at.x + 8.0).clamp(
+        screen.left() + 8.0,
+        (screen.right() - W - 8.0).max(screen.left() + 8.0),
     );
-    p.rect_filled(
-        Rect::from_min_size(r.left_top(), Vec2::new(3.0, r.height())),
-        0.0,
-        col(tint, 1.0),
+    let y = at.y.clamp(
+        screen.top() + 8.0,
+        (screen.bottom() - h - 8.0).max(screen.top() + 8.0),
     );
-    // The icon is 12 pixels square; its size follows the row, and it sits at the left, centred.
-    let px = ((r.height() - 10.0) / 12.0).clamp(1.5, 2.5);
-    let icon_at = Pos2::new(r.left() + 12.0, r.center().y - 6.0 * px);
-    terrane_app::menu::sprite::draw(p, stat.icon(), sprites::color, icon_at, px, false);
-    let text_x = icon_at.x + 12.0 * px + 10.0;
-    p.text(
-        Pos2::new(text_x, r.top() + r.height() * 0.32),
+    let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(W, h));
+
+    let p = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("attr_tip")));
+    terrane_app::menu::plate::tooltip_plate(&p, rect, 1.0, frame, frame);
+    let left = rect.left() + PAD;
+    let right = rect.right() - PAD;
+
+    // Header: the stat's name in its colour, the total at the right.
+    plate::text(
+        &p,
+        Pos2::new(left, rect.top() + PAD + 10.0),
         Align2::LEFT_CENTER,
         info.name,
-        display_font(13.0),
-        col(tint, 1.0),
+        display_font(16.0),
+        tint,
+        1.0,
     );
-    p.text(
-        Pos2::new(text_x, r.top() + r.height() * 0.74),
-        Align2::LEFT_CENTER,
-        info.text,
-        body_font(10.0),
+    plate::text(
+        &p,
+        Pos2::new(right, rect.top() + PAD + 10.0),
+        Align2::RIGHT_CENTER,
+        &stats::total_text(stat, totals.get(stat)),
+        display_font(16.0),
+        theme::CREAM,
+        1.0,
+    );
+    p.line_segment(
+        [
+            Pos2::new(left, rect.top() + PAD + 26.0),
+            Pos2::new(right, rect.top() + PAD + 26.0),
+        ],
+        Stroke::new(1.0_f32, col(frame, 0.5)),
+    );
+
+    // What it does.
+    p.galley(
+        Pos2::new(left, rect.top() + PAD + 34.0),
+        desc,
         col(theme::MUTED, 1.0),
     );
 
-    // Right to left: the total at the edge, then each breakdown part in its source colour.
-    let total = stats::total_text(stat, totals.get(stat));
-    let mut right = r.right() - 12.0;
-    let rect = p.text(
-        Pos2::new(right, r.center().y),
-        Align2::RIGHT_CENTER,
-        total,
-        display_font(15.0),
-        col(tint, 1.0),
+    // Where the total comes from, each part in its source colour.
+    let mut y = rect.top() + PAD + 34.0 + desc_h + 12.0;
+    p.line_segment(
+        [Pos2::new(left, y), Pos2::new(right, y)],
+        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
     );
-    right = rect.left() - 10.0;
-    for (source, value) in stats::breakdown(profile, stat).iter().rev() {
-        let (open, close) = match source {
-            stats::Source::Item | stats::Source::Reforge => ("(", ")"),
-            _ => ("[", "]"),
-        };
-        let text = format!("{open}{}{close}", stats::amount_text(stat, *value));
-        let rect = p.text(
-            Pos2::new(right, r.center().y),
-            Align2::RIGHT_CENTER,
-            text,
+    y += 8.0;
+    if parts.is_empty() {
+        plate::text(
+            &p,
+            Pos2::new(left, y + PART_H / 2.0),
+            Align2::LEFT_CENTER,
+            "No sources yet",
             body_font(11.0),
-            col_of(stats::source_colour(*source)),
+            theme::STONE_LIGHT,
+            1.0,
         );
-        right = rect.left() - 6.0;
+    }
+    for (source, value) in parts {
+        let label = match source {
+            stats::Source::Base => "Base",
+            stats::Source::Item => "Gear",
+            stats::Source::Reforge => "Reforge",
+            stats::Source::Set => "Set bonus",
+        };
+        let c = stats::source_colour(source);
+        plate::text(
+            &p,
+            Pos2::new(left, y + PART_H / 2.0),
+            Align2::LEFT_CENTER,
+            label,
+            body_font(11.5),
+            c,
+            1.0,
+        );
+        plate::text(
+            &p,
+            Pos2::new(right, y + PART_H / 2.0),
+            Align2::RIGHT_CENTER,
+            &stats::amount_text(stat, value),
+            body_font(11.5),
+            c,
+            1.0,
+        );
+        y += PART_H;
     }
 }
