@@ -306,10 +306,18 @@ pub fn demo_hold(profile: &mut Profile, what: &str) {
     let _ = match what {
         "grass" => profile.inventory.add_material("grass_tuft", 8),
         "block" => profile.inventory.add_material("cobble", 8),
-        _ => profile
-            .inventory
-            .add_gear(Gear::new("orvale:oak_axe"))
-            .map(|_| ()),
+        // Any other name is an item or material key without its `orvale:` prefix, e.g. `hand_hold_verdant_pickaxe`.
+        other => match (
+            orvale_core::gameplay::data::item(other),
+            orvale_core::gameplay::data::material(other),
+        ) {
+            (Some(def), _) => profile.inventory.add_gear(Gear::new(def.key)).map(|_| ()),
+            (None, Some(m)) => profile.inventory.add_material(m.key, 4),
+            _ => profile
+                .inventory
+                .add_gear(Gear::new("orvale:oak_axe"))
+                .map(|_| ()),
+        },
     };
     profile.hotbar.bind(0, 0);
     profile.hotbar.select(0);

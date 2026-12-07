@@ -398,7 +398,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // is in place (run them in order: edit_target,edit_break,edit_place).
             // The first-person hand, standing on the plaza: idle, and mid-swing (the swing is pinned in the app).
             // Holding grass, a cobble block and the axe from hotbar key 1, west of the plaza tree.
-            "hand_hold_grass" | "hand_hold_block" | "hand_hold_axe" => (
+            // Any `hand_hold_<item>` holds that item (an item or material key without `orvale:`).
+            n if n.starts_with("hand_hold_") => (
                 Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.3,
@@ -504,6 +505,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The lineup west of the plaza tree, each dwarf holding an item in the right hand.
             "dwarf_hold" => (
                 Vec3::new(-5.0, ground + 1.9, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
+            // The lineup east of the plaza tree, each dwarf holding a forged tool or material.
+            "dwarf_hold_forge" | "dwarf_hold_forge2" => (
+                Vec3::new(5.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),

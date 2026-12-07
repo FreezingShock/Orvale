@@ -761,11 +761,34 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
     };
     let vel = |facing: f32, s: f32| [facing.cos() * s, 0.0, facing.sin() * s];
     match name {
-        "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" => {
+        "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" | "dwarf_hold_forge"
+        | "dwarf_hold_forge2" => {
             let dist = if name == "dwarf_lineup_far" { 6.0 } else { 3.6 };
             // dwarf_hold gives each dwarf something to hold: grass, a block, the axe and a sapling.
             let held = |i: usize| -> Option<orvale_core::gameplay::inventory::Stack> {
                 use orvale_core::gameplay::inventory::Stack;
+                // The forge sets: tools and materials of the higher tiers, to check how they sit in the fist.
+                let forge: &[&'static str] = match name {
+                    "dwarf_hold_forge" => &[
+                        "orvale:glow_steel_pickaxe",
+                        "orvale:verdant_pickaxe",
+                        "orvale:iron_axe",
+                        "orvale:diamond",
+                    ],
+                    "dwarf_hold_forge2" => &[
+                        "orvale:rime_pickaxe",
+                        "orvale:sunbrass_pickaxe",
+                        "orvale:verdant_ingot",
+                        "orvale:redspark_dust",
+                    ],
+                    _ => &[],
+                };
+                if let Some(&key) = forge.get(i) {
+                    return Some(match orvale_core::gameplay::data::item(key) {
+                        Some(def) => Stack::Gear(orvale_core::gameplay::item::Gear::new(def.key)),
+                        None => Stack::Material { key, count: 1 },
+                    });
+                }
                 if name != "dwarf_hold" {
                     return None;
                 }

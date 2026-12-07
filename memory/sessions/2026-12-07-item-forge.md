@@ -16,6 +16,11 @@
 - Icon sheet test lists every forged material and every gear item first.
 - Input script `docs/workflow/input-scripts/forge_items.input`: creative Tools and Materials tabs.
 
+- Held check (Nate: "make sure everything is held well in the hand"): small materials now rest on the first-person
+  knuckles (they hid inside the fist before); third-person tools are held upright and leaning out, head above the
+  fist (they pointed at the viewer end-on before). Presets `hand_hold_<key>`, `dwarf_hold_forge`, `dwarf_hold_forge2`.
+  Sheet: `/mnt/project-files/item-style/held_check.png`.
+
 ## Verified (and how)
 - `cargo test --release -p orvale_core`, `-p terrane_core`, `-p terrane_app`: pass. New tests: pattern shape and roles,
   glow only from tier 4, voxel budget, no black swatch colour, icon halo and tinted rim.
@@ -23,7 +28,8 @@
   presets and the forge input script. Looked at every PNG.
 
 ## Not verified
-- Not seen on a GPU: GPU check pending after merge. Held tools were seen only for the wood axe.
+- Not seen on a GPU: GPU check pending after merge. Held views seen on lavapipe only (17 items first person, 8 third
+  person).
 - Swords have models but no items yet (waits for PR #488, which edits `data.rs`).
 
 ## Next

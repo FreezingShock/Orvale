@@ -483,9 +483,11 @@ fn grip_third(form: Form) -> Mat4 {
                 * Mat4::from_translation(Vec3::new(0.0, 0.16, 0.0))
                 * Mat4::from_scale(Vec3::splat(0.4))
         }
-        // A tool is held low on its handle, its head forward and up.
+        // A tool is held low on its handle, upright and leaning forward, its head above the fist and its flat face
+        // to the front, leaning out from the body so a wide head clears it. Pointing it straight forward hid the head
+        // end-on.
         Form::Tool => {
-            aim(Vec3::new(0.0, 0.45, 1.0), Vec3::Y)
+            aim(Vec3::new(-0.4, 1.0, 0.55), Vec3::X)
                 * Mat4::from_scale(Vec3::splat(0.6))
                 * Mat4::from_translation(Vec3::new(0.0, 0.28, 0.0))
         }
@@ -517,10 +519,12 @@ fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
                 * Mat4::from_scale(Vec3::splat(0.58))
                 * Mat4::from_translation(Vec3::new(0.0, 0.3, 0.0))
         }
+        // A small thing rests on the knuckles like a block, a little smaller, so it shows above the fist rather than
+        // inside it (an ingot, a gem or a pile of dust would otherwise hide in the hand).
         Form::Small => {
-            Mat4::from_translation(Vec3::new(0.0, 0.05, 0.03))
-                * aim(Vec3::Y, Vec3::new(1.0, 0.0, 0.6))
-                * Mat4::from_scale(Vec3::splat(0.3))
+            Mat4::from_translation(Vec3::new(-0.06, 0.2, 0.14))
+                * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
+                * Mat4::from_scale(Vec3::splat(0.28))
         }
     };
     to_arm * view
