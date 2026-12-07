@@ -10,7 +10,8 @@
 //! - The ingredient materials have a shape each (a log, a drop of sap, a pile of dust, a sapling).
 //! - Gear: a tool is a handle and a head shaped by its action; armour a plate; an accessory a charm.
 //!
-//! No textures: every box is one palette colour, and the shade side comes from the lighting, as in the world.
+//! No textures: every box is one palette colour, made in code from the block art, and the shade side comes from the
+//! lighting, as in the world.
 use crate::blocks;
 use crate::gameplay::action::Action;
 use crate::gameplay::inventory::{item_block, Stack};
@@ -18,6 +19,8 @@ use crate::gameplay::item::{Armour, Gear, Layer, Trinket};
 use crate::item_forge as forge;
 use crate::sprites;
 use std::sync::OnceLock;
+use terrane_core::art::{Art, Pattern, TEXELS};
+use terrane_core::art_paint;
 use terrane_core::registry::Tool;
 use terrane_core::registry::{Material, Shape};
 
@@ -55,8 +58,6 @@ pub struct Look {
     pub glow: Rgb,
 }
 
-const DIRT: Rgb = [116, 84, 68];
-const DIRT_DARK: Rgb = [94, 66, 58];
 const WOOD: Rgb = [0x8A, 0x6A, 0x4F];
 const WOOD_LIGHT: Rgb = [0xC4, 0x9A, 0x62];
 const BARK: Rgb = [0x5E, 0x42, 0x3A];
@@ -260,93 +261,128 @@ pub fn bounds(pieces: &[Piece]) -> ([f32; 3], [f32; 3]) {
     (lo, hi)
 }
 
-/// Grassy ground: a cube whose top is grass and whose sides are dirt under a grass lip.
-fn is_grassy(name: &str) -> bool {
-    matches!(
-        name,
-        "grass"
-            | "forest_grass"
-            | "forest_light"
-            | "olive_grass"
-            | "olive_light"
-            | "pine_grass"
-            | "pine_light"
-            | "worn_grass"
-    )
+/// Plates per face: a texel is a plate of 1/16 block, laid inward from the face so the cube keeps its size.
+const PLATE: f32 = 1.0 / 16.0;
+
+/// The box of a run of texels `u0..u1` by `v0..v1` on one face (the shader's face order, see `terrane_core::art_paint`).
+fn plate_box(face: u8, u0: u32, u1: u32, v0: u32, v1: u32) -> ([f32; 3], [f32; 3]) {
+    let t = TEXELS as f32;
+    let (fixed, lo, hi, a, b) = match face {
+        0 => (0, 0.5 - PLATE, 0.5, 2, 1),
+        1 => (0, -0.5, -0.5 + PLATE, 2, 1),
+        2 => (1, 0.5 - PLATE, 0.5, 0, 2),
+        3 => (1, -0.5, -0.5 + PLATE, 0, 2),
+        4 => (2, 0.5 - PLATE, 0.5, 0, 1),
+        _ => (2, -0.5, -0.5 + PLATE, 0, 1),
+    };
+    let mut min = [0.0; 3];
+    let mut max = [0.0; 3];
+    min[fixed] = lo;
+    max[fixed] = hi;
+    min[a] = -0.5 + u0 as f32 / t;
+    max[a] = -0.5 + u1 as f32 / t;
+    min[b] = -0.5 + v0 as f32 / t;
+    max[b] = -0.5 + v1 as f32 / t;
+    (min, max)
 }
 
-/// The model of a cube block, a whole block in size.
+/// Whether a cube's art draws a pattern (not one flat colour), so its icon and held model need the texel plates.
+fn is_patterned(art: &Art) -> bool {
+    [art.top, art.side, art.bottom]
+        .iter()
+        .any(|&p| p != Pattern::Flat)
+}
+
+/// A cube block as its world art: each face is a grid of texels, each painted by `terrane_core::art_paint` exactly as
+/// the block shader paints it. Runs of one colour are merged into one plate, first along a row, then down the
+/// column, so a flat stretch costs one box.
+fn texel_pieces(id: u8, glass: bool) -> Vec<Piece> {
+    let art = crate::block_art::art(id);
+    let mut out = Vec::new();
+    for face in 0..6u8 {
+        // A box cannot take two colours, so the corner cubes belong to the top and bottom faces: a side face's top and
+        // bottom texel rows are left to them.
+        // The z faces also leave their outer columns to the x faces, so the vertical edges have one owner too.
+        let side = face / 2 != 1;
+        let (row0, row1) = if side { (1, TEXELS - 1) } else { (0, TEXELS) };
+        let (col0, col1) = if face >= 4 {
+            (1, TEXELS - 1)
+        } else {
+            (0, TEXELS)
+        };
+        let mut grid = [[([0u8; 3], false); 16]; 16];
+        for v in row0..row1 {
+            for u in col0..col1 {
+                let (rgb, glow) = if glass {
+                    (art_paint::glass(art.base, u, v), 0.0)
+                } else {
+                    let t = art_paint::paint(&art, face, u, v);
+                    (t.rgb, t.glow)
+                };
+                let q = |x: f32| (x * 255.0).round().clamp(0.0, 255.0) as u8;
+                grid[v as usize][u as usize] = ([q(rgb[0]), q(rgb[1]), q(rgb[2])], glow >= 0.5);
+            }
+        }
+        // Row runs, then extend each run down while the row below has the same run.
+        let mut open: Vec<(u32, u32, u32, Rgb, bool)> = Vec::new(); // (u0, u1, v0, colour, glow)
+        for v in row0..row1 {
+            let mut runs: Vec<(u32, u32, Rgb, bool)> = Vec::new();
+            let mut u = col0;
+            while u < col1 {
+                let (c, g) = grid[v as usize][u as usize];
+                let mut e = u + 1;
+                while e < col1 && grid[v as usize][e as usize] == (c, g) {
+                    e += 1;
+                }
+                runs.push((u, e, c, g));
+                u = e;
+            }
+            let mut next_open = Vec::new();
+            for (u0, u1, c, g) in runs {
+                if let Some(pos) = open
+                    .iter()
+                    .position(|o| o.0 == u0 && o.1 == u1 && o.3 == c && o.4 == g)
+                {
+                    let o = open.swap_remove(pos);
+                    next_open.push(o);
+                } else {
+                    next_open.push((u0, u1, v, c, g));
+                }
+            }
+            // Runs left in `open` did not continue: close them.
+            for o in open.drain(..) {
+                let (min, max) = plate_box(face, o.0, o.1, o.2, v);
+                out.push(Piece {
+                    min,
+                    max,
+                    rgb: o.3,
+                    glow: o.4,
+                });
+            }
+            open = next_open;
+        }
+        for o in open {
+            let (min, max) = plate_box(face, o.0, o.1, o.2, row1);
+            out.push(Piece {
+                min,
+                max,
+                rgb: o.3,
+                glow: o.4,
+            });
+        }
+    }
+    out
+}
+
+/// The model of a cube block, a whole block in size. A patterned block is its world art, texel by texel (see
+/// `texel_pieces`); leaves keep their tufts (the leaf pass draws the holes in the world); anything else is one box in
+/// its flat colour.
 fn cube_pieces(id: u8) -> Vec<Piece> {
     let Some(def) = blocks::def(id) else {
         return vec![boxed([0.0; 3], [1.0; 3], [255, 0, 255])];
     };
     // The block palette (block_art), so a held or dropped block matches the placed one.
     let c = crate::block_art::base(id);
-    let name = def.name;
-    if is_grassy(name) {
-        // Dirt body, a grass cap, and a ragged lip of grass hanging over the sides.
-        let mut v = vec![
-            piece([-0.5, -0.5, -0.5], [0.5, 0.3, 0.5], DIRT),
-            piece([-0.5, 0.3, -0.5], [0.5, 0.5, 0.5], c),
-        ];
-        let lip = scale(c, 0.9);
-        for i in 0..5 {
-            let a = -0.5 + i as f32 * 0.2;
-            let drop = if i % 2 == 0 { 0.12 } else { 0.06 };
-            v.push(piece([a, 0.3 - drop, 0.48], [a + 0.2, 0.3, 0.505], lip));
-            v.push(piece([0.48, 0.3 - drop, a], [0.505, 0.3, a + 0.2], lip));
-            v.push(piece([a, 0.3 - drop, -0.505], [a + 0.2, 0.3, -0.48], lip));
-            v.push(piece([-0.505, 0.3 - drop, a], [-0.48, 0.3, a + 0.2], lip));
-        }
-        // Two pebbles of darker earth low on the sides.
-        v.push(piece([-0.2, -0.3, 0.48], [-0.05, -0.15, 0.505], DIRT_DARK));
-        v.push(piece([0.48, -0.1, 0.1], [0.505, 0.05, 0.25], DIRT_DARK));
-        return v;
-    }
-    if def.material == Material::Wood && matches!(name, "trunk" | "birch" | "stripped_trunk") {
-        // Bark round the sides, the cut wood showing on top and bottom.
-        // The cut wood is the log's ring colour (block_art).
-        let inner = crate::block_art::art(id).accent2;
-        return vec![
-            piece([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], c),
-            piece([-0.38, 0.5, -0.38], [0.38, 0.505, 0.38], inner),
-            piece(
-                [-0.18, 0.505, -0.18],
-                [0.18, 0.51, 0.18],
-                scale(inner, 0.85),
-            ),
-            piece([-0.38, -0.505, -0.38], [0.38, -0.5, 0.38], inner),
-        ];
-    }
-    if def.light > 0 {
-        // A frame with a glowing core, so a lamp reads as a lamp.
-        let frame = if name == "lantern" {
-            BARK
-        } else {
-            scale(c, 0.7)
-        };
-        let mut v = vec![boxed([0.0; 3], [0.7, 0.7, 0.7], c)];
-        v[0].glow = true;
-        for (x, z) in [(-0.4, -0.4), (0.4, -0.4), (-0.4, 0.4), (0.4, 0.4)] {
-            v.push(boxed([x, 0.0, z], [0.2, 1.0, 0.2], frame));
-        }
-        v.push(boxed([0.0, 0.45, 0.0], [1.0, 0.1, 1.0], frame));
-        v.push(boxed([0.0, -0.45, 0.0], [1.0, 0.1, 1.0], frame));
-        return v;
-    }
-    if name.ends_with("_ore") {
-        // Stone with specks of the ore standing out of each visible face.
-        let art = crate::block_art::art(id);
-        let (stone, c) = (art.base, art.accent);
-        let mut v = vec![piece([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], stone)];
-        let specks = [(-0.25, 0.2), (0.2, -0.2), (0.15, 0.3), (-0.2, -0.25)];
-        for &(a, b) in &specks {
-            v.push(boxed([a, 0.5, b], [0.18, 0.04, 0.18], c));
-            v.push(boxed([0.5, a, b], [0.04, 0.18, 0.18], c));
-            v.push(boxed([a, b, 0.5], [0.18, 0.18, 0.04], c));
-        }
-        return v;
-    }
     if def.material == Material::Leaf {
         // A leaf block: the colour, with lighter tufts poking out of the top and sides.
         let light = scale(c, 1.18);
@@ -358,30 +394,14 @@ fn cube_pieces(id: u8) -> Vec<Piece> {
         }
         return v;
     }
-    let mut v = vec![piece([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], c)];
-    if name.contains("brick") || name == "cobble" || name == "mossy_cobble" {
-        // Mortar lines: darker strips across the visible faces.
-        let mortar = scale(c, 0.78);
-        for y in [-0.17, 0.17] {
-            v.push(piece(
-                [-0.5, y - 0.025, 0.5],
-                [0.5, y + 0.025, 0.505],
-                mortar,
-            ));
-            v.push(piece(
-                [0.5, y - 0.025, -0.5],
-                [0.505, y + 0.025, 0.5],
-                mortar,
-            ));
-        }
-    } else if name.contains("plank") {
-        let seam = scale(c, 0.82);
-        for y in [-0.25, 0.0, 0.25] {
-            v.push(piece([-0.5, y - 0.015, 0.5], [0.5, y + 0.015, 0.505], seam));
-            v.push(piece([0.5, y - 0.015, -0.5], [0.505, y + 0.015, 0.5], seam));
-        }
+    let art = crate::block_art::art(id);
+    if def.material == Material::Glass {
+        return texel_pieces(id, true);
     }
-    v
+    if is_patterned(&art) {
+        return texel_pieces(id, false);
+    }
+    vec![piece([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5], c)]
 }
 
 /// The model of a block item, a whole block in size.
@@ -771,6 +791,7 @@ pub fn of_key(key: &str) -> Look {
 mod tests {
     use super::*;
     use crate::gameplay::item::Gear;
+    use terrane_core::art::Pattern;
 
     #[test]
     fn a_break_tool_glows_in_its_tiers_metal_and_has_a_model() {
@@ -794,6 +815,105 @@ mod tests {
             for i in 0..3 {
                 assert!(lo[i] >= -0.56 && hi[i] <= 0.56, "{} is too big", def.name);
             }
+        }
+    }
+
+    /// The icon and held model of a patterned cube are the world's art, texel by texel: the plate over each texel
+    /// has the colour `art_paint` gives it, the colour the block shader paints in the world.
+    #[test]
+    fn a_patterned_block_icon_is_its_world_art() {
+        let mut checked = 0;
+        for (id, def) in blocks::DEFS.iter().enumerate() {
+            let id = id as u8;
+            if def.shape != Shape::Cube {
+                continue;
+            }
+            let glass = def.material == Material::Glass;
+            let art = crate::block_art::art(id);
+            if !glass && !is_patterned(&art) {
+                continue;
+            }
+            if def.material == Material::Leaf {
+                continue;
+            }
+            let pieces = block_look(id).pieces;
+            for face in 0..6u8 {
+                let side = face / 2 != 1;
+                for v in 0..TEXELS {
+                    // A side's top and bottom rows are the corner cubes, which the top and bottom faces own.
+                    if side && (v == 0 || v == TEXELS - 1) {
+                        continue;
+                    }
+                    for u in 0..TEXELS {
+                        // The z faces' outer columns are the x faces' corners.
+                        if face >= 4 && (u == 0 || u == TEXELS - 1) {
+                            continue;
+                        }
+                        let (lo, hi) = plate_box(face, u, u + 1, v, v + 1);
+                        let centre = [
+                            (lo[0] + hi[0]) / 2.0,
+                            (lo[1] + hi[1]) / 2.0,
+                            (lo[2] + hi[2]) / 2.0,
+                        ];
+                        let hit = pieces.iter().find(|p| {
+                            (0..3).all(|i| {
+                                p.min[i] - 1e-4 <= centre[i] && centre[i] <= p.max[i] + 1e-4
+                            })
+                        });
+                        let hit = hit.unwrap_or_else(|| {
+                            panic!("{} face {face} texel {u},{v} has no plate", def.name)
+                        });
+                        let want = if glass {
+                            art_paint::glass(art.base, u, v)
+                        } else {
+                            art_paint::paint(&art, face, u, v).rgb
+                        };
+                        let q = |x: f32| (x * 255.0).round().clamp(0.0, 255.0) as u8;
+                        let want = [q(want[0]), q(want[1]), q(want[2])];
+                        assert_eq!(hit.rgb, want, "{} face {face} texel {u},{v}", def.name);
+                    }
+                }
+            }
+            checked += 1;
+        }
+        assert!(checked >= 40, "only {checked} patterned blocks checked");
+    }
+
+    /// The Rust patterns are a port of the shader's. The shader's pattern numbers must match the enum, or the icons
+    /// would paint the wrong pattern.
+    #[test]
+    fn the_shader_pattern_numbers_match_the_enum() {
+        const SHADER: &str = include_str!("../../terrane_app/src/shader.wgsl");
+        let all = [
+            ("FLAT", Pattern::Flat),
+            ("TURF", Pattern::Turf),
+            ("TURF_SIDE", Pattern::TurfSide),
+            ("SOIL", Pattern::Soil),
+            ("UNDER_SOIL", Pattern::UnderSoil),
+            ("ROCK", Pattern::Rock),
+            ("COBBLE", Pattern::Cobble),
+            ("MOSSY", Pattern::MossyCobble),
+            ("GRAIN", Pattern::Grain),
+            ("PEBBLES", Pattern::Pebbles),
+            ("LAYERS", Pattern::Layers),
+            ("BOARDS", Pattern::Boards),
+            ("BARK", Pattern::Bark),
+            ("PAPER", Pattern::PaperBark),
+            ("RINGS", Pattern::Rings),
+            ("ORE", Pattern::Ore),
+            ("BRICK", Pattern::Brick),
+            ("POWDER", Pattern::Powder),
+            ("TILES", Pattern::Tiles),
+            ("STRAW", Pattern::Straw),
+            ("VEINED", Pattern::Veined),
+            ("FRAMED", Pattern::Framed),
+            ("CRYSTAL", Pattern::Crystal),
+            ("PLASTER", Pattern::Plaster),
+            ("FIBRE", Pattern::Fibre),
+        ];
+        for (name, pattern) in all {
+            let line = format!("const P_{name}: u32 = {}u;", pattern as u8);
+            assert!(SHADER.contains(&line), "shader lacks `{line}`");
         }
     }
 

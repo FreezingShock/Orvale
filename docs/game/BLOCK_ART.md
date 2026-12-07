@@ -66,3 +66,10 @@ chain ores to come), crystal facets (glow stone) and a lamp's panel. It is not a
   (a test checks it).
 - Contrast is per block (`contrast`, 128 as designed). Busy blocks people build with (cobble, brick, planks) are bold;
   ground that covers whole hills (stone, sand, dirt) is calm so a hillside does not turn to noise.
+
+## Icons and held blocks
+
+The bag, hotbar, creative menu and a held or dropped block are not drawn by the block shader. Their model is a grid of
+1/16-block plates per face, each painted on the CPU by `terrane_core::art_paint` (a port of the shader's pattern code).
+Any cube with patterned art gets this for free. Corner cubes belong to the top and bottom faces, so a side's top and
+bottom texel rows (and a z face's outer columns) are drawn by the neighbour. Decision: `memory/decisions/2026/2026-12-07-block-icons-world-art.md`.
