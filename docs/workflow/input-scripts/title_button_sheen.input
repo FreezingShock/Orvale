@@ -1,0 +1,11 @@
+# Hover a title button, then check the light sweep crosses it once and settles.
+# Shots: mid-sweep (about 150 ms in) and settled (after the 0.42 s sweep). Compare the two PNGs.
+# Coordinates are window pixels at the default 1280x720 (the UPDATES button, as title_hover_updates).
+wait_ms 3000
+mouse move 640 607
+wait_ms 150
+shot sheen_mid
+wait_ms 800
+shot sheen_settled
+expect menu open
+quit

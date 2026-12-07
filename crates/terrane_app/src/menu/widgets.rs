@@ -54,6 +54,62 @@ fn hot_amount(ui: &Ui, id: egui::Id, on: bool, forced: bool, ms: u32) -> f32 {
     }
 }
 
+/// How long the light sweep takes to cross a button, in seconds.
+const SHEEN_SECS: f64 = 0.42;
+
+/// The sweep's progress, 0 to 1, from the moment the pointer came onto the control. It restarts on each new hover, so
+/// every hover shows one gleam. None when no sweep is running, and always None for a forced state, so captures stay still.
+fn sheen_progress(ui: &Ui, id: egui::Id, hovered: bool, forced: bool) -> Option<f32> {
+    if forced {
+        return None;
+    }
+    let key = id.with("sheen");
+    let now = ui.input(|i| i.time);
+    let (was, since): (bool, f64) = ui
+        .ctx()
+        .data(|d| d.get_temp(key))
+        .unwrap_or((false, -1.0e9));
+    let since = if hovered && !was {
+        ui.ctx().data_mut(|d| d.insert_temp(key, (true, now)));
+        now
+    } else {
+        if !hovered && was {
+            ui.ctx().data_mut(|d| d.insert_temp(key, (false, since)));
+        }
+        since
+    };
+    let t = ((now - since) / SHEEN_SECS) as f32;
+    if hovered && (0.0..1.0).contains(&t) {
+        ui.ctx().request_repaint();
+        Some(terrane_ui::motion::smooth(t))
+    } else {
+        None
+    }
+}
+
+/// Paints one pale band across a button face, slanted like the bevel, from its left edge to its right. Drawn inside the
+/// face's clip so it never leaves the button.
+fn paint_sheen(painter: &egui::Painter, body: Rect, t: f32) {
+    let band = body.width() * 0.32;
+    let skew = body.height() * 0.5;
+    // The band starts fully left of the face and ends fully past its right edge.
+    let x = body.left() - band + t * (body.width() + band);
+    let top = body.top();
+    let bottom = body.bottom();
+    let fade = (1.0 - (t - 0.5).abs() * 2.0).clamp(0.0, 1.0);
+    let c = egui::Color32::from_white_alpha((56.0 * fade) as u8);
+    painter.add(egui::Shape::convex_polygon(
+        vec![
+            Pos2::new(x + skew, top),
+            Pos2::new(x + band + skew, top),
+            Pos2::new(x + band, bottom),
+            Pos2::new(x, bottom),
+        ],
+        c,
+        Stroke::NONE,
+    ));
+}
+
 /// A focus ring: 2 px `FIRST_LIGHT`, 3 px outside the control. Drawn only when the keyboard has it.
 fn focus_ring(painter: &egui::Painter, r: Rect, radius: f32) {
     painter.rect_stroke(
@@ -313,6 +369,13 @@ pub fn button_lead(
     // Kept for `face_rect`, so an icon drawn on the button moves with its face.
     ui.ctx()
         .data_mut(|d| d.insert_temp(resp.id.with("face"), body));
+    // The light sweep that crosses the face once on each new hover.
+    let sheen = sheen_progress(
+        ui,
+        resp.id,
+        state == State::Hover || state == State::Press,
+        forced,
+    );
     if liquid::on(ui.ctx()) {
         // Liquid glass: the face is glass, and the label, ember tick and focus ring are drawn as on stone.
         liquid::button(ui, body.intersect(ui.clip_rect()), tone, state, hot);
@@ -320,6 +383,9 @@ pub fn button_lead(
         if state != State::Disabled {
             face_gradient(painter, body, chamfer, hot, primary);
             edge_gradient(painter, body, chamfer, edge, hot);
+            if let Some(t) = sheen {
+                paint_sheen(&painter.with_clip_rect(body), body, t);
+            }
         }
         let text = label.to_uppercase();
         let text_w = painter
@@ -379,6 +445,9 @@ pub fn button_lead(
     if state != State::Disabled {
         face_gradient(painter, body, chamfer, hot, primary);
         edge_gradient(painter, body, chamfer, edge, hot);
+        if let Some(t) = sheen {
+            paint_sheen(&painter.with_clip_rect(body), body, t);
+        }
     }
     // A lit top edge and a shaded foot, so the face reads as a raised block.
     bevel(painter, body, chamfer, edge, 0.20 + 0.10 * hot);
