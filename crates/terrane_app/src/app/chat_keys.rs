@@ -287,10 +287,20 @@ impl App {
                 self.place_eye(Vec3::new(eye[0], eye[1], eye[2]));
                 self.say(now, "Teleported to the spawn.");
             }
-            Action::Give { item, count } => match self.give_material(&item, count) {
-                Ok(name) => self.say(now, format!("Gave {count} {name}.")),
-                Err(e) => self.chat.log.push(Kind::Error, e, now),
-            },
+            Action::Give {
+                item,
+                count,
+                prefix,
+            } => {
+                let given = match prefix {
+                    Some(p) => self.give_prefixed(&item, count, &p),
+                    None => self.give_material(&item, count),
+                };
+                match given {
+                    Ok(name) => self.say(now, format!("Gave {count} {name}.")),
+                    Err(e) => self.chat.log.push(Kind::Error, e, now),
+                }
+            }
             Action::Speed(None) => {
                 let s = coord::tidy(f64::from(self.cheat_speed));
                 self.say(now, format!("Running speed is {s}x."));

@@ -1,0 +1,17 @@
+# Item tooltip header: a common oak axe in the first bag cell (type AXE, name in the title).
+# sparkle on each side, and the grey kind pill. Coordinates are window pixels at 1280x720 with the Pack open; the bag
+# row is y 584 and cell 1 is at x 416.
+give orvale:oak_axe 1 swift
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+mouse move 416 584
+wait 40
+shot tip_header_prefixed
+key tap KeyE
+wait 20
+expect pack closed
+quit

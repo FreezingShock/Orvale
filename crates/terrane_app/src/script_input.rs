@@ -101,6 +101,8 @@ pub enum Act {
     Give {
         item: String,
         n: u32,
+        /// A reforge prefix's bare name, e.g. `swift`, for gear.
+        prefix: Option<String>,
     },
     Chat(bool),
     /// Types this text into the open chat box, as keys would.
@@ -402,6 +404,12 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["give", item, n] => ops.push(Op::Act(Act::Give {
             item: item.to_string(),
             n: num(n)?,
+            prefix: None,
+        })),
+        ["give", item, n, prefix] => ops.push(Op::Act(Act::Give {
+            item: item.to_string(),
+            n: num(n)?,
+            prefix: Some(prefix.to_string()),
         })),
         ["quit"] => ops.push(Op::Act(Act::Quit)),
         _ => return Err("unknown line".into()),
