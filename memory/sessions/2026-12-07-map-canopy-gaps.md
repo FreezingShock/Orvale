@@ -11,3 +11,9 @@
 
 ## Not verified
 - PC or Mac look. Headless only.
+
+## Follow-up (Nate's pinned comment)
+- The first fill was a dark tint of the canopy colour, which ran from canopy to ground and read as a block column. Nate: "it shows the blocks going all the way down to the ground".
+- Fix 2: the understory takes the shaded colour of the open ground beside the tree (first known non-tree, dry neighbour), not a tint of the canopy.
+- Trunks now count as tree (`terrane_core::block::is_tree`): no south wall and the same lift cap.
+- Captures: /mnt/project-files/map-canopy-gaps/pinned_before_after.png (left: first fill, right: ground fill). Headless only.

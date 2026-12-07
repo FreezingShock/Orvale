@@ -720,7 +720,17 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
             if l > 0 && c.kind == KIND_LEAF {
                 // A lifted canopy column leaves the ground under it uncovered: fill that strip in shaded ground colour,
                 // so it reads as the dim understory and not as a gap showing cloud. The top face is drawn over it.
-                let under = mix(scale(f3(c.rgb), 0.5), look.shade, 0.35);
+                // The colour of the open ground beside the tree, shaded: the understory reads as ground, not a wall.
+                let beside = [(-1, 0), (0, -1), (1, 0), (0, 1)]
+                    .iter()
+                    .find_map(|&(dx, dz)| {
+                        let n = win.get(x + dx, z + dz);
+                        (n.known() && n.kind != KIND_LEAF && n.water == 0).then_some(n.rgb)
+                    });
+                let under = match beside {
+                    Some(g) => mix(scale(f3(g), 0.8), look.shade, 0.2),
+                    None => mix(scale(f3(c.rgb), 0.5), look.shade, 0.35),
+                };
                 fill(xp, top + px, (row_y + px).min(tp), px, under, &mut rgb);
             }
             // Shadow: traced toward a sun in the north-west, 45 degrees up, one block per step.
