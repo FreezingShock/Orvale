@@ -408,12 +408,20 @@ impl Settings {
 
     /// Cloud quality with the saver active (`saver`): off while it is on.
     pub fn effective_cloud_quality(&self, saver: bool) -> u8 {
-        if saver { 0 } else { self.cloud_quality }
+        if saver {
+            0
+        } else {
+            self.cloud_quality
+        }
     }
 
     /// Leaf quality with the saver active: at most Fast (1) while it is on.
     pub fn effective_leaf_quality(&self, saver: bool) -> u8 {
-        if saver { self.leaf_quality.min(1) } else { self.leaf_quality }
+        if saver {
+            self.leaf_quality.min(1)
+        } else {
+            self.leaf_quality
+        }
     }
 
     /// The same settings with every value pulled into its range.
@@ -675,33 +683,65 @@ mod tests {
 
     #[test]
     fn battery_saver_caps_frames_and_lowers_detail_without_losing_the_saved_values() {
-        let plain = Settings { frame_cap: 0, cloud_quality: 2, leaf_quality: 3, ..Settings::default() };
+        let plain = Settings {
+            frame_cap: 0,
+            cloud_quality: 2,
+            leaf_quality: 3,
+            ..Settings::default()
+        };
         assert_eq!(plain.effective_frame_cap(false), None);
-        assert_eq!((plain.effective_cloud_quality(false), plain.effective_leaf_quality(false)), (2, 3));
+        assert_eq!(
+            (
+                plain.effective_cloud_quality(false),
+                plain.effective_leaf_quality(false)
+            ),
+            (2, 3)
+        );
 
-        let saver = Settings { battery_saver: true, frame_cap: 2, ..plain.clone() };
+        let saver = Settings {
+            battery_saver: true,
+            frame_cap: 2,
+            ..plain.clone()
+        };
         assert!(saver.saver_on(false));
         assert_eq!(saver.effective_frame_cap(true), Some(30));
         assert_eq!(saver.effective_cloud_quality(true), 0);
         assert_eq!(saver.effective_leaf_quality(true), 1);
         // The stored values are untouched, so turning the saver off restores them.
-        assert_eq!((saver.cloud_quality, saver.leaf_quality, saver.frame_cap), (2, 3, 2));
+        assert_eq!(
+            (saver.cloud_quality, saver.leaf_quality, saver.frame_cap),
+            (2, 3, 2)
+        );
     }
 
     #[test]
     fn auto_saver_follows_the_power_source_only_when_enabled() {
-        let auto = Settings { auto_battery_saver: true, ..Settings::default() };
+        let auto = Settings {
+            auto_battery_saver: true,
+            ..Settings::default()
+        };
         assert!(auto.saver_on(true));
         assert!(!auto.saver_on(false));
-        let manual_off = Settings { auto_battery_saver: false, ..Settings::default() };
+        let manual_off = Settings {
+            auto_battery_saver: false,
+            ..Settings::default()
+        };
         assert!(!manual_off.saver_on(true));
     }
 
     #[test]
     fn frame_cap_and_battery_saver_round_trip_and_clamp() {
-        let s = Settings { frame_cap: 2, battery_saver: true, auto_battery_saver: false, ..Settings::default() };
+        let s = Settings {
+            frame_cap: 2,
+            battery_saver: true,
+            auto_battery_saver: false,
+            ..Settings::default()
+        };
         let back = Settings::from_text(&s.to_text());
-        assert_eq!((back.frame_cap, back.battery_saver, back.auto_battery_saver), (2, true, false));
+        assert_eq!(
+            (back.frame_cap, back.battery_saver, back.auto_battery_saver),
+            (2, true, false)
+        );
         assert_eq!(Settings::from_text("frame_cap = 9").clamped().frame_cap, 2);
     }
 }

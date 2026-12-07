@@ -442,8 +442,11 @@ impl App {
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
-        let (to_world, from_world, thread, map_link) =
-            worker::start_world(seed, view, self.settings.effective_leaf_quality(self.saver()));
+        let (to_world, from_world, thread, map_link) = worker::start_world(
+            seed,
+            view,
+            self.settings.effective_leaf_quality(self.saver()),
+        );
         self.map.reset(map_link);
         let _ = to_world.send(Cmd::Camera([
             self.player.pos.x as i32,
@@ -475,9 +478,9 @@ impl App {
         if now.effective_leaf_quality(now.saver_on(on_battery))
             != before.effective_leaf_quality(before.saver_on(on_battery))
         {
-            let _ = self
-                .to_world
-                .send(Cmd::Leaf(now.effective_leaf_quality(now.saver_on(on_battery))));
+            let _ = self.to_world.send(Cmd::Leaf(
+                now.effective_leaf_quality(now.saver_on(on_battery)),
+            ));
         }
         if now.vsync != before.vsync {
             self.vsync = now.vsync;
@@ -736,7 +739,11 @@ impl ApplicationHandler for App {
             if let Some(fps) = self.settings.effective_frame_cap(self.saver()) {
                 let now = std::time::Instant::now();
                 let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(fps));
-                if let Some(due) = self.last_draw.map(|d| d + interval).filter(|due| *due > now) {
+                if let Some(due) = self
+                    .last_draw
+                    .map(|d| d + interval)
+                    .filter(|due| *due > now)
+                {
                     event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(due));
                     return;
                 }

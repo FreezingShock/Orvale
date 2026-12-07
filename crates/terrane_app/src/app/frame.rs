@@ -301,7 +301,8 @@ impl App {
         // with its own sun redraws the sun's depth map every frame, since the map is keyed on the box alone.
         // The light comes from the sun by day and the moon by night (see app/sky.rs).
         let sky = self.sky.uniforms(
-            self.settings.effective_cloud_quality(self.settings.saver_on(self.on_battery)),
+            self.settings
+                .effective_cloud_quality(self.settings.saver_on(self.on_battery)),
             self.seed,
         );
         let sun_override = self.capture.as_ref().and_then(|c| c.sun());
