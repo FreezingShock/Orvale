@@ -7,6 +7,7 @@
 
 mod craft;
 pub mod fps;
+pub mod health;
 pub mod hotbar;
 pub mod icons;
 pub mod item_title;
@@ -1072,6 +1073,7 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
+        health::show(ctx, hotbar_rect(screen), profile, &hotbar_look());
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);

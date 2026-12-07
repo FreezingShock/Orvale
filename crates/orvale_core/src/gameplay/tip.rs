@@ -89,7 +89,7 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     })
 }
 
-/// A flat effect in plain words: "+3% Perfect chance". Used for armour piece lines.
+/// A flat effect in plain words: "3% Perfect chance". Used for armour piece lines.
 fn effect_text(effect: super::effect::Effect) -> String {
     use super::effect::{Effect, Target};
     match effect {
@@ -101,7 +101,7 @@ fn effect_text(effect: super::effect::Effect) -> String {
                 Target::Speed(action) => format!("{} speed", action.name()),
                 _ => "stat".to_string(),
             };
-            format!("+{:.0}% {what}", amount * 100.0)
+            format!("{:.0}% {what}", amount * 100.0)
         }
         _ => String::new(),
     }
@@ -165,7 +165,7 @@ mod tests {
     fn an_armour_piece_names_its_set_and_its_piece_stat() {
         let c = content(&Stack::Gear(Gear::new("orvale:glow_steel_helmet"))).unwrap();
         assert!(
-            c.lines.iter().any(|l| l.starts_with("Piece: +")),
+            c.lines.iter().any(|l| l.starts_with("Piece: ")),
             "{:?}",
             c.lines
         );

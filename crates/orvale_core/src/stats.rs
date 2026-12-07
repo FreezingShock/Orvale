@@ -246,11 +246,11 @@ pub fn is_percent(stat: Stat) -> bool {
 
 /// A value as the tooltips show it: `+2%` for a percent stat, `+5` otherwise.
 pub fn amount_text(stat: Stat, value: f32) -> String {
-    let sign = if value < 0.0 { "" } else { "+" };
+    let sign = if value < 0.0 { "-" } else { "" };
     if is_percent(stat) {
-        format!("{sign}{value:.0}%")
+        format!("{sign}{:.0}%", value.abs())
     } else {
-        format!("{sign}{value:.0}")
+        format!("{sign}{:.0}", value.abs())
     }
 }
 
@@ -266,8 +266,8 @@ pub fn total_text(stat: Stat, value: f32) -> String {
 /// The text of one stat line: the signed value, then the name. The icon is drawn in front of it, not in the text.
 /// Example: `+12 Health`.
 pub fn line_text(stat: Stat, value: f32) -> String {
-    let sign = if value < 0.0 { "" } else { "+" };
-    format!("{sign}{value:.0} {}", stat.name())
+    let sign = if value < 0.0 { "-" } else { "" };
+    format!("{sign}{:.0} {}", value.abs(), stat.name())
 }
 
 /// What one piece of gear adds: its stat lines, in order. Armour gives Defense and Health by its set's tier. A tool
@@ -978,6 +978,6 @@ mod tests {
 
     #[test]
     fn line_text_has_the_sign_and_name() {
-        assert_eq!(line_text(Stat::Health, 12.0), "+12 Health");
+        assert_eq!(line_text(Stat::Health, 12.0), "12 Health");
     }
 }

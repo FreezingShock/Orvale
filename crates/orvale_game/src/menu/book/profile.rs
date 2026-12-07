@@ -197,14 +197,19 @@ pub(super) fn view(
     // The Back and Close buttons sit on the same line at the figure's foot, so the row starts after them.
     let row_x = skills_x + 46.0;
     let cell_w = (skills_w - 46.0) / cells.len() as f32;
-    for (c, (_stat, text)) in cells.iter().enumerate() {
+    for (c, (stat, text)) in cells.iter().enumerate() {
         let x = row_x + c as f32 * cell_w;
+        // Each total takes its attribute's colour, so Health reads red and Defense green on the row too.
+        let hue = match stat {
+            Some(stat) => profile_page::tint(stat.name()),
+            None => theme::CREAM,
+        };
         p.text(
             Pos2::new(x, tot_y + 7.0),
             Align2::LEFT_CENTER,
             text,
             egui::FontId::proportional(11.0),
-            col(theme::CREAM, 1.0),
+            col(hue, 1.0),
         );
     }
     // Every total, not only the three on the row: hover the row for the full list, with the set attributes.
@@ -369,7 +374,8 @@ fn skill_slot(
         nav.to = Some(BookPage::Tile(Tile::Skills));
     }
     if resp.hovered() {
-        let at = resp.hover_pos().unwrap_or(rect.center());
+        // The card sits beside the tile, not over it, so a click on the card cannot reach the tile and open Skills.
+        let at = Pos2::new(rect.right() + 8.0, rect.top());
         attribute_tip(ui.ctx(), at, skill, name, level, attrs);
     }
 }
