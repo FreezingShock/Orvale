@@ -1683,7 +1683,7 @@ impl Book {
         &mut self,
         ctx: &Context,
         frame: BookFrame,
-        _hud: &mut Hud,
+        hud: &mut Hud,
         profile: &mut Profile,
     ) -> BookAct {
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
@@ -1704,6 +1704,8 @@ impl Book {
         let mut nav = Nav::default();
         let mut tips: Tips = None;
         let book: &Book = self;
+        // The Your Profile page gives the Pack a cutout for the player figure; every other page gives none.
+        let mut figure = None;
         egui::Area::new(Id::new("hud_book"))
             .fixed_pos(frame.rect.min)
             .order(Order::Middle)
@@ -1715,7 +1717,7 @@ impl Book {
                 match book.page {
                     BookPage::Main => main_view(ui, inner, book, profile, rp, &mut nav, &mut tips),
                     BookPage::Tile(Tile::Profile) => {
-                        profile::view(ui, inner, book, profile, rp, &mut nav)
+                        figure = Some(profile::view(ui, inner, book, profile, rp, &mut nav));
                     }
                     BookPage::Tile(t) => {
                         let spec = tile_spec(t, profile);
@@ -1736,6 +1738,8 @@ impl Book {
                     }
                 }
             });
+        // The figure is drawn only with liquid glass, as the Pack's own cutout is: the solid panel would cover it.
+        hud.preview_rect = figure.filter(|_| terrane_app::menu::liquid::on(ctx));
         if frame.live {
             tooltip(ctx, self.tip.is_some(), format!("{:?}", self.page), tips);
         } else {

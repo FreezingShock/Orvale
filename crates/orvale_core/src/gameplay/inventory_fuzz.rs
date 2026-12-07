@@ -127,7 +127,7 @@ fn random_slot(rng: &mut Rng) -> Slot {
     match rng.below(4) {
         0 => Slot::Bag(rng.below(DEFAULT_SLOTS as u32) as usize),
         1 => Slot::Hotbar(rng.below(HOTBAR_SIZE as u32) as usize),
-        2 => Slot::Gear(rng.below(4) as usize),
+        2 => Slot::Gear(rng.below(8) as usize),
         _ => Slot::Craft(rng.below(4) as usize),
     }
 }
