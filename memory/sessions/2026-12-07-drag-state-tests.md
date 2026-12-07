@@ -4,7 +4,7 @@ Thread: "Harden the inventory against item bugs", second pass, asked by the coor
 are owned by the Pack thread, so no fixes there).
 
 ## Made
-- `crates/terrane_app/tests/drag_state.rs` (new): 300 seeds x 250 random events over click (pick up and put down),
+- `crates/orvale_game/tests/drag_state.rs` (game crate, so the engine boundary guard stays green) (new): 300 seeds x 250 random events over click (pick up and put down),
   press, frame (arms the click-held stack, as `hud::update` does), release on a slot or nothing, and closing the
   Pack with a stack in hand. Checks: the bag is unchanged by every event except an accepted release; a refused drop
   moves nothing; a click while holding is consumed; the slot under a drag is hidden; the material total is unchanged
@@ -13,7 +13,7 @@ are owned by the Pack thread, so no fixes there).
   `pack_drag_close_while_held.input` (press, close the Pack with E while holding, release, reopen).
 
 ## Verified (and how)
-- `cargo test --release -p terrane_app --test drag_state`: 2 passed.
+- `cargo test --release -p orvale_game --test drag_state`: 2 passed.
 - `cargo fmt --all -- --check`: clean.
 - Both drag scripts under Xvfb (headless Linux): PASS, all checks.
 
