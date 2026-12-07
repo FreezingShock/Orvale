@@ -1,0 +1,47 @@
+# Minecraft-style slot clicks in the Pack. Give 5 oak logs (they land in hotbar slot 1, at 416,625 at 1280x720).
+# Left click picks up all 5. Right click on bag slot 2 places one (4 stay held). Left click on bag slot 2 places the
+# other 4 and merges into the one there. Then left click picks all 5 up again, and right click on bag slot 3 places one.
+# Closing the Pack (E) while holding 4 gives them back to the bag. Every step checks the count is still 5, so a lost
+# or duplicated item fails. Slot centres are window pixels at 1280x720 (bag row 1 starts at 416,442 with 56 px steps; the hotbar row is at y 625).
+give orvale:oak_log 5
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+expect count orvale:oak_log 5
+# Left click picks all 5 up from hotbar slot 1.
+click left 416 625
+wait 10
+expect count orvale:oak_log 0
+# Right click on bag slot 2 places one of them there.
+click right 472 442
+wait 10
+# The bag holds the one placed; the other four are on the pointer, so the bag count reads 1.
+expect count orvale:oak_log 1
+shot one_placed
+# Left click on bag slot 2 places the other four: the stack there is now 5.
+click left 472 442
+wait 10
+expect count orvale:oak_log 5
+log merged
+# Left click picks all 5 up again, right click on bag slot 3 places one, and closing the Pack returns the rest.
+click left 472 442
+wait 10
+click right 528 442
+wait 10
+expect count orvale:oak_log 1
+shot one_then_close
+key tap KeyE
+wait 20
+expect pack closed
+key tap KeyE
+wait 20
+expect pack open
+expect count orvale:oak_log 5
+log after_reopen
+key tap KeyE
+wait 20
+expect pack closed
+quit
