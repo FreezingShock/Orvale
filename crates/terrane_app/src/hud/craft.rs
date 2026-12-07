@@ -200,12 +200,43 @@ pub fn paint_button(p: &Painter, r: Rect, hovered: bool, open: bool) {
         (cut - theme::PANEL_FRAME_INSET).max(1.0),
         Stroke::new(1.0_f32, colour(theme::RULE)),
     );
-    let ink = colour(if open { theme::CREAM } else { theme::EMBER });
-    let at = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(r.min + vec2(x, y), vec2(w, h));
-    p.rect_filled(at(9.0, 12.0, 26.0, 7.0), 0.0, ink); // the face
-    p.rect_filled(at(16.0, 19.0, 12.0, 7.0), 0.0, ink); // the waist
-    p.rect_filled(at(11.0, 26.0, 22.0, 6.0), 0.0, ink); // the base
+    // The anvil: a pixel sprite on a 12 by 9 grid, 3 points a cell, centred in the button. Its body is iron grey, and
+    // the face's top rows take the sunset ember, so the icon sits in the Orvale palette. When the window is open the
+    // body lifts to cream.
+    let body = colour(if open {
+        theme::CREAM
+    } else {
+        theme::STONE_LIGHT
+    });
+    let ember = colour(theme::EMBER_SOFT);
+    let cell = 3.0;
+    let origin = r.center() - vec2(ANVIL_W as f32 * cell / 2.0, ANVIL.len() as f32 * cell / 2.0);
+    for (row, line) in ANVIL.iter().enumerate() {
+        for (col, ch) in line.chars().enumerate() {
+            if ch != '#' {
+                continue;
+            }
+            let at = origin + vec2(col as f32 * cell, row as f32 * cell);
+            let ink = if row < 2 { ember } else { body };
+            p.rect_filled(Rect::from_min_size(at, vec2(cell, cell)), 0.0, ink);
+        }
+    }
 }
+
+/// The anvil icon on the crafting button, drawn cell by cell (`#` is filled): the face, the horn on the left, the
+/// waist and the foot.
+const ANVIL_W: usize = 12;
+const ANVIL: [&str; 9] = [
+    "...#########",
+    "..##########",
+    "##########..",
+    "##########..",
+    "...#######..",
+    "...#######..",
+    "..#########.",
+    ".###########",
+    ".###########",
+];
 
 #[cfg(test)]
 mod tests {
