@@ -13,7 +13,7 @@
 ## Not verified
 - No UI yet. The menu itself is not built; nothing has been seen running.
 - Armour category is empty: no armour piece is in `data::ITEMS`. Needs content.
-- Decor and Food are empty: no tag says which blocks or materials are decor or food.
+- Decor and Food are tagged by name (flowers, plants, lantern, sapling = Decor; wheat block and Grain = Food). Tags are a first pass, Nate may move some.
 - Nate has not answered how the menu opens (decision card posted).
 
 ## Next

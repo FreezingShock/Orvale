@@ -65,6 +65,27 @@ pub const fn gear_category(layer: Layer) -> Category {
     }
 }
 
+/// The category of a block by its table name. Flowers, plants, lamps and fittings are Decor; the wheat block is Food.
+/// Everything else is a Block.
+pub fn block_category(name: &str) -> Category {
+    match name {
+        "lantern" | "glow_stone" | "rose" | "flower_yellow" | "flower_blue" | "poppy"
+        | "grass_tuft" | "tall_grass" | "bush" | "mushroom" | "pebble" | "timber_frame"
+        | "whitewash" | "tile" | "marble" => Category::Decor,
+        "wheat" => Category::Food,
+        _ => Category::Blocks,
+    }
+}
+
+/// The category of a material by its shown name. Grain is edible; a sapling is a plant, so it is Decor.
+pub fn material_category(name: &str) -> Category {
+    match name {
+        "Grain" => Category::Food,
+        "Sapling" => Category::Decor,
+        _ => Category::Materials,
+    }
+}
+
 /// `oak_log` shows as `Oak Log`. Used for blocks, which carry only their table name.
 fn title(name: &str) -> String {
     name.split('_')
@@ -88,7 +109,7 @@ pub fn items() -> Vec<Listing> {
             Kind::Block => Some(Listing {
                 id: entry.id(),
                 name: title(entry.name),
-                category: Category::Blocks,
+                category: block_category(entry.name),
             }),
             Kind::Material => {
                 let def = data::MATERIALS
@@ -97,7 +118,7 @@ pub fn items() -> Vec<Listing> {
                 Some(Listing {
                     id: entry.id(),
                     name: def.name.to_string(),
-                    category: Category::Materials,
+                    category: material_category(def.name),
                 })
             }
             Kind::Gear => {
@@ -146,12 +167,15 @@ mod tests {
     }
 
     /// The categories the registry fills each hold something. Armour is left out on purpose: no armour piece is
-    /// registered yet (`data::ITEMS` has none), so that category is empty until content adds one.
+    /// registered yet (`data::ITEMS` has none), so that category is empty until content adds one. Special is left
+    /// out too: nothing is tagged for it yet.
     #[test]
     fn the_filled_categories_are_not_empty() {
         let listed = items();
         for cat in [
             Category::Blocks,
+            Category::Decor,
+            Category::Food,
             Category::Tools,
             Category::Trinkets,
             Category::Materials,
