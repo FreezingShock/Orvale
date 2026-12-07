@@ -6,6 +6,7 @@
 //! Systems that are not built yet (quests, companions, waystones, heirlooms, the calendar clock) show their
 //! designed content as locked slots with what opens them. Design: `docs/game/HEARTHBOOK.md`.
 pub mod collections;
+pub mod recipes;
 pub mod skills;
 pub mod sprites;
 
@@ -232,6 +233,14 @@ pub fn category_page(tile: Tile, cat: collections::Cat, p: &Profile) -> PageView
                     ("Tiers", COLLECTION_TIERS.len().to_string()),
                 ],
                 slots: collections::items(p, cat),
+                note: None,
+            }
+        }
+        Tile::Recipes => {
+            let (known, total) = recipes::counts(p, cat);
+            PageView {
+                chips: vec![("Known", format!("{known} / {total}"))],
+                slots: recipes::items(p, cat),
                 note: None,
             }
         }
@@ -711,21 +720,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             )
         }
         Tile::Collections => collections::grid(p),
-        Tile::Recipes => {
-            let mut s: Vec<Slot> = recipe::all().iter().map(|r| recipe_slot(r, p)).collect();
-            for (sp, n, how) in [
-                ("sickle", "Honey Sickle", "Honey collection Tier I"),
-                ("rod", "Pearl Rod", "Pearl collection Tier I"),
-                ("wool", "Mossweave Vest", "Wool collection Tier II"),
-            ] {
-                s.push(
-                    Slot::new(sp, n, "Unknown", "A recipe still to find.")
-                        .line("Reveals at", how)
-                        .locked(),
-                );
-            }
-            (vec![("Known", recipe::all().len().to_string())], s)
-        }
+        Tile::Recipes => recipes::grid(p),
         Tile::Quests => {
             let s = quests(p);
             (
