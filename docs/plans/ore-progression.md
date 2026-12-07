@@ -62,10 +62,12 @@ Notes:
 - Digests for seeds 7, 2026 and 1 reported in the PR when worldgen changes.
 - Not verified yet: none of this is built, rendered or seen in game. Gate numbers are placeholders until Nate tunes them.
 
-## 5. Open choices for Nate
+## 5. Choices (picks recorded 7 Dec)
 
-- **A. Alloys.** The chain now depends on them (tiers 4 to 8). Say if you want plain ores in place of any of them.
-- **B. Set bonus.** Two-piece bonus on each set (recommended, it makes a full set worth wearing) or perk per piece only.
-- **C. Tier count and names.** Eight tiers (this draft) or six (drop Glow Steel and Verdant, keep Rime Diamond as the top). Ember Ore and Crystal Ore from skill-areas are folded into Verdant and Rime Diamond.
-- **D. Caves.** Tiers 5 to 8 need caves, which do not exist yet and change every seed's digest. Caves are parked until you OK them.
-- **E. Signature perks.** The one-line perks above are my first pass. Pick which to keep or swap.
+Nate said the chain "looks great", which approves the chain. A to E were not answered one by one, so the picks below are my recommendations, applied as defaults. Nate can change any of them.
+
+- **A. Alloys.** Yes. Tiers 4 to 8 are alloys (see section 2).
+- **B. Set bonus.** Two-piece bonus on each set. Not built yet.
+- **C. Tier count.** Eight tiers, with Glow Steel and Verdant as tiers 6 and 8. Ember Ore and Crystal Ore from skill-areas are folded into Verdant and Rime Diamond.
+- **D. Caves.** Still needs Nate's explicit OK. Tiers 5 to 8 worldgen stays off until he says yes.
+- **E. Signature perks.** The one-line perks in the table are the first pass, kept as is.
