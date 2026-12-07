@@ -18,7 +18,7 @@ Tiers 1 to 3 are the three that exist. Tiers 4 to 8 are new. Pick multiplier is 
 
 | Tier | Name (material) | Ore and where found | Ring / Deepdelve | Mining gate | Refine | Pick speed | Armour set and theme | Signature perk |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Wood | Coal Ore (exists). Shallow seams on the surface and cliff faces | Ring 0, plaza edge | 0 | Coal lump fuels the furnace | 2x | **Reedweave**: woven reed and straw, soft gold | Hearth Warmth: stamina refills 10% faster beside a lit lamp |
+| 1 | Wood | Coal Ore (exists). Shallow seams on the surface and cliff faces | Ring 0, plaza edge | 0 | Coal lump fuels the furnace | 2x | **Wood set** (placeholder from #463, reuses its IDs; it is treated as tier 0 with no stats yet): helmet, chestplate, leggings, boots, plus Twine Belt and Bark Gloves | Hearth Warmth: stamina refills 10% faster beside a lit lamp |
 | 2 | Stone | Iron Ore (exists). Stone bands in hills | Ring 0-1 | 5 | Smelt Iron Ore with coal into Iron Ingot | 4x | **Slate Mail**: grey-blue slate plates | Steady Hand: no break-speed loss on a missed swing |
 | 3 | Iron | Gold Nugget (exists, Gold Ore) in gallery walls | Ring 1, Iron Galleries (cave) | 10 | Smelt Gold Ore into Gold Ingot | 6x | **Forgeplate**: iron rivets, warm tin lacquer | Double Ore +4% (the existing Mining perk, stacks with tier) |
 | 4 | Sunbrass (new) | Sunbrass Ore, dusk-coloured speck. Veins by the sunset cliffs | Ring 1-2 (60-150) | 15 | Smelt with coal into Sunbrass Ingot | 8x | **Sunbrass Harness**: brass and gold, the Orvale sunset palette | Dusk Shine: Double Ore +6% between dusk and dawn |
@@ -32,6 +32,7 @@ Notes on the chain:
 - **Shape.** Each tier is one new pick and one new armour set. Tiers 2 and 3 keep the existing items. Tiers 4 to 8 add 5 ores, 5 ingots, 5 picks and 5 armour sets, which is 20 gear items plus ores.
 - **Gates are soft.** A low Mining level limits what a zone gives (rolls, not walls), as the skill-areas plan sets out. The pick tier still gates whether a block breaks at all.
 - **Alloys** (tiers 5 and 6 only) are the one new refine step. Without alloys, tier 5 becomes a plain ore and tier 6 a plain ore too (choice A).
+- **Tier 0.** The Wood armour set from PR #463 (helmet, chestplate, leggings, boots, plus a Twine Belt and Bark Gloves, no stats yet) is tier 0. Its IDs are reused, not renamed. Tier 1 in the table is the pick tier, so the wood armour sits one step below it.
 - **Armour** has no set bonus yet. Each signature perk is the set's one-piece effect. A two-piece set bonus is an open choice (choice B).
 - Every recipe ingredient needs a drop source, per `docs/pitfalls/items-and-recipes.md`. The table above names one for each.
 
