@@ -14,7 +14,7 @@ run, and the cache knows when its contents are out of date. This file says how e
   - `generator_version()`: 64-bit FNV-1a over a format number and the text of every file in `SOURCES`. Changing any
     listed file changes it.
   - `SOURCES`: the list of files that decide a chunk's blocks (`lib.rs`, `block.rs`, `chunk.rs`, `content.rs`, `fine.rs`,
-    `gen.rs`, `noise.rs`, `plan.rs`, `terrain.rs`, `tree.rs`, `region.rs`, `seabed.rs`, `salt.rs`). A test
+    `gen.rs`, `noise.rs`, `plan.rs`, `terrain.rs`, `landform.rs`, `tree.rs`, `region.rs`, `seabed.rs`, `salt.rs`). A test
     (`tests/gencache.rs`) fails if `gen.rs` depends on a module not listed.
   - `GenCache`: `open(base, seed, spawn_source)`, `open_default`, `get`, `get_columns`, `put`, `put_columns`, `flush`,
     `sync`, `set_disk_cap`. `DISK_CAP` = 512 MiB. `DEFAULT_DIR` = `cache/gen`.

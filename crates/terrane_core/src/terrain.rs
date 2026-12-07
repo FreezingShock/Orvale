@@ -1,6 +1,7 @@
 //! Height, climate and biome for any column in the world, with landmarks and trails blended in.
 use crate::{
     block::{Block, COLORS},
+    landform,
     noise::*,
     plan::{Kind, WorldPlan},
     salt, SEA,
@@ -137,29 +138,117 @@ pub enum Biome {
     Steppe,
 }
 
-/// Raw land height before landmarks touch it. Continents, hills, and ridged mountains inland.
+/// Raw land height before landmarks touch it. Continents, climate-shaped hills, ridged mountains and the rare
+/// landforms (tors, buttes, spires, lakes). Rivers come later (`Terrain::shape`), so the plan's trail routes can
+/// ford them.
 pub fn base_height(seed: u64, x: f32, z: f32) -> f32 {
-    base_parts(seed, x, z).0
+    let b = base_parts(seed, x, z);
+    b.h + b.extra
 }
-/// Raw height and the hill noise it is built from. `height` reuses the hill noise instead of computing it twice.
-pub fn base_parts(seed: u64, x: f32, z: f32) -> (f32, f32) {
+/// Raw height, the hill noise it is built from, that noise's height scale, and the mountain mask. `shape` reuses the hill noise to
+/// level trails instead of computing it twice.
+pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
+    let sea = SEA as f32;
     // Bend the coordinates first so coasts and ranges meander instead of forming round blobs.
     let (wx, wz) = (
         x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
         z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
     );
     let cont = fbm(seed, wx * 0.0011, wz * 0.0011, 4);
+    let st = landform::styles(landform::climate(seed, x, z));
     let hills = fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 4);
-    let ridge = 1.0 - (value(seed ^ salt::RIDGE, wx * 0.0021, wz * 0.0021) * 2.0 - 1.0).abs();
     let mountains = smoothstep(0.52, 0.70, cont);
-    let h = SEA as f32
+    // Ridged mountains: sharp crests and spurs with smooth valleys between, instead of round domes.
+    let ridge = if mountains > 0.0 {
+        landform::ridged(seed ^ salt::RIDGE, wx * 0.0021, wz * 0.0021, 3)
+    } else {
+        0.0
+    };
+    // The hills take the climate's shape: pressed flat in open plains, fuller in woods and cold country, and
+    // a little rougher in dry country so its terraces read. Mountains keep their full relief everywhere.
+    let open = st.plains * (1.0 - mountains);
+    let amp = 24.0
+        * (0.4 + mountains)
+        * (1.0 + 0.35 * st.woods + 0.4 * st.cold + 0.5 * st.arid - 0.72 * open);
+    // Long low swells keep the plains from being a table: the ground rises and falls a few blocks over hundreds.
+    let swell = if open > 0.0 {
+        (fbm(seed ^ salt::SWELL, x * 0.0032, z * 0.0032, 2) - 0.5) * 18.0 * open
+    } else {
+        0.0
+    };
+    let mut h = sea
         + (cont - 0.43) * 130.0
-        + (hills - 0.5) * 24.0 * (0.4 + mountains)
-        + mountains * ridge * ridge * 120.0
+        + (hills - 0.5) * amp
+        + swell
+        + mountains * ridge * 165.0
         + (fbm(seed ^ salt::MOUNTAIN_DETAIL, x * 0.035, z * 0.035, 2) - 0.5)
             * 5.0
-            * (0.25 + mountains);
-    (h, hills)
+            * (0.25 + mountains + 0.25 * st.cold);
+    let land = smoothstep(sea + 2.0, sea + 8.0, h);
+    // The broad height: continents and mountains, without the hills. The wet flats and lakes are gated on it, not
+    // on the local height, because a gate on the height it changes would fold the ground into steps.
+    let broad = sea + (cont - 0.43) * 130.0 + mountains * ridge * 165.0;
+
+    // Wet lowland flattens into wet flats a few blocks above the sea, with pools in the hollows.
+    let low = 1.0 - smoothstep(sea + 6.0, sea + 20.0, broad);
+    if st.wet > 0.0 && low > 0.0 {
+        let pond = fbm(seed ^ salt::POND, x * 0.022, z * 0.022, 2);
+        // Low, gently rolling flats a few blocks over the sea, with shallow pools in the hollows.
+        let flat =
+            sea + 4.5 + (h - sea) * 0.25 + (0.5 - pond) * 6.0 - smoothstep(0.52, 0.82, pond) * 7.0;
+        h += (flat - h) * st.wet * low * 0.85;
+    }
+    // Rare landforms, each only in its own country. Kept apart from the height and returned on their own: the plan
+    // routes trails over the ground without them, and `shape` lowers them where a trail passes.
+    let mut extra = 0.0;
+    // Dry country is stepped: flat benches with short risers, which turn to stone where they are steep.
+    if st.arid > 0.0 && h > sea + 3.0 {
+        let a = h - sea;
+        extra += (sea + landform::terrace(a, 6.0) - h) * st.arid * 0.85;
+    }
+    let tor_w = (st.plains * 0.9 + st.woods * 0.3 + st.cold * 0.5).min(1.0) * land;
+    if tor_w > 0.05 {
+        extra += landform::tors(seed, x, z) * tor_w;
+    }
+    if st.arid > 0.05 && land > 0.0 {
+        extra += landform::buttes(seed, x, z) * st.arid * land;
+    }
+    let spire_w = (st.cold * smoothstep(sea + 18.0, sea + 40.0, h))
+        .max(smoothstep(sea + 60.0, sea + 80.0, h) * (1.0 - st.woods));
+    if spire_w > 0.05 {
+        extra += landform::spires(seed, x, z) * spire_w;
+    }
+    // Lakes sink into low ground only; up in the hills a basin would be a pit.
+    let lake_w = (1.0 - smoothstep(sea + 8.0, sea + 26.0, broad))
+        * (1.0 - mountains)
+        * (1.0 - 0.7 * st.arid);
+    if lake_w > 0.0 {
+        let l = landform::lake(seed, x, z) * lake_w;
+        if l > 0.0 {
+            h = h.min(h + (sea - 4.0 - h) * l);
+        }
+    }
+    BaseParts {
+        h,
+        hills,
+        amp,
+        mountains,
+        extra,
+    }
+}
+
+/// The parts of the raw height (`base_parts`).
+#[derive(Clone, Copy, Debug)]
+pub struct BaseParts {
+    /// Height without the rare landforms.
+    pub h: f32,
+    /// The hill noise and its height scale, for levelling trails.
+    pub hills: f32,
+    pub amp: f32,
+    /// The smooth mountain mask.
+    pub mountains: f32,
+    /// Height the landforms add on top (terraces, tors, buttes, spires). A terrace can also take some away.
+    pub extra: f32,
 }
 /// Rolling relief past the spawn plaza's flat pad. `rim` is the rim distance in blocks, `pad` the flat pad's
 /// edge and `end` the far end of the blend. Zero on the pad and the village (its farms reach about 50 blocks
@@ -294,7 +383,13 @@ fn offshore(seed: u64, x: f32, z: f32, mut h: f32) -> f32 {
 /// before any chunk exists. The water test (`< SEA`) is the same as the terrain's, because the shore profile never
 /// moves a height across the sea.
 pub fn coarse_height(seed: u64, x: f32, z: f32) -> f32 {
-    offshore(seed, x, z, base_parts(seed, x, z).0)
+    offshore(seed, x, z, base_parts(seed, x, z).h)
+}
+
+/// How strongly a river cuts at (x, z), 0..=1, before the height gate in `landform::carve_river`. Exposed for the
+/// vegetation: willows and reeds follow the banks.
+pub fn river_strength(seed: u64, x: f32, z: f32) -> f32 {
+    landform::river(seed, x, z).strength()
 }
 
 impl Terrain {
@@ -305,21 +400,39 @@ impl Terrain {
     /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
     fn shape(&self, x: f32, z: f32, trails: bool) -> (f32, bool) {
         let seed = self.plan.seed;
-        let (base, hills) = base_parts(seed, x, z);
-        let mut h = base;
-        h = offshore(seed, x, z, h);
-        // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
-        // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
-        h = shore_profile(h);
-        // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
+        let BaseParts {
+            h: base,
+            hills,
+            amp,
+            mountains,
+            extra,
+        } = base_parts(seed, x, z);
+        // Trail distance first: a trail fords a river on a low causeway instead of dropping into it, and the rare
+        // landforms sink away where a trail passes.
         let td = if trails {
             self.plan.trail_distance_within(x, z, 12.0)
         } else {
             f32::MAX
         };
+        let mut h = base + extra * smoothstep(3.0, 12.0, td);
+        h = offshore(seed, x, z, h);
+        // Rivers wind across the low and hilly land and run out into the sea or a lake.
+        let a = h - SEA as f32;
+        if a > landform::RIVER_SPAN.0 && a < landform::RIVER_SPAN.1 {
+            let cut = landform::river(seed, x, z);
+            let carved = landform::carve_river(h, cut, mountains, 1.0);
+            // A trail fords the river on a low causeway a block or so above the water, which slopes into the
+            // valley on either side instead of standing up as a wall of the old ground.
+            let ford = carved.max(h.min(SEA as f32 + 1.5));
+            h = ford + (carved - ford) * smoothstep(2.5, 9.0, td);
+        }
+        // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
+        // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
+        h = shore_profile(h);
+        // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
         let on_trail = td < trail_half_width(x, z) && h > SEA as f32 + 0.5;
         if td < 12.0 {
-            let smooth = h - (hills - fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 1)) * 24.0;
+            let smooth = h - (hills - fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 1)) * amp;
             h += (smooth - h) * (1.0 - smoothstep(2.0, 12.0, td));
         }
         // Landmarks: pull the ground to the height the structure needs, fading out with distance.
@@ -429,14 +542,16 @@ impl Terrain {
         let (xf, zf) = (x as f32, z as f32);
         let height = h.floor() as i32;
         let above = height - SEA;
-        let temp = fbm(seed ^ salt::TEMPERATURE, xf * 0.0014, zf * 0.0014, 3)
-            - above.max(0) as f32 / 400.0;
-        let moist = fbm(seed ^ salt::MOISTURE, xf * 0.0017, zf * 0.0017, 3);
+        let clim = landform::climate(seed, xf, zf);
+        let temp = clim.temp - above.max(0) as f32 / 400.0;
+        let moist = clim.moist;
         let autumn_f = fbm(seed ^ salt::AUTUMN, xf * 0.003, zf * 0.003, 2);
         let autumn = autumn_f > 0.63;
+        // Low ground is beach only on a real coast: a river bank sits low too, but the land it was cut from is
+        // high, so it keeps the biome of the country round it.
         let biome = if above < 0 {
             Biome::Ocean
-        } else if above <= 2 {
+        } else if above <= 2 && coarse_height(seed, xf, zf) < (SEA + 4) as f32 {
             Biome::Beach
         } else if temp < 0.26 {
             Biome::Snow
@@ -485,8 +600,9 @@ impl Terrain {
         // A trail is only land: the trail smoothing can drop a column under the sea, and that column stays seabed.
         let top = if on_trail && above >= 0 {
             Block::Path
-        } else if slope >= 3 {
-            // A steep bank is stone at the shore, and stone or dark stone further up.
+        } else if slope >= 3 && !(biome == Biome::Snow && slope < 5 && above > 30) {
+            // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
+            // moderate slopes of cold high ground, so peaks wear caps instead of bare grey.
             if above > 90 {
                 Block::DarkStone
             } else {
@@ -592,7 +708,10 @@ impl Terrain {
                 Biome::Steppe => 0.04 + 0.16 * grove(),
                 // Palm groves on the shore, thinning to single palms.
                 // Palms need sand under them; beach grass gets none.
-                Biome::Beach if top == Block::Sand => 0.05 + 0.25 * grove(),
+                // Only warm shores grow palms.
+                Biome::Beach if top == Block::Sand => {
+                    (0.05 + 0.25 * grove()) * smoothstep(0.40, 0.50, temp)
+                }
                 _ => 0.0,
             }
         };
@@ -614,9 +733,10 @@ impl Terrain {
             }
         }
         // The new biomes fade in over the same kind of soft weight, so their grass borders blend too.
-        let high = smoothstep(64.0, 80.0, above as f32) * (1.0 - smoothstep(0.40, 0.45, moist));
+        let high = smoothstep(60.0, 84.0, above as f32) * (1.0 - smoothstep(0.40, 0.45, moist));
         // Wide ramp: the marsh colour fades over 24 blocks, since its green is far from meadow.
-        let marsh = (1.0 - smoothstep(-8.0, 16.0, above as f32)) * smoothstep(0.48, 0.54, moist);
+        // 36 blocks: the wet flats and river valleys put more height change near the marsh than the old land did.
+        let marsh = (1.0 - smoothstep(-8.0, 28.0, above as f32)) * smoothstep(0.48, 0.54, moist);
         let steppe = smoothstep(0.44, 0.50, temp) * (1.0 - smoothstep(0.40, 0.45, moist));
         for (b, w) in [
             (Biome::Highland, high),

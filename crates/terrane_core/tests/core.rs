@@ -303,6 +303,11 @@ fn far_levels_draw_the_near_canopy() {
                                 continue;
                             }
                             let (wx, wy, wz) = (ox + i as i32, oy + j as i32, oz + k as i32);
+                            // OliveLight is also a ground block (desert patches): a ground top is not canopy.
+                            if b == B::OliveLight as u8 && wy == g.terrain.column(wx, wz, 0).height
+                            {
+                                continue;
+                            }
                             let p1 = ChunkPos::new(
                                 1,
                                 wx.div_euclid(64),
@@ -344,7 +349,11 @@ fn grass_color_changes_gently_across_biome_borders() {
                 for i in 0..CS {
                     let c = cols[i + k * CS].grass;
                     colors.insert(c);
-                    if i + 1 < CS {
+                    // Only neighbours on gentle ground count: across a cliff, a river bank or a butte's edge the
+                    // ground itself changes, and the colour may change with it (landforms, 7 Dec 2026).
+                    let gentle = i + 1 < CS
+                        && (cols[i + 1 + k * CS].height - cols[i + k * CS].height).abs() <= 2;
+                    if gentle {
                         let d = cols[i + 1 + k * CS].grass;
                         for ch in 0..3 {
                             worst = worst.max((c[ch] as i32 - d[ch] as i32).abs());

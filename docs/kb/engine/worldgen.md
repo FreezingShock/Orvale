@@ -15,6 +15,10 @@ explanation with numbers is `docs/engine/WORLDGEN.md`. This file is the code map
   `Terrain::column` and `column_with` (one column: height, `low`, top block, biome, tree density, grass colour).
   `Biome` (11 variants: Ocean, Beach, Meadow, Forest, PineForest, Autumn, Desert, Snow, Highland, Marsh, Steppe).
   `grass_for` maps a biome to its ground block. `MAX_TREE_DENSITY` is 0.95.
+- `crates/terrane_core/src/landform.rs` (7 Dec): climate (`climate`, warped, broad), terrain styles (`styles`: plains,
+  woods, arid, wet, cold), `ridged` mountains, `terrace`, rare cell landforms (`tors`, `buttes`, `spires`, `lake`), and
+  rivers (`river` gives both classes' `RiverCut`s, `carve_river` applies them). `base_parts` returns `BaseParts`; its
+  `extra` (terraces and landforms) is left out of `coarse_height` so trails route over smooth ground.
 - `crates/terrane_core/src/gen.rs`: `Generator` (`columns` for a 32 x 32 footprint, cached; `generate` and
   `generate_exact` for a chunk; `build` is the body). `landmark_block` and `landmark_cell` sample landmark content
   into a chunk. `tree_column` gives the exact ground under a tree candidate. `plant_trees` and `far_carpet` plant trees
@@ -85,3 +89,4 @@ Output: a `Chunk` (see `world-and-chunks.md`).
 - `memory/decisions/2026/2026-11-30-ocean-basins-not-valleys.md`
 - `memory/decisions/2026/2026-12-04-meadow-copses.md`
 - `memory/decisions/2026/2026-12-05-village-autumn-biome.md`
+- `memory/decisions/2026/2026-12-07-landforms-and-rivers.md`

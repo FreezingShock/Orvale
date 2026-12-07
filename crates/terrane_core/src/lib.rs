@@ -15,6 +15,7 @@ pub mod foliage;
 pub mod gen;
 pub mod gencache;
 pub mod ids;
+pub mod landform;
 pub mod light;
 pub mod lod;
 pub mod map;
