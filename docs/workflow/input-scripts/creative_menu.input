@@ -1,3 +1,5 @@
+# The window sits 44 px lower than before (below the mode toast): grid first cell (406, 275), hotbar slot 8 (854, 565),
+# Pack tab (844, 622).
 # Needs `cheats = true` in the settings file for /gamemode (see docs/workflow/scripted-input.md).
 # Creative menu (E in Creative mode): a click takes a stack, a drag puts one on an empty hotbar slot,
 # and the Pack tab at the bottom opens the survival gear face. Window at 1280x720: the first grid cell is at
@@ -15,21 +17,21 @@ wait 8
 expect pack open
 expect count autumn_leaf 0
 shot creative_open
-mouse move 406 231
+mouse move 406 275
 wait 4
-click left 406 231
+click left 406 275
 wait 6
-expect count autumn_leaf 64
+expect count autumn_leaf 99
 log after_click
-mouse move 406 231
+mouse move 406 275
 wait 4
-drag 406 231 854 521 20
+drag 406 275 854 565 20
 wait 8
-expect count autumn_leaf 128
+expect count autumn_leaf 198
 shot creative_after_drag
-mouse move 844 578
+mouse move 844 622
 wait 4
-click left 844 578
+click left 844 622
 wait 10
 expect pack open
 shot pack_after_tab

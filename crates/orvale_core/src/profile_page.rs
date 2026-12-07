@@ -5,6 +5,7 @@
 use crate::buttons::Skill;
 use crate::gameplay::profile::Profile;
 use crate::hub::sprites::Sprite;
+use crate::theme::{self, Rgb};
 
 /// One attribute line: its name, how much it adds per skill level, and whether it shows as a percent.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,6 +56,22 @@ const FISHING: &[Attribute] = &[
     line("Catch Luck", 0.05, true),
     line("Line Strength", 0.05, false),
 ];
+
+/// The colour an attribute's name shows in the hover list. Each name has its own hue, from the Orvale palette.
+pub fn tint(name: &str) -> Rgb {
+    match name {
+        "Health" => [0xE0, 0x7A, 0x5A],
+        "Speed" | "Attack Speed" | "Bite Speed" | "Harvest Speed" => theme::RARITY_UNCOMMON,
+        "Crit Chance" | "Ore Luck" | "Catch Luck" | "Sapling Luck" | "Seed Luck" => {
+            theme::RARITY_EPIC
+        }
+        "Crit Damage" | "Damage" | "Chop Power" => theme::EMBER,
+        "Mining Fortune" | "Mining Increase" | "Wood Yield" | "Crop Yield" => theme::GLOW,
+        "Mining Speed" | "Knockback" | "Line Strength" => theme::RARITY_RARE,
+        "Stone Yield" => theme::STONE_LIGHT,
+        _ => theme::CREAM,
+    }
+}
 
 /// The attribute lines a skill's slot lists, in order.
 pub fn lines(skill: Skill) -> &'static [Attribute] {
