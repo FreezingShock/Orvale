@@ -738,9 +738,23 @@ impl App {
             orvale_core::save::home::read(std::path::Path::new(orvale_core::save::SAVES), seed);
         let start = orvale_core::save::start(std::path::Path::new(orvale_core::save::SAVES), seed);
         self.save.open(!matches!(start, Start::Newer { .. }));
+        // A world with no player save yet may still have an old buttons file (from before player saves).
+        let legacy_new = if matches!(start, Start::New) {
+            orvale_core::buttons::save::load_legacy(seed)
+        } else {
+            None
+        };
+        let mut imported = false;
         let (restored, notes) = match start {
             Start::New => (None, Vec::new()),
-            Start::Restored { snapshot, notes } => (Some(snapshot), notes),
+            Start::Restored {
+                snapshot,
+                notes,
+                imported: from_file,
+            } => {
+                imported = from_file;
+                (Some(snapshot), notes)
+            }
             Start::Newer { version } => {
                 let detail = format!(
                     "This world's player save is format {version}, which this version of Orvale cannot read. \
@@ -778,9 +792,14 @@ impl App {
                 self.hud.grid = [None; 4];
             }
         }
-        // Button stats from before they moved into the player save (#285) come across once.
-        if self.profile.buttons == Default::default() {
-            self.profile.buttons = orvale_core::buttons::save::load(seed);
+        // Button stats from before they moved into the player save (#285) come across once: the save retires the
+        // old file after its first write (`Saver::retire_legacy_on_write`).
+        if let Some(ledger) = legacy_new {
+            self.profile.buttons = ledger;
+            imported = true;
+        }
+        if imported {
+            self.save.retire_legacy_on_write(seed);
         }
         let now = self.wave_clock();
         for note in notes {
