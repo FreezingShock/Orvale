@@ -44,33 +44,49 @@ pub struct Prop {
 }
 
 /// Blocks of water above the seabed at each grid corner of a chunk, indexed x + z * (CS + 1) for corners
-/// x and z in 0..=CS. A corner is a point on the chunk's own grid, and the sea floor is read at that exact
-/// world point whatever the level. So where two levels meet, both read the same depth at their shared
-/// corners, and the water colour (which follows the depth) has no seam at a ring boundary. Zero means no
-/// water over that corner.
+/// x and z in 0..=CS. Zero means no water over that corner.
+///
+/// The corners on the chunk's border are read at that exact world point whatever the level, so where two chunks or
+/// two levels meet, both read the same depth at their shared corners, and the water colour (which follows the depth)
+/// has no seam at a ring boundary. Inside a coarse chunk a corner takes the mean depth of the four columns round it,
+/// which the generator has already made: sampling every corner exactly cost more than half a million height calls
+/// on one view (5.6G instructions). `TERRANE_EXACT_WATER_DEPTH=1` samples every corner exactly, as before.
 pub fn water_depths(gen: &Generator, pos: ChunkPos) -> Vec<u8> {
     let cell = pos.cell();
     let (ox, _, oz) = pos.origin();
     let n = CS + 1;
-    // Level 0's columns sit on the same points as its corners, so their heights are reused. The last row and
-    // column of corners lie outside the chunk's columns and are sampled directly.
-    let cols = (pos.lod == 0).then(|| gen.columns(0, pos.x, pos.z));
+    // Level 0's columns sit on the same points as its corners, so their heights are reused. Coarser levels'
+    // columns sit at cell centres, between the corners.
+    let cols = gen.columns(pos.lod, pos.x, pos.z);
+    let from_cols = pos.lod > 0 && !exact_depths();
+    let depth = |c: &crate::terrain::Column| (c.water - c.height).clamp(0, 255);
     let mut out = Vec::with_capacity(n * n);
     for z in 0..n {
         for x in 0..n {
-            let (h, water) = match &cols {
-                Some(c) if x < CS && z < CS => (c[x + z * CS].height, c[x + z * CS].water),
-                _ => {
-                    let s = gen
-                        .terrain
-                        .surface((ox + x as i32 * cell) as f32, (oz + z as i32 * cell) as f32);
-                    (s.h.floor() as i32, s.water)
-                }
+            let d = if pos.lod == 0 && x < CS && z < CS {
+                depth(&cols[x + z * CS])
+            } else if from_cols && (1..CS).contains(&x) && (1..CS).contains(&z) {
+                let sum: i32 = [(x - 1, z - 1), (x, z - 1), (x - 1, z), (x, z)]
+                    .iter()
+                    .map(|&(i, k)| depth(&cols[i + k * CS]))
+                    .sum();
+                (sum + 2) / 4
+            } else {
+                let s = gen
+                    .terrain
+                    .surface((ox + x as i32 * cell) as f32, (oz + z as i32 * cell) as f32);
+                (s.water - s.h.floor() as i32).clamp(0, 255)
             };
-            out.push((water - h).clamp(0, 255) as u8);
+            out.push(d as u8);
         }
     }
     out
+}
+
+/// Whether `water_depths` samples every corner exactly (`TERRANE_EXACT_WATER_DEPTH=1`), read once.
+fn exact_depths() -> bool {
+    static EXACT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *EXACT.get_or_init(|| std::env::var_os("TERRANE_EXACT_WATER_DEPTH").is_some_and(|v| v == "1"))
 }
 
 /// The props that stand on this chunk's columns. Only the finest level has props: at coarser
