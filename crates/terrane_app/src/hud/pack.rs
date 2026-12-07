@@ -11,10 +11,11 @@ use super::craft;
 use super::{colour, display, paint_slot, Hud};
 use crate::menu::liquid;
 use egui::{
-    pos2, vec2, Align2, Context, Id, Order, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
+    pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Shape, Stroke,
+    StrokeKind,
 };
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
-use orvale_core::gameplay::item::Gear;
+use orvale_core::gameplay::item::{Armour, Gear};
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe;
 use orvale_core::gameplay::slots::Slot;
@@ -478,6 +479,7 @@ fn gear_face(
             } else if resp.clicked() {
                 super::click_slot(ui.ctx(), hud, profile, Slot::Gear(slot), r);
             }
+            let empty = piece.is_none();
             let stack = piece.map(Stack::Gear);
             super::paint(
                 hud,
@@ -490,6 +492,10 @@ fn gear_face(
                 None,
                 resp.hovered() && live,
             );
+            // An empty armour slot shows a faint silhouette of the piece it takes, so the slot reads as a slot.
+            if empty && slot < Armour::ALL.len() {
+                blank_armour(p, r, Armour::ALL[slot], open);
+            }
         }
     }
 
@@ -565,6 +571,43 @@ fn gear_face(
     }
     if out_resp.hovered() && live && hud.drag.is_none() {
         hud.tip = out_stack;
+    }
+}
+
+/// The silhouette of each armour piece on an 8 by 8 grid, drawn over an empty slot: helmet, chestplate, leggings and
+/// boots, in `Armour::ALL` order. `#` is a filled cell. Code-drawn, like the arrow: no textures.
+const BLANK_HELMET: [&str; 8] = [
+    "..####..", ".######.", "########", "##....##", "########", ".######.", "..####..", "........",
+];
+const BLANK_CHEST: [&str; 8] = [
+    "##.##.##", "########", "########", "########", "########", ".######.", "..####..", "........",
+];
+const BLANK_LEGGINGS: [&str; 8] = [
+    "########", "########", "########", "###..###", "##....##", "##....##", "##....##", "........",
+];
+const BLANK_BOOTS: [&str; 8] = [
+    "##......", "##......", "##......", "##......", "########", "########", "........", "........",
+];
+
+/// Draws the faint silhouette of `piece` into an empty armour slot. `alpha` (0 to 1) is the Pack's open motion, so the
+/// art fades in with the rest of the face.
+fn blank_armour(p: &Painter, r: Rect, piece: Armour, alpha: f32) {
+    let grid = match piece {
+        Armour::Helmet => &BLANK_HELMET,
+        Armour::Chestplate => &BLANK_CHEST,
+        Armour::Leggings => &BLANK_LEGGINGS,
+        Armour::Boots => &BLANK_BOOTS,
+    };
+    let ink = Color32::from_rgba_unmultiplied(214, 196, 226, (46.0 * alpha) as u8);
+    let box_ = r.shrink(11.0);
+    let cell = box_.width() / 8.0;
+    for (row, line) in grid.iter().enumerate() {
+        for (col, ch) in line.chars().enumerate() {
+            if ch == '#' {
+                let at = box_.min + vec2(col as f32 * cell, row as f32 * cell);
+                p.rect_filled(Rect::from_min_size(at, vec2(cell, cell)), 0.0, ink);
+            }
+        }
     }
 }
 
@@ -695,16 +738,19 @@ fn bag_grid_with(
                     Sense::click()
                 };
                 let resp = ui.interact(r, Id::new(("bag", i)), sense);
-                // A click picks the stack up (or puts the held one down); an empty slot just selects.
-                if resp.clicked()
+                // Shift-click puts gear on; a right click does the same. A click picks the stack up (or puts the
+                // held one down); an empty slot just selects.
+                if resp.clicked() && super::shift_equip(ui.ctx(), hud, profile, i) {
+                    // Equipped: the piece went to its slot, so nothing else happens on this click.
+                } else if resp.clicked()
                     && !super::shift_clear(ui.ctx(), hud, profile, Slot::Bag(i))
                     && !(g.drag && super::click_slot(ui.ctx(), hud, profile, Slot::Bag(i), r))
                 {
                     hud.selected = i;
                     hud.cues.push(orvale_core::sound::Event::SlotClick);
                 }
-                if resp.secondary_clicked() {
-                    let _ = profile.equip(i);
+                if resp.secondary_clicked() && profile.equip(i).is_ok() {
+                    hud.cues.push(orvale_core::sound::Event::Equip);
                 }
                 if resp.hovered() {
                     hovered_bag = Some(i);
@@ -741,7 +787,15 @@ fn bag_grid_with(
                     Sense::click()
                 };
                 let resp = ui.interact(r, Id::new(("hot", col)), sense);
+                // A hotbar cell is a bag slot, so shift-click and right click put its gear on, as in the bag.
+                let bag = profile.hotbar.binding(col);
+                let worn = resp.clicked()
+                    && bag.is_some_and(|a| super::shift_equip(ui.ctx(), hud, profile, a));
+                if resp.secondary_clicked() && bag.is_some_and(|a| profile.equip(a).is_ok()) {
+                    hud.cues.push(orvale_core::sound::Event::Equip);
+                }
                 if resp.clicked()
+                    && !worn
                     && !super::shift_clear(ui.ctx(), hud, profile, Slot::Hotbar(col))
                     && (!g.drag || !super::click_slot(ui.ctx(), hud, profile, Slot::Hotbar(col), r))
                 {
@@ -847,6 +901,14 @@ mod tests {
     }
 
     use orvale_core::gameplay::inventory::DEFAULT_SLOTS;
+
+    #[test]
+    fn every_blank_armour_silhouette_is_an_eight_by_eight_grid() {
+        for grid in [&BLANK_HELMET, &BLANK_CHEST, &BLANK_LEGGINGS, &BLANK_BOOTS] {
+            assert_eq!(grid.len(), 8);
+            assert!(grid.iter().all(|row| row.len() == 8), "{grid:?}");
+        }
+    }
 
     #[test]
     fn the_bag_is_three_rows_of_nine_and_matches_the_inventory() {

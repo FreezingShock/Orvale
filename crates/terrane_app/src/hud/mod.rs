@@ -1311,6 +1311,21 @@ pub fn shift_clear(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Sl
     slots::discard(profile, slot)
 }
 
+/// Shift-click on a bag slot that holds gear puts it on, as a right click does: the piece goes to the slot it fits,
+/// and whatever it replaces goes back to this bag slot. Returns true when the piece was put on. A stack that does not
+/// fit any slot (a material, or a tool with no tool slot) returns false, so the click falls through as before.
+pub fn shift_equip(ctx: &Context, hud: &mut Hud, profile: &mut Profile, bag: usize) -> bool {
+    let shift = hud.shift_held || ctx.input(|i| i.modifiers.shift);
+    if !shift || hud.drag.is_some() || !matches!(profile.inventory.get(bag), Some(Stack::Gear(_))) {
+        return false;
+    }
+    let worn = profile.equip(bag).is_ok();
+    if worn {
+        hud.cues.push(orvale_core::sound::Event::Equip);
+    }
+    worn
+}
+
 /// Whether this frame's pointer release puts the stack down: always for a dragged stack, and for a click-held one only
 /// once it has been through a frame since the click that picked it up (that click's own release does not count).
 pub fn takes_release(d: &Drag, released: bool) -> bool {
@@ -1441,9 +1456,20 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
                     .iter()
                     .find(|(_, r)| r.contains(p.to_pos2()))
                     .copied();
+                let from = d.from;
                 release(&mut d, target, |from, to| {
                     slots::apply(&mut hud.grid, profile, from, to)
                 });
+                // A piece that landed in a gear slot sounds as put on; one that came out of one, as taken off.
+                if let Phase::Land(to) = d.phase {
+                    match (from, to) {
+                        (Slot::Gear(_), Slot::Bag(_) | Slot::Hotbar(_)) => {
+                            hud.cues.push(orvale_core::sound::Event::Unequip);
+                        }
+                        (_, Slot::Gear(_)) => hud.cues.push(orvale_core::sound::Event::Equip),
+                        _ => {}
+                    }
+                }
             } else {
                 d.goal = p;
                 if d.phase == Phase::Lift {
