@@ -2,7 +2,7 @@
 //!
 //! | Skill | Attribute | Per level | Used by |
 //! | --- | --- | --- | --- |
-//! | Mining | Double Ore Chance | +4% | stone and metal blocks (pick blocks) drop extra |
+//! | Mining | (Double Ore Chance, folded into Mining Fortune) | | see `gameplay/pipeline.rs` `mining_mods` |
 //! | Farming | Double Crop Chance | +4% | plants and crops (wheat, flowers, grass) drop extra |
 //! | Foraging | Foraging Speed | +4% | wood breaks faster |
 //! | Foraging | Double Log Chance | +2% | wood drops extra logs |
@@ -19,7 +19,6 @@ use terrane_core::registry::Material;
 /// The skill attributes. Kept apart from stats like the body attributes in `super::Attribute`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Perk {
-    DoubleOre,
     DoubleCrop,
     ForagingSpeed,
     DoubleLog,
@@ -28,8 +27,7 @@ pub enum Perk {
 }
 
 impl Perk {
-    pub const ALL: [Perk; 6] = [
-        Perk::DoubleOre,
+    pub const ALL: [Perk; 5] = [
         Perk::DoubleCrop,
         Perk::ForagingSpeed,
         Perk::DoubleLog,
@@ -39,7 +37,6 @@ impl Perk {
 
     pub const fn name(self) -> &'static str {
         match self {
-            Perk::DoubleOre => "Double Ore Chance",
             Perk::DoubleCrop => "Double Crop Chance",
             Perk::ForagingSpeed => "Foraging Speed",
             Perk::DoubleLog => "Double Log Chance",
@@ -51,7 +48,6 @@ impl Perk {
     /// A shorter name that fits a Hearthbook slot.
     pub const fn short(self) -> &'static str {
         match self {
-            Perk::DoubleOre => "Double Ore",
             Perk::DoubleCrop => "Double Crop",
             Perk::DoubleLog => "Double Log",
             p => p.name(),
@@ -61,7 +57,6 @@ impl Perk {
     /// The skill whose levels raise this attribute.
     pub const fn skill(self) -> Skill {
         match self {
-            Perk::DoubleOre => Skill::Mining,
             Perk::DoubleCrop => Skill::Farming,
             Perk::ForagingSpeed | Perk::DoubleLog => Skill::Foraging,
             Perk::FishingSpeed => Skill::Fishing,
@@ -72,7 +67,7 @@ impl Perk {
     /// Percent per skill level. Placeholders for the balance pass.
     pub const fn per_level(self) -> f32 {
         match self {
-            Perk::DoubleOre | Perk::DoubleCrop | Perk::ForagingSpeed => 4.0,
+            Perk::DoubleCrop | Perk::ForagingSpeed => 4.0,
             Perk::DoubleLog | Perk::XpIncrease => 2.0,
             Perk::FishingSpeed => 3.0,
         }
@@ -104,7 +99,6 @@ impl Ledger {
 /// Which extra-drop chance a broken block's material uses, if any.
 pub fn drop_perk(material: Material) -> Option<Perk> {
     match material {
-        Material::Stone | Material::Metal => Some(Perk::DoubleOre),
         Material::Plant => Some(Perk::DoubleCrop),
         Material::Wood => Some(Perk::DoubleLog),
         _ => None,
@@ -140,7 +134,8 @@ mod tests {
     #[test]
     fn every_skill_has_a_perk() {
         for s in Skill::ALL {
-            if s != Skill::General {
+            // Mining's extra-drop chance is Mining Fortune, a profile attribute, so it has no button perk.
+            if s != Skill::General && s != Skill::Mining {
                 assert!(Perk::of(s).count() >= 1, "{}", s.name());
             }
         }
@@ -149,11 +144,9 @@ mod tests {
     #[test]
     fn perks_grow_with_level() {
         let mut l = Ledger::default();
-        assert_eq!(l.perk(Perk::DoubleOre), 0.0);
         assert_eq!(l.wood_speed(), 1.0);
         l.skill_xp[Skill::Mining.index()] = xp_for(10);
         l.skill_xp[Skill::Foraging.index()] = xp_for(5);
-        assert_eq!(l.perk(Perk::DoubleOre), 40.0);
         assert_eq!(l.perk(Perk::DoubleLog), 10.0);
         assert!((l.wood_speed() - 1.2).abs() < 1e-6);
         assert_eq!(l.perk(Perk::DoubleCrop), 0.0, "other skills unaffected");
@@ -190,7 +183,8 @@ mod tests {
 
     #[test]
     fn materials_map_to_their_skill() {
-        assert_eq!(drop_perk(Material::Stone), Some(Perk::DoubleOre));
+        // Stone and metal drop extra through Mining Fortune now, not a button perk.
+        assert_eq!(drop_perk(Material::Stone), None);
         assert_eq!(drop_perk(Material::Plant), Some(Perk::DoubleCrop));
         assert_eq!(drop_perk(Material::Wood), Some(Perk::DoubleLog));
         assert_eq!(drop_perk(Material::Earth), None);
