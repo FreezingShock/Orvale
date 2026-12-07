@@ -14,6 +14,7 @@
 use super::look::{body_font, display_font};
 use super::plate::{self, col};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
+use orvale_core::buttons::Skill;
 pub use orvale_core::gameplay::profile::Profile;
 use orvale_core::hub::accent;
 use orvale_core::hub::collections::Cat;
@@ -123,6 +124,8 @@ pub enum BookPage {
     Track(HubSkill, u8),
     /// One category's items, under the tile it belongs to (Collections).
     Category(Tile, Cat),
+    /// One attribute group on Your Profile: General, or one skill's stats (its own subpage, not the Skills page).
+    Attrs(Skill),
 }
 
 /// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
@@ -183,7 +186,7 @@ impl Book {
         self.turned = true;
     }
 
-    /// One step back (Esc): a track to its skills, a page to the main page. False on the main page.
+    /// One step back (Esc): a track to its skills, an attribute page to Your Profile, a page to the main page. False on the main page.
     pub fn back(&mut self) -> bool {
         match self.page {
             BookPage::Main => false,
@@ -197,6 +200,10 @@ impl Book {
             }
             BookPage::Category(tile, _) => {
                 self.go(BookPage::Tile(tile));
+                true
+            }
+            BookPage::Attrs(_) => {
+                self.go(BookPage::Tile(Tile::Profile));
                 true
             }
         }
@@ -213,6 +220,19 @@ pub fn page_named(name: &str) -> BookPage {
             (Some(t), Some(c)) => BookPage::Category(t, c),
             _ => BookPage::Main,
         };
+    }
+    if let Some(rest) = name.strip_prefix("attrs_") {
+        // `attrs_combat`: one attribute group on Your Profile.
+        let skill = match rest {
+            "general" => Skill::General,
+            "combat" => Skill::Combat,
+            "mining" => Skill::Mining,
+            "foraging" => Skill::Foraging,
+            "farming" => Skill::Farming,
+            "fishing" => Skill::Fishing,
+            _ => return BookPage::Main,
+        };
+        return BookPage::Attrs(skill);
     }
     if let Some(skill) = name.strip_prefix("track_") {
         let (name, half) = match skill.strip_suffix("_2") {
@@ -1696,6 +1716,9 @@ impl Book {
                     BookPage::Tile(Tile::Profile) => {
                         figure = Some(profile::view(ui, inner, book, profile, rp, &mut nav));
                     }
+                    BookPage::Attrs(skill) => {
+                        profile::attrs_view(ui, inner, book, profile, skill, rp, &mut nav);
+                    }
                     BookPage::Tile(Tile::Crafting) => {
                         workbench::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
@@ -2199,6 +2222,8 @@ mod tests {
     fn capture_names_pick_their_page() {
         assert_eq!(page_named(""), BookPage::Main);
         assert_eq!(page_named("skills"), BookPage::Tile(Tile::Skills));
+        assert_eq!(page_named("attrs_combat"), BookPage::Attrs(Skill::Combat));
+        assert_eq!(page_named("attrs_nope"), BookPage::Main);
         assert_eq!(
             page_named("track_mining_2"),
             BookPage::Track(HubSkill::Mining, 1)
