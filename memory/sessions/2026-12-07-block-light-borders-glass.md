@@ -20,3 +20,9 @@
 - Speed up the wide window: skip the 26-chunk copy per cell, reuse flood buckets, and only flood where the window holds emitters.
 - Light water (needs a coordinated `water.wgsl` change) and props (`terrane_props`).
 - PC: bench mesh, load and frame time with the toggle off and on; night captures.
+
+## Update (same session, later)
+- Props are lit: `terrane_props` Origin gets one f32 (baked light, 0 when off), `fine.wgsl` warms the albedo, and `Msg::Props` carries each prop's light from the mesher. Seabed props stay unlit.
+- Window cost cut: `Chunk::may_contain` (palette test) skips the dense copies when no lantern is in the 27 chunks, and rows are copied in runs. Generated-chunk bench: about 0.001 ms with no lanterns, 0.5 ms with 30 lanterns (chunks prepared first, as the mesher does).
+- Found: the mesher's view did not include neighbour edits. It now reads the 26 neighbours when block light is on.
+- Water still unlit (block-art shader coordination, tomorrow).
