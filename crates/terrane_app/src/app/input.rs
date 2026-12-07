@@ -171,7 +171,11 @@ impl App {
             return;
         }
         // While the crafting search has the keyboard, keys are typed into it and do not play: only Escape acts.
-        if (self.hud.craft_open || self.hud.creative_open) && code != KeyCode::Escape {
+        // Modifiers still count while a menu has the keyboard, so Shift-click works in the creative window.
+        if (self.hud.craft_open || self.hud.creative_open)
+            && code != KeyCode::Escape
+            && !keys::is_modifier(code)
+        {
             self.input.keys.remove(&code);
             return;
         }
