@@ -5,7 +5,7 @@
 //! The range and slot bookkeeping is plain Rust with no GPU types, so it is tested by `cargo test`.
 
 use crate::cull::Frustum;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 use terrane_core::{ChunkPos, CS};
 use wgpu::util::DeviceExt;
@@ -260,8 +260,11 @@ pub struct Entry {
     pub lamps: Vec<[f32; 3]>,
     /// Record slots of the opaque and leaf parts, when each part is not empty.
     slots: [Option<u32>; 2],
-    /// The pool's clock when the chunk arrived, and how high it still sits (see `rise_at`).
-    born: f32,
+    /// When this chunk's reveal starts (see `reveal_delay`), the record counts of its opaque and leaf parts,
+    /// whether it is still hidden, and how high it still sits (see `rise_at`).
+    start: f32,
+    counts: [u32; 2],
+    pub hidden: bool,
     rise: u32,
 }
 
@@ -277,6 +280,17 @@ pub fn rise_at(age: f32) -> u32 {
     let t = (age / ASSEMBLE_SECS).clamp(0.0, 1.0);
     let eased = 1.0 - (1.0 - t).powi(3);
     ((1.0 - eased) * 255.0).round() as u32
+}
+
+/// Seconds after a switch that a chunk at the far edge of `SPREAD_BLOCKS` starts to appear. Chunks nearer the
+/// spawn start first, so the new world grows out from the middle whatever order the mesher sends them in.
+pub const SPREAD_SECS: f32 = 3.0;
+/// Horizontal distance from the spawn, in blocks, at which the spread reaches its full delay.
+pub const SPREAD_BLOCKS: f32 = 160.0;
+
+/// When a chunk `dist` blocks (horizontally) from the spawn starts to rise, in seconds after the switch.
+pub fn reveal_delay(dist: f32) -> f32 {
+    (dist / SPREAD_BLOCKS).clamp(0.0, 1.0) * SPREAD_SECS
 }
 
 /// The record's and the draw's instance for a chunk: its level of detail in the low four bits, its rise above
@@ -296,6 +310,11 @@ pub struct Pool {
     window_until: f32,
     /// Chunks still rising into place. `advance` settles them.
     assembling: Vec<ChunkPos>,
+    /// The spawn, where the reveal starts. Set by `begin_assembly`.
+    origin: [f32; 3],
+    /// When each chunk footprint (by its block origin) starts to rise in this switch. Kept, so a chunk that is
+    /// remeshed or swaps level of detail keeps its place and does not play again.
+    reveals: HashMap<[i32; 3], f32>,
     /// The order the pages are drawn in, per kind: nearest chunk first for opaque when sorting, else page order.
     /// Set by `write_order`. Leaves keep page order: their holes make some draw orders differ by a few pixels.
     pub page_order: [Vec<usize>; 2],
@@ -306,9 +325,12 @@ impl Pool {
         Pool::default()
     }
 
-    /// Chunks that arrive from now on rise into place for `ASSEMBLE_SECS`. Call when a new world starts.
-    pub fn begin_assembly(&mut self) {
+    /// Chunks that arrive from now on are revealed from `origin` outwards, each rising for `ASSEMBLE_SECS`. Call
+    /// when a new world starts, with the spawn point.
+    pub fn begin_assembly(&mut self, origin: [f32; 3]) {
         self.window_until = self.clock + ASSEMBLE_WINDOW;
+        self.origin = origin;
+        self.reveals.clear();
     }
 
     /// Moves the pool's clock on by `dt` and settles the chunks that have finished rising. Only the records of
@@ -324,19 +346,26 @@ impl Pool {
                 done.push(pos);
                 continue;
             };
-            let rise = rise_at(self.clock - e.born);
-            if rise != e.rise {
+            let age = self.clock - e.start;
+            let hidden = age < 0.0;
+            let rise = if hidden { 255 } else { rise_at(age) };
+            if rise != e.rise || hidden != e.hidden {
                 e.rise = rise;
+                e.hidden = hidden;
                 let p = &self.pages[e.page];
                 for (kind, slot) in e.slots.iter().enumerate() {
                     let Some(slot) = *slot else { continue };
                     let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
-                    // The record's level-of-detail word: 32 bytes into the record (see `Record`).
+                    let base = index * RECORD_BYTES;
+                    // The record's count (offset 28): zero hides the part from the culler. Its level-of-detail word
+                    // (offset 32) carries the rise.
+                    let count = if hidden { 0 } else { e.counts[kind] };
+                    queue.write_buffer(&p.records, base + 28, &count.to_le_bytes());
                     let code = instance_code(e.pos.lod as u32, rise);
-                    queue.write_buffer(&p.records, index * RECORD_BYTES + 32, &code.to_le_bytes());
+                    queue.write_buffer(&p.records, base + 32, &code.to_le_bytes());
                 }
             }
-            if rise == 0 {
+            if !hidden && rise == 0 {
                 done.push(pos);
             }
         }
@@ -365,8 +394,26 @@ impl Pool {
         let size = (CS as i32 * pos.cell()) as f32;
         let min = [ox as f32, oy as f32, oz as f32];
         let max = [min[0] + size, min[1] + size, min[2] + size];
-        let assemble = self.clock < self.window_until;
-        let rise = if assemble { 255 } else { 0 };
+        let footprint = [ox, oy, oz];
+        let (start, rise, hidden) = if self.clock < self.window_until {
+            let now = self.clock;
+            let origin = self.origin;
+            let size_blocks = (CS as i32 * pos.cell()) as f32;
+            let start = *self.reveals.entry(footprint).or_insert_with(|| {
+                let cx = ox as f32 + size_blocks * 0.5 - origin[0];
+                let cz = oz as f32 + size_blocks * 0.5 - origin[2];
+                now + reveal_delay(cx.hypot(cz))
+            });
+            let age = now - start;
+            if age < 0.0 {
+                (start, 255, true)
+            } else {
+                (start, rise_at(age), false)
+            }
+        } else {
+            (0.0, 0, false)
+        };
+        let counts = [ranges.solid, ranges.total - ranges.solid];
         let p = &mut self.pages[page];
         queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, vertices);
         let mut slots = [None, None];
@@ -389,7 +436,7 @@ impl Pool {
                 min,
                 first: part_first,
                 max,
-                count,
+                count: if hidden { 0 } else { count },
                 lod: instance_code(pos.lod as u32, rise),
                 _pad: [0; 3],
             };
@@ -400,7 +447,7 @@ impl Pool {
                 bytemuck::bytes_of(&record),
             );
         }
-        if assemble {
+        if self.clock < self.window_until && (hidden || rise > 0) {
             self.assembling.push(pos);
         }
         self.chunks.insert(
@@ -412,7 +459,9 @@ impl Pool {
                 ranges,
                 lamps,
                 slots,
-                born: self.clock,
+                start,
+                counts,
+                hidden,
                 rise,
             },
         );
@@ -547,6 +596,9 @@ impl Pool {
                 continue;
             }
             pass.set_vertex_buffer(0, self.pages[e.page].vertices.slice(..));
+            if e.hidden {
+                continue;
+            }
             // The instance carries the level of detail (for the shaders' ring crossfade) and the chunk's rise.
             let inst = instance_code(e.pos.lod as u32, e.rise);
             pass.draw(first..first + count, inst..inst + 1);
@@ -588,6 +640,18 @@ pub fn chunk_dist2(pos: &ChunkPos, cam: [f32; 3]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_reveal_grows_outwards_from_the_spawn() {
+        assert_eq!(reveal_delay(0.0), 0.0);
+        assert!((reveal_delay(SPREAD_BLOCKS * 5.0) - SPREAD_SECS).abs() < 1e-6);
+        let mut last = -1.0;
+        for d in 0..=20 {
+            let t = reveal_delay(d as f32 * 10.0);
+            assert!(t >= last, "nearer chunks never start later");
+            last = t;
+        }
+    }
 
     #[test]
     fn a_rising_chunk_starts_high_and_settles_at_zero() {

@@ -441,7 +441,7 @@ impl App {
             gpu.reset_world();
             // `TERRANE_SWITCH=assemble`: the new chunks rise into place as they arrive, instead of the ring.
             if crate::render::switch_is_assemble() {
-                gpu.pool.begin_assembly();
+                gpu.pool.begin_assembly([eye[0], eye[1], eye[2]]);
             }
         }
     }

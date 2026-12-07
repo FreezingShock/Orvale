@@ -1,0 +1,29 @@
+# Seed switch reveal check (assemble mode): switch seeds with F6 (new random seed), shoot the reveal while it runs,
+# then walk and switch again. Run with TERRANE_SWITCH=assemble. Shots are timed by wait_ms and each one waits until
+# it is saved, so the times are approximate. The report shows the state at each shot.
+wait_ms 4000
+shot start_seed7
+key tap F6
+wait_ms 150
+shot switch1_t150ms
+wait_ms 300
+shot switch1_t450ms
+wait_ms 500
+shot switch1_t950ms
+wait_ms 2500
+shot switch1_settled
+key tap F6
+wait_ms 200
+shot switch2_t200ms
+wait_ms 3000
+shot switch2_settled
+key down KeyW
+wait_ms 3000
+key up KeyW
+key tap F6
+wait_ms 300
+shot walk_then_switch3
+wait_ms 3000
+shot walk_switch3_settled
+log end
+quit
