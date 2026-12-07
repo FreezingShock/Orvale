@@ -299,6 +299,16 @@ fn finite(v: f32) -> Option<f32> {
 
 /// The item key a file names, after any rename. A canonical `orvale:` id names the same key as the bare one, so
 /// a file written either way reads the same. `None` when this build has no such key.
+/// The static key of a stack a save names: a material (`orvale:oak_log`) or a block item (`cobble`, `grass_tuft`).
+/// `None` for a key this build does not have. Air and water are not items, so they are `None` too.
+fn stack_key(key: &str) -> Option<&'static str> {
+    data::material(resolve(key)).map(|def| def.key).or_else(|| {
+        crate::gameplay::inventory::item_block(resolve(key))
+            .and_then(crate::blocks::def)
+            .map(|block| block.name)
+    })
+}
+
 fn resolve(key: &str) -> &str {
     let key = key.strip_prefix("orvale:").unwrap_or(key);
     ALIASES
@@ -519,8 +529,8 @@ impl Reader {
                         if *key == NONE {
                             self.grid[i] = None;
                         } else {
-                            match data::material(resolve(key)) {
-                                Some(def) => self.grid[i] = Some((def.key, n)),
+                            match stack_key(key) {
+                                Some(name) => self.grid[i] = Some((name, n)),
                                 None => {
                                     self.dropped.insert((*key).to_owned());
                                 }
@@ -589,10 +599,10 @@ impl Reader {
         if slot >= bag || count == 0 {
             return false;
         }
-        match data::material(resolve(key)) {
-            Some(def) => {
+        match stack_key(key) {
+            Some(name) => {
                 let stack = Stack::Material {
-                    key: def.key,
+                    key: name,
                     count: count.min(STACK_LIMIT),
                 };
                 self.profile.inventory.set_slot(slot, Some(stack));
@@ -722,6 +732,38 @@ pub(crate) mod tests {
             ],
             drops: Vec::new(),
         }
+    }
+
+    #[test]
+    fn block_stacks_in_the_bag_survive_a_save() {
+        // A block item (cobble, grass tuft) is a bag stack like any material. It must come back from a save.
+        let mut s = sample();
+        s.profile.inventory.set_slot(
+            30,
+            Some(Stack::Material {
+                key: "cobble",
+                count: 12,
+            }),
+        );
+        s.profile.inventory.set_slot(
+            31,
+            Some(Stack::Material {
+                key: "grass_tuft",
+                count: 7,
+            }),
+        );
+        let read = decode(&encode(&s, 0)).expect("a fresh save reads back");
+        let bag = read.snapshot.profile.inventory.slots();
+        assert_eq!(
+            bag[30],
+            s.profile.inventory.get(30).cloned(),
+            "a cobble stack was dropped on load"
+        );
+        assert_eq!(
+            bag[31],
+            s.profile.inventory.get(31).cloned(),
+            "a grass tuft stack was dropped on load"
+        );
     }
 
     /// Wraps a body in a valid header, so a test can check the body rules alone.
