@@ -173,6 +173,7 @@ pub fn start_from_args(game: Box<dyn Game<Settings = Settings, Profile = Profile
 pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>>) {
     let ground = WorldPlan::new(seed).landmarks[0].ground;
     let settings = Settings::load();
+    crate::render::set_assemble(settings.seed_switch == 1);
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let (to_world, from_world, world_thread) =
@@ -439,6 +440,10 @@ impl App {
         self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.reset_world();
+            // `TERRANE_SWITCH=assemble`: the new chunks rise into place as they arrive, instead of the ring.
+            if crate::render::switch_is_assemble() {
+                gpu.pool.begin_assembly();
+            }
         }
     }
 
@@ -446,6 +451,7 @@ impl App {
     fn apply_settings(&mut self, before: &Settings) {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
+        crate::render::set_assemble(now.seed_switch == 1);
         if now.leaf_quality != before.leaf_quality {
             let _ = self.to_world.send(Cmd::Leaf(now.leaf_quality));
         }

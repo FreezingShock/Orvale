@@ -260,6 +260,29 @@ pub struct Entry {
     pub lamps: Vec<[f32; 3]>,
     /// Record slots of the opaque and leaf parts, when each part is not empty.
     slots: [Option<u32>; 2],
+    /// The pool's clock when the chunk arrived, and how high it still sits (see `rise_at`).
+    born: f32,
+    rise: u32,
+}
+
+/// Seconds a chunk takes to settle into place after it arrives during a seed switch (see `begin_assembly`).
+pub const ASSEMBLE_SECS: f32 = 0.9;
+/// How far above its place a chunk starts, in blocks. The shader uses the same value (`ASSEMBLE_RISE` in shader.wgsl).
+pub const ASSEMBLE_RISE: f32 = 24.0;
+/// Seconds after a seed switch in which arriving chunks assemble. Later chunks settle at once, as before.
+pub const ASSEMBLE_WINDOW: f32 = 12.0;
+
+/// How high a chunk still sits, quantized to 0..=255, for a chunk `age` seconds old. 255 at arrival, 0 once settled.
+pub fn rise_at(age: f32) -> u32 {
+    let t = (age / ASSEMBLE_SECS).clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - t).powi(3);
+    ((1.0 - eased) * 255.0).round() as u32
+}
+
+/// The record's and the draw's instance for a chunk: its level of detail in the low four bits, its rise above
+/// the bits 4 and up. The shader reads both (see `vs_main` in shader.wgsl).
+pub fn instance_code(lod: u32, rise: u32) -> u32 {
+    lod | (rise << 4)
 }
 
 /// Every page, and the chunks on them.
@@ -267,6 +290,12 @@ pub struct Entry {
 pub struct Pool {
     pub pages: Vec<Page>,
     pub chunks: BTreeMap<ChunkPos, Entry>,
+    /// Seconds this pool has run, from `advance`. Used to age the chunks that are assembling.
+    clock: f32,
+    /// Chunks that arrive before this clock time assemble. Set by `begin_assembly`.
+    window_until: f32,
+    /// Chunks still rising into place. `advance` settles them.
+    assembling: Vec<ChunkPos>,
     /// The order the pages are drawn in, per kind: nearest chunk first for opaque when sorting, else page order.
     /// Set by `write_order`. Leaves keep page order: their holes make some draw orders differ by a few pixels.
     pub page_order: [Vec<usize>; 2],
@@ -275,6 +304,43 @@ pub struct Pool {
 impl Pool {
     pub fn new() -> Pool {
         Pool::default()
+    }
+
+    /// Chunks that arrive from now on rise into place for `ASSEMBLE_SECS`. Call when a new world starts.
+    pub fn begin_assembly(&mut self) {
+        self.window_until = self.clock + ASSEMBLE_WINDOW;
+    }
+
+    /// Moves the pool's clock on by `dt` and settles the chunks that have finished rising. Only the records of
+    /// chunks that move are written.
+    pub fn advance(&mut self, queue: &wgpu::Queue, dt: f32) {
+        self.clock += dt;
+        if self.assembling.is_empty() {
+            return;
+        }
+        let mut done = Vec::new();
+        for pos in self.assembling.iter().copied() {
+            let Some(e) = self.chunks.get_mut(&pos) else {
+                done.push(pos);
+                continue;
+            };
+            let rise = rise_at(self.clock - e.born);
+            if rise != e.rise {
+                e.rise = rise;
+                let p = &self.pages[e.page];
+                for (kind, slot) in e.slots.iter().enumerate() {
+                    let Some(slot) = *slot else { continue };
+                    let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
+                    // The record's level-of-detail word: 32 bytes into the record (see `Record`).
+                    let code = instance_code(e.pos.lod as u32, rise);
+                    queue.write_buffer(&p.records, index * RECORD_BYTES + 32, &code.to_le_bytes());
+                }
+            }
+            if rise == 0 {
+                done.push(pos);
+            }
+        }
+        self.assembling.retain(|p| !done.contains(p));
     }
 
     /// Puts a chunk's vertices into the pool, replacing any copy already there. `vertices` holds
@@ -299,6 +365,8 @@ impl Pool {
         let size = (CS as i32 * pos.cell()) as f32;
         let min = [ox as f32, oy as f32, oz as f32];
         let max = [min[0] + size, min[1] + size, min[2] + size];
+        let assemble = self.clock < self.window_until;
+        let rise = if assemble { 255 } else { 0 };
         let p = &mut self.pages[page];
         queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, vertices);
         let mut slots = [None, None];
@@ -322,7 +390,7 @@ impl Pool {
                 first: part_first,
                 max,
                 count,
-                lod: pos.lod as u32,
+                lod: instance_code(pos.lod as u32, rise),
                 _pad: [0; 3],
             };
             let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
@@ -331,6 +399,9 @@ impl Pool {
                 index * RECORD_BYTES,
                 bytemuck::bytes_of(&record),
             );
+        }
+        if assemble {
+            self.assembling.push(pos);
         }
         self.chunks.insert(
             pos,
@@ -341,6 +412,8 @@ impl Pool {
                 ranges,
                 lamps,
                 slots,
+                born: self.clock,
+                rise,
             },
         );
     }
@@ -474,9 +547,9 @@ impl Pool {
                 continue;
             }
             pass.set_vertex_buffer(0, self.pages[e.page].vertices.slice(..));
-            // The instance is the level of detail, so the shaders know which ring drew the fragment.
-            let lod = e.pos.lod as u32;
-            pass.draw(first..first + count, lod..lod + 1);
+            // The instance carries the level of detail (for the shaders' ring crossfade) and the chunk's rise.
+            let inst = instance_code(e.pos.lod as u32, e.rise);
+            pass.draw(first..first + count, inst..inst + 1);
             calls += 1;
         }
         calls
@@ -515,6 +588,30 @@ pub fn chunk_dist2(pos: &ChunkPos, cam: [f32; 3]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rising_chunk_starts_high_and_settles_at_zero() {
+        assert_eq!(rise_at(0.0), 255);
+        assert_eq!(rise_at(ASSEMBLE_SECS), 0);
+        assert_eq!(rise_at(ASSEMBLE_SECS * 3.0), 0);
+        let mut last = 255;
+        for i in 1..=20 {
+            let r = rise_at(ASSEMBLE_SECS * i as f32 / 20.0);
+            assert!(r <= last, "the rise only falls");
+            last = r;
+        }
+    }
+
+    #[test]
+    fn the_instance_keeps_lod_and_rise_apart() {
+        for lod in 0..6u32 {
+            for rise in [0u32, 1, 128, 255] {
+                let code = instance_code(lod, rise);
+                assert_eq!(code & 15, lod);
+                assert_eq!(code >> 4, rise);
+            }
+        }
+    }
 
     #[test]
     fn draw_rank_is_a_permutation_nearest_first() {
