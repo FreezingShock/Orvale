@@ -32,11 +32,15 @@ pub enum Ui {
     LevelUp,
     /// A collection reached a new tier: a longer, richer arpeggio than a level up.
     CollectionTier,
+    /// Armour goes on: a short metal clink with a soft ring under it.
+    Equip,
+    /// Armour comes off: the clink falling away.
+    Unequip,
 }
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 13] = [
+    pub const ALL: [Ui; 15] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -50,6 +54,8 @@ impl Ui {
         Ui::CommandError,
         Ui::LevelUp,
         Ui::CollectionTier,
+        Ui::Equip,
+        Ui::Unequip,
     ];
 
     /// The place of this sound in `ALL`, and in the names and cache.
@@ -73,6 +79,8 @@ impl Ui {
             Ui::CommandError => "ui_command_error",
             Ui::LevelUp => "ui_level_up",
             Ui::CollectionTier => "ui_collection_tier",
+            Ui::Equip => "ui_equip",
+            Ui::Unequip => "ui_unequip",
         }
     }
 
@@ -275,6 +283,48 @@ impl Ui {
                 });
                 parts
             }
+            Ui::Equip => vec![
+                // A bright metal clink: a high tick over two inharmonic rings, so it reads as metal, not a chime.
+                Noise {
+                    gain: 0.10,
+                    decay: 0.012,
+                    cutoff: 7000.0,
+                    high: true,
+                },
+                Ping {
+                    at: 0.0,
+                    hz: 1870.0,
+                    gain: 0.12,
+                    decay: 0.16,
+                },
+                Ping {
+                    at: 0.02,
+                    hz: 2520.0,
+                    gain: 0.07,
+                    decay: 0.12,
+                },
+            ],
+            Ui::Unequip => vec![
+                // The same clink, falling: a lower ring first, then a softer knock under it.
+                Ping {
+                    at: 0.0,
+                    hz: 1560.0,
+                    gain: 0.10,
+                    decay: 0.14,
+                },
+                Ping {
+                    at: 0.07,
+                    hz: 1040.0,
+                    gain: 0.08,
+                    decay: 0.16,
+                },
+                Noise {
+                    gain: 0.06,
+                    decay: 0.02,
+                    cutoff: 2500.0,
+                    high: false,
+                },
+            ],
         }
     }
 }
