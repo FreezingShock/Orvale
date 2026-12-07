@@ -98,6 +98,15 @@ pub trait Game {
     /// Draw the creative window in the Pack's place (E in Creative mode). `open` is the Pack's open motion, 0 to 1.
     /// The default draws nothing, so a game without a creative window needs no code here.
     fn creative(&self, _ctx: &Context, _hud: &mut Hud, _profile: &mut Self::Profile, _open: f32) {}
+    /// Draw the creative tab strip in the Pack's gear face, in `rect` (Creative mode only). The default draws nothing.
+    fn creative_strip(
+        &self,
+        _ctx: &Context,
+        _rect: egui::Rect,
+        _hud: &mut Hud,
+        _profile: &mut Self::Profile,
+    ) {
+    }
     /// Esc inside the book: go back one page. Returns true when it did, false when the book is on its first page.
     fn book_back(&self) -> bool;
     /// The book opens on its first page (called when the Pack opens on the book, and when the book is left).

@@ -126,6 +126,9 @@ pub struct Settings {
     /// Smooth lighting: soft darkening in the corners and creases where blocks meet (ambient occlusion), in the
     /// blue-purple shade, never black. Off gives the flat look. The game also reads TERRANE_AO=off for an A/B check.
     pub smooth_lighting: bool,
+    /// How a new world comes in on a seed switch: 0 ring (the old frame, with the new world growing in from the
+    /// middle, the default), 1 assemble (new chunks rise into place as they arrive).
+    pub seed_switch: u8,
     // The launcher's own settings. The game reads the first three from the environment when it starts.
     /// Memory the game may use, in megabytes, 1024 to 32768. 0 means the Recommended value for this machine (see
     /// `memory::setting_for`). Passed to the game as TERRANE_MEMORY_MB.
@@ -170,6 +173,7 @@ impl Default for Settings {
             leaf_quality: 2,
             cloud_quality: if cfg!(target_os = "macos") { 1 } else { 2 },
             smooth_lighting: true,
+            seed_switch: 0,
             memory_mb: 0,
             worker_threads: 0,
             launch_args: String::new(),
@@ -234,6 +238,7 @@ impl Settings {
                 "smooth_lighting" => {
                     s.smooth_lighting = parse_bool(value).unwrap_or(s.smooth_lighting)
                 }
+                "seed_switch" => s.seed_switch = value.parse().unwrap_or(s.seed_switch),
                 "check_updates" => s.check_updates = parse_bool(value).unwrap_or(s.check_updates),
                 "mouse_sensitivity" => {
                     s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
@@ -280,6 +285,7 @@ impl Settings {
              leaf_quality = {}\n\
              cloud_quality = {}\n\
              smooth_lighting = {}\n\
+             seed_switch = {}\n\
              memory_mb = {}\n\
              worker_threads = {}\n\
              launch_args = {}\n\
@@ -306,6 +312,7 @@ impl Settings {
             self.leaf_quality,
             self.cloud_quality,
             self.smooth_lighting,
+            self.seed_switch,
             self.memory_mb,
             self.worker_threads,
             self.launch_args,
@@ -335,6 +342,7 @@ impl Settings {
         self.effects_volume = self.effects_volume.min(100);
         self.ui_volume = self.ui_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
+        self.seed_switch = self.seed_switch.min(1);
         self.cloud_quality = self.cloud_quality.min(2);
         // 0 means the Recommended value for this machine (resolved by the launcher).
         if self.memory_mb != 0 {

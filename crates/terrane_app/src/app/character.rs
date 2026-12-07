@@ -1843,7 +1843,7 @@ pub(super) fn buttons_sidebar(
     p.text(
         Pos2::new(right, y),
         Align2::RIGHT_CENTER,
-        format!("Skill level {}", ledger.total_level()),
+        format!("Skill level {}", ledger.shown_total_level()),
         body_font(14.0),
         muted,
     );
@@ -1998,7 +1998,7 @@ pub(super) fn buttons_sidebar(
         p.text(
             Pos2::new(left + 96.0, y - 4.0),
             Align2::LEFT_CENTER,
-            ledger.skill_level(*s).to_string(),
+            btn::shown_level(ledger.skill_level(*s)).to_string(),
             display_font(15.0),
             alpha(c, a),
         );
