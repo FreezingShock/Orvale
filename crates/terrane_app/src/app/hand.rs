@@ -226,8 +226,7 @@ pub(crate) fn view_to_arm() -> Mat4 {
 
 /// Smooth start and end for a 0..1 value.
 fn smooth(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
+    terrane_core::noise::smoothstep(0.0, 1.0, x)
 }
 
 /// How far the swing has turned at `t` (0 at the start, 1 at the hit, 0 at rest), for `t` from 0 to 1. The strike
