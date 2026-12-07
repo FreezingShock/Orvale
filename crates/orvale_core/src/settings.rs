@@ -163,6 +163,12 @@ pub struct Settings {
     pub minimap_span: u16,
     /// Turn the minimap with the player (facing up) instead of keeping north up.
     pub minimap_rotate: bool,
+    /// Frame rate cap: 0 off (vsync or the monitor decides), 1 is 30 frames a second, 2 is 60. Lower caps use less
+    /// power on a laptop. Ignored while `battery_saver` is on, which sets its own cap.
+    pub frame_cap: u8,
+    /// Battery saver: caps frames at 30 a second, turns cloud shadows off and leaves to Fast, and keeps the saved
+    /// values, so turning it off restores them. Read through `effective_*`, never directly, when drawing.
+    pub battery_saver: bool,
 }
 
 impl Default for Settings {
@@ -201,6 +207,8 @@ impl Default for Settings {
             minimap_size: 180,
             minimap_span: 160,
             minimap_rotate: false,
+            frame_cap: 0,
+            battery_saver: false,
         }
     }
 }
@@ -281,6 +289,8 @@ impl Settings {
                 "minimap_shape" => s.minimap_shape = value.parse().unwrap_or(s.minimap_shape),
                 "minimap_size" => s.minimap_size = value.parse().unwrap_or(s.minimap_size),
                 "minimap_span" => s.minimap_span = value.parse().unwrap_or(s.minimap_span),
+                "frame_cap" => s.frame_cap = value.parse().unwrap_or(s.frame_cap),
+                "battery_saver" => s.battery_saver = parse_bool(value).unwrap_or(s.battery_saver),
                 "minimap_rotate" => {
                     s.minimap_rotate = parse_bool(value).unwrap_or(s.minimap_rotate)
                 }
@@ -325,7 +335,9 @@ impl Settings {
              minimap_shape = {}\n\
              minimap_size = {}\n\
              minimap_span = {}\n\
-             minimap_rotate = {}\n",
+             minimap_rotate = {}\n\
+             frame_cap = {}\n\
+             battery_saver = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
@@ -358,6 +370,8 @@ impl Settings {
             self.minimap_size,
             self.minimap_span,
             self.minimap_rotate,
+            self.frame_cap,
+            self.battery_saver,
         );
         for (action, key) in KEY_ACTIONS.iter().zip(&self.keys) {
             text.push_str(&format!("key_{action} = {key}\n"));
@@ -365,8 +379,31 @@ impl Settings {
         text
     }
 
+    /// The frame cap in frames a second, or `None` for no cap. Battery saver forces 30.
+    pub fn effective_frame_cap(&self) -> Option<u32> {
+        if self.battery_saver {
+            return Some(30);
+        }
+        match self.frame_cap {
+            1 => Some(30),
+            2 => Some(60),
+            _ => None,
+        }
+    }
+
+    /// Cloud quality after battery saver: off while it is on.
+    pub fn effective_cloud_quality(&self) -> u8 {
+        if self.battery_saver { 0 } else { self.cloud_quality }
+    }
+
+    /// Leaf quality after battery saver: at most Fast (1) while it is on.
+    pub fn effective_leaf_quality(&self) -> u8 {
+        if self.battery_saver { self.leaf_quality.min(1) } else { self.leaf_quality }
+    }
+
     /// The same settings with every value pulled into its range.
     pub fn clamped(mut self) -> Settings {
+        self.frame_cap = self.frame_cap.min(2);
         self.fov_deg = finite_or(self.fov_deg, 60.0).clamp(40.0, 90.0);
         self.view_distance = self.view_distance.clamp(2, 12) & !1; // even: 2, 4, ... 12
         self.detail_levels = self.detail_levels.clamp(3, 6);
@@ -619,5 +656,28 @@ mod tests {
         s.ui_volume = 20;
         assert!((s.gain_for(Category::Ui) - 0.2).abs() < 1e-6);
         assert_eq!(s.gain_for(Category::World), s.world_gain());
+    }
+
+    #[test]
+    fn battery_saver_caps_frames_and_lowers_detail_without_losing_the_saved_values() {
+        let plain = Settings { frame_cap: 0, cloud_quality: 2, leaf_quality: 3, ..Settings::default() };
+        assert_eq!(plain.effective_frame_cap(), None);
+        assert_eq!((plain.effective_cloud_quality(), plain.effective_leaf_quality()), (2, 3));
+
+        let saver = Settings { battery_saver: true, frame_cap: 2, ..plain.clone() };
+        assert_eq!(saver.effective_frame_cap(), Some(30));
+        assert_eq!(saver.effective_cloud_quality(), 0);
+        assert_eq!(saver.effective_leaf_quality(), 1);
+        // The stored values are untouched, so turning the saver off restores them.
+        assert_eq!((saver.cloud_quality, saver.leaf_quality, saver.frame_cap), (2, 3, 2));
+    }
+
+    #[test]
+    fn frame_cap_and_battery_saver_round_trip_and_clamp() {
+        let s = Settings { frame_cap: 2, battery_saver: true, ..Settings::default() };
+        let back = Settings::from_text(&s.to_text());
+        assert_eq!((back.frame_cap, back.battery_saver), (2, true));
+        assert_eq!(Settings::from_text("frame_cap = 9").clamped().frame_cap, 2);
+        assert_eq!(Settings::default().effective_frame_cap(), None);
     }
 }

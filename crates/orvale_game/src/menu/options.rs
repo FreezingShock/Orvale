@@ -159,7 +159,7 @@ fn rail(ui: &mut Ui, menu: &mut Menu, p: f32) {
 }
 
 fn graphics(ui: &mut Ui, s: &mut Settings, p: f32) {
-    let rows = Rows::new(p, 9);
+    let rows = Rows::new(p, 11);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Graphics"));
     if let Some(v) = reveal::element(ui, rows.next(), |ui| {
         widgets::slider(
@@ -227,6 +227,19 @@ fn graphics(ui: &mut Ui, s: &mut Settings, p: f32) {
         widgets::toggle(ui, "Smooth lighting", &mut s.smooth_lighting, None)
     });
     ui.add_space(18.0);
+    if let Some(i) = reveal::element(ui, rows.next(), |ui| {
+        choice(
+            ui,
+            "Frame cap",
+            &["Off", "30 FPS", "60 FPS"],
+            s.frame_cap.min(2) as usize,
+        )
+    }) {
+        s.frame_cap = i as u8;
+    }
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Battery saver", &mut s.battery_saver, None)
+    });
     reveal::element(ui, rows.next(), |ui| {
         widgets::toggle(ui, "V-sync", &mut s.vsync, None)
     });
