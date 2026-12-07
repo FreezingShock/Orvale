@@ -250,6 +250,43 @@ mod tests {
         assert!(stack_for("orvale:not_an_item", 1).is_none());
     }
 
+    /// Every listed item that puts down a block puts down its own block, and holds the model of that block: the held
+    /// model is `block_look` of the placed id, so what is in the hand is the block that lands in the world. The one
+    /// named exception is a log, which goes down as the trunk block (see `inventory::placed_as`).
+    #[test]
+    fn every_placeable_item_places_its_own_block_and_holds_its_model() {
+        use crate::blocks;
+        use crate::gameplay::inventory::placed_block;
+        use crate::item_look;
+        let mut checked = 0;
+        let mut wrong_model = Vec::new();
+        for l in items() {
+            let stack = stack_for(&l.id, 1).unwrap();
+            let Some(placed) = placed_block(&stack) else {
+                continue;
+            };
+            checked += 1;
+            let bare = ids::bare(&l.id);
+            let want = if bare == "oak_log" { "trunk" } else { bare };
+            assert_eq!(
+                blocks::def(placed).map(|d| d.name),
+                Some(want),
+                "{} places the wrong block",
+                l.id
+            );
+            let held = item_look::of(&stack);
+            let block = item_look::block_look(placed);
+            if held.pieces != block.pieces || held.form != block.form {
+                wrong_model.push(l.id.clone());
+            }
+        }
+        assert!(checked > 40, "only {checked} placeable items were checked");
+        assert!(
+            wrong_model.is_empty(),
+            "held model differs from the placed block's model: {wrong_model:?}"
+        );
+    }
+
     /// Air and water are terrain, not items: they never appear in the menu, and no stack is made for them.
     #[test]
     fn air_and_water_are_not_creative_items() {
