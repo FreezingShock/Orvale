@@ -33,6 +33,11 @@ fn coarse_cells_are_water_wherever_fine_water_is() {
                         for dz in 0..2 {
                             let (x, z) = (ox + i as i32 * 2 + dx, oz + k as i32 * 2 + dz);
                             let ft = w.surface_y(x, z, 319) + 1;
+                            // Only chunk y = 0 is loaded: a surface above its top belongs to the chunk above it, so a
+                            // coarse column full to the top says nothing about it (rivers stand that high in the hills).
+                            if ft > oy + CS as i32 * 2 {
+                                continue;
+                            }
                             let fb = w.get_block(x, ft - 1, z);
                             let water = |b: u8| b == terrane_core::block::Block::Water as u8;
                             let key = match (water(cb), water(fb)) {

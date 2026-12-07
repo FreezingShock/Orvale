@@ -19,7 +19,8 @@ explanation with numbers is `docs/engine/WORLDGEN.md`. This file is the code map
   `grass_for` maps a biome to its ground block. `MAX_TREE_DENSITY` is 0.95.
 - `crates/terrane_core/src/landform.rs` (7 Dec): climate (`climate`, warped, broad), terrain styles (`styles`: plains,
   woods, arid, wet, cold), `ridged` mountains, `terrace`, rare cell landforms (`tors`, `buttes`, `spires`, `lake`), and
-  rivers (`river` gives both classes' `RiverCut`s, `carve_river` applies them). `base_parts` returns `BaseParts`; its
+  rivers (`river` gives the nearest great river's and stream's `RiverCut`s from `rivernet`, `carve_river` applies them
+  with their levees). `rivernet.rs`: the drainage network (nodes, `acc`, levels, segments, pit lakes). `base_parts` returns `BaseParts`; its
   `extra` (terraces and landforms) is left out of `coarse_height` so trails route over smooth ground.
 - `crates/terrane_core/src/gen.rs`: `Generator` (`columns` for a 32 x 32 footprint, cached; `generate` and
   `generate_exact` for a chunk; `build` is the body). `landmark_block` and `landmark_cell` sample landmark content
