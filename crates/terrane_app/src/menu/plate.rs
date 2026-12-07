@@ -64,6 +64,21 @@ pub fn fill_bevel(painter: &Painter, rect: Rect, cut: f32, fill: Color32) {
     ));
 }
 
+/// A small solid diamond centred on `at`, `r` from its centre to each point. The Orvale ornament for a
+/// marked row or tip, in place of a one-sided bar.
+pub fn diamond(painter: &Painter, at: Pos2, r: f32, color: Color32) {
+    painter.add(Shape::convex_polygon(
+        vec![
+            Pos2::new(at.x, at.y - r),
+            Pos2::new(at.x + r, at.y),
+            Pos2::new(at.x, at.y + r),
+            Pos2::new(at.x - r, at.y),
+        ],
+        color,
+        Stroke::NONE,
+    ));
+}
+
 /// The outline of a bevelled rectangle, one point wide.
 pub fn stroke_bevel(painter: &Painter, rect: Rect, cut: f32, color: Color32) {
     painter.add(Shape::closed_line(
