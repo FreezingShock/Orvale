@@ -27,6 +27,7 @@ pub struct Clock {
 impl Clock {
     /// Starts a reveal from the middle of the screen.
     pub fn start(&mut self) {
+        crate::pool::log_mark("ring start");
         self.elapsed = Some(0.0);
         self.waited = 0.0;
     }
@@ -58,6 +59,7 @@ impl Clock {
         }
         *e += dt;
         if *e >= RUN_SECS {
+            crate::pool::log_mark("ring end");
             self.elapsed = None;
         }
     }

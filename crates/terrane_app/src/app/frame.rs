@@ -368,6 +368,9 @@ impl App {
         };
         crate::startup::mark("drawn_before");
         // The seed-switch reveal waits while the spawn's chunk is still loading (see render/ring.rs).
+        if gpu.ring.clock.active() && gpu.ring.clock.hold != self.spawn_settle {
+            crate::pool::log_mark(&format!("ring hold {}", self.spawn_settle));
+        }
         gpu.ring.clock.hold = self.spawn_settle;
         gpu.ring.clock.tick(dt);
         gpu.advance_pool(dt);
