@@ -4,8 +4,9 @@
 //! A set's pieces are the items `orvale:<set>_helmet`, `_chestplate`, `_leggings` and `_boots`. The set key is found
 //! from the item key, so a new set is a row here and four rows in `data.rs`.
 
+use super::action::Action;
 use super::effect::{Effect, Target};
-use super::item::Layer;
+use super::item::{Armour, Layer};
 use super::profile::Profile;
 
 /// How many pieces of one set must be worn before its bonus applies.
@@ -106,6 +107,53 @@ pub const SETS: &[ArmourSet] = &[
     },
 ];
 
+/// Placeholder numbers for one armour piece: the flat amount a piece adds, by its set's tier. One table, so it is
+/// easy to tune once Nate has seen the screenshots. Wood (tier 0) has no piece stats yet.
+pub const PIECE_AMOUNT: &[(u8, f32)] = &[
+    (2, 0.01),
+    (3, 0.02),
+    (4, 0.03),
+    (5, 0.04),
+    (6, 0.05),
+    (7, 0.06),
+    (8, 0.08),
+];
+
+/// Which stat a piece adds to. Helmet adds Perfect chance, chestplate Perfect yield, leggings XP, boots Mine speed.
+pub fn piece_target(piece: Armour) -> Target {
+    match piece {
+        Armour::Helmet => Target::PerfectChance,
+        Armour::Chestplate => Target::PerfectYield,
+        Armour::Leggings => Target::XpAll,
+        Armour::Boots => Target::Speed(Action::Mine),
+    }
+}
+
+/// The armour piece an item key names (`orvale:glow_steel_helmet` is the helmet), if it is one.
+pub fn piece_of(item_key: &str) -> Option<Armour> {
+    let name = item_key.strip_prefix("orvale:")?;
+    [
+        ("_helmet", Armour::Helmet),
+        ("_chestplate", Armour::Chestplate),
+        ("_leggings", Armour::Leggings),
+        ("_boots", Armour::Boots),
+    ]
+    .into_iter()
+    .find_map(|(suffix, piece)| name.ends_with(suffix).then_some(piece))
+}
+
+/// The flat stat one armour piece adds, from `PIECE_AMOUNT` at its set's tier. `None` for non-armour and for
+/// sets with no piece stats.
+pub fn piece_effect(item_key: &str) -> Option<Effect> {
+    let piece = piece_of(item_key)?;
+    let tier = set_of(item_key)?.tier;
+    let amount = PIECE_AMOUNT.iter().find(|(t, _)| *t == tier)?.1;
+    Some(Effect::Flat {
+        target: piece_target(piece),
+        amount,
+    })
+}
+
 /// The set an armour item belongs to, by its key (`orvale:glow_steel_helmet` is `glow_steel`). `None` for anything
 /// that is not one of the four armour pieces of a set.
 pub fn set_of(item_key: &str) -> Option<&'static ArmourSet> {
@@ -153,6 +201,27 @@ mod tests {
         );
         assert_eq!(set_of("orvale:iron_pickaxe"), None);
         assert_eq!(set_of("orvale:verdant_ingot"), None);
+    }
+
+    #[test]
+    fn every_non_wood_piece_has_a_stat_and_amounts_rise_with_tier() {
+        for set in SETS.iter().filter(|s| s.tier >= 2) {
+            for piece in ["helmet", "chestplate", "leggings", "boots"] {
+                let key = format!("orvale:{}_{piece}", set.key);
+                assert!(piece_effect(&key).is_some(), "{key} has no piece stat");
+            }
+        }
+        let amounts: Vec<f32> = PIECE_AMOUNT.iter().map(|(_, a)| *a).collect();
+        assert!(
+            amounts.windows(2).all(|w| w[0] < w[1]),
+            "piece stats must rise with tier"
+        );
+    }
+
+    #[test]
+    fn piece_key_names_its_piece() {
+        assert_eq!(piece_of("orvale:rime_boots"), Some(Armour::Boots));
+        assert_eq!(piece_of("orvale:iron_pickaxe"), None);
     }
 
     #[test]

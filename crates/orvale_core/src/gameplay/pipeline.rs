@@ -189,6 +189,9 @@ pub fn derive(profile: &Profile) -> Derived {
         for &effect in gear_effects(gear) {
             mods.apply(effect, 0);
         }
+        if let Some(effect) = gear.def().and_then(|d| super::sets::piece_effect(d.key)) {
+            mods.apply(effect, 0);
+        }
         if let (Some(def), Some(prefix)) = (gear.def(), gear.prefix.and_then(data::prefix)) {
             if let Some(effect) = prefix.effect_for(def.tier, def.layer) {
                 mods.apply(effect, 0);

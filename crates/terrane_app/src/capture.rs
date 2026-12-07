@@ -398,7 +398,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // is in place (run them in order: edit_target,edit_break,edit_place).
             // The first-person hand, standing on the plaza: idle, and mid-swing (the swing is pinned in the app).
             // Holding grass, a cobble block and the axe from hotbar key 1, west of the plaza tree.
-            "hand_hold_grass" | "hand_hold_block" | "hand_hold_axe" => (
+            // `hand_hold_<item>` holds any catalogue item on hotbar key 1 (see `demo_hold`).
+            hold if hold.starts_with("hand_hold_") => (
                 Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.3,
@@ -428,6 +429,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 Vec3::new(-5.0, ground + 2.2, 15.5),
                 -std::f32::consts::FRAC_PI_2,
                 -0.22,
+            ),
+            // Any placeable item, put down with its own block (`edit_place_item_<item>`), from the same aim as edit_place.
+            other if other.starts_with("edit_place_item_") => (
+                Vec3::new(0.0, ground + 4.0, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.9,
             ),
             "edit_target" | "edit_break" | "edit_place" | "edit_adventure" | "crack_2"
             | "crack_5" | "crack_8" => (
@@ -468,7 +475,10 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tip"
             | "hud_tip_gear"
             | "hud_tools"
-            | "hud_tip_tool" => (
+            | "hud_tip_tool"
+            | "hud_tip_armour"
+            | "hud_icons_ore"
+            | "hud_icons_armour" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
@@ -509,6 +519,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             ),
             "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_action" | "dwarf_flight" => (
                 Vec3::new(0.0, ground + 1.9, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
+            // `dwarf_armour_<set>_<front|side|back>` and `dwarf_armour_pieces_<view>`: armour sets, four dwarves each.
+            n if n.starts_with("dwarf_armour_") => (
+                Vec3::new(6.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
             ),
