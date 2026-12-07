@@ -56,15 +56,15 @@ files other threads are editing are listed here only.
 | `terrane_app/src/menu/liquid.rs` `mix_rgb` | menu | clamps, rounds |
 | `orvale_game/src/menu/book.rs` `lerp` | menu | clamps, rounds |
 | `orvale_launcher/src/ui.rs` `mix_rgb`, `mix_color` | launcher | rounds |
-| `terrane_app/src/hud/craft.rs` `lerp_rgb` | HUD (free) | rounds, no clamp |
-| `orvale_core/src/sprites.rs` `mix` | sprites (free) | rounds, no clamp |
-| `terrane_app/src/app/character.rs` `mix` | character (free) | truncates (`as u8`) |
-| `orvale_core/src/buttons/look.rs` `mix` | buttons (free) | truncates |
-| `terrane_core/src/map.rs` `mix` | map thread (avoid) | returns `f32` |
+| `terrane_app/src/hud/craft.rs` `lerp_rgb` | HUD | **Done in this PR** (now `terrane_core::color::mix_rgb`) |
+| `orvale_core/src/sprites.rs` `mix` | sprites (free) | rounds, no clamp. Not yet moved |
+| `terrane_app/src/app/character.rs` `mix` | character | **Done in this PR** (was truncating, now rounds) |
+| `orvale_core/src/buttons/look.rs` `mix` | buttons | **Done in this PR** (was truncating, now rounds) |
+| `terrane_core/src/map.rs` `mix` | map thread (avoid) | returns `f32`. Not moved |
 
-Proposal: one `mix_rgb(a, b, t) -> [u8; 3]` in `terrane_ui` (clamped, rounded), and `orvale_core` takes a plain
-`[u8; 3]` version because it has no UI crate. Rounding instead of truncating shifts some colours by one level, so switch the
-truncating callers with a before-and-after screenshot compare. Owners: menu, launcher and map threads for their files.
+Done: `terrane_core::color::mix_rgb(a, b, t) -> [u8; 3]` (clamped, rounded). Callers that truncated now round, so a channel
+can move by one level. No before-and-after capture was made: this container has no Vulkan driver. Needs a PC or Mac
+capture compare before it is called checked. Still to do, owned by others: menu, launcher and map copies.
 
 ### 3c. Easing curves elsewhere
 
@@ -84,11 +84,9 @@ before any merge. Not done.
 
 | Warning | Where | Owner |
 | --- | --- | --- |
-| unused variable `show_window` | `app/frame.rs:411` | app and launcher-window fix (`claude/window-visible-fix`). Check that branch before touching it |
-| unused variable `footprint` | `pool.rs:520` | worker and leak thread (avoid) |
-| `f64` to `f32` fallback | `map/draw.rs:549` | map thread (avoid) |
-
-Each is one line. Not fixed here, because each sits in a file another thread is editing.
+| unused variable `show_window` | `app/frame.rs` | **Fixed in this PR** (removed). `claude/window-visible-fix` is a separate unmerged branch; check it on rebase |
+| unused variable `footprint` | `pool.rs` | **Fixed in this PR** (duplicate line removed) |
+| `f64` to `f32` fallback | `map/draw.rs:549` | map thread (avoid). Not fixed |
 
 ## 5. Oversized files (lines, from `wc -l`)
 
@@ -111,8 +109,8 @@ Nothing is split in this PR. A split is a move, so it needs the owning thread to
   above. Clippy was not run, so unused `pub` items are not checked.
 - **Docs drift:** every path named in `INDEX.md`, `MODULE_MAP.md` and `PITFALLS.md` exists. Not checked: line numbers and
   the contents of each entry.
-- **File naming:** `docs/audits/AUDIT_2026-12-08-overnight.md` is dated after today (7 Dec). Check whether the date is a
-  typo. Not changed.
+- **File naming:** `docs/audits/AUDIT_2026-12-08-overnight.md` is not a typo. Its header says "7 to 8 Dec 2026", so the
+  name is correct. Not changed.
 
 ## 7. Next
 
@@ -120,4 +118,4 @@ Nothing is split in this PR. A split is a move, so it needs the owning thread to
 2. Move `out_cubic` into `terrane_core::anim` (section 3c). Its own small PR.
 3. HUD owner: split `hud/mod.rs` (section 5).
 4. Map thread: swap `map.rs` `smooth01` for `noise::smoothstep` and fix the `f64` warning.
-5. Check the date on `AUDIT_2026-12-08-overnight.md`.
+5. Menu and launcher owners: move their colour-mix copies onto `terrane_core::color::mix_rgb`.
