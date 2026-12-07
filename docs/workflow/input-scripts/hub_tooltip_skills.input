@@ -1,0 +1,12 @@
+# Hover a Hearthbook skill slot so its tooltip shows, for the one-sided bar check.
+# Coordinates are window pixels at the default 1280x720 (Skills is the crossed-swords slot).
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+key tap KeyM
+wait_ms 2000
+mouse move 415 204
+wait_ms 1500
+shot hub_tooltip_skills
+log after_hover
+quit

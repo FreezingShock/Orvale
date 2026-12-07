@@ -4,9 +4,16 @@
 //!
 //! Commands in the table are the ones the game can carry out today. `/give` is not listed: items come
 //! with the inventory.
+use crate::gameplay::inventory;
 use crate::mode::GameMode;
+use std::sync::OnceLock;
 use terrane_core::command::{parse, Arg, ArgSpec, Choice, Error, Parsed, Spec, Value};
 use terrane_core::coord::Coord;
+
+/// Most of one item `/give` hands out in one line.
+pub const GIVE_MAX: u64 = 1000;
+/// The slowest and fastest `/speed` takes. 1 is normal.
+pub const SPEED_RANGE: (f64, f64) = (0.25, 8.0);
 
 /// Play styles. The game modes change lands with the character update.
 pub const MODES: &[Choice] = &[
@@ -50,6 +57,42 @@ const TP_ARGS: &[ArgSpec] = &[
         optional: false,
     },
 ];
+/// Every item `/give` accepts, as the box lists it: its bare name, and its name as the hint. Built from the item
+/// registry once (`inventory::giveable`), so a new item shows up here with no edit.
+fn give_choices() -> &'static [Choice] {
+    static LIST: OnceLock<Vec<Choice>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        let mut out: Vec<Choice> = Vec::new();
+        for g in inventory::giveable() {
+            let value = crate::ids::bare(g.key);
+            if !out.iter().any(|c| c.value == value) {
+                out.push(Choice {
+                    value,
+                    blurb: g.name,
+                });
+            }
+        }
+        out
+    })
+    .as_slice()
+}
+const GIVE_ARGS: &[ArgSpec] = &[
+    ArgSpec {
+        name: "item",
+        kind: Arg::Built(give_choices),
+        optional: false,
+    },
+    ArgSpec {
+        name: "count",
+        kind: Arg::Whole,
+        optional: true,
+    },
+];
+const SPEED_ARGS: &[ArgSpec] = &[ArgSpec {
+    name: "multiplier",
+    kind: Arg::Number,
+    optional: true,
+}];
 const SEED_ARGS: &[ArgSpec] = &[ArgSpec {
     name: "seed",
     kind: Arg::Whole,
@@ -134,6 +177,41 @@ pub const SPECS: &[Spec] = &[
         args: TP_ARGS,
     },
     Spec {
+        name: "teleport",
+        summary: "Same as /tp: move to coordinates",
+        args: TP_ARGS,
+    },
+    Spec {
+        name: "home",
+        summary: "Go to this world's home",
+        args: &[],
+    },
+    Spec {
+        name: "sethome",
+        summary: "Make this spot the home of this world",
+        args: &[],
+    },
+    Spec {
+        name: "back",
+        summary: "Go back to where you were before your last move",
+        args: &[],
+    },
+    Spec {
+        name: "spawn",
+        summary: "Go to the village at the spawn",
+        args: &[],
+    },
+    Spec {
+        name: "give",
+        summary: "Put an item in your bag",
+        args: GIVE_ARGS,
+    },
+    Spec {
+        name: "speed",
+        summary: "Show or set how fast you run on foot (1 is normal)",
+        args: SPEED_ARGS,
+    },
+    Spec {
         name: "seed",
         summary: "Show or set the world seed",
         args: SEED_ARGS,
@@ -147,6 +225,11 @@ pub const SPECS: &[Spec] = &[
         name: "season",
         summary: "Jump to a season (and a day in it, 1 to 24)",
         args: SEASON_ARGS,
+    },
+    Spec {
+        name: "clear",
+        summary: "Empty the chat",
+        args: &[],
     },
     Spec {
         name: "help",
@@ -177,6 +260,20 @@ pub enum Action {
     SkipDay,
     /// Jump to a season (0 Spring .. 3 Winter) and a day in it (0-based), keeping the hour.
     Season { season: u32, day: u32 },
+    /// Move to this world's home point. Nothing happens if none is set.
+    Home,
+    /// Make the spot the player stands on the home of this world, saved with the world.
+    SetHome,
+    /// Move back to the spot before the last move. Run again, it returns to where this one started.
+    Back,
+    /// Move to the village at the spawn, looking at the cairn.
+    Spawn,
+    /// Put `count` of the item named `item` (a canonical key or bare name from the item registry) in the bag.
+    Give { item: String, count: u32 },
+    /// Set how fast the player runs on foot, or show it when None. Flying is not changed.
+    Speed(Option<f64>),
+    /// Empty the chat.
+    Clear,
 }
 
 /// The line the chat shows when a cheat command is typed with Allow cheats off.
@@ -195,6 +292,11 @@ impl Action {
                 | Action::SkipToHour(_)
                 | Action::SkipDay
                 | Action::Season { .. }
+                | Action::Home
+                | Action::Back
+                | Action::Spawn
+                | Action::Give { .. }
+                | Action::Speed(Some(_))
         )
     }
 }
@@ -216,9 +318,24 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
                 })
             }
         },
-        ("tp", [Value::Coord(x), Value::Coord(y), Value::Coord(z)]) => {
+        ("tp" | "teleport", [Value::Coord(x), Value::Coord(y), Value::Coord(z)]) => {
             Action::Teleport([*x, *y, *z])
         }
+        ("home", []) => Action::Home,
+        ("sethome", []) => Action::SetHome,
+        ("back", []) => Action::Back,
+        ("spawn", []) => Action::Spawn,
+        ("clear", []) => Action::Clear,
+        ("give", [Value::Choice(item)]) => Action::Give {
+            item: item.to_string(),
+            count: 1,
+        },
+        ("give", [Value::Choice(item), Value::Whole(n)]) => Action::Give {
+            item: item.to_string(),
+            count: give_count(*n)?,
+        },
+        ("speed", []) => Action::Speed(None),
+        ("speed", [Value::Number(m)]) => Action::Speed(Some(speed_multiplier(*m)?)),
         ("seed", []) => Action::ShowSeed,
         ("seed", [Value::Whole(n)]) => Action::SetSeed(*n),
         ("time", []) => Action::ShowTime,
@@ -246,6 +363,31 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
             })
         }
     })
+}
+
+fn give_count(n: u64) -> Result<u32, Error> {
+    if (1..=GIVE_MAX).contains(&n) {
+        Ok(n as u32)
+    } else {
+        Err(Error::Bad {
+            arg: "count",
+            text: n.to_string(),
+            want: format!("from 1 to {GIVE_MAX}"),
+        })
+    }
+}
+
+fn speed_multiplier(m: f64) -> Result<f64, Error> {
+    let (lo, hi) = SPEED_RANGE;
+    if (lo..=hi).contains(&m) {
+        Ok(m)
+    } else {
+        Err(Error::Bad {
+            arg: "multiplier",
+            text: m.to_string(),
+            want: format!("from {lo} to {hi}"),
+        })
+    }
 }
 
 fn season(name: &str, day: u64) -> Result<Action, Error> {
@@ -279,6 +421,7 @@ pub fn help(topic: Option<&str>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gameplay::inventory;
 
     #[test]
     fn game_mode_names_are_canonical() {
@@ -399,6 +542,93 @@ mod tests {
             e.message(),
             "<mode> must be one of creative, survival, adventure, spectator, not 'purple'."
         );
+    }
+
+    #[test]
+    fn home_back_spawn_and_teleport_alias() {
+        assert_eq!(parse_line("/home"), Ok(Action::Home));
+        assert_eq!(parse_line("/sethome"), Ok(Action::SetHome));
+        assert_eq!(parse_line("/back"), Ok(Action::Back));
+        assert_eq!(parse_line("/spawn"), Ok(Action::Spawn));
+        assert_eq!(parse_line("/clear"), Ok(Action::Clear));
+        assert_eq!(
+            parse_line("/teleport 1 2 3"),
+            parse_line("/tp 1 2 3"),
+            "/teleport means /tp"
+        );
+    }
+
+    #[test]
+    fn give_takes_an_item_and_a_count() {
+        assert_eq!(
+            parse_line("/give oak_log"),
+            Ok(Action::Give {
+                item: "oak_log".into(),
+                count: 1
+            })
+        );
+        assert_eq!(
+            parse_line("/give orvale:oak_log 16"),
+            Err(Error::Bad {
+                arg: "item",
+                text: "orvale:oak_log".into(),
+                want: "one the box lists".into()
+            }),
+            "the box lists bare names, so a canonical key is refused"
+        );
+        assert_eq!(
+            parse_line("/give OAK_LOG 16"),
+            Ok(Action::Give {
+                item: "oak_log".into(),
+                count: 16
+            }),
+            "names match without regard to case"
+        );
+        assert!(parse_line("/give nonsense").is_err());
+        assert!(parse_line("/give oak_log 0").is_err());
+        assert!(parse_line("/give oak_log 1001").is_err());
+    }
+
+    #[test]
+    fn every_registered_item_parses_as_a_give() {
+        for g in inventory::giveable() {
+            let bare = crate::ids::bare(g.key);
+            assert_eq!(
+                parse_line(&format!("/give {bare}")),
+                Ok(Action::Give {
+                    item: bare.to_string(),
+                    count: 1
+                }),
+                "/give {bare}"
+            );
+        }
+    }
+
+    #[test]
+    fn give_suggests_every_registered_item() {
+        let rows = terrane_core::command::suggest("/give ", SPECS);
+        let names: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert!(names.contains(&"/give oak_log"), "{names:?}");
+        assert!(rows.len() >= inventory::giveable().len() / 2);
+    }
+
+    #[test]
+    fn speed_sets_or_shows() {
+        assert_eq!(parse_line("/speed"), Ok(Action::Speed(None)));
+        assert_eq!(parse_line("/speed 2"), Ok(Action::Speed(Some(2.0))));
+        assert!(parse_line("/speed 9").is_err());
+        assert!(parse_line("/speed 0.1").is_err());
+    }
+
+    #[test]
+    fn moves_and_gifts_need_cheats_but_home_setting_and_clear_do_not() {
+        for line in ["/home", "/back", "/spawn", "/give oak_log", "/speed 2"] {
+            assert!(parse_line(line).unwrap().needs_cheats(), "{line}");
+        }
+        for line in ["/sethome", "/clear", "/speed", "/teleport 1 2 3"] {
+            let cheats = parse_line(line).unwrap().needs_cheats();
+            assert_eq!(cheats, line.starts_with("/teleport"), "{line}");
+        }
     }
 
     #[test]

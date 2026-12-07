@@ -460,9 +460,8 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
     }
     if let Some(a) = l.accent {
         // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
-        // The wash fills the face to the bevel, so the tint reaches the slot's edges.
-        let wash = face.shrink(1.0);
-        p.rect_filled(wash, 0.0, col(a, 0.12 + 0.08 * l.hot));
+        // The wash follows the slot's bevel, so its corners are cut like the slot's own.
+        plate::fill_bevel(p, face.shrink(1.5), cut - 1.0, col(a, 0.12 + 0.08 * l.hot));
         plate::stroke_bevel(p, face.shrink(2.0), cut, col(a, 0.7 + 0.25 * l.hot));
     }
     face
@@ -1865,14 +1864,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         Stroke::new(1.0_f32, col(theme::RULE, a)),
         egui::StrokeKind::Inside,
     );
-    p.rect_filled(
-        Rect::from_min_size(
-            Pos2::new(full.left() + 6.0, full.top() + 14.0),
-            Vec2::new(3.0, (h - 28.0) * e),
-        ),
-        0.0,
-        col(acc, a),
-    );
+    // No side bar: the bevelled border in the tooltip's hue carries the accent, and the title's own rule marks the head.
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
     let s = sprite_size(PX_TIP);

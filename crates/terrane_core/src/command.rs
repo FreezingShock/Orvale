@@ -21,7 +21,9 @@ pub struct Choice {
 }
 
 /// What an argument holds.
+// The derived equality compares `Built`'s function pointer. Nothing compares specs by address, so the lint is allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(unpredictable_function_pointer_comparisons)]
 pub enum Arg {
     /// One of a fixed list. The list is also what the box suggests.
     Choice(&'static [Choice]),
@@ -34,6 +36,10 @@ pub enum Arg {
     Coord,
     /// The name of another command, for `/help`. The box suggests command names.
     Command,
+    /// One word with no list, such as an item's name. The game checks it when it acts on it.
+    Word,
+    /// A list the game builds once, such as every item it knows. Parsed and suggested like `Choice`.
+    Built(fn() -> &'static [Choice]),
 }
 
 /// One argument of a command.
@@ -63,6 +69,8 @@ pub enum Value {
     Coord(Coord),
     /// A command name, as written in the table.
     Command(&'static str),
+    /// A word as typed, for an argument with no list.
+    Word(String),
 }
 
 /// A line that parsed: the command's name from the table, and its values in argument order.
@@ -214,7 +222,8 @@ pub fn suggest(line: &str, specs: &'static [Spec]) -> Vec<Suggestion> {
     let next_sep = if index + 1 < spec.args.len() { " " } else { "" };
     let mut out = Vec::new();
     match arg.kind {
-        Arg::Choice(list) => {
+        Arg::Choice(_) | Arg::Built(_) => {
+            let list = choices(arg.kind).unwrap_or(&[]);
             for c in list.iter().filter(|c| starts_with_ci(c.value, partial)) {
                 out.push(Suggestion {
                     insert: format!("{before} {}{next_sep}", c.value),
@@ -246,11 +255,11 @@ pub fn suggest(line: &str, specs: &'static [Spec]) -> Vec<Suggestion> {
                 });
             }
         }
-        Arg::Whole | Arg::Number | Arg::Coord => {}
+        Arg::Whole | Arg::Number | Arg::Coord | Arg::Word => {}
     }
     // A number argument has no list, so the row shows the command's usage: the shape of the command.
     if out.is_empty()
-        && matches!(arg.kind, Arg::Whole | Arg::Number | Arg::Coord)
+        && matches!(arg.kind, Arg::Whole | Arg::Number | Arg::Coord | Arg::Word)
         && partial.is_empty()
     {
         out.push(Suggestion {
@@ -275,6 +284,15 @@ pub fn usage(spec: &Spec) -> String {
     s
 }
 
+/// The list a choice argument takes, when it has one.
+fn choices(kind: Arg) -> Option<&'static [Choice]> {
+    match kind {
+        Arg::Choice(list) => Some(list),
+        Arg::Built(build) => Some(build()),
+        _ => None,
+    }
+}
+
 fn convert(arg: &ArgSpec, word: &str, specs: &'static [Spec]) -> Result<Value, Error> {
     let bad = |want: String| Error::Bad {
         arg: arg.name,
@@ -282,14 +300,20 @@ fn convert(arg: &ArgSpec, word: &str, specs: &'static [Spec]) -> Result<Value, E
         want,
     };
     match arg.kind {
-        Arg::Choice(list) => list
-            .iter()
-            .find(|c| c.value.eq_ignore_ascii_case(word))
-            .map(|c| Value::Choice(c.value))
-            .ok_or_else(|| {
-                let names: Vec<&str> = list.iter().map(|c| c.value).collect();
-                bad(format!("one of {}", names.join(", ")))
-            }),
+        Arg::Choice(_) | Arg::Built(_) => {
+            let list = choices(arg.kind).unwrap_or(&[]);
+            list.iter()
+                .find(|c| c.value.eq_ignore_ascii_case(word))
+                .map(|c| Value::Choice(c.value))
+                .ok_or_else(|| match arg.kind {
+                    // A long list would make the error unreadable, so it names the kind instead.
+                    Arg::Built(_) => bad("one the box lists".to_string()),
+                    _ => {
+                        let names: Vec<&str> = list.iter().map(|c| c.value).collect();
+                        bad(format!("one of {}", names.join(", ")))
+                    }
+                })
+        }
         Arg::Whole => word
             .parse::<u64>()
             .map(Value::Whole)
@@ -303,6 +327,7 @@ fn convert(arg: &ArgSpec, word: &str, specs: &'static [Spec]) -> Result<Value, E
         Arg::Coord => Coord::parse(word)
             .map(Value::Coord)
             .ok_or_else(|| bad("a number, or ~ or ^ with a number".to_string())),
+        Arg::Word => Ok(Value::Word(word.to_string())),
         Arg::Command => match find(word, specs) {
             Some(s) => Ok(Value::Command(s.name)),
             None => Err(Error::Unknown {
