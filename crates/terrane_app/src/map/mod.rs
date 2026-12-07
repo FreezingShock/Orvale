@@ -174,6 +174,9 @@ struct Log {
     lags: u32,
     lag_worst: Duration,
     lag_last: Duration,
+    /// Worst time inside `columns` for one feed, and the worst save, since the last print (what a waiting feed sits behind).
+    cols_worst: Duration,
+    save_worst: Duration,
 }
 
 impl Log {
@@ -190,6 +193,8 @@ impl Log {
             lags: 0,
             lag_worst: Duration::ZERO,
             lag_last: Duration::ZERO,
+            cols_worst: Duration::ZERO,
+            save_worst: Duration::ZERO,
         }
     }
 
@@ -213,8 +218,15 @@ impl Log {
         }
     }
 
+    fn cols(&mut self, took: Duration) {
+        if self.on {
+            self.cols_worst = self.cols_worst.max(took);
+        }
+    }
+
     fn save(&mut self, took: Duration) {
         if self.on {
+            self.save_worst = self.save_worst.max(took);
             self.saves += 1;
             self.save_total += took;
         }
@@ -226,11 +238,15 @@ impl Log {
         }
         if self.lags > 0 {
             eprintln!(
-                "map: {} column feeds, lag {:.0} ms last, {:.0} ms worst",
+                "map: {} column feeds, lag {:.0} ms last, {:.0} ms worst; columns() worst {:.0} ms, save worst {:.0} ms",
                 self.lags,
                 self.lag_last.as_secs_f64() * 1e3,
                 self.lag_worst.as_secs_f64() * 1e3,
+                self.cols_worst.as_secs_f64() * 1e3,
+                self.save_worst.as_secs_f64() * 1e3,
             );
+            self.cols_worst = Duration::ZERO;
+            self.save_worst = Duration::ZERO;
             self.lags = 0;
             self.lag_worst = Duration::ZERO;
         }
@@ -335,7 +351,9 @@ impl Worker {
                 match feed {
                     Feed::Columns { view, cols, sent } => {
                         self.log.lag(sent.elapsed());
+                        let t = Instant::now();
                         self.columns(&view, &cols);
+                        self.log.cols(t.elapsed());
                     }
                     Feed::Show {
                         slot,
