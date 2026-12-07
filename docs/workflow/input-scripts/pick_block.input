@@ -1,0 +1,38 @@
+# Creative pick-block (middle click, rebindable as "Pick block" under Controls). Needs `cheats = true` for /gamemode.
+# Survival first: a middle click there must do nothing. Then Creative: the aimed block goes into the empty selected
+# slot, and a second pick of the same block selects that slot instead of copying it.
+# The stand spot looks down at the plaza; the aim settles on gold_leaf once the chunks under it have loaded.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+stand -6 55.5 -6 0.785 -0.9
+wait_ms 6000
+wait 60
+log survival_start
+click middle
+wait 10
+expect held none
+log survival_middle_does_nothing
+chat open
+chat type /gamemode creative
+chat send
+wait 15
+expect held none
+log creative_set
+click middle
+wait 20
+expect held gold_leaf
+expect selected 0
+log creative_picked_into_slot_0
+shot pick_block_creative
+key tap Digit2
+wait 10
+expect selected 1
+click middle
+wait 20
+expect selected 0
+expect held gold_leaf
+expect count gold_leaf 99
+log creative_pick_selects_existing_slot
+shot pick_block_selected
+quit

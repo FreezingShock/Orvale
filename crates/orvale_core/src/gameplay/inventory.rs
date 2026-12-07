@@ -370,6 +370,46 @@ impl Hotbar {
     }
 }
 
+/// The bag key a picked block is stored under: the block's base, so a lantern in any state picks the lantern item,
+/// and its name when that name is a block that can be put down. `None` for air, water and plants that cannot be put
+/// down, so a middle click on them does nothing.
+pub fn pick_key(block: u8) -> Option<&'static str> {
+    let base = terrane_core::model::base(block);
+    let name = blocks::def(base)?.name;
+    item_block(name).map(|_| name)
+}
+
+/// Creative pick-block: show `block` in the hand, as Minecraft's middle click does. If a hotbar slot already holds
+/// it, that slot is selected. Otherwise the stack goes into the selected slot when that one is empty, else into the
+/// first empty hotbar slot, and that slot is selected. With no empty slot, nothing changes. Returns whether the hand
+/// now holds the block (false when the block cannot be picked or no slot was free).
+pub fn pick_block(bag: &mut Inventory, hotbar: &mut Hotbar, block: u8) -> bool {
+    let Some(key) = pick_key(block) else {
+        return false;
+    };
+    let holds = |s: usize| matches!(bag.get(s), Some(Stack::Material { key: k, .. }) if *k == key);
+    if let Some(slot) = (0..HOTBAR_SIZE).find(|&s| holds(s)) {
+        return hotbar.select(slot);
+    }
+    let selected = hotbar.selected();
+    let target = if bag.get(selected).is_none() {
+        Some(selected)
+    } else {
+        (0..HOTBAR_SIZE).find(|&s| bag.get(s).is_none())
+    };
+    let Some(slot) = target else {
+        return false;
+    };
+    bag.set_slot(
+        slot,
+        Some(Stack::Material {
+            key,
+            count: STACK_LIMIT,
+        }),
+    );
+    hotbar.select(slot)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -592,5 +632,84 @@ mod give_tests {
     #[test]
     fn unknown_names_are_not_found() {
         assert!(find_giveable("no_such_thing").is_none());
+    }
+}
+
+#[cfg(test)]
+mod pick_tests {
+    use super::*;
+    use terrane_core::block::{Block, AIR};
+
+    fn cobble() -> u8 {
+        Block::Cobble as u8
+    }
+
+    #[test]
+    fn a_picked_block_is_the_one_it_places() {
+        let key = pick_key(cobble()).expect("cobble is an item");
+        assert_eq!(placed_block_of_key(key), Some(cobble()));
+    }
+
+    #[test]
+    fn air_and_water_pick_nothing() {
+        assert_eq!(pick_key(AIR), None);
+        assert_eq!(pick_key(Block::Water as u8), None);
+    }
+
+    #[test]
+    fn an_empty_selected_slot_takes_the_block() {
+        let mut bag = Inventory::new(DEFAULT_SLOTS);
+        let mut hotbar = Hotbar::default();
+        hotbar.select(4);
+        assert!(pick_block(&mut bag, &mut hotbar, cobble()));
+        assert_eq!(hotbar.selected(), 4);
+        assert_eq!(bag.count("cobble"), STACK_LIMIT);
+    }
+
+    #[test]
+    fn a_full_selected_slot_moves_to_the_first_empty_hotbar_slot() {
+        let mut bag = Inventory::new(DEFAULT_SLOTS);
+        bag.add_material("orvale:oak_log", 1).unwrap();
+        let mut hotbar = Hotbar::default();
+        assert!(pick_block(&mut bag, &mut hotbar, cobble()));
+        assert_eq!(
+            hotbar.selected(),
+            1,
+            "slot 0 holds the log, so slot 1 is first free"
+        );
+        assert_eq!(bag.count("orvale:oak_log"), 1, "the log is not moved");
+    }
+
+    #[test]
+    fn a_block_already_in_the_hotbar_is_selected_not_copied() {
+        let mut bag = Inventory::new(DEFAULT_SLOTS);
+        bag.set_slot(
+            6,
+            Some(Stack::Material {
+                key: "cobble",
+                count: 3,
+            }),
+        );
+        let mut hotbar = Hotbar::default();
+        assert!(pick_block(&mut bag, &mut hotbar, cobble()));
+        assert_eq!(hotbar.selected(), 6);
+        assert_eq!(bag.count("cobble"), 3);
+    }
+
+    #[test]
+    fn a_full_hotbar_changes_nothing() {
+        let mut bag = Inventory::new(DEFAULT_SLOTS);
+        for s in 0..HOTBAR_SIZE {
+            bag.set_slot(
+                s,
+                Some(Stack::Material {
+                    key: "orvale:oak_log",
+                    count: 1,
+                }),
+            );
+        }
+        let mut hotbar = Hotbar::default();
+        assert!(!pick_block(&mut bag, &mut hotbar, cobble()));
+        assert_eq!(bag.count("cobble"), 0);
     }
 }
