@@ -9,6 +9,7 @@
 //! `Snapshot` from its state and applies a loaded one back to it (`terrane_app/src/app/persist.rs`).
 //! The format is described in `docs/game/SAVES.md`.
 pub mod codec;
+pub mod home;
 pub mod store;
 
 use crate::gameplay::inventory::Stack;
