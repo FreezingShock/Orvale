@@ -123,7 +123,6 @@ pub(crate) fn start_world(
     seed: u64,
     view: (i32, u8),
     leaf: u8,
-    near_first: bool,
 ) -> (
     mpsc::Sender<Cmd>,
     mpsc::Receiver<Msg>,
@@ -135,7 +134,7 @@ pub(crate) fn start_world(
     let (world_tx, from_world) = mpsc::channel();
     let thread = std::thread::Builder::new()
         .name("world".into())
-        .spawn(move || worker(seed, view, leaf, near_first, world_rx, world_tx))
+        .spawn(move || worker(seed, view, leaf, world_rx, world_tx))
         .expect("start world thread");
     (to_world, from_world, thread)
 }
@@ -146,7 +145,6 @@ fn worker(
     seed: u64,
     mut view: (i32, u8),
     mut leaf: u8,
-    near_first: bool,
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
 ) {
@@ -355,18 +353,13 @@ fn worker(
             }
             // Build order: the ground under the camera, then the coarsest rings first so the horizon fills
             // early, then finer rings nearest first (`lod::load_order`). `pop` takes from the end, so reverse.
-            // A world started by a seed switch builds every chunk nearest the camera first, whatever its level,
-            // so the reveal spreads outward from the spawn instead of arriving far-first.
+            // Every chunk nearest the camera builds first, whatever its level, so chunks arrive and reveal outward
+            // from the player (see pool.rs `begin_front`, `insert`). A far chunk does not come in ahead of a near one.
             let pending: Vec<ChunkPos> = selection
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            let near = if near_first {
-                1 << 30
-            } else {
-                lod::NEAR_BLOCKS
-            };
-            queue = lod::load_order_within((cam[0], cam[1], cam[2]), pending, near);
+            queue = lod::load_order_within((cam[0], cam[1], cam[2]), pending, 1 << 30);
             queue.reverse();
             queued = queue.iter().copied().collect();
         }

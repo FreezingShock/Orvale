@@ -387,6 +387,10 @@ impl App {
         }
         gpu.ring.clock.hold = self.spawn_settle;
         gpu.ring.clock.tick(dt);
+        // Reveals run for every chunk, timed from the player. Captures show their chunks at once.
+        gpu.pool
+            .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
+        gpu.pool.instant = self.capture.is_some();
         gpu.advance_pool(dt, self.spawn_settle);
         // Field access (not `self.headless()`) so the borrow of `self.gpu` above stays disjoint.
         let show_window = self.capture.is_none() && self.script.is_none();

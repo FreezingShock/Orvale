@@ -275,8 +275,6 @@ pub struct Entry {
 pub const ASSEMBLE_SECS: f32 = 0.9;
 /// How far above its place a chunk starts, in blocks. The shader uses the same value (`ASSEMBLE_RISE` in shader.wgsl).
 pub const ASSEMBLE_RISE: f32 = 24.0;
-/// Seconds after a seed switch in which arriving chunks assemble. Later chunks settle at once, as before.
-pub const ASSEMBLE_WINDOW: f32 = 12.0;
 
 /// How high a chunk still sits, quantized to 0..=255, for a chunk `age` seconds old. 255 at arrival, 0 once settled.
 pub fn rise_at(age: f32) -> u32 {
@@ -320,8 +318,10 @@ pub struct Pool {
     pub chunks: BTreeMap<ChunkPos, Entry>,
     /// Seconds this pool has run, from `advance`. Used to age the chunks that are assembling.
     clock: f32,
-    /// Chunks that arrive before this clock time assemble. Set by `begin_assembly`.
-    window_until: f32,
+    /// Set when the reveals are off (`instant`, used for captures): chunks then appear at once.
+    pub instant: bool,
+    /// The latest reveal start given out. A new footprint never starts before it, so reveals run in arrival order.
+    last_start: f32,
     /// Chunks still rising into place or glowing at the front. `advance` settles them.
     assembling: Vec<ChunkPos>,
     /// True for a world-space front (`begin_front`): chunks appear without rising, with a rim glow.
@@ -340,24 +340,37 @@ pub struct Pool {
 
 impl Pool {
     pub fn new() -> Pool {
-        Pool::default()
+        Pool {
+            front: true,
+            ..Pool::default()
+        }
     }
 
-    /// Chunks that arrive from now on are revealed from `origin` outwards, each rising for `ASSEMBLE_SECS`. Call
-    /// when a new world starts, with the spawn point.
+    /// Every chunk's first reveal is timed from the player: a chunk appears once the front reaches it, with a rim
+    /// glow. The timing is set when a footprint first arrives, and kept for the world's life, so a chunk that is
+    /// remeshed, changes level, unloads and loads again never plays its reveal twice. Call each frame with the
+    /// player's position.
+    pub fn set_origin(&mut self, at: [f32; 3]) {
+        self.origin = at;
+    }
+
+    /// A seed switch: forgets the old world's reveal times, and reveals the new chunks from `origin` in the rising
+    /// style (`Assemble`). Call when a new world starts, with the spawn point.
     pub fn begin_assembly(&mut self, origin: [f32; 3]) {
-        self.window_until = self.clock + ASSEMBLE_WINDOW;
+        self.begin_reveals(origin, false);
+    }
+
+    /// A seed switch in the world-space front style (`Front`, the default). See `begin_assembly`.
+    pub fn begin_front(&mut self, origin: [f32; 3]) {
+        self.begin_reveals(origin, true);
+    }
+
+    fn begin_reveals(&mut self, origin: [f32; 3], front: bool) {
         self.origin = origin;
         self.reveals.clear();
-        self.front = false;
+        self.last_start = self.clock;
+        self.front = front;
         self.held = 0.0;
-    }
-
-    /// The world-space front: chunks arriving from now on appear as the front reaches them, from `origin` outwards,
-    /// each with a glowing rim. Call when a new world starts, with the spawn point.
-    pub fn begin_front(&mut self, origin: [f32; 3]) {
-        self.begin_assembly(origin);
-        self.front = true;
     }
 
     /// `advance`, but the clock holds still while `held` (the spawn is still loading), up to `FRONT_MAX_WAIT`
@@ -441,15 +454,21 @@ impl Pool {
         let min = [ox as f32, oy as f32, oz as f32];
         let max = [min[0] + size, min[1] + size, min[2] + size];
         let footprint = [ox, oy, oz];
-        let (start, rise, hidden, glow) = if self.clock < self.window_until {
+        let (start, rise, hidden, glow) = if !self.instant {
             let now = self.clock;
             let origin = self.origin;
             let size_blocks = (CS as i32 * pos.cell()) as f32;
-            let start = *self.reveals.entry(footprint).or_insert_with(|| {
-                let cx = ox as f32 + size_blocks * 0.5 - origin[0];
-                let cz = oz as f32 + size_blocks * 0.5 - origin[2];
-                now + reveal_delay(cx.hypot(cz))
-            });
+            let start = match self.reveals.get(&footprint) {
+                Some(s) => *s,
+                None => {
+                    let cx = ox as f32 + size_blocks * 0.5 - origin[0];
+                    let cz = oz as f32 + size_blocks * 0.5 - origin[2];
+                    let s = self.last_start.max(now + reveal_delay(cx.hypot(cz)));
+                    self.last_start = s;
+                    self.reveals.insert(footprint, s);
+                    s
+                }
+            };
             let age = now - start;
             if age < 0.0 {
                 (start, 255, true, 0)
@@ -461,14 +480,7 @@ impl Pool {
         } else {
             (0.0, 0, false, 0)
         };
-        log_insert(
-            self.clock,
-            self.clock < self.window_until,
-            pos,
-            start,
-            rise,
-            hidden,
-        );
+        log_insert(self.clock, !self.instant, pos, start, rise, hidden);
         let counts = [ranges.solid, ranges.total - ranges.solid];
         let p = &mut self.pages[page];
         queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, vertices);
@@ -503,7 +515,7 @@ impl Pool {
                 bytemuck::bytes_of(&record),
             );
         }
-        if self.clock < self.window_until && (hidden || rise > 0 || glow > 0) {
+        if !self.instant && (hidden || rise > 0 || glow > 0) {
             self.assembling.push(pos);
         }
         self.chunks.insert(
