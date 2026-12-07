@@ -356,9 +356,6 @@ pub const fn family_sprite(f: Family) -> &'static str {
 /// What a skill attribute does, for its slot.
 fn perk_text(perk: Perk) -> &'static str {
     match perk {
-        Perk::DoubleOre => {
-            "Chance for stone and metal blocks to drop an extra item. Over 100% drops more."
-        }
         Perk::DoubleCrop => "Chance for crops and plants to drop an extra item.",
         Perk::ForagingSpeed => "Wood breaks this much faster.",
         Perk::DoubleLog => "Chance for wood to drop an extra log.",

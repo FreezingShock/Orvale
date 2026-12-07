@@ -504,7 +504,7 @@ impl Hud {
         self.broke_n(block, cell, 1, 0.0, now);
     }
 
-    /// `broke`, with `count` of the main drop (Mining Fortune and Double Ore can make it more than 1) and `ore_luck`,
+    /// `broke`, with `count` of the main drop (Mining Fortune can make it more than 1) and `ore_luck`,
     /// the Ore Luck fraction that raises the rare bonus rolls (see `loot::bonus_drop`).
     pub fn broke_n(&mut self, block: u8, cell: [i32; 3], count: u32, ore_luck: f32, now: f32) {
         let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);

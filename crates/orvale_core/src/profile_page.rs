@@ -38,7 +38,7 @@ const COMBAT: &[Attribute] = &[
 const MINING: &[Attribute] = &[
     line("Mining Speed", 0.45, true),
     line("Breaking Power", 0.45, true),
-    line("Mining Fortune", 0.2, true),
+    line("Mining Fortune", 4.0, true),
     line("Ore Luck", 0.2, true),
 ];
 const FORAGING: &[Attribute] = &[
