@@ -16,7 +16,6 @@ pub mod collection;
 pub mod creative;
 pub mod data;
 pub mod effect;
-pub mod furnace;
 pub mod inventory;
 #[cfg(test)]
 mod inventory_fuzz;
@@ -30,6 +29,7 @@ pub mod recipe;
 pub mod reforge;
 pub mod rng;
 pub mod slots;
+pub mod smelting;
 pub mod stat;
 pub mod tip;
 pub mod workbench;
