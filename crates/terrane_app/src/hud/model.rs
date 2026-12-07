@@ -518,8 +518,7 @@ fn grip_third(form: Form) -> Mat4 {
         }
         Form::Small => {
             // Sits on the knuckles, in front of the fist rather than buried in it.
-            Mat4::from_translation(Vec3::new(0.0, -0.02, 0.14))
-                * Mat4::from_scale(Vec3::splat(0.38))
+            Mat4::from_translation(Vec3::new(0.0, 0.06, 0.2)) * Mat4::from_scale(Vec3::splat(0.65))
         }
     }
 }
@@ -540,18 +539,19 @@ fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
                 * Mat4::from_translation(Vec3::new(0.0, 0.17, 0.0))
                 * Mat4::from_scale(Vec3::splat(0.4))
         }
-        // A tool is gripped at the end of its handle and leans up and to the left across the view, tipped a little
-        // away, its head's span square to the handle so the whole outline shows, as large as a forearm.
+        // A tool is gripped at the end of its handle and leans up, forward into the scene and a little left. Its flat
+        // side is turned about fifty degrees off the camera, toward the left, so it reads as held in the hand with
+        // its edge and bevel showing, not as a picture laid flat to the view. As large as a forearm.
         Form::Tool => {
-            aim(Vec3::new(-0.55, 0.8, 0.3), Vec3::new(0.8, 0.55, 0.0))
-                * Mat4::from_scale(Vec3::splat(0.95))
+            aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
+                * Mat4::from_scale(Vec3::splat(1.05))
         }
-        // A small thing rests on the knuckles like a block, a little smaller, so it shows above the fist rather than
-        // inside it (an ingot, a gem or a pile of dust would otherwise hide in the hand).
+        // A small thing rests on the knuckles like a block, so it shows above the fist rather than inside it (an
+        // ingot, a gem or a pile of dust would otherwise hide in the hand), wider than the fist so it reads.
         Form::Small => {
-            Mat4::from_translation(Vec3::new(-0.06, 0.2, 0.12))
+            Mat4::from_translation(Vec3::new(-0.1, 0.3, 0.16))
                 * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
-                * Mat4::from_scale(Vec3::splat(0.5))
+                * Mat4::from_scale(Vec3::splat(1.15))
         }
     };
     to_arm * view

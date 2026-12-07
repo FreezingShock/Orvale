@@ -42,6 +42,8 @@
 
 - Armour icons: `item_forge::armour(piece, tier)`, four 16x16 patterns (T-visor helmet, broad-shouldered chestplate, two-greave leggings, a pair of boots in profile) forged in each set's tier metal; glow inlays from Sunbrass up. Shown with the Plant icon view (upright, near front-on). Sheet: /mnt/project-files/item-style/armour_icons.png (icon baker, no GPU). Worn armour (armour_model.rs) untouched.
 
+- First person (Nate, 7 Dec): tools lean forward into the scene with their flat side turned ~50 degrees off the camera instead of facing it; held materials 1.15 (was 0.5), on the figure 0.65 (was 0.38). Sheet held_check_v4. Note: the capture binary is built by `-p orvale_game`; `-p terrane_app` alone leaves it stale (held_check_v3 was stale).
+
 ## Next
 - Armour-piece icons in the forge style (coordinator asked, 7 Dec).
 - Armour and blocks are other threads' (`cube_pieces` untouched).
