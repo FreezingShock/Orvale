@@ -60,8 +60,8 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Mineral,
     },
     MaterialDef {
-        // Named Redspark by Nate (7 Dec). The key stays orvale:redstone_dust so saves stay valid.
-        key: "orvale:redstone_dust",
+        // Named Redspark by Nate (7 Dec). The key stays orvale:redspark_dust so saves stay valid.
+        key: "orvale:redspark_dust",
         name: "Redspark",
         family: Family::Mineral,
     },
