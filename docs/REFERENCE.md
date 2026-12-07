@@ -141,6 +141,7 @@ Run with `cargo run --release -p <crate> --bin <name> -- <args>`.
 | `placebench` | `orvale_core` | Cost of placing plants per chunk (about 6.5 to 6.9 microseconds on the Linux box, 4 Dec). |
 | `spritebench`, `spritesheet` | `orvale_core` | Sprite library timing and a sheet of the templates. |
 | `digest` | `orvale_core` | One FNV digest per seed (7, 2026, 1) over the chunks around spawn, at three detail levels. Run before and after a change that must not change the world, and compare. |
+| `mapsheet` | `orvale_core` | The world map from generated chunks around spawn, as the map thread draws it: `map_full.png`, `map_explored.png` (a walked path, the rest under cloud), `map_far.png` (one level coarser), and timings for summary, raster, downsample, save and load. `-- [seed] [folder] [radius in chunks]`. |
 
 Timing numbers depend on the machine. Record the core count and the seed with any number you quote.
 
