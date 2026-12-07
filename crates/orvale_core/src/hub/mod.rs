@@ -664,7 +664,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                     .iter()
                     .zip(p.xp_by_index())
                     .filter(|(st, _)| st.family == f)
-                    .map(|(_, &x)| x)
+                    .map(|(_, x)| x)
                     .sum();
                 let trained = data::STATS.iter().any(|st| st.family == f);
                 let (lvl, _, label) = progress(xp);

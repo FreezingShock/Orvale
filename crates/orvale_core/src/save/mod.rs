@@ -65,10 +65,12 @@ pub struct Snapshot {
 pub enum Start {
     /// Nothing saved for this world: a new player.
     New,
-    /// The saved player. `notes` says what was recovered or removed, for the chat.
+    /// The saved player. `notes` says what was recovered or removed, for the chat. `imported` is true when the
+    /// button ledger came from the old `buttons/<seed>.txt` file (a save from before #285).
     Restored {
         snapshot: Box<Snapshot>,
         notes: Vec<String>,
+        imported: bool,
     },
     /// Saved by a newer Orvale. Nothing is loaded and nothing is written for this world, so no progress is lost.
     Newer { version: u32 },
@@ -89,7 +91,7 @@ pub fn start(root: &Path, seed: u64) -> Start {
     let mut notes = Vec::new();
     let mut kept = None;
     match store::read_one(&main, seed) {
-        store::Read::Good(d) => return restored(*d, notes),
+        store::Read::Good(d) => return restored(*d, seed, notes),
         store::Read::Newer(version) => return Start::Newer { version },
         store::Read::Missing => {}
         store::Read::Bad(why) => {
@@ -100,7 +102,7 @@ pub fn start(root: &Path, seed: u64) -> Start {
     match store::read_one(&backup, seed) {
         store::Read::Good(d) => {
             notes.push("The last backup of your player was loaded instead.".to_owned());
-            restored(*d, notes)
+            restored(*d, seed, notes)
         }
         store::Read::Newer(version) => Start::Newer { version },
         store::Read::Missing if notes.is_empty() => Start::New,
@@ -116,11 +118,23 @@ pub fn start(root: &Path, seed: u64) -> Start {
     }
 }
 
-fn restored(d: codec::Decoded, mut notes: Vec<String>) -> Start {
+/// A save read back. A save with no ledger of its own takes the old buttons file once, if there is one. The
+/// caller retires that file after the first write (see `Saver::retire_legacy_on_write`).
+fn restored(d: codec::Decoded, seed: u64, mut notes: Vec<String>) -> Start {
+    let mut snapshot = d.snapshot;
+    let mut imported = false;
+    if !d.ledger_saved {
+        if let Some(ledger) = crate::buttons::save::load_legacy(seed) {
+            snapshot.profile.buttons = ledger;
+            imported = true;
+            notes.push("Your button stats were moved in from the old buttons file.".to_owned());
+        }
+    }
     notes.extend(d.notes);
     Start::Restored {
-        snapshot: Box::new(d.snapshot),
+        snapshot: Box::new(snapshot),
         notes,
+        imported,
     }
 }
 
@@ -134,6 +148,8 @@ pub struct Saver {
     last: Option<(u64, String)>,
     since: Instant,
     failing: bool,
+    /// A world whose old buttons file was imported: the file is retired after the next good write.
+    retire_legacy: Option<u64>,
 }
 
 impl Saver {
@@ -145,11 +161,19 @@ impl Saver {
             last: None,
             since: Instant::now(),
             failing: false,
+            retire_legacy: None,
         }
+    }
+
+    /// Asks for world `seed`'s old buttons file to be retired after the next good write. Only call it after the
+    /// ledger from that file has been put in the player.
+    pub fn retire_legacy_on_write(&mut self, seed: u64) {
+        self.retire_legacy = Some(seed);
     }
 
     /// Starts a world. `writable` is false when its save must be left alone.
     pub fn open(&mut self, writable: bool) {
+        self.retire_legacy = None;
         self.writable = writable;
         self.last = None;
         self.since = Instant::now();
@@ -188,6 +212,9 @@ impl Saver {
         let bytes = codec::encode(snapshot, now_unix());
         match store::write_player(&self.root, snapshot.seed, &bytes) {
             Ok(()) => {
+                if self.retire_legacy.take() == Some(snapshot.seed) {
+                    crate::buttons::save::retire(snapshot.seed);
+                }
                 self.last = Some((snapshot.seed, body));
                 self.failing = false;
                 Ok(true)
@@ -304,7 +331,9 @@ mod tests {
         )
         .unwrap();
         match start(&root, 2026) {
-            Start::Restored { snapshot, notes } => {
+            Start::Restored {
+                snapshot, notes, ..
+            } => {
                 assert_eq!(*snapshot, first);
                 assert!(notes.iter().any(|n| n.contains("backup")));
             }
