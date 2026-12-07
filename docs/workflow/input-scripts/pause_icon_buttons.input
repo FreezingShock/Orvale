@@ -1,0 +1,26 @@
+# Pause menu icon buttons: Updates and Credits open their screens, and Esc returns to the pause page.
+# Play on the title (640 466) starts the world, then Esc opens the pause page. Coordinates are window pixels at 1280x720.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+key tap Escape
+wait_ms 1500
+shot pause_open
+mouse move 614 607
+wait_ms 200
+click left 614 607
+wait_ms 1500
+shot pause_to_updates
+expect menu open
+key tap Escape
+wait_ms 1500
+shot pause_back_from_updates
+click left 666 607
+wait_ms 1500
+shot pause_to_credits
+expect menu open
+key tap Escape
+wait_ms 1500
+shot pause_back_from_credits
+expect menu open
+quit
