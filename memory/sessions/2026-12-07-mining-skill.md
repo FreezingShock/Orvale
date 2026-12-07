@@ -11,7 +11,7 @@
   | Gold Bars | `orvale:gold_bars` | gold ore (`gold_ore`) |
   | Lapis Lazuli | `orvale:lapis_lazuli` | gravel, 1 in 12 (bonus) |
   | Glowstone Dust | `orvale:gem_dust` (name changed, key kept) | glowstone, 1 in 3 (bonus) |
-  | Spark Dust (proposed name, Nate to confirm) | `orvale:redstone_dust` | dark stone, 1 in 8 (bonus) |
+  | Redspark (named by Nate, 7 Dec) | `orvale:redstone_dust` | dark stone, 1 in 8 (bonus) |
   | Diamond | `orvale:diamond` | dark stone, 1 in 80 (bonus) |
   | Emerald | `orvale:emerald` | gold ore, 1 in 60 (bonus) |
 - Ores now drop bars or coal, not themselves. Stacks use the existing 99 limit.
@@ -26,7 +26,7 @@
 Stat rewards are whole percent per tier. Ladders are in `gameplay/collection.rs` (`MINING_ITEMS`).
 Cobblestone: Mining Speed 1,1,2,2,3. Sand: Fortune 1,1,2,2,3. Coal: Breaking Power 1,1,2,2,3.
 Iron Bars: Breaking Power 1,2,2,3,3. Gold Bars: Fortune 1,1,2,2,3. Lapis: Ore Luck 1,1,2,2,3.
-Glowstone: Ore Luck 1,1,1,2,2. Spark Dust: Ore Luck 1,1,2,2,3. Diamond: Fortune 1,1,2(+Luck 1),2,3(+Luck 2).
+Glowstone: Ore Luck 1,1,1,2,2. Redspark: Ore Luck 1,1,2,2,3. Diamond: Fortune 1,1,2(+Luck 1),2,3(+Luck 2).
 Emerald: Ore Luck 2,2,3,3,4.
 
 ## Verified
@@ -43,5 +43,5 @@ Emerald: Ore Luck 2,2,3,3,4.
 - Overlap: Mining Fortune and the existing Double Ore Chance perk both add extra drops. Needs Nate's call.
 
 ## Next
-- Nate: confirm the redstone name (Spark Dust is a proposal) and the numbers above.
+- Redstone name settled by Nate (Redspark, 7 Dec). Tier numbers still open for Nate.
 - Message the ore chain thread ("Design the ore and gear progression chain") when this merges, with the key table.

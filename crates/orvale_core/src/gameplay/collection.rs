@@ -139,7 +139,7 @@ pub const MINING_ITEMS: &[MiningItem] = &[
     },
     MiningItem {
         key: "orvale:redstone_dust",
-        name: "Spark Dust",
+        name: "Redspark",
         sprite: "spark_dust",
         source: "Dark stone, about one in eight.",
         ladder: &[
