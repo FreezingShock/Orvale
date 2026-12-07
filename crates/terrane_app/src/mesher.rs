@@ -1,7 +1,7 @@
 //! Builds the meshes of a batch of chunks on several threads. The world thread first prepares every chunk the
 //! batch reads (saved edits, the disk cache, generation: `World::prepare`). Then each chunk is meshed, expanded
 //! and packed on its own thread, against the same shared world. Results come back in the batch's order.
-use crate::mesh::{expand, lamp_points, Vertex};
+use crate::mesh::{block_light_on, expand, lamp_points, Vertex};
 use crate::pool::Ranges;
 use crate::{player, water};
 use std::sync::Arc;
@@ -94,12 +94,19 @@ fn build_one(
     plants: &dyn PlantContent,
     colors: fn(u8) -> [u8; 3],
 ) -> Built {
-    let mesh = world.mesh(pos, open);
+    // The padded blocks are read once: the mesh and, when block light is on, the flood fill both use them.
+    let padded = world.padded(pos, open);
+    let light = block_light_on().then(|| {
+        let mut l = vec![0u8; terrane_core::light::PADDED_LEN];
+        terrane_core::light::flood(&padded, &mut l);
+        l
+    });
+    let mesh = world.mesh_from(pos, open, &padded);
     let extra = water::Extra {
         water: water::water_vertices(pos, &mesh.water, &mesh.water_corners, &mesh.water_depths),
         glass: crate::glass::vertices(pos, &mesh.glass),
     };
-    let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, colors);
+    let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props) = if pos.lod == 0 {
         let chunk = world.chunk(pos);
