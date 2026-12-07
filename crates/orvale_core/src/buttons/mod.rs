@@ -411,12 +411,14 @@ impl Ledger {
         level_for(self.skill_xp[s.index()])
     }
 
-    /// Level, XP into it, and XP the next level needs, for the Skills page.
+    /// The shown level, XP into it, and XP the next level needs. Every skill shows at least Lv 1, so a skill with no XP
+    /// is Lv 1 with `0` into 75 (the XP to reach Lv 2). Above zero XP this is the raw level and its thresholds.
     pub fn skill_progress(&self, s: Skill) -> (u32, u64, u64) {
         let xp = self.skill_xp[s.index()];
-        let n = level_for(xp);
-        let lo = xp_for(n);
-        (n, xp - lo, xp_for(n + 1) - lo)
+        let raw = level_for(xp);
+        let shown = shown_level(raw);
+        let lo = if raw == 0 { 0 } else { xp_for(shown) };
+        (shown, xp - lo, xp_for(shown + 1) - lo)
     }
 
     /// The six skill levels added up.
@@ -796,6 +798,10 @@ mod tests {
         assert_eq!(l.skill_level(Skill::General), 2);
         l.skill_xp[0] = 100;
         assert_eq!(l.skill_progress(Skill::General), (2, 25, 75));
+        l.skill_xp[0] = 0;
+        assert_eq!(l.skill_progress(Skill::General), (1, 0, 75));
+        l.skill_xp[0] = 25;
+        assert_eq!(l.skill_progress(Skill::General), (1, 0, 50));
         l.skill_xp[0] = u64::MAX;
         assert_eq!(l.skill_level(Skill::General), MAX_SKILL_LEVEL);
     }

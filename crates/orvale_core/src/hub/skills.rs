@@ -182,10 +182,11 @@ impl HubSkill {
     }
 }
 
-/// A skill's level on the book (0 to `LEVEL_CAP`). Untrained skills, and skills with no button yet, are 0.
+/// A skill's shown level (1 to `LEVEL_CAP`). Every skill starts at Lv 1, including skills with no button yet.
 pub fn level(ledger: &Ledger, s: HubSkill) -> u32 {
-    s.button()
-        .map_or(0, |b| ledger.skill_level(b).min(LEVEL_CAP))
+    s.button().map_or(1, |b| {
+        buttons::shown_level(ledger.skill_level(b)).min(LEVEL_CAP)
+    })
 }
 
 /// The level, the fill toward the next, and an "into / need" label, for the skill's slot and header.
@@ -200,7 +201,7 @@ pub fn progress(ledger: &Ledger, s: HubSkill) -> (u32, f32, String) {
             let fill = into as f32 / need.max(1) as f32;
             (lv, fill, format!("{into} / {need}"))
         }
-        None => (0, 0.0, "Not built yet".into()),
+        None => (lv, 0.0, "Not built yet".into()),
     }
 }
 
@@ -226,10 +227,10 @@ pub fn track(ledger: &Ledger, s: HubSkill) -> Vec<LevelSlot> {
                     } else {
                         None
                     });
+            // The shown level is reached (green). The level above it is the one being worked toward (yellow).
             let state = match n {
-                n if n < lv => LevelState::Reached,
-                n if n == lv => LevelState::Current,
-                n if n == lv + 1 => LevelState::Next,
+                n if n <= lv => LevelState::Reached,
+                n if n == lv + 1 => LevelState::Current,
                 _ => LevelState::Later,
             };
             let mut lines = vec![("Bonus".to_string(), s.bonus().to_string())];
@@ -327,19 +328,29 @@ mod tests {
     }
 
     #[test]
-    fn new_skills_sit_at_zero_until_built() {
+    fn every_skill_starts_at_level_one() {
         let l = Ledger::default();
-        assert_eq!(level(&l, HubSkill::Enchanting), 0);
-        assert_eq!(level(&l, HubSkill::Carpentry), 0);
+        for s in HubSkill::ALL {
+            assert_eq!(level(&l, s), 1, "{s:?}");
+        }
     }
 
     #[test]
-    fn the_current_level_is_marked_on_a_track() {
+    fn level_one_is_reached_and_level_two_is_next_at_the_start() {
+        let t = track(&Ledger::default(), HubSkill::Mining);
+        assert_eq!(t[0].state, LevelState::Reached);
+        assert_eq!(t[1].state, LevelState::Current);
+        assert_eq!(t[2].state, LevelState::Later);
+    }
+
+    #[test]
+    fn the_track_follows_the_shown_level() {
         let mut l = Ledger::default();
         l.skill_xp[Skill::Mining.index()] = buttons::xp_for(7);
         let t = track(&l, HubSkill::Mining);
         assert_eq!(level(&l, HubSkill::Mining), 7);
-        assert_eq!(t[6].state, LevelState::Current);
-        assert_eq!(t[7].state, LevelState::Next);
+        assert_eq!(t[6].state, LevelState::Reached);
+        assert_eq!(t[7].state, LevelState::Current);
+        assert_eq!(t[8].state, LevelState::Later);
     }
 }
