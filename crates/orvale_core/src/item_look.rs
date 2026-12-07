@@ -15,12 +15,13 @@ use crate::blocks;
 use crate::gameplay::action::Action;
 use crate::gameplay::inventory::{item_block, Stack};
 use crate::gameplay::item::{Armour, Gear, Layer, Trinket};
+use crate::item_forge as forge;
 use crate::sprites;
 use std::sync::OnceLock;
 use terrane_core::registry::Tool;
 use terrane_core::registry::{Material, Shape};
 
-type Rgb = [u8; 3];
+pub type Rgb = [u8; 3];
 
 /// One box of a model: its two corners and its colour.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,7 +61,6 @@ const WOOD: Rgb = [0x8A, 0x6A, 0x4F];
 const WOOD_LIGHT: Rgb = [0xC4, 0x9A, 0x62];
 const BARK: Rgb = [0x5E, 0x42, 0x3A];
 const IRON: Rgb = [0x9A, 0xA3, 0xB5];
-const STONE_GREY: Rgb = [0x8C, 0x8F, 0x98];
 const IRON_DARK: Rgb = [0x6E, 0x74, 0x88];
 /// Rime: pale ice blue, the tier 7 set.
 const RIME: Rgb = [0xBF, 0xE3, 0xF0];
@@ -78,18 +78,15 @@ const GLOW: Rgb = [0xC9, 0xE8, 0x7A];
 const EMBER: Rgb = [0xF7, 0xB4, 0x5A];
 const SAP: Rgb = [0xE0, 0x9A, 0x2E];
 const SAP_LIGHT: Rgb = [0xF5, 0xC8, 0x6A];
-const GEM: Rgb = [0x9F, 0xD6, 0xE8];
-const GEM_LIGHT: Rgb = [0xD2, 0xF0, 0xF6];
+const SAP_DEEP: Rgb = [0xB0, 0x6A, 0x1E];
 const LEAF: Rgb = [0x6F, 0x8F, 0x3A];
 const LEAF_LIGHT: Rgb = [0xA3, 0xB5, 0x52];
 const STEM: Rgb = [0x66, 0x44, 0x3A];
 const HONEY: Rgb = [0xE8, 0xB0, 0x3A];
-const HONEY_DARK: Rgb = [0xB9, 0x7E, 0x22];
 const PEARL: Rgb = [0xF2, 0xEE, 0xE6];
 const PEARL_SHADE: Rgb = [0xC9, 0xC4, 0xD6];
 const WOOL: Rgb = [0xEE, 0xEA, 0xE0];
 const WOOL_SHADE: Rgb = [0xC8, 0xC2, 0xB6];
-const COAL: Rgb = [0x4A, 0x2A, 0x24];
 const EMBER_HOT: Rgb = [0xF7, 0x8A, 0x3A];
 
 fn piece(min: [f32; 3], max: [f32; 3], rgb: Rgb) -> Piece {
@@ -239,7 +236,7 @@ fn grass_tuft_item() -> Vec<Piece> {
 }
 
 /// Moves a model so the middle of its bounds is the origin.
-fn centre(pieces: &mut [Piece]) {
+pub(crate) fn centre(pieces: &mut [Piece]) {
     let (lo, hi) = bounds(pieces);
     let c = [
         (lo[0] + hi[0]) / 2.0,
@@ -421,61 +418,101 @@ pub fn block_look(id: u8) -> Look {
 /// The model of an ingredient material that is not a block.
 fn material_look(key: &str) -> Option<Look> {
     Some(match key {
-        "orvale:sunbrass_ingot" => ingot_look(SUNBRASS),
-        "orvale:azure_steel_ingot" => ingot_look(AZURE),
-        "orvale:glow_steel_ingot" => ingot_look(GLOW),
-        "orvale:rime_diamond_ingot" => ingot_look(RIME),
-        "orvale:verdant_ingot" => ingot_look(VERDANT),
-        "orvale:oak_log" => Look {
-            // A short log lying along x: bark, with cut ends.
-            pieces: vec![
-                boxed([0.0; 3], [0.9, 0.42, 0.42], BARK),
-                boxed([0.455, 0.0, 0.0], [0.02, 0.32, 0.32], WOOD_LIGHT),
-                boxed([-0.455, 0.0, 0.0], [0.02, 0.32, 0.32], WOOD_LIGHT),
-                boxed([0.465, 0.0, 0.0], [0.01, 0.12, 0.12], WOOD),
-                boxed([-0.1, 0.22, 0.05], [0.3, 0.04, 0.12], scale(BARK, 1.2)),
-            ],
-            form: Form::Small,
-            glow: WOOD,
-        },
+        "orvale:sunbrass_ingot" => ingot_look(4),
+        "orvale:azure_steel_ingot" => ingot_look(5),
+        "orvale:glow_steel_ingot" => ingot_look(6),
+        "orvale:rime_diamond_ingot" => ingot_look(7),
+        "orvale:verdant_ingot" => ingot_look(8),
+        "orvale:iron_bars" => small(forge::bars(forge::swatch(3)), IRON),
+        "orvale:gold_bars" => small(forge::bars(&forge::GOLD), GOLD),
+        "orvale:coal" | "orvale:coal_lump" => small(
+            forge::lump(
+                3,
+                [
+                    [0x2A, 0x26, 0x38],
+                    [0x3A, 0x34, 0x48],
+                    [0x4E, 0x48, 0x60],
+                    [0x9A, 0x94, 0xB8],
+                ],
+                None,
+            ),
+            [0x4E, 0x48, 0x60],
+        ),
+        "orvale:lapis_lazuli" => small(
+            forge::lump(
+                7,
+                [
+                    [0x1E, 0x2A, 0x78],
+                    [0x2E, 0x40, 0xA8],
+                    [0x4A, 0x60, 0xD0],
+                    [0x8A, 0xA0, 0xFF],
+                ],
+                Some(([0xF0, 0xC8, 0x60], false, 0.08)),
+            ),
+            [0x4A, 0x60, 0xD0],
+        ),
+        "orvale:diamond" => small(
+            forge::brilliant(
+                [
+                    [0x3A, 0x88, 0xC0],
+                    [0x6C, 0xC4, 0xE8],
+                    [0xB0, 0xEC, 0xFA],
+                    [0xFF, 0xFF, 0xFF],
+                ],
+                [0xC8, 0xFC, 0xFF],
+            ),
+            [0x9F, 0xE6, 0xF6],
+        ),
+        "orvale:emerald" => small(
+            forge::crystal(
+                [
+                    [0x1A, 0x70, 0x40],
+                    [0x2F, 0xB0, 0x60],
+                    [0x62, 0xE0, 0x90],
+                    [0xC0, 0xFF, 0xD8],
+                ],
+                [0x9C, 0xFF, 0xC8],
+            ),
+            [0x4C, 0xE0, 0x88],
+        ),
+        "orvale:redspark_dust" => small(
+            forge::pile(
+                5,
+                [
+                    [0x7A, 0x1E, 0x1E],
+                    [0xA8, 0x2A, 0x26],
+                    [0xD8, 0x40, 0x2E],
+                    [0xF0, 0x60, 0x40],
+                ],
+                [0xFF, 0x7A, 0x4A],
+                0.18,
+            ),
+            [0xFF, 0x6A, 0x3A],
+        ),
+        "orvale:gem_dust" => small(
+            forge::pile(
+                9,
+                [
+                    [0xC0, 0x8A, 0x2A],
+                    [0xE0, 0xB0, 0x40],
+                    [0xF5, 0xD0, 0x60],
+                    [0xFF, 0xE8, 0x90],
+                ],
+                [0xFF, 0xF0, 0xA0],
+                0.35,
+            ),
+            [0xFF, 0xE0, 0x70],
+        ),
+        "orvale:oak_log" => small(forge::log(), WOOD),
         "orvale:stick" => Look {
-            // A thin stick with a knot and a twig, lying on the diagonal when shown as an icon.
-            pieces: vec![
-                boxed([0.0, 0.0, 0.0], [0.08, 0.9, 0.08], [0xA8, 0x7B, 0x4B]),
-                boxed([0.0, 0.1, 0.0], [0.1, 0.08, 0.1], [0x8A, 0x62, 0x3A]),
-                boxed([0.07, 0.24, 0.0], [0.08, 0.05, 0.05], [0x8A, 0x62, 0x3A]),
-            ],
+            pieces: forge::stick(),
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
-        "orvale:sap" => Look {
-            // A drop: wide at the foot, narrow at the top, with a highlight.
-            pieces: vec![
-                boxed([0.0, -0.2, 0.0], [0.44, 0.24, 0.44], SAP),
-                boxed([0.0, 0.0, 0.0], [0.3, 0.2, 0.3], SAP),
-                boxed([0.0, 0.16, 0.0], [0.16, 0.16, 0.16], SAP),
-                boxed([0.0, 0.29, 0.0], [0.08, 0.1, 0.08], SAP),
-                boxed([-0.1, -0.06, 0.13], [0.08, 0.12, 0.06], SAP_LIGHT),
-            ],
-            form: Form::Small,
-            glow: SAP,
-        },
-        "orvale:gem_dust" => {
-            // A small heap of bright grains.
-            let mut pieces = vec![
-                boxed([0.0, -0.3, 0.0], [0.6, 0.1, 0.6], GEM),
-                boxed([0.0, -0.2, 0.0], [0.4, 0.1, 0.4], GEM),
-                boxed([0.0, -0.1, 0.0], [0.2, 0.1, 0.2], GEM_LIGHT),
-            ];
-            for &(x, z) in &[(-0.35, 0.2), (0.32, -0.25), (0.25, 0.3)] {
-                pieces.push(boxed([x, -0.32, z], [0.08, 0.06, 0.08], GEM_LIGHT));
-            }
-            Look {
-                pieces,
-                form: Form::Small,
-                glow: GEM,
-            }
-        }
+        "orvale:sap" => small(
+            forge::drop_of([SAP_DEEP, SAP, SAP_LIGHT, [0xFF, 0xF0, 0xC0]]),
+            SAP,
+        ),
         "orvale:sapling" => {
             // A stem with three leaf clusters.
             let mut pieces = vec![boxed([0.0, -0.2, 0.0], [0.08, 0.6, 0.08], STEM)];
@@ -493,42 +530,14 @@ fn material_look(key: &str) -> Option<Look> {
                 glow: LEAF,
             }
         }
-        "orvale:honeycomb" => {
-            // A comb block: a honey-gold slab with a grid of cells pressed into its face.
-            let mut pieces = vec![boxed([0.0; 3], [0.7, 0.7, 0.3], HONEY)];
-            for &(x, y) in &[
-                (-0.2, 0.18),
-                (0.2, 0.18),
-                (-0.2, -0.18),
-                (0.2, -0.18),
-                (0.0, 0.0),
-            ] {
-                pieces.push(boxed([x, y, 0.16], [0.16, 0.16, 0.04], HONEY_DARK));
-            }
-            Look {
-                pieces,
-                form: Form::Small,
-                glow: HONEY,
-            }
-        }
-        "orvale:pearl" => {
-            // A round pearl: a stepped sphere with a bright highlight on one shoulder.
-            let mut pieces = vec![
-                boxed([0.0, 0.0, 0.0], [0.5, 0.5, 0.5], PEARL),
-                boxed([0.0, 0.0, 0.0], [0.62, 0.3, 0.3], PEARL),
-                boxed([0.0, 0.0, 0.0], [0.3, 0.62, 0.3], PEARL_SHADE),
-            ];
-            pieces.push(boxed(
-                [-0.14, 0.14, 0.2],
-                [0.12, 0.12, 0.06],
-                [0xFF, 0xFD, 0xF8],
-            ));
-            Look {
-                pieces,
-                form: Form::Small,
-                glow: PEARL,
-            }
-        }
+        "orvale:honeycomb" => small(forge::honeycomb(), HONEY),
+        "orvale:pearl" => small(
+            forge::ball(
+                3.5,
+                [PEARL_SHADE, [0xE0, 0xDA, 0xE6], PEARL, [0xFF, 0xFD, 0xF8]],
+            ),
+            PEARL,
+        ),
         "orvale:wool" => {
             // A tuft of wool: four soft puffs in a loose cluster, shaded at the foot.
             let mut pieces = Vec::new();
@@ -546,22 +555,7 @@ fn material_look(key: &str) -> Option<Look> {
                 glow: WOOL,
             }
         }
-        "orvale:ember" => {
-            // A glowing coal: a dark core with hot ember faces and a few sparks.
-            let mut pieces = vec![
-                boxed([0.0, -0.1, 0.0], [0.5, 0.36, 0.5], COAL),
-                boxed([0.0, 0.0, 0.0], [0.34, 0.3, 0.34], EMBER_HOT),
-                boxed([0.0, 0.1, 0.0], [0.16, 0.16, 0.16], EMBER),
-            ];
-            for &(x, z) in &[(-0.3, 0.2), (0.28, -0.22)] {
-                pieces.push(boxed([x, 0.22, z], [0.08, 0.08, 0.08], EMBER));
-            }
-            Look {
-                pieces,
-                form: Form::Small,
-                glow: EMBER_HOT,
-            }
-        }
+        "orvale:ember" => small(forge::ember(), EMBER_HOT),
         _ => return None,
     })
 }
@@ -569,16 +563,8 @@ fn material_look(key: &str) -> Option<Look> {
 /// A tool for `action`: a handle up the middle, a head across the top in the action's shape.
 /// The head colour of a break tool by its tier: wood 1 (the handle's wood), stone 2, iron 3.
 fn tier_metal(tier: u8) -> Rgb {
-    match tier {
-        0 | 1 => WOOD_LIGHT,
-        2 => STONE_GREY,
-        3 => IRON,
-        4 => SUNBRASS,
-        5 => AZURE,
-        6 => GLOW,
-        7 => RIME,
-        _ => VERDANT,
-    }
+    let sw = forge::swatch(tier);
+    sw.glow.unwrap_or(sw.light)
 }
 
 /// The key of a gear piece's item, or an empty string for an unknown key.
@@ -600,90 +586,46 @@ fn set_colour(item_key: &str) -> Rgb {
     }
 }
 
-/// An ingot: a flat bar in its metal, with a lighter top face so it reads as a bar.
-fn ingot_look(rgb: Rgb) -> Look {
+/// A cast ingot in its tier's metal, its drop halo in the tier's glow.
+fn ingot_look(tier: u8) -> Look {
+    let sw = forge::swatch(tier);
+    small(forge::ingot(sw), sw.glow.unwrap_or(sw.base))
+}
+
+/// A small model held in the palm.
+fn small(pieces: Vec<Piece>, glow: Rgb) -> Look {
     Look {
-        pieces: vec![
-            boxed([0.0; 3], [0.8, 0.24, 0.4], rgb),
-            boxed([0.0, 0.13, 0.0], [0.7, 0.02, 0.32], scale(rgb, 1.15)),
-        ],
+        pieces,
         form: Form::Small,
-        glow: rgb,
+        glow,
     }
 }
 
 /// A break tool: a handle with a head in its tier's metal. The head's shape says the class: a pick's bar, an axe's
 /// blade, a shovel's spade.
 fn break_pieces(class: Tool, tier: u8) -> Vec<Piece> {
-    let metal = tier_metal(tier);
-    let mut v = vec![boxed([0.0, -0.08, 0.0], [0.08, 0.84, 0.08], WOOD)];
-    let head = |v: &mut Vec<Piece>, c: [f32; 3], s: [f32; 3], rgb: Rgb| v.push(boxed(c, s, rgb));
     match class {
-        Tool::Pick | Tool::Hand => head(&mut v, [0.0, 0.32, 0.0], [0.5, 0.08, 0.08], metal),
-        Tool::Axe => {
-            head(&mut v, [0.14, 0.26, 0.0], [0.22, 0.26, 0.06], metal);
-            head(&mut v, [-0.08, 0.26, 0.0], [0.1, 0.12, 0.08], metal);
-        }
-        Tool::Shovel => {
-            head(&mut v, [0.0, 0.36, 0.0], [0.2, 0.3, 0.06], metal);
-            head(&mut v, [0.0, 0.5, 0.0], [0.12, 0.08, 0.06], WOOD_LIGHT);
-        }
+        Tool::Pick | Tool::Hand => forge::pickaxe(tier),
+        Tool::Axe => forge::axe(tier),
+        Tool::Shovel => forge::shovel(tier),
     }
-    v
 }
 
-fn tool_pieces(action: Action) -> Vec<Piece> {
-    let mut v = vec![boxed([0.0, -0.08, 0.0], [0.08, 0.84, 0.08], WOOD)];
-    let head = |v: &mut Vec<Piece>, c: [f32; 3], s: [f32; 3], rgb: Rgb| v.push(boxed(c, s, rgb));
+/// A press tool for `action`, in the forge style. A sword is its tier's sword; the others are fixed metals.
+fn tool_pieces(action: Action, tier: u8) -> Vec<Piece> {
     match action {
-        Action::Chop => {
-            // An axe: a blade to one side, a poll to the other.
-            head(&mut v, [0.14, 0.26, 0.0], [0.22, 0.26, 0.06], IRON);
-            head(&mut v, [0.25, 0.26, 0.0], [0.05, 0.34, 0.06], IRON_DARK);
-            head(&mut v, [-0.08, 0.26, 0.0], [0.1, 0.12, 0.08], IRON_DARK);
-        }
-        Action::Mine => {
-            // A pick: a curved bar across the top.
-            head(&mut v, [0.0, 0.32, 0.0], [0.5, 0.08, 0.08], IRON);
-            head(&mut v, [0.28, 0.27, 0.0], [0.08, 0.1, 0.08], IRON_DARK);
-            head(&mut v, [-0.28, 0.27, 0.0], [0.08, 0.1, 0.08], IRON_DARK);
-        }
-        Action::Forage => {
-            // A sickle: a blade curling forward.
-            head(&mut v, [0.08, 0.34, 0.0], [0.18, 0.06, 0.06], IRON);
-            head(&mut v, [0.2, 0.26, 0.0], [0.06, 0.14, 0.06], IRON);
-            head(&mut v, [0.13, 0.18, 0.0], [0.08, 0.05, 0.06], IRON_DARK);
-        }
-        Action::Fish => {
+        Action::Chop => forge::axe(tier),
+        Action::Mine => forge::pickaxe(tier),
+        Action::Forage => forge::sickle(),
+        Action::Fight => forge::sword(tier),
+        Action::Craft => forge::hammer(),
+        Action::Fish => vec![
             // A rod: long and thin, with a line and a float.
-            v[0] = boxed([0.0, 0.0, 0.0], [0.05, 1.0, 0.05], WOOD);
-            head(
-                &mut v,
-                [0.07, 0.3, 0.0],
-                [0.02, 0.36, 0.02],
-                [0xE8, 0xD9, 0xA8],
-            );
-            head(
-                &mut v,
-                [0.07, 0.1, 0.0],
-                [0.07, 0.07, 0.07],
-                [0xC8, 0x3A, 0x32],
-            );
-        }
-        Action::Fight => {
-            // A sword: a long blade, a crossguard, a pommel.
-            v[0] = boxed([0.0, -0.36, 0.0], [0.07, 0.22, 0.07], WOOD);
-            head(&mut v, [0.0, 0.08, 0.0], [0.1, 0.66, 0.04], IRON);
-            head(&mut v, [0.0, -0.24, 0.0], [0.32, 0.06, 0.08], GOLD);
-            head(&mut v, [0.0, -0.49, 0.0], [0.09, 0.06, 0.09], GOLD);
-        }
-        Action::Craft => {
-            // A hammer: a square head.
-            head(&mut v, [0.0, 0.3, 0.0], [0.3, 0.16, 0.16], IRON_DARK);
-            head(&mut v, [0.14, 0.3, 0.0], [0.03, 0.18, 0.18], IRON);
-        }
+            boxed([0.0, 0.0, 0.0], [0.05, 1.0, 0.05], WOOD),
+            boxed([0.07, 0.3, 0.0], [0.02, 0.36, 0.02], [0xE8, 0xD9, 0xA8]),
+            boxed([0.07, 0.1, 0.0], [0.07, 0.07, 0.07], [0xC8, 0x3A, 0x32]),
+        ],
     }
-    v
 }
 
 /// The model of any bag stack.
@@ -691,11 +633,18 @@ pub fn of(stack: &Stack) -> Look {
     match stack {
         Stack::Material { key, .. } => of_key(key),
         Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
-            Some(Layer::Tool(action)) => Look {
-                pieces: tool_pieces(action),
-                form: Form::Tool,
-                glow: IRON,
-            },
+            Some(Layer::Tool(action)) => {
+                let tier = gear.def().map_or(1, |d| d.tier);
+                Look {
+                    pieces: tool_pieces(action, tier),
+                    form: Form::Tool,
+                    glow: if action == Action::Fight {
+                        tier_metal(tier)
+                    } else {
+                        IRON
+                    },
+                }
+            }
             Some(Layer::Break(class)) => {
                 let tier = gear.def().map_or(1, |d| d.tier);
                 Look {
@@ -817,8 +766,8 @@ mod tests {
     fn a_break_tool_glows_in_its_tiers_metal_and_has_a_model() {
         let wood = of(&Stack::Gear(Gear::new("orvale:wood_pickaxe")));
         let iron = of(&Stack::Gear(Gear::new("orvale:iron_shovel")));
-        assert_eq!(wood.glow, WOOD_LIGHT);
-        assert_eq!(iron.glow, IRON);
+        assert_eq!(wood.glow, forge::swatch(1).light);
+        assert_eq!(iron.glow, forge::swatch(3).light);
         assert!(!iron.pieces.is_empty());
         assert_eq!(iron.form, Form::Tool);
     }

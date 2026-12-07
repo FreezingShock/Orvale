@@ -18,6 +18,7 @@ pub mod history;
 pub mod hub;
 pub mod icon;
 pub mod ids;
+pub mod item_forge;
 pub mod item_look;
 pub mod memory;
 pub mod mining;

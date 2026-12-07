@@ -150,7 +150,7 @@ const HALO: f32 = 0.06;
 
 /// Most model boxes that get a voxel-shaped outline. A bigger model falls back to the banded outline, which costs a
 /// few boxes however detailed the model is.
-const VOXEL_OUTLINE_MAX: usize = 160;
+const VOXEL_OUTLINE_MAX: usize = 320;
 
 /// Edge of a cell of the outline's coarse grid, in model blocks.
 const COARSE: f32 = 0.2;
@@ -597,21 +597,37 @@ mod tests {
             .filter(|d| orvale_core::gameplay::inventory::item_block(d.name).is_some())
             .map(|d| mat(d.name))
             .collect();
+        // The forge's items first, so a look at the sheet starts with them.
+        let mut forged: Vec<Stack> = Vec::new();
         for k in [
+            "orvale:iron_bars",
+            "orvale:gold_bars",
+            "orvale:sunbrass_ingot",
+            "orvale:azure_steel_ingot",
+            "orvale:glow_steel_ingot",
+            "orvale:rime_diamond_ingot",
+            "orvale:verdant_ingot",
+            "orvale:coal",
+            "orvale:lapis_lazuli",
+            "orvale:diamond",
+            "orvale:emerald",
+            "orvale:redspark_dust",
+            "orvale:gem_dust",
             "orvale:oak_log",
             "orvale:sap",
-            "orvale:gem_dust",
             "orvale:sapling",
+            "orvale:stick",
+            "orvale:ember",
+            "orvale:pearl",
+            "orvale:honeycomb",
         ] {
-            stacks.push(mat(k));
+            forged.push(mat(k));
         }
-        for g in [
-            "orvale:oak_axe",
-            "orvale:hearth_cloak",
-            "orvale:seedling_charm",
-        ] {
-            stacks.push(Stack::Gear(Gear::new(g)));
+        for def in orvale_core::gameplay::data::ITEMS {
+            forged.push(Stack::Gear(Gear::new(def.key)));
         }
+        forged.append(&mut stacks);
+        let stacks = forged;
         let cols = 10;
         let cell = ICON_PX + 8;
         let rows = stacks.len().div_ceil(cols);
