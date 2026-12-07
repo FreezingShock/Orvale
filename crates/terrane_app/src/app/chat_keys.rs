@@ -534,6 +534,9 @@ impl App {
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             map.pump(ctx);
+            // The map's glass (the right-click menu) is recorded on its own and drawn with the other panels.
+            crate::menu::liquid::begin(ctx, glass);
+            crate::menu::liquid::clear_layer(ctx);
             if map.full.open {
                 let explored = map.explored();
                 let info = crate::map::draw::FullInfo {
@@ -558,6 +561,7 @@ impl App {
             } else {
                 map.hide(0);
             }
+            let map_panels = crate::menu::liquid::end(ctx);
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
@@ -578,7 +582,7 @@ impl App {
             }
             // The HUD's glass (the Pack's sheets and its clear cutout) is recorded on its own, before the switcher
             // starts its own record, and drawn first, so the switcher's panels still come last.
-            let mut panels = Vec::new();
+            let mut panels = map_panels;
             if hud_on {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);

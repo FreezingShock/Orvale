@@ -1,6 +1,7 @@
 //! Drawing the map: the tile meshes, clipped to any convex frame and turned with the player, the markers, the
 //! fullscreen map and the minimap. Colours and type come in as a `Style`, so this file names no game.
 use super::{Key, MapView};
+use crate::menu::widgets::{self, Tone};
 use egui::epaint::{Mesh, Vertex};
 use egui::{Align2, Color32, Context, FontId, Id, Order, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use terrane_core::map::{LEVELS, PX, TILE};
@@ -468,6 +469,9 @@ impl Default for Full {
     }
 }
 
+/// Width of the right-click menu's buttons, in points.
+const MENU_WIDTH: f32 = 200.0;
+
 /// What the fullscreen map's right-click menu asked for. The app acts on it (teleport and home are game rules).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MapPick {
@@ -599,21 +603,32 @@ pub fn fullscreen(
                     ui.close_menu();
                     return;
                 };
+                // The menu is glass like the other menus (Options style), with the stone buttons and their
+                // orange hover lines. Without glass on, the sheet draws nothing and the plain menu frame stays.
+                let ctx = ui.ctx().clone();
+                crate::menu::liquid::sheet(&ctx, ui.max_rect());
+                ui.set_min_width(MENU_WIDTH);
                 ui.label(format!(
                     "{}, {}",
                     at[0].floor() as i32,
                     at[1].floor() as i32
                 ));
-                ui.separator();
-                if ui.button("Teleport here").clicked() {
+                ui.add_space(4.0);
+                if widgets::button(ui, "Teleport here", Tone::Stone, MENU_WIDTH, true, None)
+                    .clicked()
+                {
                     pick = Some(MapPick::Teleport(at));
                     ui.close_menu();
                 }
-                if ui.button("Set home here").clicked() {
+                if widgets::button(ui, "Set home here", Tone::Stone, MENU_WIDTH, true, None)
+                    .clicked()
+                {
                     pick = Some(MapPick::SetHome(at));
                     ui.close_menu();
                 }
-                if ui.button("Centre map here").clicked() {
+                if widgets::button(ui, "Centre map here", Tone::Stone, MENU_WIDTH, true, None)
+                    .clicked()
+                {
                     view.full.center = at;
                     view.full.follow = false;
                     ui.close_menu();
