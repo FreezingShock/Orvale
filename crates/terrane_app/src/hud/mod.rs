@@ -1073,18 +1073,37 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
-        // Current health is not tracked yet, so the bar reads full at the stat's total.
-        let max = orvale_core::stats::totals(profile)
-            .get(orvale_core::stats::Stat::Health)
-            .max(0.0);
+        // Current health and mana are not tracked yet, so both bars read full at their totals.
+        use orvale_core::stats::{colour as stat_colour, totals, Stat};
+        let t = totals(profile);
+        let (health, defence, mana) = (
+            t.get(Stat::Health).max(0.0),
+            t.get(Stat::Defense),
+            t.get(Stat::Intelligence).max(0.0),
+        );
         health::show(
             ctx,
             hotbar_rect(screen),
-            health::Heart {
-                current: max,
-                max,
-                grid: orvale_core::stats::Stat::Health.icon(),
-                palette: orvale_core::hub::sprites::color,
+            health::Bar {
+                current: health,
+                max: health,
+                icon: Stat::Health.icon(),
+                fill: stat_colour(Stat::Health),
+                fill_hi: [0xF0, 0x7A, 0x6A],
+                trough: [0x7A, 0x14, 0x18],
+            },
+            health::Counter {
+                value: defence,
+                icon: Stat::Defense.icon(),
+                colour: stat_colour(Stat::Defense),
+            },
+            health::Bar {
+                current: mana,
+                max: mana,
+                icon: Stat::Intelligence.icon(),
+                fill: [0x2E, 0xC4, 0xCC],
+                fill_hi: [0x9A, 0xF6, 0xFA],
+                trough: [0x12, 0x4A, 0x52],
             },
             &hotbar_look(),
         );
