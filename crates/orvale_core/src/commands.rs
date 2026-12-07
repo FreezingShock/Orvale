@@ -76,6 +76,20 @@ fn give_choices() -> &'static [Choice] {
     })
     .as_slice()
 }
+fn prefix_choices() -> &'static [Choice] {
+    static LIST: OnceLock<Vec<Choice>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        crate::gameplay::data::PREFIXES
+            .iter()
+            .map(|p| Choice {
+                value: crate::ids::bare(p.key),
+                blurb: p.name,
+            })
+            .collect()
+    })
+    .as_slice()
+}
+
 const GIVE_ARGS: &[ArgSpec] = &[
     ArgSpec {
         name: "item",
@@ -85,6 +99,11 @@ const GIVE_ARGS: &[ArgSpec] = &[
     ArgSpec {
         name: "count",
         kind: Arg::Whole,
+        optional: true,
+    },
+    ArgSpec {
+        name: "prefix",
+        kind: Arg::Built(prefix_choices),
         optional: true,
     },
 ];
@@ -269,7 +288,12 @@ pub enum Action {
     /// Move to the village at the spawn, looking at the cairn.
     Spawn,
     /// Put `count` of the item named `item` (a canonical key or bare name from the item registry) in the bag.
-    Give { item: String, count: u32 },
+    /// Put an item in the bag. A `prefix` (a reforge prefix, by its bare name) makes the piece of gear carry it.
+    Give {
+        item: String,
+        count: u32,
+        prefix: Option<String>,
+    },
     /// Set how fast the player runs on foot, or show it when None. Flying is not changed.
     Speed(Option<f64>),
     /// Empty the chat.
@@ -329,10 +353,17 @@ fn action_for(p: Parsed) -> Result<Action, Error> {
         ("give", [Value::Choice(item)]) => Action::Give {
             item: item.to_string(),
             count: 1,
+            prefix: None,
         },
         ("give", [Value::Choice(item), Value::Whole(n)]) => Action::Give {
             item: item.to_string(),
             count: give_count(*n)?,
+            prefix: None,
+        },
+        ("give", [Value::Choice(item), Value::Whole(n), Value::Choice(prefix)]) => Action::Give {
+            item: item.to_string(),
+            count: give_count(*n)?,
+            prefix: Some(prefix.to_string()),
         },
         ("speed", []) => Action::Speed(None),
         ("speed", [Value::Number(m)]) => Action::Speed(Some(speed_multiplier(*m)?)),
@@ -564,7 +595,8 @@ mod tests {
             parse_line("/give oak_log"),
             Ok(Action::Give {
                 item: "oak_log".into(),
-                count: 1
+                count: 1,
+                prefix: None,
             })
         );
         assert_eq!(
@@ -580,7 +612,8 @@ mod tests {
             parse_line("/give OAK_LOG 16"),
             Ok(Action::Give {
                 item: "oak_log".into(),
-                count: 16
+                count: 16,
+                prefix: None,
             }),
             "names match without regard to case"
         );
@@ -597,7 +630,8 @@ mod tests {
                 parse_line(&format!("/give {bare}")),
                 Ok(Action::Give {
                     item: bare.to_string(),
-                    count: 1
+                    count: 1,
+                    prefix: None,
                 }),
                 "/give {bare}"
             );

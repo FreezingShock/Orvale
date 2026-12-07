@@ -53,9 +53,9 @@ const SHADOW_GRID = 4.0;
 const AO_SHADE = vec3<f32>(0.52, 0.49, 0.66);
 // Lantern light: warm, falls off to nothing at LAMP_REACH blocks. Walls stop it: each lantern is tested along
 // LAMP_SAMPLES points on the way to the surface (see `lamp_visible`).
-const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
+const LAMP_COLOR = vec3<f32>(1.00, 0.62, 0.30);
 const LAMP_REACH = 7.0;
-const LAMP_GAIN = 1.4;
+const LAMP_GAIN = 1.5;
 const LAMP_SAMPLES = 8u;
 // The occupancy cube is this many blocks on each side (light_grid::SIDE).
 const OCC_SIDE = 32;
@@ -128,10 +128,20 @@ fn lamp_visible(start: vec3<f32>, lamp: vec3<f32>) -> f32 {
     return 1.0 - blocked / f32(LAMP_SAMPLES);
 }
 
+// Soft shoulder for lantern-lit pixels: above 0.9 the brightest channel eases towards 1.0 and the other channels
+// follow in proportion, so the pool stays orange-yellow and never clips to white. `lamp_r` (how much lantern
+// light the pixel takes) fades the effect in, so pixels with no lantern light are untouched.
+fn lamp_shoulder(c: vec3<f32>, lamp_r: f32) -> vec3<f32> {
+    let m = max(c.r, max(c.g, c.b));
+    if (m <= 0.9) { return c; }
+    let eased = 0.9 + 0.1 * (1.0 - exp(-(m - 0.9) / 0.1));
+    return mix(c, c * (eased / m), clamp(lamp_r * 3.0, 0.0, 1.0));
+}
+
 // The warm light of the lanterns at this point, facing the surface normal n. Summed over the slots in `lamps`.
 // Each lantern's share is cut by the walls between it and the surface.
 fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
-    var acc = vec3<f32>(0.0);
+    var acc = 0.0;
     for (var i = 0u; i < 16u; i = i + 1u) {
         let l = g.lamps[i];
         if (l.w < 0.5) { continue; }
@@ -141,14 +151,19 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         // Smoothstep falloff: full near the lantern, reaching zero at the edge of the pool with no hard ring.
         let fall = reach * reach * (3.0 - 2.0 * reach);
         if (fall <= 0.0) { continue; }
+        // The lantern's own model takes little of its own light (its bracket and frame read white-lilac otherwise).
+        let own = smoothstep(0.35, 1.1, d);
         // A soft wrap: faces turned away still take a little of the light.
         let facing = 0.6 * max(dot(n, v / max(d, 0.001)), 0.0) + 0.4;
         // Start from the centre of the air cell in front of the face, so every face of a block shares one answer
         // and the edges of a shadowed area follow the block grid (no curved bands from sampling).
         let seen = lamp_visible(floor(world + n * 0.05) + vec3<f32>(0.5), l.xyz);
-        acc = acc + LAMP_COLOR * (fall * facing * seen);
+        acc = acc + fall * facing * seen * own;
     }
-    return acc * LAMP_GAIN * g.env.x;
+    // Lanterns do not add without end: a cluster of them (a village street) saturates towards one full lantern's
+    // worth instead of summing past white. The baked block light in the vertex colour already carries part of it.
+    let amount = 1.0 - exp(-2.0 * acc);
+    return LAMP_COLOR * (amount * LAMP_GAIN * g.env.x);
 }
 
 
@@ -213,10 +228,12 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     let smooth_on = g.env.z;
     let bounce = ambient_sky() * 0.12 * (0.5 - 0.5 * n.y) * smooth_on;
     let dusk = mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.80, 0.62), smooth_on * low_light() * 0.25 * (1.0 - in.ao));
-    let lit = (albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
-        + albedo * lamp_light(in.world, n) + albedo * bounce) * dusk
+    let lamp = lamp_light(in.world, n);
+    var lit = (albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
+        + albedo * lamp + albedo * bounce) * dusk
         // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
         + base * surf.glow * 0.7;
+    lit = lamp_shoulder(lit, lamp.r);
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
     return vec4<f32>(sky_fog(lit, in.world), 1.0);

@@ -104,6 +104,8 @@ struct App {
     capture: Option<Capture>,
     /// Set when TERRANE_INPUT is on: scripted keys, mouse and checks replayed by `script.rs` (see `script_input`).
     script: Option<crate::script_input::Runner>,
+    /// Set for the whole run of a scripted-input run. `script` is taken out while a step runs, so it cannot tell.
+    scripted: bool,
     /// What is drawn over the world and what the player asks for in it (see `game`).
     game: Box<dyn Game<Settings = Settings, Profile = Profile>>,
     /// Set when a scripted-input run failed an expect: the process exits with status 1 after the report.
@@ -257,6 +259,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         item_title: Default::default(),
         triangles: 0,
         capture,
+        scripted: script.is_some(),
         script,
         script_failed: false,
         game,
@@ -464,7 +467,7 @@ impl App {
             match crate::render::switch_mode() {
                 crate::render::SwitchMode::Front => gpu.pool.begin_front(origin),
                 crate::render::SwitchMode::Assemble => gpu.pool.begin_assembly(origin),
-                crate::render::SwitchMode::Screen => {}
+                crate::render::SwitchMode::Screen => gpu.pool.begin_plain(origin),
             }
         }
     }
@@ -496,6 +499,11 @@ impl App {
                     .then(|| winit::window::Fullscreen::Borderless(None));
                 gpu.window.set_fullscreen(mode);
             }
+        }
+        // A scripted or capture run changes binds to test them. It must not write them to the player's own settings
+        // file, or a test left a bind changed (Walk forward unbound, for one) in the game the player starts next.
+        if self.capture.is_some() || self.scripted {
+            return;
         }
         if let Err(e) = now.save() {
             eprintln!("settings not saved: {e}");
@@ -953,6 +961,34 @@ impl App {
     /// Scripted `give`: puts `n` of a material in the bag, as a pickup would. `name` is a key from the material table.
     /// The text is a bare name (`oak_log`) or a canonical key. Materials, blocks and gear all come from the item
     /// registry (`inventory::giveable`). Returns the item's name for the chat.
+    /// Gives `n` pieces of gear that already carry a reforge prefix (named by its bare key, e.g. `swift`).
+    pub(super) fn give_prefixed(
+        &mut self,
+        text: &str,
+        n: u32,
+        prefix: &str,
+    ) -> Result<&'static str, String> {
+        use orvale_core::gameplay::data;
+        use orvale_core::gameplay::inventory::find_giveable;
+        use orvale_core::gameplay::item::Gear;
+        let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
+        let def = data::item(item.key)
+            .ok_or_else(|| format!("{} is not gear, so it has no prefix.", item.name))?;
+        let prefix = data::PREFIXES
+            .iter()
+            .find(|p| orvale_core::ids::bare(p.key).eq_ignore_ascii_case(prefix))
+            .ok_or_else(|| format!("No prefix called {prefix}."))?;
+        let mut gear = Gear::new(def.key);
+        gear.prefix = Some(prefix.key);
+        for _ in 0..n {
+            self.profile
+                .inventory
+                .add_gear(gear.clone())
+                .map_err(|e| format!("Could not give {}: {e:?}.", item.name))?;
+        }
+        Ok(item.name)
+    }
+
     pub(super) fn give_material(&mut self, text: &str, n: u32) -> Result<&'static str, String> {
         use orvale_core::gameplay::inventory::{find_giveable, InvError};
         let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;

@@ -47,23 +47,31 @@ const MARGIN: f32 = 24.0;
 const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
+/// The armour and equipment slot. Smaller than the bag slot, to match the Hearthbook slot size.
+const GEAR_SLOT: f32 = 40.0;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
 /// The preview is wider than before (about 2.5 slots) and sits `PREVIEW_GAP` right of the armour column. The trinket
 /// column stands right of the preview and touches it. The gutters share what is left, between trinkets, crafting
 /// grid, arrow zone and output (the output slot takes one slot of the width).
 const PREVIEW_W: f32 = 128.0;
 const PREVIEW_GAP: f32 = 12.0;
-const GUTTER: f32 =
-    (W - 2.0 * MARGIN - 3.0 * SLOT - 2.0 * PREVIEW_GAP - PREVIEW_W - CRAFT_W - ARROW_W) / 3.0;
-const PREVIEW_X: f32 = GEAR_X + SLOT + PREVIEW_GAP;
+const GUTTER: f32 = (W
+    - 2.0 * MARGIN
+    - (2.0 * GEAR_SLOT + SLOT)
+    - 2.0 * PREVIEW_GAP
+    - PREVIEW_W
+    - CRAFT_W
+    - ARROW_W)
+    / 3.0;
+const PREVIEW_X: f32 = GEAR_X + GEAR_SLOT + PREVIEW_GAP;
 /// The equipment column (the Pack calls the trinket slots Equipment): four slots down, with the same gap to the
 /// preview as the gear column has on the other side, so the dwarf sits centred between the two columns.
 const TRINKET_X: f32 = PREVIEW_X + PREVIEW_W + PREVIEW_GAP;
-const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
+const PREVIEW_H: f32 = 4.0 * GEAR_SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
 const ARROW_W: f32 = 34.0;
-const CRAFT_X: f32 = TRINKET_X + SLOT + GUTTER;
+const CRAFT_X: f32 = TRINKET_X + GEAR_SLOT + GUTTER;
 const ARROW_X: f32 = CRAFT_X + CRAFT_W + GUTTER;
 const OUT_X: f32 = ARROW_X + ARROW_W + GUTTER;
 /// The crafting block sits level with the middle of the dwarf's frame, so the gear column, the frame and the grid read as one band.
@@ -475,14 +483,16 @@ fn gear_face(
         for (row, piece) in pieces.into_iter().enumerate() {
             let slot = base + row;
             let r = Rect::from_min_size(
-                o + vec2(x, TOP_Y + row as f32 * (SLOT + GAP)),
-                vec2(SLOT, SLOT),
+                o + vec2(x, TOP_Y + row as f32 * (GEAR_SLOT + GAP)),
+                vec2(GEAR_SLOT, GEAR_SLOT),
             );
             let resp = ui.interact(r, Id::new(("gear", slot)), click(Sense::click_and_drag()));
             if resp.drag_started() {
                 super::start(ui.ctx(), hud, profile, Slot::Gear(slot), r);
             } else if resp.clicked() {
-                super::click_slot(ui.ctx(), hud, profile, Slot::Gear(slot), r);
+                super::hand_click(ui.ctx(), hud, profile, Slot::Gear(slot), r, false);
+            } else if resp.secondary_clicked() {
+                super::hand_click(ui.ctx(), hud, profile, Slot::Gear(slot), r, true);
             }
             // A slot reads as empty when nothing is worn there, or when the piece worn there is being carried out of
             // it: the silhouette then shows under the lifted piece, as it does in an empty slot.
@@ -532,7 +542,7 @@ fn gear_face(
         );
         // A click puts the selected material in the cell as one, or adds one more of the same kind, up to
         // GRID_MAX. The grid's counts are what the recipe is matched on.
-        if resp.clicked() && !super::click_slot(ui.ctx(), hud, profile, Slot::Craft(i), r) {
+        if resp.clicked() && !super::hand_click(ui.ctx(), hud, profile, Slot::Craft(i), r, false) {
             if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
                 hud.grid[i] = Some(match hud.grid[i] {
                     Some((k, n)) if k == *key => (k, (n + 1).min(GRID_MAX)),
@@ -540,7 +550,10 @@ fn gear_face(
                 });
             }
         }
-        if resp.secondary_clicked() {
+        // A right click places one held item in the cell, or clears the cell when the hand is empty.
+        if resp.secondary_clicked()
+            && !super::hand_click(ui.ctx(), hud, profile, Slot::Craft(i), r, true)
+        {
             hud.grid[i] = None;
         }
         if resp.drag_started() {
@@ -756,13 +769,21 @@ fn bag_grid_with(
                     // Equipped: the piece went to its slot, so nothing else happens on this click.
                 } else if resp.clicked()
                     && !super::shift_clear(ui.ctx(), hud, profile, Slot::Bag(i))
-                    && !(g.drag && super::click_slot(ui.ctx(), hud, profile, Slot::Bag(i), r))
+                    && !(g.drag
+                        && super::hand_click(ui.ctx(), hud, profile, Slot::Bag(i), r, false))
                 {
                     hud.selected = i;
                     hud.cues.push(orvale_core::sound::Event::SlotClick);
                 }
-                if resp.secondary_clicked() && profile.equip(i).is_ok() {
-                    hud.cues.push(orvale_core::sound::Event::Equip);
+                if resp.secondary_clicked() {
+                    // Right click places one held item, else puts gear on, else picks one item up.
+                    if super::hand_held(hud) {
+                        super::hand_click(ui.ctx(), hud, profile, Slot::Bag(i), r, true);
+                    } else if profile.equip(i).is_ok() {
+                        hud.cues.push(orvale_core::sound::Event::Equip);
+                    } else if g.drag {
+                        super::hand_click(ui.ctx(), hud, profile, Slot::Bag(i), r, true);
+                    }
                 }
                 if resp.hovered() {
                     hovered_bag = Some(i);
@@ -803,13 +824,20 @@ fn bag_grid_with(
                 let bag = profile.hotbar.binding(col);
                 let worn = resp.clicked()
                     && bag.is_some_and(|a| super::shift_equip(ui.ctx(), hud, profile, a));
-                if resp.secondary_clicked() && bag.is_some_and(|a| profile.equip(a).is_ok()) {
-                    hud.cues.push(orvale_core::sound::Event::Equip);
+                if resp.secondary_clicked() {
+                    if super::hand_held(hud) {
+                        super::hand_click(ui.ctx(), hud, profile, Slot::Hotbar(col), r, true);
+                    } else if bag.is_some_and(|a| profile.equip(a).is_ok()) {
+                        hud.cues.push(orvale_core::sound::Event::Equip);
+                    } else if g.drag {
+                        super::hand_click(ui.ctx(), hud, profile, Slot::Hotbar(col), r, true);
+                    }
                 }
                 if resp.clicked()
                     && !worn
                     && !super::shift_clear(ui.ctx(), hud, profile, Slot::Hotbar(col))
-                    && (!g.drag || !super::click_slot(ui.ctx(), hud, profile, Slot::Hotbar(col), r))
+                    && (!g.drag
+                        || !super::hand_click(ui.ctx(), hud, profile, Slot::Hotbar(col), r, false))
                 {
                     profile.hotbar.select(col);
                 }
@@ -848,7 +876,7 @@ fn bag_grid_with(
 pub fn bag_tooltip(ctx: &Context, profile: &Profile, slot: Option<usize>) {
     if let Some(stack) = slot.and_then(|s| profile.inventory.get(s)) {
         if let Some(at) = ctx.input(|i| i.pointer.hover_pos()) {
-            super::show_tip(ctx, stack, at);
+            super::show_tip(ctx, stack, at, Some(profile));
         }
     }
 }
@@ -928,7 +956,7 @@ mod tests {
     #[test]
     fn the_preview_has_the_same_gap_on_both_sides() {
         // The gear column ends at GEAR_X + SLOT; the equipment column starts at TRINKET_X.
-        let left = PREVIEW_X - (GEAR_X + SLOT);
+        let left = PREVIEW_X - (GEAR_X + GEAR_SLOT);
         let right = TRINKET_X - (PREVIEW_X + PREVIEW_W);
         assert!((left - right).abs() < 1e-3, "left {left} right {right}");
     }

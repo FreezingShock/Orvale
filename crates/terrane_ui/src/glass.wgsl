@@ -70,6 +70,8 @@ struct Instance {
     @location(2) tint_top: vec4<f32>,
     // Tint at the foot of the panel: rgb, alpha.
     @location(3) tint_bottom: vec4<f32>,
+    // x: how much of the panel shows, 0 to 1. It fades the blur and the tint together.
+    @location(4) fade: vec4<f32>,
 };
 
 struct PanelOut {
@@ -78,6 +80,7 @@ struct PanelOut {
     @location(1) shape: vec4<f32>,
     @location(2) tint_top: vec4<f32>,
     @location(3) tint_bottom: vec4<f32>,
+    @location(4) fade: f32,
 };
 
 const CORNERS = array<vec2<f32>, 6>(
@@ -94,6 +97,7 @@ fn vs_panel(@builtin(vertex_index) vi: u32, i: Instance) -> PanelOut {
     o.shape = i.shape;
     o.tint_top = i.tint_top;
     o.tint_bottom = i.tint_bottom;
+    o.fade = i.fade.x;
     return o;
 }
 
@@ -165,5 +169,6 @@ fn fs_panel(in: PanelOut) -> @location(0) vec4<f32> {
     let sheen = exp(-pow((u * 0.8 + v * 0.35 - sweep_at) * 4.0, 2.0));
     col += vec3<f32>(1.0, 0.95, 0.85) * sheen * 0.10 * rim;
 
-    return vec4<f32>(col * cover, cover);
+    // Premultiplied, so scaling every channel fades the panel toward nothing.
+    return vec4<f32>(col * cover, cover) * in.fade;
 }

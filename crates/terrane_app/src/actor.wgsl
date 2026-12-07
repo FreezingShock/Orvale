@@ -51,8 +51,9 @@ fn fs_actor(in: AOut) -> @location(0) vec4<f32> {
     // The sun's shadow map: the figure stands in the shade of trees and houses like the world does.
     // Lantern light is the same per-pixel term the terrain takes (shader.wgsl `shade`), so a figure or the hand
     // indoors at night is lit by the lanterns beside it, not left to the sky alone (it read near-black navy before).
-    let lit = in.color.rgb * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n)
-        + lamp_light(in.world, n));
+    let lamp = lamp_light(in.world, n);
+    let lit = lamp_shoulder(in.color.rgb * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n)
+        + lamp), lamp.r);
     // A warm rim on the side away from the camera, so the figure reads against dark ground.
     let view = normalize(g.cam.xyz - in.world);
     let rim = pow(1.0 - max(dot(n, view), 0.0), 3.0) * 0.18;

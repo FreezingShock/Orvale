@@ -170,6 +170,15 @@ pub(crate) fn start_world(
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
 /// `view` is (chunks each way per level, detail levels) from the settings file.
+/// Queued map chunks generated and sent to the map ahead of meshing, per loop pass.
+const MAP_AHEAD: usize = 24;
+
+/// Blocks the camera must move before the view is selected again.
+const CAMERA_STEP: i32 = 4;
+
+/// Longest the ring bounds wait for the queue to empty before they are sent anyway.
+const RINGS_WAIT: Duration = Duration::from_millis(500);
+
 fn worker(
     seed: u64,
     mut view: (i32, u8),
@@ -238,12 +247,25 @@ fn worker(
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
-    // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
+    // The map reads generated chunks, not meshes. With `TERRANE_MAP_AHEAD=1` (off by default until a PC run shows a gain), the
+    // nearest queued map chunks are generated and sent to the map ahead of their mesh batch.
+    let map_ahead = std::env::var("TERRANE_MAP_AHEAD").as_deref() == Ok("1");
+    let mut mapped: HashSet<ChunkPos> = HashSet::new();
+    // `TERRANE_STREAM_LOG=1`: the wait from a chunk first being wanted to its batch starting, printed every 2 s.
+    let stream_log = std::env::var_os("TERRANE_STREAM_LOG").is_some();
+    let mut wanted_at: HashMap<ChunkPos, Instant> = HashMap::new();
+    let mut lag_ms: Vec<(u8, f32)> = Vec::new();
+    let mut map_lag: Vec<f32> = Vec::new(); // wanted to map columns sent, ahead path only
+    let mut lag_print = Instant::now();
+    let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
+                                         // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
-    let mut rings_due: Option<Vec<lod::Bounds>> = None;
+    let mut rings_due: Option<(Vec<lod::Bounds>, Instant)> = None;
+    // The finest ring's footprint last sent to the render side, to tell a jump (teleport, fast flight) from a step.
+    let mut rings_sent: Option<lod::Bounds> = None;
     let mut last_save = Instant::now();
     let mut last_stats = Instant::now();
     let mut ram = crate::ram::RamMeter::new();
@@ -291,13 +313,19 @@ fn worker(
             match c {
                 Cmd::Camera(p) => {
                     cam = p;
-                    dirty = true;
+                    // The selection only changes after the camera has moved a few blocks (`Hold` keeps each ring
+                    // for half a chunk), so smaller moves skip the whole reselect.
+                    let moved = (0..3).map(|a| (p[a] - sel_cam[a]).abs()).max().unwrap_or(0);
+                    if moved >= CAMERA_STEP {
+                        dirty = true;
+                    }
                 }
                 Cmd::Sync(id) => sync = Some(id),
                 Cmd::View(v) => {
                     view = v;
                     dirty = true;
                 }
+                Cmd::Leaf(q) if q == leaf => {}
                 Cmd::Leaf(q) => {
                     // Every chunk is drawn again with the new leaf quality.
                     leaf = q;
@@ -391,9 +419,28 @@ fn worker(
         }
         if dirty {
             dirty = false;
+            sel_cam = cam;
             let selection = hold.select((cam[0], cam[1], cam[2]), view.0, view.1);
-            rings_due = Some(hold.bounds(view.0));
+            let bounds = hold.bounds(view.0);
+            // A jump: the new finest ring barely meets the one on screen. Nothing on screen stands for the new ground,
+            // so the old chunks leave at once and the new ring's bounds go out now. Waiting would draw the old
+            // chunks against bounds that no longer describe them (coarse meshes beside the player, a dither ghost).
+            let jumped = match (rings_sent, bounds.first()) {
+                (Some(old), Some(new)) => lod::overlap_fraction(&old, new) < 0.25,
+                _ => false,
+            };
+            rings_due = match rings_due.take() {
+                Some((_, since)) => Some((bounds.clone(), since)),
+                None => Some((bounds.clone(), Instant::now())),
+            };
             wanted = selection.iter().copied().collect();
+            mapped.retain(|p| wanted.contains(p));
+            if stream_log {
+                wanted_at.retain(|p, _| wanted.contains(p));
+                for p in &wanted {
+                    wanted_at.entry(*p).or_insert_with(Instant::now);
+                }
+            }
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
             sent.retain(|p| {
@@ -412,6 +459,18 @@ fn worker(
                     true
                 }
             });
+            if jumped {
+                for s in stale.drain(..) {
+                    masks.remove(&s);
+                    let _ = tx.send(Msg::Drop(s));
+                }
+                if let Some((b, _)) = rings_due.take() {
+                    rings_sent = b.first().copied();
+                    if tx.send(Msg::Rings(b)).is_err() {
+                        return;
+                    }
+                }
+            }
             // A chunk's side walls depend on whether its neighbours are drawn at the same level.
             // When a neighbour changes level, the chunk is meshed again with the new walls.
             let changed: Vec<ChunkPos> = sent
@@ -442,6 +501,37 @@ fn worker(
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
         }
+        if stream_log {
+            for (p, _) in &batch {
+                if let Some(t) = wanted_at.remove(p) {
+                    lag_ms.push((p.lod, t.elapsed().as_secs_f32() * 1000.0));
+                }
+            }
+            if lag_print.elapsed() >= Duration::from_secs(2) && !lag_ms.is_empty() {
+                lag_print = Instant::now();
+                for lod in 0..3u8 {
+                    let v: Vec<f32> = lag_ms.iter().filter(|l| l.0 == lod).map(|l| l.1).collect();
+                    if !v.is_empty() {
+                        let max = v.iter().cloned().fold(0.0, f32::max);
+                        let mean = v.iter().sum::<f32>() / v.len() as f32;
+                        eprintln!(
+                            "stream lod{lod}: {} chunks, wait mean {mean:.0} ms, max {max:.0} ms, queued {}",
+                            v.len(),
+                            queue.len()
+                        );
+                    }
+                }
+                lag_ms.clear();
+                if !map_lag.is_empty() {
+                    let mean = map_lag.iter().sum::<f32>() / map_lag.len() as f32;
+                    eprintln!(
+                        "stream map-ahead: {} chunks, wait mean {mean:.0} ms",
+                        map_lag.len()
+                    );
+                    map_lag.clear();
+                }
+            }
+        }
         // The nearest chunk not yet sent: the next in the queue, or one of the batch just taken.
         let nearest = queue
             .last()
@@ -467,6 +557,31 @@ fn worker(
         };
         // The map reads the chunk columns of this batch once they are prepared (see `map`).
         let map_cols = crate::map::columns_of(batch.iter().map(|(p, _)| *p));
+        if map_ahead {
+            let ahead: Vec<ChunkPos> = queue
+                .iter()
+                .rev()
+                .filter(|p| p.lod <= crate::map::MAX_LOD && !mapped.contains(p))
+                .take(MAP_AHEAD)
+                .copied()
+                .collect();
+            if !ahead.is_empty() {
+                let cols = crate::map::columns_of(ahead.iter().copied());
+                let reads = crate::map::positions_of(&cols);
+                world.prepare(&ahead, threads);
+                if stream_log {
+                    for p in &ahead {
+                        if let Some(t) = wanted_at.get(p) {
+                            map_lag.push(t.elapsed().as_secs_f32() * 1000.0);
+                        }
+                    }
+                }
+                mapped.extend(ahead);
+                let view = world.shared_for(&reads);
+                let _ = map.send(crate::map::Feed::Columns { view, cols });
+            }
+        }
+        mapped.extend(batch.iter().map(|(p, _)| *p));
         let next = match (inflight.take(), batch.is_empty()) {
             (Some(cur), false) => {
                 let nxt = start(&mut world, batch);
@@ -512,8 +627,16 @@ fn worker(
                 let _ = tx.send(Msg::Drop(s));
             }
         }
-        if queue.is_empty() && stale.is_empty() {
-            if let Some(b) = rings_due.take() {
+        // The bounds go out once the selection is on screen. In a long flight the queue never empties, so they also go
+        // out after `RINGS_WAIT`: a late update leaves ghosts of the old rings, an early one only brief seams.
+        let ready = queue.is_empty() && stale.is_empty();
+        if ready
+            || rings_due
+                .as_ref()
+                .is_some_and(|(_, t)| t.elapsed() >= RINGS_WAIT)
+        {
+            if let Some((b, _)) = rings_due.take() {
+                rings_sent = b.first().copied();
                 if tx.send(Msg::Rings(b)).is_err() {
                     return;
                 }
