@@ -189,8 +189,16 @@ pub struct Hud {
     pub creative_tab: usize,
     /// The creative window's search text.
     pub creative_search: String,
-    /// The first visible row of the creative grid.
+    /// The first visible row of the creative grid (the target).
     pub creative_scroll: usize,
+    /// The grid's scroll as it eases toward `creative_scroll`, in rows.
+    pub creative_scroll_pos: f32,
+    /// The creative window's visibility: 0 hidden, 1 shown. It fades and rises in and out, as the Pack does.
+    pub creative_t: Tween,
+    /// A tab change: 0 at the switch, 1 once the new tab has settled.
+    pub creative_turn: Tween,
+    /// Creative mode is on (set each frame by the app). The Pack's gear face then shows the creative tabs.
+    pub creative_mode: bool,
     /// A stack dragged from the creative grid, held under the pointer until it is dropped on an empty hotbar slot.
     pub creative_held: Option<orvale_core::gameplay::inventory::Stack>,
     /// The last craft failed, so the window says why.
@@ -394,12 +402,18 @@ impl Hud {
             self.shut_pack();
             Some(false)
         } else {
-            self.creative_open = true;
-            self.set_pack_open(true);
-            self.set_book_open(false);
-            self.book_t.pose(0.0);
+            self.open_creative();
             Some(true)
         }
+    }
+
+    /// Opens the creative window on its current tab. It rises and fades in, as the Pack does.
+    pub fn open_creative(&mut self) {
+        self.creative_open = true;
+        self.creative_t.go(true);
+        self.set_pack_open(true);
+        self.set_book_open(false);
+        self.book_t.pose(0.0);
     }
 
     pub fn press_pack(&mut self) -> Option<bool> {
@@ -440,7 +454,9 @@ impl Hud {
 
     /// Opens the Pack already on its book (`book`) or on gear and crafting.
     pub fn show_pack(&mut self, book: bool) {
+        // Leaving the creative window fades it out; the Pack takes over once that has finished.
         self.creative_open = false;
+        self.creative_t.go(false);
         self.set_pack_open(true);
         self.set_book_open(book);
         self.book_t.pose(if book { 1.0 } else { 0.0 });
@@ -449,6 +465,7 @@ impl Hud {
     /// Closes the Pack and the crafting window.
     pub fn shut_pack(&mut self) {
         self.creative_open = false;
+        self.creative_t.go(false);
         self.set_pack_open(false);
         self.craft_open = false;
         self.craft_t.pose(0.0);
@@ -992,6 +1009,8 @@ pub type BookDraw<'a> =
 /// The game's creative window, drawn in the Pack's place while `Hud::creative_open` is set. The last argument is the
 /// Pack's open motion (0 shut to 1 open).
 pub type CreativeDraw<'a> = &'a dyn Fn(&Context, &mut Hud, &mut Profile, f32);
+/// The creative tab strip in the Pack's gear face: the rectangle it sits in, then the Hud and the profile.
+pub type StripDraw<'a> = &'a dyn Fn(&Context, Rect, &mut Hud, &mut Profile);
 
 pub fn show(
     ctx: &Context,
@@ -999,6 +1018,7 @@ pub fn show(
     profile: &mut Profile,
     book: BookDraw,
     creative: CreativeDraw,
+    strip: StripDraw,
 ) {
     let screen = ctx.screen_rect();
     hud.pointer = match hud.demo_pointer {
@@ -1021,15 +1041,33 @@ pub fn show(
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     hud.pack_motion.step(dt);
     hud.book_t.step(dt);
-    if hud.pack_motion.moving() || hud.book_t.moving() {
+    hud.creative_t.step(dt);
+    hud.creative_turn.step(dt);
+    // The grid's scroll eases toward its target: about a tenth of the gap per frame at 60 fps.
+    let k = (dt * 14.0).min(1.0);
+    hud.creative_scroll_pos += (hud.creative_scroll as f32 - hud.creative_scroll_pos) * k;
+    if (hud.creative_scroll as f32 - hud.creative_scroll_pos).abs() > 0.001 {
         ctx.request_repaint();
     }
-    if hud.pack_open || hud.pack_motion.moving() {
-        if hud.creative_open {
-            let open = hud.pack_motion.eased(terrane_ui::motion::out_cubic);
+    if hud.pack_motion.moving()
+        || hud.book_t.moving()
+        || hud.creative_t.moving()
+        || hud.creative_turn.moving()
+    {
+        ctx.request_repaint();
+    }
+    if hud.pack_open || hud.pack_motion.moving() || hud.creative_open || !hud.creative_t.hidden() {
+        // The creative window shows while it is open and while it fades out, so a close never flashes the Pack.
+        if hud.creative_open || !hud.creative_t.hidden() {
+            let open = hud.creative_t.eased(terrane_ui::motion::out_cubic);
             creative(ctx, hud, profile, open);
         } else {
             pack::show(ctx, hud, profile, book);
+            // In Creative mode the Pack's gear face carries the creative tabs, so one click goes back to the grid.
+            if hud.creative_mode && hud.pack_motion.shown() && !hud.book_open {
+                let panel = pack::panel_rect(ctx.screen_rect());
+                strip(ctx, pack::tab_strip(panel), hud, profile);
+            }
         }
     }
     update(ctx, hud, profile);

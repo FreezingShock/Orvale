@@ -30,7 +30,7 @@ const GAP: f32 = 6.0;
 /// The most of one kind a crafting cell can hold, one stack's worth.
 const GRID_MAX: u32 = 64;
 /// How far the Pack rises into place as it opens, and how far each bag row sits low before its turn, in points.
-const PACK_RISE: f32 = 28.0;
+pub const PACK_RISE: f32 = 28.0;
 const ROW_RISE: f32 = 10.0;
 /// The gap between the bag's last row and the hotbar row, so the hotbar reads as its own row.
 const HOTBAR_GAP: f32 = 14.0;
@@ -68,7 +68,7 @@ const CRAFT_Y: f32 = TOP_Y + (PREVIEW_H - CRAFT_W) / 2.0;
 /// The top of the bag grid.
 const BAG_Y: f32 = TOP_Y + PREVIEW_H + 16.0;
 /// The space kept clear under the Pack for the hotbar on the screen (its height and its margin).
-const HOTBAR_RESERVE: f32 = 96.0;
+pub const HOTBAR_RESERVE: f32 = 96.0;
 /// The space kept clear at the top for the time chip, which sits centred above the Pack.
 pub const TOP_CLEAR: f32 = 54.0;
 
@@ -109,6 +109,18 @@ pub fn panel_rect(screen: Rect) -> Rect {
     let top = (area_top + (area_bottom - area_top - H) * 0.5).max(area_top);
     let left = screen.center().x - W * 0.5;
     Rect::from_min_size(pos2(left, top), vec2(W, H))
+}
+
+/// The height of the creative tab strip in the Pack's gear face.
+pub const TAB_STRIP_H: f32 = 25.0;
+
+/// The strip of creative tabs in the Pack's gear face (Creative mode only): the room beside the crafting grid and
+/// above the bag, from the crafting column to the panel's right margin. `panel` is the Pack's rectangle.
+pub fn tab_strip(panel: Rect) -> Rect {
+    let left = panel.left() + CRAFT_X;
+    let right = panel.right() - MARGIN;
+    let top = panel.top() + BAG_Y - 12.0 - TAB_STRIP_H;
+    Rect::from_min_max(pos2(left, top), pos2(right, top + TAB_STRIP_H))
 }
 
 /// The centre of bag slot `i` (0 to 26) in the Pack, on a screen (egui points). Used by the capture demo.

@@ -618,6 +618,7 @@ impl App {
                             p.name.as_str(),
                             "hud_pack"
                                 | "hud_creative"
+                                | "hud_creative_pack"
                                 | "hud_craft"
                                 | "hud_grid"
                                 | "hud_storage"
@@ -644,6 +645,11 @@ impl App {
                     self.hud.craft_open = p.name == "hud_craft";
                     // The creative window opens on All, with nothing typed in its search.
                     self.hud.creative_open = p.name == "hud_creative";
+                    // The capture shows the window settled: no rise, no turn.
+                    self.hud
+                        .creative_t
+                        .pose(if self.hud.creative_open { 1.0 } else { 0.0 });
+                    self.hud.creative_turn.pose(1.0);
                     if self.hud.creative_open {
                         self.hud.creative_tab = 0;
                         self.hud.creative_search.clear();
@@ -685,7 +691,7 @@ impl App {
                 let want = match base {
                     "edit_adventure" => GameMode::Adventure,
                     "spectator_inside" => GameMode::Spectator,
-                    "hud_creative" => GameMode::Creative,
+                    "hud_creative" | "hud_creative_pack" => GameMode::Creative,
                     _ => GameMode::default(),
                 };
                 self.mode.reset(want);

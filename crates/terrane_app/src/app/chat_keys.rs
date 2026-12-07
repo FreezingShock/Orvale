@@ -434,6 +434,7 @@ impl App {
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
         // Spectator has no hotbar: the bar is hidden, and only the Pack (closed there) would draw its own row.
         let hud_on = !self.hud.hidden && self.mode.mode().shows_body();
+        let creative_mode = self.mode.mode().is_creative();
         // While the Pack is open the hotbar is drawn under the glass, so the blur takes it with the world. The
         // under layer is laid out here and painted before the glass pass (see `Gpu::draw`).
         let under =
@@ -482,12 +483,14 @@ impl App {
             if hud_on {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
+                hud.creative_mode = creative_mode;
                 crate::hud::show(
                     ctx,
                     hud,
                     profile,
                     &|ctx, frame, hud, profile| game.book(ctx, frame, hud, profile),
                     &|ctx, hud, profile, open| game.creative(ctx, hud, profile, open),
+                    &|ctx, rect, hud, profile| game.creative_strip(ctx, rect, hud, profile),
                 );
                 super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
                 if title_on {
