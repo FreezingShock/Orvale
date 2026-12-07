@@ -6,6 +6,7 @@
 
 use crate::cull::Frustum;
 use std::collections::{BTreeMap, HashMap};
+use std::io::Write;
 use std::sync::OnceLock;
 use terrane_core::{ChunkPos, CS};
 use wgpu::util::DeviceExt;
@@ -413,6 +414,14 @@ impl Pool {
         } else {
             (0.0, 0, false)
         };
+        log_insert(
+            self.clock,
+            self.clock < self.window_until,
+            pos,
+            start,
+            rise,
+            hidden,
+        );
         let counts = [ranges.solid, ranges.total - ranges.solid];
         let p = &mut self.pages[page];
         queue.write_buffer(&p.vertices, first as u64 * VERTEX_BYTES, vertices);
@@ -754,5 +763,35 @@ mod tests {
     fn record_is_the_wgsl_layout() {
         // WGSL: vec3 at 0, u32 at 12, vec3 at 16 (vec3 aligns to 16), u32 at 28, stride 32.
         assert_eq!(std::mem::size_of::<Record>() as u64, RECORD_BYTES);
+    }
+}
+
+/// The per-chunk insert log, off unless `TERRANE_CHUNK_LOG` names a file. One line per chunk insert, whatever the
+/// switch mode: the pool clock, whether the assemble window is open, the chunk, the chunk, its reveal start, its rise and whether it
+/// its reveal start, its rise and whether it was hidden. In assemble mode a chunk inserted again after it settled shows
+/// a rise above 0 with the same start, which is a replay.
+fn chunk_log() -> Option<&'static std::fs::File> {
+    static LOG: OnceLock<Option<std::fs::File>> = OnceLock::new();
+    LOG.get_or_init(|| {
+        let path = std::env::var("TERRANE_CHUNK_LOG").ok()?;
+        std::fs::File::create(&path).ok()
+    })
+    .as_ref()
+}
+
+fn log_insert(now: f32, window: bool, pos: ChunkPos, start: f32, rise: u32, hidden: bool) {
+    if let Some(mut f) = chunk_log() {
+        let _ = writeln!(
+            f,
+            "t={now:.3} window={window} chunk={},{},{} lod={} start={start:.3} rise={rise} hidden={hidden}",
+            pos.x, pos.y, pos.z, pos.lod
+        );
+    }
+}
+
+/// Writes a marker line to the chunk log (see `TERRANE_CHUNK_LOG`), so a seed switch can be found in the log.
+pub(crate) fn log_mark(text: &str) {
+    if let Some(mut f) = chunk_log() {
+        let _ = writeln!(f, "-- {text}");
     }
 }

@@ -251,6 +251,7 @@ impl Gpu {
     /// Forget every chunk on screen, used when the seed changes.
     pub(crate) fn reset_world(&mut self) {
         self.pool.clear();
+        crate::pool::log_mark("seed switch");
         self.water.clear();
         self.props.clear();
         self.sea_props.clear();
