@@ -170,6 +170,9 @@ pub(crate) fn start_world(
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
 /// `view` is (chunks each way per level, detail levels) from the settings file.
+/// Queued map chunks generated and sent to the map ahead of meshing, per loop pass.
+const MAP_AHEAD: usize = 24;
+
 /// Blocks the camera must move before the view is selected again.
 const CAMERA_STEP: i32 = 4;
 
@@ -244,10 +247,15 @@ fn worker(
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
+    // The map reads generated chunks, not meshes. With `TERRANE_MAP_AHEAD` on (the default; `0` turns it off), the
+    // nearest queued map chunks are generated and sent to the map ahead of their mesh batch.
+    let map_ahead = std::env::var("TERRANE_MAP_AHEAD").as_deref() != Ok("0");
+    let mut mapped: HashSet<ChunkPos> = HashSet::new();
     // `TERRANE_STREAM_LOG=1`: the wait from a chunk first being wanted to its batch starting, printed every 2 s.
     let stream_log = std::env::var_os("TERRANE_STREAM_LOG").is_some();
     let mut wanted_at: HashMap<ChunkPos, Instant> = HashMap::new();
     let mut lag_ms: Vec<(u8, f32)> = Vec::new();
+    let mut map_lag: Vec<f32> = Vec::new(); // wanted to map columns sent, ahead path only
     let mut lag_print = Instant::now();
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
                                          // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
@@ -426,6 +434,7 @@ fn worker(
                 None => Some((bounds.clone(), Instant::now())),
             };
             wanted = selection.iter().copied().collect();
+            mapped.retain(|p| wanted.contains(p));
             if stream_log {
                 wanted_at.retain(|p, _| wanted.contains(p));
                 for p in &wanted {
@@ -513,6 +522,14 @@ fn worker(
                     }
                 }
                 lag_ms.clear();
+                if !map_lag.is_empty() {
+                    let mean = map_lag.iter().sum::<f32>() / map_lag.len() as f32;
+                    eprintln!(
+                        "stream map-ahead: {} chunks, wait mean {mean:.0} ms",
+                        map_lag.len()
+                    );
+                    map_lag.clear();
+                }
             }
         }
         // The nearest chunk not yet sent: the next in the queue, or one of the batch just taken.
@@ -540,6 +557,31 @@ fn worker(
         };
         // The map reads the chunk columns of this batch once they are prepared (see `map`).
         let map_cols = crate::map::columns_of(batch.iter().map(|(p, _)| *p));
+        if map_ahead {
+            let ahead: Vec<ChunkPos> = queue
+                .iter()
+                .rev()
+                .filter(|p| p.lod <= crate::map::MAX_LOD && !mapped.contains(p))
+                .take(MAP_AHEAD)
+                .copied()
+                .collect();
+            if !ahead.is_empty() {
+                let cols = crate::map::columns_of(ahead.iter().copied());
+                let reads = crate::map::positions_of(&cols);
+                world.prepare(&ahead, threads);
+                if stream_log {
+                    for p in &ahead {
+                        if let Some(t) = wanted_at.get(p) {
+                            map_lag.push(t.elapsed().as_secs_f32() * 1000.0);
+                        }
+                    }
+                }
+                mapped.extend(ahead);
+                let view = world.shared_for(&reads);
+                let _ = map.send(crate::map::Feed::Columns { view, cols });
+            }
+        }
+        mapped.extend(batch.iter().map(|(p, _)| *p));
         let next = match (inflight.take(), batch.is_empty()) {
             (Some(cur), false) => {
                 let nxt = start(&mut world, batch);
