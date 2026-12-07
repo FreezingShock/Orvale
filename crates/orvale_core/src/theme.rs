@@ -71,6 +71,10 @@ pub const RARITY_RARE: Rgb = [0x7F, 0xB8, 0xE0];
 pub const RARITY_EPIC: Rgb = [0xC4, 0x9A, 0xE0];
 /// Legendary: the ember accent.
 pub const RARITY_LEGENDARY: Rgb = EMBER;
+/// Mythic: a hot magenta, above Legendary.
+pub const RARITY_MYTHIC: Rgb = [0xE8, 0x5C, 0xD6];
+/// Divine: a pale aqua with a bright edge, the top rung.
+pub const RARITY_DIVINE: Rgb = [0x7F, 0xF2, 0xE4];
 
 // ---- Type: sizes in pixels ----
 // Marcellus for titles, buttons and labels. Spectral for everything else. Nothing on screen is smaller

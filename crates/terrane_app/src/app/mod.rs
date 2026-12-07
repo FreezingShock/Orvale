@@ -961,6 +961,34 @@ impl App {
     /// Scripted `give`: puts `n` of a material in the bag, as a pickup would. `name` is a key from the material table.
     /// The text is a bare name (`oak_log`) or a canonical key. Materials, blocks and gear all come from the item
     /// registry (`inventory::giveable`). Returns the item's name for the chat.
+    /// Gives `n` pieces of gear that already carry a reforge prefix (named by its bare key, e.g. `swift`).
+    pub(super) fn give_prefixed(
+        &mut self,
+        text: &str,
+        n: u32,
+        prefix: &str,
+    ) -> Result<&'static str, String> {
+        use orvale_core::gameplay::data;
+        use orvale_core::gameplay::inventory::find_giveable;
+        use orvale_core::gameplay::item::Gear;
+        let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
+        let def = data::item(item.key)
+            .ok_or_else(|| format!("{} is not gear, so it has no prefix.", item.name))?;
+        let prefix = data::PREFIXES
+            .iter()
+            .find(|p| orvale_core::ids::bare(p.key).eq_ignore_ascii_case(prefix))
+            .ok_or_else(|| format!("No prefix called {prefix}."))?;
+        let mut gear = Gear::new(def.key);
+        gear.prefix = Some(prefix.key);
+        for _ in 0..n {
+            self.profile
+                .inventory
+                .add_gear(gear.clone())
+                .map_err(|e| format!("Could not give {}: {e:?}.", item.name))?;
+        }
+        Ok(item.name)
+    }
+
     pub(super) fn give_material(&mut self, text: &str, n: u32) -> Result<&'static str, String> {
         use orvale_core::gameplay::inventory::{find_giveable, InvError};
         let item = find_giveable(text).ok_or_else(|| format!("No item called {text}."))?;
