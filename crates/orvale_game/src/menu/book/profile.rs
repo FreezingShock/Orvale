@@ -180,6 +180,7 @@ fn gear_slot(ui: &mut Ui, p: &Painter, rect: Rect, icon: &str, worn: Option<&Gea
             locked: false,
             small: true,
             big: false,
+            accent: None,
         },
     );
     let s = sprite_size(PX_BANNER);
@@ -225,6 +226,7 @@ fn skill_slot(
             locked: false,
             small: false,
             big: true,
+            accent: None,
         },
     );
     // The icon sits centred in the upper part of the slot; the level sits along the bottom. The name is in the
