@@ -13,7 +13,7 @@ use terrane_core::registry::{BlockDef, Material, Registry, Shape, Tool};
 pub const FIRST_NEW_ID: u8 = 42;
 
 /// Every block, by id. `DEFS[0]` is air.
-pub const DEFS: [BlockDef; 68] = [
+pub const DEFS: [BlockDef; 72] = [
     // Legacy blocks 0 to 41: the names and colours the world has always used. Hardness matches the old rules.
     BlockDef {
         solid: false,
@@ -125,7 +125,22 @@ pub const DEFS: [BlockDef; 68] = [
     // Menu blocks (ids 66 and 67): opened by right-click, contents kept in `containers.dat`.
     BlockDef::cube("chest", [150, 102, 56], 1.2, Material::Wood), // 66
     BlockDef::cube("furnace", [98, 94, 92], 2.0, Material::Stone), // 67
+    // The chain ores (ids 68 to 71, docs/plans/ore-progression.md). Power is the pick tier that breaks them. Nothing
+    // places them in the world yet: worldgen waits on the caves.
+    ore("lapis_ore", [58, 84, 196], 3.6, 4),    // 68
+    ore("redspark_ore", [214, 52, 64], 3.4, 3), // 69
+    ore("diamond_ore", [96, 214, 214], 4.5, 6), // 70
+    ore("emerald_ore", [48, 186, 108], 5.0, 7), // 71
 ];
+
+/// An ore: a stone cube that needs a pick of tier `power`.
+const fn ore(name: &'static str, color: [u8; 3], hardness: f32, power: u8) -> BlockDef {
+    BlockDef {
+        power,
+        tool: Tool::Pick,
+        ..BlockDef::cube(name, color, hardness, Material::Stone)
+    }
+}
 
 /// A walk-through plant or prop: a cross of quads, no collision, broken in one hit.
 const fn plant(name: &'static str, color: [u8; 3]) -> BlockDef {
@@ -211,7 +226,7 @@ mod tests {
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
-        assert_eq!(DEFS.len(), 68);
+        assert_eq!(DEFS.len(), 72);
         assert_eq!(REGISTRY.id_of("chest"), Some(66));
         assert_eq!(REGISTRY.id_of("furnace"), Some(67));
         let mut names: Vec<&str> = DEFS.iter().map(|d| d.name).collect();

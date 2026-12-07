@@ -138,6 +138,17 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
             .seed(6)
             .glow(40),
 
+        // Menu blocks.
+        "chest" => Art::same(P::Framed, [176, 124, 72], [74, 62, 76], [204, 154, 96]),
+        "furnace" => Art::faces(
+            P::Framed,
+            P::Brick,
+            P::Rock,
+            [124, 120, 128],
+            [82, 78, 92],
+            [100, 96, 108],
+        ),
+
         // Light.
         "glow_stone" => {
             Art::same(P::Crystal, [238, 164, 80], [176, 98, 54], [255, 214, 140]).glow(70)
@@ -191,6 +202,12 @@ pub const GALLERY: &[&str] = &[
     "iron_ore",
     "gold_ore",
     "glow_stone",
+    "lapis_ore",
+    "redspark_ore",
+    "diamond_ore",
+    "emerald_ore",
+    "chest",
+    "furnace",
     "brick",
     "dark_brick",
     "tile",
