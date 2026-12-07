@@ -771,6 +771,26 @@ impl App {
                             slot: None,
                         });
                     }
+                    // `edit_place_item_<item>`: put down the block that item places, so each placeable item can be
+                    // checked placed next to its held model.
+                    other if mode.can_place() && other.starts_with("edit_place_item_") => {
+                        let what = &other["edit_place_item_".len()..];
+                        let stack = orvale_core::gameplay::creative::stack_for(
+                            &format!("orvale:{what}"),
+                            1,
+                        );
+                        if let Some(block) = stack
+                            .as_ref()
+                            .and_then(orvale_core::gameplay::inventory::placed_block)
+                        {
+                            let _ = self.to_world.send(Cmd::Place {
+                                eye,
+                                dir,
+                                block,
+                                slot: None,
+                            });
+                        }
+                    }
                     _ => {}
                 }
                 let _ = self.to_world.send(Cmd::Sync(id));
