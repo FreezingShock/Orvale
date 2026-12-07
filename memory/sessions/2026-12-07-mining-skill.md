@@ -11,7 +11,7 @@
   | Gold Bars | `orvale:gold_bars` | gold ore (`gold_ore`) |
   | Lapis Lazuli | `orvale:lapis_lazuli` | gravel, 1 in 12 (bonus) |
   | Glowstone Dust | `orvale:gem_dust` (name changed, key kept) | glowstone, 1 in 3 (bonus) |
-  | Redspark (named by Nate, 7 Dec) | `orvale:redstone_dust` | dark stone, 1 in 8 (bonus) |
+  | Redspark (named by Nate, 7 Dec) | `orvale:redspark_dust` | dark stone, 1 in 8 (bonus) |
   | Diamond | `orvale:diamond` | dark stone, 1 in 80 (bonus) |
   | Emerald | `orvale:emerald` | gold ore, 1 in 60 (bonus) |
 - Ores now drop bars or coal, not themselves. Stacks use the existing 99 limit.

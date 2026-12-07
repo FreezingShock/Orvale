@@ -67,7 +67,7 @@ const MINING_BLOCKS: &[&str] = &[
 /// its own. A block gives at most one bonus per break (the first row that hits).
 const MINING_BONUS: &[(&str, &str, u32, u32)] = &[
     ("gravel", "orvale:lapis_lazuli", 12, 0x9e37_79b9),
-    ("dark_stone", "orvale:redstone_dust", 8, 0x7f4a_7c15),
+    ("dark_stone", "orvale:redspark_dust", 8, 0x7f4a_7c15),
     ("dark_stone", "orvale:diamond", 80, 0x2c1b_3c6d),
     ("gold_ore", "orvale:emerald", 60, 0x6a09_e667),
 ];
