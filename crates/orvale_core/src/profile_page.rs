@@ -59,17 +59,10 @@ const FISHING: &[Attribute] = &[
 
 /// The colour an attribute's name shows in the hover list. Each name has its own hue, from the Orvale palette.
 pub fn tint(name: &str) -> Rgb {
-    match name {
-        "Health" => [0xE0, 0x7A, 0x5A],
-        "Speed" | "Attack Speed" | "Bite Speed" | "Harvest Speed" => theme::RARITY_UNCOMMON,
-        "Crit Chance" | "Ore Luck" | "Catch Luck" | "Sapling Luck" | "Seed Luck" => {
-            theme::RARITY_EPIC
-        }
-        "Crit Damage" | "Damage" | "Chop Power" | "Breaking Power" => theme::EMBER,
-        "Mining Fortune" | "Wood Yield" | "Crop Yield" => theme::GLOW,
-        "Mining Speed" | "Knockback" | "Line Strength" => theme::RARITY_RARE,
-        _ => theme::CREAM,
-    }
+    crate::stats::REGISTRY
+        .iter()
+        .find(|row| row.name == name)
+        .map_or(theme::CREAM, |row| crate::stats::colour(row.stat))
 }
 
 /// The attribute lines a skill's slot lists, in order.
@@ -93,9 +86,9 @@ pub fn value(attr: Attribute, level: u32) -> f32 {
 pub fn text(attr: Attribute, level: u32) -> String {
     let v = value(attr, level);
     if attr.percent {
-        format!("+{v:.0}%")
+        format!("{v:.0}%")
     } else {
-        format!("+{v:.0}")
+        format!("{v:.0}")
     }
 }
 
@@ -379,8 +372,8 @@ mod tests {
     #[test]
     fn attribute_values_grow_with_level() {
         let mining_speed = lines(Skill::Mining)[0];
-        assert_eq!(text(mining_speed, 0), "+0%");
-        assert_eq!(text(mining_speed, 20), "+9%");
+        assert_eq!(text(mining_speed, 0), "0%");
+        assert_eq!(text(mining_speed, 20), "9%");
         assert!(value(mining_speed, 20) > value(mining_speed, 10));
     }
 

@@ -10,7 +10,10 @@ use orvale_core::gameplay::slots::Slot;
 use orvale_core::theme;
 use terrane_app::hud::icons::{self, pixel_icon};
 use terrane_app::hud::pack::{self, HOTBAR_RESERVE, PACK_RISE, TOP_CLEAR};
-use terrane_app::hud::{colour, paint_slot, shift_clear, show_tip, start as drag_start, Hud};
+use terrane_app::hud::{
+    colour, creative_click, paint_held_stack, paint_slot, shift_clear, show_tip,
+    start as drag_start, Hud,
+};
 use terrane_app::menu::liquid;
 use terrane_app::menu::plate::{self, tooltip_plate};
 use terrane_app::menu::scroll;
@@ -93,7 +96,7 @@ fn tab_blurb(tab: Option<Category>) -> &'static str {
         Some(Category::Blocks) => "Blocks you can place.",
         Some(Category::Decor) => "Flowers, plants and fittings.",
         Some(Category::Tools) => "Pickaxes, axes and shovels.",
-        Some(Category::Equipment) => "Pieces you wear, and charms for the trinket slots.",
+        Some(Category::Equipment) => "Pieces you wear and charms for the trinket slots.",
         Some(Category::Food) => "Crops and things you can eat.",
         Some(Category::Materials) => "Gathered things for crafting.",
         Some(Category::Special) => "Rare and one-off items.",
@@ -116,7 +119,7 @@ fn tab_colour(tab: Option<Category>) -> [u8; 3] {
         Some(Category::Blocks) => theme::STONE_LIGHT,
         Some(Category::Decor) => theme::ROSE,
         Some(Category::Tools) => theme::STONE,
-        Some(Category::Equipment) => theme::GLOW,
+        Some(Category::Equipment) => theme::STROKE,
         Some(Category::Food) => theme::EMBER_SOFT,
         Some(Category::Materials) => theme::SLATE,
         Some(Category::Special) => theme::EMBER,
@@ -351,7 +354,7 @@ fn title(p: &Painter, o: egui::Pos2, hud: &Hud) {
 
 /// The item grid: nine columns, five rows at a time. The wheel scrolls it, easing toward each new row, and a new tab
 /// turns in. Hovering a slot shows the shared item tooltip; a click takes a stack, and a drag holds one.
-fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Profile) {
+fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut Profile) {
     let ctx = ui.ctx().clone();
     let tab = TABS[hud.creative_tab.min(TABS.len() - 1)];
     let items = creative::shown(tab, &hud.creative_search);
@@ -428,7 +431,8 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
                 Sense::click_and_drag(),
             );
             let live = pointer_in_well && resp.hovered();
-            let stack: Option<Stack> = creative::stack_for(&item.id, CLICK_STACK);
+            // Each grid item shows as one item, with no count. A click still takes a full stack.
+            let stack: Option<Stack> = creative::stack_for(&item.id, 1);
             let sink = feel(ui, resp.id, &resp).down * PRESS_DROP * 0.75;
             paint_slot(
                 &gp2,
@@ -440,21 +444,18 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
             );
             if live && hud.creative_held.is_none() {
                 if let (Some(st), Some(at)) = (stack.as_ref(), pointer(&ctx)) {
-                    show_tip(&ctx, st, at);
+                    show_tip(&ctx, st, at, None);
                 }
             }
             if resp.drag_started() {
                 // A drag holds one stack under the pointer; dropping it on an empty hotbar slot puts it there.
                 hud.creative_held = creative::stack_for(&item.id, CLICK_STACK);
-            } else if resp.clicked() && pointer_in_well {
-                if let Some(stack) = creative::stack_for(&item.id, CLICK_STACK) {
-                    // A full bag refuses the stack and nothing changes.
-                    let _ = profile.inventory.add_stack(stack);
-                }
-            } else if resp.secondary_clicked() && pointer_in_well {
-                // Creative is its own source: a right click takes one item.
-                if let Some(stack) = creative::stack_for(&item.id, 1) {
-                    let _ = profile.inventory.add_stack(stack);
+            } else if pointer_in_well && (resp.clicked() || resp.secondary_clicked()) {
+                // Creative is its own source: a click takes a stack into the hand (all of it on a left click, one on a
+                // right click), to be placed in a hotbar cell. Nothing is taken while the hand is already full.
+                let count = if resp.clicked() { CLICK_STACK } else { 1 };
+                if hud.creative_hand.is_none() && hud.drag.is_none() {
+                    hud.creative_hand = creative::stack_for(&item.id, count);
                 }
             }
         }
@@ -498,9 +499,16 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
             drag_start(&ctx, hud, profile, Slot::Hotbar(i), r);
         }
         // Shift-click clears the slot (Creative only); a plain click selects it.
-        if resp.clicked() && !shift_clear(&ctx, hud, profile, Slot::Hotbar(i)) {
+        let shift_cleared = resp.clicked() && shift_clear(&ctx, hud, profile, Slot::Hotbar(i));
+        if resp.clicked() && !shift_cleared {
             hud.selected = i;
             profile.hotbar.select(i);
+        }
+        // A click takes a stack from the cell, or places the stack in hand there (one item on a right click).
+        if resp.clicked() && !shift_cleared {
+            creative_click(&ctx, hud, profile, Slot::Hotbar(i), r, false);
+        } else if resp.secondary_clicked() {
+            creative_click(&ctx, hud, profile, Slot::Hotbar(i), r, true);
         }
         // A release over an empty hotbar slot drops the held stack there. A release over a full slot does nothing.
         if released && resp.hovered() && profile.inventory.get(i).is_none() {
@@ -518,7 +526,7 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
         );
         if resp.hovered() && hud.creative_held.is_none() {
             if let (Some(st), Some(at)) = (profile.inventory.get(i), pointer(&ctx)) {
-                show_tip(&ctx, st, at);
+                show_tip(&ctx, st, at, None);
             }
         }
     }
@@ -552,6 +560,11 @@ fn trash_hint(ctx: &Context, hud: &Hud) {
 /// The stack held under the pointer while a drag from the grid is in flight, drawn as a ghost. A release anywhere
 /// that is not an empty hotbar slot drops it.
 fn held(ctx: &Context, p: &Painter, hud: &mut Hud) {
+    // A stack taken by click from the grid follows the pointer until a slot takes it.
+    if let (Some(stack), Some(at)) = (hud.creative_hand.as_ref(), pointer(ctx)) {
+        let layer = egui::LayerId::new(egui::Order::Tooltip, Id::new("creative_hand_ghost"));
+        paint_held_stack(&p.clone().with_layer_id(layer), at, stack);
+    }
     let released = ctx.input(|i| i.pointer.any_released());
     if released {
         hud.creative_held = None;

@@ -1,6 +1,6 @@
 //! The chat's keys and commands: T and / open the box, the keys edit the line, Enter runs it, and the
 //! commands act on the world. The drawing is in `crate::chat`; the rules are in `terrane_core`.
-use super::App;
+use super::{pins_for, App};
 use crate::chat::Chat;
 use crate::menu::plate;
 use glam::Vec3;
@@ -179,6 +179,7 @@ impl App {
             )
         };
         self.home = Some(feet);
+        self.refresh_builtin_waypoints();
         match written {
             Ok(()) => self.say(now, format!("Home set at {}.", spot(feet))),
             Err(e) => self.chat.log.push(
@@ -287,10 +288,20 @@ impl App {
                 self.place_eye(Vec3::new(eye[0], eye[1], eye[2]));
                 self.say(now, "Teleported to the spawn.");
             }
-            Action::Give { item, count } => match self.give_material(&item, count) {
-                Ok(name) => self.say(now, format!("Gave {count} {name}.")),
-                Err(e) => self.chat.log.push(Kind::Error, e, now),
-            },
+            Action::Give {
+                item,
+                count,
+                prefix,
+            } => {
+                let given = match prefix {
+                    Some(p) => self.give_prefixed(&item, count, &p),
+                    None => self.give_material(&item, count),
+                };
+                match given {
+                    Ok(name) => self.say(now, format!("Gave {count} {name}.")),
+                    Err(e) => self.chat.log.push(Kind::Error, e, now),
+                }
+            }
             Action::Speed(None) => {
                 let s = coord::tidy(f64::from(self.cheat_speed));
                 self.say(now, format!("Running speed is {s}x."));
@@ -508,6 +519,7 @@ impl App {
         let map_style = map_style();
         let forward = self.player.forward();
         let feet = self.player.body.feet;
+        let map_pins = pins_for(&self.waypoints);
         let map_markers = [crate::map::draw::Marker {
             x: feet[0],
             z: feet[2],
@@ -547,6 +559,7 @@ impl App {
                     explored,
                     key: &map_key,
                     light: map_light,
+                    pins: &map_pins,
                 };
                 map_out = crate::map::draw::fullscreen(ctx, map, &map_style, &info, &map_markers);
             } else if mini_grow > 0.0 {
@@ -558,6 +571,7 @@ impl App {
                     size: (mini_size * terrane_ui::motion::out_cubic(mini_grow)).max(1.0),
                     span: mini_span,
                     rotate: mini_rotate,
+                    pins: &map_pins,
                 };
                 crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
             } else {

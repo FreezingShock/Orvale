@@ -7,6 +7,7 @@
 
 mod craft;
 pub mod fps;
+pub mod health;
 pub mod hotbar;
 pub mod icons;
 pub mod item_title;
@@ -211,6 +212,9 @@ pub struct Hud {
     pub shift_held: bool,
     /// A stack dragged from the creative grid, held under the pointer until it is dropped on an empty hotbar slot.
     pub creative_held: Option<orvale_core::gameplay::inventory::Stack>,
+    /// A stack taken from the creative grid by a click, held on the pointer until a slot takes it. It is not in any
+    /// slot, so closing the creative window gives it back to the bag.
+    pub creative_hand: Option<orvale_core::gameplay::inventory::Stack>,
     /// The creative grid's rectangle while the window is open (set by the game each frame). A bag or hotbar stack
     /// released over it is thrown away.
     pub creative_trash: Option<Rect>,
@@ -833,6 +837,16 @@ pub fn paint_slot_scaled(
 /// How far a hovered Pack slot rises, in points.
 const SLOT_HOVER_RISE: f32 = 2.0;
 
+/// A stack held by click, drawn at `at` as its bare icon and count (no plate), so the slot beneath still shows through.
+pub fn paint_held_stack(p: &Painter, at: Pos2, stack: &Stack) {
+    paint_stack(
+        p,
+        Rect::from_center_size(at, vec2(BAR_SLOT, BAR_SLOT)),
+        stack,
+        1.0,
+    );
+}
+
 /// An item's icon and its stack count, centred in a bag or hotbar cell. The icon has a hard shadow and a dark
 /// outline; `scale` sizes it (1 is full size).
 fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
@@ -1072,6 +1086,42 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
+        // Current health and mana are not tracked yet, so both bars read full at their totals.
+        use orvale_core::stats::{colour as stat_colour, totals, Stat};
+        let t = totals(profile);
+        let (health, defence, mana) = (
+            t.get(Stat::Health).max(0.0),
+            t.get(Stat::Defense),
+            t.get(Stat::Intelligence).max(0.0),
+        );
+        health::show(
+            ctx,
+            hotbar_rect(screen),
+            health::Bar {
+                current: health,
+                max: health,
+                icon: Stat::Health.icon(),
+                fill: stat_colour(Stat::Health),
+                fill_hi: [0xF0, 0x7A, 0x6A],
+                fill_lo: [0x9A, 0x20, 0x22],
+                trough: [0x2A, 0x08, 0x0C],
+            },
+            health::Counter {
+                value: defence,
+                icon: Stat::Defense.icon(),
+                colour: stat_colour(Stat::Defense),
+            },
+            health::Bar {
+                current: mana,
+                max: mana,
+                icon: Stat::Intelligence.icon(),
+                fill: [0x2E, 0xC4, 0xCC],
+                fill_hi: [0x9A, 0xF6, 0xFA],
+                fill_lo: [0x1A, 0x80, 0x8C],
+                trough: [0x0E, 0x2A, 0x33],
+            },
+            &hotbar_look(),
+        );
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
@@ -1113,7 +1163,7 @@ pub fn show(
             .take()
             .or_else(|| ctx.input(|i| i.pointer.latest_pos()));
         if let Some(at) = at {
-            show_tip(ctx, &stack, at);
+            show_tip(ctx, &stack, at, Some(profile));
         }
     }
 }
@@ -1199,6 +1249,10 @@ pub enum Demo {
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
 pub fn hides(hud: &Hud, profile: &Profile, slot: Slot) -> bool {
     let Some(d) = &hud.drag else { return false };
+    // A click-held stack has already left its slot (one item, or all of it), so the slot shows what is left.
+    if d.held {
+        return false;
+    }
     let bag = slots::bag_of(slot, profile);
     let same_bag = |s: Slot| bag.is_some() && bag == slots::bag_of(s, profile);
     if slot == d.from || same_bag(d.from) {
@@ -1323,6 +1377,29 @@ pub fn hand_click(
     hud.drag = Some(new_drag(ctx, slot, stack, rect, true));
     hud.tip = None;
     hud.cues.push(orvale_core::sound::Event::SlotClick);
+    true
+}
+
+/// A click on `slot` while the creative window is open. A stack taken from the creative grid is placed on the slot
+/// (one item when `one`). Otherwise this is the Pack's hand click: it places a stack held by click, or takes one.
+pub fn creative_click(
+    ctx: &Context,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    slot: Slot,
+    rect: Rect,
+    one: bool,
+) -> bool {
+    let Some(stack) = hud.creative_hand.take() else {
+        return hand_click(ctx, hud, profile, slot, rect, one);
+    };
+    let mut hand = Some(stack);
+    let placed = slots::place_held(&mut hud.grid, profile, &mut hand, slot, one);
+    hud.creative_hand = hand;
+    if placed {
+        hud.pops.push((slot, 0.0));
+        hud.cues.push(orvale_core::sound::Event::SlotClick);
+    }
     true
 }
 
@@ -1509,6 +1586,13 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
 /// Advances the drag one frame: the spring, the phases, and the drop. Draws the ghost, and takes the drop when
 /// the pointer is released. Called after the Pack and the hotbar are drawn, so `hud.slots` holds this frame's slots.
 pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
+    // The creative window closed with a stack from its grid in hand: it goes back into the bag, or stays held when
+    // the bag has no room.
+    if !hud.creative_open {
+        if let Some(stack) = hud.creative_hand.take() {
+            hud.creative_hand = slots::stow(profile, stack).err();
+        }
+    }
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     hud.pops.retain_mut(|(_, age)| {
         *age += dt;
@@ -1642,6 +1726,11 @@ fn spring(pos: &mut Vec2, vel: &mut Vec2, goal: Vec2, k: f32, zeta: f32, dt: f32
 /// shadow, the icon on it turned slightly by the lean. It sits above the Pack and its tooltip.
 fn paint_ghost(ctx: &Context, d: &Drag) {
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_drag")));
+    // A stack held by click is drawn bare, with no plate, so the slot under the pointer still shows its own count.
+    if d.held {
+        paint_held_stack(&p, d.pos.to_pos2(), &d.stack);
+        return;
+    }
     let scale = 1.0 + 0.1 * d.lift;
     let side = 50.0 * scale;
     let lifted = d.pos.to_pos2() - vec2(0.0, 5.0 * d.lift);
@@ -1684,27 +1773,34 @@ const TIP_PAD: f32 = 14.0;
 const TIP_NAME_SIZE: f32 = 22.0;
 const TIP_LINE_SIZE: f32 = 15.0;
 const TIP_LINE_H: f32 = 20.0;
+/// A stat row: tall enough for its 2x icon (14 cells at 2 points, with the outline) and its text.
+const STAT_ROW_H: f32 = 30.0;
 /// The width of the tooltip's stats section: the content width, from its left edge to the amounts' right edge.
 const TIP_STAT_W: f32 = TIP_WIDTH - 2.0 * TIP_PAD;
-const TIP_TAG_SIZE: f32 = 12.5;
-const TIP_TAG_H: f32 = 20.0;
-const TIP_TAG_GAP: f32 = 6.0;
-const TIP_FOOT_H: f32 = 26.0;
+/// The tooltip header: the preview square, the name's size, and the pills' height and text size.
+const TIP_HEAD_ICON: f32 = 48.0;
+const TIP_HEAD_H: f32 = TIP_HEAD_ICON;
+/// The set bonus label's column (centred "2 PIECES" / "4 PIECES") and the set labels' text size.
+const SET_LABEL_COL: f32 = 76.0;
+const TIP_SET_SIZE: f32 = 12.5;
+const TIP_HEAD_NAME: f32 = 16.0;
+const TIP_PILL_H: f32 = 16.0;
+const TIP_HEAD_CUT: f32 = 6.0;
+const TIP_PILL_SIZE: f32 = 10.0;
 /// How far the tooltip sits from the pointer.
 const TIP_OFFSET: f32 = 18.0;
 
 /// The tooltip for an empty gear slot: the slot's name, and a line saying nothing is worn there. It uses the same
 /// plate and placement as `show_tip`, so a blank slot and an item read as one kind of hover.
 pub fn show_empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
-    let screen = ctx.screen_rect();
     let height = TIP_PAD + TIP_NAME_SIZE + 8.0 + TIP_LINE_H + TIP_PAD;
-    let mut at = pointer + vec2(TIP_OFFSET, TIP_OFFSET);
-    if at.x + TIP_WIDTH > screen.right() {
-        at.x = pointer.x - TIP_OFFSET - TIP_WIDTH;
-    }
-    if at.y + height > screen.bottom() {
-        at.y = pointer.y - TIP_OFFSET - height;
-    }
+    let at = follow_pos(
+        ctx,
+        Id::new("hud_tip_pos"),
+        pointer,
+        vec2(TIP_WIDTH, height),
+        vec2(TIP_OFFSET, TIP_OFFSET),
+    );
     let r = Rect::from_min_size(at, vec2(TIP_WIDTH, height));
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
     crate::menu::plate::tooltip_plate(&p, r, 1.0, theme::STROKE, theme::STROKE);
@@ -1727,31 +1823,60 @@ pub fn show_empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
 }
 
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
-pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
+/// Where a tooltip of `size` goes for the pointer at `pointer`: `offset` down and to the right of it, flipped to the
+/// left or up when it would leave the screen, and clamped inside the screen edge. The drawn spot eases to that target
+/// within a couple of frames, so it trails the pointer without a visible lag, and it snaps when the tooltip first
+/// appears or jumps far. `key` keeps the spot for one tooltip between frames.
+pub fn follow_pos(ctx: &Context, key: Id, pointer: Pos2, size: Vec2, offset: Vec2) -> Pos2 {
+    const EDGE: f32 = 8.0;
+    let screen = ctx.screen_rect();
+    let mut want = pointer + offset;
+    if want.x + size.x > screen.right() - EDGE {
+        want.x = pointer.x - offset.x - size.x;
+    }
+    if want.y + size.y > screen.bottom() - EDGE {
+        want.y = pointer.y - offset.y - size.y;
+    }
+    want.x = want.x.clamp(
+        screen.left() + EDGE,
+        (screen.right() - size.x - EDGE).max(screen.left() + EDGE),
+    );
+    want.y = want.y.clamp(
+        screen.top() + EDGE,
+        (screen.bottom() - size.y - EDGE).max(screen.top() + EDGE),
+    );
+    let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
+    // About 40 per second: a tooltip reaches the pointer within two frames at 60 fps.
+    let ease = 1.0 - (-dt * 40.0).exp();
+    let shown = ctx.data_mut(|d| {
+        let next = match d.get_temp::<Pos2>(key) {
+            Some(prev) if (prev - want).length() < 240.0 => prev + (want - prev) * ease,
+            _ => want,
+        };
+        d.insert_temp(key, next);
+        next
+    });
+    if (shown - want).length() > 0.25 {
+        ctx.request_repaint();
+    }
+    shown
+}
+
+pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>) {
     let Some(c) = tip::content(stack) else { return };
     let rar = rarity::of(stack).colour();
     let screen = ctx.screen_rect();
 
-    let tag_rows = tag_rows(ctx, &c.tags);
     let stats_h = if c.stat_lines.is_empty() {
         0.0
     } else {
-        8.0 + c.stat_lines.len() as f32 * TIP_LINE_H
+        8.0 + c.stat_lines.len() as f32 * STAT_ROW_H
     };
-    let set_h = c
-        .set
-        .as_ref()
-        .map_or(0.0, |s| 10.0 + TIP_LINE_H * (1.0 + s.rows.len() as f32));
+    let set_h = c.set.as_ref().map_or(0.0, |s| {
+        10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32
+    });
     let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h;
-    let tags_h = tag_rows.len() as f32 * (TIP_TAG_H + TIP_TAG_GAP);
-    let height = TIP_PAD
-        + TIP_NAME_SIZE
-        + 8.0
-        + lines_h
-        + if tags_h > 0.0 { 6.0 + tags_h } else { 0.0 }
-        + 8.0
-        + TIP_FOOT_H
-        + TIP_PAD;
+    let height = TIP_PAD + TIP_HEAD_H + 10.0 + lines_h + TIP_PAD;
 
     let mut at = pointer + vec2(TIP_OFFSET, TIP_OFFSET);
     if at.x + TIP_WIDTH > screen.right() {
@@ -1765,17 +1890,12 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
 
     // The shared tooltip plate (the shrine tooltip's style), with the outline and inner border in the rarity colour.
     crate::menu::plate::tooltip_plate(&p, r, 1.0, rar, rar);
+    crate::menu::plate::stroke_bevel(&p, r, crate::menu::plate::BEVEL, colour(rar));
 
     let x = r.left() + TIP_PAD;
     let mut y = r.top() + TIP_PAD;
-    p.text(
-        pos2(x, y),
-        Align2::LEFT_TOP,
-        &c.name,
-        display(TIP_NAME_SIZE),
-        colour(rar),
-    );
-    y += TIP_NAME_SIZE + 8.0;
+    header(&p, x, y, stack, &c.name, rarity::of(stack));
+    y += TIP_HEAD_H + 10.0;
     if !c.stat_lines.is_empty() {
         p.line_segment(
             [pos2(x, y + 2.0), pos2(x + TIP_STAT_W, y + 2.0)],
@@ -1783,40 +1903,27 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
         );
         y += 8.0;
     }
-    // The stats section: one row per stat, its icon, its name, a dotted leader, and the amount on the right in white.
+    // The stats section: one row per stat, its pixel icon, its name in its colour, a dotted leader, and the amount.
     for (stat, value) in &c.stat_lines {
-        let row_y = y + 1.0;
-        crate::menu::sprite::draw(
+        let info = stat.info();
+        let parts: Vec<_> = c
+            .stat_parts
+            .iter()
+            .filter(|part| part.stat == *stat)
+            .collect();
+        let amount = amount_segments(*stat, *value, &parts);
+        stat_row(
             &p,
+            x,
+            y,
             stat.icon(),
-            orvale_core::hub::sprites::color,
-            pos2(x, row_y),
-            1.1,
-            false,
-        );
-        let amount = format!("{}{value:.0}", if *value < 0.0 { "" } else { "+" });
-        let right = x + TIP_STAT_W;
-        let amount_rect = p.text(
-            pos2(right, y),
-            Align2::RIGHT_TOP,
+            x + 32.0,
+            info.name,
+            colour(orvale_core::profile_page::tint(info.name)),
             &amount,
-            body(TIP_LINE_SIZE),
-            colour(theme::CREAM),
+            x + TIP_STAT_W,
         );
-        let name_rect = p.text(
-            pos2(x + 18.0, y),
-            Align2::LEFT_TOP,
-            stat.name(),
-            body(TIP_LINE_SIZE),
-            colour(theme::MUTED),
-        );
-        // Dots from the end of the name to the start of the amount, one every 4 points.
-        let mut dx = name_rect.right() + 6.0;
-        while dx < amount_rect.left() - 6.0 {
-            p.circle_filled(pos2(dx, y + TIP_LINE_H * 0.5), 0.8, colour(theme::FAINT));
-            dx += 4.0;
-        }
-        y += TIP_LINE_H;
+        y += STAT_ROW_H;
     }
     for line in &c.lines {
         p.text(
@@ -1839,119 +1946,157 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
         p.text(
             pos2(x, y),
             Align2::LEFT_TOP,
-            section.name.to_uppercase(),
-            body(TIP_TAG_SIZE),
+            set_title(section, profile),
+            body(TIP_SET_SIZE),
             colour(orvale_core::stats::set_colour(section.key)),
         );
         y += TIP_LINE_H;
         for row in section.rows {
+            // The piece label is centred in a fixed column, so every bonus's icon and name line up under it.
             let label = format!("{} PIECES", row.pieces);
-            let label_rect = p.text(
-                pos2(x, y),
-                Align2::LEFT_TOP,
+            p.text(
+                pos2(x + SET_LABEL_COL / 2.0, y),
+                Align2::CENTER_TOP,
                 &label,
-                body(TIP_TAG_SIZE),
+                body(TIP_SET_SIZE),
                 colour(theme::GLOW),
             );
             let info = row.stat.info();
-            let icon_x = label_rect.right() + 8.0;
-            crate::menu::sprite::draw(
+            let icon_x = x + SET_LABEL_COL + 4.0;
+            let stat_colour = colour(orvale_core::profile_page::tint(info.name));
+            let amount = vec![(
+                orvale_core::stats::amount_text(row.stat, row.amount),
+                stat_colour,
+            )];
+            stat_row(
                 &p,
+                icon_x,
+                y,
                 row.stat.icon(),
-                orvale_core::hub::sprites::color,
-                pos2(icon_x, y + 1.0),
-                1.1,
-                false,
-            );
-            let stat_colour = orvale_core::profile_page::tint(info.name);
-            let amount = orvale_core::stats::amount_text(row.stat, row.amount);
-            let amount_rect = p.text(
-                pos2(x + TIP_STAT_W, y),
-                Align2::RIGHT_TOP,
-                &amount,
-                body(TIP_LINE_SIZE),
-                colour(stat_colour),
-            );
-            let name_rect = p.text(
-                pos2(icon_x + 16.0, y),
-                Align2::LEFT_TOP,
+                icon_x + 32.0,
                 info.name,
-                body(TIP_LINE_SIZE),
-                colour(stat_colour),
+                stat_colour,
+                &amount,
+                x + TIP_STAT_W,
             );
-            let mut dx = name_rect.right() + 6.0;
-            while dx < amount_rect.left() - 6.0 {
-                p.circle_filled(pos2(dx, y + TIP_LINE_H * 0.5), 0.8, colour(theme::FAINT));
-                dx += 4.0;
-            }
-            y += TIP_LINE_H;
+            y += STAT_ROW_H;
         }
     }
-    if !tag_rows.is_empty() {
-        y += 6.0;
-        for row in &tag_rows {
-            let mut tx = x;
-            for (text, w) in row {
-                let tag = Rect::from_min_size(pos2(tx, y), vec2(*w, TIP_TAG_H));
-                tab(&p, tag, text, theme::STROKE, theme::MUTED);
-                tx += w + TIP_TAG_GAP;
-            }
-            y += TIP_TAG_H + TIP_TAG_GAP;
-        }
-    }
-    y += 2.0;
-    // The footer: the rarity and the kind, one full-width tab in the rarity colour.
-    let foot = Rect::from_min_size(pos2(x, y), vec2(TIP_WIDTH - 2.0 * TIP_PAD, TIP_FOOT_H));
-    tab(&p, foot, &c.footer, rar, rar);
 }
 
-/// A small sharp tab: a panel fill, a 1 point outline, and the text in caps, centred.
-fn tab(p: &Painter, r: Rect, text: &str, outline: theme::Rgb, ink: theme::Rgb) {
-    // Chamfered like the plate, so a tag or the rarity line matches the tooltip it sits in.
-    look::chamfer_fill(p, r, 3.0, look::alpha(theme::PANEL, 1.0));
-    look::chamfer_line(p, r, 3.0, Stroke::new(1.0_f32, colour(outline)));
+/// The tooltip header: a square preview on the left (its background a dark shade of the rarity colour, its border a
+/// light shade), and the item's name beside it in the light shade. Under the name, the rarity pill (dark fill, light
+/// ink and border, a sparkle on each side for Legendary) and a grey pill with the kind: sword, drill, chestplate.
+fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
+    let base_rgb = rar.colour();
+    let dark = mix(base_rgb, [0, 0, 0], 0.62);
+    let light = mix(base_rgb, [255, 255, 255], 0.38);
+    // The preview is a bevelled frame: a dark fill, a gloss on its top half, a rarity outline and an inner rarity
+    // line that follows the bevel.
+    let icon = Rect::from_min_size(pos2(x, y), vec2(TIP_HEAD_ICON, TIP_HEAD_ICON));
+    crate::menu::plate::fill_bevel(p, icon, TIP_HEAD_CUT, colour(dark));
+    let gloss = Rect::from_min_max(
+        icon.min + vec2(3.0, 3.0),
+        pos2(icon.right() - 3.0, icon.center().y),
+    );
+    p.rect_filled(gloss, 0.0, Color32::from_white_alpha(20));
+    crate::menu::plate::stroke_bevel(p, icon, TIP_HEAD_CUT, colour(light));
+    crate::menu::plate::stroke_bevel(p, icon.shrink(3.0), TIP_HEAD_CUT - 2.0, colour(base_rgb));
+    crate::hud::model::paint_icon(p, icon.shrink(7.0), stack);
+
+    let tx = x + TIP_HEAD_ICON + 10.0;
+    p.text(
+        pos2(tx, y - 1.0),
+        Align2::LEFT_TOP,
+        name,
+        display(TIP_HEAD_NAME),
+        colour(light),
+    );
+    // The pills sit under the title, to the right of the preview.
+    let py = y + TIP_HEAD_NAME + 9.0;
+    let label = rar.name().to_uppercase();
+    let stars = rar >= Rarity::Legendary;
+    let rarity_w = pill_width(p, &label, stars);
+    let rarity_rect = Rect::from_min_size(pos2(tx, py), vec2(rarity_w, TIP_PILL_H));
+    pill(
+        p,
+        rarity_rect,
+        &label,
+        colour(dark),
+        colour(light),
+        colour(light),
+    );
+    if stars {
+        sparkle(
+            p,
+            pos2(rarity_rect.left() + 8.0, rarity_rect.center().y),
+            colour(light),
+        );
+        sparkle(
+            p,
+            pos2(rarity_rect.right() - 8.0, rarity_rect.center().y),
+            colour(light),
+        );
+    }
+
+    let kind = orvale_core::gameplay::kind::kind(stack);
+    let kind_w = pill_width(p, kind, false);
+    let kind_rect = Rect::from_min_size(
+        pos2(rarity_rect.right() + 6.0, py),
+        vec2(kind_w, TIP_PILL_H),
+    );
+    pill(
+        p,
+        kind_rect,
+        kind,
+        colour([44, 46, 58]),
+        colour([132, 136, 150]),
+        colour([210, 214, 224]),
+    );
+}
+
+/// The width of a pill: its text, the padding, and room for a sparkle on each side when it has them.
+fn pill_width(p: &Painter, text: &str, stars: bool) -> f32 {
+    let galley = p.layout_no_wrap(text.to_string(), body(TIP_PILL_SIZE), Color32::WHITE);
+    galley.size().x + 16.0 + if stars { 2.0 * 14.0 } else { 0.0 }
+}
+
+/// A sharp pill with its label centred.
+fn pill(p: &Painter, r: Rect, text: &str, fill: Color32, edge: Color32, ink: Color32) {
+    p.rect_filled(r, 0.0, fill);
+    p.rect_stroke(r, 0.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
     p.text(
         r.center(),
         Align2::CENTER_CENTER,
         text,
-        FontId::new(TIP_TAG_SIZE, egui::FontFamily::Proportional),
-        colour(ink),
+        body(TIP_PILL_SIZE),
+        ink,
     );
 }
 
-/// The tags laid out in rows of at most the tooltip's inner width, each tag with its width.
-fn tag_rows(ctx: &Context, tags: &[String]) -> Vec<Vec<(String, f32)>> {
-    let max = TIP_WIDTH - 2.0 * TIP_PAD;
-    let mut rows: Vec<Vec<(String, f32)>> = Vec::new();
-    let mut used = 0.0;
-    for tag in tags {
-        let w = text_width(ctx, tag) + 16.0;
-        let needs = if rows.last().is_none_or(|r| r.is_empty()) {
-            w
-        } else {
-            used + TIP_TAG_GAP + w
-        };
-        if rows.is_empty() || needs > max {
-            rows.push(Vec::new());
-            used = w;
-        } else {
-            used = needs;
-        }
-        rows.last_mut().unwrap().push((tag.clone(), w));
-    }
-    rows
+/// A four-point sparkle: a long cross with short diagonals. Drawn as lines, so it stays sharp at any size.
+fn sparkle(p: &Painter, c: Pos2, ink: Color32) {
+    let stroke = Stroke::new(1.5_f32, ink);
+    p.line_segment([c - vec2(4.0, 0.0), c + vec2(4.0, 0.0)], stroke);
+    p.line_segment([c - vec2(0.0, 4.0), c + vec2(0.0, 4.0)], stroke);
+    p.line_segment(
+        [c - vec2(2.0, 2.0), c + vec2(2.0, 2.0)],
+        Stroke::new(1.0_f32, ink),
+    );
+    p.line_segment(
+        [c - vec2(2.0, -2.0), c + vec2(2.0, -2.0)],
+        Stroke::new(1.0_f32, ink),
+    );
 }
 
-fn text_width(ctx: &Context, text: &str) -> f32 {
-    ctx.fonts(|f| {
-        f.layout_no_wrap(
-            text.to_string(),
-            FontId::new(TIP_TAG_SIZE, egui::FontFamily::Proportional),
-            Color32::WHITE,
-        )
-        .size()
-        .x
-    })
+/// Mixes a colour toward `target` by `t` (0 keeps `base`, 1 is `target`).
+fn mix(base: Rgb, target: Rgb, t: f32) -> Rgb {
+    let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+    [
+        m(base[0], target[0]),
+        m(base[1], target[1]),
+        m(base[2], target[2]),
+    ]
 }
 
 #[cfg(test)]
@@ -2074,6 +2219,59 @@ mod tests {
         ));
         assert!(hud.drag.is_none());
         assert_eq!(profile.inventory.get(5), Some(&oak_log(5)));
+    }
+
+    #[test]
+    fn a_stack_taken_from_the_creative_grid_is_placed_whole_or_one_at_a_time() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        // Left click on the creative grid takes a full stack into the hand; a hotbar cell takes all of it.
+        hud.creative_hand = Some(oak_log(99));
+        assert!(creative_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Hotbar(3),
+            rect(),
+            false
+        ));
+        assert_eq!(profile.inventory.get(3), Some(&oak_log(99)));
+        assert!(hud.creative_hand.is_none());
+        // Right click takes one: one goes into an empty cell and the rest stay in the hand.
+        hud.creative_hand = Some(oak_log(99));
+        assert!(creative_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Hotbar(4),
+            rect(),
+            true
+        ));
+        assert_eq!(profile.inventory.get(4), Some(&oak_log(1)));
+        assert_eq!(hud.creative_hand, Some(oak_log(98)));
+    }
+
+    #[test]
+    fn a_right_click_pickup_leaves_the_rest_of_the_stack_showing_in_its_slot() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        profile.inventory.set_slot(0, Some(oak_log(97)));
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(0),
+            rect(),
+            true
+        ));
+        assert_eq!(hud.drag.as_ref().unwrap().stack, oak_log(1));
+        // The source slot keeps its 96 and is not hidden, unlike a dragged stack.
+        assert_eq!(profile.inventory.get(0), Some(&oak_log(96)));
+        assert!(!hides(&hud, &profile, Slot::Bag(0)));
+        // A dragged stack still hides its source.
+        hud.drag = None;
+        start(&ctx, &mut hud, &profile, Slot::Bag(0), rect());
+        assert!(hides(&hud, &profile, Slot::Bag(0)));
     }
 
     #[test]
@@ -2629,4 +2827,156 @@ mod hotbar_bench {
             meshes
         );
     }
+}
+
+/// Dark version of a colour, for the 1 px drop shadow under text and icons.
+fn shadow_of(c: Color32) -> Color32 {
+    Color32::from_rgb(c.r() / 4, c.g() / 4, c.b() / 4)
+}
+
+/// One stat row in a tooltip. The icon, the name, the dots and the amount sit on whole pixels, and each has a 1 px
+/// dark shadow. The dots are light grey, one every 6 px on the text's baseline, and run from the name to the amount.
+#[allow(clippy::too_many_arguments)]
+fn stat_row(
+    p: &Painter,
+    x: f32,
+    y: f32,
+    icon: &crate::menu::sprite::Grid,
+    name_x: f32,
+    name: &str,
+    name_colour: Color32,
+    amount: &[(String, Color32)],
+    right: f32,
+) {
+    let (x, y) = (x.round(), y.round());
+    let name_x = name_x.round();
+    let right = right.round();
+    // The icon is drawn at 2 points a cell, an integer scale, so every cell is a crisp 2x2 block.
+    let icon_at = pos2(x, y + 1.0);
+    let main = [name_colour.r(), name_colour.g(), name_colour.b()];
+    crate::menu::sprite::draw_mono(p, icon, main, icon_at, 2.0);
+    let font = body(TIP_LINE_SIZE);
+    let shadowed = |at: Pos2, anchor: Align2, text: &str, c: Color32| {
+        p.text(
+            at + vec2(1.0, 1.0),
+            anchor,
+            text,
+            font.clone(),
+            shadow_of(c),
+        );
+        p.text(at, anchor, text, font.clone(), c)
+    };
+    let name_rect = shadowed(pos2(name_x, y), Align2::LEFT_TOP, name, name_colour);
+    // The amount is a line of coloured segments, right-aligned, each with the same 1 px shadow. When the name and the
+    // whole line will not fit side by side, the total stays on the row and the bracketed parts drop to a second line.
+    let job_of = |segs: &[(String, Color32)], shadow: bool| {
+        let mut job = egui::text::LayoutJob::default();
+        for (text, c) in segs {
+            let c = if shadow { shadow_of(*c) } else { *c };
+            job.append(text, 0.0, egui::text::TextFormat::simple(font.clone(), c));
+        }
+        job
+    };
+    let name_w = p
+        .layout_no_wrap(name.to_string(), font.clone(), Color32::WHITE)
+        .size()
+        .x;
+    let full_w = p.layout_job(job_of(amount, false)).size().x;
+    let split = amount.len() > 1 && name_x + name_w + 12.0 + full_w > right;
+    let (row_segs, sub_segs): (&[(String, Color32)], &[(String, Color32)]) = if split {
+        (&amount[..1], &amount[1..])
+    } else {
+        (amount, &[])
+    };
+    let width = p.layout_job(job_of(row_segs, false)).size().x;
+    let amount_left = (right - width).round();
+    for shadow in [true, false] {
+        let at = if shadow {
+            pos2(amount_left + 1.0, y + 1.0)
+        } else {
+            pos2(amount_left, y)
+        };
+        let galley = p.layout_job(job_of(row_segs, shadow));
+        p.galley(at, galley, Color32::WHITE);
+    }
+    if !sub_segs.is_empty() {
+        let sub_y = (y + 14.0).round();
+        for shadow in [true, false] {
+            let at = if shadow {
+                pos2(name_x + 1.0, sub_y + 1.0)
+            } else {
+                pos2(name_x, sub_y)
+            };
+            let galley = p.layout_job(job_of(sub_segs, shadow));
+            p.galley(at, galley, Color32::WHITE);
+        }
+    }
+    let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, STAT_ROW_H));
+    let baseline = (y + TIP_LINE_SIZE * 0.85).round();
+    let mut dx = (name_rect.right() + 6.0).round();
+    while dx < amount_rect.left() - 6.0 {
+        // A round dot of 0.9 points: a 1 point square is snapped away by egui at some positions.
+        p.circle_filled(
+            pos2(dx + 0.5, baseline + 0.5),
+            0.9,
+            Color32::from_rgb(168, 176, 196),
+        );
+        dx += 6.0;
+    }
+}
+
+/// The set's header: its name, and the worn count when the tooltip knows the profile, e.g. `SLATE (2/4)`.
+fn set_title(section: &orvale_core::stats::SetSection, profile: Option<&Profile>) -> String {
+    let name = section.name.to_uppercase();
+    match profile {
+        Some(p) => format!(
+            "{name} ({}/{})",
+            orvale_core::stats::worn_in_set(p, section.key),
+            orvale_core::stats::SET_PIECES
+        ),
+        None => name,
+    }
+}
+
+/// The amount of a stat row as coloured segments: the total in the stat's colour, then the bracketed parts when a
+/// reforge adds to the item's own line, e.g. `+7 (+6 base, +1 Swift)`. The base is blue, the reforge purple.
+fn amount_segments(
+    stat: orvale_core::stats::Stat,
+    value: f32,
+    parts: &[&orvale_core::stats::Part],
+) -> Vec<(String, Color32)> {
+    let tint = colour(orvale_core::profile_page::tint(stat.info().name));
+    let total = orvale_core::stats::amount_text(stat, value);
+    let reforge: Vec<_> = parts
+        .iter()
+        .filter(|part| part.source == orvale_core::stats::Source::Reforge)
+        .collect();
+    if reforge.is_empty() {
+        return vec![(total, tint)];
+    }
+    let mut out = vec![(total, tint), (" (".to_string(), colour(theme::MUTED))];
+    let item: f32 = parts
+        .iter()
+        .filter(|part| part.source == orvale_core::stats::Source::Item)
+        .map(|part| part.value)
+        .sum();
+    let item_rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Item);
+    out.push((
+        format!("{} base", orvale_core::stats::amount_text(stat, item)),
+        Color32::from_rgb(item_rgb[0], item_rgb[1], item_rgb[2]),
+    ));
+    for part in reforge {
+        let rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Reforge);
+        out.push((", ".to_string(), colour(theme::MUTED)));
+        out.push((
+            format!(
+                "{} {}",
+                orvale_core::stats::amount_text(stat, part.value),
+                part.label
+            ),
+            Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+        ));
+    }
+    out.push((")".to_string(), colour(theme::MUTED)));
+    out
 }

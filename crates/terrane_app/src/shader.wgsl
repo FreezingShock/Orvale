@@ -53,9 +53,9 @@ const SHADOW_GRID = 4.0;
 const AO_SHADE = vec3<f32>(0.52, 0.49, 0.66);
 // Lantern light: warm, falls off to nothing at LAMP_REACH blocks. Walls stop it: each lantern is tested along
 // LAMP_SAMPLES points on the way to the surface (see `lamp_visible`).
-const LAMP_COLOR = vec3<f32>(1.00, 0.74, 0.50);
+const LAMP_COLOR = vec3<f32>(1.00, 0.62, 0.30);
 const LAMP_REACH = 7.0;
-const LAMP_GAIN = 1.3;
+const LAMP_GAIN = 1.5;
 const LAMP_SAMPLES = 8u;
 // The occupancy cube is this many blocks on each side (light_grid::SIDE).
 const OCC_SIDE = 32;
@@ -144,23 +144,26 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var acc = 0.0;
     for (var i = 0u; i < 16u; i = i + 1u) {
         let l = g.lamps[i];
-        if (l.w < 0.5) { continue; }
+        // l.w is the lantern's fade (0 to 1, see render/mod.rs `LampFade`); 0 is an empty or fully faded slot.
+        if (l.w <= 0.0) { continue; }
         let v = l.xyz - world;
         let d = length(v);
         let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
         // Smoothstep falloff: full near the lantern, reaching zero at the edge of the pool with no hard ring.
         let fall = reach * reach * (3.0 - 2.0 * reach);
         if (fall <= 0.0) { continue; }
+        // The lantern's own model takes little of its own light (its bracket and frame read white-lilac otherwise).
+        let own = smoothstep(0.35, 1.1, d);
         // A soft wrap: faces turned away still take a little of the light.
         let facing = 0.6 * max(dot(n, v / max(d, 0.001)), 0.0) + 0.4;
         // Start from the centre of the air cell in front of the face, so every face of a block shares one answer
         // and the edges of a shadowed area follow the block grid (no curved bands from sampling).
         let seen = lamp_visible(floor(world + n * 0.05) + vec3<f32>(0.5), l.xyz);
-        acc = acc + fall * facing * seen;
+        acc = acc + fall * facing * seen * own * l.w;
     }
     // Lanterns do not add without end: a cluster of them (a village street) saturates towards one full lantern's
     // worth instead of summing past white. The baked block light in the vertex colour already carries part of it.
-    let amount = 1.0 - exp(-1.6 * acc);
+    let amount = 1.0 - exp(-2.0 * acc);
     return LAMP_COLOR * (amount * LAMP_GAIN * g.env.x);
 }
 
@@ -228,7 +231,7 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     let dusk = mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.80, 0.62), smooth_on * low_light() * 0.25 * (1.0 - in.ao));
     let lamp = lamp_light(in.world, n);
     var lit = (albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
-        + albedo * lamp + albedo * bounce) * dusk
+        + albedo * lamp * mix(1.0, 0.45, leaf) + albedo * bounce) * dusk
         // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
         + base * surf.glow * 0.7;
     lit = lamp_shoulder(lit, lamp.r);

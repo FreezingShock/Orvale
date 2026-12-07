@@ -25,9 +25,9 @@ const G: i32 = GRID as i32;
 type Rgb = [u8; 3];
 
 /// Blue-slate iron: the frame, the cap and the handle. The shade is blue-purple, never black.
-const FRAME: Rgb = [0x36, 0x40, 0x62];
-const FRAME_L: Rgb = [0x4E, 0x5C, 0x86];
-const FRAME_D: Rgb = [0x2A, 0x32, 0x52];
+const FRAME: Rgb = [0x2C, 0x35, 0x54];
+const FRAME_L: Rgb = [0x3E, 0x4A, 0x70];
+const FRAME_D: Rgb = [0x26, 0x2E, 0x4A];
 /// Copper: the corner bars and the band under the cap.
 const COPPER: Rgb = [0x9A, 0x4E, 0x2A];
 /// The glass: orange, darker at its top and bottom edge.
@@ -210,7 +210,7 @@ fn wall_north() -> Canvas {
     c.fill((6, 9), (8, 15), (0, 1), FRAME);
     c.fill((7, 8), (9, 14), (0, 0), FRAME_D);
     // The arm, out over the handle.
-    c.fill((7, 8), (14, 15), (2, 9), FRAME_L);
+    c.fill((7, 8), (14, 15), (2, 9), FRAME);
     // The brace: from the plate up to the arm.
     for (zz, yy) in [(2, 9), (3, 10), (4, 11), (5, 12), (6, 13)] {
         c.fill((7, 8), (yy, yy), (zz, zz), FRAME);
