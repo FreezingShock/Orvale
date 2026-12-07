@@ -6,6 +6,178 @@
 //! Nothing here reads the bag: the bag is what the player holds, the store is what they have collected.
 use std::collections::{BTreeMap, BTreeSet};
 
+/// What a collection tier grants. A tier can grant any number of these. Stat rewards are permanent: they are
+/// derived from the claimed tiers on every load (see `pipeline::mining_mods`), not stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reward {
+    /// Unlocks a recipe, by its key (see `recipe::all`). No recipe reward is authored yet.
+    Recipe(&'static str),
+    /// A permanent boost, by stat key (see `MINING_STATS`), with its amount in whole percent.
+    Stat { stat: &'static str, amount: u32 },
+}
+
+/// The rewards for each tier of one item's ladder, in tier order. Shorter than `COLLECTION_TIERS` means the
+/// later tiers grant nothing.
+pub type Ladder = &'static [&'static [Reward]];
+
+/// A stat reward, in a const context.
+pub const fn stat(stat: &'static str, amount: u32) -> Reward {
+    Reward::Stat { stat, amount }
+}
+
+/// The four Mining stat keys a collection can grant. `pipeline::mining_mods` reads these.
+pub const MINING_STATS: [&str; 4] = [
+    "mining_speed",
+    "breaking_power",
+    "mining_fortune",
+    "ore_luck",
+];
+
+/// One Mining collectable: the key its count is stored under (`Profile::collections`), its name, its icon, where
+/// it comes from, and its tier ladder.
+pub struct MiningItem {
+    pub key: &'static str,
+    pub name: &'static str,
+    pub sprite: &'static str,
+    pub source: &'static str,
+    pub ladder: Ladder,
+}
+
+/// The ten Mining collectables (Nate, 7 Dec). Keys are stable: other threads build on them, so do not rename one.
+/// Block items (`cobble`, `sand`) are keyed by their block name; the rest are `orvale:` materials.
+pub const MINING_ITEMS: &[MiningItem] = &[
+    MiningItem {
+        key: "cobble",
+        name: "Cobblestone",
+        sprite: "cobble",
+        source: "Broken cobblestone blocks.",
+        ladder: &[
+            &[stat("mining_speed", 1)],
+            &[stat("mining_speed", 1)],
+            &[stat("mining_speed", 2)],
+            &[stat("mining_speed", 2)],
+            &[stat("mining_speed", 3)],
+        ],
+    },
+    MiningItem {
+        key: "sand",
+        name: "Sand",
+        sprite: "sand",
+        source: "Broken sand blocks.",
+        ladder: &[
+            &[stat("mining_fortune", 1)],
+            &[stat("mining_fortune", 1)],
+            &[stat("mining_fortune", 2)],
+            &[stat("mining_fortune", 2)],
+            &[stat("mining_fortune", 3)],
+        ],
+    },
+    MiningItem {
+        key: "orvale:coal",
+        name: "Coal",
+        sprite: "coal",
+        source: "Broken coal ore.",
+        ladder: &[
+            &[stat("breaking_power", 1)],
+            &[stat("breaking_power", 1)],
+            &[stat("breaking_power", 2)],
+            &[stat("breaking_power", 2)],
+            &[stat("breaking_power", 3)],
+        ],
+    },
+    MiningItem {
+        key: "orvale:iron_bars",
+        name: "Iron Bars",
+        sprite: "ingot_iron",
+        source: "Broken iron ore.",
+        ladder: &[
+            &[stat("breaking_power", 1)],
+            &[stat("breaking_power", 2)],
+            &[stat("breaking_power", 2)],
+            &[stat("breaking_power", 3)],
+            &[stat("breaking_power", 3)],
+        ],
+    },
+    MiningItem {
+        key: "orvale:gold_bars",
+        name: "Gold Bars",
+        sprite: "ingot_gold",
+        source: "Broken gold ore.",
+        ladder: &[
+            &[stat("mining_fortune", 1)],
+            &[stat("mining_fortune", 1)],
+            &[stat("mining_fortune", 2)],
+            &[stat("mining_fortune", 2)],
+            &[stat("mining_fortune", 3)],
+        ],
+    },
+    MiningItem {
+        key: "orvale:lapis_lazuli",
+        name: "Lapis Lazuli",
+        sprite: "lapis",
+        source: "Gravel, about one in twelve.",
+        ladder: &[
+            &[stat("ore_luck", 1)],
+            &[stat("ore_luck", 1)],
+            &[stat("ore_luck", 2)],
+            &[stat("ore_luck", 2)],
+            &[stat("ore_luck", 3)],
+        ],
+    },
+    MiningItem {
+        key: "orvale:gem_dust",
+        name: "Glowstone Dust",
+        sprite: "dust",
+        source: "Glowstone, about one in three.",
+        ladder: &[
+            &[stat("ore_luck", 1)],
+            &[stat("ore_luck", 1)],
+            &[stat("ore_luck", 1)],
+            &[stat("ore_luck", 2)],
+            &[stat("ore_luck", 2)],
+        ],
+    },
+    MiningItem {
+        key: "orvale:redstone_dust",
+        name: "Spark Dust",
+        sprite: "spark_dust",
+        source: "Dark stone, about one in eight.",
+        ladder: &[
+            &[stat("ore_luck", 1)],
+            &[stat("ore_luck", 1)],
+            &[stat("ore_luck", 2)],
+            &[stat("ore_luck", 2)],
+            &[stat("ore_luck", 3)],
+        ],
+    },
+    MiningItem {
+        key: "orvale:diamond",
+        name: "Diamond",
+        sprite: "diamond",
+        source: "Dark stone, about one in eighty.",
+        ladder: &[
+            &[stat("mining_fortune", 1)],
+            &[stat("mining_fortune", 1)],
+            &[stat("mining_fortune", 2), stat("ore_luck", 1)],
+            &[stat("mining_fortune", 2)],
+            &[stat("mining_fortune", 3), stat("ore_luck", 2)],
+        ],
+    },
+    MiningItem {
+        key: "orvale:emerald",
+        name: "Emerald",
+        sprite: "emerald",
+        source: "Gold ore, about one in sixty.",
+        ladder: &[
+            &[stat("ore_luck", 2)],
+            &[stat("ore_luck", 2)],
+            &[stat("ore_luck", 3)],
+            &[stat("ore_luck", 3)],
+            &[stat("ore_luck", 4)],
+        ],
+    },
+];
+
 /// The count an item needs for each tier, I to V. The tier shown on a collection is how many of these it has reached.
 pub const COLLECTION_TIERS: [u32; 5] = [10, 50, 200, 500, 1500];
 
@@ -150,6 +322,35 @@ mod tests {
             vec![("orvale:sap".to_owned(), 1), ("orvale:sap".to_owned(), 2)]
         );
         assert!(c.settle().is_empty());
+    }
+
+    #[test]
+    fn the_ten_mining_items_are_unique_and_every_key_resolves() {
+        assert_eq!(MINING_ITEMS.len(), 10);
+        let mut keys = std::collections::HashSet::new();
+        for item in MINING_ITEMS {
+            assert!(keys.insert(item.key), "duplicate key {}", item.key);
+            assert!(
+                crate::ids::resolves(item.key),
+                "{} names nothing in the game",
+                item.key
+            );
+            assert!(
+                item.ladder.len() <= COLLECTION_TIERS.len(),
+                "{} has too many tiers",
+                item.name
+            );
+        }
+        for stat in MINING_ITEMS
+            .iter()
+            .flat_map(|i| i.ladder.iter())
+            .flat_map(|r| r.iter())
+        {
+            let Reward::Stat { stat, .. } = *stat else {
+                continue;
+            };
+            assert!(MINING_STATS.contains(&stat), "unknown Mining stat {stat}");
+        }
     }
 
     #[test]

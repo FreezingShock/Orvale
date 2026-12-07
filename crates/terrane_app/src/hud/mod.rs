@@ -473,11 +473,12 @@ impl Hud {
 
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
     pub fn broke(&mut self, block: u8, cell: [i32; 3], now: f32) {
-        self.broke_n(block, cell, 1, now);
+        self.broke_n(block, cell, 1, 0.0, now);
     }
 
-    /// `broke`, with `count` of the main drop (skill attributes such as Double Ore Chance can make it more than 1).
-    pub fn broke_n(&mut self, block: u8, cell: [i32; 3], count: u32, now: f32) {
+    /// `broke`, with `count` of the main drop (Mining Fortune and Double Ore can make it more than 1) and `ore_luck`,
+    /// the Ore Luck fraction that raises the rare bonus rolls (see `loot::bonus_drop`).
+    pub fn broke_n(&mut self, block: u8, cell: [i32; 3], count: u32, ore_luck: f32, now: f32) {
         let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
         // Each drop pops out of the block's centre and slides to a spot a little off it, picked from the cell so the
         // same break always scatters the same way. A bonus drop (sap, gem dust) goes the other way.
@@ -497,7 +498,7 @@ impl Hud {
                 now,
             );
         }
-        if let Some(key) = loot::bonus_for_block(block, cell) {
+        if let Some(key) = loot::bonus_drop(block, cell, ore_luck) {
             self.spawn_from(
                 Stack::Material { key, count: 1 },
                 ground,

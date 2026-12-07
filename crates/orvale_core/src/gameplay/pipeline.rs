@@ -57,6 +57,113 @@ pub fn stat_levels(profile: &Profile) -> Vec<u32> {
     levels
 }
 
+/// The Mining bonuses, each a fraction (0.09 means +9%). Derived on every call from the Mining skill level and the
+/// claimed collection tiers, so nothing is stored and a load gives the same numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MiningMods {
+    /// Faster breaks on every Mining block (stone, cobble, sand, gravel, ores).
+    pub mining_speed: f32,
+    /// Faster breaks on ores only, on top of Mining Speed.
+    pub breaking_power: f32,
+    /// Chance that a Mining block's main drop comes out twice.
+    pub fortune: f32,
+    /// How much more often the rare Mining bonuses (lapis, spark dust, diamond, emerald) roll.
+    pub ore_luck: f32,
+}
+
+/// The Mining bonuses a profile has: its Mining skill level's attribute values plus every stat reward its claimed
+/// collection tiers grant. Attribute values come from `profile_page`, so the page and the game read one formula.
+pub fn mining_mods(profile: &Profile) -> MiningMods {
+    use crate::buttons::Skill;
+    use crate::gameplay::collection::{Reward, MINING_ITEMS};
+    use crate::profile_page;
+
+    let level = profile_page::level(profile, Skill::Mining);
+    let mut m = MiningMods::default();
+    for attr in profile_page::lines(Skill::Mining) {
+        let v = profile_page::value(*attr, level) / 100.0;
+        match attr.name {
+            "Mining Speed" => m.mining_speed += v,
+            "Breaking Power" => m.breaking_power += v,
+            "Mining Fortune" => m.fortune += v,
+            "Ore Luck" => m.ore_luck += v,
+            _ => {}
+        }
+    }
+    for item in MINING_ITEMS {
+        let tier = profile.collections.claimed_tier(item.key) as usize;
+        for rewards in item.ladder.iter().take(tier) {
+            for reward in rewards.iter() {
+                if let Reward::Stat { stat, amount } = *reward {
+                    let v = amount as f32 / 100.0;
+                    match stat {
+                        "mining_speed" => m.mining_speed += v,
+                        "breaking_power" => m.breaking_power += v,
+                        "mining_fortune" => m.fortune += v,
+                        "ore_luck" => m.ore_luck += v,
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+    m
+}
+
+#[cfg(test)]
+mod mining_tests {
+    use super::*;
+
+    #[test]
+    fn claimed_collection_tiers_add_mining_stats_and_unclaimed_ones_do_not() {
+        let mut p = Profile::default();
+        let before = mining_mods(&p).mining_speed;
+        // Tier I of Cobblestone (10 blocks) gives +1% Mining Speed.
+        p.collections.record("cobble", 10);
+        let tier_one = mining_mods(&p).mining_speed;
+        assert!(
+            (tier_one - before - 0.01).abs() < 1e-6,
+            "tier I gave {}",
+            tier_one - before
+        );
+        // Nine more is not tier II (50 needed), so nothing changes.
+        p.collections.record("cobble", 9);
+        assert!((mining_mods(&p).mining_speed - tier_one).abs() < 1e-6);
+        // Tier II (50) adds the second tier's +1%, so the total is +2%.
+        p.collections.record("cobble", 31);
+        assert!((mining_mods(&p).mining_speed - before - 0.02).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_diamond_tier_three_grants_fortune_and_ore_luck_together() {
+        let mut p = Profile::default();
+        let fortune = mining_mods(&p).fortune;
+        let luck = mining_mods(&p).ore_luck;
+        p.collections.record("orvale:diamond", 200);
+        let m = mining_mods(&p);
+        // Tiers I to III: fortune 1 + 1 + 2 = 4%, and ore luck 1% from tier III.
+        assert!(
+            (m.fortune - fortune - 0.04).abs() < 1e-6,
+            "fortune +{}",
+            m.fortune - fortune
+        );
+        assert!(
+            (m.ore_luck - luck - 0.01).abs() < 1e-6,
+            "luck +{}",
+            m.ore_luck - luck
+        );
+    }
+
+    #[test]
+    fn mining_stats_are_derived_so_a_loaded_save_gives_the_same_numbers() {
+        let mut a = Profile::default();
+        a.collections.record("orvale:emerald", 500);
+        let mut b = Profile::default();
+        b.collections.restore("orvale:emerald", 500, 4);
+        assert_eq!(mining_mods(&a), mining_mods(&b));
+    }
+}
+
 /// The effects an item carries, or none if its key is unknown.
 fn gear_effects(gear: &Gear) -> &'static [Effect] {
     match gear.def() {
