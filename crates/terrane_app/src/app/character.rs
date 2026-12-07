@@ -13,6 +13,7 @@ use orvale_core::character::{dwarf, Kind};
 use orvale_core::character_fx as fx;
 use orvale_core::theme;
 use terrane_core::anim::{Animator, Motion, Pose};
+use terrane_core::color::mix_rgb;
 use terrane_core::player::{
     EV_AIR_JUMP, EV_EXHAUSTED, EV_HARD_LAND, EV_JUMP, EV_LAND, EV_MANTLE, EV_SLIDE_START,
     SPRINT_SPEED,
@@ -485,12 +486,6 @@ fn rgba(c: [u8; 3], a: f32) -> [u8; 4] {
 const REFUSE_TIME: f32 = 0.45;
 const REFUSE_RED: [u8; 3] = [0xE0, 0x4A, 0x4A];
 
-/// Mixes two colours by `t` (0 is `a`, 1 is `b`).
-fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
-    let t = t.clamp(0.0, 1.0);
-    [0, 1, 2].map(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t) as u8)
-}
-
 /// The stamina a `hud_stamina_*` capture preset pins the bar to: full, half, or empty (out of breath).
 fn stamina_shot(name: &str) -> Option<f32> {
     match name.split('+').next().unwrap_or("") {
@@ -629,7 +624,7 @@ fn sprint_bar(
         rgb(theme::NIGHT, 0.92),
     );
     let icon_col = if red > 0.0 {
-        rgba(mix(theme::CREAM, REFUSE_RED, red), a(0.95))
+        rgba(mix_rgb(theme::CREAM, REFUSE_RED, red), a(0.95))
     } else if exhausted {
         let pulse = 0.75 + 0.25 * (time * 7.0).sin();
         rgba(theme::ROSE, a(pulse))
@@ -658,7 +653,7 @@ fn sprint_bar(
     }
     // The fill: a lit top band, the body, and a shaded foot, so it reads as a beveled bar of ember.
     let (main, top, foot) = if red > 0.0 {
-        let tint = |c: [u8; 3]| mix(c, REFUSE_RED, red);
+        let tint = |c: [u8; 3]| mix_rgb(c, REFUSE_RED, red);
         (
             tint(theme::EMBER),
             tint(theme::GLOW),
