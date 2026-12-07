@@ -1,0 +1,36 @@
+# Item forge look: the creative window's Tools and Materials tabs, and the hotbar holding forged materials.
+# Needs `cheats = true` in the settings file for /gamemode (see docs/workflow/scripted-input.md). Tab x positions: Tools 574, Materials 796.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+give orvale:verdant_ingot 3
+give orvale:diamond 2
+give orvale:redspark_dust 12
+give orvale:glow_steel_ingot 5
+give orvale:emerald 1
+give orvale:gold_bars 4
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+key tap KeyE
+wait 8
+mouse move 574 144
+wait 4
+click left 574 144
+wait 10
+shot forge_creative_tools
+mouse move 796 144
+wait 4
+click left 796 144
+wait 10
+shot forge_creative_materials
+key tap Escape
+wait 8
+key tap Digit2
+wait 30
+shot forge_hold_slot2
+key tap Digit4
+wait 30
+shot forge_hold_slot4
+quit

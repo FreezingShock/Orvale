@@ -30,7 +30,10 @@ Everything here is pure data and rules in `crates/orvale_core/src/gameplay/` plu
 - `gameplay/rng.rs`: `Rng`, SplitMix64. Seeded, cloneable, so a drop or a reforge replays exactly.
 - `gameplay/effect.rs`: what a numeric effect changes. A new kind of effect needs a variant here and a line in `Modifiers::apply`.
 - `item_look.rs` (about 700 lines): one model per item (flat-coloured boxes on a grid), used for the icon, the drop, and
-  the held item.
+  the held item. Blocks, armour and trinkets are drawn here.
+- `item_forge.rs`: the forge style for tools, swords and materials. Pixel patterns per tier, eight metal swatches, and
+  material shapes (ingots, bars, gems, lumps, dust piles), all fine voxels a sixteenth of a unit. `item_look` calls it.
+  Style rules: `memory/decisions/2026/2026-12-07-item-forge-style.md`.
 - `catalog.rs`: every named thing in one list with its kind and an `orvale:<name>` id.
 
 ## Data flow
