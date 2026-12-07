@@ -717,6 +717,12 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
             }
             let s = c.surface();
             let xp = (x - x0) * px;
+            if l > 0 && c.kind == KIND_LEAF {
+                // A lifted canopy column leaves the ground under it uncovered: fill that strip in shaded ground colour,
+                // so it reads as the dim understory and not as a gap showing cloud. The top face is drawn over it.
+                let under = mix(scale(f3(c.rgb), 0.5), look.shade, 0.35);
+                fill(xp, top + px, (row_y + px).min(tp), px, under, &mut rgb);
+            }
             // Shadow: traced toward a sun in the north-west, 45 degrees up, one block per step.
             // The penumbra: a shadow is darkest right beside the block that casts it and fades with distance, so a
             // cast edge reads as a gradient rather than a hard cut.
@@ -762,7 +768,7 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
                 col = mix(scale(col, 1.0 - 0.16 * k), look.shade, 0.3 * k);
             }
             // South face: from under the top face down to the ground in front, where that ground does not cover it.
-            // Foliage has no face: a canopy's underside is open air, not a wall of leaves.
+            // Foliage has no face: its underside is the understory filled above.
             if l > 0 && c.kind != KIND_LEAF {
                 let front = win.get(x, z + 1);
                 // Unknown ground in front: draw no face, rather than a wall down to nothing.
@@ -1112,8 +1118,9 @@ mod tests {
             uncapped[0] < 150,
             "the canopy is not lifted past the cap: {uncapped:?}"
         );
-        // The band below the top is open ground, not a leaf-coloured wall.
+        // The band below the top is dim understory: drawn, not cloud showing through a gap, and not a leaf wall.
         let under = at(xp, yp - LEAF_RISE * LIFT / 2);
+        assert!(under[0] < 120, "understory is drawn, not cloud: {under:?}");
         assert!(
             under[0] < top[0],
             "no wall under the canopy: {under:?} vs {top:?}"
