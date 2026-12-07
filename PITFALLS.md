@@ -65,7 +65,7 @@ This file holds what every thread needs: **Code** (rules for any change to the R
   retry the delete, and say so in the hand-back if it matters.
 - **`scripts/update_and_run.bat` runs `git switch main` in the folder it is in.** Run it only in `C:\dev\Orvale`, never in a
   worktree, or the worktree leaves its branch. It skips the build only when its build stamp equals `HEAD` and the launcher
-  exe exists. `scripts/update_and_run.sh` has no stamp and always builds.
+  exe exists. `scripts/update_and_run.sh` uses the same stamp and skip rule, and starts the previous build (exit 3) when a build fails.
 - **`main` is protected.** Direct pushes and force pushes are refused. Use a PR with auto-merge.
 - **Two green PRs can still break `main` together.** #283 and #286 each passed CI on their own branch and then broke
   `main` once both merged (fixed in #288). Merge queue is not available on this user-owned repo. The fix is "Require
