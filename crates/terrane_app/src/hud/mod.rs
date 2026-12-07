@@ -443,6 +443,12 @@ impl Hud {
 
     /// Opens the creative window on its current tab. It rises and fades in, as the Pack does.
     pub fn open_creative(&mut self) {
+        if !self.creative_open {
+            // The grid's turn tween starts at 0 (hidden). Nothing else starts it on open, so without this the grid stays
+            // invisible until a tab is clicked. Start the turn here, as a tab click does.
+            self.creative_turn.pose(0.0);
+            self.creative_turn.go(true);
+        }
         self.creative_open = true;
         self.creative_t.go(true);
         self.set_pack_open(true);
@@ -1918,6 +1924,28 @@ mod tests {
     /// One Pack frame's motion, as `show` steps it.
     fn frame(hud: &mut Hud, dt: f32) {
         hud.step_pack_motion(dt);
+    }
+
+    /// Opening the creative window on its first tab must turn the grid in. Before the fix the turn never started, so
+    /// the All tab drew at opacity 0 until a tab was clicked.
+    #[test]
+    fn opening_the_creative_window_turns_its_grid_in() {
+        let mut hud = Hud::default();
+        hud.open_creative();
+        let curve = terrane_ui::motion::out_cubic;
+        assert!(
+            hud.creative_turn.moving(),
+            "the grid's turn must start on open"
+        );
+        hud.creative_turn.step(1.0);
+        assert!(
+            hud.creative_turn.eased(curve) > 0.99,
+            "the grid must end fully shown"
+        );
+        // Pressing E again while it is open must not restart the turn and blank the grid.
+        hud.open_creative();
+        assert!(!hud.creative_turn.moving());
+        assert!(hud.creative_turn.eased(curve) > 0.99);
     }
 
     /// Presses of M and E at 60 fps (1/60 s), each followed by three frames: each press restarts the swap from
