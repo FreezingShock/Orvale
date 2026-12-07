@@ -71,3 +71,36 @@ fn grey_of(c: Rgb) -> Rgb {
     let l = (l as f32 * 0.6) as u8;
     [l, l, l.saturating_add(16)]
 }
+
+/// Draws a one-colour glyph: `X` is `main`, `x` a light edge toward white, `d` a shade. Under it, the same glyph in a
+/// dark version of `main` sits one cell down and right: a hard 1 cell drop shadow. Every cell is a whole number of
+/// points at an integer `px`, with no outline and no smoothing, so the edges stay crisp.
+pub fn draw_mono(p: &Painter, s: &Grid, main: Rgb, at: Pos2, px: f32) {
+    let light = lerp(main, [255, 255, 255], 0.35);
+    let shade = lerp(main, [0, 0, 0], 0.55);
+    let ink = lerp(main, [0, 0, 0], 0.7);
+    let cell = |x: usize, y: usize, off: f32| {
+        Rect::from_min_size(
+            at + Vec2::new(x as f32 * px + off, y as f32 * px + off),
+            Vec2::splat(px),
+        )
+    };
+    for (y, row) in s.iter().enumerate() {
+        for (x, ch) in row.bytes().enumerate() {
+            if ch != b'.' {
+                p.rect_filled(cell(x, y, px), 0.0, col(ink, 1.0));
+            }
+        }
+    }
+    for (y, row) in s.iter().enumerate() {
+        for (x, ch) in row.bytes().enumerate() {
+            let c = match ch {
+                b'X' => main,
+                b'x' => light,
+                b'd' => shade,
+                _ => continue,
+            };
+            p.rect_filled(cell(x, y, 0.0), 0.0, col(c, 1.0));
+        }
+    }
+}

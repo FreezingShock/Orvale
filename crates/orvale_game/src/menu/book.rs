@@ -1788,17 +1788,15 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     };
     let (x, y) = match pointer {
         Some(m) => {
-            let x = if m.x + TIP_CURSOR.x + TIP_W < screen.right() - 8.0 {
-                m.x + TIP_CURSOR.x
-            } else {
-                m.x - TIP_CURSOR.x - TIP_W
-            };
-            let y = if m.y + TIP_CURSOR.y + h < screen.bottom() - 10.0 {
-                m.y + TIP_CURSOR.y
-            } else {
-                m.y - TIP_CURSOR.y - h
-            };
-            (x, y.max(screen.top() + 8.0))
+            // Follows the pointer with the shared easing, flipped and clamped at the screen edge.
+            let at = terrane_app::hud::follow_pos(
+                ctx,
+                Id::new("hub_tip_pos"),
+                m,
+                Vec2::new(TIP_W, h),
+                TIP_CURSOR,
+            );
+            (at.x, at.y)
         }
         None => {
             let right = anchor.right() + 14.0 + TIP_W < screen.right() - 8.0;
