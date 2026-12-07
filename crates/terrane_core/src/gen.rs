@@ -573,7 +573,11 @@ impl Generator {
                     };
                     if cell == 1 {
                         if d[a] == 0 || tree::is_wood(b) {
-                            d[a] = b as u8;
+                            d[a] = if tree::is_wood(b) {
+                                tree.species.wood_id()
+                            } else {
+                                b as u8
+                            };
                         }
                     } else if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
                         // Coarse cell under this block. A leaf takes a cell over the wood in it, so a trunk

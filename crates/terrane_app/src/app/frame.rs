@@ -849,7 +849,7 @@ impl App {
     /// seconds, then the held button goes on to the next block after a short rest, and Creative repeats at a
     /// steady pace. Returns the crack stage to show on the aimed block, or None when no break is in progress. A
     /// capture preset can show a stage without breaking anything.
-    fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8)> {
+    fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8, [f32; 2])> {
         use orvale_core::mining::Step;
         let mode = self.mode.mode();
         let holding = self.input.mouse_left
@@ -866,7 +866,7 @@ impl App {
                 !mode.instant_break()
                     && orvale_core::breaking::break_seconds(id, mode, held).is_some()
             });
-            return breaking.map(|(cell, _)| (cell, stage));
+            return breaking.map(|(cell, id)| (cell, stage, crack_span(id)));
         }
         self.mining.wood_speed = self.profile.buttons.wood_speed();
         let mining = orvale_core::gameplay::pipeline::mining_mods(&self.profile);
@@ -878,9 +878,13 @@ impl App {
                 None
             }
             // A model block (a lantern) has no cube faces to crack: it shows the break as its own timing only.
+            // A slab is a cube face cut at the half, so its cracks cover its half of the cell.
             Step::Crack(stage) => aimed
-                .filter(|&(_, id)| !terrane_core::model::is_model(id))
-                .map(|(cell, _)| (cell, stage)),
+                .filter(|&(_, id)| {
+                    !terrane_core::model::is_model(id)
+                        || terrane_core::block::slab_info(id).is_some()
+                })
+                .map(|(cell, id)| (cell, stage, crack_span(id))),
             Step::Idle => None,
         }
     }
@@ -1025,5 +1029,14 @@ mod held_name_tests {
             count: 1,
         };
         assert_eq!(held_name(&c), "Chiselled Stone");
+    }
+}
+
+/// The part of its cell a block's cracks cover, bottom and top: the half for a slab, else the whole cell.
+fn crack_span(id: u8) -> [f32; 2] {
+    match terrane_core::block::slab_info(id).map(|s| s.half) {
+        Some(terrane_core::block::SlabHalf::Bottom) => [0.0, 0.5],
+        Some(terrane_core::block::SlabHalf::Top) => [0.5, 1.0],
+        None => [0.0, 1.0],
     }
 }

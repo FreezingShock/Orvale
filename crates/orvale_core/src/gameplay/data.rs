@@ -1085,6 +1085,141 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         },
         ingredients: &[("dark_plank", 4), ("orvale:stick", 2)],
     },
+    Recipe {
+        key: "spruce_plank",
+        name: "Spruce Plank",
+        makes: Makes::Items {
+            key: "spruce_plank",
+            count: 4,
+        },
+        ingredients: &[("spruce_log", 1)],
+    },
+    Recipe {
+        key: "spruce_plank_slab",
+        name: "Spruce Plank Slab",
+        makes: Makes::Items {
+            key: "spruce_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("spruce_plank", 3)],
+    },
+    Recipe {
+        key: "spruce_plank_fence",
+        name: "Spruce Plank Fence",
+        makes: Makes::Items {
+            key: "spruce_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("spruce_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "maple_plank",
+        name: "Maple Plank",
+        makes: Makes::Items {
+            key: "maple_plank",
+            count: 4,
+        },
+        ingredients: &[("maple_log", 1)],
+    },
+    Recipe {
+        key: "maple_plank_slab",
+        name: "Maple Plank Slab",
+        makes: Makes::Items {
+            key: "maple_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("maple_plank", 3)],
+    },
+    Recipe {
+        key: "maple_plank_fence",
+        name: "Maple Plank Fence",
+        makes: Makes::Items {
+            key: "maple_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("maple_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "acacia_plank",
+        name: "Acacia Plank",
+        makes: Makes::Items {
+            key: "acacia_plank",
+            count: 4,
+        },
+        ingredients: &[("acacia_log", 1)],
+    },
+    Recipe {
+        key: "acacia_plank_slab",
+        name: "Acacia Plank Slab",
+        makes: Makes::Items {
+            key: "acacia_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("acacia_plank", 3)],
+    },
+    Recipe {
+        key: "acacia_plank_fence",
+        name: "Acacia Plank Fence",
+        makes: Makes::Items {
+            key: "acacia_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("acacia_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "willow_plank",
+        name: "Willow Plank",
+        makes: Makes::Items {
+            key: "willow_plank",
+            count: 4,
+        },
+        ingredients: &[("willow_log", 1)],
+    },
+    Recipe {
+        key: "willow_plank_slab",
+        name: "Willow Plank Slab",
+        makes: Makes::Items {
+            key: "willow_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("willow_plank", 3)],
+    },
+    Recipe {
+        key: "willow_plank_fence",
+        name: "Willow Plank Fence",
+        makes: Makes::Items {
+            key: "willow_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("willow_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "palm_plank",
+        name: "Palm Plank",
+        makes: Makes::Items {
+            key: "palm_plank",
+            count: 4,
+        },
+        ingredients: &[("palm_log", 1)],
+    },
+    Recipe {
+        key: "palm_plank_slab",
+        name: "Palm Plank Slab",
+        makes: Makes::Items {
+            key: "palm_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("palm_plank", 3)],
+    },
+    Recipe {
+        key: "palm_plank_fence",
+        name: "Palm Plank Fence",
+        makes: Makes::Items {
+            key: "palm_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("palm_plank", 4), ("orvale:stick", 2)],
+    },
 ];
 
 /// What each action yields per press, before the judge's multiplier. Actions not listed yield nothing yet.

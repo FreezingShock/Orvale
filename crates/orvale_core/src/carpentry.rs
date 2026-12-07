@@ -51,11 +51,34 @@ macro_rules! fence_sprites {
 }
 
 /// The sprite names of each fence's pieces, in `blocks::FENCES` order.
-pub const FENCE_SPRITES: [[&str; PIECES]; 3] = [
+pub const FENCE_SPRITES: [[&str; PIECES]; 8] = [
     fence_sprites!("plank"),
     fence_sprites!("birch_plank"),
     fence_sprites!("dark_plank"),
+    fence_sprites!("spruce_plank"),
+    fence_sprites!("maple_plank"),
+    fence_sprites!("acacia_plank"),
+    fence_sprites!("willow_plank"),
+    fence_sprites!("palm_plank"),
 ];
+
+/// Gives each tree species its own log (`blocks::WOODS`): the world grows spruce, maple, acacia, willow and palm
+/// trees from their own wood, not from the oak log. Called with `ground::mark_prop_blocks`, before any chunk exists.
+pub fn register_woods() {
+    use terrane_core::tree::{set_wood_id, Species};
+    let species = [
+        Species::Spruce,
+        Species::Maple,
+        Species::Acacia,
+        Species::Willow,
+        Species::Palm,
+    ];
+    for (&(log, ..), species) in blocks::WOODS.iter().zip(species) {
+        let id = blocks::REGISTRY.id_of(log).expect("wood log block");
+        set_wood_id(species, id);
+        terrane_core::block::mark_tree_wood(id);
+    }
+}
 
 /// The aim box of a fence (a little wider than the post), and the box the body collides with: 0.6 wide, so two
 /// fences in a row, or on a corner, leave no gap the body fits through, and 1.5 tall.
@@ -146,6 +169,7 @@ pub fn groups() -> Vec<Vec<StateDef>> {
             collide: None,
             free: true,
             prop: false,
+            joins: false,
         };
         out.push(vec![
             state(b, Attach::Floor, [0.0, 0.0, 0.0, 1.0, 0.5, 1.0]),
@@ -160,6 +184,7 @@ pub fn groups() -> Vec<Vec<StateDef>> {
             collide: Some(FENCE_COLLIDE),
             free: true,
             prop: true,
+            joins: true,
         }]);
     }
     out
@@ -451,6 +476,14 @@ pub fn lab_cells() -> Vec<([i32; 3], u8)> {
         out.push((at(2, 1, z), slab(w, true)));
         out.push((at(3, 1, z), id(w)));
     }
+    // The species woods, along the far edge: a log, its plank, its bottom slab and its fence, one wood after another.
+    for (i, &(log, plank, ..)) in blocks::WOODS.iter().enumerate() {
+        let x = -9 + 4 * i as i32;
+        out.push((at(x, 1, 10), id(log)));
+        out.push((at(x + 1, 1, 10), id(plank)));
+        out.push((at(x + 2, 1, 10), slab(plank, false)));
+        out.push((at(x + 3, 1, 10), id(&format!("{plank}_fence"))));
+    }
     // A path of ground slabs, two wide, one half block above the platform.
     let path = [
         "grass",
@@ -493,6 +526,11 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
         ),
         look("carpentry_lab_lamppost", [3.5, 3.0, 9.5], [7.5, 3.0, 4.0]),
         look("carpentry_lab_woods", [-1.5, 2.8, 5.5], [2.0, 1.3, 1.0]),
+        look(
+            "carpentry_lab_species",
+            [-1.0, 4.2, 15.0],
+            [-1.0, 1.0, 10.0],
+        ),
         look("carpentry_lab_path", [-11.0, 3.0, 5.0], [-5.0, 1.0, 7.5]),
         look("carpentry_lab_step", [3.5, 2.8, 10.0], [5.5, 1.5, 7.0]),
     ]
@@ -500,6 +538,54 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn each_tree_species_grows_from_its_own_log() {
+        use terrane_core::tree::Species;
+        register_woods();
+        for (sp, log) in [
+            (Species::Spruce, "spruce_log"),
+            (Species::Maple, "maple_log"),
+            (Species::Acacia, "acacia_log"),
+            (Species::Willow, "willow_log"),
+            (Species::Palm, "palm_log"),
+        ] {
+            let id = blocks::REGISTRY.id_of(log).unwrap();
+            assert_eq!(sp.wood_id(), id, "{log}");
+            assert!(
+                terrane_core::block::is_tree(id),
+                "{log} counts as a tree on the map"
+            );
+        }
+        // Oak, birch and the small shrubs keep the original logs.
+        assert_eq!(
+            Species::Oak.wood_id(),
+            terrane_core::block::Block::Trunk as u8
+        );
+        assert_eq!(
+            Species::Birch.wood_id(),
+            terrane_core::block::Block::Birch as u8
+        );
+        assert_eq!(
+            Species::Bush.wood_id(),
+            terrane_core::block::Block::Trunk as u8
+        );
+    }
+
+    #[test]
+    fn every_wood_has_a_log_recipe_a_slab_and_a_fence() {
+        use crate::gameplay::data;
+        for &(log, plank, ..) in blocks::WOODS.iter() {
+            let r = data::BLOCK_RECIPES.iter().find(|r| r.key == plank).unwrap();
+            assert_eq!(r.ingredients, &[(log, 1)], "{plank}");
+            assert!(SLABS.iter().any(|s| s.0 == plank), "{plank} slab");
+            assert!(FENCES.iter().any(|f| f.0 == plank), "{plank} fence");
+            for suffix in ["_slab", "_fence"] {
+                let key = format!("{plank}{suffix}");
+                assert!(data::BLOCK_RECIPES.iter().any(|r| r.key == key), "{key}");
+            }
+        }
+    }
+
     use super::*;
 
     fn id(n: &str) -> u8 {

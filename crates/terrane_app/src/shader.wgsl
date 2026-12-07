@@ -251,7 +251,9 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     // steps where LOD rings meet read as ground and not as dark slivers. The geometry keeps its real face.
     let raw = u32(in.face * 255.0 + 0.5);
     let face = select(raw & 7u, 2u, ((raw >> 3u) & 7u) == 6u);
-    let base = shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0, surface(in, face));
+    // Mode 7 marks a side face of a bottom slab (mesh.rs SLAB_SIDE_MODE): its turf fringe hangs from the slab's own top.
+    let low = ((raw >> 3u) & 7u) == 7u;
+    let base = shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0, surface(in, face, low));
     // The seed-switch front's rim: an ember glow that fades out behind the front (pool.rs `glow_at`).
     let ember = vec3<f32>(0.969, 0.706, 0.353);
     return vec4<f32>(mix(base.rgb, ember, in.glow * 0.55), base.a);
@@ -758,7 +760,7 @@ fn pattern_mean(kind: u32, base: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>) -> Sur
 // The colour, glow and turf share of one fragment of a block face, from the art table. `art_id` is the block id in
 // the low byte, with bit 8 set for tint mode (the vertex colour is the base). `turf` is how much of the texel is
 // grass, which is the part the seasons recolour (soil under the fringe keeps its colour).
-fn surface(in: VOut, face: u32) -> Surf {
+fn surface(in: VOut, face: u32, low: bool) -> Surf {
     let id = in.art_id & 255u;
     let tint = (in.art_id & 256u) != 0u;
     let w = art[select(id, TINT_ART, tint)];
@@ -792,7 +794,10 @@ fn surface(in: VOut, face: u32) -> Surf {
     if (axis == 0u) { uv = vec2<f32>(q.z, q.y); buv = vec2<f32>(bf.z, bf.y); }
     if (axis == 2u) { uv = vec2<f32>(q.x, q.y); buv = vec2<f32>(bf.x, bf.y); }
     let t = vec2<i32>(floor(uv));
-    let lt = clamp(t - vec2<i32>(buv) * 16, vec2<i32>(0), vec2<i32>(15));
+    var lt = clamp(t - vec2<i32>(buv) * 16, vec2<i32>(0), vec2<i32>(15));
+    // A bottom slab shows the lower half of its block's side; the turf fringe belongs at the slab's top edge, so it
+    // reads the block's upper half of the side instead.
+    if (low && kind == 2u) { lt.y = lt.y + 8; }
     let seed = (w.w >> 16u) & 255u;
     // Sides get their own salt, so a pattern does not run straight round a corner.
     let s = seed * 1013u + axis * 7u;

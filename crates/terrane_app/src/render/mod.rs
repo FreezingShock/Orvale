@@ -416,8 +416,8 @@ impl Gpu {
 
     /// Draw the cracks of a break in progress on every face of `block`: `stage` 0 to 9 shows more of them. Each
     /// crack is a fixed set of lines in the face's own square, so the same stage always looks the same.
-    pub(crate) fn set_cracks(&mut self, crack: Option<([i32; 3], u8)>) {
-        let Some((b, stage)) = crack else {
+    pub(crate) fn set_cracks(&mut self, crack: Option<([i32; 3], u8, [f32; 2])>) {
+        let Some((b, stage, [y0, y1])) = crack else {
             self.crack_count = 0;
             return;
         };
@@ -448,10 +448,12 @@ impl Gpu {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             for side in [0.0f32, 1.0] {
                 // The face sits a hair outside the block on the side it faces.
+                // (A slab's flat faces sit at its own top and bottom, `y0` and `y1`.)
+                let (lo, hi) = if axis == 1 { (y0, y1) } else { (0.0, 1.0) };
                 let plane = if side == 0.0 {
-                    b[axis] as f32 - GROW
+                    b[axis] as f32 + lo - GROW
                 } else {
-                    b[axis] as f32 + 1.0 + GROW
+                    b[axis] as f32 + hi + GROW
                 };
                 for seg in &SEGMENTS[..shown] {
                     for k in [0usize, 2] {
@@ -459,6 +461,13 @@ impl Gpu {
                         p[axis] = plane;
                         p[u] = b[u] as f32 + seg[k];
                         p[v] = b[v] as f32 + seg[k + 1];
+                        // On a side face the vertical coordinate runs over the slab's half, not the whole cell.
+                        if u == 1 {
+                            p[u] = b[u] as f32 + y0 + seg[k] * (y1 - y0);
+                        }
+                        if v == 1 {
+                            p[v] = b[v] as f32 + y0 + seg[k + 1] * (y1 - y0);
+                        }
                         points.push(p);
                     }
                 }

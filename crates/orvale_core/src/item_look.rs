@@ -303,7 +303,9 @@ fn cube_pieces(id: u8) -> Vec<Piece> {
         v.push(piece([0.48, -0.1, 0.1], [0.505, 0.05, 0.25], DIRT_DARK));
         return v;
     }
-    if def.material == Material::Wood && matches!(name, "trunk" | "birch" | "stripped_trunk") {
+    if def.material == Material::Wood
+        && (matches!(name, "trunk" | "birch" | "stripped_trunk") || name.ends_with("_log"))
+    {
         // Bark round the sides, the cut wood showing on top and bottom.
         // The cut wood is the log's ring colour (block_art).
         let inner = crate::block_art::art(id).accent2;

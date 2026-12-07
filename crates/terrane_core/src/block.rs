@@ -274,7 +274,19 @@ pub fn is_leaf(b: u8) -> bool {
 /// tall tree reads as a canopy on open ground rather than a column of blocks running down to the ground.
 #[inline]
 pub fn is_tree(b: u8) -> bool {
-    is_leaf(b) || b == Block::Trunk as u8
+    is_leaf(b)
+        || b == Block::Trunk as u8
+        || TREE_WOODS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed)
+            & (1 << (b & 63))
+            != 0
+}
+
+static TREE_WOODS: [std::sync::atomic::AtomicU64; 4] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// Marks a wood block a tree can grow as (`tree::set_wood_id`), so the world map treats it like a trunk.
+pub fn mark_tree_wood(id: u8) {
+    TREE_WOODS[(id >> 6) as usize].fetch_or(1 << (id & 63), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// First id of flowing water. Ids `FLOW_BASE` to `FLOW_BASE + FLOW_LEVELS - 1` are flowing water of amount 1 to 8

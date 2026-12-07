@@ -148,6 +148,9 @@ pub struct StateDef {
     /// Drawn by the prop layer (`block::mark_prop_block`). `false` for a block the mesher draws itself (a slab): it
     /// is in the table only for its box, its base and its states.
     pub prop: bool,
+    /// Joins its neighbours (a fence): the aim also covers an arm toward each side that holds the same model group or
+    /// a whole solid block, so a rail can be pointed at.
+    pub joins: bool,
 }
 
 impl StateDef {
@@ -160,6 +163,7 @@ impl StateDef {
             collide: None,
             free: false,
             prop: true,
+            joins: false,
         }
     }
 }
@@ -173,6 +177,8 @@ pub struct Info {
     pub bounds: [f32; 6],
     /// Needs no support (see `StateDef::free`).
     pub free: bool,
+    /// See `StateDef::joins`.
+    pub joins: bool,
 }
 
 struct Table {
@@ -213,6 +219,7 @@ pub fn register(groups: &[&[StateDef]]) {
                     attach: s.attach,
                     bounds: s.bounds,
                     free: s.free,
+                    joins: s.joins,
                 });
                 if s.prop {
                     crate::block::mark_prop_block(s.id);

@@ -18,6 +18,8 @@ const _: () = assert!(std::mem::size_of::<Vertex>() as u64 == pool::VERTEX_BYTES
 /// near the camera, where the leaf cards stand in for it), 6 unused, 7 a leaf card (see `push_cards`).
 /// Alpha mode for a seam wall: the shader reads it and shades the face as ground (shader.wgsl `fs_main`).
 const SEAM_WALL_MODE: u8 = 6;
+/// Mode of a side face of a bottom slab: the shader hangs the turf fringe from the slab's top edge (shader.wgsl `low`).
+const SLAB_SIDE_MODE: u8 = 7;
 const LEAF_HOLES: u8 = 1;
 const LEAF_INNER: u8 = 2;
 const LEAF_SHELL: u8 = 3;
@@ -114,6 +116,16 @@ pub(crate) fn expand(
         // A seam wall (a solid side quad on a walled LOD edge) takes mode 6, which the shader shades as ground.
         let mode = if mode == 0 && (q >> terrane_core::world::SEAM_WALL_BIT) & 1 == 1 {
             SEAM_WALL_MODE
+        } else {
+            mode
+        };
+        // A bottom slab's side faces (the cell's lower half) take mode 7.
+        let mode = if mode == 0
+            && (q >> terrane_core::mesh::SLAB_BIT) & 1 == 1
+            && (q >> terrane_core::mesh::SLAB_TOP_BIT) & 1 == 0
+            && (q >> 28 & 7) / 2 != 1
+        {
+            SLAB_SIDE_MODE
         } else {
             mode
         };

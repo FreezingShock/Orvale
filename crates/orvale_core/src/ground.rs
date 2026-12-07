@@ -170,6 +170,8 @@ pub fn mark_prop_blocks() {
     }
     // The models (the lantern's states) are prop blocks too, with a box to aim at and light to give.
     crate::models::register();
+    // Each tree species grows from its own log.
+    crate::carpentry::register_woods();
 }
 
 #[cfg(test)]

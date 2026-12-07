@@ -1465,7 +1465,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 84);
+        assert_eq!(all.len(), 129);
     }
 
     #[test]

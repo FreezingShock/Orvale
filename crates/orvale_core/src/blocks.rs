@@ -147,7 +147,7 @@ const BASE_DEFS: [BlockDef; 85] = [
 /// same colour, hardness, tool and material, and the same art (`block_art`, looked up by the base). Ground slabs
 /// (turf, soil, sand, snow, trails, rock) pave paths; the wood ones follow the planks. A bottom slab is the item: it
 /// is what the bag holds, what a break drops and what the creative menu lists. The top slab is its other state.
-pub const SLABS: [(&str, &str, &str); 20] = [
+pub const SLABS: [(&str, &str, &str); 25] = [
     ("plank", "plank_slab", "plank_slab_top"),
     ("birch_plank", "birch_plank_slab", "birch_plank_slab_top"),
     ("dark_plank", "dark_plank_slab", "dark_plank_slab_top"),
@@ -168,19 +168,60 @@ pub const SLABS: [(&str, &str, &str); 20] = [
     ("mossy_cobble", "mossy_cobble_slab", "mossy_cobble_slab_top"),
     ("dark_stone", "dark_stone_slab", "dark_stone_slab_top"),
     ("sandstone", "sandstone_slab", "sandstone_slab_top"),
+    // The species woods (appended after the first carpentry set: see `build`).
+    ("spruce_plank", "spruce_plank_slab", "spruce_plank_slab_top"),
+    ("maple_plank", "maple_plank_slab", "maple_plank_slab_top"),
+    ("acacia_plank", "acacia_plank_slab", "acacia_plank_slab_top"),
+    ("willow_plank", "willow_plank_slab", "willow_plank_slab_top"),
+    ("palm_plank", "palm_plank_slab", "palm_plank_slab_top"),
 ];
 
 /// The fences: the plank each is made of, and the fence's name. A fence is one block id; the posts and rails it draws
 /// follow its neighbours (`carpentry`), so there is no id per connection.
-pub const FENCES: [(&str, &str); 3] = [
+pub const FENCES: [(&str, &str); 8] = [
     ("plank", "plank_fence"),
     ("birch_plank", "birch_plank_fence"),
     ("dark_plank", "dark_plank_fence"),
+    ("spruce_plank", "spruce_plank_fence"),
+    ("maple_plank", "maple_plank_fence"),
+    ("acacia_plank", "acacia_plank_fence"),
+    ("willow_plank", "willow_plank_fence"),
+    ("palm_plank", "palm_plank_fence"),
 ];
+
+/// How many slabs and fences the first carpentry set had. They keep their ids; the species woods come after them.
+const FIRST_SLABS: usize = 20;
+const FIRST_FENCES: usize = 3;
+
+/// The woods of the other tree species: a log each (what the world grows, `tree::set_wood_id`) and its planks. Oak is
+/// `trunk` and `plank`, birch is `birch` and `birch_plank`, and dark oak is the village's `dark_plank`.
+pub const WOODS: [(&str, &str, [u8; 3], [u8; 3]); 5] = [
+    ("spruce_log", "spruce_plank", [78, 58, 46], [150, 118, 82]),
+    ("maple_log", "maple_plank", [112, 66, 50], [190, 112, 72]),
+    (
+        "acacia_log",
+        "acacia_plank",
+        [122, 112, 104],
+        [196, 120, 78],
+    ),
+    ("willow_log", "willow_plank", [92, 90, 66], [186, 168, 112]),
+    ("palm_log", "palm_plank", [136, 110, 78], [216, 178, 110]),
+];
+
+const WOOD_DEFS: [BlockDef; 10] = {
+    let mut out = [BlockDef::cube("spruce_log", [0; 3], 1.2, Material::Wood); 10];
+    let mut i = 0;
+    while i < WOODS.len() {
+        out[i] = BlockDef::cube(WOODS[i].0, WOODS[i].2, 1.2, Material::Wood);
+        out[WOODS.len() + i] = BlockDef::cube(WOODS[i].1, WOODS[i].3, 1.2, Material::Wood);
+        i += 1;
+    }
+    out
+};
 
 /// The first id of the carpentry set: the slabs (bottom, top, in `SLABS` order), then the fences.
 pub const FIRST_CARPENTRY_ID: usize = BASE_DEFS.len();
-const TOTAL: usize = BASE_DEFS.len() + SLABS.len() * 2 + FENCES.len();
+const TOTAL: usize = BASE_DEFS.len() + SLABS.len() * 2 + FENCES.len() + WOOD_DEFS.len();
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -207,46 +248,74 @@ const fn base_def(name: &str) -> BlockDef {
         }
         i += 1;
     }
+    let mut i = 0;
+    while i < WOOD_DEFS.len() {
+        if same_name(WOOD_DEFS[i].name, name) {
+            return WOOD_DEFS[i];
+        }
+        i += 1;
+    }
     panic!("a slab or fence names a block that is not in the table")
 }
 
+/// The table's layout (ids only ever grow at the end): the base blocks, the first set's slabs and fences, the
+/// species logs and planks, then the slabs and fences of those woods.
 const fn build() -> [BlockDef; TOTAL] {
     let mut out = [BASE_DEFS[0]; TOTAL];
-    let mut i = 0;
-    while i < BASE_DEFS.len() {
-        out[i] = BASE_DEFS[i];
-        i += 1;
+    let mut at = 0;
+    while at < BASE_DEFS.len() {
+        out[at] = BASE_DEFS[at];
+        at += 1;
     }
     let mut n = 0;
     while n < SLABS.len() {
+        if n == FIRST_SLABS {
+            // The first set's fences, then the woods, come before the new slabs.
+            let mut f = 0;
+            while f < FIRST_FENCES {
+                out[at] = fence_def(f);
+                at += 1;
+                f += 1;
+            }
+            let mut w = 0;
+            while w < WOOD_DEFS.len() {
+                out[at] = WOOD_DEFS[w];
+                at += 1;
+                w += 1;
+            }
+        }
         let base = base_def(SLABS[n].0);
-        out[BASE_DEFS.len() + n * 2] = BlockDef {
+        out[at] = BlockDef {
             name: SLABS[n].1,
             shape: Shape::Slab { top: false },
             ..base
         };
-        out[BASE_DEFS.len() + n * 2 + 1] = BlockDef {
+        out[at + 1] = BlockDef {
             name: SLABS[n].2,
             shape: Shape::Slab { top: true },
             ..base
         };
+        at += 2;
         n += 1;
     }
-    let mut f = 0;
+    let mut f = FIRST_FENCES;
     while f < FENCES.len() {
-        let plank = base_def(FENCES[f].0);
-        out[BASE_DEFS.len() + SLABS.len() * 2 + f] = BlockDef {
-            name: FENCES[f].1,
-            shape: Shape::Model,
-            solid: false,
-            ..plank
-        };
+        out[at] = fence_def(f);
+        at += 1;
         f += 1;
     }
     out
 }
 
-/// Every block, by id. `DEFS[0]` is air.
+const fn fence_def(f: usize) -> BlockDef {
+    BlockDef {
+        name: FENCES[f].1,
+        shape: Shape::Model,
+        solid: false,
+        ..base_def(FENCES[f].0)
+    }
+}
+
 pub const DEFS: [BlockDef; TOTAL] = build();
 
 /// One state of the lantern model: a small glowing model that the body walks through, drawn by the prop layer. The
@@ -364,7 +433,18 @@ mod tests {
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
-        assert_eq!(DEFS.len(), 85 + SLABS.len() * 2 + FENCES.len());
+        assert_eq!(
+            DEFS.len(),
+            85 + SLABS.len() * 2 + FENCES.len() + WOODS.len() * 2
+        );
+        // The first carpentry set keeps its ids: 20 slab pairs, then 3 fences, then the species woods, then the rest.
+        assert_eq!(DEFS[85].name, "plank_slab");
+        assert_eq!(DEFS[85 + FIRST_SLABS * 2].name, "plank_fence");
+        assert_eq!(DEFS[85 + FIRST_SLABS * 2 + FIRST_FENCES].name, "spruce_log");
+        assert_eq!(
+            DEFS[85 + FIRST_SLABS * 2 + FIRST_FENCES + WOODS.len() * 2].name,
+            "spruce_plank_slab"
+        );
         assert_eq!(REGISTRY.id_of("chest"), Some(66));
         assert_eq!(REGISTRY.id_of("furnace"), Some(67));
         let mut names: Vec<&str> = DEFS.iter().map(|d| d.name).collect();
