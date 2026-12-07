@@ -15,8 +15,7 @@ pub enum Category {
     Blocks,
     Decor,
     Tools,
-    Armour,
-    Trinkets,
+    Equipment,
     Food,
     Materials,
     Special,
@@ -24,12 +23,11 @@ pub enum Category {
 
 impl Category {
     /// The categories in the order the menu shows them.
-    pub const ALL: [Category; 8] = [
+    pub const ALL: [Category; 7] = [
         Category::Blocks,
         Category::Decor,
         Category::Tools,
-        Category::Armour,
-        Category::Trinkets,
+        Category::Equipment,
         Category::Food,
         Category::Materials,
         Category::Special,
@@ -40,8 +38,7 @@ impl Category {
             Category::Blocks => "Blocks",
             Category::Decor => "Decor",
             Category::Tools => "Tools",
-            Category::Armour => "Armour",
-            Category::Trinkets => "Trinkets",
+            Category::Equipment => "Equipment",
             Category::Food => "Food",
             Category::Materials => "Materials",
             Category::Special => "Special",
@@ -61,8 +58,7 @@ pub struct Listing {
 pub const fn gear_category(layer: Layer) -> Category {
     match layer {
         Layer::Tool(_) | Layer::Break(_) => Category::Tools,
-        Layer::Armour(_) => Category::Armour,
-        Layer::Accessory(_) => Category::Trinkets,
+        Layer::Armour(_) | Layer::Accessory(_) => Category::Equipment,
     }
 }
 
@@ -200,7 +196,7 @@ mod tests {
         let blocks = shown(Some(Category::Blocks), "");
         assert!(!blocks.is_empty());
         assert!(blocks.iter().all(|l| l.category == Category::Blocks));
-        assert!(!shown(Some(Category::Armour), "").is_empty());
+        assert!(!shown(Some(Category::Equipment), "").is_empty());
     }
 
     #[test]
@@ -309,7 +305,7 @@ mod tests {
         assert!(listed.iter().all(|l| !l.name.is_empty()));
     }
 
-    /// Every category the registry fills holds something: armour pieces, trinkets, and the Special tab's Ember.
+    /// Every category the registry fills holds something: equipment pieces and trinkets, and the Special tab's Ember.
     #[test]
     fn the_filled_categories_are_not_empty() {
         let listed = items();
