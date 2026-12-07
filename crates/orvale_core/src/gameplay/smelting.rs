@@ -1,9 +1,14 @@
 //! Smelting and alloy recipes, and fuel values, as tables. The furnace block, its menu and its slot rules belong
 //! to the block-menus work and are not here. This file only says what can be made and what burns.
 //!
-//! Keys are materials as the catalogue names them. Ingots the chain needs but the catalogue does not yet register
-//! are listed too; `every_key_is_registered` in `data.rs` must allow them when they land (stage 1 of
-//! `docs/plans/ore-progression.md`).
+//! Iron and gold ore break straight into Iron Bars and Gold Bars (`loot.rs`, Mining PR 467), so there is no
+//! single-input smelt for them and no separate iron or gold ingot. The bars are the metals the alloys use.
+//!
+//! Iron and gold ore break straight into Iron Bars and Gold Bars (`loot.rs`, Mining PR 467), so they have no smelt
+//! and no separate ingot here.
+//!
+//! Keys are materials as the catalogue names them. The ingots the chain needs but the catalogue does not yet
+//! register are listed too; stage 1 of `docs/plans/ore-progression.md` registers them.
 
 /// One single-input smelt: an input material, what it makes, and how many ticks the furnace takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,43 +35,29 @@ pub struct Fuel {
     pub ticks: u32,
 }
 
-/// Single-input smelts, the first two metals.
-pub const SMELTS: &[Smelt] = &[
-    Smelt {
-        input: "orvale:iron_ore",
-        output: "orvale:iron_ingot",
-        ticks: 200,
-    },
-    Smelt {
-        input: "orvale:gold_ore",
-        output: "orvale:gold_ingot",
-        ticks: 240,
-    },
-];
+/// Single-input smelts. Empty: iron and gold ore give bars when broken (Mining PR 467).
+pub const SMELTS: &[Smelt] = &[];
 
 /// The alloys of the ore plan, tiers 4 to 8. Tier 4 (Sunbrass) is the bridge from iron. Tiers 5 to 8 need the
 /// tier before them, and burn Sunbrass as fuel.
 pub const ALLOYS: &[Alloy] = &[
     // Tier 4: bridge from iron and gold, coal fuel.
     Alloy {
-        inputs: &[("orvale:iron_ingot", 2), ("orvale:gold_ingot", 1)],
+        inputs: &[("orvale:iron_bars", 2), ("orvale:gold_bars", 1)],
         output: "orvale:sunbrass_ingot",
         ticks: 320,
         fuel: None,
     },
     // Tier 5: iron plus lapis, fuelled with Sunbrass.
     Alloy {
-        inputs: &[("orvale:iron_ingot", 1), ("orvale:lapis_gem", 1)],
+        inputs: &[("orvale:iron_bars", 1), ("orvale:lapis_lazuli", 1)],
         output: "orvale:azure_steel_ingot",
         ticks: 400,
         fuel: Some("orvale:sunbrass_ingot"),
     },
     // Tier 6: Azure Steel plus glowstone dust, fuelled with Sunbrass.
     Alloy {
-        inputs: &[
-            ("orvale:azure_steel_ingot", 1),
-            ("orvale:glowstone_dust", 1),
-        ],
+        inputs: &[("orvale:azure_steel_ingot", 1), ("orvale:gem_dust", 1)],
         output: "orvale:glow_steel_ingot",
         ticks: 480,
         fuel: Some("orvale:sunbrass_ingot"),
@@ -109,11 +100,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn smelts_turn_an_ore_into_a_different_ingot() {
+    fn smelts_turn_an_ore_into_a_different_item() {
         for s in SMELTS {
             assert_ne!(s.input, s.output);
             assert!(s.ticks > 0);
         }
+    }
+
+    #[test]
+    fn iron_and_gold_ore_are_not_smelted_again() {
+        assert!(smelt_for("orvale:iron_ore").is_none());
+        assert!(smelt_for("orvale:gold_ore").is_none());
     }
 
     #[test]
@@ -132,12 +129,12 @@ mod tests {
             .unwrap()
             .inputs
             .iter()
-            .any(|(k, _)| *k == "orvale:iron_ingot"));
+            .any(|(k, _)| *k == "orvale:iron_bars"));
         assert!(alloy_for("orvale:azure_steel_ingot")
             .unwrap()
             .inputs
             .iter()
-            .any(|(k, _)| *k == "orvale:iron_ingot"));
+            .any(|(k, _)| *k == "orvale:iron_bars"));
         assert!(alloy_for("orvale:glow_steel_ingot")
             .unwrap()
             .inputs
