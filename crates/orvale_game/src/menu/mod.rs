@@ -2,6 +2,7 @@
 //! (Graphics and Controls), the seed prompt, and a gallery of every control state for captures.
 //! The app acts on what `show` returns: it owns the world, the window and the settings file.
 mod book;
+mod creative;
 mod gallery;
 mod morph;
 mod options;
@@ -381,6 +382,16 @@ impl terrane_app::game::Game for Builtin {
         profile: &mut Self::Profile,
     ) -> terrane_app::game::BookAct {
         self.book.borrow_mut().draw(ctx, frame, hud, profile)
+    }
+
+    fn creative(
+        &self,
+        ctx: &egui::Context,
+        hud: &mut terrane_app::hud::Hud,
+        profile: &mut Self::Profile,
+        open: f32,
+    ) {
+        creative::show(ctx, hud, profile, open);
     }
 
     fn book_back(&self) -> bool {

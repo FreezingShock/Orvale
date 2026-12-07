@@ -133,7 +133,7 @@ impl App {
             return;
         }
         // While the crafting search has the keyboard, keys are typed into it and do not play: only Escape acts.
-        if self.hud.craft_open && code != KeyCode::Escape {
+        if (self.hud.craft_open || self.hud.creative_open) && code != KeyCode::Escape {
             self.input.keys.remove(&code);
             return;
         }
@@ -366,6 +366,13 @@ impl App {
     /// Opens or closes the Pack (E). Open, the mouse is free and clicks go to the Pack.
     /// With the book showing, E turns back to gear and crafting; otherwise it closes the Pack.
     pub(super) fn toggle_pack(&mut self) {
+        // In Creative mode E opens the creative window; the Pack's gear face is one of its tabs.
+        if self.mode.mode().is_creative() {
+            if let Some(grab) = self.hud.press_creative() {
+                self.grab(!grab);
+            }
+            return;
+        }
         if let Some(grab) = self.hud.press_pack() {
             self.grab(!grab);
         }

@@ -462,9 +462,13 @@ impl App {
             if hud_on {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
-                crate::hud::show(ctx, hud, profile, &|ctx, frame, hud, profile| {
-                    game.book(ctx, frame, hud, profile)
-                });
+                crate::hud::show(
+                    ctx,
+                    hud,
+                    profile,
+                    &|ctx, frame, hud, profile| game.book(ctx, frame, hud, profile),
+                    &|ctx, hud, profile, open| game.creative(ctx, hud, profile, open),
+                );
                 super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);
