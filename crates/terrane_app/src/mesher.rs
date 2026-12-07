@@ -157,7 +157,7 @@ fn build_one(
     let lamps = lamp_points(pos, &mesh.lamps);
     let (bits, props, prop_light) = if pos.lod == 0 {
         let chunk = world.chunk(pos);
-        let mut props = ground_props(world, pos, &chunk, plants);
+        let mut props = ground_props(world, pos, &chunk, plants, &padded);
         // The seabed's rocks and seagrass are drawn by the prop layer too, after the plants.
         props.extend(plants.seabed(&seabed::props(world.gen(), pos)));
         let prop_light = match &light {
@@ -193,6 +193,7 @@ fn ground_props(
     p: ChunkPos,
     chunk: &Chunk,
     plants: &dyn PlantContent,
+    padded: &[u8],
 ) -> Vec<Prop> {
     let cs = CS as i32;
     let gen = world.gen();
@@ -224,9 +225,14 @@ fn ground_props(
                     continue;
                 }
                 let (x, y, z) = (p.x * cs + lx as i32, y0 + ly as i32, p.z * cs + lz as i32);
-                if let Some(prop) = plants.placed(plan, x, y, z, &cols[lx + lz * CS], b) {
+                let near = |dx: i32, dy: i32, dz: i32| {
+                    let at = |l: usize, d: i32| (l as i32 + 1 + d.clamp(-1, 1)) as usize;
+                    padded[terrane_core::mesh::pidx(at(lx, dx), at(ly, dy), at(lz, dz))]
+                };
+                if let Some(prop) = plants.placed(plan, x, y, z, &cols[lx + lz * CS], b, &near) {
                     props.push(prop);
                 }
+                plants.placed_more(plan, x, y, z, b, &near, &mut props);
             }
         }
     }

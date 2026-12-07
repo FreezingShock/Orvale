@@ -1312,6 +1312,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The fences' posts and rails (`carpentry`), on the same grid.
+    .chain(
+        crate::carpentry::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     .collect()
 }
 
@@ -1454,7 +1465,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 57);
+        assert_eq!(all.len(), 84);
     }
 
     #[test]
@@ -1490,6 +1501,8 @@ mod tests {
                 && !s.name.starts_with("butterfly")
                 // a hanging lantern reaches the top of its cell, not the floor
                 && s.name != "model_lantern_hanging"
+                // rails and the corner rails run beside the post, at rail height
+                && !(s.name.starts_with("model_fence_") && !s.name.ends_with("_post"))
             {
                 assert!(s.voxels.iter().any(|v| v.y == 0), "{} floats", s.name);
             }

@@ -1,0 +1,643 @@
+//! Carpentry: the slabs and fences of the block table (`blocks::SLABS`, `blocks::FENCES`).
+//!
+//! **Slabs** are half-height cubes: a bottom and a top state for each block in `blocks::SLABS`, so a slab can sit on
+//! the floor of its cell or hang from the ceiling. A third state, the double slab, is the full block itself: a slab
+//! placed onto a slab of the same kind (the other half of the cell) turns the cell back into the base block. The
+//! mesher draws slabs (`terrane_core::mesh`, the faces are cut at the half), so they take the base block's art, its
+//! biome colour and its seasons: a grass slab is the grass of its biome. A slab holds nothing up and needs nothing
+//! under it. The bottom slab is the item (what the bag holds, what a break drops).
+//!
+//! **Fences** are one block id per wood. What a fence looks like depends on what stands beside it, so it is drawn as
+//! a post plus a rail prop toward each neighbour that joins it: a fence or a whole solid cube to the east, west, south
+//! or north, and a fence on a diagonal (a rail running corner to corner) when neither cell between the two is a
+//! fence already. The post and every rail are fine-voxel sprites on the 16 grid (`models::GRID`); the wood colours are
+//! the plank's own palette (`block_art`). The body collides with a post a little wider than it is drawn and
+//! 1.5 blocks tall, so a fence cannot be stepped or jumped over.
+//!
+//! The engine's part is generic (`terrane_core::block` slabs and colliders, `terrane_core::model` states): nothing
+//! there names a block.
+use crate::blocks::{self, FENCES, SLABS};
+use crate::models::GRID;
+use terrane_core::{
+    block::{is_leaf, is_water, mark_slab_block, SlabHalf, GLASS},
+    fine::{Prop, Voxel},
+    model::{Attach, StateDef},
+};
+
+type Rgb = [u8; 3];
+
+/// The pieces of a fence's drawing, in the order of `FENCE_SPRITES` rows: the post, four rails (east, west, south,
+/// north) and four diagonal rails (north-east, south-east, south-west, north-west; `(dx, dz)` of (1,-1), (1,1),
+/// (-1,1), (-1,-1)).
+pub const PIECES: usize = 9;
+const POST: usize = 0;
+const RAILS: [([i32; 2], usize); 4] = [([1, 0], 1), ([-1, 0], 2), ([0, 1], 3), ([0, -1], 4)];
+const DIAGS: [([i32; 2], usize); 4] = [([1, -1], 5), ([1, 1], 6), ([-1, 1], 7), ([-1, -1], 8)];
+
+macro_rules! fence_sprites {
+    ($w:literal) => {
+        [
+            concat!("model_fence_", $w, "_post"),
+            concat!("model_fence_", $w, "_rail_e"),
+            concat!("model_fence_", $w, "_rail_w"),
+            concat!("model_fence_", $w, "_rail_s"),
+            concat!("model_fence_", $w, "_rail_n"),
+            concat!("model_fence_", $w, "_diag_ne"),
+            concat!("model_fence_", $w, "_diag_se"),
+            concat!("model_fence_", $w, "_diag_sw"),
+            concat!("model_fence_", $w, "_diag_nw"),
+        ]
+    };
+}
+
+/// The sprite names of each fence's pieces, in `blocks::FENCES` order.
+pub const FENCE_SPRITES: [[&str; PIECES]; 3] = [
+    fence_sprites!("plank"),
+    fence_sprites!("birch_plank"),
+    fence_sprites!("dark_plank"),
+];
+
+/// The aim box of a fence (a little wider than the post), and the box the body collides with: 0.6 wide, so two
+/// fences in a row, or on a corner, leave no gap the body fits through, and 1.5 tall.
+const FENCE_AIM: [f32; 6] = [0.3, 0.0, 0.3, 0.7, 1.0, 0.7];
+const FENCE_COLLIDE: [f32; 6] = [0.2, 0.0, 0.2, 0.8, 1.5, 0.8];
+
+/// Which fence a block id is: its index in `blocks::FENCES`.
+pub fn fence_index(id: u8) -> Option<usize> {
+    let name = blocks::def(id)?.name;
+    FENCES.iter().position(|&(_, f)| f == name)
+}
+
+/// Whether a block is a fence.
+pub fn is_fence(id: u8) -> bool {
+    fence_index(id).is_some()
+}
+
+/// The block id of fence number `i` of `FENCES`.
+pub fn fence_id(i: usize) -> u8 {
+    blocks::REGISTRY.id_of(FENCES[i].1).expect("fence block")
+}
+
+/// A whole solid cube a fence joins: stone, wood, earth. Not water, plants, leaves, glass, slabs, fences or other
+/// models.
+pub fn is_joinable_cube(id: u8) -> bool {
+    blocks::def(id).is_some_and(|d| {
+        d.solid
+            && d.shape == terrane_core::registry::Shape::Cube
+            && !is_water(id)
+            && !is_leaf(id)
+            && id != GLASS
+    })
+}
+
+/// The slab (base id, half) a block id is, from the table (the engine's mark must agree: a test checks).
+pub fn slab_of(id: u8) -> Option<(u8, SlabHalf)> {
+    let name = blocks::def(id)?.name;
+    SLABS.iter().find_map(|&(base, bottom, top)| {
+        let half = if name == bottom {
+            SlabHalf::Bottom
+        } else if name == top {
+            SlabHalf::Top
+        } else {
+            return None;
+        };
+        Some((blocks::REGISTRY.id_of(base)?, half))
+    })
+}
+
+/// The slab of a base block in a half, if the block has slabs.
+pub fn slab_id(base: u8, half: SlabHalf) -> Option<u8> {
+    let name = blocks::def(base)?.name;
+    SLABS
+        .iter()
+        .find(|s| s.0 == name)
+        .and_then(|&(_, bottom, top)| {
+            blocks::REGISTRY.id_of(match half {
+                SlabHalf::Bottom => bottom,
+                SlabHalf::Top => top,
+            })
+        })
+}
+
+/// The block whose art and colour a block is drawn with: a slab's base, a fence's plank, else the block itself.
+pub fn art_block(id: u8) -> u8 {
+    if let Some((base, _)) = slab_of(id) {
+        return base;
+    }
+    if let Some(i) = fence_index(id) {
+        return blocks::REGISTRY.id_of(FENCES[i].0).unwrap_or(id);
+    }
+    id
+}
+
+/// The model groups for `terrane_core::model::register`: one group per slab (bottom, top) and one per fence. Also
+/// marks every slab for the engine (`mark_slab_block`).
+pub fn groups() -> Vec<Vec<StateDef>> {
+    let mut out = Vec::new();
+    for &(base, bottom, top) in SLABS.iter() {
+        let id = |n: &str| blocks::REGISTRY.id_of(n).expect("slab block");
+        let (base_id, b, t) = (id(base), id(bottom), id(top));
+        mark_slab_block(b, base_id, SlabHalf::Bottom);
+        mark_slab_block(t, base_id, SlabHalf::Top);
+        let state = |id, attach, bounds| StateDef {
+            id,
+            attach,
+            bounds,
+            collide: None,
+            free: true,
+            prop: false,
+        };
+        out.push(vec![
+            state(b, Attach::Floor, [0.0, 0.0, 0.0, 1.0, 0.5, 1.0]),
+            state(t, Attach::Ceiling, [0.0, 0.5, 0.0, 1.0, 1.0, 1.0]),
+        ]);
+    }
+    for i in 0..FENCES.len() {
+        out.push(vec![StateDef {
+            id: fence_id(i),
+            attach: Attach::Floor,
+            bounds: FENCE_AIM,
+            collide: Some(FENCE_COLLIDE),
+            free: true,
+            prop: true,
+        }]);
+    }
+    out
+}
+
+/// The fence post for a placed fence block, at its cell.
+pub fn post_prop(block: u8, x: i32, y: i32, z: i32) -> Option<Prop> {
+    let i = fence_index(block)?;
+    let id = crate::ground::sprites().get(FENCE_SPRITES[i][POST], None, 1)?;
+    Some(Prop::at(x, y, z, id))
+}
+
+/// Which rails a fence at the centre of `near` draws: a bit per entry of `RAILS` then `DIAGS`.
+pub fn connections(near: &dyn Fn(i32, i32, i32) -> u8) -> u8 {
+    let mut mask = 0u8;
+    for (n, &([dx, dz], _)) in RAILS.iter().enumerate() {
+        let b = near(dx, 0, dz);
+        if is_fence(b) || is_joinable_cube(b) {
+            mask |= 1 << n;
+        }
+    }
+    for (n, &([dx, dz], _)) in DIAGS.iter().enumerate() {
+        // A corner rail only where no fence stands in either cell between (those rails already join the two).
+        if is_fence(near(dx, 0, dz)) && !is_fence(near(dx, 0, 0)) && !is_fence(near(0, 0, dz)) {
+            mask |= 1 << (4 + n);
+        }
+    }
+    mask
+}
+
+/// The rail props of a placed fence block, pushed to `out`.
+pub fn rail_props(
+    block: u8,
+    x: i32,
+    y: i32,
+    z: i32,
+    near: &dyn Fn(i32, i32, i32) -> u8,
+    out: &mut Vec<Prop>,
+) {
+    let Some(i) = fence_index(block) else {
+        return;
+    };
+    let mask = connections(near);
+    let index = crate::ground::sprites();
+    for (n, &(_, piece)) in RAILS.iter().chain(DIAGS.iter()).enumerate() {
+        if mask & (1 << n) != 0 {
+            if let Some(id) = index.get(FENCE_SPRITES[i][piece], None, 1) {
+                out.push(Prop::at(x, y, z, id));
+            }
+        }
+    }
+}
+
+/// The wood palette of a fence: the plank's base, its grain and its seam colour.
+fn palette(i: usize) -> [Rgb; 3] {
+    let plank = blocks::REGISTRY.id_of(FENCES[i].0).expect("plank block");
+    let a = crate::block_art::art(plank);
+    [a.base, a.accent2, a.accent]
+}
+
+fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    std::array::from_fn(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t).round() as u8)
+}
+
+const G: i32 = GRID as i32;
+
+fn vox(out: &mut Vec<Voxel>, x: i32, y: i32, z: i32, rgb: Rgb) {
+    if (0..G).contains(&x) && (0..G).contains(&y) && (0..G).contains(&z) {
+        out.push(Voxel {
+            x: x as u8,
+            y: y as u8,
+            z: z as u8,
+            rgb,
+        });
+    }
+}
+
+/// The post: four voxels square, the full height of the cell, with a wider cap. Grain runs up its sides, and the
+/// foot is in the seam colour so it reads as standing on the ground.
+fn post(pal: [Rgb; 3]) -> Vec<Voxel> {
+    let [base, grain, seam] = pal;
+    let mut v = Vec::new();
+    for y in 0..G {
+        for x in 6..=9 {
+            for z in 6..=9 {
+                let edge = x == 6 || x == 9 || z == 6 || z == 9;
+                let c = if y == 0 {
+                    seam
+                } else if edge && (x + z + y / 3) % 2 == 0 {
+                    grain
+                } else {
+                    base
+                };
+                vox(&mut v, x, y, z, c);
+            }
+        }
+    }
+    // The cap: one voxel wider all round, a lighter top.
+    for x in 5..=10 {
+        for z in 5..=10 {
+            let ring = x == 5 || x == 10 || z == 5 || z == 10;
+            vox(
+                &mut v,
+                x,
+                G - 2,
+                z,
+                if ring { mix(base, seam, 0.35) } else { base },
+            );
+            vox(
+                &mut v,
+                x,
+                G - 1,
+                z,
+                if ring {
+                    base
+                } else {
+                    mix(base, [255, 236, 200], 0.28)
+                },
+            );
+        }
+    }
+    v
+}
+
+/// The two heights of a rail, as the y rows each takes (two voxels thick).
+const RAIL_ROWS: [[i32; 2]; 2] = [[11, 12], [5, 6]];
+
+/// The colour of a rail voxel, `k` along its length from the post: seams every fourth voxel, grain between.
+fn rail_colour(pal: [Rgb; 3], k: i32, row: usize) -> Rgb {
+    let [base, grain, seam] = pal;
+    if k % 4 == 3 {
+        seam
+    } else if row == 1 {
+        grain
+    } else {
+        base
+    }
+}
+
+/// A rail from the post to the cell's east edge (`quarter` 0), turned about the cell for the other sides.
+fn rail(pal: [Rgb; 3], quarter: u8) -> Vec<Voxel> {
+    let mut v = Vec::new();
+    for rows in RAIL_ROWS.iter() {
+        for (row, &y) in rows.iter().enumerate() {
+            for x in 10..G {
+                for z in 7..=8 {
+                    let (tx, tz) = turn(x, z, quarter);
+                    vox(&mut v, tx, y, tz, rail_colour(pal, x - 10, row));
+                }
+            }
+        }
+    }
+    v
+}
+
+/// A cell coordinate turned `quarter` quarter-turns about the cell's vertical axis: 0 east, 1 south, 2 west, 3 north
+/// (the east rail drawn at x >= 10 goes to the side its quarter names).
+fn turn(x: i32, z: i32, quarter: u8) -> (i32, i32) {
+    match quarter % 4 {
+        0 => (x, z),
+        1 => (G - 1 - z, x),
+        2 => (G - 1 - x, G - 1 - z),
+        _ => (z, G - 1 - x),
+    }
+}
+
+/// A rail from the post to the corner toward (`sx`, `sz`), each 1 or -1: a staircase of two-voxel squares.
+fn diagonal(pal: [Rgb; 3], sx: i32, sz: i32) -> Vec<Voxel> {
+    let mut v = Vec::new();
+    let at = |s: i32, k: i32| if s > 0 { 10 + k } else { 5 - k };
+    for rows in RAIL_ROWS.iter() {
+        for (row, &y) in rows.iter().enumerate() {
+            for k in 0..=5 {
+                for (a, b) in [(k, k), (k + 1, k), (k, k + 1)] {
+                    vox(
+                        &mut v,
+                        at(sx, a.min(5)),
+                        y,
+                        at(sz, b.min(5)),
+                        rail_colour(pal, k, row),
+                    );
+                }
+            }
+        }
+    }
+    v
+}
+
+/// The voxels of piece `piece` of fence `i`.
+pub fn piece_voxels(i: usize, piece: usize) -> Vec<Voxel> {
+    let pal = palette(i);
+    match piece {
+        POST => post(pal),
+        // The rails are listed east, west, south, north; `rail` takes east 0, south 1, west 2, north 3.
+        1 => rail(pal, 0),
+        2 => rail(pal, 2),
+        3 => rail(pal, 1),
+        4 => rail(pal, 3),
+        p => {
+            let [dx, dz] = DIAGS[p - 5].0;
+            diagonal(pal, dx, dz)
+        }
+    }
+}
+
+/// Every fence sprite, for the sprite table (`sprites::all`), in a fixed order.
+pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
+    let mut out = Vec::new();
+    for (i, row) in FENCE_SPRITES.iter().enumerate() {
+        for (piece, name) in row.iter().enumerate() {
+            out.push((*name, piece_voxels(i, piece)));
+        }
+    }
+    out
+}
+
+/// The fence as an item shows it: the post with a rail east and a rail west, one model.
+pub fn item_voxels(i: usize) -> Vec<Voxel> {
+    let mut v = piece_voxels(i, POST);
+    v.extend(piece_voxels(i, 1));
+    v.extend(piece_voxels(i, 2));
+    v
+}
+
+/// The carpentry lab: a floating platform that shows the fences (runs, corners, diagonals, a lamppost, a fence against
+/// stone) and the slabs (each wood, top and bottom, double, a path of ground slabs and a step up), for captures and
+/// scripted placement (`TERRANE_CARPENTRY_LAB`, see `docs/REFERENCE.md`). It is built into a world that never saves.
+pub const LAB_BASE: [i32; 3] = [1024, 180, 1024];
+
+/// The blocks of the lab, by world cell.
+pub fn lab_cells() -> Vec<([i32; 3], u8)> {
+    let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
+    let [bx, by, bz] = LAB_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let slab = |n: &str, top: bool| id(&format!("{n}_slab{}", if top { "_top" } else { "" }));
+    let mut out: Vec<([i32; 3], u8)> = Vec::new();
+    for x in -10..=10 {
+        for z in -10..=10 {
+            out.push((at(x, 0, z), id("cobble")));
+        }
+    }
+    // Fence runs: an oak run with a corner, a birch ring with a gate gap, a dark run against a stone wall.
+    for x in -9..=-3 {
+        out.push((at(x, 1, -8), fence_id(0)));
+    }
+    for z in -7..=-5 {
+        out.push((at(-3, 1, z), fence_id(0)));
+    }
+    let ring = [
+        (0, -8),
+        (1, -8),
+        (3, -8),
+        (4, -8),
+        (0, -7),
+        (0, -6),
+        (0, -5),
+    ]
+    .into_iter()
+    .chain([(1, -5), (2, -5), (3, -5), (4, -5), (4, -6), (4, -7)]);
+    for (x, z) in ring {
+        out.push((at(x, 1, z), fence_id(1)));
+    }
+    for x in 7..=9 {
+        for y in 1..=2 {
+            out.push((at(x, y, -2), id("stone")));
+        }
+    }
+    for z in -8..=-3 {
+        out.push((at(8, 1, z), fence_id(2)));
+    }
+    // Diagonals: a staircase of birch fences that touch only at their corners, and an oak corner where the rule keeps
+    // the rail between the two fences and skips the diagonal.
+    for k in 0..6 {
+        out.push((at(-9 + k, 1, -3 + k), fence_id(1)));
+    }
+    for (x, z) in [(-9, 4), (-8, 4), (-8, 5)] {
+        out.push((at(x, 1, z), fence_id(0)));
+    }
+    // The lamppost, as the village builds it: four fences, an arm and a lantern under it.
+    for y in 1..=4 {
+        out.push((at(8, y, 4), fence_id(0)));
+    }
+    out.push((at(7, 4, 4), fence_id(0)));
+    out.push((at(7, 3, 4), crate::models::lantern_id(Attach::Ceiling)));
+    // Each wood: a bottom slab, a top slab (half a block up, nothing under it) and the double, which is the plank.
+    for (i, w) in ["plank", "birch_plank", "dark_plank"].iter().enumerate() {
+        let z = 2 * i as i32 - 1;
+        out.push((at(1, 1, z), slab(w, false)));
+        out.push((at(2, 1, z), slab(w, true)));
+        out.push((at(3, 1, z), id(w)));
+    }
+    // A path of ground slabs, two wide, one half block above the platform.
+    let path = [
+        "grass",
+        "dirt",
+        "path",
+        "gravel",
+        "sand",
+        "snow",
+        "cobble",
+        "stone",
+        "packed_earth",
+        "clay",
+    ];
+    for (i, n) in path.iter().enumerate() {
+        out.push((at(-9 + i as i32, 1, 7), slab(n, false)));
+        out.push((at(-9 + i as i32, 1, 8), slab(n, false)));
+    }
+    // A stair: slab, block, slab.
+    out.push((at(5, 1, 7), slab("plank", false)));
+    out.push((at(6, 1, 7), id("plank")));
+    out.push((at(6, 2, 7), slab("plank", false)));
+    out
+}
+
+/// The lab's capture views: name, eye, yaw and pitch (each looks from an eye at a target, in lab cells).
+pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = LAB_BASE;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("carpentry_lab_fences", [-5.0, 3.2, -2.5], [-6.0, 1.5, -8.0]),
+        look("carpentry_lab_ring", [4.0, 3.4, -2.0], [3.0, 1.5, -7.0]),
+        look(
+            "carpentry_lab_diagonal",
+            [-12.0, 3.6, 4.5],
+            [-6.5, 1.6, -0.5],
+        ),
+        look("carpentry_lab_lamppost", [3.5, 3.0, 9.5], [7.5, 3.0, 4.0]),
+        look("carpentry_lab_woods", [-1.5, 2.8, 5.5], [2.0, 1.3, 1.0]),
+        look("carpentry_lab_path", [-11.0, 3.0, 5.0], [-5.0, 1.0, 7.5]),
+        look("carpentry_lab_step", [3.5, 2.8, 10.0], [5.5, 1.5, 7.0]),
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: &str) -> u8 {
+        blocks::REGISTRY.id_of(n).expect(n)
+    }
+
+    #[test]
+    fn every_wood_has_planks_a_fence_and_both_slab_halves() {
+        for plank in ["plank", "birch_plank", "dark_plank"] {
+            assert!(blocks::REGISTRY.id_of(plank).is_some());
+            assert!(slab_id(id(plank), SlabHalf::Bottom).is_some(), "{plank}");
+            assert!(slab_id(id(plank), SlabHalf::Top).is_some(), "{plank}");
+            assert!(FENCES.iter().any(|f| f.0 == plank), "{plank}");
+        }
+    }
+
+    #[test]
+    fn slabs_are_cut_from_their_base() {
+        for &(base, bottom, top) in SLABS.iter() {
+            let (b, bs, ts) = (
+                blocks::def(id(base)).unwrap(),
+                blocks::def(id(bottom)).unwrap(),
+                blocks::def(id(top)).unwrap(),
+            );
+            for s in [bs, ts] {
+                assert_eq!(s.color, b.color, "{}", s.name);
+                assert_eq!(s.hardness, b.hardness, "{}", s.name);
+                assert_eq!(s.material, b.material, "{}", s.name);
+            }
+            assert_eq!(slab_of(id(bottom)), Some((id(base), SlabHalf::Bottom)));
+            assert_eq!(slab_of(id(top)), Some((id(base), SlabHalf::Top)));
+            assert_eq!(art_block(id(top)), id(base));
+        }
+    }
+
+    #[test]
+    fn the_ground_has_slabs_for_paths() {
+        for name in [
+            "grass", "dirt", "sand", "snow", "path", "gravel", "stone", "cobble",
+        ] {
+            assert!(slab_id(id(name), SlabHalf::Bottom).is_some(), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_engine_marks_agree_with_the_table() {
+        crate::models::register();
+        for &(base, bottom, top) in SLABS.iter() {
+            for (n, half) in [(bottom, SlabHalf::Bottom), (top, SlabHalf::Top)] {
+                let info = terrane_core::block::slab_info(id(n)).expect(n);
+                assert_eq!((info.base, info.half), (id(base), half), "{n}");
+                assert!(!terrane_core::block::is_prop_block(id(n)), "{n}");
+                assert!(terrane_core::block::collider(id(n)).is_some(), "{n}");
+            }
+            // Either half names the same group: a break drops the bottom slab.
+            assert_eq!(terrane_core::model::base(id(top)), id(bottom));
+        }
+        for &(_, fence) in FENCES.iter() {
+            let f = id(fence);
+            assert!(terrane_core::block::is_prop_block(f), "{fence}");
+            let c = terrane_core::block::collider(f).expect(fence);
+            assert!(c[4] > 1.0, "a fence is taller than a block to the body");
+        }
+    }
+
+    fn row(pieces: &[(i32, i32, u8)]) -> impl Fn(i32, i32, i32) -> u8 + '_ {
+        move |dx, dy, dz| {
+            pieces
+                .iter()
+                .find(|&&(x, z, _)| (x, z) == (dx, dz) && dy == 0)
+                .map_or(0, |&(_, _, b)| b)
+        }
+    }
+
+    #[test]
+    fn a_lone_fence_has_no_rails_and_neighbours_join_it() {
+        let f = fence_id(0);
+        let stone = id("stone");
+        assert_eq!(connections(&row(&[])), 0);
+        assert_eq!(connections(&row(&[(1, 0, f)])), 0b0001);
+        assert_eq!(connections(&row(&[(-1, 0, f), (0, 1, stone)])), 0b0110);
+        // Leaves, water and slabs do not join.
+        assert_eq!(
+            connections(&row(&[(1, 0, id("leaf")), (0, 1, id("water"))])),
+            0
+        );
+        assert_eq!(connections(&row(&[(1, 0, id("plank_slab"))])), 0);
+    }
+
+    #[test]
+    fn a_diagonal_neighbour_gets_a_corner_rail_only_when_nothing_joins_them_already() {
+        let f = fence_id(0);
+        // North-east is (1, -1): bit 4.
+        assert_eq!(connections(&row(&[(1, -1, f)])), 1 << 4);
+        // A fence on a cell between the two already joins them: no corner rail.
+        assert_eq!(connections(&row(&[(1, -1, f), (1, 0, f)])), 0b0001);
+        assert_eq!(connections(&row(&[(1, -1, f), (0, -1, f)])), 0b1000);
+        // Four diagonals, four corner rails.
+        let corners = [(1, -1, f), (1, 1, f), (-1, 1, f), (-1, -1, f)];
+        assert_eq!(connections(&row(&corners)), 0b1111_0000);
+    }
+
+    #[test]
+    fn fence_pieces_fit_the_cell_and_differ() {
+        let all = sprites();
+        assert_eq!(all.len(), FENCES.len() * PIECES);
+        let mut seen: Vec<&Vec<Voxel>> = Vec::new();
+        for (name, v) in &all {
+            assert!(!v.is_empty(), "{name}");
+            assert!(v
+                .iter()
+                .all(|v| (v.x as i32) < G && (v.y as i32) < G && (v.z as i32) < G));
+            assert!(!seen.contains(&v), "{name} repeats another piece");
+            seen.push(v);
+        }
+    }
+
+    #[test]
+    fn rails_reach_their_cell_edge_and_the_post_the_top() {
+        let edge =
+            |i: usize, f: fn(&Voxel) -> u8, at: u8| piece_voxels(0, i).iter().any(|v| f(v) == at);
+        assert!(edge(1, |v| v.x, 15) && !edge(1, |v| v.x, 0));
+        assert!(edge(2, |v| v.x, 0) && !edge(2, |v| v.x, 15));
+        assert!(edge(3, |v| v.z, 15) && !edge(3, |v| v.z, 0));
+        assert!(edge(4, |v| v.z, 0) && !edge(4, |v| v.z, 15));
+        // A corner rail reaches the corner it points to.
+        let ne = piece_voxels(0, 5);
+        assert!(ne.iter().any(|v| v.x == 15 && v.z == 0));
+        assert!(edge(0, |v| v.y, 15) && edge(0, |v| v.y, 0));
+    }
+
+    #[test]
+    fn two_halves_of_a_diagonal_meet_at_the_shared_corner() {
+        // The north-east rail ends at (15, 0) of its cell; the cell to the north-east draws its south-west rail from
+        // (0, 15): the two touch across the corner, so the rail is unbroken.
+        let ne = piece_voxels(0, 5);
+        let sw = piece_voxels(0, 7);
+        assert!(ne.iter().any(|v| v.x == 15 && v.z == 0));
+        assert!(sw.iter().any(|v| v.x == 0 && v.z == 15));
+    }
+}

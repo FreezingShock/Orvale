@@ -43,6 +43,10 @@ pub(crate) struct Bits {
     solid: [u64; WORDS],
     water: [u64; WORDS],
     occ: [u64; WORDS],
+    /// Cells whose block has a collision box of its own (a slab, a fence): a bit per cell, and the block ids in cell
+    /// order, so the body reads the real block there and collides with its box (`block::collider`).
+    part: [u64; WORDS],
+    parts: Vec<(u16, u8)>,
 }
 
 impl Bits {
@@ -52,9 +56,15 @@ impl Bits {
             solid: [0; WORDS],
             water: [0; WORDS],
             occ: [0; WORDS],
+            part: [0; WORDS],
+            parts: Vec::new(),
         });
         for i in 0..CS3 {
             let id = chunk.get(i);
+            if terrane_core::block::collider(id).is_some() {
+                bits.part[i / 64] |= 1 << (i % 64);
+                bits.parts.push((i as u16, id));
+            }
             if is_solid(id) {
                 bits.solid[i / 64] |= 1 << (i % 64);
             } else if terrane_core::block::is_water(id) {
@@ -174,6 +184,10 @@ impl Blocks for Collision {
             None if y >= TOP => AIR,
             None if self.unloaded_air => AIR,
             None => STONE,
+            Some(bits) if Bits::bit(&bits.part, i) => bits
+                .parts
+                .binary_search_by_key(&(i as u16), |p| p.0)
+                .map_or(STONE, |k| bits.parts[k].1),
             Some(bits) if Bits::bit(&bits.solid, i) => STONE,
             Some(bits) if Bits::bit(&bits.water, i) => WATER,
             Some(_) => AIR,

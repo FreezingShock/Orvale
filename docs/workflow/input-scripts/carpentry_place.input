@@ -1,0 +1,53 @@
+# Carpentry placement: slabs take the half the aim asks for, two halves make the whole block, a fence stands where it is put.
+# Run in the carpentry lab: TERRANE_CARPENTRY_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# (the lab is a floating platform at x, z about 1024, y 180, see orvale_core::carpentry::lab_cells). Coordinates below are
+# lab cells: x 1024 + rx, y 180 + ry, z 1024 + rz. `stand` puts the feet and the view (yaw = atan2(dz, dx), radians).
+# Bugs this catches: a click on the top of a block that places a top slab, a click on the open face of a slab that does
+# not make the whole block, a side click that ignores where it crosses the face, a fence that needs a block under it.
+wait_ms 3500
+click left 640 466
+wait_ms 3000
+# A click in the world captures the mouse, as in play; a placement needs it.
+click left 640 360
+wait 10
+give plank_slab 8
+give birch_plank_fence 8
+wait 5
+# R changes the camera view: first person, so the shots show the placing and not the figure.
+key tap KeyR
+wait_ms 1500
+log before
+# 1. The top of the platform at rx -2, rz -5: a bottom slab.
+stand 1022.5 181 1018.5 1.5708 -0.9
+# The lab is far from the spawn: give its chunks time to arrive.
+wait_ms 9000
+click right
+wait_ms 800
+shot carpentry_place_1_bottom
+# 2. The same aim now meets the slab's open top face: the two halves make the whole plank block.
+click right
+wait_ms 800
+shot carpentry_place_2_double
+# 3. The west face of the stone wall (rx 7, rz -2), aimed at its upper half: a top slab at rx 6, ry 2.
+stand 1029.5 181 1022 0 0
+wait_ms 2500
+click right
+wait_ms 800
+shot carpentry_place_3_top
+# 4. The same wall, aimed at the lower half of the lowest block: a bottom slab at rx 6, ry 1.
+stand 1029.5 181 1022 0 -0.72
+wait_ms 2500
+click right
+wait_ms 800
+shot carpentry_place_4_side_bottom
+# 5. A fence on bare ground (rx 5, rz -1), then another on its top: a post two blocks high, rails to nothing.
+key tap Digit2
+wait 5
+stand 1029.5 181 1022.5 1.5708 -0.9
+wait_ms 2500
+click right
+wait_ms 800
+click right
+wait_ms 800
+shot carpentry_place_5_fence
+quit

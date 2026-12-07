@@ -22,6 +22,13 @@ const MOSS: [u8; 3] = [98, 132, 72];
 /// The art for a block, by its name in `blocks::DEFS`. `color` is the block's table colour, used where the art keeps
 /// it (the biome greens, plants) and for anything this list does not name.
 pub fn art_for(name: &str, color: [u8; 3]) -> Art {
+    // A slab is cut from its block and a fence is made of its plank: both wear that block's art.
+    if let Some(&(base, _, _)) = blocks::SLABS.iter().find(|s| s.1 == name || s.2 == name) {
+        return art_for(base, color);
+    }
+    if let Some(&(plank, _)) = blocks::FENCES.iter().find(|f| f.1 == name) {
+        return art_for(plank, color);
+    }
     match name {
         // Turf: the top is the grass colour itself, the sides hang a fringe of it over soil.
         "grass" | "forest_grass" | "forest_light" | "olive_grass" | "olive_light"

@@ -12,8 +12,8 @@ use terrane_core::registry::{BlockDef, Material, Registry, Shape, Tool};
 /// The first id of a block that is not in the world's original palette. Ids below this are the legacy blocks.
 pub const FIRST_NEW_ID: u8 = 42;
 
-/// Every block, by id. `DEFS[0]` is air.
-pub const DEFS: [BlockDef; 85] = [
+/// The hand-written blocks, ids 0 to 84. `DEFS` is these, then the carpentry set built from them (`SLABS`, `FENCES`).
+const BASE_DEFS: [BlockDef; 85] = [
     // Legacy blocks 0 to 41: the names and colours the world has always used. Hardness matches the old rules.
     BlockDef {
         solid: false,
@@ -143,6 +143,112 @@ pub const DEFS: [BlockDef; 85] = [
     lantern("lantern_wall_n"),  // 84
 ];
 
+/// The blocks that come as slabs: the block, its bottom slab name and its top slab name. A slab is cut from its base:
+/// same colour, hardness, tool and material, and the same art (`block_art`, looked up by the base). Ground slabs
+/// (turf, soil, sand, snow, trails, rock) pave paths; the wood ones follow the planks. A bottom slab is the item: it
+/// is what the bag holds, what a break drops and what the creative menu lists. The top slab is its other state.
+pub const SLABS: [(&str, &str, &str); 20] = [
+    ("plank", "plank_slab", "plank_slab_top"),
+    ("birch_plank", "birch_plank_slab", "birch_plank_slab_top"),
+    ("dark_plank", "dark_plank_slab", "dark_plank_slab_top"),
+    ("grass", "grass_slab", "grass_slab_top"),
+    ("forest_grass", "forest_grass_slab", "forest_grass_slab_top"),
+    ("olive_grass", "olive_grass_slab", "olive_grass_slab_top"),
+    ("pine_grass", "pine_grass_slab", "pine_grass_slab_top"),
+    ("dirt", "dirt_slab", "dirt_slab_top"),
+    ("sand", "sand_slab", "sand_slab_top"),
+    ("snow", "snow_slab", "snow_slab_top"),
+    ("path", "path_slab", "path_slab_top"),
+    ("gravel", "gravel_slab", "gravel_slab_top"),
+    ("clay", "clay_slab", "clay_slab_top"),
+    ("packed_earth", "packed_earth_slab", "packed_earth_slab_top"),
+    ("peat", "peat_slab", "peat_slab_top"),
+    ("stone", "stone_slab", "stone_slab_top"),
+    ("cobble", "cobble_slab", "cobble_slab_top"),
+    ("mossy_cobble", "mossy_cobble_slab", "mossy_cobble_slab_top"),
+    ("dark_stone", "dark_stone_slab", "dark_stone_slab_top"),
+    ("sandstone", "sandstone_slab", "sandstone_slab_top"),
+];
+
+/// The fences: the plank each is made of, and the fence's name. A fence is one block id; the posts and rails it draws
+/// follow its neighbours (`carpentry`), so there is no id per connection.
+pub const FENCES: [(&str, &str); 3] = [
+    ("plank", "plank_fence"),
+    ("birch_plank", "birch_plank_fence"),
+    ("dark_plank", "dark_plank_fence"),
+];
+
+/// The first id of the carpentry set: the slabs (bottom, top, in `SLABS` order), then the fences.
+pub const FIRST_CARPENTRY_ID: usize = BASE_DEFS.len();
+const TOTAL: usize = BASE_DEFS.len() + SLABS.len() * 2 + FENCES.len();
+
+const fn same_name(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The hand-written block called `name`. Panics at build time if there is none, so a typo in a table above fails to
+/// compile.
+const fn base_def(name: &str) -> BlockDef {
+    let mut i = 0;
+    while i < BASE_DEFS.len() {
+        if same_name(BASE_DEFS[i].name, name) {
+            return BASE_DEFS[i];
+        }
+        i += 1;
+    }
+    panic!("a slab or fence names a block that is not in the table")
+}
+
+const fn build() -> [BlockDef; TOTAL] {
+    let mut out = [BASE_DEFS[0]; TOTAL];
+    let mut i = 0;
+    while i < BASE_DEFS.len() {
+        out[i] = BASE_DEFS[i];
+        i += 1;
+    }
+    let mut n = 0;
+    while n < SLABS.len() {
+        let base = base_def(SLABS[n].0);
+        out[BASE_DEFS.len() + n * 2] = BlockDef {
+            name: SLABS[n].1,
+            shape: Shape::Slab { top: false },
+            ..base
+        };
+        out[BASE_DEFS.len() + n * 2 + 1] = BlockDef {
+            name: SLABS[n].2,
+            shape: Shape::Slab { top: true },
+            ..base
+        };
+        n += 1;
+    }
+    let mut f = 0;
+    while f < FENCES.len() {
+        let plank = base_def(FENCES[f].0);
+        out[BASE_DEFS.len() + SLABS.len() * 2 + f] = BlockDef {
+            name: FENCES[f].1,
+            shape: Shape::Model,
+            solid: false,
+            ..plank
+        };
+        f += 1;
+    }
+    out
+}
+
+/// Every block, by id. `DEFS[0]` is air.
+pub const DEFS: [BlockDef; TOTAL] = build();
+
 /// One state of the lantern model: a small glowing model that the body walks through, drawn by the prop layer. The
 /// colour is only what the far map and the particles use.
 const fn lantern(name: &'static str) -> BlockDef {
@@ -258,7 +364,7 @@ mod tests {
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
-        assert_eq!(DEFS.len(), 85);
+        assert_eq!(DEFS.len(), 85 + SLABS.len() * 2 + FENCES.len());
         assert_eq!(REGISTRY.id_of("chest"), Some(66));
         assert_eq!(REGISTRY.id_of("furnace"), Some(67));
         let mut names: Vec<&str> = DEFS.iter().map(|d| d.name).collect();

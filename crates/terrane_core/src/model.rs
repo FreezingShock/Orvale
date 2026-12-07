@@ -141,6 +141,27 @@ pub struct StateDef {
     pub id: u8,
     pub attach: Attach,
     pub bounds: [f32; 6],
+    /// The box the body collides with, when the model is not walk-through (a fence). `None` walks through.
+    pub collide: Option<[f32; 6]>,
+    /// Stands anywhere and needs nothing to hold it (fences, slabs): a break next to it never drops it.
+    pub free: bool,
+    /// Drawn by the prop layer (`block::mark_prop_block`). `false` for a block the mesher draws itself (a slab): it
+    /// is in the table only for its box, its base and its states.
+    pub prop: bool,
+}
+
+impl StateDef {
+    /// A walk-through prop state that needs a support: the lantern's kind.
+    pub const fn held(id: u8, attach: Attach, bounds: [f32; 6]) -> StateDef {
+        StateDef {
+            id,
+            attach,
+            bounds,
+            collide: None,
+            free: false,
+            prop: true,
+        }
+    }
 }
 
 /// What the table knows about a state block.
@@ -150,6 +171,8 @@ pub struct Info {
     pub base: u8,
     pub attach: Attach,
     pub bounds: [f32; 6],
+    /// Needs no support (see `StateDef::free`).
+    pub free: bool,
 }
 
 struct Table {
@@ -189,8 +212,14 @@ pub fn register(groups: &[&[StateDef]]) {
                     base,
                     attach: s.attach,
                     bounds: s.bounds,
+                    free: s.free,
                 });
-                crate::block::mark_prop_block(s.id);
+                if s.prop {
+                    crate::block::mark_prop_block(s.id);
+                }
+                if let Some(c) = s.collide {
+                    crate::block::mark_collider(s.id, c);
+                }
             }
             table.states.push((base, states));
         }
@@ -270,7 +299,7 @@ pub fn dependents(cell: [i32; 3], mut block_at: impl FnMut([i32; 3]) -> u8) -> V
         let at = [cell[0] + o[0], cell[1] + o[1], cell[2] + o[2]];
         let id = block_at(at);
         if let Some(i) = info(id) {
-            if i.attach.support_cell(at) == cell {
+            if !i.free && i.attach.support_cell(at) == cell {
                 out.push((at, id));
             }
         }
@@ -326,11 +355,7 @@ mod tests {
     const BOX: [f32; 6] = [0.3, 0.0, 0.3, 0.7, 0.6, 0.7];
 
     fn setup() {
-        let st = |id, attach| StateDef {
-            id,
-            attach,
-            bounds: BOX,
-        };
+        let st = |id, attach| StateDef::held(id, attach, BOX);
         register(&[&[
             st(200, Attach::Floor),
             st(201, Attach::Ceiling),

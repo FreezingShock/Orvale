@@ -687,9 +687,55 @@ fn cells(feet: [f32; 3]) -> ([i32; 3], [i32; 3]) {
     (a, b)
 }
 
-/// Is a cell solid? Water and air are not. Everything below the world's floor is.
+const FULL: [f32; 6] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+
+/// The box a block fills in its cell: the whole cell when it is solid, its own collider when it has one (a slab, a
+/// fence), nothing otherwise. Water and air are nothing.
+fn cell_box(b: u8) -> Option<[f32; 6]> {
+    if let Some(c) = crate::block::collider(b) {
+        return Some(c);
+    }
+    is_solid(b).then_some(FULL)
+}
+
+/// The box at cell (x, y, z): its own block's, joined with what spills into it from a tall collider in the cell below
+/// (a fence reaches half a block into the cell above, so the body cannot step over it). Everything below the world's
+/// floor is solid.
+fn box_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> Option<[f32; 6]> {
+    if y < 0 {
+        return Some(FULL);
+    }
+    let own = cell_box(world.block(x, y, z));
+    if y == 0 || !crate::block::has_tall_colliders() {
+        return own;
+    }
+    let spill = crate::block::collider(world.block(x, y - 1, z))
+        .filter(|c| c[4] > 1.0)
+        .map(|c| [c[0], 0.0, c[2], c[3], c[4] - 1.0, c[5]]);
+    match (own, spill) {
+        (Some(a), Some(b)) => Some([
+            a[0].min(b[0]),
+            0.0,
+            a[2].min(b[2]),
+            a[3].max(b[3]),
+            a[4].max(b[4]),
+            a[5].max(b[5]),
+        ]),
+        (a, b) => a.or(b),
+    }
+}
+
+/// Is a cell a whole solid cube? Mantling and ledges only count whole cubes. Everything below the floor is.
 fn solid_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> bool {
-    y < 0 || is_solid(world.block(x, y, z))
+    box_at(world, x, y, z) == Some(FULL)
+}
+
+/// Does the body (`lo`..`hi`) overlap box `b` in cell `c`? Touching faces do not count.
+fn overlaps(lo: [f32; 3], hi: [f32; 3], c: [i32; 3], b: [f32; 6]) -> bool {
+    (0..3).all(|a| {
+        let (bl, bh) = (c[a] as f32 + b[a], c[a] as f32 + b[a + 3]);
+        lo[a] < bh - EPS && hi[a] > bl + EPS
+    })
 }
 
 /// Is the eye under the water surface? True when the eye's cell is water and the eye is below the surface of that
@@ -707,13 +753,14 @@ fn eye_submerged(world: &mut impl Blocks, eye: [f32; 3]) -> bool {
 /// Does the body overlap any cell that is water (`water`), or any solid cell (`!water`)?
 fn touches(world: &mut impl Blocks, feet: [f32; 3], water: bool) -> bool {
     let (a, b) = cells(feet);
+    let (lo, hi) = bounds(feet);
     for x in a[0]..=b[0] {
         for y in a[1]..=b[1] {
             for z in a[2]..=b[2] {
                 let hit = if water {
                     crate::block::is_water(world.block(x, y, z))
                 } else {
-                    solid_at(world, x, y, z)
+                    box_at(world, x, y, z).is_some_and(|bx| overlaps(lo, hi, [x, y, z], bx))
                 };
                 if hit {
                     return true;
@@ -751,15 +798,30 @@ fn sweep(world: &mut impl Blocks, feet: [f32; 3], axis: usize, d: f32) -> (f32, 
     for x in r[0].0..=r[0].1 {
         for y in r[1].0..=r[1].1 {
             for z in r[2].0..=r[2].1 {
-                if !solid_at(world, x, y, z) {
+                let Some(bx) = box_at(world, x, y, z) else {
+                    continue;
+                };
+                let c = [x, y, z];
+                // Across the move the box must lie under the body's footprint; along it, the box must be ahead.
+                let mut across = true;
+                for o in 0..3 {
+                    if o != axis {
+                        let (bl, bh) = (c[o] as f32 + bx[o], c[o] as f32 + bx[o + 3]);
+                        across &= lo[o] < bh - EPS && hi[o] > bl + EPS;
+                    }
+                }
+                if !across {
                     continue;
                 }
-                let face = [x, y, z][axis] as f32;
                 let gap = if sign > 0.0 {
-                    face - hi[axis]
+                    c[axis] as f32 + bx[axis] - hi[axis]
                 } else {
-                    lo[axis] - (face + 1.0)
+                    lo[axis] - (c[axis] as f32 + bx[axis + 3])
                 };
+                // A part box that lies wholly behind the leading face does not stop the move.
+                if bx != FULL && gap < -EPS {
+                    continue;
+                }
                 best = best.min(gap.max(0.0));
             }
         }
@@ -1618,5 +1680,131 @@ mod tests {
         let mut q = Player::new([0.5, 10.0, 0.5]);
         q.step(&mut Grid(grid(Block::Water as u8)), Input::default(), 0.01);
         assert!(q.submerged);
+    }
+    // Block ids for the collision-box tests. The marks are global, so these ids are the ones nothing else uses.
+    const SLAB_LOW: u8 = 250;
+    const SLAB_HIGH: u8 = 251;
+    const FENCE: u8 = 252;
+
+    fn mark_shapes() {
+        crate::block::mark_slab_block(SLAB_LOW, STONE, crate::block::SlabHalf::Bottom);
+        crate::block::mark_slab_block(SLAB_HIGH, STONE, crate::block::SlabHalf::Top);
+        crate::block::mark_prop_block(FENCE);
+        crate::block::mark_collider(FENCE, [0.2, 0.0, 0.2, 0.8, 1.5, 0.8]);
+    }
+
+    #[test]
+    fn a_body_lands_on_the_top_of_a_bottom_slab_half_a_block_up() {
+        mark_shapes();
+        let mut w = Grid(|x, y, z| match (x, y, z) {
+            (_, y, _) if y < 10 => STONE,
+            (0, 10, 0) => SLAB_LOW,
+            _ => AIR,
+        });
+        let mut p = walk(0.5, 14.0, 0.5);
+        run(&mut p, &mut w, Input::default(), 2.0);
+        assert!((p.feet[1] - 10.5).abs() < 1e-3, "feet at {}", p.feet[1]);
+        assert!(p.on_ground);
+    }
+
+    #[test]
+    fn a_top_slab_leaves_a_half_block_gap_under_it_and_stops_the_head() {
+        mark_shapes();
+        let mut w = Grid(|x, y, z| match (x, y, z) {
+            (_, y, _) if y < 10 => STONE,
+            (0, 10, 0) => SLAB_HIGH,
+            _ => AIR,
+        });
+        // Falling onto it lands on its top, a whole block up.
+        let mut p = walk(0.5, 14.0, 0.5);
+        run(&mut p, &mut w, Input::default(), 2.0);
+        assert!((p.feet[1] - 11.0).abs() < 1e-3, "feet at {}", p.feet[1]);
+        // Standing beside it, the body fits under a slab two cells up (feet 10, head 11.8, slab from 12.5 up).
+        let mut w2 = Grid(|x, y, z| match (x, y, z) {
+            (_, y, _) if y < 10 => STONE,
+            (0, 12, 0) => SLAB_HIGH,
+            _ => AIR,
+        });
+        let mut p2 = walk(0.5, 10.0, 0.5);
+        run(&mut p2, &mut w2, Input::default(), 0.5);
+        assert!((p2.feet[1] - 10.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn walking_up_a_row_of_slabs_steps_up_half_a_block_each_way() {
+        mark_shapes();
+        // A path of bottom slabs along +x from x = 3, on the stone floor.
+        let mut w = Grid(|x, y, _| match (x, y) {
+            (_, y) if y < 10 => STONE,
+            (x, 10) if x >= 3 => SLAB_LOW,
+            _ => AIR,
+        });
+        let mut p = walk(0.5, 10.0, 0.5);
+        run(&mut p, &mut w, forward(1.0, 0.0), 2.0);
+        assert!(p.feet[0] > 4.0, "x {}", p.feet[0]);
+        assert!((p.feet[1] - 10.5).abs() < 1e-3, "feet at {}", p.feet[1]);
+        // And back down off the end of the path.
+        run(&mut p, &mut w, forward(-1.0, 0.0), 2.0);
+        assert!((p.feet[1] - 10.0).abs() < 1e-3, "feet at {}", p.feet[1]);
+    }
+
+    #[test]
+    fn a_fence_stops_the_body_and_cannot_be_jumped() {
+        mark_shapes();
+        let mut w = Grid(|x, y, z| match (x, y, z) {
+            (_, y, _) if y < 10 => STONE,
+            (3, 10, 0) => FENCE,
+            _ => AIR,
+        });
+        let mut p = walk(0.5, 10.0, 0.5);
+        run(&mut p, &mut w, forward(1.0, 0.0), 2.0);
+        // The fence box starts at x = 3.2; the body is 0.3 either side of its centre.
+        assert!(
+            p.feet[0] < 3.2 - HALF_WIDTH + 1e-3,
+            "walked into the fence: x {}",
+            p.feet[0]
+        );
+        // Jumping while walking at it does not clear it (the box is 1.5 tall, the jump 1.25).
+        let jump = Input {
+            wish: [1.0, 0.0, 0.0],
+            jump: true,
+            ..Input::default()
+        };
+        run(&mut p, &mut w, jump, 1.5);
+        assert!(
+            p.feet[0] < 3.2 - HALF_WIDTH + 1e-3,
+            "jumped the fence: x {}",
+            p.feet[0]
+        );
+    }
+
+    #[test]
+    fn two_fences_side_by_side_leave_no_gap_for_the_body() {
+        mark_shapes();
+        let mut w = Grid(|x, y, z| match (x, y, z) {
+            (_, y, _) if y < 10 => STONE,
+            (3, 10, 0) | (3, 10, 1) => FENCE,
+            _ => AIR,
+        });
+        let mut p = walk(0.5, 10.0, 1.0);
+        run(&mut p, &mut w, forward(1.0, 0.0), 2.0);
+        assert!(
+            p.feet[0] < 3.0,
+            "slipped between the posts: x {}",
+            p.feet[0]
+        );
+    }
+
+    #[test]
+    fn the_body_walks_past_a_fence_one_cell_over() {
+        mark_shapes();
+        let mut w = Grid(|x, y, z| match (x, y, z) {
+            (_, y, _) if y < 10 => STONE,
+            (3, 10, 0) => FENCE,
+            _ => AIR,
+        });
+        let mut p = walk(0.5, 10.0, 2.5);
+        run(&mut p, &mut w, forward(1.0, 0.0), 2.0);
+        assert!(p.feet[0] > 6.0, "x {}", p.feet[0]);
     }
 }
