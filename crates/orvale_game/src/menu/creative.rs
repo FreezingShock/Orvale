@@ -6,10 +6,11 @@ use egui::{pos2, vec2, Align2, Context, FontId, Id, Painter, Rect, Sense, Stroke
 use orvale_core::gameplay::creative::{self, Category};
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE, STACK_LIMIT};
 use orvale_core::gameplay::profile::Profile;
+use orvale_core::gameplay::slots::Slot;
 use orvale_core::theme;
 use terrane_app::hud::icons::{self, pixel_icon};
 use terrane_app::hud::pack::{self, HOTBAR_RESERVE, PACK_RISE, TOP_CLEAR};
-use terrane_app::hud::{colour, paint_slot, show_tip, Hud};
+use terrane_app::hud::{colour, paint_slot, shift_clear, show_tip, start as drag_start, Hud};
 use terrane_app::menu::liquid;
 use terrane_app::menu::plate::{self, tooltip_plate};
 use terrane_ui::motion;
@@ -34,6 +35,8 @@ const FOOT_H: f32 = 36.0;
 const PACK_TAB_W: f32 = 110.0;
 /// The corner cut of the tabs and the Pack button, the same chamfer the Pack's own slots use.
 const TAB_CUT: f32 = 5.0;
+/// The red of the trash hint: a bag or hotbar stack released over the grid is thrown away.
+const TRASH_RED: [u8; 3] = [0xD9, 0x5F, 0x4F];
 const H: f32 = FOOT_Y + FOOT_H + 18.0;
 /// The inner width of the grid: nine slots and their gaps.
 const GRID_W: f32 = COLS as f32 * SLOT + (COLS as f32 - 1.0) * GAP;
@@ -128,6 +131,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, open: f32) {
             search(ui, &p, r.min, hud);
             title(&p, r.min, hud);
             grid(ui, &p, r.min, hud, profile);
+            trash_hint(ui.ctx(), hud);
             hotbar(ui, &p, r.min, hud, profile);
             footer(ui, &p, r.min, hud);
             held(ui.ctx(), &p, hud);
@@ -311,6 +315,8 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
         pos2(o.x + MARGIN, o.y + GRID_Y),
         vec2(W - 2.0 * MARGIN, GRID_H),
     );
+    // A bag or hotbar stack released over the grid is thrown away (see `hud::update`).
+    hud.creative_trash = Some(whole);
     let rows = items.len().div_ceil(COLS);
     let max_scroll = rows.saturating_sub(ROWS);
 
@@ -435,8 +441,14 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
             pos2(o.x + MARGIN + i as f32 * (SLOT + GAP), o.y + HOT_Y),
             vec2(SLOT, SLOT),
         );
-        let resp = ui.interact(r, Id::new(("creative_hot", i)), Sense::click());
-        if resp.clicked() {
+        let resp = ui.interact(r, Id::new(("creative_hot", i)), Sense::click_and_drag());
+        hud.slots.push((Slot::Hotbar(i), r));
+        // A drag lifts the slot's stack: dropped on the grid it is thrown away, on an empty hotbar slot it moves.
+        if resp.drag_started() {
+            drag_start(&ctx, hud, profile, Slot::Hotbar(i), r);
+        }
+        // Shift-click clears the slot (Creative only); a plain click selects it.
+        if resp.clicked() && !shift_clear(&ctx, hud, profile, Slot::Hotbar(i)) {
             hud.selected = i;
             profile.hotbar.select(i);
         }
@@ -460,6 +472,30 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
             }
         }
     }
+}
+
+/// While a stack is dragged from the hotbar or bag, the grid it would be thrown on lights up red when the pointer is
+/// over it, so the player sees the drop will delete.
+fn trash_hint(ctx: &Context, hud: &Hud) {
+    if hud.drag.is_none() || !hud.creative_open {
+        return;
+    }
+    let (Some(r), Some(at)) = (hud.creative_trash, pointer(ctx)) else {
+        return;
+    };
+    if !r.contains(at) {
+        return;
+    }
+    let p = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        Id::new("creative_trash_hint"),
+    ));
+    p.rect_stroke(
+        r.shrink(1.0),
+        0.0,
+        Stroke::new(2.0_f32, colour(TRASH_RED)),
+        egui::StrokeKind::Inside,
+    );
 }
 
 /// The stack held under the pointer while a drag from the grid is in flight, drawn as a ghost. A release anywhere
