@@ -20,7 +20,18 @@ impl App {
 
     fn script_act(&mut self, run: &mut Runner, act: Act) {
         match act {
-            Act::Key { code, pressed } => self.on_key(code, pressed, false),
+            Act::Key { code, pressed } => {
+                // Shift is also a modifier for the UI, so a scripted shift-click reads as shift-click.
+                if matches!(
+                    code,
+                    winit::keyboard::KeyCode::ShiftLeft | winit::keyboard::KeyCode::ShiftRight
+                ) {
+                    if let Some(gpu) = self.gpu.as_mut() {
+                        gpu.ui.set_shift(pressed);
+                    }
+                }
+                self.on_key(code, pressed, false)
+            }
             Act::Move { x, y } => {
                 run.pointer = [x, y];
                 if let Some(gpu) = self.gpu.as_mut() {
