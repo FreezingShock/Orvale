@@ -842,10 +842,16 @@ impl App {
 
     /// Scripted `give`: puts `n` of a material in the bag, as a pickup would. `name` is a key from the material table.
     pub(super) fn give_material(&mut self, name: &str, n: u32) -> Result<(), String> {
+        // A material, or a block item (its key is the block's name, such as `cobble`): both are bag stacks.
         let key = orvale_core::gameplay::data::MATERIALS
             .iter()
             .find(|m| m.key == name)
             .map(|m| m.key)
+            .or_else(|| {
+                orvale_core::gameplay::inventory::item_block(name)
+                    .and_then(orvale_core::blocks::def)
+                    .map(|block| block.name)
+            })
             .ok_or_else(|| "no such material".to_string())?;
         self.profile
             .inventory
