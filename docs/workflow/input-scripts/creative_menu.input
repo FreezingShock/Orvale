@@ -1,0 +1,40 @@
+# Needs `cheats = true` in the settings file for /gamemode (see docs/workflow/scripted-input.md).
+# Creative menu (E in Creative mode): a click takes a stack, a drag puts one on an empty hotbar slot,
+# and the Pack tab at the bottom opens the survival gear face. Window at 1280x720: the first grid cell is at
+# (406, 231), hotbar slot 8 at (854, 521) and the Pack tab at (844, 578).
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+log creative_mode_set
+key tap KeyE
+wait 8
+expect pack open
+expect count autumn_leaf 0
+shot creative_open
+mouse move 406 231
+wait 4
+click left 406 231
+wait 6
+expect count autumn_leaf 64
+log after_click
+mouse move 406 231
+wait 4
+drag 406 231 854 521 20
+wait 8
+expect count autumn_leaf 128
+shot creative_after_drag
+mouse move 844 578
+wait 4
+click left 844 578
+wait 10
+expect pack open
+shot pack_after_tab
+key tap Escape
+wait 8
+expect pack closed
+log done
+quit

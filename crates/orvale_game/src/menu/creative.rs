@@ -101,6 +101,7 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, open: f32) {
             grid(ui, &p, r.min, hud, profile);
             hotbar(ui, &p, r.min, hud, profile);
             footer(ui, &p, r.min, hud);
+            held(ui.ctx(), &p, hud);
         });
 }
 
@@ -261,10 +262,13 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
             well.min + vec2(col as f32 * (SLOT + GAP), row as f32 * (SLOT + GAP)),
             vec2(SLOT, SLOT),
         );
-        let resp = ui.interact(r, Id::new(("creative_item", vis)), Sense::click());
+        let resp = ui.interact(r, Id::new(("creative_item", vis)), Sense::click_and_drag());
         let stack: Option<Stack> = creative::stack_for(&item.id, CLICK_STACK);
         paint_slot(p, r, stack.as_ref(), false, None, resp.hovered());
-        if resp.clicked() {
+        if resp.drag_started() {
+            // A drag holds one stack under the pointer; dropping it on an empty hotbar slot puts it there.
+            hud.creative_held = creative::stack_for(&item.id, CLICK_STACK);
+        } else if resp.clicked() {
             if let Some(stack) = creative::stack_for(&item.id, CLICK_STACK) {
                 // A full bag refuses the stack and nothing changes.
                 let _ = profile.inventory.add_stack(stack);
@@ -307,6 +311,13 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
             hud.selected = i;
             profile.hotbar.select(i);
         }
+        // A release over an empty hotbar slot drops the held stack there. A release over a full slot does nothing.
+        let released = ui.ctx().input(|input| input.pointer.any_released());
+        if released && resp.hovered() && profile.inventory.get(i).is_none() {
+            if let Some(stack) = hud.creative_held.take() {
+                profile.inventory.set_slot(i, Some(stack));
+            }
+        }
         paint_slot(
             p,
             r,
@@ -316,6 +327,34 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
             resp.hovered(),
         );
     }
+}
+
+/// The stack held under the pointer while a drag from the grid is in flight, drawn as a ghost. A release anywhere
+/// that is not an empty hotbar slot drops it.
+fn held(ctx: &Context, p: &Painter, hud: &mut Hud) {
+    let released = ctx.input(|i| i.pointer.any_released());
+    if released {
+        hud.creative_held = None;
+        return;
+    }
+    let (Some(stack), Some(at)) = (
+        hud.creative_held.as_ref(),
+        ctx.input(|i| i.pointer.latest_pos()),
+    ) else {
+        return;
+    };
+    let r = Rect::from_center_size(at, vec2(SLOT, SLOT));
+    paint_slot(
+        &p.clone().with_layer_id(egui::LayerId::new(
+            egui::Order::Tooltip,
+            Id::new("creative_ghost"),
+        )),
+        r,
+        Some(stack),
+        false,
+        None,
+        false,
+    );
 }
 
 /// The footer: the hint on the left and the Pack tab on the right, which opens the survival gear and crafting face.
