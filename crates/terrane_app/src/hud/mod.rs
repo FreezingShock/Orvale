@@ -1709,7 +1709,11 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
     } else {
         8.0 + c.stat_lines.len() as f32 * TIP_LINE_H
     };
-    let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H;
+    let set_h = c
+        .set
+        .as_ref()
+        .map_or(0.0, |s| 10.0 + TIP_LINE_H * (1.0 + s.rows.len() as f32));
+    let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h;
     let tags_h = tag_rows.len() as f32 * (TIP_TAG_H + TIP_TAG_GAP);
     let height = TIP_PAD
         + TIP_NAME_SIZE
@@ -1794,6 +1798,65 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
             colour(theme::MUTED),
         );
         y += TIP_LINE_H;
+    }
+    // The armour set's section: a rule, the set's name in its own colour, then each bonus row. The piece count is
+    // gold on every set, and the attribute it raises shows in that attribute's colour, with its icon.
+    if let Some(section) = &c.set {
+        p.line_segment(
+            [pos2(x, y + 3.0), pos2(x + TIP_STAT_W, y + 3.0)],
+            Stroke::new(1.0_f32, colour(theme::RULE)),
+        );
+        y += 10.0;
+        p.text(
+            pos2(x, y),
+            Align2::LEFT_TOP,
+            section.name.to_uppercase(),
+            body(TIP_TAG_SIZE),
+            colour(orvale_core::stats::set_colour(section.key)),
+        );
+        y += TIP_LINE_H;
+        for row in section.rows {
+            let label = format!("{} PIECES", row.pieces);
+            let label_rect = p.text(
+                pos2(x, y),
+                Align2::LEFT_TOP,
+                &label,
+                body(TIP_TAG_SIZE),
+                colour(theme::GLOW),
+            );
+            let info = row.stat.info();
+            let icon_x = label_rect.right() + 8.0;
+            crate::menu::sprite::draw(
+                &p,
+                row.stat.icon(),
+                orvale_core::hub::sprites::color,
+                pos2(icon_x, y + 1.0),
+                1.1,
+                false,
+            );
+            let stat_colour = orvale_core::profile_page::tint(info.name);
+            let amount = orvale_core::stats::amount_text(row.stat, row.amount);
+            let amount_rect = p.text(
+                pos2(x + TIP_STAT_W, y),
+                Align2::RIGHT_TOP,
+                &amount,
+                body(TIP_LINE_SIZE),
+                colour(stat_colour),
+            );
+            let name_rect = p.text(
+                pos2(icon_x + 16.0, y),
+                Align2::LEFT_TOP,
+                info.name,
+                body(TIP_LINE_SIZE),
+                colour(stat_colour),
+            );
+            let mut dx = name_rect.right() + 6.0;
+            while dx < amount_rect.left() - 6.0 {
+                p.circle_filled(pos2(dx, y + TIP_LINE_H * 0.5), 0.8, colour(theme::FAINT));
+                dx += 4.0;
+            }
+            y += TIP_LINE_H;
+        }
     }
     if !tag_rows.is_empty() {
         y += 6.0;

@@ -13,6 +13,8 @@ pub struct Content {
     pub lines: Vec<String>,
     /// Stat lines, each with its icon. Drawn before `lines`.
     pub stat_lines: Vec<(crate::stats::Stat, f32)>,
+    /// The armour set section: its name, colour and the bonus rows. None for gear outside a set.
+    pub set: Option<crate::stats::SetSection>,
     /// Small tags above the footer. Each has its text and whether it is a highlight (drawn in the rarity colour).
     pub tags: Vec<String>,
     /// The bottom line: rarity and kind, in caps.
@@ -33,6 +35,7 @@ pub fn content(stack: &Stack) -> Option<Content> {
                 name,
                 lines: Vec::new(),
                 stat_lines: Vec::new(),
+                set: None,
                 tags,
                 footer,
             })
@@ -61,19 +64,12 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         ));
         tags.push(breaks_word(class).to_uppercase());
     }
-    if let Some(set) = super::sets::set_of(def.key) {
-        if super::sets::piece_of(def.key).is_some() {
-            if let Some(effect) = super::sets::piece_effect(def.key) {
-                lines.push(format!("Piece: {}", effect_text(effect)));
-            }
-            lines.push(format!(
-                "Set {} ({} pieces): {}",
-                set.name,
-                super::sets::PIECES_FOR_BONUS,
-                set.bonus_text
-            ));
-            tags.push(set.name.to_uppercase());
+    let set = crate::stats::set_section(def.key);
+    if let Some(section) = &set {
+        if let Some(effect) = super::sets::piece_effect(def.key) {
+            lines.push(format!("Piece: {}", effect_text(effect)));
         }
+        tags.push(section.name.to_uppercase());
     }
     if let Some(prefix) = gear.prefix {
         let name = data::PREFIXES
@@ -87,6 +83,7 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         name: def.name.to_string(),
         lines,
         stat_lines,
+        set,
         tags,
         footer,
     })
@@ -172,13 +169,11 @@ mod tests {
             "{:?}",
             c.lines
         );
-        assert!(
-            c.lines
-                .iter()
-                .any(|l| l == "Set Glow Steel (2 pieces): +10% Perfect yield"),
-            "{:?}",
-            c.lines
-        );
+        let set = c.set.expect("glow steel is a set");
+        assert_eq!(set.name, "Glow Steel");
+        assert_eq!(set.rows[0].pieces, 2);
+        assert_eq!(set.rows[0].stat, crate::stats::Stat::PerfectYield);
+        assert_eq!(set.rows[0].amount, 10.0);
         assert!(c.tags.iter().any(|t| t == "GLOW STEEL"));
     }
 }

@@ -197,9 +197,8 @@ pub(super) fn view(
     // The Back and Close buttons sit on the same line at the figure's foot, so the row starts after them.
     let row_x = skills_x + 46.0;
     let cell_w = (skills_w - 46.0) / cells.len() as f32;
-    for (c, (stat, text)) in cells.iter().enumerate() {
+    for (c, (_stat, text)) in cells.iter().enumerate() {
         let x = row_x + c as f32 * cell_w;
-        let _ = stat;
         p.text(
             Pos2::new(x, tot_y + 7.0),
             Align2::LEFT_CENTER,
@@ -208,6 +207,24 @@ pub(super) fn view(
             col(theme::CREAM, 1.0),
         );
     }
+    // Every total, not only the three on the row: hover the row for the full list, with the set attributes.
+    let row_rect = Rect::from_min_size(Pos2::new(row_x, tot_y), Vec2::new(skills_w - 46.0, 16.0));
+    ui.interact(row_rect, Id::new("pf_totals"), egui::Sense::hover())
+        .on_hover_ui(|ui| {
+            ui.label(egui::RichText::new("All totals").strong());
+            for row in orvale_core::stats::REGISTRY {
+                let value = totals.get(row.stat);
+                if value == 0.0 && row.stat.base() == 0.0 {
+                    continue;
+                }
+                ui.horizontal(|ui| {
+                    ui.label(row.name);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(orvale_core::stats::total_text(row.stat, value));
+                    });
+                });
+            }
+        });
 
     footer(ui, inner, BookPage::Main, nav, Beat::SHOWN);
     fig
