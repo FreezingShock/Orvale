@@ -100,6 +100,29 @@ pub fn level_at(light: &[u8], x: usize, y: usize, z: usize) -> u8 {
     light[crate::mesh::pidx(x, y, z)]
 }
 
+/// The light level at a chunk-local cell `(x, y, z)`, where each axis runs from -1 (the padding below the chunk)
+/// to `CS` (the padding above it). Out of range is an error: the caller passes cells the pad covers.
+#[inline]
+pub fn local_level(light: &[u8], x: i32, y: i32, z: i32) -> u8 {
+    let pad = |v: i32| {
+        let p = v + 1;
+        assert!((0..P as i32).contains(&p), "cell {v} outside the padding");
+        p as usize
+    };
+    light[crate::mesh::pidx(pad(x), pad(y), pad(z))]
+}
+
+/// Smooth light at a block corner: the mean of the four cells that touch it on the air side of a face, rounded.
+/// The caller picks the four cells (see the mesh expansion in terrane_app), so this stays independent of axes.
+#[inline]
+pub fn corner_level(light: &[u8], cells: [[i32; 3]; 4]) -> u8 {
+    let sum: u32 = cells
+        .iter()
+        .map(|c| local_level(light, c[0], c[1], c[2]) as u32)
+        .sum();
+    ((sum + 2) / 4) as u8
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,5 +257,56 @@ mod tests {
             "the shell itself takes no light"
         );
         assert_eq!(level_at(&l, c + 3, c, c), 0, "outside stays dark");
+    }
+
+    #[test]
+    fn corner_averages_four_air_cells() {
+        let (mut p, mut l) = empty();
+        let c = P / 2;
+        p[pidx(c, c, c)] = LANTERN;
+        flood(&p, &mut l);
+        // Cells (0,0,0) and (1,0,0) both sit one step from the lantern; (0,-1,0) and (1,-1,0) sit two away.
+        let (x, y, z) = (c as i32 - 1, c as i32 - 1, c as i32 - 1);
+        let near = [[x, y, z], [x + 1, y, z], [x, y, z + 1], [x + 1, y, z + 1]];
+        let got = corner_level(&l, near);
+        let direct = [local_level(&l, x, y, z), local_level(&l, x + 1, y, z)];
+        assert!(got <= *direct.iter().max().unwrap() && got > 0);
+        // A corner whose four cells are all dark stays dark.
+        assert_eq!(corner_level(&l, [[-1, -1, -1]; 4]), 0);
+    }
+
+    /// Timing, not a pass/fail check: run with `cargo test --release -p terrane_core bench_ -- --ignored --nocapture`.
+    /// Compares the flood fill against the greedy mesher on one padded chunk with a few lanterns and a floor.
+    #[test]
+    #[ignore]
+    fn bench_flood_and_mesh() {
+        use crate::mesh::mesh_padded;
+        let mut p = vec![0u8; PADDED_LEN];
+        // A stone floor, a stone wall and a scatter of lanterns, roughly what a built-up chunk holds.
+        for z in 0..P {
+            for x in 0..P {
+                p[pidx(x, 1, z)] = Block::Stone as u8;
+            }
+        }
+        for x in 0..P {
+            p[pidx(x, 5, P / 2)] = Block::Stone as u8;
+        }
+        for &(x, z) in &[(5usize, 5usize), (20, 9), (12, 24)] {
+            p[pidx(x, 2, z)] = LANTERN;
+        }
+        let runs = 50;
+        let t = std::time::Instant::now();
+        let mut l = vec![0u8; PADDED_LEN];
+        for _ in 0..runs {
+            l.iter_mut().for_each(|c| *c = 0);
+            flood(&p, &mut l);
+        }
+        let flood_ms = t.elapsed().as_secs_f64() * 1e3 / runs as f64;
+        let t = std::time::Instant::now();
+        for _ in 0..runs {
+            let _ = mesh_padded(&p);
+        }
+        let mesh_ms = t.elapsed().as_secs_f64() * 1e3 / runs as f64;
+        println!("flood {flood_ms:.3} ms, mesh_padded {mesh_ms:.3} ms per chunk (avg of {runs})");
     }
 }

@@ -86,6 +86,7 @@ pub(crate) fn expand(
     gen: &terrane_core::gen::Generator,
     leaf: u8,
     color_of: fn(u8) -> [u8; 3],
+    light: Option<&[u8]>,
 ) -> (Vec<Vertex>, Ranges) {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
@@ -133,6 +134,14 @@ pub(crate) fn expand(
             p[u] += w * a;
             p[v] += h * b;
             let rgb = if grass { ground.corner_rgb(p) } else { rgb };
+            // Baked block light: the four cells touching this corner on the air side of the face.
+            let rgb = match light {
+                Some(l) => lit(
+                    rgb,
+                    corner_light(l, base, u, v, d, face % 2 == 0, p[u], p[v]),
+                ),
+                None => rgb,
+            };
             p[u] += grow * (2.0 * a - 1.0);
             p[v] += grow * (2.0 * b - 1.0);
             p[d] += sign * out_by;
@@ -324,6 +333,65 @@ fn push_cards(
 /// oak and birch (full recolour); 2 for blocks that keep their colour all year but take snow in winter (the
 /// autumn wood, steppe grass and wheat, worn village grass, pine and willow needles); 0 for everything else
 /// (desert, beach, palms, stone, buildings).
+/// Whether block light is baked into the vertex colours (TERRANE_BLOCK_LIGHT=1). Off by default: the per-pixel
+/// lantern path stays the default until the bench and the GPU check say otherwise.
+pub(crate) fn block_light_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_BLOCK_LIGHT").as_deref() == Ok("1"))
+}
+
+/// How strongly a full-bright cell warms and brightens its colour. Multiplies the albedo, so it never darkens.
+const BAKE_GAIN: f32 = 1.2;
+
+/// A vertex colour brightened by block light `level` (0 to LIGHT_MAX). Warm: red rises most, blue least.
+pub(crate) fn lit(rgb: [u8; 3], level: u8) -> [u8; 3] {
+    let f = level as f32 / terrane_core::light::LIGHT_MAX as f32;
+    const WARM: [f32; 3] = [1.0, 0.74, 0.5];
+    std::array::from_fn(|k| (rgb[k] as f32 * (1.0 + BAKE_GAIN * f * WARM[k])).min(255.0) as u8)
+}
+
+/// Smooth block light at a corner of a face. `base` is the rectangle's first cell, `u` and `v` the face's plane
+/// axes, `d` its normal axis; `pu` and `pv` are the corner's coordinates on those axes. The air cell in front of
+/// the face sits one cell out along `d` (`base[d]` already includes the +1 of a plus face).
+fn corner_light(
+    light: &[u8],
+    base: [f32; 3],
+    u: usize,
+    v: usize,
+    d: usize,
+    plus: bool,
+    pu: f32,
+    pv: f32,
+) -> u8 {
+    let front = if plus { base[d] } else { base[d] - 1.0 };
+    let (cu, cv, cf) = (pu as i32, pv as i32, front as i32);
+    let cell = |du: i32, dv: i32| {
+        let mut c = [0i32; 3];
+        c[u] = cu + du;
+        c[v] = cv + dv;
+        c[d] = cf;
+        c
+    };
+    terrane_core::light::corner_level(light, [cell(-1, -1), cell(0, -1), cell(-1, 0), cell(0, 0)])
+}
+
+#[cfg(test)]
+mod light_tests {
+    use super::lit;
+
+    #[test]
+    fn baked_light_never_darkens_and_warms() {
+        let rgb = [90, 120, 160];
+        assert_eq!(lit(rgb, 0), rgb, "no light leaves the colour alone");
+        let full = lit(rgb, 15);
+        for k in 0..3 {
+            assert!(full[k] >= rgb[k], "channel {k} brightens");
+        }
+        // Warm: the red gain is larger than the blue gain.
+        assert!(full[0] - rgb[0] > full[2] - rgb[2]);
+    }
+}
+
 fn season_mode(block: usize) -> u8 {
     use terrane_core::block::Block as B;
     if follows_seasons(block) {
