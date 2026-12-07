@@ -53,7 +53,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | --- | --- |
 | `wait <frames>` | Does nothing for N frames. Frames are the app's draw frames, so the wait is as long as the machine makes it. |
 | `wait_ms <ms>` | Does nothing for this long on the wall clock. Use it at start-up to let the world load. |
-| `key down\|up\|tap <Key>` | A key pressed, released, or pressed and released on the next frame. Key names are winit's `KeyCode` names: `KeyA`, `Digit1`, `Escape`, `Tab`, `ShiftLeft`, `ControlLeft`, `ArrowUp`, `F5`. |
+| `key down\|up\|tap <Key>` | A key pressed, released, or pressed and released on the next frame. Key names are winit's `KeyCode` names: `KeyA`, `Digit1`, `Escape`, `Tab`, `ShiftLeft`, `ControlLeft`, `ArrowUp`, `F5`. `ShiftLeft` or `ShiftRight` held also sets Shift for the UI, so a click with it held is a shift-click. |
 | `mouse move <x> <y>` | The pointer at window pixels x, y. The menus and hover see it through egui. |
 | `mouse down\|up left\|right` | A button pressed or released where the pointer is. |
 | `click left\|right [x y]` | Moves to x y if given, presses, releases on the next frame. |
@@ -88,6 +88,7 @@ before, and each checks what it can:
 | `creative_menu.input` | Creative window: a click takes a stack, a drag from the grid drops one on an empty hotbar slot, and the Pack tab opens the gear face | Two stacks of 64 autumn leaf in the bag after the click and the drag. Needs `cheats = true` for `/gamemode`. |
 | `chat_commands.input` | Chat commands: /help, /home, /sethome, /give, /speed, /clear | The bag holds 16 oak logs after `/give`. Shots of the help list, the errors and the cleared log. Needs `cheats = true` in the settings file (`XDG_CONFIG_HOME` pointed at a folder with `orvale/settings.txt`). |
 | `sprint_while_empty.input` | Sprint with an empty stamina bar | Holds Shift and W for about two seconds with shots. The stamina bar is checked by eye, because the game does not expose stamina to `expect` yet. |
+| `workbench_grid_craft.input` | Workbench grid: fill from a recommendation, craft once, shift-craft the bag, right-click to clear | Eight checks on the bag's counts after each craft. Holding `key down ShiftLeft` makes the next click a shift-click. |
 | `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots

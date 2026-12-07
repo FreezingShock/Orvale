@@ -47,11 +47,19 @@ const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
-/// The preview is narrow (a little over two slots); the gutters take what that leaves, four equal ones between gear,
-/// preview, crafting grid, arrow zone and output, with the same margin at both sides.
-const PREVIEW_W: f32 = 112.0;
-const GUTTER: f32 = (W - 2.0 * MARGIN - 2.0 * SLOT - PREVIEW_W - CRAFT_W - ARROW_W) / 4.0;
-const PREVIEW_X: f32 = GEAR_X + SLOT + GUTTER;
+/// The preview is wider than before (about 2.5 slots) and sits close to the gear columns: `PREVIEW_GAP` after the
+/// trinket column, the closest gap. The trinket column (`TRINKET_X`) is flush against the armour column. The other
+/// three gutters share what is left, between preview, crafting grid, arrow zone and output (the output slot takes one
+/// slot of the width).
+const PREVIEW_W: f32 = 128.0;
+const PREVIEW_GAP: f32 = 12.0;
+/// The trinket column: four slots down, flush against the armour column.
+const TRINKET_X: f32 = GEAR_X + SLOT + GAP;
+/// Both gear columns together: armour, then trinkets.
+const GEAR_COLS: f32 = 2.0 * SLOT + GAP;
+const GUTTER: f32 =
+    (W - 2.0 * MARGIN - GEAR_COLS - PREVIEW_GAP - PREVIEW_W - CRAFT_W - ARROW_W - SLOT) / 3.0;
+const PREVIEW_X: f32 = GEAR_X + GEAR_COLS + PREVIEW_GAP;
 const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
@@ -367,17 +375,26 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &m
         );
     }
     // The switch: a chip left of the crafting button's place, naming the other face and the key that goes there.
+    // The key is the player's own bind (Settings), so a rebind shows here at once.
     let (label, key) = if hud.book_open {
-        ("Inventory", "E")
+        ("Inventory", hud.pack_key.clone())
     } else {
-        ("Hearthbook", "M")
+        ("Hearthbook", hud.hub_key.clone())
     };
     let cap = display(15.0);
     let lw = p
         .layout_no_wrap(label.to_string(), cap.clone(), egui::Color32::WHITE)
         .size()
         .x;
-    let w = 26.0 + 8.0 + lw + 16.0;
+    // The key box is at least 26 wide, and grows for a longer label such as "Ctrl + Z" or "no key".
+    let kw = (p
+        .layout_no_wrap(key.clone(), display(14.0), egui::Color32::WHITE)
+        .size()
+        .x
+        + 12.0)
+        .max(26.0);
+    // Chip: 6 pt margin, key box, 8 pt, label, 10 pt margin (the same margins as before a longer key was allowed).
+    let w = 6.0 + kw + 8.0 + lw + 10.0;
     // Beside the crafting button on the gear face; at the far right once that button has gone with the swap.
     let right = o.x + W - MARGIN - (CRAFT_BUTTON + 12.0) * (1.0 - swap);
     let chip = Rect::from_min_size(pos2(right - w, o.y + 14.0), vec2(w, 36.0));
@@ -404,7 +421,7 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &m
         ),
         StrokeKind::Inside,
     );
-    let keybox = Rect::from_min_size(chip.min + vec2(6.0, 6.0), vec2(26.0, 24.0));
+    let keybox = Rect::from_min_size(chip.min + vec2(6.0, 6.0), vec2(kw, 24.0));
     q.rect_filled(keybox, 3.0, colour(theme::NIGHT));
     q.rect_stroke(
         keybox,
@@ -443,32 +460,38 @@ fn gear_face(
 ) {
     let o = g;
     let click = |s: Sense| if live { s } else { Sense::hover() };
-    // Gear: one column of the four armour pieces. The four trinket slots are not drawn here yet.
+    // Gear: two columns of four. The left column is the armour (gear slots 0 to 3), the right one the trinkets
+    // (gear slots 4 to 7, in `Trinket::ALL` order). Both use the same slot size and gap.
     section_label(p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear", open);
-    let gear: [Option<Gear>; 4] = profile.equipment.armour.clone();
-    for (i, piece) in gear.into_iter().enumerate() {
-        let r = Rect::from_min_size(
-            o + vec2(GEAR_X, TOP_Y + i as f32 * (SLOT + GAP)),
-            vec2(SLOT, SLOT),
-        );
-        let resp = ui.interact(r, Id::new(("gear", i)), click(Sense::click_and_drag()));
-        if resp.drag_started() {
-            super::start(ui.ctx(), hud, profile, Slot::Gear(i), r);
-        } else if resp.clicked() {
-            super::click_slot(ui.ctx(), hud, profile, Slot::Gear(i), r);
+    let armour: [Option<Gear>; 4] = profile.equipment.armour.clone();
+    let trinkets: [Option<Gear>; 4] = profile.equipment.accessories.clone();
+    let columns = [(GEAR_X, 0usize, armour), (TRINKET_X, 4usize, trinkets)];
+    for (x, base, pieces) in columns {
+        for (row, piece) in pieces.into_iter().enumerate() {
+            let slot = base + row;
+            let r = Rect::from_min_size(
+                o + vec2(x, TOP_Y + row as f32 * (SLOT + GAP)),
+                vec2(SLOT, SLOT),
+            );
+            let resp = ui.interact(r, Id::new(("gear", slot)), click(Sense::click_and_drag()));
+            if resp.drag_started() {
+                super::start(ui.ctx(), hud, profile, Slot::Gear(slot), r);
+            } else if resp.clicked() {
+                super::click_slot(ui.ctx(), hud, profile, Slot::Gear(slot), r);
+            }
+            let stack = piece.map(Stack::Gear);
+            super::paint(
+                hud,
+                profile,
+                p,
+                r,
+                Slot::Gear(slot),
+                stack.as_ref(),
+                false,
+                None,
+                resp.hovered() && live,
+            );
         }
-        let stack = piece.map(Stack::Gear);
-        super::paint(
-            hud,
-            profile,
-            p,
-            r,
-            Slot::Gear(i),
-            stack.as_ref(),
-            false,
-            None,
-            resp.hovered() && live,
-        );
     }
 
     // The dwarf's cutout: a sharp frame. The glass inside it is clear, and the dwarf is drawn over it.

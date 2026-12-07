@@ -29,5 +29,7 @@ pub mod recipe;
 pub mod reforge;
 pub mod rng;
 pub mod slots;
+pub mod smelting;
 pub mod stat;
 pub mod tip;
+pub mod workbench;
