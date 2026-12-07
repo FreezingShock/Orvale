@@ -13,6 +13,8 @@ pub struct Content {
     pub lines: Vec<String>,
     /// Stat lines, each with its icon. Drawn before `lines`.
     pub stat_lines: Vec<(crate::stats::Stat, f32)>,
+    /// Where each stat line comes from: the item's own line, and its reforge prefix when it has one.
+    pub stat_parts: Vec<crate::stats::Part>,
     /// The armour set section: its name, colour and the bonus rows. None for gear outside a set.
     pub set: Option<crate::stats::SetSection>,
     /// Small tags above the footer. Each has its text and whether it is a highlight (drawn in the rarity colour).
@@ -35,6 +37,7 @@ pub fn content(stack: &Stack) -> Option<Content> {
                 name,
                 lines: Vec::new(),
                 stat_lines: Vec::new(),
+                stat_parts: Vec::new(),
                 set: None,
                 tags,
                 footer,
@@ -51,8 +54,17 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         lines.push(format!("Power {:.1}", def.power));
     }
     // Stat lines first, each with its icon, as the Your Profile page shows them.
-    let stat_lines = crate::stats::gear_lines(gear);
-    let mut tags = vec![format!("TIER {}", def.tier)];
+    // Each stat's line is its item line plus any reforge part; the parts keep the split for the breakdown.
+    let stat_parts = crate::stats::piece_parts(gear);
+    let mut stat_lines: Vec<(crate::stats::Stat, f32)> = Vec::new();
+    for part in &stat_parts {
+        match stat_lines.iter_mut().find(|(stat, _)| *stat == part.stat) {
+            Some((_, value)) => *value += part.value,
+            None => stat_lines.push((part.stat, part.value)),
+        }
+    }
+    // Tags are the extra labels under the header. The header keeps only the rarity and the type, so no tier tag.
+    let mut tags = Vec::new();
     if let Layer::Tool(action) = def.layer {
         tags.push(action.name().to_uppercase());
     }
@@ -71,25 +83,29 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         }
         tags.push(section.name.to_uppercase());
     }
-    if let Some(prefix) = gear.prefix {
-        let name = data::PREFIXES
-            .iter()
-            .find(|x| x.key == prefix)
-            .map_or(prefix, |x| x.name);
-        lines.push(format!("Prefix {name}"));
-        tags.push(name.to_uppercase());
-    }
+    // A reforge prefix becomes part of the title, not a label.
+    let name = match gear.prefix {
+        Some(prefix) => {
+            let word = data::PREFIXES
+                .iter()
+                .find(|x| x.key == prefix)
+                .map_or(prefix, |x| x.name);
+            format!("{word} {}", def.name)
+        }
+        None => def.name.to_string(),
+    };
     Some(Content {
-        name: def.name.to_string(),
+        name,
         lines,
         stat_lines,
+        stat_parts,
         set,
         tags,
         footer,
     })
 }
 
-/// A flat effect in plain words: "+3% Perfect chance". Used for armour piece lines.
+/// A flat effect in plain words: "3% Perfect chance". Used for armour piece lines.
 fn effect_text(effect: super::effect::Effect) -> String {
     use super::effect::{Effect, Target};
     match effect {
@@ -101,7 +117,7 @@ fn effect_text(effect: super::effect::Effect) -> String {
                 Target::Speed(action) => format!("{} speed", action.name()),
                 _ => "stat".to_string(),
             };
-            format!("+{:.0}% {what}", amount * 100.0)
+            format!("{:.0}% {what}", amount * 100.0)
         }
         _ => String::new(),
     }
@@ -153,11 +169,12 @@ mod tests {
     }
 
     #[test]
-    fn a_reforged_tool_lists_its_prefix_as_a_tag() {
+    fn a_reforged_tool_puts_its_prefix_in_the_title() {
         let mut axe = Gear::new("orvale:oak_axe");
         axe.prefix = Some("orvale:swift");
         let c = content(&Stack::Gear(axe)).unwrap();
-        assert!(c.tags.iter().any(|t| t == "SWIFT"));
+        assert_eq!(c.name, "Swift Oak Axe");
+        assert!(!c.tags.iter().any(|t| t == "SWIFT"));
         assert_eq!(c.footer, "UNCOMMON AXE");
     }
 
@@ -165,7 +182,7 @@ mod tests {
     fn an_armour_piece_names_its_set_and_its_piece_stat() {
         let c = content(&Stack::Gear(Gear::new("orvale:glow_steel_helmet"))).unwrap();
         assert!(
-            c.lines.iter().any(|l| l.starts_with("Piece: +")),
+            c.lines.iter().any(|l| l.starts_with("Piece: ")),
             "{:?}",
             c.lines
         );
@@ -175,5 +192,31 @@ mod tests {
         assert_eq!(set.rows[0].stat, crate::stats::Stat::PerfectYield);
         assert_eq!(set.rows[0].amount, 10.0);
         assert!(c.tags.iter().any(|t| t == "GLOW STEEL"));
+    }
+
+    #[test]
+    fn a_swift_tool_shows_its_item_line_and_its_reforge_part() {
+        let mut axe = Gear::new("orvale:oak_axe");
+        axe.prefix = Some("orvale:swift");
+        let c = content(&Stack::Gear(axe)).unwrap();
+        let item = c
+            .stat_parts
+            .iter()
+            .find(|part| part.source == crate::stats::Source::Item)
+            .expect("the axe has an item line");
+        let reforge = c
+            .stat_parts
+            .iter()
+            .find(|part| part.source == crate::stats::Source::Reforge)
+            .expect("a swift axe has a reforge part");
+        assert_eq!(reforge.label, "Swift");
+        assert!(reforge.value > 0.0 && reforge.value < item.value);
+        let total = c
+            .stat_lines
+            .iter()
+            .find(|(s, _)| *s == item.stat)
+            .unwrap()
+            .1;
+        assert!((total - (item.value + reforge.value)).abs() < 1e-3);
     }
 }

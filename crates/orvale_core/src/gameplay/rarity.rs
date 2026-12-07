@@ -15,6 +15,8 @@ pub enum Rarity {
     Rare,
     Epic,
     Legendary,
+    Mythic,
+    Divine,
 }
 
 impl Rarity {
@@ -25,6 +27,8 @@ impl Rarity {
             Rarity::Rare => "Rare",
             Rarity::Epic => "Epic",
             Rarity::Legendary => "Legendary",
+            Rarity::Mythic => "Mythic",
+            Rarity::Divine => "Divine",
         }
     }
 
@@ -35,6 +39,8 @@ impl Rarity {
             Rarity::Rare => theme::RARITY_RARE,
             Rarity::Epic => theme::RARITY_EPIC,
             Rarity::Legendary => theme::RARITY_LEGENDARY,
+            Rarity::Mythic => theme::RARITY_MYTHIC,
+            Rarity::Divine => theme::RARITY_DIVINE,
         }
     }
 }
@@ -85,7 +91,9 @@ pub fn of(stack: &Stack) -> Rarity {
                 Rarity::Rare,
                 Rarity::Epic,
                 Rarity::Legendary,
-            ][steps.min(4)]
+                Rarity::Mythic,
+                Rarity::Divine,
+            ][steps.min(6)]
         }
     }
 }
