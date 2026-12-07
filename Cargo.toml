@@ -8,3 +8,12 @@ opt-level = 3
 # The world generator is far too slow unoptimized, so optimize it even in debug builds.
 [profile.dev.package.terrane_core]
 opt-level = 3
+
+# Dev builds (the thread and PC iteration loop). Full debug info is slow to write and link, and nobody debugs
+# inside wgpu or egui, so dependencies get none and the game crates get line tables only (enough for panic
+# backtraces with file and line). The release profile is unchanged.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
