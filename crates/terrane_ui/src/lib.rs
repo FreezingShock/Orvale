@@ -69,6 +69,12 @@ impl Ui {
         response.consumed
     }
 
+    /// Holds or lets go of Shift for the next frames, so a scripted shift-click reads as one (`ui.input(|i|
+    /// i.modifiers.shift)`). The window sets this from its own modifier events; scripted input has none.
+    pub fn set_shift(&mut self, held: bool) {
+        self.input.egui_input_mut().modifiers.shift = held;
+    }
+
     /// Move the pointer to `px` (window pixels), as if the mouse had moved there. Scripted input uses this, so
     /// hover and clicks reach the menus without an OS pointer. Takes effect at the next `run`.
     pub fn inject_pointer(&mut self, px: [f32; 2]) {
