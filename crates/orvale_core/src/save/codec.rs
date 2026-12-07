@@ -40,13 +40,13 @@ use std::fmt::Write as _;
 
 pub const MAGIC: &str = "ORVALE-SAVE";
 /// The version this build writes. Files with a higher number are refused (and never overwritten).
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 /// One migration step: rewrites the body lines from one version to the next.
 pub type Step = fn(&mut Vec<String>);
 
 /// `MIGRATIONS[v - 1]` takes version `v` to `v + 1`. Its length must stay `VERSION - 1` (a test checks it).
-pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets, to_milli_xp];
+pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets, to_milli_xp, to_collections];
 
 /// Milli-XP per XP. Stat XP is stored as a whole number of thousandths, so a save holds no float and reads back the same.
 pub const XP_SCALE: f64 = 1000.0;
@@ -78,6 +78,28 @@ fn to_milli_xp(lines: &mut Vec<String>) {
                 }
             }
         }
+    }
+}
+
+/// Version 4 to 5: the Collections store. Its counts were the bag's stacks until now, so each material's bag total
+/// becomes its starting count (lifetime counts can only grow from here). Tiers are claimed on load (see `settle`).
+#[allow(clippy::ptr_arg)]
+fn to_collections(lines: &mut Vec<String>) {
+    let mut totals: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    for line in lines.iter() {
+        if let ["bag", _, "material", key, count] = tokens(line.as_str()).as_slice() {
+            if let Ok(n) = count.parse::<u32>() {
+                let t = totals.entry((*key).to_owned()).or_insert(0);
+                *t = t.saturating_add(n);
+            }
+        }
+    }
+    let at = lines
+        .iter()
+        .rposition(|l| l == "end")
+        .unwrap_or(lines.len());
+    for (i, (key, n)) in totals.into_iter().enumerate() {
+        lines.insert(at + i, format!("collect {key} {n} 0"));
     }
 }
 
@@ -239,6 +261,15 @@ pub fn encode_body(s: &Snapshot) -> String {
     // Button lines: `button stat.grain=4`. Older versions skip the unknown first word, so no version bump.
     for line in crate::buttons::save::to_text(&s.profile.buttons).lines() {
         let _ = writeln!(o, "button {line}");
+    }
+    for (key, count, tier) in s.profile.collections.items() {
+        let _ = writeln!(o, "collect {key} {count} {tier}");
+    }
+    for key in s.profile.collections.recipes() {
+        let _ = writeln!(o, "unlock recipe {key}");
+    }
+    for key in s.profile.collections.buffs() {
+        let _ = writeln!(o, "unlock buff {key}");
     }
     o.push_str("end\n");
     o
@@ -449,6 +480,8 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
             r.bad_lines
         ));
     }
+    // Tiers the counts reach but the save does not record (a save from before the store) are claimed here.
+    r.profile.collections.settle();
     Ok(Decoded {
         snapshot: Snapshot {
             seed,
@@ -546,6 +579,21 @@ impl Reader {
             ["button", kv] => {
                 self.buttons.push_str(kv);
                 self.buttons.push('\n');
+                true
+            }
+            ["collect", key, n, t] => match (n.parse::<u32>(), t.parse::<u32>()) {
+                (Ok(n), Ok(t)) => {
+                    self.profile.collections.restore(key, n, t);
+                    true
+                }
+                _ => false,
+            },
+            ["unlock", "recipe", key] => {
+                self.profile.collections.unlock_recipe(key);
+                true
+            }
+            ["unlock", "buff", key] => {
+                self.profile.collections.unlock_buff(key);
                 true
             }
             ["streak", n] => self.set(n.parse().ok(), |r, n| r.streak = n),
@@ -875,6 +923,7 @@ pub(crate) mod tests {
                 "grid 2 -",
                 "press chop 7",
                 "xp grain 1500",
+                "collect orvale:sap 4 0",
             ]
         );
     }
@@ -1114,6 +1163,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn collections_round_trip_with_their_tiers_and_unlocks() {
+        let mut snap = sample();
+        snap.profile.collections.restore("orvale:oak_log", 1234, 4);
+        snap.profile.collections.unlock_recipe("wood_plank");
+        snap.profile.collections.unlock_buff("keen_eye");
+        let back = decode(&frame(&encode_body(&snap))).unwrap();
+        assert_eq!(back.snapshot.profile.collections, snap.profile.collections);
+        assert_eq!(
+            back.snapshot
+                .profile
+                .collections
+                .claimed_tier("orvale:oak_log"),
+            4
+        );
+        assert!(back
+            .snapshot
+            .profile
+            .collections
+            .recipe_unlocked("wood_plank"));
+    }
+
+    #[test]
     fn a_bad_value_skips_that_line_and_says_so() {
         let stat = data::STATS[0].key;
         let body = format!("seed 7\nxp {stat} lots\nstreak 2\nend\n");
@@ -1256,7 +1327,15 @@ pub(crate) mod tests {
     fn a_version_two_save_from_main_still_reads_back_the_same_player() {
         let bytes = include_bytes!("testdata/main_v2.sav");
         let back = decode(bytes).expect("the main save reads back");
-        assert_eq!(back.snapshot, sample());
+        // The v4 to v5 step seeds the Collections counts from the bag, so the expected player has them too.
+        let mut want = sample();
+        for stack in want.profile.inventory.slots().iter().flatten() {
+            if let Stack::Material { key, count } = stack {
+                want.profile.collections.restore(key, *count, 0);
+            }
+        }
+        want.profile.collections.settle();
+        assert_eq!(back.snapshot, want);
         assert_eq!(back.saved_at, 1_765_000_000);
         assert!(back.notes.is_empty(), "{:?}", back.notes);
     }
