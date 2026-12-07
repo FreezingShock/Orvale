@@ -63,6 +63,15 @@ impl App {
                 Err(e) => run.record(false, format!("give {item} {n}: {e}")),
             },
             Act::Look(dx, dy) => self.on_look(dx, dy),
+            Act::Stand { at, yaw, pitch } => {
+                // No settle at the spawn: the script puts the body where it means it to be.
+                self.spawn_settle = false;
+                self.player.body.feet = at;
+                self.player.body.vel = [0.0; 3];
+                self.player.yaw = yaw;
+                self.player.pitch = pitch;
+                self.player.pos = glam::Vec3::from_array(self.player.body.eye());
+            }
             Act::Chat(true) => {
                 if !self.chat.open {
                     self.open_chat("");
@@ -89,11 +98,17 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state pack {} chat {} menu {} selected {} feet {:.2} {:.2} {:.2}",
+                    "state pack {} chat {} menu {} selected {} mouse {} held {:?} feet {:.2} {:.2} {:.2}",
                     open_word(self.hud.pack_open),
                     open_word(self.chat.open),
                     open_word(self.game.menu_open()),
                     self.profile.hotbar.selected(),
+                    if self.input.grabbed {
+                        "captured"
+                    } else {
+                        "free"
+                    },
+                    self.profile.hotbar.held_block(&self.profile.inventory),
                     self.player.body.feet[0],
                     self.player.body.feet[1],
                     self.player.body.feet[2],

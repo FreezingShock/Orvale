@@ -396,6 +396,23 @@ pub fn block_look(id: u8) -> Look {
             }
         }
     }
+    if shape == Shape::Model {
+        // A model block (the lantern) is its own fine-voxel model, held upright. The flame behind the glass is drawn
+        // unlit, so it stays bright in a dark hand and in the dark.
+        if let Some(name) = crate::models::sprite_of(id) {
+            let mut pieces = sprite_pieces(name);
+            if !pieces.is_empty() {
+                for p in pieces.iter_mut() {
+                    p.glow = p.rgb == crate::models::CORE;
+                }
+                return Look {
+                    pieces,
+                    form: Form::Plant,
+                    glow,
+                };
+            }
+        }
+    }
     Look {
         pieces: cube_pieces(id),
         form: Form::Block,
