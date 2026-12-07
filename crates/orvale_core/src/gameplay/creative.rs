@@ -249,6 +249,17 @@ mod tests {
         assert!(stack_for("orvale:not_an_item", 1).is_none());
     }
 
+    /// Air and water are terrain, not items: they never appear in the menu, and no stack is made for them.
+    #[test]
+    fn air_and_water_are_not_creative_items() {
+        let listed = items();
+        assert!(!listed
+            .iter()
+            .any(|l| l.id == "orvale:air" || l.id == "orvale:water"));
+        assert!(stack_for("orvale:air", 1).is_none());
+        assert!(stack_for("orvale:water", 1).is_none());
+    }
+
     /// The list has no duplicates and no empty names.
     #[test]
     fn creative_list_has_unique_ids_and_names() {
