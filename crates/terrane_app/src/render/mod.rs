@@ -348,10 +348,15 @@ pub(crate) struct Gpu {
     pub(crate) shadow_dirty: bool,
     /// The ring footprints for the crossfade, from the last `Msg::Rings`. See `pack_rings`.
     pub(crate) rings: [[f32; 4]; RING_SLOTS * 2],
-    /// The target outline: a line list, drawn after the water. `outline_count` is 0 when there is none.
+    /// The target outline: a 2 px cream line drawn as quads, with a dark halo under it, both after the water. The
+    /// halo's vertices come first in `outline_buf`, then the line's. `outline_count` is the total, 0 when there is none.
     pub(crate) outline: wgpu::RenderPipeline,
+    pub(crate) outline_halo: wgpu::RenderPipeline,
     pub(crate) outline_buf: wgpu::Buffer,
     pub(crate) outline_count: u32,
+    pub(crate) outline_halo_count: u32,
+    /// The block the outline is round, from the last `set_outline`. `build_outline` rebuilds the quads each frame.
+    pub(crate) outline_block: Option<([i32; 3], u8)>,
     /// The crack lines on a block being broken: a line list in a dark shade, drawn after the outline.
     pub(crate) crack: wgpu::RenderPipeline,
     pub(crate) crack_buf: wgpu::Buffer,
@@ -386,31 +391,66 @@ impl Gpu {
         }
     }
 
-    /// Show the outline of `block` (whose id is `id`), or hide it with `None`. The edges sit a hair outside the block,
-    /// so they do not fight its faces for depth. A model block (a lantern) is outlined round its own box, not its cell.
+    /// Show the outline of `block` (whose id is `id`), or hide it with `None`. The edges are rebuilt each frame by
+    /// `build_outline`, so their width stays the same on screen at any distance. A model block (a lantern) is outlined
+    /// round its own box, not its cell.
     pub(crate) fn set_outline(&mut self, block: Option<([i32; 3], u8)>) {
-        let Some((b, id)) = block else {
+        self.outline_block = block;
+        if block.is_none() {
             self.outline_count = 0;
+            self.outline_halo_count = 0;
+        }
+    }
+
+    /// Rebuilds the outline's quads for the eye at `eye`. Each of the box's 12 edges becomes two quads: a cream line
+    /// `OUTLINE_HALF_PX` pixels either side of the edge, and a wider dark halo under it. Both are as wide on screen
+    /// as they are close, so a far block keeps its outline. The edges sit a hair outside the block, so they do not
+    /// fight its faces for depth.
+    pub(crate) fn build_outline(&mut self, eye: [f32; 3]) {
+        let Some((b, id)) = self.outline_block else {
             return;
         };
         const GROW: f32 = 0.004;
+        const LINE_HALF_PX: f32 = 1.0;
+        const HALO_HALF_PX: f32 = 2.5;
+        // World width of one pixel, per unit of distance: the main view's vertical field of view over the height.
+        let px_per_dist =
+            2.0 * (OUTLINE_FOV_DEG.to_radians() * 0.5).tan() / self.config.height.max(1) as f32;
         let bounds =
             terrane_core::model::info(id).map_or([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], |i| i.bounds);
         let lo = [0, 1, 2].map(|a| b[a] as f32 + bounds[a] - GROW);
         let hi = [0, 1, 2].map(|a| b[a] as f32 + bounds[a + 3] + GROW);
         let corner = |i: usize| [0, 1, 2].map(|a| if (i >> a) & 1 == 1 { hi[a] } else { lo[a] });
+        let mut halo: Vec<[f32; 3]> = Vec::with_capacity(72);
+        let mut line: Vec<[f32; 3]> = Vec::with_capacity(72);
         // Each of the 12 edges joins two corners that differ in one axis.
-        let mut points: Vec<[f32; 3]> = Vec::with_capacity(24);
         for i in 0..8usize {
             for a in 0..3 {
-                if (i >> a) & 1 == 0 {
-                    points.push(corner(i));
-                    points.push(corner(i | 1 << a));
+                if (i >> a) & 1 != 0 {
+                    continue;
                 }
+                let (p0, p1) = (corner(i), corner(i | 1 << a));
+                let mid = [0, 1, 2].map(|k| (p0[k] + p1[k]) * 0.5);
+                let dir = normalize([0, 1, 2].map(|k| p1[k] - p0[k]));
+                let view = [0, 1, 2].map(|k| eye[k] - mid[k]);
+                let dist = length(view).max(0.1);
+                // Sideways from the eye: the edge's direction crossed with the view. Edges along the view get a fallback.
+                let mut side = cross(dir, view);
+                if length(side) < 1e-6 {
+                    side = cross(dir, [0.0, 1.0, 0.0]);
+                    if length(side) < 1e-6 {
+                        side = cross(dir, [1.0, 0.0, 0.0]);
+                    }
+                }
+                let side = normalize(side);
+                push_quad(&mut line, p0, p1, side, dist * px_per_dist * LINE_HALF_PX);
+                push_quad(&mut halo, p0, p1, side, dist * px_per_dist * HALO_HALF_PX);
             }
         }
+        let points: Vec<[f32; 3]> = halo.iter().chain(line.iter()).copied().collect();
         self.queue
             .write_buffer(&self.outline_buf, 0, bytemuck::cast_slice(&points));
+        self.outline_halo_count = halo.len() as u32;
         self.outline_count = points.len() as u32;
     }
 
@@ -502,6 +542,36 @@ mod tests {
             assert!(src.contains(&count), "missing `{count}`");
         }
     }
+}
+
+/// The main view's vertical field of view, in degrees (the perspective the world is drawn with).
+const OUTLINE_FOV_DEG: f32 = 70.0;
+
+/// Two triangles for the segment p0 to p1, `half` wide along `side` (a unit vector across the segment).
+fn push_quad(out: &mut Vec<[f32; 3]>, p0: [f32; 3], p1: [f32; 3], side: [f32; 3], half: f32) {
+    let s = [0, 1, 2].map(|k| side[k] * half);
+    let a = [0, 1, 2].map(|k| p0[k] + s[k]);
+    let b = [0, 1, 2].map(|k| p1[k] + s[k]);
+    let c = [0, 1, 2].map(|k| p1[k] - s[k]);
+    let d = [0, 1, 2].map(|k| p0[k] - s[k]);
+    out.extend_from_slice(&[a, b, c, a, c, d]);
+}
+
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn length(a: [f32; 3]) -> f32 {
+    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+
+fn normalize(a: [f32; 3]) -> [f32; 3] {
+    let l = length(a).max(1e-9);
+    [a[0] / l, a[1] / l, a[2] / l]
 }
 
 #[cfg(test)]
