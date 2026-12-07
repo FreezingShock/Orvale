@@ -44,6 +44,8 @@ Run what the change touches. CI runs the same commands on every PR.
 | Anything the eye judges | Section 3 |
 | Docs only | Nothing to build. CI skips the two app builds on a docs-only PR |
 
+Fast loop while you work: to confirm code compiles, run `cargo check -p orvale_game -p orvale_launcher --locked`, not a release build. Measured on 4 cores, 7 Dec 2026: a cold check took 35 s, and a check after one edited file took 1 s. A cold release build took 159 s and a release rebuild after one edit took 17 s. Build the release exe only when you need to run it or to match CI. Debug builds (`cargo build`) now skip dependency debug info, see `Cargo.toml`. On the PC, every worktree shares one `CARGO_TARGET_DIR` (`read-cheaply.md`), so dependencies compile once.
+
 Keep clippy on the core clean: `cargo clippy --release -p terrane_core --all-targets`. `PITFALLS.md` records two warnings reported on 4 Dec, so check the count before you claim zero. Lint fixes go in their own PR.
 
 Run builds and tests through the quiet runner: `tools/quiet.sh <label> <command>` prints one line when it passes, and the
