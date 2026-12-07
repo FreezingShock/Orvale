@@ -19,7 +19,7 @@ use crate::actor::Frame;
 use crate::menu::look;
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
-    Rect, Sense, Stroke, StrokeKind, Vec2,
+    Rect, Sense, Stroke, Vec2,
 };
 use glam::Vec3;
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
@@ -1497,25 +1497,8 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
     let r = Rect::from_min_size(at, vec2(TIP_WIDTH, height));
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
 
-    // The sharp panel: night fill, a stroke in the rarity colour, a rule inside, and an ember tick at the top left.
-    p.rect_filled(r, 0.0, colour(theme::NIGHT));
-    p.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(2.0_f32, colour(rar)),
-        StrokeKind::Inside,
-    );
-    p.rect_stroke(
-        r.shrink(4.0),
-        0.0,
-        Stroke::new(1.0_f32, colour(theme::RULE)),
-        StrokeKind::Inside,
-    );
-    p.rect_filled(
-        Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(16.0, 3.0)),
-        0.0,
-        colour(theme::EMBER),
-    );
+    // The shared tooltip plate (the shrine tooltip's style), with the outline and inner border in the rarity colour.
+    crate::menu::plate::tooltip_plate(&p, r, 1.0, rar, rar);
 
     let x = r.left() + TIP_PAD;
     let mut y = r.top() + TIP_PAD;
@@ -1557,13 +1540,9 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
 
 /// A small sharp tab: a panel fill, a 1 point outline, and the text in caps, centred.
 fn tab(p: &Painter, r: Rect, text: &str, outline: theme::Rgb, ink: theme::Rgb) {
-    p.rect_filled(r, 0.0, colour(theme::PANEL));
-    p.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(1.0_f32, colour(outline)),
-        StrokeKind::Inside,
-    );
+    // Chamfered like the plate, so a tag or the rarity line matches the tooltip it sits in.
+    look::chamfer_fill(p, r, 3.0, look::alpha(theme::PANEL, 1.0));
+    look::chamfer_line(p, r, 3.0, Stroke::new(1.0_f32, colour(outline)));
     p.text(
         r.center(),
         Align2::CENTER_CENTER,
