@@ -68,8 +68,10 @@ const TABS: [Option<Category>; 8] = [
     Some(Category::Special),
 ];
 
+/// A tab is wider than a slot, so the longest label ("Equipment") fits inside its bevel.
+const TAB_W: f32 = 56.0;
 /// The tab row's width: every tab and the gaps between them.
-const TAB_ROW_W: f32 = TABS.len() as f32 * SLOT + (TABS.len() as f32 - 1.0) * GAP;
+const TAB_ROW_W: f32 = TABS.len() as f32 * TAB_W + (TABS.len() as f32 - 1.0) * GAP;
 /// The tab icons' pixel grid, and the size of one cell on the window's tabs and on the Pack's strip.
 const ICON_N: i32 = 16;
 const ICON_PX: f32 = 2.25;
@@ -205,8 +207,8 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let ctx = ui.ctx().clone();
     let row_x = o.x + (W - TAB_ROW_W) / 2.0;
     for (i, tab) in TABS.iter().enumerate() {
-        let x = row_x + i as f32 * (SLOT + GAP);
-        let r = Rect::from_min_size(pos2(x, o.y + TAB_ROW_Y), vec2(SLOT, SLOT));
+        let x = row_x + i as f32 * (TAB_W + GAP);
+        let r = Rect::from_min_size(pos2(x, o.y + TAB_ROW_Y), vec2(TAB_W, SLOT));
         let resp = ui.interact(r, Id::new(("creative_tab", i)), Sense::click());
         if resp.clicked() && hud.creative_tab != i {
             switch_tab(hud, i);
@@ -228,7 +230,7 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
             r.center() + vec2(0.0, 14.0),
             Align2::CENTER_CENTER,
             tab_label(*tab),
-            FontId::proportional(11.0),
+            FontId::proportional(fit_label(ui, tab_label(*tab), TAB_W - 6.0)),
             colour(if selected { theme::GLOW } else { theme::FAINT }),
         );
         if resp.hovered() {
@@ -242,6 +244,25 @@ fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
                 r.right_top(),
             );
         }
+    }
+}
+
+/// The label size that fits `max_w`: 11 points, or smaller when the text is wider than that.
+fn fit_label(ui: &Ui, text: &str, max_w: f32) -> f32 {
+    const BASE: f32 = 11.0;
+    let w = ui.fonts(|f| {
+        f.layout_no_wrap(
+            text.to_string(),
+            FontId::proportional(BASE),
+            egui::Color32::WHITE,
+        )
+        .size()
+        .x
+    });
+    if w <= max_w {
+        BASE
+    } else {
+        (BASE * max_w / w).max(8.0)
     }
 }
 
@@ -492,9 +513,11 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
 fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Profile) {
     let ctx = ui.ctx().clone();
     let released = ctx.input(|input| input.pointer.any_released());
+    // The hotbar is the grid's width, centred in the panel the way the tabs are.
+    let hot_x = o.x + (W - GRID_W) / 2.0;
     for i in 0..HOTBAR_SIZE {
         let r = Rect::from_min_size(
-            pos2(o.x + MARGIN + i as f32 * (SLOT + GAP), o.y + HOT_Y),
+            pos2(hot_x + i as f32 * (SLOT + GAP), o.y + HOT_Y),
             vec2(SLOT, SLOT),
         );
         let resp = ui.interact(r, Id::new(("creative_hot", i)), Sense::click_and_drag());
