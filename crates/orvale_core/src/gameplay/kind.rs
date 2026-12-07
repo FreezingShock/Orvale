@@ -1,5 +1,5 @@
-//! What an item is, in caps, for the bottom line of a tooltip: a material is a BLOCK, a tool is the tool's
-//! name (an axe for Chop, a sword for Fight), armour is its piece and an accessory is a CHARM.
+//! What an item is, in caps, for the bottom line of a tooltip: a block is BLOCK, a resource is MATERIAL, a tool is
+//! the tool's name (an axe for Chop, a sword for Fight), armour is its piece and an accessory is a CHARM.
 //!
 //! The tooltip's bottom line is `line`: the rarity, then the kind, e.g. "RARE BLOCK" or "COMMON SWORD".
 
@@ -7,13 +7,14 @@ use terrane_core::registry::Tool;
 
 use super::action::Action;
 use super::inventory::Stack;
+use super::inventory::placed_block;
 use super::item::{Armour, Layer};
 use super::rarity;
 
 /// The kind of a stack, in caps.
 pub fn kind(stack: &Stack) -> &'static str {
     match stack {
-        Stack::Material { .. } => "BLOCK",
+        Stack::Material { .. } => material_kind(stack),
         Stack::Gear(gear) => match gear.def().map(|d| d.layer) {
             Some(Layer::Tool(action)) => tool_kind(action),
             Some(Layer::Break(class)) => break_kind(class),
@@ -21,6 +22,15 @@ pub fn kind(stack: &Stack) -> &'static str {
             Some(Layer::Accessory(_)) => "CHARM",
             None => "ITEM",
         },
+    }
+}
+
+/// A material stack is a BLOCK when the bag puts it down as a block (a log, a stone). A resource such as Gem
+/// Dust, Ruby or Grain has no block form, so it is a MATERIAL.
+pub fn material_kind(stack: &Stack) -> &'static str {
+    match placed_block(stack) {
+        Some(_) => "BLOCK",
+        None => "MATERIAL",
     }
 }
 
@@ -67,20 +77,38 @@ pub fn line(stack: &Stack) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gameplay::data;
     use crate::gameplay::item::Gear;
 
     #[test]
-    fn a_material_is_a_block_and_gem_dust_is_rare() {
+    fn gem_dust_is_a_rare_material_and_a_log_is_a_block() {
         let dust = Stack::Material {
             key: "orvale:gem_dust",
             count: 1,
         };
-        assert_eq!(line(&dust), "RARE BLOCK");
+        assert_eq!(line(&dust), "RARE MATERIAL");
         let log = Stack::Material {
             key: "orvale:oak_log",
             count: 9,
         };
         assert_eq!(line(&log), "COMMON BLOCK");
+    }
+
+    #[test]
+    fn every_material_says_block_only_when_the_bag_puts_it_down() {
+        for m in data::MATERIALS {
+            let stack = Stack::Material {
+                key: m.key,
+                count: 1,
+            };
+            let placed = placed_block(&stack).is_some();
+            let label = line(&stack);
+            if placed {
+                assert!(label.ends_with(" BLOCK"), "{} says {label}", m.key);
+            } else {
+                assert!(label.ends_with(" MATERIAL"), "{} says {label}", m.key);
+            }
+        }
     }
 
     #[test]
