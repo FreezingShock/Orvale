@@ -84,3 +84,11 @@ One typed record, `PlayerData`, in `orvale_core::save` (no dependencies; cargo-t
 
 - Save and load timings: none measured yet. PR 2 benches them.
 - Whether the legacy-file fallback ever fires for a real player today: not checked on a save with data in it.
+
+## 7. Baseline (added with `savebench`, 7 Dec 2026)
+
+Run: `cargo run --release -p orvale_core --bin savebench`, 4 logical cores (Linux cloud box, Intel Xeon 2.10 GHz), 2000 rounds.
+File is 3811 bytes. Encode body 18.6 us, encode file 44.0 us, decode 46.4 us. Relative baseline only; PC and Mac numbers are still to come.
+
+At this size save cost is not a bottleneck. The autosave encode is about 44 us every 30 s. Dirty tracking (PR 3) is justified by
+clarity and the growth of collections, not by speed today.
