@@ -4,8 +4,10 @@
 //! The rules, for a cell that is air or flowing water (the source and solid blocks never change here):
 //! - If the cell above is any water, the cell is flowing water of amount 8 (a falling column).
 //! - Otherwise it takes the best amount one step down from a horizontal neighbour: a source gives 7, flow of amount
-//!   `a` gives `a - 1`. A falling cell (amount 8) gives nothing sideways until it lands on something solid, so a
-//!   column in the air cannot spread out sideways level by level. A cell with no such neighbour is air.
+//!   `a` gives `a - 1`. Water that can still fall (air or flowing water below it) gives nothing sideways: it pours
+//!   down first, as in Minecraft, so a waterfall stays a column. A falling cell (amount 8) also gives nothing sideways
+//!   when it lands in water, so a fall merges into the pool below; it spreads only once it lands on something solid.
+//!   A cell with no such neighbour is air.
 //! - Nothing is written below y = 0, which is the world's floor (the player treats it as solid too).
 //!
 //! When a cell changes, its six neighbours are re-checked, so a removed supply drains the water it fed and nothing
@@ -54,19 +56,23 @@ fn wanted(w: &mut impl Cells, p: [i32; 3], now: u8) -> u8 {
         [p[0], p[1], p[2] - 1],
     ] {
         let b = w.block(n);
-        let amount = if b == SOURCE {
-            FLOW_LEVELS - 1
-        } else if let Some(a) = crate::block::flow_amount(b) {
-            // A falling cell spreads only once it has landed on something solid below it.
-            let below = w.block([n[0], n[1] - 1, n[2]]);
-            let landed = n[1] > 0 && below != AIR && !is_water(below);
-            if a == FLOW_LEVELS && !landed {
-                0
-            } else {
-                a.saturating_sub(1)
-            }
-        } else {
+        if !is_water(b) {
+            continue;
+        }
+        // Water that can still fall (air or flowing water below it) pours down, not sideways. Falling water
+        // (amount 8) also gives nothing sideways when it lands in water, so a fall merges into the pool below.
+        let below = w.block([n[0], n[1] - 1, n[2]]);
+        let falls = n[1] > 0 && (below == AIR || is_flow(below));
+        let amount = if falls {
             0
+        } else if b == SOURCE {
+            FLOW_LEVELS - 1
+        } else {
+            match crate::block::flow_amount(b) {
+                Some(a) if a == FLOW_LEVELS && is_water(below) => 0,
+                Some(a) => a - 1,
+                None => 0,
+            }
         };
         best = best.max(amount);
     }

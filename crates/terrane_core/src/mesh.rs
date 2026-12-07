@@ -150,10 +150,12 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
     let mut faces = 0u32;
     // Lanterns in the order the padded loops find them: x, then z, then y.
     let mut lamps = Vec::new();
+    let lamp_marks = crate::block::lamp_marks();
+    let is_lamp = |b: u8| lamp_marks[(b >> 6) as usize] & (1 << (b & 63)) != 0;
     for i in 0..CS {
         for b in 0..CS {
             for a in 0..CS {
-                if p[pidx(i + 1, a + 1, b + 1)] == LANTERN {
+                if is_lamp(p[pidx(i + 1, a + 1, b + 1)]) {
                     lamps.push([i as u8, a as u8, b as u8]);
                 }
             }
@@ -414,7 +416,7 @@ const NO_AO: u16 = 0xFF << 8;
 /// left out on purpose: canopies would split most of the terrain's merged faces (about 45% more quads).
 #[inline]
 pub fn occludes(b: u8) -> bool {
-    b != 0 && !is_water(b) && b != GLASS && !is_leaf(b)
+    b != 0 && !is_water(b) && b != GLASS && !is_leaf(b) && !crate::block::is_prop_block(b)
 }
 
 /// Occlusion key for the face at padded index `ci` whose outside cell sits at `off` (`up` or `dn`).
