@@ -149,7 +149,7 @@ fn rows(p: &Profile) -> Vec<Row> {
                 name: m.name,
                 family: m.family.name(),
                 blurb: "",
-                count: p.inventory.count(m.key),
+                count: p.collections.count(m.key),
                 ladder: NO_LADDER,
             }
         })

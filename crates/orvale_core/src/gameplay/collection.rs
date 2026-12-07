@@ -1,0 +1,166 @@
+//! The Collections store: how many of each item the player has ever gathered, the highest tier claimed for each item,
+//! and which recipes and buffs the claimed tiers have unlocked.
+//!
+//! Counts are lifetime. Using, crafting, selling or dropping an item does not lower its count. Items are keyed by their
+//! stable key (`data::MATERIALS`), and the sets by their own keys, so a save names the same thing in every build.
+//! Nothing here reads the bag: the bag is what the player holds, the store is what they have collected.
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The count an item needs for each tier, I to V. The tier shown on a collection is how many of these it has reached.
+pub const COLLECTION_TIERS: [u32; 5] = [10, 50, 200, 500, 1500];
+
+/// The tier reached for `count`, and the count the next tier needs (None at the top).
+pub fn collection_tier(count: u32) -> (u32, Option<u32>) {
+    let reached = COLLECTION_TIERS.iter().filter(|&&n| count >= n).count() as u32;
+    (reached, COLLECTION_TIERS.get(reached as usize).copied())
+}
+
+/// The collected counts, the claimed tiers and the unlocked recipes and buffs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Collections {
+    counts: BTreeMap<String, u32>,
+    /// The highest tier claimed for each item (0 = none). Claimed once; a later save never lowers it.
+    claimed: BTreeMap<String, u32>,
+    recipes: BTreeSet<String>,
+    buffs: BTreeSet<String>,
+}
+
+impl Collections {
+    /// Lifetime count of one item. Zero for an item never gathered.
+    pub fn count(&self, key: &str) -> u32 {
+        self.counts.get(key).copied().unwrap_or(0)
+    }
+
+    /// The highest tier claimed for one item (0 for none).
+    pub fn claimed_tier(&self, key: &str) -> u32 {
+        self.claimed.get(key).copied().unwrap_or(0)
+    }
+
+    /// Adds `n` gathered of `key`. Returns the tiers newly claimed by this gain, in order, so the caller can grant
+    /// their rewards. Counts saturate instead of wrapping.
+    pub fn record(&mut self, key: &str, n: u32) -> Vec<u32> {
+        let count = self.counts.entry(key.to_owned()).or_insert(0);
+        *count = count.saturating_add(n);
+        let count = *count;
+        self.claim_up_to(key, count)
+    }
+
+    /// Claims every tier the counts already reach. Run after a load, so a save written before a tier existed still
+    /// gets it. Returns (item, tier) for each tier newly claimed.
+    pub fn settle(&mut self) -> Vec<(String, u32)> {
+        let items: Vec<(String, u32)> = self.counts.iter().map(|(k, &c)| (k.clone(), c)).collect();
+        let mut claimed = Vec::new();
+        for (key, count) in items {
+            for tier in self.claim_up_to(&key, count) {
+                claimed.push((key.clone(), tier));
+            }
+        }
+        claimed
+    }
+
+    fn claim_up_to(&mut self, key: &str, count: u32) -> Vec<u32> {
+        let reached = collection_tier(count).0;
+        let mut newly = Vec::new();
+        let current = self.claimed.entry(key.to_owned()).or_insert(0);
+        while *current < reached {
+            *current += 1;
+            newly.push(*current);
+        }
+        newly
+    }
+
+    /// Restores one saved item: its count and claimed tier. Used by the save loader only.
+    pub fn restore(&mut self, key: &str, count: u32, tier: u32) {
+        if count > 0 {
+            self.counts.insert(key.to_owned(), count);
+        }
+        if tier > 0 {
+            self.claimed
+                .insert(key.to_owned(), tier.min(COLLECTION_TIERS.len() as u32));
+        }
+    }
+
+    /// Every item with a count or a claimed tier, in key order, for the save.
+    pub fn items(&self) -> Vec<(&str, u32, u32)> {
+        let mut keys: BTreeSet<&str> = self.counts.keys().map(String::as_str).collect();
+        keys.extend(self.claimed.keys().map(String::as_str));
+        keys.into_iter()
+            .map(|k| (k, self.count(k), self.claimed_tier(k)))
+            .filter(|&(_, c, t)| c > 0 || t > 0)
+            .collect()
+    }
+
+    /// Unlocks a recipe. Returns false if it was already unlocked.
+    pub fn unlock_recipe(&mut self, key: &str) -> bool {
+        self.recipes.insert(key.to_owned())
+    }
+
+    pub fn recipe_unlocked(&self, key: &str) -> bool {
+        self.recipes.contains(key)
+    }
+
+    /// Unlocks a buff. Returns false if it was already unlocked.
+    pub fn unlock_buff(&mut self, key: &str) -> bool {
+        self.buffs.insert(key.to_owned())
+    }
+
+    pub fn buff_unlocked(&self, key: &str) -> bool {
+        self.buffs.contains(key)
+    }
+
+    /// Unlocked recipe keys, in key order.
+    pub fn recipes(&self) -> impl Iterator<Item = &str> {
+        self.recipes.iter().map(String::as_str)
+    }
+
+    /// Unlocked buff keys, in key order.
+    pub fn buffs(&self) -> impl Iterator<Item = &str> {
+        self.buffs.iter().map(String::as_str)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_are_lifetime_and_claim_each_tier_once() {
+        let mut c = Collections::default();
+        assert_eq!(c.record("orvale:sap", 9), Vec::<u32>::new());
+        assert_eq!(c.record("orvale:sap", 1), vec![1]);
+        assert_eq!(c.record("orvale:sap", 40), vec![2]);
+        assert_eq!(c.count("orvale:sap"), 50);
+        assert_eq!(c.claimed_tier("orvale:sap"), 2);
+        assert!(c.record("orvale:sap", 1).is_empty());
+    }
+
+    #[test]
+    fn one_gain_can_claim_several_tiers() {
+        let mut c = Collections::default();
+        assert_eq!(c.record("orvale:oak_log", 600), vec![1, 2, 3, 4]);
+        assert_eq!(c.claimed_tier("orvale:oak_log"), 4);
+    }
+
+    #[test]
+    fn restore_then_settle_claims_what_the_counts_reach() {
+        let mut c = Collections::default();
+        c.restore("orvale:sap", 60, 0);
+        assert_eq!(
+            c.settle(),
+            vec![("orvale:sap".to_owned(), 1), ("orvale:sap".to_owned(), 2)]
+        );
+        assert!(c.settle().is_empty());
+    }
+
+    #[test]
+    fn saturates_and_keeps_sets_apart() {
+        let mut c = Collections::default();
+        c.restore("a", u32::MAX, 0);
+        c.record("a", 5);
+        assert_eq!(c.count("a"), u32::MAX);
+        assert!(c.unlock_recipe("wood_plank"));
+        assert!(!c.unlock_recipe("wood_plank"));
+        assert!(c.unlock_buff("wood_plank"));
+        assert!(c.recipe_unlocked("wood_plank") && c.buff_unlocked("wood_plank"));
+    }
+}
