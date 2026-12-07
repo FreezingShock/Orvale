@@ -47,11 +47,13 @@ const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
-/// The preview is narrow (a little over two slots); the gutters take what that leaves, four equal ones between gear,
-/// preview, crafting grid, arrow zone and output, with the same margin at both sides.
-const PREVIEW_W: f32 = 112.0;
-const GUTTER: f32 = (W - 2.0 * MARGIN - 2.0 * SLOT - PREVIEW_W - CRAFT_W - ARROW_W) / 4.0;
-const PREVIEW_X: f32 = GEAR_X + SLOT + GUTTER;
+/// The preview is wider than before (about 2.8 slots), and it sits close to the gear column (`PREVIEW_GAP`, the
+/// closest gap). The other three gutters share what is left, between preview, crafting grid, arrow zone and output.
+const PREVIEW_W: f32 = 140.0;
+const PREVIEW_GAP: f32 = 12.0;
+const GUTTER: f32 =
+    (W - 2.0 * MARGIN - 2.0 * SLOT - PREVIEW_GAP - PREVIEW_W - CRAFT_W - ARROW_W) / 3.0;
+const PREVIEW_X: f32 = GEAR_X + SLOT + PREVIEW_GAP;
 const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
