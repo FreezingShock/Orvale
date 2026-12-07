@@ -70,6 +70,12 @@ pub enum Feed {
     Quit,
 }
 
+/// Whether a tile overlaps the world border (see `worker::world_limit`).
+fn tile_inside_border(k: &Key) -> bool {
+    let span = (terrane_core::map::TILE << k.0) as f32;
+    crate::worker::world_limit().overlaps_square(k.1 as f32 * span, k.2 as f32 * span, span)
+}
+
 /// A finished tile image, `TILE_PX` square, RGBA.
 pub struct Image {
     pub key: Key,
@@ -655,6 +661,8 @@ impl MapView {
 
     /// Tells the map thread which tiles view `slot` (0 the minimap, 1 the fullscreen map) shows this frame.
     pub(crate) fn show(&mut self, slot: usize, keys: Vec<Key>) {
+        // Tiles wholly past the world border are never asked for, so nothing there is read or drawn.
+        let keys: Vec<Key> = keys.into_iter().filter(tile_inside_border).collect();
         let missing: Vec<Key> = keys
             .iter()
             .copied()

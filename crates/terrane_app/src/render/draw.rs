@@ -26,6 +26,8 @@ impl Gpu {
     ) -> Option<u32> {
         self.queue
             .write_buffer(&self.globals, 0, bytemuck::bytes_of(g));
+        // The outline's width depends on the eye, so its quads are rebuilt from this frame's camera.
+        self.build_outline([g.cam[0], g.cam[1], g.cam[2]]);
         let mut lap = crate::frame_stats::Lap::start();
         let t_acquire = Instant::now();
         let frame = match self.surface.get_current_texture() {
@@ -196,9 +198,12 @@ impl Gpu {
             pass.set_pipeline(&self.snow_pipeline);
             pass.draw(0..3, 0..1);
             if self.outline_count > 0 {
-                pass.set_pipeline(&self.outline);
+                // The dark halo first, then the cream line over it. Both are quads (see `build_outline`).
                 pass.set_vertex_buffer(0, self.outline_buf.slice(..));
-                pass.draw(0..self.outline_count, 0..1);
+                pass.set_pipeline(&self.outline_halo);
+                pass.draw(0..self.outline_halo_count, 0..1);
+                pass.set_pipeline(&self.outline);
+                pass.draw(self.outline_halo_count..self.outline_count, 0..1);
             }
             if self.crack_count > 0 {
                 pass.set_pipeline(&self.crack);

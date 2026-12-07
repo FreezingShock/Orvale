@@ -331,13 +331,10 @@ impl App {
         } else {
             1.0
         };
-        // x: the per-pixel lantern strength. Off when block light is baked into the meshes (mesh.rs), which
-        // would otherwise light every lantern twice.
-        let lantern = if crate::mesh::block_light_on() {
-            0.0
-        } else {
-            0.2 + 0.8 * night
-        };
+        // x: the per-pixel lantern strength. It stays on with block light baked in (mesh.rs): zeroing it made the
+        // A/B night shots darker and flatter, since the baked corners only add a small warm lift. The baked light
+        // then sits on top of the pools, so B is brighter and warmer than A, not a replacement for it.
+        let lantern = 0.2 + 0.8 * night;
         let env = [lantern, night, smooth, 0.0];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
@@ -922,6 +919,7 @@ impl App {
                 .loaded(self.player.body.feet, self.player.fall_reach(dt));
         if !frozen {
             self.player.step(&mut self.collision, input, dt);
+            self.player.keep_inside(crate::worker::world_limit());
             self.movement_effects(dt);
             self.walk_sounds(dt);
         }

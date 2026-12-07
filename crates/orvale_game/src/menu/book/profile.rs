@@ -8,6 +8,7 @@ use orvale_core::buttons::Skill;
 use orvale_core::gameplay::item::Gear;
 use orvale_core::hub::accent;
 use orvale_core::profile_page::{self, Attribute};
+use orvale_core::stats;
 
 /// The vertical gap between gear slots.
 const GEAR_ROW_GAP: f32 = 4.0;
@@ -15,6 +16,11 @@ const GEAR_ROW_GAP: f32 = 4.0;
 const GEAR_S: f32 = 40.0;
 /// The gap between skill slots.
 const SKILL_GAP: f32 = 8.0;
+/// The attribute grid's slot size and gap, the Hearthbook's own slot size.
+const ATTR_SLOT: f32 = 64.0;
+const ATTR_GAP: f32 = 14.0;
+/// The most columns the attribute grid shows, so a group reads as a block.
+const ATTR_COLS: usize = 4;
 /// A sharp label panel's height.
 const LABEL_H: f32 = 14.0;
 
@@ -305,41 +311,28 @@ fn skill_slot(
             accent: accent::of_button(skill),
         },
     );
-    // Bevel and shine: a bright gloss over the top half, a light inner edge on the top and left, a dark inner edge on
-    // the bottom and right, and a shadow pressed in along the top, so the tile reads as a raised, pressed button.
+    // Bevel and shine: a bright gloss over the top half, a light inner edge and a dark inner edge. The gloss and the
+    // edges follow the slot's chamfered corners, so no square corner pokes past the bevel.
     let inner = face.shrink(3.0);
-    let gloss = Rect::from_min_max(inner.left_top(), Pos2::new(inner.right(), inner.center().y));
-    p.rect_filled(gloss, 0.0, col([255, 250, 230], 0.10));
-    p.rect_filled(
-        Rect::from_min_size(inner.left_top(), Vec2::new(inner.width(), 3.0)),
-        0.0,
-        col([20, 18, 40], 0.35),
-    );
+    let c = (CUT_BIG - 3.0).max(1.0);
+    let top_half = Rect::from_min_max(inner.left_top(), Pos2::new(inner.right(), inner.center().y));
+    let hp = p.with_clip_rect(top_half.intersect(p.clip_rect()));
+    plate::fill_bevel(&hp, inner, c, col([255, 250, 230], 0.10));
+    let band = Rect::from_min_size(inner.left_top(), Vec2::new(inner.width(), 3.0));
+    let bp = p.with_clip_rect(band.intersect(p.clip_rect()));
+    plate::fill_bevel(&bp, inner, c, col([20, 18, 40], 0.35));
+    plate::stroke_bevel(p, inner, c, col([255, 250, 230], 0.45));
     p.line_segment(
         [
-            inner.left_top() + Vec2::new(1.0, 1.0),
-            inner.right_top() + Vec2::new(-1.0, 1.0),
-        ],
-        Stroke::new(1.0_f32, col([255, 250, 230], 0.55)),
-    );
-    p.line_segment(
-        [
-            inner.left_top() + Vec2::new(1.0, 1.0),
-            inner.left_bottom() + Vec2::new(1.0, -1.0),
-        ],
-        Stroke::new(1.0_f32, col([255, 250, 230], 0.35)),
-    );
-    p.line_segment(
-        [
-            inner.left_bottom() + Vec2::new(1.0, -1.0),
-            inner.right_bottom() + Vec2::new(-1.0, -1.0),
+            inner.left_bottom() + Vec2::new(c, -1.0),
+            inner.right_bottom() + Vec2::new(-c, -1.0),
         ],
         Stroke::new(2.0_f32, col([20, 18, 40], 0.7)),
     );
     p.line_segment(
         [
-            inner.right_top() + Vec2::new(-1.0, 1.0),
-            inner.right_bottom() + Vec2::new(-1.0, -1.0),
+            inner.right_top() + Vec2::new(-1.0, c),
+            inner.right_bottom() + Vec2::new(-1.0, -c),
         ],
         Stroke::new(2.0_f32, col([20, 18, 40], 0.55)),
     );
@@ -354,7 +347,8 @@ fn skill_slot(
     );
     let attrs = profile_page::lines(skill);
     if resp.clicked() {
-        nav.to = Some(BookPage::Tile(Tile::Skills));
+        // Each attribute slot opens its own subpage, listing that group's stats.
+        nav.to = Some(BookPage::Attrs(skill));
     }
     if resp.hovered() {
         // The card sits beside the tile, not over it, so a click on the card cannot reach the tile and open Skills.
@@ -472,4 +466,238 @@ fn attribute_tip(
 /// An RGB triple as an egui colour.
 fn col_of(rgb: [u8; 3]) -> egui::Color32 {
     egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2])
+}
+
+/// The stats one attribute subpage lists: General the body and bonus stats, a skill its own group.
+fn page_stats(skill: Skill) -> Vec<stats::Stat> {
+    let groups: &[stats::Group] = match skill {
+        Skill::General => &[stats::Group::Body, stats::Group::Bonus],
+        Skill::Combat => &[stats::Group::Combat],
+        Skill::Mining => &[stats::Group::Mining],
+        Skill::Foraging => &[stats::Group::Foraging],
+        Skill::Farming => &[stats::Group::Farming],
+        Skill::Fishing => &[stats::Group::Fishing],
+    };
+    stats::REGISTRY
+        .iter()
+        .filter(|row| groups.contains(&row.group))
+        .map(|row| row.stat)
+        .collect()
+}
+
+/// One attribute subpage: the group's header, an ordered grid with one icon slot per stat, then Back and Close. The
+/// slot's hover card explains the stat: what it does, where its total comes from, and the total.
+pub(super) fn attrs_view(
+    ui: &mut Ui,
+    inner: Rect,
+    book: &Book,
+    profile: &Profile,
+    skill: Skill,
+    rp: f32,
+    nav: &mut Nav,
+) {
+    let p = ui.painter().clone();
+    let (name, key) = SKILLS
+        .iter()
+        .find(|(s, _, _)| *s == skill)
+        .map(|(_, key, name)| (*name, *key))
+        .unwrap_or(("General", "skill_general"));
+    let title = format!("{name} Attributes");
+    let _ = head(ui, inner, book, &title, false, &[], key, rp, None);
+
+    let top = inner.top() + HEAD_H + 6.0;
+    let bottom = inner.bottom() - FOOT_H - 8.0;
+    let list = page_stats(skill);
+    let totals = stats::totals(profile);
+    let accent_hue = accent::of_button(skill);
+
+    // The grid: up to four columns, in the registry's order, centred in the body.
+    let width = inner.width() - 32.0;
+    let fit = (((width + ATTR_GAP) / (ATTR_SLOT + ATTR_GAP)).floor() as usize).max(1);
+    let cols = fit.min(ATTR_COLS);
+    let grid_w = cols as f32 * ATTR_SLOT + (cols as f32 - 1.0) * ATTR_GAP;
+    let x0 = inner.center().x - grid_w / 2.0;
+    for (i, stat) in list.iter().enumerate() {
+        let (c, r) = (i % cols, i / cols);
+        let rect = Rect::from_min_size(
+            Pos2::new(
+                x0 + c as f32 * (ATTR_SLOT + ATTR_GAP),
+                top + r as f32 * (ATTR_SLOT + ATTR_GAP),
+            ),
+            Vec2::splat(ATTR_SLOT),
+        );
+        if rect.bottom() > bottom {
+            break;
+        }
+        let (resp, hot, _) = hover(ui, Id::new(("attr_slot", i)), rect, false);
+        let face = raised(
+            &p,
+            rect,
+            Look {
+                hot,
+                press: resp.is_pointer_button_down_on(),
+                gold: hot > 0.0,
+                warm: false,
+                locked: false,
+                small: false,
+                big: false,
+                accent: accent_hue,
+            },
+        );
+        // The stat's own 12 pixel icon, three points a pixel, centred in the slot.
+        let px = 3.0;
+        let s = 12.0 * px;
+        terrane_app::menu::sprite::draw(
+            &p,
+            stat.icon(),
+            sprites::color,
+            face.center() - Vec2::new(s / 2.0, s / 2.0),
+            px,
+            false,
+        );
+        if resp.hovered() {
+            stat_tip(
+                ui.ctx(),
+                rect.right_top(),
+                *stat,
+                profile,
+                &totals,
+                accent_hue,
+            );
+        }
+    }
+
+    footer(ui, inner, BookPage::Tile(Tile::Profile), nav, Beat::SHOWN);
+}
+
+/// The hover card for one stat: its name in its colour, its total at the right, what it does, then the parts that
+/// make the total in their source colours. It uses the universal tooltip plate and sits beside the slot.
+fn stat_tip(
+    ctx: &Context,
+    at: Pos2,
+    stat: stats::Stat,
+    profile: &Profile,
+    totals: &stats::Totals,
+    hue: Option<Rgb>,
+) {
+    const W: f32 = 260.0;
+    const PAD: f32 = 14.0;
+    const PART_H: f32 = 18.0;
+    let info = stat.info();
+    let tint = profile_page::tint(info.name);
+    let frame = hue.unwrap_or(theme::EMBER);
+    let parts = stats::breakdown(profile, stat);
+    let text_w = W - 2.0 * PAD;
+    let desc = ctx.fonts(|f| {
+        f.layout(
+            info.text.to_string(),
+            body_font(11.0),
+            col(theme::MUTED, 1.0),
+            text_w,
+        )
+    });
+    let desc_h = desc.size().y;
+    let parts_h = if parts.is_empty() {
+        PART_H
+    } else {
+        parts.len() as f32 * PART_H
+    };
+    let h = PAD + 34.0 + 10.0 + desc_h + 12.0 + 16.0 + parts_h + PAD;
+
+    let screen = ctx.screen_rect();
+    let x = (at.x + 8.0).clamp(
+        screen.left() + 8.0,
+        (screen.right() - W - 8.0).max(screen.left() + 8.0),
+    );
+    let y = at.y.clamp(
+        screen.top() + 8.0,
+        (screen.bottom() - h - 8.0).max(screen.top() + 8.0),
+    );
+    let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(W, h));
+
+    let p = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("attr_tip")));
+    terrane_app::menu::plate::tooltip_plate(&p, rect, 1.0, frame, frame);
+    let left = rect.left() + PAD;
+    let right = rect.right() - PAD;
+
+    // Header: the stat's name in its colour, the total at the right.
+    plate::text(
+        &p,
+        Pos2::new(left, rect.top() + PAD + 10.0),
+        Align2::LEFT_CENTER,
+        info.name,
+        display_font(16.0),
+        tint,
+        1.0,
+    );
+    plate::text(
+        &p,
+        Pos2::new(right, rect.top() + PAD + 10.0),
+        Align2::RIGHT_CENTER,
+        &stats::total_text(stat, totals.get(stat)),
+        display_font(16.0),
+        theme::CREAM,
+        1.0,
+    );
+    p.line_segment(
+        [
+            Pos2::new(left, rect.top() + PAD + 26.0),
+            Pos2::new(right, rect.top() + PAD + 26.0),
+        ],
+        Stroke::new(1.0_f32, col(frame, 0.5)),
+    );
+
+    // What it does.
+    p.galley(
+        Pos2::new(left, rect.top() + PAD + 34.0),
+        desc,
+        col(theme::MUTED, 1.0),
+    );
+
+    // Where the total comes from, each part in its source colour.
+    let mut y = rect.top() + PAD + 34.0 + desc_h + 12.0;
+    p.line_segment(
+        [Pos2::new(left, y), Pos2::new(right, y)],
+        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
+    );
+    y += 8.0;
+    if parts.is_empty() {
+        plate::text(
+            &p,
+            Pos2::new(left, y + PART_H / 2.0),
+            Align2::LEFT_CENTER,
+            "No sources yet",
+            body_font(11.0),
+            theme::STONE_LIGHT,
+            1.0,
+        );
+    }
+    for (source, value) in parts {
+        let label = match source {
+            stats::Source::Base => "Base",
+            stats::Source::Item => "Gear",
+            stats::Source::Reforge => "Reforge",
+            stats::Source::Set => "Set bonus",
+        };
+        let c = stats::source_colour(source);
+        plate::text(
+            &p,
+            Pos2::new(left, y + PART_H / 2.0),
+            Align2::LEFT_CENTER,
+            label,
+            body_font(11.5),
+            c,
+            1.0,
+        );
+        plate::text(
+            &p,
+            Pos2::new(right, y + PART_H / 2.0),
+            Align2::RIGHT_CENTER,
+            &stats::amount_text(stat, value),
+            body_font(11.5),
+            c,
+            1.0,
+        );
+        y += PART_H;
+    }
 }
