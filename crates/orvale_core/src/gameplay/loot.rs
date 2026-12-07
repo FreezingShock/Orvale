@@ -28,11 +28,89 @@ fn one_in(cell: [i32; 3], n: u32, salt: u32) -> bool {
     ((h as u32) >> 16).is_multiple_of(n)
 }
 
+/// A fraction in [0, 1) from the cell and a salt. The same cell always gives the same fraction.
+fn roll(cell: [i32; 3], salt: u32) -> f32 {
+    let h = cell[0].wrapping_mul(73_856_093)
+        ^ cell[1].wrapping_mul(19_349_663)
+        ^ cell[2].wrapping_mul(83_492_791)
+        ^ salt as i32;
+    ((h as u32) >> 16) as f32 / 65_536.0
+}
+
+/// Whether `block` is the registry block called `name`.
+fn named(block: u8, name: &str) -> bool {
+    blocks::REGISTRY.id_of(name) == Some(block)
+}
+
+/// The ore blocks and what each gives when broken: the bars or coal, not the ore itself (Mining collection).
+const ORE_DROPS: &[(&str, &str)] = &[
+    ("coal_ore", "orvale:coal"),
+    ("iron_ore", "orvale:iron_bars"),
+    ("gold_ore", "orvale:gold_bars"),
+];
+
+/// The blocks the Mining skill works: stone-class blocks and ores. Breaking Power, Mining Speed and Mining
+/// Fortune reach these, and nothing else.
+const MINING_BLOCKS: &[&str] = &[
+    "stone",
+    "cobble",
+    "sand",
+    "gravel",
+    "dark_stone",
+    "glow_stone",
+    "coal_ore",
+    "iron_ore",
+    "gold_ore",
+];
+
+/// The rare Mining bonus drops: block, drop, one chance in `n` before Ore Luck, and a salt so each row rolls on
+/// its own. A block gives at most one bonus per break (the first row that hits).
+const MINING_BONUS: &[(&str, &str, u32, u32)] = &[
+    ("gravel", "orvale:lapis_lazuli", 12, 0x9e37_79b9),
+    ("dark_stone", "orvale:redspark_dust", 8, 0x7f4a_7c15),
+    ("dark_stone", "orvale:diamond", 80, 0x2c1b_3c6d),
+    ("gold_ore", "orvale:emerald", 60, 0x6a09_e667),
+];
+
+/// Whether `block` is an ore (Breaking Power reaches only these).
+pub fn is_ore(block: u8) -> bool {
+    ORE_DROPS.iter().any(|(name, _)| named(block, name))
+}
+
+/// Whether `block` is worked by the Mining skill (see `MINING_BLOCKS`).
+pub fn is_mining_block(block: u8) -> bool {
+    MINING_BLOCKS.iter().any(|name| named(block, name))
+}
+
+/// The rare Mining bonus a broken block gives, or `None`. Ore Luck is a fraction that scales each row's chance
+/// (0.2 means 20% more often). Chosen from the cell, so the same break always gives the same answer.
+pub fn mining_bonus_for_block(block: u8, cell: [i32; 3], ore_luck: f32) -> Option<&'static str> {
+    MINING_BONUS.iter().find_map(|&(name, key, n, salt)| {
+        let chance = (1.0 / n as f32) * (1.0 + ore_luck.max(0.0));
+        (named(block, name) && roll(cell, salt) < chance).then_some(key)
+    })
+}
+
+/// The one bonus a broken block gives, if any: the old bonuses (sap, glowstone dust) first, then the rare Mining
+/// bonuses. Both the world drop and the Collections count read this, so they always agree.
+pub fn bonus_drop(block: u8, cell: [i32; 3], ore_luck: f32) -> Option<&'static str> {
+    bonus_for_block(block, cell).or_else(|| mining_bonus_for_block(block, cell, ore_luck))
+}
+
+/// How many extra copies of a Mining block's main drop Mining Fortune gives: 1 or 0, for a chance in `fortune`
+/// (a fraction, 0.04 means 4%).
+pub fn fortune_extra(block: u8, cell: [i32; 3], fortune: f32) -> u32 {
+    u32::from(is_mining_block(block) && roll(cell, 0x3c6e_f372) < fortune.max(0.0))
+}
+
 /// The material a broken block drops, or `None` for no drop. `cell` is the block's world cell: leaves drop a
 /// sapling in one of four cells, chosen from the cell so the same block always gives the same answer.
 pub fn material_for_block(block: u8, cell: [i32; 3]) -> Option<&'static str> {
     if block == Block::Trunk as u8 {
         return Some("orvale:oak_log");
+    }
+    if let Some((_, key)) = ORE_DROPS.iter().find(|(name, _)| named(block, name)) {
+        return Some(key);
     }
     let def = blocks::def(block)?;
     if def.material == Material::Leaf {
@@ -83,6 +161,8 @@ mod tests {
             let drop = material_for_block(id, [0, 5, 0]);
             if id == Block::Trunk as u8 {
                 assert_eq!(drop, Some("orvale:oak_log"), "{} gives its log", def.name);
+            } else if let Some((_, key)) = ORE_DROPS.iter().find(|(n, _)| *n == def.name) {
+                assert_eq!(drop, Some(*key), "{} gives its bars or coal", def.name);
             } else if def.material == Material::Leaf {
                 assert!(
                     matches!(drop, None | Some("orvale:sapling")),
@@ -126,6 +206,63 @@ mod tests {
             "gem dust came from {dust} of 400 stones"
         );
         assert_eq!(bonus_for_block(Block::Stone as u8, [1, 2, 3]), None);
+    }
+
+    #[test]
+    fn ores_give_their_bars_or_coal_and_not_themselves() {
+        let ore = |n: &str| blocks::REGISTRY.id_of(n).unwrap();
+        assert_eq!(
+            material_for_block(ore("coal_ore"), [1, 2, 3]),
+            Some("orvale:coal")
+        );
+        assert_eq!(
+            material_for_block(ore("iron_ore"), [1, 2, 3]),
+            Some("orvale:iron_bars")
+        );
+        assert_eq!(
+            material_for_block(ore("gold_ore"), [1, 2, 3]),
+            Some("orvale:gold_bars")
+        );
+    }
+
+    /// Counts the cells in a 2000-cell sample that give `key` as a Mining bonus, at the given Ore Luck.
+    fn bonus_hits(block: u8, key: &str, ore_luck: f32) -> usize {
+        (0..2000)
+            .filter(|&x| mining_bonus_for_block(block, [x, 7, -x / 3], ore_luck) == Some(key))
+            .count()
+    }
+
+    #[test]
+    fn rare_mining_bonuses_are_rare_and_ore_luck_raises_them() {
+        let gravel = blocks::REGISTRY.id_of("gravel").unwrap();
+        // One in twelve of 2000 is about 167.
+        let base = bonus_hits(gravel, "orvale:lapis_lazuli", 0.0);
+        assert!((110..230).contains(&base), "lapis came from {base} of 2000");
+        // Ore Luck of 1.0 doubles the chance.
+        let lucky = bonus_hits(gravel, "orvale:lapis_lazuli", 1.0);
+        assert!(lucky > base + 100, "luck gave {lucky}, base {base}");
+        // A block with no bonus table gives none.
+        let stone = Block::Stone as u8;
+        assert_eq!(mining_bonus_for_block(stone, [1, 2, 3], 9.0), None);
+    }
+
+    #[test]
+    fn fortune_adds_copies_only_on_mining_blocks() {
+        let stone = Block::Stone as u8;
+        let extra: u32 = (0..2000)
+            .map(|x| fortune_extra(stone, [x, 3, 5], 0.1))
+            .sum();
+        assert!(
+            (140..260).contains(&extra),
+            "fortune gave {extra} of 2000 at 10%"
+        );
+        assert_eq!(
+            (0..2000)
+                .map(|x| fortune_extra(Block::Trunk as u8, [x, 3, 5], 1.0))
+                .sum::<u32>(),
+            0,
+            "wood is not a mining block"
+        );
     }
 
     #[test]

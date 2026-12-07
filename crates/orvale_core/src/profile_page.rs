@@ -34,12 +34,12 @@ const COMBAT: &[Attribute] = &[
     line("Attack Speed", 0.15, true),
     line("Knockback", 0.05, false),
 ];
+/// Mining's four attributes. `pipeline::mining_mods` reads these by name, so keep the names in step with it.
 const MINING: &[Attribute] = &[
-    line("Mining Fortune", 0.2, false),
     line("Mining Speed", 0.45, true),
-    line("Mining Increase", 0.1, true),
+    line("Breaking Power", 0.45, true),
+    line("Mining Fortune", 4.0, true),
     line("Ore Luck", 0.2, true),
-    line("Stone Yield", 0.1, false),
 ];
 const FORAGING: &[Attribute] = &[
     line("Chop Power", 0.05, true),
@@ -65,10 +65,9 @@ pub fn tint(name: &str) -> Rgb {
         "Crit Chance" | "Ore Luck" | "Catch Luck" | "Sapling Luck" | "Seed Luck" => {
             theme::RARITY_EPIC
         }
-        "Crit Damage" | "Damage" | "Chop Power" => theme::EMBER,
-        "Mining Fortune" | "Mining Increase" | "Wood Yield" | "Crop Yield" => theme::GLOW,
+        "Crit Damage" | "Damage" | "Chop Power" | "Breaking Power" => theme::EMBER,
+        "Mining Fortune" | "Wood Yield" | "Crop Yield" => theme::GLOW,
         "Mining Speed" | "Knockback" | "Line Strength" => theme::RARITY_RARE,
-        "Stone Yield" => theme::STONE_LIGHT,
         _ => theme::CREAM,
     }
 }
@@ -379,7 +378,7 @@ mod tests {
 
     #[test]
     fn attribute_values_grow_with_level() {
-        let mining_speed = lines(Skill::Mining)[1];
+        let mining_speed = lines(Skill::Mining)[0];
         assert_eq!(text(mining_speed, 0), "+0%");
         assert_eq!(text(mining_speed, 20), "+9%");
         assert!(value(mining_speed, 20) > value(mining_speed, 10));

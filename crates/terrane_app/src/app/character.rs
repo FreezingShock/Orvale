@@ -473,23 +473,13 @@ fn stamina_shot(name: &str) -> Option<f32> {
     }
 }
 
-/// The sharp bevel for a rectangle: its four corners cut at `cut`, the same silhouette as the hotbar's slot plates.
-fn bevel_points(min: [f32; 2], max: [f32; 2], cut: f32) -> [[f32; 2]; 8] {
-    [
-        [min[0] + cut, min[1]],
-        [max[0] - cut, min[1]],
-        [max[0], min[1] + cut],
-        [max[0], max[1] - cut],
-        [max[0] - cut, max[1]],
-        [min[0] + cut, max[1]],
-        [min[0], max[1] - cut],
-        [min[0], min[1] + cut],
-    ]
-}
-
-/// A beveled, sharp-cornered rectangle, filled.
+/// A beveled, sharp-cornered rectangle, filled: its corners cut at `cut`, the same silhouette as the hotbar's slot plates.
 fn bevel(f: &mut Frame, screen: [f32; 2], min: [f32; 2], max: [f32; 2], cut: f32, rgba: [u8; 4]) {
-    f.poly(screen, &bevel_points(min, max, cut), rgba);
+    f.poly(
+        screen,
+        &terrane_core::chamfer::chamfer_corners(min, max, cut),
+        rgba,
+    );
 }
 
 /// A thick line from `a` to `b`, as a convex quad.

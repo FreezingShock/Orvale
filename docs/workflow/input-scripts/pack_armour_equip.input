@@ -1,0 +1,43 @@
+# Armour equip: shift-click puts a helmet on from the hotbar, a right click puts boots on, a drag puts leggings in
+# their own slot (a drag onto the chest slot is refused), and a drag from the helmet slot takes it off to the hotbar.
+# Setup: one helmet, one pair of boots and one pair of leggings go into the first hotbar cells. Coordinates are
+# window pixels at 1280x720 (the Pack open, the hotbar row at y 584; the gear column at x 416, y 168/224/280/336).
+give orvale:wood_helmet 1
+give orvale:wood_boots 1
+give orvale:wood_leggings 1
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+shot armour_0_before
+# Shift-click the helmet in hotbar cell 1: it goes on the head slot.
+key down ShiftLeft
+wait 5
+click left 416 584
+wait 20
+key up ShiftLeft
+wait 20
+shot armour_1_shift_helmet
+# Right click the boots in hotbar cell 2: they go on the feet slot.
+click right 472 584
+wait 20
+shot armour_2_right_boots
+# Drag the leggings onto the chest slot: refused, so they fly back to hotbar cell 3.
+drag 528 584 416 224 30
+wait 40
+shot armour_3_chest_refused
+# Drag the leggings onto the leggings slot: accepted.
+drag 528 584 416 280 30
+wait 40
+shot armour_4_drag_leggings
+# Drag the helmet off its slot into hotbar cell 5: it comes off.
+drag 416 168 640 584 30
+wait 40
+shot armour_5_unequip
+log after_armour
+key tap KeyE
+wait 20
+expect pack closed
+quit

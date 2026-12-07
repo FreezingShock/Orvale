@@ -164,6 +164,9 @@ pub struct Hud {
     /// How far the book has replaced gear and crafting: a shared `motion::Tween`, 0 gear to 1 book. Gear and crafting
     /// shrink away and the book grows in, both vertically (see `pack::show`).
     pub book_t: Tween,
+    /// When the current book swap began (wall clock). Past its own span the swap lands at once, so a slow frame rate
+    /// cannot hold the book's clicks off for seconds (see `pack::show` and `book_live`).
+    pub book_since: Option<std::time::Instant>,
     /// What the book asked for in the last Pack frame (Options, Close). The app takes it once per frame.
     pub book_act: Option<crate::game::BookAct>,
     pub drops: Vec<Drop>,
@@ -203,8 +206,13 @@ pub struct Hud {
     pub creative_turn: Tween,
     /// Creative mode is on (set each frame by the app). The Pack's gear face then shows the creative tabs.
     pub creative_mode: bool,
+    /// Shift is held, from the app's pressed keys (set each frame), so a scripted run sees it as a player does.
+    pub shift_held: bool,
     /// A stack dragged from the creative grid, held under the pointer until it is dropped on an empty hotbar slot.
     pub creative_held: Option<orvale_core::gameplay::inventory::Stack>,
+    /// The creative grid's rectangle while the window is open (set by the game each frame). A bag or hotbar stack
+    /// released over it is thrown away.
+    pub creative_trash: Option<Rect>,
     /// The last craft failed, so the window says why.
     pub craft_failed: bool,
     /// How far the crafting window's recipe list is scrolled, in points from its top.
@@ -365,6 +373,21 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
 }
 
 impl Hud {
+    /// Advance the Pack's open motion and the book swap by `dt`. The swap must not outlive its own time on the wall
+    /// clock: the step moves a little per frame, so at a low frame rate a swap could run for seconds and keep the
+    /// book's clicks off. Past its longest span it lands, at any frame rate.
+    pub fn step_pack_motion(&mut self, dt: f32) {
+        self.pack_motion.step(dt);
+        self.book_t.step(dt);
+        if self.book_t.moving()
+            && self
+                .book_since
+                .is_some_and(|t| t.elapsed().as_secs_f32() > pack::BOOK_SWAP_MAX_SECS)
+        {
+            self.book_t.pose(if self.book_open { 1.0 } else { 0.0 });
+        }
+    }
+
     /// Open or close the Pack. The flag and its open motion change together, so the Pack plays its own open or close.
     pub fn set_pack_open(&mut self, open: bool) {
         if open != self.pack_open {
@@ -390,6 +413,7 @@ impl Hud {
             self.book_t = Tween::new(pack::BOOK_OPEN_SECS, pack::BOOK_CLOSE_SECS);
             self.book_t.pose(at);
         }
+        self.book_since = Some(std::time::Instant::now());
         self.book_open = open;
         self.book_t.go(open);
         if open {
@@ -477,11 +501,12 @@ impl Hud {
 
     /// A block was broken at `cell`. The material it gives (if any) lands where it was, with any bonus beside it.
     pub fn broke(&mut self, block: u8, cell: [i32; 3], now: f32) {
-        self.broke_n(block, cell, 1, now);
+        self.broke_n(block, cell, 1, 0.0, now);
     }
 
-    /// `broke`, with `count` of the main drop (skill attributes such as Double Ore Chance can make it more than 1).
-    pub fn broke_n(&mut self, block: u8, cell: [i32; 3], count: u32, now: f32) {
+    /// `broke`, with `count` of the main drop (Mining Fortune can make it more than 1) and `ore_luck`,
+    /// the Ore Luck fraction that raises the rare bonus rolls (see `loot::bonus_drop`).
+    pub fn broke_n(&mut self, block: u8, cell: [i32; 3], count: u32, ore_luck: f32, now: f32) {
         let ground = Vec3::new(cell[0] as f32 + 0.5, cell[1] as f32, cell[2] as f32 + 0.5);
         // Each drop pops out of the block's centre and slides to a spot a little off it, picked from the cell so the
         // same break always scatters the same way. A bonus drop (sap, gem dust) goes the other way.
@@ -501,7 +526,7 @@ impl Hud {
                 now,
             );
         }
-        if let Some(key) = loot::bonus_for_block(block, cell) {
+        if let Some(key) = loot::bonus_drop(block, cell, ore_luck) {
             self.spawn_from(
                 Stack::Material { key, count: 1 },
                 ground,
@@ -1043,8 +1068,7 @@ pub fn show(
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
-    hud.pack_motion.step(dt);
-    hud.book_t.step(dt);
+    hud.step_pack_motion(dt);
     hud.creative_t.step(dt);
     hud.creative_turn.step(dt);
     // The grid's scroll eases toward its target: about a tenth of the gap per frame at 60 fps.
@@ -1277,6 +1301,31 @@ pub fn click_slot(ctx: &Context, hud: &mut Hud, profile: &Profile, slot: Slot, r
     }
 }
 
+/// Shift-click in Creative mode clears a bag or hotbar slot: the stack is thrown away at once, as the creative
+/// trash does. Returns true when the click was taken this way. Survival never clears on shift.
+pub fn shift_clear(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Slot) -> bool {
+    let shift = hud.shift_held || ctx.input(|i| i.modifiers.shift);
+    if !hud.creative_mode || !shift || hud.drag.is_some() {
+        return false;
+    }
+    slots::discard(profile, slot)
+}
+
+/// Shift-click on a bag slot that holds gear puts it on, as a right click does: the piece goes to the slot it fits,
+/// and whatever it replaces goes back to this bag slot. Returns true when the piece was put on. A stack that does not
+/// fit any slot (a material, or a tool with no tool slot) returns false, so the click falls through as before.
+pub fn shift_equip(ctx: &Context, hud: &mut Hud, profile: &mut Profile, bag: usize) -> bool {
+    let shift = hud.shift_held || ctx.input(|i| i.modifiers.shift);
+    if !shift || hud.drag.is_some() || !matches!(profile.inventory.get(bag), Some(Stack::Gear(_))) {
+        return false;
+    }
+    let worn = profile.equip(bag).is_ok();
+    if worn {
+        hud.cues.push(orvale_core::sound::Event::Equip);
+    }
+    worn
+}
+
 /// Whether this frame's pointer release puts the stack down: always for a dragged stack, and for a click-held one only
 /// once it has been through a frame since the click that picked it up (that click's own release does not count).
 pub fn takes_release(d: &Drag, released: bool) -> bool {
@@ -1378,6 +1427,9 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         *age < POP_TIME
     });
     let (pointer, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_released()));
+    if !hud.creative_open {
+        hud.creative_trash = None;
+    }
     let Some(mut d) = hud.drag.take() else {
         return;
     };
@@ -1391,14 +1443,33 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         Phase::Lift | Phase::Carry => {
             // A held stack is put down by a click after the one that picked it up; a dragged one, by the release.
             if takes_release(&d, released) {
+                // Released over the creative grid: a bag or hotbar stack is thrown away. Gear stays where it was.
+                let over_trash = hud.creative_open
+                    && hud.creative_trash.is_some_and(|r| r.contains(p.to_pos2()));
+                if over_trash && matches!(d.from, Slot::Bag(_) | Slot::Hotbar(_)) {
+                    slots::discard(profile, d.from);
+                    hud.drag = None;
+                    return;
+                }
                 let target = hud
                     .slots
                     .iter()
                     .find(|(_, r)| r.contains(p.to_pos2()))
                     .copied();
+                let from = d.from;
                 release(&mut d, target, |from, to| {
                     slots::apply(&mut hud.grid, profile, from, to)
                 });
+                // A piece that landed in a gear slot sounds as put on; one that came out of one, as taken off.
+                if let Phase::Land(to) = d.phase {
+                    match (from, to) {
+                        (Slot::Gear(_), Slot::Bag(_) | Slot::Hotbar(_)) => {
+                            hud.cues.push(orvale_core::sound::Event::Unequip);
+                        }
+                        (_, Slot::Gear(_)) => hud.cues.push(orvale_core::sound::Event::Equip),
+                        _ => {}
+                    }
+                }
             } else {
                 d.goal = p;
                 if d.phase == Phase::Lift {
@@ -1741,8 +1812,41 @@ mod tests {
 
     /// One Pack frame's motion, as `show` steps it.
     fn frame(hud: &mut Hud, dt: f32) {
-        hud.pack_motion.step(dt);
-        hud.book_t.step(dt);
+        hud.step_pack_motion(dt);
+    }
+
+    /// Presses of M and E at 60 fps (1/60 s), each followed by three frames: each press restarts the swap from
+    /// wherever it is. After a second of rest with no presses, the Pack must sit shown on its face, not part-way.
+    #[test]
+    fn a_book_swap_restarted_every_few_frames_still_lands_at_60_fps() {
+        let mut hud = Hud::default();
+        let dt = 1.0 / 60.0;
+        for i in 0..240 {
+            if i % 2 == 0 {
+                hud.press_book();
+            } else {
+                hud.press_pack();
+            }
+            for _ in 0..3 {
+                frame(&mut hud, dt);
+            }
+        }
+        for _ in 0..60 {
+            frame(&mut hud, dt);
+        }
+        assert!(
+            hud.book_t.shown() || hud.book_t.hidden(),
+            "book swap stuck part-way"
+        );
+        assert!(
+            hud.pack_motion.shown() || hud.pack_motion.hidden(),
+            "Pack stuck part-way"
+        );
+        assert_eq!(
+            hud.book_open,
+            hud.book_t.shown(),
+            "the swap must end on the face that is open"
+        );
     }
 
     /// After any run of E, M and switch-chip presses at any pace, the Pack settles: open and fully shown with its face

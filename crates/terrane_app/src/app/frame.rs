@@ -236,7 +236,21 @@ impl App {
                         block,
                         cell,
                     );
-                    self.hud.broke_n(block, cell, count, now);
+                    // Mining Fortune can add a copy of a Mining block's main drop.
+                    let mods = orvale_core::gameplay::pipeline::mining_mods(&self.profile);
+                    let count = count
+                        + orvale_core::gameplay::loot::fortune_extra(block, cell, mods.fortune);
+                    // Collections count what the break gives, the same drops the world spawns.
+                    if let Some(key) = orvale_core::gameplay::loot::material_for_block(block, cell)
+                    {
+                        self.profile.collections.record(key, count);
+                    }
+                    if let Some(key) =
+                        orvale_core::gameplay::loot::bonus_drop(block, cell, mods.ore_luck)
+                    {
+                        self.profile.collections.record(key, 1);
+                    }
+                    self.hud.broke_n(block, cell, count, mods.ore_luck, now);
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
@@ -786,6 +800,9 @@ impl App {
             return breaking.map(|(cell, _)| (cell, stage));
         }
         self.mining.wood_speed = self.profile.buttons.wood_speed();
+        let mining = orvale_core::gameplay::pipeline::mining_mods(&self.profile);
+        self.mining.mine_bonus = mining.mining_speed;
+        self.mining.ore_bonus = mining.breaking_power;
         match self.mining.update(dt, mode, held, aimed, holding) {
             Step::Break => {
                 self.break_aimed();

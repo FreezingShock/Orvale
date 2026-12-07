@@ -46,10 +46,22 @@ pub const MATERIAL_RARITY: &[(&str, Rarity)] = &[
     ("orvale:stick", Rarity::Common),
     ("orvale:sapling", Rarity::Uncommon),
     ("orvale:gem_dust", Rarity::Rare),
+    ("orvale:coal", Rarity::Common),
+    ("orvale:iron_bars", Rarity::Uncommon),
+    ("orvale:gold_bars", Rarity::Uncommon),
+    ("orvale:lapis_lazuli", Rarity::Uncommon),
+    ("orvale:redspark_dust", Rarity::Uncommon),
+    ("orvale:diamond", Rarity::Epic),
+    ("orvale:emerald", Rarity::Epic),
     ("orvale:honeycomb", Rarity::Uncommon),
     ("orvale:pearl", Rarity::Rare),
     ("orvale:wool", Rarity::Common),
     ("orvale:ember", Rarity::Epic),
+    ("orvale:sunbrass_ingot", Rarity::Rare),
+    ("orvale:azure_steel_ingot", Rarity::Epic),
+    ("orvale:glow_steel_ingot", Rarity::Epic),
+    ("orvale:rime_diamond_ingot", Rarity::Legendary),
+    ("orvale:verdant_ingot", Rarity::Legendary),
 ];
 
 /// The rarity of one material by its key.
