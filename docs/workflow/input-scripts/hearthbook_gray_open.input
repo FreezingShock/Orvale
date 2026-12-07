@@ -1,0 +1,33 @@
+# Hearthbook gray check: from play, M opens the book straight away, then E then M (inventory to Hearthbook).
+# Shots show the Pack while it opens (the fade) and once settled. Checks nothing by itself: read the shots and report.
+# Run: see docs/workflow/scripted-input.md.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+key tap KeyM
+wait_ms 30
+shot m_open_t30
+wait_ms 90
+shot m_open_t120
+wait_ms 200
+shot m_open_t320
+wait_ms 1200
+shot m_open_settled
+log m_open_settled
+key tap KeyM
+wait_ms 1200
+shot m_closed
+log m_closed
+key tap KeyE
+wait_ms 1200
+shot e_gear_settled
+log e_gear_settled
+key tap KeyM
+wait_ms 30
+shot e_to_book_t30
+wait_ms 1200
+shot e_to_book_settled
+log e_to_book_settled
+expect pack open
+expect menu closed
+quit
