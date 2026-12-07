@@ -58,6 +58,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `mouse down\|up left\|right` | A button pressed or released where the pointer is. |
 | `click left\|right [x y]` | Moves to x y if given, presses, releases on the next frame. |
 | `drag <x0> <y0> <x1> <y1> <n>` | Left button from x0,y0 to x1,y1 over n frames, then released. |
+| `stand <x> <y> <z> <yaw> <pitch>` | Puts the feet and the view at a place (yaw = atan2(dz, dx), radians; pitch up positive) and zeroes the velocity. For placing and breaking at an exact aim. |
 | `scroll <lines>` | Wheel up (positive) or down (negative). It steps the hotbar in play. |
 | `look <dx> <dy>` | Raw mouse motion, as for turning the view. It turns the view only while the pointer is captured. |
 | `chat open\|close` | The chat box, as T and Escape. |
@@ -65,7 +66,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `chat send` | Sends the open box's line, as Enter does (the box closes). |
 | `give <item> <n>` | Puts n of a material in the bag, as a pickup would. Setup for a count check. Item names are the material table's keys, such as `orvale:oak_log`. |
 | `shot <name>` | A PNG named `<name>.png`, taken on this frame. The script waits until it is saved. |
-| `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, and the selected hotbar slot. |
+| `log [label]` | A line of state in the report: whether the Pack, chat and menu are open, the selected hotbar slot, whether the mouse is captured and the held block. |
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
 | `expect pack\|chat\|menu open\|closed` | The state of that panel. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
