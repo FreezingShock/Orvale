@@ -423,11 +423,29 @@ impl Ledger {
     pub fn total_level(&self) -> u32 {
         Skill::ALL.iter().map(|&s| self.skill_level(s)).sum()
     }
+
+    /// The total the player sees: the six shown levels added up (each skill counts at least Lv 1).
+    pub fn shown_total_level(&self) -> u32 {
+        Skill::ALL
+            .iter()
+            .map(|&s| shown_level(self.skill_level(s)))
+            .sum()
+    }
 }
 
 /// Total skill XP that reaches level `n`.
 pub const fn xp_for(n: u32) -> u64 {
     25 * n as u64 * (n as u64 + 1) / 2
+}
+
+/// The number a skill shows the player. Every skill starts at Lv 1, so a level of 0 (no XP yet) reads as Lv 1. Every
+/// other level reads as itself, so the XP thresholds, the tier gates and the perk values do not move.
+pub const fn shown_level(level: u32) -> u32 {
+    if level == 0 {
+        1
+    } else {
+        level
+    }
 }
 
 /// The level a total of skill XP reaches. Capped at `MAX_SKILL_LEVEL`.
@@ -520,6 +538,16 @@ mod tests {
             }
         }
         n
+    }
+
+    #[test]
+    fn every_skill_shows_at_least_lv_one() {
+        assert_eq!(shown_level(0), 1);
+        assert_eq!(shown_level(1), 1);
+        assert_eq!(shown_level(7), 7);
+        let l = Ledger::default();
+        assert_eq!(l.shown_total_level(), 6);
+        assert_eq!(l.total_level(), 0);
     }
 
     #[test]
