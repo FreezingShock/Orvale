@@ -379,10 +379,10 @@ impl Generator {
                             }
                             landmark_cell(lm.kind, x0, y0, z0, cell, plan.seed, plan.spawn)
                         } else {
-                            landmark_block(lm.kind, dx, y0 + cell / 2, dz, plan.seed, plan.spawn)
+                            landmark_id(lm.kind, dx, y0 + cell / 2, dz, plan.seed, plan.spawn)
                         };
                         if let Some(b) = b {
-                            d[idx(i, j, k)] = b as u8;
+                            d[idx(i, j, k)] = b;
                         }
                     }
                 }
@@ -639,17 +639,42 @@ fn landmark_cell(
     cell: i32,
     seed: u64,
     spawn: &dyn SpawnContent,
-) -> Option<B> {
+) -> Option<u8> {
     for dy in (y0..y0 + cell).rev() {
         for dz in z0..z0 + cell {
             for dx in x0..x0 + cell {
-                if let Some(b) = landmark_block(kind, dx, dy, dz, seed, spawn) {
+                // State blocks are small models drawn only at the finest level; a coarse cell skips them, so a lantern
+                // does not hide the paving or the wall in its cell.
+                let found = if cell == 1 {
+                    landmark_id(kind, dx, dy, dz, seed, spawn)
+                } else {
+                    landmark_block(kind, dx, dy, dz, seed, spawn).map(|b| b as u8)
+                };
+                if let Some(b) = found {
                     return Some(b);
                 }
             }
         }
     }
     None
+}
+
+/// `landmark_block` as a block id. The spawn plaza's content may also put down state blocks (`SpawnContent::state_block`),
+/// which are ids the legacy `Block` list cannot hold, and they take the cell over the plain block.
+fn landmark_id(
+    kind: Kind,
+    dx: i32,
+    dy: i32,
+    dz: i32,
+    seed: u64,
+    spawn: &dyn SpawnContent,
+) -> Option<u8> {
+    if matches!(kind, Kind::SpawnPlaza) {
+        if let Some(id) = spawn.state_block(dx, dy, dz, seed) {
+            return Some(id);
+        }
+    }
+    landmark_block(kind, dx, dy, dz, seed, spawn).map(|b| b as u8)
 }
 
 /// The shape of each landmark as a function: given an offset from its centre at ground level,
@@ -750,8 +775,12 @@ pub fn landmark_block(
                     B::Cobble
                 });
             }
+            // The lamp room: a glass cage round one lantern that stands on the tower's top course.
             if (51..=54).contains(&dy) && r <= 2.5 {
-                return Some(B::Lantern);
+                if dy == 51 && r < 1.0 {
+                    return Some(B::Lantern);
+                }
+                return (r > 1.6).then_some(B::Glass);
             }
             if dy == 55 && r <= 4.0 {
                 return Some(B::DarkStone);

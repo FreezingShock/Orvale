@@ -88,6 +88,12 @@ pub enum Act {
     },
     Scroll(f32),
     Look(f64, f64),
+    /// Puts the feet at `at` and turns the view to `yaw` and `pitch` (radians, `yaw = atan2(dz, dx)`), with no fall.
+    Stand {
+        at: [f32; 3],
+        yaw: f32,
+        pitch: f32,
+    },
     Give {
         item: String,
         n: u32,
@@ -333,6 +339,11 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         }
         ["scroll", n] => ops.push(Op::Act(Act::Scroll(num(n)?))),
         ["look", dx, dy] => ops.push(Op::Act(Act::Look(num(dx)?, num(dy)?))),
+        ["stand", x, y, z, yaw, pitch] => ops.push(Op::Act(Act::Stand {
+            at: [num(x)?, num(y)?, num(z)?],
+            yaw: num(yaw)?,
+            pitch: num(pitch)?,
+        })),
         ["chat", "open"] => ops.push(Op::Act(Act::Chat(true))),
         ["chat", "close"] => ops.push(Op::Act(Act::Chat(false))),
         ["chat", "send"] => ops.push(Op::Act(Act::ChatSend)),
@@ -557,6 +568,20 @@ mod tests {
                 pressed: false
             })
         );
+    }
+
+    #[test]
+    fn stand_sets_the_feet_and_the_view() {
+        let ops = parse("stand 507.5 181 509.5 1.57 -0.2").unwrap();
+        assert_eq!(
+            ops,
+            vec![Op::Act(Act::Stand {
+                at: [507.5, 181.0, 509.5],
+                yaw: 1.57,
+                pitch: -0.2
+            })]
+        );
+        assert!(parse("stand 1 2 3").is_err());
     }
 
     #[test]
