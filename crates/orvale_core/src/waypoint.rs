@@ -50,6 +50,19 @@ impl Icon {
         Icon::Bridge,
     ];
 
+    /// The map shape for this icon, as an index into the map's shape list (0 diamond, 1 square, 2 triangle, 3 star,
+    /// 4 flag, 5 ring). On the map a shape is enough to tell icons apart; the full art is drawn in the world.
+    pub fn map_shape(self) -> u8 {
+        match self {
+            Icon::Pin | Icon::Cairn | Icon::Tree => 0,
+            Icon::House | Icon::Anvil | Icon::Chest | Icon::Bridge => 1,
+            Icon::Tent | Icon::Mountain => 2,
+            Icon::Star => 3,
+            Icon::Flag => 4,
+            Icon::Skull => 5,
+        }
+    }
+
     /// The word the save file uses.
     pub fn key(self) -> &'static str {
         match self {
