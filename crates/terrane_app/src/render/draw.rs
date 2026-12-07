@@ -283,6 +283,12 @@ impl Gpu {
             &view,
             [self.config.width, self.config.height],
         );
+        // Seed-switch reveal: keep the world-only frame for the next switch, then draw the ring over the new world.
+        let size = [self.config.width, self.config.height];
+        self.ring
+            .copy_backdrop(&self.device, &mut encoder, &frame.texture, size);
+        self.ring
+            .draw(&self.device, &self.queue, &mut encoder, &view, size);
         if self.glass_ok && !panels.is_empty() {
             // Liquid glass: blur the finished world, then draw the glass panels over it.
             let size = [self.config.width, self.config.height];

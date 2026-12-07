@@ -408,6 +408,9 @@ impl App {
         self.collision = Default::default();
         self.light.mark_dirty();
         self.spawn_settle = true;
+        if let Some(gpu) = self.gpu.as_mut() {
+            gpu.ring.start();
+        }
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
