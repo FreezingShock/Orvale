@@ -4,6 +4,7 @@ pub mod anim;
 pub mod art;
 pub mod art_paint;
 pub mod block;
+pub mod bounds;
 pub mod camera;
 pub mod chamfer;
 pub mod chat;

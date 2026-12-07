@@ -173,6 +173,11 @@ pub(crate) fn start_world(
 /// Blocks the camera must move before the view is selected again.
 const CAMERA_STEP: i32 = 4;
 
+/// The world border (see `orvale_core::WORLD_HALF`), as the engine's square limit.
+pub(crate) fn world_limit() -> terrane_core::bounds::Limit {
+    terrane_core::bounds::Limit::square(orvale_core::WORLD_HALF)
+}
+
 /// Longest the ring bounds wait for the queue to empty before they are sent anyway.
 const RINGS_WAIT: Duration = Duration::from_millis(500);
 
@@ -209,6 +214,7 @@ fn worker(
         budget.world_bytes,
         store,
     )
+    .with_limit(world_limit())
     .with_gen_cache(GenCache::open_default(
         seed,
         // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
@@ -412,7 +418,13 @@ fn worker(
         if dirty {
             dirty = false;
             sel_cam = cam;
-            let selection = hold.select((cam[0], cam[1], cam[2]), view.0, view.1);
+            // Past the world border nothing is wanted: no chunk is queued, generated or meshed there.
+            let limit = world_limit();
+            let selection: Vec<ChunkPos> = hold
+                .select((cam[0], cam[1], cam[2]), view.0, view.1)
+                .into_iter()
+                .filter(|p| limit.contains_chunk(*p))
+                .collect();
             let bounds = hold.bounds(view.0);
             // A jump: the new finest ring barely meets the one on screen. Nothing on screen stands for the new ground,
             // so the old chunks leave at once and the new ring's bounds go out now. Waiting would draw the old
