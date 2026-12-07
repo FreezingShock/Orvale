@@ -289,47 +289,11 @@ fn sprite_size(px: f32) -> f32 {
     14.0 * px
 }
 
-/// Draw a sprite with its outline at `at` (top-left), each pixel `px` points. Grey for locked slots.
+/// Draw a sprite with its outline at `at` (top-left), each pixel `px` points. Grey for locked slots. The art is the
+/// one the Pack's gear slots draw too (`terrane_app::menu::sprite`), so an empty slot looks the same in both.
 fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
     let s = profile_page::icon(key).unwrap_or_else(|| sprites::get(key));
-    let on = |x: i32, y: i32| -> bool {
-        (0..12).contains(&x) && (0..12).contains(&y) && s[y as usize].as_bytes()[x as usize] != b'.'
-    };
-    let cell = |x: i32, y: i32| {
-        Rect::from_min_size(
-            at + Vec2::new((x + 1) as f32 * px, (y + 1) as f32 * px),
-            Vec2::splat(px),
-        )
-    };
-    // Outline: every clear pixel next to a filled one.
-    for y in -1..13 {
-        for x in -1..13 {
-            if !on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) {
-                p.rect_filled(
-                    cell(x, y),
-                    0.0,
-                    Color32::from_rgba_unmultiplied(12, 14, 26, 235),
-                );
-            }
-        }
-    }
-    for y in 0..12 {
-        for x in 0..12 {
-            let Some(c) = sprites::color(s[y as usize].as_bytes()[x as usize] as char) else {
-                continue;
-            };
-            let c = if grey { grey_of(c) } else { c };
-            // Light from the top left: lit where the top or left edge is open, shaded at the bottom or right.
-            let c = if !on(x, y - 1) || !on(x - 1, y) {
-                lerp(c, [255, 250, 220], 0.28)
-            } else if !on(x, y + 1) || !on(x + 1, y) {
-                lerp(c, [20, 18, 40], 0.32)
-            } else {
-                c
-            };
-            p.rect_filled(cell(x, y), 0.0, col(c, 1.0));
-        }
-    }
+    terrane_app::menu::sprite::draw(p, s, sprites::color, at, px, grey);
 }
 
 /// The milestone star in one tint, drawn like `sprite`: the same dark outline and the same light from the top left,
@@ -371,12 +335,6 @@ fn star_tinted(p: &Painter, at: Pos2, px: f32, tint: Rgb) {
             p.rect_filled(cell(x, y), 0.0, col(c, 1.0));
         }
     }
-}
-
-fn grey_of(c: Rgb) -> Rgb {
-    let l = (c[0] as u32 * 3 + c[1] as u32 * 6 + c[2] as u32) / 10;
-    let l = (l as f32 * 0.6) as u8;
-    [l, l, l.saturating_add(16)]
 }
 
 /// How a raised slot is drawn.

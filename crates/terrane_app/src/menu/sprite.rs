@@ -1,0 +1,73 @@
+//! Pixel sprites drawn on a painter: a 12 by 12 grid, one character per pixel, in the palette the menus pass in.
+//! Each is drawn with a dark outline, a lit top-left edge and a shaded bottom-right edge, so none reads flat. The
+//! profile page and the Pack's gear slots both draw their art through `draw`, so an empty slot looks the same on both.
+use super::plate::col;
+use egui::{Color32, Painter, Pos2, Rect, Vec2};
+
+/// One sprite: twelve rows of twelve characters. `.` is clear; `color` says what each other character draws.
+pub type Grid = [&'static str; 12];
+/// The colour of a sprite character, or None for clear.
+pub type Palette = fn(char) -> Option<Rgb>;
+
+type Rgb = [u8; 3];
+
+/// The pixel size of a sprite drawn `px` points a pixel, outline included.
+pub fn size(px: f32) -> f32 {
+    14.0 * px
+}
+
+/// Draws the sprite `s` with its outline at `at` (top-left), each pixel `px` points. `grey` dims it, as an empty
+/// slot's silhouette is drawn.
+pub fn draw(p: &Painter, s: &Grid, palette: Palette, at: Pos2, px: f32, grey: bool) {
+    let on = |x: i32, y: i32| -> bool {
+        (0..12).contains(&x) && (0..12).contains(&y) && s[y as usize].as_bytes()[x as usize] != b'.'
+    };
+    let cell = |x: i32, y: i32| {
+        Rect::from_min_size(
+            at + Vec2::new((x + 1) as f32 * px, (y + 1) as f32 * px),
+            Vec2::splat(px),
+        )
+    };
+    // Outline: every clear pixel next to a filled one.
+    for y in -1..13 {
+        for x in -1..13 {
+            if !on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) {
+                p.rect_filled(
+                    cell(x, y),
+                    0.0,
+                    Color32::from_rgba_unmultiplied(12, 14, 26, 235),
+                );
+            }
+        }
+    }
+    for y in 0..12 {
+        for x in 0..12 {
+            let Some(c) = palette(s[y as usize].as_bytes()[x as usize] as char) else {
+                continue;
+            };
+            let c = if grey { grey_of(c) } else { c };
+            // Light from the top left: lit where the top or left edge is open, shaded at the bottom or right.
+            let c = if !on(x, y - 1) || !on(x - 1, y) {
+                lerp(c, [255, 250, 220], 0.28)
+            } else if !on(x, y + 1) || !on(x + 1, y) {
+                lerp(c, [20, 18, 40], 0.32)
+            } else {
+                c
+            };
+            p.rect_filled(cell(x, y), 0.0, col(c, 1.0));
+        }
+    }
+}
+
+/// A straight blend of two colours: `t` of the way from `a` to `b`.
+fn lerp(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let mix = |i: usize| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t).round() as u8;
+    [mix(0), mix(1), mix(2)]
+}
+
+/// The dimmed version of a colour, for an empty slot's silhouette.
+fn grey_of(c: Rgb) -> Rgb {
+    let l = (c[0] as u32 * 3 + c[1] as u32 * 6 + c[2] as u32) / 10;
+    let l = (l as f32 * 0.6) as u8;
+    [l, l, l.saturating_add(16)]
+}

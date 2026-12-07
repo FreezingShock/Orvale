@@ -27,6 +27,7 @@ pub struct Clock {
 impl Clock {
     /// Starts a reveal from the middle of the screen.
     pub fn start(&mut self) {
+        crate::pool::log_mark("ring start");
         self.elapsed = Some(0.0);
         self.waited = 0.0;
     }
@@ -58,6 +59,7 @@ impl Clock {
         }
         *e += dt;
         if *e >= RUN_SECS {
+            crate::pool::log_mark("ring end");
             self.elapsed = None;
         }
     }
@@ -212,7 +214,7 @@ impl Reveal {
         // `TERRANE_RING_PIN=<0..1>` holds the ring at that size, so a capture can show it mid-run.
         let enabled = enabled
             && std::env::var("TERRANE_RING").as_deref() != Ok("off")
-            && !super::switch_is_assemble();
+            && super::switch_mode() == super::SwitchMode::Screen;
         let pin = std::env::var("TERRANE_RING_PIN")
             .ok()
             .and_then(|v| v.parse::<f32>().ok());
@@ -295,7 +297,7 @@ impl Reveal {
 
     /// Starts a reveal, if there is a saved frame of the old world to show outside the ring.
     pub fn start(&mut self) {
-        if self.enabled && self.snap_valid && !super::switch_is_assemble() {
+        if self.enabled && self.snap_valid {
             self.clock = match self.pin {
                 Some(p) => Clock::pinned(p),
                 None => {
@@ -315,7 +317,7 @@ impl Reveal {
         frame: &wgpu::Texture,
         size: [u32; 2],
     ) {
-        if !self.enabled || self.clock.active() || super::switch_is_assemble() {
+        if !self.enabled || self.clock.active() {
             return;
         }
         let size = [size[0].max(1), size[1].max(1)];
