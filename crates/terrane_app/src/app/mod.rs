@@ -702,9 +702,25 @@ impl ApplicationHandler for App {
             return;
         }
         self.autosave();
-        if self.headless() {
-            // A hidden window gets no paint events, so capture and scripted-input runs draw from here and keep polling.
-            event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
+        // The window is created hidden (see `resumed`). A hidden window gets no paint events, so until its first frame
+        // is drawn, this loop draws from here. If nothing has drawn after 3 seconds, show the window anyway, so a
+        // stalled start never leaves an invisible window. Captures never show their window.
+        if !self.headless()
+            && !self.window_shown
+            && self.started.elapsed() > std::time::Duration::from_secs(3)
+        {
+            self.window_shown = true;
+            if let Some(gpu) = &self.gpu {
+                gpu.window.set_visible(true);
+            }
+        }
+        let pumping = self.headless() || !self.window_shown;
+        event_loop.set_control_flow(if pumping {
+            winit::event_loop::ControlFlow::Poll
+        } else {
+            winit::event_loop::ControlFlow::Wait
+        });
+        if pumping {
             self.frame();
         }
         if let Some(gpu) = &self.gpu {
