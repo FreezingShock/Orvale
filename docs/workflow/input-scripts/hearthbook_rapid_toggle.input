@@ -1,0 +1,56 @@
+# Hearthbook repro: open and close the Pack quickly (M, E, M), then click a main slot at settle times.
+# Clicks should open Quests after a settle. Before a fix, the click after 1.2 s does nothing while keys still work.
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+key tap KeyM
+wait_ms 90
+key tap KeyE
+wait_ms 110
+key tap KeyM
+wait_ms 60
+key tap KeyM
+wait_ms 90
+key tap KeyE
+wait_ms 110
+key tap KeyM
+wait_ms 60
+key tap KeyM
+wait_ms 90
+key tap KeyE
+wait_ms 110
+key tap KeyM
+wait_ms 60
+key tap KeyM
+wait_ms 90
+key tap KeyE
+wait_ms 110
+key tap KeyM
+wait_ms 60
+key tap KeyM
+wait_ms 90
+key tap KeyE
+wait_ms 110
+key tap KeyM
+wait_ms 60
+key tap KeyM
+wait_ms 90
+key tap KeyE
+wait_ms 110
+key tap KeyM
+wait_ms 60
+wait_ms 900
+click left 714 204
+wait_ms 800
+shot rapid_toggle_click
+log rapid_toggle_click
+key tap KeyM
+wait_ms 900
+shot rapid_after_close
+log rapid_after_close
+key tap KeyM
+wait_ms 900
+click left 714 204
+wait_ms 800
+shot rapid_reopen_click
+log rapid_reopen_click
