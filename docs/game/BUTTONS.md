@@ -92,7 +92,7 @@ Each skill level adds a little of one attribute (placeholder numbers):
 
 | Skill | Attribute | Per level | Effect |
 | --- | --- | --- | --- |
-| Mining | Double Ore Chance | +4% | stone and metal blocks drop extra (there are no ore blocks yet) |
+| Mining | (folded into Mining Fortune, 7 Dec) | +4% per level as Mining Fortune | stone, cobble, sand, gravel, ores drop extra (`gameplay/pipeline.rs` `mining_mods`) |
 | Farming | Double Crop Chance | +4% | plants and crops drop extra |
 | Foraging | Foraging Speed | +4% | wood breaks faster |
 | Foraging | Double Log Chance | +2% | wood drops extra logs |
