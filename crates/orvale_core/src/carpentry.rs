@@ -62,6 +62,16 @@ pub const FENCE_SPRITES: [[&str; PIECES]; 8] = [
     fence_sprites!("palm_plank"),
 ];
 
+/// Which log each tree species grows, as text for the gencache key: the generated trees depend on it, and it is not in
+/// the block table.
+pub fn woods_source() -> String {
+    blocks::WOODS
+        .iter()
+        .map(|w| w.0)
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 /// Gives each tree species its own log (`blocks::WOODS`): the world grows spruce, maple, acacia, willow and palm
 /// trees from their own wood, not from the oak log. Called with `ground::mark_prop_blocks`, before any chunk exists.
 pub fn register_woods() {

@@ -719,7 +719,10 @@ impl App {
                         self.hud.creative_search.clear();
                         // The search preset shows typed text in the box, so the fix can be seen in a shot.
                         if p.name == "hud_creative_search" {
-                            self.hud.creative_search.push_str("stone");
+                            self.hud.creative_search.push_str(
+                                &std::env::var("TERRANE_CAPTURE_SEARCH")
+                                    .unwrap_or_else(|_| "stone".into()),
+                            );
                         }
                         self.hud.creative_scroll = 0;
                     }

@@ -218,9 +218,10 @@ fn worker(
         seed,
         // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
         &format!(
-            "{}\0{}",
+            "{}\0{}\0{}",
             terrane_core::content::SpawnContent::source(&orvale_core::village::SPAWN),
-            orvale_core::ids::table_source()
+            orvale_core::ids::table_source(),
+            orvale_core::carpentry::woods_source()
         ),
     ));
     world.inner_leaves = leaf >= 3;

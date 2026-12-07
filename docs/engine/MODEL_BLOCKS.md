@@ -30,3 +30,11 @@ Built on this system; game rules live in `orvale_core/src/carpentry.rs`.
 - **Village lampposts** are fences (post dy 1 to 4 plus arm); the lantern hangs from the arm.
 - Known gaps: grass slab sides show soil (no turf fringe); fences and slabs do not hold wall lanterns; the slab crack overlay is skipped; fence states vanish at coarse LOD.
 - Testing: `TERRANE_CARPENTRY_LAB=1`, preset `carpentry_lab`, script `carpentry_place.input`, `orvale_core` carpentry tests.
+
+### Species woods, turf fringe, aim arms, cracks (follow-up)
+
+- **Every tree species has its own log** (`blocks::WOODS`): spruce, maple, acacia, willow and palm logs, each with a plank, a slab pair and a fence, a log-to-plank recipe (1 log gives 4 planks), slab (3 planks give 6) and fence (4 planks and 2 sticks give 3). Oak keeps `trunk`, birch keeps `birch`, bush and sapling keep `trunk`, and dark oak is the village's `dark_plank` (no log). The engine hook is generic: `tree::set_wood_id(species, id)` and `block::mark_tree_wood(id)` (map), called by `carpentry::register_woods` from `ground::mark_prop_blocks`. Only level-0 chunks place the species log; coarse LOD keeps the plain wood block (hidden under the canopy). The species mapping is in the gencache key (`carpentry::woods_source`).
+- **Id layout**: the first set's slabs and fences keep their ids; the species logs, planks, then their slabs and fences are appended after (`blocks::build`).
+- **Turf fringe**: the side face of a bottom slab carries mode 7 in the vertex alpha (`mesh.rs SLAB_SIDE_MODE`); the shader (`shader.wgsl`, `surface`) reads the upper half of the block's turf side, so the fringe hangs from the slab's top edge. Top slabs already line up.
+- **Fence aim**: `StateDef::joins` makes `ray::cast` also hit an arm box toward each side that holds a fence or a whole solid block, so a rail can be pointed at. Diagonal rails are not aimable.
+- **Slab cracks**: the break overlay covers the slab's half of the cell (`render/mod.rs set_cracks`, `frame.rs crack_span`).
