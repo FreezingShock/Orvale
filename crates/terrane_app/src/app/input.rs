@@ -542,13 +542,21 @@ impl App {
 
     /// The scroll wheel moves the hotbar selection one key a notch, in play only.
     pub(super) fn on_scroll(&mut self, delta: MouseScrollDelta) {
-        if self.game.menu_open() || self.hud.pack_open || self.map.full.open {
-            return;
-        }
         let y = match delta {
             MouseScrollDelta::LineDelta(_, y) => y,
             MouseScrollDelta::PixelDelta(p) => p.y as f32,
         };
+        // The open world map zooms with the wheel: a pixel delta (trackpads) counts about 40 pixels a notch.
+        if self.map.full.open {
+            self.map.full.wheel += match delta {
+                MouseScrollDelta::LineDelta(..) => y,
+                MouseScrollDelta::PixelDelta(_) => y / 40.0,
+            };
+            return;
+        }
+        if self.game.menu_open() || self.hud.pack_open {
+            return;
+        }
         if y != 0.0 {
             self.profile.hotbar.step(if y > 0.0 { -1 } else { 1 });
         }

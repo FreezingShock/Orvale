@@ -437,6 +437,8 @@ pub struct Full {
     pub zoom: f32,
     /// Keep the player in the middle. Dragging turns it off; recentring turns it back on.
     pub follow: bool,
+    /// Wheel notches waiting to zoom (up is in). The app's wheel handler adds them, so the map reads one source.
+    pub wheel: f32,
 }
 
 impl Default for Full {
@@ -446,6 +448,7 @@ impl Default for Full {
             center: [0.0; 2],
             zoom: 2.0,
             follow: true,
+            wheel: 0.0,
         }
     }
 }
@@ -492,15 +495,15 @@ pub fn fullscreen(
                 view.full.center[1] -= d.y;
                 view.full.follow = false;
             }
-            let (scroll, plus, minus, space) = ui.input(|i| {
+            let scroll = std::mem::take(&mut view.full.wheel);
+            let (plus, minus, space) = ui.input(|i| {
                 (
-                    i.raw_scroll_delta.y,
                     i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals),
                     i.key_pressed(egui::Key::Minus),
                     i.key_pressed(egui::Key::Space),
                 )
             });
-            let mut factor = (scroll * 0.0025).exp();
+            let mut factor = (scroll * 0.15).exp();
             if plus {
                 factor *= 1.5;
             }
@@ -664,6 +667,191 @@ fn bars(
     resp.clicked()
 }
 
+/// The minimap's settings and words, read fresh each frame.
+pub struct MiniInfo<'a> {
+    pub player: [f32; 3],
+    pub biome: &'a str,
+    pub light: [f32; 3],
+    pub frame: Frame,
+    /// Width of the frame, in points.
+    pub size: f32,
+    /// Blocks across the frame.
+    pub span: f32,
+    /// Turn the map with the player, so their facing is always up.
+    pub rotate: bool,
+}
+
+/// Gap from the screen's top right corner to the minimap.
+const MINI_EDGE: f32 = 16.0;
+
+/// A chamfered rectangle, clockwise: the plate style's cut corners.
+fn chamfer(r: Rect, k: f32) -> Vec<Pos2> {
+    vec![
+        Pos2::new(r.left() + k, r.top()),
+        Pos2::new(r.right() - k, r.top()),
+        Pos2::new(r.right(), r.top() + k),
+        Pos2::new(r.right(), r.bottom() - k),
+        Pos2::new(r.right() - k, r.bottom()),
+        Pos2::new(r.left() + k, r.bottom()),
+        Pos2::new(r.left(), r.bottom() - k),
+        Pos2::new(r.left(), r.top() + k),
+    ]
+}
+
+/// Where the minimap's frame goes: its square, moved in so the whole outline (rim included) stays `MINI_EDGE` from
+/// the top and right of the screen. Shapes that reach past their square (hexagon, diamond) are moved in further.
+pub fn mini_rect(screen: Rect, frame: Frame, size: f32) -> Rect {
+    let rect = Rect::from_min_size(Pos2::ZERO, Vec2::splat(size));
+    let poly = frame.outline(rect, MINI_RIM);
+    let (mut lo, mut hi) = (Pos2::new(f32::MAX, f32::MAX), Pos2::new(f32::MIN, f32::MIN));
+    for p in &poly {
+        lo = lo.min(*p);
+        hi = hi.max(*p);
+    }
+    let shift = Vec2::new(
+        screen.right() - MINI_EDGE - hi.x,
+        screen.top() + MINI_EDGE - lo.y,
+    );
+    rect.translate(shift)
+}
+
+/// How far the outer rim sits outside the map's edge.
+const MINI_RIM: f32 = 5.0;
+
+/// Draws the minimap in the top right: the same tiles as the fullscreen map, clipped to the chosen frame, with a
+/// rim, compass letters on the edge (north in the accent), the markers, and a plate under it with the player's
+/// coordinates and biome. Returns the space it took, so other things can sit below it.
+pub fn minimap(
+    ctx: &Context,
+    view: &mut MapView,
+    style: &Style,
+    info: &MiniInfo,
+    markers: &[Marker],
+) -> Rect {
+    let screen = ctx.screen_rect();
+    let rect = mini_rect(screen, info.frame, info.size);
+    let player = markers
+        .iter()
+        .find(|m| m.kind == MarkerKind::Player)
+        .map_or(0.0, |m| m.heading);
+    let cam = Camera {
+        origin: rect.center(),
+        center: [info.player[0], info.player[2]],
+        zoom: info.size / info.span.max(1.0),
+        turn: if info.rotate { -player } else { 0.0 },
+    };
+    let mut used = rect;
+    egui::Area::new(Id::new("world_map_mini"))
+        .fixed_pos(screen.min)
+        .order(Order::Background)
+        .interactable(false)
+        .show(ctx, |ui| {
+            let painter = ui.painter_at(screen);
+            let clip = info.frame.outline(rect, 0.0);
+            let outer = info.frame.outline(rect, MINI_RIM);
+            // The drop shadow, the dark bed (seen where no tile has come in yet), then the map.
+            let shadow: Vec<Pos2> = outer.iter().map(|p| *p + Vec2::new(0.0, 3.0)).collect();
+            painter.add(Shape::convex_polygon(
+                shadow,
+                style.shade.gamma_multiply(0.55),
+                Stroke::NONE,
+            ));
+            painter.add(Shape::convex_polygon(
+                outer.clone(),
+                style.night,
+                Stroke::NONE,
+            ));
+            let t = tint(info.light);
+            paint_tiles(&painter, view, &cam, &clip, t, style.cloud, 0);
+            // A soft shade just inside the edge, so the map sits down into its frame.
+            painter.add(Shape::closed_line(
+                info.frame.outline(rect, -1.5),
+                Stroke::new(3.0_f32, style.shade.gamma_multiply(0.45)),
+            ));
+            // The rim: the map's edge, the dark band, then the thin accent line outside, as on the plates.
+            painter.add(Shape::closed_line(
+                clip.clone(),
+                Stroke::new(1.0_f32, style.stroke),
+            ));
+            painter.add(Shape::closed_line(
+                outer.clone(),
+                Stroke::new(1.0_f32, style.ember.gamma_multiply(0.7)),
+            ));
+            paint_markers(&painter, &cam, &clip, markers, style, 10.0);
+            // Compass letters on the rim. They turn with the map when it turns.
+            let font = (style.title)(13.0);
+            for (letter, angle) in [("N", 0.0f32), ("E", 90.0), ("S", 180.0), ("W", 270.0)] {
+                let a = angle.to_radians() + cam.turn;
+                let dir = Vec2::new(a.sin(), -a.cos());
+                let at = info.frame.edge(rect, dir) + dir * (MINI_RIM * 0.5);
+                let north = letter == "N";
+                painter.circle(
+                    at,
+                    8.5,
+                    style.night,
+                    Stroke::new(1.0_f32, if north { style.ember } else { style.rule }),
+                );
+                painter.text(
+                    at + Vec2::new(0.0, 0.5),
+                    Align2::CENTER_CENTER,
+                    letter,
+                    font.clone(),
+                    if north { style.ember } else { style.cream },
+                );
+            }
+            // The plate under the map: coordinates, then the biome.
+            let low = outer.iter().fold(rect.bottom(), |m, p| m.max(p.y));
+            let width = rect.width().max(150.0);
+            let plate = Rect::from_min_size(
+                Pos2::new(rect.center().x - width / 2.0, low + 12.0),
+                Vec2::new(width, 42.0),
+            );
+            let plate = plate.translate(Vec2::new(
+                (screen.right() - MINI_EDGE - plate.right()).min(0.0),
+                0.0,
+            ));
+            painter.add(Shape::convex_polygon(
+                chamfer(plate.translate(Vec2::new(0.0, 2.0)), 6.0),
+                style.shade.gamma_multiply(0.5),
+                Stroke::NONE,
+            ));
+            painter.add(Shape::convex_polygon(
+                chamfer(plate, 6.0),
+                style.night.gamma_multiply(0.9),
+                Stroke::new(1.0_f32, style.stroke),
+            ));
+            painter.add(Shape::closed_line(
+                chamfer(plate.shrink(3.0), 4.5),
+                Stroke::new(1.0_f32, style.ember.gamma_multiply(0.3)),
+            ));
+            let p = info.player;
+            painter.text(
+                Pos2::new(plate.center().x, plate.top() + 13.0),
+                Align2::CENTER_CENTER,
+                format!(
+                    "{:.0}, {:.0}, {:.0}",
+                    p[0].floor(),
+                    p[1].floor(),
+                    p[2].floor()
+                ),
+                (style.body)(14.0),
+                style.cream,
+            );
+            painter.text(
+                Pos2::new(plate.center().x, plate.top() + 30.0),
+                Align2::CENTER_CENTER,
+                info.biome,
+                (style.body)(13.0),
+                style.muted,
+            );
+            used = Rect::from_min_max(
+                Pos2::new(plate.left().min(rect.left()), rect.top()),
+                plate.max,
+            );
+        });
+    used
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -743,6 +931,19 @@ mod tests {
             assert!(n.y < 15.0 && n.y > 0.0, "{f:?} north at {n:?}");
         }
         assert_eq!(Frame::from_index(200), Frame::Diamond);
+    }
+
+    #[test]
+    fn the_minimap_stays_on_screen_for_every_shape() {
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 720.0));
+        for f in Frame::ALL {
+            let r = mini_rect(screen, f, 200.0);
+            for p in f.outline(r, MINI_RIM) {
+                assert!(p.x <= screen.right() - MINI_EDGE + 0.01, "{f:?}");
+                assert!(p.y >= MINI_EDGE - 0.01, "{f:?}");
+            }
+            assert!((r.width() - 200.0).abs() < 1e-3);
+        }
     }
 
     #[test]

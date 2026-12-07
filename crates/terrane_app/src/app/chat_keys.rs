@@ -485,6 +485,14 @@ impl App {
         );
         let map_biome = readout.biome.unwrap_or("Unknown");
         let mut map_close = false;
+        // The minimap: with the HUD, but not under the Pack or the fullscreen map.
+        let mini_on = hud_on && self.settings.minimap && title_on;
+        let mini_frame = crate::map::draw::Frame::from_index(self.settings.minimap_shape);
+        let (mini_size, mini_span, mini_rotate) = (
+            f32::from(self.settings.minimap_size),
+            f32::from(self.settings.minimap_span),
+            self.settings.minimap_rotate,
+        );
         self.hud_panels = gpu.ui.run(&gpu.window, |ctx| {
             ctx.set_zoom_factor(scale);
             map.pump(ctx);
@@ -498,17 +506,34 @@ impl App {
                     light: map_light,
                 };
                 map_close = crate::map::draw::fullscreen(ctx, map, &map_style, &info, &map_markers);
+            } else if mini_on {
+                let info = crate::map::draw::MiniInfo {
+                    player: feet,
+                    biome: map_biome,
+                    light: map_light,
+                    frame: mini_frame,
+                    size: mini_size,
+                    span: mini_span,
+                    rotate: mini_rotate,
+                };
+                crate::map::draw::minimap(ctx, map, &map_style, &info, &map_markers);
+            } else {
+                map.hide(0);
             }
             crate::chat::show(ctx, chat, now, instant);
             crate::toast::show(ctx, toasts, now);
             game.biome_card_ui(ctx, now);
-            if fps_on {
+            // The fullscreen map covers the screen, so the corner readouts and the date wait under it.
+            let map_open = map.full.open;
+            if fps_on && !map_open {
                 crate::hud::readout::show(ctx, fps, &fps_look, readout);
             } else {
                 crate::hud::readout::clear_bottom(ctx);
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
-            App::sky_ui(ctx, sky);
+            if !map_open {
+                App::sky_ui(ctx, sky);
+            }
             hud_click = game.hud_buttons(ctx, hud_on, [&map_key, &hub_key, &pack_key, "Esc"]);
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
