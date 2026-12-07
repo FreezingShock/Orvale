@@ -43,6 +43,11 @@ struct App {
     /// The ground height function for `seed`, used to keep the camera above the ground.
     terrain: terrane_core::terrain::Terrain,
     settings: Settings,
+    /// When the last frame was drawn, for the frame cap (`Settings::effective_frame_cap`).
+    last_draw: Option<std::time::Instant>,
+    /// Whether the machine is on battery, read every `power::RECHECK_EVERY` (macOS; see `power.rs`).
+    on_battery: bool,
+    power_check: Option<std::time::Instant>,
     /// Sound out. Silent when no output device could be opened.
     audio: orvale_core::sound::playback::Audio,
     /// Metres walked on the ground since the last footstep sound (in blocks).
@@ -178,8 +183,12 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     crate::render::set_assemble(settings.seed_switch == 1);
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
-    let (to_world, from_world, world_thread, map_link) =
-        worker::start_world(seed, view, settings.leaf_quality);
+    let on_battery = crate::power::on_battery();
+    let (to_world, from_world, world_thread, map_link) = worker::start_world(
+        seed,
+        view,
+        settings.effective_leaf_quality(settings.saver_on(on_battery)),
+    );
     crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
     let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(ground);
@@ -206,6 +215,9 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
             plan: Arc::new(WorldPlan::with_spawn(seed, &orvale_core::village::SPAWN)),
         },
         vsync: settings.vsync,
+        last_draw: None,
+        on_battery,
+        power_check: None,
         audio: {
             let audio = orvale_core::sound::playback::Audio::open(settings.sound_prewarm);
             crate::startup::mark("audio");
@@ -430,8 +442,11 @@ impl App {
         // The new world's own player (a new world starts a new player at its spawn).
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
-        let (to_world, from_world, thread, map_link) =
-            worker::start_world(seed, view, self.settings.leaf_quality);
+        let (to_world, from_world, thread, map_link) = worker::start_world(
+            seed,
+            view,
+            self.settings.effective_leaf_quality(self.saver()),
+        );
         self.map.reset(map_link);
         let _ = to_world.send(Cmd::Camera([
             self.player.pos.x as i32,
@@ -459,8 +474,13 @@ impl App {
         let now = self.settings.clone();
         self.input.map = crate::keys::Map::from_settings(&now);
         crate::render::set_assemble(now.seed_switch == 1);
-        if now.leaf_quality != before.leaf_quality {
-            let _ = self.to_world.send(Cmd::Leaf(now.leaf_quality));
+        let on_battery = self.on_battery;
+        if now.effective_leaf_quality(now.saver_on(on_battery))
+            != before.effective_leaf_quality(before.saver_on(on_battery))
+        {
+            let _ = self.to_world.send(Cmd::Leaf(
+                now.effective_leaf_quality(now.saver_on(on_battery)),
+            ));
         }
         if now.vsync != before.vsync {
             self.vsync = now.vsync;
@@ -713,8 +733,54 @@ impl ApplicationHandler for App {
             event_loop.set_control_flow(winit::event_loop::ControlFlow::Poll);
             self.frame();
         }
+        self.recheck_power();
+        if !self.headless() {
+            // The frame cap: wait for the next slot instead of asking for a frame now.
+            if let Some(fps) = self.settings.effective_frame_cap(self.saver()) {
+                let now = std::time::Instant::now();
+                let interval = std::time::Duration::from_secs_f64(1.0 / f64::from(fps));
+                if let Some(due) = self
+                    .last_draw
+                    .map(|d| d + interval)
+                    .filter(|due| *due > now)
+                {
+                    event_loop.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(due));
+                    return;
+                }
+                self.last_draw = Some(now);
+            }
+        }
         if let Some(gpu) = &self.gpu {
             gpu.window.request_redraw();
+        }
+    }
+}
+
+impl App {
+    /// Whether the battery saver is active now: turned on in Options, or on by itself on battery.
+    fn saver(&self) -> bool {
+        self.settings.saver_on(self.on_battery)
+    }
+
+    /// Re-read the power source every `power::RECHECK_EVERY`. When the saver's leaf setting changes with it,
+    /// the world is told to remesh the leaves.
+    fn recheck_power(&mut self) {
+        let due = self
+            .power_check
+            .is_none_or(|t| t.elapsed() >= crate::power::RECHECK_EVERY);
+        if !due {
+            return;
+        }
+        self.power_check = Some(std::time::Instant::now());
+        let on_battery = crate::power::on_battery();
+        if on_battery == self.on_battery {
+            return;
+        }
+        let before = self.settings.effective_leaf_quality(self.saver());
+        self.on_battery = on_battery;
+        let after = self.settings.effective_leaf_quality(self.saver());
+        if before != after {
+            let _ = self.to_world.send(Cmd::Leaf(after));
         }
     }
 }
