@@ -694,13 +694,11 @@ const FOOT_GAP: f32 = 14.0;
 fn footer(ui: &mut Ui, inner: Rect, back: BookPage, nav: &mut Nav, beat: Beat) {
     let p = faded(ui.painter(), beat);
     let top = inner.bottom() - FOOT_H + (FOOT_H - FOOT_SLOT) / 2.0 + beat.rise;
-    let cx = inner.center().x;
+    // The pair is centred as a whole: Back and Close with one gap between them, on the body's centre line.
+    let pair = 2.0 * FOOT_SLOT + FOOT_GAP;
+    let start = inner.center().x - pair / 2.0;
     for (i, label) in ["Back", "Close"].into_iter().enumerate() {
-        let left = if i == 0 {
-            cx - FOOT_SLOT * 1.5 - FOOT_GAP
-        } else {
-            cx - FOOT_SLOT / 2.0
-        };
+        let left = start + i as f32 * (FOOT_SLOT + FOOT_GAP);
         let rect = Rect::from_min_size(Pos2::new(left, top), Vec2::splat(FOOT_SLOT));
         let (resp, hot, on) = hover(ui, Id::new(("book_foot", label)), rect, false);
         let face = raised(
@@ -1714,7 +1712,7 @@ impl Book {
                         main_view(ui, inner, book, profile, rp, &mut nav, &mut tips, &hub_key)
                     }
                     BookPage::Tile(Tile::Profile) => {
-                        figure = Some(profile::view(ui, inner, book, profile, rp, &mut nav));
+                        figure = Some(profile::view(ui, inner, book, hud, profile, rp, &mut nav));
                     }
                     BookPage::Attrs(skill) => {
                         profile::attrs_view(ui, inner, book, profile, skill, rp, &mut nav);

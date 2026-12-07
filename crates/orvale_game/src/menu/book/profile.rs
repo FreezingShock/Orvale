@@ -6,14 +6,20 @@
 use super::*;
 use orvale_core::buttons::Skill;
 use orvale_core::gameplay::item::Gear;
-use orvale_core::hub::accent;
 use orvale_core::profile_page::{self, Attribute};
 use orvale_core::stats;
 
 /// The vertical gap between gear slots.
-const GEAR_ROW_GAP: f32 = 4.0;
-/// Gear slots match the Hearthbook slot size.
-const GEAR_S: f32 = 40.0;
+const GEAR_ROW_GAP: f32 = 6.0;
+/// Gear slots are the Pack's slot size.
+const GEAR_S: f32 = 50.0;
+/// The Pack's gutter between the armour and the dwarf's frame; the equipment column touches the frame.
+const FRAME_GAP: f32 = 12.0;
+/// The dwarf's frame, the Pack's preview width.
+const FRAME_W: f32 = 112.0;
+/// How far the figure's cutout is inset from the frame, so the dwarf reads smaller than the frame.
+const FIGURE_INSET_X: f32 = 10.0;
+const FIGURE_INSET_Y: f32 = 30.0;
 /// The gap between skill slots.
 const SKILL_GAP: f32 = 8.0;
 /// The attribute grid's slot size and gap, the Hearthbook's own slot size.
@@ -25,19 +31,6 @@ const ATTR_COLS: usize = 4;
 const LABEL_H: f32 = 14.0;
 
 /// The armour column, top to bottom: helmet, chestplate, leggings, boots.
-const ARMOUR_ICONS: [&str; 4] = [
-    "gear_helmet",
-    "gear_chestplate",
-    "gear_leggings",
-    "gear_boots",
-];
-/// The trinket column, top to bottom, after SkyBlock's accessory slots: necklace, cloak, belt, gloves.
-const TRINKET_ICONS: [&str; 4] = [
-    "trinket_necklace",
-    "trinket_cloak",
-    "trinket_belt",
-    "trinket_gloves",
-];
 /// The six skill slots: General first, then the five skills.
 const SKILLS: [(Skill, &str, &str); 6] = [
     (Skill::General, "skill_general", "General"),
@@ -49,8 +42,6 @@ const SKILLS: [(Skill, &str, &str); 6] = [
 ];
 
 /// The figure's cutout: its width, and the gap that separates it from the gear and from the skills.
-const FIG_W: f32 = 112.0;
-const FIG_GAP: f32 = 12.0;
 
 /// Draws the Your Profile page. A click on a skill or Back moves the book through `nav`. It returns the cutout the
 /// player figure stands in, in screen points, for the Pack to draw the dwarf there.
@@ -58,12 +49,12 @@ pub(super) fn view(
     ui: &mut Ui,
     inner: Rect,
     book: &Book,
+    hud: &mut Hud,
     profile: &Profile,
     rp: f32,
     nav: &mut Nav,
 ) -> Rect {
     let p = ui.painter().clone();
-    // A one-line header keeps the body tall enough for four gear rows in the Hearthbook's frame.
     let _ = head(
         ui,
         inner,
@@ -77,70 +68,54 @@ pub(super) fn view(
     );
     let top = inner.top() + HEAD_H + 6.0;
     let bottom = inner.bottom() - FOOT_H - 8.0;
-    let body_h = bottom - top - LABEL_H - 6.0;
-
-    // Gear block at the left: the armour column, then the trinket column flush against it. Each slot is sized so
-    // four rows fit the body.
-    // Each gear slot is the inventory slot size (GEAR_S). The Pack has room for four rows (see PROFILE_ROOM).
-    let gear_avail = bottom - (top + LABEL_H + 6.0) - 3.0 * GEAR_ROW_GAP;
-    let gear_s = GEAR_S;
-    debug_assert!(
-        gear_avail >= 4.0 * gear_s,
-        "the Pack is tall enough for four gear rows"
-    );
-    let _ = body_h;
+    let column_top = top + LABEL_H + 6.0;
+    // One row, balanced: armour, the dwarf's frame, then equipment, with the skills to the right. The Pack's own
+    // proportions: slots of its size, a gutter before the frame, and the equipment column touching the frame.
+    let slot = GEAR_S.min((bottom - column_top - 3.0 * GEAR_ROW_GAP) / 4.0);
+    let group_h = 4.0 * slot + 3.0 * GEAR_ROW_GAP;
     let gear_x = inner.left() + 16.0;
-    let gear_w = gear_s * 2.0;
+    let frame_x = gear_x + slot + FRAME_GAP;
+    let trinket_x = frame_x + FRAME_W;
+    let group_w = trinket_x + slot - gear_x;
     label_panel(
         &p,
-        Rect::from_min_size(Pos2::new(gear_x, top), Vec2::new(gear_w, LABEL_H)),
+        Rect::from_min_size(Pos2::new(gear_x, top), Vec2::new(group_w, LABEL_H)),
         "GEAR",
     );
-    let gear_top = top + LABEL_H + 6.0;
-    for (i, key) in ARMOUR_ICONS.iter().enumerate() {
-        let at = Pos2::new(gear_x, gear_top + i as f32 * (gear_s + GEAR_ROW_GAP));
-        let worn = profile.equipment.armour[i].as_ref();
+    for i in 0..4 {
+        let y = column_top + i as f32 * (slot + GEAR_ROW_GAP);
         gear_slot(
             ui,
             &p,
-            Rect::from_min_size(at, Vec2::splat(gear_s)),
-            key,
-            worn,
-            Id::new(("pf_armour", i)),
+            hud,
+            profile,
+            Pos2::new(gear_x, y),
+            slot,
+            i,
+            profile.equipment.armour[i].clone(),
         );
-    }
-    for (i, key) in TRINKET_ICONS.iter().enumerate() {
-        let at = Pos2::new(
-            gear_x + gear_s,
-            gear_top + i as f32 * (gear_s + GEAR_ROW_GAP),
-        );
-        let worn = profile.equipment.accessories[i].as_ref();
         gear_slot(
             ui,
             &p,
-            Rect::from_min_size(at, Vec2::splat(gear_s)),
-            key,
-            worn,
-            Id::new(("pf_trinket", i)),
+            hud,
+            profile,
+            Pos2::new(trinket_x, y),
+            slot,
+            4 + i,
+            profile.equipment.accessories[i].clone(),
         );
     }
 
-    // The figure's cutout: a sharp frame as tall as the gear, between the gear and the skills. The Pack draws the
-    // dwarf inside it, so the frame stays clear.
-    let gear_bottom = gear_top + 4.0 * gear_s + 3.0 * GEAR_ROW_GAP;
-    let fig_x = gear_x + gear_w + FIG_GAP;
-    let fig = Rect::from_min_max(Pos2::new(fig_x, top), Pos2::new(fig_x + FIG_W, gear_bottom));
-    p.rect_stroke(
-        fig,
-        0.0,
-        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
-        egui::StrokeKind::Inside,
-    );
+    // The dwarf's frame: the same sharp frame as the Pack's cutout. The figure stands in a smaller cutout inside it,
+    // so the dwarf reads smaller than the frame.
+    let frame = Rect::from_min_size(Pos2::new(frame_x, column_top), Vec2::new(FRAME_W, group_h));
+    terrane_app::hud::pack::cutout_frame(&p, frame);
+    let figure = frame.shrink2(Vec2::new(FIGURE_INSET_X, FIGURE_INSET_Y));
 
-    // Skills block at the right: a 3 by 2 grid of slots under an ATTRIBUTES panel, sized to the width left over.
-    let region_left = fig.right() + FIG_GAP;
+    // The skills: a 3 by 2 grid to the right of the equipment, under an ATTRIBUTES label, centred in the group's height.
+    let region_left = trinket_x + slot + 16.0;
     let region_right = inner.right() - 16.0;
-    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0).clamp(36.0, 60.0);
+    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0).clamp(36.0, 64.0);
     let skills_w = skill_s * 3.0 + SKILL_GAP * 2.0;
     let skills_x = region_left + ((region_right - region_left) - skills_w) / 2.0;
     label_panel(
@@ -148,7 +123,8 @@ pub(super) fn view(
         Rect::from_min_size(Pos2::new(skills_x, top), Vec2::new(skills_w, LABEL_H)),
         "ATTRIBUTES",
     );
-    let skills_top = top + LABEL_H + 6.0;
+    let grid_h = 2.0 * skill_s + SKILL_GAP;
+    let skills_top = column_top + (group_h - grid_h) / 2.0;
     for (i, (skill, key, name)) in SKILLS.iter().enumerate() {
         let (col, row) = (i % 3, i / 3);
         let at = Pos2::new(
@@ -180,48 +156,36 @@ pub(super) fn view(
         );
     }
 
-    // The full stat totals show on hover over the attribute tiles, so the panel has no text line under them.
-    let totals = orvale_core::stats::totals(profile);
-    // Every total, not only the three on the row: hover the row for the full list, with the set attributes.
-    let row_rect = Rect::from_min_size(
-        Pos2::new(skills_x, skills_top),
-        Vec2::new(skills_w, 2.0 * skill_s + SKILL_GAP),
-    );
-    ui.interact(row_rect, Id::new("pf_totals"), egui::Sense::hover())
-        .on_hover_ui(|ui| {
-            ui.label(egui::RichText::new("All totals").strong());
-            for row in orvale_core::stats::REGISTRY {
-                let value = totals.get(row.stat);
-                if value == 0.0 && row.stat.base() == 0.0 {
-                    continue;
-                }
-                let tint = profile_page::tint(row.name);
-                let total = orvale_core::stats::amount_text(row.stat, value);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(row.name).color(col_of(tint)));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Right to left: the parts go last-first, so the total ends up leftmost in the row.
-                        let parts = orvale_core::stats::breakdown(profile, row.stat);
-                        for (source, part) in parts.iter().rev() {
-                            let text = orvale_core::stats::amount_text(row.stat, *part);
-                            let (open, close) = match source {
-                                orvale_core::stats::Source::Item
-                                | orvale_core::stats::Source::Reforge => ("(", ")"),
-                                _ => ("[", "]"),
-                            };
-                            ui.label(
-                                egui::RichText::new(format!("{open}{text}{close}"))
-                                    .color(col_of(orvale_core::stats::source_colour(*source))),
-                            );
-                        }
-                        ui.label(egui::RichText::new(total).strong().color(col_of(tint)));
-                    });
-                });
-            }
-        });
-
     footer(ui, inner, BookPage::Main, nav, Beat::SHOWN);
-    fig
+    figure
+}
+
+/// One worn-gear slot, drawn with the Pack's own slot painter so it matches the inventory's Gear and Equipment slots.
+#[allow(clippy::too_many_arguments)]
+fn gear_slot(
+    ui: &mut Ui,
+    p: &Painter,
+    hud: &mut Hud,
+    profile: &Profile,
+    at: Pos2,
+    s: f32,
+    index: usize,
+    worn: Option<Gear>,
+) {
+    let r = Rect::from_min_size(at, Vec2::splat(s));
+    let (resp, _, _) = hover(ui, Id::new(("pf_gear", index)), r, false);
+    let stack = worn.map(orvale_core::gameplay::inventory::Stack::Gear);
+    terrane_app::hud::paint(
+        hud,
+        profile,
+        p,
+        r,
+        orvale_core::gameplay::slots::Slot::Gear(index),
+        stack.as_ref(),
+        false,
+        None,
+        resp.hovered(),
+    );
 }
 
 /// A sharp label panel with a caption, in the Hearthbook's shade and rule colours.
@@ -247,44 +211,6 @@ fn label_panel(p: &Painter, rect: Rect, caption: &str) {
 
 /// One gear slot: a beveled face with the worn piece's art, or the slot's silhouette greyed when empty. Hovering a
 /// worn piece shows its name at the cursor.
-fn gear_slot(ui: &mut Ui, p: &Painter, rect: Rect, icon: &str, worn: Option<&Gear>, id: Id) {
-    let (resp, hot, _on) = hover(ui, id, rect, false);
-    let face = raised(
-        p,
-        rect,
-        Look {
-            hot,
-            press: resp.is_pointer_button_down_on(),
-            gold: worn.is_some(),
-            warm: false,
-            locked: false,
-            small: false,
-            big: false,
-            accent: None,
-        },
-    );
-    // The art fills most of the slot, so the gear reads at a glance.
-    let px = face.width() * 0.8 / 12.0;
-    let s = sprite_size(px);
-    sprite(
-        p,
-        icon,
-        Pos2::new(face.center().x - s / 2.0, face.center().y - s / 2.0),
-        px,
-        worn.is_none(),
-    );
-    if let Some(gear) = worn {
-        if let Some(def) = gear.def() {
-            resp.on_hover_ui_at_pointer(|ui| {
-                ui.label(def.name);
-            });
-        }
-    }
-}
-
-/// One skill slot: its icon, its name and level under it, and its attribute list at the cursor on hover. A click
-/// opens that skill's page.
-#[allow(clippy::too_many_arguments)]
 fn skill_slot(
     ui: &mut Ui,
     p: &Painter,
@@ -308,7 +234,7 @@ fn skill_slot(
             locked: false,
             small: false,
             big: true,
-            accent: accent::of_button(skill),
+            accent: Some(profile_page::skill_hue(skill)),
         },
     );
     // Bevel and shine: a bright gloss over the top half, a light inner edge and a dark inner edge. The gloss and the
@@ -343,7 +269,7 @@ fn skill_slot(
         icon,
         Pos2::new(face.center().x - s / 2.0, face.center().y - s / 2.0),
         PX_BANNER,
-        level == 0,
+        false,
     );
     let attrs = profile_page::lines(skill);
     if resp.clicked() {
@@ -370,7 +296,7 @@ fn attribute_tip(
     const W: f32 = 268.0;
     const PAD: f32 = 14.0;
     const ROW_H: f32 = 22.0;
-    let hue = accent::of_button(skill).unwrap_or(theme::EMBER);
+    let hue = Some(profile_page::skill_hue(skill)).unwrap_or(theme::EMBER);
     let rows_top = PAD + 60.0;
     let rows_end = rows_top + attrs.len() as f32 * ROW_H;
     let hint_rule = rows_end + 6.0;
@@ -463,11 +389,6 @@ fn attribute_tip(
     );
 }
 
-/// An RGB triple as an egui colour.
-fn col_of(rgb: [u8; 3]) -> egui::Color32 {
-    egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2])
-}
-
 /// The stats one attribute subpage lists: General the body and bonus stats, a skill its own group.
 fn page_stats(skill: Skill) -> Vec<stats::Stat> {
     let groups: &[stats::Group] = match skill {
@@ -509,20 +430,28 @@ pub(super) fn attrs_view(
     let bottom = inner.bottom() - FOOT_H - 8.0;
     let list = page_stats(skill);
     let totals = stats::totals(profile);
-    let accent_hue = accent::of_button(skill);
+    let _ = skill;
 
     // The grid: up to four columns, in the registry's order, centred in the body.
     let width = inner.width() - 32.0;
     let fit = (((width + ATTR_GAP) / (ATTR_SLOT + ATTR_GAP)).floor() as usize).max(1);
-    let cols = fit.min(ATTR_COLS);
+    let cols = fit.min(ATTR_COLS).min(list.len().max(1));
+    let rows = list.len().div_ceil(cols).max(1);
     let grid_w = cols as f32 * ATTR_SLOT + (cols as f32 - 1.0) * ATTR_GAP;
+    let grid_h = rows as f32 * ATTR_SLOT + (rows as f32 - 1.0) * ATTR_GAP;
+    // Centred on both axes in the body, between the header and the footer.
     let x0 = inner.center().x - grid_w / 2.0;
+    let y0 = top + ((bottom - top) - grid_h) / 2.0;
     for (i, stat) in list.iter().enumerate() {
         let (c, r) = (i % cols, i / cols);
+        // A short last row is centred under the full ones, so the whole grid stays centred.
+        let in_row = (list.len() - r * cols).min(cols);
+        let row_x =
+            x0 + (grid_w - (in_row as f32 * ATTR_SLOT + (in_row as f32 - 1.0) * ATTR_GAP)) / 2.0;
         let rect = Rect::from_min_size(
             Pos2::new(
-                x0 + c as f32 * (ATTR_SLOT + ATTR_GAP),
-                top + r as f32 * (ATTR_SLOT + ATTR_GAP),
+                row_x + c as f32 * (ATTR_SLOT + ATTR_GAP),
+                y0 + r as f32 * (ATTR_SLOT + ATTR_GAP),
             ),
             Vec2::splat(ATTR_SLOT),
         );
@@ -541,29 +470,21 @@ pub(super) fn attrs_view(
                 locked: false,
                 small: false,
                 big: false,
-                accent: accent_hue,
+                accent: Some(stats::colour(*stat)),
             },
         );
         // The stat's own 12 pixel icon, three points a pixel, centred in the slot.
         let px = 3.0;
         let s = 12.0 * px;
-        terrane_app::menu::sprite::draw(
+        terrane_app::menu::sprite::draw_mono(
             &p,
             stat.icon(),
-            sprites::color,
+            stats::colour(*stat),
             face.center() - Vec2::new(s / 2.0, s / 2.0),
             px,
-            false,
         );
         if resp.hovered() {
-            stat_tip(
-                ui.ctx(),
-                rect.right_top(),
-                *stat,
-                profile,
-                &totals,
-                accent_hue,
-            );
+            stat_tip(ui.ctx(), rect.right_top(), *stat, profile, &totals);
         }
     }
 
@@ -572,20 +493,13 @@ pub(super) fn attrs_view(
 
 /// The hover card for one stat: its name in its colour, its total at the right, what it does, then the parts that
 /// make the total in their source colours. It uses the universal tooltip plate and sits beside the slot.
-fn stat_tip(
-    ctx: &Context,
-    at: Pos2,
-    stat: stats::Stat,
-    profile: &Profile,
-    totals: &stats::Totals,
-    hue: Option<Rgb>,
-) {
+fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, totals: &stats::Totals) {
     const W: f32 = 260.0;
     const PAD: f32 = 14.0;
     const PART_H: f32 = 18.0;
     let info = stat.info();
-    let tint = profile_page::tint(info.name);
-    let frame = hue.unwrap_or(theme::EMBER);
+    let tint = stats::colour(stat);
+    let frame = tint;
     let parts = stats::breakdown(profile, stat);
     let text_w = W - 2.0 * PAD;
     let desc = ctx.fonts(|f| {
@@ -620,14 +534,26 @@ fn stat_tip(
     let left = rect.left() + PAD;
     let right = rect.right() - PAD;
 
-    // Header: the stat's name in its colour, the total at the right.
+    // Header band in the stat's colour, the stat's icon in it, its name and the total on it.
+    let band = Rect::from_min_size(
+        rect.left_top() + Vec2::new(4.0, 4.0),
+        Vec2::new(W - 8.0, PAD + 22.0),
+    );
+    p.rect_filled(band, 0.0, col(tint, 0.22));
+    terrane_app::menu::sprite::draw_mono(
+        &p,
+        stat.icon(),
+        tint,
+        Pos2::new(left, rect.top() + PAD - 2.0),
+        1.5,
+    );
     plate::text(
         &p,
-        Pos2::new(left, rect.top() + PAD + 10.0),
+        Pos2::new(left + 26.0, rect.top() + PAD + 10.0),
         Align2::LEFT_CENTER,
         info.name,
         display_font(16.0),
-        tint,
+        theme::CREAM,
         1.0,
     );
     plate::text(
