@@ -134,7 +134,7 @@ pub(super) fn view(
     // Skills block at the right: a 3 by 2 grid of slots under an ATTRIBUTES panel, sized to the width left over.
     let region_left = fig.right() + FIG_GAP;
     let region_right = inner.right() - 16.0;
-    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0).clamp(36.0, 72.0);
+    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0).clamp(36.0, 60.0);
     let skills_w = skill_s * 3.0 + SKILL_GAP * 2.0;
     let skills_x = region_left + ((region_right - region_left) - skills_w) / 2.0;
     label_panel(
@@ -174,46 +174,13 @@ pub(super) fn view(
         );
     }
 
-    // Stat totals under the skills, on one line so it fits the panel: the base plus every worn and held piece.
+    // The full stat totals show on hover over the attribute tiles, so the panel has no text line under them.
     let totals = orvale_core::stats::totals(profile);
-    let tot_y = skills_top + 2.0 * (skill_s + SKILL_GAP) + 6.0;
-    let cells = [
-        (
-            Some(orvale_core::stats::Stat::Health),
-            orvale_core::stats::line_text(
-                orvale_core::stats::Stat::Health,
-                totals.get(orvale_core::stats::Stat::Health),
-            ),
-        ),
-        (
-            Some(orvale_core::stats::Stat::Defense),
-            orvale_core::stats::line_text(
-                orvale_core::stats::Stat::Defense,
-                totals.get(orvale_core::stats::Stat::Defense),
-            ),
-        ),
-        (None, format!("EHP {:.0}", totals.effective_health())),
-    ];
-    // The Back and Close buttons sit on the same line at the figure's foot, so the row starts after them.
-    let row_x = skills_x + 46.0;
-    let cell_w = (skills_w - 46.0) / cells.len() as f32;
-    for (c, (stat, text)) in cells.iter().enumerate() {
-        let x = row_x + c as f32 * cell_w;
-        // Each total takes its attribute's colour, so Health reads red and Defense green on the row too.
-        let hue = match stat {
-            Some(stat) => profile_page::tint(stat.name()),
-            None => theme::CREAM,
-        };
-        p.text(
-            Pos2::new(x, tot_y + 7.0),
-            Align2::LEFT_CENTER,
-            text,
-            egui::FontId::proportional(11.0),
-            col(hue, 1.0),
-        );
-    }
     // Every total, not only the three on the row: hover the row for the full list, with the set attributes.
-    let row_rect = Rect::from_min_size(Pos2::new(row_x, tot_y), Vec2::new(skills_w - 46.0, 16.0));
+    let row_rect = Rect::from_min_size(
+        Pos2::new(skills_x, skills_top),
+        Vec2::new(skills_w, 2.0 * skill_s + SKILL_GAP),
+    );
     ui.interact(row_rect, Id::new("pf_totals"), egui::Sense::hover())
         .on_hover_ui(|ui| {
             ui.label(egui::RichText::new("All totals").strong());
