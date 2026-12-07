@@ -1,25 +1,23 @@
 # Session: Hearthbook gray overlay on open (7 Dec 2026)
 
 ## Made
-- Added `docs/workflow/input-scripts/hearthbook_gray_open.input`: from play, M opens the book, shots at 30, 120 and 320 ms and settled, M closes, E opens gear, M swaps to the book. Expects the Pack open and the menu closed.
-- No game code changed. The root cause is not yet confirmed (see Not verified).
-
-## Findings (from reading code, `origin/main` 0a95ede)
-- Opening from play (M or E with the Pack shut) calls `Hud::show_pack`. It starts the Pack's open tween from 0 and poses the book at once. Opening from inventory (M with the Pack already open) only swaps the book in.
-- The Pack's glass is one scrim (`liquid::scrim`, the whole frame) plus the sheet. The layer opacity fades only the tint and size of a glass panel (`menu/liquid.rs` `set_layer` doc: "the blur itself cannot be faded from the menu side"). So on open from play the world blur is at full strength on the first frame while the panel is still ~40% visible. That blurred, dimmed world behind a faint book is the likely "gray over it".
-- The same blur-first path runs for E from play, but the symptom was reported on M.
-- `hud/pack.rs` `well()` fills the wells with SHADE at 0.34 alpha. The gear and book wells are drawn at a 0.25 minimum alpha, so both wells show as gray boxes while the swap moves.
+- Repro: `docs/workflow/input-scripts/hearthbook_gray_open.input` (from play, M opens the book, shots at 30, 120 and 320 ms and settled, M closes, E opens gear, M swaps to the book).
+- Fix (Nate chose "Fade the blur too"): the glass blur now fades with the layer opacity. `glass::Panel` has a `fade` (0 to 1) that the instance carries to the shader (`@location(4)`). `glass.wgsl` multiplies the premultiplied panel output by it, so the blur fades with the tint. `menu/liquid.rs` `in_layer` sets `fade *= opacity`, so every page layer (Pack open and close, pause-family morphs) fades its blur.
+- Root cause (from code): opening from play starts the Pack's open tween at 0 and poses the book at once. The glass layer fades only the tint, so the world blur was at full strength on the first frame while the panel was about 40% visible.
 
 ## Verified (and how)
-- Release build of `orvale_game` and `orvale_launcher` on this branch, Linux, after installing libasound2-dev and xvfb.
-- Headless run of the new script (xvfb, software renderer, about 4 to 7 fps): the first frame after M shows the sheet at about 40% and the world already blurred. Settled state after M and after E then M is clean: no stuck gray, all checks pass (`expect pack open`, `expect menu closed`).
-- Existing `hearthbook_rapid_toggle.input` runs to the end on this build, and the pack states after each click are as expected. Its shots were not viewed.
+- `tools/quiet.sh build-game`: `orvale_game` and `orvale_launcher` build on Linux. Warnings are the existing ones, none in the changed files.
+- `cargo fmt --all -- --check`: clean.
+- `cargo test --release -p terrane_ui`: 18 pass.
+- Headless repro (xvfb, software renderer, about 5 to 6 fps). At 30 ms after M the panel is faint and the world is sharp, so the blur fades in with it (before the fix the world was already blurred). Settled state matches the pre-fix settled state. Script checks pass: `expect pack open`, `expect menu closed`.
+- `cargo test --release -p terrane_app`: 224 pass, 1 fails: `hud::pack::tests::the_pack_clears_the_hotbar_at_common_sizes` (1280x720 panel ends at 674, hotbar starts at 644). It fails the same way on the base commit 0a95ede (checked by stash), so it is not from this change. It belongs to the Pack layout, which the stats thread is editing.
 
 ## Not verified
-- A stuck gray state. Headless did not reproduce one, so the cause in Nate's report is not confirmed.
-- The GPU look of the blur fade. Software rendering can show the frames, not GPU-only timing.
-- Nate's PC at 60 fps. The fade is about 0.4 s there.
+- terrane_core tests were not run in this session. No file in terrane_core changed.
+- The GPU look of the fade. The software renderer shows the frames, not the GPU's timing or the glass shader on real hardware.
+- Menu morphs: pause-family page changes now fade their blur too. Check on the PC that two overlapping pages do not dim the world too much mid-change.
+- Nate's PC at 60 fps.
 
 ## Next
-- Decide how the blur should fade on open: (a) fade the blur with the Pack's opacity in `terrane_ui/src/glass.rs` and `glass.wgsl` (shader change, PC check needed), or (b) hold the glass until the panel is near full opacity. Needs Nate's pick.
-- Ask Nate for a PC clip or a note of the frame where the gray shows (first frame, or it stays).
+- PC check after merge: open the Hearthbook from play and from inventory, close it, and open the pause menu and flip pages. Look for the blur fading with the panel and for no dimming during page changes.
+- Pack hotbar layout test (above) belongs to the Pack/stats owner.
