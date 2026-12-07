@@ -9,6 +9,7 @@ pub mod block_art;
 pub mod blocks;
 pub mod breaking;
 pub mod buttons;
+pub mod carpentry;
 pub mod catalog;
 pub mod changelog;
 pub mod character;

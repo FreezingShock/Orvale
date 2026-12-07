@@ -309,6 +309,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The carpentry lab: fences and slabs, one shot per group. Run with TERRANE_CARPENTRY_LAB=1.
+        if base == "carpentry_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::carpentry::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         if base == "dwarf_walk" || base == "dwarf_run" {
             for i in 0..8 {
                 out.push(Pose {

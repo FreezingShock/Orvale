@@ -96,7 +96,7 @@ const fn names_of<const N: usize>(defs: &[BlockDef; N]) -> [&'static str; N] {
 }
 
 /// The name of each block in `blocks::DEFS`, in id order.
-pub const BLOCK_NAMES: [&str; 85] = names_of(&blocks::DEFS);
+pub const BLOCK_NAMES: [&str; blocks::DEFS.len()] = names_of(&blocks::DEFS);
 
 /// The game's blocks as a name table: `BLOCKS.id_of("grass")` and `BLOCKS.canonical_of(id)`.
 pub const BLOCKS: Names = Names::new(NAMESPACE, &BLOCK_NAMES);

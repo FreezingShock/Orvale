@@ -77,7 +77,9 @@ pub trait PlantContent: Sync {
     fn seabed(&self, props: &[crate::seabed::Prop]) -> Vec<Prop>;
     /// The prop drawn for a placed block that the game draws by the prop layer (`block::is_prop_block`), at the cell
     /// (`x`, `y`, `z`) of the ground column `c`. The prop must be a pure function of the plan, the cell and the block,
-    /// so a placed plant looks the same however its chunk loads. `None` draws nothing.
+    /// so a placed plant looks the same however its chunk loads. `near(dx, dy, dz)` reads the block at an offset of at
+    /// most one cell in each axis from (`x`, `y`, `z`), for a prop that joins its neighbours (a fence); it is the
+    /// chunk's padded view, so it reads the same across a chunk border. `None` draws nothing.
     fn placed(
         &self,
         plan: &WorldPlan,
@@ -86,8 +88,23 @@ pub trait PlantContent: Sync {
         z: i32,
         c: &Column,
         block: u8,
+        near: &dyn Fn(i32, i32, i32) -> u8,
     ) -> Option<Prop> {
-        let _ = (plan, x, y, z, c, block);
+        let _ = (plan, x, y, z, c, block, near);
         None
+    }
+    /// More props for the same placed block, pushed to `out`: the rails of a fence that join the post `placed`
+    /// returned. Same rules as `placed`. Draws nothing by default.
+    fn placed_more(
+        &self,
+        plan: &WorldPlan,
+        x: i32,
+        y: i32,
+        z: i32,
+        block: u8,
+        near: &dyn Fn(i32, i32, i32) -> u8,
+        out: &mut Vec<Prop>,
+    ) {
+        let _ = (plan, x, y, z, block, near, out);
     }
 }

@@ -47,6 +47,52 @@ pub struct Mesh {
     /// reads the same depth where two levels meet.
     pub water_depths: Vec<u32>,
 }
+/// A slab quad: bit 58 is set, and bit 59 when the slab is the top half. The quad is one face of one cell (width and
+/// height 1) and the expander cuts it to the half cell. The block bits hold the slab's own id.
+pub const SLAB_BIT: u32 = 58;
+pub const SLAB_TOP_BIT: u32 = 59;
+
+/// The faces of every slab in the chunk, one quad per face. A face is dropped when a
+/// whole cube (or the same half of another slab) covers it. The top face of a bottom slab, the bottom face of a top
+/// slab and the side faces cut at the half stay: nothing covers those.
+fn slab_quads(p: &[u8], quads: &mut Vec<u64>, faces: &mut u32) {
+    if !p.iter().any(|&b| crate::block::is_slab(b)) {
+        return;
+    }
+    for z in 0..CS {
+        for y in 0..CS {
+            for x in 0..CS {
+                let id = p[pidx(x + 1, y + 1, z + 1)];
+                let Some(info) = crate::block::slab_info(id) else {
+                    continue;
+                };
+                let top = info.half == crate::block::SlabHalf::Top;
+                for face in 0..6usize {
+                    let (d, plus) = (face / 2, face % 2 == 0);
+                    let mut n = [x as i32 + 1, y as i32 + 1, z as i32 + 1];
+                    n[d] += if plus { 1 } else { -1 };
+                    let nb = p[pidx(n[0] as usize, n[1] as usize, n[2] as usize)];
+                    let whole = class_of(nb) == C_SOLID;
+                    let same_half =
+                        crate::block::slab_info(nb).is_some_and(|o| o.half == info.half);
+                    // The inner flat face (top of a bottom slab, bottom of a top slab) sits at the half: nothing covers it.
+                    let inner = d == 1 && (plus != top);
+                    let hidden = !inner && if d == 1 { whole } else { whole || same_half };
+                    if hidden {
+                        continue;
+                    }
+                    let q = pack(x, y, z, 1, 1, face, id)
+                        | 0xFFu64 << 48
+                        | 1u64 << SLAB_BIT
+                        | u64::from(top) << SLAB_TOP_BIT;
+                    quads.push(q);
+                    *faces += 1;
+                }
+            }
+        }
+    }
+}
+
 /// Bits: x 0-5, y 6-11, z 12-17, width-1 18-22, height-1 23-27, face 28-30, block 32-39.
 /// Water quads also use bits 40-47 for the depth of the seabed under them, in blocks.
 /// Solid, leaf and inner quads use bits 48-55 for the ambient occlusion key (see `ao`).
@@ -86,7 +132,8 @@ const INTERIOR: u64 = ((1u64 << CS) - 1) << 1;
 /// see the tests).
 #[inline]
 fn class_of(b: u8) -> usize {
-    if b == 0 || crate::block::is_prop_block(b) {
+    if b == 0 || crate::block::is_prop_block(b) || crate::block::is_slab(b) {
+        // A slab lets the faces beside it show (it fills half a cell), and draws its own faces (`slab_quads`).
         C_AIR
     } else if is_water(b) {
         C_WATER
@@ -161,6 +208,7 @@ pub fn mesh_padded_opts(p: &[u8], depth: &[u8], inner_leaves: bool) -> Mesh {
             }
         }
     }
+    slab_quads(p, &mut quads, &mut faces);
     // One cell per face position in a slice. Every cell is zero between slices: `greedy` clears the cells it
     // consumes, and a layer is only merged when some cell in it is set.
     let mut cells = [[0u16; 8]; CS * CS];
@@ -416,7 +464,12 @@ const NO_AO: u16 = 0xFF << 8;
 /// left out on purpose: canopies would split most of the terrain's merged faces (about 45% more quads).
 #[inline]
 pub fn occludes(b: u8) -> bool {
-    b != 0 && !is_water(b) && b != GLASS && !is_leaf(b) && !crate::block::is_prop_block(b)
+    b != 0
+        && !is_water(b)
+        && b != GLASS
+        && !is_leaf(b)
+        && !crate::block::is_prop_block(b)
+        && !crate::block::is_slab(b)
 }
 
 /// Occlusion key for the face at padded index `ci` whose outside cell sits at `off` (`up` or `dn`).
@@ -534,6 +587,97 @@ mod tests {
     #[test]
     fn glass_is_not_a_leaf() {
         assert!(!is_leaf(GLASS));
+    }
+
+    // Slab ids for the tests: nothing else in the engine's tests uses 244 to 247.
+    const LOW: u8 = 244;
+    const HIGH: u8 = 245;
+
+    fn slabs_known() {
+        crate::block::mark_slab_block(LOW, Block::Stone as u8, crate::block::SlabHalf::Bottom);
+        crate::block::mark_slab_block(HIGH, Block::Stone as u8, crate::block::SlabHalf::Top);
+    }
+
+    fn slab_faces(m: &Mesh) -> Vec<u64> {
+        m.quads
+            .iter()
+            .copied()
+            .filter(|q| (q >> SLAB_BIT) & 1 == 1)
+            .collect()
+    }
+
+    #[test]
+    fn a_lone_bottom_slab_has_six_flagged_faces_and_a_top_slab_the_other_flag() {
+        slabs_known();
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = LOW;
+        let m = mesh_padded(&p);
+        let f = slab_faces(&m);
+        assert_eq!(f.len(), 6);
+        assert!(f
+            .iter()
+            .all(|q| (q >> SLAB_TOP_BIT) & 1 == 0 && (q >> 32) & 255 == LOW as u64));
+        assert!(f
+            .iter()
+            .all(|q| (q & 63, (q >> 6) & 63, (q >> 12) & 63) == (4, 4, 4)));
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = HIGH;
+        let f = slab_faces(&mesh_padded(&p));
+        assert_eq!(f.len(), 6);
+        assert!(f.iter().all(|q| (q >> SLAB_TOP_BIT) & 1 == 1));
+    }
+
+    #[test]
+    fn a_cube_beside_a_slab_still_shows_its_face_and_a_slab_hides_against_a_cube() {
+        slabs_known();
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = LOW;
+        p[pidx(6, 5, 5)] = Block::Stone as u8;
+        let m = mesh_padded(&p);
+        // The cube's west face (-x, face 1) is kept: the slab fills only the lower half of the cell beside it.
+        assert!(m
+            .quads
+            .iter()
+            .any(|&q| (q >> SLAB_BIT) & 1 == 0 && (q >> 28) & 7 == 1 && q & 63 == 5));
+        // The slab's own east face (+x, face 0) against the cube is dropped.
+        let f = slab_faces(&m);
+        assert_eq!(f.len(), 5);
+        assert!(!f.iter().any(|q| (q >> 28) & 7 == 0));
+        // Over a stone floor, the slab's underside is hidden too, and its top (the inner face) stays.
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 4, 5)] = Block::Stone as u8;
+        p[pidx(5, 5, 5)] = LOW;
+        let f = slab_faces(&mesh_padded(&p));
+        assert_eq!(f.len(), 5);
+        assert!(f.iter().any(|q| (q >> 28) & 7 == 2), "the top face stays");
+        assert!(
+            !f.iter().any(|q| (q >> 28) & 7 == 3),
+            "the underside is covered"
+        );
+    }
+
+    #[test]
+    fn two_bottom_slabs_in_a_row_hide_the_face_between_them_but_a_top_slab_does_not() {
+        slabs_known();
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = LOW;
+        p[pidx(6, 5, 5)] = LOW;
+        assert_eq!(slab_faces(&mesh_padded(&p)).len(), 10);
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = LOW;
+        p[pidx(6, 5, 5)] = HIGH;
+        assert_eq!(slab_faces(&mesh_padded(&p)).len(), 12);
+    }
+
+    #[test]
+    fn slabs_are_not_in_the_greedy_lists_and_do_not_darken_their_neighbours() {
+        slabs_known();
+        assert!(!occludes(LOW));
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = LOW;
+        assert_eq!(class_of(LOW), C_AIR);
+        let m = mesh_padded(&p);
+        assert!(m.quads.iter().all(|&q| (q >> SLAB_BIT) & 1 == 1));
     }
 
     /// A stone floor at y = 1 with a layer of water at y = 2 over the whole chunk.

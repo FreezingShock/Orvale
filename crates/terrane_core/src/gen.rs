@@ -519,6 +519,8 @@ impl Generator {
         let seed = plan.seed;
         // Coarse cells of this chunk, filled by trees. Merged into the air of `d` at the end.
         let mut over = vec![B::Air; CS3];
+        // The species wood id of each coarse cell that holds wood (0 elsewhere): the cell keeps its own tree's log colour.
+        let mut over_wood = vec![0u8; CS3];
         for gz in (oz - MAX_REACH).div_euclid(G)..=(oz + span + MAX_REACH).div_euclid(G) {
             for gx in (ox - MAX_REACH).div_euclid(G)..=(ox + span + MAX_REACH).div_euclid(G) {
                 let (tx, tz) = (
@@ -589,12 +591,21 @@ impl Generator {
                     };
                     if cell == 1 {
                         if d[a] == 0 || tree::is_wood(b) {
-                            d[a] = b as u8;
+                            d[a] = if tree::is_wood(b) {
+                                tree.species.wood_id()
+                            } else {
+                                b as u8
+                            };
                         }
                     } else if over[a] == B::Air || (!tree::is_wood(b) && tree::is_wood(over[a])) {
                         // Coarse cell under this block. A leaf takes a cell over the wood in it, so a trunk
                         // stays hidden inside its canopy at every level; wood shows only where no leaf reaches.
                         over[a] = b;
+                        over_wood[a] = if tree::is_wood(b) {
+                            tree.species.wood_id()
+                        } else {
+                            0
+                        };
                     }
                 });
             }
@@ -649,7 +660,11 @@ impl Generator {
         if cell > 1 {
             for (a, &b) in over.iter().enumerate() {
                 if d[a] == 0 {
-                    d[a] = b as u8;
+                    d[a] = if tree::is_wood(b) && over_wood[a] != 0 {
+                        over_wood[a]
+                    } else {
+                        b as u8
+                    };
                 }
             }
         }

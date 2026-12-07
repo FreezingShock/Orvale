@@ -869,6 +869,357 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         },
         ingredients: &[("glass", 1), ("orvale:stick", 2)],
     },
+    Recipe {
+        key: "birch_plank",
+        name: "Birch Plank",
+        makes: Makes::Items {
+            key: "birch_plank",
+            count: 4,
+        },
+        ingredients: &[("birch", 1)],
+    },
+    Recipe {
+        key: "plank_slab",
+        name: "Plank Slab",
+        makes: Makes::Items {
+            key: "plank_slab",
+            count: 6,
+        },
+        ingredients: &[("plank", 3)],
+    },
+    Recipe {
+        key: "birch_plank_slab",
+        name: "Birch Plank Slab",
+        makes: Makes::Items {
+            key: "birch_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("birch_plank", 3)],
+    },
+    Recipe {
+        key: "dark_plank_slab",
+        name: "Dark Plank Slab",
+        makes: Makes::Items {
+            key: "dark_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("dark_plank", 3)],
+    },
+    Recipe {
+        key: "grass_slab",
+        name: "Grass Slab",
+        makes: Makes::Items {
+            key: "grass_slab",
+            count: 6,
+        },
+        ingredients: &[("grass", 3)],
+    },
+    Recipe {
+        key: "forest_grass_slab",
+        name: "Forest Grass Slab",
+        makes: Makes::Items {
+            key: "forest_grass_slab",
+            count: 6,
+        },
+        ingredients: &[("forest_grass", 3)],
+    },
+    Recipe {
+        key: "olive_grass_slab",
+        name: "Olive Grass Slab",
+        makes: Makes::Items {
+            key: "olive_grass_slab",
+            count: 6,
+        },
+        ingredients: &[("olive_grass", 3)],
+    },
+    Recipe {
+        key: "pine_grass_slab",
+        name: "Pine Grass Slab",
+        makes: Makes::Items {
+            key: "pine_grass_slab",
+            count: 6,
+        },
+        ingredients: &[("pine_grass", 3)],
+    },
+    Recipe {
+        key: "dirt_slab",
+        name: "Dirt Slab",
+        makes: Makes::Items {
+            key: "dirt_slab",
+            count: 6,
+        },
+        ingredients: &[("dirt", 3)],
+    },
+    Recipe {
+        key: "sand_slab",
+        name: "Sand Slab",
+        makes: Makes::Items {
+            key: "sand_slab",
+            count: 6,
+        },
+        ingredients: &[("sand", 3)],
+    },
+    Recipe {
+        key: "snow_slab",
+        name: "Snow Slab",
+        makes: Makes::Items {
+            key: "snow_slab",
+            count: 6,
+        },
+        ingredients: &[("snow", 3)],
+    },
+    Recipe {
+        key: "path_slab",
+        name: "Path Slab",
+        makes: Makes::Items {
+            key: "path_slab",
+            count: 6,
+        },
+        ingredients: &[("path", 3)],
+    },
+    Recipe {
+        key: "gravel_slab",
+        name: "Gravel Slab",
+        makes: Makes::Items {
+            key: "gravel_slab",
+            count: 6,
+        },
+        ingredients: &[("gravel", 3)],
+    },
+    Recipe {
+        key: "clay_slab",
+        name: "Clay Slab",
+        makes: Makes::Items {
+            key: "clay_slab",
+            count: 6,
+        },
+        ingredients: &[("clay", 3)],
+    },
+    Recipe {
+        key: "packed_earth_slab",
+        name: "Packed Earth Slab",
+        makes: Makes::Items {
+            key: "packed_earth_slab",
+            count: 6,
+        },
+        ingredients: &[("packed_earth", 3)],
+    },
+    Recipe {
+        key: "peat_slab",
+        name: "Peat Slab",
+        makes: Makes::Items {
+            key: "peat_slab",
+            count: 6,
+        },
+        ingredients: &[("peat", 3)],
+    },
+    Recipe {
+        key: "stone_slab",
+        name: "Stone Slab",
+        makes: Makes::Items {
+            key: "stone_slab",
+            count: 6,
+        },
+        ingredients: &[("stone", 3)],
+    },
+    Recipe {
+        key: "cobble_slab",
+        name: "Cobble Slab",
+        makes: Makes::Items {
+            key: "cobble_slab",
+            count: 6,
+        },
+        ingredients: &[("cobble", 3)],
+    },
+    Recipe {
+        key: "mossy_cobble_slab",
+        name: "Mossy Cobble Slab",
+        makes: Makes::Items {
+            key: "mossy_cobble_slab",
+            count: 6,
+        },
+        ingredients: &[("mossy_cobble", 3)],
+    },
+    Recipe {
+        key: "dark_stone_slab",
+        name: "Dark Stone Slab",
+        makes: Makes::Items {
+            key: "dark_stone_slab",
+            count: 6,
+        },
+        ingredients: &[("dark_stone", 3)],
+    },
+    Recipe {
+        key: "sandstone_slab",
+        name: "Sandstone Slab",
+        makes: Makes::Items {
+            key: "sandstone_slab",
+            count: 6,
+        },
+        ingredients: &[("sandstone", 3)],
+    },
+    Recipe {
+        key: "plank_fence",
+        name: "Plank Fence",
+        makes: Makes::Items {
+            key: "plank_fence",
+            count: 3,
+        },
+        ingredients: &[("plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "birch_plank_fence",
+        name: "Birch Plank Fence",
+        makes: Makes::Items {
+            key: "birch_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("birch_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "dark_plank_fence",
+        name: "Dark Plank Fence",
+        makes: Makes::Items {
+            key: "dark_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("dark_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "spruce_plank",
+        name: "Spruce Plank",
+        makes: Makes::Items {
+            key: "spruce_plank",
+            count: 4,
+        },
+        ingredients: &[("spruce_log", 1)],
+    },
+    Recipe {
+        key: "spruce_plank_slab",
+        name: "Spruce Plank Slab",
+        makes: Makes::Items {
+            key: "spruce_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("spruce_plank", 3)],
+    },
+    Recipe {
+        key: "spruce_plank_fence",
+        name: "Spruce Plank Fence",
+        makes: Makes::Items {
+            key: "spruce_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("spruce_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "maple_plank",
+        name: "Maple Plank",
+        makes: Makes::Items {
+            key: "maple_plank",
+            count: 4,
+        },
+        ingredients: &[("maple_log", 1)],
+    },
+    Recipe {
+        key: "maple_plank_slab",
+        name: "Maple Plank Slab",
+        makes: Makes::Items {
+            key: "maple_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("maple_plank", 3)],
+    },
+    Recipe {
+        key: "maple_plank_fence",
+        name: "Maple Plank Fence",
+        makes: Makes::Items {
+            key: "maple_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("maple_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "acacia_plank",
+        name: "Acacia Plank",
+        makes: Makes::Items {
+            key: "acacia_plank",
+            count: 4,
+        },
+        ingredients: &[("acacia_log", 1)],
+    },
+    Recipe {
+        key: "acacia_plank_slab",
+        name: "Acacia Plank Slab",
+        makes: Makes::Items {
+            key: "acacia_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("acacia_plank", 3)],
+    },
+    Recipe {
+        key: "acacia_plank_fence",
+        name: "Acacia Plank Fence",
+        makes: Makes::Items {
+            key: "acacia_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("acacia_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "willow_plank",
+        name: "Willow Plank",
+        makes: Makes::Items {
+            key: "willow_plank",
+            count: 4,
+        },
+        ingredients: &[("willow_log", 1)],
+    },
+    Recipe {
+        key: "willow_plank_slab",
+        name: "Willow Plank Slab",
+        makes: Makes::Items {
+            key: "willow_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("willow_plank", 3)],
+    },
+    Recipe {
+        key: "willow_plank_fence",
+        name: "Willow Plank Fence",
+        makes: Makes::Items {
+            key: "willow_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("willow_plank", 4), ("orvale:stick", 2)],
+    },
+    Recipe {
+        key: "palm_plank",
+        name: "Palm Plank",
+        makes: Makes::Items {
+            key: "palm_plank",
+            count: 4,
+        },
+        ingredients: &[("palm_log", 1)],
+    },
+    Recipe {
+        key: "palm_plank_slab",
+        name: "Palm Plank Slab",
+        makes: Makes::Items {
+            key: "palm_plank_slab",
+            count: 6,
+        },
+        ingredients: &[("palm_plank", 3)],
+    },
+    Recipe {
+        key: "palm_plank_fence",
+        name: "Palm Plank Fence",
+        makes: Makes::Items {
+            key: "palm_plank_fence",
+            count: 3,
+        },
+        ingredients: &[("palm_plank", 4), ("orvale:stick", 2)],
+    },
 ];
 
 /// What each action yields per press, before the judge's multiplier. Actions not listed yield nothing yet.

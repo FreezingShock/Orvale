@@ -1,9 +1,8 @@
-# The window sits 44 px lower than before (below the mode toast): grid first cell (406, 275), hotbar slot 8 (854, 565),
-# Pack tab (844, 622).
+# Creative menu (E in Creative mode): a left click on a grid item takes a full stack into the hand (the bag does not
+# change), a click on an empty hotbar cell places the hand there, and a drag from the grid puts a stack on an empty
+# hotbar cell. The Pack tab at the bottom opens the survival gear face.
+# Window at 1280x720: first grid cell (406, 275), hotbar slot 8 (854, 565), hotbar slot 7 (798, 565), Pack tab (844, 622).
 # Needs `cheats = true` in the settings file for /gamemode (see docs/workflow/scripted-input.md).
-# Creative menu (E in Creative mode): a click takes a stack, a drag puts one on an empty hotbar slot,
-# and the Pack tab at the bottom opens the survival gear face. Window at 1280x720: the first grid cell is at
-# (406, 231), hotbar slot 8 at (854, 521) and the Pack tab at (844, 578).
 wait_ms 3000
 click left 640 466
 wait_ms 2500
@@ -17,15 +16,23 @@ wait 8
 expect pack open
 expect count autumn_leaf 0
 shot creative_open
+# A left click takes the whole stack into the hand. The hand is not in the count, so the count stays 0.
 mouse move 406 275
 wait 4
 click left 406 275
 wait 6
+expect count autumn_leaf 0
+# A click on an empty hotbar cell places the whole stack there.
+mouse move 854 565
+wait 4
+click left 854 565
+wait 8
 expect count autumn_leaf 99
-log after_click
+log after_click_place
+# A drag from the grid holds one stack under the pointer; dropping it on an empty hotbar cell places it.
 mouse move 406 275
 wait 4
-drag 406 275 854 565 20
+drag 406 275 798 565 20
 wait 8
 expect count autumn_leaf 198
 shot creative_after_drag
