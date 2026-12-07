@@ -4,9 +4,10 @@
 //!   `Cell`s: the height and colour of the highest block of each column, and the water over it.
 //! - `MapStore` keeps those cells in square tiles of `TILE` blocks, with a mark per chunk column that has been seen.
 //!   The marks are the explored mask: ground with no mark is drawn under cloud.
-//! - `raster` draws one tile as a fixed-angle diorama: the camera looks north, tilted, so each column shows its top
-//!   face and its south face, raised by its height. Only those two faces are drawn, and a south face only where the
-//!   column in front of it does not cover it. Shadows fall on the block grid from a fixed sun in the north-west.
+//! - `raster` draws one tile as a fixed-angle diorama: the camera stands south-south-west, 45 degrees up, so each
+//!   column shows its top, its south face and its west face, raised by its height. Only those three faces are drawn,
+//!   and a side face only where the column in front of it is lower. Shadows fall on the block grid from a fixed sun in
+//!   the north-west.
 //! - `downsample` builds the coarser map levels from four finer tiles, so a zoomed-out map draws few, small images.
 //!
 //! Everything here is pure CPU work with no dependencies, so the app can run it on its own thread and test it here.
@@ -25,15 +26,18 @@ pub const TILE_CHUNKS: i32 = TILE / CS as i32;
 pub const PX: i32 = 4;
 /// Pixels per tile edge, at every level.
 pub const TILE_PX: usize = (TILE * PX) as usize;
-/// Pixels a column is raised for each block of height above the ground around it: half a block's width, which reads
-/// as a view tilted about 30 degrees from straight down.
-pub const LIFT: i32 = 2;
+/// Pixels a column is raised for each block of height above the ground around it: a full block's width, so a block's
+/// side is as tall as its top is deep (a view 45 degrees down).
+pub const LIFT: i32 = 4;
+/// Pixels a column leans right for each block of height: the camera stands south-south-west, so each column shows
+/// its top, its south face and its west face, like a model on a table.
+pub const SHEAR: i32 = 2;
 /// The sea's top: the height cloud and open water sit at.
 pub const BASE: i32 = SEA + 1;
 /// The lift is measured from the average surface within this many blocks, not from sea level. Trees, buildings and
 /// cliffs stand up from the land around them, while a whole mountain range is not shifted north by its full height
 /// (which would push it off the ground the explored mask says it covers).
-pub const REGION: i32 = 24;
+pub const REGION: i32 = 40;
 /// The most a column is raised, in blocks above the ground around it.
 pub const MAX_RISE: i32 = 48;
 /// Map levels: level n tiles cover `TILE << n` blocks in the same `TILE_PX` pixels.
@@ -410,6 +414,8 @@ pub struct Look {
 const SHADOW_REACH: i32 = 20;
 /// Blocks of extra rows read south of a tile, for columns tall enough to rise into it.
 const RISE_ROWS: i32 = MAX_RISE * LIFT / PX + 1;
+/// Blocks of extra columns read west of a tile, for columns leaning into it.
+const LEAN_COLS: i32 = MAX_RISE * SHEAR / PX + 1;
 
 /// A window of cells copied out of the store once, so the raster reads an array instead of the tile map.
 struct Window {
@@ -633,7 +639,7 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
     let (x0, z0) = (key.0 * TILE, key.1 * TILE);
     // The window: the tile, the rows south of it whose tall columns rise into it, and a border to the north-west
     // for shadows and the faces' neighbours.
-    let pad = SHADOW_REACH.max(1) + 1 + REGION;
+    let pad = SHADOW_REACH + 1 + REGION + LEAN_COLS;
     let win = Window::new(
         store,
         x0 - pad,
@@ -646,31 +652,61 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
     let mut drawn = vec![false; TILE_PX * TILE_PX];
     let px = PX;
     let tp = TILE_PX as i32;
-    let mut fill = |x0p: i32, y0: i32, y1: i32, w: i32, c: [f32; 3], rgb: &mut Vec<[f32; 3]>| {
-        let (ya, yb) = (y0.max(0), y1.min(tp));
-        for y in ya..yb {
-            for x in x0p..x0p + w {
-                let i = (x + y * tp) as usize;
-                rgb[i] = c;
-                drawn[i] = true;
+    // Fills a convex quad (corners in order), sampling each pixel row at its centre. `shade(y)` is the colour of row y.
+    let mut quad =
+        |p: [(f32, f32); 4], shade: &dyn Fn(i32) -> [f32; 3], rgb: &mut Vec<[f32; 3]>| {
+            let ymin = p
+                .iter()
+                .map(|q| q.1)
+                .fold(f32::MAX, f32::min)
+                .floor()
+                .max(0.0) as i32;
+            let ymax = p
+                .iter()
+                .map(|q| q.1)
+                .fold(f32::MIN, f32::max)
+                .ceil()
+                .min(tp as f32) as i32;
+            for y in ymin..ymax {
+                let yc = y as f32 + 0.5;
+                let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+                for k in 0..4 {
+                    let (a, b) = (p[k], p[(k + 1) % 4]);
+                    if (a.1 <= yc && b.1 > yc) || (b.1 <= yc && a.1 > yc) {
+                        let x = a.0 + (yc - a.1) / (b.1 - a.1) * (b.0 - a.0);
+                        lo = lo.min(x);
+                        hi = hi.max(x);
+                    }
+                }
+                if lo >= hi {
+                    continue;
+                }
+                let c = shade(y);
+                let (xa, xb) = ((lo.round() as i32).max(0), (hi.round() as i32).min(tp));
+                for x in xa..xb {
+                    let i = (x + y * tp) as usize;
+                    rgb[i] = c;
+                    drawn[i] = true;
+                }
             }
-        }
-    };
-    // North to south: a column further south is nearer the viewer and is drawn over the ones behind it.
+        };
+    // North to south, and east to west within a row: the camera stands south-south-west, so a column further south
+    // or further west is nearer and is drawn over the ones behind it.
     for z in z0 - 1..z0 + TILE + RISE_ROWS {
         let row_y = (z - z0) * px;
-        for x in x0..x0 + TILE {
+        for x in (x0 - LEAN_COLS..x0 + TILE + 1).rev() {
             let c = win.get(x, z);
             if !c.known() {
                 continue;
             }
             let l = win.lift(x, z, c);
+            let lean = l / LIFT * SHEAR;
             let top = row_y - l;
-            if top >= tp || row_y + px <= 0 {
+            let xp = (x - x0) * px;
+            if top >= tp || row_y + px <= 0 || xp >= tp || xp + px + lean <= 0 {
                 continue;
             }
             let s = c.surface();
-            let xp = (x - x0) * px;
             // Shadow: traced toward a sun in the north-west, 45 degrees up, one block per step.
             let mut lit = 1.0f32;
             for d in 1..=SHADOW_REACH {
@@ -710,36 +746,75 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
             if lit < 1.0 {
                 col = mix(scale(col, 0.84), look.shade, 0.3);
             }
-            // South face: from under the top face down to the ground in front, where that ground does not cover it.
+            let (fx, ft, fb, fl) = (xp as f32, top as f32, (row_y + px) as f32, lean as f32);
+            let w = px as f32;
             if l > 0 {
-                let front = win.get(x, z + 1);
-                // Unknown ground in front: draw no face, rather than a wall down to nothing.
-                let front_top = if front.known() {
-                    (z + 1 - z0) * px - win.lift(x, z + 1, front)
-                } else {
-                    top + px
-                };
-                let y_a = top + px;
-                let y_b = (row_y + px).min(front_top);
-                if y_b > y_a {
-                    let base = mix(scale(f3(c.rgb), 0.74), look.shade, 0.3);
-                    // One band per block of height, a hair apart in shade, so cliffs read as stacked blocks.
-                    let mut y = y_a;
-                    let mut k = 0;
-                    while y < y_b {
-                        let band = (y + LIFT).min(y_b);
-                        let j = 0.96 + 0.06 * hash(x, z * 131 + k, 11);
-                        fill(xp, y, band, px, scale(base, j), &mut rgb);
-                        y = band;
-                        k += 1;
-                    }
+                // A face is drawn only where the neighbour in front of it is lower; an unknown neighbour hides it
+                // too, rather than leaving a wall standing over nothing.
+                let lower = |n: Cell, nx: i32, nz: i32| n.known() && win.lift(nx, nz, n) < l;
+                let raw = f3(c.rgb);
+                // South face: the darker side. One band per block of height, a hair apart in shade, so cliffs read
+                // as stacked blocks.
+                if lower(win.get(x, z + 1), x, z + 1) {
+                    let base = mix(scale(raw, 0.7), look.shade, 0.32);
+                    let band = |y: i32| {
+                        scale(
+                            base,
+                            0.95 + 0.07 * hash(x, z * 131 + (row_y + px - y) / LIFT, 11),
+                        )
+                    };
+                    quad(
+                        [
+                            (fx + fl, ft + w),
+                            (fx + fl + w, ft + w),
+                            (fx + w, fb),
+                            (fx, fb),
+                        ],
+                        &band,
+                        &mut rgb,
+                    );
+                }
+                // West face: half lit by the north-west sun.
+                if lower(win.get(x - 1, z), x - 1, z) {
+                    let base = mix(scale(raw, 0.86), look.shade, 0.16);
+                    let band = |y: i32| {
+                        scale(
+                            base,
+                            0.96 + 0.06 * hash(x * 7, z * 131 + (row_y + px - y) / LIFT, 13),
+                        )
+                    };
+                    quad(
+                        [(fx, fb - w), (fx + fl, ft), (fx + fl, ft + w), (fx, fb)],
+                        &band,
+                        &mut rgb,
+                    );
                 }
             }
-            fill(xp, top, top + px, px, col, &mut rgb);
+            let tc = col;
+            quad(
+                [
+                    (fx + fl, ft),
+                    (fx + fl + w, ft),
+                    (fx + fl + w, ft + w),
+                    (fx + fl, ft + w),
+                ],
+                &|_| tc,
+                &mut rgb,
+            );
             // A lit rim on the top face's north edge when the ground behind is lower: a crisp, bevelled edge.
             let back = win.get(x, z - 1);
             if back.known() && back.surface() < s && lit > 0.0 {
-                fill(xp, top, top + 1, px, scale(col, 1.1), &mut rgb);
+                let rim = scale(col, 1.1);
+                quad(
+                    [
+                        (fx + fl, ft),
+                        (fx + fl + w, ft),
+                        (fx + fl + w, ft + 1.0),
+                        (fx + fl, ft + 1.0),
+                    ],
+                    &|_| rim,
+                    &mut rgb,
+                );
             }
         }
     }
@@ -1001,7 +1076,7 @@ mod tests {
     }
 
     #[test]
-    fn a_raised_block_shows_its_south_face_and_casts_a_shadow() {
+    fn a_raised_block_shows_its_south_and_west_faces_and_casts_a_shadow() {
         let mut s = MapStore::new();
         for cz in 0..2 {
             for cx in 0..2 {
@@ -1023,13 +1098,19 @@ mod tests {
             let i = ((x + y * TILE_PX as i32) * 4) as usize;
             [out[i], out[i + 1], out[i + 2]]
         };
-        let (xp, yp) = (20 * PX + 1, 20 * PX);
-        let top = at(xp, yp - 10 * LIFT + 1);
-        let face = at(xp, yp);
+        // The tower leans right by SHEAR per block of height, and rises LIFT per block.
+        let (xp, yp) = (20 * PX, 21 * PX);
+        let top = at(xp + 10 * SHEAR + 1, yp - PX - 10 * LIFT + 1);
+        let face = at(xp + 1, yp - 2);
+        let west = at(xp + 10 * SHEAR / 2, yp - PX - 10 * LIFT / 2);
         assert!(top[0] > 150, "the top face is drawn raised: {top:?}");
         assert!(
             face[0] < top[0] && face[0] > 80,
             "the south face is darker: {face:?}"
+        );
+        assert!(
+            west[0] < top[0] && west[0] > face[0],
+            "the west face is between: {west:?} (top {top:?}, south {face:?})"
         );
         // South-east of the tower, on the plain, is in shadow; north-west is lit.
         let shadow = at(22 * PX + 1, 22 * PX + 1);
