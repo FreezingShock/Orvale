@@ -1551,7 +1551,7 @@ fn spans(
 
 /// The shrine tooltip: style 2 (sharp chamfered plate, lined border, gold accents), right of the crosshair.
 fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
-    use crate::menu::look::{self, alpha, body_font, display_font};
+    use crate::menu::look::{alpha, body_font, display_font};
     use egui::{Align2, Id, LayerId, Order, Pos2, Rect, Stroke, Vec2};
     let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::new("button-tip")));
     let screen = ctx.screen_rect();
@@ -1565,26 +1565,7 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     }
     at.y = at.y.clamp(screen.top() + 8.0, screen.bottom() - h - 8.0);
     let r = Rect::from_min_size(at + Vec2::new(0.0, 6.0 * (1.0 - a)), Vec2::new(w, h));
-    let c = 6.0;
-    look::chamfer_fill(
-        &p,
-        r.translate(Vec2::new(0.0, 3.0)),
-        c,
-        alpha(theme::SHADE, 0.5 * a),
-    );
-    look::chamfer_fill(&p, r, c, alpha(theme::NIGHT, 0.94 * a));
-    look::chamfer_line(
-        &p,
-        r,
-        c,
-        Stroke::new(1.0_f32, alpha(theme::STROKE, 0.8 * a)),
-    );
-    look::chamfer_line(
-        &p,
-        r.shrink(4.0),
-        c - 2.0,
-        Stroke::new(1.0_f32, alpha(theme::EMBER, 0.45 * a)),
-    );
+    crate::menu::plate::tooltip_plate(&p, r, a, theme::STROKE, theme::EMBER);
     let left = r.left() + 16.0;
     let right = r.right() - 16.0;
     let mut y = r.top() + 22.0;
