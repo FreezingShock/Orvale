@@ -11,4 +11,6 @@ shot map_menu_open
 click left 605 347
 wait_ms 2500
 shot map_after_teleport
+# The teleport lands at the clicked spot on seed 7 (toast: Teleported to -43.5 63 -33.5). Feet within 1.5 blocks.
+expect pos -43.5 62 -33.5 1.5
 quit

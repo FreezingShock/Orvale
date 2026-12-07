@@ -19,22 +19,28 @@ click left 416 584
 wait 20
 key up ShiftLeft
 wait 20
+expect gear helmet orvale:wood_helmet
+expect gear boots none
 shot armour_1_shift_helmet
 # Right click the boots in hotbar cell 2: they go on the feet slot.
 click right 472 584
 wait 20
+expect gear boots orvale:wood_boots
 shot armour_2_right_boots
 # Drag the leggings onto the chest slot: refused, so they fly back to hotbar cell 3.
 drag 528 584 416 224 30
 wait 40
+expect gear chestplate none
 shot armour_3_chest_refused
 # Drag the leggings onto the leggings slot: accepted.
 drag 528 584 416 280 30
 wait 40
+expect gear leggings orvale:wood_leggings
 shot armour_4_drag_leggings
 # Drag the helmet off its slot into hotbar cell 5: it comes off.
 drag 416 168 640 584 30
 wait 40
+expect gear helmet none
 shot armour_5_unequip
 log after_armour
 key tap KeyE
