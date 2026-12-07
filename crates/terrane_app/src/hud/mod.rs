@@ -203,8 +203,13 @@ pub struct Hud {
     pub creative_turn: Tween,
     /// Creative mode is on (set each frame by the app). The Pack's gear face then shows the creative tabs.
     pub creative_mode: bool,
+    /// Shift is held, from the app's pressed keys (set each frame), so a scripted run sees it as a player does.
+    pub shift_held: bool,
     /// A stack dragged from the creative grid, held under the pointer until it is dropped on an empty hotbar slot.
     pub creative_held: Option<orvale_core::gameplay::inventory::Stack>,
+    /// The creative grid's rectangle while the window is open (set by the game each frame). A bag or hotbar stack
+    /// released over it is thrown away.
+    pub creative_trash: Option<Rect>,
     /// The last craft failed, so the window says why.
     pub craft_failed: bool,
     /// How far the crafting window's recipe list is scrolled, in points from its top.
@@ -1278,6 +1283,16 @@ pub fn click_slot(ctx: &Context, hud: &mut Hud, profile: &Profile, slot: Slot, r
     }
 }
 
+/// Shift-click in Creative mode clears a bag or hotbar slot: the stack is thrown away at once, as the creative
+/// trash does. Returns true when the click was taken this way. Survival never clears on shift.
+pub fn shift_clear(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Slot) -> bool {
+    let shift = hud.shift_held || ctx.input(|i| i.modifiers.shift);
+    if !hud.creative_mode || !shift || hud.drag.is_some() {
+        return false;
+    }
+    slots::discard(profile, slot)
+}
+
 /// Whether this frame's pointer release puts the stack down: always for a dragged stack, and for a click-held one only
 /// once it has been through a frame since the click that picked it up (that click's own release does not count).
 pub fn takes_release(d: &Drag, released: bool) -> bool {
@@ -1379,6 +1394,9 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         *age < POP_TIME
     });
     let (pointer, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_released()));
+    if !hud.creative_open {
+        hud.creative_trash = None;
+    }
     let Some(mut d) = hud.drag.take() else {
         return;
     };
@@ -1392,6 +1410,14 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
         Phase::Lift | Phase::Carry => {
             // A held stack is put down by a click after the one that picked it up; a dragged one, by the release.
             if takes_release(&d, released) {
+                // Released over the creative grid: a bag or hotbar stack is thrown away. Gear stays where it was.
+                let over_trash = hud.creative_open
+                    && hud.creative_trash.is_some_and(|r| r.contains(p.to_pos2()));
+                if over_trash && matches!(d.from, Slot::Bag(_) | Slot::Hotbar(_)) {
+                    slots::discard(profile, d.from);
+                    hud.drag = None;
+                    return;
+                }
                 let target = hud
                     .slots
                     .iter()
