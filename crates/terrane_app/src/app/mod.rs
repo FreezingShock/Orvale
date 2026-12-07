@@ -176,7 +176,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
     crate::startup::mark("settings");
     let view = (settings.view_distance, settings.detail_levels);
     let (to_world, from_world, world_thread) =
-        worker::start_world(seed, view, settings.leaf_quality);
+        worker::start_world(seed, view, settings.leaf_quality, false);
     crate::startup::mark("world_thread");
     // Start on the plaza, looking at the cairn (see `village::spawn_view`).
     let (eye, start_yaw, start_pitch) = orvale_core::village::spawn_view(ground);
@@ -427,7 +427,7 @@ impl App {
         self.load_player(seed);
         let view = (self.settings.view_distance, self.settings.detail_levels);
         let (to_world, from_world, thread) =
-            worker::start_world(seed, view, self.settings.leaf_quality);
+            worker::start_world(seed, view, self.settings.leaf_quality, true);
         let _ = to_world.send(Cmd::Camera([
             self.player.pos.x as i32,
             self.player.pos.y as i32,
