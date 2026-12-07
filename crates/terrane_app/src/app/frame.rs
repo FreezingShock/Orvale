@@ -385,24 +385,10 @@ impl App {
         gpu.ring.clock.hold = self.spawn_settle;
         gpu.ring.clock.tick(dt);
         gpu.advance_pool(dt);
-        // Field access (not `self.headless()`) so the borrow of `self.gpu` above stays disjoint.
-        let show_window = self.capture.is_none() && self.script.is_none();
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
-            // A frame that could not be drawn. Show the window anyway, so a GPU that never delivers a frame is
-            // visible to the player rather than an invisible window.
-            if !self.window_shown {
-                self.window_shown = true;
-                gpu.window.set_visible(show_window);
-            }
             return;
         };
         self.triangles = triangles;
-        // The window was created hidden. Show it now that a frame has been drawn: the launch splash is on screen.
-        // A capture never shows its window.
-        if !self.window_shown {
-            self.window_shown = true;
-            gpu.window.set_visible(show_window);
-        }
         // The draw's own spans come from inside `draw`; the time since the last mark is the draw's share.
         let mut spans = lap.ms;
         for (s, &d) in spans.iter_mut().zip(gpu.spans.iter()) {
