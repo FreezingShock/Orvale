@@ -137,12 +137,23 @@ mod tests {
         for def in data::ITEMS {
             let stack = Stack::Gear(Gear::new(def.key));
             let kind = kind(&stack);
-            assert!(kind != "ITEM" && kind != "GEAR", "{} has no type: {kind}", def.key);
+            assert!(
+                kind != "ITEM" && kind != "GEAR",
+                "{} has no type: {kind}",
+                def.key
+            );
         }
         for def in data::MATERIALS {
-            let stack = Stack::Material { key: def.key, count: 1 };
+            let stack = Stack::Material {
+                key: def.key,
+                count: 1,
+            };
             let kind = kind(&stack);
-            assert!(kind == "MATERIAL" || kind == "BLOCK", "{} has no type: {kind}", def.key);
+            assert!(
+                kind == "MATERIAL" || kind == "BLOCK",
+                "{} has no type: {kind}",
+                def.key
+            );
         }
     }
 }

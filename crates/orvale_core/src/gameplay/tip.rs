@@ -211,7 +211,12 @@ mod tests {
             .expect("a swift axe has a reforge part");
         assert_eq!(reforge.label, "Swift");
         assert!(reforge.value > 0.0 && reforge.value < item.value);
-        let total = c.stat_lines.iter().find(|(s, _)| *s == item.stat).unwrap().1;
+        let total = c
+            .stat_lines
+            .iter()
+            .find(|(s, _)| *s == item.stat)
+            .unwrap()
+            .1;
         assert!((total - (item.value + reforge.value)).abs() < 1e-3);
     }
 }

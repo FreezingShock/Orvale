@@ -2,12 +2,14 @@
 //! the `current/max` label on the glass beside the bar. The panel is the hotbar's own back panel, so the two match.
 
 use egui::{pos2, vec2, Align2, Area, Color32, Context, Id, Painter, Rect, Sense};
-use orvale_core::gameplay::profile::Profile;
-use orvale_core::stats::{self, Stat};
-use orvale_core::theme;
 
 use super::body;
 use super::hotbar::{self, back_rect, Look};
+use crate::menu::sprite::{Grid, Palette};
+
+/// The label's text colour and the bar's outline colour (the cream and the stroke blue of the shared look).
+const LABEL: [u8; 3] = [0xF4, 0xEB, 0xD0];
+const OUTLINE: [u8; 3] = [0x7D, 0x82, 0xA8];
 
 /// The panel's full height, glass included. The bar sits inside it with the label beside it.
 pub const PANEL_H: f32 = 34.0;
@@ -31,11 +33,25 @@ pub fn panel_rect(hotbar_panel: Rect) -> Rect {
     )
 }
 
-/// Draws the health panel above the hotbar. `current` is not tracked yet, so it reads the maximum.
-pub fn show(ctx: &Context, hotbar_panel: Rect, profile: &Profile, look: &Look) {
+/// What the health panel shows: the value pair, the heart's pixel art and its colours. The caller picks these, so this
+/// file only draws.
+pub struct Heart {
+    pub current: f32,
+    pub max: f32,
+    pub grid: &'static Grid,
+    pub palette: Palette,
+}
+
+/// Draws the health panel above the hotbar.
+pub fn show(ctx: &Context, hotbar_panel: Rect, heart: Heart, look: &Look) {
     let panel = panel_rect(hotbar_panel);
-    let max = stats::totals(profile).get(Stat::Health).max(0.0);
-    let current = max;
+    let Heart {
+        current,
+        max,
+        grid,
+        palette,
+    } = heart;
+    let max = max.max(0.0);
     let fraction = if max > 0.0 {
         (current / max).clamp(0.0, 1.0)
     } else {
@@ -51,7 +67,7 @@ pub fn show(ctx: &Context, hotbar_panel: Rect, profile: &Profile, look: &Look) {
             // The same back panel as the hotbar: its rectangle is the bar grown by the hotbar's padding.
             let inner = back_rect_inverse(panel);
             hotbar::back_panel(ui.ctx(), &p, inner, look);
-            paint_contents(&p, panel, fraction, current, max);
+            paint_contents(&p, panel, fraction, current, max, grid, palette);
         });
 }
 
@@ -62,19 +78,21 @@ fn back_rect_inverse(panel: Rect) -> Rect {
     panel.shrink2(pad)
 }
 
-fn paint_contents(p: &Painter, panel: Rect, fraction: f32, current: f32, max: f32) {
+#[allow(clippy::too_many_arguments)]
+fn paint_contents(
+    p: &Painter,
+    panel: Rect,
+    fraction: f32,
+    current: f32,
+    max: f32,
+    grid: &Grid,
+    palette: Palette,
+) {
     let inner = panel.shrink2(vec2(14.0, 9.0));
-    // The heart: the health stat's icon, at the same pixel size the tooltips use.
+    // The heart, at the same pixel size the tooltips use.
     let heart_x = inner.left();
     let heart_y = inner.center().y - 9.0;
-    crate::menu::sprite::draw(
-        p,
-        Stat::Health.icon(),
-        orvale_core::hub::sprites::color,
-        pos2(heart_x, heart_y),
-        1.5,
-        false,
-    );
+    crate::menu::sprite::draw(p, grid, palette, pos2(heart_x, heart_y), 1.5, false);
     // The bar: a dark sharp-cut trough, the red fill, a light top edge and a dark bottom edge.
     let bar_left = heart_x + 26.0;
     let bar_right = inner.right() - LABEL_W;
@@ -106,7 +124,7 @@ fn paint_contents(p: &Painter, panel: Rect, fraction: f32, current: f32, max: f3
         p,
         bar,
         BAR_CUT,
-        Color32::from_rgb(theme::STROKE[0], theme::STROKE[1], theme::STROKE[2]),
+        Color32::from_rgb(OUTLINE[0], OUTLINE[1], OUTLINE[2]),
     );
     // The label sits on the glass, to the right of the bar.
     p.text(
@@ -114,6 +132,6 @@ fn paint_contents(p: &Painter, panel: Rect, fraction: f32, current: f32, max: f3
         Align2::RIGHT_CENTER,
         format!("{current:.0}/{max:.0}"),
         body(13.0),
-        Color32::from_rgb(theme::CREAM[0], theme::CREAM[1], theme::CREAM[2]),
+        Color32::from_rgb(LABEL[0], LABEL[1], LABEL[2]),
     );
 }

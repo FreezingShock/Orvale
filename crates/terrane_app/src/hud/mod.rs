@@ -1073,7 +1073,21 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
-        health::show(ctx, hotbar_rect(screen), profile, &hotbar_look());
+        // Current health is not tracked yet, so the bar reads full at the stat's total.
+        let max = orvale_core::stats::totals(profile)
+            .get(orvale_core::stats::Stat::Health)
+            .max(0.0);
+        health::show(
+            ctx,
+            hotbar_rect(screen),
+            health::Heart {
+                current: max,
+                max,
+                grid: orvale_core::stats::Stat::Health.icon(),
+                palette: orvale_core::hub::sprites::color,
+            },
+            &hotbar_look(),
+        );
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
@@ -1690,13 +1704,12 @@ const TIP_LINE_H: f32 = 20.0;
 const STAT_ROW_H: f32 = 30.0;
 /// The width of the tooltip's stats section: the content width, from its left edge to the amounts' right edge.
 const TIP_STAT_W: f32 = TIP_WIDTH - 2.0 * TIP_PAD;
-const TIP_TAG_SIZE: f32 = 12.5;
-const TIP_TAG_H: f32 = 20.0;
-const TIP_TAG_GAP: f32 = 6.0;
-const TIP_FOOT_H: f32 = 26.0;
 /// The tooltip header: the preview square, the name's size, and the pills' height and text size.
 const TIP_HEAD_ICON: f32 = 48.0;
 const TIP_HEAD_H: f32 = TIP_HEAD_ICON;
+/// The set bonus label's column (centred "2 PIECES" / "4 PIECES") and the set labels' text size.
+const SET_LABEL_COL: f32 = 76.0;
+const TIP_SET_SIZE: f32 = 12.5;
 const TIP_HEAD_NAME: f32 = 16.0;
 const TIP_PILL_H: f32 = 16.0;
 const TIP_HEAD_CUT: f32 = 6.0;
@@ -1743,25 +1756,16 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
     let rar = rarity::of(stack).colour();
     let screen = ctx.screen_rect();
 
-    // The tag rows are no longer drawn: the header holds the only labels.
-    let tag_rows: Vec<Vec<(String, f32)>> = Vec::new();
     let stats_h = if c.stat_lines.is_empty() {
         0.0
     } else {
         8.0 + c.stat_lines.len() as f32 * STAT_ROW_H
     };
-    let set_h = c
-        .set
-        .as_ref()
-        .map_or(0.0, |s| 10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32);
+    let set_h = c.set.as_ref().map_or(0.0, |s| {
+        10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32
+    });
     let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h;
-    let tags_h = tag_rows.len() as f32 * (TIP_TAG_H + TIP_TAG_GAP);
-    let height = TIP_PAD
-        + TIP_HEAD_H
-        + 10.0
-        + lines_h
-        + if tags_h > 0.0 { 6.0 + tags_h } else { 0.0 }
-        + TIP_PAD;
+    let height = TIP_PAD + TIP_HEAD_H + 10.0 + lines_h + TIP_PAD;
 
     let mut at = pointer + vec2(TIP_OFFSET, TIP_OFFSET);
     if at.x + TIP_WIDTH > screen.right() {
@@ -1791,7 +1795,11 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
     // The stats section: one row per stat, its pixel icon, its name in its colour, a dotted leader, and the amount.
     for (stat, value) in &c.stat_lines {
         let info = stat.info();
-        let parts: Vec<_> = c.stat_parts.iter().filter(|part| part.stat == *stat).collect();
+        let parts: Vec<_> = c
+            .stat_parts
+            .iter()
+            .filter(|part| part.stat == *stat)
+            .collect();
         let amount = amount_segments(*stat, *value, &parts);
         stat_row(
             &p,
@@ -1828,21 +1836,22 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
             pos2(x, y),
             Align2::LEFT_TOP,
             set_title(section, profile),
-            body(TIP_TAG_SIZE),
+            body(TIP_SET_SIZE),
             colour(orvale_core::stats::set_colour(section.key)),
         );
         y += TIP_LINE_H;
         for row in section.rows {
+            // The piece label is centred in a fixed column, so every bonus's icon and name line up under it.
             let label = format!("{} PIECES", row.pieces);
-            let label_rect = p.text(
-                pos2(x, y),
-                Align2::LEFT_TOP,
+            p.text(
+                pos2(x + SET_LABEL_COL / 2.0, y),
+                Align2::CENTER_TOP,
                 &label,
-                body(TIP_TAG_SIZE),
+                body(TIP_SET_SIZE),
                 colour(theme::GLOW),
             );
             let info = row.stat.info();
-            let icon_x = label_rect.right() + 8.0;
+            let icon_x = x + SET_LABEL_COL + 4.0;
             let stat_colour = colour(orvale_core::profile_page::tint(info.name));
             let amount = vec![(
                 orvale_core::stats::amount_text(row.stat, row.amount),
@@ -1875,7 +1884,10 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     // line that follows the bevel.
     let icon = Rect::from_min_size(pos2(x, y), vec2(TIP_HEAD_ICON, TIP_HEAD_ICON));
     crate::menu::plate::fill_bevel(p, icon, TIP_HEAD_CUT, colour(dark));
-    let gloss = Rect::from_min_max(icon.min + vec2(3.0, 3.0), pos2(icon.right() - 3.0, icon.center().y));
+    let gloss = Rect::from_min_max(
+        icon.min + vec2(3.0, 3.0),
+        pos2(icon.right() - 3.0, icon.center().y),
+    );
     p.rect_filled(gloss, 0.0, Color32::from_white_alpha(20));
     crate::menu::plate::stroke_bevel(p, icon, TIP_HEAD_CUT, colour(light));
     crate::menu::plate::stroke_bevel(p, icon.shrink(3.0), TIP_HEAD_CUT - 2.0, colour(base_rgb));
@@ -1895,10 +1907,25 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     let stars = rar >= Rarity::Legendary;
     let rarity_w = pill_width(p, &label, stars);
     let rarity_rect = Rect::from_min_size(pos2(tx, py), vec2(rarity_w, TIP_PILL_H));
-    pill(p, rarity_rect, &label, colour(dark), colour(light), colour(light));
+    pill(
+        p,
+        rarity_rect,
+        &label,
+        colour(dark),
+        colour(light),
+        colour(light),
+    );
     if stars {
-        sparkle(p, pos2(rarity_rect.left() + 8.0, rarity_rect.center().y), colour(light));
-        sparkle(p, pos2(rarity_rect.right() - 8.0, rarity_rect.center().y), colour(light));
+        sparkle(
+            p,
+            pos2(rarity_rect.left() + 8.0, rarity_rect.center().y),
+            colour(light),
+        );
+        sparkle(
+            p,
+            pos2(rarity_rect.right() - 8.0, rarity_rect.center().y),
+            colour(light),
+        );
     }
 
     let kind = orvale_core::gameplay::kind::kind(stack);
@@ -1927,7 +1954,13 @@ fn pill_width(p: &Painter, text: &str, stars: bool) -> f32 {
 fn pill(p: &Painter, r: Rect, text: &str, fill: Color32, edge: Color32, ink: Color32) {
     p.rect_filled(r, 0.0, fill);
     p.rect_stroke(r, 0.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
-    p.text(r.center(), Align2::CENTER_CENTER, text, body(TIP_PILL_SIZE), ink);
+    p.text(
+        r.center(),
+        Align2::CENTER_CENTER,
+        text,
+        body(TIP_PILL_SIZE),
+        ink,
+    );
 }
 
 /// A four-point sparkle: a long cross with short diagonals. Drawn as lines, so it stays sharp at any size.
@@ -1935,63 +1968,24 @@ fn sparkle(p: &Painter, c: Pos2, ink: Color32) {
     let stroke = Stroke::new(1.5_f32, ink);
     p.line_segment([c - vec2(4.0, 0.0), c + vec2(4.0, 0.0)], stroke);
     p.line_segment([c - vec2(0.0, 4.0), c + vec2(0.0, 4.0)], stroke);
-    p.line_segment([c - vec2(2.0, 2.0), c + vec2(2.0, 2.0)], Stroke::new(1.0_f32, ink));
-    p.line_segment([c - vec2(2.0, -2.0), c + vec2(2.0, -2.0)], Stroke::new(1.0_f32, ink));
+    p.line_segment(
+        [c - vec2(2.0, 2.0), c + vec2(2.0, 2.0)],
+        Stroke::new(1.0_f32, ink),
+    );
+    p.line_segment(
+        [c - vec2(2.0, -2.0), c + vec2(2.0, -2.0)],
+        Stroke::new(1.0_f32, ink),
+    );
 }
 
 /// Mixes a colour toward `target` by `t` (0 keeps `base`, 1 is `target`).
 fn mix(base: Rgb, target: Rgb, t: f32) -> Rgb {
     let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
-    [m(base[0], target[0]), m(base[1], target[1]), m(base[2], target[2])]
-}
-
-/// A small sharp tab: a panel fill, a 1 point outline, and the text in caps, centred.
-fn tab(p: &Painter, r: Rect, text: &str, outline: theme::Rgb, ink: theme::Rgb) {
-    // Chamfered like the plate, so a tag or the rarity line matches the tooltip it sits in.
-    look::chamfer_fill(p, r, 3.0, look::alpha(theme::PANEL, 1.0));
-    look::chamfer_line(p, r, 3.0, Stroke::new(1.0_f32, colour(outline)));
-    p.text(
-        r.center(),
-        Align2::CENTER_CENTER,
-        text,
-        FontId::new(TIP_TAG_SIZE, egui::FontFamily::Proportional),
-        colour(ink),
-    );
-}
-
-/// The tags laid out in rows of at most the tooltip's inner width, each tag with its width.
-fn tag_rows(ctx: &Context, tags: &[String]) -> Vec<Vec<(String, f32)>> {
-    let max = TIP_WIDTH - 2.0 * TIP_PAD;
-    let mut rows: Vec<Vec<(String, f32)>> = Vec::new();
-    let mut used = 0.0;
-    for tag in tags {
-        let w = text_width(ctx, tag) + 16.0;
-        let needs = if rows.last().is_none_or(|r| r.is_empty()) {
-            w
-        } else {
-            used + TIP_TAG_GAP + w
-        };
-        if rows.is_empty() || needs > max {
-            rows.push(Vec::new());
-            used = w;
-        } else {
-            used = needs;
-        }
-        rows.last_mut().unwrap().push((tag.clone(), w));
-    }
-    rows
-}
-
-fn text_width(ctx: &Context, text: &str) -> f32 {
-    ctx.fonts(|f| {
-        f.layout_no_wrap(
-            text.to_string(),
-            FontId::new(TIP_TAG_SIZE, egui::FontFamily::Proportional),
-            Color32::WHITE,
-        )
-        .size()
-        .x
-    })
+    [
+        m(base[0], target[0]),
+        m(base[1], target[1]),
+        m(base[2], target[2]),
+    ]
 }
 
 #[cfg(test)]
@@ -2676,9 +2670,8 @@ fn shadow_of(c: Color32) -> Color32 {
     Color32::from_rgb(c.r() / 4, c.g() / 4, c.b() / 4)
 }
 
-
 /// One stat row in a tooltip. The icon, the name, the dots and the amount sit on whole pixels, and each has a 1 px
-/// dark shadow. The dots are light grey, one every 4 px on the text's baseline, and run from the name to the amount.
+/// dark shadow. The dots are light grey, one every 6 px on the text's baseline, and run from the name to the amount.
 #[allow(clippy::too_many_arguments)]
 fn stat_row(
     p: &Painter,
@@ -2700,7 +2693,13 @@ fn stat_row(
     crate::menu::sprite::draw_mono(p, icon, main, icon_at, 2.0);
     let font = body(TIP_LINE_SIZE);
     let shadowed = |at: Pos2, anchor: Align2, text: &str, c: Color32| {
-        p.text(at + vec2(1.0, 1.0), anchor, text, font.clone(), shadow_of(c));
+        p.text(
+            at + vec2(1.0, 1.0),
+            anchor,
+            text,
+            font.clone(),
+            shadow_of(c),
+        );
         p.text(at, anchor, text, font.clone(), c)
     };
     let name_rect = shadowed(pos2(name_x, y), Align2::LEFT_TOP, name, name_colour);
@@ -2714,7 +2713,10 @@ fn stat_row(
         }
         job
     };
-    let name_w = p.layout_no_wrap(name.to_string(), font.clone(), Color32::WHITE).size().x;
+    let name_w = p
+        .layout_no_wrap(name.to_string(), font.clone(), Color32::WHITE)
+        .size()
+        .x;
     let full_w = p.layout_job(job_of(amount, false)).size().x;
     let split = amount.len() > 1 && name_x + name_w + 12.0 + full_w > right;
     let (row_segs, sub_segs): (&[(String, Color32)], &[(String, Color32)]) = if split {
@@ -2725,14 +2727,22 @@ fn stat_row(
     let width = p.layout_job(job_of(row_segs, false)).size().x;
     let amount_left = (right - width).round();
     for shadow in [true, false] {
-        let at = if shadow { pos2(amount_left + 1.0, y + 1.0) } else { pos2(amount_left, y) };
+        let at = if shadow {
+            pos2(amount_left + 1.0, y + 1.0)
+        } else {
+            pos2(amount_left, y)
+        };
         let galley = p.layout_job(job_of(row_segs, shadow));
         p.galley(at, galley, Color32::WHITE);
     }
     if !sub_segs.is_empty() {
         let sub_y = (y + 14.0).round();
         for shadow in [true, false] {
-            let at = if shadow { pos2(name_x + 1.0, sub_y + 1.0) } else { pos2(name_x, sub_y) };
+            let at = if shadow {
+                pos2(name_x + 1.0, sub_y + 1.0)
+            } else {
+                pos2(name_x, sub_y)
+            };
             let galley = p.layout_job(job_of(sub_segs, shadow));
             p.galley(at, galley, Color32::WHITE);
         }
@@ -2747,7 +2757,7 @@ fn stat_row(
             0.9,
             Color32::from_rgb(168, 176, 196),
         );
-        dx += 4.0;
+        dx += 6.0;
     }
 }
 
@@ -2795,7 +2805,11 @@ fn amount_segments(
         let rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Reforge);
         out.push((", ".to_string(), colour(theme::MUTED)));
         out.push((
-            format!("{} {}", orvale_core::stats::amount_text(stat, part.value), part.label),
+            format!(
+                "{} {}",
+                orvale_core::stats::amount_text(stat, part.value),
+                part.label
+            ),
             Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
         ));
     }

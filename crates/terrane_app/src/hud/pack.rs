@@ -55,8 +55,14 @@ const GEAR_SLOT: f32 = 40.0;
 /// grid, arrow zone and output (the output slot takes one slot of the width).
 const PREVIEW_W: f32 = 128.0;
 const PREVIEW_GAP: f32 = 12.0;
-const GUTTER: f32 =
-    (W - 2.0 * MARGIN - (2.0 * GEAR_SLOT + SLOT) - 2.0 * PREVIEW_GAP - PREVIEW_W - CRAFT_W - ARROW_W) / 3.0;
+const GUTTER: f32 = (W
+    - 2.0 * MARGIN
+    - (2.0 * GEAR_SLOT + SLOT)
+    - 2.0 * PREVIEW_GAP
+    - PREVIEW_W
+    - CRAFT_W
+    - ARROW_W)
+    / 3.0;
 const PREVIEW_X: f32 = GEAR_X + GEAR_SLOT + PREVIEW_GAP;
 /// The equipment column (the Pack calls the trinket slots Equipment): four slots down, with the same gap to the
 /// preview as the gear column has on the other side, so the dwarf sits centred between the two columns.
