@@ -104,6 +104,8 @@ struct App {
     capture: Option<Capture>,
     /// Set when TERRANE_INPUT is on: scripted keys, mouse and checks replayed by `script.rs` (see `script_input`).
     script: Option<crate::script_input::Runner>,
+    /// Set for the whole run of a scripted-input run. `script` is taken out while a step runs, so it cannot tell.
+    scripted: bool,
     /// What is drawn over the world and what the player asks for in it (see `game`).
     game: Box<dyn Game<Settings = Settings, Profile = Profile>>,
     /// Set when a scripted-input run failed an expect: the process exits with status 1 after the report.
@@ -257,6 +259,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         item_title: Default::default(),
         triangles: 0,
         capture,
+        scripted: script.is_some(),
         script,
         script_failed: false,
         game,
@@ -496,6 +499,11 @@ impl App {
                     .then(|| winit::window::Fullscreen::Borderless(None));
                 gpu.window.set_fullscreen(mode);
             }
+        }
+        // A scripted or capture run changes binds to test them. It must not write them to the player's own settings
+        // file, or a test left a bind changed (Walk forward unbound, for one) in the game the player starts next.
+        if self.capture.is_some() || self.scripted {
+            return;
         }
         if let Err(e) = now.save() {
             eprintln!("settings not saved: {e}");

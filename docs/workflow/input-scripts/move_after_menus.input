@@ -1,0 +1,134 @@
+# Walk forward (W) after each panel that takes the keyboard has opened and closed: the chat, the pause menu, the
+# Pack, the Hearthbook (M), the fullscreen map (N) and the time panel (Y). After each close, W must still walk the
+# player forward. The feet are compared with a mark taken just before the walk, so the check does not depend on
+# where the player spawned. W stops at a wall ahead, so each walk is followed by a walk back with S.
+# Bugs this catches: a panel that leaves a key swallowed, a stuck text or bind state that eats W, or a close that
+# does not hand the keyboard back to the walk keys.
+wait_ms 3000
+click left 640 466
+wait_ms 8000
+expect menu closed
+mark
+key down KeyW
+wait 90
+key up KeyW
+wait 10
+expect moved 0.5
+log start_walk
+# Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
+key down KeyS
+wait 90
+key up KeyS
+wait 10
+
+chat open
+wait 10
+chat type wow
+chat close
+wait 10
+mark
+key down KeyW
+wait 90
+key up KeyW
+wait 10
+expect moved 0.5
+log after_chat
+# Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
+key down KeyS
+wait 90
+key up KeyS
+wait 10
+
+key tap Escape
+wait 30
+expect menu open
+key tap Escape
+wait 30
+expect menu closed
+mark
+key down KeyW
+wait 90
+key up KeyW
+wait 10
+expect moved 0.5
+log after_pause
+# Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
+key down KeyS
+wait 90
+key up KeyS
+wait 10
+
+key tap KeyE
+wait 20
+expect pack open
+key tap Escape
+wait 20
+expect pack closed
+mark
+key down KeyW
+wait 90
+key up KeyW
+wait 10
+expect moved 0.5
+log after_pack
+# Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
+key down KeyS
+wait 90
+key up KeyS
+wait 10
+
+key tap KeyM
+wait 20
+expect pack open
+key tap Escape
+wait 20
+expect pack closed
+mark
+key down KeyW
+wait 90
+key up KeyW
+wait 10
+expect moved 0.5
+log after_hearthbook
+# Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
+key down KeyS
+wait 90
+key up KeyS
+wait 10
+
+key tap KeyN
+wait 30
+key tap Escape
+wait 30
+expect menu closed
+mark
+key down KeyW
+wait 90
+key up KeyW
+wait 10
+expect moved 0.5
+log after_map
+# Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
+key down KeyS
+wait 90
+key up KeyS
+wait 10
+
+key tap KeyY
+wait 20
+key tap Escape
+wait 20
+mark
+key down KeyW
+wait 90
+key up KeyW
+wait 10
+expect moved 0.5
+log after_time_panel
+# Walk back the way it came, so the next W starts on open ground (W stops at the first wall ahead).
+key down KeyS
+wait 90
+key up KeyS
+wait 10
+shot walk_after_panels
+quit
