@@ -1188,6 +1188,8 @@ pub enum Demo {
     TipGear,
     /// The tooltip of the stone pickaxe in bag slot 6: a break tool's speed on its blocks.
     TipTool,
+    /// The tooltip of the Glow Steel helmet in bag slot 6: its set, its piece stat and the set bonus.
+    TipArmour,
 }
 
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
@@ -1385,6 +1387,28 @@ pub fn tools_demo(hud: &mut Hud, profile: &mut Profile) {
     hud.selected = 5;
 }
 
+/// Fills the bag with one helmet of each ore-chain armour set (tiers 2 to 8), with the Glow Steel helmet in bag slot 6 for the `hud_tip_armour` capture. Only that capture calls this.
+pub fn armour_demo(hud: &mut Hud, profile: &mut Profile) {
+    const PIECES: [&str; 6] = [
+        "orvale:slate_helmet",
+        "orvale:forgeplate_helmet",
+        "orvale:sunbrass_helmet",
+        "orvale:azure_helmet",
+        "orvale:rime_helmet",
+        "orvale:verdant_helmet",
+    ];
+    for key in PIECES {
+        let _ = profile.inventory.add_gear(Gear::new(key));
+    }
+    // The shot's piece sits in bag slot 6, where the tooltip demo looks.
+    profile
+        .inventory
+        .set_slot(6, Some(Stack::Gear(Gear::new("orvale:glow_steel_helmet"))));
+    profile.hotbar.bind(0, 5);
+    profile.hotbar.select(0);
+    hud.selected = 5;
+}
+
 pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
     match hud.demo {
         // The carried stack persists in `hud.drag`, so the demo starts it once.
@@ -1414,6 +1438,7 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         Some(Demo::Tip) => show_demo_tip(hud, profile, screen, 3),
         Some(Demo::TipGear) => show_demo_tip(hud, profile, screen, 4),
         Some(Demo::TipTool) => show_demo_tip(hud, profile, screen, 6),
+        Some(Demo::TipArmour) => show_demo_tip(hud, profile, screen, 6),
         _ => {}
     }
 }
