@@ -10,9 +10,11 @@
 //!
 //! This is Orvale content: the spawn plaza that the engine gives its ground. The engine receives it through
 //! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
+use crate::models::lantern_id;
 use terrane_core::{
     block::Block as B,
     content::SpawnContent,
+    model::{Attach, Dir},
     noise::{fbm, rand},
     salt,
     terrain::Biome,
@@ -30,6 +32,9 @@ impl SpawnContent for Spawn {
     }
     fn block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         block(dx, dy, dz, seed)
+    }
+    fn state_block(&self, dx: i32, dy: i32, dz: i32, _seed: u64) -> Option<u8> {
+        state_block(dx, dy, dz)
     }
     fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<B> {
         surface(dx, dz, seed)
@@ -271,7 +276,9 @@ const HOUSES: [House; 9] = [
 
 /// The well, in the plaza's north-west half.
 const WELL: (i32, i32) = (-7, 6);
-/// Lantern posts: a trunk of three, then a lantern on top. Some stand along the roads.
+/// Lampposts: a trunk post of four with a plank arm at the top that reaches toward the plaza, and a lantern hanging
+/// from the arm (`lamppost`, `lamppost_lantern`). Some stand along the roads. Fences are coming, and the post and arm
+/// become fence pieces then; until they land the post is a plain trunk and the arm a plank.
 const LANTERNS: [(i32, i32); 13] = [
     (-4, -10),
     (7, -9),
@@ -676,12 +683,8 @@ fn wall(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
     let window_col = front && (lx == 1 || lx == h.w - 2);
     let side_window = !front && (lx == 0 || lx == h.w - 1) && lz == h.d / 2;
     if (window_col || side_window) && (dy == 2 || (h.two && dy == 5)) {
-        // A lit house keeps its lantern in the window; a dark one has glass, set in the timber frame.
-        return if h.lit {
-            Some(B::Lantern)
-        } else {
-            Some(B::Glass)
-        };
+        // Glass, set in the timber frame. A lit house is lit by the lanterns on its walls (`house_lantern`).
+        return Some(B::Glass);
     }
     Some(h.walls)
 }
@@ -742,7 +745,8 @@ fn lone_tree(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     None
 }
 
-/// The market: a striped awning on four posts, with a plank counter and a lantern under it.
+/// The market: a striped awning on four posts, with a plank counter. A lantern hangs from the awning over it
+/// (`MARKET_LANTERN`).
 fn market(dx: i32, dy: i32, dz: i32) -> Option<B> {
     if (-5..=2).contains(&dx) && (14..=20).contains(&dz) && dy == 3 {
         return Some(if dx.rem_euclid(2) == 0 {
@@ -756,9 +760,6 @@ fn market(dx: i32, dy: i32, dz: i32) -> Option<B> {
     }
     if (-3..=0).contains(&dx) && dz == 17 && dy == 1 {
         return Some(B::Plank);
-    }
-    if (dx, dz) == (-1, 16) && dy == 2 {
-        return Some(B::Lantern);
     }
     None
 }
@@ -885,13 +886,8 @@ fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         return Some(b);
     }
     for &(x, z) in LANTERNS.iter() {
-        if (dx, dz) == (x, z) {
-            if (1..=3).contains(&dy) {
-                return Some(B::Trunk);
-            }
-            if dy == 4 {
-                return Some(B::Lantern);
-            }
+        if let Some(b) = lamppost(x, z, dx, dy, dz) {
+            return Some(b);
         }
     }
     for &(x, z) in BARRELS.iter() {
@@ -944,20 +940,15 @@ fn planter(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     }
 }
 
-/// The plaza's posts: four corner lanterns and four banners, each on a trunk of four blocks. A lantern tops each
-/// corner post. A banner hangs a cloth of Tile on its east side, at dy 2 and 3.
+/// The plaza's posts: four corner lampposts and four banners, each on a trunk of four blocks. A corner post is a
+/// lamppost like the others (`lamppost`). A banner hangs a cloth of Tile on its east side, at dy 2 and 3.
 const CORNER_POSTS: [(i32, i32); 4] = [(9, -8), (-9, -8), (9, 8), (-9, 8)];
 const BANNER_POSTS: [(i32, i32); 4] = [(0, -9), (9, 0), (0, 9), (-9, 0)];
 
 fn plaza_post(dx: i32, dy: i32, dz: i32) -> Option<B> {
     for &(x, z) in CORNER_POSTS.iter() {
-        if (dx, dz) == (x, z) {
-            if (1..=3).contains(&dy) {
-                return Some(B::Trunk);
-            }
-            if dy == 4 {
-                return Some(B::Lantern);
-            }
+        if let Some(b) = lamppost(x, z, dx, dy, dz) {
+            return Some(b);
         }
     }
     for &(x, z) in BANNER_POSTS.iter() {
@@ -966,6 +957,102 @@ fn plaza_post(dx: i32, dy: i32, dz: i32) -> Option<B> {
         }
         if (dx, dz) == (x + 1, z) && (2..=3).contains(&dy) {
             return Some(B::Tile);
+        }
+    }
+    None
+}
+
+/// Which way a lamppost's arm reaches: one block toward the plaza along the axis it is farther out on, so the lantern
+/// hangs over the way in.
+fn lamppost_arm(x: i32, z: i32) -> (i32, i32) {
+    if x.abs() >= z.abs() {
+        (-x.signum(), 0)
+    } else {
+        (0, -z.signum())
+    }
+}
+
+/// The blocks of the lamppost at (`x`, `z`): a trunk post four blocks tall and a plank arm at its top. The lantern
+/// that hangs from the arm is a state block (`lamppost_lantern`).
+fn lamppost(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<B> {
+    if (dx, dz) == (x, z) && (1..=4).contains(&dy) {
+        return Some(B::Trunk);
+    }
+    let (ax, az) = lamppost_arm(x, z);
+    ((dx, dz) == (x + ax, z + az) && dy == 4).then_some(B::Plank)
+}
+
+/// The lantern under the arm of the lamppost at (`x`, `z`), if (`dx`, `dy`, `dz`) is its cell.
+fn lamppost_lantern(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<u8> {
+    let (ax, az) = lamppost_arm(x, z);
+    ((dx, dz) == (x + ax, z + az) && dy == 3).then_some(lantern_id(Attach::Ceiling))
+}
+
+/// The market's lantern: hung from the awning (at dy 3) over the counter.
+const MARKET_LANTERN: (i32, i32, i32) = (-1, 2, 16);
+
+/// The lanterns of one house, as state blocks, if (`dx`, `dy`, `dz`) is one of their cells.
+///
+/// Every house hangs a lantern under its front eave, over the door. A lit house also mounts one on its front wall on
+/// each side of the door, at window height. The smithy's front is open, so its lantern hangs from the beam over the
+/// opening. A wall lantern goes on the outside of the wall (local `lz = -1`) and leans on the wall block behind it.
+/// The cell must be clear (a test checks it), and so must the block it leans on.
+fn house_lantern(h: &House, dx: i32, dy: i32, dz: i32) -> Option<u8> {
+    if !(2..=h.wall).contains(&dy) {
+        return None;
+    }
+    let (u, v) = turn(dx - h.cx, dz - h.cz, (4 - h.rot) % 4);
+    let (lx, lz) = (u + h.w / 2, v + h.d / 2);
+    let door = h.w / 2;
+    if lz == -1 && lx == door && dy == h.wall {
+        // Under the eave, over the door: the roof overhangs the front wall by one block.
+        return (!h.smithy).then_some(lantern_id(Attach::Ceiling));
+    }
+    if h.smithy && lz == 0 && lx == door && dy == h.wall - 1 {
+        // Under the beam over the open front.
+        return Some(lantern_id(Attach::Ceiling));
+    }
+    if h.lit && !h.smithy && lz == -1 && dy == 2 && (lx == door - 1 || lx == door + 1) {
+        // Mounted on the front wall beside the door. The wall block behind it must be plain wall, not a window.
+        let window = lx == 1 || lx == h.w - 2;
+        if !window {
+            // The wall lies toward local +z; turned to the world it is the direction the house's back faces.
+            let (wx, wz) = turn(0, 1, h.rot);
+            return Some(lantern_id(Attach::Wall(dir_of(wx, wz))));
+        }
+    }
+    None
+}
+
+/// The direction of a unit step in x and z.
+fn dir_of(x: i32, z: i32) -> Dir {
+    match (x, z) {
+        (1, 0) => Dir::East,
+        (-1, 0) => Dir::West,
+        (0, 1) => Dir::South,
+        _ => Dir::North,
+    }
+}
+
+/// The lanterns of the spawn village that are state blocks (a lantern hanging, or mounted on a wall), by offset from
+/// spawn. They lean on blocks that `block` describes, so the two together are the village; the lantern cell itself
+/// is clear in `block`. Standing lanterns (the cairn, the bell tower tip, the forge) are plain `Block::Lantern`,
+/// which is the lantern's floor state.
+pub fn state_block(dx: i32, dy: i32, dz: i32) -> Option<u8> {
+    if !(2..=9).contains(&dy) {
+        return None;
+    }
+    for &(x, z) in LANTERNS.iter().chain(CORNER_POSTS.iter()) {
+        if let Some(b) = lamppost_lantern(x, z, dx, dy, dz) {
+            return Some(b);
+        }
+    }
+    if (dx, dy, dz) == (MARKET_LANTERN.0, MARKET_LANTERN.1, MARKET_LANTERN.2) {
+        return Some(lantern_id(Attach::Ceiling));
+    }
+    for h in HOUSES.iter() {
+        if let Some(b) = house_lantern(h, dx, dy, dz) {
+            return Some(b);
         }
     }
     None

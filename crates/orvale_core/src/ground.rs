@@ -125,11 +125,19 @@ impl PlantContent for GroundPlants {
             // A placed tuft draws from the generated grass's own variants, tinted and stepped the same way.
             let p = placement::placed_grass(plan.seed, x, z, c);
             sprites().get(p.name, p.tint, p.step)?
+        } else if let Some(model) = crate::models::sprite_of(block) {
+            // A model block (a lantern state) is its own sprite, whole: no jitter, no tint.
+            sprites().get(model, None, 1)?
         } else {
             sprites().get(crate::item_look::plant_sprite(block)?, None, 1)?
         };
+        let place = if crate::models::sprite_of(block).is_some() {
+            terrane_core::fine::Place::IDENTITY
+        } else {
+            placement::jitter(plan.seed, x, z)
+        };
         Some(Prop {
-            place: placement::jitter(plan.seed, x, z),
+            place,
             ..Prop::at(x, y, z, found)
         })
     }
@@ -143,6 +151,8 @@ pub fn mark_prop_blocks() {
             terrane_core::block::mark_prop_block(id as u8);
         }
     }
+    // The models (the lantern's states) are prop blocks too, with a box to aim at and light to give.
+    crate::models::register();
 }
 
 #[cfg(test)]
