@@ -467,6 +467,9 @@ pub struct MapView {
     asked: [u64; 2],
     /// The fullscreen map's state.
     pub full: draw::Full,
+    /// How far the minimap has grown in, 0 (hidden) to 1 (shown). It shrinks into its corner while the inventory is
+    /// open and grows back out when it closes.
+    pub mini: f32,
 }
 
 impl MapView {
@@ -481,6 +484,7 @@ impl MapView {
             shown: Default::default(),
             asked: [0; 2],
             full: draw::Full::default(),
+            mini: 0.0,
         }
     }
 
@@ -500,6 +504,16 @@ impl MapView {
             .unwrap_or_else(|e| e.into_inner())
             .cell(x, z);
         cell.known().then(|| cell.surface())
+    }
+
+    /// Steps the minimap's growth toward `want` by `dt` seconds and returns it (0 hidden to 1 shown).
+    pub fn step_mini(&mut self, dt: f32, want: bool) -> f32 {
+        self.mini = if want {
+            (self.mini + dt / terrane_ui::motion::BASE).min(1.0)
+        } else {
+            (self.mini - dt / terrane_ui::motion::CLOSE).max(0.0)
+        };
+        self.mini
     }
 
     /// Chunk columns explored in this world.
