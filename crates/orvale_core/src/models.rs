@@ -27,7 +27,7 @@ type Rgb = [u8; 3];
 /// Blue-slate iron: the frame, the cap and the handle. The shade is blue-purple, never black.
 const FRAME: Rgb = [0x2C, 0x35, 0x54];
 const FRAME_L: Rgb = [0x3E, 0x4A, 0x70];
-const FRAME_D: Rgb = [0x20, 0x27, 0x42];
+const FRAME_D: Rgb = [0x26, 0x2E, 0x4A];
 /// Copper: the corner bars and the band under the cap.
 const COPPER: Rgb = [0x9A, 0x4E, 0x2A];
 /// The glass: orange, darker at its top and bottom edge.
