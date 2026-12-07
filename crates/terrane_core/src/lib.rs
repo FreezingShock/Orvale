@@ -31,6 +31,7 @@ pub mod player;
 pub mod png;
 pub mod ray;
 pub mod region;
+pub mod rivernet;
 pub mod registry;
 pub mod salt;
 pub mod seabed;

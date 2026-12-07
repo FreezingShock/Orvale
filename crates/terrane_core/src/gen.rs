@@ -108,6 +108,7 @@ impl Generator {
             h: 0.0,
             on_trail: false,
             water: SEA,
+            water_near: SEA,
         };
         let mut hs = vec![blank; n * n];
         for k in 0..n {
@@ -215,17 +216,22 @@ impl Generator {
                     let centre = hs[i + k * n];
                     let near = window_low(&hs, n, i, k);
                     let mut water = centre.water;
+                    // A river channel a few blocks wide can run between the centre samples, so the samples also say
+                    // which water lies near them.
+                    let mut hint = water;
                     for b in k - 1..=k + 1 {
                         for a in i - 1..=i + 1 {
                             let f = hs[a + b * n];
                             if (f.h.floor() as i32) < f.water {
                                 water = water.max(f.water);
                             }
+                            hint = hint.max(f.water_near);
                         }
                     }
                     let edge = i == 1 || k == 1 || i == CS || k == CS;
                     let c = &mut cols[col];
-                    if !edge && !(water - NEAR_WATER..=water + NEAR_WATER).contains(&near) {
+                    let far = |w: i32| !(w - NEAR_WATER..=w + NEAR_WATER).contains(&near);
+                    if !edge && far(water) && far(hint) {
                         c.low = near;
                         c.water = water;
                         continue;

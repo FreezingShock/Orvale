@@ -168,8 +168,6 @@ const BUTTE_CELL: f32 = 230.0;
 const BUTTE_CHANCE: f32 = 0.55;
 const SPIRE_CELL: f32 = 190.0;
 const SPIRE_CHANCE: f32 = 0.35;
-const LAKE_CELL: f32 = 340.0;
-const LAKE_CHANCE: f32 = 0.42;
 
 /// Rock tors: knolls of a few blocks topped with bare stone, in open grass country. Steep sides make them stone,
 /// so they read as outcrops from far off. A cluster of two or three lumps per site.
@@ -261,39 +259,21 @@ pub struct Lake {
     pub x: f32,
     pub z: f32,
     pub r: f32,
+    /// The lake's water level, as a height in blocks.
+    pub level: f32,
 }
 
-/// The strongest lake basin at (x, z), or `None` outside every basin. `allowed(x, z, roll)` says whether the basin
-/// centred at (x, z) exists, from a roll in 0..1 that belongs to that basin alone.
+/// The strongest lake basin at (x, z), or `None` outside every basin. Lakes lie in the pits of the drainage network
+/// (`rivernet`): low ground that drains a fair area and has no lower neighbour. `allowed(x, z, roll)` says whether the
+/// basin centred at (x, z) exists, from a roll in 0..1 that belongs to that basin alone.
 pub fn lake(seed: u64, x: f32, z: f32, allowed: &dyn Fn(f32, f32, f32) -> bool) -> Option<Lake> {
-    let mut best: Option<Lake> = None;
-    let mut warp: Option<f32> = None;
-    near_sites(
-        seed ^ salt::LAKE,
-        x,
-        z,
-        LAKE_CELL,
-        LAKE_CHANCE,
-        120.0,
-        &mut |dx, dz, a, roll| {
-            let r = 40.0 + 55.0 * a;
-            let w = *warp
-                .get_or_insert_with(|| fbm(seed ^ salt::LAKE_WARP, x * 0.012, z * 0.012, 3) - 0.5);
-            let d = (dx * dx + dz * dz).sqrt() / r + w * 0.7;
-            if d < 1.0 {
-                let strength = smoothstep(1.0, 0.35, d);
-                if best.is_none_or(|b| strength > b.strength) && allowed(x - dx, z - dz, roll) {
-                    best = Some(Lake {
-                        strength,
-                        x: x - dx,
-                        z: z - dz,
-                        r,
-                    });
-                }
-            }
-        },
-    );
-    best
+    crate::rivernet::pit_lake(seed, x, z, allowed).map(|(strength, lx, lz, r, level)| Lake {
+        strength,
+        x: lx,
+        z: lz,
+        r,
+        level,
+    })
 }
 
 /// Lake strength alone, 0..=1, for tests and tools.
@@ -301,41 +281,9 @@ pub fn lake_strength(seed: u64, x: f32, z: f32) -> f32 {
     lake(seed, x, z, &|_, _, _| true).map_or(0.0, |l| l.strength)
 }
 
-/// One river class: how often its rivers run, how wide the channel is, how far the valley reaches and how deep the
-/// water is. Widths are in blocks, measured across the channel.
-struct RiverClass {
-    salt: u64,
-    /// Frequency of the field whose middle line is the river. Lower means fewer, longer rivers.
-    freq: f32,
-    /// Half-width of the channel in blocks, narrowest and widest along its course.
-    half: (f32, f32),
-    /// Half-width of the valley the river cuts, in blocks.
-    valley: f32,
-    /// Water depth on the channel, shallowest and deepest. A depth under 1.5 is a ford you can walk across.
-    depth: (f32, f32),
-}
-
-/// Streams: narrow and shallow, many of them, fordable almost everywhere. They cut small valleys into the hills.
-const STREAMS: RiverClass = RiverClass {
-    salt: salt::RIVER,
-    freq: 0.0019,
-    half: (1.2, 3.0),
-    valley: 22.0,
-    depth: (0.6, 1.8),
-};
-/// Great rivers: few, wide and deep, with lake pockets along them and broad valleys. They run from the hills to the
-/// sea, and a trail fords them where it crosses.
-const GREAT: RiverClass = RiverClass {
-    salt: salt::RIVER_GREAT,
-    freq: 0.00072,
-    half: (5.0, 10.0),
-    valley: 60.0,
-    depth: (2.5, 5.0),
-};
-
 /// A river's cut at one column: the water depth on the channel, how strongly the channel holds the column (0..=1),
-/// how far the column is past the channel's edge, and the nearest point on the river's middle line. `carve_river`
-/// turns it into a height, under the water level the terrain picks for the river (`terrain::river_level`).
+/// how far the column is past the channel's edge, and the river's water level at the nearest point of its middle
+/// line. `carve_river` turns it into a height.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RiverCut {
     pub depth: f32,
@@ -345,9 +293,9 @@ pub struct RiverCut {
     /// The valley's half-width on flat ground, in blocks. Higher ground widens it (`carve_river`).
     pub valley: f32,
     pub great: bool,
-    /// The nearest point on the middle line, for columns in or beside the channel (`None` farther out). The water
-    /// level is read there, so it is the same right across the channel and only steps along the river's course.
-    pub centre: Option<(f32, f32)>,
+    /// The water level (a height in blocks) at the nearest point of the middle line, so it is the same right across
+    /// the channel and only changes along the river's course, never rising downstream.
+    pub level: f32,
 }
 
 impl RiverCut {
@@ -357,7 +305,7 @@ impl RiverCut {
         past: f32::MAX,
         valley: 1.0,
         great: false,
-        centre: None,
+        level: SEA_F,
     };
     /// Whether a river is near enough to shape this column at all.
     pub fn present(&self) -> bool {
@@ -373,81 +321,43 @@ impl RiverCut {
     }
 }
 
+const SEA_F: f32 = crate::SEA as f32;
+
 /// The valley shoulder: 1 at the channel's edge, falling to 0 at `valley` blocks past it.
 fn shoulder(past: f32, valley: f32) -> f32 {
     smoothstep(valley, 0.0, past)
 }
 
 /// The most a valley widens on high ground, as a multiple of its flat width.
-const VALLEY_WIDEN: f32 = 3.0;
-/// Columns this many blocks past the channel's edge or closer find their nearest middle-line point.
-const CENTRE_REACH: f32 = 6.0;
+const VALLEY_WIDEN: f32 = crate::rivernet::VALLEY_WIDEN;
 
-/// The signed river field of one class at warped point (wx, wz): zero on the river's middle line.
-#[inline]
-fn river_field(seed: u64, class: &RiverClass, (wx, wz): (f32, f32)) -> f32 {
-    perlin(seed ^ class.salt, wx * class.freq, wz * class.freq) - 0.5
-}
-
-/// Two warps: a broad one for the big bends and a tighter one for meanders along them. Shared by both classes.
+/// A small warp, so a river meanders a little between the drainage nodes without leaving its valley.
 #[inline]
 fn river_warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
     (
-        x + (value(seed ^ salt::RIVER_WARP_X, x * 0.005, z * 0.005) - 0.5) * 110.0
-            + (value(seed ^ salt::RIVER_WARP_Z, x * 0.017, z * 0.017) - 0.5) * 24.0,
-        z + (value(seed ^ salt::RIVER_WARP_Z, x * 0.005, z * 0.005) - 0.5) * 110.0
-            + (value(seed ^ salt::RIVER_WARP_X, x * 0.017, z * 0.017) - 0.5) * 24.0,
+        x + (value(seed ^ salt::RIVER_WARP_X, x * 0.03, z * 0.03) - 0.5) * 9.0,
+        z + (value(seed ^ salt::RIVER_WARP_Z, x * 0.03, z * 0.03) - 0.5) * 9.0,
     )
 }
 
-/// Rivers at (x, z). Each river line is the middle line of a warped gradient-noise field: long, winding and
-/// branching, a pure function of (seed, x, z). A river is a channel cut under its own water level, which the terrain
-/// picks from the land it crosses (`terrain::river_level`): high in the hills, stepping down a block at a time in
-/// short rapids, and at the sea's level where it meets the coast. A valley slopes down to it from either side.
+/// Rivers at (x, z), from the drainage network (`rivernet`): streams run down from the hills, join at angles into
+/// larger rivers, and reach the sea or a lake. Each river is a channel cut under its own water level, which steps
+/// down along the course and never rises. A valley slopes down to it from either side.
 pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
-    let warped = river_warp(seed, x, z);
-    // The warped points one block along x and z, for the middle-line search. Both classes share them.
-    let mut steps: Option<((f32, f32), (f32, f32))> = None;
+    let (wx, wz) = river_warp(seed, x, z);
     let mut out = Rivers([RiverCut::NONE; 2]);
-    for (slot, class) in [&GREAT, &STREAMS].into_iter().enumerate() {
-        let f = river_field(seed, class, warped);
-        // Distance from the river's middle line in blocks: the field changes by about 0.8 * freq per block.
-        let d = f.abs() / (class.freq * 0.8);
-        if d > class.half.1 * 5.0 + class.valley * VALLEY_WIDEN {
+    for (slot, near) in crate::rivernet::nearest(seed, wx, wz).into_iter().enumerate() {
+        let Some(n) = near else { continue };
+        if n.d > n.half * 5.0 + n.valley * VALLEY_WIDEN {
             continue;
         }
-        // Width and depth wander along the course. A great river opens into a lake pocket now and then.
-        let along = value(seed ^ salt::RIVER_WIDTH ^ class.salt, x * 0.004, z * 0.004);
-        let mut half = class.half.0 + (class.half.1 - class.half.0) * along;
-        let great = class.salt == salt::RIVER_GREAT;
-        if great {
-            let pocket = smoothstep(
-                0.62,
-                0.80,
-                fbm(seed ^ salt::RIVER_POCKET, x * 0.003, z * 0.003, 2),
-            );
-            half *= 1.0 + 4.0 * pocket;
-        }
-        let deep = value(seed ^ salt::RIVER_DEPTH ^ class.salt, x * 0.02, z * 0.02);
-        let past = (d - half).max(0.0);
-        // One Newton step along the field's gradient finds the nearest middle-line point. Near the channel the field
-        // is close to linear, so one step lands within a block or so of the line.
-        let centre = (past <= CENTRE_REACH).then(|| {
-            let (sx, sz) = *steps.get_or_insert_with(|| {
-                (river_warp(seed, x + 1.0, z), river_warp(seed, x, z + 1.0))
-            });
-            let gx = river_field(seed, class, sx) - f;
-            let gz = river_field(seed, class, sz) - f;
-            let g2 = (gx * gx + gz * gz).max(1e-12);
-            (x - f * gx / g2, z - f * gz / g2)
-        });
         out.0[slot] = RiverCut {
-            depth: class.depth.0 + (class.depth.1 - class.depth.0) * deep,
-            channel: smoothstep(half + 2.5, half - 0.5, d),
-            past,
-            valley: class.valley,
-            great,
-            centre,
+            depth: n.depth,
+            channel: smoothstep(n.half + 2.5, n.half - 0.5, n.d),
+            past: (n.d - n.half).max(0.0),
+            valley: n.valley,
+            great: slot == 0,
+            level: n.level,
         };
     }
     out
@@ -489,23 +399,27 @@ pub const RIVER_SPAN: (f32, f32) = (-8.0, 140.0);
 /// How high a river's banks stand over its water, in blocks.
 pub const BANK: f32 = 1.5;
 
-/// Applies a river cut (from `river`) to height `h`, under the water level `level` (a height in blocks) whose highest
-/// water block is `top`, scaled by `fade` (0..=1, for trail fords). The valley floor slopes down to banks `BANK`
-/// blocks over the level and the channel sinks under the water's top. The valley widens with the height of the land over
-/// the water, so a stream in the hills lies in a broad valley with walkable sides rather than a ravine. The result is
-/// never above `h`.
-pub fn carve_river(h: f32, rivers: Rivers, mountains: f32, fade: f32, level: f32, top: i32) -> f32 {
-    rivers
-        .0
-        .iter()
-        .map(|&cut| carve_one(h, cut, mountains, fade, level, top))
-        .fold(h, f32::min)
+/// Applies the river cuts (from `river`) to height `h`, each under its own water level, scaled by `fade` (0..=1, for
+/// trail fords). The valley floor slopes down to banks `BANK` blocks over the level and the channel sinks under the
+/// water's top block. Within a few blocks of the channel, ground lower than the water rises to a low levee a block
+/// over it, so the river never spills into a dip beside it. The valley widens with the height of the land over the
+/// water, so a stream in the hills lies in a broad valley with walkable sides rather than a ravine.
+pub fn carve_river(h: f32, rivers: Rivers, mountains: f32, fade: f32) -> f32 {
+    let cuts = rivers.0.iter().filter(|c| c.present() && fade > 0.0);
+    let carved = cuts
+        .clone()
+        .map(|&c| carve_one(h, c, mountains, fade))
+        .fold(h, f32::min);
+    // Inside any channel the carve stands. Outside them all, the highest levee near enough lifts the ground.
+    if cuts.clone().any(|c| c.channel > 0.0) {
+        return carved;
+    }
+    cuts.map(|c| levee(carved, c)).fold(carved, f32::max)
 }
 
-fn carve_one(h: f32, cut: RiverCut, mountains: f32, fade: f32, level: f32, top: i32) -> f32 {
-    if !cut.present() || fade <= 0.0 {
-        return h;
-    }
+fn carve_one(h: f32, cut: RiverCut, mountains: f32, fade: f32) -> f32 {
+    let level = cut.level;
+    let top = crate::terrain::water_top(level);
     let a = h - level;
     let valley = cut.valley * (1.0 + a.max(0.0) / 20.0).min(VALLEY_WIDEN);
     let s = shoulder(cut.past, valley);
@@ -516,7 +430,16 @@ fn carve_one(h: f32, cut: RiverCut, mountains: f32, fade: f32, level: f32, top: 
     // Half a block under the top block's middle, so even the shallowest ford holds a block of water.
     let bed = top as f32 + 0.5 - cut.depth;
     let carved = floor + (bed - floor) * (cut.channel * r);
-    carved.min(h)
+    // The bank may rise over the old ground up to a block over the water, never more.
+    carved.min(h.max(top as f32 + 1.2))
+}
+
+/// The levee: just outside a channel (where no water stands) the ground rises to a block over the river's water, so
+/// a river held above a hollow never spills into it.
+fn levee(g: f32, cut: &RiverCut) -> f32 {
+    let lift = smoothstep(6.0, 2.5, cut.past);
+    let top = crate::terrain::water_top(cut.level) as f32 + 1.2;
+    g + (top - g).max(0.0) * lift
 }
 
 #[cfg(test)]
@@ -562,7 +485,8 @@ mod tests {
             for k in 0..40 {
                 let cut = river(7, k as f32 * 3.0, 11.0);
                 for level in [SEA as f32, SEA as f32 + 20.5] {
-                    assert!(carve_river(h, cut, 0.0, 1.0, level, level as i32) <= h);
+                    let _ = level;
+                    assert!(carve_river(h, cut, 0.0, 1.0) <= h.max(crate::terrain::water_top(cut.0[1].level) as f32 + 1.2));
                 }
             }
         }
