@@ -51,12 +51,17 @@ impl App {
             if self.game.menu_open() || event.repeat {
                 return false;
             }
-            return match event.text.as_deref() {
-                Some("t") | Some("T") => {
+            // The chat binds (T and / by default) are read from the settings, by physical key.
+            let PhysicalKey::Code(code) = event.physical_key else {
+                return false;
+            };
+            let mods = crate::keys::Mods::from_keys(&self.input.keys);
+            return match self.input.map.key_action(code, mods) {
+                Some(crate::keys::Action::Chat) => {
                     self.open_chat("");
                     true
                 }
-                Some("/") => {
+                Some(crate::keys::Action::ChatCommand) => {
                     self.open_chat("/");
                     true
                 }
@@ -418,7 +423,14 @@ impl App {
             label_size: 15.0,
         };
         let sky = &mut self.sky;
-        let hub_key = crate::keys::label(&self.settings.keys[crate::keys::Action::Hub.index()]);
+        let bind_text = |action| {
+            self.input
+                .map
+                .bind(action)
+                .map_or_else(|| "no key".to_string(), |b| b.label())
+        };
+        let hub_key = bind_text(crate::keys::Action::Hub);
+        let pack_key = bind_text(crate::keys::Action::Pack);
         // The HUD (hotbar, Pack, crafting) joins this pass too, so a second `run` never happens in one frame.
         // Spectator has no hotbar: the bar is hidden, and only the Pack (closed there) would draw its own row.
         let hud_on = !self.hud.hidden && self.mode.mode().shows_body();
@@ -460,7 +472,7 @@ impl App {
             }
             // The date and time label and the time panel share the chat's egui pass (one pass per frame).
             App::sky_ui(ctx, sky);
-            hud_click = game.hud_buttons(ctx, hud_on, [&hub_key, "E", "Esc"]);
+            hud_click = game.hud_buttons(ctx, hud_on, [&hub_key, &pack_key, "Esc"]);
             if line_show {
                 super::character::buttons_ui(ctx, line, &profile.buttons, line_t);
             }

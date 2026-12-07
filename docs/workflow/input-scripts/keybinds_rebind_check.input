@@ -1,0 +1,82 @@
+# Keybinds: rebind Walk forward to a Ctrl combo, then to a clash with Walk right, then reset it and unbind it.
+# Then check the game still answers its default binds: E opens the Pack with Shift held (Shift is Run),
+# a digit picks its hotbar slot, and Ctrl+digit does nothing.
+# Coordinates are for 1280x720: Options on the title screen, the Controls tab, and the Walk forward row.
+# Bug this catches: a modifier bind firing without its modifier, a clash that moves the other bind, or a
+# reset or unbind that does not stick.
+wait_ms 3000
+expect menu open
+mouse move 640 537
+wait 5
+click left 640 537
+wait 40
+mouse move 326 263
+wait 5
+click left 326 263
+wait 30
+shot controls_default
+mouse move 752 601
+wait 5
+click left 752 601
+wait 10
+key down ControlLeft
+wait 3
+key tap KeyP
+wait 3
+key up ControlLeft
+wait 10
+expect bind forward Ctrl+KeyP
+shot forward_ctrl_p
+mouse move 752 601
+wait 5
+click left 752 601
+wait 10
+key tap KeyD
+wait 10
+expect bind forward KeyD
+expect bind right KeyD
+mouse move 200 690
+wait 20
+shot forward_clash_d
+mouse move 887 601
+wait 5
+click left 887 601
+wait 10
+expect bind forward KeyW
+shot forward_reset
+mouse move 980 601
+wait 5
+click left 980 601
+wait 10
+expect bind forward none
+shot forward_unbound
+key tap Escape
+wait 30
+key tap Escape
+wait 30
+mouse move 640 466
+wait 5
+click left 640 466
+wait 120
+expect menu closed
+key down ShiftLeft
+wait 3
+key tap KeyE
+wait 20
+expect pack open
+shot pack_shift_e
+key tap Escape
+wait 15
+expect pack closed
+key up ShiftLeft
+key tap Digit3
+wait 10
+expect selected 2
+key down ControlLeft
+wait 3
+key tap Digit5
+wait 3
+key up ControlLeft
+wait 10
+expect selected 2
+quit
