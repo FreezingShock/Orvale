@@ -25,6 +25,7 @@ use terrane_core::registry::Tool;
 pub enum Stat {
     Health,
     Defense,
+    Intelligence,
     Strength,
     Speed,
     CritChance,
@@ -189,6 +190,13 @@ pub const REGISTRY: &[Info] = &[
         keep: "Gameplay effect of forgeplate and glow steel. Set bonus only.",
     },
     Info {
+        stat: Stat::Intelligence,
+        name: "Intelligence",
+        group: Group::Body,
+        text: "Mana you hold. Spent by abilities; the mana bar's total.",
+        keep: "Mana pool, base 100. Stands in for wiki Intelligence.",
+    },
+    Info {
         stat: Stat::Regeneration,
         name: "Regeneration",
         group: Group::Bonus,
@@ -233,7 +241,10 @@ impl Stat {
 
     /// The value a new player starts with: the body's base, or zero.
     pub fn base(self) -> f32 {
-        self.body().map_or(0.0, Attribute::base)
+        match self {
+            Stat::Intelligence => 100.0,
+            _ => self.body().map_or(0.0, Attribute::base),
+        }
     }
 }
 
@@ -654,10 +665,27 @@ const GLYPH_YINYANG: Sprite = [
     "............",
 ];
 
+/// Intelligence: a pencil, tip at the bottom left.
+const GLYPH_PENCIL: Sprite = [
+    "............",
+    "........X...",
+    ".......dXX..",
+    "......ddXXX.",
+    ".....ddXxx..",
+    "....ddXxx...",
+    "...ddXxx....",
+    "..ddXxx.....",
+    "..dXxx......",
+    ".dxxx.......",
+    ".xx.........",
+    "............",
+];
+
 /// The sprite of each attribute, by stat.
 pub const ICONS: &[(Stat, Sprite)] = &[
     (Stat::Health, GLYPH_HEART),
     (Stat::Defense, GLYPH_SHIELD),
+    (Stat::Intelligence, GLYPH_PENCIL),
     (Stat::Strength, GLYPH_SWORD),
     (Stat::Speed, GLYPH_BOOT),
     (Stat::CritChance, GLYPH_TARGET),
@@ -682,6 +710,7 @@ pub fn colour(stat: Stat) -> Rgb {
     match stat {
         Stat::Health | Stat::Strength => [0xFF, 0x55, 0x55],
         Stat::Defense => [0x55, 0xFF, 0x55],
+        Stat::Intelligence => [0x55, 0xFF, 0xFF],
         Stat::Speed => [0xFF, 0xFF, 0xFF],
         Stat::CritChance | Stat::CritDamage => [0x55, 0x55, 0xFF],
         Stat::AttackSpeed | Stat::FarmingFortune => [0xFF, 0xFF, 0x55],
