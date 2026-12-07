@@ -19,3 +19,14 @@ First user: the lantern. Built to be reused (fences, chests, doors, lampposts).
 **Art.** Code-generated in `orvale_core/src/models.rs`: one drawn north-facing wall model, rotated in 90 degree steps. Sprites are named `model_<name>_*` (a block name would clash in the catalogue test).
 
 **Testing.** `TERRANE_LANTERN_LAB=1` fixture, preset `lantern_lab`, script `lantern_place.input` (uses `stand`), worker unit tests, `tests/village_lanterns.rs`.
+
+## Slabs and fences (carpentry, 7 Dec 2026)
+
+Built on this system; game rules live in `orvale_core/src/carpentry.rs`.
+
+- **Slabs** are `Shape::Slab{top}`: one id for the bottom half and one for the top half of each base block (plank, birch, dark oak, grass variants, dirt, sand, snow, path, gravel, clay, packed earth, peat, stone, cobble, mossy cobble, dark stone, sandstone). The double slab is the base full block: placing the other half merges into it. Any state breaks into the bottom slab (`model::base`). The mesher draws slabs (`slab_quads`, bits 58/59); `terrane_app/mesh.rs::expand` cuts them to the half with the base block's art, biome colour and season. They are `C_AIR` for light and coarse LOD maps them to the base block.
+- **Collision** uses per-block collider boxes (`block::mark_collider`); the player walks onto a slab without jumping. The app's collision bits carry a part bitset and an id list so `Collision::block` returns the real id for collider cells.
+- **Fences** are `Shape::Model`, non-solid, with a collider 1.5 tall (cannot be jumped). Rails are drawn at draw time from neighbours: cardinal fences and whole solid cubes, plus diagonal rails when no fence stands in either cell between. Aim box is the post only.
+- **Village lampposts** are fences (post dy 1 to 4 plus arm); the lantern hangs from the arm.
+- Known gaps: grass slab sides show soil (no turf fringe); fences and slabs do not hold wall lanterns; the slab crack overlay is skipped; fence states vanish at coarse LOD.
+- Testing: `TERRANE_CARPENTRY_LAB=1`, preset `carpentry_lab`, script `carpentry_place.input`, `orvale_core` carpentry tests.
