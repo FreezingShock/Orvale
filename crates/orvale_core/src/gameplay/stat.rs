@@ -3,7 +3,7 @@
 use super::action::Action;
 use super::effect::Effect;
 
-/// The eight families. Each is a material line, and most are trained by one action.
+/// The families. Each is a material line, and most are trained by one action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
     Oak,
@@ -14,10 +14,11 @@ pub enum Family {
     Clay,
     Gems,
     Wool,
+    Mineral,
 }
 
 impl Family {
-    pub const ALL: [Family; 8] = [
+    pub const ALL: [Family; 9] = [
         Family::Oak,
         Family::Iron,
         Family::Honey,
@@ -26,6 +27,7 @@ impl Family {
         Family::Clay,
         Family::Gems,
         Family::Wool,
+        Family::Mineral,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -38,12 +40,14 @@ impl Family {
             Family::Clay => "Clay",
             Family::Gems => "Gems",
             Family::Wool => "Wool",
+            Family::Mineral => "Mineral",
         }
     }
 
     /// The material theme, from the design doc.
     pub const fn theme(self) -> &'static str {
         match self {
+            Family::Mineral => "Coal, bars, lapis, redstone and gems from the mine",
             Family::Oak => "Wood and bark",
             Family::Iron => "Ore and metal bars",
             Family::Honey => "Flowers and comb",
@@ -59,7 +63,7 @@ impl Family {
     pub const fn trained_by(self) -> Option<Action> {
         match self {
             Family::Oak => Some(Action::Chop),
-            Family::Iron => Some(Action::Mine),
+            Family::Iron | Family::Mineral => Some(Action::Mine),
             Family::Honey => Some(Action::Forage),
             Family::Pearl => Some(Action::Fish),
             Family::Elements => Some(Action::Fight),
