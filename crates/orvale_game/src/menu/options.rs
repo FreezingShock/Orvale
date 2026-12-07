@@ -224,11 +224,11 @@ fn graphics(ui: &mut Ui, s: &mut Settings, p: f32) {
 fn sound(ui: &mut Ui, s: &mut Settings, p: f32) {
     let rows = Rows::new(p, 5);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Sound"));
-    // The master and effects levels set the world's sounds (placing, breaking, walking). There is no music yet.
+    // Master scales everything. World is blocks, footsteps and landings; UI is menus, slots, chat and levels.
     reveal::element(ui, rows.next(), |ui| {
         ui.label(
             RichText::new(
-                "Master and effects levels set the sounds of blocks. Music is not in the game yet.",
+                "Master scales every sound. World covers blocks and footsteps; UI covers menus and slots. Music is not in the game yet.",
             )
             .size(theme::SIZE_CAPTION)
             .color(color(theme::FAINT)),
@@ -238,7 +238,8 @@ fn sound(ui: &mut Ui, s: &mut Settings, p: f32) {
     for (label, value) in [
         ("Master volume", &mut s.master_volume),
         ("Music volume", &mut s.music_volume),
-        ("Effects volume", &mut s.effects_volume),
+        ("World volume", &mut s.effects_volume),
+        ("UI volume", &mut s.ui_volume),
     ] {
         if let Some(v) = reveal::element(ui, rows.next(), |ui| {
             widgets::slider(

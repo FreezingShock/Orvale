@@ -666,6 +666,7 @@ fn bag_grid_with(
                     && !(g.drag && super::click_slot(ui.ctx(), hud, profile, Slot::Bag(i), r))
                 {
                     hud.selected = i;
+                    hud.cues.push(orvale_core::sound::Event::SlotClick);
                 }
                 if resp.secondary_clicked() {
                     let _ = profile.equip(i);

@@ -1,6 +1,7 @@
 //! The renderer: the GPU device, the surface and every pipeline, and the per-window state. `setup.rs` builds
 //! the device and pipelines, `draw.rs` records one frame, `shadow.rs` holds the sun's matrix.
 mod draw;
+mod ring;
 mod setup;
 pub(crate) mod shadow;
 
@@ -215,6 +216,8 @@ pub(crate) struct Gpu {
     pub(crate) glass: Glass,
     /// The surface can be copied, so the glass menu can blur the frame. False falls back to stone.
     pub(crate) glass_ok: bool,
+    /// The seed-switch reveal: the old frame, and the ring that shows the new world (see `ring.rs`).
+    pub(crate) ring: ring::Reveal,
     /// The snapped shadow box the depth map was last drawn for. None means it must be drawn again.
     pub(crate) shadow_key: Option<[i32; 3]>,
     /// Set when a shadow caster (level 0 or 1 chunk) arrives or leaves.
