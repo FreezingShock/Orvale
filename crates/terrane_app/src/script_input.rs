@@ -39,6 +39,7 @@ use winit::keyboard::KeyCode;
 pub enum MouseKey {
     Left,
     Right,
+    Middle,
 }
 
 /// A state the app reports and a script checks with `expect`.
@@ -52,6 +53,10 @@ pub enum Check {
     Chat(bool),
     Menu(bool),
     Selected(usize),
+    /// The bag key of the stack in the selected hotbar slot (`none` when the hand is empty).
+    Held(String),
+    /// The name of the block the aim meets (`none` when nothing is aimed at).
+    Aimed(String),
     /// The gear slot `slot` (a name such as `helmet`, index 0 to 3 in `Armour` order) holds the item key `item`.
     /// An empty `item` means the slot is empty (written `none` in a script).
     Gear {
@@ -394,6 +399,8 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             at: [num(x)?, num(y)?, num(z)?],
             tol: num(tol)?,
         }))),
+        ["expect", "held", item] => ops.push(Op::Act(Act::Expect(Check::Held(item.to_string())))),
+        ["expect", "aimed", name] => ops.push(Op::Act(Act::Expect(Check::Aimed(name.to_string())))),
         ["expect", "selected", n] => {
             let n: usize = num(n)?;
             if n > 8 {
@@ -454,7 +461,8 @@ fn button(s: &str) -> Result<MouseKey, String> {
     match s {
         "left" => Ok(MouseKey::Left),
         "right" => Ok(MouseKey::Right),
-        _ => Err("the mouse button is left or right".into()),
+        "middle" => Ok(MouseKey::Middle),
+        _ => Err("the mouse button is left, right or middle".into()),
     }
 }
 
