@@ -1,0 +1,41 @@
+# Equipment tooltips and blank slots: the empty slots show a silhouette and a name tooltip, a helmet worn and then
+# picked up from its slot shows the silhouette under it, and the dwarf preview sits between the gear and the
+# Equipment columns. Coordinates are window pixels at 1280x720 (the Pack open): gear column x 416, Equipment column
+# x 618, slot rows y 168, 224, 280, 336; the hotbar row y 584.
+give orvale:wood_helmet 1
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+shot equip_0_empty
+# Shift-click the helmet in hotbar cell 1 to wear it.
+key down ShiftLeft
+wait 5
+click left 416 584
+wait 20
+key up ShiftLeft
+wait 20
+# Hover an empty Equipment slot (the necklace): its tooltip names the slot.
+mouse move 618 168
+wait 30
+shot equip_1_necklace_tip
+# Hover the worn helmet, then pick it up: its slot shows the silhouette under the lifted piece.
+mouse move 416 168
+wait 30
+shot equip_2_worn_helmet_hover
+click left 416 168
+wait 30
+# Carry it a little way off the slot, so the silhouette under the empty slot is clear of the lifted piece.
+mouse move 500 250
+wait 40
+shot equip_3_pickup_worn_helmet
+# Put the helmet back in the hotbar cell.
+click left 416 584
+wait 20
+expect pack open
+key tap KeyE
+wait 20
+expect pack closed
+quit

@@ -136,7 +136,8 @@ fn to_canonical_keys(lines: &mut Vec<String>) {
 }
 
 /// Keys that were renamed: the old key, then the key it became. Reading maps the old one to the new.
-const ALIASES: &[(&str, &str)] = &[];
+/// Redstone was renamed Redspark (7 Dec): saves naming `orvale:redstone_dust` read as `orvale:redspark_dust`.
+const ALIASES: &[(&str, &str)] = &[("redstone_dust", "redspark_dust")];
 
 /// Most bag slots a save may name, so a damaged header cannot ask for a huge bag.
 const MAX_SLOTS: usize = 512;
@@ -371,6 +372,18 @@ fn stack_key(key: &str) -> Option<&'static str> {
     })
 }
 
+/// The Collections key a `collect` line names, after any rename. A renamed material keeps its `orvale:` prefix, and a
+/// block item (such as `cobble`) keeps no prefix.
+fn collect_key(key: &str) -> String {
+    let bare = key.strip_prefix("orvale:").unwrap_or(key);
+    let new = resolve(bare);
+    match (new == bare, key.starts_with("orvale:")) {
+        (true, _) => key.to_owned(),
+        (false, true) => format!("orvale:{new}"),
+        (false, false) => new.to_owned(),
+    }
+}
+
 fn resolve(key: &str) -> &str {
     let key = key.strip_prefix("orvale:").unwrap_or(key);
     ALIASES
@@ -583,7 +596,7 @@ impl Reader {
             }
             ["collect", key, n, t] => match (n.parse::<u32>(), t.parse::<u32>()) {
                 (Ok(n), Ok(t)) => {
-                    self.profile.collections.restore(key, n, t);
+                    self.profile.collections.restore(&collect_key(key), n, t);
                     true
                 }
                 _ => false,
@@ -1191,6 +1204,42 @@ pub(crate) mod tests {
         let back = decode(&frame(&body)).unwrap();
         assert_eq!(back.snapshot.profile.streak().count(), 2);
         assert!(back.notes.iter().any(|n| n.contains("1 line")));
+    }
+
+    #[test]
+    fn a_renamed_redstone_key_loads_its_bag_items_and_collection_counts() {
+        let old = decode(&frame(
+            "seed 7\nbag 4 material orvale:redstone_dust 5\ncollect orvale:redstone_dust 60 2\nend\n",
+        ))
+        .unwrap();
+        assert_eq!(
+            old.snapshot.profile.inventory.get(4),
+            Some(&Stack::Material {
+                key: "orvale:redspark_dust",
+                count: 5
+            })
+        );
+        assert_eq!(
+            old.snapshot
+                .profile
+                .collections
+                .count("orvale:redspark_dust"),
+            60
+        );
+        assert_eq!(
+            old.snapshot
+                .profile
+                .collections
+                .claimed_tier("orvale:redspark_dust"),
+            2
+        );
+        assert_eq!(
+            old.snapshot
+                .profile
+                .collections
+                .count("orvale:redstone_dust"),
+            0
+        );
     }
 
     #[test]

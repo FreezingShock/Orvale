@@ -47,7 +47,7 @@ impl Family {
     /// The material theme, from the design doc.
     pub const fn theme(self) -> &'static str {
         match self {
-            Family::Mineral => "Coal, bars, lapis, redstone and gems from the mine",
+            Family::Mineral => "Coal, bars, lapis, Redspark and gems from the mine",
             Family::Oak => "Wood and bark",
             Family::Iron => "Ore and metal bars",
             Family::Honey => "Flowers and comb",
