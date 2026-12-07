@@ -29,7 +29,7 @@ explanation with numbers is `docs/engine/WORLDGEN.md`. This file is the code map
   `choose(biome, ground, roll)`, `grow(tree, put)` (a tree as data, in world coordinates). `MAX_REACH` = 6 (the planting
   margin), `MAX_HEIGHT` = 18.
 - `crates/terrane_core/src/foliage.rs`: `Plant` (5 kinds), `spot` (which plant grows on which column), `sprite`.
-- `crates/terrane_core/src/seabed.rs`: `water_depths`, `props` (rocks and seagrass on the sea floor), `shape`.
+- `crates/terrane_core/src/seabed.rs`: `water_depths` (border corners exact, coarse insides from the generated columns; `TERRANE_EXACT_WATER_DEPTH=1` samples all), `props` (rocks and seagrass on the sea floor), `shape`.
 - `crates/terrane_core/src/salt.rs`: every sub-seed salt, named. A new noise field or roll takes a new salt here.
 - `crates/terrane_core/src/noise.rs`: `hash`, `rand`, `value`, `fbm`, `perlin`, `smoothstep`. Seeded, identical on every
   machine.
