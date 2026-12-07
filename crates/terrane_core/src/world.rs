@@ -619,6 +619,11 @@ impl Shared {
         &self.gen
     }
 
+    /// The chunk at `pos` if this view holds it, without generating anything. The map reads loaded chunks only.
+    pub fn loaded(&self, pos: ChunkPos) -> Option<&Chunk> {
+        self.chunks.get(&pos).map(|c| &**c)
+    }
+
     /// The chunk at `pos`: the memory copy when there is one, otherwise generated and edited here, and not kept.
     pub fn chunk(&self, pos: ChunkPos) -> Cow<'_, Chunk> {
         if let Some(c) = self.chunks.get(&pos) {
