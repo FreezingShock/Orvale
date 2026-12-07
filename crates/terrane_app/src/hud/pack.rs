@@ -47,15 +47,19 @@ const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
-/// The preview is narrow (a little over two slots); the gutters take what that leaves, four equal ones between gear,
-/// preview, crafting grid, arrow zone and output, with the same margin at both sides.
-const PREVIEW_W: f32 = 112.0;
+/// The preview is wider than before (about 2.5 slots) and sits close to the gear columns: `PREVIEW_GAP` after the
+/// trinket column, the closest gap. The trinket column (`TRINKET_X`) is flush against the armour column. The other
+/// three gutters share what is left, between preview, crafting grid, arrow zone and output (the output slot takes one
+/// slot of the width).
+const PREVIEW_W: f32 = 128.0;
+const PREVIEW_GAP: f32 = 12.0;
 /// The trinket column: four slots down, flush against the armour column.
 const TRINKET_X: f32 = GEAR_X + SLOT + GAP;
 /// Both gear columns together: armour, then trinkets.
 const GEAR_COLS: f32 = 2.0 * SLOT + GAP;
-const GUTTER: f32 = (W - 2.0 * MARGIN - GEAR_COLS - PREVIEW_W - CRAFT_W - ARROW_W) / 4.0;
-const PREVIEW_X: f32 = GEAR_X + GEAR_COLS + GUTTER;
+const GUTTER: f32 =
+    (W - 2.0 * MARGIN - GEAR_COLS - PREVIEW_GAP - PREVIEW_W - CRAFT_W - ARROW_W - SLOT) / 3.0;
+const PREVIEW_X: f32 = GEAR_X + GEAR_COLS + PREVIEW_GAP;
 const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
@@ -371,17 +375,26 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &m
         );
     }
     // The switch: a chip left of the crafting button's place, naming the other face and the key that goes there.
+    // The key is the player's own bind (Settings), so a rebind shows here at once.
     let (label, key) = if hud.book_open {
-        ("Inventory", "E")
+        ("Inventory", hud.pack_key.clone())
     } else {
-        ("Hearthbook", "M")
+        ("Hearthbook", hud.hub_key.clone())
     };
     let cap = display(15.0);
     let lw = p
         .layout_no_wrap(label.to_string(), cap.clone(), egui::Color32::WHITE)
         .size()
         .x;
-    let w = 26.0 + 8.0 + lw + 16.0;
+    // The key box is at least 26 wide, and grows for a longer label such as "Ctrl + Z" or "no key".
+    let kw = (p
+        .layout_no_wrap(key.clone(), display(14.0), egui::Color32::WHITE)
+        .size()
+        .x
+        + 12.0)
+        .max(26.0);
+    // Chip: 6 pt margin, key box, 8 pt, label, 10 pt margin (the same margins as before a longer key was allowed).
+    let w = 6.0 + kw + 8.0 + lw + 10.0;
     // Beside the crafting button on the gear face; at the far right once that button has gone with the swap.
     let right = o.x + W - MARGIN - (CRAFT_BUTTON + 12.0) * (1.0 - swap);
     let chip = Rect::from_min_size(pos2(right - w, o.y + 14.0), vec2(w, 36.0));
@@ -408,7 +421,7 @@ fn header(ui: &mut egui::Ui, p: &Painter, o: Pos2, swap: f32, open: f32, hud: &m
         ),
         StrokeKind::Inside,
     );
-    let keybox = Rect::from_min_size(chip.min + vec2(6.0, 6.0), vec2(26.0, 24.0));
+    let keybox = Rect::from_min_size(chip.min + vec2(6.0, 6.0), vec2(kw, 24.0));
     q.rect_filled(keybox, 3.0, colour(theme::NIGHT));
     q.rect_stroke(
         keybox,
