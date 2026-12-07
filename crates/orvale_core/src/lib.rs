@@ -46,3 +46,7 @@ pub mod updates;
 pub mod version;
 pub mod village;
 pub mod waypoint;
+
+/// The world border: the world ends this many blocks from spawn (the origin) on x and on z. The square is
+/// 50,000 blocks wide. Nothing past it generates, streams, or is reachable, and the maps stop at its edge.
+pub const WORLD_HALF: i32 = 25_000;
