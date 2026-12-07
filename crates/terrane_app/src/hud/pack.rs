@@ -148,6 +148,8 @@ pub fn preview_rect(screen: Rect) -> Rect {
 /// Seconds for the Pack to turn from gear and crafting to the book, and back.
 pub const BOOK_OPEN_SECS: f32 = 0.42;
 pub const BOOK_CLOSE_SECS: f32 = 0.32;
+/// The longest a book swap may run on the wall clock before it lands: its longer span plus a margin.
+pub const BOOK_SWAP_MAX_SECS: f32 = 0.7;
 /// How much taller the Pack grows for the book, at most. The bag and hotbar stay put; the top edge rises.
 pub const BOOK_EXTRA: f32 = 44.0;
 /// The wells: the two inset panels (gear and crafting, and the book) that share the room above the bag. The room

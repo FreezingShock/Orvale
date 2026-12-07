@@ -164,6 +164,9 @@ pub struct Hud {
     /// How far the book has replaced gear and crafting: a shared `motion::Tween`, 0 gear to 1 book. Gear and crafting
     /// shrink away and the book grows in, both vertically (see `pack::show`).
     pub book_t: Tween,
+    /// When the current book swap began (wall clock). Past its own span the swap lands at once, so a slow frame rate
+    /// cannot hold the book's clicks off for seconds (see `pack::show` and `book_live`).
+    pub book_since: Option<std::time::Instant>,
     /// What the book asked for in the last Pack frame (Options, Close). The app takes it once per frame.
     pub book_act: Option<crate::game::BookAct>,
     pub drops: Vec<Drop>,
@@ -395,6 +398,7 @@ impl Hud {
             self.book_t = Tween::new(pack::BOOK_OPEN_SECS, pack::BOOK_CLOSE_SECS);
             self.book_t.pose(at);
         }
+        self.book_since = Some(std::time::Instant::now());
         self.book_open = open;
         self.book_t.go(open);
         if open {
@@ -1050,6 +1054,15 @@ pub fn show(
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     hud.pack_motion.step(dt);
     hud.book_t.step(dt);
+    // The swap must not outlive its own time on the wall clock: the step above moves a little per frame, so at a low
+    // frame rate a swap could run for seconds and keep the book's clicks off. Past its longest span it lands.
+    if hud.book_t.moving()
+        && hud
+            .book_since
+            .is_some_and(|t| t.elapsed().as_secs_f32() > pack::BOOK_SWAP_MAX_SECS)
+    {
+        hud.book_t.pose(if hud.book_open { 1.0 } else { 0.0 });
+    }
     hud.creative_t.step(dt);
     hud.creative_turn.step(dt);
     // The grid's scroll eases toward its target: about a tenth of the gap per frame at 60 fps.
