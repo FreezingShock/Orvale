@@ -81,7 +81,9 @@ pub fn flood(p: &[u8], light: &mut [u8]) {
                     }
                     let n = (i as isize + dir * s as isize) as usize;
                     let Some(c) = cost(p[n]) else { continue };
-                    let Some(next) = (level as u8).checked_sub(c) else { continue };
+                    let Some(next) = (level as u8).checked_sub(c) else {
+                        continue;
+                    };
                     if next > 0 && next > light[n] {
                         light[n] = next;
                         buckets[next as usize].push(n);
@@ -148,7 +150,11 @@ mod tests {
         }
         flood(&p, &mut l);
         assert_eq!(level_at(&l, c + 2, c, c), 0, "behind the wall");
-        assert_eq!(level_at(&l, c - 1, c, c), EMIT_LANTERN - 1, "open side still lit");
+        assert_eq!(
+            level_at(&l, c - 1, c, c),
+            EMIT_LANTERN - 1,
+            "open side still lit"
+        );
     }
 
     #[test]
@@ -222,7 +228,11 @@ mod tests {
         p[pidx(c, c, c)] = LANTERN;
         flood(&p, &mut l);
         assert!(level_at(&l, c + 1, c, c) > 0, "inside the shell is lit");
-        assert_eq!(level_at(&l, c + 2, c, c), 0, "the shell itself takes no light");
+        assert_eq!(
+            level_at(&l, c + 2, c, c),
+            0,
+            "the shell itself takes no light"
+        );
         assert_eq!(level_at(&l, c + 3, c, c), 0, "outside stays dark");
     }
 }
