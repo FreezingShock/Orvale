@@ -97,7 +97,20 @@ pub(crate) fn start(
         }
     }
     world.prepare(&reads, threads);
-    let shared = Arc::new(world.shared_for(&reads));
+    // A game's diagonal connections (a fence rail across a chunk's corner column) read the chunk across both x and z.
+    // Those are only taken into the view when already in memory: nothing is generated for them (`TERRANE_STATE_CORNERS=off`
+    // leaves them out).
+    let mut view = reads;
+    if corners_on() {
+        for &(p, _) in &jobs {
+            if p.lod == 0 {
+                for (dx, dz) in [(-1, -1), (1, -1), (-1, 1), (1, 1)] {
+                    view.push(ChunkPos::new(0, p.x + dx, p.y, p.z + dz));
+                }
+            }
+        }
+    }
+    let shared = Arc::new(world.shared_for(&view));
     spawn_map(jobs, threads, move |&(pos, open)| {
         build_one(&shared, pos, open, leaf, plants, colors)
     })
@@ -185,6 +198,17 @@ fn build_one(
     }
 }
 
+fn corners_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("TERRANE_STATE_CORNERS").is_ok_and(|v| v == "off") == false)
+}
+
+/// `TERRANE_STATE_SCAN=full`: scan every cell of every chunk for placed props, as before the palette check.
+fn scan_all() -> bool {
+    static FULL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *FULL.get_or_init(|| std::env::var("TERRANE_STATE_SCAN").is_ok_and(|v| v == "full"))
+}
+
 /// The ground plants of one finest chunk: the game's `PlantContent` picks them from the generator's level-0 columns,
 /// then each one is checked against the blocks, so a plant whose cell was built on, or whose ground was dug away,
 /// is dropped. A plant on the chunk's lowest layer is not checked against the chunk below (that would read it).
@@ -217,6 +241,16 @@ fn ground_props(
     if marks == [0; 4] {
         return props;
     }
+    // A chunk whose palette holds no marked block has nothing to scan: the common case, skipped without reading a cell.
+    // (TERRANE_STATE_SCAN=full keeps the full scan, to compare.)
+    if !scan_all()
+        && !chunk
+            .palette
+            .iter()
+            .any(|&b| marks[(b >> 6) as usize] & (1 << (b & 63)) != 0)
+    {
+        return props;
+    }
     for ly in 0..CS {
         for lz in 0..CS {
             for lx in 0..CS {
@@ -226,6 +260,20 @@ fn ground_props(
                 }
                 let (x, y, z) = (p.x * cs + lx as i32, y0 + ly as i32, p.z * cs + lz as i32);
                 let near = |dx: i32, dy: i32, dz: i32| {
+                    let (nx, nz) = (lx as i32 + dx, lz as i32 + dz);
+                    // The padded grid holds face neighbours only. A diagonal rail at a chunk's corner column reads the
+                    // chunk across both x and z, so that cell comes straight from it when it is loaded (air if not).
+                    if dy == 0 && !(0..cs).contains(&nx) && !(0..cs).contains(&nz) {
+                        let np =
+                            ChunkPos::new(0, p.x + nx.div_euclid(cs), p.y, p.z + nz.div_euclid(cs));
+                        return world.loaded(np).map_or(AIR, |c| {
+                            c.get(idx(
+                                nx.rem_euclid(cs) as usize,
+                                ly,
+                                nz.rem_euclid(cs) as usize,
+                            ))
+                        });
+                    }
                     let at = |l: usize, d: i32| (l as i32 + 1 + d.clamp(-1, 1)) as usize;
                     padded[terrane_core::mesh::pidx(at(lx, dx), at(ly, dy), at(lz, dz))]
                 };

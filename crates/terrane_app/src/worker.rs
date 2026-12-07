@@ -239,7 +239,12 @@ fn worker(
         }
     }
     if carpentry {
-        for ([x, y, z], id) in orvale_core::carpentry::lab_cells() {
+        let cells = if std::env::var("TERRANE_CARPENTRY_LAB").is_ok_and(|v| v == "stress") {
+            orvale_core::carpentry::stress_cells()
+        } else {
+            orvale_core::carpentry::lab_cells()
+        };
+        for ([x, y, z], id) in cells {
             world.set_block(x, y, z, id);
         }
     }

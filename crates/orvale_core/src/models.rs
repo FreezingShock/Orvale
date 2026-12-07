@@ -241,11 +241,20 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
 
 /// The sprite a model state block is drawn with, by block id. `None` for any other block.
 pub fn sprite_of(block: u8) -> Option<&'static str> {
-    let name = blocks::def(block)?.name;
-    LANTERN
-        .iter()
-        .find(|(n, _, _)| *n == name)
-        .map(|&(_, _, sprite)| sprite)
+    // One table read: the lantern's states are looked up by name once (the mesher asks for every placed prop).
+    static TABLE: std::sync::OnceLock<[Option<&'static str>; 256]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut t = [None; 256];
+        for id in 0..=255u8 {
+            if let Some(def) = blocks::def(id) {
+                t[id as usize] = LANTERN
+                    .iter()
+                    .find(|(n, _, _)| *n == def.name)
+                    .map(|&(_, _, sprite)| sprite);
+            }
+        }
+        t
+    })[block as usize]
 }
 
 /// The box of a model's voxels in block units from the cell corner: what the aim hits.

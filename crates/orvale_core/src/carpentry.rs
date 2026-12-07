@@ -95,10 +95,58 @@ pub fn register_woods() {
 const FENCE_AIM: [f32; 6] = [0.3, 0.0, 0.3, 0.7, 1.0, 0.7];
 const FENCE_COLLIDE: [f32; 6] = [0.2, 0.0, 0.2, 0.8, 1.5, 0.8];
 
-/// Which fence a block id is: its index in `blocks::FENCES`.
-pub fn fence_index(id: u8) -> Option<usize> {
+/// What the mesher asks of a block id again and again, worked out once: which fence it is, whether a fence joins it
+/// as a whole solid cube, and each fence's sprite ids (the post and every rail), so a fence cell costs table reads
+/// and no string compares or hash lookups. `TERRANE_STATE_TABLES=off` goes back to the lookups by name (the bench's
+/// "before", and a way to compare if a table is ever suspected).
+struct Tables {
+    fence: [u8; 256],
+    joinable: [bool; 256],
+    props: [[Option<u32>; PIECES]; FENCES.len()],
+}
+
+const NO_FENCE: u8 = 255;
+
+fn tables() -> Option<&'static Tables> {
+    static T: std::sync::OnceLock<Option<Tables>> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        if std::env::var("TERRANE_STATE_TABLES").is_ok_and(|v| v == "off") {
+            return None;
+        }
+        let mut t = Tables {
+            fence: [NO_FENCE; 256],
+            joinable: [false; 256],
+            props: [[None; PIECES]; FENCES.len()],
+        };
+        for id in 0..=255u8 {
+            t.fence[id as usize] = fence_index_by_name(id).map_or(NO_FENCE, |i| i as u8);
+            t.joinable[id as usize] = is_joinable_by_name(id);
+        }
+        let index = crate::ground::sprites();
+        for (i, row) in FENCE_SPRITES.iter().enumerate() {
+            for (k, name) in row.iter().enumerate() {
+                t.props[i][k] = index.get(name, None, 1);
+            }
+        }
+        Some(t)
+    })
+    .as_ref()
+}
+
+fn fence_index_by_name(id: u8) -> Option<usize> {
     let name = blocks::def(id)?.name;
     FENCES.iter().position(|&(_, f)| f == name)
+}
+
+/// Which fence a block id is: its index in `blocks::FENCES`.
+#[inline]
+pub fn fence_index(id: u8) -> Option<usize> {
+    match tables() {
+        Some(t) => Some(t.fence[id as usize])
+            .filter(|&i| i != NO_FENCE)
+            .map(usize::from),
+        None => fence_index_by_name(id),
+    }
 }
 
 /// Whether a block is a fence.
@@ -113,7 +161,15 @@ pub fn fence_id(i: usize) -> u8 {
 
 /// A whole solid cube a fence joins: stone, wood, earth. Not water, plants, leaves, glass, slabs, fences or other
 /// models.
+#[inline]
 pub fn is_joinable_cube(id: u8) -> bool {
+    match tables() {
+        Some(t) => t.joinable[id as usize],
+        None => is_joinable_by_name(id),
+    }
+}
+
+fn is_joinable_by_name(id: u8) -> bool {
     blocks::def(id).is_some_and(|d| {
         d.solid
             && d.shape == terrane_core::registry::Shape::Cube
@@ -203,8 +259,16 @@ pub fn groups() -> Vec<Vec<StateDef>> {
 /// The fence post for a placed fence block, at its cell.
 pub fn post_prop(block: u8, x: i32, y: i32, z: i32) -> Option<Prop> {
     let i = fence_index(block)?;
-    let id = crate::ground::sprites().get(FENCE_SPRITES[i][POST], None, 1)?;
-    Some(Prop::at(x, y, z, id))
+    Some(Prop::at(x, y, z, piece_id(i, POST)?))
+}
+
+/// The sprite id of piece `piece` of fence `i`.
+#[inline]
+fn piece_id(i: usize, piece: usize) -> Option<u32> {
+    match tables() {
+        Some(t) => t.props[i][piece],
+        None => crate::ground::sprites().get(FENCE_SPRITES[i][piece], None, 1),
+    }
 }
 
 /// Which rails a fence at the centre of `near` draws: a bit per entry of `RAILS` then `DIAGS`.
@@ -238,10 +302,9 @@ pub fn rail_props(
         return;
     };
     let mask = connections(near);
-    let index = crate::ground::sprites();
     for (n, &(_, piece)) in RAILS.iter().chain(DIAGS.iter()).enumerate() {
         if mask & (1 << n) != 0 {
-            if let Some(id) = index.get(FENCE_SPRITES[i][piece], None, 1) {
+            if let Some(id) = piece_id(i, piece) {
                 out.push(Prop::at(x, y, z, id));
             }
         }
@@ -519,6 +582,50 @@ pub fn lab_cells() -> Vec<([i32; 3], u8)> {
 }
 
 /// The lab's capture views: name, eye, yaw and pitch (each looks from an eye at a target, in lab cells).
+/// The stress fixture (`TERRANE_CARPENTRY_LAB=stress`): a 96 by 96 platform with a chequerboard fence grid (every post
+/// has rails and diagonals, across several chunk borders and corners), a field of slabs of mixed kinds and halves, and
+/// lantern posts, all within a few chunks of `LAB_BASE`. It is for timing the mesher (see the carpentry bench).
+pub fn stress_cells() -> Vec<([i32; 3], u8)> {
+    let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
+    let [bx, by, bz] = LAB_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let mut out = Vec::new();
+    let floor = id("cobble");
+    for x in -48i32..48 {
+        for z in -48..48 {
+            out.push((at(x, 0, z), floor));
+        }
+    }
+    // North half: fences on a chequerboard, two woods.
+    for x in -48i32..48 {
+        for z in -48..0 {
+            if (x + z).rem_euclid(2) == 0 {
+                out.push((
+                    at(x, 1, z),
+                    fence_id(((x / 3 + z / 3).rem_euclid(2)) as usize),
+                ));
+            }
+        }
+    }
+    // South half: slabs of every kind in both halves, with lantern posts every sixth cell.
+    let kinds: Vec<_> = SLABS.iter().collect();
+    for x in -48i32..48 {
+        for z in 0..48 {
+            let k = kinds[(x * 7 + z * 13).rem_euclid(kinds.len() as i32) as usize];
+            let top = (x + z).rem_euclid(3) == 0;
+            out.push((at(x, 1, z), id(if top { k.2 } else { k.1 })));
+            if x % 6 == 0 && z % 6 == 0 {
+                for y in 2..=5 {
+                    out.push((at(x, y, z), fence_id(0)));
+                }
+                out.push((at(x + 1, 5, z), fence_id(0)));
+                out.push((at(x + 1, 4, z), crate::models::lantern_id(Attach::Ceiling)));
+            }
+        }
+    }
+    out
+}
+
 pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     let [bx, by, bz] = LAB_BASE;
     let look = |name, e: [f32; 3], t: [f32; 3]| {

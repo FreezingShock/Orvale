@@ -38,3 +38,14 @@ Built on this system; game rules live in `orvale_core/src/carpentry.rs`.
 - **Turf fringe**: the side face of a bottom slab carries mode 7 in the vertex alpha (`mesh.rs SLAB_SIDE_MODE`); the shader (`shader.wgsl`, `surface`) reads the upper half of the block's turf side, so the fringe hangs from the slab's top edge. Top slabs already line up.
 - **Fence aim**: `StateDef::joins` makes `ray::cast` also hit an arm box toward each side that holds a fence or a whole solid block, so a rail can be pointed at. Diagonal rails are not aimable.
 - **Slab cracks**: the break overlay covers the slab's half of the cell (`render/mod.rs set_cracks`, `frame.rs crack_span`).
+
+### Performance of block states (7 Dec 2026)
+
+Bench: `cargo run --release -p orvale_core --bin carpentrybench` (add `TERRANE_STATE_TABLES=off` for the old path); fixture `TERRANE_CARPENTRY_LAB=stress`; `woodfind` locates forests by log.
+
+- Fence cells read tables built once (`carpentry::tables`): fence index, joinable cube, and each fence piece's sprite id. A fence cell (post and rails with diagonals): 207 ns before, 88 ns after.
+- A chunk whose palette holds no marked block skips the placed-prop scan: 16 to 57 us per chunk (one 32^3 read) became a palette check of about a nanosecond.
+- `edit::touched` adds the chunk across an x-z corner column, and the mesher reads that chunk's cell for diagonal rails, so a fence diagonal now connects across chunk corners and updates when either side changes. Only chunks already in memory are read; nothing is generated for it.
+- Remeshing stays at chunk level (an edit remeshes its chunk and the chunks across the faces and the corner column it touches). A per-block patch of a chunk mesh is not done: the mesh is built whole from the padded grid, and a patch would need a change to the mesh layout.
+- Collision for partial blocks: a collider box per block id in an atomic table read (`block::mark_collider`); slabs and fences add no per-cell work beyond that.
+- Save size: an edit is 3 bytes (cell index and name slot) plus one name in the chunk's name list, so a fence or slab costs the same as any block; there is no per-state data.
