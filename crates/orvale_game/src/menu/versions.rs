@@ -37,16 +37,19 @@ pub fn page(ctx: &Context, menu: &mut Menu, opacity: f32, active: bool) {
             );
         });
         ui.add_space(theme::SPACE_XS);
-        egui::ScrollArea::vertical()
-            .max_height(list_h)
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                ui.set_max_width(ui.available_width() - 12.0);
+        terrane_app::menu::scroll::area(
+            ui,
+            egui::Id::new("versions_list"),
+            list_h,
+            terrane_app::menu::scroll::NOTCH_PX,
+            &super::scroll_look(),
+            |ui| {
                 for group in groups {
                     milestone(ui, group);
                     ui.add_space(theme::SPACE_M);
                 }
-            });
+            },
+        );
         ui.add_space(theme::SPACE_S);
         let w = ui.available_width();
         if reveal::element(ui, cas.at(2), |ui| {
