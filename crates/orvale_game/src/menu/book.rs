@@ -460,8 +460,8 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
     }
     if let Some(a) = l.accent {
         // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
-        let wash = Rect::from_center_size(face.center(), Vec2::splat(S - 10.0));
-        p.rect_filled(wash, 0.0, col(a, 0.12 + 0.08 * l.hot));
+        // The wash follows the slot's bevel, so its corners are cut like the slot's own.
+        plate::fill_bevel(p, face.shrink(1.5), cut - 1.0, col(a, 0.12 + 0.08 * l.hot));
         plate::stroke_bevel(p, face.shrink(2.0), cut, col(a, 0.7 + 0.25 * l.hot));
     }
     face
@@ -1841,37 +1841,9 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
         .layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("hub_tip_layer")))
         .with_clip_rect(shown);
     let a = e;
-    plate::fill_bevel(
-        &p,
-        full.translate(Vec2::new(0.0, DROP)),
-        8.0,
-        col(theme::SHADE, 0.92 * a),
-    );
     let acc = t.accent.unwrap_or(theme::EMBER);
-    plate::fill_bevel(&p, full, 8.0, col(acc, a));
-    plate::fill_bevel(&p, full.shrink(1.0), 7.0, col(theme::PANEL, 0.98 * a));
-    p.rect_filled(
-        Rect::from_min_max(
-            full.min + Vec2::new(8.0, 1.0),
-            Pos2::new(full.right() - 8.0, full.top() + 2.0),
-        ),
-        0.0,
-        col(lerp(acc, [255, 255, 255], 0.3), 0.5 * a),
-    );
-    p.rect_stroke(
-        full.shrink(5.0),
-        0.0,
-        Stroke::new(1.0_f32, col(theme::RULE, a)),
-        egui::StrokeKind::Inside,
-    );
-    p.rect_filled(
-        Rect::from_min_size(
-            Pos2::new(full.left() + 6.0, full.top() + 14.0),
-            Vec2::new(3.0, (h - 28.0) * e),
-        ),
-        0.0,
-        col(acc, a),
-    );
+    terrane_app::menu::plate::tooltip_plate(&p, full, a, acc, acc);
+    // No side bar: the bevelled border in the tooltip's hue carries the accent, and the title's own rule marks the head.
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
     let s = sprite_size(PX_TIP);

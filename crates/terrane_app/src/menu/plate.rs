@@ -64,6 +64,48 @@ pub fn fill_bevel(painter: &Painter, rect: Rect, cut: f32, fill: Color32) {
     ));
 }
 
+/// The tooltip plate, shared by every tooltip: the shrine (button) tooltip, and every item tooltip (hotbar, Pack,
+/// creative menu, Collections, Recipe Book and dropped-item hovers). A sharp chamfered panel with a drop shade,
+/// a 1 point outline and a lined border inside it. `outline` and `inner` carry the accent: a rarity tier for an
+/// item, the skill for a shrine. `fade` fades the whole plate.
+pub fn tooltip_plate(painter: &Painter, r: Rect, fade: f32, outline: Rgb, inner: Rgb) {
+    let c = BEVEL;
+    super::look::chamfer_fill(
+        painter,
+        r.translate(Vec2::new(0.0, 3.0)),
+        c,
+        super::look::alpha(theme::SHADE, 0.5 * fade),
+    );
+    super::look::chamfer_fill(painter, r, c, super::look::alpha(theme::NIGHT, 0.94 * fade));
+    super::look::chamfer_line(
+        painter,
+        r,
+        c,
+        Stroke::new(1.0_f32, super::look::alpha(outline, 0.8 * fade)),
+    );
+    super::look::chamfer_line(
+        painter,
+        r.shrink(4.0),
+        c - 2.0,
+        Stroke::new(1.0_f32, super::look::alpha(inner, 0.45 * fade)),
+    );
+}
+
+/// A small solid diamond centred on `at`, `r` from its centre to each point. The Orvale ornament for a
+/// marked row or tip, in place of a one-sided bar.
+pub fn diamond(painter: &Painter, at: Pos2, r: f32, color: Color32) {
+    painter.add(Shape::convex_polygon(
+        vec![
+            Pos2::new(at.x, at.y - r),
+            Pos2::new(at.x + r, at.y),
+            Pos2::new(at.x, at.y + r),
+            Pos2::new(at.x - r, at.y),
+        ],
+        color,
+        Stroke::NONE,
+    ));
+}
+
 /// The outline of a bevelled rectangle, one point wide.
 pub fn stroke_bevel(painter: &Painter, rect: Rect, cut: f32, color: Color32) {
     painter.add(Shape::closed_line(

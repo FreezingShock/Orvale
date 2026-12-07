@@ -738,14 +738,20 @@ pub fn tab(ui: &mut Ui, label: &str, selected: bool, force: Option<State>) -> bo
             chamfer_fill(painter, rect, 4.0, alpha(theme::DUSK, 1.0));
             bevel(painter, rect, 4.0, alpha(theme::STROKE, 1.0), 0.20);
         }
-        // The gold stripe is the tab's own outline cut to 3 px, so it bends round the chamfered corners.
-        let stripe =
-            super::look::clip_left(&super::look::chamfer_points(rect, 4.0), rect.left() + 3.0);
-        painter.add(egui::Shape::convex_polygon(
-            stripe,
+        // The mark of a selected tab: a gold diamond by the label, and a gold foot rule that fades to the right.
+        super::plate::diamond(
+            painter,
+            Pos2::new(rect.left() + 9.0, rect.center().y),
+            3.5,
             alpha(theme::EMBER, 1.0),
-            egui::Stroke::NONE,
-        ));
+        );
+        fade_rule(
+            painter,
+            Pos2::new(rect.left() + 6.0, rect.bottom() - 1.0),
+            Pos2::new(rect.right() - 6.0, rect.bottom() - 1.0),
+            1.5,
+            theme::EMBER,
+        );
     }
     let text = if selected {
         theme::EMBER

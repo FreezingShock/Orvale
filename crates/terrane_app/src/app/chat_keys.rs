@@ -17,6 +17,17 @@ use terrane_core::player::EYE_HEIGHT;
 use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::{KeyCode, PhysicalKey};
 
+/// A saved feet position as the f64 numbers `terrane_core::coord` works in.
+fn f32s(p: [f32; 3]) -> [f64; 3] {
+    [p[0] as f64, p[1] as f64, p[2] as f64]
+}
+
+/// A position as the chat shows it: three whole-ish numbers.
+fn spot(p: [f32; 3]) -> String {
+    let [x, y, z] = f32s(p);
+    format!("{} {} {}", coord::tidy(x), coord::tidy(y), coord::tidy(z))
+}
+
 /// A glam vector as the plain numbers `terrane_core::coord` works in.
 fn plain(v: Vec3) -> [f64; 3] {
     [v.x as f64, v.y as f64, v.z as f64]
@@ -104,6 +115,7 @@ impl App {
         self.chat.open = true;
         self.chat.typing.open(prefill);
         self.grab(false);
+        self.play_event(orvale_core::sound::Event::ChatOpen);
     }
 
     /// Close the box without running anything, and take the mouse back for looking around.
@@ -115,7 +127,7 @@ impl App {
     }
 
     /// Enter: run the line and close the box.
-    fn send_chat(&mut self) {
+    pub(super) fn send_chat(&mut self) {
         let line = self.chat.typing.submit();
         self.close_chat();
         if let Some(line) = line {
@@ -140,9 +152,16 @@ impl App {
         match parsed {
             Ok(action) if action.needs_cheats() && !self.settings.cheats => {
                 self.chat.log.push(Kind::Error, commands::CHEATS_OFF, now);
+                self.play_event(orvale_core::sound::Event::CommandError);
             }
-            Ok(action) => self.run_action(action, now),
-            Err(e) => self.chat.log.push(Kind::Error, e.message(), now),
+            Ok(action) => {
+                self.run_action(action, now);
+                self.play_event(orvale_core::sound::Event::CommandOk);
+            }
+            Err(e) => {
+                self.chat.log.push(Kind::Error, e.message(), now);
+                self.play_event(orvale_core::sound::Event::CommandError);
+            }
         }
     }
 
@@ -169,15 +188,7 @@ impl App {
                     plain(right),
                     plain(up),
                 );
-                let eye = Vec3::new(x as f32, y as f32 + EYE_HEIGHT, z as f32);
-                self.player.set_eye(eye);
-                self.spawn_settle = false;
-                self.sent_centre = [i32::MAX; 3];
-                let _ = self.to_world.send(crate::worker::Cmd::Camera([
-                    eye.x.floor() as i32,
-                    eye.y.floor() as i32,
-                    eye.z.floor() as i32,
-                ]));
+                self.move_feet([x, y, z]);
                 self.say(
                     now,
                     format!(
@@ -187,6 +198,71 @@ impl App {
                         coord::tidy(z)
                     ),
                 );
+            }
+            Action::Home => match self.home {
+                Some(home) => {
+                    self.move_feet(f32s(home));
+                    self.say(now, format!("Home, at {}.", spot(home)));
+                }
+                None => self.say(
+                    now,
+                    "No home is set in this world yet. Stand where you want it and type /sethome.",
+                ),
+            },
+            Action::SetHome => {
+                let feet = self.player.body.feet;
+                // A capture or a scripted run writes nothing, and neither does a world a newer Orvale saved.
+                let written = if self.headless() || !self.save.writable() {
+                    Ok(())
+                } else {
+                    orvale_core::save::home::write(
+                        std::path::Path::new(orvale_core::save::SAVES),
+                        self.seed,
+                        feet,
+                    )
+                };
+                self.home = Some(feet);
+                match written {
+                    Ok(()) => self.say(now, format!("Home set at {}.", spot(feet))),
+                    Err(e) => self.chat.log.push(
+                        Kind::Error,
+                        format!("Home is set for this visit, but could not be saved ({e})."),
+                        now,
+                    ),
+                }
+            }
+            Action::Back => match self.back {
+                Some(target) => {
+                    // Moving sets `back` to where the player was, so a second /back returns again.
+                    self.move_feet(f32s(target));
+                    self.say(now, format!("Back at {}.", spot(target)));
+                }
+                None => self.say(now, "Nowhere to go back to yet."),
+            },
+            Action::Spawn => {
+                let ground = terrane_core::plan::WorldPlan::new(self.seed).landmarks[0].ground;
+                let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+                self.back = Some(self.player.body.feet);
+                self.player.yaw = yaw;
+                self.player.pitch = pitch;
+                self.place_eye(Vec3::new(eye[0], eye[1], eye[2]));
+                self.say(now, "Teleported to the spawn.");
+            }
+            Action::Give { item, count } => match self.give_material(&item, count) {
+                Ok(name) => self.say(now, format!("Gave {count} {name}.")),
+                Err(e) => self.chat.log.push(Kind::Error, e, now),
+            },
+            Action::Speed(None) => {
+                let s = coord::tidy(f64::from(self.cheat_speed));
+                self.say(now, format!("Running speed is {s}x."));
+            }
+            Action::Speed(Some(m)) => {
+                self.cheat_speed = m as f32;
+                self.say(now, format!("Running speed set to {}x.", coord::tidy(m)));
+            }
+            Action::Clear => {
+                self.chat.log.clear();
+                self.say(now, "Chat cleared.");
             }
             Action::ShowSeed => {
                 let seed = self.seed;
@@ -225,6 +301,25 @@ impl App {
                 self.say(now, format!("Season set: {r}."));
             }
         }
+    }
+
+    /// Moves the player so its feet stand at `feet`, and remembers where it was for `/back`.
+    fn move_feet(&mut self, feet: [f64; 3]) {
+        self.back = Some(self.player.body.feet);
+        let eye = Vec3::new(feet[0] as f32, feet[1] as f32 + EYE_HEIGHT, feet[2] as f32);
+        self.place_eye(eye);
+    }
+
+    /// Puts the eye at `eye` and tells the world where the camera is now, so the chunks around it load first.
+    fn place_eye(&mut self, eye: Vec3) {
+        self.player.set_eye(eye);
+        self.spawn_settle = false;
+        self.sent_centre = [i32::MAX; 3];
+        let _ = self.to_world.send(crate::worker::Cmd::Camera([
+            eye.x.floor() as i32,
+            eye.y.floor() as i32,
+            eye.z.floor() as i32,
+        ]));
     }
 
     fn say(&mut self, now: f32, text: impl Into<String>) {
@@ -387,9 +482,13 @@ impl App {
             if hud_on {
                 crate::menu::liquid::begin(ctx, glass);
                 crate::menu::liquid::clear_layer(ctx);
-                crate::hud::show(ctx, hud, profile, &|ctx, frame, hud, profile| {
-                    game.book(ctx, frame, hud, profile)
-                });
+                crate::hud::show(
+                    ctx,
+                    hud,
+                    profile,
+                    &|ctx, frame, hud, profile| game.book(ctx, frame, hud, profile),
+                    &|ctx, hud, profile, open| game.creative(ctx, hud, profile, open),
+                );
                 super::character::buttons_sidebar(ctx, line, &profile.buttons, line_t);
                 if title_on {
                     crate::hud::item_title::show(ctx, title, &title_look);

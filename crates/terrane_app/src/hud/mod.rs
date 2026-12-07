@@ -19,7 +19,7 @@ use crate::actor::Frame;
 use crate::menu::look;
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
-    Rect, Sense, Stroke, StrokeKind, Vec2,
+    Rect, Sense, Stroke, Vec2,
 };
 use glam::Vec3;
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
@@ -148,6 +148,9 @@ fn landing_height(age: f32) -> f32 {
 /// The HUD's state. The bag, hotbar and equipment are in the `Profile`, which the app owns.
 #[derive(Default)]
 pub struct Hud {
+    /// Sounds the Hud asks for this frame (a pickup, a drop, a Pack or book change). The app drains them each frame and
+    /// plays them, so the Hud itself never touches audio.
+    pub cues: Vec<orvale_core::sound::Event>,
     /// The Pack is open (E). While it is, the mouse is free and the world does not dig.
     pub pack_open: bool,
     /// How far the Pack has opened: a shared `motion::Tween`, 0 shut to 1 open. It plays toward `pack_open`.
@@ -180,6 +183,16 @@ pub struct Hud {
     pub craft_t: Tween,
     /// What the crafting search bar holds.
     pub craft_search: String,
+    /// The creative window is open (E in Creative mode). It is a face of the Pack: `pack_open` is true too.
+    pub creative_open: bool,
+    /// The creative window's selected tab: 0 is All, then the categories in order.
+    pub creative_tab: usize,
+    /// The creative window's search text.
+    pub creative_search: String,
+    /// The first visible row of the creative grid.
+    pub creative_scroll: usize,
+    /// A stack dragged from the creative grid, held under the pointer until it is dropped on an empty hotbar slot.
+    pub creative_held: Option<orvale_core::gameplay::inventory::Stack>,
     /// The last craft failed, so the window says why.
     pub craft_failed: bool,
     /// How far the crafting window's recipe list is scrolled, in points from its top.
@@ -342,6 +355,13 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
 impl Hud {
     /// Open or close the Pack. The flag and its open motion change together, so the Pack plays its own open or close.
     pub fn set_pack_open(&mut self, open: bool) {
+        if open != self.pack_open {
+            self.cues.push(if open {
+                orvale_core::sound::Event::MenuOpen
+            } else {
+                orvale_core::sound::Event::MenuClose
+            });
+        }
         self.pack_open = open;
         self.pack_motion.go(open);
     }
@@ -349,6 +369,9 @@ impl Hud {
     /// Show the book (`true`) or gear and crafting (`false`) in the Pack. The swap plays from where it is, so a quick
     /// second press turns it round without a jump. The crafting window closes: it belongs to the gear face.
     pub fn set_book_open(&mut self, open: bool) {
+        if open != self.book_open {
+            self.cues.push(orvale_core::sound::Event::PageTurn);
+        }
         if !self.book_t.moving() {
             // At rest the tween takes the book's own timings (longer than a menu's, it is a bigger move).
             let at = self.book_t.linear();
@@ -365,6 +388,20 @@ impl Hud {
     /// E: opens the Pack on gear and crafting; with the book showing it swaps back to gear; with gear showing it
     /// closes the Pack. Returns what the app must do besides: `Some(true)` to take the mouse (Pack opened), `Some(false)`
     /// to give it back (Pack closed), `None` for neither.
+    /// E in Creative mode: opens the creative window, or closes whatever face of the Pack is open.
+    pub fn press_creative(&mut self) -> Option<bool> {
+        if self.pack_open {
+            self.shut_pack();
+            Some(false)
+        } else {
+            self.creative_open = true;
+            self.set_pack_open(true);
+            self.set_book_open(false);
+            self.book_t.pose(0.0);
+            Some(true)
+        }
+    }
+
     pub fn press_pack(&mut self) -> Option<bool> {
         if self.pack_open {
             if self.book_open {
@@ -383,6 +420,10 @@ impl Hud {
     /// M: opens the Pack on the book, swaps to the book from gear, or closes the Pack when the book is showing. The
     /// second value is true when the book must start from its first page.
     pub fn press_book(&mut self) -> (Option<bool>, bool) {
+        if self.creative_open {
+            self.show_pack(true);
+            return (None, true);
+        }
         if self.pack_open {
             if self.book_open {
                 self.shut_pack();
@@ -399,6 +440,7 @@ impl Hud {
 
     /// Opens the Pack already on its book (`book`) or on gear and crafting.
     pub fn show_pack(&mut self, book: bool) {
+        self.creative_open = false;
         self.set_pack_open(true);
         self.set_book_open(book);
         self.book_t.pose(if book { 1.0 } else { 0.0 });
@@ -406,6 +448,7 @@ impl Hud {
 
     /// Closes the Pack and the crafting window.
     pub fn shut_pack(&mut self) {
+        self.creative_open = false;
         self.set_pack_open(false);
         self.craft_open = false;
         self.craft_t.pose(0.0);
@@ -543,6 +586,7 @@ impl Hud {
         floor: impl Fn(Vec3) -> Vec3,
     ) {
         if let Some(stack) = profile.inventory.take_one(slot) {
+            self.cues.push(orvale_core::sound::Event::ItemDrop);
             let step = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero() * 1.1;
             self.spawn(stack, floor(feet + step), now);
         }
@@ -567,6 +611,7 @@ impl Hud {
                     return true;
                 }
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
+                    self.cues.push(orvale_core::sound::Event::ItemPickup);
                     return false;
                 }
                 d.flight = None;
@@ -944,8 +989,17 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
 /// The game's book, as the Pack calls it: draw it in the room `BookFrame` gives and say what the player asked for.
 pub type BookDraw<'a> =
     &'a dyn Fn(&Context, crate::game::BookFrame, &mut Hud, &mut Profile) -> crate::game::BookAct;
+/// The game's creative window, drawn in the Pack's place while `Hud::creative_open` is set. The last argument is the
+/// Pack's open motion (0 shut to 1 open).
+pub type CreativeDraw<'a> = &'a dyn Fn(&Context, &mut Hud, &mut Profile, f32);
 
-pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: BookDraw) {
+pub fn show(
+    ctx: &Context,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    book: BookDraw,
+    creative: CreativeDraw,
+) {
     let screen = ctx.screen_rect();
     hud.pointer = match hud.demo_pointer {
         Some([fx, fy]) => Some(egui::pos2(
@@ -971,7 +1025,12 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: BookDraw)
         ctx.request_repaint();
     }
     if hud.pack_open || hud.pack_motion.moving() {
-        pack::show(ctx, hud, profile, book);
+        if hud.creative_open {
+            let open = hud.pack_motion.eased(terrane_ui::motion::out_cubic);
+            creative(ctx, hud, profile, open);
+        } else {
+            pack::show(ctx, hud, profile, book);
+        }
     }
     update(ctx, hud, profile);
     // The tooltip follows the pointer, or the demo's place for a capture. None while a drag carries its stack.
@@ -1455,25 +1514,8 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
     let r = Rect::from_min_size(at, vec2(TIP_WIDTH, height));
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
 
-    // The sharp panel: night fill, a stroke in the rarity colour, a rule inside, and an ember tick at the top left.
-    p.rect_filled(r, 0.0, colour(theme::NIGHT));
-    p.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(2.0_f32, colour(rar)),
-        StrokeKind::Inside,
-    );
-    p.rect_stroke(
-        r.shrink(4.0),
-        0.0,
-        Stroke::new(1.0_f32, colour(theme::RULE)),
-        StrokeKind::Inside,
-    );
-    p.rect_filled(
-        Rect::from_min_size(r.min + vec2(4.0, 4.0), vec2(16.0, 3.0)),
-        0.0,
-        colour(theme::EMBER),
-    );
+    // The shared tooltip plate (the shrine tooltip's style), with the outline and inner border in the rarity colour.
+    crate::menu::plate::tooltip_plate(&p, r, 1.0, rar, rar);
 
     let x = r.left() + TIP_PAD;
     let mut y = r.top() + TIP_PAD;
@@ -1515,13 +1557,9 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
 
 /// A small sharp tab: a panel fill, a 1 point outline, and the text in caps, centred.
 fn tab(p: &Painter, r: Rect, text: &str, outline: theme::Rgb, ink: theme::Rgb) {
-    p.rect_filled(r, 0.0, colour(theme::PANEL));
-    p.rect_stroke(
-        r,
-        0.0,
-        Stroke::new(1.0_f32, colour(outline)),
-        StrokeKind::Inside,
-    );
+    // Chamfered like the plate, so a tag or the rarity line matches the tooltip it sits in.
+    look::chamfer_fill(p, r, 3.0, look::alpha(theme::PANEL, 1.0));
+    look::chamfer_line(p, r, 3.0, Stroke::new(1.0_f32, colour(outline)));
     p.text(
         r.center(),
         Align2::CENTER_CENTER,

@@ -224,7 +224,7 @@ impl App {
                     }
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::placed(block) {
-                            self.audio.play(sound, self.settings.effects_gain());
+                            self.audio.play(sound, self.settings.world_gain());
                         }
                     }
                 }
@@ -240,7 +240,7 @@ impl App {
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
-                            self.audio.play(sound, self.settings.effects_gain());
+                            self.audio.play(sound, self.settings.world_gain());
                         }
                     }
                 }
@@ -367,6 +367,9 @@ impl App {
             &self.hud_panels
         };
         crate::startup::mark("drawn_before");
+        // The seed-switch reveal waits while the spawn's chunk is still loading (see render/ring.rs).
+        gpu.ring.clock.hold = self.spawn_settle;
+        gpu.ring.clock.tick(dt);
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
@@ -613,6 +616,7 @@ impl App {
                         || matches!(
                             p.name.as_str(),
                             "hud_pack"
+                                | "hud_creative"
                                 | "hud_craft"
                                 | "hud_grid"
                                 | "hud_storage"
@@ -637,6 +641,13 @@ impl App {
                         self.hud.grid = [Some(("orvale:oak_log", 1)), None, None, None];
                     }
                     self.hud.craft_open = p.name == "hud_craft";
+                    // The creative window opens on All, with nothing typed in its search.
+                    self.hud.creative_open = p.name == "hud_creative";
+                    if self.hud.creative_open {
+                        self.hud.creative_tab = 0;
+                        self.hud.creative_search.clear();
+                        self.hud.creative_scroll = 0;
+                    }
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
                     self.hud.demo = match p.name.as_str() {
                         "hud_drag" => Some(crate::hud::Demo::Carry),
@@ -673,6 +684,7 @@ impl App {
                 let want = match base {
                     "edit_adventure" => GameMode::Adventure,
                     "spectator_inside" => GameMode::Spectator,
+                    "hud_creative" => GameMode::Creative,
                     _ => GameMode::default(),
                 };
                 self.mode.reset(want);
@@ -774,7 +786,7 @@ impl App {
     fn update_player(&mut self, dt: f32) {
         let (fwd, right, _) = self.player.basis();
         let mut input = self.input.body(fwd, right, self.player.flying());
-        input.speed = self.character.speed;
+        input.speed = self.character.speed * self.cheat_speed;
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
         if !self.mode.mode().uses_stamina() {
@@ -801,6 +813,16 @@ impl App {
             self.player.step(&mut self.collision, input, dt);
             self.movement_effects(dt);
             self.walk_sounds(dt);
+        }
+        // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
+        // plays the same sound).
+        let slot = self.profile.hotbar.selected();
+        if self.hotbar_seen.is_some_and(|seen| seen != slot) {
+            self.play_event(orvale_core::sound::Event::HotbarSwitch);
+        }
+        self.hotbar_seen = Some(slot);
+        for event in std::mem::take(&mut self.hud.cues) {
+            self.play_event(event);
         }
         // Starts the queued sounds that a free voice can now play, and drops the stale ones. Runs every frame.
         self.audio.tick();

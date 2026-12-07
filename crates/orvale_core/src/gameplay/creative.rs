@@ -5,7 +5,8 @@
 //! fails to build until it is given a category. The test at the bottom fails if any registered item is missing.
 use crate::catalog::{self, Kind};
 use crate::gameplay::data;
-use crate::gameplay::item::Layer;
+use crate::gameplay::inventory::{item_block, Stack};
+use crate::gameplay::item::{Gear, Layer};
 use crate::ids;
 
 /// A creative menu category: one slot on the top row.
@@ -106,7 +107,8 @@ pub fn items() -> Vec<Listing> {
     catalog::all()
         .iter()
         .filter_map(|entry| match entry.kind {
-            Kind::Block => Some(Listing {
+            // Air and water are not items: `item_block` refuses them, so they are not in the menu.
+            Kind::Block => item_block(entry.name).map(|_| Listing {
                 id: entry.id(),
                 name: title(entry.name),
                 category: block_category(entry.name),
@@ -136,16 +138,91 @@ pub fn items() -> Vec<Listing> {
         .collect()
 }
 
+/// One stack of a listed item, for the bag. Blocks go in as their table name, materials and gear as their data key.
+/// `None` when `id` is not a creative item. Gear is one piece, so `count` is ignored for it.
+pub fn stack_for(id: &str, count: u32) -> Option<Stack> {
+    let bare = ids::bare(id);
+    if let Some(name) = ids::BLOCK_NAMES.iter().copied().find(|n| *n == bare) {
+        return item_block(name).map(|_| Stack::Material { key: name, count });
+    }
+    if let Some(m) = data::MATERIALS.iter().find(|m| m.key == id) {
+        return Some(Stack::Material { key: m.key, count });
+    }
+    data::ITEMS
+        .iter()
+        .find(|i| i.key == id)
+        .map(|i| Stack::Gear(Gear::new(i.key)))
+}
+
+/// The items the creative menu shows, ordered by id, as the menu's grid reads them. Ids are unique, so the order is
+/// total and the same on every run.
+pub fn by_id() -> Vec<Listing> {
+    let mut listed = items();
+    listed.sort_by(|a, b| a.id.cmp(&b.id));
+    listed
+}
+
+/// The grid's contents for a category tab and a search. `None` is the All view. The search is case-insensitive and
+/// matches the shown name or the id, so `stone` finds `Stone` and `orvale:stone`. An empty search matches everything.
+/// The order is `by_id`.
+pub fn shown(category: Option<Category>, search: &str) -> Vec<Listing> {
+    let needle = search.trim().to_lowercase();
+    by_id()
+        .into_iter()
+        .filter(|l| category.is_none_or(|c| l.category == c))
+        .filter(|l| {
+            needle.is_empty()
+                || l.name.to_lowercase().contains(&needle)
+                || l.id.to_lowercase().contains(&needle)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn by_id_is_sorted_and_covers_every_item() {
+        let listed = by_id();
+        assert_eq!(listed.len(), items().len());
+        assert!(listed.windows(2).all(|w| w[0].id < w[1].id));
+    }
+
+    #[test]
+    fn the_all_view_shows_everything_in_id_order() {
+        assert_eq!(shown(None, ""), by_id());
+    }
+
+    #[test]
+    fn a_category_tab_shows_only_its_items() {
+        let blocks = shown(Some(Category::Blocks), "");
+        assert!(!blocks.is_empty());
+        assert!(blocks.iter().all(|l| l.category == Category::Blocks));
+        assert!(shown(Some(Category::Armour), "").is_empty());
+    }
+
+    #[test]
+    fn search_is_case_insensitive_and_matches_name_or_id() {
+        let by_name = shown(None, "OAK AXE");
+        assert!(by_name.iter().any(|l| l.name == "Oak Axe"));
+        assert!(shown(None, "orvale:oak_axe")
+            .iter()
+            .any(|l| l.name == "Oak Axe"));
+        assert!(shown(None, "zzz-no-such-item").is_empty());
+    }
 
     /// Every registered block, material and gear piece is in the list, in a category.
     #[test]
     fn every_registered_item_is_in_a_creative_category() {
         let listed = items();
         for entry in catalog::all() {
-            if matches!(entry.kind, Kind::Block | Kind::Material | Kind::Gear) {
+            let is_item = match entry.kind {
+                Kind::Block => item_block(entry.name).is_some(),
+                Kind::Material | Kind::Gear => true,
+                _ => false,
+            };
+            if is_item {
                 let id = entry.id();
                 assert!(
                     listed.iter().any(|l| l.id == id),
@@ -153,6 +230,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Every listed item can be put in the bag, and a listed block puts down as a block.
+    #[test]
+    fn every_listed_item_makes_a_bag_stack() {
+        for l in items() {
+            let stack = stack_for(&l.id, 64)
+                .unwrap_or_else(|| panic!("{} is listed but makes no stack", l.id));
+            if l.category == Category::Blocks {
+                assert!(
+                    crate::gameplay::inventory::placed_block(&stack).is_some(),
+                    "{} is a block that does not place",
+                    l.id
+                );
+            }
+        }
+        assert!(stack_for("orvale:not_an_item", 1).is_none());
+    }
+
+    /// Air and water are terrain, not items: they never appear in the menu, and no stack is made for them.
+    #[test]
+    fn air_and_water_are_not_creative_items() {
+        let listed = items();
+        assert!(!listed
+            .iter()
+            .any(|l| l.id == "orvale:air" || l.id == "orvale:water"));
+        assert!(stack_for("orvale:air", 1).is_none());
+        assert!(stack_for("orvale:water", 1).is_none());
     }
 
     /// The list has no duplicates and no empty names.

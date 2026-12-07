@@ -1,0 +1,43 @@
+//! The event table: which game event makes which sound. This is the one place to add a sound for an event. The app
+//! names an `Event` where the thing happens, and `sound_for` says what it sounds like.
+//!
+//! The block and body sounds (placing, breaking, walking, landing) keep their own entry points in `sound`, because
+//! they depend on the block or the ground. Everything else the player hears is here.
+use super::{ui::Ui, Sound};
+
+/// Something in the game that makes a sound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    ButtonHover,
+    MenuOpen,
+    MenuClose,
+    PageTurn,
+    HotbarSwitch,
+    SlotClick,
+    ItemPickup,
+    ItemDrop,
+    ChatOpen,
+    CommandOk,
+    CommandError,
+    LevelUp,
+    CollectionTier,
+}
+
+/// The sound an event makes.
+pub fn sound_for(event: Event) -> Sound {
+    Sound::Ui(match event {
+        Event::ButtonHover => Ui::Hover,
+        Event::MenuOpen => Ui::MenuOpen,
+        Event::MenuClose => Ui::MenuClose,
+        Event::PageTurn => Ui::PageTurn,
+        Event::HotbarSwitch => Ui::HotbarSwitch,
+        Event::SlotClick => Ui::SlotClick,
+        Event::ItemPickup => Ui::ItemPickup,
+        Event::ItemDrop => Ui::ItemDrop,
+        Event::ChatOpen => Ui::ChatOpen,
+        Event::CommandOk => Ui::CommandOk,
+        Event::CommandError => Ui::CommandError,
+        Event::LevelUp => Ui::LevelUp,
+        Event::CollectionTier => Ui::CollectionTier,
+    })
+}

@@ -103,10 +103,16 @@ pub struct Settings {
     pub invert_y: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
-    /// Sound levels, 0 to 100 percent. The game has no sound yet, so these are kept for when it does.
+    /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
+    /// the body); `ui_volume` is the interface (menus, the Pack, slots, chat, levels). The key names stay as they were
+    /// so saved files still load.
     pub master_volume: u8,
     pub music_volume: u8,
     pub effects_volume: u8,
+    pub ui_volume: u8,
+    /// Renders every sound's clips in a background thread when the game starts, so the first use of each is instant.
+    /// Off, clips are made on first use instead. A perf toggle: it changes timing only, never the sound.
+    pub sound_prewarm: bool,
     /// The bind for each action in `KEY_ACTIONS`, as text (see `DEFAULT_KEYS`).
     pub keys: Vec<String>,
     /// Check origin/main when the launcher starts.
@@ -157,6 +163,8 @@ impl Default for Settings {
             master_volume: 80,
             music_volume: 60,
             effects_volume: 80,
+            ui_volume: 80,
+            sound_prewarm: true,
             keys: DEFAULT_KEYS.iter().map(|k| k.to_string()).collect(),
             check_updates: true,
             leaf_quality: 2,
@@ -176,10 +184,24 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// The level of the world's sounds (placing, breaking, walking), from 0 to 1: master times effects.
-    pub fn effects_gain(&self) -> f32 {
+    /// The level of the world's sounds (placing, breaking, walking, landing), from 0 to 1: master times World.
+    pub fn world_gain(&self) -> f32 {
         let level = |v: u8| f32::from(v.min(100)) / 100.0;
         level(self.master_volume) * level(self.effects_volume)
+    }
+
+    /// The level of the interface sounds (menus, slots, chat, levels), from 0 to 1: master times UI.
+    pub fn ui_gain(&self) -> f32 {
+        let level = |v: u8| f32::from(v.min(100)) / 100.0;
+        level(self.master_volume) * level(self.ui_volume)
+    }
+
+    /// The level for a sound in `category`.
+    pub fn gain_for(&self, category: crate::sound::Category) -> f32 {
+        match category {
+            crate::sound::Category::Ui => self.ui_gain(),
+            crate::sound::Category::World => self.world_gain(),
+        }
     }
 
     /// Read settings from text. Missing or bad lines keep their defaults.
@@ -221,6 +243,8 @@ impl Settings {
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
                 "effects_volume" => s.effects_volume = value.parse().unwrap_or(s.effects_volume),
+                "ui_volume" => s.ui_volume = value.parse().unwrap_or(s.ui_volume),
+                "sound_prewarm" => s.sound_prewarm = parse_bool(value).unwrap_or(s.sound_prewarm),
                 "memory_mb" => s.memory_mb = value.parse().unwrap_or(s.memory_mb),
                 "worker_threads" => s.worker_threads = value.parse().unwrap_or(s.worker_threads),
                 "launch_args" => s.launch_args = value.to_string(),
@@ -251,6 +275,7 @@ impl Settings {
              master_volume = {}\n\
              music_volume = {}\n\
              effects_volume = {}\n\
+             ui_volume = {}\n\
              check_updates = {}\n\
              leaf_quality = {}\n\
              cloud_quality = {}\n\
@@ -263,7 +288,8 @@ impl Settings {
              auto_update = {}\n\
              game_folder = {}\n\
              close_on_play = {}\n\
-             show_fps = {}\n",
+             show_fps = {}\n\
+             sound_prewarm = {}\n",
             self.vsync,
             self.fullscreen,
             self.fov_deg,
@@ -275,6 +301,7 @@ impl Settings {
             self.master_volume,
             self.music_volume,
             self.effects_volume,
+            self.ui_volume,
             self.check_updates,
             self.leaf_quality,
             self.cloud_quality,
@@ -288,6 +315,7 @@ impl Settings {
             self.game_folder,
             self.close_on_play,
             self.show_fps,
+            self.sound_prewarm,
         );
         for (action, key) in KEY_ACTIONS.iter().zip(&self.keys) {
             text.push_str(&format!("key_{action} = {key}\n"));
@@ -305,6 +333,7 @@ impl Settings {
         self.master_volume = self.master_volume.min(100);
         self.music_volume = self.music_volume.min(100);
         self.effects_volume = self.effects_volume.min(100);
+        self.ui_volume = self.ui_volume.min(100);
         self.leaf_quality = self.leaf_quality.min(3);
         self.cloud_quality = self.cloud_quality.min(2);
         // 0 means the Recommended value for this machine (resolved by the launcher).
@@ -505,15 +534,20 @@ mod tests {
     }
 
     #[test]
-    fn world_sound_level_is_master_times_effects() {
+    fn world_and_ui_levels_are_master_times_their_slider() {
+        use crate::sound::Category;
         let mut s = Settings::default();
-        assert!((s.effects_gain() - 0.64).abs() < 1e-6);
+        assert!((s.world_gain() - 0.64).abs() < 1e-6);
+        assert!((s.ui_gain() - 0.64).abs() < 1e-6);
         s.master_volume = 100;
         s.effects_volume = 50;
-        assert!((s.effects_gain() - 0.5).abs() < 1e-6);
+        assert!((s.world_gain() - 0.5).abs() < 1e-6);
         s.effects_volume = 0;
-        assert_eq!(s.effects_gain(), 0.0);
+        assert_eq!(s.world_gain(), 0.0);
         s.effects_volume = 250;
-        assert!((s.effects_gain() - 1.0).abs() < 1e-6);
+        assert!((s.world_gain() - 1.0).abs() < 1e-6);
+        s.ui_volume = 20;
+        assert!((s.gain_for(Category::Ui) - 0.2).abs() < 1e-6);
+        assert_eq!(s.gain_for(Category::World), s.world_gain());
     }
 }

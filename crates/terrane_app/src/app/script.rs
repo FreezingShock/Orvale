@@ -48,7 +48,7 @@ impl App {
             }
             Act::Scroll(lines) => self.on_scroll(MouseScrollDelta::LineDelta(0.0, lines)),
             Act::Give { item, n } => match self.give_material(&item, n) {
-                Ok(()) => run.report.push(format!("give {item} {n}")),
+                Ok(_) => run.report.push(format!("give {item} {n}")),
                 Err(e) => run.record(false, format!("give {item} {n}: {e}")),
             },
             Act::Look(dx, dy) => self.on_look(dx, dy),
@@ -60,6 +60,18 @@ impl App {
             Act::Chat(false) => {
                 if self.chat.open {
                     self.close_chat();
+                }
+            }
+            Act::ChatType(text) => {
+                if self.chat.open {
+                    self.chat.typing.type_text(&text);
+                } else {
+                    run.record(false, format!("chat type {text}: the chat box is closed"));
+                }
+            }
+            Act::ChatSend => {
+                if self.chat.open {
+                    self.send_chat();
                 }
             }
             // The frame takes the picture (see `frame.rs`); the runner holds the script until it is saved.
