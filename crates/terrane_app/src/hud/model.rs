@@ -150,7 +150,7 @@ const HALO: f32 = 0.06;
 
 /// Most model boxes that get a voxel-shaped outline. A bigger model falls back to the banded outline, which costs a
 /// few boxes however detailed the model is.
-const VOXEL_OUTLINE_MAX: usize = 160;
+const VOXEL_OUTLINE_MAX: usize = 320;
 
 /// Edge of a cell of the outline's coarse grid, in model blocks.
 const COARSE: f32 = 0.2;
@@ -454,6 +454,32 @@ pub fn draw_drop(
 /// builds the arm 3 wide from x -7, with the fist at y 4).
 pub const GRIP: Vec3 = Vec3::new(-5.5, 3.7, 0.5);
 
+/// The middle of the right fist, in the arm's model units: a tool's handle passes through it, so the fist closes on
+/// the handle rather than the tool resting under the hand.
+pub const FIST: Vec3 = Vec3::new(-5.5, 4.5, 0.5);
+
+/// The point of a model the hand closes on, in model units. A tool is held near the end of its handle: the middle of
+/// the lowest fifth of its voxels, a tenth of its length up from the end. Anything else is held at its middle.
+pub fn grip_point(look: &Look) -> Vec3 {
+    if look.form != Form::Tool {
+        return Vec3::ZERO;
+    }
+    let (lo, hi) = item_look::bounds(&look.pieces);
+    let h = hi[1] - lo[1];
+    let low: Vec<_> = look
+        .pieces
+        .iter()
+        .filter(|p| (p.min[1] + p.max[1]) * 0.5 < lo[1] + 0.2 * h)
+        .collect();
+    if low.is_empty() {
+        return Vec3::new(0.0, lo[1] + 0.1 * h, 0.0);
+    }
+    let n = low.len() as f32;
+    let x = low.iter().map(|p| (p.min[0] + p.max[0]) * 0.5).sum::<f32>() / n;
+    let z = low.iter().map(|p| (p.min[2] + p.max[2]) * 0.5).sum::<f32>() / n;
+    Vec3::new(x, lo[1] + 0.1 * h, z)
+}
+
 /// A turn whose y axis is `y` and whose x axis is as near `x_hint` as it can be, both in the same frame.
 fn aim(y: Vec3, x_hint: Vec3) -> Mat4 {
     let y = y.normalize();
@@ -473,9 +499,9 @@ fn grip_third(form: Form) -> Mat4 {
     match form {
         // A block rests in the palm, a quarter of a block, turned so two sides show.
         Form::Block => {
-            Mat4::from_translation(Vec3::new(0.0, -0.1, 0.1))
+            Mat4::from_translation(Vec3::new(0.0, -0.02, 0.14))
                 * Mat4::from_rotation_y(0.5)
-                * Mat4::from_scale(Vec3::splat(0.25))
+                * Mat4::from_scale(Vec3::splat(0.3))
         }
         // A plant is held by its stem, pointing forward and up out of the fist.
         Form::Plant => {
@@ -483,14 +509,16 @@ fn grip_third(form: Form) -> Mat4 {
                 * Mat4::from_translation(Vec3::new(0.0, 0.16, 0.0))
                 * Mat4::from_scale(Vec3::splat(0.4))
         }
-        // A tool is held low on its handle, its head forward and up.
+        // A tool is gripped at the end of its handle and points forward, up and a little out from the body, the way
+        // a pick is carried: its head well clear of the figure, its flat side facing out so the profile reads from the
+        // side and from ahead at an angle. About as long as the arm.
         Form::Tool => {
-            aim(Vec3::new(0.0, 0.45, 1.0), Vec3::Y)
-                * Mat4::from_scale(Vec3::splat(0.6))
-                * Mat4::from_translation(Vec3::new(0.0, 0.28, 0.0))
+            // x_hint down the arm: an axe blade (drawn on the model's -x side) then faces away from the hand, not over it.
+            aim(Vec3::new(-0.45, 0.45, 1.0), -Vec3::Y) * Mat4::from_scale(Vec3::splat(0.78))
         }
         Form::Small => {
-            Mat4::from_translation(Vec3::new(0.0, -0.1, 0.1)) * Mat4::from_scale(Vec3::splat(0.3))
+            // Sits on the knuckles, in front of the fist rather than buried in it.
+            Mat4::from_translation(Vec3::new(0.0, 0.06, 0.2)) * Mat4::from_scale(Vec3::splat(0.65))
         }
     }
 }
@@ -501,9 +529,9 @@ fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
     let view = match form {
         // A block sits on the knuckles, turned so its top and two sides show.
         Form::Block => {
-            Mat4::from_translation(Vec3::new(-0.06, 0.22, 0.14))
+            Mat4::from_translation(Vec3::new(-0.06, 0.24, 0.16))
                 * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
-                * Mat4::from_scale(Vec3::splat(0.25))
+                * Mat4::from_scale(Vec3::splat(0.3))
         }
         // A plant stands up out of the fist, leaning away and a little to the left.
         Form::Plant => {
@@ -511,16 +539,19 @@ fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
                 * Mat4::from_translation(Vec3::new(0.0, 0.17, 0.0))
                 * Mat4::from_scale(Vec3::splat(0.4))
         }
-        // A tool points up and away to the left, its head at the top and its blade turned outward.
+        // A tool is gripped at the end of its handle and leans up, forward into the scene and a little left. Its flat
+        // side is turned about fifty degrees off the camera, toward the left, so it reads as held in the hand with
+        // its edge and bevel showing, not as a picture laid flat to the view. As large as a forearm.
         Form::Tool => {
-            aim(Vec3::new(-0.4, 0.85, 0.45), Vec3::new(-1.0, 0.0, 0.25))
-                * Mat4::from_scale(Vec3::splat(0.58))
-                * Mat4::from_translation(Vec3::new(0.0, 0.3, 0.0))
+            aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
+                * Mat4::from_scale(Vec3::splat(1.05))
         }
+        // A small thing rests on the knuckles like a block, so it shows above the fist rather than inside it (an
+        // ingot, a gem or a pile of dust would otherwise hide in the hand), wider than the fist so it reads.
         Form::Small => {
-            Mat4::from_translation(Vec3::new(0.0, 0.05, 0.03))
-                * aim(Vec3::Y, Vec3::new(1.0, 0.0, 0.6))
-                * Mat4::from_scale(Vec3::splat(0.3))
+            Mat4::from_translation(Vec3::new(-0.1, 0.3, 0.16))
+                * aim(Vec3::new(0.1, 1.0, -0.35), Vec3::new(1.0, 0.0, 0.7))
+                * Mat4::from_scale(Vec3::splat(1.15))
         }
     };
     to_arm * view
@@ -534,7 +565,18 @@ pub fn draw_held(frame: &mut Frame, stack: &Stack, arm: Mat4, unit: f32, first: 
         Some(to_arm) => grip_first(look.form, to_arm),
         None => grip_third(look.form),
     };
-    let m = arm * Mat4::from_translation(GRIP) * Mat4::from_scale(Vec3::splat(1.0 / unit)) * grip;
+    // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
+    // on a figure it sits in the fist.
+    let at = if look.form == Form::Tool || first.is_none() {
+        FIST
+    } else {
+        GRIP
+    };
+    let m = arm
+        * Mat4::from_translation(at)
+        * Mat4::from_scale(Vec3::splat(1.0 / unit))
+        * grip
+        * Mat4::from_translation(-grip_point(&look));
     let layer = if first.is_some() {
         Layer::Hand
     } else {
@@ -597,21 +639,37 @@ mod tests {
             .filter(|d| orvale_core::gameplay::inventory::item_block(d.name).is_some())
             .map(|d| mat(d.name))
             .collect();
+        // The forge's items first, so a look at the sheet starts with them.
+        let mut forged: Vec<Stack> = Vec::new();
         for k in [
+            "orvale:iron_bars",
+            "orvale:gold_bars",
+            "orvale:sunbrass_ingot",
+            "orvale:azure_steel_ingot",
+            "orvale:glow_steel_ingot",
+            "orvale:rime_diamond_ingot",
+            "orvale:verdant_ingot",
+            "orvale:coal",
+            "orvale:lapis_lazuli",
+            "orvale:diamond",
+            "orvale:emerald",
+            "orvale:redspark_dust",
+            "orvale:gem_dust",
             "orvale:oak_log",
             "orvale:sap",
-            "orvale:gem_dust",
             "orvale:sapling",
+            "orvale:stick",
+            "orvale:ember",
+            "orvale:pearl",
+            "orvale:honeycomb",
         ] {
-            stacks.push(mat(k));
+            forged.push(mat(k));
         }
-        for g in [
-            "orvale:oak_axe",
-            "orvale:hearth_cloak",
-            "orvale:seedling_charm",
-        ] {
-            stacks.push(Stack::Gear(Gear::new(g)));
+        for def in orvale_core::gameplay::data::ITEMS {
+            forged.push(Stack::Gear(Gear::new(def.key)));
         }
+        forged.append(&mut stacks);
+        let stacks = forged;
         let cols = 10;
         let cell = ICON_PX + 8;
         let rows = stacks.len().div_ceil(cols);
