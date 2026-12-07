@@ -29,8 +29,7 @@ Supersedes the stale items in `AUDIT_2026-12-07-merges-437-484.md` (listed below
 ## Git health
 
 - Merged this session: #497 (capture pose tags), #501 (pack profile gear art), and main at `7247238`.
-- Tags: every merge on main has a tag. `v0.2.106` is on `c75e19f`, the last tagged commit before `7247238`, which is
-  checked below.
+- Tags: `7247238` (#501) carries `v0.2.107`. Each main commit checked this session (`c75e19f`, `7247238`) has a tag.
 - Open and parked: #469 (draft, block menus), #76 (draft, fine water), #250 (Mac updater, not on auto-merge). Nate's call.
 - Branches with no open PR: 31 remote branches. A merged-PR lookup on each tip found a merged PR for 11 of them. The
   other 20 have no merged PR at their tip, but squash merges make that check unreliable. Nate should review and delete these
