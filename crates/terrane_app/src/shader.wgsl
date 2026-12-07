@@ -231,7 +231,7 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, sur
     let dusk = mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.80, 0.62), smooth_on * low_light() * 0.25 * (1.0 - in.ao));
     let lamp = lamp_light(in.world, n);
     var lit = (albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
-        + albedo * lamp + albedo * bounce) * dusk
+        + albedo * lamp * mix(1.0, 0.45, leaf) + albedo * bounce) * dusk
         // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
         + base * surf.glow * 0.7;
     lit = lamp_shoulder(lit, lamp.r);
