@@ -1,0 +1,54 @@
+//! How often a level-1 column's top disagrees with the full-detail columns it covers. Each disagreement is a
+//! one-block step where two rings meet, so these counts are the seams the eye can see on flat ground.
+use std::sync::Arc;
+use terrane_core::{gen::Generator, plan::WorldPlan, CS};
+
+/// (cells checked, cells where any fine column's top differs from the level-1 top, total absolute difference).
+fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
+    let g = Generator::new(Arc::new(WorldPlan::new(seed)));
+    let (mut cells, mut bad, mut sum) = (0usize, 0usize, 0i64);
+    for cz in -radius..radius {
+        for cx in -radius..radius {
+            let coarse = g.columns(1, cx, cz);
+            // Level-1 chunk (cx, cz) covers fine blocks [cx*2*CS, +2*CS). Fine columns come from level-0 chunks.
+            for k in 0..CS {
+                for i in 0..CS {
+                    let coarse_top = coarse[i + k * CS].height;
+                    let mut differs = false;
+                    for b in 0..2i32 {
+                        for a in 0..2i32 {
+                            let fx = cx * 2 * CS as i32 + 2 * i as i32 + a;
+                            let fz = cz * 2 * CS as i32 + 2 * k as i32 + b;
+                            let fine =
+                                g.columns(0, fx.div_euclid(CS as i32), fz.div_euclid(CS as i32));
+                            let idx = fx.rem_euclid(CS as i32) as usize
+                                + fz.rem_euclid(CS as i32) as usize * CS;
+                            let d = (fine[idx].height - coarse_top) as i64;
+                            if d != 0 {
+                                differs = true;
+                            }
+                            sum += d.abs();
+                        }
+                    }
+                    cells += 1;
+                    bad += usize::from(differs);
+                }
+            }
+        }
+    }
+    (cells, bad, sum)
+}
+
+/// Total absolute mismatch over a 4x4 block of level-1 chunks, per seed. Before the mean rule (centre sample) it was
+/// 5514, 19828 and 6013. The mean rule gives 4614, 15324 and 4919. A change that raises these fails the test.
+#[test]
+fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
+    for (seed, limit) in [(7u64, 4614i64), (2026, 15324), (1, 4919)] {
+        let (cells, bad, sum) = mismatch(seed, 2);
+        eprintln!("LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum}");
+        assert!(
+            sum <= limit,
+            "seed {seed}: total mismatch {sum} is above {limit}"
+        );
+    }
+}
