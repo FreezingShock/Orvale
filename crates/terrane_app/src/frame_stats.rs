@@ -191,7 +191,7 @@ impl FrameStats {
         let msgs = std::mem::take(&mut self.msgs);
         let spans = std::mem::replace(&mut self.max_spans, [0.0; SPANS]);
         // Settled: the world sent nothing this window, the chunk count did not move and no props wait.
-        let quiet = msgs == 0 && chunks == self.last_chunks && m.pending == 0;
+        let quiet = window_is_quiet(msgs, chunks, self.last_chunks, m.pending);
         self.last_chunks = chunks;
         if quiet {
             self.settled = true;
@@ -261,9 +261,15 @@ fn percentile(values: &mut [f32], p: f32) -> f32 {
     values[rank - 1]
 }
 
+/// The settle gate: a window is quiet when the world sent no streaming work, the chunk count did not move and no
+/// props are waiting. Heartbeats (stats, aim target, pending count) are left out of `msgs` by the caller.
+pub fn window_is_quiet(msgs: u32, chunks: usize, last_chunks: usize, pending: usize) -> bool {
+    msgs == 0 && chunks == last_chunks && pending == 0
+}
+
 #[cfg(test)]
 mod tests {
-    use super::percentile;
+    use super::{percentile, window_is_quiet};
 
     #[test]
     fn a_lap_adds_the_time_since_its_last_mark_to_one_span() {
@@ -294,5 +300,27 @@ mod tests {
         assert_eq!(percentile(&mut v, 0.99), 99.0);
         assert_eq!(percentile(&mut v, 1.0), 100.0);
         assert_eq!(percentile(&mut Vec::new(), 0.5), 0.0);
+    }
+
+    /// A still camera with nothing loading must settle: a window with no streaming work, the same chunk count and no
+    /// props waiting is quiet; any one of those three moving keeps the log waiting.
+    #[test]
+    fn the_settle_gate_fires_on_a_still_window_and_not_otherwise() {
+        assert!(
+            window_is_quiet(0, 120, 120, 0),
+            "still window should settle"
+        );
+        assert!(
+            !window_is_quiet(1, 120, 120, 0),
+            "one streaming message is not quiet"
+        );
+        assert!(
+            !window_is_quiet(0, 121, 120, 0),
+            "a chunk added is not quiet"
+        );
+        assert!(
+            !window_is_quiet(0, 120, 120, 3),
+            "props waiting are not quiet"
+        );
     }
 }
