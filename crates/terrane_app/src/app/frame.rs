@@ -619,6 +619,7 @@ impl App {
                             "hud_pack"
                                 | "hud_creative"
                                 | "hud_creative_pack"
+                                | "hud_creative_search"
                                 | "hud_craft"
                                 | "hud_grid"
                                 | "hud_storage"
@@ -644,7 +645,8 @@ impl App {
                     }
                     self.hud.craft_open = p.name == "hud_craft";
                     // The creative window opens on All, with nothing typed in its search.
-                    self.hud.creative_open = p.name == "hud_creative";
+                    self.hud.creative_open =
+                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search");
                     // The capture shows the window settled: no rise, no turn.
                     self.hud
                         .creative_t
@@ -653,6 +655,10 @@ impl App {
                     if self.hud.creative_open {
                         self.hud.creative_tab = 0;
                         self.hud.creative_search.clear();
+                        // The search preset shows typed text in the box, so the fix can be seen in a shot.
+                        if p.name == "hud_creative_search" {
+                            self.hud.creative_search.push_str("stone");
+                        }
                         self.hud.creative_scroll = 0;
                     }
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
@@ -691,7 +697,9 @@ impl App {
                 let want = match base {
                     "edit_adventure" => GameMode::Adventure,
                     "spectator_inside" => GameMode::Spectator,
-                    "hud_creative" | "hud_creative_pack" => GameMode::Creative,
+                    "hud_creative" | "hud_creative_pack" | "hud_creative_search" => {
+                        GameMode::Creative
+                    }
                     _ => GameMode::default(),
                 };
                 self.mode.reset(want);
