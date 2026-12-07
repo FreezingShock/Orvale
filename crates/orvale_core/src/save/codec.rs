@@ -31,7 +31,7 @@ use crate::gameplay::{
     action::Action,
     data,
     inventory::{Hotbar, Inventory, Stack, DEFAULT_SLOTS, HOTBAR_SIZE, STACK_LIMIT},
-    item::{Armour, Gear},
+    item::{Armour, Gear, Trinket},
     profile::Profile,
 };
 use crate::mode::GameMode;
@@ -40,13 +40,26 @@ use std::fmt::Write as _;
 
 pub const MAGIC: &str = "ORVALE-SAVE";
 /// The version this build writes. Files with a higher number are refused (and never overwritten).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// One migration step: rewrites the body lines from one version to the next.
 pub type Step = fn(&mut Vec<String>);
 
 /// `MIGRATIONS[v - 1]` takes version `v` to `v + 1`. Its length must stay `VERSION - 1` (a test checks it).
-pub const MIGRATIONS: &[Step] = &[to_canonical_keys];
+pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets];
+
+/// Version 2 to 3: the armour and trinket slots change. The cloak leaves armour for its trinket slot, and the four
+/// armour pieces are now helmet, chestplate, leggings and boots. Only the `equip armour cloak` line changes here.
+/// The loader places each piece by its item, so an `equip accessory N` line from an old save still finds its slot.
+// Takes a `Vec` like every step; the lint does not apply.
+#[allow(clippy::ptr_arg)]
+fn to_trinkets(lines: &mut Vec<String>) {
+    for line in lines.iter_mut() {
+        if line.starts_with("equip armour cloak ") {
+            *line = line.replacen("equip armour cloak ", "equip accessory cloak ", 1);
+        }
+    }
+}
 
 /// Version 1 to 2: the content keys (materials, gear, prefixes) gain the `orvale:` namespace. Only the key fields of
 /// `bag ... material`, `bag ... gear`, `equip` and `grid` change, and a `-` (none) stays as it is. Reading accepts both
@@ -159,8 +172,8 @@ pub fn encode_body(s: &Snapshot) -> String {
     for (armour, gear) in Armour::ALL.iter().zip(&eq.armour) {
         write_gear(&mut o, "armour", armour_key(*armour), gear.as_ref());
     }
-    for (i, gear) in eq.accessories.iter().enumerate() {
-        write_gear(&mut o, "accessory", &i.to_string(), gear.as_ref());
+    for (trinket, gear) in Trinket::ALL.iter().zip(&eq.accessories) {
+        write_gear(&mut o, "accessory", trinket.key(), gear.as_ref());
     }
     for (i, xp) in s.profile.xp_by_index().iter().enumerate() {
         if *xp != 0.0 {
@@ -222,8 +235,9 @@ fn prefix_key(gear: &Gear) -> &'static str {
 
 fn armour_key(armour: Armour) -> &'static str {
     match armour {
-        Armour::Cloak => "cloak",
-        Armour::Vest => "vest",
+        Armour::Helmet => "helmet",
+        Armour::Chestplate => "chestplate",
+        Armour::Leggings => "leggings",
         Armour::Boots => "boots",
     }
 }
@@ -277,10 +291,6 @@ pub fn crc32(data: &[u8]) -> u32 {
         }
     }
     !crc
-}
-
-fn armour_from(key: &str) -> Option<Armour> {
-    Armour::ALL.iter().copied().find(|a| armour_key(*a) == key)
 }
 
 fn tokens(line: &str) -> Vec<&str> {
@@ -639,25 +649,36 @@ impl Reader {
             self.dropped.insert(item.to_owned());
             return true;
         };
-        let target = match group {
-            "tool" => Action::ALL
+        if group == "tool" {
+            let target = Action::ALL
                 .iter()
                 .position(|a| a.key() == name)
-                .map(|i| &mut self.profile.equipment.tools[i]),
-            "armour" => armour_from(name).map(|a| &mut self.profile.equipment.armour[a.index()]),
-            "accessory" => name
-                .parse::<usize>()
-                .ok()
-                .filter(|i| *i < 2)
-                .map(|i| &mut self.profile.equipment.accessories[i]),
-            _ => return true,
+                .map(|i| &mut self.profile.equipment.tools[i]);
+            return match target {
+                Some(slot) => {
+                    *slot = Some(gear);
+                    true
+                }
+                None => false,
+            };
+        }
+        // Armour and trinkets go where their item says. A piece that cannot be worn (two claim one slot) goes to
+        // the bag, so no saved item is lost on load.
+        let spare = gear.clone();
+        let Ok(displaced) = self.profile.equipment.place(gear) else {
+            self.to_bag(spare);
+            return true;
         };
-        match target {
-            Some(slot) => {
-                *slot = Some(gear);
-                true
-            }
-            None => false,
+        if let Some(old) = displaced {
+            self.to_bag(old);
+        }
+        true
+    }
+
+    /// Puts a piece the loader could not wear into the first free bag slot.
+    fn to_bag(&mut self, gear: Gear) {
+        if self.profile.inventory.add_gear(gear.clone()).is_err() {
+            self.dropped.insert(gear.item.to_owned());
         }
     }
 
@@ -1118,9 +1139,42 @@ pub(crate) mod tests {
     fn every_action_and_armour_piece_has_a_stable_key() {
         let keys: Vec<&str> = Action::ALL.iter().map(|a| a.key()).collect();
         assert_eq!(keys, ["chop", "mine", "forage", "fish", "fight", "craft"]);
-        for armour in Armour::ALL {
-            assert_eq!(armour_from(armour_key(armour)), Some(armour));
-        }
+        let mut keys: Vec<&str> = Armour::ALL.iter().map(|a| armour_key(*a)).collect();
+        keys.sort_unstable();
+        keys.dedup();
+        assert_eq!(keys.len(), Armour::ALL.len());
+    }
+
+    #[test]
+    fn a_version_two_save_moves_its_cloak_and_keeps_every_charm() {
+        // Version 2 wore the cloak under armour and charms by number. Version 3 has a cloak trinket and typed
+        // trinket slots. Two charms share one necklace slot, so the second one goes to the bag, not lost.
+        let old = "seed 7\nmode survival\nslots 2\n\
+                   equip armour cloak orvale:hearth_cloak -\n\
+                   equip accessory 0 orvale:seedling_charm -\n\
+                   equip accessory 1 orvale:seedling_charm -\nend\n";
+        let read = decode(&frame_at(2, old)).expect("a version 2 save reads");
+        let eq = &read.snapshot.profile.equipment;
+        assert_eq!(
+            eq.accessories[Trinket::Cloak.index()],
+            Some(Gear::new("orvale:hearth_cloak")),
+            "the cloak moves from armour to its trinket slot"
+        );
+        assert_eq!(
+            eq.accessories[Trinket::Necklace.index()],
+            Some(Gear::new("orvale:seedling_charm"))
+        );
+        assert!(eq.armour.iter().all(Option::is_none));
+        let bagged = read
+            .snapshot
+            .profile
+            .inventory
+            .slots()
+            .iter()
+            .filter(|s| matches!(s, Some(Stack::Gear(g)) if g.item == "orvale:seedling_charm"))
+            .count();
+        assert_eq!(bagged, 1, "the second charm is kept in the bag");
+        assert!(read.notes.is_empty(), "nothing was dropped: {:?}", read.notes);
     }
 
     #[test]

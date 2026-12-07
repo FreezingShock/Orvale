@@ -431,15 +431,9 @@ fn gear_face(
 ) {
     let o = g;
     let click = |s: Sense| if live { s } else { Sense::hover() };
-    // Gear: one column of four. Three armour pieces and the first accessory; the second accessory is not
-    // shown yet.
+    // Gear: one column of the four armour pieces. The four trinket slots are not drawn here yet.
     section_label(p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear", open);
-    let gear: [Option<Gear>; 4] = [
-        profile.equipment.armour[0].clone(),
-        profile.equipment.armour[1].clone(),
-        profile.equipment.armour[2].clone(),
-        profile.equipment.accessories[0].clone(),
-    ];
+    let gear: [Option<Gear>; 4] = profile.equipment.armour.clone();
     for (i, piece) in gear.into_iter().enumerate() {
         let r = Rect::from_min_size(
             o + vec2(GEAR_X, TOP_Y + i as f32 * (SLOT + GAP)),

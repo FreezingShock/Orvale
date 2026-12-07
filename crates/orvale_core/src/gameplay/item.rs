@@ -21,16 +21,44 @@ pub struct MaterialDef {
 /// The four armour slots' pieces. The set bonus is not built yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Armour {
-    Cloak,
-    Vest,
+    Helmet,
+    Chestplate,
+    Leggings,
     Boots,
 }
 
 impl Armour {
-    pub const ALL: [Armour; 3] = [Armour::Cloak, Armour::Vest, Armour::Boots];
+    pub const ALL: [Armour; 4] = [Armour::Helmet, Armour::Chestplate, Armour::Leggings, Armour::Boots];
 
     pub const fn index(self) -> usize {
         self as usize
+    }
+}
+
+/// The four trinket slots, after SkyBlock's accessory names. Each takes one kind of trinket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trinket {
+    Necklace,
+    Cloak,
+    Belt,
+    Gloves,
+}
+
+impl Trinket {
+    pub const ALL: [Trinket; 4] = [Trinket::Necklace, Trinket::Cloak, Trinket::Belt, Trinket::Gloves];
+
+    pub const fn index(self) -> usize {
+        self as usize
+    }
+
+    /// The key a save file uses for this slot.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Trinket::Necklace => "necklace",
+            Trinket::Cloak => "cloak",
+            Trinket::Belt => "belt",
+            Trinket::Gloves => "gloves",
+        }
     }
 }
 
@@ -44,8 +72,8 @@ pub enum Layer {
     /// not a break tool.
     Break(Tool),
     Armour(Armour),
-    /// Two slots. Accessories carry the custom effects.
-    Accessory,
+    /// One of four trinket slots. Trinkets carry the custom effects.
+    Accessory(Trinket),
 }
 
 /// An item's definition: the kind of gear, not one piece of it.
