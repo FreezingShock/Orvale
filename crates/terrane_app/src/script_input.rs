@@ -16,6 +16,7 @@
 //!   chat open|close               the chat box, as T and Escape
 //!   chat type <text>              types text into the open box (spaces kept)
 //!   chat send                     sends the open box's line, as Enter
+//!   say <line>                    opens the box, types the line and sends it (`say /tp 0 80 0` runs a command)
 //!   shot <name>                   a PNG named <name>.png in the output folder, taken on this frame
 //!   log [label]                   a line of state (pack, chat, menu, selected slot) in the report
 //!   expect count <item> <n>       the bag holds exactly n of <item>
@@ -235,6 +236,14 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
     // The text of `chat type` keeps its spaces and slashes, so it is taken from the raw line.
     if let Some(text) = line.trim().strip_prefix("chat type ") {
         ops.push(Op::Act(Act::ChatType(text.to_string())));
+        return Ok(());
+    }
+    // `say <line>` opens the chat box, types the line and sends it, as a player would. A line that starts with a
+    // slash runs as a command, for example `say /tp 0 80 0`.
+    if let Some(text) = line.trim().strip_prefix("say ") {
+        ops.push(Op::Act(Act::Chat(true)));
+        ops.push(Op::Act(Act::ChatType(text.to_string())));
+        ops.push(Op::Act(Act::ChatSend));
         return Ok(());
     }
     let w: Vec<&str> = line.split_whitespace().collect();

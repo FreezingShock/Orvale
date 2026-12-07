@@ -382,9 +382,14 @@ impl App {
         };
         crate::startup::mark("drawn_before");
         // The seed-switch reveal waits while the spawn's chunk is still loading (see render/ring.rs).
+        if gpu.ring.clock.active() && gpu.ring.clock.hold != self.spawn_settle {
+            crate::pool::log_mark(&format!("ring hold {}", self.spawn_settle));
+        }
         gpu.ring.clock.hold = self.spawn_settle;
         gpu.ring.clock.tick(dt);
-        gpu.advance_pool(dt);
+        gpu.advance_pool(dt, self.spawn_settle);
+        // Field access (not `self.headless()`) so the borrow of `self.gpu` above stays disjoint.
+        let show_window = self.capture.is_none() && self.script.is_none();
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
