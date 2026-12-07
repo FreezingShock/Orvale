@@ -102,7 +102,19 @@ thread_local! {
     static SHORE_HEIGHTS: RefCell<MemoMap> = RefCell::new(MemoMap::default());
 }
 
-/// The ground block of a biome. Trees take their leaf color from the same block, so a forest's
+/// The grass colour of a biome: the colour its grass blocks and its leaves take. The colour of the ground block,
+/// except in the desert, whose ground is the grass block in a dry straw colour.
+pub fn grass_color(biome: Biome) -> [u8; 3] {
+    match biome {
+        Biome::Desert => DRY_GRASS,
+        _ => COLORS[grass_for(biome) as usize],
+    }
+}
+
+/// The desert's grass colour: dry straw (the old desert ground colour).
+pub const DRY_GRASS: [u8; 3] = [214, 182, 98];
+
+/// The ground block of a biome. Trees take their leaf color from `grass_color`, so a forest's
 /// leaves match the grass beside them.
 pub fn grass_for(biome: Biome) -> Block {
     match biome {
@@ -110,8 +122,9 @@ pub fn grass_for(biome: Biome) -> Block {
         Biome::Snow => Block::Snow,
         Biome::Forest => Block::ForestGrass,
         Biome::Autumn => Block::OliveGrass,
-        // Dry inland ground is straw, not sand. Sand belongs to the shore only.
-        Biome::Desert => Block::Wheat,
+        // Dry inland ground is grass in a straw colour (`grass_color`), not sand: sand belongs to the shore only.
+        // It was the wheat block until 7 Dec 2026; wheat is a crop, not ground.
+        Biome::Desert => Block::Grass,
         Biome::PineForest => Block::PineGrass,
         Biome::Meadow => Block::Grass,
         Biome::Highland => Block::WornGrass,
@@ -793,8 +806,9 @@ impl Terrain {
                     }
                 }
                 Biome::Steppe => {
+                    // Light patches of grass, so the steppe is not one flat colour (they were wheat blocks).
                     if fbm(seed ^ salt::STEPPE_WHEAT, xf * 0.05, zf * 0.05, 2) > 0.56 {
-                        Block::Wheat
+                        Block::OliveLight
                     } else {
                         Block::OliveGrass
                     }
@@ -806,7 +820,7 @@ impl Terrain {
                     if fbm(seed ^ salt::DESERT_PATCH, xf * 0.06, zf * 0.06, 2) > 0.56 {
                         Block::OliveLight
                     } else {
-                        Block::Wheat
+                        Block::Grass
                     }
                 }
                 _ => grass_for(biome),
@@ -904,7 +918,7 @@ impl Terrain {
         ];
         let mut mix = [0f32; 3];
         for (b, w) in weights {
-            let c = COLORS[grass_for(b) as usize];
+            let c = grass_color(b);
             for (m, &v) in mix.iter_mut().zip(c.iter()) {
                 *m += w * v as f32;
             }
@@ -915,18 +929,21 @@ impl Terrain {
         // 36 blocks: the wet flats and river valleys put more height change near the marsh than the old land did.
         let marsh = (1.0 - smoothstep(-8.0, 28.0, above as f32)) * smoothstep(0.48, 0.54, moist);
         let steppe = smoothstep(0.44, 0.50, temp) * (1.0 - smoothstep(0.40, 0.45, moist));
+        // The desert's straw grass fades in over the same edge the biome uses (temp 0.60, moist 0.42).
+        let desert = smoothstep(0.57, 0.63, temp) * (1.0 - smoothstep(0.39, 0.45, moist));
         for (b, w) in [
             (Biome::Highland, high),
             (Biome::Marsh, marsh),
             (Biome::Steppe, steppe),
+            (Biome::Desert, desert),
         ] {
-            let c = COLORS[grass_for(b) as usize];
+            let c = grass_color(b);
             for (m, &v) in mix.iter_mut().zip(c.iter()) {
                 *m += w * (v as f32 - *m);
             }
         }
         // The spawn biome's grass settles in over the zone, so no other green reaches the village.
-        let zone_grass = COLORS[grass_for(spawn_b) as usize];
+        let zone_grass = grass_color(spawn_b);
         for (m, &v) in mix.iter_mut().zip(zone_grass.iter()) {
             *m += grass_zone * (v as f32 - *m);
         }

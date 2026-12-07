@@ -1,0 +1,1443 @@
+//! The forge: tool, sword and material models in the Orvale item style. Every model is fine voxels on one grid
+//! (`CELL`, a sixteenth of the model's unit), drawn from a pixel pattern and a metal swatch, or built from a shape.
+//!
+//! The style (Nate's pick of three mockups, 7 Dec 2026, `/mnt/project-files/item-style/`):
+//! - A head or blade is three voxels thick in its core and one at its edges, so it has a bevel from any side.
+//! - Rim light is built in: an edge open to the upper left takes the swatch's shine, one open to the lower right its
+//!   deep tone, and the row under a top edge its light tone.
+//! - Glow is an accent: inlays, gems and cores marked `G` and `E` are drawn unlit, and the icon baker spills their
+//!   colour into a soft halo and the outline next to them. Tiers 1 to 3 have no glow; 4 to 8 each have their own.
+//! - Each tier has its own silhouette as well as its own colour.
+//!
+//! Pattern roles: `.` empty, `M` metal (bevelled, rim lit), `K` dark metal, `L` light metal, `S` an edge in shine,
+//! `G` glow inlay, `E` gem (glows, stands proud front and back), `A` trim, `R` rivet (metal with trim studs),
+//! `H` handle (two voxels deep), `W` wrap or lashing.
+//!
+//! No textures: every voxel is one palette colour, and the shade comes from the lighting, as in the world.
+use crate::item_look::{Piece, Rgb};
+
+/// The side of one voxel, in model units. A tool is sixteen voxels long, about one model unit.
+pub const CELL: f32 = 1.0 / 16.0;
+
+/// A metal's colours.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Swatch {
+    pub deep: Rgb,
+    pub base: Rgb,
+    pub light: Rgb,
+    pub shine: Rgb,
+    /// The `K` role: a dark, blue-purple steel (never black).
+    pub dark: Rgb,
+    /// The tier's glow, if it has one.
+    pub glow: Option<Rgb>,
+    pub trim: Rgb,
+    pub trim_light: Rgb,
+    pub handle: Rgb,
+    pub handle_dark: Rgb,
+    pub wrap: Rgb,
+    pub wrap_dark: Rgb,
+    /// A set gem's colour; it glows.
+    pub gem: Option<Rgb>,
+}
+
+/// The eight metals by tier: wood 1, stone 2, iron 3, Sunbrass 4, Azure Steel 5, Glow Steel 6, Rime Diamond 7,
+/// Verdant 8.
+pub const SWATCHES: [Swatch; 8] = [
+    // Wood
+    Swatch {
+        deep: [0x6E, 0x4E, 0x38],
+        base: [0x9A, 0x74, 0x50],
+        light: [0xC4, 0x9A, 0x62],
+        shine: [0xDD, 0xB5, 0x7C],
+        dark: [0x6E, 0x4E, 0x38],
+        glow: None,
+        trim: [0x8A, 0x6A, 0x4F],
+        trim_light: [0xC4, 0x9A, 0x62],
+        handle: [0x8A, 0x6A, 0x4F],
+        handle_dark: [0x5E, 0x42, 0x3A],
+        wrap: [0xD8, 0xC0, 0x8A],
+        wrap_dark: [0xA8, 0x8C, 0x5A],
+        gem: None,
+    },
+    // Stone
+    Swatch {
+        deep: [0x5A, 0x5E, 0x70],
+        base: [0x86, 0x8A, 0x96],
+        light: [0xAE, 0xB2, 0xBC],
+        shine: [0xCE, 0xD1, 0xD8],
+        dark: [0x5A, 0x5E, 0x70],
+        glow: None,
+        trim: [0x6E, 0x74, 0x88],
+        trim_light: [0xAE, 0xB2, 0xBC],
+        handle: [0x8A, 0x6A, 0x4F],
+        handle_dark: [0x5E, 0x42, 0x3A],
+        wrap: [0xD8, 0xC0, 0x8A],
+        wrap_dark: [0xA8, 0x8C, 0x5A],
+        gem: None,
+    },
+    // Iron
+    Swatch {
+        deep: [0x66, 0x70, 0x8A],
+        base: [0x9A, 0xA3, 0xB5],
+        light: [0xC6, 0xCD, 0xD9],
+        shine: [0xEE, 0xF2, 0xF8],
+        dark: [0x66, 0x70, 0x8A],
+        glow: None,
+        trim: [0x5A, 0x60, 0x78],
+        trim_light: [0x8A, 0x92, 0xA8],
+        handle: [0x7A, 0x5A, 0x44],
+        handle_dark: [0x5E, 0x42, 0x3A],
+        wrap: [0x5E, 0x42, 0x3A],
+        wrap_dark: [0x4A, 0x34, 0x34],
+        gem: None,
+    },
+    // Sunbrass
+    Swatch {
+        deep: [0xA8, 0x64, 0x2A],
+        base: [0xD9, 0x9A, 0x3C],
+        light: [0xF0, 0xC0, 0x60],
+        shine: [0xFF, 0xE6, 0xA0],
+        dark: [0xA8, 0x64, 0x2A],
+        glow: Some([0xFF, 0xB3, 0x47]),
+        trim: [0xB8, 0x7A, 0x30],
+        trim_light: [0xF7, 0xD2, 0x7A],
+        handle: [0x6A, 0x4A, 0x3C],
+        handle_dark: [0x4E, 0x34, 0x36],
+        wrap: [0x8E, 0x3B, 0x2E],
+        wrap_dark: [0x6A, 0x2C, 0x2A],
+        gem: Some([0xFF, 0x8A, 0x3A]),
+    },
+    // Azure Steel
+    Swatch {
+        deep: [0x2E, 0x3A, 0x80],
+        base: [0x4A, 0x5C, 0xB8],
+        light: [0x7C, 0x8E, 0xE0],
+        shine: [0xBC, 0xC8, 0xFF],
+        dark: [0x2E, 0x3A, 0x80],
+        glow: Some([0x6F, 0xE8, 0xFF]),
+        trim: [0xC8, 0xCE, 0xE8],
+        trim_light: [0xFF, 0xFF, 0xFF],
+        handle: [0x3A, 0x34, 0x58],
+        handle_dark: [0x2A, 0x26, 0x44],
+        wrap: [0x2C, 0x3A, 0x70],
+        wrap_dark: [0x22, 0x2C, 0x58],
+        gem: Some([0x6F, 0xE8, 0xFF]),
+    },
+    // Glow Steel
+    Swatch {
+        deep: [0x3E, 0x44, 0x62],
+        base: [0x5A, 0x62, 0x86],
+        light: [0x7E, 0x88, 0xAA],
+        shine: [0xB4, 0xBC, 0xD6],
+        dark: [0x46, 0x4C, 0x6E],
+        glow: Some([0xDF, 0xFF, 0x6A]),
+        trim: [0x8E, 0x98, 0xB8],
+        trim_light: [0xC8, 0xD0, 0xE4],
+        handle: [0x3A, 0x36, 0x56],
+        handle_dark: [0x2E, 0x2A, 0x46],
+        wrap: [0x6A, 0x8A, 0x3A],
+        wrap_dark: [0x4E, 0x6A, 0x2C],
+        gem: Some([0xDF, 0xFF, 0x6A]),
+    },
+    // Rime Diamond
+    Swatch {
+        deep: [0x7A, 0xA8, 0xCC],
+        base: [0xA8, 0xD4, 0xEA],
+        light: [0xD6, 0xF0, 0xFA],
+        shine: [0xFF, 0xFF, 0xFF],
+        dark: [0x7A, 0xA8, 0xCC],
+        glow: Some([0x9F, 0xF4, 0xFF]),
+        trim: [0xE8, 0xF4, 0xFA],
+        trim_light: [0xFF, 0xFF, 0xFF],
+        handle: [0x5A, 0x6A, 0x90],
+        handle_dark: [0x44, 0x50, 0x7A],
+        wrap: [0xDC, 0xEA, 0xF4],
+        wrap_dark: [0xA8, 0xC0, 0xD8],
+        gem: Some([0xB8, 0xFA, 0xFF]),
+    },
+    // Verdant
+    Swatch {
+        deep: [0x1F, 0x50, 0x34],
+        base: [0x3F, 0x80, 0x50],
+        light: [0x6F, 0xB0, 0x70],
+        shine: [0xB0, 0xE8, 0x90],
+        dark: [0x1F, 0x50, 0x34],
+        glow: Some([0x7C, 0xFF, 0xB0]),
+        trim: [0xD9, 0xA4, 0x41],
+        trim_light: [0xF7, 0xD2, 0x7A],
+        handle: [0x5E, 0x42, 0x3A],
+        handle_dark: [0x44, 0x30, 0x2E],
+        wrap: [0x4F, 0xA0, 0x48],
+        wrap_dark: [0x2F, 0x70, 0x34],
+        gem: Some([0x4C, 0xFF, 0xA0]),
+    },
+];
+
+/// Gold, for gold bars: warm yellow with an orange deep tone.
+pub const GOLD: Swatch = Swatch {
+    deep: [0xA8, 0x74, 0x2A],
+    base: [0xD9, 0xA4, 0x41],
+    light: [0xF0, 0xC0, 0x60],
+    shine: [0xFF, 0xF0, 0xB0],
+    dark: [0xA8, 0x74, 0x2A],
+    glow: None,
+    trim: [0xB8, 0x7A, 0x30],
+    trim_light: [0xF7, 0xD2, 0x7A],
+    handle: [0x8A, 0x6A, 0x4F],
+    handle_dark: [0x5E, 0x42, 0x3A],
+    wrap: [0x8E, 0x3B, 0x2E],
+    wrap_dark: [0x6A, 0x2C, 0x2A],
+    gem: None,
+};
+
+/// The swatch of a tier (0 and 1 are wood; anything past 8 is Verdant).
+pub fn swatch(tier: u8) -> &'static Swatch {
+    &SWATCHES[(tier.clamp(1, 8) - 1) as usize]
+}
+
+/// One voxel of a model on the grid, before it becomes a piece.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Vox {
+    at: [i32; 3],
+    rgb: Rgb,
+    glow: bool,
+}
+
+fn finish(v: Vec<Vox>) -> Vec<Piece> {
+    let mut out: Vec<Piece> = Vec::with_capacity(v.len());
+    let mut seen = std::collections::HashSet::new();
+    for x in v {
+        if !seen.insert(x.at) {
+            continue;
+        }
+        let lo = x.at.map(|c| c as f32 * CELL);
+        out.push(Piece {
+            min: lo,
+            max: [lo[0] + CELL, lo[1] + CELL, lo[2] + CELL],
+            rgb: x.rgb,
+            glow: x.glow,
+        });
+    }
+    crate::item_look::centre(&mut out);
+    out
+}
+
+/// Builds a model from an upright pattern (row 0 at the top) in a swatch. See the module notes for the roles.
+pub fn extrude(pattern: &[&str], sw: &Swatch) -> Vec<Piece> {
+    let rows = pattern.len() as i32;
+    let at = |x: i32, y: i32| -> u8 {
+        if x < 0 || y < 0 || y >= rows {
+            return b'.';
+        }
+        let line = pattern[(rows - 1 - y) as usize].as_bytes();
+        *line.get(x as usize).unwrap_or(&b'.')
+    };
+    let filled = |x: i32, y: i32| at(x, y) != b'.';
+    let is_metal = |c: u8| matches!(c, b'M' | b'K' | b'G' | b'R' | b'L' | b'S');
+    let mut v = Vec::new();
+    for y in 0..rows {
+        for x in 0..pattern[(rows - 1 - y) as usize].len() as i32 {
+            let ch = at(x, y);
+            if ch == b'.' {
+                continue;
+            }
+            let (up, left, down, right) = (
+                !filled(x, y + 1),
+                !filled(x - 1, y),
+                !filled(x, y - 1),
+                !filled(x + 1, y),
+            );
+            let edge = up || left || down || right;
+            let lit = up || left;
+            let shade = down || right;
+            let bevel = if edge { 1 } else { 3 };
+            let (rgb, glow, depth) = match ch {
+                b'M' | b'R' => {
+                    let rgb = if edge && lit && !shade {
+                        sw.shine
+                    } else if edge && shade && !lit {
+                        sw.deep
+                    } else if edge || !filled(x - 1, y + 1) || !is_metal(at(x, y + 1)) {
+                        sw.light
+                    } else {
+                        sw.base
+                    };
+                    (rgb, false, bevel)
+                }
+                b'K' => (sw.dark, false, bevel),
+                b'L' => (sw.light, false, 3),
+                b'S' => (sw.shine, false, 1),
+                b'G' => (sw.glow.unwrap_or(sw.light), sw.glow.is_some(), 3),
+                b'E' => (sw.gem.unwrap_or(sw.light), sw.gem.is_some(), 3),
+                b'A' => (if up { sw.trim_light } else { sw.trim }, false, 3),
+                b'H' => (
+                    if x % 2 == 1 {
+                        sw.handle
+                    } else {
+                        sw.handle_dark
+                    },
+                    false,
+                    2,
+                ),
+                b'W' => (
+                    if (x + y) % 2 == 0 {
+                        sw.wrap
+                    } else {
+                        sw.wrap_dark
+                    },
+                    false,
+                    3,
+                ),
+                _ => continue,
+            };
+            // Depth 1 is the middle layer, 2 the middle and the one behind, 3 one each side.
+            let zs: &[i32] = match depth {
+                1 => &[0],
+                2 => &[0, 1],
+                _ => &[-1, 0, 1],
+            };
+            for &z in zs {
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow,
+                });
+            }
+            match ch {
+                b'R' => {
+                    for z in [-2, 2] {
+                        v.push(Vox {
+                            at: [x, y, z],
+                            rgb: sw.trim_light,
+                            glow: false,
+                        });
+                    }
+                }
+                b'E' => {
+                    for z in [-2, 2] {
+                        v.push(Vox {
+                            at: [x, y, z],
+                            rgb,
+                            glow,
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A pickaxe of a tier, 1 to 8.
+pub fn pickaxe(tier: u8) -> Vec<Piece> {
+    let t = tier.clamp(1, 8);
+    extrude(PICK[(t - 1) as usize], swatch(t))
+}
+
+/// A sword of a tier, 1 to 8.
+pub fn sword(tier: u8) -> Vec<Piece> {
+    let t = tier.clamp(1, 8);
+    extrude(SWORD[(t - 1) as usize], swatch(t))
+}
+
+/// An axe of a tier, its blade to the left so that on an icon's diagonal it points up. Wood, stone and iron have their own heads; the alloys use the iron head in their metal.
+pub fn axe(tier: u8) -> Vec<Piece> {
+    let t = tier.clamp(1, 8);
+    extrude(AXE[(t.min(3) - 1) as usize], swatch(t))
+}
+
+/// A shovel of a tier, as `axe`.
+pub fn shovel(tier: u8) -> Vec<Piece> {
+    let t = tier.clamp(1, 8);
+    extrude(SHOVEL[(t.min(3) - 1) as usize], swatch(t))
+}
+
+/// A sickle in iron: a crescent blade on a wrapped handle.
+pub fn sickle() -> Vec<Piece> {
+    extrude(SICKLE, swatch(3))
+}
+
+/// A crafting hammer in iron: a square head with trim bands.
+pub fn hammer() -> Vec<Piece> {
+    extrude(HAMMER, swatch(3))
+}
+
+/// A piece of armour as an icon and drop: 0 helmet, 1 chestplate, 2 leggings, 3 boots, in a tier's metal. Each has a
+/// clear front-on silhouette; the alloys add a glow inlay where wood, stone and iron show light metal.
+pub fn armour(piece: usize, tier: u8) -> Vec<Piece> {
+    let t = tier.clamp(1, 8);
+    extrude(ARMOUR[piece.min(3)], swatch(t))
+}
+
+const ARMOUR: [&[&str]; 4] = [
+    // Helmet: a dome with a crest inlay and a band, then a T-shaped visor: eye slits either side of a nose guard
+    // that runs down to an open mouth.
+    &[
+        "................",
+        ".....SSSSSS.....",
+        "...SMMMLLMMMS...",
+        "..SMMMMGGMMMMS..",
+        "..MMMMMMMMMMMM..",
+        ".SMMMMMMMMMMMMS.",
+        ".AAAAAAAAAAAAAA.",
+        ".MMM...MM...MMM.",
+        ".MMMM..MM..MMMM.",
+        ".MMMMM.MM.MMMMM.",
+        ".MMM...MM...MMM.",
+        ".RMM...MM...MMR.",
+        "..MM........MM..",
+        "................",
+        "................",
+        "................",
+    ],
+    // Chestplate: broad shoulder plates over a narrower body, a shallow neck, a glowing heart plate and a belt.
+    &[
+        "................",
+        "................",
+        ".SSSS......SSSS.",
+        ".MMMMSS..SSMMMM.",
+        ".MMMMMMSSMMMMMM.",
+        ".RMMMMMMMMMMMMR.",
+        "...MMMMLLMMMM...",
+        "...MMMLGGLMMM...",
+        "...MMMMLLMMMM...",
+        "...MMMMMMMMMM...",
+        "...AAAAAAAAAA...",
+        "...MMMMMMMMMM...",
+        "....MMMMMMMM....",
+        "................",
+        "................",
+        "................",
+    ],
+    // Leggings: a waistband over two long greaves with knee inlays and light cuffs.
+    &[
+        "................",
+        "...AAAAAAAAAA...",
+        "...MMMMLLMMMM...",
+        "...MMMMKKMMMM...",
+        "...MMMM..MMMM...",
+        "...RMMM..MMMR...",
+        "...MMMM..MMMM...",
+        "...MGMM..MMGM...",
+        "...MMMM..MMMM...",
+        "...MMMM..MMMM...",
+        "...MMMM..MMMM...",
+        "...LLLL..LLLL...",
+        "...MMMM..MMMM...",
+        "................",
+        "................",
+        "................",
+    ],
+    // Boots: a pair in profile, toes forward, gold cuffs, a glowing ankle stud and dark soles.
+    &[
+        "................",
+        "................",
+        "................",
+        "...SSSS.....SSSS",
+        "...AAAA.....AAAA",
+        "...MMMM.....MMMM",
+        "...MGMM.....MGMM",
+        "...RMMM.....RMMM",
+        "..MMMMM....MMMMM",
+        "MMMMMMM..MMMMMMM",
+        "MMMMMMM..MMMMMMM",
+        "KKKKKKK..KKKKKKK",
+        "................",
+        "................",
+        "................",
+        "................",
+    ],
+];
+
+const SICKLE: &[&str] = &[
+    ".....SSSS.......",
+    "...SMMMMMS......",
+    "..SMM...MMS.....",
+    "..SM.....MS.....",
+    "..SM............",
+    "...SM...........",
+    "....SMM.........",
+    ".....AAHH.......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    ".......WW.......",
+    "......AAAA......",
+    "................",
+];
+
+const HAMMER: &[&str] = &[
+    "................",
+    "...SSSSSSSSSS...",
+    "...MMAMMMMAMM...",
+    "...MMAMMMMAMM...",
+    "...MMAMMMMAMM...",
+    "...KKKKKKKKKK...",
+    "......AHHA......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    "......AAAA......",
+    "................",
+];
+
+/// Pick patterns by tier, upright, row 0 at the top.
+const PICK: [&[&str; 16]; 8] = [
+    &[
+        "................",
+        "....MMMMMMMM....",
+        "..MMMMMMMMMMMM..",
+        ".MMMM.WWWW.MMMM.",
+        "S......HH......S",
+        "S......HH......S",
+        "S......HH......S",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "................",
+    ],
+    &[
+        "................",
+        "...MMMMMMMMM....",
+        ".MMMMMMMMMMMMM..",
+        "MMMM.WWWW.MMMMM.",
+        "S......HH......S",
+        "S......HH......S",
+        ".......HH.....MM",
+        ".......HH......M",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "................",
+    ],
+    &[
+        "................",
+        "...MMMMMMMMMM...",
+        ".MMMMMMRRMMMMMM.",
+        "MMMM..AAAA..MMMM",
+        "S......HH......S",
+        "S......HH......S",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+        "................",
+    ],
+    &[
+        "......AAAA......",
+        "..MMMAGGGGAMMM..",
+        ".MMMMAGGGGAMMMM.",
+        "MMM...AAAA...MMM",
+        "S......HH......S",
+        "S......HH......S",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......WW.......",
+        ".......WW.......",
+        ".......WW.......",
+        ".......WW.......",
+        "......AAAA......",
+        ".......AA.......",
+        "................",
+    ],
+    &[
+        ".......MM.......",
+        "......MMMM......",
+        "..MMMMMMMMMMMM..",
+        ".MGGGGMAAMGGGGM.",
+        "MMMM..AAAA..MMMM",
+        "S......HH......S",
+        "S......WW......S",
+        ".......WW.......",
+        ".......HH.......",
+        ".......WW.......",
+        ".......WW.......",
+        ".......HH.......",
+        ".......WW.......",
+        ".......WW.......",
+        "......AEEA......",
+        ".......AA.......",
+    ],
+    &[
+        "................",
+        "..KKKKKKKKKKKK..",
+        ".KGGGGGAAGGGGGK.",
+        "KKKKKKAEEAKKKKKK",
+        "KK....AAAA....KK",
+        "K......HH......K",
+        ".......HH.......",
+        ".......WW.......",
+        ".......HH.......",
+        ".......WW.......",
+        ".......HH.......",
+        ".......WW.......",
+        ".......HH.......",
+        "......AGGA......",
+        ".......GG.......",
+        "................",
+    ],
+    &[
+        "................",
+        "...MMMMMMMMMM...",
+        ".MMMGGMAAMGGMMM.",
+        "MMMMMMAEEAMMMMMM",
+        "MM.MM.AAAA.MM.MM",
+        "S......HH......S",
+        "S......WW......S",
+        ".......WW.......",
+        ".......HH.......",
+        ".......WW.......",
+        ".......WW.......",
+        ".......HH.......",
+        ".......WW.......",
+        "......AWWA......",
+        ".......EE.......",
+        "................",
+    ],
+    &[
+        "S..............S",
+        "MM............MM",
+        ".MLMMM.AA.MMMLM.",
+        "..MGGMAEEAMGGM..",
+        "...MMMAAAAMMM...",
+        ".......HH.......",
+        "......WHH.......",
+        ".......HHW......",
+        ".......HH.......",
+        "......WHH.......",
+        ".......HHW......",
+        ".......HH.......",
+        "......WHH.......",
+        ".......HHW......",
+        "......AEEA......",
+        ".......AA.......",
+    ],
+];
+
+/// Sword patterns by tier, upright, row 0 at the top.
+const SWORD: [&[&str; 16]; 8] = [
+    &[
+        ".......MM.......",
+        "......MMMM......",
+        "......MMMM......",
+        "......MMMM......",
+        "......MMMM......",
+        "......MMMM......",
+        "......MMMM......",
+        "......MMMM......",
+        "......MMMM......",
+        "......MMMM......",
+        "....HHHHHHHH....",
+        ".......WW.......",
+        ".......WW.......",
+        ".......WW.......",
+        "......HHHH......",
+        "................",
+    ],
+    &[
+        ".......MM.......",
+        "......MMMM......",
+        ".......MMM......",
+        "......MMMM......",
+        "......MMMM......",
+        "......MMM.......",
+        "......MMMM......",
+        "......MMMM......",
+        ".......MMM......",
+        "......MMMM......",
+        "....WWWWWWWW....",
+        ".......HH.......",
+        ".......WW.......",
+        ".......HH.......",
+        "......MMMM......",
+        "................",
+    ],
+    &[
+        ".......MM.......",
+        "......MMMM......",
+        "......MKKM......",
+        "......MKKM......",
+        "......MKKM......",
+        "......MKKM......",
+        "......MKKM......",
+        "......MKKM......",
+        "......MMMM......",
+        "......MMMM......",
+        "...AAAARRAAAA...",
+        "....A..WW..A....",
+        ".......WW.......",
+        ".......WW.......",
+        "......AAAA......",
+        "................",
+    ],
+    &[
+        ".......MM.......",
+        "......MMMM......",
+        ".....MMMMMM.....",
+        ".....MMMMMM.....",
+        ".....MMGGMM.....",
+        ".....MMMMMM.....",
+        ".....MMGGMM.....",
+        ".....MMMMMM.....",
+        "......MMMM......",
+        "..A..AAAAAA..A..",
+        "..AAAAGGGGAAAA..",
+        "......AAAA......",
+        ".......WW.......",
+        ".......WW.......",
+        "......AAAA......",
+        ".......AA.......",
+    ],
+    &[
+        ".......MM.......",
+        "......MMMM......",
+        "......MGGM......",
+        "......MMMM......",
+        "......MGGM......",
+        "......MMMM......",
+        "......MGGM......",
+        "......MMMM......",
+        "......MGGM......",
+        "A.....MMMM.....A",
+        ".AA..AAAAAA..AA.",
+        "...AAAAEEAAAA...",
+        ".......WW.......",
+        ".......WW.......",
+        "......AAAA......",
+        ".......EE.......",
+    ],
+    &[
+        ".......KK.......",
+        "......KSSK......",
+        "......KGLK......",
+        "......KLGK......",
+        "......KGGK......",
+        "......KLLK......",
+        "......KGLK......",
+        "......KLGK......",
+        "......KGGK......",
+        "......KLLK......",
+        "..K.KKAEEAKK.K..",
+        "...KK..WW..KK...",
+        ".......HH.......",
+        ".......WW.......",
+        "......AGGA......",
+        ".......GG.......",
+    ],
+    &[
+        ".......MM.......",
+        "......MGMM......",
+        "......MMGM......",
+        ".....MMGMMM.....",
+        "......MGMM......",
+        "......MMGM......",
+        ".....MMGMMM.....",
+        "......MGMM......",
+        "......MMGM......",
+        "......MMMM......",
+        "..AAAAAEEAAAAA..",
+        "..A.A..WW..A.A..",
+        "..A....WW....A..",
+        ".......WW.......",
+        "......AEEA......",
+        "................",
+    ],
+    &[
+        ".......SS.......",
+        "......SMMS......",
+        "......MGMM......",
+        ".....MMGLMM.....",
+        ".....LMGMML.....",
+        ".....MLGLMM.....",
+        ".....MMGMLM.....",
+        "......LGMM......",
+        "......MGMM......",
+        "..A....MM....A..",
+        "..AA.AAAAAA.AA..",
+        "....AAAEEAAA....",
+        ".......WW.......",
+        "......W.WW......",
+        "......AEEA......",
+        ".......AA.......",
+    ],
+];
+
+/// Axe patterns by tier, upright, row 0 at the top.
+const AXE: [&[&str; 16]; 3] = [
+    &[
+        "..SS...HH.......",
+        ".SMMM..HH.......",
+        ".SMMMMMHH.......",
+        "SMMMMMWHHW......",
+        "SMMMMMWHHW......",
+        "SMMMMMWHHW......",
+        "SMMMMMWHHW......",
+        ".SMMMMMHH.......",
+        ".SMMM..HH.......",
+        "..SS...HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+    ],
+    &[
+        "..SSS..HH.......",
+        ".SMMMM.HH.......",
+        "..SMMMMHH.......",
+        "SMMMMMWHHW......",
+        ".SMMMMWHHW......",
+        "SMMMMMWHHW......",
+        "SMMMMMWHHW......",
+        ".SMMMMMHH.......",
+        ".SMMMM.HH.......",
+        "..SS...HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+    ],
+    &[
+        ".SSS...HH.......",
+        "SMMMM..HH.......",
+        "SMMMMMAHHAA.....",
+        "SMMMMRAHHAMM....",
+        "SMMMMMAHHAMMM...",
+        "SMMMMMAHHAMMM...",
+        "SMMMMRAHHAMM....",
+        "SMMMMMAHHAA.....",
+        "SMMMM..HH.......",
+        ".SSS...HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        "......AAAA......",
+    ],
+];
+
+/// Shovel patterns by tier, upright, row 0 at the top.
+const SHOVEL: [&[&str; 16]; 3] = [
+    &[
+        ".......SS.......",
+        "......SMMS......",
+        ".....SMMMMS.....",
+        ".....MMMMMM.....",
+        ".....MMMMMM.....",
+        ".....MMMMMM.....",
+        ".....MMMMMM.....",
+        "......MMMM......",
+        "......WHHW......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....HHHHHH.....",
+        ".....HH..HH.....",
+        "................",
+    ],
+    &[
+        "......SSS.......",
+        ".....SMMMS......",
+        ".....SMMMMS.....",
+        "....MMMMMMM.....",
+        ".....MMMMMM.....",
+        ".....MMMMMMM....",
+        ".....MMMMMM.....",
+        "......MMMM......",
+        "......WHHW......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....HHHHHH.....",
+        ".....HH..HH.....",
+        "................",
+    ],
+    &[
+        ".......SS.......",
+        "......SMMS......",
+        ".....SMMMMS.....",
+        ".....MMMMMM.....",
+        ".....MMRRMM.....",
+        ".....MMMMMM.....",
+        ".....MMMMMM.....",
+        "......MMMM......",
+        "......AAAA......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".....AHHHHA.....",
+        ".....AA..AA.....",
+        "................",
+    ],
+];
+
+// ---------------------------------------------------------------------------------------------------------------
+// Materials: shapes on the same grid.
+
+/// A small hash for rough edges and flecks, the same on every machine.
+fn hash(x: i32, y: i32, z: i32, seed: u32) -> f32 {
+    let mut n = (x as u32).wrapping_mul(374_761_393)
+        ^ (y as u32).wrapping_mul(668_265_263)
+        ^ (z as u32).wrapping_mul(1_442_695_041)
+        ^ seed.wrapping_mul(974_711);
+    n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
+    ((n ^ (n >> 16)) & 0xFFFF) as f32 / 65535.0
+}
+
+/// A cast ingot: a stepped bar, a bright top with a shine on its near edges, a deep foot. An alloy has a glowing
+/// seam along its top.
+pub fn ingot(sw: &Swatch) -> Vec<Piece> {
+    let mut v = Vec::new();
+    for (y, (len, wid)) in [(12, 6), (11, 5), (10, 4)].into_iter().enumerate() {
+        let y = y as i32;
+        for x in 0..len {
+            for z in 0..wid {
+                let top = y == 2;
+                let mut rgb = if top { sw.light } else { sw.base };
+                let mut glow = false;
+                if top && (x == 0 || z == 0) {
+                    rgb = sw.shine;
+                }
+                if y == 0 && (z == wid - 1 || x == len - 1) {
+                    rgb = sw.deep;
+                }
+                if let Some(g) = sw.glow {
+                    if top && (2..=len - 3).contains(&x) && (z == 1 || z == 2) {
+                        rgb = g;
+                        glow = true;
+                    }
+                }
+                // Each step is centred: a step one shorter starts half a voxel in, rounded to the grid.
+                let at = [x + (12 - len) / 2, y, z + (6 - wid) / 2];
+                v.push(Vox { at, rgb, glow });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// Bars: three small bars, two side by side and one across them.
+pub fn bars(sw: &Swatch) -> Vec<Piece> {
+    let mut v = Vec::new();
+    let mut bar = |ox: i32, oy: i32, oz: i32, along_x: bool| {
+        for (y, (len, wid)) in [(9, 3), (8, 2)].into_iter().enumerate() {
+            let y = y as i32;
+            for a in 0..len {
+                for b in 0..wid {
+                    let mut rgb = if y == 1 { sw.light } else { sw.base };
+                    if y == 1 && (a == 0 || b == 0) {
+                        rgb = sw.shine;
+                    }
+                    if y == 0 && b == wid - 1 {
+                        rgb = sw.deep;
+                    }
+                    let (aa, bb) = (a + (9 - len) / 2, b);
+                    let (x, z) = if along_x { (aa, bb) } else { (bb, aa) };
+                    v.push(Vox {
+                        at: [ox + x, oy + y, oz + z],
+                        rgb,
+                        glow: false,
+                    });
+                }
+            }
+        }
+    };
+    bar(0, 0, 0, true);
+    bar(0, 0, 5, true);
+    bar(3, 2, 0, false);
+    finish(v)
+}
+
+/// The angle sector of a point about the y axis, of `n`, for alternating facets.
+fn sector(x: i32, z: i32, n: i32) -> i32 {
+    let a = (z as f32).atan2(x as f32);
+    (((a + std::f32::consts::PI) / std::f32::consts::TAU) * n as f32 + 0.5) as i32 % n
+}
+
+/// A brilliant-cut gem: a flat table, a crown, a girdle and a pavilion to a point, facets alternating light and
+/// dark. Its table's centre and its point glow. `c` is deep, base, light, shine.
+pub fn brilliant(c: [Rgb; 4], glow: Rgb) -> Vec<Piece> {
+    let [deep, base, light, shine] = c;
+    let mut v = Vec::new();
+    for (y, r) in [
+        (2, 2.0f32),
+        (1, 3.2),
+        (0, 3.6),
+        (-1, 3.0),
+        (-2, 2.3),
+        (-3, 1.5),
+        (-4, 0.7),
+    ] {
+        for x in -5..=5 {
+            for z in -5..=5 {
+                if (x * x + z * z) as f32 > r * r + 0.4 {
+                    continue;
+                }
+                let s = sector(x, z, 8) % 2 == 1;
+                let (mut rgb, mut glow_on) = match y {
+                    2 => (if (x + z) % 2 == 0 { shine } else { light }, false),
+                    1 => (if s { light } else { base }, false),
+                    0 => (shine, false),
+                    _ => (if s { base } else { deep }, false),
+                };
+                if y >= 1 && x.abs() == z.abs() && x != 0 {
+                    rgb = shine;
+                }
+                if (y == 2 && x == 0 && z == 0) || y == -4 {
+                    rgb = glow;
+                    glow_on = true;
+                }
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: glow_on,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A long crystal: an eight-sided prism with pointed ends and a glowing heart. `c` is deep, base, light, shine.
+pub fn crystal(c: [Rgb; 4], glow: Rgb) -> Vec<Piece> {
+    let [deep, base, light, shine] = c;
+    let mut v = Vec::new();
+    for y in -6..=6i32 {
+        let r = if y.abs() <= 3 {
+            2.6
+        } else {
+            2.6 - (y.abs() - 3) as f32 * 0.8
+        };
+        if r <= 0.2 {
+            continue;
+        }
+        for x in -3..=3i32 {
+            for z in -3..=3i32 {
+                if x.abs() as f32 + z.abs() as f32 * 0.9 > r * 1.3
+                    || x.abs().max(z.abs()) as f32 > r
+                {
+                    continue;
+                }
+                let s = sector(x, z, 8) % 2 == 1;
+                let mut rgb = if s { light } else { base };
+                if y.abs() > 3 {
+                    rgb = if y > 0 && s {
+                        shine
+                    } else if y > 0 {
+                        base
+                    } else {
+                        deep
+                    };
+                }
+                let heart = x == 0 && z == 0 && y.abs() <= 4;
+                if heart {
+                    rgb = glow;
+                }
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: heart,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A rough lump of mineral: an ellipsoid with a ragged edge, light on top and deep below, with glints. `fleck`, if
+/// given, is a colour scattered through it at `rate` (and whether it glows). `c` is deep, base, light, shine.
+pub fn lump(seed: u32, c: [Rgb; 4], fleck: Option<(Rgb, bool, f32)>) -> Vec<Piece> {
+    let [deep, base, light, shine] = c;
+    let r = [4.2f32, 3.2, 3.6];
+    let mut v = Vec::new();
+    for x in -6..=6i32 {
+        for y in -5..=5i32 {
+            for z in -5..=5i32 {
+                let d = (x as f32 / r[0]).powi(2)
+                    + (y as f32 / r[1]).powi(2)
+                    + (z as f32 / r[2]).powi(2);
+                if d > 0.78 + 0.4 * hash(x, y, z, seed) {
+                    continue;
+                }
+                let up = y as f32 / r[1];
+                let mut rgb = if up > 0.4 {
+                    light
+                } else if up > -0.35 {
+                    base
+                } else {
+                    deep
+                };
+                let mut glow = false;
+                if hash(x, y, z, seed + 3) > 0.9 && up > -0.2 {
+                    rgb = shine;
+                }
+                if let Some((f, g, rate)) = fleck {
+                    if hash(x, y, z, seed + 5) < rate {
+                        rgb = f;
+                        glow = g;
+                    }
+                }
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A heap of dust: stacked rings narrowing upward, its grains coloured by height, some glowing, with loose grains
+/// at its foot and two sparks above. `c` runs from the foot to the top.
+pub fn pile(seed: u32, c: [Rgb; 4], spark: Rgb, rate: f32) -> Vec<Piece> {
+    let (r, height) = (5i32, 4i32);
+    let mut v = Vec::new();
+    for y in 0..height {
+        let rr = r as f32 * (1.0 - y as f32 / height as f32) + 0.6;
+        for x in -r - 1..=r + 1 {
+            for z in -r - 1..=r + 1 {
+                if ((x * x + z * z) as f32) > rr * rr - hash(x, y, z, seed) * 2.2 {
+                    continue;
+                }
+                let g = hash(x, y, z + 99, seed) < rate;
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb: if g { spark } else { c[y.min(3) as usize] },
+                    glow: g,
+                });
+            }
+        }
+    }
+    for (x, y, z) in [
+        (-r - 1, 0, 2),
+        (r + 1, 0, -2),
+        (2, 0, r + 1),
+        (-3, 0, -r - 1),
+        (-1, height + 1, 1),
+        (2, height, -1),
+    ] {
+        v.push(Vox {
+            at: [x, y, z],
+            rgb: spark,
+            glow: true,
+        });
+    }
+    finish(v)
+}
+
+/// A ball of radius `r` voxels, lit from the upper left: shine on the upper-left shoulder, deep underneath.
+/// `c` is deep, base, light, shine.
+pub fn ball(r: f32, c: [Rgb; 4]) -> Vec<Piece> {
+    let [deep, base, light, shine] = c;
+    let n = r.ceil() as i32;
+    let mut v = Vec::new();
+    for x in -n..=n {
+        for y in -n..=n {
+            for z in -n..=n {
+                let (fx, fy, fz) = (x as f32, y as f32, z as f32);
+                if fx * fx + fy * fy + fz * fz > r * r + 0.5 {
+                    continue;
+                }
+                let lit = (-fx * 0.45 + fy * 0.8 + fz * 0.4) / r;
+                let rgb = if lit > 0.75 {
+                    shine
+                } else if lit > 0.2 {
+                    light
+                } else if lit > -0.45 {
+                    base
+                } else {
+                    deep
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A drop of sap: a ball at the foot drawn up to a point, amber with a bright highlight.
+pub fn drop_of(c: [Rgb; 4]) -> Vec<Piece> {
+    let [deep, base, light, shine] = c;
+    let mut v = Vec::new();
+    for y in -4..=5i32 {
+        let r = if y <= 0 {
+            (16.0 - (y * y) as f32).max(0.0).sqrt()
+        } else {
+            4.0 * (1.0 - y as f32 / 6.0)
+        };
+        for x in -4..=4i32 {
+            for z in -4..=4i32 {
+                if ((x * x + z * z) as f32) > r * r + 0.3 {
+                    continue;
+                }
+                let rgb = if x == -1 && z >= 1 && (0..=2).contains(&y) {
+                    shine
+                } else if y >= 1 || x < 0 {
+                    light
+                } else if y < -2 {
+                    deep
+                } else {
+                    base
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A short log lying along x: bark round it with a ridge pattern, cut ends showing rings.
+pub fn log() -> Vec<Piece> {
+    const BARK: Rgb = [0x5E, 0x42, 0x3A];
+    const BARK_LIGHT: Rgb = [0x76, 0x56, 0x46];
+    const RING_OUT: Rgb = [0xC4, 0x9A, 0x62];
+    const RING_IN: Rgb = [0xA8, 0x7E, 0x50];
+    const HEART: Rgb = [0x8A, 0x62, 0x3A];
+    let mut v = Vec::new();
+    for x in 0..10i32 {
+        for y in -3..=3i32 {
+            for z in -3..=3i32 {
+                let d = (y * y + z * z) as f32;
+                if d > 6.5 {
+                    continue;
+                }
+                let end = x == 0 || x == 9;
+                let rgb = if end {
+                    if d < 1.0 {
+                        HEART
+                    } else if d <= 2.0 {
+                        RING_IN
+                    } else if d <= 4.0 {
+                        RING_OUT
+                    } else {
+                        BARK
+                    }
+                } else if (x + (y + z).rem_euclid(3)) % 4 == 0 {
+                    BARK_LIGHT
+                } else {
+                    BARK
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    finish(v)
+}
+
+/// A stick: a thin twig with a knot and a side shoot, held like a tool.
+pub fn stick() -> Vec<Piece> {
+    let sw = Swatch {
+        handle: [0xA8, 0x7B, 0x4B],
+        handle_dark: [0x8A, 0x62, 0x3A],
+        wrap: [0x8A, 0x62, 0x3A],
+        wrap_dark: [0x76, 0x52, 0x34],
+        ..SWATCHES[0]
+    };
+    extrude(STICK, &sw)
+}
+
+const STICK: &[&str] = &[
+    "........H.......",
+    "........H.......",
+    ".......HH.......",
+    ".......HH..H....",
+    ".......HH.H.....",
+    ".......HHH......",
+    ".......HH.......",
+    ".......WW.......",
+    ".......HH.......",
+    ".......HH.......",
+    ".......HH.......",
+    "......HH........",
+    "......HH........",
+    "......HH........",
+    "......H.........",
+    "................",
+];
+
+/// A glowing ember: a rough coal lump split by hot cracks.
+pub fn ember() -> Vec<Piece> {
+    lump(
+        11,
+        [
+            [0x3A, 0x2A, 0x34],
+            [0x4A, 0x30, 0x34],
+            [0x5E, 0x3A, 0x36],
+            [0xF7, 0xB4, 0x5A],
+        ],
+        Some(([0xF7, 0x8A, 0x3A], true, 0.22)),
+    )
+}
+
+/// A honeycomb: a gold slab whose face is a grid of deep cells, a drip of honey at its foot.
+pub fn honeycomb() -> Vec<Piece> {
+    const HONEY: Rgb = [0xE8, 0xB0, 0x3A];
+    const HONEY_LIGHT: Rgb = [0xF7, 0xD2, 0x7A];
+    const CELL_DEEP: Rgb = [0xB9, 0x7E, 0x22];
+    let mut v = Vec::new();
+    for x in 0..11i32 {
+        for y in 0..10i32 {
+            for z in 0..3i32 {
+                // Cells: two voxels square, offset every other row like a comb.
+                let shift = if (y / 3) % 2 == 0 { 0 } else { 2 };
+                let in_cell = (x + shift) % 4 != 0 && y % 3 != 0;
+                if z == 2 && in_cell {
+                    continue;
+                }
+                let rgb = if z == 1 && in_cell {
+                    CELL_DEEP
+                } else if y == 9 || x == 0 {
+                    HONEY_LIGHT
+                } else {
+                    HONEY
+                };
+                v.push(Vox {
+                    at: [x, y, z],
+                    rgb,
+                    glow: false,
+                });
+            }
+        }
+    }
+    for y in [-1, -2] {
+        v.push(Vox {
+            at: [4, y, 2],
+            rgb: HONEY,
+            glow: false,
+        });
+    }
+    finish(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::item_look::bounds;
+
+    #[test]
+    fn every_pattern_is_sixteen_square_and_uses_known_roles() {
+        for p in PICK
+            .iter()
+            .chain(SWORD.iter())
+            .chain(AXE.iter())
+            .chain(SHOVEL.iter())
+        {
+            for row in p.iter() {
+                assert_eq!(row.len(), 16, "{row}");
+                assert!(row.bytes().all(|c| b".MKLSGEARHW".contains(&c)), "{row}");
+            }
+        }
+        for p in ARMOUR {
+            assert_eq!(p.len(), 16);
+            for row in p.iter() {
+                assert_eq!(row.len(), 16, "{row}");
+                assert!(row.bytes().all(|c| b".MKLSGEARHW".contains(&c)), "{row}");
+            }
+        }
+        for p in [SICKLE, HAMMER] {
+            assert_eq!(p.len(), 16);
+            assert!(p.iter().all(|r| r.len() == 16));
+        }
+    }
+
+    #[test]
+    fn tools_are_about_one_unit_and_glow_only_from_tier_four() {
+        for t in 1..=8 {
+            for m in [pickaxe(t), sword(t), axe(t), shovel(t)] {
+                let (lo, hi) = bounds(&m);
+                assert!(hi[1] - lo[1] <= 1.01 && hi[0] - lo[0] <= 1.01, "tier {t}");
+            }
+            let glows = pickaxe(t).iter().any(|p| p.glow) || sword(t).iter().any(|p| p.glow);
+            assert_eq!(glows, t >= 4, "tier {t}");
+        }
+    }
+
+    #[test]
+    fn models_stay_under_the_drop_outline_limit() {
+        // hud::model keeps a per-voxel rim up to 320 boxes; past that a drop falls back to a banded outline.
+        let mut all = Vec::new();
+        for t in 1..=8 {
+            all.extend([pickaxe(t), sword(t), axe(t), shovel(t)]);
+            all.push(ingot(swatch(t)));
+            all.extend((0..4).map(|p| armour(p, t)));
+        }
+        all.push(bars(swatch(3)));
+        all.push(brilliant([[0; 3]; 4], [0; 3]));
+        all.push(crystal([[0; 3]; 4], [0; 3]));
+        all.push(lump(3, [[0; 3]; 4], None));
+        all.push(pile(5, [[0; 3]; 4], [0; 3], 0.2));
+        all.extend([
+            ball(3.5, [[1; 3]; 4]),
+            drop_of([[1; 3]; 4]),
+            log(),
+            stick(),
+            ember(),
+            honeycomb(),
+        ]);
+        for m in all {
+            assert!(!m.is_empty() && m.len() <= 320, "{} voxels", m.len());
+        }
+    }
+
+    #[test]
+    fn no_swatch_colour_is_black() {
+        for s in &SWATCHES {
+            for c in [
+                s.deep,
+                s.base,
+                s.light,
+                s.shine,
+                s.dark,
+                s.trim,
+                s.handle,
+                s.handle_dark,
+                s.wrap,
+                s.wrap_dark,
+            ] {
+                assert!(c.iter().map(|&v| v as u32).sum::<u32>() > 90, "{c:?}");
+            }
+        }
+    }
+}

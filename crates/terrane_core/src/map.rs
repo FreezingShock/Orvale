@@ -36,8 +36,10 @@ pub const BASE: i32 = SEA + 1;
 pub const REGION: i32 = 24;
 /// The most a column is raised, in blocks above the ground around it.
 pub const MAX_RISE: i32 = 48;
-/// Map levels: level n tiles cover `TILE << n` blocks in the same `TILE_PX` pixels.
-pub const LEVELS: u8 = 4;
+/// Map levels: level n tiles cover `TILE << n` blocks in the same `TILE_PX` pixels. Level 4 (1024 blocks a tile) is
+/// the far zoom: at the fullscreen map's lowest zoom the view would otherwise need some 350 tiles on screen, more
+/// than the caches hold, and the far map flickered to cloud while they were redrawn.
+pub const LEVELS: u8 = 5;
 /// The cloud pattern repeats every this many tiles, so a tile that has never been seen can share one of a few images.
 pub const CLOUD_PERIOD: i32 = 8;
 
@@ -406,6 +408,12 @@ pub struct Look {
     pub cloud: [[u8; 3]; 3],
 }
 
+/// Smoothstep from 0 at 0 to 1 at 1.
+fn smooth01(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// How far a shadow is traced toward the sun, in blocks.
 const SHADOW_REACH: i32 = 20;
 /// Blocks of extra rows read south of a tile, for columns tall enough to rise into it.
@@ -672,11 +680,14 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
             let s = c.surface();
             let xp = (x - x0) * px;
             // Shadow: traced toward a sun in the north-west, 45 degrees up, one block per step.
+            // The penumbra: a shadow is darkest right beside the block that casts it and fades with distance, so a
+            // cast edge reads as a gradient rather than a hard cut.
             let mut lit = 1.0f32;
             for d in 1..=SHADOW_REACH {
                 let o = win.get(x - d, z - d);
                 if o.known() && o.surface() >= s + d {
-                    lit = 0.0;
+                    let t = d as f32 / SHADOW_REACH as f32;
+                    lit = 0.3 + 0.7 * smooth01(t);
                     break;
                 }
             }
@@ -708,7 +719,9 @@ pub fn raster(store: &MapStore, key: (i32, i32), look: &Look, out: &mut [u8]) {
                 .count();
             col = mix(col, look.shade, 0.07 * higher as f32);
             if lit < 1.0 {
-                col = mix(scale(col, 0.84), look.shade, 0.3);
+                // Shade is blue-purple and never black: the shadow darkens toward the shade colour by depth.
+                let k = 1.0 - lit;
+                col = mix(scale(col, 1.0 - 0.16 * k), look.shade, 0.3 * k);
             }
             // South face: from under the top face down to the ground in front, where that ground does not cover it.
             if l > 0 {

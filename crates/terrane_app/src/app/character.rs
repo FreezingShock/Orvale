@@ -367,10 +367,11 @@ impl App {
                     let high = s.at.y - ground > 3.0;
                     let feet_y = if high { s.at.y } else { ground + s.lift };
                     let feet = Vec3::new(s.at.x, feet_y, s.at.z);
-                    frame.figure(self.character.model_worn(s.kind, s.armour), &s.pose, feet);
+                    let pose = holding(&s.pose, s.holds.is_some());
+                    frame.figure(self.character.model_worn(s.kind, s.armour), &pose, feet);
                     if let Some(stack) = s.holds.as_ref() {
                         let model = self.character.model_worn(s.kind, s.armour);
-                        let arm = model.joints(&s.pose, feet)[terrane_core::anim::ARM_R];
+                        let arm = model.joints(&pose, feet)[terrane_core::anim::ARM_R];
                         crate::hud::model::draw_held(&mut frame, stack, arm, model.unit(), None);
                     }
                     if !high {
@@ -387,15 +388,16 @@ impl App {
                     && self.mode.mode().shows_body();
                 if visible {
                     let feet = Vec3::from_array(body.feet);
+                    let held = self.profile.hotbar.selected_stack(&self.profile.inventory);
+                    let pose = holding(&self.player.pose, held.is_some());
                     frame.figure(
                         self.character.model_worn(self.character.kind, worn),
-                        &self.player.pose,
+                        &pose,
                         feet,
                     );
-                    if let Some(stack) = self.profile.hotbar.selected_stack(&self.profile.inventory)
-                    {
+                    if let Some(stack) = held {
                         let model = self.character.model_worn(self.character.kind, worn);
-                        let arm = model.joints(&self.player.pose, feet)[terrane_core::anim::ARM_R];
+                        let arm = model.joints(&pose, feet)[terrane_core::anim::ARM_R];
                         crate::hud::model::draw_held(&mut frame, stack, arm, model.unit(), None);
                     }
                     if let Some(g) = self.collision.ground_under(body.feet) {
@@ -755,6 +757,16 @@ pub(crate) struct Shown {
     armour: [Option<u8>; 4],
 }
 
+/// The pose with the right arm brought forward to carry what it holds, the way a held tool is shown: the fist out in
+/// front of the hip, not hanging at the side. Added on top of the animation, so a swing or a run still moves the arm.
+fn holding(pose: &Pose, holds: bool) -> Pose {
+    let mut p = *pose;
+    if holds {
+        p.joints[terrane_core::anim::ARM_R].swing += 0.55;
+    }
+    p
+}
+
 /// Run the animator on a made-up motion for `frames` frames, so a showcase pose is the same on every run.
 fn posed(facing: f32, frames: usize, mut m: impl FnMut(usize) -> Motion) -> Pose {
     let mut a = Animator::new(facing);
@@ -790,11 +802,34 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
     };
     let vel = |facing: f32, s: f32| [facing.cos() * s, 0.0, facing.sin() * s];
     match name {
-        "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" => {
+        "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" | "dwarf_hold_forge"
+        | "dwarf_hold_forge2" => {
             let dist = if name == "dwarf_lineup_far" { 6.0 } else { 3.6 };
             // dwarf_hold gives each dwarf something to hold: grass, a block, the axe and a sapling.
             let held = |i: usize| -> Option<orvale_core::gameplay::inventory::Stack> {
                 use orvale_core::gameplay::inventory::Stack;
+                // The forge sets: tools and materials of the higher tiers, to check how they sit in the fist.
+                let forge: &[&'static str] = match name {
+                    "dwarf_hold_forge" => &[
+                        "orvale:glow_steel_pickaxe",
+                        "orvale:verdant_sword",
+                        "orvale:iron_axe",
+                        "orvale:diamond",
+                    ],
+                    "dwarf_hold_forge2" => &[
+                        "orvale:rime_sword",
+                        "orvale:sunbrass_pickaxe",
+                        "orvale:verdant_ingot",
+                        "orvale:redspark_dust",
+                    ],
+                    _ => &[],
+                };
+                if let Some(&key) = forge.get(i) {
+                    return Some(match orvale_core::gameplay::data::item(key) {
+                        Some(def) => Stack::Gear(orvale_core::gameplay::item::Gear::new(def.key)),
+                        None => Stack::Material { key, count: 1 },
+                    });
+                }
                 if name != "dwarf_hold" {
                     return None;
                 }

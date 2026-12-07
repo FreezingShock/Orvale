@@ -1,0 +1,23 @@
+# World map zoom bench: open N, zoom far out, sweep in and out, and time how long the map takes to fill.
+# Run with TERRANE_MAP_LOG=1 and read the "map:" lines on stderr for tile counts and render times.
+wait_ms 3000
+click left 640 466
+wait_ms 14000
+key tap KeyN
+wait_ms 2500
+scroll -8
+wait_ms 2500
+shot zoom_out_a
+scroll -8
+wait_ms 2500
+shot zoom_out_b
+scroll 6
+wait_ms 2500
+shot zoom_in_a
+scroll 14
+wait_ms 2500
+shot zoom_in_b
+key tap Escape
+wait 10
+expect menu closed
+quit
