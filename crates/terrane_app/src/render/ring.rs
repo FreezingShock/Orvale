@@ -70,7 +70,7 @@ impl Clock {
             return p.clamp(0.0, 1.0);
         }
         match self.elapsed {
-            Some(e) => ease_out_cubic((e / RUN_SECS).clamp(0.0, 1.0)),
+            Some(e) => terrane_ui::motion::out_cubic((e / RUN_SECS).clamp(0.0, 1.0)),
             None => 0.0,
         }
     }
@@ -79,10 +79,6 @@ impl Clock {
 /// Radius of the ring in pixels for `progress` on a `w` by `h` screen. It reaches the far corner at 1.
 pub fn radius_px(progress: f32, w: f32, h: f32) -> f32 {
     progress.clamp(0.0, 1.0) * (w * w + h * h).sqrt() * 0.5
-}
-
-fn ease_out_cubic(t: f32) -> f32 {
-    1.0 - (1.0 - t).powi(3)
 }
 
 #[cfg(test)]

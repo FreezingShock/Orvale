@@ -411,8 +411,6 @@ impl App {
             .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
         gpu.pool.instant = self.capture.is_some();
         gpu.advance_pool(dt, self.spawn_settle);
-        // Field access (not `self.headless()`) so the borrow of `self.gpu` above stays disjoint.
-        let show_window = self.capture.is_none() && self.script.is_none();
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
