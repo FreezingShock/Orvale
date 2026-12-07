@@ -6,16 +6,30 @@
 //!
 //! A footstep or a landing takes its surface from the block under the feet: grass, dirt, stone, wood, sand, snow
 //! or gravel. A footstep is quieter than a break, a sprint is louder than a walk, and a landing grows with the fall.
+//! Every sound is made from a short list of parts (see `synth`), and each one is cached in `cache` in a few variants,
+//! so repeated sounds do not repeat exactly. `events` maps game events to the interface sounds in `ui`.
+pub mod cache;
+pub mod events;
 pub mod limit;
 /// The output device. Real output with the `playback` feature; a silent stub without it.
 pub mod playback;
 mod synth;
+mod ui;
 
 use synth::{render, Part, Rng};
 use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 
+pub use events::{sound_for, Event};
 pub use synth::RATE;
+pub use ui::Ui;
+
+/// Which volume slider a sound follows: the interface's, or the world's (blocks, feet and the body).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Category {
+    Ui,
+    World,
+}
 
 /// The ground under a footstep or a landing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +71,8 @@ pub enum Sound {
     Press(u8),
     /// A press the player could not pay for: a dull low knock, no chime.
     Refused,
+    /// An interface sound from `ui`, usually reached through `events::sound_for`.
+    Ui(Ui),
 }
 
 /// The chime of each button, low to high along the line: a major pentatonic run from A4.
@@ -79,6 +95,48 @@ impl Sound {
             Sound::Land { surface, .. } => 48 + surface as usize,
             Sound::Press(i) => 64 + (i as usize).min(5),
             Sound::Refused => 70,
+            Sound::Ui(u) => 80 + u.index(),
+        }
+    }
+
+    /// Which volume slider this sound follows. Buttons and the interface are UI; blocks and the body are the world.
+    pub fn category(self) -> Category {
+        match self {
+            Sound::Place(_) | Sound::Break(_) | Sound::Step { .. } | Sound::Land { .. } => {
+                Category::World
+            }
+            Sound::Press(_) | Sound::Refused | Sound::Ui(_) => Category::Ui,
+        }
+    }
+
+    /// The sound with its level and length snapped to the cache's buckets: a footstep or landing has four loudness
+    /// steps, and every other sound has one. A cached clip is rendered from this form, so it is the same for every
+    /// call that falls in the same bucket.
+    pub fn quantized(self) -> Sound {
+        let bucket =
+            |x: f32| ((x.clamp(0.0, 1.0) * cache::BUCKETS as f32) as usize).min(cache::BUCKETS - 1);
+        let centre = |b: usize| (b as f32 + 0.5) / cache::BUCKETS as f32;
+        match self {
+            Sound::Step { surface, loud } => Sound::Step {
+                surface,
+                loud: centre(bucket(loud)),
+            },
+            Sound::Land { surface, force } => Sound::Land {
+                surface,
+                force: centre(bucket(force)),
+            },
+            other => other,
+        }
+    }
+
+    /// The cache bucket of this sound within its key: 0 for every sound but a footstep or landing.
+    pub fn bucket(self) -> usize {
+        let bucket =
+            |x: f32| ((x.clamp(0.0, 1.0) * cache::BUCKETS as f32) as usize).min(cache::BUCKETS - 1);
+        match self {
+            Sound::Step { loud, .. } => bucket(loud),
+            Sound::Land { force, .. } => bucket(force),
+            _ => 0,
         }
     }
 
@@ -88,7 +146,7 @@ impl Sound {
             Sound::Place(_) => 0.7,
             Sound::Break(_) | Sound::Step { .. } => 1.0,
             Sound::Land { .. } => MAX_DECAY_K,
-            Sound::Press(_) | Sound::Refused => 1.0,
+            Sound::Press(_) | Sound::Refused | Sound::Ui(_) => 1.0,
         };
         synth::tail(&self.parts()) * decay_k * SPREAD
     }
@@ -108,6 +166,7 @@ impl Sound {
                 });
                 parts
             }
+            Sound::Ui(u) => u.parts(),
             Sound::Press(i) => {
                 let hz = PRESS_HZ[(i as usize).min(5)];
                 vec![
@@ -162,6 +221,7 @@ pub fn clip(sound: Sound, seed: u64) -> Vec<f32> {
         Sound::Land { force, .. } => (0.45 + 0.55 * force, 0.9 + 0.6 * force),
         Sound::Press(_) => (0.5, 1.0),
         Sound::Refused => (0.4, 1.0),
+        Sound::Ui(_) => (0.8, 1.0),
     };
     render(&parts, &mut rng, gain, decay)
 }
@@ -287,6 +347,7 @@ pub fn names() -> impl Iterator<Item = &'static str> {
         .chain(&LAND_NAMES)
         .chain(&BUTTON_NAMES)
         .copied()
+        .chain(Ui::ALL.iter().map(|u| u.name()))
 }
 
 impl Sound {
@@ -299,6 +360,7 @@ impl Sound {
             Sound::Land { surface, .. } => LAND_NAMES[surface as usize],
             Sound::Press(i) => BUTTON_NAMES[(i as usize).min(5)],
             Sound::Refused => BUTTON_NAMES[6],
+            Sound::Ui(u) => u.name(),
         }
     }
 }
@@ -575,6 +637,10 @@ mod tests {
         }
         assert!(keys.insert(Sound::Refused.key()));
         assert!(keys.iter().all(|&k| k < limit::KEYS));
+        for u in Ui::ALL {
+            assert!(keys.insert(Sound::Ui(u).key()), "{u:?} shares a key");
+        }
+        assert!(keys.iter().all(|&k| k < limit::KEYS));
     }
 
     #[test]
@@ -584,7 +650,7 @@ mod tests {
         sorted.sort_unstable();
         sorted.dedup();
         assert_eq!(sorted.len(), all.len(), "a sound name is repeated");
-        assert_eq!(all.len(), 9 + 9 + 7 + 7 + 7);
+        assert_eq!(all.len(), 9 + 9 + 7 + 7 + 7 + Ui::ALL.len());
     }
 
     use super::*;

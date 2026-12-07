@@ -33,6 +33,9 @@ Sound (`crates/orvale_core/src/sound/`):
   louder than a walk, a landing grows with the fall. No audio device here.
 - `synth.rs`: clips made in code (sine tones, filtered noise bursts, grains), mixed from a seed. Returns samples only.
   Sample rate constant at the top of the file.
+- `ui.rs`: the interface sounds (`Ui`: hover, menu open and close, page turn, hotbar switch, slot click, item pickup and drop, chat open, command ok and error, level up, collection tier), made from `Chirp` and `Ping` parts as well as tones and noise.
+- `events.rs`: the event table. `Event` names what happened; `sound_for` says what it sounds like. Add a game event here, not in the app.
+- `cache.rs`: the clip cache. Each sound has 3 variants (picked at random per play), footsteps and landings have 4 loudness buckets. `warm` renders everything on a background thread (`sound_prewarm`, on by default).
 - `limit.rs`: voice limits. How many sounds may play at once, and how soon the same sound may start again. A dropped sound
   never changes the game.
 - `playback.rs`: rodio output behind the `playback` feature. Without it, a silent stub with the same methods.
@@ -52,6 +55,8 @@ Sound request -> `limit` says yes or no -> `synth` clip (made once, cached) -> `
 - The figure is fine voxels on the prop grid, not blocks. Its size must stay near 1.5 blocks or the camera and collision
   (1.8 tall) will look wrong.
 - The sound clips are generated, so the game ships no audio files. Keep it that way.
+- Two volume sliders follow the category: `Sound::category()` is World (blocks, footsteps, landings) or UI (buttons, the interface). Options has Master, Music, World and UI. Settings keys `effects_volume` (World) and `ui_volume` keep their names in the file.
+- Each play varies its pitch (up to 4%, a playback speed) and level (up to 8% down) from a seeded generator.
 - Procedural animation is tuned by feel. Its constants are not physics; check with the gait captures.
 
 ## Performance mechanisms and toggles

@@ -148,6 +148,9 @@ fn landing_height(age: f32) -> f32 {
 /// The HUD's state. The bag, hotbar and equipment are in the `Profile`, which the app owns.
 #[derive(Default)]
 pub struct Hud {
+    /// Sounds the Hud asks for this frame (a pickup, a drop, a Pack or book change). The app drains them each frame and
+    /// plays them, so the Hud itself never touches audio.
+    pub cues: Vec<orvale_core::sound::Event>,
     /// The Pack is open (E). While it is, the mouse is free and the world does not dig.
     pub pack_open: bool,
     /// How far the Pack has opened: a shared `motion::Tween`, 0 shut to 1 open. It plays toward `pack_open`.
@@ -342,6 +345,13 @@ pub fn spawn_demo(hud: &mut Hud, eye: Vec3, forward: Vec3, floor: impl Fn(Vec3) 
 impl Hud {
     /// Open or close the Pack. The flag and its open motion change together, so the Pack plays its own open or close.
     pub fn set_pack_open(&mut self, open: bool) {
+        if open != self.pack_open {
+            self.cues.push(if open {
+                orvale_core::sound::Event::MenuOpen
+            } else {
+                orvale_core::sound::Event::MenuClose
+            });
+        }
         self.pack_open = open;
         self.pack_motion.go(open);
     }
@@ -349,6 +359,9 @@ impl Hud {
     /// Show the book (`true`) or gear and crafting (`false`) in the Pack. The swap plays from where it is, so a quick
     /// second press turns it round without a jump. The crafting window closes: it belongs to the gear face.
     pub fn set_book_open(&mut self, open: bool) {
+        if open != self.book_open {
+            self.cues.push(orvale_core::sound::Event::PageTurn);
+        }
         if !self.book_t.moving() {
             // At rest the tween takes the book's own timings (longer than a menu's, it is a bigger move).
             let at = self.book_t.linear();
@@ -543,6 +556,7 @@ impl Hud {
         floor: impl Fn(Vec3) -> Vec3,
     ) {
         if let Some(stack) = profile.inventory.take_one(slot) {
+            self.cues.push(orvale_core::sound::Event::ItemDrop);
             let step = Vec3::new(forward.x, 0.0, forward.z).normalize_or_zero() * 1.1;
             self.spawn(stack, floor(feet + step), now);
         }
@@ -567,6 +581,7 @@ impl Hud {
                     return true;
                 }
                 if profile.inventory.add_stack(d.stack.clone()).is_ok() {
+                    self.cues.push(orvale_core::sound::Event::ItemPickup);
                     return false;
                 }
                 d.flight = None;
