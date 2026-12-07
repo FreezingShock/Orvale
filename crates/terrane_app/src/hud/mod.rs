@@ -1103,7 +1103,8 @@ pub fn show(
                 icon: Stat::Health.icon(),
                 fill: stat_colour(Stat::Health),
                 fill_hi: [0xF0, 0x7A, 0x6A],
-                trough: [0x7A, 0x14, 0x18],
+                fill_lo: [0x9A, 0x20, 0x22],
+                trough: [0x2A, 0x08, 0x0C],
             },
             health::Counter {
                 value: defence,
@@ -1116,7 +1117,8 @@ pub fn show(
                 icon: Stat::Intelligence.icon(),
                 fill: [0x2E, 0xC4, 0xCC],
                 fill_hi: [0x9A, 0xF6, 0xFA],
-                trough: [0x12, 0x4A, 0x52],
+                fill_lo: [0x1A, 0x80, 0x8C],
+                trough: [0x0E, 0x2A, 0x33],
             },
             &hotbar_look(),
         );

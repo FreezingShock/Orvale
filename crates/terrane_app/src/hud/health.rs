@@ -22,8 +22,9 @@ const MID_SHARE: f32 = 0.20;
 /// The bar's height and its sharp corner cut.
 const BAR_H: f32 = 12.0;
 const BAR_CUT: f32 = 2.0;
-/// The label's width on the right of a bar panel.
-const LABEL_W: f32 = 74.0;
+/// The frame's width around the trough, and the gap between the bar and its value label.
+const BAR_EDGE: f32 = 1.5;
+const LABEL_GAP: f32 = 8.0;
 /// The label's text colour and the bar's outline colour (the cream and the stroke blue of the shared look).
 const LABEL: [u8; 3] = [0xF4, 0xEB, 0xD0];
 const OUTLINE: [u8; 3] = [0x7D, 0x82, 0xA8];
@@ -38,6 +39,7 @@ pub struct Bar {
     pub icon: &'static Grid,
     pub fill: [u8; 3],
     pub fill_hi: [u8; 3],
+    pub fill_lo: [u8; 3],
     pub trough: [u8; 3],
 }
 
@@ -108,7 +110,9 @@ fn rgb(c: [u8; 3]) -> Color32 {
     Color32::from_rgb(c[0], c[1], c[2])
 }
 
-/// A bar panel: the icon on the left, the bar, and `current/max` on the glass to the right.
+/// A bar panel, drawn as the sprint bar is: a sharp bevelled frame, a dark trough, a lit top band, a body, a shaded
+/// foot and a bright tip at the fill's end, with quarter dividers as inset gaps. The value label sits just past the
+/// bar, so the bar runs close to its number.
 fn paint_bar(p: &Painter, panel: Rect, bar: &Bar) {
     let fraction = if bar.max > 0.0 {
         (bar.current / bar.max).clamp(0.0, 1.0)
@@ -123,33 +127,52 @@ fn paint_bar(p: &Painter, panel: Rect, bar: &Bar) {
         pos2(inner.left(), inner.center().y - 6.0 * ICON_PX),
         ICON_PX,
     );
+    let label = format!("{:.0}/{:.0}", bar.current, bar.max);
+    let label_w = p
+        .layout_no_wrap(label.clone(), body(13.0), rgb(LABEL))
+        .size()
+        .x;
     let bar_left = inner.left() + 26.0;
-    let bar_right = inner.right() - LABEL_W;
+    let bar_right = inner.right() - label_w - LABEL_GAP;
     let rect = Rect::from_min_max(
         pos2(bar_left, inner.center().y - BAR_H / 2.0),
         pos2(bar_right, inner.center().y + BAR_H / 2.0),
     );
-    // The trough, the fill, its light top edge, then the outline.
-    crate::menu::plate::fill_bevel(p, rect, BAR_CUT, rgb(bar.trough));
-    let fill = Rect::from_min_max(
-        rect.min,
-        pos2(rect.left() + rect.width() * fraction, rect.bottom()),
+    // A drop shadow under the frame, then the frame, then the trough inside it.
+    let frame = rect.expand(BAR_EDGE);
+    crate::menu::plate::fill_bevel(
+        p,
+        frame.translate(vec2(0.0, 2.0)),
+        BAR_CUT + 1.0,
+        Color32::from_rgba_unmultiplied(0x08, 0x06, 0x10, 0x90),
     );
-    if fill.width() > 0.0 {
+    crate::menu::plate::fill_bevel(p, frame, BAR_CUT + 1.0, rgb(OUTLINE));
+    crate::menu::plate::fill_bevel(p, rect, BAR_CUT, rgb(bar.trough));
+    // The fill: a lit top band, the body, a shaded foot and a bright tip where it ends.
+    let fill_w = rect.width() * fraction;
+    if fill_w > 0.5 {
+        let fill = Rect::from_min_max(rect.min, pos2(rect.left() + fill_w, rect.bottom()));
         crate::menu::plate::fill_bevel(p, fill, BAR_CUT, rgb(bar.fill));
-        p.line_segment(
-            [
-                fill.left_top() + vec2(BAR_CUT, 1.0),
-                pos2(fill.right() - BAR_CUT, fill.top() + 1.0),
-            ],
-            egui::Stroke::new(1.0_f32, rgb(bar.fill_hi)),
-        );
+        let band = Rect::from_min_max(fill.min, pos2(fill.right(), fill.top() + BAR_H * 0.3));
+        p.rect_filled(band, 0.0, rgb(bar.fill_hi).gamma_multiply(0.8));
+        let foot = Rect::from_min_max(pos2(fill.left(), fill.top() + BAR_H * 0.78), fill.max);
+        p.rect_filled(foot, 0.0, rgb(bar.fill_lo));
+        let tip = Rect::from_min_max(pos2(fill.right() - 2.0, fill.top()), fill.max);
+        p.rect_filled(tip, 0.0, rgb(bar.fill_hi));
     }
-    crate::menu::plate::stroke_bevel(p, rect, BAR_CUT, rgb(OUTLINE));
+    // Quarter dividers: short inset gaps in the trough, not full-height lines.
+    for q in [0.25, 0.5, 0.75] {
+        let x = rect.left() + rect.width() * q;
+        let gap = Rect::from_min_max(
+            pos2(x - 0.75, rect.top() + 2.5),
+            pos2(x + 0.75, rect.bottom() - 2.5),
+        );
+        p.rect_filled(gap, 0.0, rgb(bar.trough).gamma_multiply(0.9));
+    }
     p.text(
-        pos2(inner.right(), inner.center().y),
-        Align2::RIGHT_CENTER,
-        format!("{:.0}/{:.0}", bar.current, bar.max),
+        pos2(bar_right + LABEL_GAP, inner.center().y),
+        Align2::LEFT_CENTER,
+        label,
         body(13.0),
         rgb(LABEL),
     );
