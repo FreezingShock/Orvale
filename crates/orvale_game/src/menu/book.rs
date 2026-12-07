@@ -1625,8 +1625,7 @@ fn track_view(
                     name: format!("{} {}", skill.name(), l.level),
                     tag: match l.state {
                         LevelState::Reached => "Reached",
-                        LevelState::Current => "Current level",
-                        LevelState::Next => "Next level",
+                        LevelState::Current => "Next level",
                         LevelState::Later => "Not reached",
                     }
                     .into(),
