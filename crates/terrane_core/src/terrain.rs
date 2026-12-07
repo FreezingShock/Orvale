@@ -95,10 +95,10 @@ impl std::hash::Hasher for MemoHasher {
     }
 }
 
-type MemoMap = HashMap<(i32, i32, u64), f32, std::hash::BuildHasherDefault<MemoHasher>>;
+type MemoMap = HashMap<(i32, i32, u64), (f32, i32), std::hash::BuildHasherDefault<MemoHasher>>;
 
 thread_local! {
-    /// Heights at whole-block points for the shore search, keyed by (x, z, seed).
+    /// Heights and water levels at whole-block points for the shore search, keyed by (x, z, seed).
     static SHORE_HEIGHTS: RefCell<MemoMap> = RefCell::new(MemoMap::default());
 }
 
@@ -231,16 +231,7 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     if spire_w > 0.05 {
         extra += landform::spires(seed, x, z) * spire_w;
     }
-    // Lakes sink into low ground only; up in the hills a basin would be a pit.
-    let lake_w = (1.0 - smoothstep(sea + 8.0, sea + 26.0, broad))
-        * (1.0 - mountains)
-        * (1.0 - 0.7 * st.arid);
-    if lake_w > 0.0 {
-        let l = landform::lake(seed, x, z) * lake_w;
-        if l > 0.0 {
-            h = h.min(h + (sea - 4.0 - h) * l);
-        }
-    }
+    // Lakes are sunk later, each at its own level (`Terrain::shape`).
     BaseParts {
         h,
         hills,
@@ -263,6 +254,167 @@ pub struct BaseParts {
     /// Height the landforms add on top (terraces, tors, buttes, spires). A terrace can also take some away.
     pub extra: f32,
 }
+
+/// Spacing of the grid the land's lower envelope is sampled on, in blocks.
+const ENVELOPE_GRID: i32 = 48;
+/// River levels sit this share of the envelope's height over the sea, so rivers in high country cut a little below
+/// the land round them instead of running along its top.
+const LEVEL_SHARE: f32 = 0.6;
+/// And this many blocks under it, so the hollows between envelope samples stay dry.
+const LEVEL_MARGIN: f32 = 3.0;
+
+/// The lowest raw ground (`coarse_height`) among the 3 by 3 envelope grid points round grid point (i, j). Memoized
+/// per thread: neighbouring columns ask for the same few points. A pure function of (seed, i, j).
+fn envelope_node(seed: u64, i: i32, j: i32) -> f32 {
+    let slot = ((i as u32).wrapping_mul(0x9E37_79B1) ^ (j as u32).wrapping_mul(0x85EB_CA77)) >> 20;
+    ENVELOPE_MEMO.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = &mut m[slot as usize & (ENVELOPE_MEMO_SIZE - 1)];
+        if e.0 == seed && e.1 == i && e.2 == j {
+            return e.3;
+        }
+        let mut low = f32::MAX;
+        for b in j - 1..=j + 1 {
+            for a in i - 1..=i + 1 {
+                low = low.min(grid_height(seed, a, b));
+            }
+        }
+        *e = (seed, i, j, low);
+        low
+    })
+}
+/// `coarse_height` at envelope grid point (i, j), memoized per thread: each point serves the nine envelope nodes
+/// round it.
+fn grid_height(seed: u64, i: i32, j: i32) -> f32 {
+    let slot = ((i as u32).wrapping_mul(0x85EB_CA77) ^ (j as u32).wrapping_mul(0x9E37_79B1)) >> 20;
+    GRID_MEMO.with(|m| {
+        if let Some(e) = m.borrow().get(slot as usize & (ENVELOPE_MEMO_SIZE - 1)) {
+            if e.0 == seed && e.1 == i && e.2 == j {
+                return e.3;
+            }
+        }
+        let g = ENVELOPE_GRID as f32;
+        let h = coarse_height(seed, i as f32 * g, j as f32 * g);
+        m.borrow_mut()[slot as usize & (ENVELOPE_MEMO_SIZE - 1)] = (seed, i, j, h);
+        h
+    })
+}
+const ENVELOPE_MEMO_SIZE: usize = 4096;
+thread_local! {
+    static ENVELOPE_MEMO: RefCell<Vec<(u64, i32, i32, f32)>> =
+        RefCell::new(vec![(u64::MAX, i32::MIN, i32::MIN, 0.0); ENVELOPE_MEMO_SIZE]);
+    static ENVELOPE_LAST: std::cell::Cell<(u64, i32, i32, [f32; 4])> =
+        const { std::cell::Cell::new((u64::MAX, i32::MIN, i32::MIN, [0.0; 4])) };
+    static GRID_MEMO: RefCell<Vec<(u64, i32, i32, f32)>> =
+        RefCell::new(vec![(u64::MAX, i32::MIN, i32::MIN, 0.0); ENVELOPE_MEMO_SIZE]);
+}
+
+/// The land's lower envelope at (x, z): a smooth surface that stays at or under the ground round it, sampled every
+/// `ENVELOPE_GRID` blocks and blended between samples. Water levels come from it, so water never stands above the
+/// land beside it. A coast pulls it down to the sea floor.
+pub fn envelope(seed: u64, x: f32, z: f32) -> f32 {
+    let g = ENVELOPE_GRID as f32;
+    let (fx, fz) = (x / g, z / g);
+    let (i, j) = (fx.floor() as i32, fz.floor() as i32);
+    let (tx, tz) = (fx - i as f32, fz - j as f32);
+    // Smoothstep weights: the level has no kinks at the grid lines.
+    let (tx, tz) = (tx * tx * (3.0 - 2.0 * tx), tz * tz * (3.0 - 2.0 * tz));
+    // Neighbouring columns nearly always fall in the same grid square, so its four corners are kept from the last
+    // call on this thread.
+    let [a, b, c, d] = ENVELOPE_LAST.with(|last| {
+        let l = last.get();
+        if l.0 == seed && l.1 == i && l.2 == j {
+            return l.3;
+        }
+        let corners = [
+            envelope_node(seed, i, j),
+            envelope_node(seed, i + 1, j),
+            envelope_node(seed, i, j + 1),
+            envelope_node(seed, i + 1, j + 1),
+        ];
+        last.set((seed, i, j, corners));
+        corners
+    });
+    let top = a + (b - a) * tx;
+    let bottom = c + (d - c) * tx;
+    top + (bottom - top) * tz
+}
+
+/// The water level a river or lake takes at (x, z), as a height in blocks: the water's top block is its floor.
+/// Never under the sea. High country holds its rivers high, and they come down toward the coast a block at a time.
+pub fn level_at(seed: u64, x: f32, z: f32) -> f32 {
+    let e = envelope(seed, x, z) - SEA as f32;
+    SEA as f32 + (LEVEL_SHARE * e - LEVEL_MARGIN).max(0.0)
+}
+
+/// The water level of the rivers at a column (see `level_at`), read on the middle line of each river near enough to
+/// have found it, so it is the same right across a channel. Where a stream runs into a great river's valley its level
+/// eases toward the great river's, so the two meet at one level. The sea's level where no river is near.
+pub fn river_level(seed: u64, x: f32, z: f32, rivers: &landform::Rivers) -> f32 {
+    let at = |c: &landform::RiverCut| {
+        c.present().then(|| {
+            let (px, pz) = c.centre.unwrap_or((x, z));
+            level_at(seed, px, pz)
+        })
+    };
+    match (at(rivers.great()), at(rivers.stream())) {
+        (Some(g), Some(s)) => s + (g - s) * rivers.great().strength(),
+        (Some(l), None) | (None, Some(l)) => l,
+        (None, None) => SEA as f32,
+    }
+}
+
+/// A lake's one water level: the lowest river level round its rim and at its centre, so the land round it always
+/// stands above the water. The value sits half a block over its top block, so rounding never splits a lake.
+pub fn lake_level(seed: u64, lake: &landform::Lake) -> f32 {
+    let mut low = level_at(seed, lake.x, lake.z);
+    for k in 0..8 {
+        let t = k as f32 * std::f32::consts::FRAC_PI_4;
+        low = low.min(level_at(
+            seed,
+            lake.x + t.cos() * lake.r,
+            lake.z + t.sin() * lake.r,
+        ));
+    }
+    water_top(low) as f32 + 0.5
+}
+
+/// Whether the lake whose basin is centred at (x, z) exists, from its roll (0..1): lakes lie in the lowland and the
+/// hills alike, but not up in the high ranges, and seldom in dry country. Decided once for the whole lake, at its
+/// centre, so a lake is either there in full or not at all.
+pub fn lake_allowed(seed: u64, x: f32, z: f32, roll: f32) -> bool {
+    let (wx, wz) = (
+        x + (fbm(seed ^ salt::WARP_X, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
+        z + (fbm(seed ^ salt::WARP_Z, x * 0.0019, z * 0.0019, 2) - 0.5) * 300.0,
+    );
+    let mountains = smoothstep(0.52, 0.70, fbm(seed, wx * 0.0011, wz * 0.0011, 4));
+    let arid = landform::styles(landform::climate(seed, x, z)).arid;
+    roll < (1.0 - smoothstep(0.45, 0.8, mountains)) * (1.0 - 0.8 * arid)
+}
+
+/// Rivers and lakes stand at whole multiples of this many blocks over the sea, so a river runs flat for a stretch
+/// and then drops this far in a short fall, instead of a one-block step every few blocks.
+pub const WATER_STEP: f32 = 2.0;
+
+/// The highest block holding water for a water level (`level_at`): the level rounded down to a whole step over the
+/// sea, so the sea itself is exact.
+pub fn water_top(level: f32) -> i32 {
+    let over = (level - SEA as f32).max(0.0);
+    SEA + ((over / WATER_STEP).floor() * WATER_STEP) as i32
+}
+
+/// Whether the column `dx`, `dz` blocks away is under water, when the caller already knows (see `column_near`).
+pub type Near<'a> = &'a dyn Fn(i32, i32) -> Option<bool>;
+
+/// The ground at a column and the water over it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Surface {
+    pub h: f32,
+    pub on_trail: bool,
+    /// The highest block that holds water at this column (`SEA` for the sea). Water fills every block above the
+    /// ground up to and including this one.
+    pub water: i32,
+}
 /// Rolling relief past the spawn plaza's flat pad. `rim` is the rim distance in blocks, `pad` the flat pad's
 /// edge and `end` the far end of the blend. Zero on the pad and the village (its farms reach about 50 blocks
 /// out), it fades in from the pad's edge over 18 blocks and fades out over the last 24 blocks of the blend, so
@@ -284,6 +436,12 @@ pub const MAX_TREE_DENSITY: f32 = 0.95;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Column {
     pub height: i32,
+    /// The highest block that can hold water here: `SEA` at sea and on most land, higher on a river or lake above the
+    /// sea. The column is under water when `height < water`.
+    pub water: i32,
+    /// How far the water beside this column stands over this column's own (0 almost everywhere): where a river steps
+    /// down, the lower side gets a short fall of flowing water this many blocks tall. Level 0 only.
+    pub fall: u8,
     /// Lowest fine ground under this column. Equal to `height` at level 0. A coarse cell is water
     /// if any fine column under it is under water, so the water test uses this value.
     pub low: i32,
@@ -407,11 +565,16 @@ pub fn river_strength(seed: u64, x: f32, z: f32) -> f32 {
 
 impl Terrain {
     pub fn height(&self, x: f32, z: f32) -> (f32, bool) {
+        let s = self.shape(x, z, true);
+        (s.h, s.on_trail)
+    }
+    /// The ground height, whether it is a trail, and the water level over it.
+    pub fn surface(&self, x: f32, z: f32) -> Surface {
         self.shape(x, z, true)
     }
-    /// The ground height. `trails` is false for the shore search, which only needs to know where
+    /// The ground height and water level. `trails` is false for the shore search, which only needs to know where
     /// the water is; the trail levelling is a small change near paths and costs a lot to compute.
-    fn shape(&self, x: f32, z: f32, trails: bool) -> (f32, bool) {
+    fn shape(&self, x: f32, z: f32, trails: bool) -> Surface {
         let seed = self.plan.seed;
         let BaseParts {
             h: base,
@@ -427,23 +590,44 @@ impl Terrain {
         } else {
             f32::MAX
         };
-        let mut h = base + extra * smoothstep(3.0, 12.0, td);
+        let keep = smoothstep(3.0, 12.0, td);
+        let mut h = base + extra * keep;
         h = offshore(seed, x, z, h);
-        // Rivers wind across the low and hilly land and run out into the sea or a lake.
+        let mut level = SEA as f32;
         let a = h - SEA as f32;
-        if a > landform::RIVER_SPAN.0 && a < landform::RIVER_SPAN.1 {
-            let cut = landform::river(seed, x, z);
-            let carved = landform::carve_river(h, cut, mountains, 1.0);
+        let in_span = a > landform::RIVER_SPAN.0 && a < landform::RIVER_SPAN.1;
+        let cut = in_span.then(|| landform::river(seed, x, z));
+        if let Some(cut) = &cut {
+            level = river_level(seed, x, z, cut);
+        }
+        // Lakes: a basin sinks to a few blocks under the lake's own level, and the water over it is flat. A trail
+        // keeps its ground, so it crosses on a causeway.
+        if keep > 0.0 {
+            if let Some(lake) =
+                landform::lake(seed, x, z, &|x, z, roll| lake_allowed(seed, x, z, roll))
+            {
+                let l = lake.strength * keep;
+                if l > 0.0 {
+                    let lake_level = lake_level(seed, &lake);
+                    h = h.min(h + (lake_level - 4.0 - h) * l);
+                    level += (lake_level - level) * smoothstep(0.0, 0.4, l);
+                }
+            }
+        }
+        // Rivers wind across the low and hilly land, stepping down from the hills to the sea or a lake.
+        let mut water = water_top(level);
+        if let Some(cut) = cut {
+            let carved = landform::carve_river(h, cut, mountains, 1.0, level, water);
             // A trail fords the river on a low causeway a block or so above the water, which slopes into the
             // valley on either side instead of standing up as a wall of the old ground.
-            let ford = carved.max(h.min(SEA as f32 + 1.5));
+            let ford = carved.max(h.min(water as f32 + 1.5));
             h = ford + (carved - ford) * smoothstep(2.5, 9.0, td);
         }
         // Shore: the land within 6 blocks of the sea is pulled down to a gentle slope, so the beach
         // is a long gradual band instead of a cliff. Water and the coastline itself do not move.
         h = shore_profile(h);
         // Trails: level the small bumps so a path is walkable. The big shape of the land stays.
-        let on_trail = td < trail_half_width(x, z) && h > SEA as f32 + 0.5;
+        let on_trail = td < trail_half_width(x, z) && h > water as f32 + 0.5;
         if td < 12.0 {
             let smooth = h - (hills - fbm(seed ^ salt::HILLS, x * 0.008, z * 0.008, 1)) * amp;
             h += (smooth - h) * (1.0 - smoothstep(2.0, 12.0, td));
@@ -460,6 +644,10 @@ impl Terrain {
             let d = lm.rim_distance(x, z) / lm.radius;
             let w = 1.0 - smoothstep(lm.kind.blend_flat(), outer, d);
             h += (lm.ground - h) * w;
+            // A landmark's ground stays dry: river water near it settles under the ground it was built on.
+            if w > 0.0 && water > SEA {
+                water = water.min((lm.ground.floor() as i32 - 2).max(SEA));
+            }
             if lm.kind == Kind::SpawnPlaza {
                 let rim = lm.rim_distance(x, z);
                 let pad = lm.radius * lm.kind.blend_flat();
@@ -468,7 +656,7 @@ impl Terrain {
                     * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h);
             }
         }
-        (h, on_trail)
+        Surface { h, on_trail, water }
     }
     /// The top block of a column in the spawn plaza's flat ground, or the block it already had.
     /// The paving is laid over the flat pad, a circle, so its edge is where the ground starts to bend
@@ -495,21 +683,28 @@ impl Terrain {
         1.0 - smoothstep(pad + SPAWN_ZONE, pad + SPAWN_ZONE + feather, rim)
     }
     pub fn column(&self, x: i32, z: i32, slope: i32) -> Column {
-        let (h, t) = self.height(x as f32, z as f32);
-        self.column_with(x, z, h, t, slope)
+        let s = self.surface(x as f32, z as f32);
+        self.column_with(x, z, s, slope)
     }
     /// `slope` is the steepest height difference to a neighbouring column, in blocks per block.
     /// True when there is water within `reach` blocks of (x, z). Looks out in 4 directions, one
     /// block per step, and stops at `reach`, so a column far from water costs only a few samples.
     /// Depends only on the seed and the position.
-    fn water_within(&self, x: i32, z: i32, reach: f32) -> bool {
+    fn water_within(&self, x: i32, z: i32, reach: f32, near: Near) -> bool {
         const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
         for r in 1..=(reach.ceil() as i32) {
             if r as f32 > reach {
                 break;
             }
             for (dx, dz) in DIRS {
-                if self.shore_height(x + dx * r, z + dz * r) < SEA as f32 {
+                if let Some(wet) = near(dx * r, dz * r) {
+                    if wet {
+                        return true;
+                    }
+                    continue;
+                }
+                let (h, water) = self.shore_height(x + dx * r, z + dz * r);
+                if h < water as f32 {
                     return true;
                 }
             }
@@ -519,12 +714,13 @@ impl Terrain {
     /// Ground height at a whole-block point for the shore search, memoized. The search asks for
     /// the same points from many neighbouring columns, so the memo cuts most of the work. The value
     /// is a pure function of the seed and the point, so the memo changes speed, never results.
-    fn shore_height(&self, x: i32, z: i32) -> f32 {
+    fn shore_height(&self, x: i32, z: i32) -> (f32, i32) {
         let key = (x, z, self.plan.seed);
         if let Some(h) = SHORE_HEIGHTS.with(|m| m.borrow().get(&key).copied()) {
             return h;
         }
-        let (h, _) = self.shape(x as f32, z as f32, false);
+        let s = self.shape(x as f32, z as f32, false);
+        let h = (s.h, s.water);
         SHORE_HEIGHTS.with(|m| {
             let mut m = m.borrow_mut();
             if m.len() >= SHORE_MEMO_MAX {
@@ -550,11 +746,19 @@ impl Terrain {
         let dither = (rand(seed ^ salt::SAND_DITHER, x as i32, z as i32) - 0.5) * 1.5;
         (2.0 + 1.5 * patch + 2.5 * exposed) * gentle + dither
     }
-    pub fn column_with(&self, x: i32, z: i32, h: f32, on_trail: bool, slope: i32) -> Column {
+    pub fn column_with(&self, x: i32, z: i32, surface: Surface, slope: i32) -> Column {
+        self.column_near(x, z, surface, slope, &|_, _| None)
+    }
+    /// `column_with`, where `near(dx, dz)` may already know whether the column `dx`, `dz` blocks away is under water
+    /// (`None` when it does not). The generator passes the grid of columns it has already computed.
+    pub fn column_near(&self, x: i32, z: i32, surface: Surface, slope: i32, near: Near) -> Column {
+        let Surface { h, on_trail, water } = surface;
         let seed = self.plan.seed;
         let (xf, zf) = (x as f32, z as f32);
         let height = h.floor() as i32;
         let above = height - SEA;
+        // Height over the water: negative on a river or lake bed and on the sea floor alike.
+        let dry = height - water;
         let clim = landform::climate(seed, xf, zf);
         let temp = clim.temp - above.max(0) as f32 / 400.0;
         let moist = clim.moist;
@@ -602,16 +806,16 @@ impl Terrain {
             biome
         };
         // Shore sand lies only where real shores put it: near the water, on gentle ground.
-        let sand_here = if above < 0 {
+        let sand_here = if dry < 0 {
             false
-        } else if above <= 6 && slope < 3 {
+        } else if dry <= 6 && slope < 3 {
             let reach = self.sand_reach(xf, zf, slope);
-            reach > 0.0 && self.water_within(x, z, reach)
+            reach > 0.0 && self.water_within(x, z, reach, near)
         } else {
             false
         };
         // A trail is only land: the trail smoothing can drop a column under the sea, and that column stays seabed.
-        let top = if on_trail && above >= 0 {
+        let top = if on_trail && dry >= 0 {
             Block::Path
         } else if slope >= 3 && !(biome == Biome::Snow && slope < 5 && above > 30) {
             // A steep bank is stone at the shore, and stone or dark stone further up. Snow holds on the
@@ -623,9 +827,9 @@ impl Terrain {
             }
         } else if sand_here {
             Block::Sand
-        } else if above < 0 {
+        } else if dry < 0 {
             // Underwater ground: patches of sand, gravel and clay.
-            seabed_material(seed, xf, zf, -above)
+            seabed_material(seed, xf, zf, -dry)
         } else {
             match biome {
                 Biome::Snow => Block::Snow,
@@ -639,7 +843,7 @@ impl Terrain {
                 Biome::Marsh => {
                     // Clay in broad patches near the water (a wide scale, so the map has no speckle).
                     if fbm(seed ^ salt::MARSH_MUD, xf * 0.012, zf * 0.012, 2) > 0.58
-                        && self.water_within(x, z, 6.0)
+                        && self.water_within(x, z, 6.0, near)
                     {
                         Block::Clay
                     } else {
@@ -670,7 +874,7 @@ impl Terrain {
         // The spawn plaza's paving and paths, set on the column itself so every level of detail shows them.
         let top = self.village_top(x, z, height, top, biome);
         // Only the biomes that plant trees sample the stand fields, so underwater and bare ground skip them.
-        let tree_density = if on_trail || slope >= 3 || biome == Biome::Ocean {
+        let tree_density = if on_trail || slope >= 3 || biome == Biome::Ocean || dry < 0 {
             0.0
         } else {
             // Two slow noise fields decide the stands: `wood` makes thick woods and `grove` makes
@@ -737,11 +941,11 @@ impl Terrain {
             // low banks beside water grow a fringe of trees (gallery woods along rivers and lakes).
             let steep = 1.0 - 0.5 * smoothstep(0.5, 2.5, slope as f32);
             let line = 1.0 - smoothstep(95.0, 135.0, above as f32);
-            let bank = if (1..=5).contains(&above)
+            let bank = if (1..=5).contains(&dry)
                 && !matches!(biome, Biome::Desert | Biome::Beach | Biome::Snow)
                 && top != Block::Sand
             {
-                0.25 * stand.max(0.3) * f32::from(self.water_within(x, z, 5.0))
+                0.25 * stand.max(0.3) * f32::from(self.water_within(x, z, 5.0, near))
             } else {
                 0.0
             };
@@ -814,6 +1018,8 @@ impl Terrain {
         let shade = 1.0 + patch * 0.70 + fine * 0.12 - litter;
         Column {
             height,
+            water,
+            fall: 0,
             low: height,
             top,
             biome,
@@ -835,8 +1041,9 @@ mod tests {
         let (mut sand, mut land) = (0, 0);
         for z in (-1500..1500).step_by(7) {
             for x in (-1500..1500).step_by(7) {
-                let (h, _) = t.height(x as f32, z as f32);
-                let c = t.column_with(x, z, h, false, 0);
+                let mut s = t.surface(x as f32, z as f32);
+                s.on_trail = false;
+                let c = t.column_with(x, z, s, 0);
                 if c.height < SEA {
                     continue;
                 }
@@ -844,7 +1051,7 @@ mod tests {
                 if c.top == Block::Sand {
                     sand += 1;
                     assert!(
-                        t.water_within(x, z, 6.75),
+                        t.water_within(x, z, 6.75, &|_, _| None),
                         "sand at {x},{z} is too far from water"
                     );
                 }

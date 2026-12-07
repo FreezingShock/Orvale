@@ -70,12 +70,20 @@ impl Entry {
 }
 
 /// Pairs of kinds that share a name on purpose, with the reason. Each one is checked against the list: it must repeat.
-pub const SHARED: &[(&str, Kind, Kind, &str)] = &[(
-    "wheat",
-    Kind::Block,
-    Kind::Prop,
-    "the wheat block is the plant the ground draws with the wheat prop (ground.rs)",
-)];
+pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
+    (
+        "wheat",
+        Kind::Block,
+        Kind::Prop,
+        "the wheat block is the plant the ground draws with the wheat prop (ground.rs)",
+    ),
+    (
+        "rose",
+        Kind::Block,
+        Kind::Prop,
+        "the rose block is the plant drawn with the rose prop (item_look::plant_sprite)",
+    ),
+];
 
 fn build() -> Vec<Entry> {
     fn push(out: &mut Vec<Entry>, kind: Kind, names: impl Iterator<Item = &'static str>) {

@@ -21,6 +21,11 @@ The vertex stays 16 bytes. Biome-blended grass keeps its per-corner biome colour
 block's art (`TINT_ART`), so grass and leaves still share one colour per biome. Leaves keep their own texel holes
 (`fs_leaf`); their art entry is flat.
 
+No block is left as a plain cube. Blocks with a flat art entry each have their own drawing: leaves (`fs_leaf`), water
+(`water.wgsl`), glass (`fs_glass` puts a pale rim on each block and two diagonal glints, on the same 16-per-block
+grid, fading out with distance), and plants. Plants, rose and wheat included, are cross-shaped walk-through blocks
+drawn as fine-voxel sprites (`sprites.rs`, `item_look::plant_sprite`), never as cubes (Nathan, 7 Dec 2026).
+
 ## Faces
 
 `Art::same` puts one pattern on every face. `Art::faces(top, side, bottom, ...)` splits them:
