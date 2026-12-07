@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
-use terrane_core::map::{self, Look, MapStore, CLOUD_PERIOD, LEVELS, TILE_PX};
+use terrane_core::map::{self, Look, MapStore, LEVELS, TILE_PX};
 use terrane_core::world::Shared;
 use terrane_core::{ChunkPos, CS, WORLD_CHUNKS_Y};
 
@@ -23,6 +23,8 @@ use terrane_core::{ChunkPos, CS, WORLD_CHUNKS_Y};
 pub const MAX_LOD: u8 = 1;
 /// The most tile images the map thread keeps (each 256 KB).
 const THREAD_IMAGES: usize = 192;
+/// The most cloud images kept (each 256 KB). Clouds are not repeated, so each unexplored tile has its own.
+const CLOUD_IMAGES: usize = 256;
 /// The most tile textures the views keep on the GPU (each 256 KB).
 const TEXTURES: usize = 160;
 /// Tile images uploaded per frame at most, so a burst of tiles never stalls a frame.
@@ -435,19 +437,18 @@ impl Worker {
         &e.0
     }
 
-    /// Plain cloud for a tile far from any explored ground. The pattern repeats every `CLOUD_PERIOD` level-0 tiles, so
-    /// at the levels where that is a whole number of tiles, a few images serve every tile. Where it is less than one
-    /// tile (level 4 and coarser), each tile needs its own image, or the repeat shows as a grid.
+    /// Plain cloud for a tile far from any explored ground. The cloud is procedural and does not repeat, so each tile
+    /// has its own image. The images are kept for a while, and the cache is cleared when it grows past its cap.
     fn cloud(&mut self, k: Key) -> Vec<u8> {
-        let per = CLOUD_PERIOD >> k.0;
-        let p = if per >= 1 { per } else { i32::MAX };
-        let rep = (k.0, k.1.rem_euclid(p), k.2.rem_euclid(p));
+        if self.clouds.len() >= CLOUD_IMAGES {
+            self.clouds.clear();
+        }
         let look = self.pal.look;
         self.clouds
-            .entry(rep)
+            .entry(k)
             .or_insert_with(|| {
                 let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
-                map::cloud_tile((rep.1, rep.2), rep.0, &look, &mut out);
+                map::cloud_tile((k.1, k.2), k.0, &look, &mut out);
                 out
             })
             .clone()
@@ -466,6 +467,9 @@ pub struct MapView {
     asked: [u64; 2],
     /// The fullscreen map's state.
     pub full: draw::Full,
+    /// How far the minimap has grown in, 0 (hidden) to 1 (shown). It shrinks into its corner while the inventory is
+    /// open and grows back out when it closes.
+    pub mini: f32,
 }
 
 impl MapView {
@@ -480,6 +484,7 @@ impl MapView {
             shown: Default::default(),
             asked: [0; 2],
             full: draw::Full::default(),
+            mini: 0.0,
         }
     }
 
@@ -499,6 +504,16 @@ impl MapView {
             .unwrap_or_else(|e| e.into_inner())
             .cell(x, z);
         cell.known().then(|| cell.surface())
+    }
+
+    /// Steps the minimap's growth toward `want` by `dt` seconds and returns it (0 hidden to 1 shown).
+    pub fn step_mini(&mut self, dt: f32, want: bool) -> f32 {
+        self.mini = if want {
+            (self.mini + dt / terrane_ui::motion::BASE).min(1.0)
+        } else {
+            (self.mini - dt / terrane_ui::motion::CLOSE).max(0.0)
+        };
+        self.mini
     }
 
     /// Chunk columns explored in this world.

@@ -24,6 +24,11 @@ fn coarse_cells_are_water_wherever_fine_water_is() {
                         }
                     }
                     let Some((ctop, cb)) = top else { continue };
+                    // A canopy at level 1 is drawn in 2-block cells, so near the water it can reach over a fine
+                    // column that no leaf covers at level 0. That is the trees' detail, not the water's.
+                    if terrane_core::block::is_leaf(cb) {
+                        continue;
+                    }
                     for dx in 0..2 {
                         for dz in 0..2 {
                             let (x, z) = (ox + i as i32 * 2 + dx, oz + k as i32 * 2 + dz);
@@ -38,7 +43,10 @@ fn coarse_cells_are_water_wherever_fine_water_is() {
                             };
                             *stats.entry(key).or_insert(0) += 1;
                             if key == "coarse solid over fine water" {
-                                assert_eq!(ctop, ft, "water surface must agree at x {x} z {z}");
+                                assert_eq!(
+                                    ctop, ft,
+                                    "water surface must agree at x {x} z {z} (coarse block {cb})"
+                                );
                             }
                         }
                     }
