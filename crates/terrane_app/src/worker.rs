@@ -246,6 +246,7 @@ fn worker(
     let mut aim_moved = false; // the aim or the world changed, so the target must be found again
                                // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
     let mut inflight: Option<mesher::Pending> = None;
+    let mut last_pending: Option<f32> = None; // the last `Msg::Pending` sent
     loop {
         let first = if queue.is_empty() && !dirty && inflight.is_none() && fluid.pending() == 0 {
             match rx.recv_timeout(Duration::from_millis(100)) {
@@ -435,7 +436,12 @@ fn worker(
             .chain(batch.iter().map(|(p, _)| p))
             .map(|p| chunk_dist(*p, cam))
             .fold(f32::INFINITY, f32::min);
-        let _ = tx.send(Msg::Pending(nearest));
+        // Sent only when the value changes. On a still camera with nothing queued this used to go out on every
+        // 100 ms wake-up, so the render side never saw the world go quiet.
+        if last_pending != Some(nearest) {
+            last_pending = Some(nearest);
+            let _ = tx.send(Msg::Pending(nearest));
+        }
         let start = |world: &mut World, jobs| {
             mesher::start(
                 world,
