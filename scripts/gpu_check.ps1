@@ -211,18 +211,27 @@ foreach ($shot in $shots) {
 $inputRows = @()
 $inputFails = 0
 $inputDir = Join-Path $runDir 'input'
+# Scripts never read Nathan's own settings: they run with APPDATA pointed at a private folder whose settings enable
+# cheats (the creative scripts need /gamemode) and keep the default binds. A script that rebinds keys or unbinds W
+# then cannot leak into his real settings.txt (7 Dec: a rebind check unbound W there).
+$scriptAppData = Join-Path $runDir 'script-appdata'
+New-Item -ItemType Directory -Force -Path (Join-Path $scriptAppData 'Orvale') | Out-Null
+Set-Content -Path (Join-Path $scriptAppData 'Orvale\settings.txt') -Value 'cheats = true' -Encoding ASCII
+$realAppData = $env:APPDATA
 foreach ($script in Get-ChildItem (Join-Path $Repo 'docs\workflow\input-scripts') -Filter '*.input' -ErrorAction SilentlyContinue) {
     $name = $script.BaseName
     $outDir = Join-Path $inputDir $name
     New-Item -ItemType Directory -Force -Path $outDir | Out-Null
     $env:TERRANE_INPUT = $script.FullName
     $env:TERRANE_INPUT_OUT = $outDir
+    $env:APPDATA = $scriptAppData
     try {
         $run = Start-Process -FilePath $exe -ArgumentList "$Seed" -WorkingDirectory $Repo -WindowStyle Hidden -PassThru
         $finished = (Wait-Exit $run ($RunTimeoutMin * 60 * 1000))
         if (-not $finished) { $run.Kill() }
     } finally {
         Remove-Item Env:TERRANE_INPUT, Env:TERRANE_INPUT_OUT -ErrorAction SilentlyContinue
+        $env:APPDATA = $realAppData
     }
     if (-not $finished) { $inputRows += "| $name | timed out | FAIL |"; $inputFails++; continue }
     if ($run.ExitCode -eq 0) { $status = 'PASS' } else { $status = 'FAIL'; $inputFails++ }
