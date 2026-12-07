@@ -175,7 +175,11 @@ mod tests {
         let pos = ChunkPos::new(1, -2, 0, 3);
         let (ox, oy, oz) = pos.origin();
         let span = CS as f32 * pos.cell() as f32;
-        for v in vertices(pos, &[quad(0, 0, 0, 1, 1, 0), quad(31, 31, 31, 1, 1, 5)], None) {
+        for v in vertices(
+            pos,
+            &[quad(0, 0, 0, 1, 1, 0), quad(31, 31, 31, 1, 1, 5)],
+            None,
+        ) {
             assert!(v.pos[0] >= ox as f32 && v.pos[0] <= ox as f32 + span);
             assert!(v.pos[1] >= oy as f32 && v.pos[1] <= oy as f32 + span);
             assert!(v.pos[2] >= oz as f32 && v.pos[2] <= oz as f32 + span);

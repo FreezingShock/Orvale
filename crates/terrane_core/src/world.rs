@@ -698,40 +698,58 @@ impl Shared {
     /// Blocks for block light: the chunk at `pos` with `REACH` cells of its 26 neighbours on every side, in the
     /// `light::flood_n` layout. Neighbours are read as the world has them (generated, edited or from memory), so a
     /// lantern across a chunk border reaches this chunk's cells. Only meaningful for the finest level.
-    pub fn wide_padded(&self, pos: ChunkPos) -> Vec<u8> {
+    /// Returns `None` when none of the 27 chunks holds a lantern: their light is all zero, and the caller skips the
+    /// flood. Each neighbour is read once, and its rows are copied in runs of `CS` cells.
+    pub fn wide_padded(&self, pos: ChunkPos) -> Option<Vec<u8>> {
         let m = crate::light::REACH;
         let n = CS + 2 * m;
+        // The palettes say whether a lantern can be there at all, which is the usual case: then no dense copy is made.
+        let chunks: Vec<(i32, i32, i32, Cow<'_, Chunk>)> = (-1..=1i32)
+            .flat_map(|dy| (-1..=1i32).flat_map(move |dz| (-1..=1i32).map(move |dx| (dx, dy, dz))))
+            .map(|(dx, dy, dz)| {
+                let np = ChunkPos::new(pos.lod, pos.x + dx, pos.y + dy, pos.z + dz);
+                (dx, dy, dz, self.chunk(np))
+            })
+            .collect();
+        if !chunks
+            .iter()
+            .any(|(_, _, _, c)| c.may_contain(crate::mesh::LANTERN))
+        {
+            return None;
+        }
+        let dense: Vec<(i32, i32, i32, Vec<u8>)> = chunks
+            .iter()
+            .map(|(dx, dy, dz, c)| (*dx, *dy, *dz, c.to_dense()))
+            .collect();
         let mut w = vec![0u8; n * n * n];
-        for dy in -1..=1i32 {
-            for dz in -1..=1i32 {
-                for dx in -1..=1i32 {
-                    let np = ChunkPos::new(pos.lod, pos.x + dx, pos.y + dy, pos.z + dz);
-                    let dense = self.chunk(np).to_dense();
-                    for y in 0..CS {
-                        for z in 0..CS {
-                            for x in 0..CS {
-                                // The neighbour's cell in this chunk's coordinates, shifted into the window.
-                                let wx = dx as isize * CS as isize + x as isize + m as isize;
-                                let wy = dy as isize * CS as isize + y as isize + m as isize;
-                                let wz = dz as isize * CS as isize + z as isize + m as isize;
-                                if wx < 0
-                                    || wy < 0
-                                    || wz < 0
-                                    || wx >= n as isize
-                                    || wy >= n as isize
-                                    || wz >= n as isize
-                                {
-                                    continue;
-                                }
-                                let (wx, wy, wz) = (wx as usize, wy as usize, wz as usize);
-                                w[wx + wz * n + wy * n * n] = dense[idx(x, y, z)];
-                            }
-                        }
+        for (dx, dy, dz, d) in &dense {
+            // This neighbour's cell (0, 0, 0) sits at window offset (dx * CS + m) on each axis.
+            let ox = *dx as isize * CS as isize + m as isize;
+            let oy = *dy as isize * CS as isize + m as isize;
+            let oz = *dz as isize * CS as isize + m as isize;
+            // Clip the run of x cells to the window: x in [x0, x1) of the neighbour lands inside 0..n.
+            let x0 = (-ox).clamp(0, CS as isize) as usize;
+            let x1 = (n as isize - ox).clamp(0, CS as isize) as usize;
+            if x0 >= x1 {
+                continue;
+            }
+            for y in 0..CS {
+                let wy = oy + y as isize;
+                if wy < 0 || wy >= n as isize {
+                    continue;
+                }
+                for z in 0..CS {
+                    let wz = oz + z as isize;
+                    if wz < 0 || wz >= n as isize {
+                        continue;
                     }
+                    let src = idx(x0, y, z);
+                    let dst = (ox + x0 as isize) as usize + wz as usize * n + wy as usize * n * n;
+                    w[dst..dst + (x1 - x0)].copy_from_slice(&d[src..src + (x1 - x0)]);
                 }
             }
         }
-        w
+        Some(w)
     }
 
     /// The mesh of `pos` from its padded blocks `p` (as `padded` returns them), so a caller that also needs the
