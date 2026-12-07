@@ -1,0 +1,19 @@
+# Streaming lag: hop 96 blocks east five times, three seconds apart. Run with TERRANE_STREAM_LOG=1 and read the
+# "stream lodN" lines (wait from a chunk being wanted to its batch starting). Needs cheats = true.
+wait_ms 4000
+click left 640 466
+wait_ms 20000
+say /gamemode creative
+wait_ms 500
+say /tp 96 90 0
+wait_ms 3000
+say /tp 192 90 0
+wait_ms 3000
+say /tp 288 90 0
+wait_ms 3000
+say /tp 384 90 0
+wait_ms 3000
+say /tp 480 90 0
+wait_ms 5000
+shot hop_end
+quit

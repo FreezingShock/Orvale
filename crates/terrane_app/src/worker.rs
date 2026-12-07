@@ -244,6 +244,11 @@ fn worker(
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
+    // `TERRANE_STREAM_LOG=1`: the wait from a chunk first being wanted to its batch starting, printed every 2 s.
+    let stream_log = std::env::var_os("TERRANE_STREAM_LOG").is_some();
+    let mut wanted_at: HashMap<ChunkPos, Instant> = HashMap::new();
+    let mut lag_ms: Vec<(u8, f32)> = Vec::new();
+    let mut lag_print = Instant::now();
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
                                          // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
@@ -421,6 +426,12 @@ fn worker(
                 None => Some((bounds.clone(), Instant::now())),
             };
             wanted = selection.iter().copied().collect();
+            if stream_log {
+                wanted_at.retain(|p, _| wanted.contains(p));
+                for p in &wanted {
+                    wanted_at.entry(*p).or_insert_with(Instant::now);
+                }
+            }
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
             sent.retain(|p| {
@@ -480,6 +491,29 @@ fn worker(
             let Some(p) = queue.pop() else { break };
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
+        }
+        if stream_log {
+            for (p, _) in &batch {
+                if let Some(t) = wanted_at.remove(p) {
+                    lag_ms.push((p.lod, t.elapsed().as_secs_f32() * 1000.0));
+                }
+            }
+            if lag_print.elapsed() >= Duration::from_secs(2) && !lag_ms.is_empty() {
+                lag_print = Instant::now();
+                for lod in 0..3u8 {
+                    let v: Vec<f32> = lag_ms.iter().filter(|l| l.0 == lod).map(|l| l.1).collect();
+                    if !v.is_empty() {
+                        let max = v.iter().cloned().fold(0.0, f32::max);
+                        let mean = v.iter().sum::<f32>() / v.len() as f32;
+                        eprintln!(
+                            "stream lod{lod}: {} chunks, wait mean {mean:.0} ms, max {max:.0} ms, queued {}",
+                            v.len(),
+                            queue.len()
+                        );
+                    }
+                }
+                lag_ms.clear();
+            }
         }
         // The nearest chunk not yet sent: the next in the queue, or one of the batch just taken.
         let nearest = queue
