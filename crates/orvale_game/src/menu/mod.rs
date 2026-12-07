@@ -149,6 +149,8 @@ impl Menu {
     pub fn close(&mut self) {
         self.open = false;
         self.page = Page::Pause;
+        // A bind waiting for a key must not outlive the menu: the next key press would be taken as that bind.
+        self.listening = None;
         // The next open fades in from nothing, rather than resuming a page that was leaving.
         self.morph = morph::Morph::default();
         self.morph_last = None;
@@ -545,5 +547,21 @@ impl terrane_app::game::Game for Builtin {
             }
             None => self.menu.close(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_the_menu_ends_a_bind_that_was_waiting_for_a_key() {
+        // The Controls tab waits for a key after its bind button is clicked. Closing the menu with the pointer (Resume)
+        // must end that wait, or the next key press is taken as the bind and walking never sees it.
+        let mut menu = Menu::default();
+        menu.open(Page::Options);
+        menu.listening = Some(0);
+        menu.close();
+        assert_eq!(menu.listening, None);
     }
 }

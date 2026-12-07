@@ -10,7 +10,8 @@ key. Scripted input (`TERRANE_INPUT`) replays timed input inside the app and che
   OS keystroke or click is sent. Every step goes to the app's own handlers (the same ones the window's events
   call), so a run cannot reach the desktop it runs on.
 - Shots and the report go to a folder, `captures/input` by default, or `TERRANE_INPUT_OUT`.
-- No save is read or written. A run starts a sample player on seed 7, like a capture.
+- No save is read or written, and a run never writes the player's `settings.txt`, even when a step rebinds a key
+  (7 Dec: a rebind check saved an unbound Walk forward into a real settings file). A run starts a sample player on seed 7, like a capture.
 - It does not run with `TERRANE_CAPTURE` at the same time: the app exits with status 2 if both are set.
 
 ## Run it
@@ -72,6 +73,8 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect gear <slot> <item>` | The armour slot `helmet`, `chestplate` (or `chest`), `leggings` or `boots` holds the item key, such as `orvale:wood_helmet`. `none` means the slot is empty. |
 | `expect pos <x> <y> <z> [tol]` | The player's feet are within `tol` blocks (default 0.5) of x, y, z on every axis. |
 | `expect bind <name> <text>` | The bind text in the settings for an action, by its file name (`forward`, `pack`, `hotbar_3`). Text is `Ctrl+KeyP`, `MouseLeft` or `none`. |
+| `mark` | Remembers where the feet are now, for `expect moved`. |
+| `expect moved <blocks>` | The feet moved at least this far across the ground (x and z) since the last `mark`. Use it when a walk may be stopped by a wall, and read the report's `moved` figure. |
 | `quit` | Ends the run here. |
 
 Two shortcuts expand at parse time: `key tap` and `click` are a press and a release on the next frame, so a
