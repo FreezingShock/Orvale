@@ -359,7 +359,11 @@ mod tests {
         let mut names: Vec<String> = data::MATERIALS.iter().map(|m| m.name.to_string()).collect();
         names.extend(data::ITEMS.iter().map(|i| i.name.to_string()));
         names.extend(data::BLOCK_RECIPES.iter().map(|r| r.name.to_string()));
-        for def in blocks::DEFS.iter().skip(1) {
+        for (id, def) in blocks::DEFS.iter().enumerate().skip(1) {
+            // Flowing water is a level of the water, not an item a player holds, so it has no name to show.
+            if terrane_core::block::flow_amount(id as u8).is_some() {
+                continue;
+            }
             names.push(kind_name(def.name));
         }
         for name in &names {

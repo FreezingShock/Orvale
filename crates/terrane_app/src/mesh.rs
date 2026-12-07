@@ -125,7 +125,6 @@ pub(crate) fn expand(
         if face % 2 == 0 {
             base[d] += 1.0;
         }
-        let rgb = color_of(block as u8);
         let grass = ground_color::is_blended(block);
         // Bits 6-7 of the alpha byte: 1 follows the seasons, 2 takes snow in winter only (atmosphere.wgsl).
         let seasonal = season_mode(block);
@@ -133,14 +132,16 @@ pub(crate) fn expand(
             let mut p = base;
             p[u] += w * a;
             p[v] += h * b;
-            let rgb = if grass { ground.corner_rgb(p) } else { rgb };
-            // Baked block light: the four cells touching this corner on the air side of the face.
-            let rgb = match light {
-                Some(l) => lit(
-                    rgb,
-                    corner_light(l, base, u, v, d, face % 2 == 0, p[u], p[v]),
-                ),
-                None => rgb,
+            // Baked block light (TERRANE_BLOCK_LIGHT=1): the four cells touching this corner on the air side of the face.
+            let glow = light.map(|l| corner_light(l, base, u, v, d, face % 2 == 0, p[u], p[v]));
+            // Blended ground carries its biome colour (tint mode), with the light baked in; every other block
+            // carries its id and its light level, and the shader takes its colours and pattern from the art table
+            // and applies the light (see `surface` and `vs_main`).
+            let rgb = if grass {
+                let c = ground.corner_rgb(p);
+                tinted(glow.map_or(c, |lv| lit(c, lv)))
+            } else {
+                by_id(block as u8, glow.unwrap_or(0))
             };
             p[u] += grow * (2.0 * a - 1.0);
             p[v] += grow * (2.0 * b - 1.0);
@@ -321,12 +322,29 @@ fn push_cards(
                             origin[1] + p[1] * cell,
                             origin[2] + p[2] * cell,
                         ],
-                        color: [rgb[0], rgb[1], (rgb[2] & !3) | seasonal, alpha],
+                        color: {
+                            let t = tinted(rgb);
+                            [t[0], t[1], (t[2] & !3) | seasonal, alpha]
+                        },
                     });
                 }
             }
         }
     }
+}
+
+/// The colour bytes of a vertex that carries its own colour (tint mode): the low bit of green is set, so the shader
+/// knows to use the colour as it is. At most 1/255 off the colour.
+pub(crate) fn tinted(rgb: [u8; 3]) -> [u8; 3] {
+    [rgb[0], rgb[1] | 1, rgb[2]]
+}
+
+/// The colour bytes of a vertex that names its block (art mode): red is the block id and green is 0 (low bit clear),
+/// so the shader reads the block's colours and pattern from the art table. Green's bits 1-4 carry the baked block
+/// light level (0 to LIGHT_MAX), which the shader turns into the same warm gain as `lit`. Blue keeps only the
+/// season bits, which `emit` adds.
+pub(crate) fn by_id(block: u8, light: u8) -> [u8; 3] {
+    [block, light.min(terrane_core::light::LIGHT_MAX) << 1, 0]
 }
 
 /// How a block takes the seasons: 1 for green grass (meadow, forest, pine wood and marsh) and the leaves of the

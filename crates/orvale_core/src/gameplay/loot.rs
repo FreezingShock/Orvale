@@ -47,6 +47,10 @@ const ORE_DROPS: &[(&str, &str)] = &[
     ("coal_ore", "orvale:coal"),
     ("iron_ore", "orvale:iron_bars"),
     ("gold_ore", "orvale:gold_bars"),
+    ("lapis_ore", "orvale:lapis_lazuli"),
+    ("redspark_ore", "orvale:redspark_dust"),
+    ("diamond_ore", "orvale:diamond"),
+    ("emerald_ore", "orvale:emerald"),
 ];
 
 /// The blocks the Mining skill works: stone-class blocks and ores. Breaking Power, Mining Speed and Mining
@@ -61,6 +65,10 @@ const MINING_BLOCKS: &[&str] = &[
     "coal_ore",
     "iron_ore",
     "gold_ore",
+    "lapis_ore",
+    "redspark_ore",
+    "diamond_ore",
+    "emerald_ore",
 ];
 
 /// The rare Mining bonus drops: block, drop, one chance in `n` before Ore Luck, and a salt so each row rolls on

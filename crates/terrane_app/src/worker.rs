@@ -177,8 +177,14 @@ fn worker(
     tx: mpsc::Sender<Msg>,
     map: &mpsc::Sender<crate::map::Feed>,
 ) {
-    let store =
-        RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok();
+    // The block-art gallery (TERRANE_BLOCK_GALLERY, for captures) builds into a world with no saves, so it never
+    // lands in a real save.
+    let gallery = std::env::var_os("TERRANE_BLOCK_GALLERY").is_some();
+    let store = if gallery {
+        None
+    } else {
+        RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
+    };
     let budget = memory::budget();
     if budget.low_memory {
         eprintln!(
@@ -204,6 +210,11 @@ fn worker(
         ),
     ));
     world.inner_leaves = leaf >= 3;
+    if gallery {
+        for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
     // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).
@@ -219,6 +230,8 @@ fn worker(
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
+    // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
+    let mut fluid = terrane_core::fluid::Fluid::new();
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
@@ -234,7 +247,7 @@ fn worker(
                                // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
     let mut inflight: Option<mesher::Pending> = None;
     loop {
-        let first = if queue.is_empty() && !dirty && inflight.is_none() {
+        let first = if queue.is_empty() && !dirty && inflight.is_none() && fluid.pending() == 0 {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(c) => Some(c),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
@@ -245,8 +258,20 @@ fn worker(
         };
         let mut cmds: Vec<Cmd> = first.into_iter().collect();
         cmds.extend(rx.try_iter());
+        // Spend a slice of the flowing-water work. Each changed block re-meshes its chunks.
+        let fluid_changed = fluid.pending() > 0 && {
+            fluid.tick(&mut world, FLUID_BUDGET);
+            let changed = fluid.take_changed();
+            for &c in &changed {
+                remesh(&mut sent, c);
+            }
+            !changed.is_empty()
+        };
+        if fluid_changed {
+            dirty = true;
+        }
         // A command can change the world, and the batch in flight was prepared before it: send that batch first.
-        if !cmds.is_empty() {
+        if !cmds.is_empty() || fluid_changed {
             if let Some(cur) = inflight.take() {
                 if !send_batch(cur, &mut sent, &mut masks, &tx) {
                     return;
@@ -284,6 +309,7 @@ fn worker(
                     if let Some((block, cell)) =
                         break_block(&mut world, &mut sent, eye, dir, expect)
                     {
+                        fluid.touch(cell);
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Broke(block, cell));
@@ -296,6 +322,7 @@ fn worker(
                     slot,
                 } => {
                     if let Some(cell) = place_block(&mut world, &mut sent, eye, dir, block) {
+                        fluid.touch(cell);
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Placed(block, cell, slot));
@@ -612,7 +639,7 @@ fn may_place(world: &mut World, cell: [i32; 3], block: u8) -> bool {
         let below = world.get_block(cell[0], cell[1] - 1, cell[2]);
         orvale_core::blocks::def(below).is_some_and(|d| d.material == Material::Earth)
     } else {
-        here == AIR || here == Block::Water as u8
+        here == AIR || terrane_core::block::is_water(here)
     }
 }
 
@@ -628,6 +655,10 @@ fn overlaps_player(cell: [i32; 3], eye: [f32; 3]) -> bool {
 }
 
 /// Take the chunks a change at `block` can affect out of `sent`, so the next pass meshes them again.
+/// Flowing-water cell checks per pass of the worker loop. The result does not depend on this number (see the
+/// `fluid` tests in terrane_core); a larger one settles water sooner and spends more of the worker's time on it.
+const FLUID_BUDGET: usize = 4096;
+
 fn remesh(sent: &mut HashSet<ChunkPos>, block: [i32; 3]) {
     for p in edit::touched(block[0], block[1], block[2]) {
         sent.remove(&p);

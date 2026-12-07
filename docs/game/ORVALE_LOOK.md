@@ -13,7 +13,8 @@ The brand board is `brand/Orvale-look.dc.html`; the four UI mockups are in `bran
   Fog fades into the sky colour, not grey.
 - **Text: at least 4.5:1** against its background (WCAG 2.x AA). **Controls and the focus ring: at least 3:1**
   against what they sit on (WCAG 1.4.11). `cargo test -p orvale_core` checks both.
-- **Flat colour.** No textures, no gradients on UI. The only gradient is the sky behind the title.
+- **Flat colour on UI.** No textures, no gradients on UI. The only gradient is the sky behind the title. Block faces in
+  the world are code-made pixel art in the block palette (`docs/game/BLOCK_ART.md`); there are still no image files.
 - **One warm thing per screen.** Ember marks the thing to press or read next. Do not spread it over decoration.
 - **No text under 14 px.** Labels are Marcellus capitals at 14 px with 0.16 em letter spacing.
 

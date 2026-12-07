@@ -21,7 +21,8 @@ read them, never append. Older session logs are in `memory/sessions/archive/`.
 - Owner: Nathan. Lead with the answer, then reasoning. Be direct about what is weak.
 - One language: Rust. No C++ interop. Graphics through wgpu, pinned to 24 until the app is confirmed running, then 30.
 - `terrane_core` stays free of graphics and of dependencies, and keeps passing `cargo test`.
-- No textures. Flat palette colors, grid-snapped shadows, fog into sky color.
+- No image textures. Block faces are pixel art made in code from the world position (`docs/game/BLOCK_ART.md`, Nathan,
+  7 Dec 2026). Flat palette colors, grid-snapped shadows, fog into sky color.
 - Blocks for terrain, fine voxels (about 1/10 block) for props and critters. Editing is block scale.
 - Generation is deterministic from the seed and independent of chunk load order.
 - Spawn in a landmark plaza at the origin. Terrain is endless. Other landmarks each exist once.
