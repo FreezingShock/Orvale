@@ -24,7 +24,7 @@ pub fn category(r: &Recipe) -> Cat {
             Some(Layer::Break(Tool::Pick)) => Cat::Mining,
             Some(Layer::Break(Tool::Axe)) => Cat::Foraging,
             Some(Layer::Break(_)) => Cat::Mining,
-            Some(Layer::Accessory) => Cat::Farming,
+            Some(Layer::Accessory(_)) => Cat::Farming,
             Some(Layer::Armour(_)) | None => Cat::General,
         },
         Makes::Items { key, .. } => match key {

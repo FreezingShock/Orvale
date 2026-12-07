@@ -588,7 +588,7 @@ pub fn of(stack: &Stack) -> Look {
                 form: Form::Small,
                 glow: PLATE,
             },
-            Some(Layer::Accessory) => Look {
+            Some(Layer::Accessory(_)) => Look {
                 // A charm: a gold ring with a stone hanging in it.
                 pieces: vec![
                     boxed([0.0, 0.24, 0.0], [0.24, 0.06, 0.06], GOLD),

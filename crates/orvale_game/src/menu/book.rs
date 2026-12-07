@@ -18,11 +18,14 @@ pub use orvale_core::gameplay::profile::Profile;
 use orvale_core::hub::collections::Cat;
 use orvale_core::hub::skills::{self, HubSkill};
 use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
+use orvale_core::profile_page;
 use orvale_core::theme::{self, Rgb};
 use terrane_app::game::{BookAct, BookFrame, HudAct};
 use terrane_app::hud::{icons, Hud};
 use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
+
+mod profile;
 
 /// The slot index `Book::tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
@@ -276,7 +279,7 @@ fn sprite_size(px: f32) -> f32 {
 
 /// Draw a sprite with its outline at `at` (top-left), each pixel `px` points. Grey for locked slots.
 fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
-    let s = sprites::get(key);
+    let s = profile_page::icon(key).unwrap_or_else(|| sprites::get(key));
     let on = |x: i32, y: i32| -> bool {
         (0..12).contains(&x) && (0..12).contains(&y) && s[y as usize].as_bytes()[x as usize] != b'.'
     };
@@ -1693,6 +1696,9 @@ impl Book {
                 ui.set_opacity(frame.alpha.clamp(0.0, 1.0));
                 match book.page {
                     BookPage::Main => main_view(ui, inner, book, profile, rp, &mut nav, &mut tips),
+                    BookPage::Tile(Tile::Profile) => {
+                        profile::view(ui, inner, book, profile, rp, &mut nav)
+                    }
                     BookPage::Tile(t) => {
                         let spec = tile_spec(t, profile);
                         let view = hub::page(t, profile);

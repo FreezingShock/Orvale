@@ -5,7 +5,7 @@
 
 use super::action::Action;
 use super::effect::{Effect, Target};
-use super::item::{Armour, Cost, ItemDef, Layer, MaterialDef};
+use super::item::{Cost, ItemDef, Layer, MaterialDef, Trinket};
 use super::recipe::{Makes, Recipe};
 use super::reforge::{Prefix, PrefixKind};
 use super::stat::{Family, StatDef, TrainedBy};
@@ -151,7 +151,7 @@ pub const ITEMS: &[ItemDef] = &[
     ItemDef {
         key: "orvale:hearth_cloak",
         name: "Hearth Cloak",
-        layer: Layer::Armour(Armour::Cloak),
+        layer: Layer::Accessory(Trinket::Cloak),
         tier: 1,
         power: 0.0,
         recipe: &[("orvale:oak_log", 4), ("orvale:sap", 4)],
@@ -229,7 +229,7 @@ pub const ITEMS: &[ItemDef] = &[
     ItemDef {
         key: "orvale:seedling_charm",
         name: "Seedling Charm",
-        layer: Layer::Accessory,
+        layer: Layer::Accessory(Trinket::Necklace),
         tier: 1,
         power: 0.0,
         recipe: &[("orvale:oak_log", 2), ("orvale:gem_dust", 1)],
