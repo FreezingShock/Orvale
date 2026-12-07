@@ -35,7 +35,9 @@ const BAKE_LIMIT: Duration = Duration::from_secs(15 * 60);
 
 /// The milestone this launcher was built for, as (major, minor). `release()` reads `X.Y.Z`.
 pub fn milestone() -> (u32, u32) {
-    let mut parts = version::release().split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    let mut parts = version::release()
+        .split('.')
+        .map(|p| p.parse::<u32>().unwrap_or(0));
     (parts.next().unwrap_or(0), parts.next().unwrap_or(0))
 }
 
@@ -113,7 +115,8 @@ pub fn bake(base: &Path, game: &Path) -> Result<PathBuf, String> {
     let target = set_dir(base, key);
     let scratch = base.join(format!("bake-{}.{}", key.0, key.1));
     let _ = fs::remove_dir_all(&scratch);
-    fs::create_dir_all(&scratch).map_err(|e| format!("Could not make {}: {e}", scratch.display()))?;
+    fs::create_dir_all(&scratch)
+        .map_err(|e| format!("Could not make {}: {e}", scratch.display()))?;
 
     let presets: Vec<&str> = PRESETS.iter().map(|(p, _)| *p).collect();
     let mut cmd = Command::new(game);
@@ -152,7 +155,8 @@ pub fn bake(base: &Path, game: &Path) -> Result<PathBuf, String> {
     let shots = scratch.join("captures");
     let partial = base.join(format!("{}.{}.partial", key.0, key.1));
     let _ = fs::remove_dir_all(&partial);
-    fs::create_dir_all(&partial).map_err(|e| format!("Could not make {}: {e}", partial.display()))?;
+    fs::create_dir_all(&partial)
+        .map_err(|e| format!("Could not make {}: {e}", partial.display()))?;
     for (preset, _) in PRESETS {
         let file = format!("{preset}.png");
         fs::rename(shots.join(&file), partial.join(&file)).map_err(|e| {
@@ -184,7 +188,10 @@ fn prune(base: &Path, keep: (u32, u32)) {
         let name = name.to_string_lossy();
         // Only `<major>.<minor>` folders are sets; scratch and partial folders are left alone.
         let is_set = name.split_once('.').is_some_and(|(a, b)| {
-            !a.is_empty() && !b.is_empty() && a.chars().all(|c| c.is_ascii_digit()) && b.chars().all(|c| c.is_ascii_digit())
+            !a.is_empty()
+                && !b.is_empty()
+                && a.chars().all(|c| c.is_ascii_digit())
+                && b.chars().all(|c| c.is_ascii_digit())
         });
         if is_set && name != keep_name && entry.path().is_dir() {
             let _ = fs::remove_dir_all(entry.path());
@@ -205,7 +212,8 @@ mod tests {
 
     #[test]
     fn newest_prefers_the_current_milestone_then_the_highest_complete_set() {
-        let base = std::env::temp_dir().join(format!("orvale-panorama-test-{}", std::process::id()));
+        let base =
+            std::env::temp_dir().join(format!("orvale-panorama-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fill(&base.join("0.9"));
         fill(&base.join("0.10"));
@@ -213,13 +221,18 @@ mod tests {
         fs::create_dir_all(base.join("0.11")).unwrap();
         assert_eq!(newest(&base), Some(base.join("0.10")));
         fill(&base.join(format!("{}.{}", milestone().0, milestone().1)));
-        assert_eq!(newest(&base), Some(base.join(format!("{}.{}", milestone().0, milestone().1))));
+        assert_eq!(
+            newest(&base),
+            Some(base.join(format!("{}.{}", milestone().0, milestone().1)))
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
     fn the_carousel_has_one_picture_per_preset() {
         assert_eq!(PRESETS.len(), 5);
-        assert!(PRESETS.iter().all(|(preset, caption)| !preset.is_empty() && !caption.is_empty()));
+        assert!(PRESETS
+            .iter()
+            .all(|(preset, caption)| !preset.is_empty() && !caption.is_empty()));
     }
 }

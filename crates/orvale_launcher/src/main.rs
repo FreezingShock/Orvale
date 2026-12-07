@@ -220,7 +220,8 @@ impl Carousel {
                 .iter()
                 .filter_map(|shot| {
                     let image = decode_shot(shot.bytes)?;
-                    let texture = ctx.load_texture(shot.caption, image, egui::TextureOptions::LINEAR);
+                    let texture =
+                        ctx.load_texture(shot.caption, image, egui::TextureOptions::LINEAR);
                     Some((texture, shot.caption))
                 })
                 .collect()
@@ -283,7 +284,10 @@ fn show_shot(painter: &egui::Painter, texture: egui::TextureId, rect: Rect, zoom
 }
 
 /// Load a baked set's pictures in preset order. None unless every one is there and decodes.
-fn load_set(ctx: &egui::Context, dir: &std::path::Path) -> Option<Vec<(egui::TextureHandle, &'static str)>> {
+fn load_set(
+    ctx: &egui::Context,
+    dir: &std::path::Path,
+) -> Option<Vec<(egui::TextureHandle, &'static str)>> {
     panorama::PRESETS
         .iter()
         .map(|(preset, caption)| {
