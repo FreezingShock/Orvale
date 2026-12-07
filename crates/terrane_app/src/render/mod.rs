@@ -292,16 +292,18 @@ impl Gpu {
         }
     }
 
-    /// Show the outline of `block`, or hide it with `None`. The edges sit a hair outside the block, so they
-    /// do not fight its faces for depth.
-    pub(crate) fn set_outline(&mut self, block: Option<[i32; 3]>) {
-        let Some(b) = block else {
+    /// Show the outline of `block` (whose id is `id`), or hide it with `None`. The edges sit a hair outside the block,
+    /// so they do not fight its faces for depth. A model block (a lantern) is outlined round its own box, not its cell.
+    pub(crate) fn set_outline(&mut self, block: Option<([i32; 3], u8)>) {
+        let Some((b, id)) = block else {
             self.outline_count = 0;
             return;
         };
         const GROW: f32 = 0.004;
-        let lo = b.map(|v| v as f32 - GROW);
-        let hi = b.map(|v| v as f32 + 1.0 + GROW);
+        let bounds =
+            terrane_core::model::info(id).map_or([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], |i| i.bounds);
+        let lo = [0, 1, 2].map(|a| b[a] as f32 + bounds[a] - GROW);
+        let hi = [0, 1, 2].map(|a| b[a] as f32 + bounds[a + 3] + GROW);
         let corner = |i: usize| [0, 1, 2].map(|a| if (i >> a) & 1 == 1 { hi[a] } else { lo[a] });
         // Each of the 12 edges joins two corners that differ in one axis.
         let mut points: Vec<[f32; 3]> = Vec::with_capacity(24);
