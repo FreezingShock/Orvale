@@ -13,10 +13,14 @@
 - `cargo check -p orvale_game`: builds. Only pre-existing warnings.
 - `cargo fmt --all` run.
 
+## Captured (headless, Xvfb, lavapipe)
+- `hud_book_profile`: TOTALS row shows `♥ +100 Health`, `◆ +0 Defense`, `EHP 100`. First try overflowed the panel and sat under the Back/Close buttons; moved to one row. Pictures in /mnt/project-files/stats/.
+- Font check: Marcellus has none of the new glyphs except » and ≈. Spectral has ♥ ◆ ◇ » ≈ but not ⚔ ✦ ✹ ⚡ ⛏ ◉ ✂ ♣ ✿. Those rely on egui fallback fonts, unverified.
+
 ## Not verified
-- Not seen running. No capture or screenshot was taken, so the TOTALS block's layout and the glyphs' rendering are unchecked.
-  Needs a capture preset and a PC GPU check.
-- Glyphs (♥ ◆ ⚔ » ✦ ✹ ⚡ ⛏ ◉ ◇ ✂ ♣ ✿ ≈) may fall back to a missing-glyph box in the game fonts.
+- Armour item tooltip not captured (needs a Pack hover script). The stat lines in tooltips are covered by unit tests only.
+- Glyphs without Spectral coverage may show as boxes on the PC. Code-drawn icons are the fix if so.
+- PC GPU run after merge not done.
 - Numbers are placeholders.
 
 ## Next
