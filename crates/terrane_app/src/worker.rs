@@ -194,7 +194,9 @@ fn worker(
     let gallery = std::env::var_os("TERRANE_BLOCK_GALLERY").is_some();
     // The lantern lab (TERRANE_LANTERN_LAB) is the same kind of capture fixture: a platform with every lantern state.
     let lab = std::env::var_os("TERRANE_LANTERN_LAB").is_some();
-    let store = if gallery || lab {
+    // The carpentry lab (TERRANE_CARPENTRY_LAB): a platform of fences and slabs, built the same way.
+    let carpentry = std::env::var_os("TERRANE_CARPENTRY_LAB").is_some();
+    let store = if gallery || lab || carpentry {
         None
     } else {
         RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
@@ -219,9 +221,10 @@ fn worker(
         seed,
         // The spawn content and the block table both key the cache: a changed table starts a new cache folder.
         &format!(
-            "{}\0{}",
+            "{}\0{}\0{}",
             terrane_core::content::SpawnContent::source(&orvale_core::village::SPAWN),
-            orvale_core::ids::table_source()
+            orvale_core::ids::table_source(),
+            orvale_core::carpentry::woods_source()
         ),
     ));
     world.inner_leaves = leaf >= 3;
@@ -232,6 +235,16 @@ fn worker(
     }
     if lab {
         for ([x, y, z], id) in orvale_core::models::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if carpentry {
+        let cells = if std::env::var("TERRANE_CARPENTRY_LAB").is_ok_and(|v| v == "stress") {
+            orvale_core::carpentry::stress_cells()
+        } else {
+            orvale_core::carpentry::lab_cells()
+        };
+        for ([x, y, z], id) in cells {
             world.set_block(x, y, z, id);
         }
     }
@@ -764,6 +777,19 @@ fn place_block(
 ) -> Option<[i32; 3]> {
     let hit = edit_hit(world, eye, dir)?;
     let cell = hit.cell_in_front()?;
+    // A slab goes in as the half the aim asks for, or joins a slab of its kind into the whole block.
+    if let Some((base, _)) = orvale_core::carpentry::slab_of(block) {
+        return place_slab(world, sent, eye, dir, &hit, cell, base);
+    }
+    // A fence stands in any open cell: it needs nothing under it.
+    if orvale_core::carpentry::is_fence(block) {
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], block);
+        remesh(sent, cell);
+        return Some(cell);
+    }
     // A model block (a lantern) takes the state that fits the face clicked and what holds it there. It is a small
     // model the body walks through, so it never refuses for the player standing in its cell.
     let placed = if model::is_model(block) {
@@ -783,6 +809,66 @@ fn place_block(
         return None;
     }
     world.set_block(cell[0], cell[1], cell[2], placed);
+    remesh(sent, cell);
+    Some(cell)
+}
+
+/// Places slab block `block` (any half of the slab of `base`) for the aim `hit`. The half comes from the face: the top
+/// of a block asks for a bottom slab, its underside for a top slab, and a side for the half the aim crosses it in.
+/// Aimed at the open flat face of a slab of the same kind (the top of a bottom slab, the underside of a top slab), or
+/// at a cell that already holds the other half, the two halves become the whole block (the double slab). Returns the
+/// cell that changed, or `None` when nothing was placed.
+fn place_slab(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    hit: &Hit,
+    cell: [i32; 3],
+    base: u8,
+) -> Option<[i32; 3]> {
+    use terrane_core::block::SlabHalf::{Bottom, Top};
+    let carp = orvale_core::carpentry::slab_of;
+    // The half: where the aim crosses the face, for a side face.
+    let half = match hit.normal {
+        [0, 1, 0] => Bottom,
+        [0, -1, 0] => Top,
+        _ => {
+            let len = dir.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+            let y = eye[1] + dir[1] / len * hit.distance;
+            if y - cell[1] as f32 >= 0.5 {
+                Top
+            } else {
+                Bottom
+            }
+        }
+    };
+    let mut whole = |world: &mut World, at: [i32; 3]| {
+        if overlaps_player(at, eye) {
+            return None;
+        }
+        world.set_block(at[0], at[1], at[2], base);
+        remesh(sent, at);
+        Some(at)
+    };
+    // The aim is on the open flat face of a slab of this kind: the two halves meet.
+    if let Some((b, h)) = carp(hit.id) {
+        if b == base && matches!((hit.normal, h), ([0, 1, 0], Bottom) | ([0, -1, 0], Top)) {
+            return whole(world, hit.block);
+        }
+    }
+    let here = world.get_block(cell[0], cell[1], cell[2]);
+    if let Some((b, h)) = carp(here) {
+        // The cell already holds one half: the other half completes the block.
+        return (b == base && h != half)
+            .then(|| whole(world, cell))
+            .flatten();
+    }
+    let id = orvale_core::carpentry::slab_id(base, half)?;
+    if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, id) {
+        return None;
+    }
+    world.set_block(cell[0], cell[1], cell[2], id);
     remesh(sent, cell);
     Some(cell)
 }

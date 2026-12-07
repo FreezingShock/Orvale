@@ -19,3 +19,33 @@ First user: the lantern. Built to be reused (fences, chests, doors, lampposts).
 **Art.** Code-generated in `orvale_core/src/models.rs`: one drawn north-facing wall model, rotated in 90 degree steps. Sprites are named `model_<name>_*` (a block name would clash in the catalogue test).
 
 **Testing.** `TERRANE_LANTERN_LAB=1` fixture, preset `lantern_lab`, script `lantern_place.input` (uses `stand`), worker unit tests, `tests/village_lanterns.rs`.
+
+## Slabs and fences (carpentry, 7 Dec 2026)
+
+Built on this system; game rules live in `orvale_core/src/carpentry.rs`.
+
+- **Slabs** are `Shape::Slab{top}`: one id for the bottom half and one for the top half of each base block (plank, birch, dark oak, grass variants, dirt, sand, snow, path, gravel, clay, packed earth, peat, stone, cobble, mossy cobble, dark stone, sandstone). The double slab is the base full block: placing the other half merges into it. Any state breaks into the bottom slab (`model::base`). The mesher draws slabs (`slab_quads`, bits 58/59); `terrane_app/mesh.rs::expand` cuts them to the half with the base block's art, biome colour and season. They are `C_AIR` for light and coarse LOD maps them to the base block.
+- **Collision** uses per-block collider boxes (`block::mark_collider`); the player walks onto a slab without jumping. The app's collision bits carry a part bitset and an id list so `Collision::block` returns the real id for collider cells.
+- **Fences** are `Shape::Model`, non-solid, with a collider 1.5 tall (cannot be jumped). Rails are drawn at draw time from neighbours: cardinal fences and whole solid cubes, plus diagonal rails when no fence stands in either cell between. Aim box is the post only.
+- **Village lampposts** are fences (post dy 1 to 4 plus arm); the lantern hangs from the arm.
+- Known gaps: grass slab sides show soil (no turf fringe); fences and slabs do not hold wall lanterns; the slab crack overlay is skipped; fence states vanish at coarse LOD.
+- Testing: `TERRANE_CARPENTRY_LAB=1`, preset `carpentry_lab`, script `carpentry_place.input`, `orvale_core` carpentry tests.
+
+### Species woods, turf fringe, aim arms, cracks (follow-up)
+
+- **Every tree species has its own log** (`blocks::WOODS`): spruce, maple, acacia, willow and palm logs, each with a plank, a slab pair and a fence, a log-to-plank recipe (1 log gives 4 planks), slab (3 planks give 6) and fence (4 planks and 2 sticks give 3). Oak keeps `trunk`, birch keeps `birch`, bush and sapling keep `trunk`, and dark oak is the village's `dark_plank` (no log). The engine hook is generic: `tree::set_wood_id(species, id)` and `block::mark_tree_wood(id)` (map), called by `carpentry::register_woods` from `ground::mark_prop_blocks`. Only level-0 chunks place the species log; coarse LOD keeps the plain wood block (hidden under the canopy). The species mapping is in the gencache key (`carpentry::woods_source`).
+- **Id layout**: the first set's slabs and fences keep their ids; the species logs, planks, then their slabs and fences are appended after (`blocks::build`).
+- **Turf fringe**: the side face of a bottom slab carries mode 7 in the vertex alpha (`mesh.rs SLAB_SIDE_MODE`); the shader (`shader.wgsl`, `surface`) reads the upper half of the block's turf side, so the fringe hangs from the slab's top edge. Top slabs already line up.
+- **Fence aim**: `StateDef::joins` makes `ray::cast` also hit an arm box toward each side that holds a fence or a whole solid block, so a rail can be pointed at. Diagonal rails are not aimable.
+- **Slab cracks**: the break overlay covers the slab's half of the cell (`render/mod.rs set_cracks`, `frame.rs crack_span`).
+
+### Performance of block states (7 Dec 2026)
+
+Bench: `cargo run --release -p orvale_core --bin carpentrybench` (add `TERRANE_STATE_TABLES=off` for the old path); fixture `TERRANE_CARPENTRY_LAB=stress`; `woodfind` locates forests by log.
+
+- Fence cells read tables built once (`carpentry::tables`): fence index, joinable cube, and each fence piece's sprite id. A fence cell (post and rails with diagonals): 207 ns before, 88 ns after.
+- A chunk whose palette holds no marked block skips the placed-prop scan: 16 to 57 us per chunk (one 32^3 read) became a palette check of about a nanosecond.
+- `edit::touched` adds the chunk across an x-z corner column, and the mesher reads that chunk's cell for diagonal rails, so a fence diagonal now connects across chunk corners and updates when either side changes. Only chunks already in memory are read; nothing is generated for it.
+- Remeshing stays at chunk level (an edit remeshes its chunk and the chunks across the faces and the corner column it touches). A per-block patch of a chunk mesh is not done: the mesh is built whole from the padded grid, and a patch would need a change to the mesh layout.
+- Collision for partial blocks: a collider box per block id in an atomic table read (`block::mark_collider`); slabs and fences add no per-cell work beyond that.
+- Save size: an edit is 3 bytes (cell index and name slot) plus one name in the chunk's name list, so a fence or slab costs the same as any block; there is no per-state data.

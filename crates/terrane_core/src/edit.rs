@@ -137,6 +137,16 @@ pub fn touched(x: i32, y: i32, z: i32) -> Vec<ChunkPos> {
         p[a] += side;
         out.push(ChunkPos::new(0, p[0], p[1], p[2]));
     }
+    // A block on a chunk's corner column (an edge in both x and z) is also read by the chunk across the corner: a
+    // game's diagonal connections (a fence rail) look at it.
+    let side = |l: i32| match l {
+        0 => Some(-1),
+        l if l == c - 1 => Some(1),
+        _ => None,
+    };
+    if let (Some(sx), Some(sz)) = (side(local[0]), side(local[2])) {
+        out.push(ChunkPos::new(0, own[0] + sx, own[1], own[2] + sz));
+    }
     out
 }
 

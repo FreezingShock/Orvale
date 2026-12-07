@@ -1,0 +1,9 @@
+# Real forests of each species log (seed 7); positions from the woodfind dev tool.
+out captures/woods
+shot forest_spruce -545 93 575 0.785 -0.304
+shot forest_maple -193 56 31 0.785 -0.304
+shot forest_acacia 639 101 -737 0.785 -0.304
+shot forest_willow -193 61 575 0.785 -0.304
+shot forest_palm 319 57 543 0.785 -0.304
+shot far_spruce -796 194 324 0.785 -0.266
+shot far_maple -444 157 -220 0.785 -0.266

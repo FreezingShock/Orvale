@@ -241,11 +241,20 @@ pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
 
 /// The sprite a model state block is drawn with, by block id. `None` for any other block.
 pub fn sprite_of(block: u8) -> Option<&'static str> {
-    let name = blocks::def(block)?.name;
-    LANTERN
-        .iter()
-        .find(|(n, _, _)| *n == name)
-        .map(|&(_, _, sprite)| sprite)
+    // One table read: the lantern's states are looked up by name once (the mesher asks for every placed prop).
+    static TABLE: std::sync::OnceLock<[Option<&'static str>; 256]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        let mut t = [None; 256];
+        for id in 0..=255u8 {
+            if let Some(def) = blocks::def(id) {
+                t[id as usize] = LANTERN
+                    .iter()
+                    .find(|(n, _, _)| *n == def.name)
+                    .map(|&(_, _, sprite)| sprite);
+            }
+        }
+        t
+    })[block as usize]
 }
 
 /// The box of a model's voxels in block units from the cell corner: what the aim hits.
@@ -263,24 +272,42 @@ fn bounds(voxels: &[Voxel]) -> [f32; 6] {
 /// Tells the engine the game's model groups, and which of their blocks give light. Called with the prop blocks
 /// (`ground::mark_prop_blocks`), once before the world is meshed. A second call changes nothing.
 pub fn register() {
-    let defs: Vec<StateDef> = LANTERN
+    let lantern: Vec<StateDef> = LANTERN
         .iter()
-        .map(|&(name, attach, sprite)| StateDef {
-            id: blocks::REGISTRY.id_of(name).expect("lantern block"),
-            attach,
-            bounds: bounds(&voxels_of(sprite).expect("lantern sprite")),
+        .map(|&(name, attach, sprite)| {
+            StateDef::held(
+                blocks::REGISTRY.id_of(name).expect("lantern block"),
+                attach,
+                bounds(&voxels_of(sprite).expect("lantern sprite")),
+            )
         })
         .collect();
-    model::register(&[&defs]);
-    for d in &defs {
+    // The slabs and fences are model groups too (their boxes, their states, what a break drops).
+    let carpentry = crate::carpentry::groups();
+    let mut groups: Vec<&[StateDef]> = vec![&lantern];
+    groups.extend(carpentry.iter().map(|g| g.as_slice()));
+    model::register(&groups);
+    for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);
     }
 }
 
 /// Whether `support` (the block in the cell a model state leans on) can hold it. A whole solid cube can: stone, wood,
 /// earth. Air, water, plants, leaves, glass and other models cannot, so a lantern never hangs from a leaf or stands on
-/// a flower. Fences (coming soon) and their posts are to be added here, so a lamppost can hold its lantern.
-pub fn supports(support: u8, _attach: Attach) -> bool {
+/// a flower. Fence posts and slabs hold it on their flat faces (below), so a lamppost can hang its lantern from a fence.
+pub fn supports(support: u8, attach: Attach) -> bool {
+    // A slab holds what touches its flat face: a lantern stands on a top slab (its top is the cell's top) and hangs
+    // from a bottom slab (its underside is the cell's bottom). A fence post holds a lantern on its top and under it.
+    if let Some((_, half)) = crate::carpentry::slab_of(support) {
+        return matches!(
+            (attach, half),
+            (Attach::Floor, terrane_core::block::SlabHalf::Top)
+                | (Attach::Ceiling, terrane_core::block::SlabHalf::Bottom)
+        );
+    }
+    if crate::carpentry::is_fence(support) {
+        return matches!(attach, Attach::Floor | Attach::Ceiling);
+    }
     blocks::def(support).is_some_and(|d| {
         d.solid
             && d.shape == terrane_core::registry::Shape::Cube
