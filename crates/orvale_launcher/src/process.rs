@@ -37,6 +37,8 @@ pub enum Event {
     Updated,
     /// The update stopped; the message says where.
     Failed(String),
+    /// A panorama bake finished: the new set's folder, or why it failed (the last good set stays).
+    Panoramas(Result<std::path::PathBuf, String>),
 }
 
 /// Check origin/main without blocking the window, and refresh the update feed. Gives up after 20 seconds, so
