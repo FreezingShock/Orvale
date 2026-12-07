@@ -1,4 +1,4 @@
-//! Orvale's stats as the player sees them: the stat registry (name, glyph, colour, what it does), what each piece of
+//! Orvale's stats as the player sees them: the stat registry (name, icon, group, what it does), what each piece of
 //! gear adds, and the totals a player wears. Pure logic, so the tooltips, the Your Profile page and the tests read
 //! one table.
 //!
@@ -6,8 +6,8 @@
 //! Orvale keeps the stats that match a system it has, and renames them its own way. Each stat's `keep` note says why it
 //! is in, or which wiki stat it stands in for. Numbers are placeholders for the balance pass.
 //!
-//! Inline icons: each stat has a single-colour glyph (`Info::glyph`) that goes in front of its name in text. These are
-//! font characters, not drawn art. Whether the font has each one is unverified until a PC run.
+//! Icons: each stat has a 12 by 12 pixel icon drawn in code (`ICONS`), in front of its line on the profile and in the
+//! item tooltips. Font glyphs were tried first, but Marcellus and Spectral lack most symbols, so they were dropped.
 
 use crate::buttons::Attribute;
 use crate::gameplay::action::Action;
@@ -15,6 +15,7 @@ use crate::gameplay::data;
 use crate::gameplay::item::{Gear, Layer};
 use crate::gameplay::profile::Profile;
 use crate::gameplay::sets;
+use crate::hub::sprites::Sprite;
 use terrane_core::registry::Tool;
 
 /// One stat Orvale shows.
@@ -51,8 +52,6 @@ pub enum Group {
 pub struct Info {
     pub stat: Stat,
     pub name: &'static str,
-    /// The inline icon: one character in front of the name.
-    pub glyph: char,
     pub group: Group,
     /// What the stat does, in one line.
     pub text: &'static str,
@@ -65,7 +64,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::Health,
         name: "Health",
-        glyph: '♥',
         group: Group::Body,
         text: "Hit points. Armour adds to it.",
         keep: "Wiki Health (base 100). Gear adds to it.",
@@ -73,7 +71,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::Defense,
         name: "Defense",
-        glyph: '◆',
         group: Group::Body,
         text: "Cuts damage taken. Armour adds to it.",
         keep: "Wiki Defense. Effective Health is Health x (1 + Defense / 100).",
@@ -81,7 +78,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::Strength,
         name: "Strength",
-        glyph: '⚔',
         group: Group::Combat,
         text: "Adds to the damage you deal.",
         keep: "Wiki Strength. Swords and fight tools carry it.",
@@ -89,7 +85,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::Speed,
         name: "Speed",
-        glyph: '»',
         group: Group::Body,
         text: "How fast you move. 100 is the base.",
         keep: "Wiki Speed (base 100). Kept as the movement number.",
@@ -97,7 +92,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::CritChance,
         name: "Crit Chance",
-        glyph: '✦',
         group: Group::Combat,
         text: "The chance a hit is a critical hit.",
         keep: "Wiki Crit Chance. Already on the Combat page.",
@@ -105,7 +99,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::CritDamage,
         name: "Crit Damage",
-        glyph: '✹',
         group: Group::Combat,
         text: "Extra damage on a critical hit.",
         keep: "Wiki Crit Damage. Already on the Combat page.",
@@ -113,7 +106,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::AttackSpeed,
         name: "Attack Speed",
-        glyph: '⚡',
         group: Group::Combat,
         text: "How often you can attack.",
         keep: "Wiki Attack Speed. Already on the Combat page.",
@@ -121,7 +113,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::MiningSpeed,
         name: "Mining Speed",
-        glyph: '⛏',
         group: Group::Mining,
         text: "How fast you break stone and ore.",
         keep: "Wiki Mining Speed. Pick and shovel carry it.",
@@ -129,7 +120,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::BreakingPower,
         name: "Breaking Power",
-        glyph: '◉',
         group: Group::Mining,
         text: "The hardest rock you can break.",
         keep: "Wiki Breaking Power. Picks carry it.",
@@ -137,7 +127,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::MiningFortune,
         name: "Mining Fortune",
-        glyph: '◇',
         group: Group::Mining,
         text: "Chance of extra mining drops.",
         keep: "Wiki Mining Fortune (per 100 gives one extra drop). Already on the Mining page.",
@@ -145,7 +134,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::ChopPower,
         name: "Chop Power",
-        glyph: '✂',
         group: Group::Foraging,
         text: "How hard each chop hits a tree.",
         keep: "Stands in for wiki Sweep (logs per tree). Axes carry it.",
@@ -153,7 +141,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::ForagingFortune,
         name: "Foraging Fortune",
-        glyph: '♣',
         group: Group::Foraging,
         text: "Chance of extra wood drops.",
         keep: "Wiki Foraging Fortune. Already on the Foraging page as Wood Yield.",
@@ -161,7 +148,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::FarmingFortune,
         name: "Farming Fortune",
-        glyph: '✿',
         group: Group::Farming,
         text: "Chance of extra crop drops.",
         keep: "Wiki Farming Fortune. Already on the Farming page as Crop Yield.",
@@ -169,7 +155,6 @@ pub const REGISTRY: &[Info] = &[
     Info {
         stat: Stat::FishingSpeed,
         name: "Fishing Speed",
-        glyph: '≈',
         group: Group::Fishing,
         text: "How fast a bite lands.",
         keep: "Wiki Fishing Speed. Fishing is not built, so it shows only.",
@@ -190,9 +175,13 @@ impl Stat {
         self.info().name
     }
 
-    /// The inline icon for this stat.
-    pub fn glyph(self) -> char {
-        self.info().glyph
+    /// The stat's pixel icon: 12 by 12, drawn in code in the Orvale palette.
+    pub fn icon(self) -> &'static Sprite {
+        ICONS
+            .iter()
+            .find(|(s, _)| *s == self)
+            .map(|(_, art)| art)
+            .expect("every Stat has an icon")
     }
 
     /// The body attribute this stat starts from, for the four that have one. Its base value is the body's number.
@@ -212,11 +201,11 @@ impl Stat {
     }
 }
 
-/// The inline text for one stat line: the icon, then the signed value and the name. Example: `♥ +12 Health`.
+/// The text of one stat line: the signed value, then the name. The icon is drawn in front of it, not in the text.
+/// Example: `+12 Health`.
 pub fn line_text(stat: Stat, value: f32) -> String {
-    let info = stat.info();
     let sign = if value < 0.0 { "" } else { "+" };
-    format!("{} {sign}{value:.0} {}", info.glyph, info.name)
+    format!("{sign}{value:.0} {}", stat.name())
 }
 
 /// What one piece of gear adds: its stat lines, in order. Armour gives Defense and Health by its set's tier. A tool
@@ -262,6 +251,249 @@ fn tool_stat(action: Action) -> Stat {
         Action::Craft => Stat::FarmingFortune,
     }
 }
+
+/// Each stat's icon: 12 by 12, one character per pixel, in the Orvale palette (`hub::sprites::color`). `.` is clear.
+/// Drawn in code; no image files. Shapes are Orvale's own, not the wiki's icon art.
+pub const ICONS: &[(Stat, Sprite)] = &[
+    (
+        Stat::Health,
+        [
+            "..kk..kk....",
+            ".kRRkkRRk...",
+            "kRRRRRRRRk..",
+            "kRRWRRRRRk..",
+            "kRRRRRRRRk..",
+            ".kRRRRRRk...",
+            "..kRRRRk....",
+            "...kRRk.....",
+            "....kk......",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::Defense,
+        [
+            ".....k......",
+            "....kSk.....",
+            "...kSSSk....",
+            "..kSSdSSk...",
+            ".kSSdddSSk..",
+            "kSSdddddSSk.",
+            ".kSSdddSSk..",
+            "..kSSdSSk...",
+            "...kSSSk....",
+            "....kSk.....",
+            ".....k......",
+            "............",
+        ],
+    ),
+    (
+        Stat::Strength,
+        [
+            "........kk..",
+            ".......kcck.",
+            "......kccck.",
+            ".....kccck..",
+            "....kccck...",
+            "k..kccck....",
+            "kwkkcck.....",
+            "kWWwk.......",
+            "kwwk........",
+            "kkk.........",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::Speed,
+        [
+            "..B....B....",
+            "...B....B...",
+            "....B....B..",
+            "..B....B....",
+            "...B....B...",
+            "....B....B..",
+            "..B....B....",
+            "...B....B...",
+            "............",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::CritChance,
+        [
+            ".....G......",
+            ".....G......",
+            "....GGG.....",
+            "GGGGGGGGGGG.",
+            "....GGG.....",
+            ".....G......",
+            ".....G......",
+            "............",
+            "............",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::CritDamage,
+        [
+            "g....g....g.",
+            ".g..gGg..g..",
+            "..gGGGGGg...",
+            "gGGGGGGGGGg.",
+            "..gGGGGGg...",
+            ".g..gGg..g..",
+            "g....g....g.",
+            "............",
+            "............",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::AttackSpeed,
+        [
+            "......GG....",
+            ".....GG.....",
+            "....GG......",
+            "...GGGGG....",
+            "......GG....",
+            ".....GG.....",
+            "....GG......",
+            "...GG.......",
+            "............",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::MiningSpeed,
+        [
+            "..kkkkk.....",
+            ".kSSSSSk....",
+            "kSSkkkSSk...",
+            "kkk...kSSk..",
+            "......kwwk..",
+            ".......kwwk.",
+            "........kwk.",
+            ".........kk.",
+            "............",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::BreakingPower,
+        [
+            "...kkkkk....",
+            "..kbbbbbk...",
+            ".kbBBbbbbk..",
+            "kbBbbbbbbbk.",
+            ".kbbbbbbbk..",
+            "..kbbbbbk...",
+            "...kbbbk....",
+            "....kbk.....",
+            "............",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::MiningFortune,
+        [
+            "...kkkkk....",
+            "..kSSSSSk...",
+            ".kSkkSkkSk..",
+            "kSSSSSSSSSk.",
+            ".kSkkSkkSk..",
+            "..kSSSSSk...",
+            "...kkkkk....",
+            "............",
+            "............",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::ChopPower,
+        [
+            "..kkkk......",
+            ".kSSSSk.....",
+            "kSSSSSSk....",
+            "kSSSSSSk....",
+            ".kSSSSk.kwk.",
+            "..kkkk..kwk.",
+            "........kwk.",
+            ".........kwk",
+            "..........kk",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::ForagingFortune,
+        [
+            "........kk..",
+            "......kllk..",
+            "....kkLllk..",
+            "...kLLlllk..",
+            "..kLLlllk...",
+            ".kLlllkk....",
+            "kllkkk......",
+            "kkk.........",
+            "............",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::FarmingFortune,
+        [
+            "....G.......",
+            "...GGk......",
+            "....GGk.....",
+            "...GGk......",
+            "....GGk.....",
+            "...GGk......",
+            "....wwk.....",
+            "....wk......",
+            "............",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+    (
+        Stat::FishingSpeed,
+        [
+            "...kkkkkk...",
+            "..kBBBBBBk..",
+            ".kBBBBBBBBk.",
+            "kBBBBBBBBBBk",
+            ".kBBBBBBBBk.",
+            "..kBBBBBBk.k",
+            "...kkkkkk.kk",
+            "......kkkkk.",
+            "............",
+            "............",
+            "............",
+            "............",
+        ],
+    ),
+];
 
 /// Every stat's total for a player: the base, plus what their worn and held gear adds.
 #[derive(Clone, Debug, PartialEq)]
@@ -312,13 +544,17 @@ mod tests {
     use crate::gameplay::item::Gear;
 
     #[test]
-    fn every_stat_has_one_row_and_a_unique_glyph() {
-        let mut glyphs: Vec<char> = REGISTRY.iter().map(|r| r.glyph).collect();
-        glyphs.sort_unstable();
-        glyphs.dedup();
-        assert_eq!(glyphs.len(), REGISTRY.len());
+    fn every_stat_has_one_row_and_an_icon() {
+        assert_eq!(ICONS.len(), REGISTRY.len());
         for row in REGISTRY {
             assert_eq!(row.stat.info().name, row.name);
+            let art = row.stat.icon();
+            assert_eq!(art.len(), 12);
+            assert!(
+                art.iter().all(|r| r.chars().count() == 12),
+                "{} icon is not 12 by 12",
+                row.name
+            );
         }
     }
 
@@ -372,7 +608,7 @@ mod tests {
     }
 
     #[test]
-    fn line_text_has_the_icon_and_sign() {
-        assert_eq!(line_text(Stat::Health, 12.0), "♥ +12 Health");
+    fn line_text_has_the_sign_and_name() {
+        assert_eq!(line_text(Stat::Health, 12.0), "+12 Health");
     }
 }

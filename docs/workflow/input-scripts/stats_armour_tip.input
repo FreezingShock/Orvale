@@ -1,0 +1,25 @@
+# Armour stat tooltips: a slate helmet worn in the Equipment column shows its Defense and Health lines, each with its
+# pixel icon. Coordinates are window pixels at 1280x720 (the Pack open): gear column x 416, slot row y 168; the hotbar
+# row y 584. Same layout as pack_equipment_tips.
+give orvale:slate_helmet 1
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+# Shift-click the helmet in hotbar cell 1 to wear it.
+key down ShiftLeft
+wait 5
+click left 416 584
+wait 20
+key up ShiftLeft
+wait 20
+# Hover the worn helmet: the tooltip shows its stat lines with icons.
+mouse move 416 168
+wait 40
+shot stats_armour_tip
+expect pack open
+key tap KeyE
+wait 20
+expect pack closed

@@ -10,7 +10,7 @@ use orvale_core::hub::accent;
 use orvale_core::profile_page::{self, Attribute};
 
 /// The vertical gap between gear slots.
-const GEAR_ROW_GAP: f32 = 6.0;
+const GEAR_ROW_GAP: f32 = 4.0;
 /// Gear slots match the inventory's slot size.
 const GEAR_S: f32 = 50.0;
 /// The gap between skill slots.
@@ -75,7 +75,9 @@ pub(super) fn view(
 
     // Gear block at the left: the armour column, then the trinket column flush against it. Each slot is sized so
     // four rows fit the body.
-    let gear_s = GEAR_S;
+    // Each slot is the inventory slot size (GEAR_S) unless four rows would not fit the panel; then it shrinks to fit.
+    let gear_avail = bottom - (top + LABEL_H + 6.0) - 3.0 * GEAR_ROW_GAP;
+    let gear_s = GEAR_S.min(gear_avail / 4.0).floor();
     let _ = body_h;
     let gear_x = inner.left() + 16.0;
     let gear_w = gear_s * 2.0;
@@ -172,22 +174,30 @@ pub(super) fn view(
     let totals = orvale_core::stats::totals(profile);
     let tot_y = skills_top + 2.0 * (skill_s + SKILL_GAP) + 6.0;
     let cells = [
-        orvale_core::stats::line_text(
-            orvale_core::stats::Stat::Health,
-            totals.get(orvale_core::stats::Stat::Health),
+        (
+            Some(orvale_core::stats::Stat::Health),
+            orvale_core::stats::line_text(
+                orvale_core::stats::Stat::Health,
+                totals.get(orvale_core::stats::Stat::Health),
+            ),
         ),
-        orvale_core::stats::line_text(
-            orvale_core::stats::Stat::Defense,
-            totals.get(orvale_core::stats::Stat::Defense),
+        (
+            Some(orvale_core::stats::Stat::Defense),
+            orvale_core::stats::line_text(
+                orvale_core::stats::Stat::Defense,
+                totals.get(orvale_core::stats::Stat::Defense),
+            ),
         ),
-        format!("EHP {:.0}", totals.effective_health()),
+        (None, format!("EHP {:.0}", totals.effective_health())),
     ];
-    // The Back and Close buttons sit over the figure's bottom edge, so the row starts clear of them.
-    let row_x = skills_x + 22.0;
-    let cell_w = (skills_w - 22.0) / cells.len() as f32;
-    for (c, text) in cells.iter().enumerate() {
+    // The Back and Close buttons sit on the same line at the figure's foot, so the row starts after them.
+    let row_x = skills_x + 46.0;
+    let cell_w = (skills_w - 46.0) / cells.len() as f32;
+    for (c, (stat, text)) in cells.iter().enumerate() {
+        let x = row_x + c as f32 * cell_w;
+        let _ = stat;
         p.text(
-            Pos2::new(row_x + c as f32 * cell_w, tot_y + 7.0),
+            Pos2::new(x, tot_y + 7.0),
             Align2::LEFT_CENTER,
             text,
             egui::FontId::proportional(11.0),
@@ -286,27 +296,29 @@ fn skill_slot(
             accent: accent::of_button(skill),
         },
     );
-    // The icon sits centred in the upper part of the slot; the level sits along the bottom. The name is in the
-    // hover list, since a slot this narrow cannot hold a name.
+    // The icon is centred in the slot, with no level label. A light edge along the top and a dark edge along the
+    // bottom give the tile its bevel.
     let s = sprite_size(PX_BANNER);
     sprite(
         p,
         icon,
-        Pos2::new(
-            face.center().x - s / 2.0,
-            face.top() + (face.height() - 14.0 - s) / 2.0,
-        ),
+        Pos2::new(face.center().x - s / 2.0, face.center().y - s / 2.0),
         PX_BANNER,
         level == 0,
     );
-    plate::text(
-        p,
-        Pos2::new(face.center().x, face.bottom() - 7.0),
-        Align2::CENTER_CENTER,
-        &format!("Lv {}", orvale_core::buttons::shown_level(level)),
-        body_font(11.0),
-        if hot > 0.0 { theme::GLOW } else { theme::FAINT },
-        1.0,
+    p.line_segment(
+        [
+            face.left_top() + Vec2::new(3.0, 2.0),
+            face.right_top() + Vec2::new(-3.0, 2.0),
+        ],
+        Stroke::new(1.5_f32, col(theme::CREAM, 0.35)),
+    );
+    p.line_segment(
+        [
+            face.left_bottom() + Vec2::new(3.0, -2.0),
+            face.right_bottom() + Vec2::new(-3.0, -2.0),
+        ],
+        Stroke::new(1.5_f32, col([20, 18, 40], 0.5)),
     );
     let attrs = profile_page::lines(skill);
     if resp.clicked() {
