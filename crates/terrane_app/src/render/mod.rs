@@ -99,114 +99,20 @@ pub(crate) fn pack_rings(bounds: &[terrane_core::lod::Bounds]) -> [[f32; 4]; RIN
 /// Lantern lights the shaders can sum: the nearest this many to the camera.
 pub(crate) const LAMP_SLOTS: usize = 16;
 
-/// Seconds for a lantern to fade fully in or out. Short enough that a walk feels live, long enough that a chunk
-/// coming in or going out does not pop its light.
-const LAMP_FADE_SECS: f32 = 0.6;
-
-/// Whether lantern light fades in and out (TERRANE_LAMP_FADE=0 snaps it, the old behaviour, for benching).
-fn lamp_fade_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("TERRANE_LAMP_FADE").as_deref() != Ok("0"))
-}
-
-/// One lantern's light: where it is and how much of it is on, 0 to 1.
-#[derive(Clone, Copy, Debug)]
-struct LampState {
-    pos: [f32; 3],
-    weight: f32,
-}
-
-/// The lanterns' fade state, kept across frames. A lantern eases in when it is among the nearest `LAMP_SLOTS` and
-/// eases out when it is not, so a chunk that loads, unloads or changes LOD does not snap its light. Keys are the
-/// lantern's position rounded to whole blocks, so a lantern keeps its state while its chunk is re-meshed.
-#[derive(Default)]
-pub(crate) struct LampFade {
-    lamps: std::collections::HashMap<[i32; 3], LampState>,
-}
-
-impl LampFade {
-    /// Advances every lantern's fade by `dt` seconds and packs the shader slots, nearest first. Lanterns still
-    /// fading out take a slot only after the ones that are wanted, so the list never exceeds `LAMP_SLOTS`.
-    pub(crate) fn pack(
-        &mut self,
-        lamps: impl Iterator<Item = [f32; 3]>,
-        from: glam::Vec3,
-        dt: f32,
-    ) -> [[f32; 4]; LAMP_SLOTS] {
-        // Nearest first. Rank only decides who is wanted this frame: a lantern beyond the slots fades out.
-        let mut near: Vec<(f32, [f32; 3])> = lamps
-            .map(|p| ((glam::Vec3::from_array(p) - from).length_squared(), p))
-            .collect();
-        near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let wanted: std::collections::HashSet<[i32; 3]> =
-            near.iter().take(LAMP_SLOTS).map(|(_, p)| key(*p)).collect();
-        // Snapping (fade off) moves a weight in one step to its target: an infinite step reaches 0 or 1 at once.
-        let step = if lamp_fade_on() {
-            dt / LAMP_FADE_SECS
-        } else {
-            f32::INFINITY
-        };
-        for (_, p) in &near {
-            let entry = self.lamps.entry(key(*p)).or_insert(LampState {
-                pos: *p,
-                weight: 0.0,
-            });
-            entry.pos = *p;
-        }
-        self.lamps.retain(|k, st| {
-            let target = if wanted.contains(k) { 1.0 } else { 0.0 };
-            st.weight = if target > st.weight {
-                (st.weight + step).min(1.0)
-            } else if target < st.weight {
-                (st.weight - step).max(0.0)
-            } else {
-                st.weight
-            };
-            st.weight > 0.0
-        });
-        // The slots: wanted lanterns first (nearest first), then the ones still fading out, brightest first.
-        let mut order: Vec<(bool, f32, LampState)> = self
-            .lamps
-            .iter()
-            .map(|(k, st)| {
-                let d = (glam::Vec3::from_array(st.pos) - from).length_squared();
-                (
-                    !wanted.contains(k),
-                    if wanted.contains(k) { d } else { -st.weight },
-                    *st,
-                )
-            })
-            .collect();
-        order.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-        let mut out = [[0.0; 4]; LAMP_SLOTS];
-        for (slot, (_, _, st)) in out.iter_mut().zip(order) {
-            *slot = [st.pos[0], st.pos[1], st.pos[2], st.weight];
-        }
-        out
+/// The nearest lanterns to `from` among the finest chunks on screen, in the layout the shaders read.
+pub(crate) fn pack_lamps(pool: &crate::pool::Pool, from: glam::Vec3) -> [[f32; 4]; LAMP_SLOTS] {
+    let mut near: Vec<(f32, [f32; 3])> = pool
+        .chunks
+        .values()
+        .flat_map(|e| e.lamps.iter().copied())
+        .map(|p| ((glam::Vec3::from_array(p) - from).length_squared(), p))
+        .collect();
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = [[0.0; 4]; LAMP_SLOTS];
+    for (slot, (_, p)) in out.iter_mut().zip(near) {
+        *slot = [p[0], p[1], p[2], 1.0];
     }
-}
-
-/// A lantern's key: its position rounded to whole blocks.
-fn key(p: [f32; 3]) -> [i32; 3] {
-    [
-        p[0].round() as i32,
-        p[1].round() as i32,
-        p[2].round() as i32,
-    ]
-}
-
-/// The lanterns nearest `from` among the loaded chunks, in the layout the shaders read, each faded by `fade`.
-pub(crate) fn pack_lamps(
-    fade: &mut LampFade,
-    pool: &crate::pool::Pool,
-    from: glam::Vec3,
-    dt: f32,
-) -> [[f32; 4]; LAMP_SLOTS] {
-    fade.pack(
-        pool.chunks.values().flat_map(|e| e.lamps.iter().copied()),
-        from,
-        dt,
-    )
+    out
 }
 
 /// Detail distances for the ground plants, in blocks: full detail near, half detail and half the plants to `far`,
@@ -501,81 +407,5 @@ mod tests {
         ] {
             assert!(src.contains(&count), "missing `{count}`");
         }
-    }
-}
-
-#[cfg(test)]
-mod lamp_fade_tests {
-    use super::*;
-
-    fn at(x: f32) -> [f32; 3] {
-        [x, 10.5, 0.5]
-    }
-
-    #[test]
-    fn a_new_lantern_eases_in_over_the_fade_time() {
-        let mut f = LampFade::default();
-        let from = glam::Vec3::ZERO;
-        let first = f.pack([at(2.0)].into_iter(), from, 0.1);
-        assert!(
-            first[0][3] > 0.0 && first[0][3] < 1.0,
-            "fading in, not snapped: {}",
-            first[0][3]
-        );
-        let mut w = first[0][3];
-        for _ in 0..20 {
-            w = f.pack([at(2.0)].into_iter(), from, 0.1)[0][3];
-        }
-        assert_eq!(w, 1.0, "fully on after the fade time");
-    }
-
-    #[test]
-    fn a_lantern_that_leaves_eases_out_and_is_dropped() {
-        let mut f = LampFade::default();
-        let from = glam::Vec3::ZERO;
-        for _ in 0..20 {
-            f.pack([at(2.0)].into_iter(), from, 0.1);
-        }
-        let out = f.pack(std::iter::empty(), from, 0.1);
-        assert!(
-            out[0][3] > 0.0 && out[0][3] < 1.0,
-            "fading out: {}",
-            out[0][3]
-        );
-        for _ in 0..20 {
-            f.pack(std::iter::empty(), from, 0.1);
-        }
-        assert_eq!(f.pack(std::iter::empty(), from, 0.1)[0][3], 0.0);
-        assert!(f.lamps.is_empty());
-    }
-
-    #[test]
-    fn slots_never_overflow_and_the_nearest_are_wanted() {
-        let mut f = LampFade::default();
-        let from = glam::Vec3::ZERO;
-        let many: Vec<[f32; 3]> = (0..40).map(|i| at(i as f32 * 2.0)).collect();
-        f.pack(many.iter().copied(), from, 10.0);
-        let out = f.pack(many.iter().copied(), from, 10.0);
-        // Nearest lantern (x = 0.0) is on and first; the list holds at most LAMP_SLOTS filled slots.
-        assert_eq!(out[0][0], 0.0);
-        assert!(out.iter().all(|s| s[3] >= 0.0 && s[3] <= 1.0));
-        let filled = out.iter().filter(|s| s[3] > 0.0).count();
-        assert_eq!(filled, LAMP_SLOTS);
-    }
-
-    #[test]
-    fn packing_forty_lanterns_each_frame_is_cheap() {
-        let mut f = LampFade::default();
-        let from = glam::Vec3::ZERO;
-        let many: Vec<[f32; 3]> = (0..4000).map(|i| at((i % 200) as f32 * 3.0)).collect();
-        let t = std::time::Instant::now();
-        for _ in 0..200 {
-            f.pack(many.iter().copied(), from, 1.0 / 60.0);
-        }
-        // Printed for the session log: frame cost of the CPU side with 4000 lanterns in view (not a GPU number).
-        eprintln!(
-            "lamp pack: {:.3} ms per frame (4000 lanterns)",
-            t.elapsed().as_secs_f64() * 1e3 / 200.0
-        );
     }
 }

@@ -29,20 +29,6 @@ const CLOUD_IMAGES: usize = 256;
 const TEXTURES: usize = 160;
 /// Tile images uploaded per frame at most, so a burst of tiles never stalls a frame.
 const UPLOADS_PER_FRAME: usize = 6;
-/// The fade of a tile revealed at `start`, at time `now` (seconds): None once it has finished.
-pub fn reveal_amount(start: f64, now: f64) -> Option<f32> {
-    let t = ((now - start) / REVEAL_SECS).clamp(0.0, 1.0) as f32;
-    if t >= 1.0 {
-        return None;
-    }
-    // Ease out: the ground arrives quickly and settles.
-    Some(1.0 - (1.0 - t).powi(3))
-}
-
-/// How long a newly explored tile takes to fade in from cloud, in seconds.
-pub const REVEAL_SECS: f64 = 0.45;
-/// Most tiles that reveal at once. Beyond this a new tile appears at once, so a big reveal cannot stall the map.
-const REVEALS: usize = 48;
 /// The map thread spends at most this long drawing before it reads its messages again.
 const DRAW_SLICE: Duration = Duration::from_millis(12);
 /// The store is saved this often, and when the world closes.
@@ -74,8 +60,6 @@ pub enum Feed {
 pub struct Image {
     pub key: Key,
     pub rgba: Vec<u8>,
-    /// The tile's ground was just explored (it changed since it was last sent), so the view can reveal it.
-    pub fresh: bool,
 }
 
 /// What the map reads blocks with: each block's colour (the game's palette), the walk-through blocks it looks past,
@@ -149,8 +133,6 @@ struct Worker {
     /// Tiles at every level that hold some explored ground (others are plain cloud).
     occupied: HashSet<Key>,
     images: HashMap<Key, (Vec<u8>, u64)>,
-    /// Tiles whose ground changed since they were last sent: the next send says so, for the discovery reveal.
-    fresh: HashSet<Key>,
     clouds: HashMap<Key, Vec<u8>>,
     shown: [HashSet<Key>; 2],
     sent: HashSet<Key>,
@@ -279,7 +261,6 @@ impl Worker {
             store,
             occupied: HashSet::new(),
             images: HashMap::new(),
-            fresh: HashSet::new(),
             clouds: HashMap::new(),
             shown: Default::default(),
             sent: HashSet::new(),
@@ -370,16 +351,7 @@ impl Worker {
                 let rgba = self.image(k).to_vec();
                 self.log.tile(k.0, t.elapsed());
                 self.sent.insert(k);
-                let fresh = self.fresh.remove(&k);
-                if self
-                    .out
-                    .send(Image {
-                        key: k,
-                        rgba,
-                        fresh,
-                    })
-                    .is_err()
-                {
+                if self.out.send(Image { key: k, rgba }).is_err() {
                     return;
                 }
             }
@@ -429,7 +401,7 @@ impl Worker {
             let read = map::Reader {
                 skip: &terrane_core::block::is_prop_block,
                 is_water: &|b| b == water,
-                is_leaf: &terrane_core::block::is_tree,
+                is_leaf: &terrane_core::block::is_leaf,
                 color: &blend,
             };
             let cells = map::summarize(lod, cx, cz, &chunks, &read);
@@ -439,9 +411,6 @@ impl Worker {
             self.count();
         }
         for k in changed {
-            for l in 0..LEVELS {
-                self.fresh.insert((l, k.0 >> l, k.1 >> l));
-            }
             self.occupy(k);
             let deps = self.store().dependents(k);
             for d in deps {
@@ -523,8 +492,6 @@ pub struct MapView {
     explored: Arc<AtomicUsize>,
     store: Arc<Mutex<MapStore>>,
     textures: HashMap<Key, (TextureHandle, u64)>,
-    /// Tiles revealed from cloud: when each started, and whether it is still running (see `reveal`).
-    reveals: HashMap<Key, f64>,
     frame: u64,
     shown: [Vec<Key>; 2],
     asked: [u64; 2],
@@ -543,7 +510,6 @@ impl MapView {
             explored: link.explored,
             store: link.store,
             textures: HashMap::new(),
-            reveals: HashMap::new(),
             frame: 0,
             shown: Default::default(),
             asked: [0; 2],
@@ -603,10 +569,6 @@ impl MapView {
                 None => {
                     let t = ctx.load_texture(format!("map-{:?}", img.key), image, opts);
                     self.textures.insert(img.key, (t, self.frame));
-                    // New ground replaces cloud: fade it in. A repaint of known ground does not fade.
-                    if img.fresh && self.reveals.len() < REVEALS {
-                        self.reveals.insert(img.key, ctx.input(|i| i.time));
-                    }
                 }
             }
         }
@@ -620,22 +582,6 @@ impl MapView {
                 }
             }
         }
-    }
-
-    /// How far a newly explored tile has faded in from cloud, 0 (still cloud) to 1 (its ground), or None when it is
-    /// not revealing. Finished reveals are dropped here, so the caller only repaints while one runs.
-    pub fn reveal(&mut self, key: Key, now: f64) -> Option<f32> {
-        let start = *self.reveals.get(&key)?;
-        let v = reveal_amount(start, now);
-        if v.is_none() {
-            self.reveals.remove(&key);
-        }
-        v
-    }
-
-    /// Whether any tile is still revealing, so the map asks for another frame.
-    pub fn revealing(&self) -> bool {
-        !self.reveals.is_empty()
     }
 
     /// The texture for `key`, or the nearest coarser one that covers it, with its key.
@@ -706,19 +652,5 @@ mod tests {
         assert_eq!(columns_of(batch.into_iter()), vec![(0, 1, 3), (1, 1, 3)]);
         assert_eq!(positions_of(&[(0, 1, 3)]).len(), WORLD_CHUNKS_Y as usize);
         assert_eq!(positions_of(&[(1, 1, 3)]).len(), 5);
-    }
-}
-
-#[cfg(test)]
-mod reveal_tests {
-    use super::*;
-
-    #[test]
-    fn a_reveal_eases_from_cloud_to_ground_and_then_ends() {
-        assert_eq!(reveal_amount(10.0, 10.0), Some(0.0));
-        let mid = reveal_amount(10.0, 10.0 + REVEAL_SECS / 2.0).unwrap();
-        assert!(mid > 0.8 && mid < 1.0, "ease out is quick: {mid}");
-        assert_eq!(reveal_amount(10.0, 10.0 + REVEAL_SECS), None);
-        assert_eq!(reveal_amount(10.0, 99.0), None);
     }
 }

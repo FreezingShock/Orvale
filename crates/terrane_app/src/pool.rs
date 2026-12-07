@@ -358,8 +358,6 @@ pub struct Pool {
     /// When each chunk footprint (by its block origin) starts to rise in this switch. Kept, so a chunk that is
     /// remeshed or swaps level of detail keeps its place and does not play again.
     reveals: HashMap<[i32; 3], Reveal>,
-    /// Whether the reveal clock was held on the last `advance_held` (for the chunk log).
-    holding: bool,
     /// True after a screen-ring switch: no chunk plays a reveal of its own.
     plain: bool,
     /// Distance in blocks from the player to the nearest chunk the world thread has not sent yet (set by
@@ -430,17 +428,7 @@ impl Pool {
     /// `advance`, but the clock holds still while `held` (the spawn is still loading), up to `FRONT_MAX_WAIT`
     /// seconds in all. Then the reveal goes on whether or not the spawn has arrived.
     pub fn advance_held(&mut self, queue: &wgpu::Queue, dt: f32, held: bool) {
-        let holding = held && self.held < FRONT_MAX_WAIT;
-        if holding != self.holding {
-            self.holding = holding;
-            log_mark(&format!(
-                "reveal clock {} (waited {:.2}s, {} assembling)",
-                if holding { "held" } else { "running" },
-                self.held,
-                self.assembling.len()
-            ));
-        }
-        let dt = if holding {
+        let dt = if held && self.held < FRONT_MAX_WAIT {
             self.held += dt;
             0.0
         } else {
@@ -596,10 +584,6 @@ impl Pool {
                     released: true,
                 },
             );
-            log_mark(&format!(
-                "shown at once (ground on screen) {},{},{} lod={}",
-                pos.x, pos.y, pos.z, pos.lod
-            ));
             (self.clock, 0, false, 0, true)
         } else if !self.instant && !self.plain {
             let now = self.clock;

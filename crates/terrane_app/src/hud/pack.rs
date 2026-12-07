@@ -701,7 +701,8 @@ fn arrow(p: &Painter, centre: Pos2) {
 }
 
 /// The sharp frame round the dwarf's cutout: an outer line, an inner rule, and an ember tick at the top left.
-fn cutout_frame(p: &Painter, cut: Rect) {
+/// The sharp frame round a cutout. The profile's figure frame uses the same one.
+pub fn cutout_frame(p: &Painter, cut: Rect) {
     p.rect_stroke(
         cut,
         0.0,

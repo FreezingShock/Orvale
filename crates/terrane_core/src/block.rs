@@ -165,13 +165,6 @@ pub fn is_leaf(b: u8) -> bool {
         || (Block::LeafMeadow as u8..=Block::LeafPineLight as u8).contains(&b)
 }
 
-/// Blocks of a tree for the world map: its foliage and its trunk. Both are drawn without a wall under them, so a
-/// tall tree reads as a canopy on open ground rather than a column of blocks running down to the ground.
-#[inline]
-pub fn is_tree(b: u8) -> bool {
-    is_leaf(b) || b == Block::Trunk as u8
-}
-
 /// First id of flowing water. Ids `FLOW_BASE` to `FLOW_BASE + FLOW_LEVELS - 1` are flowing water of amount 1 to 8
 /// (amount 8 is a full block that is not a source). They come after the ids the block tables already use (72 of them),
 /// so no existing id moves. `Block::Water` is the source: it never runs out and never drains.

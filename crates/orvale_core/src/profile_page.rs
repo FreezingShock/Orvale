@@ -395,3 +395,16 @@ mod tests {
         assert!(icon("nope").is_none());
     }
 }
+
+/// One clear, saturated colour per skill for Your Profile: the slot edge, the wash behind the icon and the card's
+/// header. These replace the muted sunset accents on this page, which read too low in contrast.
+pub fn skill_hue(skill: Skill) -> Rgb {
+    match skill {
+        Skill::General => [0xE8, 0xEA, 0xF6],
+        Skill::Combat => [0xFF, 0x4D, 0x4D],
+        Skill::Mining => [0x4D, 0x8B, 0xFF],
+        Skill::Foraging => [0x3D, 0xD6, 0x6B],
+        Skill::Farming => [0xFF, 0xB0, 0x2E],
+        Skill::Fishing => [0x2E, 0xE6, 0xE0],
+    }
+}

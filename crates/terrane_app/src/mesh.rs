@@ -58,18 +58,10 @@ fn shell2_wanted(q: u64) -> bool {
     (q >> 28) & 7 != 3 && ((q ^ (q >> 7) ^ (q >> 13)) & 1) == 0
 }
 
-/// Whether lanterns in the coarser LODs light the world (TERRANE_LAMP_FAR=0 keeps the old finest-only rule).
-/// A coarse lantern sits at its cell's centre, up to half a cell from the block it came from, which is well inside
-/// the lantern's own pool of light, so the far glow reads as the lantern's.
-pub(crate) fn lamp_far_on() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| std::env::var("TERRANE_LAMP_FAR").as_deref() != Ok("0"))
-}
-
-/// World positions of a chunk's lanterns, at the centre of each block. Finest chunks keep them exactly. Coarser
-/// levels (when `lamp_far_on`) keep them at their cell's centre, so lanterns light the far ground too.
+/// World positions of a chunk's lanterns, at the centre of each block. Only the finest level keeps them:
+/// coarser levels sample blocks at cell centres, so their lanterns are not where the blocks stand.
 pub(crate) fn lamp_points(pos: ChunkPos, lamps: &[[u8; 3]]) -> Vec<[f32; 3]> {
-    if pos.lod != 0 && !lamp_far_on() {
+    if pos.lod != 0 {
         return Vec::new();
     }
     let (ox, oy, oz) = pos.origin();

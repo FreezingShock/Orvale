@@ -1,101 +1,73 @@
-//! The vitals row above the hotbar: three glass panels across the hotbar's width. On the left, a bar at 40% of the
-//! width (health, red); in the middle, a counter with no bar for the value that is left over (defence, green); on the
-//! right, a bar at 40%, aligned to the hotbar's right edge (mana, aqua). Each panel is the hotbar's own back panel, so
-//! the three match it.
-//!
-//! This file only draws. The caller reads the numbers and picks each icon and colour.
+//! The health bar above the hotbar: a glass panel the hotbar's width, with the heart, a sharp-bevel red bar inside, and
+//! the `current/max` label on the glass beside the bar. The panel is the hotbar's own back panel, so the two match.
 
 use egui::{pos2, vec2, Align2, Area, Color32, Context, Id, Painter, Rect, Sense};
 
 use super::body;
 use super::hotbar::{self, back_rect, Look};
-use crate::menu::sprite::{draw_mono, Grid};
+use crate::menu::sprite::{Grid, Palette};
 
-/// The row's full height, glass included. The bars sit inside it with the label beside them.
-pub const PANEL_H: f32 = 34.0;
-/// The gap between the vitals row and the hotbar panel it sits above, and between its panels.
-pub const GAP: f32 = 8.0;
-/// Each bar panel's share of the hotbar's width (before the gap it gives up to the counter).
-const BAR_SHARE: f32 = 0.40;
-/// The middle counter's share of the width.
-const MID_SHARE: f32 = 0.20;
-/// The bar's height and its sharp corner cut.
-const BAR_H: f32 = 12.0;
-const BAR_CUT: f32 = 2.0;
-/// The frame's width around the trough, and the gap between the bar and its value label.
-const BAR_EDGE: f32 = 1.5;
-const LABEL_GAP: f32 = 8.0;
 /// The label's text colour and the bar's outline colour (the cream and the stroke blue of the shared look).
 const LABEL: [u8; 3] = [0xF4, 0xEB, 0xD0];
 const OUTLINE: [u8; 3] = [0x7D, 0x82, 0xA8];
-/// The icon's pixel scale, and the counter's number size.
-const ICON_PX: f32 = 1.5;
-const COUNT_SIZE: f32 = 15.0;
 
-/// A bar with its value, icon and colours: the fill, its lighter top edge, and the dark trough it sits in.
-pub struct Bar {
+/// The panel's full height, glass included. The bar sits inside it with the label beside it.
+pub const PANEL_H: f32 = 34.0;
+/// The gap between the health panel and the hotbar panel above which it sits.
+pub const GAP: f32 = 8.0;
+/// The bar's height and its sharp corner cut.
+const BAR_H: f32 = 12.0;
+const BAR_CUT: f32 = 2.0;
+/// The label's width on the right of the glass.
+const LABEL_W: f32 = 74.0;
+/// The bar's red, and the trough it sits in.
+const RED: [u8; 3] = [0xD8, 0x3A, 0x3A];
+const RED_HI: [u8; 3] = [0xF0, 0x7A, 0x6A];
+const RED_LO: [u8; 3] = [0x7A, 0x14, 0x18];
+
+/// The health panel's rectangle: the hotbar panel's width, sitting above it.
+pub fn panel_rect(hotbar_panel: Rect) -> Rect {
+    Rect::from_min_max(
+        pos2(hotbar_panel.left(), hotbar_panel.top() - GAP - PANEL_H),
+        pos2(hotbar_panel.right(), hotbar_panel.top() - GAP),
+    )
+}
+
+/// What the health panel shows: the value pair, the heart's pixel art and its colours. The caller picks these, so this
+/// file only draws.
+pub struct Heart {
     pub current: f32,
     pub max: f32,
-    pub icon: &'static Grid,
-    pub fill: [u8; 3],
-    pub fill_hi: [u8; 3],
-    pub fill_lo: [u8; 3],
-    pub trough: [u8; 3],
+    pub grid: &'static Grid,
+    pub palette: Palette,
 }
 
-/// A value shown as a number with its icon and no bar, in one colour.
-pub struct Counter {
-    pub value: f32,
-    pub icon: &'static Grid,
-    pub colour: [u8; 3],
-}
-
-/// The vitals row's three rectangles above the hotbar: the left bar, the middle counter and the right bar.
-pub fn row_rects(hotbar_panel: Rect) -> [Rect; 3] {
-    let top = hotbar_panel.top() - GAP - PANEL_H;
-    let bottom = hotbar_panel.top() - GAP;
-    let width = hotbar_panel.width();
-    // The counter is exactly its share of the width; the two gaps come out of the bars, so the row still spans the
-    // hotbar with 40% on each side.
-    let mid_w = width * MID_SHARE;
-    let bar_w = width * BAR_SHARE - GAP;
-    let left = Rect::from_min_max(
-        pos2(hotbar_panel.left(), top),
-        pos2(hotbar_panel.left() + bar_w, bottom),
-    );
-    let mid_left = left.right() + GAP;
-    let middle = Rect::from_min_max(pos2(mid_left, top), pos2(mid_left + mid_w, bottom));
-    let right = Rect::from_min_max(
-        pos2(hotbar_panel.right() - bar_w, top),
-        pos2(hotbar_panel.right(), bottom),
-    );
-    [left, middle, right]
-}
-
-/// Draws the vitals row above the hotbar: `left` and `right` are bars, `middle` is a counter.
-pub fn show(
-    ctx: &Context,
-    hotbar_panel: Rect,
-    left: Bar,
-    middle: Counter,
-    right: Bar,
-    look: &Look,
-) {
-    let [lr, mr, rr] = row_rects(hotbar_panel);
-    let area = Rect::from_min_max(lr.min, rr.max);
-    Area::new(Id::new("hud_vitals"))
-        .fixed_pos(area.min)
+/// Draws the health panel above the hotbar.
+pub fn show(ctx: &Context, hotbar_panel: Rect, heart: Heart, look: &Look) {
+    let panel = panel_rect(hotbar_panel);
+    let Heart {
+        current,
+        max,
+        grid,
+        palette,
+    } = heart;
+    let max = max.max(0.0);
+    let fraction = if max > 0.0 {
+        (current / max).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    Area::new(Id::new("hud_health"))
+        .fixed_pos(panel.min)
         .interactable(false)
         .fade_in(false)
         .show(ctx, |ui| {
-            let (_, _) = ui.allocate_exact_size(area.size(), Sense::hover());
+            let (_, _) = ui.allocate_exact_size(panel.size(), Sense::hover());
             let p = ui.painter().clone();
-            for panel in [lr, mr, rr] {
-                hotbar::back_panel(ui.ctx(), &p, back_rect_inverse(panel), look);
-            }
-            paint_bar(&p, lr, &left);
-            paint_counter(&p, mr, &middle);
-            paint_bar(&p, rr, &right);
+            // The same back panel as the hotbar: its rectangle is the bar grown by the hotbar's padding.
+            let inner = back_rect_inverse(panel);
+            hotbar::back_panel(ui.ctx(), &p, inner, look);
+            paint_contents(&p, panel, fraction, current, max, grid, palette);
         });
 }
 
@@ -106,102 +78,60 @@ fn back_rect_inverse(panel: Rect) -> Rect {
     panel.shrink2(pad)
 }
 
-fn rgb(c: [u8; 3]) -> Color32 {
-    Color32::from_rgb(c[0], c[1], c[2])
-}
-
-/// A bar panel, drawn as the sprint bar is: a sharp bevelled frame, a dark trough, a lit top band, a body, a shaded
-/// foot and a bright tip at the fill's end, with quarter dividers as inset gaps. The value label sits just past the
-/// bar, so the bar runs close to its number.
-fn paint_bar(p: &Painter, panel: Rect, bar: &Bar) {
-    let fraction = if bar.max > 0.0 {
-        (bar.current / bar.max).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
+#[allow(clippy::too_many_arguments)]
+fn paint_contents(
+    p: &Painter,
+    panel: Rect,
+    fraction: f32,
+    current: f32,
+    max: f32,
+    grid: &Grid,
+    palette: Palette,
+) {
     let inner = panel.shrink2(vec2(14.0, 9.0));
-    draw_mono(
-        p,
-        bar.icon,
-        bar.fill,
-        pos2(inner.left(), inner.center().y - 6.0 * ICON_PX),
-        ICON_PX,
-    );
-    let label = format!("{:.0}/{:.0}", bar.current, bar.max);
-    let label_w = p
-        .layout_no_wrap(label.clone(), body(13.0), rgb(LABEL))
-        .size()
-        .x;
-    let bar_left = inner.left() + 26.0;
-    let bar_right = inner.right() - label_w - LABEL_GAP;
-    let rect = Rect::from_min_max(
+    // The heart, at the same pixel size the tooltips use.
+    let heart_x = inner.left();
+    let heart_y = inner.center().y - 9.0;
+    crate::menu::sprite::draw(p, grid, palette, pos2(heart_x, heart_y), 1.5, false);
+    // The bar: a dark sharp-cut trough, the red fill, a light top edge and a dark bottom edge.
+    let bar_left = heart_x + 26.0;
+    let bar_right = inner.right() - LABEL_W;
+    let bar = Rect::from_min_max(
         pos2(bar_left, inner.center().y - BAR_H / 2.0),
         pos2(bar_right, inner.center().y + BAR_H / 2.0),
     );
-    // A drop shadow under the frame, then the frame, then the trough inside it.
-    let frame = rect.expand(BAR_EDGE);
     crate::menu::plate::fill_bevel(
         p,
-        frame.translate(vec2(0.0, 2.0)),
-        BAR_CUT + 1.0,
-        Color32::from_rgba_unmultiplied(0x08, 0x06, 0x10, 0x90),
+        bar,
+        BAR_CUT,
+        Color32::from_rgb(RED_LO[0], RED_LO[1], RED_LO[2]),
     );
-    crate::menu::plate::fill_bevel(p, frame, BAR_CUT + 1.0, rgb(OUTLINE));
-    crate::menu::plate::fill_bevel(p, rect, BAR_CUT, rgb(bar.trough));
-    // The fill: a lit top band, the body, a shaded foot and a bright tip where it ends.
-    let fill_w = rect.width() * fraction;
-    if fill_w > 0.5 {
-        let fill = Rect::from_min_max(rect.min, pos2(rect.left() + fill_w, rect.bottom()));
-        crate::menu::plate::fill_bevel(p, fill, BAR_CUT, rgb(bar.fill));
-        let band = Rect::from_min_max(fill.min, pos2(fill.right(), fill.top() + BAR_H * 0.3));
-        p.rect_filled(band, 0.0, rgb(bar.fill_hi).gamma_multiply(0.8));
-        let foot = Rect::from_min_max(pos2(fill.left(), fill.top() + BAR_H * 0.78), fill.max);
-        p.rect_filled(foot, 0.0, rgb(bar.fill_lo));
-        let tip = Rect::from_min_max(pos2(fill.right() - 2.0, fill.top()), fill.max);
-        p.rect_filled(tip, 0.0, rgb(bar.fill_hi));
-    }
-    // Quarter dividers: short inset gaps in the trough, not full-height lines.
-    for q in [0.25, 0.5, 0.75] {
-        let x = rect.left() + rect.width() * q;
-        let gap = Rect::from_min_max(
-            pos2(x - 0.75, rect.top() + 2.5),
-            pos2(x + 0.75, rect.bottom() - 2.5),
+    let fill = Rect::from_min_max(
+        bar.min,
+        pos2(bar.left() + bar.width() * fraction, bar.bottom()),
+    );
+    if fill.width() > 0.0 {
+        crate::menu::plate::fill_bevel(p, fill, BAR_CUT, Color32::from_rgb(RED[0], RED[1], RED[2]));
+        p.line_segment(
+            [
+                fill.left_top() + vec2(BAR_CUT, 1.0),
+                pos2(fill.right() - BAR_CUT, fill.top() + 1.0),
+            ],
+            egui::Stroke::new(1.0_f32, Color32::from_rgb(RED_HI[0], RED_HI[1], RED_HI[2])),
         );
-        p.rect_filled(gap, 0.0, rgb(bar.trough).gamma_multiply(0.9));
     }
-    p.text(
-        pos2(bar_right + LABEL_GAP, inner.center().y),
-        Align2::LEFT_CENTER,
-        label,
-        body(13.0),
-        rgb(LABEL),
-    );
-}
-
-/// A counter panel: the icon and the value, centred on the glass, in the counter's colour. No bar.
-fn paint_counter(p: &Painter, panel: Rect, counter: &Counter) {
-    let inner = panel.shrink2(vec2(6.0, 9.0));
-    let c = inner.center();
-    let icon_w = 12.0 * ICON_PX;
-    let gap = 6.0;
-    let text = format!("{:.0}", counter.value);
-    let text_w = p
-        .layout_no_wrap(text.clone(), body(COUNT_SIZE), Color32::WHITE)
-        .size()
-        .x;
-    let x0 = c.x - (icon_w + gap + text_w) / 2.0;
-    draw_mono(
+    crate::menu::plate::stroke_bevel(
         p,
-        counter.icon,
-        counter.colour,
-        pos2(x0, c.y - 6.0 * ICON_PX),
-        ICON_PX,
+        bar,
+        BAR_CUT,
+        Color32::from_rgb(OUTLINE[0], OUTLINE[1], OUTLINE[2]),
     );
+    // The label sits on the glass, to the right of the bar.
     p.text(
-        pos2(x0 + icon_w + gap, c.y),
-        Align2::LEFT_CENTER,
-        text,
-        body(COUNT_SIZE),
-        rgb(counter.colour),
+        pos2(inner.right(), inner.center().y),
+        Align2::RIGHT_CENTER,
+        format!("{current:.0}/{max:.0}"),
+        body(13.0),
+        Color32::from_rgb(LABEL[0], LABEL[1], LABEL[2]),
     );
 }
