@@ -205,7 +205,11 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
         discard;
     }
     // Bits 0-2 are the face; bits 6-7 the occlusion level, read in vs_main. The season mode rides in in.seasonal.
-    return shade(in, u32(in.face * 255.0 + 0.5) & 7u, vec3<f32>(1.0), in.seasonal, 0.0);
+    // Mode 6 in bits 3-5 marks a seam wall (mesh.rs SEAM_WALL_MODE): it is shaded as a top face, so the one-block
+    // steps where LOD rings meet read as ground and not as dark slivers. The geometry keeps its real face.
+    let raw = u32(in.face * 255.0 + 0.5);
+    let face = select(raw & 7u, 2u, ((raw >> 3u) & 7u) == 6u);
+    return shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0);
 }
 
 // Leaves, the way Minecraft's fancy leaves and bushy-leaf packs do them: no texture, a procedural mask and

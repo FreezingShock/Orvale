@@ -5,6 +5,9 @@
 //! player's `Profile` and the gameplay tables. The menu code (`terrane_app/src/menu/hub.rs`) draws it.
 //! Systems that are not built yet (quests, companions, waystones, heirlooms, the calendar clock) show their
 //! designed content as locked slots with what opens them. Design: `docs/game/HEARTHBOOK.md`.
+pub mod accent;
+pub mod collections;
+pub mod recipes;
 pub mod skills;
 pub mod sprites;
 
@@ -161,6 +164,8 @@ pub struct Slot {
     pub pips: Option<u8>,
     /// Clicking opens this skill's level track.
     pub opens: Option<skills::HubSkill>,
+    /// Clicking opens this category's page (the Collections grid).
+    pub opens_category: Option<collections::Cat>,
 }
 
 impl Slot {
@@ -180,7 +185,16 @@ impl Slot {
             lit: false,
             pips: None,
             opens: None,
+            opens_category: None,
         }
+    }
+    fn opens_category(mut self, c: collections::Cat) -> Slot {
+        self.opens_category = Some(c);
+        self
+    }
+    fn locked_if(mut self, on: bool) -> Slot {
+        self.locked = on;
+        self
     }
     fn line(mut self, k: impl Into<String>, v: impl Into<String>) -> Slot {
         self.lines.push((k.into(), v.into()));
@@ -207,6 +221,36 @@ pub struct PageView {
     pub slots: Vec<Slot>,
     /// A line under the grid, when the page has something to explain (such as "click a skill").
     pub note: Option<&'static str>,
+}
+
+/// A category's page (a Collections or Recipe Book category): its chips and its items, in grid order.
+pub fn category_page(tile: Tile, cat: collections::Cat, p: &Profile) -> PageView {
+    match tile {
+        Tile::Collections => {
+            let (found, total) = collections::counts(p, cat);
+            PageView {
+                chips: vec![
+                    ("Found", format!("{found} / {total}")),
+                    ("Tiers", COLLECTION_TIERS.len().to_string()),
+                ],
+                slots: collections::items(p, cat),
+                note: None,
+            }
+        }
+        Tile::Recipes => {
+            let (known, total) = recipes::counts(p, cat);
+            PageView {
+                chips: vec![("Known", format!("{known} / {total}"))],
+                slots: recipes::items(p, cat),
+                note: None,
+            }
+        }
+        _ => PageView {
+            chips: Vec::new(),
+            slots: Vec::new(),
+            note: None,
+        },
+    }
 }
 
 /// Hearth XP per Hearth Level. Flat for now; the balance pass tunes it.
@@ -388,11 +432,8 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
         },
         Tile::Skills => format!("Total Lv {}", p.buttons.total_level()),
         Tile::Collections => {
-            let found = data::MATERIALS
-                .iter()
-                .filter(|m| p.inventory.count(m.key) > 0)
-                .count();
-            format!("{found} / {} found", collections(p).len())
+            let (found, total) = collections::totals(p);
+            format!("{found} / {total} found")
         }
         Tile::Recipes => format!(
             "{} ready",
@@ -472,7 +513,10 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
 fn worn_talismans(p: &Profile) -> usize {
     p.equipment
         .iter()
-        .filter(|g| g.def().is_some_and(|d| d.layer == Layer::Accessory))
+        .filter(|g| {
+            g.def()
+                .is_some_and(|d| matches!(d.layer, Layer::Accessory(_)))
+        })
         .count()
 }
 
@@ -480,69 +524,8 @@ fn layer_name(l: Layer) -> &'static str {
     match l {
         Layer::Tool(_) | Layer::Break(_) => "Tool",
         Layer::Armour(_) => "Armour",
-        Layer::Accessory => "Talisman",
+        Layer::Accessory(_) => "Talisman",
     }
-}
-
-fn collections(p: &Profile) -> Vec<Slot> {
-    let mut out: Vec<Slot> = data::MATERIALS
-        .iter()
-        .map(|m| {
-            let n = p.inventory.count(m.key);
-            let (tier, next) = collection_tier(n);
-            let sprite = match m.key {
-                "orvale:oak_log" => "log",
-                "orvale:sap" => "orvale:sap",
-                "orvale:sapling" => "orvale:sapling",
-                "orvale:gem_dust" => "dust",
-                _ => family_sprite(m.family),
-            };
-            let s = Slot::new(
-                sprite,
-                m.name,
-                format!("Tier {}", roman(tier)),
-                format!("A {} material.", m.family.name()),
-            )
-            .line("Collected", n.to_string())
-            .pips(tier);
-            match next {
-                Some(next) => s.line("Next tier", next.to_string()),
-                None => s.line("Tiers", "Complete").lit(true),
-            }
-        })
-        .collect();
-    let undiscovered = [
-        ("ore", "Iron Ore", "Iron", "Shallow ore in the first ring."),
-        (
-            "comb",
-            "Honeycomb",
-            "Honey",
-            "From the meadow patches past the clearing.",
-        ),
-        ("pearl", "Pearl", "Pearl", "Fish the deep cove to find one."),
-        (
-            "clay",
-            "Clay",
-            "Clay",
-            "Dig at the riverbank once the Kiln stands.",
-        ),
-        ("wool", "Wool", "Wool", "Shear the hill flocks."),
-        (
-            "ember",
-            "Ember",
-            "Elements",
-            "Dropped by the guardians of the far rings.",
-        ),
-    ];
-    for (sp, n, fam, how) in undiscovered {
-        out.push(
-            Slot::new(sp, n, "?", how)
-                .line("Family", fam)
-                .line("Found", "Not yet")
-                .locked(),
-        );
-    }
-    out
 }
 
 fn quests(p: &Profile) -> Vec<Slot> {
@@ -740,35 +723,8 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
                 s,
             )
         }
-        Tile::Collections => {
-            let s = collections(p);
-            let found = s
-                .iter()
-                .filter(|x| !x.locked && x.lines[0].1 != "0")
-                .count();
-            (
-                vec![
-                    ("Found", format!("{found} / {}", s.len())),
-                    ("Tiers", COLLECTION_TIERS.len().to_string()),
-                ],
-                s,
-            )
-        }
-        Tile::Recipes => {
-            let mut s: Vec<Slot> = recipe::all().iter().map(|r| recipe_slot(r, p)).collect();
-            for (sp, n, how) in [
-                ("sickle", "Honey Sickle", "Honey collection Tier I"),
-                ("rod", "Pearl Rod", "Pearl collection Tier I"),
-                ("wool", "Mossweave Vest", "Wool collection Tier II"),
-            ] {
-                s.push(
-                    Slot::new(sp, n, "Unknown", "A recipe still to find.")
-                        .line("Reveals at", how)
-                        .locked(),
-                );
-            }
-            (vec![("Known", recipe::all().len().to_string())], s)
-        }
+        Tile::Collections => collections::grid(p),
+        Tile::Recipes => recipes::grid(p),
         Tile::Quests => {
             let s = quests(p);
             (
@@ -1146,7 +1102,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
                     Layer::Tool(a) => action_sprite(a),
                     Layer::Break(class) => break_sprite(class),
                     Layer::Armour(_) => "profile",
-                    Layer::Accessory => "charm",
+                    Layer::Accessory(_) => "charm",
                 },
                 if ready {
                     "Ready".into()

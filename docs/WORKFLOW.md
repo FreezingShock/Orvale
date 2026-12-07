@@ -46,6 +46,10 @@ Run what the change touches. CI runs the same commands on every PR.
 
 Keep clippy on the core clean: `cargo clippy --release -p terrane_core --all-targets`. `PITFALLS.md` records two warnings reported on 4 Dec, so check the count before you claim zero. Lint fixes go in their own PR.
 
+Run builds and tests through the quiet runner: `tools/quiet.sh <label> <command>` prints one line when it passes, and the
+error lines and the log's last 30 lines when it fails. The full log is in `/tmp`, so search it with `grep`, not by reading it
+(`docs/workflow/read-cheaply.md`).
+
 Say what you ran. "Compiles on Linux, core tests pass" is a complete report. Do not write "works" for anything you did not
 see running.
 

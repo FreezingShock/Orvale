@@ -1,0 +1,19 @@
+# Drag check: give 5 oak logs (bag slot 1, shown at hotbar slot 1 at (416, 584)), drag the stack with the mouse
+# button held to bag slot 2 at (472, 402), and check the count is still 5. Bug this catches: a drag that duplicates
+# or loses the stack. Coordinates are window pixels at 1280x720.
+give orvale:oak_log 5
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+expect count orvale:oak_log 5
+drag 416 584 472 402 30
+wait 30
+shot drag_after
+expect count orvale:oak_log 5
+key tap KeyE
+wait 20
+expect pack closed
+quit

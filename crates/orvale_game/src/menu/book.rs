@@ -15,13 +15,18 @@ use super::look::{body_font, display_font};
 use super::plate::{self, col};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 pub use orvale_core::gameplay::profile::Profile;
+use orvale_core::hub::accent;
+use orvale_core::hub::collections::Cat;
 use orvale_core::hub::skills::{self, HubSkill};
 use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
+use orvale_core::profile_page;
 use orvale_core::theme::{self, Rgb};
 use terrane_app::game::{BookAct, BookFrame, HudAct};
 use terrane_app::hud::{icons, Hud};
 use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
+
+mod profile;
 
 /// The slot index `Book::tip` uses for the page icon in the header.
 pub const HEAD_ICON: usize = usize::MAX;
@@ -112,6 +117,8 @@ pub enum BookPage {
     Tile(Tile),
     /// One skill's levels. `half` is 0 for levels 1 to 25 and 1 for 26 to 50.
     Track(HubSkill, u8),
+    /// One category's items, under the tile it belongs to (Collections).
+    Category(Tile, Cat),
 }
 
 /// The book's own state: the page it is on, its page change and its ring. The Pack draws it each frame it shows.
@@ -181,6 +188,10 @@ impl Book {
                 self.go(BookPage::Tile(Tile::Skills));
                 true
             }
+            BookPage::Category(tile, _) => {
+                self.go(BookPage::Tile(tile));
+                true
+            }
         }
     }
 }
@@ -188,6 +199,14 @@ impl Book {
 /// The page a capture preset name asks for: empty is the main page, a tile's key is its page, and `track_<skill>`
 /// (with `_2` for levels 26 to 50) is a skill's levels. Anything else falls back to the main page.
 pub fn page_named(name: &str) -> BookPage {
+    if let Some(rest) = name.strip_prefix("cat_") {
+        // `cat_collections_combat`: a tile, then its category.
+        let (tile, cat) = rest.split_once('_').unwrap_or((rest, ""));
+        return match (Tile::from_key(tile), Cat::from_key(cat)) {
+            (Some(t), Some(c)) => BookPage::Category(t, c),
+            _ => BookPage::Main,
+        };
+    }
     if let Some(skill) = name.strip_prefix("track_") {
         let (name, half) = match skill.strip_suffix("_2") {
             Some(n) => (n, 1),
@@ -261,7 +280,7 @@ fn sprite_size(px: f32) -> f32 {
 
 /// Draw a sprite with its outline at `at` (top-left), each pixel `px` points. Grey for locked slots.
 fn sprite(p: &Painter, key: &str, at: Pos2, px: f32, grey: bool) {
-    let s = sprites::get(key);
+    let s = profile_page::icon(key).unwrap_or_else(|| sprites::get(key));
     let on = |x: i32, y: i32| -> bool {
         (0..12).contains(&x) && (0..12).contains(&y) && s[y as usize].as_bytes()[x as usize] != b'.'
     };
@@ -364,6 +383,8 @@ struct Look {
     small: bool,
     /// The bigger slot the HUD's own buttons keep.
     big: bool,
+    /// A skill's accent hue: a faint tint behind the icon and a thin edge. None for slots that are not skills.
+    accent: Option<Rgb>,
 }
 
 /// A raised bevelled slot: a shadow step, a gradient face, a lit top edge, a shaded foot and an edge that
@@ -436,6 +457,12 @@ fn raised(p: &Painter, rect: Rect, l: Look) -> Rect {
             0.0,
             col(theme::EMBER, 1.0),
         );
+    }
+    if let Some(a) = l.accent {
+        // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
+        let wash = Rect::from_center_size(face.center(), Vec2::splat(S - 10.0));
+        p.rect_filled(wash, 0.0, col(a, 0.12 + 0.08 * l.hot));
+        plate::stroke_bevel(p, face.shrink(2.0), cut, col(a, 0.7 + 0.25 * l.hot));
     }
     face
 }
@@ -540,7 +567,7 @@ fn slot(
                 Vec2::new(6.0, 3.0),
             );
             if i < n {
-                p.rect_filled(r, 0.0, col(theme::EMBER, fade));
+                p.rect_filled(r, 0.0, col(look_.accent.unwrap_or(theme::EMBER), fade));
             } else {
                 p.rect_filled(r, 0.0, col(theme::SHADE, 1.0));
                 p.rect_stroke(
@@ -662,7 +689,7 @@ fn slot_tip(s: &Slot) -> Tip {
         } else {
             ""
         },
-        accent: None,
+        accent: accent::of_sprite(s.sprite),
     }
 }
 
@@ -754,6 +781,7 @@ fn head(
     chips: &[(&str, String)],
     key: &str,
     rp: f32,
+    hue: Option<Rgb>,
 ) -> Head {
     let p = ui.painter().clone();
     let cas = Cascade::new(rp, 2 + chips.len(), RISE);
@@ -794,6 +822,7 @@ fn head(
             hot: ihot,
             gold: true,
             small: !stacked,
+            accent: hue,
             ..Look::default()
         },
     );
@@ -1065,11 +1094,97 @@ fn main_view(
     }
 }
 
-/// How many slots sit on each row of a page. The Skills page is one row of seven; every other page fills rows of
-/// `COLS`.
-fn page_rows(tile: Tile, n: usize) -> Vec<usize> {
-    if tile == Tile::Skills && n == HubSkill::ALL.len() {
-        return vec![n];
+/// How a page is laid out and what it shows around its grid.
+struct PageSpec {
+    /// The tile this page belongs to (a category's parent).
+    tile: Tile,
+    title: String,
+    key: &'static str,
+    /// The header icon's tooltip. None when the header has none.
+    icon_tip: Option<Tip>,
+    /// A line under the header, such as "Collections > Combat".
+    crumb: Option<String>,
+    /// The page's accent: a category's skill hue, None for neutral.
+    hue: Option<Rgb>,
+    /// Where Back goes.
+    back: BookPage,
+    /// The one-line banner under the header, for a tile's page.
+    banner: Option<Tile>,
+    /// The band under each slot for its name and tag (0 for none).
+    label_h: f32,
+    /// The slots spread across the full width on one row (the Skills page).
+    spread: bool,
+    /// Slots per row. None fills rows of `COLS` from the left, or centres a single row.
+    rows: Option<Vec<usize>>,
+    /// Rows start at the page's left edge instead of centred (a category's items).
+    align_left: bool,
+    /// Keys the slots' ids, so two pages never share one.
+    id: String,
+}
+
+fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
+    let mut icon_tip = tile_tip(tile, profile);
+    icon_tip.hint = "You are on this page";
+    PageSpec {
+        tile,
+        title: tile.name().into(),
+        key: tile.key(),
+        icon_tip: Some(icon_tip),
+        crumb: None,
+        hue: None,
+        back: BookPage::Main,
+        banner: (tile != Tile::Skills).then_some(tile),
+        label_h: match tile {
+            Tile::Skills => 40.0,
+            Tile::Collections | Tile::Recipes => 28.0,
+            _ => 0.0,
+        },
+        spread: tile == Tile::Skills,
+        rows: match tile {
+            Tile::Skills => Some(vec![HubSkill::ALL.len()]),
+            Tile::Collections => Some(vec![Cat::TOP_ROW, Cat::ALL.len() - Cat::TOP_ROW]),
+            Tile::Recipes => Some(vec![3, 3]),
+            _ => None,
+        },
+        align_left: false,
+        id: tile.key().into(),
+    }
+}
+
+fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
+    let lines = hub::category_page(tile, cat, profile).chips;
+    let tip = Tip {
+        sprite: cat.sprite(),
+        name: cat.name().into(),
+        tag: String::new(),
+        blurb: cat.blurb().into(),
+        lines: lines.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
+        hint: "You are on this page",
+        accent: None,
+    };
+    PageSpec {
+        tile,
+        title: cat.name().into(),
+        key: cat.sprite(),
+        icon_tip: Some(tip),
+        crumb: Some(format!("{} > {}", tile.name(), cat.name())),
+        hue: accent::of_cat(cat),
+        back: BookPage::Tile(tile),
+        banner: None,
+        label_h: 0.0,
+        spread: false,
+        rows: None,
+        align_left: true,
+        id: format!("{}_{}", tile.key(), cat.key()),
+    }
+}
+
+/// How many slots sit on each row of a page, from its spec.
+fn page_rows(spec: &PageSpec, n: usize) -> Vec<usize> {
+    if let Some(rows) = &spec.rows {
+        if rows.iter().sum::<usize>() == n {
+            return rows.clone();
+        }
     }
     let mut out = Vec::new();
     let mut left = n;
@@ -1127,97 +1242,128 @@ fn banner(p: &Painter, r: Rect, tile: Tile, h: &hub::Hero) {
     }
 }
 
-/// A page: its header, a one-line banner, then its slots in centred rows, and the page's note under them.
+/// A page: its header, a crumb or a one-line banner, then its slots in rows, and the page's note under them.
 fn page_view(
     ui: &mut Ui,
     inner: Rect,
     book: &Book,
     profile: &Profile,
-    tile: Tile,
+    spec: PageSpec,
+    view: hub::PageView,
     rp: f32,
     nav: &mut Nav,
     tips: &mut Tips,
 ) {
-    let view = hub::page(tile, profile);
     let n = view.slots.len();
-    let rows_len = page_rows(tile, n);
+    let rows_len = page_rows(&spec, n);
     let rows = rows_len.len();
-    // The Skills row is spread across the page with each skill's name and level under it.
-    let spread = tile == Tile::Skills && n == HubSkill::ALL.len();
-    let label_h = if spread { 40.0 } else { 0.0 };
+    let label_h = spec.label_h;
     let note_h = if view.note.is_some() { 22.0 } else { 0.0 };
+    let crumb_h = if spec.crumb.is_some() { 22.0 } else { 0.0 };
+    // A row is its slots and, when they have labels, the labels under them; rows are GAP apart.
+    let row_h = S + label_h;
+    let row_pitch = row_h + GAP;
     let grid_h = if rows == 0 {
         0.0
     } else {
-        rows as f32 * S + (rows as f32 - 1.0) * GAP + label_h
+        rows as f32 * row_h + (rows as f32 - 1.0) * GAP
     };
     let top0 = inner.top() + HEAD_STACK_H + HEAD_GAP;
     let room = inner.bottom() - FOOT_H - top0;
-    // The banner goes when a tall page has no room for it. The Skills page has none: its counts are the header's chips.
-    let banner_on = tile != Tile::Skills && BANNER_H + BANNER_GAP + grid_h + note_h <= room;
+    // The banner goes when a tall page has no room for it. Skills' counts are the header's chips.
+    let banner_on = spec.banner.is_some() && BANNER_H + BANNER_GAP + grid_h + note_h <= room;
     let h = head(
         ui,
         inner,
         book,
-        tile.name(),
+        &spec.title,
         true,
         &view.chips,
-        tile.key(),
+        spec.key,
         rp,
+        spec.hue,
     );
     if h.icon_on {
-        let mut t = tile_tip(tile, profile);
-        t.hint = "You are on this page";
-        *tips = Some((h.icon, HEAD_ICON, t));
+        if let Some(t) = spec.icon_tip {
+            *tips = Some((h.icon, HEAD_ICON, t));
+        }
     }
     let used = if banner_on {
         BANNER_H + BANNER_GAP
     } else {
         0.0
-    } + grid_h
+    } + crumb_h
+        + grid_h
         + note_h;
-    let top = top0 + ((room - used) * 0.4).max(0.0);
+    // A category's items start at the top; a tile's page centres its grid in the room.
+    let top = if spec.align_left {
+        top0
+    } else {
+        top0 + ((room - used) * 0.4).max(0.0)
+    };
     // Items: the banner (0), each slot after it (1..), the page's note, then the footer.
     let cas = Cascade::new(rp, n + 3, RISE);
     let mut grid_top = top;
     if banner_on {
+        if let Some(tile) = spec.banner {
+            let b = cas.at(0);
+            banner(
+                &faded(ui.painter(), b),
+                Rect::from_min_size(
+                    Pos2::new(inner.left(), top + b.rise),
+                    Vec2::new(inner.width(), BANNER_H),
+                ),
+                tile,
+                &hub::hero(tile, profile),
+            );
+            grid_top += BANNER_H + BANNER_GAP;
+        }
+    }
+    if let Some(crumb) = &spec.crumb {
         let b = cas.at(0);
-        banner(
+        plate::text(
             &faded(ui.painter(), b),
-            Rect::from_min_size(
-                Pos2::new(inner.left(), top + b.rise),
-                Vec2::new(inner.width(), BANNER_H),
-            ),
-            tile,
-            &hub::hero(tile, profile),
+            Pos2::new(inner.center().x, grid_top + b.rise + crumb_h / 2.0),
+            Align2::CENTER_CENTER,
+            crumb,
+            body_font(13.0),
+            spec.hue.unwrap_or(theme::GLOW),
+            1.0,
         );
-        grid_top += BANNER_H + BANNER_GAP;
+        grid_top += crumb_h;
     }
     let mut first = 0;
     for (r, &in_row) in rows_len.iter().enumerate() {
         let row_w = in_row as f32 * S + (in_row as f32 - 1.0) * GAP;
-        let x0 = inner.center().x - row_w / 2.0;
+        let x0 = if spec.align_left {
+            inner.left()
+        } else {
+            inner.center().x - row_w / 2.0
+        };
         // A spread row gives each slot an equal share of the full width instead.
         let share = inner.width() / in_row as f32;
         for c in 0..in_row {
             let i = first + c;
             let s = &view.slots[i];
-            let left = if spread {
+            let left = if spec.spread {
                 inner.left() + share * (c as f32 + 0.5) - S / 2.0
             } else {
                 x0 + c as f32 * PITCH
             };
-            let rect =
-                Rect::from_min_size(Pos2::new(left, grid_top + r as f32 * PITCH), Vec2::splat(S));
+            let rect = Rect::from_min_size(
+                Pos2::new(left, grid_top + r as f32 * row_pitch),
+                Vec2::splat(S),
+            );
             let look_ = Look {
                 gold: s.lit,
                 locked: s.locked,
+                accent: accent::of_sprite(s.sprite),
                 ..Look::default()
             };
             let (resp, on) = slot(
                 ui,
                 rect,
-                Id::new(("book_slot", tile.key(), i)),
+                Id::new(("book_slot", spec.id.as_str(), i)),
                 s.sprite,
                 if s.pips.is_some() { "" } else { &s.tag },
                 s.pips,
@@ -1228,13 +1374,13 @@ fn page_view(
             if on {
                 *tips = Some((rect, i, slot_tip(s)));
             }
-            if spread {
+            if label_h > 0.0 {
                 let lp = faded(ui.painter(), cas.at(i + 1));
                 let cx = rect.center().x;
                 let dim = if s.locked { 0.5 } else { 1.0 };
                 plate::text(
                     &lp,
-                    Pos2::new(cx, rect.bottom() + 12.0),
+                    Pos2::new(cx, rect.bottom() + label_h * 0.3),
                     Align2::CENTER_CENTER,
                     &s.name,
                     display_font(13.0),
@@ -1243,7 +1389,7 @@ fn page_view(
                 );
                 plate::text(
                     &lp,
-                    Pos2::new(cx, rect.bottom() + 28.0),
+                    Pos2::new(cx, rect.bottom() + label_h * 0.7),
                     Align2::CENTER_CENTER,
                     &s.tag,
                     body_font(12.0),
@@ -1251,9 +1397,11 @@ fn page_view(
                     dim,
                 );
             }
-            if resp.clicked() {
-                if let (Some(skill), false) = (s.opens, s.locked) {
+            if resp.clicked() && !s.locked {
+                if let Some(skill) = s.opens {
                     nav.to = Some(BookPage::Track(skill, 0));
+                } else if let Some(cat) = s.opens_category {
+                    nav.to = Some(BookPage::Category(spec.tile, cat));
                 }
             }
         }
@@ -1272,7 +1420,7 @@ fn page_view(
             1.0,
         );
     }
-    footer(ui, inner, BookPage::Main, nav, cas.at(n + 2));
+    footer(ui, inner, spec.back, nav, cas.at(n + 2));
 }
 
 /// A skill's levels: the switcher between levels 1 to 25 and 26 to 50, then the snake of levels, nine to a row, each
@@ -1302,6 +1450,7 @@ fn track_view(
         ],
         key,
         rp,
+        accent::of_sprite(key),
     );
     if h.icon_on {
         if let Some(s) = skills::overview(&profile.buttons)
@@ -1565,11 +1714,25 @@ impl Book {
                 ui.set_opacity(frame.alpha.clamp(0.0, 1.0));
                 match book.page {
                     BookPage::Main => main_view(ui, inner, book, profile, rp, &mut nav, &mut tips),
+                    BookPage::Tile(Tile::Profile) => {
+                        profile::view(ui, inner, book, profile, rp, &mut nav)
+                    }
                     BookPage::Tile(t) => {
-                        page_view(ui, inner, book, profile, t, rp, &mut nav, &mut tips)
+                        let spec = tile_spec(t, profile);
+                        let view = hub::page(t, profile);
+                        page_view(
+                            ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
+                        )
                     }
                     BookPage::Track(s, h) => {
                         track_view(ui, inner, book, profile, s, h, rp, &mut nav, &mut tips)
+                    }
+                    BookPage::Category(t, c) => {
+                        let spec = category_spec(t, c, profile);
+                        let view = hub::category_page(t, c, profile);
+                        page_view(
+                            ui, inner, book, profile, spec, view, rp, &mut nav, &mut tips,
+                        )
                     }
                 }
             });
@@ -1978,6 +2141,12 @@ mod tests {
         let frame = room(300.0);
         let ctx = new_ctx();
         let mut pages: Vec<BookPage> = Tile::ALL.iter().map(|&t| BookPage::Tile(t)).collect();
+        for cat in Cat::ALL {
+            pages.push(BookPage::Category(Tile::Collections, cat));
+        }
+        for cat in Cat::RECIPES {
+            pages.push(BookPage::Category(Tile::Recipes, cat));
+        }
         for skill in HubSkill::ALL {
             pages.push(BookPage::Track(skill, 0));
             pages.push(BookPage::Track(skill, 1));
@@ -2002,6 +2171,15 @@ mod tests {
     }
 
     #[test]
+    fn a_category_goes_back_to_its_grid_then_the_main_page() {
+        let mut book = Book::default();
+        book.page = BookPage::Category(Tile::Collections, Cat::Mining);
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Tile(Tile::Collections));
+        assert!(book.back());
+        assert_eq!(book.page, BookPage::Main);
+    }
+
     fn a_track_goes_back_to_skills_then_the_main_page_then_nowhere() {
         let mut book = Book::default();
         book.page = BookPage::Track(HubSkill::Mining, 0);
@@ -2034,6 +2212,10 @@ mod tests {
         assert_eq!(
             page_named("track_mining_2"),
             BookPage::Track(HubSkill::Mining, 1)
+        );
+        assert_eq!(
+            page_named("cat_collections_combat"),
+            BookPage::Category(Tile::Collections, Cat::Combat)
         );
         assert_eq!(page_named("nonsense"), BookPage::Main);
     }

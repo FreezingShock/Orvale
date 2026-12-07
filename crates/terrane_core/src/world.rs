@@ -694,6 +694,32 @@ impl Shared {
             Vec::new()
         };
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
-        mesh_padded_opts(&p, &depth, pos.lod == 0 && self.inner_leaves)
+        let mut m = mesh_padded_opts(&p, &depth, pos.lod == 0 && self.inner_leaves);
+        mark_seam_walls(&mut m.quads, open);
+        m
     }
 }
+
+/// Marks every solid quad that lies on a walled chunk face (`open`) with `SEAM_WALL_BIT`. Those walls stand
+/// where a finer ring meets a coarser one, so their top can sit a block off the ground beside them. The renderer
+/// shades them as ground (see terrane_app `mesh.rs`), which hides the one-block steps.
+///
+/// Face order: even faces point +x, +y, +z and odd faces -x, -y, -z (see `mesh.rs`). A face points away from the
+/// block, so the air beyond it is at the opposite `open` index (`f ^ 1`), and the quad sits on the chunk's plane
+/// at its far side (`CS - 1` for a plus face, `0` for a minus face).
+pub fn mark_seam_walls(quads: &mut [u64], open: [bool; 6]) {
+    let last = CS as u64 - 1;
+    for q in quads.iter_mut() {
+        let face = ((*q >> 28) & 7) as usize;
+        let axis = face / 2;
+        let coord = (*q >> (6 * axis)) & 63;
+        let plus = face & 1 == 0;
+        let on_plane = coord == if plus { last } else { 0 };
+        if on_plane && open[face ^ 1] {
+            *q |= 1u64 << SEAM_WALL_BIT;
+        }
+    }
+}
+
+/// Bit 56 of a solid quad: a seam wall (see `mark_seam_walls`). Bits 48-55 hold the ambient occlusion key.
+pub const SEAM_WALL_BIT: u32 = 56;

@@ -45,28 +45,29 @@ pub fn source_stack(
     }
 }
 
+/// Gear slots 0 to 3 are the four armour pieces; 4 to 7 are the four trinket slots.
 fn gear_slot(profile: &Profile, i: usize) -> &Option<Gear> {
-    if i < 3 {
+    if i < 4 {
         &profile.equipment.armour[i]
     } else {
-        &profile.equipment.accessories[0]
+        &profile.equipment.accessories[i - 4]
     }
 }
 
 fn gear_slot_mut(profile: &mut Profile, i: usize) -> &mut Option<Gear> {
-    if i < 3 {
+    if i < 4 {
         &mut profile.equipment.armour[i]
     } else {
-        &mut profile.equipment.accessories[0]
+        &mut profile.equipment.accessories[i - 4]
     }
 }
 
-/// Whether gear fits gear slot `i`: a piece in its armour slot, or a charm in the accessory slot.
+/// Whether gear fits gear slot `i`: a piece in its armour slot, or a trinket in its own trinket slot.
 fn gear_fits(i: usize, gear: &Gear) -> bool {
     use super::item::Layer;
     match gear.def().map(|d| d.layer) {
-        Some(Layer::Armour(piece)) => i < 3 && piece.index() == i,
-        Some(Layer::Accessory) => i == 3,
+        Some(Layer::Armour(piece)) => i < 4 && piece.index() == i,
+        Some(Layer::Accessory(t)) => i == 4 + t.index(),
         Some(Layer::Tool(_)) | Some(Layer::Break(_)) | None => false,
     }
 }
@@ -284,10 +285,10 @@ mod tests {
             .set_slot(5, Some(Stack::Gear(Gear::new("orvale:hearth_cloak"))));
         // An axe is a tool, which has no gear slot here.
         assert!(!apply(&mut grid, &mut profile, Slot::Bag(4), Slot::Gear(0)));
-        // The cloak is armour slot 0.
-        assert!(apply(&mut grid, &mut profile, Slot::Bag(5), Slot::Gear(0)));
+        // The cloak is the cloak trinket, gear slot 5 (4 + its trinket index 1).
+        assert!(apply(&mut grid, &mut profile, Slot::Bag(5), Slot::Gear(5)));
         assert_eq!(
-            profile.equipment.armour[0],
+            profile.equipment.accessories[1],
             Some(Gear::new("orvale:hearth_cloak"))
         );
         assert_eq!(profile.inventory.get(5), None);
@@ -296,7 +297,7 @@ mod tests {
     #[test]
     fn gear_taken_off_goes_back_to_the_bag_and_swaps_with_fitting_gear() {
         let (mut grid, mut profile) = setup();
-        profile.equipment.armour[0] = Some(Gear::new("orvale:hearth_cloak"));
+        profile.equipment.accessories[1] = Some(Gear::new("orvale:hearth_cloak"));
         profile.inventory.set_slot(
             7,
             Some(Stack::Material {
@@ -305,10 +306,10 @@ mod tests {
             }),
         );
         // Moving the cloak onto a material is refused: a cloak cannot be a material.
-        assert!(!apply(&mut grid, &mut profile, Slot::Gear(0), Slot::Bag(7)));
+        assert!(!apply(&mut grid, &mut profile, Slot::Gear(5), Slot::Bag(7)));
         profile.inventory.set_slot(8, None);
-        assert!(apply(&mut grid, &mut profile, Slot::Gear(0), Slot::Bag(8)));
-        assert_eq!(profile.equipment.armour[0], None);
+        assert!(apply(&mut grid, &mut profile, Slot::Gear(5), Slot::Bag(8)));
+        assert_eq!(profile.equipment.accessories[1], None);
         assert_eq!(
             profile.inventory.get(8),
             Some(&Stack::Gear(Gear::new("orvale:hearth_cloak")))
