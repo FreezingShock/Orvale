@@ -623,6 +623,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 std::f32::consts::PI,
                 -0.05,
             ),
+            // The market's awning and counter from above and behind, where the lanterns sit close together.
+            "village_market" | "village_market_night" => (
+                Vec3::new(-5.0, ground + 10.0, 6.0),
+                std::f32::consts::FRAC_PI_2 - 0.2,
+                -0.55,
+            ),
             "village_lamppost" | "village_lamppost_night" => {
                 (Vec3::new(0.5, ground + 3.8, -6.0), -2.42, -0.06)
             }
@@ -705,7 +711,8 @@ fn night_of(name: &str) -> Option<f32> {
         | "night_indoor_block"
         | "night_door_block"
         | "village_tavern_night"
-        | "village_lamppost_night" => Some(1.0),
+        | "village_lamppost_night"
+        | "village_market_night" => Some(1.0),
         _ => None,
     }
 }
