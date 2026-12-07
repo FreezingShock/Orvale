@@ -197,6 +197,16 @@ impl FrameStats {
             self.settled = true;
         }
         if self.wait_settle && !self.settled {
+            // Say why the window was not quiet, so a run that never settles can be diagnosed from the log.
+            let note = format!(
+                "waiting t={:.1}s pose={} msgs={} chunks={} pending={}\n",
+                (now - self.started).as_secs_f32(),
+                crate::gpu_time::label(),
+                msgs,
+                chunks,
+                m.pending,
+            );
+            let _ = self.file.write_all(note.as_bytes());
             self.window_start = now;
             return;
         }
@@ -225,6 +235,10 @@ impl FrameStats {
         );
         for (name, ms) in SPAN_NAMES.iter().zip(spans.iter()) {
             line.push_str(&format!(" span_{name}_max={ms:.2}ms"));
+        }
+        let pose = crate::gpu_time::label();
+        if !pose.is_empty() {
+            line.push_str(&format!(" pose={pose}"));
         }
         line.push('\n');
         // A failed write must not stop the game, so the error is dropped.
