@@ -1,7 +1,7 @@
 //! The title screen: the sunset over the spawn plaza, the logo mark, the wordmark with a stepped shadow, and
 //! three stone buttons on a raised panel.
 use super::liquid;
-use super::look::{self, alpha, body_font, color, sunset};
+use super::look::{self, alpha, bevel, body_font, chamfer_fill, color, mix, sunset};
 use super::widgets::{self, Tone};
 use super::{Act, Menu, Page};
 use egui::{Align2, Color32, Context, Pos2, Rect, Sense, Stroke, Vec2};
@@ -229,13 +229,13 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
                 button_icon(
                     ui.painter(),
                     widgets::face_rect(&updates).translate(Vec2::splat(1.5)),
-                    Icon::Stack,
+                    Icon::Update,
                     theme::SHADE,
                 );
                 button_icon(
                     ui.painter(),
                     widgets::face_rect(&updates),
-                    Icon::Stack,
+                    Icon::Update,
                     theme::EMBER,
                 );
                 updates
@@ -274,6 +274,27 @@ fn content(ui: &mut egui::Ui, menu: &mut Menu, acts: &mut Vec<Act>, rect: Rect) 
         });
     });
     version_plate(ui, rect, menu);
+    icon_column(ui, rect, menu);
+}
+
+/// The icon-only buttons, stacked in the bottom right corner. Each one opens its own screen, so they stay out of the
+/// button panel and clear of the version plate.
+fn icon_column(ui: &mut egui::Ui, rect: Rect, menu: &mut Menu) {
+    const SIDE: f32 = 44.0;
+    const MARGIN: f32 = 24.0;
+    let slot_h = theme::LIFT + SIDE + theme::SHADOW_STEP;
+    let column = Rect::from_min_size(
+        Pos2::new(
+            rect.right() - MARGIN - SIDE,
+            rect.bottom() - MARGIN - slot_h,
+        ),
+        Vec2::new(SIDE, slot_h),
+    );
+    ui.allocate_new_ui(egui::UiBuilder::new().max_rect(column), |ui| {
+        if icon_only(ui, Icon::Scroll).clicked() {
+            menu.open_credits(Page::Title);
+        }
+    });
 }
 
 /// The panorama behind the title. In liquid glass it is a light tint with no blur, so the spawn view stays
@@ -418,8 +439,10 @@ enum Icon {
     Sliders,
     /// A cross: quit.
     Cross,
-    /// Three chevrons stacked up, like a list of releases: the updates.
-    Stack,
+    /// An arrow lifting off a tray: the updates.
+    Update,
+    /// A scroll with its lines: the credits.
+    Scroll,
 }
 
 /// Draw `icon` at the left of a button's face, centred on its height, so it reads before the label.
@@ -427,12 +450,18 @@ enum Icon {
 const ICON_X: f32 = 26.0;
 
 fn button_icon(painter: &egui::Painter, button: Rect, icon: Icon, ink: theme::Rgb) {
+    let at = Pos2::new(button.left() + ICON_X, button.center().y);
+    draw_icon(painter, at, icon, ink, 1.0);
+}
+
+/// Draw `icon` centred on `at`. `scale` grows or shrinks the whole mark (1.0 is the title button's size).
+fn draw_icon(painter: &egui::Painter, at: Pos2, icon: Icon, ink: theme::Rgb, scale: f32) {
     let c = Color32::from_rgb(ink[0], ink[1], ink[2]);
-    let x = button.left() + ICON_X;
-    let y = button.center().y;
+    let (x, y) = (at.x, at.y);
+    let s = |v: f32| v * scale;
     match icon {
         Icon::Play => {
-            let r = 9.0;
+            let r = s(9.0);
             painter.add(egui::Shape::convex_polygon(
                 vec![
                     Pos2::new(x - r * 0.6, y - r),
@@ -445,31 +474,113 @@ fn button_icon(painter: &egui::Painter, button: Rect, icon: Icon, ink: theme::Rg
         }
         Icon::Sliders => {
             for (dy, knob) in [(-7.0, 0.3), (0.0, 0.7), (7.0, 0.5)] {
+                let dy = s(dy);
                 painter.line_segment(
-                    [Pos2::new(x - 9.0, y + dy), Pos2::new(x + 9.0, y + dy)],
-                    Stroke::new(1.5_f32, c),
+                    [Pos2::new(x - s(9.0), y + dy), Pos2::new(x + s(9.0), y + dy)],
+                    Stroke::new(1.5 * scale, c),
                 );
-                painter.circle_filled(Pos2::new(x - 9.0 + 18.0 * knob, y + dy), 2.8, c);
+                painter.circle_filled(Pos2::new(x - s(9.0) + s(18.0) * knob, y + dy), s(2.8), c);
             }
         }
-        Icon::Stack => {
-            for dy in [-6.0, 0.0, 6.0] {
-                let stroke = Stroke::new(1.8_f32, c);
+        Icon::Update => {
+            // A tray, open at the top, with an arrow lifting out of it. Round caps, so the joins stay clean.
+            let stroke = Stroke::new(2.0 * scale, c);
+            let tray = [
+                Pos2::new(x - s(8.0), y - s(1.0)),
+                Pos2::new(x - s(8.0), y + s(7.0)),
+                Pos2::new(x + s(8.0), y + s(7.0)),
+                Pos2::new(x + s(8.0), y - s(1.0)),
+            ];
+            painter.add(egui::Shape::line(tray.to_vec(), stroke));
+            painter.line_segment([Pos2::new(x, y + s(4.0)), Pos2::new(x, y - s(8.0))], stroke);
+            painter.add(egui::Shape::line(
+                vec![
+                    Pos2::new(x - s(5.0), y - s(3.0)),
+                    Pos2::new(x, y - s(8.0)),
+                    Pos2::new(x + s(5.0), y - s(3.0)),
+                ],
+                stroke,
+            ));
+        }
+        Icon::Scroll => {
+            // A sheet with its top and bottom curled over, and three text lines.
+            let w = s(7.5);
+            let h = s(9.5);
+            let stroke = Stroke::new(1.6 * scale, c);
+            let sheet = egui::Rect::from_center_size(Pos2::new(x, y), egui::vec2(2.0 * w, 2.0 * h));
+            painter.rect_stroke(sheet, s(2.0), stroke, egui::StrokeKind::Inside);
+            for dy in [-4.0, 0.0, 4.0] {
+                let half = if dy == 4.0 { s(3.5) } else { s(5.0) };
                 painter.line_segment(
-                    [Pos2::new(x - 8.0, y + dy + 3.0), Pos2::new(x, y + dy - 3.0)],
-                    stroke,
-                );
-                painter.line_segment(
-                    [Pos2::new(x, y + dy - 3.0), Pos2::new(x + 8.0, y + dy + 3.0)],
-                    stroke,
+                    [
+                        Pos2::new(x - half, y + s(dy)),
+                        Pos2::new(x + half, y + s(dy)),
+                    ],
+                    Stroke::new(1.2 * scale, c),
                 );
             }
         }
         Icon::Cross => {
-            let r = 7.5;
-            let stroke = Stroke::new(2.0_f32, c);
+            let r = s(7.5);
+            let stroke = Stroke::new(2.0 * scale, c);
             painter.line_segment([Pos2::new(x - r, y - r), Pos2::new(x + r, y + r)], stroke);
             painter.line_segment([Pos2::new(x - r, y + r), Pos2::new(x + r, y - r)], stroke);
         }
     }
+}
+
+/// An icon-only button: a square stone face with its icon, no label. It lifts on hover and sinks on press, as the
+/// labelled buttons do. Returns the response; `clicked()` says it was pressed.
+fn icon_only(ui: &mut egui::Ui, icon: Icon) -> egui::Response {
+    const SIDE: f32 = 44.0;
+    let slot = Vec2::new(SIDE, theme::LIFT + SIDE + theme::SHADOW_STEP);
+    let (slot_rect, resp) = ui.allocate_exact_size(slot, Sense::click());
+    let hot = ui.ctx().animate_bool_with_time(
+        resp.id.with("hot"),
+        resp.hovered(),
+        theme::MOTION_HOVER_MS as f32 / 1000.0,
+    );
+    let down = ui.ctx().animate_bool_with_time(
+        resp.id.with("down"),
+        resp.is_pointer_button_down_on(),
+        theme::MOTION_PRESS_MS as f32 / 1000.0,
+    );
+    let base = Rect::from_min_size(
+        slot_rect.min + Vec2::new(0.0, theme::LIFT),
+        Vec2::splat(SIDE),
+    );
+    let face = base.translate(Vec2::new(
+        0.0,
+        down * theme::BUTTON_PRESS_DROP - hot * theme::LIFT,
+    ));
+    let painter = ui.painter();
+    chamfer_fill(
+        painter,
+        base.translate(Vec2::new(0.0, theme::SHADOW_STEP)),
+        theme::BUTTON_CHAMFER,
+        alpha(theme::SHADE, 1.0),
+    );
+    chamfer_fill(
+        painter,
+        face,
+        theme::BUTTON_CHAMFER,
+        mix(theme::DUSK, theme::HAZE, hot),
+    );
+    bevel(
+        painter,
+        face,
+        theme::BUTTON_CHAMFER,
+        mix(theme::STROKE, theme::EMBER_SOFT, hot),
+        0.2 + 0.1 * hot,
+    );
+    let ink = if hot > 0.5 {
+        theme::EMBER
+    } else {
+        theme::CREAM
+    };
+    draw_icon(painter, face.center(), icon, ink, 1.1);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
 }
