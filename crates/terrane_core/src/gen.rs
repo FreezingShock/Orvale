@@ -20,6 +20,8 @@ use std::{
 type ColumnMap = HashMap<(u8, i32, i32), Arc<Vec<Column>>>;
 /// Tree-candidate columns by block (x, z). Chunks stacked above one another ask for the same cells.
 const TREE_CACHE_CELLS: usize = 1 << 16;
+/// The farthest the shore rules look for water, in blocks (sand reaches up to 6.75, see `Terrain::sand_reach`).
+const SHORE_REACH: i32 = 7;
 /// The tree cache is split into this many locks, so threads that plant trees at once do not queue on one.
 const TREE_SHARDS: usize = 16;
 /// The view needs about 845 column sets (13x13 per level, 5 levels). 2048 holds it with room to move, about 24 MB at the cap.
@@ -115,10 +117,38 @@ impl Generator {
                 );
             }
         }
+        // Whether each column within `SHORE_REACH` blocks of the footprint is under water, on this level's own grid.
+        // The shore rules (sand, bank trees, marsh clay) ask about the columns round each one; reading this grid
+        // instead of computing those heights again is most of what a column costs near water. The ring inside `hs`
+        // is reused; only the outer ring is new.
+        let pad = ((SHORE_REACH + cell - 1) / cell).max(1);
+        let wide = CS + 2 * pad as usize;
+        let mut wet = vec![false; wide * wide];
+        for b in 0..wide {
+            for a in 0..wide {
+                let (hi, hk) = (a as i32 - pad + 1, b as i32 - pad + 1);
+                let s = if (0..n as i32).contains(&hi) && (0..n as i32).contains(&hk) {
+                    hs[hi as usize + hk as usize * n]
+                } else {
+                    self.terrain.surface(
+                        (ox + (a as i32 - pad) * cell + cell / 2) as f32,
+                        (oz + (b as i32 - pad) * cell + cell / 2) as f32,
+                    )
+                };
+                wet[a + b * wide] = (s.h.floor() as i32) < s.water;
+            }
+        }
         let mut cols = Vec::with_capacity(CS * CS);
         for k in 1..=CS {
             for i in 1..=CS {
                 let here = hs[i + k * n];
+                // Block offsets round up to whole cells of this level; offsets past the grid are not answered.
+                let near = |dx: i32, dz: i32| -> Option<bool> {
+                    let q = |d: i32| d.signum() * ((d.abs() + cell - 1) / cell);
+                    let (a, b) = (i as i32 - 1 + pad + q(dx), k as i32 - 1 + pad + q(dz));
+                    let inside = |v: i32| (0..wide as i32).contains(&v);
+                    (inside(a) && inside(b)).then(|| wet[a as usize + b as usize * wide])
+                };
                 let h = here.h;
                 let d = |a: usize| (hs[a].h - h).abs();
                 let slope = (d(i - 1 + k * n)
@@ -127,11 +157,12 @@ impl Generator {
                     .max(d(i + (k + 1) * n))
                     / cell as f32)
                     .round() as i32;
-                let mut c = self.terrain.column_with(
+                let mut c = self.terrain.column_near(
                     ox + (i as i32 - 1) * cell + cell / 2,
                     oz + (k as i32 - 1) * cell + cell / 2,
                     here,
                     slope,
+                    &near,
                 );
                 // A river steps down here when a wet neighbour's water stands higher than this column's.
                 if cell == 1 && c.height < c.water {
@@ -157,16 +188,36 @@ impl Generator {
         // height. Everything here depends only on the column's position, so it is the same whichever
         // chunk asks.
         if cell == 2 {
-            // Level 1's top is the mean of its four fine heights, not the centre sample. A centre sample rounds
-            // on its own, so flat ground at a ring edge sat a block off the fine columns beside it. The mean
-            // lands on the fine tops more often (tests/lod_match.rs: total mismatch down about a fifth). The same
-            // four samples give the exact lowest fine ground, and the highest water over any of them, so a cell is
-            // water wherever a fine column under it is, even where a river steps down inside the cell.
+            // Level 1's edge cells meet level 0 where the rings join, so their top is the mean of their four fine
+            // heights, not the centre sample: a centre sample rounds on its own, so flat ground at a ring edge sat a
+            // block off the fine columns beside it (tests/lod_match.rs). The same four samples give the exact lowest
+            // fine ground and the highest water over any of them, so a cell near the water line is water wherever a
+            // fine column under it is, even where a river steps down inside the cell. Inside the footprint, away
+            // from the water line, the 3 x 3 window of centre samples already decides all three, and costs no extra
+            // height calls: that skips three of every four samples on most of level 1.
+            const NEAR_WATER: i32 = 12;
             for k in 1..=CS {
                 for i in 1..=CS {
                     let col = (i - 1) + (k - 1) * CS;
-                    let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
                     let centre = hs[i + k * n];
+                    let near = window_low(&hs, n, i, k);
+                    let mut water = centre.water;
+                    for b in k - 1..=k + 1 {
+                        for a in i - 1..=i + 1 {
+                            let f = hs[a + b * n];
+                            if (f.h.floor() as i32) < f.water {
+                                water = water.max(f.water);
+                            }
+                        }
+                    }
+                    let edge = i == 1 || k == 1 || i == CS || k == CS;
+                    let c = &mut cols[col];
+                    if !edge && !(water - NEAR_WATER..=water + NEAR_WATER).contains(&near) {
+                        c.low = near;
+                        c.water = water;
+                        continue;
+                    }
+                    let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
                     let (mut sum, mut low) = (centre.h, centre.h.floor() as i32);
                     let mut water = centre.water;
                     let mut wet = (centre.h.floor() as i32) < centre.water;
@@ -179,7 +230,6 @@ impl Generator {
                             wet = true;
                         }
                     }
-                    let c = &mut cols[col];
                     c.height = (sum / 4.0).floor() as i32;
                     // A steep bank can lift the mean over the water: the cell then tops out at the water, as its
                     // wet fine column does.
