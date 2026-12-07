@@ -9,6 +9,9 @@
 use super::look::{body_font, display_font};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 use orvale_core::theme::{self, Rgb};
+
+/// The palette, re-exported for the map and other plate users.
+pub use orvale_core::theme as palette;
 use terrane_core::chamfer::chamfer_corners;
 
 /// Bevel of a small piece: the command box and the key badge, in points.
