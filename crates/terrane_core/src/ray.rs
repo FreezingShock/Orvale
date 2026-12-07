@@ -3,6 +3,7 @@
 //! passes through them, so a player can break a block under the water and place a block into it.
 use crate::{
     block::{is_water, AIR},
+    model,
     world::World,
     CS, WORLD_CHUNKS_Y,
 };
@@ -36,6 +37,18 @@ impl Hit {
             self.block[2] + self.normal[2],
         ])
     }
+}
+
+/// Where the ray meets a model block's box (see `model`) inside its cell, as a distance and a face normal, or `None`
+/// when it passes through the cell's empty part. The ray is `o + d * t` in world coordinates.
+fn model_hit(
+    info: &model::Info,
+    cell: [i32; 3],
+    o: [f64; 3],
+    d: [f64; 3],
+) -> Option<(f64, [i32; 3])> {
+    let local = [0, 1, 2].map(|a| o[a] - cell[a] as f64);
+    model::ray_box(local, d, info.bounds)
 }
 
 /// Targets: anything but air and water.
@@ -78,12 +91,29 @@ pub fn cast(world: &mut World, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -
     let mut v = o.map(|c| c.floor() as i32);
     let start = at(world, v)?;
     if solid(start) {
-        return Some(Hit {
-            block: v,
-            id: start,
-            normal: [0; 3],
-            distance: 0.0,
-        });
+        // A model block is only hit where its box is: the eye in the cell's empty part starts a normal walk.
+        match model::info(start) {
+            None => {
+                return Some(Hit {
+                    block: v,
+                    id: start,
+                    normal: [0; 3],
+                    distance: 0.0,
+                });
+            }
+            Some(info) => {
+                if let Some((t, normal)) = model_hit(&info, v, o, d) {
+                    if t <= max {
+                        return Some(Hit {
+                            block: v,
+                            id: start,
+                            normal,
+                            distance: t as f32,
+                        });
+                    }
+                }
+            }
+        }
     }
 
     // Distance along the ray to the next cell boundary on each axis (t_max), and between boundaries (t_delta).
@@ -121,6 +151,20 @@ pub fn cast(world: &mut World, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -
         normal[a] = -step[a];
         let b = at(world, v)?;
         if solid(b) {
+            if let Some(info) = model::info(b) {
+                // Only the model's box is a target; a ray through the rest of the cell goes on.
+                if let Some((t, n)) = model_hit(&info, v, o, d) {
+                    if t <= max {
+                        return Some(Hit {
+                            block: v,
+                            id: b,
+                            normal: n,
+                            distance: t as f32,
+                        });
+                    }
+                }
+                continue;
+            }
             return Some(Hit {
                 block: v,
                 id: b,
