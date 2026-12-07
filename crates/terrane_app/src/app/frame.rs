@@ -311,7 +311,14 @@ impl App {
         } else {
             1.0
         };
-        let env = [0.2 + 0.8 * night, night, smooth, 0.0];
+        // x: the per-pixel lantern strength. Off when block light is baked into the meshes (mesh.rs), which
+        // would otherwise light every lantern twice.
+        let lantern = if crate::mesh::block_light_on() {
+            0.0
+        } else {
+            0.2 + 0.8 * night
+        };
+        let env = [lantern, night, smooth, 0.0];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
