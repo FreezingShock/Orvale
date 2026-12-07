@@ -28,3 +28,7 @@
 ## Options and Updates lists (7 Dec, same PR)
 - `terrane_app::menu::scroll::area` wraps an egui ScrollArea with its own wheel and drag off (`enable_scrolling(false)`), so the shared wheel and the bevelled bar drive it. The options tabs and the Updates list use it. The launcher is not moved: it does not depend on terrane_app, and the module would pull the game UI into it. Moving the module into terrane_ui is the next step.
 - Captures: `options_scroll_after.png` and `versions_scroll_after.png` in /mnt/project-files/creative-menu/ (still captures; wheel and drag not run live).
+
+## Centred panel (7 Dec, late)
+- The scrollbar moved out of the grid panel into its own gutter, 10 points from the panel. The panel is centred in the window with equal padding either side of the slots (20 points), and the tabs, search, hotbar and footer sit on the same panel width. Before, the bar sat in the right padding and pushed the grid visually off centre.
+- Captures: centred_before.png and centred_after.png in /mnt/project-files/creative-menu/ (1280x720 only: input runs use a fixed window; there is no creative capture preset for another size).

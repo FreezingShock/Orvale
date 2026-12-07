@@ -47,7 +47,15 @@ const H: f32 = FOOT_Y + FOOT_H + 18.0;
 const GRID_W: f32 = COLS as f32 * SLOT + (COLS as f32 - 1.0) * GAP;
 /// The whole window's width: the grid with equal padding on each side, inside the margins. The scrollbar sits in the
 /// right padding, so the slots stay centred whether or not it shows.
-const W: f32 = 2.0 * MARGIN + GRID_W + 2.0 * PAD_X;
+/// The panel that holds the tabs, search, grid, hotbar and footer: the grid with its even padding.
+const PANEL_W: f32 = GRID_W + 2.0 * PAD_X;
+/// The scrollbar's gap from the panel, and the width it takes: a gutter of its own outside the panel, so the panel
+/// and its slots stay centred in the window.
+const BAR_GAP: f32 = 10.0;
+const SIDE: f32 = BAR_GAP + scroll::BAR_W;
+/// Where the panel starts in the window, and the window's width: the panel centred, with the same gutter each side.
+const PANEL_X: f32 = MARGIN + SIDE;
+const W: f32 = 2.0 * PANEL_X + PANEL_W;
 /// The room the mode toast needs at the top centre, below the time chip.
 const TOAST_CLEAR: f32 = 50.0;
 /// How far a new tab's grid rises in, in points, as it fades in.
@@ -202,7 +210,7 @@ fn label_tip(ctx: &Context, title: &str, line: &str, edge: [u8; 3], at: egui::Po
 /// a tab's tooltip names it. A click switches the grid with a short turn.
 fn tabs(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let ctx = ui.ctx().clone();
-    let row_x = o.x + (W - TAB_ROW_W) / 2.0;
+    let row_x = o.x + PANEL_X + (PANEL_W - TAB_ROW_W) / 2.0;
     for (i, tab) in TABS.iter().enumerate() {
         let x = row_x + i as f32 * (TAB_W + GAP);
         let r = Rect::from_min_size(pos2(x, o.y + TAB_ROW_Y), vec2(TAB_W, SLOT));
@@ -274,10 +282,7 @@ fn switch_tab(hud: &mut Hud, tab: usize) {
 
 /// The search box under the tabs. Letters go to it while the window is open (the input path lets them through).
 fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
-    let r = Rect::from_min_size(
-        pos2(o.x + MARGIN, o.y + SEARCH_Y),
-        vec2(W - 2.0 * MARGIN, SEARCH_H),
-    );
+    let r = Rect::from_min_size(pos2(o.x + PANEL_X, o.y + SEARCH_Y), vec2(PANEL_W, SEARCH_H));
     let before = hud.creative_search.clone();
     let id = Id::new("creative_search");
     // The box's fill and edge go down first: the text is drawn over them. (Painting the fill after the field hid
@@ -327,7 +332,7 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
 fn title(p: &Painter, o: egui::Pos2, hud: &Hud) {
     let tab = TABS[hud.creative_tab.min(TABS.len() - 1)];
     let n = creative::shown(tab, &hud.creative_search).len();
-    let at = pos2(o.x + MARGIN, o.y + TITLE_Y);
+    let at = pos2(o.x + PANEL_X, o.y + TITLE_Y);
     p.text(
         at,
         Align2::LEFT_TOP,
@@ -336,7 +341,7 @@ fn title(p: &Painter, o: egui::Pos2, hud: &Hud) {
         colour(theme::CREAM),
     );
     p.text(
-        pos2(o.x + W - MARGIN, o.y + TITLE_Y + 4.0),
+        pos2(o.x + PANEL_X + PANEL_W, o.y + TITLE_Y + 4.0),
         Align2::RIGHT_TOP,
         format!("{n} items, ordered by id"),
         FontId::proportional(13.0),
@@ -350,10 +355,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
     let ctx = ui.ctx().clone();
     let tab = TABS[hud.creative_tab.min(TABS.len() - 1)];
     let items = creative::shown(tab, &hud.creative_search);
-    let whole = Rect::from_min_size(
-        pos2(o.x + MARGIN, o.y + GRID_Y),
-        vec2(W - 2.0 * MARGIN, PANEL_H),
-    );
+    let whole = Rect::from_min_size(pos2(o.x + PANEL_X, o.y + GRID_Y), vec2(PANEL_W, PANEL_H));
     let well = Rect::from_min_size(whole.min + vec2(PAD_X, PAD_Y), vec2(GRID_W, GRID_H));
     // A bag or hotbar stack released over the grid is thrown away (see `hud::update`).
     hud.creative_trash = Some(whole);
@@ -460,7 +462,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
 
     // The scrollbar sits in the grid panel's right padding, inset from the frame, and can be dragged or clicked.
     let track = Rect::from_min_size(
-        pos2(whole.right() - scroll::BAR_W - 6.0, well.top()),
+        pos2(whole.right() + BAR_GAP, well.top()),
         vec2(scroll::BAR_W, GRID_H),
     );
     if scroll::bar(
@@ -483,7 +485,7 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
     let ctx = ui.ctx().clone();
     let released = ctx.input(|input| input.pointer.any_released());
     // The hotbar is the grid's width, centred in the panel the way the tabs are.
-    let hot_x = o.x + (W - GRID_W) / 2.0;
+    let hot_x = o.x + PANEL_X + PAD_X;
     for i in 0..HOTBAR_SIZE {
         let r = Rect::from_min_size(
             pos2(hot_x + i as f32 * (SLOT + GAP), o.y + HOT_Y),
@@ -574,14 +576,14 @@ fn held(ctx: &Context, p: &Painter, hud: &mut Hud) {
 fn footer(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
     let ctx = ui.ctx().clone();
     p.text(
-        pos2(o.x + MARGIN, o.y + FOOT_Y + FOOT_H / 2.0),
+        pos2(o.x + PANEL_X, o.y + FOOT_Y + FOOT_H / 2.0),
         Align2::LEFT_CENTER,
         "Click an item to take a stack, right-click for one. Esc closes.",
         FontId::proportional(13.0),
         colour(theme::FAINT),
     );
     let r = Rect::from_min_size(
-        pos2(o.x + W - MARGIN - PACK_TAB_W, o.y + FOOT_Y),
+        pos2(o.x + PANEL_X + PANEL_W - PACK_TAB_W, o.y + FOOT_Y),
         vec2(PACK_TAB_W, FOOT_H),
     );
     let resp = ui.interact(r, Id::new("creative_pack_tab"), Sense::click());
