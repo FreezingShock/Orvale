@@ -124,6 +124,8 @@ pub fn bake(base: &Path, game: &Path) -> Result<PathBuf, String> {
         .current_dir(&scratch)
         .env("TERRANE_CAPTURE", format!("preset:{}", presets.join(",")))
         .env("TERRANE_CAPTURE_SIZE", BAKE_SIZE)
+        // No UI in the pictures: no HUD, overlay, chat or sprint bar (see `Capture::clean`).
+        .env("TERRANE_CAPTURE_CLEAN", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
