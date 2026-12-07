@@ -212,6 +212,9 @@ pub struct Hud {
     pub shift_held: bool,
     /// A stack dragged from the creative grid, held under the pointer until it is dropped on an empty hotbar slot.
     pub creative_held: Option<orvale_core::gameplay::inventory::Stack>,
+    /// A stack taken from the creative grid by a click, held on the pointer until a slot takes it. It is not in any
+    /// slot, so closing the creative window gives it back to the bag.
+    pub creative_hand: Option<orvale_core::gameplay::inventory::Stack>,
     /// The creative grid's rectangle while the window is open (set by the game each frame). A bag or hotbar stack
     /// released over it is thrown away.
     pub creative_trash: Option<Rect>,
@@ -834,6 +837,16 @@ pub fn paint_slot_scaled(
 /// How far a hovered Pack slot rises, in points.
 const SLOT_HOVER_RISE: f32 = 2.0;
 
+/// A stack held by click, drawn at `at` as its bare icon and count (no plate), so the slot beneath still shows through.
+pub fn paint_held_stack(p: &Painter, at: Pos2, stack: &Stack) {
+    paint_stack(
+        p,
+        Rect::from_center_size(at, vec2(BAR_SLOT, BAR_SLOT)),
+        stack,
+        1.0,
+    );
+}
+
 /// An item's icon and its stack count, centred in a bag or hotbar cell. The icon has a hard shadow and a dark
 /// outline; `scale` sizes it (1 is full size).
 fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
@@ -1215,6 +1228,10 @@ pub enum Demo {
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
 pub fn hides(hud: &Hud, profile: &Profile, slot: Slot) -> bool {
     let Some(d) = &hud.drag else { return false };
+    // A click-held stack has already left its slot (one item, or all of it), so the slot shows what is left.
+    if d.held {
+        return false;
+    }
     let bag = slots::bag_of(slot, profile);
     let same_bag = |s: Slot| bag.is_some() && bag == slots::bag_of(s, profile);
     if slot == d.from || same_bag(d.from) {
@@ -1339,6 +1356,29 @@ pub fn hand_click(
     hud.drag = Some(new_drag(ctx, slot, stack, rect, true));
     hud.tip = None;
     hud.cues.push(orvale_core::sound::Event::SlotClick);
+    true
+}
+
+/// A click on `slot` while the creative window is open. A stack taken from the creative grid is placed on the slot
+/// (one item when `one`). Otherwise this is the Pack's hand click: it places a stack held by click, or takes one.
+pub fn creative_click(
+    ctx: &Context,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    slot: Slot,
+    rect: Rect,
+    one: bool,
+) -> bool {
+    let Some(stack) = hud.creative_hand.take() else {
+        return hand_click(ctx, hud, profile, slot, rect, one);
+    };
+    let mut hand = Some(stack);
+    let placed = slots::place_held(&mut hud.grid, profile, &mut hand, slot, one);
+    hud.creative_hand = hand;
+    if placed {
+        hud.pops.push((slot, 0.0));
+        hud.cues.push(orvale_core::sound::Event::SlotClick);
+    }
     true
 }
 
@@ -1525,6 +1565,13 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
 /// Advances the drag one frame: the spring, the phases, and the drop. Draws the ghost, and takes the drop when
 /// the pointer is released. Called after the Pack and the hotbar are drawn, so `hud.slots` holds this frame's slots.
 pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
+    // The creative window closed with a stack from its grid in hand: it goes back into the bag, or stays held when
+    // the bag has no room.
+    if !hud.creative_open {
+        if let Some(stack) = hud.creative_hand.take() {
+            hud.creative_hand = slots::stow(profile, stack).err();
+        }
+    }
     let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
     hud.pops.retain_mut(|(_, age)| {
         *age += dt;
@@ -1658,6 +1705,11 @@ fn spring(pos: &mut Vec2, vel: &mut Vec2, goal: Vec2, k: f32, zeta: f32, dt: f32
 /// shadow, the icon on it turned slightly by the lean. It sits above the Pack and its tooltip.
 fn paint_ghost(ctx: &Context, d: &Drag) {
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_drag")));
+    // A stack held by click is drawn bare, with no plate, so the slot under the pointer still shows its own count.
+    if d.held {
+        paint_held_stack(&p, d.pos.to_pos2(), &d.stack);
+        return;
+    }
     let scale = 1.0 + 0.1 * d.lift;
     let side = 50.0 * scale;
     let lifted = d.pos.to_pos2() - vec2(0.0, 5.0 * d.lift);
@@ -2146,6 +2198,59 @@ mod tests {
         ));
         assert!(hud.drag.is_none());
         assert_eq!(profile.inventory.get(5), Some(&oak_log(5)));
+    }
+
+    #[test]
+    fn a_stack_taken_from_the_creative_grid_is_placed_whole_or_one_at_a_time() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        // Left click on the creative grid takes a full stack into the hand; a hotbar cell takes all of it.
+        hud.creative_hand = Some(oak_log(99));
+        assert!(creative_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Hotbar(3),
+            rect(),
+            false
+        ));
+        assert_eq!(profile.inventory.get(3), Some(&oak_log(99)));
+        assert!(hud.creative_hand.is_none());
+        // Right click takes one: one goes into an empty cell and the rest stay in the hand.
+        hud.creative_hand = Some(oak_log(99));
+        assert!(creative_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Hotbar(4),
+            rect(),
+            true
+        ));
+        assert_eq!(profile.inventory.get(4), Some(&oak_log(1)));
+        assert_eq!(hud.creative_hand, Some(oak_log(98)));
+    }
+
+    #[test]
+    fn a_right_click_pickup_leaves_the_rest_of_the_stack_showing_in_its_slot() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        profile.inventory.set_slot(0, Some(oak_log(97)));
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Bag(0),
+            rect(),
+            true
+        ));
+        assert_eq!(hud.drag.as_ref().unwrap().stack, oak_log(1));
+        // The source slot keeps its 96 and is not hidden, unlike a dragged stack.
+        assert_eq!(profile.inventory.get(0), Some(&oak_log(96)));
+        assert!(!hides(&hud, &profile, Slot::Bag(0)));
+        // A dragged stack still hides its source.
+        hud.drag = None;
+        start(&ctx, &mut hud, &profile, Slot::Bag(0), rect());
+        assert!(hides(&hud, &profile, Slot::Bag(0)));
     }
 
     #[test]
