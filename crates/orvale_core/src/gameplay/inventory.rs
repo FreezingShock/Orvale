@@ -1,6 +1,7 @@
 //! The bag and the hotbar. The bag holds material stacks and gear. The hotbar points at bag slots, so the
 //! player can select a stack with a number key.
 
+use super::creative;
 use super::data;
 use super::item::{Cost, Gear};
 use crate::blocks;
@@ -42,32 +43,40 @@ pub struct Giveable {
     pub name: &'static str,
 }
 
-/// Every item `/give` accepts, built from the tables once: each material, each block that has an item form (by its
-/// table name), and each gear item. A new row in those tables is accepted with no edit here.
+/// Every item `/give` accepts, in the order of the shared creative list (`creative::items`), built once. Each
+/// listing is matched back to its table row, so the key the bag stores is the table's own. A block with no item
+/// form is skipped, as `item_block` would refuse it.
 pub fn giveable() -> &'static [Giveable] {
     static LIST: OnceLock<Vec<Giveable>> = OnceLock::new();
     LIST.get_or_init(|| {
-        let mut out: Vec<Giveable> = data::MATERIALS
+        creative::items()
             .iter()
-            .map(|m| Giveable {
-                key: m.key,
-                name: m.name,
+            .filter_map(|listing| {
+                let bare = crate::ids::bare(&listing.id);
+                if let Some(m) = data::MATERIALS
+                    .iter()
+                    .find(|m| crate::ids::bare(m.key) == bare)
+                {
+                    return Some(Giveable {
+                        key: m.key,
+                        name: m.name,
+                    });
+                }
+                if let Some(i) = data::ITEMS.iter().find(|i| crate::ids::bare(i.key) == bare) {
+                    return Some(Giveable {
+                        key: i.key,
+                        name: i.name,
+                    });
+                }
+                blocks::DEFS
+                    .iter()
+                    .find(|b| b.name == bare && item_block(b.name).is_some())
+                    .map(|b| Giveable {
+                        key: b.name,
+                        name: b.name,
+                    })
             })
-            .collect();
-        out.extend(
-            blocks::DEFS
-                .iter()
-                .filter(|b| item_block(b.name).is_some())
-                .map(|b| Giveable {
-                    key: b.name,
-                    name: b.name,
-                }),
-        );
-        out.extend(data::ITEMS.iter().map(|i| Giveable {
-            key: i.key,
-            name: i.name,
-        }));
-        out
+            .collect()
     })
 }
 
@@ -551,6 +560,21 @@ mod give_tests {
                 item.key
             );
         }
+    }
+
+    #[test]
+    fn every_shared_creative_item_can_be_given() {
+        // Entries the creative list shows that `/give` cannot hand out: air and water are terrain, never bag items
+        // (`item_block` refuses them). The list is owned by the creative menu, so this test names the gap.
+        let refused: Vec<String> = creative::items()
+            .iter()
+            .filter(|l| find_giveable(crate::ids::bare(&l.id)).is_none())
+            .map(|l| l.id.clone())
+            .collect();
+        assert_eq!(
+            refused,
+            vec!["orvale:air".to_string(), "orvale:water".to_string()]
+        );
     }
 
     #[test]

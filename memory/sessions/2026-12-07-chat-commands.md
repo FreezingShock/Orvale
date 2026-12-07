@@ -13,8 +13,9 @@
 
 ## Not done
 - `/heal` and `/kill` are not built: the game has no health or death to act on. Building them means a health system first.
-- The coordinator asked for `/give` and its tab-complete to use `orvale_core::gameplay::creative::items()` from PR 437.
-  That lookup is not on `origin/main` yet, so `/give` uses `giveable()`. Switch to `creative::items()` once PR 437 lands.
+- `/give` and its tab-complete now use `creative::items()` (PR 437, on main since 7 Dec). `giveable()` maps each listing
+  back to its table row. The creative list also shows `orvale:air` and `orvale:water`, which `/give` refuses. The creative
+  menu's owner should filter them out; a test names them until then.
 - `/back` is kept for the session only, and it does not record deaths (there are none).
 - `/speed` changes only the run speed on foot. Flying speed is fixed in `terrane_core::player`.
 
@@ -32,5 +33,5 @@
   in the game (only its file format is tested in `save::home`).
 
 ## Next
-- Switch `/give` to `creative::items()` once PR 437 is on main.
+- Creative menu: drop `orvale:air` and `orvale:water` from `creative::items()`, then remove the exception in the test.
 - Decide what `/heal` and `/kill` should do once there is a health system.
