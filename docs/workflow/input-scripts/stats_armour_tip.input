@@ -11,7 +11,7 @@ expect pack open
 # Shift-click the helmet in hotbar cell 1 to wear it.
 key down ShiftLeft
 wait 5
-click left 416 584
+click left 416 624
 wait 20
 key up ShiftLeft
 wait 20

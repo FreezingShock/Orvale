@@ -75,9 +75,13 @@ pub(super) fn view(
 
     // Gear block at the left: the armour column, then the trinket column flush against it. Each slot is sized so
     // four rows fit the body.
-    // Each slot is the inventory slot size (GEAR_S) unless four rows would not fit the panel; then it shrinks to fit.
+    // Each gear slot is the inventory slot size (GEAR_S). The Pack has room for four rows (see PROFILE_ROOM).
     let gear_avail = bottom - (top + LABEL_H + 6.0) - 3.0 * GEAR_ROW_GAP;
-    let gear_s = GEAR_S.min(gear_avail / 4.0).floor();
+    let gear_s = GEAR_S;
+    debug_assert!(
+        gear_avail >= 4.0 * gear_s,
+        "the Pack is tall enough for four gear rows"
+    );
     let _ = body_h;
     let gear_x = inner.left() + 16.0;
     let gear_w = gear_s * 2.0;
@@ -296,8 +300,45 @@ fn skill_slot(
             accent: accent::of_button(skill),
         },
     );
-    // The icon is centred in the slot, with no level label. A light edge along the top and a dark edge along the
-    // bottom give the tile its bevel.
+    // Bevel and shine: a bright gloss over the top half, a light inner edge on the top and left, a dark inner edge on
+    // the bottom and right, and a shadow pressed in along the top, so the tile reads as a raised, pressed button.
+    let inner = face.shrink(3.0);
+    let gloss = Rect::from_min_max(inner.left_top(), Pos2::new(inner.right(), inner.center().y));
+    p.rect_filled(gloss, 0.0, col([255, 250, 230], 0.10));
+    p.rect_filled(
+        Rect::from_min_size(inner.left_top(), Vec2::new(inner.width(), 3.0)),
+        0.0,
+        col([20, 18, 40], 0.35),
+    );
+    p.line_segment(
+        [
+            inner.left_top() + Vec2::new(1.0, 1.0),
+            inner.right_top() + Vec2::new(-1.0, 1.0),
+        ],
+        Stroke::new(1.0_f32, col([255, 250, 230], 0.55)),
+    );
+    p.line_segment(
+        [
+            inner.left_top() + Vec2::new(1.0, 1.0),
+            inner.left_bottom() + Vec2::new(1.0, -1.0),
+        ],
+        Stroke::new(1.0_f32, col([255, 250, 230], 0.35)),
+    );
+    p.line_segment(
+        [
+            inner.left_bottom() + Vec2::new(1.0, -1.0),
+            inner.right_bottom() + Vec2::new(-1.0, -1.0),
+        ],
+        Stroke::new(2.0_f32, col([20, 18, 40], 0.7)),
+    );
+    p.line_segment(
+        [
+            inner.right_top() + Vec2::new(-1.0, 1.0),
+            inner.right_bottom() + Vec2::new(-1.0, -1.0),
+        ],
+        Stroke::new(2.0_f32, col([20, 18, 40], 0.55)),
+    );
+    // The icon is centred in the slot, with no level label.
     let s = sprite_size(PX_BANNER);
     sprite(
         p,
@@ -305,20 +346,6 @@ fn skill_slot(
         Pos2::new(face.center().x - s / 2.0, face.center().y - s / 2.0),
         PX_BANNER,
         level == 0,
-    );
-    p.line_segment(
-        [
-            face.left_top() + Vec2::new(3.0, 2.0),
-            face.right_top() + Vec2::new(-3.0, 2.0),
-        ],
-        Stroke::new(1.5_f32, col(theme::CREAM, 0.35)),
-    );
-    p.line_segment(
-        [
-            face.left_bottom() + Vec2::new(3.0, -2.0),
-            face.right_bottom() + Vec2::new(-3.0, -2.0),
-        ],
-        Stroke::new(1.5_f32, col([20, 18, 40], 0.5)),
     );
     let attrs = profile_page::lines(skill);
     if resp.clicked() {
