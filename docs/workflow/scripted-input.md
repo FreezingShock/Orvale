@@ -67,6 +67,7 @@ One command per line. `#` starts a comment. Lines run in order. Only the waits t
 | `expect count <item> <n>` | The bag holds exactly n of the item. |
 | `expect pack\|chat\|menu open\|closed` | The state of that panel. |
 | `expect selected <slot>` | The hotbar slot picked, 0 to 8. |
+| `expect bind <name> <text>` | The bind text in the settings for an action, by its file name (`forward`, `pack`, `hotbar_3`). Text is `Ctrl+KeyP`, `MouseLeft` or `none`. |
 | `quit` | Ends the run here. |
 
 Two shortcuts expand at parse time: `key tap` and `click` are a press and a release on the next frame, so a
@@ -83,6 +84,7 @@ before, and each checks what it can:
 | `pack_move_item_count.input` | Inventory dupe: move a stack with two clicks | The count stays at 5 after the move. The duplicate bug changes it. Shots before and after. |
 | `chat_close_then_m.input` | Chat closes, then M | After the chat closes, M opens the Pack (on its book) and the expect passes. Shot to see the Pack is not greyed. |
 | `sprint_while_empty.input` | Sprint with an empty stamina bar | Holds Shift and W for about two seconds with shots. The stamina bar is checked by eye, because the game does not expose stamina to `expect` yet. |
+| `keybinds_rebind_check.input` | Rebind a key to a combo, a clash, a reset and an unbind; then check the defaults still answer | Eleven checks on the bind text and the game state. Shots of the Controls tab. |
 
 The coordinates in the scripts are window pixels at the default 1280x720. They were read from the screenshots
 of a run on Linux, so they hold for that size. For another `TERRANE_CAPTURE_SIZE`-style size, or after a

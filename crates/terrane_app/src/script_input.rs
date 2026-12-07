@@ -41,11 +41,19 @@ pub enum MouseKey {
 /// A state the app reports and a script checks with `expect`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Check {
-    Count { item: String, n: u32 },
+    Count {
+        item: String,
+        n: u32,
+    },
     Pack(bool),
     Chat(bool),
     Menu(bool),
     Selected(usize),
+    /// The settings' bind text for an action, by its file name (`key_<name>`), e.g. `pack` = `Ctrl+KeyP`.
+    Bind {
+        action: String,
+        text: String,
+    },
 }
 
 /// One thing the app does when a step runs.
@@ -293,6 +301,10 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
+        ["expect", "bind", action, text] => ops.push(Op::Act(Act::Expect(Check::Bind {
+            action: action.to_string(),
+            text: text.to_string(),
+        }))),
         ["expect", "selected", n] => {
             let n: usize = num(n)?;
             if n > 8 {

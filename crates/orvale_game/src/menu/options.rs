@@ -2,14 +2,15 @@
 //! of the chosen tab on the right. Opened from the title screen or the pause menu; Back or Esc returns to
 //! where it was opened from.
 use super::liquid;
+use super::look::body_font;
 use super::look::{self, color, display};
 use super::widgets::{self, Tone};
 use super::{Menu, Tab};
-use egui::{Align, Context, Layout, RichText, Ui};
-use orvale_core::settings::Settings;
+use egui::{Align, Context, Layout, Margin, RichText, Stroke, Ui};
+use orvale_core::settings::{Settings, DEFAULT_KEYS};
 use orvale_core::theme;
 use std::cell::Cell;
-use terrane_app::keys::{self, Action};
+use terrane_app::keys::{Action, Map, Section};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
 /// The items of one options tab in reading order (its heading, then each row). `next` hands out the next item's beat,
@@ -44,6 +45,8 @@ const PAGE_PAD: f32 = 28.0;
 const HEADER_HEIGHT: f32 = 56.0 + 1.0 + 16.0 + 4.0;
 /// Width of the key buttons on the Controls tab.
 const KEY_WIDTH: f32 = 170.0;
+/// Width of the Reset and Unbind buttons beside a bind.
+const SMALL_WIDTH: f32 = 84.0;
 
 /// The options page, drawn as one layer of the pause morph (see `pause::show`), so it fades and grows in and out
 /// with the other pages. `opacity` fades it and `active` says whether it takes input. The dimmed world behind it is
@@ -257,9 +260,35 @@ fn sound(ui: &mut Ui, s: &mut Settings, p: f32) {
     }
 }
 
+/// The Controls tab's bind text for an action: its bind on screen, or "Unbound".
+fn bind_text(map: &Map, action: Action) -> String {
+    map.bind(action)
+        .map_or_else(|| "Unbound".to_string(), |b| b.label())
+}
+
+/// The label colour of a bind that clashes with another.
+const CLASH_INK: [u8; 3] = [0xFF, 0x8E, 0x8E];
+
 fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu, p: f32) {
-    // Heading, sensitivity, invert, Keys heading, its caption, one row per action, then Reset.
-    let rows = Rows::new(p, 6 + Action::ALL.len() + 1);
+    let map = Map::from_settings(s);
+    // The search matches an action's name, its bind text or its section, without case.
+    let query = menu.bind_query.trim().to_lowercase();
+    let shown: Vec<Action> = Action::ALL
+        .into_iter()
+        .filter(|a| {
+            query.is_empty()
+                || a.label().to_lowercase().contains(&query)
+                || bind_text(&map, *a).to_lowercase().contains(&query)
+                || a.section().title().to_lowercase().contains(&query)
+        })
+        .collect();
+    let sections: Vec<Section> = Section::ALL
+        .into_iter()
+        .filter(|sec| shown.iter().any(|a| a.section() == *sec))
+        .collect();
+    // Heading, sensitivity, invert, Keys heading, caption, search, one heading per section and one row per bind,
+    // then Reset all.
+    let rows = Rows::new(p, 7 + sections.len() + shown.len());
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Controls"));
     if let Some(v) = reveal::element(ui, rows.next(), |ui| {
         widgets::slider(
@@ -282,53 +311,126 @@ fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu, p: f32) {
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Keys"));
     reveal::element(ui, rows.next(), |ui| {
         ui.label(
-            RichText::new("Press a key button, then the key you want. Esc cancels.")
-                .size(theme::SIZE_CAPTION)
-                .color(color(theme::FAINT)),
+            RichText::new(
+                "Click a bind, then press the key you want. Hold Ctrl, Alt or Shift for a combo, or press a \
+                 mouse button. Backspace clears it, Esc cancels. Esc itself is never bound. Red binds clash.",
+            )
+            .size(theme::SIZE_CAPTION)
+            .color(color(theme::FAINT)),
         );
     });
     ui.add_space(10.0);
-    for action in Action::ALL {
-        let beat = rows.next();
-        let i = action.index();
-        let listening = menu.listening == Some(i);
-        let text = if listening {
-            "Press a key…".to_string()
-        } else {
-            keys::label(&s.keys[i])
-        };
-        reveal::element(ui, beat, |ui| {
-            ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), theme::BUTTON_HEIGHT),
-                Layout::left_to_right(Align::Center),
-                |ui| {
-                    ui.label(
-                        RichText::new(action.label())
-                            .size(theme::SIZE_BODY)
-                            .color(color(theme::MUTED)),
-                    );
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let tone = if listening {
-                            Tone::Primary
-                        } else {
-                            Tone::Stone
-                        };
-                        if widgets::button(ui, &text, tone, KEY_WIDTH, true, None).clicked() {
-                            menu.listening = Some(i);
-                        }
-                    });
-                },
+    reveal::element(ui, rows.next(), |ui| {
+        egui::Frame::new()
+            .fill(color(theme::SHADE))
+            .stroke(Stroke::new(1.0_f32, color(theme::STROKE)))
+            .corner_radius(theme::CONTROL_RADIUS)
+            .inner_margin(Margin::symmetric(12, 9))
+            .show(ui, |ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut menu.bind_query)
+                        .hint_text(
+                            RichText::new("Search by name or key").color(color(theme::FAINT)),
+                        )
+                        .font(body_font(theme::SIZE_BODY))
+                        .text_color(color(theme::CREAM))
+                        .frame(false)
+                        .desired_width(ui.available_width()),
+                );
+            });
+    });
+    ui.add_space(6.0);
+    for section in sections {
+        ui.add_space(10.0);
+        reveal::element(ui, rows.next(), |ui| widgets::heading(ui, section.title()));
+        for action in shown.iter().copied().filter(|a| a.section() == section) {
+            bind_row(ui, rows.next(), s, &map, menu, action);
+            ui.add_space(6.0);
+        }
+    }
+    if shown.is_empty() {
+        reveal::element(ui, rows.next(), |ui| {
+            ui.label(
+                RichText::new("No bind matches that search.")
+                    .size(theme::SIZE_BODY)
+                    .color(color(theme::MUTED)),
             );
         });
-        ui.add_space(6.0);
     }
     ui.add_space(12.0);
     if reveal::element(ui, rows.next(), |ui| {
-        widgets::button(ui, "Reset keys", Tone::Stone, KEY_WIDTH, true, None).clicked()
+        widgets::button(ui, "Reset all binds", Tone::Stone, KEY_WIDTH, true, None).clicked()
     }) {
         s.keys = Settings::default().keys;
         menu.listening = None;
     }
+}
+
+/// One bind on the Controls tab: its name, then the bind button, then Reset (back to the default) and Unbind.
+/// A bind that another action also uses is shown in red, and its tooltip names the other action.
+fn bind_row(ui: &mut Ui, beat: Beat, s: &mut Settings, map: &Map, menu: &mut Menu, action: Action) {
+    let i = action.index();
+    let listening = menu.listening == Some(i);
+    let clashes = map.conflicts(action);
+    let text = if listening {
+        "Press a key…".to_string()
+    } else {
+        bind_text(map, action)
+    };
+    let is_default = s.keys[i] == DEFAULT_KEYS[i];
+    let is_unbound = s.keys[i] == "none";
+    reveal::element(ui, beat, |ui| {
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), theme::BUTTON_HEIGHT),
+            Layout::left_to_right(Align::Center),
+            |ui| {
+                let ink = if clashes.is_empty() {
+                    theme::MUTED
+                } else {
+                    CLASH_INK
+                };
+                ui.label(
+                    RichText::new(action.label())
+                        .size(theme::SIZE_BODY)
+                        .color(color(ink)),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::button(ui, "Unbind", Tone::Stone, SMALL_WIDTH, !is_unbound, None)
+                        .clicked()
+                    {
+                        s.keys[i] = "none".to_string();
+                        if listening {
+                            menu.listening = None;
+                        }
+                    }
+                    if widgets::button(ui, "Reset", Tone::Stone, SMALL_WIDTH, !is_default, None)
+                        .clicked()
+                    {
+                        s.keys[i] = DEFAULT_KEYS[i].to_string();
+                        if listening {
+                            menu.listening = None;
+                        }
+                    }
+                    let tone = if !clashes.is_empty() {
+                        Tone::Clash
+                    } else if listening {
+                        Tone::Primary
+                    } else {
+                        Tone::Stone
+                    };
+                    let resp = widgets::button(ui, &text, tone, KEY_WIDTH, true, None);
+                    if !clashes.is_empty() {
+                        let names: Vec<&str> = clashes.iter().map(|a| a.label()).collect();
+                        resp.clone()
+                            .on_hover_text(format!("Also bound to: {}", names.join(", ")));
+                    }
+                    if resp.clicked() {
+                        menu.listening = Some(i);
+                    }
+                });
+            },
+        );
+    });
 }
 
 fn interface(ui: &mut Ui, s: &mut Settings, p: f32) {

@@ -76,6 +76,8 @@ pub struct Menu {
     /// The Controls row waiting for a new key (its index in `Settings::keys`), or None. The next key pressed
     /// becomes that action's key; Esc cancels.
     pub listening: Option<usize>,
+    /// The Controls tab's search text: it filters the binds by name, bind or section.
+    pub bind_query: String,
     /// Seconds since the title screen came up. It drives the title's opening animation; the app sets it
     /// each frame (real time in the game, a fixed time in captures).
     pub intro: f32,
