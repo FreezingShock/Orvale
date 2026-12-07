@@ -1,0 +1,41 @@
+# Lantern placement: one lantern item is placed on four different faces, and each takes the state the face asks for.
+# Run in the lantern lab: TERRANE_LANTERN_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# (the lab is a floating platform at x, z about 512, y 180, see orvale_core::models::lab_cells). Coordinates below are
+# lab cells: x 512 + rx, y 180 + ry, z 512 + rz. `stand` puts the feet and the view (yaw = atan2(dz, dx), radians).
+# Bugs this catches: a click on the top of a block that places a wall lantern, a ceiling click that stands one up,
+# a wall lantern facing away from its wall, a placement across a chunk border.
+wait_ms 3500
+click left 640 466
+wait_ms 3000
+# A click in the world captures the mouse, as in play; a placement needs it.
+click left 640 360
+wait 10
+give lantern 8
+wait 5
+log before
+# 1. The top of the platform: a standing lantern at rx -2, rz -6.
+stand 510.5 181 506.5 1.5708 -0.9
+wait_ms 2500
+click right
+wait_ms 800
+shot lantern_place_1_floor
+# 2. The underside of the beam: a hanging lantern between the two already hanging under it (rx 6, ry 3, rz -4).
+stand 518.5 181 509.5 -1.5708 0.94
+wait_ms 2500
+click right
+wait_ms 800
+shot lantern_place_2_ceiling
+# 3. The north face of the stone wall: a wall lantern leaning on it (rx -5, ry 2, rz 6).
+stand 507.5 181 515.5 1.5708 -0.02
+wait_ms 2500
+click right
+wait_ms 800
+shot lantern_place_3_wall_south
+# 4. The west face of the pillar: a wall lantern leaning east on it. The pillar is in chunk x 16 and the lantern in
+# chunk x 15, so its support is across a chunk border (rx -1, ry 2, rz 0).
+stand 508.5 181 512.5 0 -0.02
+wait_ms 2500
+click right
+wait_ms 800
+shot lantern_place_4_wall_west
+quit
