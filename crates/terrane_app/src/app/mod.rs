@@ -440,9 +440,12 @@ impl App {
         self.sent_centre = [i32::MAX; 3];
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.reset_world();
-            // `TERRANE_SWITCH=assemble`: the new chunks rise into place as they arrive, instead of the ring.
-            if crate::render::switch_is_assemble() {
-                gpu.pool.begin_assembly([eye[0], eye[1], eye[2]]);
+            // The new chunks reveal from the spawn outwards in the switch's mode (see `render::SwitchMode`).
+            let origin = [eye[0], eye[1], eye[2]];
+            match crate::render::switch_mode() {
+                crate::render::SwitchMode::Front => gpu.pool.begin_front(origin),
+                crate::render::SwitchMode::Assemble => gpu.pool.begin_assembly(origin),
+                crate::render::SwitchMode::Screen => {}
             }
         }
     }

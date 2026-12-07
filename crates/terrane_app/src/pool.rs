@@ -267,6 +267,8 @@ pub struct Entry {
     counts: [u32; 2],
     pub hidden: bool,
     rise: u32,
+    /// The rim glow of a chunk at the front (see `glow_at`), 0 once settled.
+    glow: u32,
 }
 
 /// Seconds a chunk takes to settle into place after it arrives during a seed switch (see `begin_assembly`).
@@ -294,10 +296,21 @@ pub fn reveal_delay(dist: f32) -> f32 {
     (dist / SPREAD_BLOCKS).clamp(0.0, 1.0) * SPREAD_SECS
 }
 
+/// Seconds the glowing rim stays on a chunk after the front reaches it (see `glow_at`).
+pub const FRONT_RIM_SECS: f32 = 0.45;
+/// Longest a switch's reveal waits for the spawn ground before it goes on (a stuck load must not hide the world).
+pub const FRONT_MAX_WAIT: f32 = 8.0;
+
+/// The rim glow for a chunk `age` seconds after the front reached it, 0..=255: full at arrival, 0 once it has faded.
+pub fn glow_at(age: f32) -> u32 {
+    let t = (age / FRONT_RIM_SECS).clamp(0.0, 1.0);
+    ((1.0 - t) * 255.0).round() as u32
+}
+
 /// The record's and the draw's instance for a chunk: its level of detail in the low four bits, its rise above
-/// the bits 4 and up. The shader reads both (see `vs_main` in shader.wgsl).
-pub fn instance_code(lod: u32, rise: u32) -> u32 {
-    lod | (rise << 4)
+/// them in bits 4 to 11, and its rim glow in bits 12 to 19. The shader reads all three (see `vs_main`).
+pub fn instance_code(lod: u32, rise: u32, glow: u32) -> u32 {
+    lod | (rise << 4) | (glow << 12)
 }
 
 /// Every page, and the chunks on them.
@@ -309,8 +322,12 @@ pub struct Pool {
     clock: f32,
     /// Chunks that arrive before this clock time assemble. Set by `begin_assembly`.
     window_until: f32,
-    /// Chunks still rising into place. `advance` settles them.
+    /// Chunks still rising into place or glowing at the front. `advance` settles them.
     assembling: Vec<ChunkPos>,
+    /// True for a world-space front (`begin_front`): chunks appear without rising, with a rim glow.
+    front: bool,
+    /// Seconds the switch has waited for the spawn ground (see `advance_held`).
+    held: f32,
     /// The spawn, where the reveal starts. Set by `begin_assembly`.
     origin: [f32; 3],
     /// When each chunk footprint (by its block origin) starts to rise in this switch. Kept, so a chunk that is
@@ -332,6 +349,27 @@ impl Pool {
         self.window_until = self.clock + ASSEMBLE_WINDOW;
         self.origin = origin;
         self.reveals.clear();
+        self.front = false;
+        self.held = 0.0;
+    }
+
+    /// The world-space front: chunks arriving from now on appear as the front reaches them, from `origin` outwards,
+    /// each with a glowing rim. Call when a new world starts, with the spawn point.
+    pub fn begin_front(&mut self, origin: [f32; 3]) {
+        self.begin_assembly(origin);
+        self.front = true;
+    }
+
+    /// `advance`, but the clock holds still while `held` (the spawn is still loading), up to `FRONT_MAX_WAIT`
+    /// seconds in all. Then the reveal goes on whether or not the spawn has arrived.
+    pub fn advance_held(&mut self, queue: &wgpu::Queue, dt: f32, held: bool) {
+        let dt = if held && self.held < FRONT_MAX_WAIT {
+            self.held += dt;
+            0.0
+        } else {
+            dt
+        };
+        self.advance(queue, dt);
     }
 
     /// Moves the pool's clock on by `dt` and settles the chunks that have finished rising. Only the records of
@@ -349,9 +387,16 @@ impl Pool {
             };
             let age = self.clock - e.start;
             let hidden = age < 0.0;
-            let rise = if hidden { 255 } else { rise_at(age) };
-            if rise != e.rise || hidden != e.hidden {
+            let (rise, glow) = if hidden {
+                (255, 0)
+            } else if self.front {
+                (0, glow_at(age))
+            } else {
+                (rise_at(age), 0)
+            };
+            if rise != e.rise || hidden != e.hidden || glow != e.glow {
                 e.rise = rise;
+                e.glow = glow;
                 e.hidden = hidden;
                 let p = &self.pages[e.page];
                 for (kind, slot) in e.slots.iter().enumerate() {
@@ -362,11 +407,11 @@ impl Pool {
                     // (offset 32) carries the rise.
                     let count = if hidden { 0 } else { e.counts[kind] };
                     queue.write_buffer(&p.records, base + 28, &count.to_le_bytes());
-                    let code = instance_code(e.pos.lod as u32, rise);
+                    let code = instance_code(e.pos.lod as u32, rise, glow);
                     queue.write_buffer(&p.records, base + 32, &code.to_le_bytes());
                 }
             }
-            if !hidden && rise == 0 {
+            if !hidden && rise == 0 && glow == 0 {
                 done.push(pos);
             }
         }
@@ -396,7 +441,7 @@ impl Pool {
         let min = [ox as f32, oy as f32, oz as f32];
         let max = [min[0] + size, min[1] + size, min[2] + size];
         let footprint = [ox, oy, oz];
-        let (start, rise, hidden) = if self.clock < self.window_until {
+        let (start, rise, hidden, glow) = if self.clock < self.window_until {
             let now = self.clock;
             let origin = self.origin;
             let size_blocks = (CS as i32 * pos.cell()) as f32;
@@ -407,12 +452,14 @@ impl Pool {
             });
             let age = now - start;
             if age < 0.0 {
-                (start, 255, true)
+                (start, 255, true, 0)
+            } else if self.front {
+                (start, 0, false, glow_at(age))
             } else {
-                (start, rise_at(age), false)
+                (start, rise_at(age), false, 0)
             }
         } else {
-            (0.0, 0, false)
+            (0.0, 0, false, 0)
         };
         log_insert(
             self.clock,
@@ -446,7 +493,7 @@ impl Pool {
                 first: part_first,
                 max,
                 count: if hidden { 0 } else { count },
-                lod: instance_code(pos.lod as u32, rise),
+                lod: instance_code(pos.lod as u32, rise, glow),
                 _pad: [0; 3],
             };
             let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
@@ -456,7 +503,7 @@ impl Pool {
                 bytemuck::bytes_of(&record),
             );
         }
-        if self.clock < self.window_until && (hidden || rise > 0) {
+        if self.clock < self.window_until && (hidden || rise > 0 || glow > 0) {
             self.assembling.push(pos);
         }
         self.chunks.insert(
@@ -472,6 +519,7 @@ impl Pool {
                 counts,
                 hidden,
                 rise,
+                glow,
             },
         );
     }
@@ -608,8 +656,8 @@ impl Pool {
             if e.hidden {
                 continue;
             }
-            // The instance carries the level of detail (for the shaders' ring crossfade) and the chunk's rise.
-            let inst = instance_code(e.pos.lod as u32, e.rise);
+            // The instance carries the level of detail (for the shaders' ring crossfade), the chunk's rise and its rim glow.
+            let inst = instance_code(e.pos.lod as u32, e.rise, e.glow);
             pass.draw(first..first + count, inst..inst + 1);
             calls += 1;
         }
@@ -676,14 +724,26 @@ mod tests {
     }
 
     #[test]
-    fn the_instance_keeps_lod_and_rise_apart() {
+    fn the_instance_keeps_lod_rise_and_glow_apart() {
         for lod in 0..6u32 {
             for rise in [0u32, 1, 128, 255] {
-                let code = instance_code(lod, rise);
-                assert_eq!(code & 15, lod);
-                assert_eq!(code >> 4, rise);
+                for glow in [0u32, 1, 128, 255] {
+                    let code = instance_code(lod, rise, glow);
+                    assert_eq!(code & 15, lod);
+                    assert_eq!((code >> 4) & 255, rise);
+                    assert_eq!(code >> 12, glow);
+                }
             }
         }
+    }
+
+    #[test]
+    fn the_rim_is_full_at_arrival_and_gone_once_it_has_faded() {
+        assert_eq!(glow_at(0.0), 255);
+        assert!(glow_at(FRONT_RIM_SECS / 2.0) > 0);
+        assert!(glow_at(FRONT_RIM_SECS / 2.0) < 255);
+        assert_eq!(glow_at(FRONT_RIM_SECS), 0);
+        assert_eq!(glow_at(FRONT_RIM_SECS * 3.0), 0);
     }
 
     #[test]

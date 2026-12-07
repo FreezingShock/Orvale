@@ -11,11 +11,26 @@ pub(crate) fn set_assemble(on: bool) {
     ASSEMBLE.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// True when a seed switch makes the new chunks rise into place, with no ring: the Options choice, or the check
-/// variable `TERRANE_SWITCH=assemble`, which also counts for a check.
-pub(crate) fn switch_is_assemble() -> bool {
-    ASSEMBLE.load(std::sync::atomic::Ordering::Relaxed)
-        || std::env::var("TERRANE_SWITCH").as_deref() == Ok("assemble")
+/// How a seed switch shows the new world.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum SwitchMode {
+    /// The default ("Ring"): a world-space front moves out from the spawn; each chunk appears as the front reaches it,
+    /// with a glowing rim. Chunks outside the front are not drawn.
+    Front,
+    /// "Assemble": each chunk rises into place as it arrives, nearest the spawn first.
+    Assemble,
+    /// The old screen-space ring over a saved frame. Check only: `TERRANE_SWITCH=screen`.
+    Screen,
+}
+
+/// The seed-switch mode: `TERRANE_SWITCH` (`screen` or `assemble`) for a check, else the Options choice, else Front.
+pub(crate) fn switch_mode() -> SwitchMode {
+    match std::env::var("TERRANE_SWITCH").as_deref() {
+        Ok("screen") => SwitchMode::Screen,
+        Ok("assemble") => SwitchMode::Assemble,
+        _ if ASSEMBLE.load(std::sync::atomic::Ordering::Relaxed) => SwitchMode::Assemble,
+        _ => SwitchMode::Front,
+    }
 }
 mod setup;
 pub(crate) mod shadow;
@@ -253,8 +268,9 @@ pub(crate) struct Gpu {
 
 impl Gpu {
     /// Advances the pool's clock, so chunks that are rising into place keep moving.
-    pub(crate) fn advance_pool(&mut self, dt: f32) {
-        self.pool.advance(&self.queue, dt);
+    /// Moves the pool on. `held` is true while the spawn is still loading, so a switch's reveal waits for it.
+    pub(crate) fn advance_pool(&mut self, dt: f32, held: bool) {
+        self.pool.advance_held(&self.queue, dt, held);
     }
 
     /// Forget every chunk on screen, used when the seed changes.

@@ -387,7 +387,7 @@ impl App {
         }
         gpu.ring.clock.hold = self.spawn_settle;
         gpu.ring.clock.tick(dt);
-        gpu.advance_pool(dt);
+        gpu.advance_pool(dt, self.spawn_settle);
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };
