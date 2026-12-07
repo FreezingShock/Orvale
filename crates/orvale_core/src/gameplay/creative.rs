@@ -5,7 +5,8 @@
 //! fails to build until it is given a category. The test at the bottom fails if any registered item is missing.
 use crate::catalog::{self, Kind};
 use crate::gameplay::data;
-use crate::gameplay::item::Layer;
+use crate::gameplay::inventory::{item_block, Stack};
+use crate::gameplay::item::{Gear, Layer};
 use crate::ids;
 
 /// A creative menu category: one slot on the top row.
@@ -106,7 +107,8 @@ pub fn items() -> Vec<Listing> {
     catalog::all()
         .iter()
         .filter_map(|entry| match entry.kind {
-            Kind::Block => Some(Listing {
+            // Air and water are not items: `item_block` refuses them, so they are not in the menu.
+            Kind::Block => item_block(entry.name).map(|_| Listing {
                 id: entry.id(),
                 name: title(entry.name),
                 category: block_category(entry.name),
@@ -134,6 +136,22 @@ pub fn items() -> Vec<Listing> {
             _ => None,
         })
         .collect()
+}
+
+/// One stack of a listed item, for the bag. Blocks go in as their table name, materials and gear as their data key.
+/// `None` when `id` is not a creative item. Gear is one piece, so `count` is ignored for it.
+pub fn stack_for(id: &str, count: u32) -> Option<Stack> {
+    let bare = ids::bare(id);
+    if let Some(name) = ids::BLOCK_NAMES.iter().copied().find(|n| *n == bare) {
+        return item_block(name).map(|_| Stack::Material { key: name, count });
+    }
+    if let Some(m) = data::MATERIALS.iter().find(|m| m.key == id) {
+        return Some(Stack::Material { key: m.key, count });
+    }
+    data::ITEMS
+        .iter()
+        .find(|i| i.key == id)
+        .map(|i| Stack::Gear(Gear::new(i.key)))
 }
 
 /// The items the creative menu shows, ordered by id, as the menu's grid reads them. Ids are unique, so the order is
@@ -199,7 +217,12 @@ mod tests {
     fn every_registered_item_is_in_a_creative_category() {
         let listed = items();
         for entry in catalog::all() {
-            if matches!(entry.kind, Kind::Block | Kind::Material | Kind::Gear) {
+            let is_item = match entry.kind {
+                Kind::Block => item_block(entry.name).is_some(),
+                Kind::Material | Kind::Gear => true,
+                _ => false,
+            };
+            if is_item {
                 let id = entry.id();
                 assert!(
                     listed.iter().any(|l| l.id == id),
@@ -207,6 +230,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Every listed item can be put in the bag, and a listed block puts down as a block.
+    #[test]
+    fn every_listed_item_makes_a_bag_stack() {
+        for l in items() {
+            let stack = stack_for(&l.id, 64)
+                .unwrap_or_else(|| panic!("{} is listed but makes no stack", l.id));
+            if l.category == Category::Blocks {
+                assert!(
+                    crate::gameplay::inventory::placed_block(&stack).is_some(),
+                    "{} is a block that does not place",
+                    l.id
+                );
+            }
+        }
+        assert!(stack_for("orvale:not_an_item", 1).is_none());
     }
 
     /// The list has no duplicates and no empty names.
