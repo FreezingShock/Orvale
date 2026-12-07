@@ -86,6 +86,152 @@ pub fn discard(profile: &mut Profile, from: Slot) -> bool {
     true
 }
 
+/// How many items a stack holds: a material's count, and 1 for a piece of gear.
+fn items(stack: &Stack) -> u32 {
+    match stack {
+        Stack::Material { count, .. } => *count,
+        Stack::Gear(_) => 1,
+    }
+}
+
+/// Splits what a click places: one item, or the whole stack. The second part is what stays in the hand.
+fn split(held: Stack, one: bool) -> (Stack, Option<Stack>) {
+    match held {
+        Stack::Material { key, count } if one && count > 1 => (
+            Stack::Material { key, count: 1 },
+            Some(Stack::Material {
+                key,
+                count: count - 1,
+            }),
+        ),
+        whole => (whole, None),
+    }
+}
+
+/// Click pickup. Takes the whole stack from `from`, or one item when `one` is set, and returns it for the hand.
+/// Nothing is taken from a crafting cell (its kind is set by placing), or from an empty slot. The slot keeps the rest.
+pub fn pick(profile: &mut Profile, from: Slot, one: bool) -> Option<Stack> {
+    match from {
+        Slot::Craft(_) => None,
+        Slot::Gear(i) => gear_slot_mut(profile, i).take().map(Stack::Gear),
+        Slot::Bag(_) | Slot::Hotbar(_) => {
+            let a = bag_of(from, profile)?;
+            if one {
+                profile.inventory.take_one(a)
+            } else {
+                let whole = profile.inventory.get(a).cloned()?;
+                profile.inventory.set_slot(a, None);
+                Some(whole)
+            }
+        }
+    }
+}
+
+/// Click placement: puts the held stack on `to`, all of it or one item when `one` is set, and updates `hand` to what
+/// is still held. Returns false, and changes nothing, when the click is refused.
+///
+/// A placed item merges into the same material up to the stack limit. A whole stack swaps with a different item.
+/// One item never swaps with a different item (the held stack stays as it was). Gear goes only into the gear slot it
+/// fits, and the piece it replaces comes into the hand. A crafting cell takes the kind of a material, and the hand
+/// keeps it.
+pub fn place_held(
+    grid: &mut [Option<(&'static str, u32)>; 4],
+    profile: &mut Profile,
+    hand: &mut Option<Stack>,
+    to: Slot,
+    one: bool,
+) -> bool {
+    let Some(held) = hand.clone() else {
+        return false;
+    };
+    let held_items = items(&held);
+    let (piece, rest) = split(held.clone(), one);
+    let new_hand: Option<Option<Stack>> = match (to, piece) {
+        (Slot::Craft(c), Stack::Material { key, .. }) => {
+            grid[c] = Some((key, 1));
+            Some(Some(held))
+        }
+        (Slot::Gear(i), Stack::Gear(gear)) if gear_fits(i, &gear) => {
+            let displaced = gear_slot_mut(profile, i).replace(gear);
+            Some(displaced.map(Stack::Gear))
+        }
+        (Slot::Bag(_) | Slot::Hotbar(_), piece) => {
+            bag_of(to, profile).and_then(|b| put_in_bag(profile, b, piece, rest, one, held_items))
+        }
+        _ => None,
+    };
+    match new_hand {
+        Some(next) => {
+            *hand = next;
+            true
+        }
+        None => false,
+    }
+}
+
+/// The bag half of `place_held`: `piece` goes to bag slot `b`. Returns what the hand holds afterwards, or None
+/// when the bag slot refuses the piece.
+fn put_in_bag(
+    profile: &mut Profile,
+    b: usize,
+    piece: Stack,
+    rest: Option<Stack>,
+    one: bool,
+    held_items: u32,
+) -> Option<Option<Stack>> {
+    match profile.inventory.get(b).cloned() {
+        None => {
+            profile.inventory.set_slot(b, Some(piece));
+            Some(rest)
+        }
+        Some(Stack::Material { key: tk, count: tc }) => match piece {
+            Stack::Material { key: sk, count: sc } if sk == tk => {
+                let moved = STACK_LIMIT.saturating_sub(tc).min(sc);
+                if moved == 0 {
+                    return None;
+                }
+                profile.inventory.set_slot(
+                    b,
+                    Some(Stack::Material {
+                        key: tk,
+                        count: tc + moved,
+                    }),
+                );
+                // What did not fit stays in the hand, with the rest of the held stack.
+                let left = sc - moved;
+                let kept = match rest {
+                    Some(Stack::Material { count, .. }) => count + left,
+                    _ => left,
+                };
+                Some((kept > 0).then_some(Stack::Material {
+                    key: sk,
+                    count: kept,
+                }))
+            }
+            other => {
+                if one && held_items > 1 {
+                    return None;
+                }
+                profile.inventory.set_slot(b, Some(other));
+                Some(Some(Stack::Material { key: tk, count: tc }))
+            }
+        },
+        Some(gear @ Stack::Gear(_)) => {
+            if one && held_items > 1 {
+                return None;
+            }
+            profile.inventory.set_slot(b, Some(piece));
+            Some(Some(gear))
+        }
+    }
+}
+
+/// Puts a stack that is still in the hand back into the bag, when the Pack closes. Merges first, then takes the first
+/// free slot. Gives the stack back when the bag has no room, so the caller can keep holding it.
+pub fn stow(profile: &mut Profile, held: Stack) -> Result<(), Stack> {
+    profile.inventory.add_stack(held.clone()).map_err(|_| held)
+}
+
 /// Makes the change a drop asks for. Returns false, and changes nothing, when the stack cannot go there.
 pub fn apply(
     grid: &mut [Option<(&'static str, u32)>; 4],
@@ -481,5 +627,276 @@ mod discard_tests {
         assert!(!discard(&mut profile, Slot::Bag(7)));
         assert!(!discard(&mut profile, Slot::Gear(0)));
         assert!(!discard(&mut profile, Slot::Craft(0)));
+    }
+}
+
+#[cfg(test)]
+mod hand_tests {
+    use super::*;
+    use crate::gameplay::inventory::Stack;
+
+    fn log(count: u32) -> Stack {
+        Stack::Material {
+            key: "orvale:oak_log",
+            count,
+        }
+    }
+
+    fn sap(count: u32) -> Stack {
+        Stack::Material {
+            key: "orvale:sap",
+            count,
+        }
+    }
+
+    fn setup() -> ([Option<(&'static str, u32)>; 4], Profile) {
+        ([None; 4], Profile::default())
+    }
+
+    #[test]
+    fn a_whole_pickup_empties_the_slot() {
+        let (_, mut profile) = setup();
+        profile.inventory.set_slot(20, Some(log(12)));
+        assert_eq!(pick(&mut profile, Slot::Bag(20), false), Some(log(12)));
+        assert_eq!(profile.inventory.get(20), None);
+    }
+
+    #[test]
+    fn a_one_pickup_leaves_the_rest_in_the_slot() {
+        let (_, mut profile) = setup();
+        profile.inventory.set_slot(20, Some(log(12)));
+        assert_eq!(pick(&mut profile, Slot::Bag(20), true), Some(log(1)));
+        assert_eq!(profile.inventory.get(20), Some(&log(11)));
+        // A single item leaves the slot empty.
+        profile.inventory.set_slot(21, Some(log(1)));
+        assert_eq!(pick(&mut profile, Slot::Bag(21), true), Some(log(1)));
+        assert_eq!(profile.inventory.get(21), None);
+    }
+
+    #[test]
+    fn nothing_is_picked_from_an_empty_slot_or_a_crafting_cell() {
+        let (_, mut profile) = setup();
+        assert_eq!(pick(&mut profile, Slot::Bag(3), false), None);
+        assert_eq!(pick(&mut profile, Slot::Craft(0), true), None);
+    }
+
+    #[test]
+    fn one_placed_into_an_empty_slot_keeps_the_rest_in_hand() {
+        let (mut grid, mut profile) = setup();
+        let mut hand = Some(log(5));
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Bag(20),
+            true
+        ));
+        assert_eq!(profile.inventory.get(20), Some(&log(1)));
+        assert_eq!(hand, Some(log(4)));
+    }
+
+    #[test]
+    fn one_placed_onto_the_same_material_merges_one_and_the_hand_drops_by_one() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(20, Some(log(3)));
+        let mut hand = Some(log(2));
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Bag(20),
+            true
+        ));
+        assert_eq!(profile.inventory.get(20), Some(&log(4)));
+        assert_eq!(hand, Some(log(1)));
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Bag(20),
+            true
+        ));
+        assert_eq!(profile.inventory.get(20), Some(&log(5)));
+        assert_eq!(hand, None);
+    }
+
+    #[test]
+    fn one_onto_a_different_item_is_refused_and_the_hand_is_unchanged() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(20, Some(sap(2)));
+        let mut hand = Some(log(3));
+        assert!(!place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Bag(20),
+            true
+        ));
+        assert_eq!(profile.inventory.get(20), Some(&sap(2)));
+        assert_eq!(hand, Some(log(3)));
+    }
+
+    #[test]
+    fn a_whole_stack_swaps_with_a_different_item() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(20, Some(sap(2)));
+        let mut hand = Some(log(3));
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Bag(20),
+            false
+        ));
+        assert_eq!(profile.inventory.get(20), Some(&log(3)));
+        assert_eq!(hand, Some(sap(2)));
+    }
+
+    #[test]
+    fn a_whole_stack_merges_up_to_the_cap_and_keeps_the_rest_in_hand() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(20, Some(log(90)));
+        let mut hand = Some(log(40));
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Bag(20),
+            false
+        ));
+        assert_eq!(profile.inventory.get(20), Some(&log(STACK_LIMIT)));
+        assert_eq!(hand, Some(log(31)));
+    }
+
+    #[test]
+    fn one_onto_a_full_stack_is_refused() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(20, Some(log(STACK_LIMIT)));
+        let mut hand = Some(log(4));
+        assert!(!place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Bag(20),
+            true
+        ));
+        assert_eq!(hand, Some(log(4)));
+    }
+
+    #[test]
+    fn gear_in_hand_goes_only_into_the_slot_it_fits_and_swaps_its_piece_back() {
+        let (mut grid, mut profile) = setup();
+        let cloak = Gear::new("orvale:hearth_cloak");
+        profile.equipment.accessories[1] = Some(Gear::new("orvale:hearth_cloak"));
+        let mut hand = Some(Stack::Gear(cloak.clone()));
+        // A cloak does not fit the first armour slot: refused.
+        assert!(!place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Gear(0),
+            false
+        ));
+        assert_eq!(hand, Some(Stack::Gear(cloak.clone())));
+        // Into its own slot it goes, and the piece already worn comes into the hand.
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Gear(5),
+            false
+        ));
+        assert_eq!(profile.equipment.accessories[1], Some(cloak));
+        assert_eq!(hand, Some(Stack::Gear(Gear::new("orvale:hearth_cloak"))));
+    }
+
+    #[test]
+    fn a_crafting_cell_takes_a_material_kind_and_the_hand_keeps_it() {
+        let (mut grid, mut profile) = setup();
+        let mut hand = Some(log(9));
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Craft(2),
+            true
+        ));
+        assert_eq!(grid[2], Some(("orvale:oak_log", 1)));
+        assert_eq!(hand, Some(log(9)));
+        let mut gear_hand = Some(Stack::Gear(Gear::new("orvale:oak_axe")));
+        assert!(!place_held(
+            &mut grid,
+            &mut profile,
+            &mut gear_hand,
+            Slot::Craft(3),
+            true
+        ));
+        assert_eq!(grid[3], None);
+    }
+
+    #[test]
+    fn an_empty_hand_places_nothing() {
+        let (mut grid, mut profile) = setup();
+        let mut hand = None;
+        assert!(!place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Bag(4),
+            false
+        ));
+    }
+
+    #[test]
+    fn stowing_puts_the_held_stack_back_or_gives_it_back_when_the_bag_is_full() {
+        let (_, mut profile) = setup();
+        assert!(stow(&mut profile, log(6)).is_ok());
+        assert_eq!(profile.inventory.count("orvale:oak_log"), 6);
+        for i in 0..profile.inventory.slots().len() {
+            profile.inventory.set_slot(i, Some(sap(1)));
+        }
+        assert_eq!(stow(&mut profile, log(2)), Err(log(2)));
+    }
+
+    /// Picks and places never create or lose an item: the bag plus the hand keep the same count of logs.
+    #[test]
+    fn items_are_conserved_across_picks_and_places() {
+        let (mut grid, mut profile) = setup();
+        profile.inventory.set_slot(0, Some(log(7)));
+        profile.inventory.set_slot(10, Some(log(3)));
+        profile.inventory.set_slot(11, Some(sap(4)));
+        let logs = |p: &Profile, hand: &Option<Stack>| {
+            let held = match hand {
+                Some(Stack::Material { key, count }) if *key == "orvale:oak_log" => *count,
+                _ => 0,
+            };
+            p.inventory.count("orvale:oak_log") + held
+        };
+        assert_eq!(logs(&profile, &None), 10);
+        // Right-click style: one log comes off bag 0 and is placed on the log stack at 10.
+        let mut hand = pick(&mut profile, Slot::Bag(0), true);
+        assert_eq!(logs(&profile, &hand), 10);
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut hand,
+            Slot::Bag(10),
+            true
+        ));
+        assert_eq!(profile.inventory.get(10), Some(&log(4)));
+        assert_eq!(logs(&profile, &hand), 10);
+        // Left-click style: the rest of bag 0 is picked whole, then placed on the sap: a swap, nothing lost.
+        let mut more = pick(&mut profile, Slot::Bag(0), false);
+        assert_eq!(more, Some(log(6)));
+        assert!(place_held(
+            &mut grid,
+            &mut profile,
+            &mut more,
+            Slot::Bag(11),
+            false
+        ));
+        assert_eq!(more, Some(sap(4)));
+        assert_eq!(profile.inventory.get(11), Some(&log(6)));
+        assert_eq!(logs(&profile, &more), 10);
     }
 }
