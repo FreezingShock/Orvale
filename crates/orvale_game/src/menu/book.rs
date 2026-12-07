@@ -15,6 +15,7 @@ use super::look::{body_font, display_font};
 use super::plate::{self, col};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 pub use orvale_core::gameplay::profile::Profile;
+use orvale_core::hub::accent;
 use orvale_core::hub::collections::Cat;
 use orvale_core::hub::skills::{self, HubSkill};
 use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
@@ -379,6 +380,8 @@ struct Look {
     small: bool,
     /// The bigger slot the HUD's own buttons keep.
     big: bool,
+    /// A skill's accent hue: a faint tint behind the icon and a thin edge. None for slots that are not skills.
+    accent: Option<Rgb>,
 }
 
 /// A raised bevelled slot: a shadow step, a gradient face, a lit top edge, a shaded foot and an edge that
@@ -532,6 +535,12 @@ fn slot(
             ..look_
         },
     );
+    if let Some(a) = look_.accent {
+        // The skill's hue: a faint wash behind the icon, and a thin inset edge in the same hue.
+        let wash = Rect::from_center_size(face.center(), Vec2::splat(S - 10.0));
+        p.rect_filled(wash, 0.0, col(a, 0.12 + 0.08 * hot));
+        plate::stroke_bevel(p, face.shrink(2.0), CUT, col(a, 0.7 + 0.25 * hot));
+    }
     let has_small = !small.is_empty() || pips.is_some();
     let s = sprite_size(PX);
     let top = if has_small {
@@ -677,7 +686,7 @@ fn slot_tip(s: &Slot) -> Tip {
         } else {
             ""
         },
-        accent: None,
+        accent: accent::of_sprite(s.sprite),
     }
 }
 
@@ -1337,6 +1346,7 @@ fn page_view(
             let look_ = Look {
                 gold: s.lit,
                 locked: s.locked,
+                accent: accent::of_sprite(s.sprite),
                 ..Look::default()
             };
             let (resp, on) = slot(

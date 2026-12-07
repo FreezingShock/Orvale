@@ -5,6 +5,7 @@
 //! player's `Profile` and the gameplay tables. The menu code (`terrane_app/src/menu/hub.rs`) draws it.
 //! Systems that are not built yet (quests, companions, waystones, heirlooms, the calendar clock) show their
 //! designed content as locked slots with what opens them. Design: `docs/game/HEARTHBOOK.md`.
+pub mod accent;
 pub mod collections;
 pub mod skills;
 pub mod sprites;
