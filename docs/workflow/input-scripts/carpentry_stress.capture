@@ -1,0 +1,4 @@
+# The stress fixture (run with TERRANE_CARPENTRY_LAB=stress): a chequerboard fence grid and a slab field with lantern posts.
+out captures/stress
+shot stress_fences 1024 188 976 1.571 -0.9
+shot stress_slabs 1024 188 1060 -1.571 -0.8

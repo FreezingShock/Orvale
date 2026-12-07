@@ -789,6 +789,17 @@ impl Shared {
         } else {
             Vec::new()
         };
+        // A slab is half a cell, which a coarse cell cannot show: coarser levels draw it as its whole base block.
+        let whole;
+        let p = if pos.lod != 0 && p.iter().any(|&b| crate::block::is_slab(b)) {
+            whole = p
+                .iter()
+                .map(|&b| crate::block::look_of(b))
+                .collect::<Vec<u8>>();
+            &whole[..]
+        } else {
+            p
+        };
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
         let mut m = mesh_padded_opts(p, &depth, pos.lod == 0 && self.inner_leaves);
         mark_seam_walls(&mut m.quads, open);
