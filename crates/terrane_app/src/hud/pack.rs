@@ -47,24 +47,21 @@ const TOP_Y: f32 = 90.0;
 /// The gear column: four slots down the left.
 const GEAR_X: f32 = MARGIN;
 /// The dwarf's cutout: as tall as the gear column, between the gear and the crafting grid.
-/// The preview is wider than before (about 2.5 slots) and sits close to the gear columns: `PREVIEW_GAP` after the
-/// trinket column, the closest gap. The trinket column (`TRINKET_X`) is flush against the armour column. The other
-/// three gutters share what is left, between preview, crafting grid, arrow zone and output (the output slot takes one
-/// slot of the width).
+/// The preview is wider than before (about 2.5 slots) and sits `PREVIEW_GAP` right of the armour column. The trinket
+/// column stands right of the preview and touches it. The gutters share what is left, between trinkets, crafting
+/// grid, arrow zone and output (the output slot takes one slot of the width).
 const PREVIEW_W: f32 = 128.0;
 const PREVIEW_GAP: f32 = 12.0;
-/// The trinket column: four slots down, flush against the armour column.
-const TRINKET_X: f32 = GEAR_X + SLOT + GAP;
-/// Both gear columns together: armour, then trinkets.
-const GEAR_COLS: f32 = 2.0 * SLOT + GAP;
 const GUTTER: f32 =
-    (W - 2.0 * MARGIN - GEAR_COLS - PREVIEW_GAP - PREVIEW_W - CRAFT_W - ARROW_W - SLOT) / 3.0;
-const PREVIEW_X: f32 = GEAR_X + GEAR_COLS + PREVIEW_GAP;
+    (W - 2.0 * MARGIN - 3.0 * SLOT - PREVIEW_GAP - PREVIEW_W - CRAFT_W - ARROW_W) / 3.0;
+const PREVIEW_X: f32 = GEAR_X + SLOT + PREVIEW_GAP;
+/// The trinket column: four slots down, flush against the preview's right edge.
+const TRINKET_X: f32 = PREVIEW_X + PREVIEW_W;
 const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
 const ARROW_W: f32 = 34.0;
-const CRAFT_X: f32 = PREVIEW_X + PREVIEW_W + GUTTER;
+const CRAFT_X: f32 = TRINKET_X + SLOT + GUTTER;
 const ARROW_X: f32 = CRAFT_X + CRAFT_W + GUTTER;
 const OUT_X: f32 = ARROW_X + ARROW_W + GUTTER;
 /// The crafting block sits level with the middle of the dwarf's frame, so the gear column, the frame and the grid read as one band.
