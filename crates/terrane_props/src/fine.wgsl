@@ -66,19 +66,20 @@ fn prop_shadow(world: vec3<f32>) -> f32 {
     return mix(lit, 1.0, smoothstep(0.85, 1.0, max(abs(l.x), abs(l.y))));
 }
 
-// Lantern light at the prop's cell centre. The slots are nearest first, so an empty first slot means no lantern.
+// Lantern light at the prop's cell centre. Filled slots come first, so the first empty slot ends the list.
+// l.w is each lantern's fade (0 to 1, render/mod.rs `LampFade`), so a lantern eases in and out.
 fn prop_lamps(world: vec3<f32>) -> vec3<f32> {
     var acc = vec3<f32>(0.0);
-    if (g.lamps[0].w < 0.5) { return acc; }
+    if (g.lamps[0].w <= 0.0) { return acc; }
     for (var i = 0u; i < 16u; i = i + 1u) {
         let l = g.lamps[i];
-        if (l.w < 0.5) { break; }
+        if (l.w <= 0.0) { break; }
         let d = distance(l.xyz, world);
         let reach = clamp(1.0 - d / LAMP_REACH, 0.0, 1.0);
         let fall = reach * reach * (3.0 - 2.0 * reach);
         if (fall <= 0.0) { continue; }
         let seen = lamp_visible(floor(world) + vec3<f32>(0.5), l.xyz);
-        acc = acc + LAMP_COLOR * (fall * 0.7 * seen);
+        acc = acc + LAMP_COLOR * (fall * 0.7 * seen * l.w);
     }
     return acc * LAMP_GAIN * g.env.x;
 }
