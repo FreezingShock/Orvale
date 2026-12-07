@@ -5,7 +5,7 @@
 //! seabed shows through the water. Water faces are kept where they meet air. They are not merged,
 //! because each one carries the depth of the seabed under it, and depth changes from column to column.
 use crate::{
-    block::{is_leaf, Block, GLASS},
+    block::{is_leaf, is_water, Block, GLASS},
     CS,
 };
 pub const P: usize = CS + 2; // padded edge: the chunk plus one cell of each neighbour
@@ -88,7 +88,7 @@ const INTERIOR: u64 = ((1u64 << CS) - 1) << 1;
 fn class_of(b: u8) -> usize {
     if b == 0 || crate::block::is_prop_block(b) {
         C_AIR
-    } else if b == WATER {
+    } else if is_water(b) {
         C_WATER
     } else if b == GLASS {
         C_GLASS
@@ -414,7 +414,7 @@ const NO_AO: u16 = 0xFF << 8;
 /// left out on purpose: canopies would split most of the terrain's merged faces (about 45% more quads).
 #[inline]
 pub fn occludes(b: u8) -> bool {
-    b != 0 && b != WATER && b != GLASS && !is_leaf(b)
+    b != 0 && !is_water(b) && b != GLASS && !is_leaf(b)
 }
 
 /// Occlusion key for the face at padded index `ci` whose outside cell sits at `off` (`up` or `dn`).
@@ -454,10 +454,10 @@ fn corner_counts(p: &[u8], gx: usize, yp: usize, gz: usize) -> (u32, u32) {
     for pz in gz..gz + 2 {
         for px in gx..gx + 2 {
             let b = p[pidx(px, yp, pz)];
-            if b != 0 && b != WATER {
+            if b != 0 && !is_water(b) {
                 land += 1;
             }
-            if b == WATER && p[pidx(px, yp - 1, pz)] == WATER {
+            if is_water(b) && is_water(p[pidx(px, yp - 1, pz)]) {
                 deeper += 1;
             }
         }
@@ -477,7 +477,8 @@ fn water_quads(p: &[u8], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
     for y in 0..CS {
         for z in 0..CS {
             for x in 0..CS {
-                if p[pidx(x + 1, y + 1, z + 1)] != WATER {
+                let block = p[pidx(x + 1, y + 1, z + 1)];
+                if !is_water(block) {
                     continue;
                 }
                 // Only the faces that touch air make quads. Most water cells touch none, so the corner work
@@ -513,7 +514,7 @@ fn water_quads(p: &[u8], depth: &[u8]) -> (Vec<u64>, Vec<u32>, Vec<u32>) {
                     if !open {
                         continue;
                     }
-                    out.push(pack(x, y, z, 1, 1, face, WATER) | dq << 40);
+                    out.push(pack(x, y, z, 1, 1, face, block) | dq << 40);
                     corners.push(packed);
                     depths.push(at_corner);
                 }

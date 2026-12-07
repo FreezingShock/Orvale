@@ -8,7 +8,7 @@
 //! Fly mode drops gravity. It still collides with blocks unless `noclip` is set, which makes a free camera that
 //! passes through them.
 
-use crate::block::{Block, AIR};
+use crate::block::AIR;
 use crate::world::World;
 
 /// Half the body's width. The body is 0.6 blocks wide.
@@ -121,7 +121,8 @@ const MAX_SUBSTEP: f32 = 1.0 / 60.0;
 /// How far a body stuck inside blocks is lifted before it gives up, in quarter-block steps.
 const UNSTICK_STEPS: u32 = 400;
 
-const WATER: u8 = Block::Water as u8;
+#[cfg(test)]
+const WATER: u8 = crate::block::Block::Water as u8;
 
 /// Jump launch speed that reaches `JUMP_HEIGHT` under `GRAVITY` (v = sqrt(2gh)).
 pub fn jump_speed() -> f32 {
@@ -156,7 +157,7 @@ impl Blocks for World {
 /// Air, water and the walk-through plants the game draws as props (`block::is_prop_block`) are passable. Every
 /// other block is solid.
 pub fn is_solid(b: u8) -> bool {
-    b != AIR && b != WATER && !crate::block::is_prop_block(b)
+    b != AIR && !crate::block::is_water(b) && !crate::block::is_prop_block(b)
 }
 
 /// What the player asks for this step.
@@ -210,7 +211,12 @@ pub struct Player {
     /// Velocity in blocks per second.
     pub vel: [f32; 3],
     pub on_ground: bool,
+    /// The body is in water (any depth, the source or flowing): it wades and swims. Wading slows the walk and
+    /// lets the body sink slowly, as swimming does. It does not mean the eye is under water (see `submerged`).
     pub in_water: bool,
+    /// The eye is under the water surface. Only this turns on the underwater view. A body can be in water
+    /// (`in_water`) with its eye in the air, as when wading.
+    pub submerged: bool,
     /// Fly mode: no gravity. It still collides with blocks unless `noclip` is set.
     pub fly: bool,
     /// Free flight through blocks: while flying, no collision at all. Off by default. The app sets it for a
@@ -256,6 +262,7 @@ impl Player {
             vel: [0.0; 3],
             on_ground: false,
             in_water: false,
+            submerged: false,
             fly: false,
             noclip: false,
             fly_boost: 0.0,
@@ -318,6 +325,7 @@ impl Player {
                 self.walk_step(world, input, h);
             }
         }
+        self.submerged = eye_submerged(world, self.eye());
     }
 
     fn fly_step(&mut self, world: &mut impl Blocks, input: Input, h: f32) {
@@ -684,6 +692,18 @@ fn solid_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> bool {
     y < 0 || is_solid(world.block(x, y, z))
 }
 
+/// Is the eye under the water surface? True when the eye's cell is water and the eye is below the surface of that
+/// cell (`block::water_surface`: a source or a full cell reaches the top, a flow of amount `a` reaches `a / 8`).
+fn eye_submerged(world: &mut impl Blocks, eye: [f32; 3]) -> bool {
+    let c = [
+        eye[0].floor() as i32,
+        eye[1].floor() as i32,
+        eye[2].floor() as i32,
+    ];
+    let b = world.block(c[0], c[1], c[2]);
+    crate::block::is_water(b) && eye[1] - (c[1] as f32) < crate::block::water_surface(b)
+}
+
 /// Does the body overlap any cell that is water (`water`), or any solid cell (`!water`)?
 fn touches(world: &mut impl Blocks, feet: [f32; 3], water: bool) -> bool {
     let (a, b) = cells(feet);
@@ -691,7 +711,7 @@ fn touches(world: &mut impl Blocks, feet: [f32; 3], water: bool) -> bool {
         for y in a[1]..=b[1] {
             for z in a[2]..=b[2] {
                 let hit = if water {
-                    world.block(x, y, z) == WATER
+                    crate::block::is_water(world.block(x, y, z))
                 } else {
                     solid_at(world, x, y, z)
                 };
@@ -807,6 +827,7 @@ fn approach(v: f32, target: f32, max_delta: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::block::Block;
 
     const DT: f32 = 1.0 / 60.0;
     const STONE: u8 = Block::Stone as u8;
@@ -1567,5 +1588,35 @@ mod tests {
             "head in the ceiling: feet {}",
             p.feet[1]
         );
+    }
+
+    #[test]
+    fn wading_is_not_submersion_but_the_eye_under_the_surface_is() {
+        use crate::block::{flow_block, Block};
+        // Floor at y <= 9 (top 10). A flow of amount 4 (surface 10.5) in the cell y = 10 under the body, and the
+        // eye at height 10.2 (in the cell y = 10, below its surface 10.5): submerged.
+        let water = flow_block(4).unwrap();
+        let grid = |eye_water: u8| {
+            move |x: i32, y: i32, _z: i32| {
+                if y < 0 || y <= 9 {
+                    Block::Stone as u8
+                } else if y == 10 && x == 0 {
+                    water
+                } else if y == 11 && x == 0 {
+                    eye_water
+                } else {
+                    AIR
+                }
+            }
+        };
+        // Wading: feet at y = 10.0 in the flow, the eye at 11.62 in air (cell y = 11 is air).
+        let mut p = Player::new([0.5, 10.0, 0.5]);
+        p.step(&mut Grid(grid(AIR)), Input::default(), 0.01);
+        assert!(p.in_water);
+        assert!(!p.submerged, "eye in air must not be submerged");
+        // Deep: a source fills the eye's cell, eye at 11.62 is below its top at 12.
+        let mut q = Player::new([0.5, 10.0, 0.5]);
+        q.step(&mut Grid(grid(Block::Water as u8)), Input::default(), 0.01);
+        assert!(q.submerged);
     }
 }

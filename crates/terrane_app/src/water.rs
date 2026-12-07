@@ -114,6 +114,11 @@ pub fn water_vertices(
         if face % 2 == 0 {
             base[d] += 1.0;
         }
+        // Flowing water tops out at its own level: amount `a` reaches `a / 8` of the cell. The source and full
+        // cells reach the top, so their quads are unchanged. Only vertices at the top of the cell move.
+        let cell_y = base[1] - if d == 1 && face % 2 == 0 { 1.0 } else { 0.0 };
+        let block = ((q >> 32) & 255) as u8;
+        let surface = terrane_core::block::water_surface(block);
         // Alpha: the face (0 to 5), plus eight times the level of detail, plus 64 when the cell's own seabed is
         // one block down. That flag marks the outer ring of the shallows for the offshore foam, which must stay
         // on whole cells, so it is not interpolated (see water.wgsl).
@@ -123,6 +128,9 @@ pub fn water_vertices(
             let mut p = base;
             p[u] += w * a;
             p[v] += h * b;
+            if p[1] > cell_y + 0.5 {
+                p[1] = cell_y + surface;
+            }
             // Which grid corner of the cell this vertex sits on: dx + 2 dz, with dx and dz 0 or 1.
             let dx = (p[0] - cell_x).round() as usize;
             let dz = (p[2] - cell_z).round() as usize;

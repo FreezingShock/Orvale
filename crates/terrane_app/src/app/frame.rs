@@ -339,12 +339,9 @@ impl App {
                 eye.x,
                 eye.y,
                 eye.z,
-                // 1.0 when the eye is under the water surface (SEA + 1 less the surface drop).
-                if eye.y < terrane_core::SEA as f32 + 0.88 {
-                    1.0
-                } else {
-                    0.0
-                },
+                // 1.0 when the eye is under the water surface, from the core's test (flowing water has its own
+                // level, and a wading body keeps the air view).
+                if self.player.body.submerged { 1.0 } else { 0.0 },
             ],
             right: [right.x, right.y, right.z, tan * aspect],
             up: [up.x, up.y, up.z, tan],

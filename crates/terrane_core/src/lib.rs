@@ -12,6 +12,7 @@ pub mod content;
 pub mod coord;
 pub mod edit;
 pub mod fine;
+pub mod fluid;
 pub mod foliage;
 pub mod gen;
 pub mod gencache;

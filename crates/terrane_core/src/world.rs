@@ -6,7 +6,7 @@ use crate::{
     edit::Overrides,
     gen::Generator,
     gencache::{self, GenCache},
-    mesh::{mesh_padded_opts, pidx, Mesh, P, WATER},
+    mesh::{mesh_padded_opts, pidx, Mesh, P},
     par::par_map,
     plan::WorldPlan,
     region::RegionStore,
@@ -414,6 +414,8 @@ impl World {
         self.edit_dirty.insert(p);
     }
 
+    /// Flowing water reads and writes through `set_block`, so every change is kept as an edit like any other.
+    /// See `fluid.rs`.
     /// Whether the player removed the generated plant at this cell. The cell's block is not read: a plant sits in
     /// air, and the record outlives any block placed there.
     pub fn plant_removed(&mut self, x: i32, y: i32, z: i32) -> bool {
@@ -756,7 +758,7 @@ impl Shared {
     /// padded blocks, for block light, reads them once.
     pub fn mesh_from(&self, pos: ChunkPos, open: [bool; 6], p: &[u8]) -> Mesh {
         // Only water quads read the seabed depth, so a chunk with no water skips the sampling.
-        let depth = if p.contains(&WATER) {
+        let depth = if p.iter().any(|&b| crate::block::is_water(b)) {
             seabed::water_depths(&self.gen, pos)
         } else {
             Vec::new()
@@ -791,3 +793,13 @@ pub fn mark_seam_walls(quads: &mut [u64], open: [bool; 6]) {
 
 /// Bit 56 of a solid quad: a seam wall (see `mark_seam_walls`). Bits 48-55 hold the ambient occlusion key.
 pub const SEAM_WALL_BIT: u32 = 56;
+
+impl crate::fluid::Cells for World {
+    fn block(&mut self, p: [i32; 3]) -> u8 {
+        self.get_block(p[0], p[1], p[2])
+    }
+
+    fn put(&mut self, p: [i32; 3], block: u8) {
+        self.set_block(p[0], p[1], p[2], block);
+    }
+}

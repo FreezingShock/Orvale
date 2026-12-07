@@ -1,7 +1,11 @@
 //! Picking: the first solid block a ray meets. The walk visits the voxel grid one cell at a time (Amanatides and
 //! Woo, "A Fast Voxel Traversal Algorithm", 1987), so no block is skipped. Air and water are not targets: the ray
 //! passes through them, so a player can break a block under the water and place a block into it.
-use crate::{block::AIR, mesh::WATER, world::World, CS, WORLD_CHUNKS_Y};
+use crate::{
+    block::{is_water, AIR},
+    world::World,
+    CS, WORLD_CHUNKS_Y,
+};
 
 /// Longest ray the walk takes, in blocks. Keeps a ray that runs parallel to the ground from walking forever.
 pub const MAX_RAY: f64 = 256.0;
@@ -36,7 +40,7 @@ impl Hit {
 
 /// Targets: anything but air and water.
 fn solid(b: u8) -> bool {
-    b != AIR && b != WATER
+    b != AIR && !is_water(b)
 }
 
 /// The first solid block along the ray from `origin` in direction `dir`, no further than `max_dist` blocks.
