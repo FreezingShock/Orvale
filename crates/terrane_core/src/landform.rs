@@ -346,7 +346,10 @@ fn river_warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
 pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
     let (wx, wz) = river_warp(seed, x, z);
     let mut out = Rivers([RiverCut::NONE; 2]);
-    for (slot, near) in crate::rivernet::nearest(seed, wx, wz).into_iter().enumerate() {
+    for (slot, near) in crate::rivernet::nearest(seed, wx, wz)
+        .into_iter()
+        .enumerate()
+    {
         let Some(n) = near else { continue };
         if n.d > n.half * 5.0 + n.valley * VALLEY_WIDEN {
             continue;
@@ -486,7 +489,10 @@ mod tests {
                 let cut = river(7, k as f32 * 3.0, 11.0);
                 for level in [SEA as f32, SEA as f32 + 20.5] {
                     let _ = level;
-                    assert!(carve_river(h, cut, 0.0, 1.0) <= h.max(crate::terrain::water_top(cut.0[1].level) as f32 + 1.2));
+                    assert!(
+                        carve_river(h, cut, 0.0, 1.0)
+                            <= h.max(crate::terrain::water_top(cut.0[1].level) as f32 + 1.2)
+                    );
                 }
             }
         }

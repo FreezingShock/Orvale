@@ -361,11 +361,13 @@ fn holding(rivers: &landform::Rivers) -> Option<&landform::RiverCut> {
         (false, false) => None,
         (true, false) => Some(g),
         (false, true) => Some(s),
-        (true, true) => Some(if g.channel > s.channel || (g.channel == s.channel && g.past <= s.past) {
-            g
-        } else {
-            s
-        }),
+        (true, true) => Some(
+            if g.channel > s.channel || (g.channel == s.channel && g.past <= s.past) {
+                g
+            } else {
+                s
+            },
+        ),
     }
 }
 

@@ -52,6 +52,9 @@ enum Down {
     To(i32, i32),
 }
 
+/// A cached square: its key (cell x, cell z, seed) and the square.
+type CachedCell = Option<((i32, i32, u64), Rc<Cell>)>;
+
 #[derive(Default)]
 struct Memos {
     node: Memo<(f32, f32, f32)>,
@@ -63,7 +66,7 @@ struct Memos {
     features: Memo<Rc<Features>>,
     cells: Memo<Rc<Cell>>,
     /// The two squares asked for last, newest first: a river and a lake ask about nearby points in turn.
-    last: [Option<((i32, i32, u64), Rc<Cell>)>; 2],
+    last: [CachedCell; 2],
 }
 
 thread_local! {
@@ -90,7 +93,16 @@ fn node(seed: u64, i: i32, j: i32) -> (f32, f32, f32) {
     MEMOS.with(|m| remember(&mut m.borrow_mut().node, key, (x, z, h)))
 }
 
-const AROUND: [(i32, i32); 8] = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)];
+const AROUND: [(i32, i32); 8] = [
+    (1, 0),
+    (1, 1),
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+];
 
 /// Where node (i, j) drains downhill: into the sea, nowhere (a pit), or to its steepest lower neighbour.
 fn slope_down(seed: u64, i: i32, j: i32) -> Down {
@@ -360,7 +372,10 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
     let (ax, az, _) = node(seed, i, j);
     let (bx, bz, _) = node(seed, ni, nj);
-    let (s0, s1) = (size(acc(seed, i, j)), size(acc(seed, ni, nj).max(acc(seed, i, j))));
+    let (s0, s1) = (
+        size(acc(seed, i, j)),
+        size(acc(seed, ni, nj).max(acc(seed, i, j))),
+    );
     let (dx, dz) = (bx - ax, bz - az);
     let len = (dx * dx + dz * dz).sqrt().max(1e-3);
     let (nx, nz) = (-dz / len, dx / len);
@@ -384,7 +399,12 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
     for (k, p) in pts.iter_mut().enumerate() {
         let t = k as f32 / (PTS - 1) as f32;
         let (t2, t3) = (t * t, t * t * t);
-        let (h00, h10, h01, h11) = (2.0 * t3 - 3.0 * t2 + 1.0, t3 - 2.0 * t2 + t, -2.0 * t3 + 3.0 * t2, t3 - t2);
+        let (h00, h10, h01, h11) = (
+            2.0 * t3 - 3.0 * t2 + 1.0,
+            t3 - 2.0 * t2 + t,
+            -2.0 * t3 + 3.0 * t2,
+            t3 - t2,
+        );
         let b = bend * (std::f32::consts::PI * t).sin();
         *p = (
             h00 * ax + h10 * tax + h01 * bx + h11 * tbx + nx * b,
@@ -405,7 +425,12 @@ fn segment(seed: u64, i: i32, j: i32, ni: i32, nj: i32) -> Seg {
         depth: (lerp(DEPTH.0, DEPTH.1, s0), lerp(DEPTH.0, DEPTH.1, s1)),
         valley,
         great: acc(seed, ni, nj) >= GREAT_ACC,
-        bbox: (bbox.0 - reach, bbox.1 - reach, bbox.2 + reach, bbox.3 + reach),
+        bbox: (
+            bbox.0 - reach,
+            bbox.1 - reach,
+            bbox.2 + reach,
+            bbox.3 + reach,
+        ),
     }
 }
 
@@ -448,7 +473,8 @@ fn cell(seed: u64, ci: i32, cj: i32) -> Rc<Cell> {
             }
             if let Some(l) = f.lake {
                 let reach = l.r * 1.4;
-                if l.x + reach >= x0 && l.x - reach <= x1 && l.z + reach >= z0 && l.z - reach <= z1 {
+                if l.x + reach >= x0 && l.x - reach <= x1 && l.z + reach >= z0 && l.z - reach <= z1
+                {
                     out.lakes.push(l);
                 }
             }
@@ -526,7 +552,12 @@ pub fn nearest(seed: u64, x: f32, z: f32) -> [Option<Near>; 2] {
 
 /// The strongest pit lake at (x, z): its strength (0..=1), centre, radius and water level, and the roll that says
 /// whether it exists (`terrain::lake_allowed`).
-pub fn pit_lake(seed: u64, x: f32, z: f32, allowed: &dyn Fn(f32, f32, f32) -> bool) -> Option<(f32, f32, f32, f32, f32)> {
+pub fn pit_lake(
+    seed: u64,
+    x: f32,
+    z: f32,
+    allowed: &dyn Fn(f32, f32, f32) -> bool,
+) -> Option<(f32, f32, f32, f32, f32)> {
     let side = CELL_NODES as f32 * NODE;
     let c = cell(seed, (x / side).floor() as i32, (z / side).floor() as i32);
     let mut best: Option<(f32, f32, f32, f32, f32)> = None;
@@ -536,7 +567,8 @@ pub fn pit_lake(seed: u64, x: f32, z: f32, allowed: &dyn Fn(f32, f32, f32) -> bo
         if dx.abs() > l.r * 1.4 || dz.abs() > l.r * 1.4 {
             continue;
         }
-        let w = *warp.get_or_insert_with(|| fbm(seed ^ salt::LAKE_WARP, x * 0.028, z * 0.028, 2) - 0.5);
+        let w =
+            *warp.get_or_insert_with(|| fbm(seed ^ salt::LAKE_WARP, x * 0.028, z * 0.028, 2) - 0.5);
         let d = (dx * dx + dz * dz).sqrt() / l.r + w * 0.5;
         if d < 1.0 {
             let strength = crate::noise::smoothstep(1.0, 0.3, d);

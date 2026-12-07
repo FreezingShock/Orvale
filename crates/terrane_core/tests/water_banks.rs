@@ -12,7 +12,10 @@ const MAX_JUMP: i32 = 2 * WATER_STEP as i32;
 fn check(seed: u64, cx: i32, cz: i32, n: i32) -> usize {
     let g = Generator::new(Arc::new(WorldPlan::new(seed)));
     let s: Vec<_> = (0..n * n)
-        .map(|k| g.terrain.surface((cx - n / 2 + k % n) as f32, (cz - n / 2 + k / n) as f32))
+        .map(|k| {
+            g.terrain
+                .surface((cx - n / 2 + k % n) as f32, (cz - n / 2 + k / n) as f32)
+        })
         .collect();
     let at = |i: i32, k: i32| s[(i + k * n) as usize];
     let mut wet = 0;
@@ -51,14 +54,22 @@ fn check(seed: u64, cx: i32, cz: i32, n: i32) -> usize {
 #[test]
 fn water_never_stands_over_its_banks_near_the_origin() {
     for seed in [7u64, 2026, 1] {
-        assert!(check(seed, 0, 0, 640) > 1000, "seed {seed}: too little water to test");
+        assert!(
+            check(seed, 0, 0, 640) > 1000,
+            "seed {seed}: too little water to test"
+        );
     }
 }
 
 /// The places the old rivers stood water far over its banks.
 #[test]
 fn the_old_water_icicles_are_gone() {
-    for (seed, x, z) in [(2026u64, 1426, 1174), (1, -349, 1392), (1, 778, 1025), (99, 1279, -693)] {
+    for (seed, x, z) in [
+        (2026u64, 1426, 1174),
+        (1, -349, 1392),
+        (1, 778, 1025),
+        (99, 1279, -693),
+    ] {
         check(seed, x, z, 200);
     }
 }
