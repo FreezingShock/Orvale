@@ -3,8 +3,45 @@
 //! Linux) and the world's own byte count. A leak shows as RSS and the world's `memory()` climbing with no plateau
 //! once the budget is reached.
 //! Usage: cargo run --release -p terrane_core --bin memwalk -- [seed] [steps] [blocks_per_step] [budget_mib]
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 use terrane_core::{lod, world::World, ChunkPos};
+
+/// Bytes the program has asked the allocator for and not yet given back. RSS can stay high after frees (the
+/// allocator keeps pages), so the walk prints this beside RSS: if live bytes level off while RSS climbs, the
+/// growth is allocator retention, not data held on to.
+struct Counting;
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let p = System.alloc(l);
+        if !p.is_null() {
+            LIVE.fetch_add(l.size(), Ordering::Relaxed);
+        }
+        p
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+        System.dealloc(p, l)
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, new: usize) -> *mut u8 {
+        let q = System.realloc(p, l, new);
+        if !q.is_null() {
+            LIVE.fetch_add(new, Ordering::Relaxed);
+            LIVE.fetch_sub(l.size(), Ordering::Relaxed);
+        }
+        q
+    }
+}
+
+#[global_allocator]
+static ALLOC: Counting = Counting;
+
+fn live_mib() -> f64 {
+    LIVE.load(Ordering::Relaxed) as f64 / (1 << 20) as f64
+}
 
 const VIEW_RADIUS: i32 = 6; // same as terrane_app
 const VIEW_LEVELS: u8 = 5; // same as terrane_app
@@ -33,7 +70,7 @@ fn main() {
     println!("seed {seed}, {steps} steps of {per_step} blocks along +x, budget {budget_mib} MiB");
     println!(
         "{:>6} {:>8} {:>10} {:>10} {:>9} {:>9}",
-        "step", "x", "loaded", "world_MiB", "rss_MiB", "step_s"
+        "step", "x", "loaded", "world_MiB", "live_MiB", "rss_MiB", "step_s"
     );
     let t0 = Instant::now();
     for step in 0..=steps {
@@ -50,9 +87,10 @@ fn main() {
         let step_s = t.elapsed().as_secs_f64();
         if step % 30 == 0 {
             println!(
-                "{step:>6} {x:>8} {:>10} {:>10.1} {:>9.1} {:>9.3}",
+                "{step:>6} {x:>8} {:>10} {:>10.1} {:>9.1} {:>9.1} {:>9.3}",
                 world.loaded(),
                 world.memory() as f64 / (1 << 20) as f64,
+                live_mib(),
                 rss_mib(),
                 step_s
             );
