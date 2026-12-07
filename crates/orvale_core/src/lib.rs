@@ -13,6 +13,7 @@ pub mod changelog;
 pub mod character;
 pub mod character_fx;
 pub mod commands;
+pub mod containers;
 pub mod gameplay;
 pub mod ground;
 pub mod history;

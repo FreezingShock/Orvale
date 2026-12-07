@@ -366,7 +366,7 @@ fn finite(v: f32) -> Option<f32> {
 /// a file written either way reads the same. `None` when this build has no such key.
 /// The static key of a stack a save names: a material (`orvale:oak_log`) or a block item (`cobble`, `grass_tuft`).
 /// `None` for a key this build does not have. Air and water are not items, so they are `None` too.
-fn stack_key(key: &str) -> Option<&'static str> {
+pub(crate) fn stack_key(key: &str) -> Option<&'static str> {
     data::material(resolve(key)).map(|def| def.key).or_else(|| {
         crate::gameplay::inventory::item_block(resolve(key))
             .and_then(crate::blocks::def)

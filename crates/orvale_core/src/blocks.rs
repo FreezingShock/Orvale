@@ -13,7 +13,7 @@ use terrane_core::registry::{BlockDef, Material, Registry, Shape, Tool};
 pub const FIRST_NEW_ID: u8 = 42;
 
 /// Every block, by id. `DEFS[0]` is air.
-pub const DEFS: [BlockDef; 66] = [
+pub const DEFS: [BlockDef; 68] = [
     // Legacy blocks 0 to 41: the names and colours the world has always used. Hardness matches the old rules.
     BlockDef {
         solid: false,
@@ -122,6 +122,9 @@ pub const DEFS: [BlockDef; 66] = [
     plant("bush", [60, 110, 50]),           // 63
     plant("mushroom", [200, 180, 160]),     // 64
     plant("pebble", [140, 136, 128]),       // 65
+    // Menu blocks (ids 66 and 67): opened by right-click, contents kept in `containers.dat`.
+    BlockDef::cube("chest", [150, 102, 56], 1.2, Material::Wood), // 66
+    BlockDef::cube("furnace", [98, 94, 92], 2.0, Material::Stone), // 67
 ];
 
 /// A walk-through plant or prop: a cross of quads, no collision, broken in one hit.
@@ -208,7 +211,9 @@ mod tests {
     #[test]
     fn new_blocks_start_at_the_first_new_id_and_have_unique_names() {
         assert_eq!(DEFS[FIRST_NEW_ID as usize].name, "mossy_cobble");
-        assert_eq!(DEFS.len(), 66);
+        assert_eq!(DEFS.len(), 68);
+        assert_eq!(REGISTRY.id_of("chest"), Some(66));
+        assert_eq!(REGISTRY.id_of("furnace"), Some(67));
         let mut names: Vec<&str> = DEFS.iter().map(|d| d.name).collect();
         names.sort_unstable();
         names.dedup();
