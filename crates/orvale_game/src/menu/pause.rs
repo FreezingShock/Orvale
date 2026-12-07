@@ -1,6 +1,7 @@
 //! The pause menu (Esc), the seed prompt, and the time and season pickers. They are stone panels over the dimmed
 //! world, or liquid glass. The four pages share one morph (see `morph`): each is a layer that fades and scales in and
 //! out, so a change between them flows instead of cutting.
+use super::credits;
 use super::liquid;
 use super::look::{self, alpha, body_font, color, mix};
 use super::morph::Layer;
@@ -330,6 +331,7 @@ pub fn show(
         match layer.page {
             Page::Title => title::page(ctx, menu, acts, opacity, active),
             Page::Updates => versions::page(ctx, menu, opacity, active),
+            Page::Credits => credits::page(ctx, menu, opacity, active),
             Page::Options => options::page(ctx, menu, settings, opacity, active),
             Page::Seed => seed_page(ctx, menu, opacity, active, acts),
             Page::Time => picker(ctx, menu, Picker::Time, opacity, active, acts),
