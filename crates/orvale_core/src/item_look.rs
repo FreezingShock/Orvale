@@ -65,6 +65,12 @@ const IRON_DARK: Rgb = [0x6E, 0x74, 0x88];
 const PLATE: Rgb = [0x6B, 0x5A, 0x6E];
 const PLATE_LIGHT: Rgb = [0x8E, 0x7C, 0x92];
 const GOLD: Rgb = [0xD9, 0xA4, 0x41];
+/// Sunbrass: a warm brass between iron and gold, the sunset palette.
+const SUNBRASS: Rgb = [0xD9, 0x9A, 0x3C];
+/// Azure Steel: blue-purple, never black.
+const AZURE: Rgb = [0x4A, 0x5C, 0xB8];
+/// Glow Steel: a pale green-yellow that reads as lit.
+const GLOW: Rgb = [0xC9, 0xE8, 0x7A];
 const EMBER: Rgb = [0xF7, 0xB4, 0x5A];
 const SAP: Rgb = [0xE0, 0x9A, 0x2E];
 const SAP_LIGHT: Rgb = [0xF5, 0xC8, 0x6A];
@@ -411,6 +417,9 @@ pub fn block_look(id: u8) -> Look {
 /// The model of an ingredient material that is not a block.
 fn material_look(key: &str) -> Option<Look> {
     Some(match key {
+        "orvale:sunbrass_ingot" => ingot_look(SUNBRASS),
+        "orvale:azure_steel_ingot" => ingot_look(AZURE),
+        "orvale:glow_steel_ingot" => ingot_look(GLOW),
         "orvale:oak_log" => Look {
             // A short log lying along x: bark, with cut ends.
             pieces: vec![
@@ -557,7 +566,22 @@ fn tier_metal(tier: u8) -> Rgb {
     match tier {
         0 | 1 => WOOD_LIGHT,
         2 => STONE_GREY,
-        _ => IRON,
+        3 => IRON,
+        4 => SUNBRASS,
+        5 => AZURE,
+        _ => GLOW,
+    }
+}
+
+/// An ingot: a flat bar in its metal, with a lighter top face so it reads as a bar.
+fn ingot_look(rgb: Rgb) -> Look {
+    Look {
+        pieces: vec![
+            boxed([0.0; 3], [0.8, 0.24, 0.4], rgb),
+            boxed([0.0, 0.13, 0.0], [0.7, 0.02, 0.32], scale(rgb, 1.15)),
+        ],
+        form: Form::Small,
+        glow: rgb,
     }
 }
 
