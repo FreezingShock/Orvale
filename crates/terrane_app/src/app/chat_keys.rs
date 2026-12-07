@@ -1,6 +1,6 @@
 //! The chat's keys and commands: T and / open the box, the keys edit the line, Enter runs it, and the
 //! commands act on the world. The drawing is in `crate::chat`; the rules are in `terrane_core`.
-use super::App;
+use super::{pins_for, App};
 use crate::chat::Chat;
 use crate::menu::plate;
 use glam::Vec3;
@@ -509,7 +509,7 @@ impl App {
         let map_style = map_style();
         let forward = self.player.forward();
         let feet = self.player.body.feet;
-        let map_pins = crate::app::waypoints::pins_for(&self.waypoints);
+        let map_pins = pins_for(&self.waypoints);
         let map_markers = [crate::map::draw::Marker {
             x: feet[0],
             z: feet[2],

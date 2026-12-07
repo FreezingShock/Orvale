@@ -415,6 +415,23 @@ pub struct Pin {
 }
 
 /// The shapes a pin can take. Each is drawn in code, with a dark outline so it reads on any tile.
+impl PinShape {
+    /// Every shape, in index order: `from_index` reads the same order.
+    pub const ALL: [PinShape; 6] = [
+        PinShape::Diamond,
+        PinShape::Square,
+        PinShape::Triangle,
+        PinShape::Star,
+        PinShape::Flag,
+        PinShape::Ring,
+    ];
+
+    /// The shape at this index, wrapping past the end so any index gives a shape.
+    pub fn from_index(i: u8) -> PinShape {
+        Self::ALL[i as usize % Self::ALL.len()]
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PinShape {
     Diamond,

@@ -11,7 +11,6 @@ mod notify;
 mod script;
 mod sky;
 mod switcher;
-pub(crate) mod waypoints;
 
 use crate::capture::Capture;
 
@@ -980,4 +979,41 @@ impl App {
             self.save_player();
         }
     }
+}
+
+// The waypoints on the map, as pins. The rules are in the game crate's `waypoint` module.
+use crate::map::draw::{Pin, PinShape};
+use orvale_core::waypoint::Waypoints;
+
+impl App {
+    /// Puts Spawn (the plaza at the seed's first landmark) and Home (if set) into the world's list. Called when a world
+    /// opens and when home changes; the player's own waypoints are left as they are.
+    fn refresh_builtin_waypoints(&mut self) {
+        let plan = terrane_core::plan::WorldPlan::new(self.seed);
+        let plaza = &plan.landmarks[0];
+        let spawn = [
+            plaza.x as f32 + 0.5,
+            plaza.ground + 1.0,
+            plaza.z as f32 + 0.5,
+        ];
+        self.waypoints.set_builtins(spawn, self.home);
+    }
+}
+
+/// The pins for every waypoint that is on the map.
+pub(super) fn pins_for(list: &Waypoints) -> Vec<Pin> {
+    list.all()
+        .iter()
+        .filter(|w| w.on_map)
+        .map(|w| {
+            let [r, g, b] = w.rgb();
+            Pin {
+                x: w.at[0],
+                z: w.at[2],
+                color: egui::Color32::from_rgb(r, g, b),
+                shape: PinShape::from_index(w.icon.map_shape()),
+                label: w.name.clone(),
+            }
+        })
+        .collect()
 }
