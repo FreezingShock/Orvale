@@ -151,6 +151,8 @@ struct SurfOut {
     @location(7) @interpolate(flat) ring: f32,
     // The level of detail of this cell, for the crossfade. Flat, so the whole cell shares one level.
     @location(8) @interpolate(flat) lod: f32,
+    // The baked block light at this cell, 0 (dark) to 1 (lantern-lit), from alpha bits 4 and 5.
+    @location(9) @interpolate(flat) lamp: f32,
 };
 
 // The colour's red channel carries the seabed depth in blocks (0..255) at this grid corner. Waves are
@@ -165,15 +167,20 @@ fn vs_surface(v: SurfIn) -> SurfOut {
     let af_all = round(v.color.a * 255.0);
     let ring_flag = floor(af_all / 64.0);
     let af = af_all - ring_flag * 64.0;
-    let lod = floor(af / 8.0);
+    // Alpha: bits 0 to 2 the face, bit 3 the level of detail (0 or 1), bits 4 and 5 the baked block light in four
+    // steps (terrane_app water.rs), bit 6 the ring flag. Without block light the bits 4 and 5 are 0.
+    let lamp = floor(af / 16.0);
+    let rest = af - lamp * 16.0;
+    let lod = floor(rest / 8.0);
     var out: SurfOut;
+    out.lamp = lamp / 3.0;
     out.ring = ring_flag;
     out.lod = lod;
     out.clip = g.view_proj * vec4<f32>(p, 1.0);
     out.world = p;
     out.depth = depth;
     out.cell = exp2(lod);
-    out.face = af - lod * 8.0;
+    out.face = rest - lod * 8.0;
     out.land_n = round(v.color.g * 255.0) / 63.0;
     out.deep_n = round(v.color.b * 255.0) / 63.0;
     out.normal = normalize(vec3<f32>(-w.y * damp, 1.0, -w.z * damp));
@@ -238,6 +245,8 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let top = select(0.0, 1.0, in.face == 2.0);
     let foam = clamp(max(line * 0.92, line2) * top, 0.0, 1.0);
     c = mix(c, vec3<f32>(1.0), foam);
+    // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
+    c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));
     let alpha = max(mix(0.5, 0.93, k), foam);
     if (g.cam.w > 0.5) {
         // Seen from below: inside Snell's window (about 48.6 degrees from straight up, cos = 1 / 1.33) the sky
