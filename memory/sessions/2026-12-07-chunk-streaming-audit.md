@@ -37,3 +37,9 @@
   only after a move of 4 blocks (`CAMERA_STEP`); `Hold` keeps rings for half a chunk, so nothing is missed.
   The reveals map drops released footprints over 1500 blocks away once it passes 20,000 entries.
 - Verified: app build, `cargo test -p terrane_app --lib` (same single pack failure, fixed in #555). Not seen running.
+
+## Part 3 (map feed lag, 7 Dec evening)
+- PC A/B showed map-ahead gave no gain (worst feed lag 2734 ms on, 2547 ms off). Removed it.
+- Cause found by reading: `send_batch` for the previous batch blocks until that batch is meshed, and the map columns of
+  the new batch were sent after it. Each map feed therefore waited a whole mesh round. Now sent right after `start`.
+- Not verified: no PC run of the new order. Check with TERRANE_MAP_LOG lag on stream_walk_far.input.
