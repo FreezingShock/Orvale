@@ -36,8 +36,44 @@ pub const MATERIALS: &[MaterialDef] = &[
     },
     MaterialDef {
         key: "orvale:gem_dust",
-        name: "Gem Dust",
+        name: "Glowstone Dust",
         family: Family::Gems,
+    },
+    MaterialDef {
+        key: "orvale:coal",
+        name: "Coal",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:iron_bars",
+        name: "Iron Bars",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:gold_bars",
+        name: "Gold Bars",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:lapis_lazuli",
+        name: "Lapis Lazuli",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        // Proposed name (Nate to confirm on a card): "redstone" is Minecraft's term.
+        key: "orvale:redstone_dust",
+        name: "Spark Dust",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:diamond",
+        name: "Diamond",
+        family: Family::Mineral,
+    },
+    MaterialDef {
+        key: "orvale:emerald",
+        name: "Emerald",
+        family: Family::Mineral,
     },
     // Collection drops. Awaiting Nate's numbers; no recipe or drop source yet.
     MaterialDef {

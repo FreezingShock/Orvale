@@ -55,6 +55,10 @@ pub struct Mining {
     rest: f32,
     /// How much faster wood breaks (Foraging Speed). 0 or 1 means normal speed.
     pub wood_speed: f32,
+    /// Mining Speed as a fraction (0.09 is +9%): added to the speed of every Mining block.
+    pub mine_bonus: f32,
+    /// Breaking Power as a fraction: added to the speed of ores only, on top of `mine_bonus`.
+    pub ore_bonus: f32,
 }
 
 impl Mining {
@@ -82,6 +86,14 @@ impl Mining {
                 let speed = match crate::blocks::def(id) {
                     Some(d) if d.material == terrane_core::registry::Material::Wood => {
                         self.wood_speed.max(1.0)
+                    }
+                    _ if crate::gameplay::loot::is_mining_block(id) => {
+                        let ore = if crate::gameplay::loot::is_ore(id) {
+                            self.ore_bonus.max(0.0)
+                        } else {
+                            0.0
+                        };
+                        1.0 + self.mine_bonus.max(0.0) + ore
                     }
                     _ => 1.0,
                 };
@@ -284,6 +296,62 @@ mod tests {
         );
         // Adventure never breaks a plant.
         assert_eq!(breaks_over(&mut m, 10, GameMode::Adventure, plant), 0);
+    }
+
+    #[test]
+    fn mining_speed_shortens_mining_blocks_and_breaking_power_only_ores() {
+        let stone = id(Block::Stone);
+        let total = break_seconds(stone, GameMode::Survival, Held::HAND).unwrap();
+        // +100% Mining Speed: stone breaks in half its time.
+        let mut fast = Mining {
+            mine_bonus: 1.0,
+            ..Default::default()
+        };
+        let half = (total / 2.0 / DT) as usize + 2;
+        assert_eq!(
+            breaks_over(
+                &mut fast,
+                half,
+                GameMode::Survival,
+                Some(([7, 5, 7], stone))
+            ),
+            1
+        );
+        // Breaking Power does nothing to stone, only to an ore.
+        let mut power = Mining {
+            ore_bonus: 1.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            breaks_over(
+                &mut power,
+                half,
+                GameMode::Survival,
+                Some(([7, 5, 8], stone))
+            ),
+            0
+        );
+        // Coal ore needs a pick (a bare hand cannot break it), so the test holds a stone-tier pick.
+        let pick = Held {
+            class: terrane_core::registry::Tool::Pick,
+            tier: 2,
+        };
+        let coal = blocks::REGISTRY.id_of("coal_ore").unwrap();
+        let coal_total = break_seconds(coal, GameMode::Survival, pick).unwrap();
+        let mut ore = Mining {
+            ore_bonus: 1.0,
+            ..Default::default()
+        };
+        let coal_half = (coal_total / 2.0 / DT) as usize + 2;
+        let mut breaks = 0;
+        for _ in 0..coal_half {
+            if ore.update(DT, GameMode::Survival, pick, Some(([7, 5, 9], coal)), true)
+                == Step::Break
+            {
+                breaks += 1;
+            }
+        }
+        assert_eq!(breaks, 1, "Breaking Power halves the coal ore's time");
     }
 
     #[test]
