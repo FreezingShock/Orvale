@@ -305,7 +305,7 @@ mod tests {
         assert!(listed.iter().all(|l| !l.name.is_empty()));
     }
 
-    /// Every category the registry fills holds something: armour pieces, trinkets, and the Special tab's Ember.
+    /// Every category the registry fills holds something: equipment pieces and trinkets, and the Special tab's Ember.
     #[test]
     fn the_filled_categories_are_not_empty() {
         let listed = items();
