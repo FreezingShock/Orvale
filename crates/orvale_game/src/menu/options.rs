@@ -155,7 +155,7 @@ fn rail(ui: &mut Ui, menu: &mut Menu, p: f32) {
 }
 
 fn graphics(ui: &mut Ui, s: &mut Settings, p: f32) {
-    let rows = Rows::new(p, 8);
+    let rows = Rows::new(p, 9);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Graphics"));
     if let Some(v) = reveal::element(ui, rows.next(), |ui| {
         widgets::slider(
@@ -208,6 +208,16 @@ fn graphics(ui: &mut Ui, s: &mut Settings, p: f32) {
         )
     }) {
         s.leaf_quality = i as u8;
+    }
+    if let Some(i) = reveal::element(ui, rows.next(), |ui| {
+        choice(
+            ui,
+            "Seed switch",
+            &["Ring", "Assemble"],
+            s.seed_switch.min(1) as usize,
+        )
+    }) {
+        s.seed_switch = i as u8;
     }
     reveal::element(ui, rows.next(), |ui| {
         widgets::toggle(ui, "Smooth lighting", &mut s.smooth_lighting, None)

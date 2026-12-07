@@ -210,9 +210,7 @@ impl Reveal {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, enabled: bool) -> Reveal {
         // Checks only. `TERRANE_RING=off` turns the reveal and its frame copy off, to measure their cost.
         // `TERRANE_RING_PIN=<0..1>` holds the ring at that size, so a capture can show it mid-run.
-        let enabled = enabled
-            && std::env::var("TERRANE_RING").as_deref() != Ok("off")
-            && !super::switch_is_assemble();
+        let enabled = enabled && std::env::var("TERRANE_RING").as_deref() != Ok("off");
         let pin = std::env::var("TERRANE_RING_PIN")
             .ok()
             .and_then(|v| v.parse::<f32>().ok());
@@ -295,7 +293,7 @@ impl Reveal {
 
     /// Starts a reveal, if there is a saved frame of the old world to show outside the ring.
     pub fn start(&mut self) {
-        if self.enabled && self.snap_valid {
+        if self.enabled && self.snap_valid && !super::switch_is_assemble() {
             self.clock = match self.pin {
                 Some(p) => Clock::pinned(p),
                 None => {
@@ -315,7 +313,7 @@ impl Reveal {
         frame: &wgpu::Texture,
         size: [u32; 2],
     ) {
-        if !self.enabled || self.clock.active() {
+        if !self.enabled || self.clock.active() || super::switch_is_assemble() {
             return;
         }
         let size = [size[0].max(1), size[1].max(1)];
