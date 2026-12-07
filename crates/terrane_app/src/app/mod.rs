@@ -464,7 +464,7 @@ impl App {
             match crate::render::switch_mode() {
                 crate::render::SwitchMode::Front => gpu.pool.begin_front(origin),
                 crate::render::SwitchMode::Assemble => gpu.pool.begin_assembly(origin),
-                crate::render::SwitchMode::Screen => {}
+                crate::render::SwitchMode::Screen => gpu.pool.begin_plain(origin),
             }
         }
     }

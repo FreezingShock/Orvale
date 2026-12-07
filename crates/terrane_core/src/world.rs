@@ -718,7 +718,7 @@ impl Shared {
             .collect();
         if !chunks
             .iter()
-            .any(|(_, _, _, c)| c.may_contain(crate::mesh::LANTERN))
+            .any(|(_, _, _, c)| c.may_contain_any(crate::block::is_lamp))
         {
             return None;
         }
