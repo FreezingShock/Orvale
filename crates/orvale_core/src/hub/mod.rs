@@ -11,8 +11,8 @@ pub mod recipes;
 pub mod skills;
 pub mod sprites;
 
-use crate::buttons::perks::Perk;
 use crate::buttons::Skill;
+use crate::buttons::{self, perks::Perk};
 use crate::gameplay::action::Action;
 use crate::gameplay::data;
 use crate::gameplay::inventory::{item_block, Stack};
@@ -430,7 +430,7 @@ pub fn badge(tile: Tile, p: &Profile) -> String {
             1 => "1 piece worn".into(),
             n => format!("{n} pieces worn"),
         },
-        Tile::Skills => format!("Total Lv {}", p.buttons.total_level()),
+        Tile::Skills => format!("Total Lv {}", p.buttons.shown_total_level()),
         Tile::Collections => {
             let (found, total) = collections::totals(p);
             format!("{found} / {total} found")
@@ -478,7 +478,11 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
             vec![
                 v(
                     "Highest",
-                    format!("{} {}", best.name(), p.buttons.skill_level(best)),
+                    format!(
+                        "{} {}",
+                        best.name(),
+                        buttons::shown_level(p.buttons.skill_level(best))
+                    ),
                 ),
                 v("Skills", "6".into()),
             ]
