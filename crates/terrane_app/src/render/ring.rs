@@ -20,6 +20,8 @@ pub struct Clock {
     waited: f32,
     /// True while the spawn is still loading. The run does not advance then.
     pub hold: bool,
+    /// Fixed progress for a check (`TERRANE_RING_PIN`): the ring stays at this size and never ends.
+    pub pin: Option<f32>,
 }
 
 impl Clock {
@@ -29,12 +31,24 @@ impl Clock {
         self.waited = 0.0;
     }
 
+    /// Sets the progress shown for the whole run: 0 for the first ring, 1 for the far corner.
+    pub fn pinned(progress: f32) -> Clock {
+        Clock {
+            elapsed: Some(0.0),
+            pin: Some(progress),
+            ..Clock::default()
+        }
+    }
+
     pub fn active(&self) -> bool {
         self.elapsed.is_some()
     }
 
     /// Moves the clock on by `dt` seconds. The run stops after `RUN_SECS` of loaded time.
     pub fn tick(&mut self, dt: f32) {
+        if self.pin.is_some() {
+            return;
+        }
         let Some(e) = self.elapsed.as_mut() else {
             return;
         };
@@ -50,6 +64,9 @@ impl Clock {
 
     /// Eased progress from 0 (no ring) to 1 (the ring has crossed the screen).
     pub fn progress(&self) -> f32 {
+        if let Some(p) = self.pin {
+            return p.clamp(0.0, 1.0);
+        }
         match self.elapsed {
             Some(e) => ease_out_cubic((e / RUN_SECS).clamp(0.0, 1.0)),
             None => 0.0,
@@ -115,6 +132,14 @@ mod tests {
     }
 
     #[test]
+    fn a_pinned_ring_stays_at_its_size() {
+        let mut c = Clock::pinned(0.4);
+        c.tick(RUN_SECS * 10.0);
+        assert!(c.active());
+        assert!((c.progress() - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
     fn a_stuck_load_stops_waiting_after_the_limit() {
         let mut c = Clock::default();
         c.start();
@@ -129,6 +154,8 @@ mod tests {
 /// The GPU side: the copy of the last world-only frame, and the pass that draws the ring over the new world.
 pub struct Reveal {
     enabled: bool,
+    /// From `TERRANE_RING_PIN`: the run is pinned at this progress when a switch starts.
+    pin: Option<f32>,
     pub clock: Clock,
     snap: Option<(wgpu::Texture, wgpu::TextureView, [u32; 2])>,
     snap_valid: bool,
@@ -181,6 +208,14 @@ fn fs_ring(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 impl Reveal {
     /// `enabled` is false when the surface cannot be copied. Then a switch just changes the world, as before.
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, enabled: bool) -> Reveal {
+        // Checks only. `TERRANE_RING=off` turns the reveal and its frame copy off, to measure their cost.
+        // `TERRANE_RING_PIN=<0..1>` holds the ring at that size, so a capture can show it mid-run.
+        let enabled = enabled
+            && std::env::var("TERRANE_RING").as_deref() != Ok("off")
+            && !super::switch_is_assemble();
+        let pin = std::env::var("TERRANE_RING_PIN")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok());
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("seed reveal"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -248,6 +283,7 @@ impl Reveal {
         });
         Reveal {
             enabled,
+            pin,
             clock: Clock::default(),
             snap: None,
             snap_valid: false,
@@ -260,7 +296,14 @@ impl Reveal {
     /// Starts a reveal, if there is a saved frame of the old world to show outside the ring.
     pub fn start(&mut self) {
         if self.enabled && self.snap_valid {
-            self.clock.start();
+            self.clock = match self.pin {
+                Some(p) => Clock::pinned(p),
+                None => {
+                    let mut c = Clock::default();
+                    c.start();
+                    c
+                }
+            };
         }
     }
 
