@@ -94,6 +94,7 @@ pub fn water_vertices(
     quads: &[u64],
     corners: &[u32],
     depths: &[u32],
+    light: Option<&[u8]>,
 ) -> Vec<Vertex> {
     let cell = pos.cell() as f32;
     let (ox, oy, oz) = pos.origin();
@@ -123,7 +124,21 @@ pub fn water_vertices(
         // one block down. That flag marks the outer ring of the shallows for the offshore foam, which must stay
         // on whole cells, so it is not interpolated (see water.wgsl).
         let ring = if (q >> 40) & 255 == 1 { 64 } else { 0 };
-        let alpha = face as u8 + 8 * pos.lod + ring;
+        // Baked block light at the water cell, in four steps (0 to 3), in alpha bits 4 and 5 (see water.wgsl).
+        // Water lets light through, so the cell's own level is the light it sits in.
+        let lamp = match light {
+            Some(l) => {
+                let level = terrane_core::light::local_level(
+                    l,
+                    cell_x as i32,
+                    ((q >> 6) & 63) as i32,
+                    cell_z as i32,
+                );
+                ((level as u32 * 3 + 7) / 15) as u8
+            }
+            None => 0,
+        };
+        let alpha = face as u8 + 8 * pos.lod + 16 * lamp + ring;
         let corner = |a: f32, b: f32| {
             let mut p = base;
             p[u] += w * a;

@@ -406,6 +406,58 @@ pub fn water_top(level: f32) -> i32 {
 /// Whether the column `dx`, `dz` blocks away is under water, when the caller already knows (see `column_near`).
 pub type Near<'a> = &'a dyn Fn(i32, i32) -> Option<bool>;
 
+/// The search for water round one column, in rings of whole blocks along the four axes, kept between asks: the
+/// shore rules ask several reaches about the same column, and each ring is looked at once. `within(r)` answers as
+/// a fresh search out to `r` would.
+struct WaterSearch<'a> {
+    terrain: &'a Terrain,
+    x: i32,
+    z: i32,
+    near: Near<'a>,
+    /// Rings 1 to `done` are searched; `found` is the first wet ring among them.
+    done: std::cell::Cell<i32>,
+    found: std::cell::Cell<Option<i32>>,
+}
+
+impl<'a> WaterSearch<'a> {
+    fn new(terrain: &'a Terrain, x: i32, z: i32, near: Near<'a>) -> Self {
+        Self {
+            terrain,
+            x,
+            z,
+            near,
+            done: std::cell::Cell::new(0),
+            found: std::cell::Cell::new(None),
+        }
+    }
+    /// True when there is water within `reach` blocks along one of the four axes.
+    fn within(&self, reach: f32) -> bool {
+        const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
+        if let Some(d) = self.found.get() {
+            return d as f32 <= reach;
+        }
+        let last = reach.floor() as i32;
+        for r in self.done.get() + 1..=last {
+            self.done.set(r);
+            for (dx, dz) in DIRS {
+                let wet = match (self.near)(dx * r, dz * r) {
+                    Some(wet) => wet,
+                    None => {
+                        let (h, water) =
+                            self.terrain.shore_height(self.x + dx * r, self.z + dz * r);
+                        h < water as f32
+                    }
+                };
+                if wet {
+                    self.found.set(Some(r));
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
 /// The ground at a column and the water over it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Surface {
@@ -690,26 +742,9 @@ impl Terrain {
     /// True when there is water within `reach` blocks of (x, z). Looks out in 4 directions, one
     /// block per step, and stops at `reach`, so a column far from water costs only a few samples.
     /// Depends only on the seed and the position.
+    #[cfg(test)]
     fn water_within(&self, x: i32, z: i32, reach: f32, near: Near) -> bool {
-        const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
-        for r in 1..=(reach.ceil() as i32) {
-            if r as f32 > reach {
-                break;
-            }
-            for (dx, dz) in DIRS {
-                if let Some(wet) = near(dx * r, dz * r) {
-                    if wet {
-                        return true;
-                    }
-                    continue;
-                }
-                let (h, water) = self.shore_height(x + dx * r, z + dz * r);
-                if h < water as f32 {
-                    return true;
-                }
-            }
-        }
-        false
+        WaterSearch::new(self, x, z, near).within(reach)
     }
     /// Ground height at a whole-block point for the shore search, memoized. The search asks for
     /// the same points from many neighbouring columns, so the memo cuts most of the work. The value
@@ -752,7 +787,25 @@ impl Terrain {
     /// `column_with`, where `near(dx, dz)` may already know whether the column `dx`, `dz` blocks away is under water
     /// (`None` when it does not). The generator passes the grid of columns it has already computed.
     pub fn column_near(&self, x: i32, z: i32, surface: Surface, slope: i32, near: Near) -> Column {
+        self.column_full(x, z, surface, slope, near, true)
+    }
+    /// The column under a tree candidate: as `column`, but the top block is exact only where it changes the tree
+    /// density (sand). Marsh clay, which only colours the ground, is not looked for.
+    pub fn tree_ground(&self, x: i32, z: i32) -> Column {
+        let s = self.surface(x as f32, z as f32);
+        self.column_full(x, z, s, 0, &|_, _| None, false)
+    }
+    fn column_full(
+        &self,
+        x: i32,
+        z: i32,
+        surface: Surface,
+        slope: i32,
+        near: Near,
+        exact_top: bool,
+    ) -> Column {
         let Surface { h, on_trail, water } = surface;
+        let search = WaterSearch::new(self, x, z, near);
         let seed = self.plan.seed;
         let (xf, zf) = (x as f32, z as f32);
         let height = h.floor() as i32;
@@ -810,7 +863,7 @@ impl Terrain {
             false
         } else if dry <= 6 && slope < 3 {
             let reach = self.sand_reach(xf, zf, slope);
-            reach > 0.0 && self.water_within(x, z, reach, near)
+            reach > 0.0 && search.within(reach)
         } else {
             false
         };
@@ -842,8 +895,9 @@ impl Terrain {
                 }
                 Biome::Marsh => {
                     // Clay in broad patches near the water (a wide scale, so the map has no speckle).
-                    if fbm(seed ^ salt::MARSH_MUD, xf * 0.012, zf * 0.012, 2) > 0.58
-                        && self.water_within(x, z, 6.0, near)
+                    if exact_top
+                        && fbm(seed ^ salt::MARSH_MUD, xf * 0.012, zf * 0.012, 2) > 0.58
+                        && search.within(6.0)
                     {
                         Block::Clay
                     } else {
@@ -945,7 +999,7 @@ impl Terrain {
                 && !matches!(biome, Biome::Desert | Biome::Beach | Biome::Snow)
                 && top != Block::Sand
             {
-                0.25 * stand.max(0.3) * f32::from(self.water_within(x, z, 5.0, near))
+                0.25 * stand.max(0.3) * f32::from(search.within(5.0))
             } else {
                 0.0
             };
