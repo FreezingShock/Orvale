@@ -64,6 +64,11 @@ impl GameMode {
     }
 
     /// May blocks be broken at all?
+    /// Creative: builds freely and opens the creative window (E) in place of the Pack's gear face.
+    pub fn is_creative(self) -> bool {
+        self == GameMode::Creative
+    }
+
     pub fn can_break(self) -> bool {
         !matches!(self, GameMode::Adventure | GameMode::Spectator)
     }
