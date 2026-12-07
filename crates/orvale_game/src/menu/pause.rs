@@ -2,6 +2,7 @@
 //! world, or liquid glass. The four pages share one morph (see `morph`): each is a layer that fades and scales in and
 //! out, so a change between them flows instead of cutting.
 use super::credits;
+use super::icons::{self, Icon};
 use super::liquid;
 use super::look::{self, alpha, body_font, color, mix};
 use super::morph::Layer;
@@ -397,6 +398,21 @@ fn pause_page(
             }) {
                 acts.push(Act::Quit);
             }
+        });
+        // Icon-only buttons under the buttons: each opens its own screen, and Back returns here.
+        ui.add_space(theme::SPACE_M);
+        ui.vertical_centered(|ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = theme::SPACE_S;
+                let row_w = 2.0 * 44.0 + theme::SPACE_S;
+                ui.add_space((ui.available_width() - row_w).max(0.0) * 0.5);
+                if icons::icon_button(ui, Icon::Update).clicked() {
+                    menu.open_updates(Page::Pause);
+                }
+                if icons::icon_button(ui, Icon::Scroll).clicked() {
+                    menu.open_credits(Page::Pause);
+                }
+            });
         });
     });
 }

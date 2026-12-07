@@ -18,3 +18,9 @@ Hypixel SkyBlock wiki Stats page: https://hypixelskyblock.minecraft.wiki/w/Stats
 Foraging, Fishing, Misc, Wisdom, Rift, Other). Orvale kept the stats that match one of its systems and dropped the rest,
 because they need content Orvale does not have (mana and abilities, pests, sea creatures, rift, hunting, pets).
 Per-stat reasons are in `REGISTRY` (`keep` field).
+
+## Set bonuses (7 Dec, follow-up)
+- Each armour set has a 2-piece and a 4-piece bonus that raises a real attribute (`stats::SET_BONUSES`). Worn sets count into `totals`.
+- New attributes with their own icons: Perfect Chance, XP Gain, Perfect Yield, Regeneration.
+- Tooltip: a set section with the set's colour as its header, gold "2 PIECES" and "4 PIECES" labels, and each attribute in its own colour with its icon.
+- The profile TOTALS row still shows Health, Defense and EHP only. Set attributes are in `totals()`, not yet on the page.

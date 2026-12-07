@@ -69,6 +69,10 @@ pub enum Check {
         action: String,
         text: String,
     },
+    /// The player's feet moved at least `min` blocks across the ground (x and z) since the last `mark`.
+    Moved {
+        min: f32,
+    },
 }
 
 /// One thing the app does when a step runs.
@@ -88,6 +92,12 @@ pub enum Act {
     },
     Scroll(f32),
     Look(f64, f64),
+    /// Puts the feet at `at` and turns the view to `yaw` and `pitch` (radians, `yaw = atan2(dz, dx)`), with no fall.
+    Stand {
+        at: [f32; 3],
+        yaw: f32,
+        pitch: f32,
+    },
     Give {
         item: String,
         n: u32,
@@ -99,6 +109,8 @@ pub enum Act {
     ChatSend,
     Shot(String),
     Log(String),
+    /// Remembers where the feet are now, for a later `expect moved`.
+    Mark,
     Expect(Check),
     Quit,
 }
@@ -129,6 +141,8 @@ pub struct Runner {
     shot: Option<String>,
     /// The pointer as the script last moved it, in window pixels.
     pub pointer: [f32; 2],
+    /// The feet's place at the last `mark`, for `expect moved`.
+    pub mark: Option<[f32; 3]>,
     pub out: PathBuf,
     pub report: Vec<String>,
     pub failed: u32,
@@ -143,6 +157,7 @@ impl Runner {
             wait: Wait::Idle,
             shot: None,
             pointer: [0.0, 0.0],
+            mark: None,
             out,
             report: Vec::new(),
             failed: 0,
@@ -333,11 +348,18 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
         }
         ["scroll", n] => ops.push(Op::Act(Act::Scroll(num(n)?))),
         ["look", dx, dy] => ops.push(Op::Act(Act::Look(num(dx)?, num(dy)?))),
+        ["stand", x, y, z, yaw, pitch] => ops.push(Op::Act(Act::Stand {
+            at: [num(x)?, num(y)?, num(z)?],
+            yaw: num(yaw)?,
+            pitch: num(pitch)?,
+        })),
         ["chat", "open"] => ops.push(Op::Act(Act::Chat(true))),
         ["chat", "close"] => ops.push(Op::Act(Act::Chat(false))),
         ["chat", "send"] => ops.push(Op::Act(Act::ChatSend)),
         ["shot", name] => ops.push(Op::Act(Act::Shot(name.to_string()))),
         ["log"] => ops.push(Op::Act(Act::Log(String::new()))),
+        ["mark"] => ops.push(Op::Act(Act::Mark)),
+        ["expect", "moved", min] => ops.push(Op::Act(Act::Expect(Check::Moved { min: num(min)? }))),
         ["log", label @ ..] => ops.push(Op::Act(Act::Log(label.join(" ")))),
         ["expect", "count", item, n] => ops.push(Op::Act(Act::Expect(Check::Count {
             item: item.to_string(),
@@ -557,6 +579,20 @@ mod tests {
                 pressed: false
             })
         );
+    }
+
+    #[test]
+    fn stand_sets_the_feet_and_the_view() {
+        let ops = parse("stand 507.5 181 509.5 1.57 -0.2").unwrap();
+        assert_eq!(
+            ops,
+            vec![Op::Act(Act::Stand {
+                at: [507.5, 181.0, 509.5],
+                yaw: 1.57,
+                pitch: -0.2
+            })]
+        );
+        assert!(parse("stand 1 2 3").is_err());
     }
 
     #[test]

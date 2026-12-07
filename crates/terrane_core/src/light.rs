@@ -7,9 +7,11 @@
 //! The fill is deterministic: it depends only on the padded blocks and the seeds, never on the order chunks
 //! load in. Border cells of the padding can be seeded with a neighbour's light, so a chunk lit this way matches
 //! its neighbours across the seam. Pure data, no dependencies, no graphics.
+#[cfg(test)]
+use crate::mesh::LANTERN;
 use crate::{
     block::is_leaf,
-    mesh::{occludes, LANTERN, P},
+    mesh::{occludes, P},
 };
 
 /// The brightest light level. Levels run 0 (dark) to this value.
@@ -25,7 +27,7 @@ pub const PADDED_LEN: usize = P * P * P;
 /// The light a block gives off itself. Only the lantern emits for now.
 #[inline]
 pub fn emission(b: u8) -> u8 {
-    if b == LANTERN {
+    if crate::block::is_lamp(b) {
         EMIT_LANTERN
     } else {
         0

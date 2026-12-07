@@ -288,6 +288,23 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The lantern lab, one shot per group of lanterns (lantern_lab_pillar_se, ...). Run with TERRANE_LANTERN_LAB=1,
+        // which builds the lab (worker.rs). The '+' parts (`+h=23` for night) go on every shot's name.
+        if base == "lantern_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::models::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         if base == "dwarf_walk" || base == "dwarf_run" {
             for i in 0..8 {
                 out.push(Pose {
@@ -440,6 +457,20 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.3,
             ),
+            // Inside the plaster cottage at night (door north, lit), with a cobble block in the right hand. The
+            // room is lit by its own lantern and the window light, and the arm and held block stand in it. Checks that the
+            // figure and hand take the same light as the walls (player-lighting thread).
+            "night_indoor_block" => (
+                Vec3::new(16.5, ground + 1.0 + terrane_core::player::EYE_HEIGHT, 16.5),
+                -std::f32::consts::FRAC_PI_2,
+                -0.2,
+            ),
+            // The same cottage from its front, at night: the lit window and the door, with the hand in view.
+            "night_door_block" => (
+                Vec3::new(16.5, ground + terrane_core::player::EYE_HEIGHT, 6.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.1,
+            ),
             "hand_idle" | "hand_swing" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
@@ -585,6 +616,16 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Looking up at the sky: the clouds by day, the aurora and the stars by night (seed 7).
             // The spawn village from the air, north-west of it, looking down at the fields and the orchard (seed 7).
             "village_aerial" => (Vec3::new(-40.0, ground + 58.0, -40.0), FRAC_PI_4, -0.75),
+            // The tavern's door from the plaza side, and a lamppost on the road north-west of the cairn: the
+            // lanterns on the walls, under the eave and on the post's arm (seed 7). `_night` has the village lit.
+            "village_tavern" | "village_tavern_night" => (
+                Vec3::new(-8.0, ground + 3.5, -8.0),
+                std::f32::consts::PI,
+                -0.05,
+            ),
+            "village_lamppost" | "village_lamppost_night" => {
+                (Vec3::new(0.5, ground + 3.8, -6.0), -2.42, -0.06)
+            }
             // Raised and pulled back past the hedge, looking down over the south-east wheat rows (seed 7).
             "village_fields" => (Vec3::new(36.0, ground + 14.0, 34.0), -2.37, -0.70),
             // Raised and pulled back past the orchard's east side, looking down into the apple rows (seed 7).
@@ -647,16 +688,24 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             pitch,
             seed: None,
             sun: sea_sun(base),
-            night: night_of(base),
+            night: night_of(name),
         });
     }
     Ok(out)
 }
 
 /// The night for a named preset: the village at full night, lanterns lit. None keeps the game's time of day.
-fn night_of(base: &str) -> Option<f32> {
+/// Any preset with a `+night` part is at full night too (the clock is set in sky.rs), so a figure can stand there.
+fn night_of(name: &str) -> Option<f32> {
+    let base = name.split('+').next().unwrap_or(name);
+    let night_part = name.split('+').any(|p| p == "night");
     match base {
-        "night_village" => Some(1.0),
+        _ if night_part => Some(1.0),
+        "night_village"
+        | "night_indoor_block"
+        | "night_door_block"
+        | "village_tavern_night"
+        | "village_lamppost_night" => Some(1.0),
         _ => None,
     }
 }
