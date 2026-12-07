@@ -11,8 +11,8 @@ use orvale_core::profile_page::{self, Attribute};
 
 /// The vertical gap between gear slots.
 const GEAR_ROW_GAP: f32 = 4.0;
-/// Gear slots match the inventory's slot size.
-const GEAR_S: f32 = 50.0;
+/// Gear slots match the Hearthbook slot size.
+const GEAR_S: f32 = 40.0;
 /// The gap between skill slots.
 const SKILL_GAP: f32 = 8.0;
 /// A sharp label panel's height.
