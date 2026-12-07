@@ -30,9 +30,15 @@ fn placed_as(key: &str) -> Option<u8> {
 /// and for an empty slot.
 pub fn placed_block(stack: &Stack) -> Option<u8> {
     match stack {
-        Stack::Material { key, .. } => item_block(key).or_else(|| placed_as(key)),
+        Stack::Material { key, .. } => placed_block_of_key(key),
         Stack::Gear(_) => None,
     }
+}
+
+/// The block a material key puts down, by its key alone. Shared by the bag (`placed_block`) and the item models, so
+/// the held model of an item is always the model of the block it places.
+pub fn placed_block_of_key(key: &str) -> Option<u8> {
+    item_block(key).or_else(|| placed_as(key))
 }
 
 /// Most of one material in one stack.

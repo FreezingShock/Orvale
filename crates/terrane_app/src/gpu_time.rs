@@ -29,6 +29,24 @@ const BYTES: u64 = QUERIES as u64 * 8;
 const RING: usize = 8;
 /// Samples per printed median.
 const WINDOW: usize = 60;
+
+/// The capture pose now on screen. Set by the frame loop when a pose starts, and printed with every GPU
+/// median and frame-log line, so a run can be split by view. Timings arrive a few frames late, so the first
+/// samples after a pose change still belong to the pose before.
+static LABEL: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Names the pose now being drawn.
+pub fn set_label(name: &str) {
+    if let Ok(mut l) = LABEL.lock() {
+        l.clear();
+        l.push_str(name);
+    }
+}
+
+/// The pose now being drawn, or an empty string when no capture runs.
+pub fn label() -> String {
+    LABEL.lock().map(|l| l.clone()).unwrap_or_default()
+}
 /// Phases slower than this are printed by `slow`.
 const SLOW_MS: f64 = 50.0;
 
@@ -213,7 +231,12 @@ impl GpuTimer {
     }
 
     fn report(&mut self) {
-        let mut line = String::from("gpu ms (median of 60):");
+        let pose = label();
+        let mut line = if pose.is_empty() {
+            String::from("gpu ms (median of 60):")
+        } else {
+            format!("gpu ms (median of 60) pose={pose}:")
+        };
         for (p, name) in NAMES.iter().enumerate() {
             let m = median(&mut self.samples[p]);
             line.push_str(&format!(" {name} {} |", fmt_ms(m)));
