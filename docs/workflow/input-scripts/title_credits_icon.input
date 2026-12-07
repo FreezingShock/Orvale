@@ -1,0 +1,11 @@
+# Click the icon-only credits button in the title's bottom right corner, then Back.
+# Coordinates are window pixels at the default 1280x720.
+wait_ms 3000
+mouse move 1234 669
+wait_ms 300
+shot credits_icon_hover
+click left 1234 669
+wait_ms 1500
+shot credits_open
+expect menu open
+quit
