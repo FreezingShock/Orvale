@@ -168,47 +168,32 @@ pub(super) fn view(
         );
     }
 
-    // Stat totals under the skills: the base plus every worn and held piece, each line with its inline icon.
+    // Stat totals under the skills, on one line so it fits the panel: the base plus every worn and held piece.
     let totals = orvale_core::stats::totals(profile);
-    let tot_top = skills_top + 2.0 * (skill_s + SKILL_GAP) + 8.0;
-    label_panel(
-        &p,
-        Rect::from_min_size(Pos2::new(skills_x, tot_top), Vec2::new(skills_w, LABEL_H)),
-        "TOTALS",
-    );
-    let rows = [
-        (
+    let tot_y = skills_top + 2.0 * (skill_s + SKILL_GAP) + 6.0;
+    let cells = [
+        orvale_core::stats::line_text(
             orvale_core::stats::Stat::Health,
+            totals.get(orvale_core::stats::Stat::Health),
+        ),
+        orvale_core::stats::line_text(
             orvale_core::stats::Stat::Defense,
+            totals.get(orvale_core::stats::Stat::Defense),
         ),
-        (
-            orvale_core::stats::Stat::Strength,
-            orvale_core::stats::Stat::Speed,
-        ),
+        format!("EHP {:.0}", totals.effective_health()),
     ];
-    let row_h = 18.0;
-    let col_w = skills_w / 2.0;
-    for (r, (a, b)) in rows.iter().enumerate() {
-        let y = tot_top + LABEL_H + 6.0 + r as f32 * row_h + row_h / 2.0;
-        for (c, stat) in [a, b].iter().enumerate() {
-            let text = orvale_core::stats::line_text(**stat, totals.get(**stat));
-            p.text(
-                Pos2::new(skills_x + c as f32 * col_w + 2.0, y),
-                Align2::LEFT_CENTER,
-                text,
-                egui::FontId::proportional(12.0),
-                col(theme::CREAM, 1.0),
-            );
-        }
+    // The Back and Close buttons sit over the figure's bottom edge, so the row starts clear of them.
+    let row_x = skills_x + 22.0;
+    let cell_w = (skills_w - 22.0) / cells.len() as f32;
+    for (c, text) in cells.iter().enumerate() {
+        p.text(
+            Pos2::new(row_x + c as f32 * cell_w, tot_y + 7.0),
+            Align2::LEFT_CENTER,
+            text,
+            egui::FontId::proportional(11.0),
+            col(theme::CREAM, 1.0),
+        );
     }
-    let eh_y = tot_top + LABEL_H + 6.0 + rows.len() as f32 * row_h + row_h / 2.0;
-    p.text(
-        Pos2::new(skills_x + 2.0, eh_y),
-        Align2::LEFT_CENTER,
-        format!("Effective Health {:.0}", totals.effective_health()),
-        egui::FontId::proportional(12.0),
-        col(theme::GLOW, 1.0),
-    );
 
     footer(ui, inner, BookPage::Main, nav, Beat::SHOWN);
     fig
