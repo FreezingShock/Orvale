@@ -44,3 +44,4 @@ pub mod update;
 pub mod updates;
 pub mod version;
 pub mod village;
+pub mod waypoint;
