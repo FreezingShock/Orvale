@@ -589,6 +589,7 @@ impl App {
                 // Menu presets show a screen over the start view; every other preset has no menu.
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
                 self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
+                crate::gpu_time::set_label(&p.name);
                 self.fps.capture_on = p.name.starts_with("fps_");
                 self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
                 self.item_title.pin(p.name.starts_with("hud_title"));
@@ -610,6 +611,12 @@ impl App {
                     );
                     if matches!(p.name.as_str(), "hud_tools" | "hud_tip_tool") {
                         crate::hud::tools_demo(&mut self.hud, &mut self.profile);
+                    }
+                    if p.name == "hud_tip_armour" {
+                        crate::hud::armour_demo(&mut self.hud, &mut self.profile);
+                    }
+                    if p.name.starts_with("hud_icons_") {
+                        crate::hud::icons_demo(&mut self.profile, p.name.as_str());
                     }
                     self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
                     let base = p.name.split('+').next().unwrap_or("");
@@ -642,6 +649,9 @@ impl App {
                                 | "hud_tip_gear"
                                 | "hud_tools"
                                 | "hud_tip_tool"
+                                | "hud_tip_armour"
+                                | "hud_icons_ore"
+                                | "hud_icons_armour"
                         );
                     self.hud.set_pack_open(pack_on);
                     self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
@@ -681,6 +691,7 @@ impl App {
                         "hud_tip" => Some(crate::hud::Demo::Tip),
                         "hud_tip_gear" => Some(crate::hud::Demo::TipGear),
                         "hud_tip_tool" => Some(crate::hud::Demo::TipTool),
+                        "hud_tip_armour" => Some(crate::hud::Demo::TipArmour),
                         _ => None,
                     };
                     // A capture shows the window settled, not partway through its slide.
@@ -753,6 +764,26 @@ impl App {
                             block: crate::worker::PLACE_BLOCK,
                             slot: None,
                         });
+                    }
+                    // `edit_place_item_<item>`: put down the block that item places, so each placeable item can be
+                    // checked placed next to its held model.
+                    other if mode.can_place() && other.starts_with("edit_place_item_") => {
+                        let what = &other["edit_place_item_".len()..];
+                        let stack = orvale_core::gameplay::creative::stack_for(
+                            &format!("orvale:{what}"),
+                            1,
+                        );
+                        if let Some(block) = stack
+                            .as_ref()
+                            .and_then(orvale_core::gameplay::inventory::placed_block)
+                        {
+                            let _ = self.to_world.send(Cmd::Place {
+                                eye,
+                                dir,
+                                block,
+                                slot: None,
+                            });
+                        }
                     }
                     _ => {}
                 }
@@ -913,7 +944,12 @@ impl App {
             None => preview::Aim::default(),
         };
         let pose = self.hud.preview.step(aim, facing, now);
-        frame.preview_figure(self.character.model(self.character.kind), &pose, feet);
+        let worn = orvale_core::armour_model::worn_sets(&self.profile.equipment);
+        frame.preview_figure(
+            self.character.model_worn(self.character.kind, worn),
+            &pose,
+            feet,
+        );
     }
 }
 

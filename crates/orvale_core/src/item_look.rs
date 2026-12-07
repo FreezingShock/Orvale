@@ -744,6 +744,11 @@ fn armour_pieces(piece: Armour, plate: Rgb, light: Rgb) -> Vec<Piece> {
 
 /// The model of a material key: its block if it is one, else its own shape.
 pub fn of_key(key: &str) -> Look {
+    // An item that puts a block down is drawn as that block, so the hand, the icon and the world agree (a log in the
+    // hand is the trunk block it places).
+    if let Some(id) = crate::gameplay::inventory::placed_block_of_key(key) {
+        return block_look(id);
+    }
     if let Some(look) = material_look(key) {
         return look;
     }

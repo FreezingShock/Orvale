@@ -42,6 +42,8 @@ impl From<fx::Spec> for Particle {
 pub(crate) struct Character {
     pub(crate) kind: Kind,
     models: Vec<(Kind, Model)>,
+    /// Models with armour merged in, built on demand and kept (one per kind and set of worn pieces).
+    armoured: Vec<((Kind, [Option<u8>; 4]), Model)>,
     pub(crate) particles: Particles,
     pub(crate) frame: Frame,
     /// The first-person hand: its swing, bob and sway.
@@ -69,6 +71,7 @@ impl Character {
                 .iter()
                 .map(|&k| (k, Model::new(&dwarf(k), &GLOWS)))
                 .collect(),
+            armoured: Vec::new(),
             particles: Particles::default(),
             frame: Frame::default(),
             hand: Hand::new(),
@@ -90,6 +93,24 @@ impl Character {
             .find(|(k, _)| *k == kind)
             .expect("every kind is built")
             .1
+    }
+
+    /// Builds the model for `kind` wearing `worn` (set indexes: helmet, chestplate, leggings, boots) if it is new.
+    pub(crate) fn ensure_worn(&mut self, kind: Kind, worn: [Option<u8>; 4]) {
+        if worn.iter().all(Option::is_none) || self.armoured.iter().any(|(k, _)| *k == (kind, worn))
+        {
+            return;
+        }
+        let rig = orvale_core::armour_model::dwarf_armoured(kind, worn);
+        self.armoured.push(((kind, worn), Model::new(&rig, &GLOWS)));
+    }
+
+    /// The model for `kind` wearing `worn`: the armoured one when `ensure_worn` built it, else the bare dwarf.
+    pub(crate) fn model_worn(&self, kind: Kind, worn: [Option<u8>; 4]) -> &Model {
+        self.armoured
+            .iter()
+            .find(|(k, _)| *k == (kind, worn))
+            .map_or_else(|| self.model(kind), |(_, m)| m)
     }
 
     fn dust(&mut self, at: Vec3, n: usize, speed: f32, up: f32, size: f32) {
@@ -326,6 +347,12 @@ impl App {
             .as_ref()
             .filter(|c| !c.done)
             .and_then(|c| showcase(&c.current().name, self.player.pos, self.player.yaw));
+        let kind = self.character.kind;
+        let worn = orvale_core::armour_model::worn_sets(&self.profile.equipment);
+        self.character.ensure_worn(kind, worn);
+        for s in showcase.iter().flatten() {
+            self.character.ensure_worn(s.kind, s.armour);
+        }
         let mut frame = std::mem::take(&mut self.character.frame);
         frame.clear();
         self.draw_buttons(&mut frame);
@@ -340,9 +367,9 @@ impl App {
                     let high = s.at.y - ground > 3.0;
                     let feet_y = if high { s.at.y } else { ground + s.lift };
                     let feet = Vec3::new(s.at.x, feet_y, s.at.z);
-                    frame.figure(self.character.model(s.kind), &s.pose, feet);
+                    frame.figure(self.character.model_worn(s.kind, s.armour), &s.pose, feet);
                     if let Some(stack) = s.holds.as_ref() {
-                        let model = self.character.model(s.kind);
+                        let model = self.character.model_worn(s.kind, s.armour);
                         let arm = model.joints(&s.pose, feet)[terrane_core::anim::ARM_R];
                         crate::hud::model::draw_held(&mut frame, stack, arm, model.unit(), None);
                     }
@@ -361,13 +388,13 @@ impl App {
                 if visible {
                     let feet = Vec3::from_array(body.feet);
                     frame.figure(
-                        self.character.model(self.character.kind),
+                        self.character.model_worn(self.character.kind, worn),
                         &self.player.pose,
                         feet,
                     );
                     if let Some(stack) = self.profile.hotbar.selected_stack(&self.profile.inventory)
                     {
-                        let model = self.character.model(self.character.kind);
+                        let model = self.character.model_worn(self.character.kind, worn);
                         let arm = model.joints(&self.player.pose, feet)[terrane_core::anim::ARM_R];
                         crate::hud::model::draw_held(&mut frame, stack, arm, model.unit(), None);
                     }
@@ -724,6 +751,8 @@ pub(crate) struct Shown {
     pose: Pose,
     /// What the figure holds in its right hand (the `dwarf_hold` capture).
     holds: Option<orvale_core::gameplay::inventory::Stack>,
+    /// Armour set indexes worn (helmet, chestplate, leggings, boots).
+    armour: [Option<u8>; 4],
 }
 
 /// Run the animator on a made-up motion for `frames` frames, so a showcase pose is the same on every run.
@@ -819,6 +848,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         lift: 0.0,
                         pose: still(toward),
                         holds: held(i),
+                        armour: [None; 4],
                     })
                     .collect(),
             )
@@ -874,6 +904,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         lift,
                         pose,
                         holds: None,
+                        armour: [None; 4],
                     })
                     .collect(),
             )
@@ -907,6 +938,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         lift: 0.8,
                         pose,
                         holds: None,
+                        armour: [None; 4],
                     })
                     .collect(),
             )
@@ -949,6 +981,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 lift: 0.0,
                 pose,
                 holds: None,
+                armour: [None; 4],
             }])
         }
         "dwarf_third_person" => {
@@ -970,6 +1003,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 lift: 0.0,
                 pose,
                 holds: None,
+                armour: [None; 4],
             }])
         }
         "dwarf_fly_chase" => {
@@ -990,7 +1024,44 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                 lift: 0.0,
                 pose,
                 holds: None,
+                armour: [None; 4],
             }])
+        }
+        n if n.starts_with("dwarf_armour_") => {
+            // `dwarf_armour_<set>_<front|side|back>`: four dwarves in one set, seen from one side. `dwarf_armour_pieces_`
+            // wears one piece of slate each (helmet, chestplate, leggings, boots).
+            let rest = &n["dwarf_armour_".len()..];
+            let (set, view) = rest.rsplit_once('_')?;
+            let facing = match view {
+                "front" => toward,
+                "back" => yaw,
+                "side" => toward + std::f32::consts::FRAC_PI_2,
+                _ => return None,
+            };
+            let slate = 1u8;
+            let worn = |i: usize| -> Option<[Option<u8>; 4]> {
+                if set == "pieces" {
+                    let mut w = [None; 4];
+                    w[i] = Some(slate);
+                    return Some(w);
+                }
+                let idx = orvale_core::armour_model::SET_KEYS
+                    .iter()
+                    .position(|k| *k == set)?;
+                Some([Some(idx as u8); 4])
+            };
+            let mut out = Vec::new();
+            for (i, (at, kind)) in row(3.6, 4, 1.35).into_iter().zip(Kind::ALL).enumerate() {
+                out.push(Shown {
+                    kind,
+                    at,
+                    lift: 0.0,
+                    pose: still(facing),
+                    holds: None,
+                    armour: worn(i)?,
+                });
+            }
+            Some(out)
         }
         _ => None,
     }
