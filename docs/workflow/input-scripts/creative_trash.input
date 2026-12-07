@@ -1,0 +1,50 @@
+# Creative trash: a bag or hotbar stack dragged onto the creative grid is thrown away, and Shift-click clears a slot.
+# Window at 1280x720 in the 1280x800 screen: first grid cell (406, 275), hotbar slot 8 (854, 565), grid centre (640, 420).
+# Needs `cheats = true` in the settings file for /gamemode (see docs/workflow/scripted-input.md).
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+chat open
+chat type /gamemode creative
+chat send
+wait 10
+key tap KeyE
+wait 8
+expect pack open
+expect count autumn_leaf 0
+mouse move 406 275
+wait 4
+click left 406 275
+wait 6
+expect count autumn_leaf 99
+mouse move 406 275
+wait 4
+drag 406 275 854 565 20
+wait 8
+expect count autumn_leaf 198
+shot creative_before_trash
+mouse move 854 565
+wait 4
+drag 854 565 640 420 20
+wait 12
+expect count autumn_leaf 99
+shot creative_after_trash
+mouse move 406 275
+wait 4
+drag 406 275 854 565 20
+wait 8
+expect count autumn_leaf 198
+key down ShiftLeft
+wait 4
+mouse move 854 565
+wait 4
+click left 854 565
+wait 8
+key up ShiftLeft
+wait 6
+expect count autumn_leaf 99
+shot creative_after_shift_clear
+key tap Escape
+wait 8
+expect pack closed
+quit
