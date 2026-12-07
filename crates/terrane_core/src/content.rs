@@ -19,6 +19,14 @@ pub trait SpawnContent: Sync {
     fn height(&self) -> i32;
     /// The block at an offset from spawn, `dy` up from the plaza ground, or None where the content leaves it alone.
     fn block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<Block>;
+    /// A state block (a model such as a wall lantern, see `model`) at an offset from spawn, or None. It is a block id,
+    /// because state blocks are not in the legacy `Block` list, and it wins over `block` for the same cell. A
+    /// structure uses `model::Attach` and `Attach::support_cell` to put one against the wall it stands on, and must
+    /// leave that wall block in place: `block` and this method together describe the whole structure. The default
+    /// has none.
+    fn state_block(&self, _dx: i32, _dy: i32, _dz: i32, _seed: u64) -> Option<u8> {
+        None
+    }
     /// The top block of a column at an offset from spawn, or None where the content leaves the ground alone.
     fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<Block>;
     /// The same as `surface`, for the spawn plaza in biome `biome`. Content themes its ground per biome here.
