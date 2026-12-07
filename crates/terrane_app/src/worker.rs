@@ -169,6 +169,9 @@ pub(crate) fn start_world(
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
 /// `view` is (chunks each way per level, detail levels) from the settings file.
+/// Longest the ring bounds wait for the queue to empty before they are sent anyway.
+const RINGS_WAIT: Duration = Duration::from_millis(500);
+
 fn worker(
     seed: u64,
     mut view: (i32, u8),
@@ -235,7 +238,9 @@ fn worker(
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
-    let mut rings_due: Option<Vec<lod::Bounds>> = None;
+    let mut rings_due: Option<(Vec<lod::Bounds>, Instant)> = None;
+    // The finest ring's footprint last sent to the render side, to tell a jump (teleport, fast flight) from a step.
+    let mut rings_sent: Option<lod::Bounds> = None;
     let mut last_save = Instant::now();
     let mut last_stats = Instant::now();
     let mut ram = crate::ram::RamMeter::new();
@@ -379,7 +384,18 @@ fn worker(
         if dirty {
             dirty = false;
             let selection = hold.select((cam[0], cam[1], cam[2]), view.0, view.1);
-            rings_due = Some(hold.bounds(view.0));
+            let bounds = hold.bounds(view.0);
+            // A jump: the new finest ring barely meets the one on screen. Nothing on screen stands for the new ground,
+            // so the old chunks leave at once and the new ring's bounds go out now. Waiting would draw the old
+            // chunks against bounds that no longer describe them (coarse meshes beside the player, a dither ghost).
+            let jumped = match (rings_sent, bounds.first()) {
+                (Some(old), Some(new)) => lod::overlap_fraction(&old, new) < 0.25,
+                _ => false,
+            };
+            rings_due = match rings_due.take() {
+                Some((_, since)) => Some((bounds.clone(), since)),
+                None => Some((bounds.clone(), Instant::now())),
+            };
             wanted = selection.iter().copied().collect();
             // Nothing is removed from the screen the moment it leaves the view. It waits in `stale`
             // until every chunk that covers the same ground has been meshed and sent, so no holes open.
@@ -399,6 +415,18 @@ fn worker(
                     true
                 }
             });
+            if jumped {
+                for s in stale.drain(..) {
+                    masks.remove(&s);
+                    let _ = tx.send(Msg::Drop(s));
+                }
+                if let Some((b, _)) = rings_due.take() {
+                    rings_sent = b.first().copied();
+                    if tx.send(Msg::Rings(b)).is_err() {
+                        return;
+                    }
+                }
+            }
             // A chunk's side walls depend on whether its neighbours are drawn at the same level.
             // When a neighbour changes level, the chunk is meshed again with the new walls.
             let changed: Vec<ChunkPos> = sent
@@ -499,8 +527,16 @@ fn worker(
                 let _ = tx.send(Msg::Drop(s));
             }
         }
-        if queue.is_empty() && stale.is_empty() {
-            if let Some(b) = rings_due.take() {
+        // The bounds go out once the selection is on screen. In a long flight the queue never empties, so they also go
+        // out after `RINGS_WAIT`: a late update leaves ghosts of the old rings, an early one only brief seams.
+        let ready = queue.is_empty() && stale.is_empty();
+        if ready
+            || rings_due
+                .as_ref()
+                .is_some_and(|(_, t)| t.elapsed() >= RINGS_WAIT)
+        {
+            if let Some((b, _)) = rings_due.take() {
+                rings_sent = b.first().copied();
                 if tx.send(Msg::Rings(b)).is_err() {
                     return;
                 }
