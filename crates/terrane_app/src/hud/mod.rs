@@ -1115,7 +1115,7 @@ pub fn show(
             .take()
             .or_else(|| ctx.input(|i| i.pointer.latest_pos()));
         if let Some(at) = at {
-            show_tip(ctx, &stack, at);
+            show_tip(ctx, &stack, at, Some(profile));
         }
     }
 }
@@ -1709,7 +1709,7 @@ pub fn show_empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
 }
 
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
-pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
+pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>) {
     let Some(c) = tip::content(stack) else { return };
     let rar = rarity::of(stack).colour();
     let screen = ctx.screen_rect();
@@ -1798,7 +1798,7 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
         p.text(
             pos2(x, y),
             Align2::LEFT_TOP,
-            section.name.to_uppercase(),
+            set_title(section, profile),
             body(TIP_TAG_SIZE),
             colour(orvale_core::stats::set_colour(section.key)),
         );
@@ -2603,6 +2603,19 @@ fn stat_row(
             Color32::from_rgb(168, 176, 196),
         );
         dx += 4.0;
+    }
+}
+
+/// The set's header: its name, and the worn count when the tooltip knows the profile, e.g. `SLATE (2/4)`.
+fn set_title(section: &orvale_core::stats::SetSection, profile: Option<&Profile>) -> String {
+    let name = section.name.to_uppercase();
+    match profile {
+        Some(p) => format!(
+            "{name} ({}/{})",
+            orvale_core::stats::worn_in_set(p, section.key),
+            orvale_core::stats::SET_PIECES
+        ),
+        None => name,
     }
 }
 

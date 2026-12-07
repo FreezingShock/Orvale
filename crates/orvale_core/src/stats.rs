@@ -443,59 +443,45 @@ const GLYPH_AXE: Sprite = [
     ".Xd.........",
     "dd..........",
 ];
-const GLYPH_BOLT: Sprite = [
-    "........XXX.",
-    ".......XXx..",
-    "......XXx...",
-    ".....XXXXXX.",
-    "....XXxx....",
-    "...XXx......",
-    "..XXXXXXXX..",
-    ".....XXx....",
-    "....XXx.....",
-    "...XXx......",
-    "..Xxd.......",
-    "..dd........",
-];
 const GLYPH_BOOT: Sprite = [
     "............",
-    ".XXXX.......",
-    ".XxxX.......",
-    ".XxxX.......",
-    ".XxxX.......",
-    ".XxxXXXX....",
-    ".XxxXXXXXX..",
-    ".XXXXXXXXXd.",
-    ".XXXXXXXXXd.",
-    "..ddddddddd.",
+    "..XXXXX.....",
+    "..XxxXX.....",
+    "..XxxXX.....",
+    "..XxxXX.....",
+    "..XxxXXXXX..",
+    ".XXxxXXXXXX.",
+    ".XxxXXXXXXXd",
+    ".XXXXXXXXXXd",
+    "..dddddddddd",
     "............",
     "............",
 ];
-const GLYPH_BURST: Sprite = [
-    "x.....X.....",
-    ".x...XXX..x.",
-    "..x.XXXXX.x.",
-    "...XXXXXXX..",
-    ".XXXXXXXXX..",
-    "..XXXXXXX...",
-    "...XXXXXXX..",
-    "..x.XXXXXd.x",
-    ".x.XXXXXd..x",
-    "x...XXd.....",
-    "...d........",
+const GLYPH_CLOVER: Sprite = [
     "............",
+    "..xxx..xxx..",
+    ".xXXd..xXXx.",
+    ".xXXXxxXXXd.",
+    ".xdXd..xXdd.",
+    "...x....x...",
+    ".xxXx..xXxx.",
+    ".xXXXxxXXXd.",
+    ".xXXXXXXXXd.",
+    "..xddXXddd..",
+    ".....xd.....",
+    ".....xd.....",
 ];
-const GLYPH_CLOCK: Sprite = [
-    "....XXXX....",
-    "..XXxxxxXX..",
-    ".XxX.X..dXd.",
-    "XxX..X...dXd",
-    "XxX..XXXXdXd",
-    "XdX........d",
-    "XdX.........",
-    ".XdX......dX",
-    ".XdX.....dX.",
-    "..XXdddddd..",
+const GLYPH_CRACK: Sprite = [
+    "............",
+    ".XXXXXXXXXX.",
+    ".XxxxxxxxxXd",
+    ".XxXXXXXdXXd",
+    ".XxXXXXdXXXd",
+    ".XxXXXXXdXXd",
+    ".XxXXdXXXXXd",
+    ".XxXXXXdXXXd",
+    ".XXXXXXXXXXd",
+    "..dddddddddd",
     "............",
     "............",
 ];
@@ -503,28 +489,28 @@ const GLYPH_CROSS: Sprite = [
     "....XXXX....",
     "....XxxX....",
     "....XXXX....",
-    "XXXXXXXXXXdd",
-    "XxxxxXXXXdd.",
-    "XXXXXXXXXXdd",
-    "....XXXX..dd",
-    "....XXXX..dd",
+    "XXXXXXXXXXXX",
+    "XxxxXXXXXXXd",
+    "XXXXXXXXXXXd",
+    "dddddddddddd",
+    "....XXXX....",
     "....XXXX....",
     "....dddd....",
     "............",
     "............",
 ];
-const GLYPH_GEM: Sprite = [
+const GLYPH_DIAMOND: Sprite = [
     "............",
-    "..XXXXXXXX..",
-    ".XxxXXXXXXd.",
-    "XxxXXXXXXXdd",
-    "XXXXXXXXXddd",
-    ".XXXXXXXXdd.",
-    "..XXXXXXdd..",
-    "...XXXXdd...",
-    "....XXdd....",
-    ".....Xd.....",
-    "......d.....",
+    ".....xx.....",
+    "...xxXXx....",
+    "..xXXXXXxx..",
+    ".xXXXXXXXXx.",
+    "..xXXXXXXd..",
+    "..xXXXXXd...",
+    "...xXXXXd...",
+    "....xXXd....",
+    "....xXd.....",
+    ".....x......",
     "............",
 ];
 const GLYPH_HEART: Sprite = [
@@ -541,10 +527,24 @@ const GLYPH_HEART: Sprite = [
     ".....dd.....",
     "............",
 ];
+const GLYPH_LIGHTNING_ROD: Sprite = [
+    "......XX....",
+    ".....XxXd...",
+    "....XXXXd...",
+    "....XXXXd...",
+    ".....XXd....",
+    ".....XXd....",
+    ".....XXd....",
+    ".....XXd....",
+    "....XXXXd...",
+    "...XXXXXXd..",
+    "..dddddddd..",
+    "............",
+];
 const GLYPH_PICKAXE: Sprite = [
     "....XXXX....",
     "..XXxxxxXX..",
-    ".XxX....XdX.",
+    ".XxX.XXXXdX.",
     "XxX..XX..dXd",
     "Xd...XXd...d",
     "....XXd.....",
@@ -556,32 +556,18 @@ const GLYPH_PICKAXE: Sprite = [
     "d...........",
 ];
 const GLYPH_ROD: Sprite = [
-    "...........x",
-    "..........xX",
-    ".........xX.",
-    "........xX..",
-    ".......xX...",
-    "......xX....",
-    ".....xX.....",
-    ".....Xd.....",
-    ".....Xd.....",
+    "...........X",
+    "..........XX",
+    ".........XXd",
+    "........XXd.",
+    ".......XXd..",
+    "......XXd...",
+    ".....XXd....",
     "....XXd.....",
-    "...XXXd.....",
-    "...dd.......",
-];
-const GLYPH_SAPLING: Sprite = [
-    "............",
-    "...XXX......",
-    "..XxxXX.....",
-    "..XxXXXd....",
-    "...XXd......",
-    ".....X......",
-    ".....X......",
-    ".....Xd.....",
-    "....XX.dd...",
-    "..XX.dd.....",
-    ".XXXd.......",
-    "dddd........",
+    "....Xd......",
+    "....x.......",
+    "....x.......",
+    "...dX.......",
 ];
 const GLYPH_SHIELD: Sprite = [
     "............",
@@ -597,17 +583,31 @@ const GLYPH_SHIELD: Sprite = [
     "...XXddd....",
     "....dd......",
 ];
-const GLYPH_SPARKLE: Sprite = [
-    ".....x......",
-    ".....X......",
-    "....XXX.....",
-    "x..XXxXX..x.",
-    "XXXXXXXXXXdd",
-    "x..XXXXX.dd.",
-    "....XXXd....",
-    ".....X......",
-    ".....d......",
+const GLYPH_SKULL: Sprite = [
     "............",
+    "...xxxxx....",
+    "..xddXddx...",
+    "..x..x..x...",
+    "..x..x..x...",
+    "..xxxXxxd...",
+    "...xdddd....",
+    "....dddd....",
+    ".xxxx...xxxx",
+    ".....xxx....",
+    "...xxd.xxx..",
+    ".xx.......xx",
+];
+const GLYPH_STAR: Sprite = [
+    ".....x......",
+    ".....x......",
+    ".....x......",
+    "....xXx.....",
+    ".xxxXXXxxx..",
+    "..xXXXXXd...",
+    "...xXXXd....",
+    "...xXdXd....",
+    "...xd.xd....",
+    "..x.....x...",
     "............",
     "............",
 ];
@@ -639,18 +639,18 @@ const GLYPH_TARGET: Sprite = [
     "..ddddddd...",
     "............",
 ];
-const GLYPH_WHEAT: Sprite = [
-    ".....x......",
-    "....XXx.....",
-    "...XxXx.....",
-    "....XXX.....",
-    "...XXxX.....",
-    "..XxXXxX....",
-    "....XXX.....",
-    ".....Xd.....",
-    ".....Xd.....",
-    ".....Xd.....",
-    ".....d......",
+const GLYPH_YINYANG: Sprite = [
+    "...XXXdd....",
+    "..XXXXddd...",
+    ".XXXddXddd..",
+    "XXXXddXdddd.",
+    "XXXXXXddddd.",
+    "XXXXXXddddd.",
+    "XXXXXXddddd.",
+    "XXXXXXddddd.",
+    ".XXXXXdddd..",
+    "..XXXXddd...",
+    "...XXXdd....",
     "............",
 ];
 
@@ -661,18 +661,18 @@ pub const ICONS: &[(Stat, Sprite)] = &[
     (Stat::Strength, GLYPH_SWORD),
     (Stat::Speed, GLYPH_BOOT),
     (Stat::CritChance, GLYPH_TARGET),
-    (Stat::CritDamage, GLYPH_BURST),
-    (Stat::AttackSpeed, GLYPH_BOLT),
+    (Stat::CritDamage, GLYPH_SKULL),
+    (Stat::AttackSpeed, GLYPH_LIGHTNING_ROD),
     (Stat::MiningSpeed, GLYPH_PICKAXE),
-    (Stat::BreakingPower, GLYPH_SPARKLE),
-    (Stat::MiningFortune, GLYPH_PICKAXE),
+    (Stat::BreakingPower, GLYPH_CRACK),
+    (Stat::MiningFortune, GLYPH_CLOVER),
     (Stat::ChopPower, GLYPH_AXE),
-    (Stat::FarmingFortune, GLYPH_WHEAT),
-    (Stat::ForagingFortune, GLYPH_SAPLING),
+    (Stat::FarmingFortune, GLYPH_CLOVER),
+    (Stat::ForagingFortune, GLYPH_CLOVER),
     (Stat::FishingSpeed, GLYPH_ROD),
-    (Stat::PerfectChance, GLYPH_SPARKLE),
-    (Stat::XpGain, GLYPH_CLOCK),
-    (Stat::PerfectYield, GLYPH_GEM),
+    (Stat::PerfectChance, GLYPH_STAR),
+    (Stat::XpGain, GLYPH_YINYANG),
+    (Stat::PerfectYield, GLYPH_DIAMOND),
     (Stat::Regeneration, GLYPH_CROSS),
 ];
 
@@ -884,6 +884,20 @@ impl Totals {
         self.get(Stat::Health) * (1.0 + self.get(Stat::Defense) / 100.0)
     }
 }
+
+/// How many armour pieces of one set are worn: the `n` in the set's `(n/4)`.
+pub fn worn_in_set(profile: &Profile, key: &str) -> usize {
+    profile
+        .equipment
+        .armour
+        .iter()
+        .flatten()
+        .filter(|piece| sets::set_of(piece.item).is_some_and(|set| set.key == key))
+        .count()
+}
+
+/// The pieces in every armour set.
+pub const SET_PIECES: usize = 4;
 
 /// The parts of every worn piece (armour, tools and trinkets).
 pub fn worn_parts(profile: &Profile) -> Vec<Part> {

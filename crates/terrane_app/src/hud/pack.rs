@@ -850,7 +850,7 @@ fn bag_grid_with(
 pub fn bag_tooltip(ctx: &Context, profile: &Profile, slot: Option<usize>) {
     if let Some(stack) = slot.and_then(|s| profile.inventory.get(s)) {
         if let Some(at) = ctx.input(|i| i.pointer.hover_pos()) {
-            super::show_tip(ctx, stack, at);
+            super::show_tip(ctx, stack, at, Some(profile));
         }
     }
 }

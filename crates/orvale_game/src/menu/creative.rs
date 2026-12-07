@@ -395,7 +395,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut Pr
             paint_slot(&gp2, r, stack.as_ref(), false, None, live);
             if live && hud.creative_held.is_none() {
                 if let (Some(st), Some(at)) = (stack.as_ref(), pointer(&ctx)) {
-                    show_tip(&ctx, st, at);
+                    show_tip(&ctx, st, at, None);
                 }
             }
             if resp.drag_started() {
@@ -469,7 +469,7 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
         );
         if resp.hovered() && hud.creative_held.is_none() {
             if let (Some(st), Some(at)) = (profile.inventory.get(i), pointer(&ctx)) {
-                show_tip(&ctx, st, at);
+                show_tip(&ctx, st, at, None);
             }
         }
     }
