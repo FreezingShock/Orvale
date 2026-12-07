@@ -385,10 +385,24 @@ impl App {
         gpu.ring.clock.hold = self.spawn_settle;
         gpu.ring.clock.tick(dt);
         gpu.advance_pool(dt);
+        // Field access (not `self.headless()`) so the borrow of `self.gpu` above stays disjoint.
+        let show_window = self.capture.is_none() && self.script.is_none();
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
+            // A frame that could not be drawn. Show the window anyway, so a GPU that never delivers a frame is
+            // visible to the player rather than an invisible window.
+            if !self.window_shown {
+                self.window_shown = true;
+                gpu.window.set_visible(show_window);
+            }
             return;
         };
         self.triangles = triangles;
+        // The window was created hidden. Show it now that a frame has been drawn: the launch splash is on screen.
+        // A capture never shows its window.
+        if !self.window_shown {
+            self.window_shown = true;
+            gpu.window.set_visible(show_window);
+        }
         // The draw's own spans come from inside `draw`; the time since the last mark is the draw's share.
         let mut spans = lap.ms;
         for (s, &d) in spans.iter_mut().zip(gpu.spans.iter()) {
@@ -589,6 +603,7 @@ impl App {
                 // Menu presets show a screen over the start view; every other preset has no menu.
                 // The HUD is drawn only by the `hud_*` presets, which fill the bag and drop sample items first.
                 self.hud.hidden = !(p.name.starts_with("hud_") || p.name.starts_with("item_"));
+                crate::gpu_time::set_label(&p.name);
                 self.fps.capture_on = p.name.starts_with("fps_");
                 self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
                 self.item_title.pin(p.name.starts_with("hud_title"));
@@ -753,6 +768,26 @@ impl App {
                             block: crate::worker::PLACE_BLOCK,
                             slot: None,
                         });
+                    }
+                    // `edit_place_item_<item>`: put down the block that item places, so each placeable item can be
+                    // checked placed next to its held model.
+                    other if mode.can_place() && other.starts_with("edit_place_item_") => {
+                        let what = &other["edit_place_item_".len()..];
+                        let stack = orvale_core::gameplay::creative::stack_for(
+                            &format!("orvale:{what}"),
+                            1,
+                        );
+                        if let Some(block) = stack
+                            .as_ref()
+                            .and_then(orvale_core::gameplay::inventory::placed_block)
+                        {
+                            let _ = self.to_world.send(Cmd::Place {
+                                eye,
+                                dir,
+                                block,
+                                slot: None,
+                            });
+                        }
                     }
                     _ => {}
                 }
