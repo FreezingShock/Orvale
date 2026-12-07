@@ -422,6 +422,8 @@ fn art_rgb(w: u32) -> vec3<f32> {
 }
 // Patterns are on when bit 24 of the air entry's last word is set (TERRANE_BLOCK_ART, render/setup.rs).
 fn art_on() -> bool { return (art[0].w & 0x1000000u) != 0u; }
+// Bit 25: the Voronoi patterns use `cells_fast` (TERRANE_BLOCK_ART_FAST=1, same pixels, fewer hashes).
+fn art_fast() -> bool { return (art[0].w & 0x2000000u) != 0u; }
 
 // A 0..1 hash of a texel (or any two integers) and a salt, on the exact bits: no float seams.
 fn th(x: i32, y: i32, s: u32) -> f32 {
@@ -460,6 +462,38 @@ fn cells(t: vec2<i32>, size: f32, jit: f32, s: u32) -> vec3<f32> {
         }
     }
     return vec3<f32>(d1 * size, d2 * size, id);
+}
+
+// The same answer as `cells`, with the far neighbours skipped. A neighbour's point sits inside its own jitter box,
+// so no point of that box can be nearer than the box's gap from the texel. When that gap is past the second
+// nearest found so far, the neighbour can change neither d1, d2 nor the id, so its two hashes are not computed.
+// Same neighbour order as `cells`. Used only with TERRANE_BLOCK_ART_FAST (art flag bit 25).
+fn cells_fast(t: vec2<i32>, size: f32, jit: f32, s: u32) -> vec3<f32> {
+    let p = (vec2<f32>(t) + 0.5) / size;
+    let c = floor(p);
+    let lo = (1.0 - jit) * 0.5;
+    let hi = lo + jit;
+    var d1 = 9.0;
+    var d2 = 9.0;
+    var id = 0.0;
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            let k = c + vec2<f32>(f32(i), f32(j));
+            let gap = max(max(k + lo - p, p - (k + hi)), vec2<f32>(0.0));
+            if (length(gap * vec2<f32>(0.85, 1.0)) > d2 + 0.0001) { continue; }
+            let ki = vec2<i32>(k);
+            let o = vec2<f32>(th(ki.x, ki.y, s), th(ki.x, ki.y, s + 77u)) * jit + (1.0 - jit) * 0.5;
+            let d = length((k + o - p) * vec2<f32>(0.85, 1.0));
+            if (d < d1) { d2 = d1; d1 = d; id = th(ki.x, ki.y, s + 31u); } else if (d < d2) { d2 = d; }
+        }
+    }
+    return vec3<f32>(d1 * size, d2 * size, id);
+}
+
+// The Voronoi lookup the patterns use: `cells`, or `cells_fast` when the art table's fast flag is set.
+fn cell_map(t: vec2<i32>, size: f32, jit: f32, s: u32) -> vec3<f32> {
+    if (art_fast()) { return cells_fast(t, size, jit, s); }
+    return cells(t, size, jit, s);
 }
 
 struct Surf { rgb: vec3<f32>, glow: f32, turf: f32 };
@@ -517,15 +551,15 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
         }
         case 5u: { out.rgb = rock(t, base, a1, a2, s); }
         case 6u, 7u: { // cobble and mossy cobble
-            let c = cells(t, 6.0, 0.8, s + 51u);
+            let c = cell_map(t, 6.0, 0.8, s + 51u);
             let edge = c.y - c.x;
             if (edge < 1.0) {
                 out.rgb = a1 * lean(0.95 + 0.1 * th(t.x, t.y, s + 52u));
             } else {
                 var k = steps(c.z, 5.0, 0.80, 1.12);
                 // A lit rim along the stone's top and a shaded rim below, one texel wide.
-                let up = cells(t + vec2<i32>(0, 1), 6.0, 0.8, s + 51u);
-                let dn = cells(t - vec2<i32>(0, 1), 6.0, 0.8, s + 51u);
+                let up = cell_map(t + vec2<i32>(0, 1), 6.0, 0.8, s + 51u);
+                let dn = cell_map(t - vec2<i32>(0, 1), 6.0, 0.8, s + 51u);
                 if (up.y - up.x < 1.0) { k = k * 1.12; }
                 if (dn.y - dn.x < 1.0) { k = k * 0.86; }
                 out.rgb = base * lean(k) * (0.96 + 0.08 * th(t.x, t.y, s + 53u));
@@ -550,7 +584,7 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
             if (h < 0.035) { out.rgb = a2; }
         }
         case 9u: { // pebbles (gravel)
-            let c = cells(t, 3.0, 0.9, s + 71u);
+            let c = cell_map(t, 3.0, 0.9, s + 71u);
             if (c.y - c.x < 0.8) {
                 out.rgb = base * vec3<f32>(0.58, 0.56, 0.66);
             } else {
@@ -558,7 +592,7 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
                 var tone = base;
                 if (pick > 0.70) { tone = a1; } else if (pick < 0.25) { tone = a2; }
                 var k = steps(fract(pick * 7.3), 3.0, 0.86, 1.12);
-                let up = cells(t + vec2<i32>(0, 1), 3.0, 0.9, s + 71u);
+                let up = cell_map(t + vec2<i32>(0, 1), 3.0, 0.9, s + 71u);
                 if (up.y - up.x < 0.8) { k = k * 1.12; }
                 out.rgb = tone * lean(k);
             }
@@ -705,7 +739,7 @@ fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base:
             }
         }
         case 22u: { // crystal: facets between base and the light accent, bright seams
-            let c = cells(t, 4.0, 1.0, s + 201u);
+            let c = cell_map(t, 4.0, 1.0, s + 201u);
             out.rgb = mix(base, a2, steps(c.z, 4.0, 0.0, 0.9));
             if (c.y - c.x < 0.7) { out.rgb = a2 * 1.05; }
             if (c.x < 0.8 && c.z < 0.3) { out.rgb = a1; }
