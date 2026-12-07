@@ -11,7 +11,7 @@ use egui::{ColorImage, Context, TextureFilter, TextureHandle, TextureOptions};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 use terrane_core::map::{self, Look, MapStore, CLOUD_PERIOD, LEVELS, TILE_PX};
@@ -95,15 +95,18 @@ pub fn start(dir: Option<PathBuf>, pal: Palette) -> (Link, thread::JoinHandle<()
     let (img_tx, img_rx) = mpsc::channel();
     let explored = Arc::new(AtomicUsize::new(0));
     let count = explored.clone();
+    let worker = Worker::new(dir, pal, img_tx, count);
+    let store = worker.store.clone();
     let handle = thread::Builder::new()
         .name("map".into())
-        .spawn(move || Worker::new(dir, pal, img_tx, count).run(rx))
+        .spawn(move || worker.run(rx))
         .expect("start map thread");
     (
         Link {
             tx,
             rx: img_rx,
             explored,
+            store,
         },
         handle,
     )
@@ -114,13 +117,15 @@ pub struct Link {
     pub tx: mpsc::Sender<Feed>,
     pub rx: mpsc::Receiver<Image>,
     pub explored: Arc<AtomicUsize>,
+    store: Arc<Mutex<MapStore>>,
 }
 
 struct Worker {
     dir: Option<PathBuf>,
     pal: Palette,
     out: mpsc::Sender<Image>,
-    store: MapStore,
+    /// Shared with the views (`MapView::surface_at`), which read it on a click. Held only for one tile at a time.
+    store: Arc<Mutex<MapStore>>,
     /// Tiles at every level that hold some explored ground (others are plain cloud).
     occupied: HashSet<Key>,
     images: HashMap<Key, (Vec<u8>, u64)>,
@@ -130,6 +135,75 @@ struct Worker {
     tick: u64,
     last_save: Instant,
     explored: Arc<AtomicUsize>,
+    log: Log,
+}
+
+/// Timing for the map thread, printed every two seconds when `TERRANE_MAP_LOG` is set. Off by default; it costs
+/// two `Instant` reads per tile when on and nothing when off.
+struct Log {
+    on: bool,
+    since: Instant,
+    tiles: u32,
+    levels: [u32; LEVELS as usize],
+    total: Duration,
+    worst: Duration,
+    saves: u32,
+    save_total: Duration,
+}
+
+impl Log {
+    fn new() -> Self {
+        Self {
+            on: std::env::var_os("TERRANE_MAP_LOG").is_some(),
+            since: Instant::now(),
+            tiles: 0,
+            levels: [0; LEVELS as usize],
+            total: Duration::ZERO,
+            worst: Duration::ZERO,
+            saves: 0,
+            save_total: Duration::ZERO,
+        }
+    }
+
+    fn tile(&mut self, level: u8, took: Duration) {
+        if !self.on {
+            return;
+        }
+        self.tiles += 1;
+        self.levels[level as usize] += 1;
+        self.total += took;
+        self.worst = self.worst.max(took);
+        self.flush();
+    }
+
+    fn save(&mut self, took: Duration) {
+        if self.on {
+            self.saves += 1;
+            self.save_total += took;
+        }
+    }
+
+    fn flush(&mut self) {
+        if self.since.elapsed() < Duration::from_secs(2) {
+            return;
+        }
+        if self.tiles > 0 || self.saves > 0 {
+            eprintln!(
+                "map: {} tiles by level {:?}, {:.1} ms total, {:.1} ms worst; {} saves, {:.1} ms",
+                self.tiles,
+                self.levels,
+                self.total.as_secs_f64() * 1e3,
+                self.worst.as_secs_f64() * 1e3,
+                self.saves,
+                self.save_total.as_secs_f64() * 1e3,
+            );
+        }
+        *self = Self {
+            on: self.on,
+            since: Instant::now(),
+            ..Self::new()
+        };
+    }
 }
 
 impl Worker {
@@ -139,7 +213,18 @@ impl Worker {
         out: mpsc::Sender<Image>,
         explored: Arc<AtomicUsize>,
     ) -> Self {
-        let store = dir.as_deref().map(MapStore::load).unwrap_or_default();
+        let t = Instant::now();
+        let store = Arc::new(Mutex::new(
+            dir.as_deref().map(MapStore::load).unwrap_or_default(),
+        ));
+        let log = Log::new();
+        if log.on {
+            eprintln!(
+                "map: loaded {} tiles in {:.1} ms",
+                store.lock().unwrap().len(),
+                t.elapsed().as_secs_f64() * 1e3
+            );
+        }
         let mut w = Self {
             dir,
             pal,
@@ -153,8 +238,9 @@ impl Worker {
             tick: 0,
             last_save: Instant::now(),
             explored,
+            log,
         };
-        let keys: Vec<(i32, i32)> = w.store.tiles().map(|(k, _)| *k).collect();
+        let keys: Vec<(i32, i32)> = w.store().tiles().map(|(k, _)| *k).collect();
         for k in keys {
             w.occupy(k);
         }
@@ -165,11 +251,15 @@ impl Worker {
     /// Counts the explored chunk columns for the views.
     fn count(&self) {
         let n: usize = self
-            .store
+            .store()
             .tiles()
             .map(|(_, t)| t.detail.iter().filter(|&&d| d != 255).count())
             .sum();
         self.explored.store(n, Ordering::Relaxed);
+    }
+
+    fn store(&self) -> MutexGuard<'_, MapStore> {
+        self.store.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn occupy(&mut self, k: (i32, i32)) {
@@ -219,12 +309,15 @@ impl Worker {
             // Draw what the views show and lack, nearest the front of their lists first, for one slice.
             let start = Instant::now();
             let mut todo: Vec<Key> = self.wanted().collect();
-            todo.sort_by_key(|k| k.0); // coarse first: one coarse tile fills a lot of screen
+            // Coarse first: one coarse tile covers a lot of screen, so a zoom step has something to show at once.
+            todo.sort_by_key(|k| std::cmp::Reverse(k.0));
             for k in todo {
                 if start.elapsed() > DRAW_SLICE {
                     break;
                 }
+                let t = Instant::now();
                 let rgba = self.image(k).to_vec();
+                self.log.tile(k.0, t.elapsed());
                 self.sent.insert(k);
                 if self.out.send(Image { key: k, rgba }).is_err() {
                     return;
@@ -244,9 +337,11 @@ impl Worker {
     fn save(&mut self) {
         self.last_save = Instant::now();
         if let Some(dir) = &self.dir {
-            if let Err(e) = self.store.save(dir) {
+            let t = Instant::now();
+            if let Err(e) = self.store().save(dir) {
                 eprintln!("map: could not save to {}: {e}", dir.display());
             }
+            self.log.save(t.elapsed());
         }
     }
 
@@ -278,14 +373,15 @@ impl Worker {
                 color: &blend,
             };
             let cells = map::summarize(lod, cx, cz, &chunks, &read);
-            changed.extend(self.store.put(lod, cx, cz, &cells));
+            changed.extend(self.store().put(lod, cx, cz, &cells));
         }
         if !changed.is_empty() {
             self.count();
         }
         for k in changed {
             self.occupy(k);
-            for d in self.store.dependents(k) {
+            let deps = self.store().dependents(k);
+            for d in deps {
                 for l in 0..LEVELS {
                     let key = (l, d.0 >> l, d.1 >> l);
                     self.images.remove(&key);
@@ -308,7 +404,7 @@ impl Worker {
                 self.cloud(k)
             } else if k.0 == 0 {
                 let mut out = vec![0u8; TILE_PX * TILE_PX * 4];
-                map::raster(&self.store, (k.1, k.2), &self.pal.look, &mut out);
+                map::raster(&self.store(), (k.1, k.2), &self.pal.look, &mut out);
                 out
             } else {
                 let l = k.0 - 1;
@@ -339,9 +435,12 @@ impl Worker {
         &e.0
     }
 
-    /// Plain cloud for a tile far from any explored ground. The pattern repeats, so a few images serve every tile.
+    /// Plain cloud for a tile far from any explored ground. The pattern repeats every `CLOUD_PERIOD` level-0 tiles, so
+    /// at the levels where that is a whole number of tiles, a few images serve every tile. Where it is less than one
+    /// tile (level 4 and coarser), each tile needs its own image, or the repeat shows as a grid.
     fn cloud(&mut self, k: Key) -> Vec<u8> {
-        let p = (CLOUD_PERIOD >> k.0).max(1);
+        let per = CLOUD_PERIOD >> k.0;
+        let p = if per >= 1 { per } else { i32::MAX };
         let rep = (k.0, k.1.rem_euclid(p), k.2.rem_euclid(p));
         let look = self.pal.look;
         self.clouds
@@ -360,6 +459,7 @@ pub struct MapView {
     tx: mpsc::Sender<Feed>,
     rx: mpsc::Receiver<Image>,
     explored: Arc<AtomicUsize>,
+    store: Arc<Mutex<MapStore>>,
     textures: HashMap<Key, (TextureHandle, u64)>,
     frame: u64,
     shown: [Vec<Key>; 2],
@@ -374,6 +474,7 @@ impl MapView {
             tx: link.tx,
             rx: link.rx,
             explored: link.explored,
+            store: link.store,
             textures: HashMap::new(),
             frame: 0,
             shown: Default::default(),
@@ -387,6 +488,17 @@ impl MapView {
         let full = std::mem::take(&mut self.full);
         *self = Self::new(link);
         self.full.open = full.open;
+    }
+
+    /// The surface block height at block column (x, z) as the map knows it (water included), or None where the
+    /// map has no ground yet. Read when the player picks a spot on the map, so it is a single cell lookup.
+    pub fn surface_at(&self, x: i32, z: i32) -> Option<i32> {
+        let cell = self
+            .store
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .cell(x, z);
+        cell.known().then(|| cell.surface())
     }
 
     /// Chunk columns explored in this world.

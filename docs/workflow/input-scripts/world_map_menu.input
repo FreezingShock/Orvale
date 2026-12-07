@@ -1,0 +1,14 @@
+# World map right-click menu: open N, right-click a spot, shot the menu, then pick "Teleport here" (the first item
+# under the pointer, about 45 px below and 5 px right of the click) and shot the result. The shots are the check by eye.
+wait_ms 3000
+click left 640 466
+wait_ms 14000
+key tap KeyN
+wait_ms 2500
+click right 560 300
+wait_ms 1500
+shot map_menu_open
+click left 605 347
+wait_ms 2500
+shot map_after_teleport
+quit
