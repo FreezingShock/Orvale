@@ -1022,7 +1022,7 @@ impl Launcher {
                         at.elapsed().as_secs_f32(),
                     );
                 } else if let Some(run) = &self.running {
-                    ui::progress_button(ui, "play_button", slot, run.progress);
+                    ui::progress_button(ui, "play_button", slot, run.progress, run.label);
                 } else if matches!(self.update, Status::Behind(_) | Status::NeedsBuild) {
                     let clicked = ui::bevel_button(
                         ui,
