@@ -225,6 +225,26 @@ mod tests {
     use std::collections::HashSet;
 
     #[test]
+    fn worn_pieces_show_their_set_in_their_own_slot() {
+        use crate::gameplay::item::Gear;
+        use crate::gameplay::profile::Equipment;
+        let mut eq = Equipment::default();
+        eq.armour[0] = Some(Gear::new("orvale:slate_helmet"));
+        eq.armour[2] = Some(Gear::new("orvale:wood_leggings"));
+        let index = |key: &str| SET_KEYS.iter().position(|k| *k == key).unwrap() as u8;
+        assert_eq!(
+            worn_sets(&eq),
+            [Some(index("slate")), None, Some(index("wood")), None]
+        );
+        assert_eq!(
+            set_index("orvale:slate_helmet"),
+            Some(index("slate") as usize)
+        );
+        assert_eq!(set_index("orvale:wood_sword"), None, "a tool is not armour");
+        assert_eq!(set_index("dirt"), None);
+    }
+
+    #[test]
     fn no_cell_is_filled_twice_and_no_armour_is_black() {
         for k in Kind::ALL {
             for set in 0..SET_KEYS.len() as u8 {
