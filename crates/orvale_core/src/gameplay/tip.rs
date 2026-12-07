@@ -44,6 +44,10 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     if def.power > 0.0 {
         lines.push(format!("Power {:.1}", def.power));
     }
+    // Stat lines first: the icon and the value, as the Your Profile page shows them.
+    for (stat, value) in crate::stats::gear_lines(gear) {
+        lines.push(crate::stats::line_text(stat, value));
+    }
     let mut tags = vec![format!("TIER {}", def.tier)];
     if let Layer::Tool(action) = def.layer {
         tags.push(action.name().to_uppercase());
