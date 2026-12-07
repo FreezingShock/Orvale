@@ -1657,6 +1657,8 @@ const TIP_PAD: f32 = 14.0;
 const TIP_NAME_SIZE: f32 = 22.0;
 const TIP_LINE_SIZE: f32 = 15.0;
 const TIP_LINE_H: f32 = 20.0;
+/// A stat row: tall enough for its 2x icon (14 cells at 2 points, with the outline) and its text.
+const STAT_ROW_H: f32 = 30.0;
 /// The width of the tooltip's stats section: the content width, from its left edge to the amounts' right edge.
 const TIP_STAT_W: f32 = TIP_WIDTH - 2.0 * TIP_PAD;
 const TIP_TAG_SIZE: f32 = 12.5;
@@ -1717,12 +1719,12 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
     let stats_h = if c.stat_lines.is_empty() {
         0.0
     } else {
-        8.0 + c.stat_lines.len() as f32 * TIP_LINE_H
+        8.0 + c.stat_lines.len() as f32 * STAT_ROW_H
     };
     let set_h = c
         .set
         .as_ref()
-        .map_or(0.0, |s| 10.0 + TIP_LINE_H * (1.0 + s.rows.len() as f32));
+        .map_or(0.0, |s| 10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32);
     let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h;
     let tags_h = tag_rows.len() as f32 * (TIP_TAG_H + TIP_TAG_GAP);
     let height = TIP_PAD
@@ -1767,13 +1769,13 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
             x,
             y,
             stat.icon(),
-            x + 18.0,
+            x + 32.0,
             info.name,
             colour(orvale_core::profile_page::tint(info.name)),
             &amount,
             x + TIP_STAT_W,
         );
-        y += TIP_LINE_H;
+        y += STAT_ROW_H;
     }
     for line in &c.lines {
         p.text(
@@ -1822,13 +1824,13 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
                 icon_x,
                 y,
                 row.stat.icon(),
-                icon_x + 16.0,
+                icon_x + 32.0,
                 info.name,
                 stat_colour,
                 &amount,
                 x + TIP_STAT_W,
             );
-            y += TIP_LINE_H;
+            y += STAT_ROW_H;
         }
     }
 }
@@ -1840,7 +1842,6 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     let base_rgb = rar.colour();
     let dark = mix(base_rgb, [0, 0, 0], 0.62);
     let light = mix(base_rgb, [255, 255, 255], 0.38);
-    let base = colour(base_rgb);
     // The preview is a bevelled frame: a dark fill, a gloss on its top half, a rarity outline and an inner rarity
     // line that follows the bevel.
     let icon = Rect::from_min_size(pos2(x, y), vec2(TIP_HEAD_ICON, TIP_HEAD_ICON));
@@ -1862,7 +1863,7 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     // The pills sit under the title, to the right of the preview.
     let py = y + TIP_HEAD_NAME + 9.0;
     let label = rar.name().to_uppercase();
-    let stars = rar == Rarity::Legendary;
+    let stars = rar >= Rarity::Legendary;
     let rarity_w = pill_width(p, &label, stars);
     let rarity_rect = Rect::from_min_size(pos2(tx, py), vec2(rarity_w, TIP_PILL_H));
     pill(p, rarity_rect, &label, colour(dark), colour(light), colour(light));
@@ -2542,10 +2543,6 @@ fn shadow_of(c: Color32) -> Color32 {
     Color32::from_rgb(c.r() / 4, c.g() / 4, c.b() / 4)
 }
 
-/// The palette that draws a sprite's shadow: every drawn pixel in one dark ink.
-fn shadow_ink(c: char) -> Option<[u8; 3]> {
-    orvale_core::hub::sprites::color(c).map(|_| [10, 8, 20])
-}
 
 /// One stat row in a tooltip. The icon, the name, the dots and the amount sit on whole pixels, and each has a 1 px
 /// dark shadow. The dots are light grey, one every 4 px on the text's baseline, and run from the name to the amount.
@@ -2564,10 +2561,10 @@ fn stat_row(
     let (x, y) = (x.round(), y.round());
     let name_x = name_x.round();
     let right = right.round();
-    // The icon is 1.1 points a cell: a 1 point cell is snapped away by egui, and 2x is too tall for a 20 point row.
+    // The icon is drawn at 2 points a cell, an integer scale, so every cell is a crisp 2x2 block.
     let icon_at = pos2(x, y + 1.0);
-    crate::menu::sprite::draw(p, icon, shadow_ink, icon_at + vec2(1.0, 1.0), 1.1, false);
-    crate::menu::sprite::draw(p, icon, orvale_core::hub::sprites::color, icon_at, 1.1, false);
+    let main = [name_colour.r(), name_colour.g(), name_colour.b()];
+    crate::menu::sprite::draw_mono(p, icon, main, icon_at, 2.0);
     let font = body(TIP_LINE_SIZE);
     let shadowed = |at: Pos2, anchor: Align2, text: &str, c: Color32| {
         p.text(at + vec2(1.0, 1.0), anchor, text, font.clone(), shadow_of(c));
@@ -2595,7 +2592,7 @@ fn stat_row(
         p.layout_job(amount_job(false)),
         Color32::WHITE,
     );
-    let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, TIP_LINE_H));
+    let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, STAT_ROW_H));
     let baseline = (y + TIP_LINE_SIZE * 0.85).round();
     let mut dx = (name_rect.right() + 6.0).round();
     while dx < amount_rect.left() - 6.0 {

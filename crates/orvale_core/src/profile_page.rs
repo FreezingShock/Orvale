@@ -59,19 +59,10 @@ const FISHING: &[Attribute] = &[
 
 /// The colour an attribute's name shows in the hover list. Each name has its own hue, from the Orvale palette.
 pub fn tint(name: &str) -> Rgb {
-    match name {
-        "Health" => [0xE0, 0x4A, 0x4A],
-        // Body and combat stats the player reads at a glance: Speed white, Defense green, the crit pair blue.
-        "Speed" => [0xF4, 0xF4, 0xF4],
-        "Defense" => [0x7F, 0xD0, 0x6A],
-        "Crit Chance" | "Crit Damage" => [0x5F, 0xB4, 0xFF],
-        "Attack Speed" | "Bite Speed" | "Harvest Speed" => theme::RARITY_UNCOMMON,
-        "Ore Luck" | "Catch Luck" | "Sapling Luck" | "Seed Luck" => theme::RARITY_EPIC,
-        "Damage" | "Chop Power" | "Breaking Power" => theme::EMBER,
-        "Mining Fortune" | "Wood Yield" | "Crop Yield" => theme::GLOW,
-        "Mining Speed" | "Knockback" | "Line Strength" => theme::RARITY_RARE,
-        _ => theme::CREAM,
-    }
+    crate::stats::REGISTRY
+        .iter()
+        .find(|row| row.name == name)
+        .map_or(theme::CREAM, |row| crate::stats::colour(row.stat))
 }
 
 /// The attribute lines a skill's slot lists, in order.
