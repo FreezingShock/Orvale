@@ -399,10 +399,11 @@ pub enum Action {
     Vsync,
     NewSeed,
     SeedPrompt,
+    Map,
 }
 
 impl Action {
-    pub const ALL: [Action; 34] = [
+    pub const ALL: [Action; 35] = [
         Action::Forward,
         Action::Left,
         Action::Back,
@@ -437,6 +438,7 @@ impl Action {
         Action::Vsync,
         Action::NewSeed,
         Action::SeedPrompt,
+        Action::Map,
     ];
 
     /// The section this action is listed under.
@@ -448,7 +450,7 @@ impl Action {
             Pack | Drop | HotbarPrev | HotbarNext => Section::Inventory,
             Hotbar1 | Hotbar2 | Hotbar3 | Hotbar4 | Hotbar5 | Hotbar6 | Hotbar7 | Hotbar8
             | Hotbar9 => Section::Hotbar,
-            Hub | Buttons | Time => Section::Interface,
+            Hub | Buttons | Time | Map => Section::Interface,
             Chat | ChatCommand => Section::Chat,
             View => Section::Camera,
             Info | Vsync | NewSeed | SeedPrompt => Section::Debug,
@@ -493,6 +495,7 @@ impl Action {
             Vsync => "Toggle vsync",
             NewSeed => "New random seed",
             SeedPrompt => "Enter a seed",
+            Map => "Open the world map",
         }
     }
 

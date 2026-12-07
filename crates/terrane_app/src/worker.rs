@@ -121,7 +121,17 @@ fn save_world(world: &mut World, tx: &mpsc::Sender<Msg>, failing: &mut bool) -> 
     }
 }
 
-/// Start the world thread for `seed`. Returns its channels and handle.
+/// The world map's colours, from the game's palette: blue-purple shade, sea, foam, and a three-band cloud.
+pub(crate) const MAP_LOOK: terrane_core::map::Look = terrane_core::map::Look {
+    shade: orvale_core::theme::DUSK,
+    water: [60, 140, 190],
+    deep: [34, 58, 112],
+    foam: [236, 240, 238],
+    cloud: [[0xF6, 0xF1, 0xF2], [0xE5, 0xE0, 0xEC], [0xCC, 0xC6, 0xDC]],
+};
+
+/// Start the world thread for `seed`, and the map thread it feeds. Returns the world's channels and handle, and the
+/// map's link. The map thread is saved and joined by the world thread when it quits.
 pub(crate) fn start_world(
     seed: u64,
     view: (i32, u8),
@@ -130,16 +140,31 @@ pub(crate) fn start_world(
     mpsc::Sender<Cmd>,
     mpsc::Receiver<Msg>,
     std::thread::JoinHandle<()>,
+    crate::map::Link,
 ) {
     // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
     orvale_core::ground::mark_prop_blocks();
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
+    let (link, map_thread) = crate::map::start(
+        Some(std::path::PathBuf::from(format!("saves/seed_{seed}/map"))),
+        crate::map::Palette {
+            color: orvale_core::blocks::color,
+            water: Block::Water as u8,
+            look: MAP_LOOK,
+        },
+    );
+    let feed = link.tx.clone();
     let thread = std::thread::Builder::new()
         .name("world".into())
-        .spawn(move || worker(seed, view, leaf, world_rx, world_tx))
+        .spawn(move || {
+            worker(seed, view, leaf, world_rx, world_tx, &feed);
+            // The map saves its tiles on the way out; wait for it, so a quit that joins this thread finds them saved.
+            let _ = feed.send(crate::map::Feed::Quit);
+            let _ = map_thread.join();
+        })
         .expect("start world thread");
-    (to_world, from_world, thread)
+    (to_world, from_world, thread, link)
 }
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
@@ -150,6 +175,7 @@ fn worker(
     mut leaf: u8,
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
+    map: &mpsc::Sender<crate::map::Feed>,
 ) {
     let store =
         RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok();
@@ -247,6 +273,7 @@ fn worker(
                     dirty = true;
                 }
                 Cmd::Save(reply) => {
+                    let _ = map.send(crate::map::Feed::Save);
                     let _ = reply.send(save_world(&mut world, &tx, &mut failing));
                 }
                 Cmd::Quit => {
@@ -392,6 +419,8 @@ fn worker(
                 orvale_core::blocks::color,
             )
         };
+        // The map reads the chunk columns of this batch once they are prepared (see `map`).
+        let map_cols = crate::map::columns_of(batch.iter().map(|(p, _)| *p));
         let next = match (inflight.take(), batch.is_empty()) {
             (Some(cur), false) => {
                 let nxt = start(&mut world, batch);
@@ -410,6 +439,13 @@ fn worker(
             (None, true) => None,
         };
         inflight = next;
+        if !map_cols.is_empty() {
+            let view = world.shared_for(&crate::map::positions_of(&map_cols));
+            let _ = map.send(crate::map::Feed::Columns {
+                view,
+                cols: map_cols,
+            });
+        }
         if inflight.is_some() {
             // The housekeeping below needs every chunk of this round sent, so it waits for the batch in flight.
             continue;
