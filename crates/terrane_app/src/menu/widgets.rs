@@ -307,13 +307,15 @@ pub fn button_lead(
         forced,
         theme::MOTION_HOVER_MS,
     );
-    let sink = hot_amount(
+    // The press sinks with an ease-out: it drops fast on the first frames, then settles, so a click reads as a
+    // physical push rather than a slow fade. The forced state still lands exactly at its end value.
+    let sink = terrane_ui::motion::out_cubic(hot_amount(
         ui,
         resp.id.with("down"),
         state == State::Press,
         forced,
         theme::MOTION_PRESS_MS,
-    );
+    ));
     let chamfer = theme::BUTTON_CHAMFER;
     // A primary button stands on a darker step: the face is shorter by that step, and the step shows below it.
     let primary = tone == Tone::Primary;
