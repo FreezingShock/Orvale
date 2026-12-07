@@ -7,11 +7,9 @@ Every thread reads four things, in this order, and nothing else until it knows i
 3. `PITFALLS.md`: always-read rules (Code, Repo and parallel threads). Its index says which area file to read too.
 4. `docs/WORKFLOW.md`: the steps, from branch to hand-back.
 
-Those four are about 29 KB (measured 6 Dec 2026, was 31 KB on 5 Dec: CLAUDE.md 5.3 KB, this file 6.1 KB, PITFALLS.md 8.1 KB, WORKFLOW.md 9.4 KB). Every file in the area row is read on demand. How the code works is in `docs/kb/` (one file per
+Every file in the area row is read on demand. How the code works is in `docs/kb/` (one file per
 subsystem, listed in `docs/kb/INDEX.md`, read only the file named in your row). The code wins over any doc: if a path has
-moved, fix the doc in your PR.
-
-Checked against `main` at `9bee40c` on 6 Dec 2026.
+moved, fix the doc in your PR. Cheap reading and running (grep first, quiet builds): `docs/workflow/read-cheaply.md`.
 
 ## Area map
 
