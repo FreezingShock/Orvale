@@ -243,7 +243,9 @@ fn fs_surface(in: SurfOut) -> @location(0) vec4<f32> {
     let line2 = (1.0 - smoothstep(band2 * 0.5, band2, abs(s_deep + wob2 - LINE_S))) * ring * 0.9;
     // Only the top surface gets foam. The side walls would otherwise draw a grid of lines.
     let top = select(0.0, 1.0, in.face == 2.0);
-    let foam = clamp(max(line * 0.92, line2) * top, 0.0, 1.0);
+    // Foam only at the sea's own level: rivers and lakes above it meet their banks without a white rim.
+    let at_sea = 1.0 - smoothstep(SEA_F + 1.5, SEA_F + 2.0, in.world.y);
+    let foam = clamp(max(line * 0.92, line2) * top * at_sea, 0.0, 1.0);
     c = mix(c, vec3<f32>(1.0), foam);
     // Warm block light (TERRANE_BLOCK_LIGHT): the same warm gain as the solid blocks (mesh::lit), and it only brightens.
     c = c * (vec3<f32>(1.0) + 1.2 * in.lamp * vec3<f32>(1.0, 0.74, 0.5));

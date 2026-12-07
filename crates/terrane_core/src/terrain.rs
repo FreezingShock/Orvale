@@ -69,7 +69,7 @@ fn island_rise(seed: u64, x: f32, z: f32) -> f32 {
 /// Hash for the shore memo's (x, z, seed) keys. The memo only speeds up lookups, so any hash of the key does:
 /// a multiply and a mix replace SipHash, which cost about a tenth of level-0 generation in the shore search.
 #[derive(Default)]
-struct MemoHasher(u64);
+pub(crate) struct MemoHasher(u64);
 
 impl std::hash::Hasher for MemoHasher {
     #[inline]
@@ -205,10 +205,11 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     // Wet lowland flattens into wet flats a few blocks above the sea, with pools in the hollows.
     let low = 1.0 - smoothstep(sea + 6.0, sea + 20.0, broad);
     if st.wet > 0.0 && low > 0.0 {
-        let pond = fbm(seed ^ salt::POND, x * 0.022, z * 0.022, 2);
-        // Low, gently rolling flats a few blocks over the sea, with shallow pools in the hollows.
+        let pond = fbm(seed ^ salt::POND, x * 0.009, z * 0.009, 2);
+        // Low, gently rolling flats a few blocks over the sea, with a few broad pools in the deepest hollows (not a
+        // field of small round ponds).
         let flat =
-            sea + 4.5 + (h - sea) * 0.25 + (0.5 - pond) * 6.0 - smoothstep(0.52, 0.82, pond) * 7.0;
+            sea + 4.5 + (h - sea) * 0.25 + (0.5 - pond) * 4.0 - smoothstep(0.62, 0.86, pond) * 6.5;
         h += (flat - h) * st.wet * low * 0.85;
     }
     // Rare landforms, each only in its own country. Kept apart from the height and returned on their own: the plan
@@ -347,36 +348,33 @@ pub fn level_at(seed: u64, x: f32, z: f32) -> f32 {
     SEA as f32 + (LEVEL_SHARE * e - LEVEL_MARGIN).max(0.0)
 }
 
-/// The water level of the rivers at a column (see `level_at`), read on the middle line of each river near enough to
-/// have found it, so it is the same right across a channel. Where a stream runs into a great river's valley its level
-/// eases toward the great river's, so the two meet at one level. The sea's level where no river is near.
-pub fn river_level(seed: u64, x: f32, z: f32, rivers: &landform::Rivers) -> f32 {
-    let at = |c: &landform::RiverCut| {
-        c.present().then(|| {
-            let (px, pz) = c.centre.unwrap_or((x, z));
-            level_at(seed, px, pz)
-        })
-    };
-    match (at(rivers.great()), at(rivers.stream())) {
-        (Some(g), Some(s)) => s + (g - s) * rivers.great().strength(),
-        (Some(l), None) | (None, Some(l)) => l,
-        (None, None) => SEA as f32,
+/// The water level of the rivers at a column: the level of the river whose channel holds it most, or of the nearer
+/// river when neither channel reaches it. The sea's level where no river is near.
+pub fn river_level(_seed: u64, _x: f32, _z: f32, rivers: &landform::Rivers) -> f32 {
+    holding(rivers).map_or(SEA as f32, |c| c.level)
+}
+
+/// The river cut that holds a column most: the stronger channel, else the nearer river.
+fn holding(rivers: &landform::Rivers) -> Option<&landform::RiverCut> {
+    let (g, s) = (rivers.great(), rivers.stream());
+    match (g.present(), s.present()) {
+        (false, false) => None,
+        (true, false) => Some(g),
+        (false, true) => Some(s),
+        (true, true) => Some(
+            if g.channel > s.channel || (g.channel == s.channel && g.past <= s.past) {
+                g
+            } else {
+                s
+            },
+        ),
     }
 }
 
-/// A lake's one water level: the lowest river level round its rim and at its centre, so the land round it always
-/// stands above the water. The value sits half a block over its top block, so rounding never splits a lake.
-pub fn lake_level(seed: u64, lake: &landform::Lake) -> f32 {
-    let mut low = level_at(seed, lake.x, lake.z);
-    for k in 0..8 {
-        let t = k as f32 * std::f32::consts::FRAC_PI_4;
-        low = low.min(level_at(
-            seed,
-            lake.x + t.cos() * lake.r,
-            lake.z + t.sin() * lake.r,
-        ));
-    }
-    water_top(low) as f32 + 0.5
+/// A lake's one water level, from its pit (`rivernet`). The value sits half a block over its top block, so rounding
+/// never splits a lake.
+pub fn lake_level(_seed: u64, lake: &landform::Lake) -> f32 {
+    water_top(lake.level) as f32 + 0.5
 }
 
 /// Whether the lake whose basin is centred at (x, z) exists, from its roll (0..1): lakes lie in the lowland and the
@@ -466,6 +464,9 @@ pub struct Surface {
     /// The highest block that holds water at this column (`SEA` for the sea). Water fills every block above the
     /// ground up to and including this one.
     pub water: i32,
+    /// The water top of a river channel or lake within a few blocks of this column (`SEA` when none is). Coarse
+    /// levels read it to find narrow channels their own samples step over.
+    pub water_near: i32,
 }
 /// Rolling relief past the spawn plaza's flat pad. `rim` is the rim distance in blocks, `pad` the flat pad's
 /// edge and `end` the far end of the blend. Zero on the pad and the village (its farms reach about 50 blocks
@@ -661,31 +662,52 @@ impl Terrain {
         let keep = smoothstep(3.0, 12.0, td);
         let mut h = base + extra * keep;
         h = offshore(seed, x, z, h);
-        let mut level = SEA as f32;
         let a = h - SEA as f32;
         let in_span = a > landform::RIVER_SPAN.0 && a < landform::RIVER_SPAN.1;
         let cut = in_span.then(|| landform::river(seed, x, z));
-        if let Some(cut) = &cut {
-            level = river_level(seed, x, z, cut);
-        }
-        // Lakes: a basin sinks to a few blocks under the lake's own level, and the water over it is flat. A trail
-        // keeps its ground, so it crosses on a causeway.
+        // Water stands only where a river's channel or a lake holds it. Everywhere else the water level is the sea's,
+        // so a dip in a valley's side stays dry instead of filling to the river's level.
+        let mut water = SEA;
+        let mut water_near = SEA;
+        let mut lake_top = None;
+        // Lakes: low ground round the basin rises to a rim a little over the water, then the basin sinks to a few
+        // blocks under the lake's level, so the shore is soft and follows the basin, not every dip in the land. A
+        // trail keeps its ground, so it crosses on a causeway.
         if keep > 0.0 {
             if let Some(lake) =
                 landform::lake(seed, x, z, &|x, z, roll| lake_allowed(seed, x, z, roll))
             {
                 let l = lake.strength * keep;
                 if l > 0.0 {
-                    let lake_level = lake_level(seed, &lake);
-                    h = h.min(h + (lake_level - 4.0 - h) * l);
-                    level += (lake_level - level) * smoothstep(0.0, 0.4, l);
+                    let level = lake_level(seed, &lake);
+                    let top = water_top(level);
+                    let rim = top as f32 + 1.5;
+                    let raised = h.max(h + (rim - h) * smoothstep(0.0, 0.2, l));
+                    h = raised.min(raised + (level - 4.0 - raised) * smoothstep(0.1, 1.0, l));
+                    water = water.max(top);
+                    water_near = water_near.max(top);
+                    lake_top = Some(level);
                 }
             }
         }
-        // Rivers wind across the low and hilly land, stepping down from the hills to the sea or a lake.
-        let mut water = water_top(level);
-        if let Some(cut) = cut {
-            let carved = landform::carve_river(h, cut, mountains, 1.0, level, water);
+        // Rivers run down the drainage network, stepping down from the hills to the sea or a lake.
+        if let Some(mut cut) = cut {
+            // A river running into a lake comes down to the lake's level inside it, so its channel meets the lake.
+            if let Some(lake) = lake_top {
+                for c in cut.0.iter_mut() {
+                    c.level = c.level.min(lake);
+                }
+            }
+            let carved = landform::carve_river(h, cut, mountains, 1.0);
+            if let Some(c) = holding(&cut) {
+                // Inside a lake its own flat level stands; a river running in meets it there.
+                if c.channel > 0.0 && lake_top.is_none() {
+                    water = water.max(water_top(c.level));
+                }
+                if c.past < 6.0 {
+                    water_near = water_near.max(water_top(c.level));
+                }
+            }
             // A trail fords the river on a low causeway a block or so above the water, which slopes into the
             // valley on either side instead of standing up as a wall of the old ground.
             let ford = carved.max(h.min(water as f32 + 1.5));
@@ -724,7 +746,12 @@ impl Terrain {
                     * smoothstep(SEA as f32 + 1.0, SEA as f32 + 6.0, h);
             }
         }
-        Surface { h, on_trail, water }
+        Surface {
+            h,
+            on_trail,
+            water,
+            water_near,
+        }
     }
     /// The top block of a column in the spawn plaza's flat ground, or the block it already had.
     /// The paving is laid over the flat pad, a circle, so its edge is where the ground starts to bend
@@ -824,7 +851,9 @@ impl Terrain {
         near: Near,
         exact_top: bool,
     ) -> Column {
-        let Surface { h, on_trail, water } = surface;
+        let Surface {
+            h, on_trail, water, ..
+        } = surface;
         let search = WaterSearch::new(self, x, z, near);
         let seed = self.plan.seed;
         let (xf, zf) = (x as f32, z as f32);
