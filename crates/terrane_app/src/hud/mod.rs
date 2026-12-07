@@ -183,6 +183,14 @@ pub struct Hud {
     pub craft_t: Tween,
     /// What the crafting search bar holds.
     pub craft_search: String,
+    /// The creative window is open (E in Creative mode). It is a face of the Pack: `pack_open` is true too.
+    pub creative_open: bool,
+    /// The creative window's selected tab: 0 is All, then the categories in order.
+    pub creative_tab: usize,
+    /// The creative window's search text.
+    pub creative_search: String,
+    /// The first visible row of the creative grid.
+    pub creative_scroll: usize,
     /// The last craft failed, so the window says why.
     pub craft_failed: bool,
     /// How far the crafting window's recipe list is scrolled, in points from its top.
@@ -378,6 +386,20 @@ impl Hud {
     /// E: opens the Pack on gear and crafting; with the book showing it swaps back to gear; with gear showing it
     /// closes the Pack. Returns what the app must do besides: `Some(true)` to take the mouse (Pack opened), `Some(false)`
     /// to give it back (Pack closed), `None` for neither.
+    /// E in Creative mode: opens the creative window, or closes whatever face of the Pack is open.
+    pub fn press_creative(&mut self) -> Option<bool> {
+        if self.pack_open {
+            self.shut_pack();
+            Some(false)
+        } else {
+            self.creative_open = true;
+            self.set_pack_open(true);
+            self.set_book_open(false);
+            self.book_t.pose(0.0);
+            Some(true)
+        }
+    }
+
     pub fn press_pack(&mut self) -> Option<bool> {
         if self.pack_open {
             if self.book_open {
@@ -396,6 +418,10 @@ impl Hud {
     /// M: opens the Pack on the book, swaps to the book from gear, or closes the Pack when the book is showing. The
     /// second value is true when the book must start from its first page.
     pub fn press_book(&mut self) -> (Option<bool>, bool) {
+        if self.creative_open {
+            self.show_pack(true);
+            return (None, true);
+        }
         if self.pack_open {
             if self.book_open {
                 self.shut_pack();
@@ -412,6 +438,7 @@ impl Hud {
 
     /// Opens the Pack already on its book (`book`) or on gear and crafting.
     pub fn show_pack(&mut self, book: bool) {
+        self.creative_open = false;
         self.set_pack_open(true);
         self.set_book_open(book);
         self.book_t.pose(if book { 1.0 } else { 0.0 });
@@ -419,6 +446,7 @@ impl Hud {
 
     /// Closes the Pack and the crafting window.
     pub fn shut_pack(&mut self) {
+        self.creative_open = false;
         self.set_pack_open(false);
         self.craft_open = false;
         self.craft_t.pose(0.0);
@@ -959,8 +987,17 @@ pub fn demo_look(name: &str) -> Option<[f32; 2]> {
 /// The game's book, as the Pack calls it: draw it in the room `BookFrame` gives and say what the player asked for.
 pub type BookDraw<'a> =
     &'a dyn Fn(&Context, crate::game::BookFrame, &mut Hud, &mut Profile) -> crate::game::BookAct;
+/// The game's creative window, drawn in the Pack's place while `Hud::creative_open` is set. The last argument is the
+/// Pack's open motion (0 shut to 1 open).
+pub type CreativeDraw<'a> = &'a dyn Fn(&Context, &mut Hud, &mut Profile, f32);
 
-pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: BookDraw) {
+pub fn show(
+    ctx: &Context,
+    hud: &mut Hud,
+    profile: &mut Profile,
+    book: BookDraw,
+    creative: CreativeDraw,
+) {
     let screen = ctx.screen_rect();
     hud.pointer = match hud.demo_pointer {
         Some([fx, fy]) => Some(egui::pos2(
@@ -986,7 +1023,12 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: BookDraw)
         ctx.request_repaint();
     }
     if hud.pack_open || hud.pack_motion.moving() {
-        pack::show(ctx, hud, profile, book);
+        if hud.creative_open {
+            let open = hud.pack_motion.eased(terrane_ui::motion::out_cubic);
+            creative(ctx, hud, profile, open);
+        } else {
+            pack::show(ctx, hud, profile, book);
+        }
     }
     update(ctx, hud, profile);
     // The tooltip follows the pointer, or the demo's place for a capture. None while a drag carries its stack.

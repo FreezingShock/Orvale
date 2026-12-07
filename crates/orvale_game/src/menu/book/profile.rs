@@ -9,11 +9,13 @@ use orvale_core::gameplay::item::Gear;
 use orvale_core::profile_page::{self, Attribute};
 
 /// The vertical gap between gear slots.
-const GEAR_ROW_GAP: f32 = 8.0;
+const GEAR_ROW_GAP: f32 = 6.0;
+/// Gear slots match the inventory's slot size.
+const GEAR_S: f32 = 50.0;
 /// The gap between skill slots.
 const SKILL_GAP: f32 = 8.0;
 /// A sharp label panel's height.
-const LABEL_H: f32 = 24.0;
+const LABEL_H: f32 = 14.0;
 
 /// The armour column, top to bottom: helmet, chestplate, leggings, boots.
 const ARMOUR_ICONS: [&str; 4] = [
@@ -61,13 +63,14 @@ pub(super) fn view(
         rp,
         None,
     );
-    let top = inner.top() + HEAD_H + 14.0;
+    let top = inner.top() + HEAD_H + 6.0;
     let bottom = inner.bottom() - FOOT_H - 8.0;
-    let body_h = bottom - top - LABEL_H - 10.0;
+    let body_h = bottom - top - LABEL_H - 6.0;
 
     // Gear block at the left: the armour column, then the trinket column flush against it. Each slot is sized so
     // four rows fit the body.
-    let gear_s = ((body_h - 3.0 * GEAR_ROW_GAP) / 4.0).clamp(24.0, 52.0);
+    let gear_s = GEAR_S;
+    let _ = body_h;
     let gear_x = inner.left() + 16.0;
     let gear_w = gear_s * 2.0;
     label_panel(
@@ -75,7 +78,7 @@ pub(super) fn view(
         Rect::from_min_size(Pos2::new(gear_x, top), Vec2::new(gear_w, LABEL_H)),
         "GEAR",
     );
-    let gear_top = top + LABEL_H + 10.0;
+    let gear_top = top + LABEL_H + 6.0;
     for (i, key) in ARMOUR_ICONS.iter().enumerate() {
         let at = Pos2::new(gear_x, gear_top + i as f32 * (gear_s + GEAR_ROW_GAP));
         let worn = profile.equipment.armour[i].as_ref();
@@ -105,16 +108,18 @@ pub(super) fn view(
     }
 
     // Skills block at the right: one row of six slots under an ATTRIBUTES panel, sized to the width left over.
-    let skills_x = gear_x + gear_w + 56.0;
-    let skills_right = inner.right() - 16.0;
-    let skill_s = ((skills_right - skills_x - 5.0 * SKILL_GAP) / 6.0).clamp(36.0, 72.0);
+    // The skills row is centred in the space right of the gear block.
+    let region_left = gear_x + gear_w + 16.0;
+    let region_right = inner.right() - 16.0;
+    let skill_s = ((region_right - region_left - 5.0 * SKILL_GAP) / 6.0).clamp(36.0, 72.0);
     let skills_w = skill_s * 6.0 + SKILL_GAP * 5.0;
+    let skills_x = region_left + ((region_right - region_left) - skills_w) / 2.0;
     label_panel(
         &p,
         Rect::from_min_size(Pos2::new(skills_x, top), Vec2::new(skills_w, LABEL_H)),
         "ATTRIBUTES",
     );
-    let skills_top = top + LABEL_H + 10.0;
+    let skills_top = top + LABEL_H + 6.0;
     for (i, (skill, key, name)) in SKILLS.iter().enumerate() {
         let at = Pos2::new(skills_x + i as f32 * (skill_s + SKILL_GAP), skills_top);
         let level = profile_page::level(profile, *skill);
@@ -130,39 +135,27 @@ pub(super) fn view(
         );
     }
 
-    // The preview space: a sharp frame between the two blocks, where the player's figure is drawn.
-    let pv_left = gear_x + gear_w + 12.0;
-    let pv_right = skills_x - 12.0;
-    if pv_right > pv_left + 20.0 {
-        let frame = Rect::from_min_max(Pos2::new(pv_left, top), Pos2::new(pv_right, bottom));
-        p.rect_stroke(
-            frame,
-            0.0,
-            Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
-            egui::StrokeKind::Inside,
-        );
-    }
-
     footer(ui, inner, BookPage::Main, nav, Beat::SHOWN);
 }
 
 /// A sharp label panel with a caption, in the Hearthbook's shade and rule colours.
 fn label_panel(p: &Painter, rect: Rect, caption: &str) {
-    p.rect_filled(rect, 0.0, col(theme::SHADE, 0.95));
-    p.rect_stroke(
-        rect,
-        0.0,
-        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
-        egui::StrokeKind::Inside,
-    );
+    // A small caption over a thin rule: a heading, not a box, so it does not compete with the slots.
     plate::text(
         p,
-        rect.center(),
-        Align2::CENTER_CENTER,
+        Pos2::new(rect.left() + 2.0, rect.center().y),
+        Align2::LEFT_CENTER,
         caption,
-        display_font(13.0),
+        display_font(10.0),
         theme::EMBER,
         1.0,
+    );
+    p.line_segment(
+        [
+            Pos2::new(rect.left(), rect.bottom()),
+            Pos2::new(rect.right(), rect.bottom()),
+        ],
+        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
     );
 }
 
@@ -179,17 +172,19 @@ fn gear_slot(ui: &mut Ui, p: &Painter, rect: Rect, icon: &str, worn: Option<&Gea
             gold: worn.is_some(),
             warm: false,
             locked: false,
-            small: true,
+            small: false,
             big: false,
             accent: None,
         },
     );
-    let s = sprite_size(PX_BANNER);
+    // The art fills most of the slot, so the gear reads at a glance.
+    let px = face.width() * 0.8 / 12.0;
+    let s = sprite_size(px);
     sprite(
         p,
         icon,
         Pos2::new(face.center().x - s / 2.0, face.center().y - s / 2.0),
-        PX_BANNER,
+        px,
         worn.is_none(),
     );
     if let Some(gear) = worn {

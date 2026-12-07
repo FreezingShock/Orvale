@@ -1883,8 +1883,12 @@ pub(super) fn buttons_sidebar(
         );
         if active == Some(k) {
             p.rect_filled(row, 0.0, alpha(theme::DUSK, 0.55 * a));
+            // The active row is marked by a thin gold foot rule, not a one-sided bar.
             p.rect_filled(
-                Rect::from_min_size(row.min, Vec2::new(3.0, row.height())),
+                Rect::from_min_size(
+                    Pos2::new(row.left() + 4.0, row.bottom() - 1.0),
+                    Vec2::new(row.width() - 8.0, 1.0),
+                ),
                 0.0,
                 gold,
             );
