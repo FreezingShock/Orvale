@@ -68,10 +68,23 @@ pub struct PressReport {
     pub lost: bool,
 }
 
+/// Milli-XP per XP. Stat XP is stored as whole thousandths, so it is exact and the save holds no decimal.
+pub const XP_SCALE: f64 = 1000.0;
+
+/// XP (decimal) to milli-XP, rounded to the nearest. Negative and non-finite amounts count as nothing.
+pub fn to_milli(xp: f64) -> u64 {
+    if xp.is_finite() && xp > 0.0 {
+        (xp * XP_SCALE).round() as u64
+    } else {
+        0
+    }
+}
+
 /// The whole player state. Everything the game reads about the player comes through here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Profile {
-    stat_xp: Vec<f64>,
+    /// Stat XP in milli-XP (1 XP = 1000), a whole number, so it never drifts.
+    stat_xp: Vec<u64>,
     press_counts: [u32; 6],
     streak: Streak,
     pub inventory: Inventory,
@@ -93,7 +106,7 @@ impl Profile {
     /// A new player: no XP, an empty bag of `DEFAULT_SLOTS`, nothing equipped.
     pub fn new() -> Self {
         Self {
-            stat_xp: vec![0.0; data::STATS.len()],
+            stat_xp: vec![0; data::STATS.len()],
             press_counts: [0; 6],
             streak: Streak::default(),
             inventory: Inventory::new(DEFAULT_SLOTS),
@@ -106,11 +119,16 @@ impl Profile {
 
     /// Total XP of the stat `key`. Zero for an unknown key.
     pub fn xp(&self, key: &str) -> f64 {
-        data::stat_index(key).map_or(0.0, |i| self.stat_xp[i])
+        data::stat_index(key).map_or(0.0, |i| self.stat_xp[i] as f64 / XP_SCALE)
     }
 
-    /// Raw XP per stat, in `data::STATS` order.
-    pub fn xp_by_index(&self) -> &[f64] {
+    /// XP per stat, in `data::STATS` order, as XP (a copy; use `xp_milli_by_index` to read the exact values).
+    pub fn xp_by_index(&self) -> Vec<f64> {
+        self.stat_xp.iter().map(|&m| m as f64 / XP_SCALE).collect()
+    }
+
+    /// Exact XP per stat in milli-XP, in `data::STATS` order. What the save writes.
+    pub fn xp_milli_by_index(&self) -> &[u64] {
         &self.stat_xp
     }
 
@@ -123,7 +141,7 @@ impl Profile {
     /// the Perfect streak. Only the save loader calls this. A slice shorter than the stat list leaves the rest at zero.
     pub fn restore_progress(&mut self, stat_xp: &[f64], press_counts: [u32; 6], streak: u32) {
         for (slot, xp) in self.stat_xp.iter_mut().zip(stat_xp) {
-            *slot = *xp;
+            *slot = to_milli(*xp);
         }
         self.press_counts = press_counts;
         self.streak = Streak::from_count(streak);
@@ -137,7 +155,7 @@ impl Profile {
     pub fn set_level(&mut self, key: &str, level: u32) -> bool {
         match data::stat_index(key) {
             Some(i) => {
-                self.stat_xp[i] = stat::xp_for_level(level);
+                self.stat_xp[i] = to_milli(stat::xp_for_level(level));
                 true
             }
             None => false,
@@ -182,7 +200,7 @@ impl Profile {
                 TrainedBy::Pending(_) => false,
             };
             if trains {
-                self.stat_xp[i] += xp;
+                self.stat_xp[i] = self.stat_xp[i].saturating_add(to_milli(xp));
             }
         }
 
