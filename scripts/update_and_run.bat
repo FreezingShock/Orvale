@@ -29,7 +29,7 @@ if exist "%STAMP%" set /p BUILT=<"%STAMP%"
 set "HEAD_NOW="
 for /f %%c in ('git rev-parse HEAD') do set "HEAD_NOW=%%c"
 set "SKIP_BUILD="
-if defined BUILT if "%BUILT%"=="%HEAD_NOW%" if exist "%LAUNCHER%" set "SKIP_BUILD=1"
+if defined BUILT if "%BUILT%"=="%HEAD_NOW%" if exist "%LAUNCHER%" if exist "%GAME%" set "SKIP_BUILD=1"
 if defined SKIP_BUILD (
   echo Orvale is already up to date. Skipping the build.
 ) else (
