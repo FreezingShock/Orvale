@@ -218,6 +218,26 @@ const fn breaker(
     }
 }
 
+/// A sword of a tier, 1 to 8: a Fight tool. Its power climbs three a tier from 4 (placeholder numbers until Nate
+/// sets them; combat is not built yet). Its recipe is its tier's material, as for the pickaxe of that tier.
+const fn sword(
+    key: &'static str,
+    name: &'static str,
+    tier: u8,
+    recipe: &'static [Cost],
+) -> ItemDef {
+    ItemDef {
+        key,
+        name,
+        layer: Layer::Tool(Action::Fight),
+        tier,
+        power: 1.0 + 3.0 * tier as f32,
+        recipe,
+        reforge_cost: &[],
+        effects: &[],
+    }
+}
+
 /// Items: tools (one per action), armour and accessories, and the break tools.
 pub const ITEMS: &[ItemDef] = &[
     ItemDef {
@@ -245,6 +265,75 @@ pub const ITEMS: &[ItemDef] = &[
         }],
     },
     // Break tools, tiers 1 to 3. Recipes are placeholders from existing materials until the crafting rows land.
+    // The eight swords (7 Dec 2026), one per tier, in the item forge's style.
+    sword(
+        "orvale:wood_sword",
+        "Wood Sword",
+        1,
+        &[("orvale:oak_log", 2), ("orvale:sap", 1)],
+    ),
+    sword(
+        "orvale:stone_sword",
+        "Stone Sword",
+        2,
+        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("cobble", 2)],
+    ),
+    sword(
+        "orvale:iron_sword",
+        "Iron Sword",
+        3,
+        &[("orvale:oak_log", 1), ("orvale:sap", 1), ("iron_ore", 2)],
+    ),
+    sword(
+        "orvale:sunbrass_sword",
+        "Sunbrass Sword",
+        4,
+        &[
+            ("orvale:sunbrass_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    sword(
+        "orvale:azure_sword",
+        "Azure Sword",
+        5,
+        &[
+            ("orvale:azure_steel_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    sword(
+        "orvale:glow_steel_sword",
+        "Glow Steel Sword",
+        6,
+        &[
+            ("orvale:glow_steel_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    sword(
+        "orvale:rime_sword",
+        "Rime Sword",
+        7,
+        &[
+            ("orvale:rime_diamond_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
+    sword(
+        "orvale:verdant_sword",
+        "Verdant Sword",
+        8,
+        &[
+            ("orvale:verdant_ingot", 2),
+            ("orvale:oak_log", 1),
+            ("orvale:sap", 1),
+        ],
+    ),
     breaker(
         "orvale:wood_pickaxe",
         "Wood Pickaxe",
