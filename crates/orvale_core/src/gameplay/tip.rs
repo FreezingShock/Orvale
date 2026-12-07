@@ -52,7 +52,8 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     }
     // Stat lines first, each with its icon, as the Your Profile page shows them.
     let stat_lines = crate::stats::gear_lines(gear);
-    let mut tags = vec![format!("TIER {}", def.tier)];
+    // Tags are the extra labels under the header. The header keeps only the rarity and the type, so no tier tag.
+    let mut tags = Vec::new();
     if let Layer::Tool(action) = def.layer {
         tags.push(action.name().to_uppercase());
     }
@@ -71,16 +72,19 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         }
         tags.push(section.name.to_uppercase());
     }
-    if let Some(prefix) = gear.prefix {
-        let name = data::PREFIXES
-            .iter()
-            .find(|x| x.key == prefix)
-            .map_or(prefix, |x| x.name);
-        lines.push(format!("Prefix {name}"));
-        tags.push(name.to_uppercase());
-    }
+    // A reforge prefix becomes part of the title, not a label.
+    let name = match gear.prefix {
+        Some(prefix) => {
+            let word = data::PREFIXES
+                .iter()
+                .find(|x| x.key == prefix)
+                .map_or(prefix, |x| x.name);
+            format!("{word} {}", def.name)
+        }
+        None => def.name.to_string(),
+    };
     Some(Content {
-        name: def.name.to_string(),
+        name,
         lines,
         stat_lines,
         set,
@@ -153,11 +157,12 @@ mod tests {
     }
 
     #[test]
-    fn a_reforged_tool_lists_its_prefix_as_a_tag() {
+    fn a_reforged_tool_puts_its_prefix_in_the_title() {
         let mut axe = Gear::new("orvale:oak_axe");
         axe.prefix = Some("orvale:swift");
         let c = content(&Stack::Gear(axe)).unwrap();
-        assert!(c.tags.iter().any(|t| t == "SWIFT"));
+        assert_eq!(c.name, "Swift Oak Axe");
+        assert!(!c.tags.iter().any(|t| t == "SWIFT"));
         assert_eq!(c.footer, "UNCOMMON AXE");
     }
 

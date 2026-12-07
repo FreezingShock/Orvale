@@ -1664,10 +1664,11 @@ const TIP_TAG_H: f32 = 20.0;
 const TIP_TAG_GAP: f32 = 6.0;
 const TIP_FOOT_H: f32 = 26.0;
 /// The tooltip header: the preview square, the name's size, and the pills' height and text size.
-const TIP_HEAD_ICON: f32 = 44.0;
+const TIP_HEAD_ICON: f32 = 48.0;
 const TIP_HEAD_H: f32 = TIP_HEAD_ICON;
-const TIP_HEAD_NAME: f32 = 15.0;
+const TIP_HEAD_NAME: f32 = 16.0;
 const TIP_PILL_H: f32 = 16.0;
+const TIP_HEAD_CUT: f32 = 6.0;
 const TIP_PILL_SIZE: f32 = 10.0;
 /// How far the tooltip sits from the pointer.
 const TIP_OFFSET: f32 = 18.0;
@@ -1711,7 +1712,8 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
     let rar = rarity::of(stack).colour();
     let screen = ctx.screen_rect();
 
-    let tag_rows = tag_rows(ctx, &c.tags);
+    // The tag rows are no longer drawn: the header holds the only labels.
+    let tag_rows: Vec<Vec<(String, f32)>> = Vec::new();
     let stats_h = if c.stat_lines.is_empty() {
         0.0
     } else {
@@ -1742,6 +1744,7 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
 
     // The shared tooltip plate (the shrine tooltip's style), with the outline and inner border in the rarity colour.
     crate::menu::plate::tooltip_plate(&p, r, 1.0, rar, rar);
+    crate::menu::plate::stroke_bevel(&p, r, crate::menu::plate::BEVEL, colour(rar));
 
     let x = r.left() + TIP_PAD;
     let mut y = r.top() + TIP_PAD;
@@ -1826,35 +1829,24 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
             y += TIP_LINE_H;
         }
     }
-    if !tag_rows.is_empty() {
-        y += 6.0;
-        for row in &tag_rows {
-            let mut tx = x;
-            for (text, w) in row {
-                let tag = Rect::from_min_size(pos2(tx, y), vec2(*w, TIP_TAG_H));
-                tab(&p, tag, text, theme::STROKE, theme::MUTED);
-                tx += w + TIP_TAG_GAP;
-            }
-            y += TIP_TAG_H + TIP_TAG_GAP;
-        }
-    }
 }
 
 /// The tooltip header: a square preview on the left (its background a dark shade of the rarity colour, its border a
 /// light shade), and the item's name beside it in the light shade. Under the name, the rarity pill (dark fill, light
 /// ink and border, a sparkle on each side for Legendary) and a grey pill with the kind: sword, drill, chestplate.
 fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
-    let base = rar.colour();
-    let dark = mix(base, [0, 0, 0], 0.62);
-    let light = mix(base, [255, 255, 255], 0.38);
+    let base_rgb = rar.colour();
+    let dark = mix(base_rgb, [0, 0, 0], 0.62);
+    let light = mix(base_rgb, [255, 255, 255], 0.38);
+    let base = colour(base_rgb);
+    // The preview is a bevelled frame: a dark fill, a gloss on its top half, a rarity outline and an inner rarity
+    // line that follows the bevel.
     let icon = Rect::from_min_size(pos2(x, y), vec2(TIP_HEAD_ICON, TIP_HEAD_ICON));
-    p.rect_filled(icon, 0.0, colour(dark));
-    p.rect_stroke(
-        icon,
-        0.0,
-        Stroke::new(1.0_f32, colour(light)),
-        egui::StrokeKind::Inside,
-    );
+    crate::menu::plate::fill_bevel(p, icon, TIP_HEAD_CUT, colour(dark));
+    let gloss = Rect::from_min_max(icon.min + vec2(3.0, 3.0), pos2(icon.right() - 3.0, icon.center().y));
+    p.rect_filled(gloss, 0.0, Color32::from_white_alpha(20));
+    crate::menu::plate::stroke_bevel(p, icon, TIP_HEAD_CUT, colour(light));
+    crate::menu::plate::stroke_bevel(p, icon.shrink(3.0), TIP_HEAD_CUT - 2.0, colour(base_rgb));
     crate::hud::model::paint_icon(p, icon.shrink(7.0), stack);
 
     let tx = x + TIP_HEAD_ICON + 10.0;
@@ -1865,7 +1857,8 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         display(TIP_HEAD_NAME),
         colour(light),
     );
-    let py = y + TIP_HEAD_ICON - TIP_PILL_H;
+    // The pills sit under the title, to the right of the preview.
+    let py = y + TIP_HEAD_NAME + 9.0;
     let label = rar.name().to_uppercase();
     let stars = rar == Rarity::Legendary;
     let rarity_w = pill_width(p, &label, stars);
