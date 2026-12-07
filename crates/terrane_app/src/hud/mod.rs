@@ -153,6 +153,10 @@ pub struct Hud {
     pub cues: Vec<orvale_core::sound::Event>,
     /// The Pack is open (E). While it is, the mouse is free and the world does not dig.
     pub pack_open: bool,
+    /// The label of the key bound to the Hearthbook and to the Pack, as the player set them in Settings (for example
+    /// "M" or "Ctrl + Z"). The app writes these each frame, so a rebind shows at once. Empty until the first frame.
+    pub hub_key: String,
+    pub pack_key: String,
     /// How far the Pack has opened: a shared `motion::Tween`, 0 shut to 1 open. It plays toward `pack_open`.
     pub pack_motion: Tween,
     /// The Pack shows its book (M) rather than gear and crafting (E). The flag and `book_t` change together.
