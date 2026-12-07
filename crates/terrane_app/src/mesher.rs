@@ -48,6 +48,9 @@ pub(crate) struct Built {
     pub(crate) bits: Option<Box<player::Bits>>,
     /// Finest chunks only: the ground plants, from the game's `PlantContent` checked against the chunk's blocks.
     pub(crate) props: Option<Vec<Prop>>,
+    /// Block light at each prop's cell, aligned with `props`: `None` when the prop's cell is outside the chunk or
+    /// block light is off (then the prop is drawn as before).
+    pub(crate) prop_light: Vec<Option<u8>>,
 }
 
 /// Threads for a batch: the logical cores less two, between one and `MAX_THREADS`. The environment variable
@@ -75,15 +78,57 @@ pub(crate) fn start(
     plants: &'static dyn PlantContent,
     colors: fn(u8) -> [u8; 3],
 ) -> Pending {
-    let reads: Vec<ChunkPos> = jobs
+    let mut reads: Vec<ChunkPos> = jobs
         .iter()
         .flat_map(|&(p, open)| World::padding_positions(p, open))
         .collect();
+    // Block light reads the 26 neighbours of each finest chunk (`block_light`), so their edits must be in the view too.
+    if block_light_on() {
+        for &(p, _) in &jobs {
+            if p.lod == 0 {
+                for dy in -1..=1 {
+                    for dz in -1..=1 {
+                        for dx in -1..=1 {
+                            reads.push(ChunkPos::new(0, p.x + dx, p.y + dy, p.z + dz));
+                        }
+                    }
+                }
+            }
+        }
+    }
     world.prepare(&reads, threads);
     let shared = Arc::new(world.shared_for(&reads));
     spawn_map(jobs, threads, move |&(pos, open)| {
         build_one(&shared, pos, open, leaf, plants, colors)
     })
+}
+
+/// The padded block light of a chunk (`PADDED_LEN`, the mesher's layout). The finest level reads its 26 neighbours
+/// so a lantern across a border lights this chunk; coarser levels flood their own padding.
+fn block_light(world: &Shared, pos: ChunkPos, padded: &[u8]) -> Vec<u8> {
+    use terrane_core::light::{crop, flood, flood_n, REACH};
+    if pos.lod != 0 {
+        let mut l = vec![0u8; padded.len()];
+        flood(padded, &mut l);
+        return l;
+    }
+    // No lantern in the 27 chunks: nothing to flood, and the light is dark.
+    let Some(wide) = world.wide_padded(pos) else {
+        return vec![0u8; padded.len()];
+    };
+    let n = terrane_core::CS + 2 * REACH;
+    let mut l = vec![0u8; wide.len()];
+    flood_n(&wide, &mut l, n);
+    crop(&l, terrane_core::CS, REACH)
+}
+
+/// The block light at a prop's cell, if the cell is in the chunk or its padding.
+fn prop_level(light: &[u8], pos: ChunkPos, q: &Prop) -> Option<u8> {
+    let (ox, oy, oz) = pos.origin();
+    let (x, y, z) = (q.x - ox, q.y - oy, q.z - oz);
+    let cs = CS as i32;
+    let inside = |v: i32| (-1..=cs).contains(&v);
+    (inside(x) && inside(y) && inside(z)).then(|| terrane_core::light::local_level(light, x, y, z))
 }
 
 fn build_one(
@@ -96,26 +141,30 @@ fn build_one(
 ) -> Built {
     // The padded blocks are read once: the mesh and, when block light is on, the flood fill both use them.
     let padded = world.padded(pos, open);
-    let light = block_light_on().then(|| {
-        let mut l = vec![0u8; terrane_core::light::PADDED_LEN];
-        terrane_core::light::flood(&padded, &mut l);
-        l
-    });
+    let light = block_light_on().then(|| block_light(world, pos, &padded));
     let mesh = world.mesh_from(pos, open, &padded);
     let extra = water::Extra {
         water: water::water_vertices(pos, &mesh.water, &mesh.water_corners, &mesh.water_depths),
-        glass: crate::glass::vertices(pos, &mesh.glass),
+        glass: crate::glass::vertices(pos, &mesh.glass, light.as_deref()),
     };
     let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
     let lamps = lamp_points(pos, &mesh.lamps);
-    let (bits, props) = if pos.lod == 0 {
+    let (bits, props, prop_light) = if pos.lod == 0 {
         let chunk = world.chunk(pos);
         let mut props = ground_props(world, pos, &chunk, plants);
         // The seabed's rocks and seagrass are drawn by the prop layer too, after the plants.
         props.extend(plants.seabed(&seabed::props(world.gen(), pos)));
-        (Some(player::Bits::from_chunk(&chunk)), Some(props))
+        let prop_light = match &light {
+            Some(l) => props.iter().map(|q| prop_level(l, pos, q)).collect(),
+            None => Vec::new(),
+        };
+        (
+            Some(player::Bits::from_chunk(&chunk)),
+            Some(props),
+            prop_light,
+        )
     } else {
-        (None, None)
+        (None, None, Vec::new())
     };
     Built {
         pos,
@@ -126,6 +175,7 @@ fn build_one(
         lamps,
         bits,
         props,
+        prop_light,
     }
 }
 
