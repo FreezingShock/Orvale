@@ -42,7 +42,7 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
         // Rock.
         "stone" => Art::same(P::Rock, STONE, STONE_DARK, STONE_LIGHT),
         "dark_stone" => Art::same(P::Rock, [102, 99, 110], [78, 76, 92], [128, 124, 132]).seed(11),
-        "cobble" => Art::same(P::Cobble, [152, 149, 152], MORTAR, STONE_LIGHT).contrast(112),
+        "cobble" => Art::same(P::Cobble, [152, 149, 152], MORTAR, STONE_LIGHT).contrast(88),
         "mossy_cobble" => Art::same(P::MossyCobble, [142, 142, 140], MORTAR, MOSS),
         "chiselled_stone" => Art::faces(
             P::Framed,
