@@ -112,6 +112,21 @@ impl Generator {
         // height. Everything here depends only on the column's position, so it is the same whichever
         // chunk asks.
         if cell == 2 {
+            // Level 1's top is the mean of its four fine heights, not the centre sample. A centre sample rounds
+            // on its own, so flat ground at a ring edge sat a block off the fine columns beside it. The mean
+            // lands on the fine tops more often (tests/lod_match.rs: total mismatch down about a fifth).
+            for k in 1..=CS {
+                for i in 1..=CS {
+                    let col = (i - 1) + (k - 1) * CS;
+                    let (x0, z0) = (ox + (i as i32 - 1) * cell, oz + (k as i32 - 1) * cell);
+                    let (centre, _) = hs[i + k * n];
+                    let mut sum = centre;
+                    for (a, b) in [(0, 0), (1, 0), (0, 1)] {
+                        sum += self.terrain.height((x0 + a) as f32, (z0 + b) as f32).0;
+                    }
+                    cols[col].height = (sum / 4.0).floor() as i32;
+                }
+            }
             // Only ground near the water line can change whether a level-1 cell is water, so the four
             // exact samples are taken only there. Well above or below the water line the 3x3 centre
             // window already decides it, and that costs no extra height calls.
