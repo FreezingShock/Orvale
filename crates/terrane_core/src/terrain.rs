@@ -273,20 +273,39 @@ fn envelope_node(seed: u64, i: i32, j: i32) -> f32 {
         if e.0 == seed && e.1 == i && e.2 == j {
             return e.3;
         }
-        let g = ENVELOPE_GRID as f32;
         let mut low = f32::MAX;
         for b in j - 1..=j + 1 {
             for a in i - 1..=i + 1 {
-                low = low.min(coarse_height(seed, a as f32 * g, b as f32 * g));
+                low = low.min(grid_height(seed, a, b));
             }
         }
         *e = (seed, i, j, low);
         low
     })
 }
+/// `coarse_height` at envelope grid point (i, j), memoized per thread: each point serves the nine envelope nodes
+/// round it.
+fn grid_height(seed: u64, i: i32, j: i32) -> f32 {
+    let slot = ((i as u32).wrapping_mul(0x85EB_CA77) ^ (j as u32).wrapping_mul(0x9E37_79B1)) >> 20;
+    GRID_MEMO.with(|m| {
+        if let Some(e) = m.borrow().get(slot as usize & (ENVELOPE_MEMO_SIZE - 1)) {
+            if e.0 == seed && e.1 == i && e.2 == j {
+                return e.3;
+            }
+        }
+        let g = ENVELOPE_GRID as f32;
+        let h = coarse_height(seed, i as f32 * g, j as f32 * g);
+        m.borrow_mut()[slot as usize & (ENVELOPE_MEMO_SIZE - 1)] = (seed, i, j, h);
+        h
+    })
+}
 const ENVELOPE_MEMO_SIZE: usize = 4096;
 thread_local! {
     static ENVELOPE_MEMO: RefCell<Vec<(u64, i32, i32, f32)>> =
+        RefCell::new(vec![(u64::MAX, i32::MIN, i32::MIN, 0.0); ENVELOPE_MEMO_SIZE]);
+    static ENVELOPE_LAST: std::cell::Cell<(u64, i32, i32, [f32; 4])> =
+        const { std::cell::Cell::new((u64::MAX, i32::MIN, i32::MIN, [0.0; 4])) };
+    static GRID_MEMO: RefCell<Vec<(u64, i32, i32, f32)>> =
         RefCell::new(vec![(u64::MAX, i32::MIN, i32::MIN, 0.0); ENVELOPE_MEMO_SIZE]);
 }
 
@@ -300,10 +319,22 @@ pub fn envelope(seed: u64, x: f32, z: f32) -> f32 {
     let (tx, tz) = (fx - i as f32, fz - j as f32);
     // Smoothstep weights: the level has no kinks at the grid lines.
     let (tx, tz) = (tx * tx * (3.0 - 2.0 * tx), tz * tz * (3.0 - 2.0 * tz));
-    let a = envelope_node(seed, i, j);
-    let b = envelope_node(seed, i + 1, j);
-    let c = envelope_node(seed, i, j + 1);
-    let d = envelope_node(seed, i + 1, j + 1);
+    // Neighbouring columns nearly always fall in the same grid square, so its four corners are kept from the last
+    // call on this thread.
+    let [a, b, c, d] = ENVELOPE_LAST.with(|last| {
+        let l = last.get();
+        if l.0 == seed && l.1 == i && l.2 == j {
+            return l.3;
+        }
+        let corners = [
+            envelope_node(seed, i, j),
+            envelope_node(seed, i + 1, j),
+            envelope_node(seed, i, j + 1),
+            envelope_node(seed, i + 1, j + 1),
+        ];
+        last.set((seed, i, j, corners));
+        corners
+    });
     let top = a + (b - a) * tx;
     let bottom = c + (d - c) * tx;
     top + (bottom - top) * tz
@@ -371,6 +402,9 @@ pub fn water_top(level: f32) -> i32 {
     let over = (level - SEA as f32).max(0.0);
     SEA + ((over / WATER_STEP).floor() * WATER_STEP) as i32
 }
+
+/// Whether the column `dx`, `dz` blocks away is under water, when the caller already knows (see `column_near`).
+pub type Near<'a> = &'a dyn Fn(i32, i32) -> Option<bool>;
 
 /// The ground at a column and the water over it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -656,13 +690,19 @@ impl Terrain {
     /// True when there is water within `reach` blocks of (x, z). Looks out in 4 directions, one
     /// block per step, and stops at `reach`, so a column far from water costs only a few samples.
     /// Depends only on the seed and the position.
-    fn water_within(&self, x: i32, z: i32, reach: f32) -> bool {
+    fn water_within(&self, x: i32, z: i32, reach: f32, near: Near) -> bool {
         const DIRS: [(i32, i32); 4] = [(1, 0), (0, 1), (-1, 0), (0, -1)];
         for r in 1..=(reach.ceil() as i32) {
             if r as f32 > reach {
                 break;
             }
             for (dx, dz) in DIRS {
+                if let Some(wet) = near(dx * r, dz * r) {
+                    if wet {
+                        return true;
+                    }
+                    continue;
+                }
                 let (h, water) = self.shore_height(x + dx * r, z + dz * r);
                 if h < water as f32 {
                     return true;
@@ -707,6 +747,11 @@ impl Terrain {
         (2.0 + 1.5 * patch + 2.5 * exposed) * gentle + dither
     }
     pub fn column_with(&self, x: i32, z: i32, surface: Surface, slope: i32) -> Column {
+        self.column_near(x, z, surface, slope, &|_, _| None)
+    }
+    /// `column_with`, where `near(dx, dz)` may already know whether the column `dx`, `dz` blocks away is under water
+    /// (`None` when it does not). The generator passes the grid of columns it has already computed.
+    pub fn column_near(&self, x: i32, z: i32, surface: Surface, slope: i32, near: Near) -> Column {
         let Surface { h, on_trail, water } = surface;
         let seed = self.plan.seed;
         let (xf, zf) = (x as f32, z as f32);
@@ -765,7 +810,7 @@ impl Terrain {
             false
         } else if dry <= 6 && slope < 3 {
             let reach = self.sand_reach(xf, zf, slope);
-            reach > 0.0 && self.water_within(x, z, reach)
+            reach > 0.0 && self.water_within(x, z, reach, near)
         } else {
             false
         };
@@ -798,7 +843,7 @@ impl Terrain {
                 Biome::Marsh => {
                     // Clay in broad patches near the water (a wide scale, so the map has no speckle).
                     if fbm(seed ^ salt::MARSH_MUD, xf * 0.012, zf * 0.012, 2) > 0.58
-                        && self.water_within(x, z, 6.0)
+                        && self.water_within(x, z, 6.0, near)
                     {
                         Block::Clay
                     } else {
@@ -900,7 +945,7 @@ impl Terrain {
                 && !matches!(biome, Biome::Desert | Biome::Beach | Biome::Snow)
                 && top != Block::Sand
             {
-                0.25 * stand.max(0.3) * f32::from(self.water_within(x, z, 5.0))
+                0.25 * stand.max(0.3) * f32::from(self.water_within(x, z, 5.0, near))
             } else {
                 0.0
             };
@@ -1006,7 +1051,7 @@ mod tests {
                 if c.top == Block::Sand {
                     sand += 1;
                     assert!(
-                        t.water_within(x, z, 6.75),
+                        t.water_within(x, z, 6.75, &|_, _| None),
                         "sand at {x},{z} is too far from water"
                     );
                 }
