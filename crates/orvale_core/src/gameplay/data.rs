@@ -60,9 +60,9 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Mineral,
     },
     MaterialDef {
-        // Proposed name (Nate to confirm on a card): "redstone" is Minecraft's term.
+        // Named Redspark by Nate (7 Dec). The key stays orvale:redstone_dust so saves stay valid.
         key: "orvale:redstone_dust",
-        name: "Spark Dust",
+        name: "Redspark",
         family: Family::Mineral,
     },
     MaterialDef {
