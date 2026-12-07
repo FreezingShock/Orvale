@@ -95,8 +95,6 @@ struct App {
     /// The equipped-item title above the hotbar, and how far the sprint bar has lifted for it (see `hud/item_title.rs`).
     item_title: crate::hud::item_title::ItemTitle,
     triangles: u32,
-    /// Whether the window has been shown: it appears after its first drawn frame, not before.
-    window_shown: bool,
     /// Set when TERRANE_CAPTURE is on: the camera is then driven by the script, not by input.
     capture: Option<Capture>,
     /// Set when TERRANE_INPUT is on: scripted keys, mouse and checks replayed by `script.rs` (see `script_input`).
@@ -244,7 +242,6 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         world_stats: Default::default(),
         item_title: Default::default(),
         triangles: 0,
-        window_shown: false,
         capture,
         script,
         script_failed: false,
@@ -588,8 +585,7 @@ impl ApplicationHandler for App {
             )
             .with_inner_size(size)
             .with_fullscreen(fullscreen)
-            // Hidden until the first frame is drawn (see `frame.rs`), so the OS's blank white window never shows.
-            .with_visible(false)
+            .with_visible(!capturing)
             // A capture window is created inactive, so it never takes keyboard focus from the desktop.
             .with_active(!capturing);
         let window = Arc::new(event_loop.create_window(attrs).expect("create window"));

@@ -7,7 +7,6 @@ mod gallery;
 mod morph;
 mod options;
 mod pause;
-mod splash;
 mod title;
 mod versions;
 
@@ -56,8 +55,6 @@ pub use terrane_app::game::Act;
 
 #[derive(Default)]
 pub struct Menu {
-    /// The launch splash, drawn in place of the title until it fades.
-    pub splash: splash::Splash,
     pub open: bool,
     pub page: Page,
     pub tab: Tab,
@@ -107,7 +104,6 @@ impl Menu {
         let mut menu = Menu {
             open: true,
             page: Page::Title,
-            splash: splash::Splash::default(),
             ..Default::default()
         };
         menu.tab_reveal.pose(1.0);
@@ -299,9 +295,6 @@ fn screen_named(name: &str) -> Option<(Page, Tab)> {
 /// Draw the menu for this frame and return what the player asked for.
 /// `settings` is changed in place by the sliders and switches; the app saves and applies it.
 pub fn show(ctx: &Context, menu: &mut Menu, settings: &mut Settings, seed: u64) -> Vec<Act> {
-    if menu.splash.paint(ctx, std::time::Instant::now()) {
-        return Vec::new();
-    }
     let mut acts = Vec::new();
     menu.step_motion();
     liquid::begin(ctx, menu.glass);
@@ -345,7 +338,6 @@ impl Builtin {
             Menu::title()
         };
         menu.glass = wanted_by_env();
-        menu.splash = splash::from_env();
         Builtin {
             menu,
             biome: Default::default(),
