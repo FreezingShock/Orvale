@@ -665,7 +665,25 @@ fn shine(ui: &egui::Ui, face: Rect, salt: &str, hover: f32) {
 /// the update goes, with the shine across the fill and the percentage in the middle.
 pub fn progress_button(ui: &mut egui::Ui, salt: &str, size: Vec2, progress: f32) -> Response {
     let (face, response) = ui.allocate_exact_size(size, Sense::hover());
-    let p = progress.clamp(0.0, 1.0);
+    // The bar eases toward the reported progress rather than jumping, so the build's steps read as motion. The
+    // displayed value only ever moves toward the target and never passes it.
+    let id = ui.scope_id().with(("progress_shown", salt));
+    let dt = ui.input(|i| i.stable_dt).min(0.1);
+    let target = progress.clamp(0.0, 1.0);
+    let p = ui.ctx().data_mut(|d| {
+        let shown: f32 = d.get_temp(id).unwrap_or(target);
+        let eased = shown + (target - shown) * (1.0 - (-dt * 8.0).exp());
+        let next = if (target - eased).abs() < 0.001 {
+            target
+        } else {
+            eased
+        };
+        d.insert_temp(id, next);
+        next
+    });
+    if (target - p).abs() > 0.0005 {
+        ui.ctx().request_repaint();
+    }
     let painter = ui.painter();
     painter.add(egui::Shape::convex_polygon(
         bevel_points(face, CUT),
