@@ -41,6 +41,17 @@ pub struct Bounds {
     pub size: f32,
 }
 
+/// How much of `new`'s horizontal and vertical footprint `old` covers, 0 to 1 (the smaller of the three axes).
+/// Near 1 for a step, 0 once a teleport or a long flight has left the old ring behind.
+pub fn overlap_fraction(old: &Bounds, new: &Bounds) -> f32 {
+    (0..3)
+        .map(|a| {
+            let w = (new.hi[a] - new.lo[a]).max(1.0);
+            ((old.hi[a].min(new.hi[a]) - old.lo[a].max(new.lo[a])) / w).clamp(0.0, 1.0)
+        })
+        .fold(1.0, f32::min)
+}
+
 /// The footprint of each ring for the given centres (see `snapped`), one entry per level.
 pub fn bounds(centers: &[[i32; 3]], radius: i32) -> Vec<Bounds> {
     let radius = radius.max(MIN_RADIUS);
@@ -419,5 +430,15 @@ mod tests {
             .filter(|c| c.lod == 1)
             .any(|c| (c.origin().0) < edge && c.origin().0 + 64 > edge - 64);
         assert!(inside_fine, "no coarse chunk in the band at the fine edge");
+    }
+
+    #[test]
+    fn overlap_is_one_for_the_same_ring_and_zero_after_a_jump() {
+        let a = bounds(&[[10, 2, 10]], 6)[0];
+        let near = bounds(&[[11, 2, 10]], 6)[0];
+        let far = bounds(&[[200, 2, 10]], 6)[0];
+        assert_eq!(overlap_fraction(&a, &a), 1.0);
+        assert!(overlap_fraction(&a, &near) > 0.9);
+        assert_eq!(overlap_fraction(&a, &far), 0.0);
     }
 }
