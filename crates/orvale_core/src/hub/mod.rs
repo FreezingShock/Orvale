@@ -10,6 +10,7 @@ pub mod collections;
 pub mod recipes;
 pub mod skills;
 pub mod sprites;
+pub mod workbench;
 
 use crate::buttons::Skill;
 use crate::buttons::{self, perks::Perk};
