@@ -58,6 +58,9 @@ pub struct Capture {
     /// shot or the skip. The pose is not resynced, so the frame log's settle gate (see frame_stats.rs) can fire.
     hold: Option<std::time::Duration>,
     held_since: Option<std::time::Instant>,
+    /// TERRANE_CAPTURE_CLEAN is set: the shot is taken with no UI at all (no HUD, sprint bar, crosshair, overlays,
+    /// chat or toasts). The launcher's panorama bake sets it, so its pictures are of the world only.
+    pub clean: bool,
 }
 
 impl Capture {
@@ -87,6 +90,7 @@ impl Capture {
                 .filter(|s| *s > 0.0)
                 .map(std::time::Duration::from_secs_f32),
             held_since: None,
+            clean: std::env::var_os("TERRANE_CAPTURE_CLEAN").is_some(),
         }
     }
 

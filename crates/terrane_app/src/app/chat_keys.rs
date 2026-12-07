@@ -435,7 +435,8 @@ impl App {
         for change in self.take_mode_events() {
             self.say(now, change.message());
         }
-        if self.game.menu_open() {
+        // A clean capture (the launcher's panorama bake) draws no overlay at all.
+        if self.game.menu_open() || self.capture_clean() {
             return;
         }
         // Capture runs show the settled box, with no open motion.
