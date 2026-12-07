@@ -775,15 +775,9 @@ fn field(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         }
         if f.rect.has(dx, dz) && dy >= 1 {
             match f.plot {
-                Plot::Furrows => {
-                    // Every other row is sown; the rest stay bare, tilled dirt.
-                    if dy == 1
-                        && (dz - f.rect.z0) % 2 == 0
-                        && rand(seed ^ salt::VILLAGE_ROCK, dx, dz) < 0.9
-                    {
-                        return Some(B::Wheat);
-                    }
-                }
+                // Furrows are bare tilled ground for now. Wheat is a crop the player plants on tilled ground (a
+                // later feature), never a block the village lays down (Nathan, 7 Dec 2026).
+                Plot::Furrows => {}
                 Plot::Orchard => return orchard(f.rect, dx, dy, dz, seed),
                 Plot::Pasture => {
                     for &(x0, x1, z0, z1) in HAY.iter() {
@@ -918,22 +912,14 @@ fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     for &(x0, x1, z0, z1) in FLOWER_BEDS.iter() {
         if (x0..=x1).contains(&dx) && (z0..=z1).contains(&dz) && dy == 1 {
             let r = rand(seed ^ salt::VILLAGE_ROCK, dx, dz);
-            // Wheat never stands on a road: a broken wheat block drops wheat, so it would read as breaking the road.
-            let on_road = surface(dx, dz, seed) == Some(B::Path);
-            return if r < 0.35 {
-                Some(B::Rose)
-            } else if r < 0.6 && !on_road {
-                Some(B::Wheat)
-            } else {
-                None
-            };
+            return (r < 0.35).then_some(B::Rose);
         }
     }
     None
 }
 
 /// The planted centrepiece round the cairn: a stone kerb six blocks out (a square ring), a cushion of leaves on
-/// the kerb, and a band of roses and wheat just inside it. The cairn's own tiers stay within three blocks.
+/// the kerb, and a band of roses just inside it. The cairn's own tiers stay within three blocks.
 fn planter(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     let m = dx.abs().max(dz.abs());
     let r = rand(seed ^ salt::VILLAGE_ROCK, dx, dz);
@@ -941,7 +927,6 @@ fn planter(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         (6, 1) => Some(B::Stone),
         (6, 2) if r < 0.6 => Some(if r < 0.3 { B::GoldLeaf } else { B::AutumnLeaf }),
         (5, 1) if r < 0.3 => Some(B::Rose),
-        (5, 1) if r < 0.5 => Some(B::Wheat),
         _ => None,
     }
 }
