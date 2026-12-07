@@ -15,7 +15,7 @@ use egui::{
     StrokeKind,
 };
 use orvale_core::gameplay::inventory::{Stack, HOTBAR_SIZE};
-use orvale_core::gameplay::item::{Armour, Gear};
+use orvale_core::gameplay::item::Gear;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe;
 use orvale_core::gameplay::slots::Slot;
@@ -54,10 +54,11 @@ const GEAR_X: f32 = MARGIN;
 const PREVIEW_W: f32 = 128.0;
 const PREVIEW_GAP: f32 = 12.0;
 const GUTTER: f32 =
-    (W - 2.0 * MARGIN - 3.0 * SLOT - PREVIEW_GAP - PREVIEW_W - CRAFT_W - ARROW_W) / 3.0;
+    (W - 2.0 * MARGIN - 3.0 * SLOT - 2.0 * PREVIEW_GAP - PREVIEW_W - CRAFT_W - ARROW_W) / 3.0;
 const PREVIEW_X: f32 = GEAR_X + SLOT + PREVIEW_GAP;
-/// The trinket column: four slots down, flush against the preview's right edge.
-const TRINKET_X: f32 = PREVIEW_X + PREVIEW_W;
+/// The equipment column (the Pack calls the trinket slots Equipment): four slots down, with the same gap to the
+/// preview as the gear column has on the other side, so the dwarf sits centred between the two columns.
+const TRINKET_X: f32 = PREVIEW_X + PREVIEW_W + PREVIEW_GAP;
 const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
@@ -463,6 +464,7 @@ fn gear_face(
     // Gear: two columns of four. The left column is the armour (gear slots 0 to 3), the right one the trinkets
     // (gear slots 4 to 7, in `Trinket::ALL` order). Both use the same slot size and gap.
     section_label(p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear", open);
+    section_label(p, o + vec2(TRINKET_X, TOP_Y - 28.0), "Equipment", open);
     let armour: [Option<Gear>; 4] = profile.equipment.armour.clone();
     let trinkets: [Option<Gear>; 4] = profile.equipment.accessories.clone();
     let columns = [(GEAR_X, 0usize, armour), (TRINKET_X, 4usize, trinkets)];
@@ -479,7 +481,9 @@ fn gear_face(
             } else if resp.clicked() {
                 super::click_slot(ui.ctx(), hud, profile, Slot::Gear(slot), r);
             }
-            let empty = piece.is_none();
+            // A slot reads as empty when nothing is worn there, or when the piece worn there is being carried out of
+            // it: the silhouette then shows under the lifted piece, as it does in an empty slot.
+            let empty = piece.is_none() || super::hides(hud, profile, Slot::Gear(slot));
             let stack = piece.map(Stack::Gear);
             super::paint(
                 hud,
@@ -492,9 +496,13 @@ fn gear_face(
                 None,
                 resp.hovered() && live,
             );
-            // An empty armour slot shows a faint silhouette of the piece it takes, so the slot reads as a slot.
-            if empty && slot < Armour::ALL.len() {
-                blank_armour(p, r, Armour::ALL[slot], open);
+            if empty {
+                blank_slot(p, r, slot, open);
+                if resp.hovered() && hud.drag.is_none() {
+                    if let Some(at) = ui.ctx().input(|i| i.pointer.hover_pos()) {
+                        super::show_empty_tip(ui.ctx(), GEAR_NAMES[slot], at);
+                    }
+                }
             }
         }
     }
@@ -589,15 +597,51 @@ const BLANK_BOOTS: [&str; 8] = [
     "##......", "##......", "##......", "##......", "########", "########", "........", "........",
 ];
 
-/// Draws the faint silhouette of `piece` into an empty armour slot. `alpha` (0 to 1) is the Pack's open motion, so the
-/// art fades in with the rest of the face.
-fn blank_armour(p: &Painter, r: Rect, piece: Armour, alpha: f32) {
-    let grid = match piece {
-        Armour::Helmet => &BLANK_HELMET,
-        Armour::Chestplate => &BLANK_CHEST,
-        Armour::Leggings => &BLANK_LEGGINGS,
-        Armour::Boots => &BLANK_BOOTS,
-    };
+/// The silhouettes of the equipment column, in `Trinket::ALL` order (top to bottom): necklace, cloak, belt and gloves.
+/// Chosen from three drawn variants of each (see the PR's variants sheet); code-drawn, like the rest.
+const BLANK_NECKLACE: [&str; 8] = [
+    "#......#", ".#....#.", "..#..#..", "...##...", "..####..", "..####..", "...##...", "........",
+];
+const BLANK_CLOAK: [&str; 8] = [
+    "..####..", ".######.", "########", "########", "########", "########", "##....##", "#......#",
+];
+const BLANK_BELT: [&str; 8] = [
+    "........", "........", "########", "###..###", "###..###", "########", "........", "........",
+];
+const BLANK_GLOVES: [&str; 8] = [
+    "..####..", ".#######", "##.#####", "##.##.##", "########", ".######.", "..####..", "........",
+];
+
+/// The name each gear slot is called in its empty tooltip, in gear-slot order (0 to 7).
+const GEAR_NAMES: [&str; 8] = [
+    "Helmet",
+    "Chestplate",
+    "Leggings",
+    "Boots",
+    "Necklace",
+    "Cloak",
+    "Belt",
+    "Gloves",
+];
+
+/// The silhouette for gear slot `slot` (0 to 7): armour first, then the equipment column.
+fn blank_grid(slot: usize) -> &'static [&'static str; 8] {
+    match slot {
+        0 => &BLANK_HELMET,
+        1 => &BLANK_CHEST,
+        2 => &BLANK_LEGGINGS,
+        3 => &BLANK_BOOTS,
+        4 => &BLANK_NECKLACE,
+        5 => &BLANK_CLOAK,
+        6 => &BLANK_BELT,
+        _ => &BLANK_GLOVES,
+    }
+}
+
+/// Draws the faint silhouette of gear slot `slot` into its empty slot. `alpha` (0 to 1) is the Pack's open motion, so
+/// the art fades in with the rest of the face.
+fn blank_slot(p: &Painter, r: Rect, slot: usize, alpha: f32) {
+    let grid = blank_grid(slot);
     let ink = Color32::from_rgba_unmultiplied(214, 196, 226, (46.0 * alpha) as u8);
     let box_ = r.shrink(11.0);
     let cell = box_.width() / 8.0;
@@ -903,11 +947,24 @@ mod tests {
     use orvale_core::gameplay::inventory::DEFAULT_SLOTS;
 
     #[test]
-    fn every_blank_armour_silhouette_is_an_eight_by_eight_grid() {
-        for grid in [&BLANK_HELMET, &BLANK_CHEST, &BLANK_LEGGINGS, &BLANK_BOOTS] {
-            assert_eq!(grid.len(), 8);
-            assert!(grid.iter().all(|row| row.len() == 8), "{grid:?}");
+    fn every_blank_silhouette_is_an_eight_by_eight_grid() {
+        for slot in 0..8 {
+            let grid = blank_grid(slot);
+            assert_eq!(grid.len(), 8, "{}", GEAR_NAMES[slot]);
+            assert!(
+                grid.iter().all(|row| row.len() == 8),
+                "{}: {grid:?}",
+                GEAR_NAMES[slot]
+            );
         }
+    }
+
+    #[test]
+    fn the_preview_has_the_same_gap_on_both_sides() {
+        // The gear column ends at GEAR_X + SLOT; the equipment column starts at TRINKET_X.
+        let left = PREVIEW_X - (GEAR_X + SLOT);
+        let right = TRINKET_X - (PREVIEW_X + PREVIEW_W);
+        assert!((left - right).abs() < 1e-3, "left {left} right {right}");
     }
 
     #[test]

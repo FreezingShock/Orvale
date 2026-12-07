@@ -385,10 +385,24 @@ impl App {
         gpu.ring.clock.hold = self.spawn_settle;
         gpu.ring.clock.tick(dt);
         gpu.advance_pool(dt);
+        // Field access (not `self.headless()`) so the borrow of `self.gpu` above stays disjoint.
+        let show_window = self.capture.is_none() && self.script.is_none();
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
+            // A frame that could not be drawn. Show the window anyway, so a GPU that never delivers a frame is
+            // visible to the player rather than an invisible window.
+            if !self.window_shown {
+                self.window_shown = true;
+                gpu.window.set_visible(show_window);
+            }
             return;
         };
         self.triangles = triangles;
+        // The window was created hidden. Show it now that a frame has been drawn: the launch splash is on screen.
+        // A capture never shows its window.
+        if !self.window_shown {
+            self.window_shown = true;
+            gpu.window.set_visible(show_window);
+        }
         // The draw's own spans come from inside `draw`; the time since the last mark is the draw's share.
         let mut spans = lap.ms;
         for (s, &d) in spans.iter_mut().zip(gpu.spans.iter()) {
@@ -633,6 +647,7 @@ impl App {
                             "hud_pack"
                                 | "hud_creative"
                                 | "hud_creative_pack"
+                                | "hud_creative_search"
                                 | "hud_craft"
                                 | "hud_grid"
                                 | "hud_storage"
@@ -658,7 +673,8 @@ impl App {
                     }
                     self.hud.craft_open = p.name == "hud_craft";
                     // The creative window opens on All, with nothing typed in its search.
-                    self.hud.creative_open = p.name == "hud_creative";
+                    self.hud.creative_open =
+                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search");
                     // The capture shows the window settled: no rise, no turn.
                     self.hud
                         .creative_t
@@ -667,6 +683,10 @@ impl App {
                     if self.hud.creative_open {
                         self.hud.creative_tab = 0;
                         self.hud.creative_search.clear();
+                        // The search preset shows typed text in the box, so the fix can be seen in a shot.
+                        if p.name == "hud_creative_search" {
+                            self.hud.creative_search.push_str("stone");
+                        }
                         self.hud.creative_scroll = 0;
                     }
                     // The drag and tooltip presets set a demo state the HUD starts once the Pack is drawn.
@@ -705,7 +725,9 @@ impl App {
                 let want = match base {
                     "edit_adventure" => GameMode::Adventure,
                     "spectator_inside" => GameMode::Spectator,
-                    "hud_creative" | "hud_creative_pack" => GameMode::Creative,
+                    "hud_creative" | "hud_creative_pack" | "hud_creative_search" => {
+                        GameMode::Creative
+                    }
                     _ => GameMode::default(),
                 };
                 self.mode.reset(want);

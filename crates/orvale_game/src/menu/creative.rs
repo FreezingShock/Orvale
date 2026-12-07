@@ -245,26 +245,27 @@ fn search(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud) {
         vec2(W - 2.0 * MARGIN, SEARCH_H),
     );
     let before = hud.creative_search.clone();
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
-    let edit = TextEdit::singleline(&mut hud.creative_search)
-        .font(FontId::proportional(15.0))
-        .text_color(colour(theme::CREAM))
-        .frame(false)
-        .margin(egui::Margin::symmetric(10, 6))
-        .desired_width(r.width());
-    let response = child.add_sized(r.size(), edit);
+    let id = Id::new("creative_search");
+    // The box's fill and edge go down first: the text is drawn over them. (Painting the fill after the field hid
+    // the typed text and the caret.)
+    let focused = ui.ctx().memory(|m| m.has_focus(id));
+    let edge = if focused { theme::EMBER } else { theme::RULE };
     p.rect_filled(r, 0.0, colour(theme::SHADE));
-    let edge = if response.has_focus() {
-        theme::EMBER
-    } else {
-        theme::RULE
-    };
     p.rect_stroke(
         r,
         0.0,
         Stroke::new(1.0_f32, colour(edge)),
         egui::StrokeKind::Inside,
     );
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
+    let edit = TextEdit::singleline(&mut hud.creative_search)
+        .id(id)
+        .font(FontId::proportional(15.0))
+        .text_color(colour(theme::CREAM))
+        .frame(false)
+        .margin(egui::Margin::symmetric(10, 6))
+        .desired_width(r.width());
+    child.add_sized(r.size(), edit);
     // The hint is drawn by hand: the field's own hint colour is too dark to read on the shade.
     if hud.creative_search.is_empty() {
         p.text(
