@@ -4,6 +4,7 @@
 use super::data;
 use super::item::{Cost, Gear};
 use crate::blocks;
+use std::sync::OnceLock;
 use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 
@@ -34,6 +35,51 @@ pub fn placed_block(stack: &Stack) -> Option<u8> {
 }
 
 /// Most of one material in one stack.
+/// One thing `/give` can hand out: its canonical key (what the bag stores) and its name for the chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Giveable {
+    pub key: &'static str,
+    pub name: &'static str,
+}
+
+/// Every item `/give` accepts, built from the tables once: each material, each block that has an item form (by its
+/// table name), and each gear item. A new row in those tables is accepted with no edit here.
+pub fn giveable() -> &'static [Giveable] {
+    static LIST: OnceLock<Vec<Giveable>> = OnceLock::new();
+    LIST.get_or_init(|| {
+        let mut out: Vec<Giveable> = data::MATERIALS
+            .iter()
+            .map(|m| Giveable {
+                key: m.key,
+                name: m.name,
+            })
+            .collect();
+        out.extend(
+            blocks::DEFS
+                .iter()
+                .filter(|b| item_block(b.name).is_some())
+                .map(|b| Giveable {
+                    key: b.name,
+                    name: b.name,
+                }),
+        );
+        out.extend(data::ITEMS.iter().map(|i| Giveable {
+            key: i.key,
+            name: i.name,
+        }));
+        out
+    })
+}
+
+/// The entry `text` names: a bare name such as `oak_log`, or a canonical `orvale:` key. Case is ignored. The first
+/// match in `giveable` wins, so a name two tables share gives the material.
+pub fn find_giveable(text: &str) -> Option<&'static Giveable> {
+    let want = crate::ids::bare(text);
+    giveable()
+        .iter()
+        .find(|g| crate::ids::bare(g.key).eq_ignore_ascii_case(want))
+}
+
 pub const STACK_LIMIT: u32 = 99;
 /// Number of hotbar keys. The hotbar's stacks live in the first `HOTBAR_SIZE` bag slots.
 pub const HOTBAR_SIZE: usize = 9;
@@ -223,6 +269,22 @@ impl Inventory {
             self.take_material(key, n)?;
         }
         Ok(())
+    }
+
+    /// Puts `count` of `item` in the bag. Materials and blocks stack. Gear takes one slot each. Refused, with the bag
+    /// unchanged, when there is no room for all of it.
+    pub fn give(&mut self, item: &Giveable, count: u32) -> Result<(), InvError> {
+        if data::item(item.key).is_some() {
+            if count as usize > self.free_slots() {
+                return Err(InvError::Full);
+            }
+            for _ in 0..count {
+                self.add_gear(Gear::new(item.key))?;
+            }
+            Ok(())
+        } else {
+            self.add_material(item.key, count)
+        }
     }
 
     /// Puts gear in the first free slot and returns that slot.
@@ -469,5 +531,39 @@ mod tests {
         assert_eq!(hotbar.selected_stack(&bag), None);
         assert!(!hotbar.select(9));
         assert!(!hotbar.bind(9, 0));
+    }
+}
+
+#[cfg(test)]
+mod give_tests {
+    use super::*;
+
+    #[test]
+    fn every_registered_item_can_be_given() {
+        assert!(giveable().len() > data::ITEMS.len() + data::MATERIALS.len());
+        for item in giveable() {
+            let mut bag = Inventory::new(DEFAULT_SLOTS);
+            assert_eq!(bag.give(item, 1), Ok(()), "{} cannot be given", item.key);
+            assert_eq!(
+                find_giveable(crate::ids::bare(item.key)).map(|g| g.key),
+                Some(item.key),
+                "{} is not found by its bare name",
+                item.key
+            );
+        }
+    }
+
+    #[test]
+    fn a_full_bag_takes_nothing() {
+        let mut bag = Inventory::new(1);
+        let gear = find_giveable("oak_axe").unwrap();
+        assert_eq!(bag.give(gear, 2), Err(InvError::Full));
+        assert_eq!(bag.free_slots(), 1, "a refused give changes nothing");
+        assert_eq!(bag.give(gear, 1), Ok(()));
+    }
+
+    #[test]
+    fn unknown_names_are_not_found() {
+        assert!(find_giveable("no_such_thing").is_none());
     }
 }
