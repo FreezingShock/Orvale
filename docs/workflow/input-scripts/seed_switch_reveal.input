@@ -2,6 +2,9 @@
 # then walk and switch again. Run with TERRANE_SWITCH=assemble. Shots are timed by wait_ms and each one waits until
 # it is saved, so the times are approximate. The report shows the state at each shot.
 wait_ms 4000
+# The title screen opens first: press PLAY (window pixels at 1280x720).
+click left 640 466
+wait_ms 3000
 shot start_seed7
 key tap F6
 wait_ms 150
