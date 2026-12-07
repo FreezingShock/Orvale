@@ -46,9 +46,57 @@ fn model_hit(
     cell: [i32; 3],
     o: [f64; 3],
     d: [f64; 3],
+    joined: [bool; 4],
 ) -> Option<(f64, [i32; 3])> {
     let local = [0, 1, 2].map(|a| o[a] - cell[a] as f64);
-    model::ray_box(local, d, info.bounds)
+    let mut best = model::ray_box(local, d, info.bounds);
+    // A joining model (a fence) can also be aimed at along its arms: a thin box from the post to the cell's edge.
+    if info.joins {
+        for (n, arm) in ARMS.iter().enumerate() {
+            if !joined[n] {
+                continue;
+            }
+            if let Some(hit) = model::ray_box(local, d, *arm) {
+                if best.is_none_or(|b| hit.0 < b.0) {
+                    best = Some(hit);
+                }
+            }
+        }
+    }
+    best
+}
+
+/// The aim boxes of the four arms of a joining model, east, west, south, north (`(dx, dz)` of (1,0), (-1,0), (0,1),
+/// (0,-1)): from the post's edge to the cell's edge, at the height the rails run.
+const ARMS: [[f32; 6]; 4] = [
+    [0.7, 0.3, 0.4, 1.0, 0.95, 0.6],
+    [0.0, 0.3, 0.4, 0.3, 0.95, 0.6],
+    [0.4, 0.3, 0.7, 0.6, 0.95, 1.0],
+    [0.4, 0.3, 0.0, 0.6, 0.95, 0.3],
+];
+
+/// Which of the four sides of a joining model hold what it joins: the same model group or a whole solid block.
+fn joined_sides(world: &mut World, info: &model::Info, v: [i32; 3]) -> [bool; 4] {
+    if !info.joins {
+        return [false; 4];
+    }
+    let mut out = [false; 4];
+    for (n, (dx, dz)) in [(1, 0), (-1, 0), (0, 1), (0, -1)].into_iter().enumerate() {
+        if v[1] < 0 {
+            continue;
+        }
+        let b = world.get_block(v[0] + dx, v[1], v[2] + dz);
+        out[n] = match model::info(b) {
+            Some(i) => i.joins,
+            None => {
+                solid(b)
+                    && crate::player::is_solid(b)
+                    && !crate::block::is_leaf(b)
+                    && crate::block::slab_info(b).is_none()
+            }
+        };
+    }
+    out
 }
 
 /// Targets: anything but air and water.
@@ -102,7 +150,8 @@ pub fn cast(world: &mut World, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -
                 });
             }
             Some(info) => {
-                if let Some((t, normal)) = model_hit(&info, v, o, d) {
+                if let Some((t, normal)) = model_hit(&info, v, o, d, joined_sides(world, &info, v))
+                {
                     if t <= max {
                         return Some(Hit {
                             block: v,
@@ -153,7 +202,7 @@ pub fn cast(world: &mut World, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -
         if solid(b) {
             if let Some(info) = model::info(b) {
                 // Only the model's box is a target; a ray through the rest of the cell goes on.
-                if let Some((t, n)) = model_hit(&info, v, o, d) {
+                if let Some((t, n)) = model_hit(&info, v, o, d, joined_sides(world, &info, v)) {
                     if t <= max {
                         return Some(Hit {
                             block: v,

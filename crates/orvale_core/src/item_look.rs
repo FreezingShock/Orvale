@@ -141,9 +141,13 @@ fn sprite_pieces(name: &str) -> Vec<Piece> {
     let Some(s) = sprite_table().iter().find(|s| s.name == name) else {
         return Vec::new();
     };
-    let cell = 1.0 / s.grid as f32;
-    let mut out: Vec<Piece> = s
-        .voxels
+    voxel_pieces(&s.voxels, s.grid)
+}
+
+/// Voxels on a grid as boxes, centred on the origin, the grid filling one block.
+fn voxel_pieces(voxels: &[terrane_core::fine::Voxel], grid: u8) -> Vec<Piece> {
+    let cell = 1.0 / grid as f32;
+    let mut out: Vec<Piece> = voxels
         .iter()
         .map(|v| {
             let lo = [
@@ -415,6 +419,28 @@ pub fn block_look(id: u8) -> Look {
                 };
             }
         }
+    }
+    if let Shape::Slab { top } = shape {
+        // A slab is its base block cut at the half: the same model, squashed into the lower or upper half of the cell.
+        let mut pieces = cube_pieces(crate::carpentry::art_block(id));
+        let lift = if top { 0.5 } else { 0.0 };
+        for p in pieces.iter_mut() {
+            p.min[1] = (p.min[1] + 0.5) * 0.5 - 0.5 + lift;
+            p.max[1] = (p.max[1] + 0.5) * 0.5 - 0.5 + lift;
+        }
+        return Look {
+            pieces,
+            form: Form::Block,
+            glow,
+        };
+    }
+    if let Some(i) = crate::carpentry::fence_index(id) {
+        // A fence is its post with a rail either side, held upright like a plant.
+        return Look {
+            pieces: voxel_pieces(&crate::carpentry::item_voxels(i), crate::models::GRID),
+            form: Form::Plant,
+            glow,
+        };
     }
     if shape == Shape::Model {
         // A model block (the lantern) is its own fine-voxel model, held upright. The flame behind the glass is drawn

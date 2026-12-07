@@ -276,9 +276,8 @@ const HOUSES: [House; 9] = [
 
 /// The well, in the plaza's north-west half.
 const WELL: (i32, i32) = (-7, 6);
-/// Lampposts: a trunk post of four with a plank arm at the top that reaches toward the plaza, and a lantern hanging
-/// from the arm (`lamppost`, `lamppost_lantern`). Some stand along the roads. Fences are coming, and the post and arm
-/// become fence pieces then; until they land the post is a plain trunk and the arm a plank.
+/// Lampposts: a post of four fences with a fence arm at the top that reaches toward the plaza, and a lantern hanging
+/// from the arm (`lamppost_fence`, `lamppost_lantern`). Some stand along the roads.
 const LANTERNS: [(i32, i32); 13] = [
     (-4, -10),
     (7, -9),
@@ -885,11 +884,6 @@ fn props(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     if let Some(b) = bush(dx, dy, dz, seed) {
         return Some(b);
     }
-    for &(x, z) in LANTERNS.iter() {
-        if let Some(b) = lamppost(x, z, dx, dy, dz) {
-            return Some(b);
-        }
-    }
     for &(x, z) in BARRELS.iter() {
         if (dx, dz) == (x, z) && (1..=2).contains(&dy) {
             return Some(B::Trunk);
@@ -940,17 +934,12 @@ fn planter(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
     }
 }
 
-/// The plaza's posts: four corner lampposts and four banners, each on a trunk of four blocks. A corner post is a
-/// lamppost like the others (`lamppost`). A banner hangs a cloth of Tile on its east side, at dy 2 and 3.
+/// The plaza's posts: four corner lampposts (fences, in `state_block`) and four banners, each on a trunk of four
+/// blocks. A banner hangs a cloth of Tile on its east side, at dy 2 and 3.
 const CORNER_POSTS: [(i32, i32); 4] = [(9, -8), (-9, -8), (9, 8), (-9, 8)];
 const BANNER_POSTS: [(i32, i32); 4] = [(0, -9), (9, 0), (0, 9), (-9, 0)];
 
 fn plaza_post(dx: i32, dy: i32, dz: i32) -> Option<B> {
-    for &(x, z) in CORNER_POSTS.iter() {
-        if let Some(b) = lamppost(x, z, dx, dy, dz) {
-            return Some(b);
-        }
-    }
     for &(x, z) in BANNER_POSTS.iter() {
         if (dx, dz) == (x, z) && (1..=4).contains(&dy) {
             return Some(B::Trunk);
@@ -972,14 +961,18 @@ fn lamppost_arm(x: i32, z: i32) -> (i32, i32) {
     }
 }
 
-/// The blocks of the lamppost at (`x`, `z`): a trunk post four blocks tall and a plank arm at its top. The lantern
-/// that hangs from the arm is a state block (`lamppost_lantern`).
-fn lamppost(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<B> {
+/// The fence pieces of the lamppost at (`x`, `z`): a post of four fences and one more at its top, out over the way in,
+/// which the post's top joins with a rail (`carpentry`). The lantern that hangs from the arm is a state block too
+/// (`lamppost_lantern`). Fences are state blocks, so they exist at full detail only, like the lanterns.
+fn lamppost_fence(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<u8> {
+    let fence = crate::carpentry::fence_id(0);
     if (dx, dz) == (x, z) && (1..=4).contains(&dy) {
-        return Some(B::Trunk);
+        return Some(fence);
     }
     let (ax, az) = lamppost_arm(x, z);
-    ((dx, dz) == (x + ax, z + az) && dy == 4).then_some(B::Plank)
+    // The corner post beside the well has its arm under the well's roof already: the lantern hangs from the roof there,
+    // and a fence would cut a hole in it.
+    ((dx, dz) == (x + ax, z + az) && dy == 4 && well(dx, dy, dz).is_none()).then_some(fence)
 }
 
 /// The lantern under the arm of the lamppost at (`x`, `z`), if (`dx`, `dy`, `dz`) is its cell.
@@ -1039,10 +1032,13 @@ fn dir_of(x: i32, z: i32) -> Dir {
 /// is clear in `block`. Standing lanterns (the cairn, the bell tower tip, the forge) are plain `Block::Lantern`,
 /// which is the lantern's floor state.
 pub fn state_block(dx: i32, dy: i32, dz: i32) -> Option<u8> {
-    if !(2..=9).contains(&dy) {
+    if !(1..=9).contains(&dy) {
         return None;
     }
     for &(x, z) in LANTERNS.iter().chain(CORNER_POSTS.iter()) {
+        if let Some(b) = lamppost_fence(x, z, dx, dy, dz) {
+            return Some(b);
+        }
         if let Some(b) = lamppost_lantern(x, z, dx, dy, dz) {
             return Some(b);
         }

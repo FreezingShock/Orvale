@@ -18,6 +18,8 @@ const _: () = assert!(std::mem::size_of::<Vertex>() as u64 == pool::VERTEX_BYTES
 /// near the camera, where the leaf cards stand in for it), 6 unused, 7 a leaf card (see `push_cards`).
 /// Alpha mode for a seam wall: the shader reads it and shades the face as ground (shader.wgsl `fs_main`).
 const SEAM_WALL_MODE: u8 = 6;
+/// Mode of a side face of a bottom slab: the shader hangs the turf fringe from the slab's top edge (shader.wgsl `low`).
+const SLAB_SIDE_MODE: u8 = 7;
 const LEAF_HOLES: u8 = 1;
 const LEAF_INNER: u8 = 2;
 const LEAF_SHELL: u8 = 3;
@@ -117,6 +119,16 @@ pub(crate) fn expand(
         } else {
             mode
         };
+        // A bottom slab's side faces (the cell's lower half) take mode 7.
+        let mode = if mode == 0
+            && (q >> terrane_core::mesh::SLAB_BIT) & 1 == 1
+            && (q >> terrane_core::mesh::SLAB_TOP_BIT) & 1 == 0
+            && (q >> 28 & 7) / 2 != 1
+        {
+            SLAB_SIDE_MODE
+        } else {
+            mode
+        };
         let mut base = [
             (q & 63) as f32,
             ((q >> 6) & 63) as f32,
@@ -124,7 +136,13 @@ pub(crate) fn expand(
         ];
         let (w, h) = ((((q >> 18) & 31) + 1) as f32, (((q >> 23) & 31) + 1) as f32);
         let face = ((q >> 28) & 7) as usize;
-        let block = ((q >> 32) & 255) as usize;
+        let mut block = ((q >> 32) & 255) as usize;
+        // A slab face (one cell, cut to its half below) wears its base block's art, biome colour and season.
+        let slab = (q >> terrane_core::mesh::SLAB_BIT) & 1 == 1;
+        let slab_top = (q >> terrane_core::mesh::SLAB_TOP_BIT) & 1 == 1;
+        if slab {
+            block = terrane_core::block::look_of(block as u8) as usize;
+        }
         // Occlusion key from the mesher: two bits per corner, corner index ca + 2 cb (see mesh::ao in terrane_core).
         let key = ((q >> 48) & 255) as u8;
         let d = face / 2;
@@ -133,6 +151,11 @@ pub(crate) fn expand(
         if face % 2 == 0 {
             base[d] += 1.0;
         }
+        if slab && d == 1 {
+            // The flat faces of a slab: the outer one is the cell's own top or bottom, the inner one is at the half.
+            base[1] = (q >> 6 & 63) as f32
+                + [[0.0, 0.5], [0.5, 1.0]][usize::from(slab_top)][face % 2 ^ 1];
+        }
         let grass = ground_color::is_blended(block);
         // Bits 6-7 of the alpha byte: 1 follows the seasons, 2 takes snow in winter only (atmosphere.wgsl).
         let seasonal = season_mode(block);
@@ -140,6 +163,11 @@ pub(crate) fn expand(
             let mut p = base;
             p[u] += w * a;
             p[v] += h * b;
+            if slab && d != 1 {
+                // A side face is cut at the half: the cell's lower half for a bottom slab, its upper half for a top one.
+                let t = if u == 1 { a } else { b };
+                p[1] = base[1] + if slab_top { 0.5 } else { 0.0 } + 0.5 * t;
+            }
             // Baked block light (TERRANE_BLOCK_LIGHT=1): the four cells touching this corner on the air side of the face.
             let glow = light.map(|l| corner_light(l, base, u, v, d, face % 2 == 0, p[u], p[v]));
             // Blended ground carries its biome colour (tint mode), with the light baked in; every other block

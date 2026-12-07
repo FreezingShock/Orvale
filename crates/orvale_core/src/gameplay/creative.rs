@@ -54,6 +54,16 @@ pub struct Listing {
     pub category: Category,
 }
 
+/// Whether a block is the form of its model that the bag holds. The other states (a top slab, a hanging or wall
+/// lantern) are what a placement picks, so they are not items of their own.
+fn is_item_state(id: u8) -> bool {
+    use terrane_core::{block::SlabHalf, model::Attach};
+    if let Some((_, half)) = crate::carpentry::slab_of(id) {
+        return half == SlabHalf::Bottom;
+    }
+    crate::models::attach_of(id).is_none_or(|a| a == Attach::Floor)
+}
+
 /// The category of a gear piece by its layer. Exhaustive: a new `Layer` must be placed here.
 pub const fn gear_category(layer: Layer) -> Category {
     match layer {
@@ -105,11 +115,13 @@ pub fn items() -> Vec<Listing> {
         .iter()
         .filter_map(|entry| match entry.kind {
             // Air and water are not items: `item_block` refuses them, so they are not in the menu.
-            Kind::Block => item_block(entry.name).map(|_| Listing {
-                id: entry.id(),
-                name: title(entry.name),
-                category: block_category(entry.name),
-            }),
+            Kind::Block => item_block(entry.name)
+                .filter(|&id| is_item_state(id))
+                .map(|_| Listing {
+                    id: entry.id(),
+                    name: title(entry.name),
+                    category: block_category(entry.name),
+                }),
             Kind::Material => {
                 let def = data::MATERIALS
                     .iter()
@@ -215,7 +227,7 @@ mod tests {
         let listed = items();
         for entry in catalog::all() {
             let is_item = match entry.kind {
-                Kind::Block => item_block(entry.name).is_some(),
+                Kind::Block => item_block(entry.name).is_some_and(is_item_state),
                 Kind::Material | Kind::Gear => true,
                 _ => false,
             };
@@ -305,7 +317,7 @@ mod tests {
         assert!(listed.iter().all(|l| !l.name.is_empty()));
     }
 
-    /// Every category the registry fills holds something: armour pieces, trinkets, and the Special tab's Ember.
+    /// Every category the registry fills holds something: equipment pieces and trinkets, and the Special tab's Ember.
     #[test]
     fn the_filled_categories_are_not_empty() {
         let listed = items();

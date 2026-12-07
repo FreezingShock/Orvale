@@ -39,7 +39,32 @@ pub const SPECIES: [Species; 9] = [
     Species::Sapling,
 ];
 
+/// The block id a species' wood is placed as, when the game gave it one (`set_wood_id`); 0 means "none, use
+/// `Species::wood`". The id is only what lands in a level-0 chunk: the coarse levels keep the plain wood block, which
+/// is hidden under the leaves anyway.
+static WOOD_IDS: [std::sync::atomic::AtomicU8; 9] =
+    [const { std::sync::atomic::AtomicU8::new(0) }; 9];
+
+/// Gives a species its own wood block id. Called once at start, before any chunk is generated.
+pub fn set_wood_id(species: Species, id: u8) {
+    if let Some(i) = SPECIES.iter().position(|&s| s == species) {
+        WOOD_IDS[i].store(id, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 impl Species {
+    /// The wood block id of the trunk and branches as the world stores it: the game's own block for this species
+    /// when it set one, else `wood()`.
+    pub fn wood_id(self) -> u8 {
+        let set = SPECIES.iter().position(|&s| s == self).map_or(0, |i| {
+            WOOD_IDS[i].load(std::sync::atomic::Ordering::Relaxed)
+        });
+        if set != 0 {
+            set
+        } else {
+            self.wood() as u8
+        }
+    }
     /// The wood block of the trunk and branches.
     pub fn wood(self) -> B {
         match self {

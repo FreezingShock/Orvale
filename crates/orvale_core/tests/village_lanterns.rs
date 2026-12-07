@@ -1,7 +1,7 @@
 //! The spawn village's lanterns are model blocks (`orvale_core::models`): each one must lean on something that can hold it,
 //! stand in a clear cell, and come out the same on every call. Lanterns belong on the sides and overhangs of buildings and
 //! on lampposts, never inside a wall or on top of a log.
-use orvale_core::{blocks, models, village};
+use orvale_core::{blocks, carpentry, models, village};
 use terrane_core::{
     block::Block,
     model::{Attach, Dir},
@@ -107,17 +107,23 @@ fn the_lanterns_are_the_same_every_call() {
 }
 
 #[test]
-fn a_lamppost_is_a_post_an_arm_and_a_hanging_lantern() {
+fn a_lamppost_is_a_fence_post_an_arm_and_a_hanging_lantern() {
     // The lamppost at (-4, -10) reaches toward the plaza: its arm is at (-4, 4, -9) and the lantern hangs under it.
-    assert_eq!(village::block(-4, 4, -10, SEED), Some(Block::Trunk));
-    assert_eq!(village::block(-4, 4, -9, SEED), Some(Block::Plank));
+    let fence = Some(carpentry::fence_id(0));
+    for dy in 1..=4 {
+        assert_eq!(village::state_block(-4, dy, -10), fence, "post at {dy}");
+    }
+    assert_eq!(village::state_block(-4, 4, -9), fence, "the arm");
     assert_eq!(
         village::state_block(-4, 3, -9),
         Some(models::lantern_id(Attach::Ceiling))
     );
     assert_eq!(
-        village::block(-4, 5, -10, SEED),
+        village::state_block(-4, 5, -10),
         None,
         "nothing on top of the post"
     );
+    // The posts are fences, not logs: no trunk and no plank in the plain blocks.
+    assert_eq!(village::block(-4, 4, -10, SEED), None);
+    assert_eq!(village::block(-4, 4, -9, SEED), None);
 }

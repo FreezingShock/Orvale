@@ -128,6 +128,111 @@ pub fn is_prop_block(b: u8) -> bool {
     PROP_BLOCKS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed) & (1 << (b & 63)) != 0
 }
 
+/// Which half of its cell a slab fills.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SlabHalf {
+    Bottom,
+    Top,
+}
+
+/// A slab block: a half-height cube drawn by the mesher, not by the prop layer. `base` is the full block it is cut
+/// from: the slab takes that block's art, colour and season, so it matches the world block. The game marks its slabs
+/// once at start (`mark_slab_block`). Nothing is marked by default.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SlabInfo {
+    pub base: u8,
+    pub half: SlabHalf,
+}
+
+/// One word per block id: 0 when the block is not a slab, else `1 | half << 1 | base << 8`.
+static SLABS: [std::sync::atomic::AtomicU16; 256] =
+    [const { std::sync::atomic::AtomicU16::new(0) }; 256];
+
+/// Marks `id` as a slab of block `base` filling `half` of its cell. A slab collides as its half cell
+/// (`mark_collider` is called for it). Air cannot be marked.
+pub fn mark_slab_block(id: u8, base: u8, half: SlabHalf) {
+    if id == AIR {
+        return;
+    }
+    let h = u16::from(half == SlabHalf::Top);
+    SLABS[id as usize].store(
+        1 | h << 1 | (base as u16) << 8,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    mark_collider(
+        id,
+        match half {
+            SlabHalf::Bottom => [0.0, 0.0, 0.0, 1.0, 0.5, 1.0],
+            SlabHalf::Top => [0.0, 0.5, 0.0, 1.0, 1.0, 1.0],
+        },
+    );
+}
+
+/// The slab facts of block `b`, or `None` when it is not a slab.
+#[inline]
+pub fn slab_info(b: u8) -> Option<SlabInfo> {
+    let w = SLABS[b as usize].load(std::sync::atomic::Ordering::Relaxed);
+    (w & 1 != 0).then(|| SlabInfo {
+        base: (w >> 8) as u8,
+        half: if w & 2 != 0 {
+            SlabHalf::Top
+        } else {
+            SlabHalf::Bottom
+        },
+    })
+}
+
+/// Whether block `b` is a slab.
+#[inline]
+pub fn is_slab(b: u8) -> bool {
+    SLABS[b as usize].load(std::sync::atomic::Ordering::Relaxed) & 1 != 0
+}
+
+/// The block whose art, colour and season `b` is drawn with: its base when it is a slab, else itself.
+#[inline]
+pub fn look_of(b: u8) -> u8 {
+    slab_info(b).map_or(b, |s| s.base)
+}
+
+/// Collision boxes of blocks that do not fill their cell (slabs, fences): `[min x, min y, min z, max x, max y, max z]`
+/// in block units from the cell corner. A box may reach up to 2 high; the part above 1 spills into the cell above
+/// (`player` reads it from the cell below), so a fence is a barrier the body cannot step over.
+static COLLIDER_MARKS: [std::sync::atomic::AtomicU64; 4] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+static COLLIDER_BOXES: std::sync::RwLock<[[f32; 6]; 256]> = std::sync::RwLock::new([[0.0; 6]; 256]);
+static TALL_COLLIDERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Gives block `b` a collision box smaller (or taller) than its cell. Air cannot be marked.
+pub fn mark_collider(b: u8, bounds: [f32; 6]) {
+    if b == AIR {
+        return;
+    }
+    COLLIDER_BOXES.write().unwrap()[b as usize] = bounds;
+    if bounds[4] > 1.0 {
+        TALL_COLLIDERS.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    COLLIDER_MARKS[(b >> 6) as usize].fetch_or(1 << (b & 63), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The collision box of block `b`, when it has one of its own. A block with none collides as a whole cell if it is
+/// solid (the body's own rule), and not at all otherwise.
+#[inline]
+pub fn collider(b: u8) -> Option<[f32; 6]> {
+    if COLLIDER_MARKS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed)
+        & (1 << (b & 63))
+        == 0
+    {
+        return None;
+    }
+    Some(COLLIDER_BOXES.read().unwrap()[b as usize])
+}
+
+/// Whether any collider reaches above its cell (so a lookup must read the cell below too).
+#[inline]
+pub fn has_tall_colliders() -> bool {
+    TALL_COLLIDERS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Blocks that give off light: the lanterns. A bit per block id, like `PROP_BLOCKS`. The lantern of the world's
 /// original palette is marked from the start, so the engine alone behaves as before; a game marks the rest (each
 /// state of a lantern model is its own id) with `mark_lamp_block`.
@@ -169,7 +274,19 @@ pub fn is_leaf(b: u8) -> bool {
 /// tall tree reads as a canopy on open ground rather than a column of blocks running down to the ground.
 #[inline]
 pub fn is_tree(b: u8) -> bool {
-    is_leaf(b) || b == Block::Trunk as u8
+    is_leaf(b)
+        || b == Block::Trunk as u8
+        || TREE_WOODS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed)
+            & (1 << (b & 63))
+            != 0
+}
+
+static TREE_WOODS: [std::sync::atomic::AtomicU64; 4] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+
+/// Marks a wood block a tree can grow as (`tree::set_wood_id`), so the world map treats it like a trunk.
+pub fn mark_tree_wood(id: u8) {
+    TREE_WOODS[(id >> 6) as usize].fetch_or(1 << (id & 63), std::sync::atomic::Ordering::Relaxed);
 }
 
 /// First id of flowing water. Ids `FLOW_BASE` to `FLOW_BASE + FLOW_LEVELS - 1` are flowing water of amount 1 to 8

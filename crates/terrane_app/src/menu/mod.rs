@@ -3,6 +3,7 @@
 pub mod liquid;
 pub mod look;
 pub mod plate;
+pub mod scroll;
 pub mod sprite;
 pub mod widgets;
 

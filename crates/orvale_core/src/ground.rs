@@ -9,7 +9,7 @@ use terrane_core::{
 };
 
 /// The sprite ids, built once and shared by every mesher thread.
-fn sprites() -> &'static SpriteIndex {
+pub(crate) fn sprites() -> &'static SpriteIndex {
     static INDEX: OnceLock<SpriteIndex> = OnceLock::new();
     INDEX.get_or_init(SpriteIndex::new)
 }
@@ -112,6 +112,19 @@ impl PlantContent for GroundPlants {
         crate::sea_props::fine_props(props)
     }
 
+    fn placed_more(
+        &self,
+        _plan: &WorldPlan,
+        x: i32,
+        y: i32,
+        z: i32,
+        block: u8,
+        near: &dyn Fn(i32, i32, i32) -> u8,
+        out: &mut Vec<Prop>,
+    ) {
+        crate::carpentry::rail_props(block, x, y, z, near, out);
+    }
+
     fn placed(
         &self,
         plan: &WorldPlan,
@@ -120,7 +133,11 @@ impl PlantContent for GroundPlants {
         z: i32,
         c: &Column,
         block: u8,
+        _near: &dyn Fn(i32, i32, i32) -> u8,
     ) -> Option<Prop> {
+        if let Some(post) = crate::carpentry::post_prop(block, x, y, z) {
+            return Some(post);
+        }
         let found = if crate::blocks::def(block)?.name == "grass_tuft" {
             // A placed tuft draws from the generated grass's own variants, tinted and stepped the same way.
             let p = placement::placed_grass(plan.seed, x, z, c);
@@ -153,6 +170,8 @@ pub fn mark_prop_blocks() {
     }
     // The models (the lantern's states) are prop blocks too, with a box to aim at and light to give.
     crate::models::register();
+    // Each tree species grows from its own log.
+    crate::carpentry::register_woods();
 }
 
 #[cfg(test)]
@@ -177,13 +196,17 @@ mod tests {
             grass: [0; 3],
         };
         assert!(
-            PLANTS.placed(&plan, 0, 0, 0, &c, tuft).is_some(),
+            PLANTS
+                .placed(&plan, 0, 0, 0, &c, tuft, &|_, _, _| 0)
+                .is_some(),
             "a placed tuft draws a sprite"
         );
         // Cubes stay cubes.
         let stone = crate::blocks::REGISTRY.id_of("stone").unwrap();
         assert!(!terrane_core::block::is_prop_block(stone));
-        assert!(PLANTS.placed(&plan, 0, 0, 0, &c, stone).is_none());
+        assert!(PLANTS
+            .placed(&plan, 0, 0, 0, &c, stone, &|_, _, _| 0)
+            .is_none());
     }
 
     #[test]

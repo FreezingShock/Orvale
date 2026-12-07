@@ -162,17 +162,19 @@ fn touched_lists_the_chunk_and_the_neighbours_across_its_faces() {
     assert_eq!(edge.len(), 2);
     assert!(edge.contains(&p(-1, 0, 0)));
     let corner = touched(0, 0, 0);
-    assert_eq!(corner.len(), 4);
+    // The three face neighbours and the chunk across the x-z corner (a game's diagonal connections read it).
+    assert_eq!(corner.len(), 5);
+    assert!(corner.contains(&p(-1, 0, -1)));
     assert!(
         !corner.contains(&p(-1, -1, -1)),
-        "corners do not count: the mesher reads faces only"
+        "a full corner does not count: only the x-z column corner is read"
     );
     assert!(
         corner.contains(&p(-1, 0, 0))
             && corner.contains(&p(0, -1, 0))
             && corner.contains(&p(0, 0, -1))
     );
-    assert_eq!(touched(c - 1, c - 1, c - 1).len(), 4);
+    assert_eq!(touched(c - 1, c - 1, c - 1).len(), 5);
 }
 
 #[test]
