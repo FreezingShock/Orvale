@@ -49,10 +49,12 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
 /// and 6227, and the mean rule 5313, 17202 and 5233. Rivers and lakes above the sea (7 Dec 2026, later) changed the
 /// ground again: the centre sample gives 6377, 22462 and 6389, the mean rule 5429, 16772 and 5401. The speed pass
 /// (7 Dec 2026) keeps the mean rule only on a footprint's edge cells, the only ones that meet level 0, and counts
-/// only those: the centre sample gives 849, 2589 and 720 there, the mean rule 711, 1935 and 616, the limits now.
+/// only those: the centre sample gives 849, 2589 and 720 there, the mean rule 711, 1935 and 616. Rivers as a drainage
+/// network (7 Dec 2026, later) moved the ground once more: the centre sample gives 815, 2500 and 810, the mean rule 721,
+/// 1854 and 674, the limits now.
 #[test]
 fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
-    for (seed, limit) in [(7u64, 711i64), (2026, 1935), (1, 616)] {
+    for (seed, limit) in [(7u64, 721i64), (2026, 1854), (1, 674)] {
         let (cells, bad, sum) = mismatch(seed, 2);
         eprintln!("LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum}");
         assert!(
