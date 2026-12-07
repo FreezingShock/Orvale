@@ -28,6 +28,7 @@ pub mod rarity;
 pub mod recipe;
 pub mod reforge;
 pub mod rng;
+pub mod sets;
 pub mod slots;
 pub mod smelting;
 pub mod stat;
