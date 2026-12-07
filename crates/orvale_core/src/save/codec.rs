@@ -1174,7 +1174,11 @@ pub(crate) mod tests {
             .filter(|s| matches!(s, Some(Stack::Gear(g)) if g.item == "orvale:seedling_charm"))
             .count();
         assert_eq!(bagged, 1, "the second charm is kept in the bag");
-        assert!(read.notes.is_empty(), "nothing was dropped: {:?}", read.notes);
+        assert!(
+            read.notes.is_empty(),
+            "nothing was dropped: {:?}",
+            read.notes
+        );
     }
 
     #[test]

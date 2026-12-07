@@ -15,7 +15,11 @@ pub struct Attribute {
 }
 
 const fn line(name: &'static str, per_level: f32, percent: bool) -> Attribute {
-    Attribute { name, per_level, percent }
+    Attribute {
+        name,
+        per_level,
+        percent,
+    }
 }
 
 const GENERAL: &[Attribute] = &[

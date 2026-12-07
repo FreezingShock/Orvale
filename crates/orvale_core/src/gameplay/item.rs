@@ -28,7 +28,12 @@ pub enum Armour {
 }
 
 impl Armour {
-    pub const ALL: [Armour; 4] = [Armour::Helmet, Armour::Chestplate, Armour::Leggings, Armour::Boots];
+    pub const ALL: [Armour; 4] = [
+        Armour::Helmet,
+        Armour::Chestplate,
+        Armour::Leggings,
+        Armour::Boots,
+    ];
 
     pub const fn index(self) -> usize {
         self as usize
@@ -45,7 +50,12 @@ pub enum Trinket {
 }
 
 impl Trinket {
-    pub const ALL: [Trinket; 4] = [Trinket::Necklace, Trinket::Cloak, Trinket::Belt, Trinket::Gloves];
+    pub const ALL: [Trinket; 4] = [
+        Trinket::Necklace,
+        Trinket::Cloak,
+        Trinket::Belt,
+        Trinket::Gloves,
+    ];
 
     pub const fn index(self) -> usize {
         self as usize

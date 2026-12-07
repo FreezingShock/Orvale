@@ -16,9 +16,19 @@ const SKILL_GAP: f32 = 8.0;
 const LABEL_H: f32 = 24.0;
 
 /// The armour column, top to bottom: helmet, chestplate, leggings, boots.
-const ARMOUR_ICONS: [&str; 4] = ["gear_helmet", "gear_chestplate", "gear_leggings", "gear_boots"];
+const ARMOUR_ICONS: [&str; 4] = [
+    "gear_helmet",
+    "gear_chestplate",
+    "gear_leggings",
+    "gear_boots",
+];
 /// The trinket column, top to bottom, after SkyBlock's accessory slots: necklace, cloak, belt, gloves.
-const TRINKET_ICONS: [&str; 4] = ["trinket_necklace", "trinket_cloak", "trinket_belt", "trinket_gloves"];
+const TRINKET_ICONS: [&str; 4] = [
+    "trinket_necklace",
+    "trinket_cloak",
+    "trinket_belt",
+    "trinket_gloves",
+];
 /// The six skill slots: General first, then the five skills.
 const SKILLS: [(Skill, &str, &str); 6] = [
     (Skill::General, "skill_general", "General"),
@@ -40,7 +50,16 @@ pub(super) fn view(
 ) {
     let p = ui.painter().clone();
     // A one-line header keeps the body tall enough for four gear rows in the Hearthbook's frame.
-    let _ = head(ui, inner, book, Tile::Profile.name(), false, &[], Tile::Profile.key(), rp);
+    let _ = head(
+        ui,
+        inner,
+        book,
+        Tile::Profile.name(),
+        false,
+        &[],
+        Tile::Profile.key(),
+        rp,
+    );
     let top = inner.top() + HEAD_H + 14.0;
     let bottom = inner.bottom() - FOOT_H - 8.0;
     let body_h = bottom - top - LABEL_H - 10.0;
@@ -50,17 +69,38 @@ pub(super) fn view(
     let gear_s = ((body_h - 3.0 * GEAR_ROW_GAP) / 4.0).clamp(24.0, 52.0);
     let gear_x = inner.left() + 16.0;
     let gear_w = gear_s * 2.0;
-    label_panel(&p, Rect::from_min_size(Pos2::new(gear_x, top), Vec2::new(gear_w, LABEL_H)), "GEAR");
+    label_panel(
+        &p,
+        Rect::from_min_size(Pos2::new(gear_x, top), Vec2::new(gear_w, LABEL_H)),
+        "GEAR",
+    );
     let gear_top = top + LABEL_H + 10.0;
     for (i, key) in ARMOUR_ICONS.iter().enumerate() {
         let at = Pos2::new(gear_x, gear_top + i as f32 * (gear_s + GEAR_ROW_GAP));
         let worn = profile.equipment.armour[i].as_ref();
-        gear_slot(ui, &p, Rect::from_min_size(at, Vec2::splat(gear_s)), key, worn, Id::new(("pf_armour", i)));
+        gear_slot(
+            ui,
+            &p,
+            Rect::from_min_size(at, Vec2::splat(gear_s)),
+            key,
+            worn,
+            Id::new(("pf_armour", i)),
+        );
     }
     for (i, key) in TRINKET_ICONS.iter().enumerate() {
-        let at = Pos2::new(gear_x + gear_s, gear_top + i as f32 * (gear_s + GEAR_ROW_GAP));
+        let at = Pos2::new(
+            gear_x + gear_s,
+            gear_top + i as f32 * (gear_s + GEAR_ROW_GAP),
+        );
         let worn = profile.equipment.accessories[i].as_ref();
-        gear_slot(ui, &p, Rect::from_min_size(at, Vec2::splat(gear_s)), key, worn, Id::new(("pf_trinket", i)));
+        gear_slot(
+            ui,
+            &p,
+            Rect::from_min_size(at, Vec2::splat(gear_s)),
+            key,
+            worn,
+            Id::new(("pf_trinket", i)),
+        );
     }
 
     // Skills block at the right: one row of six slots under an ATTRIBUTES panel, sized to the width left over.
@@ -77,7 +117,16 @@ pub(super) fn view(
     for (i, (skill, key, name)) in SKILLS.iter().enumerate() {
         let at = Pos2::new(skills_x + i as f32 * (skill_s + SKILL_GAP), skills_top);
         let level = profile_page::level(profile, *skill);
-        skill_slot(ui, &p, Rect::from_min_size(at, Vec2::splat(skill_s)), key, name, *skill, level, nav);
+        skill_slot(
+            ui,
+            &p,
+            Rect::from_min_size(at, Vec2::splat(skill_s)),
+            key,
+            name,
+            *skill,
+            level,
+            nav,
+        );
     }
 
     // The preview space: a sharp frame between the two blocks, where the player's figure is drawn.
@@ -99,7 +148,12 @@ pub(super) fn view(
 /// A sharp label panel with a caption, in the Hearthbook's shade and rule colours.
 fn label_panel(p: &Painter, rect: Rect, caption: &str) {
     p.rect_filled(rect, 0.0, col(theme::SHADE, 0.95));
-    p.rect_stroke(rect, 0.0, Stroke::new(1.0_f32, col(theme::RULE, 1.0)), egui::StrokeKind::Inside);
+    p.rect_stroke(
+        rect,
+        0.0,
+        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
+        egui::StrokeKind::Inside,
+    );
     plate::text(
         p,
         rect.center(),
@@ -113,14 +167,7 @@ fn label_panel(p: &Painter, rect: Rect, caption: &str) {
 
 /// One gear slot: a beveled face with the worn piece's art, or the slot's silhouette greyed when empty. Hovering a
 /// worn piece shows its name at the cursor.
-fn gear_slot(
-    ui: &mut Ui,
-    p: &Painter,
-    rect: Rect,
-    icon: &str,
-    worn: Option<&Gear>,
-    id: Id,
-) {
+fn gear_slot(ui: &mut Ui, p: &Painter, rect: Rect, icon: &str, worn: Option<&Gear>, id: Id) {
     let (resp, hot, _on) = hover(ui, id, rect, false);
     let face = raised(
         p,
@@ -186,7 +233,10 @@ fn skill_slot(
     sprite(
         p,
         icon,
-        Pos2::new(face.center().x - s / 2.0, face.top() + (face.height() - 14.0 - s) / 2.0),
+        Pos2::new(
+            face.center().x - s / 2.0,
+            face.top() + (face.height() - 14.0 - s) / 2.0,
+        ),
         PX_BANNER,
         level == 0,
     );

@@ -512,7 +512,10 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
 fn worn_talismans(p: &Profile) -> usize {
     p.equipment
         .iter()
-        .filter(|g| g.def().is_some_and(|d| matches!(d.layer, Layer::Accessory(_))))
+        .filter(|g| {
+            g.def()
+                .is_some_and(|d| matches!(d.layer, Layer::Accessory(_)))
+        })
         .count()
 }
 
