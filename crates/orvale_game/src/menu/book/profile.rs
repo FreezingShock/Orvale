@@ -155,7 +155,7 @@ pub(super) fn view(
             skills_x + col as f32 * (skill_s + SKILL_GAP),
             skills_top + row as f32 * (skill_s + SKILL_GAP),
         );
-        let level = profile_page::level(profile, *skill);
+        let level = orvale_core::buttons::shown_level(profile_page::level(profile, *skill));
         // A capture preset with `tip<n>` opens that skill's card without a pointer, so the look can be checked headless.
         if book.tip == Some(i) {
             let r = Rect::from_min_size(at, Vec2::splat(skill_s));

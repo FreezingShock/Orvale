@@ -701,7 +701,7 @@ pub fn page(tile: Tile, p: &Profile) -> PageView {
             let s = skills::overview(&p.buttons);
             let trained = skills::HubSkill::ALL
                 .iter()
-                .filter(|&&k| skills::level(&p.buttons, k) > 0)
+                .filter(|&&k| k.button().is_some_and(|b| p.buttons.skill_level(b) > 0))
                 .count();
             let top = skills::HubSkill::ALL
                 .iter()
@@ -1148,9 +1148,10 @@ fn item_sprite(key: &str) -> &'static str {
 /// Where a level stands on a level track.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LevelState {
+    /// At or below the shown level (green).
     Reached,
+    /// The level just above the shown level, the one being worked toward (yellow).
     Current,
-    Next,
     Later,
 }
 
@@ -1276,8 +1277,12 @@ pub fn hero(tile: Tile, p: &Profile) -> Hero {
         Tile::Profile => ("Your Profile".into(), None),
         Tile::Skills => {
             let sum = p.buttons.total_level();
+            let shown = p.buttons.shown_total_level();
             let max = Skill::ALL.len() as u32 * crate::buttons::MAX_SKILL_LEVEL;
-            (format!("Total Level {sum}"), Some(sum as f32 / max as f32))
+            (
+                format!("Total Level {shown}"),
+                Some(sum as f32 / max as f32),
+            )
         }
         Tile::Collections | Tile::Talismans | Tile::Pets | Tile::Recipes => {
             (badge(tile, p), Some(open as f32 / total as f32))
