@@ -23,6 +23,8 @@ pub enum State {
 pub enum Tone {
     Primary,
     Stone,
+    /// A bind that clashes with another: a dark red stone with red type.
+    Clash,
 }
 
 /// The state a control is shown in: the forced one if there is one, else what the pointer says.
@@ -204,6 +206,12 @@ pub fn face_rect(resp: &Response) -> Rect {
         .unwrap_or(resp.rect)
 }
 
+/// The clash tone: a dark red stone with red type, for a bind another action also uses.
+const CLASH_REST: theme::Rgb = [0x5A, 0x22, 0x2A];
+const CLASH_OVER: theme::Rgb = [0x72, 0x2C, 0x36];
+const CLASH_PRESSED: theme::Rgb = [0x42, 0x18, 0x20];
+const CLASH_WORD: theme::Rgb = [0xFF, 0x8E, 0x8E];
+
 /// A stone button of the given width. Returns the response; `clicked()` says it was pressed.
 pub fn button(
     ui: &mut Ui,
@@ -274,6 +282,7 @@ pub fn button_lead(
             theme::NIGHT,
         ),
         Tone::Stone => (theme::DUSK, theme::HAZE, theme::NIGHT, theme::CREAM),
+        Tone::Clash => (CLASH_REST, CLASH_OVER, CLASH_PRESSED, CLASH_WORD),
     };
     let (fill, ink, edge) = match state {
         State::Disabled => (

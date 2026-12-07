@@ -337,6 +337,12 @@ pub fn button(ui: &Ui, face: Rect, tone: Tone, state: State, hot: f32) {
             (mix_rgb([0x55, 0x4C, 0x75], theme::HAZE, hot), 0.50),
             (mix_rgb(theme::DUSK, theme::HAZE, hot), 0.70),
         ),
+        // A clash: the same glass as stone, with a red cast.
+        (Tone::Clash, State::Press) => (([0x3E, 0x08, 0x14], 0.92), ([0x3E, 0x08, 0x14], 0.96)),
+        (Tone::Clash, _) => (
+            (mix_rgb([0x9C, 0x1C, 0x2C], [0xB8, 0x2E, 0x3E], hot), 0.90),
+            (mix_rgb([0x6E, 0x12, 0x20], [0x9C, 0x1C, 0x2C], hot), 0.94),
+        ),
     };
     panel(
         ui.ctx(),

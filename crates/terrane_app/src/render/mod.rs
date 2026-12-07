@@ -2,6 +2,12 @@
 //! the device and pipelines, `draw.rs` records one frame, `shadow.rs` holds the sun's matrix.
 mod draw;
 mod ring;
+
+/// True when `TERRANE_SWITCH=assemble`: a seed switch makes the new chunks rise into place, with no ring. Read per
+/// switch, so a check can change it between runs. Any other value (or none) keeps the ring reveal.
+pub(crate) fn switch_is_assemble() -> bool {
+    std::env::var("TERRANE_SWITCH").as_deref() == Ok("assemble")
+}
 mod setup;
 pub(crate) mod shadow;
 
@@ -237,6 +243,11 @@ pub(crate) struct Gpu {
 }
 
 impl Gpu {
+    /// Advances the pool's clock, so chunks that are rising into place keep moving.
+    pub(crate) fn advance_pool(&mut self, dt: f32) {
+        self.pool.advance(&self.queue, dt);
+    }
+
     /// Forget every chunk on screen, used when the seed changes.
     pub(crate) fn reset_world(&mut self) {
         self.pool.clear();

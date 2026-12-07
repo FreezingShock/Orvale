@@ -152,15 +152,21 @@ fn lamp_light(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 }
 
 
+// How far a chunk starts above its place while it assembles, in blocks. Matches ASSEMBLE_RISE in pool.rs.
+const ASSEMBLE_RISE: f32 = 24.0;
+
 @vertex
 fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
-    out.clip = g.view_proj * vec4<f32>(pos, 1.0);
-    out.world = pos;
+    // The draw's instance: the level of detail in the low four bits, the chunk's rise above them (pool.rs
+    // `instance_code`). A chunk that is still rising sits higher, and its lighting follows its position.
+    let rise = f32(inst >> 4u) / 255.0 * ASSEMBLE_RISE;
+    let at = pos + vec3<f32>(0.0, rise, 0.0);
+    out.clip = g.view_proj * vec4<f32>(at, 1.0);
+    out.world = at;
     out.color = color.rgb;
     out.face = color.a;
-    // The draw's instance is the chunk's level of detail (see Pool::draw_visible).
-    out.lod = f32(inst);
+    out.lod = f32(inst & 15u);
     // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
     out.ao = f32((u32(color.a * 255.0 + 0.5) >> 6u) & 3u) / 3.0;
     // The low two bits of blue hold the season mode (see terrane_app::mesh): 0 none, 1 full, 2 winter snow only.

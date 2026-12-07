@@ -50,7 +50,7 @@ end
 ```
 
 Body lines are stable keys: `seed`, `mode`, `slots`, `eye`, `look`, `flying`, `bag <slot> material|gear ...`,
-`hotbar <key> <slot>`, `selected <key>`, `equip tool|armour|accessory ...`, `xp <stat> <xp>`, `press <action> <count>`,
+`hotbar <key> <slot>`, `selected <key>`, `equip tool|armour|accessory ...`, `xp <stat> <milli-XP>` (v4: whole thousandths of an XP), `press <action> <count>`,
 `streak <count>`, `grid <cell> <material> <count>`. Reading is forgiving: an unknown first word is skipped, a missing line
 takes its default, and an item this build does not have is dropped and named in the notes. Only a bad header, a bad
 checksum, or a missing `seed` or `end` makes the file unreadable.
