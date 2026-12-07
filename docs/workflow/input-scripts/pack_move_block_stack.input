@@ -1,0 +1,24 @@
+# Block-item stack check: give 12 cobble (a block item, not a material), move the stack from the hotbar into
+# bag slot 2 with two clicks (pick up, then place), and check the count is still 12. Bug this catches: a block
+# stack that was lost or doubled when it moved through the hotbar binding. Slot centres are window pixels at
+# 1280x720 (hotbar slot 1 at (416, 584); bag row 1 starts at (416, 402) with 56 px steps).
+give cobble 12
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+key tap KeyE
+wait 30
+expect pack open
+shot block_before
+expect count cobble 12
+click left 416 584
+wait 10
+click left 472 402
+wait 20
+shot block_after
+expect count cobble 12
+log after_move
+key tap KeyE
+wait 20
+expect pack closed
+quit

@@ -15,6 +15,8 @@ pub mod action;
 pub mod data;
 pub mod effect;
 pub mod inventory;
+#[cfg(test)]
+mod inventory_fuzz;
 pub mod item;
 pub mod kind;
 pub mod loot;
