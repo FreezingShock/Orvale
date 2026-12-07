@@ -1300,6 +1300,19 @@ pub fn all() -> Vec<Sprite> {
         fine("butterfly_up", Critter, butterfly(true)),
         fine("butterfly_down", Critter, butterfly(false)),
     ]
+    .into_iter()
+    // The lantern's states (`models`), on a 16 grid. Appended last so earlier ids stay put.
+    .chain(
+        crate::models::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
+    .collect()
 }
 
 /// Adds every template to a `Library` (full detail and half detail via `fine::coarse`), in `all()` order.
@@ -1441,7 +1454,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 51);
+        assert_eq!(all.len(), 57);
     }
 
     #[test]
@@ -1475,6 +1488,8 @@ mod tests {
             if !s.name.starts_with("bird")
                 && !s.name.starts_with("bat")
                 && !s.name.starts_with("butterfly")
+                // a hanging lantern reaches the top of its cell, not the floor
+                && s.name != "model_lantern_hanging"
             {
                 assert!(s.voxels.iter().any(|v| v.y == 0), "{} floats", s.name);
             }

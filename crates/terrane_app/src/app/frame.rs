@@ -222,7 +222,7 @@ impl App {
                 }
                 Ok(Msg::Target(target)) => {
                     self.aimed = target;
-                    gpu.set_outline(target.map(|a| a.block));
+                    gpu.set_outline(target.map(|a| (a.block, a.id)));
                 }
                 Ok(Msg::Stats(stats)) => self.world_stats = stats,
                 Ok(Msg::Placed(block, _cell, slot)) => {
@@ -626,7 +626,13 @@ impl App {
                 self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
                 self.item_title.pin(p.name.starts_with("hud_title"));
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
-                if let Some(what) = p.name.strip_prefix("hand_hold_") {
+                // `night_*_block` presets are the same hold, at night (see capture.rs `presets`).
+                let held = p
+                    .name
+                    .strip_prefix("hand_hold_")
+                    .or((p.name.starts_with("night_") && p.name.ends_with("_block"))
+                        .then_some("block"));
+                if let Some(what) = held {
                     self.profile = crate::hud::fresh_profile();
                     crate::hud::demo_hold(&mut self.profile, what);
                 }
@@ -871,7 +877,10 @@ impl App {
                 self.break_aimed();
                 None
             }
-            Step::Crack(stage) => aimed.map(|(cell, _)| (cell, stage)),
+            // A model block (a lantern) has no cube faces to crack: it shows the break as its own timing only.
+            Step::Crack(stage) => aimed
+                .filter(|&(_, id)| !terrane_core::model::is_model(id))
+                .map(|(cell, _)| (cell, stage)),
             Step::Idle => None,
         }
     }

@@ -128,6 +128,35 @@ pub fn is_prop_block(b: u8) -> bool {
     PROP_BLOCKS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed) & (1 << (b & 63)) != 0
 }
 
+/// Blocks that give off light: the lanterns. A bit per block id, like `PROP_BLOCKS`. The lantern of the world's
+/// original palette is marked from the start, so the engine alone behaves as before; a game marks the rest (each
+/// state of a lantern model is its own id) with `mark_lamp_block`.
+static LAMP_BLOCKS: [std::sync::atomic::AtomicU64; 4] = [
+    std::sync::atomic::AtomicU64::new(1 << Block::Lantern as u8),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+];
+
+/// Marks block `b` as a light source (see `LAMP_BLOCKS`). Air cannot be marked.
+pub fn mark_lamp_block(b: u8) {
+    if b != AIR {
+        LAMP_BLOCKS[(b >> 6) as usize]
+            .fetch_or(1 << (b & 63), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Every lamp mark at once, one bit per block id, for a loop that checks many cells.
+pub fn lamp_marks() -> [u64; 4] {
+    std::array::from_fn(|i| LAMP_BLOCKS[i].load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Whether block `b` is a light source.
+#[inline]
+pub fn is_lamp(b: u8) -> bool {
+    LAMP_BLOCKS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed) & (1 << (b & 63)) != 0
+}
+
 /// Leaf blocks: drawn as a cutout (holes in the canopy) rather than as opaque cubes.
 #[inline]
 pub fn is_leaf(b: u8) -> bool {

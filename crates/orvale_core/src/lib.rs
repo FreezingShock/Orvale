@@ -26,6 +26,7 @@ pub mod item_look;
 pub mod memory;
 pub mod mining;
 pub mod mode;
+pub mod models;
 pub mod notice;
 pub mod palette;
 pub mod placement;

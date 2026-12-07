@@ -1,0 +1,25 @@
+# Streaming: fly straight up 250 blocks and back down. Bug: ground chunks disappeared or re-revealed on the way up.
+# Check the chunk log: no chunk inserted on ground that was already on screen may show hidden=true.
+# Needs cheats = true in the settings file and TERRANE_CHUNK_LOG=<file> to log inserts and releases (see docs/workflow/scripted-input.md).
+wait_ms 4000
+click left 640 466
+wait_ms 20000
+say /gamemode creative
+wait_ms 500
+key tap KeyF
+wait_ms 500
+shot up_0_start
+key down Space
+wait_ms 4000
+shot up_1_rising
+wait_ms 4000
+key up Space
+wait_ms 3000
+shot up_2_top
+key down ShiftLeft
+wait_ms 8000
+key up ShiftLeft
+wait_ms 3000
+shot up_3_back
+log end
+quit

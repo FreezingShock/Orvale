@@ -98,6 +98,11 @@ impl Chunk {
         self.palette.contains(&b)
     }
 
+    /// Whether any block of the palette satisfies `f`: the `may_contain` test for a class of blocks (every lamp).
+    pub fn may_contain_any(&self, f: impl Fn(u8) -> bool) -> bool {
+        self.palette.iter().any(|&b| f(b))
+    }
+
     pub fn to_dense(&self) -> Vec<u8> {
         if self.bits == 0 {
             return vec![self.palette[0]; CS3];

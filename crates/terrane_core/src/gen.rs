@@ -38,9 +38,9 @@ fn window_low(hs: &[Surface], n: usize, i: usize, k: usize) -> i32 {
     low
 }
 /// Where a river steps down, the higher water spills over the lip onto the lower: a column of flowing water stands
-/// on the lower side, full blocks with a half block on top, so the step reads as a short fall instead of a wall of
-/// still water. Generated water is never woken at load (see `fluid.rs`), so these blocks stay as placed until a
-/// player changes something beside them. Level 0 only; `cols` holds each column's `fall`.
+/// on the lower side, full blocks with amount 7 on top, so the step reads as a short fall instead of a wall of
+/// still water. These are exactly the blocks the fluid rule settles to (`fluid.rs`), so an edit beside a fall changes
+/// nothing it does not touch (`tests/river_fluid.rs`). Level 0 only; `cols` holds each column's `fall`.
 fn add_falls(d: &mut [u8], cols: &[Column], oy: i32) {
     for (c_idx, c) in cols.iter().enumerate() {
         if c.fall == 0 {
@@ -55,7 +55,8 @@ fn add_falls(d: &mut [u8], cols: &[Column], oy: i32) {
             }
             let cell = &mut d[idx(i, j as usize, k)];
             if *cell == B::Air as u8 {
-                let amount = if y == top { 4 } else { 8 };
+                // What the fluid rule settles to: 7 beside the upper source, 8 under water.
+                let amount = if y == top { 7 } else { 8 };
                 *cell = crate::block::flow_block(amount).unwrap_or(B::Water as u8);
             }
         }
@@ -164,6 +165,18 @@ impl Generator {
                     slope,
                     &near,
                 );
+                if cell == 1 {
+                    let side = |a: usize| hs[a];
+                    crate::terrain::seal_bank(
+                        &mut c,
+                        [
+                            side(i + 1 + k * n),
+                            side(i - 1 + k * n),
+                            side(i + (k + 1) * n),
+                            side(i + (k - 1) * n),
+                        ],
+                    );
+                }
                 // A river steps down here when a wet neighbour's water stands higher than this column's.
                 if cell == 1 && c.height < c.water {
                     for a in [
@@ -379,10 +392,10 @@ impl Generator {
                             }
                             landmark_cell(lm.kind, x0, y0, z0, cell, plan.seed, plan.spawn)
                         } else {
-                            landmark_block(lm.kind, dx, y0 + cell / 2, dz, plan.seed, plan.spawn)
+                            landmark_id(lm.kind, dx, y0 + cell / 2, dz, plan.seed, plan.spawn)
                         };
                         if let Some(b) = b {
-                            d[idx(i, j, k)] = b as u8;
+                            d[idx(i, j, k)] = b;
                         }
                     }
                 }
@@ -639,17 +652,42 @@ fn landmark_cell(
     cell: i32,
     seed: u64,
     spawn: &dyn SpawnContent,
-) -> Option<B> {
+) -> Option<u8> {
     for dy in (y0..y0 + cell).rev() {
         for dz in z0..z0 + cell {
             for dx in x0..x0 + cell {
-                if let Some(b) = landmark_block(kind, dx, dy, dz, seed, spawn) {
+                // State blocks are small models drawn only at the finest level; a coarse cell skips them, so a lantern
+                // does not hide the paving or the wall in its cell.
+                let found = if cell == 1 {
+                    landmark_id(kind, dx, dy, dz, seed, spawn)
+                } else {
+                    landmark_block(kind, dx, dy, dz, seed, spawn).map(|b| b as u8)
+                };
+                if let Some(b) = found {
                     return Some(b);
                 }
             }
         }
     }
     None
+}
+
+/// `landmark_block` as a block id. The spawn plaza's content may also put down state blocks (`SpawnContent::state_block`),
+/// which are ids the legacy `Block` list cannot hold, and they take the cell over the plain block.
+fn landmark_id(
+    kind: Kind,
+    dx: i32,
+    dy: i32,
+    dz: i32,
+    seed: u64,
+    spawn: &dyn SpawnContent,
+) -> Option<u8> {
+    if matches!(kind, Kind::SpawnPlaza) {
+        if let Some(id) = spawn.state_block(dx, dy, dz, seed) {
+            return Some(id);
+        }
+    }
+    landmark_block(kind, dx, dy, dz, seed, spawn).map(|b| b as u8)
 }
 
 /// The shape of each landmark as a function: given an offset from its centre at ground level,
@@ -750,8 +788,12 @@ pub fn landmark_block(
                     B::Cobble
                 });
             }
+            // The lamp room: a glass cage round one lantern that stands on the tower's top course.
             if (51..=54).contains(&dy) && r <= 2.5 {
-                return Some(B::Lantern);
+                if dy == 51 && r < 1.0 {
+                    return Some(B::Lantern);
+                }
+                return (r > 1.6).then_some(B::Glass);
             }
             if dy == 55 && r <= 4.0 {
                 return Some(B::DarkStone);
