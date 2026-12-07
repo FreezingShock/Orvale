@@ -199,7 +199,7 @@ pub(super) fn view(
                         for (source, part) in parts.iter().rev() {
                             let text = orvale_core::stats::amount_text(row.stat, *part);
                             let (open, close) = match source {
-                                orvale_core::stats::Source::Gear => ("(", ")"),
+                                orvale_core::stats::Source::Item | orvale_core::stats::Source::Reforge => ("(", ")"),
                                 _ => ("[", "]"),
                             };
                             ui.label(

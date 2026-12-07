@@ -13,6 +13,7 @@ use crate::buttons::Attribute;
 use crate::gameplay::action::Action;
 use crate::gameplay::data;
 use crate::gameplay::item::{Gear, Layer};
+use crate::gameplay::reforge::PrefixKind;
 use crate::gameplay::profile::Profile;
 use crate::gameplay::sets;
 use crate::hub::sprites::Sprite;
@@ -283,12 +284,62 @@ pub fn line_text(stat: Stat, value: f32) -> String {
     format!("{sign}{} {}", grouped(value), stat.name())
 }
 
-/// Where a stat's total comes from: the base, the gear, and the set bonuses.
+/// Where a part of a stat's total comes from: the stat's base, the item's own line, its reforge prefix, or a set bonus.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Source {
     Base,
-    Gear,
+    Item,
+    Reforge,
     Set,
+}
+
+/// One part of a piece's stat: the stat, where it comes from, its value, and the label a tooltip shows for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub stat: Stat,
+    pub source: Source,
+    pub value: f32,
+    pub label: String,
+}
+
+/// The parts one piece of gear gives: its item line for each stat, then its reforge prefix (if it has one). A
+/// ToolSpeed prefix adds its percent of the tool's own line; a PerfectChance prefix adds its percent to Perfect chance.
+pub fn piece_parts(gear: &Gear) -> Vec<Part> {
+    let mut out: Vec<Part> = gear_lines(gear)
+        .into_iter()
+        .map(|(stat, value)| Part {
+            stat,
+            source: Source::Item,
+            value,
+            label: "base".to_string(),
+        })
+        .collect();
+    let (Some(def), Some(key)) = (gear.def(), gear.prefix) else {
+        return out;
+    };
+    let Some(prefix) = data::prefix(key) else {
+        return out;
+    };
+    let share = prefix.value(def.tier);
+    match prefix.kind {
+        PrefixKind::PerfectChance => out.push(Part {
+            stat: Stat::PerfectChance,
+            source: Source::Reforge,
+            value: share * 100.0,
+            label: prefix.name.to_string(),
+        }),
+        PrefixKind::ToolSpeed => {
+            if let Some(line) = out.first().cloned() {
+                out.push(Part {
+                    stat: line.stat,
+                    source: Source::Reforge,
+                    value: line.value * share,
+                    label: prefix.name.to_string(),
+                });
+            }
+        }
+    }
+    out
 }
 
 /// The parts of one stat's total, in order, with zero parts left out. They add up to `Totals::get`.
@@ -298,15 +349,21 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
     if base != 0.0 {
         parts.push((Source::Base, base));
     }
-    let gear: f32 = profile
-        .equipment
+    let item: f32 = worn_parts(profile)
         .iter()
-        .flat_map(gear_lines)
-        .filter(|(s, _)| *s == stat)
-        .map(|(_, v)| v)
+        .filter(|part| part.stat == stat && part.source == Source::Item)
+        .map(|part| part.value)
         .sum();
-    if gear != 0.0 {
-        parts.push((Source::Gear, gear));
+    if item != 0.0 {
+        parts.push((Source::Item, item));
+    }
+    let reforge: f32 = worn_parts(profile)
+        .iter()
+        .filter(|part| part.stat == stat && part.source == Source::Reforge)
+        .map(|part| part.value)
+        .sum();
+    if reforge != 0.0 {
+        parts.push((Source::Reforge, reforge));
     }
     let set: f32 = set_bonus_total(profile, stat);
     if set != 0.0 {
@@ -319,7 +376,8 @@ pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
 pub fn source_colour(source: Source) -> [u8; 3] {
     match source {
         Source::Base => [96, 170, 255],
-        Source::Gear => [255, 104, 220],
+        Source::Item => [255, 104, 220],
+        Source::Reforge => [190, 140, 255],
         Source::Set => [255, 196, 80],
     }
 }
@@ -871,6 +929,11 @@ impl Totals {
     }
 }
 
+/// The parts of every worn piece (armour, tools and trinkets).
+pub fn worn_parts(profile: &Profile) -> Vec<Part> {
+    profile.equipment.iter().flat_map(piece_parts).collect()
+}
+
 /// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
 fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
     let mut counts: Vec<(&str, u8)> = Vec::new();
@@ -899,11 +962,9 @@ pub fn totals(profile: &Profile) -> Totals {
     for (i, row) in REGISTRY.iter().enumerate() {
         values[i] = row.stat.base();
     }
-    for gear in profile.equipment.iter() {
-        for (stat, v) in gear_lines(gear) {
-            if let Some(i) = REGISTRY.iter().position(|r| r.stat == stat) {
-                values[i] += v;
-            }
+    for part in worn_parts(profile) {
+        if let Some(i) = REGISTRY.iter().position(|r| r.stat == part.stat) {
+            values[i] += part.value;
         }
     }
     // Set bonuses: each set counts the armour pieces worn from it, and a row applies once enough are worn.

@@ -1760,7 +1760,8 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
     // The stats section: one row per stat, its pixel icon, its name in its colour, a dotted leader, and the amount.
     for (stat, value) in &c.stat_lines {
         let info = stat.info();
-        let amount = orvale_core::stats::amount_text(*stat, *value);
+        let parts: Vec<_> = c.stat_parts.iter().filter(|part| part.stat == *stat).collect();
+        let amount = amount_segments(*stat, *value, &parts);
         stat_row(
             &p,
             x,
@@ -1770,7 +1771,6 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
             info.name,
             colour(orvale_core::profile_page::tint(info.name)),
             &amount,
-            colour(orvale_core::profile_page::tint(info.name)),
             x + TIP_STAT_W,
         );
         y += TIP_LINE_H;
@@ -1813,7 +1813,10 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
             let info = row.stat.info();
             let icon_x = label_rect.right() + 8.0;
             let stat_colour = colour(orvale_core::profile_page::tint(info.name));
-            let amount = orvale_core::stats::amount_text(row.stat, row.amount);
+            let amount = vec![(
+                orvale_core::stats::amount_text(row.stat, row.amount),
+                stat_colour,
+            )];
             stat_row(
                 &p,
                 icon_x,
@@ -1823,7 +1826,6 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
                 info.name,
                 stat_colour,
                 &amount,
-                stat_colour,
                 x + TIP_STAT_W,
             );
             y += TIP_LINE_H;
@@ -2556,8 +2558,7 @@ fn stat_row(
     name_x: f32,
     name: &str,
     name_colour: Color32,
-    amount: &str,
-    amount_colour: Color32,
+    amount: &[(String, Color32)],
     right: f32,
 ) {
     let (x, y) = (x.round(), y.round());
@@ -2573,7 +2574,28 @@ fn stat_row(
         p.text(at, anchor, text, font.clone(), c)
     };
     let name_rect = shadowed(pos2(name_x, y), Align2::LEFT_TOP, name, name_colour);
-    let amount_rect = shadowed(pos2(right, y), Align2::RIGHT_TOP, amount, amount_colour);
+    // The amount is one line of coloured segments, right-aligned, each with the same 1 px shadow.
+    let amount_job = |shadow: bool| {
+        let mut job = egui::text::LayoutJob::default();
+        for (text, c) in amount {
+            let c = if shadow { shadow_of(*c) } else { *c };
+            job.append(text, 0.0, egui::text::TextFormat::simple(font.clone(), c));
+        }
+        job
+    };
+    let width = p.layout_job(amount_job(false)).size().x;
+    let amount_left = (right - width).round();
+    p.galley(
+        pos2(amount_left + 1.0, y + 1.0),
+        p.layout_job(amount_job(true)),
+        Color32::WHITE,
+    );
+    p.galley(
+        pos2(amount_left, y),
+        p.layout_job(amount_job(false)),
+        Color32::WHITE,
+    );
+    let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, TIP_LINE_H));
     let baseline = (y + TIP_LINE_SIZE * 0.85).round();
     let mut dx = (name_rect.right() + 6.0).round();
     while dx < amount_rect.left() - 6.0 {
@@ -2585,4 +2607,43 @@ fn stat_row(
         );
         dx += 4.0;
     }
+}
+
+/// The amount of a stat row as coloured segments: the total in the stat's colour, then the bracketed parts when a
+/// reforge adds to the item's own line, e.g. `+7 (+6 base, +1 Swift)`. The base is blue, the reforge purple.
+fn amount_segments(
+    stat: orvale_core::stats::Stat,
+    value: f32,
+    parts: &[&orvale_core::stats::Part],
+) -> Vec<(String, Color32)> {
+    let tint = colour(orvale_core::profile_page::tint(stat.info().name));
+    let total = orvale_core::stats::amount_text(stat, value);
+    let reforge: Vec<_> = parts
+        .iter()
+        .filter(|part| part.source == orvale_core::stats::Source::Reforge)
+        .collect();
+    if reforge.is_empty() {
+        return vec![(total, tint)];
+    }
+    let mut out = vec![(total, tint), (" (".to_string(), colour(theme::MUTED))];
+    let item: f32 = parts
+        .iter()
+        .filter(|part| part.source == orvale_core::stats::Source::Item)
+        .map(|part| part.value)
+        .sum();
+    let item_rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Item);
+    out.push((
+        format!("{} base", orvale_core::stats::amount_text(stat, item)),
+        Color32::from_rgb(item_rgb[0], item_rgb[1], item_rgb[2]),
+    ));
+    for part in reforge {
+        let rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Reforge);
+        out.push((", ".to_string(), colour(theme::MUTED)));
+        out.push((
+            format!("{} {}", orvale_core::stats::amount_text(stat, part.value), part.label),
+            Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+        ));
+    }
+    out.push((")".to_string(), colour(theme::MUTED)));
+    out
 }
