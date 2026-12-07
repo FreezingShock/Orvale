@@ -119,9 +119,8 @@ pub fn timeline(age: f32) -> Option<Timeline> {
 }
 
 /// Smoothstep: eased at both ends.
-pub fn smooth(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+fn smooth(t: f32) -> f32 {
+    terrane_core::noise::smoothstep(0.0, 1.0, t)
 }
 
 /// Ease out: fast start, soft stop.
