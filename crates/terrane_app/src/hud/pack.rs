@@ -50,8 +50,12 @@ const GEAR_X: f32 = MARGIN;
 /// The preview is narrow (a little over two slots); the gutters take what that leaves, four equal ones between gear,
 /// preview, crafting grid, arrow zone and output, with the same margin at both sides.
 const PREVIEW_W: f32 = 112.0;
-const GUTTER: f32 = (W - 2.0 * MARGIN - 2.0 * SLOT - PREVIEW_W - CRAFT_W - ARROW_W) / 4.0;
-const PREVIEW_X: f32 = GEAR_X + SLOT + GUTTER;
+/// The trinket column: four slots down, flush against the armour column.
+const TRINKET_X: f32 = GEAR_X + SLOT + GAP;
+/// Both gear columns together: armour, then trinkets.
+const GEAR_COLS: f32 = 2.0 * SLOT + GAP;
+const GUTTER: f32 = (W - 2.0 * MARGIN - GEAR_COLS - PREVIEW_W - CRAFT_W - ARROW_W) / 4.0;
+const PREVIEW_X: f32 = GEAR_X + GEAR_COLS + GUTTER;
 const PREVIEW_H: f32 = 4.0 * SLOT + 3.0 * GAP;
 /// The crafting grid, its arrow and the output, to the right.
 const CRAFT_W: f32 = 2.0 * SLOT + GAP;
@@ -443,32 +447,38 @@ fn gear_face(
 ) {
     let o = g;
     let click = |s: Sense| if live { s } else { Sense::hover() };
-    // Gear: one column of the four armour pieces. The four trinket slots are not drawn here yet.
+    // Gear: two columns of four. The left column is the armour (gear slots 0 to 3), the right one the trinkets
+    // (gear slots 4 to 7, in `Trinket::ALL` order). Both use the same slot size and gap.
     section_label(p, o + vec2(GEAR_X, TOP_Y - 28.0), "Gear", open);
-    let gear: [Option<Gear>; 4] = profile.equipment.armour.clone();
-    for (i, piece) in gear.into_iter().enumerate() {
-        let r = Rect::from_min_size(
-            o + vec2(GEAR_X, TOP_Y + i as f32 * (SLOT + GAP)),
-            vec2(SLOT, SLOT),
-        );
-        let resp = ui.interact(r, Id::new(("gear", i)), click(Sense::click_and_drag()));
-        if resp.drag_started() {
-            super::start(ui.ctx(), hud, profile, Slot::Gear(i), r);
-        } else if resp.clicked() {
-            super::click_slot(ui.ctx(), hud, profile, Slot::Gear(i), r);
+    let armour: [Option<Gear>; 4] = profile.equipment.armour.clone();
+    let trinkets: [Option<Gear>; 4] = profile.equipment.accessories.clone();
+    let columns = [(GEAR_X, 0usize, armour), (TRINKET_X, 4usize, trinkets)];
+    for (x, base, pieces) in columns {
+        for (row, piece) in pieces.into_iter().enumerate() {
+            let slot = base + row;
+            let r = Rect::from_min_size(
+                o + vec2(x, TOP_Y + row as f32 * (SLOT + GAP)),
+                vec2(SLOT, SLOT),
+            );
+            let resp = ui.interact(r, Id::new(("gear", slot)), click(Sense::click_and_drag()));
+            if resp.drag_started() {
+                super::start(ui.ctx(), hud, profile, Slot::Gear(slot), r);
+            } else if resp.clicked() {
+                super::click_slot(ui.ctx(), hud, profile, Slot::Gear(slot), r);
+            }
+            let stack = piece.map(Stack::Gear);
+            super::paint(
+                hud,
+                profile,
+                p,
+                r,
+                Slot::Gear(slot),
+                stack.as_ref(),
+                false,
+                None,
+                resp.hovered() && live,
+            );
         }
-        let stack = piece.map(Stack::Gear);
-        super::paint(
-            hud,
-            profile,
-            p,
-            r,
-            Slot::Gear(i),
-            stack.as_ref(),
-            false,
-            None,
-            resp.hovered() && live,
-        );
     }
 
     // The dwarf's cutout: a sharp frame. The glass inside it is clear, and the dwarf is drawn over it.
