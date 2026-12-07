@@ -537,7 +537,7 @@ impl App {
             // The map's glass (the right-click menu) is recorded on its own and drawn with the other panels.
             crate::menu::liquid::begin(ctx, glass);
             crate::menu::liquid::clear_layer(ctx);
-            if map.full.open {
+            if map.full.open || map.full.anim > 0.0 {
                 let explored = map.explored();
                 let info = crate::map::draw::FullInfo {
                     player: feet,

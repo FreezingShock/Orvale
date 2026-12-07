@@ -5,6 +5,7 @@ use crate::menu::widgets::{self, Tone};
 use egui::epaint::{Mesh, Vertex};
 use egui::{Align2, Color32, Context, FontId, Id, Order, Pos2, Rect, Sense, Shape, Stroke, Vec2};
 use terrane_core::map::{LEVELS, PX, TILE};
+use terrane_ui::motion;
 
 /// The map's colours and type.
 #[derive(Clone, Debug)]
@@ -452,6 +453,9 @@ pub struct Full {
     pub follow: bool,
     /// Wheel notches waiting to zoom (up is in). The app's wheel handler adds them, so the map reads one source.
     pub wheel: f32,
+    /// How far the open animation has got, 0 (closed) to 1 (open). It runs back to 0 after `open` is cleared, so
+    /// the map shrinks back to the middle of the screen before it is gone.
+    pub anim: f32,
     /// The world (x, z) under the last right click: the spot the context menu acts on.
     pub menu_at: Option<[f32; 2]>,
 }
@@ -464,6 +468,7 @@ impl Default for Full {
             zoom: 2.0,
             follow: true,
             wheel: 0.0,
+            anim: 0.0,
             menu_at: None,
         }
     }
@@ -515,24 +520,45 @@ pub fn fullscreen(
 ) -> FullOut {
     let screen = ctx.screen_rect();
     let mut out = FullOut::default();
+    // The map unravels out of the middle of the screen when it opens and folds back into it when it closes. Input
+    // works only once it has fully opened, so a closing map ignores keys and drags.
+    let dt = ctx.input(|i| i.stable_dt).min(0.1);
+    view.full.anim = if view.full.open {
+        (view.full.anim + dt / motion::BASE).min(1.0)
+    } else {
+        (view.full.anim - dt / motion::CLOSE).max(0.0)
+    };
+    if view.full.anim <= 0.0 {
+        return out;
+    }
+    let grow = motion::out_cubic(view.full.anim);
+    let shown = Rect::from_center_size(screen.center(), screen.size() * (0.3 + 0.7 * grow));
+    let live = view.full.open && view.full.anim >= 1.0;
     egui::Area::new(Id::new("world_map_full"))
         .fixed_pos(screen.min)
         .order(Order::Foreground)
         .show(ctx, |ui| {
             let resp = ui.allocate_rect(screen, Sense::click_and_drag());
             let painter = ui.painter_at(screen);
-            painter.rect_filled(screen, 0.0, style.night);
+            painter.rect_filled(shown, 0.0, style.night);
+            painter.rect_stroke(
+                shown,
+                0.0,
+                Stroke::new(2.0, style.shade.gamma_multiply(0.8)),
+                egui::StrokeKind::Inside,
+            );
             if view.full.follow {
                 view.full.center = [info.player[0], info.player[2]];
             }
             // Drag pans; the wheel zooms about the pointer; Space comes back to the player; + and - zoom too.
-            if resp.dragged() {
+            if live && resp.dragged() {
                 let d = resp.drag_delta() / view.full.zoom;
                 view.full.center[0] -= d.x;
                 view.full.center[1] -= d.y;
                 view.full.follow = false;
             }
             let scroll = std::mem::take(&mut view.full.wheel);
+            let scroll = if live { scroll } else { 0.0 };
             let (plus, minus, space) = ui.input(|i| {
                 (
                     i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals),
@@ -540,6 +566,7 @@ pub fn fullscreen(
                     i.key_pressed(egui::Key::Space),
                 )
             });
+            let (plus, minus, space) = (live && plus, live && minus, live && space);
             let mut factor = (scroll * 0.15).exp();
             if plus {
                 factor *= 1.5;
@@ -582,15 +609,17 @@ pub fn fullscreen(
                 turn: 0.0,
             };
             let frame = vec![
-                screen.left_top(),
-                screen.right_top(),
-                screen.right_bottom(),
-                screen.left_bottom(),
+                shown.left_top(),
+                shown.right_top(),
+                shown.right_bottom(),
+                shown.left_bottom(),
             ];
             let t = tint(info.light);
             paint_tiles(&painter, view, &cam, &frame, t, style.cloud, 1);
             paint_markers(&painter, &cam, &frame, markers, style, 16.0);
-            out.close = bars(&painter, ui, screen, style, info, &cam);
+            if live {
+                out.close = bars(&painter, ui, screen, style, info, &cam);
+            }
             // The right-click menu acts on the column under the click, so remember it when the click happens.
             if resp.secondary_clicked() {
                 if let Some(p) = resp.interact_pointer_pos() {
