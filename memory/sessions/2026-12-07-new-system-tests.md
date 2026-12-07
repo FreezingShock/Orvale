@@ -28,4 +28,6 @@
   - `creative_menu`: 6 PASS, 0 FAIL. Counts 0, 99, 198 autumn leaves and the Pack state.
   - `pack_armour_equip`: 2 PASS, 0 FAIL. Pack open and closed only.
   - `world_map_menu`: ran; the toast reads "Teleported to -43.5 63 -33.5" and the HUD matches it. The script has no position assertion, so this was checked by eye.
-- The armour script checks gear only by eye (shots): the scripting language has no `expect` for gear slots or position. Adding `expect gear <slot> <item>` and `expect pos` is an app tooling change, not a test change, so it is left for the coordinator to route.
+- Added `expect gear <slot> <item>` and `expect pos <x> <y> <z> [tol]` (`script_input.rs` parser, `app/script.rs` checks, parser test). Coordinator approved; the menu thread was told which files were touched.
+  - `pack_armour_equip.input` now asserts each equip step: 7 PASS. `world_map_menu.input` asserts the teleport landing: PASS.
+  - Negative check: a script with a wrong gear expect and a wrong pos expect reports FAIL on both and exits 1.

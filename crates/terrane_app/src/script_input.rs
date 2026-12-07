@@ -52,6 +52,18 @@ pub enum Check {
     Chat(bool),
     Menu(bool),
     Selected(usize),
+    /// The gear slot `slot` (a name such as `helmet`, index 0 to 3 in `Armour` order) holds the item key `item`.
+    /// An empty `item` means the slot is empty (written `none` in a script).
+    Gear {
+        slot: &'static str,
+        index: usize,
+        item: String,
+    },
+    /// The player's feet (bottom centre of the body) are within `tol` blocks of `at` on every axis.
+    Pos {
+        at: [f32; 3],
+        tol: f32,
+    },
     /// The settings' bind text for an action, by its file name (`key_<name>`), e.g. `pack` = `Ctrl+KeyP`.
     Bind {
         action: String,
@@ -338,6 +350,26 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             action: action.to_string(),
             text: text.to_string(),
         }))),
+        ["expect", "gear", slot, item] => {
+            let (slot, index) = gear_slot(slot)?;
+            ops.push(Op::Act(Act::Expect(Check::Gear {
+                slot,
+                index,
+                item: if *item == "none" {
+                    String::new()
+                } else {
+                    item.to_string()
+                },
+            })));
+        }
+        ["expect", "pos", x, y, z] => ops.push(Op::Act(Act::Expect(Check::Pos {
+            at: [num(x)?, num(y)?, num(z)?],
+            tol: 0.5,
+        }))),
+        ["expect", "pos", x, y, z, tol] => ops.push(Op::Act(Act::Expect(Check::Pos {
+            at: [num(x)?, num(y)?, num(z)?],
+            tol: num(tol)?,
+        }))),
         ["expect", "selected", n] => {
             let n: usize = num(n)?;
             if n > 8 {
@@ -369,6 +401,19 @@ fn click(button: MouseKey, at: Option<(f32, f32)>, ops: &mut Vec<Op>) {
         button,
         pressed: false,
     }));
+}
+
+/// The armour slot a name means, with its index in `Armour` order.
+fn gear_slot(name: &str) -> Result<(&'static str, usize), String> {
+    match name {
+        "helmet" => Ok(("helmet", 0)),
+        "chestplate" | "chest" => Ok(("chestplate", 1)),
+        "leggings" => Ok(("leggings", 2)),
+        "boots" => Ok(("boots", 3)),
+        _ => Err(format!(
+            "'{name}' is not a gear slot: helmet, chestplate, leggings or boots"
+        )),
+    }
 }
 
 fn num<T: std::str::FromStr>(s: &str) -> Result<T, String> {
@@ -449,6 +494,49 @@ pub fn from_file(path: &Path) -> Result<Vec<Op>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gear_and_position_checks_parse() {
+        let ops = parse("expect gear chest orvale:wood_chestplate\nexpect gear boots none\nexpect pos 1 62.5 -3\nexpect pos 1 62 -3 2").unwrap();
+        assert_eq!(
+            ops[0],
+            Op::Act(Act::Expect(Check::Gear {
+                slot: "chestplate",
+                index: 1,
+                item: "orvale:wood_chestplate".into(),
+            }))
+        );
+        assert_eq!(
+            ops[1],
+            Op::Act(Act::Expect(Check::Gear {
+                slot: "boots",
+                index: 3,
+                item: String::new(),
+            }))
+        );
+        assert_eq!(
+            ops[2],
+            Op::Act(Act::Expect(Check::Pos {
+                at: [1.0, 62.5, -3.0],
+                tol: 0.5,
+            }))
+        );
+        assert_eq!(
+            ops[3],
+            Op::Act(Act::Expect(Check::Pos {
+                at: [1.0, 62.0, -3.0],
+                tol: 2.0,
+            }))
+        );
+        assert!(
+            parse("expect gear ring orvale:x").is_err(),
+            "unknown slot is refused"
+        );
+        assert!(
+            parse("expect pos 1 2").is_err(),
+            "a position needs three numbers"
+        );
+    }
 
     #[test]
     fn click_is_press_then_release_next_frame() {
