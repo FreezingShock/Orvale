@@ -353,7 +353,7 @@ pub(crate) fn lit(rgb: [u8; 3], level: u8) -> [u8; 3] {
 /// Smooth block light at a corner of a face. `base` is the rectangle's first cell, `u` and `v` the face's plane
 /// axes, `d` its normal axis; `pu` and `pv` are the corner's coordinates on those axes. The air cell in front of
 /// the face sits one cell out along `d` (`base[d]` already includes the +1 of a plus face).
-fn corner_light(
+pub(crate) fn corner_light(
     light: &[u8],
     base: [f32; 3],
     u: usize,

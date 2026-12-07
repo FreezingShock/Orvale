@@ -695,6 +695,45 @@ impl Shared {
         self.mesh_from(pos, open, &p)
     }
 
+    /// Blocks for block light: the chunk at `pos` with `REACH` cells of its 26 neighbours on every side, in the
+    /// `light::flood_n` layout. Neighbours are read as the world has them (generated, edited or from memory), so a
+    /// lantern across a chunk border reaches this chunk's cells. Only meaningful for the finest level.
+    pub fn wide_padded(&self, pos: ChunkPos) -> Vec<u8> {
+        let m = crate::light::REACH;
+        let n = CS + 2 * m;
+        let mut w = vec![0u8; n * n * n];
+        for dy in -1..=1i32 {
+            for dz in -1..=1i32 {
+                for dx in -1..=1i32 {
+                    let np = ChunkPos::new(pos.lod, pos.x + dx, pos.y + dy, pos.z + dz);
+                    let dense = self.chunk(np).to_dense();
+                    for y in 0..CS {
+                        for z in 0..CS {
+                            for x in 0..CS {
+                                // The neighbour's cell in this chunk's coordinates, shifted into the window.
+                                let wx = dx as isize * CS as isize + x as isize + m as isize;
+                                let wy = dy as isize * CS as isize + y as isize + m as isize;
+                                let wz = dz as isize * CS as isize + z as isize + m as isize;
+                                if wx < 0
+                                    || wy < 0
+                                    || wz < 0
+                                    || wx >= n as isize
+                                    || wy >= n as isize
+                                    || wz >= n as isize
+                                {
+                                    continue;
+                                }
+                                let (wx, wy, wz) = (wx as usize, wy as usize, wz as usize);
+                                w[wx + wz * n + wy * n * n] = dense[idx(x, y, z)];
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        w
+    }
+
     /// The mesh of `pos` from its padded blocks `p` (as `padded` returns them), so a caller that also needs the
     /// padded blocks, for block light, reads them once.
     pub fn mesh_from(&self, pos: ChunkPos, open: [bool; 6], p: &[u8]) -> Mesh {

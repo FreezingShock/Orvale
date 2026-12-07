@@ -86,6 +86,22 @@ pub(crate) fn start(
     })
 }
 
+/// The padded block light of a chunk (`PADDED_LEN`, the mesher's layout). The finest level reads its 26 neighbours
+/// so a lantern across a border lights this chunk; coarser levels flood their own padding.
+fn block_light(world: &Shared, pos: ChunkPos, padded: &[u8]) -> Vec<u8> {
+    use terrane_core::light::{crop, flood, flood_n, REACH};
+    if pos.lod != 0 {
+        let mut l = vec![0u8; padded.len()];
+        flood(padded, &mut l);
+        return l;
+    }
+    let wide = world.wide_padded(pos);
+    let n = terrane_core::CS + 2 * REACH;
+    let mut l = vec![0u8; wide.len()];
+    flood_n(&wide, &mut l, n);
+    crop(&l, terrane_core::CS, REACH)
+}
+
 fn build_one(
     world: &Shared,
     pos: ChunkPos,
@@ -96,15 +112,11 @@ fn build_one(
 ) -> Built {
     // The padded blocks are read once: the mesh and, when block light is on, the flood fill both use them.
     let padded = world.padded(pos, open);
-    let light = block_light_on().then(|| {
-        let mut l = vec![0u8; terrane_core::light::PADDED_LEN];
-        terrane_core::light::flood(&padded, &mut l);
-        l
-    });
+    let light = block_light_on().then(|| block_light(world, pos, &padded));
     let mesh = world.mesh_from(pos, open, &padded);
     let extra = water::Extra {
         water: water::water_vertices(pos, &mesh.water, &mesh.water_corners, &mesh.water_depths),
-        glass: crate::glass::vertices(pos, &mesh.glass),
+        glass: crate::glass::vertices(pos, &mesh.glass, light.as_deref()),
     };
     let (verts, ranges) = expand(pos, &mesh, world.gen(), leaf, colors, light.as_deref());
     let lamps = lamp_points(pos, &mesh.lamps);
