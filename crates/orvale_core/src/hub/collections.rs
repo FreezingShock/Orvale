@@ -278,7 +278,8 @@ pub fn grid(p: &Profile) -> (Vec<(&'static str, String)>, Vec<Slot>) {
         .into_iter()
         .map(|cat| {
             let (f, t) = counts(p, cat);
-            Slot::new(cat.sprite(), cat.name(), format!("{f} / {t}"), cat.blurb())
+            // The counts live in the tooltip's lines, not as a label under the slot.
+            Slot::new(cat.sprite(), cat.name(), "", cat.blurb())
                 .line("Found", f.to_string())
                 .line("Items", t.to_string())
                 .lit(t > 0 && f == t)
