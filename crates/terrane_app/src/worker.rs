@@ -77,6 +77,9 @@ pub(crate) enum Msg {
     /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
     Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
     Drop(ChunkPos),
+    /// The distance in blocks from the camera to the nearest chunk still queued to mesh (infinite when none is). Sent
+    /// after each batch is taken, so the main thread can hold farther chunks back until the nearer ones reveal.
+    Pending(f32),
     /// The ground plants of a finest-level chunk (an empty list clears it). Sent after its `Solid` and before its
     /// `Mesh`.
     Props(ChunkPos, Vec<terrane_core::fine::Prop>),
@@ -371,6 +374,14 @@ fn worker(
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
         }
+        // The nearest chunk not yet sent: the next in the queue, or one of the batch just taken.
+        let nearest = queue
+            .last()
+            .into_iter()
+            .chain(batch.iter().map(|(p, _)| p))
+            .map(|p| chunk_dist(*p, cam))
+            .fold(f32::INFINITY, f32::min);
+        let _ = tx.send(Msg::Pending(nearest));
         let start = |world: &mut World, jobs| {
             mesher::start(
                 world,
@@ -831,4 +842,13 @@ mod edit_tests {
         );
         assert!(sent.is_empty(), "nothing changed, so nothing is remeshed");
     }
+}
+
+/// Horizontal distance in blocks from the camera to the centre of a chunk's footprint (the same measure as
+/// `pool::Pool::distance`).
+fn chunk_dist(p: ChunkPos, cam: [i32; 3]) -> f32 {
+    let s = (terrane_core::CS as i64) << p.lod;
+    let dx = p.x as i64 * s + s / 2 - cam[0] as i64;
+    let dz = p.z as i64 * s + s / 2 - cam[2] as i64;
+    ((dx * dx + dz * dz) as f64).sqrt() as f32
 }

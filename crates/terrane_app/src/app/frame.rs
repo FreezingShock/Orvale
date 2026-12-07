@@ -142,6 +142,7 @@ impl App {
             let received = self.from_world.try_recv();
             msgs += received.is_ok() as u32;
             match received {
+                Ok(Msg::Pending(blocks)) => gpu.pool.set_pending(blocks),
                 Ok(Msg::Mesh(p, verts, ranges, extra, lamps)) => {
                     if p.lod <= 1 {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map

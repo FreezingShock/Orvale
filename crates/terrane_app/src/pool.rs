@@ -269,6 +269,18 @@ pub struct Entry {
     rise: u32,
     /// The rim glow of a chunk at the front (see `glow_at`), 0 once settled.
     glow: u32,
+    /// True once the chunk has revealed. A revealed chunk never reveals again (see `Reveal`).
+    released: bool,
+    /// Seconds this chunk has been due to reveal but held back by the order (see `advance`).
+    blocked: f32,
+}
+
+/// When a footprint's reveal started, and whether it has been released. Kept for the world's life, so a chunk that
+/// is remeshed, changes level or loads again never plays its reveal twice.
+#[derive(Clone, Copy)]
+struct Reveal {
+    start: f32,
+    released: bool,
 }
 
 /// Seconds a chunk takes to settle into place after it arrives during a seed switch (see `begin_assembly`).
@@ -293,6 +305,12 @@ pub const SPREAD_BLOCKS: f32 = 160.0;
 pub fn reveal_delay(dist: f32) -> f32 {
     (dist / SPREAD_BLOCKS).clamp(0.0, 1.0) * SPREAD_SECS
 }
+
+/// The strict order: a chunk reveals only within this many blocks of the nearest chunk still waiting to reveal (or
+/// still queued in the world thread). Chunks in one band of this width reveal together.
+pub const GATE_RING_BLOCKS: f32 = 32.0;
+/// Longest a due chunk waits on the order before it reveals anyway, so a stuck chunk cannot freeze the front.
+pub const GATE_TIMEOUT_SECS: f32 = 0.3;
 
 /// Seconds the glowing rim stays on a chunk after the front reaches it (see `glow_at`).
 pub const FRONT_RIM_SECS: f32 = 0.45;
@@ -332,7 +350,10 @@ pub struct Pool {
     origin: [f32; 3],
     /// When each chunk footprint (by its block origin) starts to rise in this switch. Kept, so a chunk that is
     /// remeshed or swaps level of detail keeps its place and does not play again.
-    reveals: HashMap<[i32; 3], f32>,
+    reveals: HashMap<[i32; 3], Reveal>,
+    /// Distance in blocks from the player to the nearest chunk the world thread has not sent yet (set by
+    /// `set_pending`). Infinite when none is waiting.
+    pending: f32,
     /// The order the pages are drawn in, per kind: nearest chunk first for opaque when sorting, else page order.
     /// Set by `write_order`. Leaves keep page order: their holes make some draw orders differ by a few pixels.
     pub page_order: [Vec<usize>; 2],
@@ -342,8 +363,21 @@ impl Pool {
     pub fn new() -> Pool {
         Pool {
             front: true,
+            pending: f32::INFINITY,
             ..Pool::default()
         }
+    }
+
+    /// The distance to the nearest chunk still queued in the world thread (see `Msg::Pending`).
+    pub fn set_pending(&mut self, blocks: f32) {
+        self.pending = blocks;
+    }
+
+    /// Horizontal distance in blocks from the origin to the centre of a chunk's footprint.
+    fn distance(&self, pos: ChunkPos) -> f32 {
+        let (ox, _, oz) = pos.origin();
+        let half = (CS as i32 * pos.cell()) as f32 * 0.5;
+        (ox as f32 + half - self.origin[0]).hypot(oz as f32 + half - self.origin[2])
     }
 
     /// Every chunk's first reveal is timed from the player: a chunk appears once the front reaches it, with a rim
@@ -392,14 +426,44 @@ impl Pool {
         if self.assembling.is_empty() {
             return;
         }
+        let now = self.clock;
+        // The order: a due chunk reveals only if it is within `GATE_RING_BLOCKS` of the nearest blocker. Blockers are
+        // the due chunks still held (that have not waited out the timeout) and the nearest chunk still queued.
+        let mut frontier = self.pending;
+        for pos in &self.assembling {
+            if let Some(e) = self.chunks.get(pos) {
+                if !e.released && now >= e.start && e.blocked < GATE_TIMEOUT_SECS {
+                    frontier = frontier.min(self.distance(e.pos));
+                }
+            }
+        }
         let mut done = Vec::new();
         for pos in self.assembling.iter().copied() {
+            let dist = self.distance(pos);
             let Some(e) = self.chunks.get_mut(&pos) else {
                 done.push(pos);
                 continue;
             };
-            let age = self.clock - e.start;
-            let hidden = age < 0.0;
+            if !e.released && now >= e.start {
+                if dist <= frontier + GATE_RING_BLOCKS || e.blocked >= GATE_TIMEOUT_SECS {
+                    let forced = e.blocked >= GATE_TIMEOUT_SECS;
+                    log_release(now, pos, dist, frontier, forced);
+                    e.released = true;
+                    e.start = now;
+                    let (ox, oy, oz) = pos.origin();
+                    self.reveals.insert(
+                        [ox, oy, oz],
+                        Reveal {
+                            start: now,
+                            released: true,
+                        },
+                    );
+                } else {
+                    e.blocked += dt;
+                }
+            }
+            let hidden = !e.released;
+            let age = now - e.start;
             let (rise, glow) = if hidden {
                 (255, 0)
             } else if self.front {
@@ -417,7 +481,7 @@ impl Pool {
                     let index = kind as u64 * PAGE_SLOTS as u64 + slot as u64;
                     let base = index * RECORD_BYTES;
                     // The record's count (offset 28): zero hides the part from the culler. Its level-of-detail word
-                    // (offset 32) carries the rise.
+                    // (offset 32) carries the rise and the glow.
                     let count = if hidden { 0 } else { e.counts[kind] };
                     queue.write_buffer(&p.records, base + 28, &count.to_le_bytes());
                     let code = instance_code(e.pos.lod as u32, rise, glow);
@@ -454,31 +518,31 @@ impl Pool {
         let min = [ox as f32, oy as f32, oz as f32];
         let max = [min[0] + size, min[1] + size, min[2] + size];
         let footprint = [ox, oy, oz];
-        let (start, rise, hidden, glow) = if !self.instant {
+        let footprint = [ox, oy, oz];
+        let (start, rise, hidden, glow, released) = if !self.instant {
             let now = self.clock;
-            let origin = self.origin;
-            let size_blocks = (CS as i32 * pos.cell()) as f32;
-            let start = match self.reveals.get(&footprint) {
-                Some(s) => *s,
+            let reveal = match self.reveals.get(&footprint) {
+                Some(r) => *r,
                 None => {
-                    let cx = ox as f32 + size_blocks * 0.5 - origin[0];
-                    let cz = oz as f32 + size_blocks * 0.5 - origin[2];
-                    let s = self.last_start.max(now + reveal_delay(cx.hypot(cz)));
+                    let s = self.last_start.max(now + reveal_delay(self.distance(pos)));
                     self.last_start = s;
-                    self.reveals.insert(footprint, s);
-                    s
+                    let r = Reveal {
+                        start: s,
+                        released: false,
+                    };
+                    self.reveals.insert(footprint, r);
+                    r
                 }
             };
-            let age = now - start;
-            if age < 0.0 {
-                (start, 255, true, 0)
-            } else if self.front {
-                (start, 0, false, glow_at(age))
+            if !reveal.released {
+                // Waits here until `advance` releases it, in order.
+                (reveal.start, 255, true, 0, false)
             } else {
-                (start, rise_at(age), false, 0)
+                // Already revealed once: it shows settled, and never plays again.
+                (reveal.start, 0, false, 0, true)
             }
         } else {
-            (0.0, 0, false, 0)
+            (0.0, 0, false, 0, true)
         };
         log_insert(self.clock, !self.instant, pos, start, rise, hidden);
         let counts = [ranges.solid, ranges.total - ranges.solid];
@@ -515,7 +579,7 @@ impl Pool {
                 bytemuck::bytes_of(&record),
             );
         }
-        if !self.instant && (hidden || rise > 0 || glow > 0) {
+        if !self.instant && (!released || rise > 0 || glow > 0) {
             self.assembling.push(pos);
         }
         self.chunks.insert(
@@ -532,6 +596,8 @@ impl Pool {
                 hidden,
                 rise,
                 glow,
+                released,
+                blocked: 0.0,
             },
         );
     }
@@ -865,5 +931,17 @@ fn log_insert(now: f32, window: bool, pos: ChunkPos, start: f32, rise: u32, hidd
 pub(crate) fn log_mark(text: &str) {
     if let Some(mut f) = chunk_log() {
         let _ = writeln!(f, "-- {text}");
+    }
+}
+
+/// One line per release in the gate: the chunk, its distance, the nearest blocker's distance, and whether the
+/// timeout released it. Used with `TERRANE_CHUNK_LOG` to check the order.
+fn log_release(now: f32, pos: ChunkPos, dist: f32, frontier: f32, forced: bool) {
+    if let Some(mut f) = chunk_log() {
+        let _ = writeln!(
+            f,
+            "rel t={now:.3} chunk={},{},{} lod={} dist={dist:.1} frontier={frontier:.1} forced={forced}",
+            pos.x, pos.y, pos.z, pos.lod
+        );
     }
 }
