@@ -25,6 +25,7 @@ pub mod mode;
 pub mod notice;
 pub mod palette;
 pub mod placement;
+pub mod profile_page;
 pub mod save;
 pub mod sea_props;
 pub mod seasons;

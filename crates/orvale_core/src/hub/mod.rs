@@ -513,7 +513,10 @@ pub fn tile_lines(tile: Tile, p: &Profile) -> Vec<(String, String)> {
 fn worn_talismans(p: &Profile) -> usize {
     p.equipment
         .iter()
-        .filter(|g| g.def().is_some_and(|d| d.layer == Layer::Accessory))
+        .filter(|g| {
+            g.def()
+                .is_some_and(|d| matches!(d.layer, Layer::Accessory(_)))
+        })
         .count()
 }
 
@@ -521,7 +524,7 @@ fn layer_name(l: Layer) -> &'static str {
     match l {
         Layer::Tool(_) | Layer::Break(_) => "Tool",
         Layer::Armour(_) => "Armour",
-        Layer::Accessory => "Talisman",
+        Layer::Accessory(_) => "Talisman",
     }
 }
 
@@ -1099,7 +1102,7 @@ fn recipe_slot(r: &Recipe, p: &Profile) -> Slot {
                     Layer::Tool(a) => action_sprite(a),
                     Layer::Break(class) => break_sprite(class),
                     Layer::Armour(_) => "profile",
-                    Layer::Accessory => "charm",
+                    Layer::Accessory(_) => "charm",
                 },
                 if ready {
                     "Ready".into()

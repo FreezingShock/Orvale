@@ -9,12 +9,12 @@ use super::pipeline::{derive, Derived};
 use super::rng::Rng;
 use super::stat::{self, TrainedBy};
 
-/// What is worn or held. One tool per action, one piece per armour slot, two accessories.
+/// What is worn or held. One tool per action, one piece per armour slot, one trinket per trinket slot.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Equipment {
     pub tools: [Option<Gear>; 6],
-    pub armour: [Option<Gear>; 3],
-    pub accessories: [Option<Gear>; 2],
+    pub armour: [Option<Gear>; 4],
+    pub accessories: [Option<Gear>; 4],
 }
 
 impl Equipment {
@@ -27,20 +27,14 @@ impl Equipment {
             .flatten()
     }
 
-    /// Puts `gear` in its slot and returns the piece it displaced. Accessories fill the first empty slot;
-    /// when both are full, the first is displaced.
+    /// Puts `gear` in its slot and returns the piece it displaced. A trinket goes to its own slot only.
     pub fn place(&mut self, gear: Gear) -> Result<Option<Gear>, EquipError> {
         let def = gear.def().ok_or(EquipError::UnknownItem)?;
         let slot: &mut Option<Gear> = match def.layer {
             super::item::Layer::Tool(action) => &mut self.tools[action.index()],
             super::item::Layer::Armour(piece) => &mut self.armour[piece.index()],
             super::item::Layer::Break(_) => return Err(EquipError::NotWearable),
-            super::item::Layer::Accessory => {
-                match self.accessories.iter().position(|s| s.is_none()) {
-                    Some(i) => &mut self.accessories[i],
-                    None => &mut self.accessories[0],
-                }
-            }
+            super::item::Layer::Accessory(slot) => &mut self.accessories[slot.index()],
         };
         Ok(slot.replace(gear))
     }
@@ -276,7 +270,7 @@ fn stochastic_round(x: f32, rng: &mut Rng) -> u32 {
 mod tests {
     use super::*;
     use crate::gameplay::inventory::InvError;
-    use crate::gameplay::item::{craft, Armour};
+    use crate::gameplay::item::{craft, Trinket};
     use crate::gameplay::reforge::reforge_with_roll;
 
     const OAK_TREE_HP: f32 = 24.0;
@@ -437,21 +431,20 @@ mod tests {
     }
 
     #[test]
-    fn a_third_accessory_displaces_the_first_back_into_the_bag() {
+    fn a_second_trinket_of_one_kind_swaps_with_the_first() {
         let mut p = Profile::new();
         p.inventory.add_material("orvale:oak_log", 10).unwrap();
         p.inventory.add_material("orvale:gem_dust", 3).unwrap();
         let first = craft("orvale:seedling_charm", &mut p.inventory).unwrap();
         let second = craft("orvale:seedling_charm", &mut p.inventory).unwrap();
-        let third = craft("orvale:seedling_charm", &mut p.inventory).unwrap();
         p.equip(first).unwrap();
         p.equip(second).unwrap();
-        p.equip(third).unwrap();
+        // One necklace slot: the worn charm goes back to the bag slot the new one came from.
         assert_eq!(
-            p.inventory.get(third),
+            p.inventory.get(second),
             Some(&Stack::Gear(Gear::new("orvale:seedling_charm")))
         );
-        assert_eq!(p.equipment.accessories.iter().flatten().count(), 2);
+        assert_eq!(p.equipment.accessories.iter().flatten().count(), 1);
     }
 
     #[test]
@@ -461,7 +454,8 @@ mod tests {
         p.inventory.add_material("orvale:oak_log", 4).unwrap();
         let slot = craft("orvale:hearth_cloak", &mut p.inventory).unwrap();
         p.equip(slot).unwrap();
-        assert!(p.equipment.armour[Armour::Cloak.index()].is_some());
+        assert!(p.equipment.accessories[Trinket::Cloak.index()].is_some());
+        assert!(p.equipment.armour.iter().all(Option::is_none));
     }
 
     #[test]

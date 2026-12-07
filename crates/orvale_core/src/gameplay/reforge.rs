@@ -119,7 +119,7 @@ pub fn reforge(
 mod tests {
     use super::*;
     use crate::gameplay::action::Action;
-    use crate::gameplay::item::{Armour, Gear};
+    use crate::gameplay::item::{Gear, Trinket};
 
     fn bag_with_reforge_materials() -> Inventory {
         let mut bag = Inventory::new(4);
@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn tool_speed_does_not_roll_on_armour() {
-        let cloak = Layer::Armour(Armour::Cloak);
+        let cloak = Layer::Accessory(Trinket::Cloak);
         assert_eq!(total_weight(cloak), 12, "only Keen can roll on armour");
         assert_eq!(pick_prefix(cloak, 0).map(|p| p.key), Some("orvale:keen"));
     }
