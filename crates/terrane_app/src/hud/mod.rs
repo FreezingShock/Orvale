@@ -1409,6 +1409,47 @@ pub fn armour_demo(hud: &mut Hud, profile: &mut Profile) {
     hud.selected = 5;
 }
 
+/// Clears the bag and fills it with one set of items for an icon sheet: `hud_icons_ore` shows the ore chain's
+/// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8.
+pub fn icons_demo(profile: &mut Profile, preset: &str) {
+    use orvale_core::gameplay::data;
+    use orvale_core::gameplay::item::Layer;
+    const ORE: [&str; 13] = [
+        "orvale:iron_bars",
+        "orvale:gold_bars",
+        "orvale:sunbrass_ingot",
+        "orvale:azure_steel_ingot",
+        "orvale:glow_steel_ingot",
+        "orvale:rime_diamond_ingot",
+        "orvale:verdant_ingot",
+        "orvale:iron_pickaxe",
+        "orvale:sunbrass_pickaxe",
+        "orvale:azure_pickaxe",
+        "orvale:glow_steel_pickaxe",
+        "orvale:rime_pickaxe",
+        "orvale:verdant_pickaxe",
+    ];
+    for i in 0..profile.inventory.slots().len() {
+        profile.inventory.set_slot(i, None);
+    }
+    if preset == "hud_icons_ore" {
+        for key in ORE {
+            if data::material(key).is_some() {
+                let _ = profile.inventory.add_material(key, 1);
+            } else {
+                let _ = profile.inventory.add_gear(Gear::new(key));
+            }
+        }
+    } else {
+        for item in data::ITEMS
+            .iter()
+            .filter(|i| matches!(i.layer, Layer::Armour(_)))
+        {
+            let _ = profile.inventory.add_gear(Gear::new(item.key));
+        }
+    }
+}
+
 pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
     match hud.demo {
         // The carried stack persists in `hud.drag`, so the demo starts it once.

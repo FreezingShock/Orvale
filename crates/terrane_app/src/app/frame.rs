@@ -614,6 +614,9 @@ impl App {
                     if p.name == "hud_tip_armour" {
                         crate::hud::armour_demo(&mut self.hud, &mut self.profile);
                     }
+                    if p.name.starts_with("hud_icons_") {
+                        crate::hud::icons_demo(&mut self.profile, p.name.as_str());
+                    }
                     self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
                     let base = p.name.split('+').next().unwrap_or("");
                     // `hud_book...` presets show the Pack on its book; `hud_book_swap_40` holds the swap 40% through.
@@ -645,6 +648,8 @@ impl App {
                                 | "hud_tools"
                                 | "hud_tip_tool"
                                 | "hud_tip_armour"
+                                | "hud_icons_ore"
+                                | "hud_icons_armour"
                         );
                     self.hud.set_pack_open(pack_on);
                     self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
