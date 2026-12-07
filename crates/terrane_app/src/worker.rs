@@ -79,7 +79,7 @@ pub(crate) enum Msg {
     Drop(ChunkPos),
     /// The ground plants of a finest-level chunk (an empty list clears it). Sent after its `Solid` and before its
     /// `Mesh`.
-    Props(ChunkPos, Vec<terrane_core::fine::Prop>),
+    Props(ChunkPos, Vec<terrane_core::fine::Prop>, Vec<Option<u8>>),
     /// The solid and water bits of a finest-level chunk, for the player's collision. Sent before its `Mesh`.
     Solid(ChunkPos, Box<crate::player::Bits>),
     Synced(u64),
@@ -496,7 +496,10 @@ fn send_batch(
             }
         }
         if let Some(props) = built.props {
-            if tx.send(Msg::Props(built.pos, props)).is_err() {
+            if tx
+                .send(Msg::Props(built.pos, props, built.prop_light))
+                .is_err()
+            {
                 return false;
             }
         }
