@@ -444,6 +444,7 @@ impl Gpu {
         let ui = terrane_ui::Ui::new(&window, &device, config.format);
         let under = terrane_ui::Under::new(&device, config.format);
         let glass = Glass::new(&device, config.format);
+        let ring = super::ring::Reveal::new(&device, config.format, can_copy);
         startup::mark("ui");
         Gpu {
             actors,
@@ -477,6 +478,7 @@ impl Gpu {
             under,
             glass,
             glass_ok: can_copy,
+            ring,
             shadow_key: None,
             shadow_dirty: true,
             rings: [[0.0; 4]; super::RING_SLOTS * 2],

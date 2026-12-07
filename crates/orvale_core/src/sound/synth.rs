@@ -25,6 +25,20 @@ pub enum Part {
         cutoff: f32,
         window: f32,
     },
+    /// A tone that sweeps from `from` Hz to `to` Hz over its decay, for menu opens and closes and drops.
+    Chirp {
+        from: f32,
+        to: f32,
+        gain: f32,
+        decay: f32,
+    },
+    /// A tone that starts `at` seconds in, so a few of them make a chime or an arpeggio from one clip.
+    Ping {
+        at: f32,
+        hz: f32,
+        gain: f32,
+        decay: f32,
+    },
 }
 
 impl Part {
@@ -33,6 +47,8 @@ impl Part {
         match *self {
             Part::Tone { decay, .. } | Part::Noise { decay, .. } => decay * 6.0,
             Part::Grains { decay, window, .. } => window + decay * 6.0 * 1.4,
+            Part::Chirp { decay, .. } => decay * 6.0,
+            Part::Ping { at, decay, .. } => at + decay * 6.0,
         }
     }
 }
@@ -57,11 +73,11 @@ impl Rng {
         self.0
     }
     /// A value in [-1, 1).
-    fn bipolar(&mut self) -> f32 {
+    pub fn bipolar(&mut self) -> f32 {
         (self.next() >> 40) as f32 / (1u64 << 23) as f32 - 1.0
     }
     /// A value in [0, 1).
-    fn unit(&mut self) -> f32 {
+    pub fn unit(&mut self) -> f32 {
         (self.next() >> 40) as f32 / (1u64 << 24) as f32
     }
 }
@@ -104,6 +120,36 @@ pub fn render(parts: &[Part], rng: &mut Rng, gain_k: f32, decay_k: f32) -> Vec<f
                     *s += gain * level * y * (-t / d).exp() * attack(i);
                 }
             }
+            Part::Chirp {
+                from,
+                to,
+                gain,
+                decay,
+            } => {
+                let d = decay * stretch;
+                let (f0, f1) = (from * pitch, to * pitch);
+                let mut phase = 0.0_f32;
+                for (i, s) in out.iter_mut().enumerate() {
+                    let t = i as f32 / RATE as f32;
+                    let f = f0 + (f1 - f0) * (t / d).min(1.0);
+                    phase += TAU * f / RATE as f32;
+                    *s += gain * level * phase.sin() * (-t / d).exp() * attack(i);
+                }
+            }
+            Part::Ping {
+                at,
+                hz,
+                gain,
+                decay,
+            } => {
+                let d = decay * stretch;
+                let f = hz * pitch;
+                let start = (at * RATE as f32) as usize;
+                for (i, s) in out.iter_mut().enumerate().skip(start) {
+                    let t = (i - start) as f32 / RATE as f32;
+                    *s += gain * level * (TAU * f * t).sin() * (-t / d).exp() * attack(i - start);
+                }
+            }
             Part::Grains {
                 count,
                 gain,
@@ -143,7 +189,7 @@ fn low_pass(hz: f32) -> f32 {
     1.0 - (-TAU * hz / RATE as f32).exp()
 }
 
-/// A two-millisecond fade-in, so no sound starts with a click.
+/// A two-millisecond fade-in, so no sound starts with a click. `i` counts from the sound's own start.
 fn attack(i: usize) -> f32 {
     (i as f32 / (0.002 * RATE as f32)).min(1.0)
 }

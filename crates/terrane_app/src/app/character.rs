@@ -157,8 +157,14 @@ impl App {
             return;
         }
         if let Some(sound) = sound {
-            self.audio.play(sound, self.settings.effects_gain());
+            let gain = self.settings.gain_for(sound.category());
+            self.audio.play(sound, gain);
         }
+    }
+
+    /// Plays the sound of a game event (see `sound::events`), at its category's level.
+    pub(super) fn play_event(&mut self, event: orvale_core::sound::Event) {
+        self.play_sound(Some(orvale_core::sound::sound_for(event)));
     }
 
     pub(super) fn movement_effects(&mut self, dt: f32) {
@@ -1261,6 +1267,7 @@ impl App {
                     self.profile.buttons.skill_xp[i].saturating_sub(btn::BASE[i].xp),
                 );
                 if level > before {
+                    self.play_event(orvale_core::sound::Event::LevelUp);
                     self.buttons.level_up[i] = Some(t);
                 }
                 let line = &mut self.buttons;

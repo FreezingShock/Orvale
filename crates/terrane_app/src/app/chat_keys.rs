@@ -110,6 +110,7 @@ impl App {
         self.chat.open = true;
         self.chat.typing.open(prefill);
         self.grab(false);
+        self.play_event(orvale_core::sound::Event::ChatOpen);
     }
 
     /// Close the box without running anything, and take the mouse back for looking around.
@@ -146,9 +147,16 @@ impl App {
         match parsed {
             Ok(action) if action.needs_cheats() && !self.settings.cheats => {
                 self.chat.log.push(Kind::Error, commands::CHEATS_OFF, now);
+                self.play_event(orvale_core::sound::Event::CommandError);
             }
-            Ok(action) => self.run_action(action, now),
-            Err(e) => self.chat.log.push(Kind::Error, e.message(), now),
+            Ok(action) => {
+                self.run_action(action, now);
+                self.play_event(orvale_core::sound::Event::CommandOk);
+            }
+            Err(e) => {
+                self.chat.log.push(Kind::Error, e.message(), now);
+                self.play_event(orvale_core::sound::Event::CommandError);
+            }
         }
     }
 
