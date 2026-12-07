@@ -429,7 +429,10 @@ impl App {
             .as_ref()
             .filter(|c| !c.done)
             .and_then(|c| stamina_shot(&c.current().name));
-        if !menu_open && (self.capture.is_none() || showcase.is_some() || pinned.is_some()) {
+        if !menu_open
+            && !self.capture_clean()
+            && (self.capture.is_none() || showcase.is_some() || pinned.is_some())
+        {
             let ch = &self.character;
             let (fade, fill, ghost) = if showcase.is_some() {
                 (1.0, stamina, stamina + 0.12)
@@ -470,7 +473,9 @@ impl App {
             }
         }
         // The HUD's drops and preview go in before the upload, so they reach the GPU this frame.
-        self.hud_draw(&mut frame);
+        if !self.capture_clean() {
+            self.hud_draw(&mut frame);
+        }
         if let Some(gpu) = self.gpu.as_mut() {
             gpu.actors.upload(&gpu.device, &gpu.queue, &frame);
         }
