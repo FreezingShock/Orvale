@@ -4,6 +4,7 @@ use eframe::egui::{
     self, Align2, Color32, FontFamily, FontId, Pos2, Rect, Response, Sense, Stroke, Vec2,
 };
 use orvale_core::theme;
+use terrane_core::chamfer::chamfer_corners;
 
 /// The Update button's green: a muted leaf green. The shared palette has no green, so it lives here, next to its use.
 pub const UPDATE_GREEN: theme::Rgb = [0x7F, 0xB0, 0x69];
@@ -419,17 +420,14 @@ fn arc(center: Pos2, radius: f32, start: f32, sweep: f32) -> Vec<Pos2> {
 /// The bevel: a sharp plate with its corners cut at 45 degrees, as in the game's hotbar and menus. `cut` is the depth
 /// of each corner in pixels.
 pub fn bevel_points(rect: Rect, cut: f32) -> Vec<Pos2> {
-    let (l, r, t, b) = (rect.left(), rect.right(), rect.top(), rect.bottom());
-    vec![
-        Pos2::new(l + cut, t),
-        Pos2::new(r - cut, t),
-        Pos2::new(r, t + cut),
-        Pos2::new(r, b - cut),
-        Pos2::new(r - cut, b),
-        Pos2::new(l + cut, b),
-        Pos2::new(l, b - cut),
-        Pos2::new(l, t + cut),
-    ]
+    chamfer_corners(
+        [rect.left(), rect.top()],
+        [rect.right(), rect.bottom()],
+        cut,
+    )
+    .iter()
+    .map(|p| Pos2::new(p[0], p[1]))
+    .collect()
 }
 
 /// Corner depth for the launcher's cards and buttons.

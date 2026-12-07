@@ -6,6 +6,8 @@ description = "Orvale launcher: a small themed window with the version, a few se
 
 [dependencies]
 orvale_core = { path = "../orvale_core" }
+# Only the chamfer geometry (`chamfer::chamfer_corners`), so the launcher's bevel matches the game's.
+terrane_core = { path = "../terrane_core" }
 # Glow (OpenGL) backend: much lighter than wgpu for a window that only shows buttons.
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 # Decodes the built-in screenshots for the carousel (already in the lock file through eframe).
