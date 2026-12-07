@@ -142,6 +142,36 @@ impl App {
                 let got = self.profile.hotbar.selected();
                 (got == *n, format!("expect selected {n} (got {got})"))
             }
+            Check::Gear { slot, index, item } => {
+                let got = self
+                    .profile
+                    .equipment
+                    .armour
+                    .get(*index)
+                    .and_then(|g| g.as_ref().map(|g| g.item))
+                    .unwrap_or("");
+                let want = if item.is_empty() {
+                    "none"
+                } else {
+                    item.as_str()
+                };
+                let shown = if got.is_empty() { "none" } else { got };
+                (
+                    got == item,
+                    format!("expect gear {slot} {want} (got {shown})"),
+                )
+            }
+            Check::Pos { at, tol } => {
+                let p = self.player.body.feet;
+                let near = (0..3).all(|i| (p[i] - at[i]).abs() <= *tol);
+                (
+                    near,
+                    format!(
+                        "expect pos {} {} {} within {tol} (got {:.1} {:.1} {:.1})",
+                        at[0], at[1], at[2], p[0], p[1], p[2]
+                    ),
+                )
+            }
             Check::Bind { action, text } => {
                 let got = crate::keys::setting_index(action)
                     .map(|i| self.settings.keys[i].clone())
