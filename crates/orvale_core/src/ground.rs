@@ -39,6 +39,7 @@ pub fn plant_block(sprite: &str) -> Option<u8> {
         "pebbles" => "pebble",
         "pumpkin" => "bush",
         "wheat" => "wheat",
+        "rose" => "rose",
         _ => return None,
     };
     DEFS.iter().position(|d| d.name == name).map(|i| i as u8)
