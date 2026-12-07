@@ -77,9 +77,12 @@ pub(crate) enum Msg {
     /// A meshed chunk: vertices, their ranges, water and props, and the world positions of its lanterns.
     Mesh(ChunkPos, Vec<Vertex>, Ranges, water::Extra, Vec<[f32; 3]>),
     Drop(ChunkPos),
+    /// The distance in blocks from the camera to the nearest chunk still queued to mesh (infinite when none is). Sent
+    /// after each batch is taken, so the main thread can hold farther chunks back until the nearer ones reveal.
+    Pending(f32),
     /// The ground plants of a finest-level chunk (an empty list clears it). Sent after its `Solid` and before its
     /// `Mesh`.
-    Props(ChunkPos, Vec<terrane_core::fine::Prop>),
+    Props(ChunkPos, Vec<terrane_core::fine::Prop>, Vec<Option<u8>>),
     /// The solid and water bits of a finest-level chunk, for the player's collision. Sent before its `Mesh`.
     Solid(ChunkPos, Box<crate::player::Bits>),
     Synced(u64),
@@ -118,7 +121,17 @@ fn save_world(world: &mut World, tx: &mpsc::Sender<Msg>, failing: &mut bool) -> 
     }
 }
 
-/// Start the world thread for `seed`. Returns its channels and handle.
+/// The world map's colours, from the game's palette: blue-purple shade, sea, foam, and a three-band cloud.
+pub(crate) const MAP_LOOK: terrane_core::map::Look = terrane_core::map::Look {
+    shade: orvale_core::theme::DUSK,
+    water: [60, 140, 190],
+    deep: [34, 58, 112],
+    foam: [236, 240, 238],
+    cloud: [[0xF6, 0xF1, 0xF2], [0xE5, 0xE0, 0xEC], [0xCC, 0xC6, 0xDC]],
+};
+
+/// Start the world thread for `seed`, and the map thread it feeds. Returns the world's channels and handle, and the
+/// map's link. The map thread is saved and joined by the world thread when it quits.
 pub(crate) fn start_world(
     seed: u64,
     view: (i32, u8),
@@ -127,16 +140,31 @@ pub(crate) fn start_world(
     mpsc::Sender<Cmd>,
     mpsc::Receiver<Msg>,
     std::thread::JoinHandle<()>,
+    crate::map::Link,
 ) {
     // Placed plants are sprites you walk through: tell the engine which blocks they are before anything is meshed.
     orvale_core::ground::mark_prop_blocks();
     let (to_world, world_rx) = mpsc::channel();
     let (world_tx, from_world) = mpsc::channel();
+    let (link, map_thread) = crate::map::start(
+        Some(std::path::PathBuf::from(format!("saves/seed_{seed}/map"))),
+        crate::map::Palette {
+            color: orvale_core::blocks::color,
+            water: Block::Water as u8,
+            look: MAP_LOOK,
+        },
+    );
+    let feed = link.tx.clone();
     let thread = std::thread::Builder::new()
         .name("world".into())
-        .spawn(move || worker(seed, view, leaf, world_rx, world_tx))
+        .spawn(move || {
+            worker(seed, view, leaf, world_rx, world_tx, &feed);
+            // The map saves its tiles on the way out; wait for it, so a quit that joins this thread finds them saved.
+            let _ = feed.send(crate::map::Feed::Quit);
+            let _ = map_thread.join();
+        })
         .expect("start world thread");
-    (to_world, from_world, thread)
+    (to_world, from_world, thread, link)
 }
 
 /// The world thread: follows the camera, meshes what comes into view, drops what leaves it.
@@ -147,9 +175,16 @@ fn worker(
     mut leaf: u8,
     rx: mpsc::Receiver<Cmd>,
     tx: mpsc::Sender<Msg>,
+    map: &mpsc::Sender<crate::map::Feed>,
 ) {
-    let store =
-        RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok();
+    // The block-art gallery (TERRANE_BLOCK_GALLERY, for captures) builds into a world with no saves, so it never
+    // lands in a real save.
+    let gallery = std::env::var_os("TERRANE_BLOCK_GALLERY").is_some();
+    let store = if gallery {
+        None
+    } else {
+        RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
+    };
     let budget = memory::budget();
     if budget.low_memory {
         eprintln!(
@@ -175,6 +210,11 @@ fn worker(
         ),
     ));
     world.inner_leaves = leaf >= 3;
+    if gallery {
+        for ([x, y, z], id) in orvale_core::block_art::gallery_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
     // Chunks are meshed on this many threads per batch (see `mesher`).
     let threads = mesher::threads();
     // One line at start, so a run shows which mesh thread count it used (the Worker threads setting, or the default).
@@ -190,6 +230,8 @@ fn worker(
     let mut stale: Vec<ChunkPos> = Vec::new(); // left the view, still on screen until their replacements are ready
     let mut queued: HashSet<ChunkPos> = HashSet::new(); // the same chunks as `queue`, for overlap tests
     let mut dirty = true;
+    // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
+    let mut fluid = terrane_core::fluid::Fluid::new();
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
@@ -205,7 +247,7 @@ fn worker(
                                // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
     let mut inflight: Option<mesher::Pending> = None;
     loop {
-        let first = if queue.is_empty() && !dirty && inflight.is_none() {
+        let first = if queue.is_empty() && !dirty && inflight.is_none() && fluid.pending() == 0 {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(c) => Some(c),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
@@ -216,8 +258,20 @@ fn worker(
         };
         let mut cmds: Vec<Cmd> = first.into_iter().collect();
         cmds.extend(rx.try_iter());
+        // Spend a slice of the flowing-water work. Each changed block re-meshes its chunks.
+        let fluid_changed = fluid.pending() > 0 && {
+            fluid.tick(&mut world, FLUID_BUDGET);
+            let changed = fluid.take_changed();
+            for &c in &changed {
+                remesh(&mut sent, c);
+            }
+            !changed.is_empty()
+        };
+        if fluid_changed {
+            dirty = true;
+        }
         // A command can change the world, and the batch in flight was prepared before it: send that batch first.
-        if !cmds.is_empty() {
+        if !cmds.is_empty() || fluid_changed {
             if let Some(cur) = inflight.take() {
                 if !send_batch(cur, &mut sent, &mut masks, &tx) {
                     return;
@@ -244,6 +298,7 @@ fn worker(
                     dirty = true;
                 }
                 Cmd::Save(reply) => {
+                    let _ = map.send(crate::map::Feed::Save);
                     let _ = reply.send(save_world(&mut world, &tx, &mut failing));
                 }
                 Cmd::Quit => {
@@ -254,6 +309,7 @@ fn worker(
                     if let Some((block, cell)) =
                         break_block(&mut world, &mut sent, eye, dir, expect)
                     {
+                        fluid.touch(cell);
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Broke(block, cell));
@@ -266,6 +322,7 @@ fn worker(
                     slot,
                 } => {
                     if let Some(cell) = place_block(&mut world, &mut sent, eye, dir, block) {
+                        fluid.touch(cell);
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Placed(block, cell, slot));
@@ -353,11 +410,13 @@ fn worker(
             }
             // Build order: the ground under the camera, then the coarsest rings first so the horizon fills
             // early, then finer rings nearest first (`lod::load_order`). `pop` takes from the end, so reverse.
+            // Every chunk nearest the camera builds first, whatever its level, so chunks arrive and reveal outward
+            // from the player (see pool.rs `begin_front`, `insert`). A far chunk does not come in ahead of a near one.
             let pending: Vec<ChunkPos> = selection
                 .into_iter()
                 .filter(|p| !sent.contains(p))
                 .collect();
-            queue = lod::load_order((cam[0], cam[1], cam[2]), pending);
+            queue = lod::load_order_within((cam[0], cam[1], cam[2]), pending, 1 << 30);
             queue.reverse();
             queued = queue.iter().copied().collect();
         }
@@ -369,6 +428,14 @@ fn worker(
             queued.remove(&p);
             batch.push((p, lod::open_faces(&wanted, p)));
         }
+        // The nearest chunk not yet sent: the next in the queue, or one of the batch just taken.
+        let nearest = queue
+            .last()
+            .into_iter()
+            .chain(batch.iter().map(|(p, _)| p))
+            .map(|p| chunk_dist(*p, cam))
+            .fold(f32::INFINITY, f32::min);
+        let _ = tx.send(Msg::Pending(nearest));
         let start = |world: &mut World, jobs| {
             mesher::start(
                 world,
@@ -379,6 +446,8 @@ fn worker(
                 orvale_core::blocks::color,
             )
         };
+        // The map reads the chunk columns of this batch once they are prepared (see `map`).
+        let map_cols = crate::map::columns_of(batch.iter().map(|(p, _)| *p));
         let next = match (inflight.take(), batch.is_empty()) {
             (Some(cur), false) => {
                 let nxt = start(&mut world, batch);
@@ -397,6 +466,13 @@ fn worker(
             (None, true) => None,
         };
         inflight = next;
+        if !map_cols.is_empty() {
+            let view = world.shared_for(&crate::map::positions_of(&map_cols));
+            let _ = map.send(crate::map::Feed::Columns {
+                view,
+                cols: map_cols,
+            });
+        }
         if inflight.is_some() {
             // The housekeeping below needs every chunk of this round sent, so it waits for the batch in flight.
             continue;
@@ -451,7 +527,10 @@ fn send_batch(
             }
         }
         if let Some(props) = built.props {
-            if tx.send(Msg::Props(built.pos, props)).is_err() {
+            if tx
+                .send(Msg::Props(built.pos, props, built.prop_light))
+                .is_err()
+            {
                 return false;
             }
         }
@@ -560,7 +639,7 @@ fn may_place(world: &mut World, cell: [i32; 3], block: u8) -> bool {
         let below = world.get_block(cell[0], cell[1] - 1, cell[2]);
         orvale_core::blocks::def(below).is_some_and(|d| d.material == Material::Earth)
     } else {
-        here == AIR || here == Block::Water as u8
+        here == AIR || terrane_core::block::is_water(here)
     }
 }
 
@@ -576,6 +655,10 @@ fn overlaps_player(cell: [i32; 3], eye: [f32; 3]) -> bool {
 }
 
 /// Take the chunks a change at `block` can affect out of `sent`, so the next pass meshes them again.
+/// Flowing-water cell checks per pass of the worker loop. The result does not depend on this number (see the
+/// `fluid` tests in terrane_core); a larger one settles water sooner and spends more of the worker's time on it.
+const FLUID_BUDGET: usize = 4096;
+
 fn remesh(sent: &mut HashSet<ChunkPos>, block: [i32; 3]) {
     for p in edit::touched(block[0], block[1], block[2]) {
         sent.remove(&p);
@@ -829,4 +912,13 @@ mod edit_tests {
         );
         assert!(sent.is_empty(), "nothing changed, so nothing is remeshed");
     }
+}
+
+/// Horizontal distance in blocks from the camera to the centre of a chunk's footprint (the same measure as
+/// `pool::Pool::distance`).
+fn chunk_dist(p: ChunkPos, cam: [i32; 3]) -> f32 {
+    let s = (terrane_core::CS as i64) << p.lod;
+    let dx = p.x as i64 * s + s / 2 - cam[0] as i64;
+    let dz = p.z as i64 * s + s / 2 - cam[2] as i64;
+    ((dx * dx + dz * dz) as f64).sqrt() as f32
 }

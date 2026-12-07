@@ -197,8 +197,11 @@ fn shore_is_beach_then_land() {
                 if near_landmark(&g.terrain.plan, x, z) {
                     continue;
                 }
-                // Land in the first three blocks above the sea is beach, and sand lines the water edge.
-                if is_land(h) && h <= SEA + 2 {
+                // Land in the first three blocks above the sea is beach on the coast, and sand lines the water edge.
+                // A river bank is low too, but cut from higher ground, so it keeps the country's biome (7 Dec 2026).
+                let coast = terrane_core::terrain::coarse_height(seed, x as f32, z as f32)
+                    < (SEA + 4) as f32;
+                if is_land(h) && h <= SEA + 2 && coast {
                     assert_eq!(
                         grid.biome[j * grid.n + i],
                         Biome::Beach,
@@ -232,6 +235,14 @@ fn islands_are_shaped_not_flat_plates() {
             if peak < SEA + 5 {
                 continue;
             }
+            // Land that rivers cut off from the rest is not an island; wet flats beside a river are flat on purpose.
+            let by_river = cells.iter().any(|&p| {
+                let (x, z) = grid.xz_of(p);
+                terrane_core::terrain::river_strength(seed, x as f32, z as f32) > 0.3
+            });
+            if by_river {
+                continue;
+            }
             assert!(
                 peak - low >= 3,
                 "seed {seed}: island near ({x}, {z}) of {} samples spans only {low} to {peak}, a flat plate",
@@ -261,7 +272,11 @@ fn island_ground_has_gentle_slopes() {
                 }
                 let (a, b) = (grid.at(i, j), grid.at(i + 1, j));
                 // Mountains are steep on purpose; the rule is for the sea, its shore and its islands.
-                if a.min(b) >= SEA - 6 && a.max(b) < SEA + 20 {
+                // The shore band only: inland of it the landforms (terraces, tors, river banks) are steep on purpose.
+                // River banks are left out too: a river is cut from the land behind it, so its bank can be a short step.
+                let river =
+                    |x: i32| terrane_core::terrain::river_strength(seed, x as f32, z as f32) > 0.2;
+                if a.min(b) >= SEA - 6 && a.max(b) < SEA + 8 && !river(x) && !river(x + grid.step) {
                     assert!(
                         (a - b).abs() as f32 <= 1.5 * grid.step as f32,
                         "seed {seed} at ({x}, {z}): step of {} blocks in 4 is a cliff",
@@ -316,7 +331,11 @@ fn chunk_borders_are_continuous() {
                         "seed {seed}: right chunk seam at ({cx}, {cz})"
                     );
                     // Beside the sea the ground is gentle: a jump there of more than 4 blocks is a seam.
-                    if edge.height < SEA + 20 && next.height < SEA + 20 {
+                    // Only the shore band counts: inland, terraces and river banks step on purpose (7 Dec 2026).
+                    let (bx, bz) = ((ox + CS as i32) as f32, (oz + k as i32) as f32);
+                    let river = terrane_core::terrain::river_strength(seed, bx, bz) > 0.2
+                        || terrane_core::terrain::river_strength(seed, bx - 1.0, bz) > 0.2;
+                    if edge.height < SEA + 8 && next.height < SEA + 8 && !river {
                         assert!(
                             (edge.height - next.height).abs() <= 4,
                             "seed {seed}: seam jump of {} at chunk ({cx}, {cz})",

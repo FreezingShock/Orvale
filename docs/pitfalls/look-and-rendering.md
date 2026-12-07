@@ -8,7 +8,11 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
 - **Sky, light and fog live once, in `atmosphere.wgsl`.** `with_atmosphere!` puts it in front of `shader.wgsl`, `water.wgsl` and the actor shader. Do not add a `Globals` struct or a `sky()` to those files again. `shadow()` still exists twice (shader.wgsl and water.wgsl).
 - **`g.sun` is the light, not the sun.** By night it points at the moon, and it never drops below 0.14. The true sun is `g.sky_sun`.
 - **Shade is blue-purple, never black.** Fog fades into the sky's own color, not grey.
-- **No textures, ever.** Variation comes from per-block color jitter and lighting.
+- **No image textures.** Block faces are pixel patterns made in `shader.wgsl` (`surface`) from the world position and the
+  art table (`docs/game/BLOCK_ART.md`). Do not add image files or a texture atlas.
+- **A block vertex's colour bytes are not always a colour.** Green's low bit clear means red is the block id (art mode);
+  set means the bytes are the colour (biome-blended grass, leaf cards). Write vertex colours through `mesh::tinted` or
+  `mesh::by_id`, never raw, or the shader reads a colour as an id.
 - **Water is stored as an ordinary block.** The renderer must draw it in its own translucent pass.
 - **Per-voxel brightness jitter stops greedy merging.** `Canvas::done` gives most voxels their own brightness, so
   neighbouring faces rarely share a colour and `mesh_greedy` saves only about 7% on sprites. If merging matters more

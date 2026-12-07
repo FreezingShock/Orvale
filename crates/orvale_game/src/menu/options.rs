@@ -11,6 +11,7 @@ use orvale_core::settings::{Settings, DEFAULT_KEYS};
 use orvale_core::theme;
 use std::cell::Cell;
 use terrane_app::keys::{Action, Map, Section};
+use terrane_app::map::draw::Frame;
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
 
 /// The items of one options tab in reading order (its heading, then each row). `next` hands out the next item's beat,
@@ -445,7 +446,7 @@ fn bind_row(ui: &mut Ui, beat: Beat, s: &mut Settings, map: &Map, menu: &mut Men
 }
 
 fn interface(ui: &mut Ui, s: &mut Settings, p: f32) {
-    let rows = Rows::new(p, 3);
+    let rows = Rows::new(p, 9);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Interface"));
     if let Some(v) = reveal::element(ui, rows.next(), |ui| {
         widgets::slider(
@@ -463,6 +464,46 @@ fn interface(ui: &mut Ui, s: &mut Settings, p: f32) {
     ui.add_space(10.0);
     reveal::element(ui, rows.next(), |ui| {
         widgets::toggle(ui, "FPS counter", &mut s.show_fps, None)
+    });
+    ui.add_space(18.0);
+    reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Minimap"));
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Show the minimap", &mut s.minimap, None)
+    });
+    let shapes: Vec<&str> = Frame::ALL.iter().map(|f| f.label()).collect();
+    if let Some(i) = reveal::element(ui, rows.next(), |ui| {
+        choice(ui, "Shape", &shapes, usize::from(s.minimap_shape))
+    }) {
+        s.minimap_shape = i as u8;
+    }
+    if let Some(v) = reveal::element(ui, rows.next(), |ui| {
+        widgets::slider(
+            ui,
+            "Size",
+            f64::from(s.minimap_size),
+            (120.0, 280.0),
+            Some(20.0),
+            &format!("{}", s.minimap_size),
+            None,
+        )
+    }) {
+        s.minimap_size = v.round() as u16;
+    }
+    if let Some(v) = reveal::element(ui, rows.next(), |ui| {
+        widgets::slider(
+            ui,
+            "Blocks across",
+            f64::from(s.minimap_span),
+            (48.0, 512.0),
+            Some(16.0),
+            &format!("{}", s.minimap_span),
+            None,
+        )
+    }) {
+        s.minimap_span = v.round() as u16;
+    }
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Turn with you (facing up)", &mut s.minimap_rotate, None)
     });
 }
 

@@ -57,7 +57,7 @@ impl Bits {
             let id = chunk.get(i);
             if is_solid(id) {
                 bits.solid[i / 64] |= 1 << (i % 64);
-            } else if id == WATER {
+            } else if terrane_core::block::is_water(id) {
                 bits.water[i / 64] |= 1 << (i % 64);
             }
             if occludes(id) {

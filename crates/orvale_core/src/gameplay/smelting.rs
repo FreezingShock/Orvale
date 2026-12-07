@@ -42,6 +42,17 @@ pub const SMELTS: &[Smelt] = &[
         output: "orvale:gold_ingot",
         ticks: 240,
     },
+    // Block-stuff: sand to glass, cobble to stone. Blocks are items by their name, so these keys are block names.
+    Smelt {
+        input: "sand",
+        output: "glass",
+        ticks: 120,
+    },
+    Smelt {
+        input: "cobble",
+        output: "stone",
+        ticks: 160,
+    },
 ];
 
 /// The alloys of the ore plan, tiers 4 to 8. Tier 4 (Sunbrass) is the bridge from iron. Tiers 5 to 8 need the

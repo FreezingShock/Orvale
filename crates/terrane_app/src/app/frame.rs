@@ -142,6 +142,7 @@ impl App {
             let received = self.from_world.try_recv();
             msgs += received.is_ok() as u32;
             match received {
+                Ok(Msg::Pending(blocks)) => gpu.pool.set_pending(blocks),
                 Ok(Msg::Mesh(p, verts, ranges, extra, lamps)) => {
                     if p.lod <= 1 {
                         gpu.shadow_dirty = true; // a shadow caster changed: redraw the sun's depth map
@@ -169,7 +170,7 @@ impl App {
                         gpu.sea_props.remove_chunk([p.x, p.y, p.z]);
                     }
                 }
-                Ok(Msg::Props(p, props)) => {
+                Ok(Msg::Props(p, props, prop_light)) => {
                     let cs = terrane_core::CS as f32;
                     // A seabed rock or seagrass can reach past its own cell (about two blocks across, and up to
                     // 2.3 blocks tall), so the chunk's box is padded for culling. Plants never need it, but it costs them nothing.
@@ -185,10 +186,20 @@ impl App {
                         min[2] + cs + 2.0 * PAD,
                     ];
                     // Props at or below sea level are the seabed's; they go to the sea layer, which reaches farther.
+                    // Each prop keeps its baked block light (None when block light is off). The seabed's props stay unlit.
+                    let tagged = props
+                        .into_iter()
+                        .zip(prop_light.into_iter().chain(std::iter::repeat(None)));
                     let (sea, plants): (Vec<_>, Vec<_>) =
-                        props.into_iter().partition(|q| q.y <= terrane_core::SEA);
-                    gpu.props.queue_chunk([p.x, p.y, p.z], min, max, plants);
-                    gpu.sea_props.queue_chunk([p.x, p.y, p.z], min, max, sea);
+                        tagged.partition(|(q, _)| q.y <= terrane_core::SEA);
+                    let plant_light: std::collections::HashMap<[i32; 3], Option<u8>> =
+                        plants.iter().map(|(q, l)| ([q.x, q.y, q.z], *l)).collect();
+                    let plants: Vec<_> = plants.into_iter().map(|(q, _)| q).collect();
+                    let sea: Vec<_> = sea.into_iter().map(|(q, _)| q).collect();
+                    gpu.props
+                        .queue_chunk([p.x, p.y, p.z], min, max, plants, plant_light);
+                    gpu.sea_props
+                        .queue_chunk([p.x, p.y, p.z], min, max, sea, Default::default());
                 }
                 Ok(Msg::Solid(p, bits)) => {
                     self.collision.insert(p, bits);
@@ -310,7 +321,14 @@ impl App {
         } else {
             1.0
         };
-        let env = [0.2 + 0.8 * night, night, smooth, 0.0];
+        // x: the per-pixel lantern strength. Off when block light is baked into the meshes (mesh.rs), which
+        // would otherwise light every lantern twice.
+        let lantern = if crate::mesh::block_light_on() {
+            0.0
+        } else {
+            0.2 + 0.8 * night
+        };
+        let env = [lantern, night, smooth, 0.0];
         let (light_vp, key) = shadow_matrix(eye, sun);
         let frustum = cull::Frustum::new(view_proj);
         self.buttons.view_proj = view_proj;
@@ -321,12 +339,9 @@ impl App {
                 eye.x,
                 eye.y,
                 eye.z,
-                // 1.0 when the eye is under the water surface (SEA + 1 less the surface drop).
-                if eye.y < terrane_core::SEA as f32 + 0.88 {
-                    1.0
-                } else {
-                    0.0
-                },
+                // 1.0 when the eye is under the water surface, from the core's test (flowing water has its own
+                // level, and a wading body keeps the air view).
+                if self.player.body.submerged { 1.0 } else { 0.0 },
             ],
             right: [right.x, right.y, right.z, tan * aspect],
             up: [up.x, up.y, up.z, tan],
@@ -382,9 +397,18 @@ impl App {
         };
         crate::startup::mark("drawn_before");
         // The seed-switch reveal waits while the spawn's chunk is still loading (see render/ring.rs).
+        if gpu.ring.clock.active() && gpu.ring.clock.hold != self.spawn_settle {
+            crate::pool::log_mark(&format!("ring hold {}", self.spawn_settle));
+        }
         gpu.ring.clock.hold = self.spawn_settle;
         gpu.ring.clock.tick(dt);
-        gpu.advance_pool(dt);
+        // Reveals run for every chunk, timed from the player. Captures show their chunks at once.
+        gpu.pool
+            .set_origin([self.player.pos.x, self.player.pos.y, self.player.pos.z]);
+        gpu.pool.instant = self.capture.is_some();
+        gpu.advance_pool(dt, self.spawn_settle);
+        // Field access (not `self.headless()`) so the borrow of `self.gpu` above stays disjoint.
+        let show_window = self.capture.is_none() && self.script.is_none();
         let Some(triangles) = gpu.draw(&g, key, light_vp, &frustum, shot.as_ref(), panels) else {
             return;
         };

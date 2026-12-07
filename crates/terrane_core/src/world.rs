@@ -6,7 +6,7 @@ use crate::{
     edit::Overrides,
     gen::Generator,
     gencache::{self, GenCache},
-    mesh::{mesh_padded_opts, pidx, Mesh, P, WATER},
+    mesh::{mesh_padded_opts, pidx, Mesh, P},
     par::par_map,
     plan::WorldPlan,
     region::RegionStore,
@@ -414,6 +414,8 @@ impl World {
         self.edit_dirty.insert(p);
     }
 
+    /// Flowing water reads and writes through `set_block`, so every change is kept as an edit like any other.
+    /// See `fluid.rs`.
     /// Whether the player removed the generated plant at this cell. The cell's block is not read: a plant sits in
     /// air, and the record outlives any block placed there.
     pub fn plant_removed(&mut self, x: i32, y: i32, z: i32) -> bool {
@@ -692,14 +694,77 @@ impl Shared {
     /// The mesh of `pos` with these faces walled, as `World::mesh_seams`.
     pub fn mesh(&self, pos: ChunkPos, open: [bool; 6]) -> Mesh {
         let p = self.padded(pos, open);
+        self.mesh_from(pos, open, &p)
+    }
+
+    /// Blocks for block light: the chunk at `pos` with `REACH` cells of its 26 neighbours on every side, in the
+    /// `light::flood_n` layout. Neighbours are read as the world has them (generated, edited or from memory), so a
+    /// lantern across a chunk border reaches this chunk's cells. Only meaningful for the finest level.
+    /// Returns `None` when none of the 27 chunks holds a lantern: their light is all zero, and the caller skips the
+    /// flood. Each neighbour is read once, and its rows are copied in runs of `CS` cells.
+    pub fn wide_padded(&self, pos: ChunkPos) -> Option<Vec<u8>> {
+        let m = crate::light::REACH;
+        let n = CS + 2 * m;
+        // The palettes say whether a lantern can be there at all, which is the usual case: then no dense copy is made.
+        let chunks: Vec<(i32, i32, i32, Cow<'_, Chunk>)> = (-1..=1i32)
+            .flat_map(|dy| (-1..=1i32).flat_map(move |dz| (-1..=1i32).map(move |dx| (dx, dy, dz))))
+            .map(|(dx, dy, dz)| {
+                let np = ChunkPos::new(pos.lod, pos.x + dx, pos.y + dy, pos.z + dz);
+                (dx, dy, dz, self.chunk(np))
+            })
+            .collect();
+        if !chunks
+            .iter()
+            .any(|(_, _, _, c)| c.may_contain(crate::mesh::LANTERN))
+        {
+            return None;
+        }
+        let dense: Vec<(i32, i32, i32, Vec<u8>)> = chunks
+            .iter()
+            .map(|(dx, dy, dz, c)| (*dx, *dy, *dz, c.to_dense()))
+            .collect();
+        let mut w = vec![0u8; n * n * n];
+        for (dx, dy, dz, d) in &dense {
+            // This neighbour's cell (0, 0, 0) sits at window offset (dx * CS + m) on each axis.
+            let ox = *dx as isize * CS as isize + m as isize;
+            let oy = *dy as isize * CS as isize + m as isize;
+            let oz = *dz as isize * CS as isize + m as isize;
+            // Clip the run of x cells to the window: x in [x0, x1) of the neighbour lands inside 0..n.
+            let x0 = (-ox).clamp(0, CS as isize) as usize;
+            let x1 = (n as isize - ox).clamp(0, CS as isize) as usize;
+            if x0 >= x1 {
+                continue;
+            }
+            for y in 0..CS {
+                let wy = oy + y as isize;
+                if wy < 0 || wy >= n as isize {
+                    continue;
+                }
+                for z in 0..CS {
+                    let wz = oz + z as isize;
+                    if wz < 0 || wz >= n as isize {
+                        continue;
+                    }
+                    let src = idx(x0, y, z);
+                    let dst = (ox + x0 as isize) as usize + wz as usize * n + wy as usize * n * n;
+                    w[dst..dst + (x1 - x0)].copy_from_slice(&d[src..src + (x1 - x0)]);
+                }
+            }
+        }
+        Some(w)
+    }
+
+    /// The mesh of `pos` from its padded blocks `p` (as `padded` returns them), so a caller that also needs the
+    /// padded blocks, for block light, reads them once.
+    pub fn mesh_from(&self, pos: ChunkPos, open: [bool; 6], p: &[u8]) -> Mesh {
         // Only water quads read the seabed depth, so a chunk with no water skips the sampling.
-        let depth = if p.contains(&WATER) {
+        let depth = if p.iter().any(|&b| crate::block::is_water(b)) {
             seabed::water_depths(&self.gen, pos)
         } else {
             Vec::new()
         };
         // Neighbouring leaf faces are kept in the finest ring only, where the canopy is seen through.
-        let mut m = mesh_padded_opts(&p, &depth, pos.lod == 0 && self.inner_leaves);
+        let mut m = mesh_padded_opts(p, &depth, pos.lod == 0 && self.inner_leaves);
         mark_seam_walls(&mut m.quads, open);
         m
     }
@@ -728,3 +793,13 @@ pub fn mark_seam_walls(quads: &mut [u64], open: [bool; 6]) {
 
 /// Bit 56 of a solid quad: a seam wall (see `mark_seam_walls`). Bits 48-55 hold the ambient occlusion key.
 pub const SEAM_WALL_BIT: u32 = 56;
+
+impl crate::fluid::Cells for World {
+    fn block(&mut self, p: [i32; 3]) -> u8 {
+        self.get_block(p[0], p[1], p[2])
+    }
+
+    fn put(&mut self, p: [i32; 3], block: u8) {
+        self.set_block(p[0], p[1], p[2], block);
+    }
+}

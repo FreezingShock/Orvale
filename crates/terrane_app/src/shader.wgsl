@@ -102,7 +102,7 @@ fn vs_shadow(@location(0) pos: vec3<f32>) -> @builtin(position) vec4<f32> {
     return g.light_vp * vec4<f32>(pos, 1.0);
 }
 
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32 };
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) world: vec3<f32>, @location(1) color: vec3<f32>, @location(2) @interpolate(flat) face: f32, @location(3) ao: f32, @location(4) @interpolate(flat) seasonal: u32, @location(5) @interpolate(flat) lod: f32, @location(6) @interpolate(flat) glow: f32, @location(7) @interpolate(flat) art_id: u32, @location(8) bake: vec3<f32> };
 
 // 1.0 when the block cell at `cell` (in world block units) stops lantern light, 0.0 when it is open. Cells
 // outside the occupancy cube are open: lanterns past its edge light as they did before the cube existed.
@@ -158,13 +158,28 @@ const ASSEMBLE_RISE: f32 = 24.0;
 @vertex
 fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
     var out: VOut;
-    // The draw's instance: the level of detail in the low four bits, the chunk's rise above them (pool.rs
-    // `instance_code`). A chunk that is still rising sits higher, and its lighting follows its position.
-    let rise = f32(inst >> 4u) / 255.0 * ASSEMBLE_RISE;
+    // The draw's instance: the level of detail in the low four bits, the chunk's rise in bits 4 to 11, and its rim
+    // glow in bits 12 to 19 (pool.rs `instance_code`). A chunk that is still rising sits higher, and its lighting
+    // follows its position.
+    let rise = f32((inst >> 4u) & 255u) / 255.0 * ASSEMBLE_RISE;
+    out.glow = f32((inst >> 12u) & 255u) / 255.0;
     let at = pos + vec3<f32>(0.0, rise, 0.0);
     out.clip = g.view_proj * vec4<f32>(at, 1.0);
     out.world = at;
-    out.color = color.rgb;
+    // The colour bytes: green's low bit clear means red is the block id and the colours come from the art table;
+    // set means the vertex carries its own colour (biome-blended ground, leaf cards). See terrane_app::mesh.
+    let g8 = u32(color.g * 255.0 + 0.5);
+    // In art mode green's bits 1-4 are the baked block light level, turned into the warm gain of mesh.rs `lit`.
+    out.bake = vec3<f32>(1.0);
+    if ((g8 & 1u) == 0u) {
+        out.art_id = u32(color.r * 255.0 + 0.5);
+        let f = f32((g8 >> 1u) & 15u) / 15.0;
+        out.bake = vec3<f32>(1.0) + 1.2 * f * vec3<f32>(1.0, 0.74, 0.5);
+        out.color = art_rgb(art[out.art_id].x) * out.bake;
+    } else {
+        out.art_id = 256u;
+        out.color = color.rgb;
+    }
     out.face = color.a;
     out.lod = f32(inst & 15u);
     // Bits 6-7 of the alpha byte hold the occlusion level of this corner, 0 to 3 (see terrane_app::mesh).
@@ -177,13 +192,14 @@ fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @loc
 // Lighting, shadow and fog for one fragment of a face. `brighten` tints the colour per channel (leaf speckle).
 // `seasonal` is 1 for blocks that follow the seasons (green grass, oak and birch leaves), 2 for blocks that only
 // take snow in winter (the autumn wood); `leaf` is 1 for foliage.
-fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> vec4<f32> {
+// `surf` is the face's colour (block art), its glow, and how much of it is grass: only that part takes the seasons.
+fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32, surf: Surf) -> vec4<f32> {
     var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
     let n = normals[min(face, 5u)];
     let cell = hash3(floor(in.world - n * 0.5));
-    var base = in.color;
-    if (seasonal == 1u) { base = season_albedo(base, max(n.y, 0.0), leaf, cell); }
-    if (seasonal == 2u) { base = winter_albedo(base, max(n.y, 0.0), leaf, cell); }
+    var base = surf.rgb;
+    if (seasonal == 1u) { base = mix(base, season_albedo(base, max(n.y, 0.0), leaf, cell), surf.turf); }
+    if (seasonal == 2u) { base = mix(base, winter_albedo(base, max(n.y, 0.0), leaf, cell), surf.turf); }
     // A few percent of per-block brightness jitter so big flat areas do not look like plastic.
     let albedo = base * brighten * (0.955 + 0.09 * cell);
     // Side faces were darkened too much (up to 15%), which drew a hard dark line along each terrace step.
@@ -198,7 +214,9 @@ fn shade(in: VOut, face: u32, brighten: vec3<f32>, seasonal: u32, leaf: f32) -> 
     let bounce = ambient_sky() * 0.12 * (0.5 - 0.5 * n.y) * smooth_on;
     let dusk = mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.80, 0.62), smooth_on * low_light() * 0.25 * (1.0 - in.ao));
     let lit = (albedo * (ambient + light_color() * max(dot(n, g.sun.xyz), 0.0) * 0.85 * shadow(in.world, n) * sun_occ)
-        + albedo * lamp_light(in.world, n) + albedo * bounce) * dusk;
+        + albedo * lamp_light(in.world, n) + albedo * bounce) * dusk
+        // Glowing texels (ore, crystal, a lamp's panel) give their own light on top of what reaches them.
+        + base * surf.glow * 0.7;
     if (g.cam.w > 0.5) { return vec4<f32>(under_mix(lit, in.world), 1.0); }
     // Fog fades into the sky color in this direction, which turns far hills into silhouettes.
     return vec4<f32>(sky_fog(lit, in.world), 1.0);
@@ -215,7 +233,10 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
     // steps where LOD rings meet read as ground and not as dark slivers. The geometry keeps its real face.
     let raw = u32(in.face * 255.0 + 0.5);
     let face = select(raw & 7u, 2u, ((raw >> 3u) & 7u) == 6u);
-    return shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0);
+    let base = shade(in, face, vec3<f32>(1.0), in.seasonal, 0.0, surface(in, face));
+    // The seed-switch front's rim: an ember glow that fades out behind the front (pool.rs `glow_at`).
+    let ember = vec3<f32>(0.969, 0.706, 0.353);
+    return vec4<f32>(mix(base.rgb, ember, in.glow * 0.55), base.a);
 }
 
 // Leaves, the way Minecraft's fancy leaves and bushy-leaf packs do them: no texture, a procedural mask and
@@ -300,7 +321,7 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         if (kind == 2u) { tint = tint * 0.84; }
         if (kind >= 3u) { tint = tint * 1.05; }
     }
-    return shade(in, face, tint, seasonal, 1.0);
+    return shade(in, face, tint, seasonal, 1.0, Surf(in.color, 0.0, 1.0));
 }
 
 struct SkyOut { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
@@ -358,4 +379,410 @@ fn fs_outline() -> @location(0) vec4<f32> {
 @fragment
 fn fs_crack() -> @location(0) vec4<f32> {
     return vec4<f32>(CRACK, 1.0);
+}
+
+// ---------------------------------------------------------------- block art
+// Every block face is drawn as pixel art on a grid of 16 texels per block edge, made here from the world position:
+// no image files. The art table (terrane_core::art, packed by the game) gives each block a pattern per face group
+// and three colours; the vertex names the block (art mode) or carries its own biome colour (tint mode, which takes
+// the art of TINT_ART). The patterns are fixed in world space, so a patch of blocks tiles with no seams and the
+// same block never repeats exactly. Past the distance where a texel is about a pixel the pattern fades to the
+// block's base colour, so far ground does not shimmer.
+@group(1) @binding(2) var<uniform> art: array<vec4<u32>, 256>;
+// The art used for biome-blended ground: the grass block's id (Block::Grass, checked by the game's block-art tests).
+const TINT_ART: u32 = 1u;
+const P_FLAT: u32 = 0u;
+const P_TURF: u32 = 1u;
+const P_TURF_SIDE: u32 = 2u;
+const P_SOIL: u32 = 3u;
+const P_UNDER_SOIL: u32 = 4u;
+const P_ROCK: u32 = 5u;
+const P_COBBLE: u32 = 6u;
+const P_MOSSY: u32 = 7u;
+const P_GRAIN: u32 = 8u;
+const P_PEBBLES: u32 = 9u;
+const P_LAYERS: u32 = 10u;
+const P_BOARDS: u32 = 11u;
+const P_BARK: u32 = 12u;
+const P_PAPER: u32 = 13u;
+const P_RINGS: u32 = 14u;
+const P_ORE: u32 = 15u;
+const P_BRICK: u32 = 16u;
+const P_POWDER: u32 = 17u;
+const P_TILES: u32 = 18u;
+const P_STRAW: u32 = 19u;
+const P_VEINED: u32 = 20u;
+const P_FRAMED: u32 = 21u;
+const P_CRYSTAL: u32 = 22u;
+const P_PLASTER: u32 = 23u;
+const P_FIBRE: u32 = 24u;
+
+fn art_rgb(w: u32) -> vec3<f32> {
+    return vec3<f32>(f32(w & 255u), f32((w >> 8u) & 255u), f32((w >> 16u) & 255u)) / 255.0;
+}
+// Patterns are on when bit 24 of the air entry's last word is set (TERRANE_BLOCK_ART, render/setup.rs).
+fn art_on() -> bool { return (art[0].w & 0x1000000u) != 0u; }
+
+// A 0..1 hash of a texel (or any two integers) and a salt, on the exact bits: no float seams.
+fn th(x: i32, y: i32, s: u32) -> f32 {
+    return f32(apcg(apcg(bitcast<u32>(x) ^ (s * 0x9E3779B9u)) ^ bitcast<u32>(y)) >> 8u) / 16777216.0;
+}
+fn bh(b: vec3<i32>, s: u32) -> f32 {
+    return f32(apcg(apcg(apcg(bitcast<u32>(b.x) ^ (s * 0x9E3779B9u)) ^ bitcast<u32>(b.y)) ^ bitcast<u32>(b.z)) >> 8u) / 16777216.0;
+}
+// A step shade from a hash: one of `n` levels between lo and hi.
+fn steps(h: f32, n: f32, lo: f32, hi: f32) -> f32 { return lo + (hi - lo) * floor(h * n) / max(n - 1.0, 1.0); }
+// Warm lights and cool darks: a shade multiplier that leans orange above 1 and blue-purple below it.
+fn lean(s: f32) -> vec3<f32> { return vec3<f32>(1.0 + 0.10 * (s - 1.0), 1.0, 1.0 - 0.16 * (s - 1.0)) * s; }
+
+// Value noise on a coarse grid of `size` texels, blocky (no smoothing): soft blotches stay pixel art.
+fn blot(t: vec2<i32>, size: i32, s: u32) -> f32 {
+    let c = vec2<i32>(floor(vec2<f32>(t) / f32(size)));
+    return th(c.x, c.y, s);
+}
+
+// Nearest and second-nearest jittered points of a grid of `size` texels: (d1, d2, cell id hash).
+fn cells(t: vec2<i32>, size: f32, jit: f32, s: u32) -> vec3<f32> {
+    let p = (vec2<f32>(t) + 0.5) / size;
+    let c = floor(p);
+    var d1 = 9.0;
+    var d2 = 9.0;
+    var id = 0.0;
+    for (var j = -1; j <= 1; j++) {
+        for (var i = -1; i <= 1; i++) {
+            let k = c + vec2<f32>(f32(i), f32(j));
+            let ki = vec2<i32>(k);
+            let o = vec2<f32>(th(ki.x, ki.y, s), th(ki.x, ki.y, s + 77u)) * jit + (1.0 - jit) * 0.5;
+            // Squashed a little across, so stones read wider than tall.
+            let dv = (k + o - p) * vec2<f32>(0.85, 1.0);
+            let d = length(dv);
+            if (d < d1) { d2 = d1; d1 = d; id = th(ki.x, ki.y, s + 31u); } else if (d < d2) { d2 = d; }
+        }
+    }
+    return vec3<f32>(d1 * size, d2 * size, id);
+}
+
+struct Surf { rgb: vec3<f32>, glow: f32, turf: f32 };
+
+fn rock(t: vec2<i32>, base: vec3<f32>, dark: vec3<f32>, light: vec3<f32>, s: u32) -> vec3<f32> {
+    let b = blot(t, 4, s) * 0.55 + blot(t + vec2<i32>(2, 1), 3, s + 5u) * 0.45;
+    var c = base * lean(steps(b, 4.0, 0.90, 1.08));
+    let f = th(t.x, t.y, s + 9u);
+    if (f > 0.93) { c = mix(c, light, 0.55); }
+    if (f < 0.07) { c = mix(c, dark, 0.6); }
+    // Hairline cracks: short runs where a coarse hash lines up with the texel row or column.
+    let cr = th(t.x / 5, t.y / 7, s + 13u);
+    if (cr > 0.86 && ((t.x + t.y * 2) % 7) == 0) { c = dark; }
+    return c;
+}
+
+fn soil(t: vec2<i32>, base: vec3<f32>, dark: vec3<f32>, pebble: vec3<f32>, s: u32) -> vec3<f32> {
+    let h = th(t.x, t.y, s + 21u);
+    var c = base * lean(steps(h, 3.0, 0.90, 1.08));
+    if (blot(t, 3, s + 22u) > 0.72) { c = mix(c, dark, 0.55); }
+    if (h > 0.965) { c = pebble; }
+    return c;
+}
+
+fn turf(t: vec2<i32>, base: vec3<f32>, s: u32) -> vec3<f32> {
+    let h = th(t.x, t.y, s + 41u);
+    // Four shades around the grass colour; a coarse clump pattern so the field breathes; rare light blade tips.
+    var k = steps(h, 4.0, 0.86, 1.10) * (0.96 + 0.08 * blot(t, 4, s + 42u));
+    if (h > 0.975) { k = 1.24; }
+    if (h < 0.03) { k = 0.74; }
+    return base * lean(k);
+}
+
+// The pattern for one texel. `t` is the texel on the face (u right, v up, world-fixed), `lt` the texel inside the
+// block (0 to 15), `b` the block cell, `top` 1 up, -1 down, 0 side.
+fn pattern(kind: u32, t: vec2<i32>, lt: vec2<i32>, b: vec3<i32>, top: i32, base: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>, s: u32) -> Surf {
+    var out = Surf(base, 0.0, 1.0);
+    switch kind {
+        case 1u: { out.rgb = turf(t, base, s); }
+        case 2u: { // turf side: a ragged fringe 3 to 6 texels deep over soil, with the odd longer blade
+            let col = th(t.x, b.y, s + 43u);
+            var depth = 3 + i32(col * 3.0);
+            if (col > 0.92) { depth = depth + 2; }
+            if (lt.y >= 16 - depth) {
+                out.rgb = turf(t, base, s) * select(1.0, 0.92, lt.y == 16 - depth);
+            } else {
+                out.rgb = soil(t, a1, a1 * 0.8, a2, s);
+                out.turf = 0.0;
+            }
+        }
+        case 3u: { out.rgb = soil(t, base, a1, a2, s); }
+        case 4u: {
+            out.rgb = soil(t, a1, a1 * 0.8, a2, s);
+            out.turf = 0.0;
+        }
+        case 5u: { out.rgb = rock(t, base, a1, a2, s); }
+        case 6u, 7u: { // cobble and mossy cobble
+            let c = cells(t, 6.0, 0.8, s + 51u);
+            let edge = c.y - c.x;
+            if (edge < 1.0) {
+                out.rgb = a1 * lean(0.95 + 0.1 * th(t.x, t.y, s + 52u));
+            } else {
+                var k = steps(c.z, 5.0, 0.80, 1.12);
+                // A lit rim along the stone's top and a shaded rim below, one texel wide.
+                let up = cells(t + vec2<i32>(0, 1), 6.0, 0.8, s + 51u);
+                let dn = cells(t - vec2<i32>(0, 1), 6.0, 0.8, s + 51u);
+                if (up.y - up.x < 1.0) { k = k * 1.12; }
+                if (dn.y - dn.x < 1.0) { k = k * 0.86; }
+                out.rgb = base * lean(k) * (0.96 + 0.08 * th(t.x, t.y, s + 53u));
+                if (kind == 7u) {
+                    let moss = blot(t, 3, s + 54u) + select(0.0, 0.35, up.y - up.x < 1.0 || top == 1);
+                    if (moss > 0.85) {
+                        out.rgb = a2 * lean(steps(th(t.x, t.y, s + 55u), 3.0, 0.88, 1.1));
+                    }
+                }
+            }
+        }
+        case 8u: { // grain (sand): fine speckle, and low ripples on top faces
+            let h = th(t.x, t.y, s + 61u);
+            var k = steps(h, 3.0, 0.95, 1.04);
+            if (top == 1) {
+                let r = (t.y + i32(3.0 * blot(t, 6, s + 62u))) % 6;
+                if (r == 0) { k = k * 0.94; }
+                if (r == 1) { k = k * 1.03; }
+            }
+            out.rgb = base * lean(k);
+            if (h > 0.96) { out.rgb = a1; }
+            if (h < 0.035) { out.rgb = a2; }
+        }
+        case 9u: { // pebbles (gravel)
+            let c = cells(t, 3.0, 0.9, s + 71u);
+            if (c.y - c.x < 0.8) {
+                out.rgb = base * vec3<f32>(0.58, 0.56, 0.66);
+            } else {
+                let pick = c.z;
+                var tone = base;
+                if (pick > 0.70) { tone = a1; } else if (pick < 0.25) { tone = a2; }
+                var k = steps(fract(pick * 7.3), 3.0, 0.86, 1.12);
+                let up = cells(t + vec2<i32>(0, 1), 3.0, 0.9, s + 71u);
+                if (up.y - up.x < 0.8) { k = k * 1.12; }
+                out.rgb = tone * lean(k);
+            }
+        }
+        case 10u: { // layers
+            if (top == 0) {
+                // Bands 2 to 4 texels tall, chosen per band and per block row so blocks stack into strata.
+                let band = (t.y + i32(4.0 * blot(vec2<i32>(t.x, 0), 7, s + 81u))) / 3;
+                let h = th(band, 0, s + 82u);
+                var c = mix(base, a1, step(0.5, h));
+                if (h > 0.88) { c = a2; }
+                out.rgb = c * lean(0.97 + 0.06 * th(t.x, t.y, s + 83u));
+            } else {
+                out.rgb = base * lean(steps(th(t.x, t.y, s + 84u), 3.0, 0.95, 1.04));
+            }
+        }
+        case 11u: { // boards
+            // Boards run along u, four texels wide. The top board texel is lit, the bottom one is the seam.
+            let row = t.y / 4;
+            let r = ((t.y % 4) + 4) % 4;
+            let shift = i32(th(row, b.x + b.z, s + 91u) * 16.0);
+            let along = t.x + shift;
+            let board = along / 16;
+            var k = 0.95 + 0.10 * th(board, row, s + 92u);
+            // Grain: streaks along the board.
+            let g = th(along / 3, t.y, s + 93u);
+            if (g > 0.78) { k = k * 0.92; }
+            if (r == 3) { k = k * 1.07; }
+            out.rgb = base * lean(k);
+            if (g > 0.97) { out.rgb = a2; }
+            if (r == 0) { out.rgb = a1; }
+            if (r != 0 && ((along % 16) + 16) % 16 == 0) { out.rgb = mix(out.rgb, a1, 0.7); }
+        }
+        case 12u: { // bark: vertical ridges, furrows run in broken lines
+            let col = t.x;
+            let ridge = th(col, 0, s + 101u);
+            let run = th(col, (t.y + i32(ridge * 9.0)) / (3 + i32(ridge * 4.0)), s + 102u);
+            var k = steps(run, 4.0, 0.84, 1.10);
+            out.rgb = base * lean(k);
+            if (run < 0.22 || (ridge < 0.2 && run < 0.5)) { out.rgb = a1 * lean(0.95 + 0.1 * run); }
+        }
+        case 13u: { // paper bark (birch): pale, with short dark dashes across
+            let h = th(t.x, t.y, s + 111u);
+            out.rgb = base * lean(steps(h, 3.0, 0.94, 1.03));
+            let line = th(t.y, b.x * 3 + b.z, s + 112u);
+            if (line > 0.70) {
+                let start = i32(th(t.y, b.x + b.z * 5, s + 113u) * 12.0);
+                let len = 3 + i32(line * 23.0) % 5;
+                let x = lt.x;
+                if (x >= start && x < start + len) { out.rgb = a1 * lean(0.95 + 0.1 * h); }
+            }
+            if (h < 0.025) { out.rgb = mix(out.rgb, a1, 0.5); }
+        }
+        case 14u: { // rings on the cut end of a log
+            let p = vec2<f32>(lt) + 0.5 - 8.0;
+            let r = max(abs(p.x), abs(p.y)) * 0.55 + length(p) * 0.45;
+            if (r > 6.9) {
+                out.rgb = base * lean(0.92 + 0.12 * th(t.x, t.y, s + 121u));
+            } else {
+                let wob = th(lt.x / 3, lt.y / 3, s + bitcast<u32>(b.x * 7 + b.z * 13) + 122u) * 0.8;
+                let ring = i32(floor((r + wob) / 1.6));
+                var k = select(1.0, 0.86, ring % 2 == 1);
+                if (r < 1.2) { k = 0.80; }
+                out.rgb = a2 * lean(k * (0.97 + 0.06 * th(t.x, t.y, s + 123u)));
+            }
+        }
+        case 15u: { // ore: rock with clusters set in it
+            out.rgb = rock(t, base, base * vec3<f32>(0.74, 0.72, 0.86), base * 1.18, s);
+            for (var i = 0u; i < 4u; i++) {
+                let cx = 2.5 + 11.0 * bh(b, s + 131u + i * 7u);
+                let cy = 2.5 + 11.0 * bh(b, s + 132u + i * 7u);
+                let rad = 1.1 + 1.1 * bh(b, s + 133u + i * 7u);
+                // Each face shows its own clusters: the face picks a different seed by its direction.
+                let q = vec2<f32>(lt) + 0.5 - vec2<f32>(cx, cy) + vec2<f32>(f32(top) * 3.0, 0.0);
+                let d = length(q * vec2<f32>(1.0, 1.15));
+                if (d < rad) {
+                    out.rgb = a1 * lean(steps(th(t.x, t.y, s + 134u), 3.0, 0.88, 1.08));
+                    if (q.x < -0.2 && q.y > 0.2 && d < rad * 0.8) { out.rgb = a2; }
+                    out.glow = 1.0;
+                } else if (d < rad + 0.9 && q.x > 0.0 && q.y < 0.0) {
+                    out.rgb = out.rgb * vec3<f32>(0.74, 0.72, 0.86);
+                }
+            }
+        }
+        case 16u: { // brick: 8 by 4 in running bond
+            let row = t.y / 4;
+            let off = select(0, 4, (row & 1) == 1);
+            let col = (t.x + off) / 8;
+            let ry = ((t.y % 4) + 4) % 4;
+            let rx = (((t.x + off) % 8) + 8) % 8;
+            if (ry == 0 || rx == 0) {
+                out.rgb = a1 * lean(0.95 + 0.1 * th(t.x, t.y, s + 141u));
+            } else {
+                let h = th(col, row, s + 142u);
+                var c = base * lean(steps(h, 4.0, 0.86, 1.08));
+                if (h > 0.86) { c = a2; }
+                if (ry == 3) { c = c * 1.08; }
+                out.rgb = c * (0.96 + 0.08 * th(t.x, t.y, s + 143u));
+            }
+        }
+        case 17u: { // powder (snow)
+            let h = th(t.x, t.y, s + 151u);
+            out.rgb = base * steps(blot(t, 3, s + 152u), 3.0, 0.96, 1.02);
+            if (h > 0.985) { out.rgb = a2; }
+            if (h < 0.03) { out.rgb = a1; }
+        }
+        case 18u: { // roof tiles: shingles four wide, staggered, lit at the top, a dark lip below each row
+            let row = t.y / 4;
+            let ry = ((t.y % 4) + 4) % 4;
+            let off = select(0, 2, (row & 1) == 1);
+            let rx = (((t.x + off) % 4) + 4) % 4;
+            let h = th((t.x + off) / 4, row, s + 161u);
+            let k = 0.80 + 0.09 * f32(ry) + 0.08 * h;
+            out.rgb = base * lean(k);
+            if (h > 0.9) { out.rgb = a2 * lean(0.86 + 0.06 * f32(ry)); }
+            // The side edge of a shingle is a soft step, not a gap, so the roof reads as overlapping tiles.
+            if (rx == 3 && ry > 0) { out.rgb = out.rgb * 0.88; }
+            if (ry == 0) { out.rgb = a1 * lean(0.95 + 0.1 * h); }
+        }
+        case 19u: { // straw: vertical strands
+            let col = t.x;
+            let h = th(col, (t.y + col * 3) / 5, s + 171u);
+            out.rgb = base * lean(steps(h, 4.0, 0.84, 1.10));
+            if (h > 0.9) { out.rgb = a2; }
+            if (th(col, 0, s + 172u) < 0.18 && h < 0.6) { out.rgb = a1; }
+        }
+        case 20u: { // veined stone
+            let w = f32(t.x) + f32(t.y) * 0.6 + 4.0 * blot(t, 5, s + 181u) + 3.0 * blot(t, 2, s + 182u);
+            let v = abs(fract(w / 13.0) - 0.5);
+            out.rgb = base * steps(th(t.x, t.y, s + 183u), 3.0, 0.97, 1.02);
+            if (v < 0.04) { out.rgb = a1; }
+            if (v >= 0.04 && v < 0.07) { out.rgb = mix(base, a1, 0.4); }
+        }
+        case 21u: { // framed panel
+            let e = min(min(lt.x, lt.y), min(15 - lt.x, 15 - lt.y));
+            if (e < 2) {
+                out.rgb = a1 * lean(steps(th(t.x, t.y, s + 191u), 3.0, 0.88, 1.08));
+                if (e == 1 && (lt.y == 14 || lt.x == 1)) { out.rgb = out.rgb * 1.12; }
+            } else {
+                out.rgb = base * lean(steps(th(t.x, t.y, s + 192u), 3.0, 0.96, 1.03));
+                if (e == 2 && (lt.y == 13 || lt.x == 2)) { out.rgb = a2; }
+                if (e == 2 && (lt.y == 2 || lt.x == 13)) { out.rgb = base * 0.86; }
+                out.glow = 1.0;
+            }
+        }
+        case 22u: { // crystal: facets between base and the light accent, bright seams
+            let c = cells(t, 4.0, 1.0, s + 201u);
+            out.rgb = mix(base, a2, steps(c.z, 4.0, 0.0, 0.9));
+            if (c.y - c.x < 0.7) { out.rgb = a2 * 1.05; }
+            if (c.x < 0.8 && c.z < 0.3) { out.rgb = a1; }
+            out.glow = 1.0;
+        }
+        case 23u: { // plaster or packed ground
+            let b0 = blot(t, 4, s + 211u) * 0.6 + blot(t + vec2<i32>(1, 3), 2, s + 212u) * 0.4;
+            out.rgb = base * lean(steps(b0, 3.0, 0.94, 1.05));
+            let h = th(t.x, t.y, s + 213u);
+            if (h < 0.04) { out.rgb = a1; }
+            if (h > 0.975) { out.rgb = a2; }
+        }
+        case 24u: { // fibre (peat)
+            out.rgb = soil(t, base, a2, base, s);
+            let run = th(t.x / 4, t.y, s + 221u);
+            if (run > 0.82 && th(t.x, t.y, s + 222u) > 0.3) { out.rgb = a1 * lean(0.95 + 0.1 * run); }
+        }
+        default: {}
+    }
+    return out;
+}
+
+// What a pattern averages to, for far faces and with the patterns off: the soil-heavy turf side, the soil under a
+// turf block and the cut wood of a log end read as those colours from afar, not as the base colour.
+fn pattern_mean(kind: u32, base: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>) -> Surf {
+    if (kind == P_TURF_SIDE) { return Surf(mix(a1 * 0.95, base, 0.55), 0.0, 0.55); }
+    if (kind == P_UNDER_SOIL) { return Surf(a1 * 0.95, 0.0, 0.0); }
+    if (kind == P_RINGS) { return Surf(a2 * 0.94, 0.0, 1.0); }
+    return Surf(base, 0.0, 1.0);
+}
+
+// The colour, glow and turf share of one fragment of a block face, from the art table. `art_id` is the block id in
+// the low byte, with bit 8 set for tint mode (the vertex colour is the base). `turf` is how much of the texel is
+// grass, which is the part the seasons recolour (soil under the fringe keeps its colour).
+fn surface(in: VOut, face: u32) -> Surf {
+    let id = in.art_id & 255u;
+    let tint = (in.art_id & 256u) != 0u;
+    let w = art[select(id, TINT_ART, tint)];
+    // Art mode: the table colour, times the baked block light (1 when off). Tint mode: the vertex colour, lit already.
+    let base = select(art_rgb(w.x) * in.bake, in.color, tint);
+    let axis = face / 2u;
+    var kind = w.x >> 24u;
+    var top = 0;
+    if (axis == 1u) {
+        if (face == 2u) { top = 1; } else { kind = w.z >> 24u; top = -1; }
+    } else {
+        kind = w.y >> 24u;
+    }
+    let a1 = art_rgb(w.y) * select(in.bake, vec3<f32>(1.0), tint);
+    let a2 = art_rgb(w.z) * select(in.bake, vec3<f32>(1.0), tint);
+    let mean = pattern_mean(kind, base, a1, a2);
+    if (kind == P_FLAT || !art_on()) { return mean; }
+    // Texel size on screen: fade the pattern out where a texel falls under about a pixel.
+    let dist = length(in.world - g.cam.xyz);
+    let px = px_per_rad() / (16.0 * max(dist, 0.05));
+    let fade = smoothstep(0.55, 1.4, px);
+    if (fade <= 0.0) { return mean; }
+    var normals = array<vec3<f32>, 6>(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
+    let n = normals[min(face, 5u)];
+    let bf = floor(in.world - n * 0.5);
+    let b = vec3<i32>(bf);
+    // Face plane: tops use (x, z), x faces (z, y), z faces (x, y). Texels are floored a hair inside the face.
+    let q = (in.world - n * 0.001) * 16.0;
+    var uv = vec2<f32>(q.x, q.z);
+    var buv = vec2<f32>(bf.x, bf.z);
+    if (axis == 0u) { uv = vec2<f32>(q.z, q.y); buv = vec2<f32>(bf.z, bf.y); }
+    if (axis == 2u) { uv = vec2<f32>(q.x, q.y); buv = vec2<f32>(bf.x, bf.y); }
+    let t = vec2<i32>(floor(uv));
+    let lt = clamp(t - vec2<i32>(buv) * 16, vec2<i32>(0), vec2<i32>(15));
+    let seed = (w.w >> 16u) & 255u;
+    // Sides get their own salt, so a pattern does not run straight round a corner.
+    let s = seed * 1013u + axis * 7u;
+    let p = pattern(kind, t, lt, b, top, base, a1, a2, s);
+    let k = f32(w.w & 255u) / 128.0;
+    var out = mean;
+    out.rgb = max(mix(mean.rgb, mean.rgb + (p.rgb - mean.rgb) * k, fade), vec3<f32>(0.0));
+    out.glow = p.glow * f32((w.w >> 8u) & 255u) / 255.0 * fade;
+    out.turf = mix(mean.turf, p.turf, fade);
+    return out;
 }

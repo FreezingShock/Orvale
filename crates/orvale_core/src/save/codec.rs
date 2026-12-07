@@ -49,7 +49,7 @@ pub type Step = fn(&mut Vec<String>);
 pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets, to_milli_xp, to_collections];
 
 /// Milli-XP per XP. Stat XP is stored as a whole number of thousandths, so a save holds no float and reads back the same.
-pub const XP_SCALE: f64 = 1000.0;
+pub use crate::gameplay::profile::XP_SCALE;
 
 /// Version 2 to 3: the armour and trinket slots change. The cloak leaves armour for its trinket slot, and the four
 /// armour pieces are now helmet, chestplate, leggings and boots. Only the `equip armour cloak` line changes here.
@@ -159,6 +159,9 @@ pub enum DecodeError {
 pub struct Decoded {
     pub snapshot: Snapshot,
     pub saved_at: u64,
+    /// Whether the save holds its own button ledger (`button` lines). Saves from before #285 do not, and their
+    /// ledger lives in the old `buttons/<seed>.txt` file instead.
+    pub ledger_saved: bool,
     /// Plain-language notes for the player (for example, items this build no longer has). Empty when all was well.
     pub notes: Vec<String>,
 }
@@ -218,10 +221,9 @@ pub fn encode_body(s: &Snapshot) -> String {
     for (trinket, gear) in Trinket::ALL.iter().zip(&eq.accessories) {
         write_gear(&mut o, "accessory", trinket.key(), gear.as_ref());
     }
-    for (i, xp) in s.profile.xp_by_index().iter().enumerate() {
-        if *xp != 0.0 {
+    for (i, milli) in s.profile.xp_milli_by_index().iter().enumerate() {
+        if *milli != 0 {
             if let Some(stat) = data::STATS.get(i) {
-                let milli = (xp * XP_SCALE).round() as u64;
                 let _ = writeln!(o, "xp {} {milli}", stat.key);
             }
         }
@@ -364,7 +366,7 @@ fn finite(v: f32) -> Option<f32> {
 /// a file written either way reads the same. `None` when this build has no such key.
 /// The static key of a stack a save names: a material (`orvale:oak_log`) or a block item (`cobble`, `grass_tuft`).
 /// `None` for a key this build does not have. Air and water are not items, so they are `None` too.
-fn stack_key(key: &str) -> Option<&'static str> {
+pub(crate) fn stack_key(key: &str) -> Option<&'static str> {
     data::material(resolve(key)).map(|def| def.key).or_else(|| {
         crate::gameplay::inventory::item_block(resolve(key))
             .and_then(crate::blocks::def)
@@ -495,7 +497,9 @@ fn read_body(lines: &[String]) -> Result<Decoded, DecodeError> {
     }
     // Tiers the counts reach but the save does not record (a save from before the store) are claimed here.
     r.profile.collections.settle();
+    let ledger_saved = lines.iter().any(|l| l.starts_with("button "));
     Ok(Decoded {
+        ledger_saved,
         snapshot: Snapshot {
             seed,
             mode: r.mode,
@@ -1195,6 +1199,14 @@ pub(crate) mod tests {
             .profile
             .collections
             .recipe_unlocked("wood_plank"));
+    }
+
+    #[test]
+    fn a_save_without_button_lines_says_its_ledger_is_elsewhere() {
+        let old = decode(&frame("seed 7\nstreak 2\nend\n")).unwrap();
+        assert!(!old.ledger_saved);
+        let new = decode(&encode(&sample(), 1)).unwrap();
+        assert!(new.ledger_saved);
     }
 
     #[test]

@@ -245,14 +245,9 @@ impl Carousel {
         if fade < 1.0 && self.previous != self.current {
             show_shot(painter, previous.0.id(), rect, 1.0 + ZOOM, 1.0);
         }
-        let drift = smooth((age / SLIDE_SECS).clamp(0.0, 1.0));
+        let drift = terrane_core::noise::smoothstep(0.0, 1.0, age / SLIDE_SECS);
         show_shot(painter, current.0.id(), rect, 1.0 + ZOOM * drift, fade);
     }
-}
-
-/// Ease in and out, so the zoom starts and stops gently.
-fn smooth(t: f32) -> f32 {
-    t * t * (3.0 - 2.0 * t)
 }
 
 /// Draw one screenshot over `rect`. It is cropped from the middle to fill the window without stretching, then

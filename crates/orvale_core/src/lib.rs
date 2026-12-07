@@ -5,6 +5,7 @@
 pub mod armour_model;
 pub mod biome_entry;
 pub mod biome_names;
+pub mod block_art;
 pub mod blocks;
 pub mod breaking;
 pub mod buttons;
@@ -13,6 +14,7 @@ pub mod changelog;
 pub mod character;
 pub mod character_fx;
 pub mod commands;
+pub mod containers;
 pub mod gameplay;
 pub mod ground;
 pub mod history;

@@ -259,6 +259,35 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         // flicker (the near plane is 0.1 blocks). Four frames, near_far_0 to near_far_3 (seed 7).
         // Eight frames of one dwarf walking or running in place, seen from the side, one full stride cycle
         // (dwarf_walk_0..7, dwarf_run_0..7), to judge the gait frame by frame (seed 7).
+        // The block-art gallery, one shot per row of patches (block_gallery_0 ...), and one wide shot
+        // (block_gallery_wide). Run with TERRANE_BLOCK_GALLERY=1, which builds the gallery (worker.rs).
+        if base == "block_gallery" || base == "block_gallery_wide" {
+            use orvale_core::block_art::{gallery_rows, gallery_view};
+            // Keep the '+' parts (`+d=36+h=13` picks the clock, see `sky_preset`) on every shot's name.
+            let rest = &name[base.len()..];
+            let shots: Vec<(String, ([f32; 3], f32, f32))> = if base == "block_gallery" {
+                (0..gallery_rows())
+                    .map(|r| (format!("block_gallery_{r}{rest}"), gallery_view(r)))
+                    .collect()
+            } else {
+                let (mut eye, yaw, _) = gallery_view(0);
+                eye[1] += 30.0;
+                eye[2] += 16.0;
+                vec![(name.to_string(), (eye, yaw, -0.75))]
+            };
+            for (name, (eye, yaw, pitch)) in shots {
+                out.push(Pose {
+                    name,
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         if base == "dwarf_walk" || base == "dwarf_run" {
             for i in 0..8 {
                 out.push(Pose {
