@@ -5,6 +5,7 @@
 use crate::buttons::Skill;
 use crate::gameplay::profile::Profile;
 use crate::hub::sprites::Sprite;
+use crate::theme::{self, Rgb};
 
 /// One attribute line: its name, how much it adds per skill level, and whether it shows as a percent.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -33,12 +34,12 @@ const COMBAT: &[Attribute] = &[
     line("Attack Speed", 0.15, true),
     line("Knockback", 0.05, false),
 ];
+/// Mining's four attributes. `pipeline::mining_mods` reads these by name, so keep the names in step with it.
 const MINING: &[Attribute] = &[
-    line("Mining Fortune", 0.2, false),
     line("Mining Speed", 0.45, true),
-    line("Mining Increase", 0.1, true),
+    line("Breaking Power", 0.45, true),
+    line("Mining Fortune", 4.0, true),
     line("Ore Luck", 0.2, true),
-    line("Stone Yield", 0.1, false),
 ];
 const FORAGING: &[Attribute] = &[
     line("Chop Power", 0.05, true),
@@ -55,6 +56,21 @@ const FISHING: &[Attribute] = &[
     line("Catch Luck", 0.05, true),
     line("Line Strength", 0.05, false),
 ];
+
+/// The colour an attribute's name shows in the hover list. Each name has its own hue, from the Orvale palette.
+pub fn tint(name: &str) -> Rgb {
+    match name {
+        "Health" => [0xE0, 0x7A, 0x5A],
+        "Speed" | "Attack Speed" | "Bite Speed" | "Harvest Speed" => theme::RARITY_UNCOMMON,
+        "Crit Chance" | "Ore Luck" | "Catch Luck" | "Sapling Luck" | "Seed Luck" => {
+            theme::RARITY_EPIC
+        }
+        "Crit Damage" | "Damage" | "Chop Power" | "Breaking Power" => theme::EMBER,
+        "Mining Fortune" | "Wood Yield" | "Crop Yield" => theme::GLOW,
+        "Mining Speed" | "Knockback" | "Line Strength" => theme::RARITY_RARE,
+        _ => theme::CREAM,
+    }
+}
 
 /// The attribute lines a skill's slot lists, in order.
 pub fn lines(skill: Skill) -> &'static [Attribute] {
@@ -362,7 +378,7 @@ mod tests {
 
     #[test]
     fn attribute_values_grow_with_level() {
-        let mining_speed = lines(Skill::Mining)[1];
+        let mining_speed = lines(Skill::Mining)[0];
         assert_eq!(text(mining_speed, 0), "+0%");
         assert_eq!(text(mining_speed, 20), "+9%");
         assert!(value(mining_speed, 20) > value(mining_speed, 10));

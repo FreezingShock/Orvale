@@ -9,6 +9,7 @@
 use super::look::{body_font, display_font};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 use orvale_core::theme::{self, Rgb};
+use terrane_core::chamfer::chamfer_corners;
 
 /// Bevel of a small piece: the command box and the key badge, in points.
 pub const BEVEL_SMALL: f32 = 4.0;
@@ -42,17 +43,14 @@ pub fn col(c: Rgb, fade: f32) -> Color32 {
 
 /// The corners of a rectangle cut at 45 degrees.
 pub fn bevel_points(rect: Rect, cut: f32) -> Vec<Pos2> {
-    let c = cut.min(rect.width() / 2.0).min(rect.height() / 2.0);
-    vec![
-        Pos2::new(rect.left() + c, rect.top()),
-        Pos2::new(rect.right() - c, rect.top()),
-        Pos2::new(rect.right(), rect.top() + c),
-        Pos2::new(rect.right(), rect.bottom() - c),
-        Pos2::new(rect.right() - c, rect.bottom()),
-        Pos2::new(rect.left() + c, rect.bottom()),
-        Pos2::new(rect.left(), rect.bottom() - c),
-        Pos2::new(rect.left(), rect.top() + c),
-    ]
+    chamfer_corners(
+        [rect.left(), rect.top()],
+        [rect.right(), rect.bottom()],
+        cut,
+    )
+    .iter()
+    .map(|p| Pos2::new(p[0], p[1]))
+    .collect()
 }
 
 /// A bevelled rectangle, filled.

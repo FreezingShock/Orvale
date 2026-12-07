@@ -10,6 +10,7 @@ pub mod collections;
 pub mod recipes;
 pub mod skills;
 pub mod sprites;
+pub mod workbench;
 
 use crate::buttons::Skill;
 use crate::buttons::{self, perks::Perk};
@@ -272,11 +273,11 @@ fn hearth_sources(p: &Profile) -> [(&'static str, &'static str, &'static str, u3
         .sum();
     let found = data::MATERIALS
         .iter()
-        .filter(|m| p.inventory.count(m.key) > 0)
+        .filter(|m| p.collections.count(m.key) > 0)
         .count() as u32;
     let tiers: u32 = data::MATERIALS
         .iter()
-        .map(|m| collection_tier(p.inventory.count(m.key)).0)
+        .map(|m| collection_tier(p.collections.count(m.key)).0)
         .sum();
     let gear = p.equipment.iter().count() as u32;
     let button_levels = p.buttons.total_level();
@@ -314,13 +315,7 @@ pub fn hearth_level(p: &Profile) -> HearthLevel {
 }
 
 /// Collection tiers: the count needed for each. Placeholders for the balance pass.
-pub const COLLECTION_TIERS: [u32; 5] = [10, 50, 200, 500, 1500];
-
-/// The tier reached for `count`, and the count the next tier needs (None at the top).
-pub fn collection_tier(count: u32) -> (u32, Option<u32>) {
-    let reached = COLLECTION_TIERS.iter().filter(|&&n| count >= n).count() as u32;
-    (reached, COLLECTION_TIERS.get(reached as usize).copied())
-}
+pub use crate::gameplay::collection::{collection_tier, COLLECTION_TIERS};
 
 fn roman(n: u32) -> &'static str {
     ["0", "I", "II", "III", "IV", "V", "VI", "VII"]
@@ -348,7 +343,7 @@ pub fn progress(xp: f64) -> (u32, f32, String) {
 pub const fn family_sprite(f: Family) -> &'static str {
     match f {
         Family::Oak => "log",
-        Family::Iron => "ore",
+        Family::Iron | Family::Mineral => "ore",
         Family::Honey => "comb",
         Family::Pearl => "pearl",
         Family::Elements => "ember",
@@ -361,9 +356,6 @@ pub const fn family_sprite(f: Family) -> &'static str {
 /// What a skill attribute does, for its slot.
 fn perk_text(perk: Perk) -> &'static str {
     match perk {
-        Perk::DoubleOre => {
-            "Chance for stone and metal blocks to drop an extra item. Over 100% drops more."
-        }
         Perk::DoubleCrop => "Chance for crops and plants to drop an extra item.",
         Perk::ForagingSpeed => "Wood breaks this much faster.",
         Perk::DoubleLog => "Chance for wood to drop an extra log.",

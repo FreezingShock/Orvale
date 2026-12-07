@@ -21,6 +21,10 @@ pub enum Event {
     CommandError,
     LevelUp,
     CollectionTier,
+    /// A piece of armour goes on: a metal clink.
+    Equip,
+    /// A piece of armour comes off: the clink in reverse.
+    Unequip,
 }
 
 /// The sound an event makes.
@@ -39,5 +43,7 @@ pub fn sound_for(event: Event) -> Sound {
         Event::CommandError => Ui::CommandError,
         Event::LevelUp => Ui::LevelUp,
         Event::CollectionTier => Ui::CollectionTier,
+        Event::Equip => Ui::Equip,
+        Event::Unequip => Ui::Unequip,
     })
 }

@@ -297,7 +297,7 @@ impl Reveal {
 
     /// Starts a reveal, if there is a saved frame of the old world to show outside the ring.
     pub fn start(&mut self) {
-        if self.enabled && self.snap_valid {
+        if self.enabled && self.snap_valid && !super::switch_is_assemble() {
             self.clock = match self.pin {
                 Some(p) => Clock::pinned(p),
                 None => {
@@ -317,7 +317,7 @@ impl Reveal {
         frame: &wgpu::Texture,
         size: [u32; 2],
     ) {
-        if !self.enabled || self.clock.active() {
+        if !self.enabled || self.clock.active() || super::switch_is_assemble() {
             return;
         }
         let size = [size[0].max(1), size[1].max(1)];

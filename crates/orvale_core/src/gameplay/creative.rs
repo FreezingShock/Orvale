@@ -83,6 +83,7 @@ pub fn material_category(name: &str) -> Category {
     match name {
         "Grain" => Category::Food,
         "Sapling" => Category::Decor,
+        "Ember" => Category::Special,
         _ => Category::Materials,
     }
 }
@@ -199,7 +200,7 @@ mod tests {
         let blocks = shown(Some(Category::Blocks), "");
         assert!(!blocks.is_empty());
         assert!(blocks.iter().all(|l| l.category == Category::Blocks));
-        assert!(shown(Some(Category::Armour), "").is_empty());
+        assert!(!shown(Some(Category::Armour), "").is_empty());
     }
 
     #[test]
@@ -271,20 +272,11 @@ mod tests {
         assert!(listed.iter().all(|l| !l.name.is_empty()));
     }
 
-    /// The categories the registry fills each hold something. Armour is left out on purpose: no armour piece is
-    /// registered yet (`data::ITEMS` has none), so that category is empty until content adds one. Special is left
-    /// out too: nothing is tagged for it yet.
+    /// Every category the registry fills holds something: armour pieces, trinkets, and the Special tab's Ember.
     #[test]
     fn the_filled_categories_are_not_empty() {
         let listed = items();
-        for cat in [
-            Category::Blocks,
-            Category::Decor,
-            Category::Food,
-            Category::Tools,
-            Category::Trinkets,
-            Category::Materials,
-        ] {
+        for cat in Category::ALL {
             assert!(
                 listed.iter().any(|l| l.category == cat),
                 "{} has no items",

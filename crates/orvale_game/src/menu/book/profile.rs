@@ -6,6 +6,7 @@
 use super::*;
 use orvale_core::buttons::Skill;
 use orvale_core::gameplay::item::Gear;
+use orvale_core::hub::accent;
 use orvale_core::profile_page::{self, Attribute};
 
 /// The vertical gap between gear slots.
@@ -41,7 +42,12 @@ const SKILLS: [(Skill, &str, &str); 6] = [
     (Skill::Fishing, "skill_fishing", "Fishing"),
 ];
 
-/// Draws the Your Profile page and returns nothing; a click on a skill or Back moves the book through `nav`.
+/// The figure's cutout: its width, and the gap that separates it from the gear and from the skills.
+const FIG_W: f32 = 112.0;
+const FIG_GAP: f32 = 12.0;
+
+/// Draws the Your Profile page. A click on a skill or Back moves the book through `nav`. It returns the cutout the
+/// player figure stands in, in screen points, for the Pack to draw the dwarf there.
 pub(super) fn view(
     ui: &mut Ui,
     inner: Rect,
@@ -49,7 +55,7 @@ pub(super) fn view(
     profile: &Profile,
     rp: f32,
     nav: &mut Nav,
-) {
+) -> Rect {
     let p = ui.painter().clone();
     // A one-line header keeps the body tall enough for four gear rows in the Hearthbook's frame.
     let _ = head(
@@ -107,12 +113,23 @@ pub(super) fn view(
         );
     }
 
-    // Skills block at the right: one row of six slots under an ATTRIBUTES panel, sized to the width left over.
-    // The skills row is centred in the space right of the gear block.
-    let region_left = gear_x + gear_w + 16.0;
+    // The figure's cutout: a sharp frame as tall as the gear, between the gear and the skills. The Pack draws the
+    // dwarf inside it, so the frame stays clear.
+    let gear_bottom = gear_top + 4.0 * gear_s + 3.0 * GEAR_ROW_GAP;
+    let fig_x = gear_x + gear_w + FIG_GAP;
+    let fig = Rect::from_min_max(Pos2::new(fig_x, top), Pos2::new(fig_x + FIG_W, gear_bottom));
+    p.rect_stroke(
+        fig,
+        0.0,
+        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
+        egui::StrokeKind::Inside,
+    );
+
+    // Skills block at the right: a 3 by 2 grid of slots under an ATTRIBUTES panel, sized to the width left over.
+    let region_left = fig.right() + FIG_GAP;
     let region_right = inner.right() - 16.0;
-    let skill_s = ((region_right - region_left - 5.0 * SKILL_GAP) / 6.0).clamp(36.0, 72.0);
-    let skills_w = skill_s * 6.0 + SKILL_GAP * 5.0;
+    let skill_s = ((region_right - region_left - 2.0 * SKILL_GAP) / 3.0).clamp(36.0, 72.0);
+    let skills_w = skill_s * 3.0 + SKILL_GAP * 2.0;
     let skills_x = region_left + ((region_right - region_left) - skills_w) / 2.0;
     label_panel(
         &p,
@@ -121,8 +138,24 @@ pub(super) fn view(
     );
     let skills_top = top + LABEL_H + 6.0;
     for (i, (skill, key, name)) in SKILLS.iter().enumerate() {
-        let at = Pos2::new(skills_x + i as f32 * (skill_s + SKILL_GAP), skills_top);
+        let (col, row) = (i % 3, i / 3);
+        let at = Pos2::new(
+            skills_x + col as f32 * (skill_s + SKILL_GAP),
+            skills_top + row as f32 * (skill_s + SKILL_GAP),
+        );
         let level = profile_page::level(profile, *skill);
+        // A capture preset with `tip<n>` opens that skill's card without a pointer, so the look can be checked headless.
+        if book.tip == Some(i) {
+            let r = Rect::from_min_size(at, Vec2::splat(skill_s));
+            attribute_tip(
+                ui.ctx(),
+                r.right_top(),
+                *skill,
+                name,
+                level,
+                profile_page::lines(*skill),
+            );
+        }
         skill_slot(
             ui,
             &p,
@@ -136,6 +169,7 @@ pub(super) fn view(
     }
 
     footer(ui, inner, BookPage::Main, nav, Beat::SHOWN);
+    fig
 }
 
 /// A sharp label panel with a caption, in the Hearthbook's shade and rule colours.
@@ -251,26 +285,114 @@ fn skill_slot(
     if resp.clicked() {
         nav.to = Some(BookPage::Tile(Tile::Skills));
     }
-    resp.on_hover_ui_at_pointer(|ui| attribute_tip(ui, name, level, attrs));
+    if resp.hovered() {
+        let at = resp.hover_pos().unwrap_or(rect.center());
+        attribute_tip(ui.ctx(), at, skill, name, level, attrs);
+    }
 }
 
-/// The hover list for a skill: its name and level, then each attribute with its value at that level.
-fn attribute_tip(ui: &mut Ui, name: &str, level: u32, attrs: &[Attribute]) {
-    ui.set_min_width(240.0);
-    ui.label(
-        egui::RichText::new(format!("{name} Attributes"))
-            .font(display_font(15.0))
-            .color(col(theme::GLOW, 1.0)),
+/// The hover card for a skill: a header in the skill's accent hue, the level, then each attribute with its own
+/// colour and its value at this level, and a hint. It draws with the universal tooltip plate and sits at the cursor.
+fn attribute_tip(
+    ctx: &Context,
+    at: Pos2,
+    skill: Skill,
+    name: &str,
+    level: u32,
+    attrs: &[Attribute],
+) {
+    const W: f32 = 268.0;
+    const PAD: f32 = 14.0;
+    const ROW_H: f32 = 22.0;
+    let hue = accent::of_button(skill).unwrap_or(theme::EMBER);
+    let rows_top = PAD + 60.0;
+    let rows_end = rows_top + attrs.len() as f32 * ROW_H;
+    let hint_rule = rows_end + 6.0;
+    let h = hint_rule + 34.0;
+
+    let screen = ctx.screen_rect();
+    let x = (at.x + 16.0).clamp(
+        screen.left() + 8.0,
+        (screen.right() - W - 8.0).max(screen.left() + 8.0),
     );
-    ui.separator();
-    for a in attrs {
-        ui.horizontal(|ui| {
-            ui.label(a.name);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(profile_page::text(*a, level));
-            });
-        });
+    let y = (at.y + 16.0).clamp(
+        screen.top() + 8.0,
+        (screen.bottom() - h - 8.0).max(screen.top() + 8.0),
+    );
+    let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(W, h));
+
+    let p = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("profile_tip")));
+    terrane_app::menu::plate::tooltip_plate(&p, rect, 1.0, hue, hue);
+
+    let left = rect.left() + PAD;
+    let right = rect.right() - PAD;
+    // Header: the skill's name in its hue, and its level beneath.
+    plate::text(
+        &p,
+        Pos2::new(left, rect.top() + PAD + 10.0),
+        Align2::LEFT_CENTER,
+        &format!("{name} Attributes"),
+        display_font(17.0),
+        hue,
+        1.0,
+    );
+    plate::text(
+        &p,
+        Pos2::new(left, rect.top() + PAD + 34.0),
+        Align2::LEFT_CENTER,
+        &format!("LEVEL {level}"),
+        display_font(10.5),
+        theme::STONE_LIGHT,
+        1.0,
+    );
+    p.line_segment(
+        [
+            Pos2::new(left, rect.top() + PAD + 50.0),
+            Pos2::new(right, rect.top() + PAD + 50.0),
+        ],
+        Stroke::new(1.0_f32, col(hue, 0.5)),
+    );
+
+    // One row per attribute: a diamond in its colour, the name in that colour, the value on the right.
+    for (i, a) in attrs.iter().enumerate() {
+        let y = rect.top() + rows_top + i as f32 * ROW_H + ROW_H / 2.0;
+        let tint = profile_page::tint(a.name);
+        plate::diamond(&p, Pos2::new(left + 4.0, y), 3.5, col(tint, 1.0));
+        plate::text(
+            &p,
+            Pos2::new(left + 16.0, y),
+            Align2::LEFT_CENTER,
+            a.name,
+            body_font(14.0),
+            tint,
+            1.0,
+        );
+        plate::text(
+            &p,
+            Pos2::new(right, y),
+            Align2::RIGHT_CENTER,
+            &profile_page::text(*a, level),
+            body_font(14.0),
+            theme::CREAM,
+            1.0,
+        );
     }
-    ui.add_space(4.0);
-    ui.label(egui::RichText::new("Click to open this skill's page.").italics());
+
+    // The hint, styled as a footer in the skill's hue.
+    p.line_segment(
+        [
+            Pos2::new(left, rect.top() + hint_rule),
+            Pos2::new(right, rect.top() + hint_rule),
+        ],
+        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
+    );
+    plate::text(
+        &p,
+        Pos2::new(rect.center().x, rect.top() + hint_rule + 16.0),
+        Align2::CENTER_CENTER,
+        "CLICK TO OPEN THIS SKILL'S PAGE",
+        display_font(10.5),
+        hue,
+        1.0,
+    );
 }

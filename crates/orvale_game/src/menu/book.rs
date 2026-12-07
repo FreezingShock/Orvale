@@ -108,7 +108,11 @@ const MAIN: [Entry; 13] = [
 const MAIN_ROWS: [usize; 3] = [7, 3, 3];
 /// The gap above the main page's first row (the Pack's header already names the book), and before the last row.
 const MAIN_TOP: f32 = 4.0;
-const BLANK_H: f32 = 8.0;
+/// The open space under the Workbench row, before Options, Resume and Waystones. It sets that row apart from the rest.
+const BLANK_H: f32 = 18.0;
+/// The bounds the row gap may take. Below the minimum the rows touch; above the maximum they float apart.
+const GAP_MIN: f32 = 6.0;
+const GAP_MAX: f32 = 40.0;
 
 /// One page of the book.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,6 +140,8 @@ pub struct Book {
     turned: bool,
     /// Capture presets only: hold the page change at this point (0 to 1).
     pub pose: Option<f32>,
+    /// The Workbench's grid and tab. It keeps what the player laid out while the book is open.
+    bench: workbench::Bench,
 }
 
 impl Default for Book {
@@ -152,6 +158,7 @@ impl Default for Book {
             tip: None,
             turned: false,
             pose: None,
+            bench: Default::default(),
         }
     }
 }
@@ -222,7 +229,11 @@ pub fn page_named(name: &str) -> BookPage {
 struct Nav {
     to: Option<BookPage>,
     act: Option<BookAct>,
+    /// A Workbench control was pressed; applied to the Workbench state after the page is drawn.
+    bench: Option<workbench::Act>,
 }
+
+mod workbench;
 
 /// What the tooltip is for this frame: the slot's rectangle, its index and what it says.
 type Tips = Option<(Rect, usize, Tip)>;
@@ -255,7 +266,7 @@ struct Tip {
     tag: String,
     blurb: String,
     lines: Vec<(String, String)>,
-    hint: &'static str,
+    hint: String,
     /// The colour that tints the tooltip's border and bar. None keeps the gold accent.
     accent: Option<Rgb>,
 }
@@ -666,7 +677,7 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
         tag: hub::badge(t, profile),
         blurb: t.blurb().into(),
         lines: hub::tile_lines(t, profile),
-        hint: "Click to open",
+        hint: "Click to open".into(),
         accent: None,
     }
 }
@@ -688,7 +699,8 @@ fn slot_tip(s: &Slot) -> Tip {
             "Click to see every level"
         } else {
             ""
-        },
+        }
+        .into(),
         accent: accent::of_sprite(s.sprite),
     }
 }
@@ -905,14 +917,17 @@ fn head(
 /// Where the main page puts its slots in `inner`: the wide Profile slot, then every cell of `MAIN` in order. The rows
 /// keep their gap while the well is short and spread out a little when it is tall.
 fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
-    let fixed = MAIN_TOP + 4.0 * S + BLANK_H;
-    let vg = ((inner.height() - fixed) / 3.0).clamp(1.0, 9.0);
+    // The rows share one gap that fills the well's height: the room left after the four slot rows, the blank row and
+    // a top and bottom margin, split across the three gaps. The block is then centred in the well.
+    let content = 4.0 * S + BLANK_H;
+    let vg = ((inner.height() - content - 2.0 * MAIN_TOP) / 3.0).clamp(GAP_MIN, GAP_MAX);
+    let top = inner.top() + (inner.height() - (content + 3.0 * vg)) / 2.0;
     // Seven columns across the full width: the first row fills them, the shorter rows take the middle ones, and the
-    // Profile slot spans the middle three.
+    // Profile slot spans the middle three. The column gap is the same wherever the row sits.
     let cols = MAIN_ROWS[0];
     let pitch = (inner.width() - S) / (cols as f32 - 1.0);
     let col_x = |c: usize| inner.left() + c as f32 * pitch;
-    let mut y = inner.top() + MAIN_TOP;
+    let mut y = top;
     let mid = (cols - 3) / 2;
     let profile = Rect::from_min_max(
         Pos2::new(col_x(mid), y),
@@ -945,6 +960,7 @@ fn main_view(
     rp: f32,
     nav: &mut Nav,
     tips: &mut Tips,
+    hub_key: &str,
 ) {
     let p = ui.painter().clone();
     // Every slot is one item of the cascade: the profile slot first, then the rows in order.
@@ -1068,7 +1084,7 @@ fn main_view(
                         tag: "Settings".into(),
                         blurb: "Graphics, sound, controls and interface.".into(),
                         lines: vec![],
-                        hint: "Click to open",
+                        hint: "Click to open".into(),
                         accent: None,
                     },
                     Entry::Resume => Tip {
@@ -1077,7 +1093,7 @@ fn main_view(
                         tag: "Close".into(),
                         blurb: "Close the Pack and step back into the world.".into(),
                         lines: vec![],
-                        hint: "Click, or press M",
+                        hint: format!("Click, or press {}", hub_key),
                         accent: None,
                     },
                 };
@@ -1124,7 +1140,7 @@ struct PageSpec {
 
 fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
     let mut icon_tip = tile_tip(tile, profile);
-    icon_tip.hint = "You are on this page";
+    icon_tip.hint = "You are on this page".into();
     PageSpec {
         tile,
         title: tile.name().into(),
@@ -1159,7 +1175,7 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         tag: String::new(),
         blurb: cat.blurb().into(),
         lines: lines.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
-        hint: "You are on this page",
+        hint: "You are on this page".into(),
         accent: None,
     };
     PageSpec {
@@ -1458,7 +1474,7 @@ fn track_view(
             .find(|s| s.opens == Some(skill))
         {
             let mut t = slot_tip(&s);
-            t.hint = "You are on this skill's page";
+            t.hint = "You are on this skill's page".into();
             *tips = Some((h.icon, HEAD_ICON, t));
         }
     }
@@ -1661,7 +1677,7 @@ fn track_view(
                         None => format!("Another step in {}.", skill.name()),
                     },
                     lines: l.lines.clone(),
-                    hint: "",
+                    hint: "".into(),
                     accent: Some(state_c),
                 },
             ));
@@ -1683,9 +1699,11 @@ impl Book {
         &mut self,
         ctx: &Context,
         frame: BookFrame,
-        _hud: &mut Hud,
+        hud: &mut Hud,
         profile: &mut Profile,
     ) -> BookAct {
+        // The key that opens the book, as the player bound it (Settings). The Resume tip names it.
+        let hub_key = hud.hub_key.clone();
         let dt = ctx.input(|i| i.stable_dt).min(0.1);
         if self.pose.is_none() {
             self.slide.step(dt);
@@ -1704,6 +1722,8 @@ impl Book {
         let mut nav = Nav::default();
         let mut tips: Tips = None;
         let book: &Book = self;
+        // The Your Profile page gives the Pack a cutout for the player figure; every other page gives none.
+        let mut figure = None;
         egui::Area::new(Id::new("hud_book"))
             .fixed_pos(frame.rect.min)
             .order(Order::Middle)
@@ -1713,9 +1733,14 @@ impl Book {
                 ui.set_min_size(frame.rect.size());
                 ui.set_opacity(frame.alpha.clamp(0.0, 1.0));
                 match book.page {
-                    BookPage::Main => main_view(ui, inner, book, profile, rp, &mut nav, &mut tips),
+                    BookPage::Main => {
+                        main_view(ui, inner, book, profile, rp, &mut nav, &mut tips, &hub_key)
+                    }
                     BookPage::Tile(Tile::Profile) => {
-                        profile::view(ui, inner, book, profile, rp, &mut nav)
+                        figure = Some(profile::view(ui, inner, book, profile, rp, &mut nav));
+                    }
+                    BookPage::Tile(Tile::Crafting) => {
+                        workbench::view(ui, inner, book, profile, rp, &mut nav, &mut tips)
                     }
                     BookPage::Tile(t) => {
                         let spec = tile_spec(t, profile);
@@ -1736,10 +1761,15 @@ impl Book {
                     }
                 }
             });
+        // The figure is drawn only with liquid glass, as the Pack's own cutout is: the solid panel would cover it.
+        hud.preview_rect = figure.filter(|_| terrane_app::menu::liquid::on(ctx));
         if frame.live {
             tooltip(ctx, self.tip.is_some(), format!("{:?}", self.page), tips);
         } else {
             tooltip(ctx, false, String::new(), None);
+        }
+        if let Some(act) = nav.bench.take() {
+            self.bench.apply(act, profile);
         }
         if let Some(page) = nav.to {
             self.go(page);
@@ -1912,7 +1942,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             &p,
             Pos2::new(x0, cy + 15.0),
             Align2::LEFT_CENTER,
-            t.hint,
+            &t.hint,
             body_font(13.0),
             theme::EMBER_SOFT,
             a,

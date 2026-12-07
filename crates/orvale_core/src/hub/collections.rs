@@ -98,19 +98,7 @@ impl Cat {
     }
 }
 
-/// What a collection tier grants. A tier can grant any number of these, so a tier can unlock recipes, give a
-/// permanent stat boost, or both. Nothing applies these yet: the data is here for the reward pass.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reward {
-    /// Unlocks a recipe, by its key (see `recipe::all`).
-    Recipe(&'static str),
-    /// A permanent boost, by stat key (e.g. "padding") or a named buff (e.g. "health"), with its amount.
-    Stat { stat: &'static str, amount: u32 },
-}
-
-/// The rewards for each tier of one item's ladder, in tier order. Shorter than `COLLECTION_TIERS` means the
-/// later tiers grant nothing yet.
-pub type Ladder = &'static [&'static [Reward]];
+use crate::gameplay::collection::{Ladder, Reward, MINING_ITEMS};
 
 /// One item in a category. `count` is what the player has gathered; `found` is `count > 0`.
 struct Row {
@@ -131,10 +119,16 @@ const NO_LADDER: Ladder = &[];
 fn rows(p: &Profile) -> Vec<Row> {
     let mut out: Vec<Row> = data::MATERIALS
         .iter()
+        .filter(|m| !MINING_ITEMS.iter().any(|i| i.key == m.key))
         .map(|m| {
-            let cat = match m.family {
-                Family::Gems => Cat::General,
-                _ => Cat::Foraging,
+            let cat = match m.key {
+                "orvale:pearl" => Cat::Fishing,
+                "orvale:wool" => Cat::Farming,
+                "orvale:ember" => Cat::Special,
+                _ => match m.family {
+                    Family::Gems => Cat::General,
+                    _ => Cat::Foraging,
+                },
             };
             let sprite = match m.key {
                 "orvale:oak_log" => "log",
@@ -149,66 +143,20 @@ fn rows(p: &Profile) -> Vec<Row> {
                 name: m.name,
                 family: m.family.name(),
                 blurb: "",
-                count: p.inventory.count(m.key),
+                count: p.collections.count(m.key),
                 ladder: NO_LADDER,
             }
         })
         .collect();
-    let undiscovered = [
-        (
-            Cat::Mining,
-            "ore",
-            "Iron Ore",
-            "Iron",
-            "Shallow ore in the first ring.",
-        ),
-        (
-            Cat::Foraging,
-            "comb",
-            "Honeycomb",
-            "Honey",
-            "From the meadow patches past the clearing.",
-        ),
-        (
-            Cat::Fishing,
-            "pearl",
-            "Pearl",
-            "Pearl",
-            "Fish the deep cove to find one.",
-        ),
-        (
-            Cat::Mining,
-            "clay",
-            "Clay",
-            "Clay",
-            "Dig at the riverbank once the Kiln stands.",
-        ),
-        (
-            Cat::Farming,
-            "wool",
-            "Wool",
-            "Wool",
-            "Shear the hill flocks.",
-        ),
-        (
-            Cat::Special,
-            "ember",
-            "Ember",
-            "Elements",
-            "Dropped by the guardians of the far rings.",
-        ),
-    ];
-    for (cat, sp, name, fam, how) in undiscovered {
-        out.push(Row {
-            cat,
-            sprite: sp,
-            name,
-            family: fam,
-            blurb: how,
-            count: 0,
-            ladder: NO_LADDER,
-        });
-    }
+    out.extend(MINING_ITEMS.iter().map(|m| Row {
+        cat: Cat::Mining,
+        sprite: m.sprite,
+        name: m.name,
+        family: "Mineral",
+        blurb: m.source,
+        count: p.collections.count(m.key),
+        ladder: m.ladder,
+    }));
     out
 }
 
@@ -320,6 +268,20 @@ mod tests {
         for r in &rs {
             assert!(seen.insert(r.name), "duplicate item {}", r.name);
         }
+    }
+
+    #[test]
+    fn mining_shows_the_ten_items_and_a_claimed_tier_lights_the_pips() {
+        let mut p = Profile::default();
+        assert_eq!(counts(&p, Cat::Mining).1, 10);
+        assert_eq!(items(&p, Cat::Mining).len(), 10);
+        p.collections.record("orvale:coal", 60);
+        let coal = items(&p, Cat::Mining)
+            .into_iter()
+            .find(|s| s.name == "Coal")
+            .expect("coal is in Mining");
+        assert!(!coal.locked);
+        assert_eq!(counts(&p, Cat::Mining).0, 1);
     }
 
     #[test]
