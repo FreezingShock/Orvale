@@ -91,15 +91,19 @@ pub fn page(ctx: &Context, menu: &mut Menu, s: &mut Settings, opacity: f32, acti
                             let tab = menu.tab;
                             // The tab's own reveal runs on top of the page's: its rows come in when the tab is chosen.
                             let tab_p = menu.page_reveal.min(menu.tab_reveal.linear());
-                            egui::ScrollArea::vertical()
-                                .max_height(body_h)
-                                .auto_shrink([false, false])
-                                .show(ui, |ui| match tab {
+                            // Each tab keeps its own scroll: a tab chosen again starts from its own offset.
+                            terrane_app::menu::scroll::area(
+                                ui,
+                                egui::Id::new(("options_tab", tab as u8)),
+                                body_h,
+                                terrane_app::menu::scroll::NOTCH_PX,
+                                |ui| match tab {
                                     Tab::Graphics => graphics(ui, s, tab_p),
                                     Tab::Sound => sound(ui, s, tab_p),
                                     Tab::Controls => controls(ui, s, menu, tab_p),
                                     Tab::Interface => interface(ui, s, tab_p),
-                                });
+                                },
+                            );
                         });
                     });
                 },

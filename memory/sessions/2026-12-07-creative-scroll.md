@@ -24,3 +24,7 @@
 - Not moved to the shared module yet: the Pack craft list (`hud/craft.rs`, the Pack thread owns it), the options and versions lists (egui ScrollArea), and the launcher. Each still uses its old scroll.
 - Tests: `terrane_app` 238 passed, 1 failed (`the_pack_clears_the_hotbar_at_common_sizes`, already failing on main, #564). `orvale_game` 14 passed.
 - Not verified: a live wheel and drag. The scripted runner sends scroll straight to the app and skips egui, so the wheel and bar are checked by unit tests of the arithmetic and by one still capture.
+
+## Options and Updates lists (7 Dec, same PR)
+- `terrane_app::menu::scroll::area` wraps an egui ScrollArea with its own wheel and drag off (`enable_scrolling(false)`), so the shared wheel and the bevelled bar drive it. The options tabs and the Updates list use it. The launcher is not moved: it does not depend on terrane_app, and the module would pull the game UI into it. Moving the module into terrane_ui is the next step.
+- Captures: `options_scroll_after.png` and `versions_scroll_after.png` in /mnt/project-files/creative-menu/ (still captures; wheel and drag not run live).

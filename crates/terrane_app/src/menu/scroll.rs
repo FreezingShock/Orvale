@@ -17,6 +17,10 @@ pub const BAR_W: f32 = 10.0;
 const HIT_W: f32 = 18.0;
 /// The shortest thumb, in points, so a long list still has something to grab.
 const MIN_THUMB: f32 = 24.0;
+/// Points a mouse notch moves a menu list: about one row of its text.
+pub const NOTCH_PX: f32 = 48.0;
+/// The space a list leaves on its right for the bar, so its content never runs under it.
+pub const GUTTER: f32 = BAR_W + 12.0;
 /// The bevel cut of the thumb: a sharp plate, not a round one.
 const THUMB_CUT: f32 = 2.0;
 
@@ -85,18 +89,46 @@ pub fn bar(
     if max == 0 {
         return false;
     }
+    let mut t = *target as f32 / max as f32;
+    let changed = bar_core(ui, p, id, track, visible as f32 / rows as f32, &mut t);
+    *target = (t * max as f32).round() as usize;
+    changed
+}
+
+/// The same bar for a list measured in points: `content` tall, `view` showing, scrolled to `offset`.
+pub fn bar_px(
+    ui: &Ui,
+    p: &Painter,
+    id: Id,
+    track: Rect,
+    content: f32,
+    view: f32,
+    offset: &mut f32,
+) -> bool {
+    let max = (content - view).max(0.0);
+    if max <= 0.0 || content <= 0.0 {
+        return false;
+    }
+    let mut t = *offset / max;
+    let changed = bar_core(ui, p, id, track, view / content, &mut t);
+    *offset = t * max;
+    changed
+}
+
+/// The bar's drawing and pointer work. `frac` is the share of the list that shows, and `t` the position from 0 (top)
+/// to 1 (bottom), set in place while the pointer is on the bar.
+fn bar_core(ui: &Ui, p: &Painter, id: Id, track: Rect, frac: f32, t: &mut f32) -> bool {
     let ctx = ui.ctx();
     let grab = Rect::from_center_size(track.center(), vec2(HIT_W, track.height()));
     let resp = ui.interact(grab, id, Sense::click_and_drag());
-    let thumb_h = (track.height() * visible as f32 / rows as f32).max(MIN_THUMB);
+    let thumb_h = (track.height() * frac.clamp(0.0, 1.0)).max(MIN_THUMB);
     let travel = (track.height() - thumb_h).max(1.0);
     let mut changed = false;
     if resp.is_pointer_button_down_on() {
         if let Some(at) = resp.interact_pointer_pos() {
-            let t = ((at.y - track.top() - thumb_h / 2.0) / travel).clamp(0.0, 1.0);
-            let next = (t * max as f32).round() as usize;
-            if next != *target {
-                *target = next;
+            let next = ((at.y - track.top() - thumb_h / 2.0) / travel).clamp(0.0, 1.0);
+            if (next - *t).abs() > f32::EPSILON {
+                *t = next;
                 changed = true;
             }
         }
@@ -111,8 +143,7 @@ pub fn bar(
         resp.is_pointer_button_down_on(),
         theme::MOTION_PRESS_MS as f32 / 1000.0,
     ));
-    let t = *target as f32 / max as f32;
-    let top = track.top() + travel * t;
+    let top = track.top() + travel * *t;
     let thumb = Rect::from_min_size(
         pos2(track.center().x - BAR_W / 2.0 + 1.5, top + 1.5),
         vec2(BAR_W - 3.0, thumb_h - 3.0),
@@ -135,6 +166,81 @@ pub fn bar(
         colour(mix(theme::STROKE, theme::GLOW, 0.5 * hover)),
     );
     changed
+}
+
+/// Wheel distance in points for a list whose notch is `px_per_notch` tall (about one row). A trackpad's distance
+/// counts at the same rate: `PIXELS_PER_ROW` of it is one row. Continuous, so a list follows the wheel exactly.
+pub fn wheel_px(ctx: &Context, hovered: bool, px_per_notch: f32) -> f32 {
+    if !hovered {
+        return 0.0;
+    }
+    let mut total = 0.0_f32;
+    ctx.input(|i| {
+        for ev in &i.events {
+            if let Event::MouseWheel {
+                unit,
+                delta,
+                modifiers,
+            } = ev
+            {
+                if modifiers.ctrl || modifiers.command {
+                    continue;
+                }
+                total += match unit {
+                    MouseWheelUnit::Line => -delta.y * px_per_notch,
+                    MouseWheelUnit::Point => -delta.y * px_per_notch / PIXELS_PER_ROW,
+                    MouseWheelUnit::Page => -delta.y * px_per_notch * 5.0,
+                };
+            }
+        }
+    });
+    total
+}
+
+/// A scrolling list for a menu: its content goes in `add`, the wheel moves it `px_per_notch` a notch, and the bevelled
+/// bar sits in a gutter on the right. egui's own wheel and drag are off, so the list stops where the wheel stops.
+/// `id` keeps each list's offset apart. Returns what `add` returns.
+pub fn area<R>(
+    ui: &mut Ui,
+    id: Id,
+    max_h: f32,
+    px_per_notch: f32,
+    add: impl FnOnce(&mut Ui) -> R,
+) -> R {
+    let ctx = ui.ctx().clone();
+    let key = id.with("offset");
+    let mut offset: f32 = ctx.data(|d| d.get_temp(key)).unwrap_or(0.0);
+    let hovered = ui.rect_contains_pointer(ui.max_rect());
+    offset = (offset + wheel_px(&ctx, hovered, px_per_notch)).max(0.0);
+    let out = egui::ScrollArea::vertical()
+        .id_salt(id)
+        .max_height(max_h)
+        .auto_shrink([false, false])
+        .enable_scrolling(false)
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .vertical_scroll_offset(offset)
+        .show(ui, |ui| {
+            ui.set_max_width(ui.available_width() - GUTTER);
+            add(ui)
+        });
+    let inner = out.inner_rect;
+    let mut offset = out.state.offset.y;
+    let track = Rect::from_min_max(
+        pos2(inner.right() - BAR_W - 4.0, inner.top()),
+        pos2(inner.right() - 4.0, inner.bottom()),
+    );
+    let p = ui.painter().clone();
+    bar_px(
+        ui,
+        &p,
+        id.with("bar"),
+        track,
+        out.content_size.y,
+        inner.height(),
+        &mut offset,
+    );
+    ctx.data_mut(|d| d.insert_temp(key, offset));
+    out.inner
 }
 
 /// A colour `t` of the way from `a` to `b`, per channel.
