@@ -836,6 +836,16 @@ pub fn paint_slot_scaled(
 /// How far a hovered Pack slot rises, in points.
 const SLOT_HOVER_RISE: f32 = 2.0;
 
+/// A stack held by click, drawn at `at` as its bare icon and count (no plate), so the slot beneath still shows through.
+pub fn paint_held_stack(p: &Painter, at: Pos2, stack: &Stack) {
+    paint_stack(
+        p,
+        Rect::from_center_size(at, vec2(BAR_SLOT, BAR_SLOT)),
+        stack,
+        1.0,
+    );
+}
+
 /// An item's icon and its stack count, centred in a bag or hotbar cell. The icon has a hard shadow and a dark
 /// outline; `scale` sizes it (1 is full size).
 fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
@@ -1679,6 +1689,11 @@ fn spring(pos: &mut Vec2, vel: &mut Vec2, goal: Vec2, k: f32, zeta: f32, dt: f32
 /// shadow, the icon on it turned slightly by the lean. It sits above the Pack and its tooltip.
 fn paint_ghost(ctx: &Context, d: &Drag) {
     let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_drag")));
+    // A stack held by click is drawn bare, with no plate, so the slot under the pointer still shows its own count.
+    if d.held {
+        paint_held_stack(&p, d.pos.to_pos2(), &d.stack);
+        return;
+    }
     let scale = 1.0 + 0.1 * d.lift;
     let side = 50.0 * scale;
     let lifted = d.pos.to_pos2() - vec2(0.0, 5.0 * d.lift);

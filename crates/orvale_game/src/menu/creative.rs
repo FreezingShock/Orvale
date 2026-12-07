@@ -11,7 +11,8 @@ use orvale_core::theme;
 use terrane_app::hud::icons::{self, pixel_icon};
 use terrane_app::hud::pack::{self, HOTBAR_RESERVE, PACK_RISE, TOP_CLEAR};
 use terrane_app::hud::{
-    colour, creative_click, paint_slot, shift_clear, show_tip, start as drag_start, Hud,
+    colour, creative_click, paint_held_stack, paint_slot, shift_clear, show_tip,
+    start as drag_start, Hud,
 };
 use terrane_app::menu::liquid;
 use terrane_app::menu::plate::{self, tooltip_plate};
@@ -516,16 +517,8 @@ fn trash_hint(ctx: &Context, hud: &Hud) {
 fn held(ctx: &Context, p: &Painter, hud: &mut Hud) {
     // A stack taken by click from the grid follows the pointer until a slot takes it.
     if let (Some(stack), Some(at)) = (hud.creative_hand.as_ref(), pointer(ctx)) {
-        let r = Rect::from_center_size(at, vec2(SLOT, SLOT));
         let layer = egui::LayerId::new(egui::Order::Tooltip, Id::new("creative_hand_ghost"));
-        paint_slot(
-            &p.clone().with_layer_id(layer),
-            r,
-            Some(stack),
-            false,
-            None,
-            false,
-        );
+        paint_held_stack(&p.clone().with_layer_id(layer), at, stack);
     }
     let released = ctx.input(|i| i.pointer.any_released());
     if released {

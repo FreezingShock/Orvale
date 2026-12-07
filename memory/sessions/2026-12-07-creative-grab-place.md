@@ -5,6 +5,7 @@
 - Creative grid: a left click takes a full stack into a creative hand, a right click takes one. Items show no count.
 - Creative hotbar row: click grabs from or places into a cell; right click places one.
 - Closing the Pack or creative window returns the creative hand to the bag.
+- A click-held stack's pointer ghost is drawn bare (icon and count, no plate), so the source slot's count shows underneath.
 - Input script `docs/workflow/input-scripts/creative_grab_place.input`.
 
 ## Verified
@@ -13,8 +14,8 @@
 - Bag count after a right-click pickup from 99 is 98 (`expect count autumn_leaf 98`).
 
 ## Not verified
-- With the pointer on a cell, the held-item ghost (a full slot plate at the pointer) covers that cell, so its count badge is hidden. The count is correct.
+- The bare ghost covers the centre of the source cell; the source's count sits in the corner and stays readable (checked on the 98 shot).
 - Not seen on GPU or Windows/Mac.
 
 ## Next
-- Decide whether the held-item ghost should be icon-only so the count stays visible under the pointer.
+- Nothing open from this change.
