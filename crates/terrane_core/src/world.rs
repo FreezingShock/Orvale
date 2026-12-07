@@ -239,6 +239,15 @@ impl World {
         }
     }
 
+    /// Sets the world border. Chunks past it are never generated, loaded from the cache, or read from the store.
+    pub fn with_limit(mut self, limit: crate::bounds::Limit) -> Self {
+        // The generator is shared only once the world has streamed, so this is still the only handle.
+        if let Some(g) = Arc::get_mut(&mut self.gen) {
+            g.limit = Some(limit);
+        }
+        self
+    }
+
     /// Adds the generated-chunk cache. The cache holds unedited chunks only: player edits are written over a
     /// chunk after it comes out of the cache. `None` leaves generation as it was.
     pub fn with_gen_cache(mut self, cache: Option<GenCache>) -> Self {
@@ -327,16 +336,25 @@ impl World {
         }
         // The unedited chunk first, from the cache or the generator. Edits are written over it after, so the
         // cache never sees an edited chunk.
-        let mut chunk = match self.gcache.as_mut().and_then(|c| c.get(pos)) {
+        // Past the world border the chunk is air: it is not read from the cache, generated or written to it.
+        let outside = self.gen.outside(pos);
+        let cached = if outside {
+            None
+        } else {
+            self.gcache.as_mut().and_then(|c| c.get(pos))
+        };
+        let mut chunk = match cached {
             Some(c) => {
                 self.stats.cached += 1;
                 self.preload_columns(pos);
                 c
             }
             None => {
-                self.stats.generated += 1;
+                if !outside {
+                    self.stats.generated += 1;
+                }
                 let c = self.gen.generate(pos);
-                if let Some(gc) = self.gcache.as_mut() {
+                if let Some(gc) = self.gcache.as_mut().filter(|_| !outside) {
                     gc.put(pos, &c);
                     let cols = self.gen.columns(pos.lod, pos.x, pos.z);
                     gc.put_columns(pos.lod, pos.x, pos.z, &cols);
@@ -471,7 +489,12 @@ impl World {
         let mut ready: Vec<(ChunkPos, Chunk)> = Vec::with_capacity(missing.len());
         let mut to_make: Vec<ChunkPos> = Vec::new();
         for p in missing {
-            match self.gcache.as_mut().and_then(|c| c.get(p)) {
+            let cached = if self.gen.outside(p) {
+                None
+            } else {
+                self.gcache.as_mut().and_then(|c| c.get(p))
+            };
+            match cached {
                 Some(c) => {
                     self.stats.cached += 1;
                     self.preload_columns(p);
@@ -484,7 +507,7 @@ impl World {
         let encode = self.gcache.is_some();
         let made = par_map(&to_make, threads, |&p| {
             let c = self.gen.generate(p);
-            let bytes = if encode {
+            let bytes = if encode && !self.gen.outside(p) {
                 gencache::encode_chunk(&c)
             } else {
                 Vec::new()
@@ -493,7 +516,7 @@ impl World {
         });
         for (p, (c, bytes)) in to_make.into_iter().zip(made) {
             self.stats.generated += 1;
-            if let Some(gc) = self.gcache.as_mut() {
+            if let Some(gc) = self.gcache.as_mut().filter(|_| !self.gen.outside(p)) {
                 // The cache holds the unedited chunk, so it is written before the edits go over it.
                 gc.put_encoded(p, bytes);
                 let cols = self.gen.columns(p.lod, p.x, p.z);
@@ -815,5 +838,21 @@ impl crate::fluid::Cells for World {
 
     fn put(&mut self, p: [i32; 3], block: u8) {
         self.set_block(p[0], p[1], p[2], block);
+    }
+}
+
+#[cfg(test)]
+mod border_tests {
+    use super::*;
+
+    #[test]
+    fn chunks_past_the_border_are_air_and_never_generated() {
+        let mut w = World::new(7, 1 << 26, None).with_limit(crate::bounds::Limit::square(64));
+        // Level 0, x = 10 covers blocks 320..352: past the 64-block border.
+        assert_eq!(w.get_block(330, 10, 0), AIR);
+        assert_eq!(w.stats.generated, 0);
+        // Inside the border a chunk is generated as before.
+        let _ = w.get_block(0, 10, 0);
+        assert_eq!(w.stats.generated, 1);
     }
 }

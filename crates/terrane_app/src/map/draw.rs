@@ -792,6 +792,8 @@ pub fn fullscreen(
                 view.full.center[1] -= d.y;
                 view.full.follow = false;
             }
+            // The world border: the view stops panning at its edge.
+            view.full.center = clamp_center(view.full.center);
             let scroll = std::mem::take(&mut view.full.wheel);
             let scroll = if live { scroll } else { 0.0 };
             let (plus, minus, space) = ui.input(|i| {
@@ -852,6 +854,7 @@ pub fn fullscreen(
             let t = tint(info.light);
             paint_tiles(&painter, view, &cam, &frame, t, style.cloud, 1);
             paint_markers(&painter, &cam, &frame, markers, style, 16.0);
+            paint_border(&painter, &cam, style);
             paint_pins(&painter, &cam, &frame, info.pins, style, 15.0, true);
             if view.full.anim >= 1.0 {
                 out.close = bars(&painter, ui, screen, style, info, &cam);
@@ -1011,6 +1014,24 @@ fn bars(
         style.muted,
     );
     resp.clicked()
+}
+
+/// The view centre kept inside the world border, so the map cannot pan past the edge of the world.
+fn clamp_center(c: [f32; 2]) -> [f32; 2] {
+    let h = crate::worker::world_limit().half as f32;
+    [c[0].clamp(-h, h), c[1].clamp(-h, h)]
+}
+
+/// Draws the world border as a line round the playable square, so the edge reads on the map.
+fn paint_border(painter: &egui::Painter, cam: &Camera, style: &Style) {
+    let h = crate::worker::world_limit().half as f32;
+    let (a, b) = (cam.to_screen(-h, -h), cam.to_screen(h, h));
+    painter.rect_stroke(
+        Rect::from_two_pos(a, b),
+        0.0,
+        Stroke::new(2.0, style.shade),
+        egui::StrokeKind::Middle,
+    );
 }
 
 /// The minimap's settings and words, read fresh each frame.
