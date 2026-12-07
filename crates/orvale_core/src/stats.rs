@@ -244,13 +244,26 @@ pub fn is_percent(stat: Stat) -> bool {
     )
 }
 
-/// A value as the tooltips show it: `+2%` for a percent stat, `+5` otherwise.
+/// A number with a thousands comma, as the references write it: `3,260`.
+pub fn grouped(value: f32) -> String {
+    let whole = format!("{:.0}", value.abs());
+    let mut out = String::new();
+    for (i, ch) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+/// A value as the tooltips show it: `+2%` for a percent stat, `+5` otherwise, `-3` when it is negative.
 pub fn amount_text(stat: Stat, value: f32) -> String {
-    let sign = if value < 0.0 { "-" } else { "" };
+    let sign = if value < 0.0 { "-" } else { "+" };
     if is_percent(stat) {
         format!("{sign}{:.0}%", value.abs())
     } else {
-        format!("{sign}{:.0}", value.abs())
+        format!("{sign}{}", grouped(value))
     }
 }
 
@@ -266,8 +279,49 @@ pub fn total_text(stat: Stat, value: f32) -> String {
 /// The text of one stat line: the signed value, then the name. The icon is drawn in front of it, not in the text.
 /// Example: `+12 Health`.
 pub fn line_text(stat: Stat, value: f32) -> String {
-    let sign = if value < 0.0 { "-" } else { "" };
-    format!("{sign}{:.0} {}", value.abs(), stat.name())
+    let sign = if value < 0.0 { "-" } else { "+" };
+    format!("{sign}{} {}", grouped(value), stat.name())
+}
+
+/// Where a stat's total comes from: the base, the gear, and the set bonuses.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Source {
+    Base,
+    Gear,
+    Set,
+}
+
+/// The parts of one stat's total, in order, with zero parts left out. They add up to `Totals::get`.
+pub fn breakdown(profile: &Profile, stat: Stat) -> Vec<(Source, f32)> {
+    let mut parts = Vec::new();
+    let base = stat.base();
+    if base != 0.0 {
+        parts.push((Source::Base, base));
+    }
+    let gear: f32 = profile
+        .equipment
+        .iter()
+        .flat_map(gear_lines)
+        .filter(|(s, _)| *s == stat)
+        .map(|(_, v)| v)
+        .sum();
+    if gear != 0.0 {
+        parts.push((Source::Gear, gear));
+    }
+    let set: f32 = set_bonus_total(profile, stat);
+    if set != 0.0 {
+        parts.push((Source::Set, set));
+    }
+    parts
+}
+
+/// The colour of a breakdown part's brackets: the base blue, the gear pink, the set gold.
+pub fn source_colour(source: Source) -> [u8; 3] {
+    match source {
+        Source::Base => [96, 170, 255],
+        Source::Gear => [255, 104, 220],
+        Source::Set => [255, 196, 80],
+    }
 }
 
 /// What one piece of gear adds: its stat lines, in order. Armour gives Defense and Health by its set's tier. A tool
@@ -817,6 +871,28 @@ impl Totals {
     }
 }
 
+/// The set bonus this profile gets for one stat: each set's rows, once enough of its pieces are worn.
+fn set_bonus_total(profile: &Profile, stat: Stat) -> f32 {
+    let mut counts: Vec<(&str, u8)> = Vec::new();
+    for piece in profile.equipment.armour.iter().flatten() {
+        if let Some(set) = sets::set_of(piece.item) {
+            match counts.iter_mut().find(|(k, _)| *k == set.key) {
+                Some((_, n)) => *n += 1,
+                None => counts.push((set.key, 1)),
+            }
+        }
+    }
+    let mut total = 0.0;
+    for (key, worn) in counts {
+        for row in set_rows(key) {
+            if worn >= row.pieces && row.stat == stat {
+                total += row.amount;
+            }
+        }
+    }
+    total
+}
+
 /// Every stat's total for a profile: the base, plus every piece of equipment.
 pub fn totals(profile: &Profile) -> Totals {
     let mut values = [0.0_f32; REGISTRY.len()];
@@ -978,6 +1054,6 @@ mod tests {
 
     #[test]
     fn line_text_has_the_sign_and_name() {
-        assert_eq!(line_text(Stat::Health, 12.0), "12 Health");
+        assert_eq!(line_text(Stat::Health, 12.0), "+12 Health");
     }
 }

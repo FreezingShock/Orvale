@@ -1,6 +1,6 @@
 # Armour set bonuses: a slate helmet and chestplate worn make two pieces, so the 2-piece bonus is counted. The helmet's
 # tooltip shows the Slate set section with its 2-piece and 4-piece rows. Coordinates are window pixels at 1280x720 with
-# the Pack open: gear column x 416, slot rows y 164 and 210; hotbar row y 624, cells at x 416 and 472.
+# the Pack open: gear column x 416, slot rows y 164 and 210; hotbar row y 584, cells at x 416 and 472.
 give orvale:slate_helmet 1
 give orvale:slate_chestplate 1
 wait_ms 3000
@@ -11,9 +11,9 @@ wait 30
 expect pack open
 key down ShiftLeft
 wait 5
-click left 416 624
+click left 416 584
 wait 20
-click left 472 624
+click left 472 584
 wait 20
 key up ShiftLeft
 wait 20

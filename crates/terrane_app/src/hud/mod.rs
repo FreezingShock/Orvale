@@ -1756,39 +1756,22 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
         );
         y += 8.0;
     }
-    // The stats section: one row per stat, its icon, its name, a dotted leader, and the amount on the right in white.
+    // The stats section: one row per stat, its pixel icon, its name in its colour, a dotted leader, and the amount.
     for (stat, value) in &c.stat_lines {
-        let row_y = y + 1.0;
-        crate::menu::sprite::draw(
+        let info = stat.info();
+        let amount = orvale_core::stats::amount_text(*stat, *value);
+        stat_row(
             &p,
+            x,
+            y,
             stat.icon(),
-            orvale_core::hub::sprites::color,
-            pos2(x, row_y),
-            1.1,
-            false,
-        );
-        let amount = format!("{}{value:.0}", if *value < 0.0 { "" } else { "+" });
-        let right = x + TIP_STAT_W;
-        let amount_rect = p.text(
-            pos2(right, y),
-            Align2::RIGHT_TOP,
+            x + 18.0,
+            info.name,
+            colour(orvale_core::profile_page::tint(info.name)),
             &amount,
-            body(TIP_LINE_SIZE),
-            colour(theme::CREAM),
+            colour(orvale_core::profile_page::tint(info.name)),
+            x + TIP_STAT_W,
         );
-        let name_rect = p.text(
-            pos2(x + 18.0, y),
-            Align2::LEFT_TOP,
-            stat.name(),
-            body(TIP_LINE_SIZE),
-            colour(theme::MUTED),
-        );
-        // Dots from the end of the name to the start of the amount, one every 4 points.
-        let mut dx = name_rect.right() + 6.0;
-        while dx < amount_rect.left() - 6.0 {
-            p.circle_filled(pos2(dx, y + TIP_LINE_H * 0.5), 0.8, colour(theme::FAINT));
-            dx += 4.0;
-        }
         y += TIP_LINE_H;
     }
     for line in &c.lines {
@@ -1828,35 +1811,20 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2) {
             );
             let info = row.stat.info();
             let icon_x = label_rect.right() + 8.0;
-            crate::menu::sprite::draw(
-                &p,
-                row.stat.icon(),
-                orvale_core::hub::sprites::color,
-                pos2(icon_x, y + 1.0),
-                1.1,
-                false,
-            );
-            let stat_colour = orvale_core::profile_page::tint(info.name);
+            let stat_colour = colour(orvale_core::profile_page::tint(info.name));
             let amount = orvale_core::stats::amount_text(row.stat, row.amount);
-            let amount_rect = p.text(
-                pos2(x + TIP_STAT_W, y),
-                Align2::RIGHT_TOP,
-                &amount,
-                body(TIP_LINE_SIZE),
-                colour(stat_colour),
-            );
-            let name_rect = p.text(
-                pos2(icon_x + 16.0, y),
-                Align2::LEFT_TOP,
+            stat_row(
+                &p,
+                icon_x,
+                y,
+                row.stat.icon(),
+                icon_x + 16.0,
                 info.name,
-                body(TIP_LINE_SIZE),
-                colour(stat_colour),
+                stat_colour,
+                &amount,
+                stat_colour,
+                x + TIP_STAT_W,
             );
-            let mut dx = name_rect.right() + 6.0;
-            while dx < amount_rect.left() - 6.0 {
-                p.circle_filled(pos2(dx, y + TIP_LINE_H * 0.5), 0.8, colour(theme::FAINT));
-                dx += 4.0;
-            }
             y += TIP_LINE_H;
         }
     }
@@ -2497,5 +2465,55 @@ mod hotbar_bench {
             tess_ms / frames as f64,
             meshes
         );
+    }
+}
+
+/// Dark version of a colour, for the 1 px drop shadow under text and icons.
+fn shadow_of(c: Color32) -> Color32 {
+    Color32::from_rgb(c.r() / 4, c.g() / 4, c.b() / 4)
+}
+
+/// The palette that draws a sprite's shadow: every drawn pixel in one dark ink.
+fn shadow_ink(c: char) -> Option<[u8; 3]> {
+    orvale_core::hub::sprites::color(c).map(|_| [10, 8, 20])
+}
+
+/// One stat row in a tooltip. The icon, the name, the dots and the amount sit on whole pixels, and each has a 1 px
+/// dark shadow. The dots are light grey, one every 4 px on the text's baseline, and run from the name to the amount.
+#[allow(clippy::too_many_arguments)]
+fn stat_row(
+    p: &Painter,
+    x: f32,
+    y: f32,
+    icon: &crate::menu::sprite::Grid,
+    name_x: f32,
+    name: &str,
+    name_colour: Color32,
+    amount: &str,
+    amount_colour: Color32,
+    right: f32,
+) {
+    let (x, y) = (x.round(), y.round());
+    let name_x = name_x.round();
+    let right = right.round();
+    let icon_at = pos2(x, y - 1.0);
+    crate::menu::sprite::draw(p, icon, shadow_ink, icon_at + vec2(1.0, 1.0), 1.0, false);
+    crate::menu::sprite::draw(p, icon, orvale_core::hub::sprites::color, icon_at, 1.0, false);
+    let font = body(TIP_LINE_SIZE);
+    let shadowed = |at: Pos2, anchor: Align2, text: &str, c: Color32| {
+        p.text(at + vec2(1.0, 1.0), anchor, text, font.clone(), shadow_of(c));
+        p.text(at, anchor, text, font.clone(), c)
+    };
+    let name_rect = shadowed(pos2(name_x, y), Align2::LEFT_TOP, name, name_colour);
+    let amount_rect = shadowed(pos2(right, y), Align2::RIGHT_TOP, amount, amount_colour);
+    let baseline = (y + TIP_LINE_SIZE * 0.85).round();
+    let mut dx = (name_rect.right() + 6.0).round();
+    while dx < amount_rect.left() - 6.0 {
+        p.rect_filled(
+            Rect::from_min_size(pos2(dx, baseline), vec2(1.0, 1.0)),
+            0.0,
+            Color32::from_rgb(168, 176, 196),
+        );
+        dx += 4.0;
     }
 }

@@ -189,10 +189,25 @@ pub(super) fn view(
                 if value == 0.0 && row.stat.base() == 0.0 {
                     continue;
                 }
+                let tint = profile_page::tint(row.name);
+                let total = orvale_core::stats::amount_text(row.stat, value);
                 ui.horizontal(|ui| {
-                    ui.label(row.name);
+                    ui.label(egui::RichText::new(row.name).color(col_of(tint)));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(orvale_core::stats::total_text(row.stat, value));
+                        // Right to left: the parts go last-first, so the total ends up leftmost in the row.
+                        let parts = orvale_core::stats::breakdown(profile, row.stat);
+                        for (source, part) in parts.iter().rev() {
+                            let text = orvale_core::stats::amount_text(row.stat, *part);
+                            let (open, close) = match source {
+                                orvale_core::stats::Source::Gear => ("(", ")"),
+                                _ => ("[", "]"),
+                            };
+                            ui.label(
+                                egui::RichText::new(format!("{open}{text}{close}"))
+                                    .color(col_of(orvale_core::stats::source_colour(*source))),
+                            );
+                        }
+                        ui.label(egui::RichText::new(total).strong().color(col_of(tint)));
                     });
                 });
             }
@@ -451,4 +466,9 @@ fn attribute_tip(
         hue,
         1.0,
     );
+}
+
+/// An RGB triple as an egui colour.
+fn col_of(rgb: [u8; 3]) -> egui::Color32 {
+    egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2])
 }
