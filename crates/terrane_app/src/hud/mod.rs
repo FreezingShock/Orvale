@@ -2570,9 +2570,10 @@ fn stat_row(
     let (x, y) = (x.round(), y.round());
     let name_x = name_x.round();
     let right = right.round();
-    let icon_at = pos2(x, y - 1.0);
-    crate::menu::sprite::draw(p, icon, shadow_ink, icon_at + vec2(1.0, 1.0), 1.0, false);
-    crate::menu::sprite::draw(p, icon, orvale_core::hub::sprites::color, icon_at, 1.0, false);
+    // The icon is 1.1 points a cell: a 1 point cell is snapped away by egui, and 2x is too tall for a 20 point row.
+    let icon_at = pos2(x, y + 1.0);
+    crate::menu::sprite::draw(p, icon, shadow_ink, icon_at + vec2(1.0, 1.0), 1.1, false);
+    crate::menu::sprite::draw(p, icon, orvale_core::hub::sprites::color, icon_at, 1.1, false);
     let font = body(TIP_LINE_SIZE);
     let shadowed = |at: Pos2, anchor: Align2, text: &str, c: Color32| {
         p.text(at + vec2(1.0, 1.0), anchor, text, font.clone(), shadow_of(c));
@@ -2583,9 +2584,10 @@ fn stat_row(
     let baseline = (y + TIP_LINE_SIZE * 0.85).round();
     let mut dx = (name_rect.right() + 6.0).round();
     while dx < amount_rect.left() - 6.0 {
-        p.rect_filled(
-            Rect::from_min_size(pos2(dx, baseline), vec2(1.0, 1.0)),
-            0.0,
+        // A round dot of 0.9 points: a 1 point square is snapped away by egui at some positions.
+        p.circle_filled(
+            pos2(dx + 0.5, baseline + 0.5),
+            0.9,
             Color32::from_rgb(168, 176, 196),
         );
         dx += 4.0;
