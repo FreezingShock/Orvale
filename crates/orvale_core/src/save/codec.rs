@@ -17,7 +17,7 @@
 //! - `bag <slot> material <key> <count>` or `bag <slot> gear <item> <prefix|->`
 //! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
 //! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
-//! - `xp <stat key> <xp>`, `press <action key> <count>`, `streak <count>`
+//! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
 //! - `grid <cell 0-3> <material key|-> <count>`: the count is optional on read (a line without one is 1)
 //!
 //! Reading is forgiving on purpose: an unknown first word is skipped (a newer minor line), a missing line takes its
@@ -40,13 +40,16 @@ use std::fmt::Write as _;
 
 pub const MAGIC: &str = "ORVALE-SAVE";
 /// The version this build writes. Files with a higher number are refused (and never overwritten).
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// One migration step: rewrites the body lines from one version to the next.
 pub type Step = fn(&mut Vec<String>);
 
 /// `MIGRATIONS[v - 1]` takes version `v` to `v + 1`. Its length must stay `VERSION - 1` (a test checks it).
-pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets];
+pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets, to_milli_xp];
+
+/// Milli-XP per XP. Stat XP is stored as a whole number of thousandths, so a save holds no float and reads back the same.
+pub const XP_SCALE: f64 = 1000.0;
 
 /// Version 2 to 3: the armour and trinket slots change. The cloak leaves armour for its trinket slot, and the four
 /// armour pieces are now helmet, chestplate, leggings and boots. Only the `equip armour cloak` line changes here.
@@ -57,6 +60,23 @@ fn to_trinkets(lines: &mut Vec<String>) {
     for line in lines.iter_mut() {
         if line.starts_with("equip armour cloak ") {
             *line = line.replacen("equip armour cloak ", "equip accessory cloak ", 1);
+        }
+    }
+}
+
+/// Version 3 to 4: stat XP is stored in milli-XP (a whole number, 1 XP = 1000) instead of a decimal. Every `xp` line in a
+/// version 3 body is XP, so every value is rounded to the nearest milli-XP. A value that is not a number is left for
+/// the reader to skip and name, as before.
+#[allow(clippy::ptr_arg)]
+fn to_milli_xp(lines: &mut Vec<String>) {
+    for line in lines.iter_mut() {
+        let t = tokens(line.as_str());
+        if let ["xp", key, value] = t.as_slice() {
+            if let Ok(v) = value.parse::<f64>() {
+                if v.is_finite() && v >= 0.0 {
+                    *line = format!("xp {key} {}", (v * XP_SCALE).round() as u64);
+                }
+            }
         }
     }
 }
@@ -178,7 +198,8 @@ pub fn encode_body(s: &Snapshot) -> String {
     for (i, xp) in s.profile.xp_by_index().iter().enumerate() {
         if *xp != 0.0 {
             if let Some(stat) = data::STATS.get(i) {
-                let _ = writeln!(o, "xp {} {xp}", stat.key);
+                let milli = (xp * XP_SCALE).round() as u64;
+                let _ = writeln!(o, "xp {} {milli}", stat.key);
             }
         }
     }
@@ -500,9 +521,9 @@ impl Reader {
                 r.profile.hotbar.select(k);
             }),
             ["equip", group, name, item, prefix] => self.equip(group, name, item, prefix),
-            ["xp", key, xp] => match (data::stat_index(resolve(key)), xp.parse::<f64>()) {
-                (Some(i), Ok(v)) if v.is_finite() && v >= 0.0 => {
-                    self.xp[i] = v;
+            ["xp", key, xp] => match (data::stat_index(resolve(key)), xp.parse::<u64>()) {
+                (Some(i), Ok(milli)) => {
+                    self.xp[i] = milli as f64 / XP_SCALE;
                     true
                 }
                 (None, _) => {
@@ -853,7 +874,7 @@ pub(crate) mod tests {
                 "equip accessory 0 orvale:seedling_charm orvale:keen",
                 "grid 2 -",
                 "press chop 7",
-                "xp grain 1.5",
+                "xp grain 1500",
             ]
         );
     }
@@ -1068,6 +1089,28 @@ pub(crate) mod tests {
         assert_eq!(g.item, "orvale:oak_axe");
         assert_eq!(g.prefix, None);
         assert!(back.notes[0].contains("mythic"));
+    }
+
+    #[test]
+    fn xp_is_stored_in_milli_xp_and_migrates_from_v3() {
+        let stat = data::STATS[0].key;
+        let mut lines = vec![format!("xp {stat} 1.2346"), format!("xp {stat} 0.1")];
+        upgrade(&mut lines, 3, MIGRATIONS);
+        assert_eq!(lines, [format!("xp {stat} 1235"), format!("xp {stat} 100")]);
+    }
+
+    #[test]
+    fn xp_writes_whole_milli_xp_and_reads_back() {
+        let mut snap = sample();
+        snap.profile.restore_progress(
+            &data::STATS.iter().map(|_| 0.125).collect::<Vec<f64>>(),
+            [0; 6],
+            0,
+        );
+        let body = encode_body(&snap);
+        assert!(body.contains(&format!("xp {} 125\n", data::STATS[0].key)));
+        let back = decode(&frame(&body)).unwrap();
+        assert_eq!(back.snapshot.profile.xp(data::STATS[0].key), 0.125);
     }
 
     #[test]
