@@ -53,7 +53,9 @@ still 47. `memory/decisions/2026/2026-12-07-stepped-rivers.md` has the why.
   level at the centre and 8 rim points), anywhere outside the high ranges; `lake_allowed` decides each lake once, at
   its centre. Trails keep their ground through a lake.
 - Each step gets a short fall: the lower column's `fall` is how far the wet neighbour's water stands over it, and
-  `add_falls` stacks flowing water there (full blocks, half on top). Generated water is never woken at load.
+  `add_falls` stacks flowing water there (full blocks, amount 7 on top): the state the fluid rule settles to.
+  A dry bank beside higher water is raised to that water's top, so no river spills sideways once an edit wakes the
+  fluid. Generated rivers are a fixed point of the fluid rule (`tests/river_fluid.rs`).
 - Level 1 takes the highest water over its four fine columns and tops a wet cell at the water. Coarser levels take the
   highest water in the 3 x 3 window. Plants, trees, sand, seabed props and water depth all read `water`, not `SEA`.
 - Tests: `tests/rivers.rs` (banks hold, falls at most 2, falls are flowing water, lakes are flat).

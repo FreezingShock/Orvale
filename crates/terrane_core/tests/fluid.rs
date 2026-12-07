@@ -42,21 +42,23 @@ fn amount(g: &mut Grid, p: [i32; 3]) -> Option<u8> {
 }
 
 #[test]
-fn a_source_falls_then_spreads_along_the_floor() {
+fn a_source_pours_down_then_spreads_along_the_floor() {
     let mut g = floor_and_source();
     let mut f = Fluid::new();
     f.touch([0, 8, 0]);
     f.settle(&mut g);
     assert_eq!(f.pending(), 0);
-    // The sheet over the source is thin and runs out after seven blocks. Under each cell of it the water falls, so
-    // the column below the source is full, and the floor fills to the sheet's edge.
+    // Water with air under it pours straight down, as in Minecraft: the source feeds no sheet in the air beside it,
+    // and the column under it is full down to the floor.
+    assert_eq!(g.block([1, 8, 0]), AIR);
     assert_eq!(amount(&mut g, [0, 7, 0]), Some(8));
     assert_eq!(amount(&mut g, [0, 6, 0]), Some(8));
-    assert_eq!(amount(&mut g, [7, 6, 0]), Some(8));
-    // A landed column spreads one amount less per block past its edge, and stops after seven.
-    assert_eq!(amount(&mut g, [8, 6, 0]), Some(7));
-    assert_eq!(amount(&mut g, [14, 6, 0]), Some(1));
-    assert_eq!(g.block([15, 6, 0]), AIR);
+    // The landed column spreads one amount less per block along the floor, and stops after seven.
+    assert_eq!(amount(&mut g, [1, 6, 0]), Some(7));
+    assert_eq!(amount(&mut g, [7, 6, 0]), Some(1));
+    assert_eq!(g.block([8, 6, 0]), AIR);
+    // Spread water does not climb back up: nothing stands over the floor sheet beside the column.
+    assert_eq!(g.block([1, 7, 0]), AIR);
     // The source itself never changes.
     assert_eq!(g.block([0, 8, 0]), WATER);
 }
