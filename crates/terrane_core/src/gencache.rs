@@ -34,14 +34,14 @@ use std::{
 };
 
 /// Bumped by hand when the cache file layout changes. The generator's own code is hashed in `SOURCES`.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 const MAGIC: &[u8; 4] = b"GEN1";
 /// Chunks per region side. 8 x 8 x 8 = 512 chunk slots per file.
 const SIDE: i32 = 8;
 /// Set on the slot of a column set. Chunk slots are 0..512, so the top bit is free.
 const COLUMN_SLOT: u16 = 0x8000;
-/// Bytes of one column before run-length coding: height, low, top, biome, tree density, grass.
-const COLUMN_BYTES: usize = 17;
+/// Bytes of one column before run-length coding: height, water, fall, low, top, biome, tree density, grass.
+const COLUMN_BYTES: usize = 22;
 /// The columns under one chunk footprint.
 const SET_LEN: usize = CS * CS;
 /// The cache folder stays under this many bytes. Oldest-written files are deleted first.
@@ -316,6 +316,8 @@ fn encode_columns(cols: &[Column]) -> Vec<u8> {
     let mut raw = Vec::with_capacity(cols.len() * COLUMN_BYTES);
     for c in cols {
         raw.extend(c.height.to_le_bytes());
+        raw.extend(c.water.to_le_bytes());
+        raw.push(c.fall);
         raw.extend(c.low.to_le_bytes());
         raw.push(c.top as u8);
         raw.push(c.biome as u8);
@@ -343,11 +345,13 @@ fn decode_columns(b: &[u8]) -> Option<Vec<Column>> {
     for c in raw.chunks_exact(COLUMN_BYTES) {
         cols.push(Column {
             height: i32::from_le_bytes(c[0..4].try_into().ok()?),
-            low: i32::from_le_bytes(c[4..8].try_into().ok()?),
-            top: *BLOCKS.get(c[8] as usize)?,
-            biome: *BIOMES.get(c[9] as usize)?,
-            tree_density: f32::from_bits(u32::from_le_bytes(c[10..14].try_into().ok()?)),
-            grass: [c[14], c[15], c[16]],
+            water: i32::from_le_bytes(c[4..8].try_into().ok()?),
+            fall: c[8],
+            low: i32::from_le_bytes(c[9..13].try_into().ok()?),
+            top: *BLOCKS.get(c[13] as usize)?,
+            biome: *BIOMES.get(c[14] as usize)?,
+            tree_density: f32::from_bits(u32::from_le_bytes(c[15..19].try_into().ok()?)),
+            grass: [c[19], c[20], c[21]],
         });
     }
     Some(cols)
@@ -781,6 +785,8 @@ mod tests {
         let cols: Vec<Column> = (0..SET_LEN)
             .map(|i| Column {
                 height: i as i32 - 300,
+                water: 47 + (i as i32 % 9),
+                fall: (i % 3) as u8,
                 low: (i as i32 % 50) - 20,
                 top: BLOCKS[i % BLOCKS.len()],
                 biome: BIOMES[i % BIOMES.len()],

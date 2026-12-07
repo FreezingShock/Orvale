@@ -158,6 +158,8 @@ mod tests {
         let plan = WorldPlan::new(7);
         let c = Column {
             height: terrane_core::SEA + 10,
+            water: terrane_core::SEA,
+            fall: 0,
             low: terrane_core::SEA + 10,
             top: terrane_core::terrain::grass_for(terrane_core::terrain::Biome::Meadow),
             biome: terrane_core::terrain::Biome::Meadow,
