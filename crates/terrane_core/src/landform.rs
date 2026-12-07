@@ -383,10 +383,9 @@ const VALLEY_WIDEN: f32 = 3.0;
 /// Columns this many blocks past the channel's edge or closer find their nearest middle-line point.
 const CENTRE_REACH: f32 = 6.0;
 
-/// The signed river field of one class at (x, z): zero on the river's middle line.
+/// The signed river field of one class at warped point (wx, wz): zero on the river's middle line.
 #[inline]
-fn river_field(seed: u64, class: &RiverClass, x: f32, z: f32) -> f32 {
-    let (wx, wz) = river_warp(seed, x, z);
+fn river_field(seed: u64, class: &RiverClass, (wx, wz): (f32, f32)) -> f32 {
     perlin(seed ^ class.salt, wx * class.freq, wz * class.freq) - 0.5
 }
 
@@ -406,10 +405,12 @@ fn river_warp(seed: u64, x: f32, z: f32) -> (f32, f32) {
 /// picks from the land it crosses (`terrain::river_level`): high in the hills, stepping down a block at a time in
 /// short rapids, and at the sea's level where it meets the coast. A valley slopes down to it from either side.
 pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
-    let (wx, wz) = river_warp(seed, x, z);
+    let warped = river_warp(seed, x, z);
+    // The warped points one block along x and z, for the middle-line search. Both classes share them.
+    let mut steps: Option<((f32, f32), (f32, f32))> = None;
     let mut out = Rivers([RiverCut::NONE; 2]);
     for (slot, class) in [&GREAT, &STREAMS].into_iter().enumerate() {
-        let f = perlin(seed ^ class.salt, wx * class.freq, wz * class.freq) - 0.5;
+        let f = river_field(seed, class, warped);
         // Distance from the river's middle line in blocks: the field changes by about 0.8 * freq per block.
         let d = f.abs() / (class.freq * 0.8);
         if d > class.half.1 * 5.0 + class.valley * VALLEY_WIDEN {
@@ -432,8 +433,11 @@ pub fn river(seed: u64, x: f32, z: f32) -> Rivers {
         // One Newton step along the field's gradient finds the nearest middle-line point. Near the channel the field
         // is close to linear, so one step lands within a block or so of the line.
         let centre = (past <= CENTRE_REACH).then(|| {
-            let gx = river_field(seed, class, x + 1.0, z) - f;
-            let gz = river_field(seed, class, x, z + 1.0) - f;
+            let (sx, sz) = *steps.get_or_insert_with(|| {
+                (river_warp(seed, x + 1.0, z), river_warp(seed, x, z + 1.0))
+            });
+            let gx = river_field(seed, class, sx) - f;
+            let gz = river_field(seed, class, sz) - f;
             let g2 = (gx * gx + gz * gz).max(1e-12);
             (x - f * gx / g2, z - f * gz / g2)
         });
