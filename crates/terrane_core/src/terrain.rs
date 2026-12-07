@@ -504,6 +504,22 @@ pub struct Column {
     pub grass: [u8; 3],
 }
 
+/// Raises a dry column beside water that stands higher than its ground to that water's top, so a river held up above
+/// the sea never spills sideways when the fluid rule looks at it (`tests/river_fluid.rs`): where a river steps down,
+/// the bank on the lower side of the step can sit a block or two under the upper water. `beside` holds the surfaces
+/// of the four columns that share a face with this one. Level 0 only.
+pub fn seal_bank(c: &mut Column, beside: [Surface; 4]) {
+    if c.height < c.water {
+        return;
+    }
+    for o in beside {
+        if (o.h.floor() as i32) < o.water && o.water > c.height {
+            c.height = o.water;
+            c.low = c.height;
+        }
+    }
+}
+
 pub struct Terrain {
     pub plan: std::sync::Arc<WorldPlan>,
 }
@@ -734,9 +750,13 @@ impl Terrain {
         let rim = lm.rim_distance(x, z);
         1.0 - smoothstep(pad + SPAWN_ZONE, pad + SPAWN_ZONE + feather, rim)
     }
+    /// The level-0 column at (x, z), as the generator makes it, banks sealed (`seal_bank`).
     pub fn column(&self, x: i32, z: i32, slope: i32) -> Column {
         let s = self.surface(x as f32, z as f32);
-        self.column_with(x, z, s, slope)
+        let mut c = self.column_with(x, z, s, slope);
+        let side = |dx: i32, dz: i32| self.surface((x + dx) as f32, (z + dz) as f32);
+        seal_bank(&mut c, [side(1, 0), side(-1, 0), side(0, 1), side(0, -1)]);
+        c
     }
     /// `slope` is the steepest height difference to a neighbouring column, in blocks per block.
     /// True when there is water within `reach` blocks of (x, z). Looks out in 4 directions, one
