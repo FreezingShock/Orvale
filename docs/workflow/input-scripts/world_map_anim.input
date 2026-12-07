@@ -1,0 +1,18 @@
+# World map open and close animation: press N and shot the unravel a few frames in, then Escape and shot the fold.
+# The headless frame rate is low, so the shots are a few frames apart, not a fixed time. Check them by eye.
+wait_ms 3000
+click left 640 466
+wait_ms 14000
+key tap KeyN
+wait 2
+shot anim_open_early
+wait 3
+shot anim_open_mid
+wait 40
+shot anim_open_done
+key tap Escape
+wait 2
+shot anim_close_early
+wait 40
+shot anim_closed
+quit
