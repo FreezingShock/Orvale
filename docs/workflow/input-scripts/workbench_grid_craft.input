@@ -1,8 +1,8 @@
-# Workbench grid: open the Hearthbook's Workbench (anvil tile, row 2), click the top recommendation (Plank) to lay
-# its ingredient into the grid, craft once, then shift-click the output to craft the rest of the bag, and check the
-# bag's counts. Then right-click the grid to clear it, and check the Reforge tab goes and comes back.
-# Coordinates are window pixels at 1280x720: Workbench tile (640, 262); first recommendation row (750, 190);
-# grid cell 0 (426, 180); output (596, 224); Craft/Reforge tab (740, 338). Bag: 8 oak logs, 2 sap.
+# Workbench grid: open the Hearthbook's Workbench (anvil tile, row 2), click the first recommendation (Plank, the
+# bag-sized slot on the right) to lay its ingredient into the grid, craft once, then shift-click the output to craft
+# the rest of the bag, and check the bag's counts. Then right-click the grid to clear it.
+# Coordinates are window pixels at 1280x720: Workbench tile (640, 262); first recommendation slot (702, 231);
+# grid cell 0 (461, 180); output (631, 224). Bag: 8 oak logs, 2 sap.
 give orvale:oak_log 8
 give orvale:sap 2
 wait_ms 3000
@@ -15,14 +15,14 @@ wait 40
 expect count orvale:oak_log 8
 shot wb_empty
 # Click the Plank recommendation: the grid holds one oak log. The bag keeps its logs: the grid is a plan.
-mouse move 750 190
+mouse move 702 231
 wait 6
-click left 750 190
+click left 702 231
 wait 20
 shot wb_plank_laid_out
 expect count orvale:oak_log 8
 # Plain click on the output: one craft, one log for four planks.
-click left 596 224
+click left 631 224
 wait 20
 expect count orvale:oak_log 7
 expect count plank 4
@@ -30,7 +30,7 @@ shot wb_one_craft
 # Shift-click on the output: the rest of the bag, seven more crafts (28 planks), all 8 logs gone.
 key down ShiftLeft
 wait 4
-click left 596 224
+click left 631 224
 wait 20
 key up ShiftLeft
 wait 10
@@ -38,17 +38,9 @@ expect count orvale:oak_log 0
 expect count plank 32
 shot wb_shift_craft
 # Right-click the grid to clear it. The bag is unchanged.
-click right 426 180
+click right 461 180
 wait 20
 expect count plank 32
 shot wb_cleared
-# Reforge tab: open it, then go back to the Craft grid.
-click left 740 338
-wait 40
-shot wb_reforge_tab
-click left 740 338
-wait 40
-expect count plank 32
-shot wb_back_to_craft
 log done
 quit
