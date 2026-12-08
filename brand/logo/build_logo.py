@@ -8,7 +8,7 @@ so every SVG renders the same with no font installed.
 Outputs:
   brand/logo/*.svg            mark, wordmark and the two lockups (sources)
   brand/logo/png/             PNG exports of each of them
-  brand/icon/orvale-icon.svg  the app icon (sources)
+  brand/icon/png/orvale-icon-1024.png  the app icon master (source for every icon size)
   brand/icon/png/             icon PNGs from 16 to 1024 px
   brand/icon/orvale.ico       Windows icon (16 to 256 px)
   brand/icon/orvale.icns      macOS icon
@@ -202,6 +202,17 @@ def icon_svg(mini=False, frame=True, mark_px=None):
     return svg_doc(s, s, "\n".join(body))
 
 
+ICON_MASTER = os.path.join(ICON_PNG, "orvale-icon-1024.png")
+
+
+def icon_png_for(px):
+    """The app icon at px, resized from the committed 1024 px master (Glow Steel concept)."""
+    im = Image.open(ICON_MASTER).convert("RGBA")
+    buf = io.BytesIO()
+    im.resize((px, px), Image.LANCZOS).save(buf, format="PNG")
+    return buf.getvalue()
+
+
 def icon_svg_for(px):
     """The icon as it should look at `px` pixels: frame and fine mark when large, simpler marks when small."""
     if px >= 128:
@@ -260,7 +271,6 @@ def write_files():
     write_text(os.path.join(LOGO_DIR, "orvale-wordmark.svg"), wordmark_svg())
     write_text(os.path.join(LOGO_DIR, "orvale-lockup-stacked.svg"), lockup_stacked_svg())
     write_text(os.path.join(LOGO_DIR, "orvale-lockup-horizontal.svg"), lockup_horizontal_svg())
-    write_text(os.path.join(ICON_DIR, "orvale-icon.svg"), icon_svg_for(1024))
 
     # PNG exports: the mark at the sizes the game and launcher draw it, lockups at 1600 px wide.
     for px in (64, 128, 256, 512, 1024):
@@ -272,16 +282,33 @@ def write_files():
     render_width(lockup_horizontal_svg(), 1600, os.path.join(LOGO_PNG, "orvale-lockup-horizontal-1600.png"))
 
     # Icon PNGs, each size drawn for its own pixel size.
-    icon_sizes = (16, 24, 32, 48, 64, 128, 256, 512, 1024)
+    # The 1024 px master is the source; only the sizes are rebuilt from it.
+    icon_sizes = (16, 24, 32, 48, 64, 128, 256, 512)
     for px in icon_sizes:
-        render_png(icon_svg_for(px), px, os.path.join(ICON_PNG, f"orvale-icon-{px}.png"))
-    write_ico(os.path.join(ICON_DIR, "orvale.ico"), (16, 24, 32, 48, 64, 128, 256))
-    Image.open(os.path.join(ICON_PNG, "orvale-icon-1024.png")).convert("RGBA").save(
-        os.path.join(ICON_DIR, "orvale.icns")
+        with open(os.path.join(ICON_PNG, f"orvale-icon-{px}.png"), "wb") as f:
+            f.write(icon_png_for(px))
+    Image.open(ICON_MASTER).convert("RGBA").save(
+        os.path.join(ICON_DIR, "orvale.icns"), format="ICNS"
     )
+    Image.open(ICON_MASTER).convert("RGBA").save(
+        os.path.join(ICON_DIR, "orvale.ico"), format="ICO",
+        sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)],
+    )
+    # The in-game icon: straight RGBA bytes at 256 px, read by crates/orvale_core/src/icon.rs.
+    rgba_path = os.path.join(REPO, "crates", "orvale_core", "assets", "icon", "orvale-icon-256.rgba")
+    with open(rgba_path, "wb") as f:
+        f.write(Image.open(ICON_MASTER).convert("RGBA").resize((256, 256), Image.LANCZOS).tobytes())
 
 
 # ---- Review sheet ----
+
+def paste_png(canvas, png_bytes, width, xy):
+    im = Image.open(io.BytesIO(png_bytes)).convert("RGBA")
+    if im.size[0] != width:
+        im = im.resize((width, width), Image.LANCZOS)
+    canvas.alpha_composite(im, xy)
+    return im.size
+
 
 def paste_svg(canvas, svg_text, width, xy):
     im = Image.open(io.BytesIO(render_width(svg_text, width))).convert("RGBA")
@@ -337,10 +364,10 @@ def build_sheet(path):
 
     # 4. App icon at sizes.
     draw.text((60, 1190), "4. APP ICON (one family with the mark)", font=font_mid, fill=rgb(EMBER))
-    paste_svg(bg, icon_svg_for(512), 260, (60, 1240))
+    paste_png(bg, icon_png_for(512), 260, (60, 1240))
     x = 380
     for px in (128, 64, 48, 32, 24, 16):
-        paste_svg(bg, icon_svg_for(px), px, (x, 1240 + (256 - px)))
+        paste_png(bg, icon_png_for(px), px, (x, 1240 + (256 - px)))
         x += px + 24
     draw.text((380, 1250), "Shown at 128, 64, 48, 32, 24 and 16 px. Under 48 px the simple mark is used.", font=font_small, fill=rgb(FAINT))
     bg.convert("RGB").save(path)
