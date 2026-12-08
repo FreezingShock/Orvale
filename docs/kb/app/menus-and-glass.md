@@ -30,7 +30,7 @@ App (`crates/terrane_app/src/menu/`):
 
 Game (`crates/orvale_game/src/menu/`):
 - `mod.rs`: `Menu`, `Preset`, and `show(ctx, menu, settings, seed) -> Vec<Act>`. The pages and the flow between them.
-- `terrane_ui/src/motion.rs` (the shared motion system, pure maths, no egui): the durations (`FAST`, `BASE`, `SLOW`,
+- `crates/terrane_ui/src/motion.rs` (the shared motion system, pure maths, no egui): the durations (`FAST`, `BASE`, `SLOW`,
   `CLOSE`, `STAGGER`), the easings (`out_cubic`, `in_cubic`, `out_back`, `smooth`), `Tween` (plays forward or back from
   where it is; `linear` progress is eased by the caller), `stagger`, and `spring`. Every open, close, slide and reveal in
   the menus and HUD uses it. Decision: `memory/decisions/2026/2026-12-06-one-motion-system.md`.
@@ -41,7 +41,7 @@ Game (`crates/orvale_game/src/menu/`):
   panorama. `options.rs`: tabs (Graphics, Sound, Controls, Interface) and their rows. `versions.rs`: one card per release
   from `orvale_core::changelog`. `gallery.rs`: every control state on one page, for captures. `book.rs`: the
   Hearthbook, drawn inside the Pack (see `app/hearthbook.md`).
-- `crates/orvale_game/src/lib.rs` and `main.rs`: the game binary, which implements `Game` (`terrane_app/src/game.rs`).
+- `crates/orvale_game/src/lib.rs` and `main.rs`: the game binary, which implements `Game` (`crates/terrane_app/src/game.rs`).
 
 ## Data flow
 
@@ -62,8 +62,8 @@ egui paints the content. The window acts on the `Act`s (seed, time, season, save
 - The world ignores play keys and mouse input while a menu is open (`Game::menu_open`).
 - Menu text is egui text. The Orvale look's type is Marcellus (names, tags) and Spectral (text), per `plate.rs`. In-game
   text stays egui (decision 2026-11-30, `in-game-text-egui`).
-- `terrane_ui` names no game and no game text. Keep it that way; the look lives in `terrane_app/src/menu/`.
-- The engine name list: `terrane_app/src/menu/*` still names the game (`KNOWN_BREAKS`).
+- `terrane_ui` names no game and no game text. Keep it that way; the look lives in `crates/terrane_app/src/menu/`.
+- The engine name list: `crates/terrane_app/src/menu/*` still names the game (`KNOWN_BREAKS`).
 
 ## Performance mechanisms and toggles
 

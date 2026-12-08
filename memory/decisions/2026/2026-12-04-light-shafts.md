@@ -1,5 +1,7 @@
 # Light shafts underwater (roadmap U2)
 
+Status: Decided
+
 **Decided:** shafts are thin additive sheets of sunlight, built per chunk in `water.rs` (`shaft_vertices`) and drawn in
 `water.wgsl` (`vs_shaft`, `fs_shaft`). Only chunks with water in them at LOD 0 and 1 get shafts, 12 per chunk. They are
 drawn only when the eye is underwater (`g.cam.w`, read in `render/draw.rs` and passed to `water::Renderer::draw`).

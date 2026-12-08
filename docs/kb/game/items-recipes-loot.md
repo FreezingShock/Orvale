@@ -52,7 +52,7 @@ Break a block (`breaking`, see `breaking-modes-mining.md`) -> `loot` picks the d
 - Item models: the icon, the drop and the held model come from one model. A change to `item_look.rs` changes all three.
 - Recipes and the Recipe Book must agree. One list, read in three places.
 - The "Allow cheats" setting gates the chat commands that create items (project notes; confirm in `commands.rs`).
-- The `gameplay` module doc refers to `docs/game/STAT_GEAR_LOOP.md`, which is not in the repository. The stat and gear
+- The `gameplay` module doc refers to the stat-gear loop doc (removed with PR #95), which is not in the repository. The stat and gear
   design now lives in `memory/decisions/2026/2026-12-05-skill-stat-model.md`.
 
 ## Performance mechanisms and toggles

@@ -1,5 +1,7 @@
 # The PC's Orvale checkout stays on main; threads work in worktrees
 
+Status: Decided
+
 **Decided** (4 Dec 2026).
 
 `C:\dev\Orvale` on Nathan's PC is the capture station's checkout. It stays on `main`, and the capture station runs

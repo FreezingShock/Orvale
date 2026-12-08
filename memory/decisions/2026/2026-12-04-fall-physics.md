@@ -1,5 +1,7 @@
 # Falls level off smoothly, wait for their chunks, and the camera eases height only on the ground
 
+Status: Decided
+
 **Decided** (4 Dec 2026, thread "Fix fast falling and fall speed cap", from Nathan's report that falling fast glitches
 the character out and stops the fall too early).
 
