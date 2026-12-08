@@ -382,6 +382,14 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut P
         egui::StrokeKind::Inside,
     );
 
+    // A click anywhere on the grid throws away the stack held by click (from the bag, the hotbar or this grid), as
+    // Minecraft's creative trash does: a left click throws the whole stack, a right click one item. The tabs and the
+    // scrollbar sit outside `whole`, so they never throw it. A click that throws does not also take an item.
+    let (left, right) = ctx.input(|i| (i.pointer.primary_clicked(), i.pointer.secondary_clicked()));
+    let threw = (left || right)
+        && pointer(&ctx).is_some_and(|at| whole.contains(at))
+        && throw_held(hud, right && !left);
+
     if items.is_empty() {
         let label = match tab {
             Some(c) => format!("Nothing in {} yet.", c.label()),
@@ -450,7 +458,7 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut P
             if resp.drag_started() {
                 // A drag holds one stack under the pointer; dropping it on an empty hotbar slot puts it there.
                 hud.creative_held = creative::stack_for(&item.id, CLICK_STACK);
-            } else if pointer_in_well && (resp.clicked() || resp.secondary_clicked()) {
+            } else if !threw && pointer_in_well && (resp.clicked() || resp.secondary_clicked()) {
                 // Creative is its own source: a click takes a stack into the hand (all of it on a left click, one on a
                 // right click), to be placed in a hotbar cell. Nothing is taken while the hand is already full.
                 let count = if resp.clicked() { CLICK_STACK } else { 1 };
@@ -532,10 +540,51 @@ fn hotbar(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, profile: &mut 
     }
 }
 
-/// While a stack is dragged from the hotbar or bag, the grid it would be thrown on lights up red when the pointer is
-/// over it, so the player sees the drop will delete.
+/// Throws away the stack held by click: the stack from the creative grid, or the one picked from a bag or hotbar slot.
+/// `one` throws a single item and keeps the rest in hand. Returns false when nothing is held by click.
+fn throw_held(hud: &mut Hud, one: bool) -> bool {
+    if let Some(stack) = hud.creative_hand.take() {
+        hud.creative_hand = if one { rest_after_one(stack) } else { None };
+        return true;
+    }
+    if !hud.drag.as_ref().is_some_and(|d| d.held) {
+        return false;
+    }
+    let rest = if one {
+        hud.drag
+            .as_ref()
+            .and_then(|d| rest_after_one(d.stack.clone()))
+    } else {
+        None
+    };
+    match rest {
+        Some(rest) => {
+            if let Some(d) = hud.drag.as_mut() {
+                d.stack = rest;
+            }
+        }
+        None => hud.drag = None,
+    }
+    true
+}
+
+/// What a stack is left as once one item is thrown from it: a material with more than one loses one, and anything
+/// else (a single material, or a piece of gear) is gone.
+fn rest_after_one(stack: Stack) -> Option<Stack> {
+    match stack {
+        Stack::Material { key, count } if count > 1 => Some(Stack::Material {
+            key,
+            count: count - 1,
+        }),
+        _ => None,
+    }
+}
+
+/// While a stack is dragged, or held by click, from the hotbar, the bag or the grid, the grid it would be thrown on
+/// lights up red when the pointer is over it, so the player sees the drop will delete.
 fn trash_hint(ctx: &Context, hud: &Hud) {
-    if hud.drag.is_none() || !hud.creative_open {
+    let holding = hud.drag.is_some() || hud.creative_hand.is_some();
+    if !holding || !hud.creative_open {
         return;
     }
     let (Some(r), Some(at)) = (hud.creative_trash, pointer(ctx)) else {
