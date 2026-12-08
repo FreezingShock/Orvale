@@ -781,6 +781,14 @@ fn surface(in: VOut, face: u32, low: bool) -> Surf {
     } else {
         kind = w.y >> 24u;
     }
+    // A log lying along an axis (`terrane_core::block::grain_code` in bits 24-25 of the art word): the faces along
+    // its length are its cut ends (the rings, the top pattern), the rest are bark (the side pattern).
+    let grain = (w.w >> 24u) & 3u;
+    if (grain != 0u) {
+        let along = select(0u, 2u, grain == 2u);
+        kind = select(w.y >> 24u, w.x >> 24u, axis == along);
+        top = 0;
+    }
     let a1 = art_rgb(w.y) * select(in.bake, vec3<f32>(1.0), tint);
     let a2 = art_rgb(w.z) * select(in.bake, vec3<f32>(1.0), tint);
     let mean = pattern_mean(kind, base, a1, a2);

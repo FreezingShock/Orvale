@@ -3,7 +3,11 @@
 //! own cell, so a tree that crosses a chunk edge comes out the same from both chunks.
 //! Generic on purpose: no landmark, UI or story names here. The look (which species sit where, and
 //! their colors) is the theme described in `docs/game/TREES.md`.
-use crate::{block::Block as B, noise::rand, terrain::Biome};
+use crate::{
+    block::{self, Axis, Block as B},
+    noise::rand,
+    terrain::Biome,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Species {
@@ -64,6 +68,12 @@ impl Species {
         } else {
             self.wood() as u8
         }
+    }
+    /// The wood id of a trunk or branch that lies along `axis` (`block::axis_variant`); the upright id when the wood
+    /// has no variant for that axis.
+    pub fn wood_id_along(self, axis: Axis) -> u8 {
+        let id = self.wood_id();
+        block::axis_variant(id, axis).unwrap_or(id)
     }
     /// The wood block of the trunk and branches.
     pub fn wood(self) -> B {
@@ -207,6 +217,27 @@ impl Rolls {
 /// Grow a tree. `put` gets world coordinates and a block, in the order they should land:
 /// wood first, then leaves. The caller decides what overwrites what.
 pub fn grow(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B)) {
+    grow_axes(tree, &mut |x, y, z, b, _| put(x, y, z, b));
+}
+
+/// The way a wood cell lies, from the wood around it: a cell with wood above or below is upright (the trunk, and
+/// any branch that climbs), a cell whose only wood runs east and west lies along x, and one whose only wood runs
+/// north and south lies along z. Anything else (a junction, a lone cell) stays upright. `cells` is sorted.
+fn wood_axis(cells: &[(i32, i32, i32)], (x, y, z): (i32, i32, i32)) -> Axis {
+    let has = |q: (i32, i32, i32)| cells.binary_search(&q).is_ok();
+    let vertical = has((x, y + 1, z)) || has((x, y - 1, z));
+    let along_x = has((x + 1, y, z)) || has((x - 1, y, z));
+    let along_z = has((x, y, z + 1)) || has((x, y, z - 1));
+    match (vertical, along_x, along_z) {
+        (false, true, false) => Axis::X,
+        (false, false, true) => Axis::Z,
+        _ => Axis::Y,
+    }
+}
+
+/// `grow`, with each wood cell's way of lying too (`block::Axis`). Leaves are `Axis::Y`. The same cells, in the same
+/// order, as `grow`: only the extra argument is new.
+pub fn grow_axes(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B, Axis)) {
     let mut r = Rolls::new(tree);
     let mut wood: Vec<(i32, i32, i32)> = Vec::new();
     let mut leaves: Vec<(i32, i32, i32, B)> = Vec::new();
@@ -437,11 +468,15 @@ pub fn grow(tree: &Tree, put: &mut dyn FnMut(i32, i32, i32, B)) {
         }
     }
 
-    for (dx, dy, dz) in wood {
-        put(tx + dx, base + dy, tz + dz, tree.species.wood());
+    let mut sorted = wood.clone();
+    sorted.sort_unstable();
+    sorted.dedup();
+    for &(dx, dy, dz) in &wood {
+        let axis = wood_axis(&sorted, (dx, dy, dz));
+        put(tx + dx, base + dy, tz + dz, tree.species.wood(), axis);
     }
     for (dx, dy, dz, b) in leaves {
-        put(tx + dx, base + dy, tz + dz, b);
+        put(tx + dx, base + dy, tz + dz, b, Axis::Y);
     }
 }
 
@@ -481,4 +516,92 @@ pub const MAX_HEIGHT: i32 = 18;
 /// Wood blocks overwrite leaves when two trees meet; leaves only fill air.
 pub fn is_wood(b: B) -> bool {
     matches!(b, B::Trunk | B::Birch)
+}
+
+#[cfg(test)]
+mod axis_tests {
+    use super::*;
+
+    #[test]
+    fn wood_lies_along_the_run_of_its_branch() {
+        // A trunk column at x=0, z=0, with a branch running east from its top and one running north from its foot.
+        let mut cells: Vec<(i32, i32, i32)> = (0..4).map(|y| (0, y, 0)).collect();
+        cells.extend([(1, 4, 0), (2, 4, 0), (0, 0, -1), (0, 0, -2)]);
+        cells.sort_unstable();
+        assert_eq!(wood_axis(&cells, (0, 2, 0)), Axis::Y, "trunk");
+        assert_eq!(wood_axis(&cells, (2, 4, 0)), Axis::X, "branch tip");
+        assert_eq!(wood_axis(&cells, (1, 4, 0)), Axis::X, "branch joint");
+        assert_eq!(wood_axis(&cells, (0, 4, 0)), Axis::Y, "top of the trunk");
+        assert_eq!(
+            wood_axis(&cells, (0, 0, -2)),
+            Axis::Z,
+            "branch tip running north"
+        );
+        assert_eq!(
+            wood_axis(&cells, (0, 0, -1)),
+            Axis::Z,
+            "branch running north"
+        );
+        assert_eq!(wood_axis(&cells, (0, 0, 0)), Axis::Y, "foot of the trunk");
+    }
+
+    #[test]
+    fn grow_axes_places_the_same_cells_as_grow() {
+        let t = Tree {
+            species: Species::Oak,
+            x: 40,
+            base: 60,
+            z: -12,
+            biome: Biome::Meadow,
+            snowy: false,
+            seed: 99,
+        };
+        let mut a = Vec::new();
+        grow(&t, &mut |x, y, z, b| a.push((x, y, z, b as u8)));
+        let mut b = Vec::new();
+        grow_axes(&t, &mut |x, y, z, blk, _| b.push((x, y, z, blk as u8)));
+        assert_eq!(a, b);
+    }
+}
+
+#[cfg(test)]
+mod axis_share_tests {
+    use super::*;
+
+    #[test]
+    fn trees_grow_some_sideways_wood() {
+        let mut lying = 0;
+        let mut total = 0;
+        for seed in 0..200u64 {
+            for species in [
+                Species::Oak,
+                Species::Birch,
+                Species::Spruce,
+                Species::Maple,
+            ] {
+                let t = Tree {
+                    species,
+                    x: 0,
+                    base: 60,
+                    z: 0,
+                    biome: Biome::Meadow,
+                    snowy: false,
+                    seed,
+                };
+                grow_axes(&t, &mut |_, _, _, b, axis| {
+                    if is_wood(b) {
+                        total += 1;
+                        if axis != Axis::Y {
+                            lying += 1;
+                        }
+                    }
+                });
+            }
+        }
+        println!("wood cells {total}, lying {lying}");
+        assert!(
+            lying > 0 && lying < total,
+            "some wood lies sideways, most stands"
+        );
+    }
 }
