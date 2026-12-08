@@ -456,8 +456,6 @@ fn season_mode(block: usize) -> u8 {
         return 1;
     }
     let winter_only = [
-        B::OliveGrass,
-        B::OliveLight,
         B::LeafOlive,
         B::LeafOliveLight,
         B::AutumnLeaf,

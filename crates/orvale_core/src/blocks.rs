@@ -51,6 +51,7 @@ const BASE_DEFS: [BlockDef; 85] = [
     BlockDef::cube("birch", [236, 231, 216], 1.2, Material::Wood),
     BlockDef::cube("forest_grass", [52, 130, 60], 0.6, Material::Earth),
     BlockDef::cube("forest_light", [74, 150, 72], 0.6, Material::Earth),
+    // Retired 8 Dec 2026 (see `ids::RETIRED_BLOCKS`): kept for the numbers, never generated or offered.
     BlockDef::cube("olive_grass", [166, 150, 62], 0.6, Material::Earth),
     BlockDef::cube("olive_light", [188, 172, 84], 0.6, Material::Earth),
     BlockDef::cube("pine_grass", [34, 84, 64], 0.6, Material::Earth),

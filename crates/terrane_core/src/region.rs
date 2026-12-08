@@ -45,12 +45,16 @@ pub struct BlockIds {
     pub table: Names,
     /// Names of the blocks in an old `TRN2` file, by the number it wrote. Empty means the numbers are the ids.
     pub legacy: &'static [&'static str],
+    /// Retired names and the name each reads as now: a save that names the first reads the second, so a block that
+    /// no longer generates still loads. Empty when nothing is retired.
+    pub retired: &'static [(&'static str, &'static str)],
 }
 
 impl BlockIds {
     pub const UNNAMED: BlockIds = BlockIds {
         table: Names::new("unnamed", &[]),
         legacy: &[],
+        retired: &[],
     };
 
     /// The name a block is written under: its canonical table name (`namespace:name`), or `#<number>` when the table
@@ -68,6 +72,13 @@ impl BlockIds {
         if self.table.names.is_empty() {
             return name.strip_prefix('#')?.parse().ok();
         }
+        // A retired name reads as the name it became. Keys may carry a namespace (`ns:name`).
+        let bare = name.rsplit(':').next().unwrap_or(name);
+        let name = self
+            .retired
+            .iter()
+            .find(|(old, _)| *old == bare)
+            .map_or(name, |(_, new)| *new);
         self.table.id_of(name).and_then(|i| u8::try_from(i).ok())
     }
 
@@ -832,10 +843,12 @@ mod tests {
         let before = BlockIds {
             table: Names::new("demo", &NAMES),
             legacy: &[],
+            retired: &[],
         };
         let after = BlockIds {
             table: Names::new("demo", &REORDERED),
             legacy: &[],
+            retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut ov = Overrides::default();
@@ -859,10 +872,12 @@ mod tests {
         let before = BlockIds {
             table: Names::new("demo", &NAMES),
             legacy: &[],
+            retired: &[],
         };
         let after = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt"]),
             legacy: &[],
+            retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut ov = Overrides::default();
@@ -875,6 +890,32 @@ mod tests {
         let back = again.load_edits(pos).expect("the chunk reads");
         assert_eq!(back.get(0), None);
         assert_eq!(back.get(1), Some(1));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_retired_name_reads_as_the_name_it_became() {
+        let dir = scratch("retired");
+        let before = BlockIds {
+            table: Names::new("demo", &["air", "stone", "moss"]),
+            legacy: &[],
+            retired: &[],
+        };
+        // `moss` is retired into `grass`, which the new table holds at id 2.
+        let after = BlockIds {
+            table: Names::new("demo", &["air", "stone", "grass", "moss"]),
+            legacy: &[],
+            retired: &[("moss", "grass")],
+        };
+        let pos = ChunkPos::new(0, 1, 0, 0);
+        let mut ov = Overrides::default();
+        ov.set(0, 2); // moss
+        let mut store = RegionStore::open_with(&dir, before).unwrap();
+        store.save_edits(pos, &ov);
+        store.flush().unwrap();
+        let mut again = RegionStore::open_with(&dir, after).unwrap();
+        let back = again.load_edits(pos).expect("the chunk reads");
+        assert_eq!(back.get(0), Some(2), "moss loads as grass");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -896,6 +937,7 @@ mod tests {
         let ids = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
             legacy: &OLD,
+            retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut store = RegionStore::open_with(&dir, ids).unwrap();
@@ -930,6 +972,7 @@ mod tests {
         let ids = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
             legacy: &OLD,
+            retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut store = RegionStore::open_with(&dir, ids).unwrap();
@@ -1063,6 +1106,7 @@ mod tests {
         let ids = BlockIds {
             table: Names::new("demo", &["air", "stone", "dirt", "grass"]),
             legacy: &OLD,
+            retired: &[],
         };
         let pos = ChunkPos::new(0, 1, 0, 0);
         let mut store = RegionStore::open_with(&dir, ids).unwrap();

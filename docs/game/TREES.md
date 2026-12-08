@@ -37,12 +37,12 @@ shade; about a third of the leaves use the shade, so each species varies subtly 
 | Biome | Ground and leaf base | Leaf shade | Species |
 | --- | --- | --- | --- |
 | Forest | ForestGrass 52, 130, 60 | ForestLight 74, 150, 72 | Oak, birch, willow |
-| Autumn | OliveGrass 166, 150, 62 | OliveLight 188, 172, 84 | Maple, birch |
+| Autumn | Grass block in olive 166, 150, 62 (OliveGrass and OliveLight retired 8 Dec 2026) | same grass block | Maple, birch |
 | Meadow | Grass 75, 179, 58 | LightLeaf 111, 191, 74 | Acacia, birch |
 | Pine forest | PineGrass 34, 84, 64 | PineLight 52, 112, 84 | Spruce |
 | Snow | Snow | PineLight | Spruce, snow-capped on top tiers |
 
-Beach and ocean keep sand. Desert ground is straw (Wheat) with olive patches; sand is shore-only. Birch bark is `Birch` 236, 231, 216, close to First light #FDFCC1.
+Beach and ocean keep sand. Desert ground is the grass block in straw colour; sand is shore-only. Birch bark is `Birch` 236, 231, 216, close to First light #FDFCC1.
 The sunset mood of the Orvale look palette (`BRAND_DIRECTIONS.md`) is carried by the lighting and fog, not these greens.
 
 Open: the forest and autumn greens are the most saturated colors in the world so far; check them at
