@@ -13,4 +13,6 @@ for autumn and steppe is `terrain::OLIVE_GRASS` (166, 150, 62). Desert keeps its
   and the desert and steppe patches.
 - Seagrass blade tips use `ForestLight` and `PineLight` instead of olive.
 - Autumn and steppe leaves keep `LeafOlive` (leaves are not ground; decide separately).
-- Not done: the olive shade of autumn ground and the lighter desert and steppe patches are gone; the grass colour's noise is the only variation left.
+- Autumn shade: a soft tint field on the autumn grass, weighted by the autumn part of the blend (`autumn_w`), as a constant olive step, so meadow stays meadow green. Autumn leaves use the blended `LeafOlive`, so they match.
+- Desert bare patches: the old fixed olive block became grass, so the desert patches are a wide, soft straw field (`salt::DESERT_PATCH`, one octave, ramp 0.36 to 0.76) and plants stay off them, as before.
+- Open: the desert edge and a meadow patch beside it were judged by eye on software renders; the measured mean shift on the meadow patch is about 7 red. The PC GPU check decides.
