@@ -46,3 +46,5 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **Linux build needs libasound2-dev first.** A fresh Linux box fails the release build in alsa-sys (pkg-config cannot find alsa). Instead: Install libasound2-dev, libxkbcommon-x11-0, libwayland-dev, pkg-config, mesa-vulkan-drivers and xvfb before cargo build. Checked on a fresh box, 8 Dec: build then passes.
 
 - **Build the game binary with -p orvale_game.** The binary terrane_app lives in package orvale_game; cargo build -p terrane_app printed Finished but left the old binary, so three captures showed stale code and a debug print never ran. Instead: Build with cargo build --release -p orvale_game --locked, and check target/release/terrane_app's timestamp before trusting a capture.
+
+- **Fresh container needs ALSA headers first.** cargo build of orvale_game failed in alsa-sys (pkg-config: alsa not found) on a new container. Instead: Run sh tools/setup_linux.sh before the first build (WORKFLOW section 2).

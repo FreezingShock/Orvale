@@ -797,6 +797,23 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
             ),
+            // Ground-level looks along a trail, a few blocks out from spawn, on three seeds. Each preset starts its own
+            // world (`seed` below), at a point on the trail's centre line: eye height, looking along the path.
+            "trail_s7" => (
+                Vec3::new(16.0, 61.4, 94.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
+            "trail_s2026" => (
+                Vec3::new(-437.0, 56.4, -141.0),
+                std::f32::consts::FRAC_PI_4,
+                -0.14,
+            ),
+            "trail_s1" => (
+                Vec3::new(-110.0, 53.4, 170.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.14,
+            ),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
@@ -804,7 +821,12 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             pos,
             yaw,
             pitch,
-            seed: None,
+            seed: match base {
+                "trail_s7" => Some(7),
+                "trail_s2026" => Some(2026),
+                "trail_s1" => Some(1),
+                _ => None,
+            },
             sun: sea_sun(base),
             night: night_of(name),
         });
