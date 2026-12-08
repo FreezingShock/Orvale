@@ -675,7 +675,11 @@ impl App {
                 crate::gpu_time::set_label(&p.name);
                 self.fps.capture_on = p.name.starts_with("fps_");
                 self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
-                self.item_title.pin(p.name.starts_with("hud_title"));
+                self.item_title.pin(
+                    p.name.starts_with("hud_title")
+                        || p.name.starts_with("hud_shift")
+                        || p.name == "hud_stack_all",
+                );
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
                 // `night_*_block` presets are the same hold, at night (see capture.rs `presets`).
                 let held = p
