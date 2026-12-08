@@ -56,8 +56,12 @@ pub struct Listing {
 
 /// Whether a block is the form of its model that the bag holds. The other states (a top slab, a hanging or wall
 /// lantern) are what a placement picks, so they are not items of their own.
-fn is_item_state(id: u8) -> bool {
+pub fn is_item_state(id: u8) -> bool {
     use terrane_core::{block::SlabHalf, model::Attach};
+    // A log lying along an axis is the upright log's other state: the bag holds the upright one.
+    if terrane_core::block::axis_info(id).is_some() {
+        return false;
+    }
     if let Some((_, half)) = crate::carpentry::slab_of(id) {
         return half == SlabHalf::Bottom;
     }
