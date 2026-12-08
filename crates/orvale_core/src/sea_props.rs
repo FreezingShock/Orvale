@@ -162,6 +162,7 @@ pub fn fine_props(props: &[seabed::Prop]) -> Vec<Prop> {
                     dz: az - oz,
                     turn,
                     scale: mirror * size,
+                    dy: 0.0,
                 },
             }
         })

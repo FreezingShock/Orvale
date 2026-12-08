@@ -264,6 +264,12 @@ impl World {
         self.slots.len()
     }
 
+    /// Every chunk now in memory, in no fixed order. A caller that needs an order must sort; one that only applies a
+    /// per-cell rule to each chunk does not.
+    pub fn loaded_positions(&self) -> Vec<ChunkPos> {
+        self.slots.keys().copied().collect()
+    }
+
     pub fn memory(&self) -> usize {
         self.bytes
     }

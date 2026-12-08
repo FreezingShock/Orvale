@@ -577,6 +577,32 @@ fn material_look(key: &str) -> Option<Look> {
             form: Form::Tool,
             glow: [0xA8, 0x7B, 0x4B],
         },
+        "orvale:wheat_seeds" => small(
+            forge::lump(
+                7,
+                [
+                    [0x8A, 0x62, 0x2E],
+                    [0xC8, 0xA0, 0x52],
+                    [0xE2, 0xC2, 0x78],
+                    [0xFA, 0xEC, 0xB4],
+                ],
+                None,
+            ),
+            [0xC8, 0xA0, 0x52],
+        ),
+        "orvale:fertilizer" => small(
+            forge::lump(
+                11,
+                [
+                    [0x2E, 0x4A, 0x22],
+                    [0x46, 0x6C, 0x32],
+                    [0x66, 0x8E, 0x48],
+                    [0xB8, 0xD8, 0x86],
+                ],
+                None,
+            ),
+            [0x66, 0x8E, 0x48],
+        ),
         "orvale:sap" => small(
             forge::drop_of([SAP_DEEP, SAP, SAP_LIGHT, [0xFF, 0xF0, 0xC0]]),
             SAP,
@@ -975,6 +1001,8 @@ mod tests {
             "orvale:stick",
             "orvale:bucket",
             "orvale:water_bucket",
+            "orvale:wheat_seeds",
+            "orvale:fertilizer",
             "orvale:sap",
             "orvale:gem_dust",
             "orvale:sapling",

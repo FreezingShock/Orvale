@@ -294,18 +294,19 @@ fn grass_dry() -> Vec<Voxel> {
 }
 
 fn wheat() -> Vec<Voxel> {
+    // The ripe plant in the same style as the growing stages: separate stalks on the 2-cell lattice, each with its
+    // own height, and a gold ear on top.
     let mut c = Canvas::new();
-    for z in 0..10i32 {
-        for x in 0..10i32 {
+    for z in (1..10i32).step_by(2) {
+        for x in (1..10i32).step_by(2) {
             let h = hash(x as u32 + 9, z as u32 + 211);
-            if h % 100 >= 48 {
+            if h % 100 >= 70 {
                 continue;
             }
             let ht = 6 + ((h >> 8) % 3) as i32;
             for y in 0..ht {
                 c.set(x, y, z, if y < ht / 2 { DRY_D } else { DRY });
             }
-            // the ear: gold, with a thin awn on top
             c.set(x, ht, z, GOLD);
             c.set(x, ht + 1, z, DRY_L);
         }
@@ -313,23 +314,42 @@ fn wheat() -> Vec<Voxel> {
     c.flat()
 }
 
-/// A growing wheat stalk at `stage` (0 sprout to 6 flower), the ripe `wheat` shape cut down to size. Each stage is
-/// taller than the last, and the ear only shows from the joint stage on.
+/// A growing wheat plant at `stage` (0 sprout to 6 golden), built in green and turning gold as it grows. Stage 7 is
+/// the ripe `wheat` shape above. Stalks stand apart on a 2-cell lattice, each with its own height, so a stage reads as
+/// separate stalks and not a solid block. Each stage has its own height range, colours and ear length:
+/// 0 sprout (a few short green blades), 1 leafy, 2 tall green, 3 heading (light green ear tips), 4 joint (ears
+/// turning), 5 boot (gold ears forming), 6 golden (full gold ears).
 fn wheat_growing(stage: u8) -> Vec<Voxel> {
+    // The golden stage's ears: brighter than the boot stage's, so the last two read apart.
+    const WHEAT_RIPE_GOLD: Rgb = [0xFF, 0xD2, 0x5A];
+    // (share of lattice cells holding a stalk, out of 100, height range, stalk low and high colour, ear colour and
+    // its length in voxels)
+    let (fill, lo, hi, low, high, ear): (u32, i32, i32, Rgb, Rgb, Option<(Rgb, i32)>) = match stage
+    {
+        0 => (45, 1, 2, LEAF_D, LEAF, None),
+        1 => (55, 2, 3, LEAF_D, LEAF, None),
+        2 => (65, 3, 5, LEAF_D, LEAF_L, None),
+        3 => (65, 5, 6, LEAF, LEAF_L, Some((LEAF_L, 2))),
+        4 => (65, 6, 7, LEAF, DRY, Some((DRY_L, 2))),
+        5 => (65, 7, 7, DRY_D, DRY, Some((GOLD, 2))),
+        _ => (65, 6, 6, DRY_D, DRY, Some((WHEAT_RIPE_GOLD, 3))),
+    };
     let mut c = Canvas::new();
-    let grow = i32::from(stage) + 2;
-    for z in 0..10i32 {
-        for x in 0..10i32 {
+    // Stalks sit on the odd cells of a 2-cell lattice, so there is a gap between any two.
+    for z in (1..10i32).step_by(2) {
+        for x in (1..10i32).step_by(2) {
             let h = hash(x as u32 + 9, z as u32 + 211);
-            if h % 100 >= 48 {
+            if h % 100 >= fill {
                 continue;
             }
-            let ht = ((6 + ((h >> 8) % 3) as i32) * grow / 9).max(1);
+            let ht = lo + ((h >> 8) % (hi - lo + 1) as u32) as i32;
             for y in 0..ht {
-                c.set(x, y, z, if y < ht / 2 { DRY_D } else { DRY });
+                c.set(x, y, z, if y < ht / 2 { low } else { high });
             }
-            if stage >= 4 {
-                c.set(x, ht, z, GOLD);
+            if let Some((colour, len)) = ear {
+                for k in 0..len {
+                    c.set(x, ht + k, z, colour);
+                }
             }
         }
     }
