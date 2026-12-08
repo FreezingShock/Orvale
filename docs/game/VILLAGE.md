@@ -109,3 +109,5 @@ inside the disc would need rotated shrines (plates, hit boxes and models are axi
 `interior` in `village.rs` furnishes each house by `use_of` (inferred from its build): cottage (hay bed, table with a lantern, cupboard, hearth), tavern (a bar, tables, stools, upstairs beds),
 smithy (bench, stump, ingot rack), barn (hay bales, stall rails), chapel (pews either side of an aisle, altar and lantern). The way in
 (door column, two cells deep) stays clear (test `every_house_has_furniture_and_a_clear_way_in`). Pieces are plain blocks for now. Still to do: a staircase to the tavern's upper floor, and slab/stair furniture once the stairs API is used here.
+
+Capture the rooms with `TERRANE_CAPTURE=preset:interior_cottage,interior_tavern,interior_tavern_up,interior_smithy,interior_chapel,interior_barn` (seed 7; the camera stands inside, so the roof does not matter). Shots: `/mnt/project-files/village-overhaul/v5/`.

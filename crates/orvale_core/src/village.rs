@@ -774,8 +774,8 @@ fn interior(h: &House, lx: i32, lz: i32, dy: i32) -> Option<B> {
             (1, 1, z) | (1, 2, z) if z == ez => Some(B::Thatch),
             (2, 1, z) if z == ez => Some(B::Plank),
             // A table with a lantern on it, a cupboard, and a hearth by the front wall.
-            (1, x, 2) if x == ex - 1 => Some(B::Plank),
-            (2, x, 2) if x == ex - 1 && h.lit => Some(B::Lantern),
+            (1, x, 2) if x == mid - 1 => Some(B::Plank),
+            (2, x, 2) if x == mid - 1 && h.lit => Some(B::Lantern),
             (1 | 2, x, z) if x == ex && z == ez => Some(B::Plank),
             (1 | 2, x, 1) if x == ex => Some(B::Cobble),
             _ => None,

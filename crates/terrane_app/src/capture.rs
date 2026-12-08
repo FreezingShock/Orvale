@@ -751,6 +751,30 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // Straight down over the spawn village from 60 blocks up (seed 7 has grass round it). For the LOD seam
             // stripes use `plaza` on seed 2026, where the plateau shows them at the level rings.
             "spawn_top" => (Vec3::new(-6.0, ground + 60.0, -6.0), FRAC_PI_4, -1.35),
+            // Standing inside each village building, a step past its door, to judge the furniture (seed 7).
+            // The roofs hide the rooms from outside, so the camera is placed in the room.
+            "interior_cottage" => (
+                Vec3::new(-13.5, ground + 2.4, 19.4),
+                std::f32::consts::FRAC_PI_2,
+                -0.2,
+            ),
+            "interior_tavern" => (
+                Vec3::new(-19.6, ground + 2.4, -8.0),
+                std::f32::consts::PI,
+                -0.25,
+            ),
+            "interior_tavern_up" => (
+                Vec3::new(-19.6, ground + 6.4, -8.0),
+                std::f32::consts::PI,
+                -0.25,
+            ),
+            "interior_smithy" => (
+                Vec3::new(8.0, ground + 2.4, -21.6),
+                -std::f32::consts::FRAC_PI_2,
+                -0.2,
+            ),
+            "interior_chapel" => (Vec3::new(21.6, ground + 2.4, -14.0), 0.0, -0.2),
+            "interior_barn" => (Vec3::new(25.6, ground + 2.6, 14.0), 0.0, -0.2),
             // The origin plaza from above the pavilions (seed 7).
             "plaza" => (
                 Vec3::new(0.0, 150.0, -110.0),
