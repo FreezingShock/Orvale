@@ -63,6 +63,11 @@ pub fn shadow_of(c: Color32) -> Color32 {
     Color32::from_rgb(c.r() / 4, c.g() / 4, c.b() / 4)
 }
 
+/// A stat icon's box: a 14 cell sprite at 2 points a cell.
+pub const ICON_BOX: f32 = 28.0;
+/// The least gap between a stat icon's box and its label. Callers may pass a closer label x; `stat_row` moves it out.
+pub const ICON_GAP: f32 = 8.0;
+
 /// One stat row in a tooltip. The icon, the name, the dots and the amount sit on whole pixels, and each has a 1 px
 /// dark shadow. The dots are light grey, one every 6 px on the text's baseline, and run from the name to the amount.
 #[allow(clippy::too_many_arguments)]
@@ -78,7 +83,8 @@ pub fn stat_row(
     right: f32,
 ) {
     let (x, y) = (x.round(), y.round());
-    let name_x = name_x.round();
+    // The label never sits closer than `ICON_GAP` to the icon's box, whatever the caller passed.
+    let name_x = name_x.max(x + ICON_BOX + ICON_GAP).round();
     let right = right.round();
     // The icon is drawn at 2 points a cell, an integer scale, so every cell is a crisp 2x2 block.
     let icon_at = pos2(x, y + 1.0);
