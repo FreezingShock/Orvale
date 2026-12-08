@@ -20,6 +20,42 @@ pub const FERTILIZER_MAX: u8 = 3;
 /// Ticks a crop needs at each stage before it can advance. The world's tick is in game ticks (20 a second).
 pub const TICKS_PER_STAGE: u64 = 20 * 60;
 
+/// The block name of each growing stage, 0 to 6 (sprout to flower). Stage `RIPE` is the `wheat` plant block itself.
+pub const STAGE_BLOCKS: [&str; 7] = [
+    "wheat_sprout",
+    "wheat_seedling",
+    "wheat_shoot",
+    "wheat_stalk",
+    "wheat_joint",
+    "wheat_boot",
+    "wheat_flower",
+];
+
+/// The block a crop at `stage` is: a growing block for 0 to 6, the `wheat` plant for `RIPE`.
+pub fn stage_block(stage: u8) -> Option<&'static str> {
+    match stage {
+        s if s < RIPE => STAGE_BLOCKS.get(usize::from(s)).copied(),
+        s if s == RIPE => Some("wheat"),
+        _ => None,
+    }
+}
+
+/// The stage a block name stands for, or `None` when it is not a crop block.
+pub fn stage_of_block(name: &str) -> Option<u8> {
+    if name == "wheat" {
+        return Some(RIPE);
+    }
+    STAGE_BLOCKS
+        .iter()
+        .position(|&b| b == name)
+        .map(|i| i as u8)
+}
+
+/// Seeds plant only on tilled dirt, dry or wet, by block name.
+pub fn can_plant_on(ground: &str) -> bool {
+    matches!(ground, "tilled_dirt" | "wet_tilled_dirt")
+}
+
 /// Hash of a position, a tick and a salt: the only source of randomness here. Deterministic and well mixed.
 pub fn hash(x: i32, y: i32, z: i32, tick: u64, salt: u64) -> u64 {
     let mut h = salt ^ 0x9E37_79B9_7F4A_7C15;
@@ -165,6 +201,25 @@ mod tests {
             assert!((1..=2).contains(&w));
             assert!((1..=3).contains(&s));
         }
+    }
+
+    #[test]
+    fn every_stage_has_a_block_and_round_trips() {
+        for stage in 0..=RIPE {
+            let name = stage_block(stage).expect("a block per stage");
+            assert_eq!(stage_of_block(name), Some(stage), "{name}");
+        }
+        assert_eq!(stage_block(RIPE + 1), None);
+        assert_eq!(stage_of_block("dirt"), None);
+    }
+
+    #[test]
+    fn seeds_plant_on_tilled_dirt_only() {
+        assert!(can_plant_on("tilled_dirt"));
+        assert!(can_plant_on("wet_tilled_dirt"));
+        assert!(!can_plant_on("dirt"));
+        assert!(!can_plant_on("grass"));
+        assert!(!can_plant_on("stone"));
     }
 
     #[test]
