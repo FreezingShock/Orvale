@@ -99,6 +99,18 @@ impl Ui {
             });
     }
 
+    /// A mouse wheel turned by `lines` notches (positive up) at the pointer. Takes effect at the next `run`.
+    pub fn inject_wheel(&mut self, lines: f32) {
+        self.input
+            .egui_input_mut()
+            .events
+            .push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, lines),
+                modifiers: egui::Modifiers::default(),
+            });
+    }
+
     fn pixel_pos(&self, px: [f32; 2]) -> egui::Pos2 {
         let ppp = self.ctx.pixels_per_point();
         egui::pos2(px[0] / ppp, px[1] / ppp)

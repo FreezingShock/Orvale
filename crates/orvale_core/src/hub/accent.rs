@@ -47,6 +47,7 @@ pub const fn of_cat(c: Cat) -> Option<Rgb> {
         Cat::Fishing => Some(of(HubSkill::Fishing)),
         Cat::General => None,
         Cat::Special => Some(SPECIAL),
+        Cat::Carpentry => Some(of(HubSkill::Carpentry)),
     }
 }
 

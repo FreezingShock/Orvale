@@ -60,6 +60,9 @@ pub const LANDMARK_RING_ANGLE: u64 = 0xA11;
 pub const LANDMARK_RING_DIST: u64 = 0xB22;
 pub const TRAIL_WARP_X: u64 = 0x77;
 pub const TRAIL_WARP_Z: u64 = 0x78;
+pub const TRAIL_WIDTH: u64 = 0x79;
+pub const TRAIL_EDGE: u64 = 0x7A;
+pub const TRAIL_EDGE_CLUMP: u64 = 0x7B;
 // --- gen.rs: trees and landmarks ---
 pub const TREE_CELL_X: u64 = 0x51;
 pub const TREE_CELL_Z: u64 = 0x52;

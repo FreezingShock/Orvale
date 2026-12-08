@@ -13,3 +13,5 @@ rules are in `PITFALLS.md`. How the code works: `docs/kb/game/items-recipes-loot
 - **Escape left the Hearthbook flag set.** Escape hid the Pack and the book but kept book_open. The next M needed a third press, and the script expected the Pack, not the book (8 Dec, found headless). Instead: Close the book in shut_pack. Assert book closed in the script after every close key.
 
 - **A crafting cell that copies a kind loses and duplicates items.** The Pack's grid kept the bag's stack and only named a kind, so a drop looked like it jumped and a craft never used the materials up (8 Dec). Instead: a cell is a real slot, so what goes in leaves the bag; test with a conserving fuzz (`inventory_fuzz`, `drag_state`) and `expect owned` in an input script.
+
+- **Scripted scroll must reach egui.** Act::Scroll only called on_scroll, which returns early while a menu is open, so wheel scrolling in menus could not be scripted or seen in captures. Instead: Use the script's scroll step (now injects egui::Event::MouseWheel via Ui::inject_wheel) and capture after it.
