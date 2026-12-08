@@ -83,8 +83,9 @@ wait 10
 key tap KeyM
 wait 20
 expect book open
-# M does not close the Hearthbook here, and Escape does not either, so this walk runs with it open.
-# Its close is covered by hearthbook_rapid_toggle and chat_close_then_m.
+key tap Escape
+wait 20
+expect book closed
 mark
 key down KeyW
 wait_ms 600
