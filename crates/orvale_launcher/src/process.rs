@@ -69,7 +69,10 @@ pub fn check(root: PathBuf, tx: Sender<Event>) {
 
 /// The status against origin/main, and the `git log` text when origin was reached.
 fn fetch_and_count(root: &Path) -> (Status, Option<String>) {
-    if let Err(e) = git(root, &["fetch", "--quiet", "--tags", "origin", "main"]) {
+    // An explicit refspec writes refs/remotes/origin/main even in a single-branch clone, where a bare `fetch origin main`
+    // updates only FETCH_HEAD and origin/main is missing or stale (the badge then read "Up to date" 86 commits behind).
+    let main = "+refs/heads/main:refs/remotes/origin/main";
+    if let Err(e) = git(root, &["fetch", "--quiet", "--tags", "origin", main]) {
         return (Status::Offline(first_line(&e)), None);
     }
     let log = git(
