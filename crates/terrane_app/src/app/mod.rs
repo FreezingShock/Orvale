@@ -133,6 +133,8 @@ struct App {
     mining: orvale_core::mining::Mining,
     /// Capture only: a crack stage to show on the aimed block, without breaking it.
     crack_preview: Option<u8>,
+    /// The last cell and crack stage a hit tick played for, so each stage plays once (see `frame::hit_tick`).
+    last_hit: Option<([i32; 3], u8)>,
     /// The G quick switcher.
     switcher: switcher::Switcher,
     /// Dropped items and the Pack's open state (see `hud`).
@@ -278,6 +280,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         aimed: None,
         mining: orvale_core::mining::Mining::default(),
         crack_preview: None,
+        last_hit: None,
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
         profile: crate::hud::fresh_profile(),
