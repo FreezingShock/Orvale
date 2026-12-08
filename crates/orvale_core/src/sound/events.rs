@@ -25,6 +25,8 @@ pub enum Event {
     Equip,
     /// A piece of armour comes off: the clink in reverse.
     Unequip,
+    /// The player takes damage: a low thud.
+    Hurt,
 }
 
 /// The sound an event makes.
@@ -45,5 +47,6 @@ pub fn sound_for(event: Event) -> Sound {
         Event::CollectionTier => Ui::CollectionTier,
         Event::Equip => Ui::Equip,
         Event::Unequip => Ui::Unequip,
+        Event::Hurt => Ui::Hurt,
     })
 }
