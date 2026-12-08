@@ -268,7 +268,7 @@ fn fs_main(in: VOut) -> @location(0) vec4<f32> {
 // 0 solid, 1 outer face, 2 inner face, 3 near shell, 4 far shell.
 // A hole is a fine texel hash mixed with a coarse one, so holes come in small ragged clusters, not static.
 const HOLES_OUTER = 0.47;
-const HOLES_INNER = 0.40;
+const HOLES_INNER = 0.30;
 const HOLES_SHELL = 0.53;
 const HOLES_SHELL2 = 0.57;
 
@@ -287,8 +287,23 @@ fn leaf_texels(dist: f32) -> f32 {
 const CARD_CLOSE = 4.0;
 const CARD_NEAR = 48.0;
 
+// Leaves take no dither crossfade (decision 2026-12-04), but both rings still draw them across the band where two
+// levels meet, so coarse leaf cells (up to 8 blocks wide) stood in the middle of the finer ring's trees. Instead the
+// leaves switch whole at the middle of the band: the finer ring's leaves win where the ground is more than half a
+// coarse chunk inside its edge, the coarser ring's leaves win everywhere else. Each fragment is drawn exactly once.
+fn leaf_ring_keep(lod: u32, p: vec3<f32>) -> bool {
+    if (lod > 0u && ring_inside(lod - 1u, p) && ring_inset(lod - 1u, p) >= 0.5 * ring_size(lod)) {
+        return false;
+    }
+    if (lod + 1u < RINGS && ring_inside(lod + 1u, p) && ring_inset(lod, p) < 0.5 * ring_size(lod + 1u)) {
+        return false;
+    }
+    return true;
+}
+
 @fragment
 fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
+    if (!leaf_ring_keep(u32(in.lod + 0.5), in.world)) { discard; }
     // Bits 0-5 only: the leaf face and kind. Bits 6-7 are the occlusion level.
     let code = u32(in.face * 255.0 + 0.5) & 63u;
     let face = code & 7u;
@@ -327,6 +342,9 @@ fn fs_leaf(in: VOut) -> @location(0) vec4<f32> {
         if (kind == 4u) { share = HOLES_SHELL2; }
         // Far canopies keep their holes but fewer, so a distant forest still reads as a mass.
         share = share - 0.12 * smoothstep(120.0, 400.0, dist);
+        // Coarse levels have no inner layer behind the holes, so a hole there is a see-through gap in the canopy:
+        // keep few of them, and the tree reads as a mass instead of a hollow shell.
+        if (in.lod > 0.5) { share = share * 0.5; }
         // Cards close to the eye are mostly holes (see CARD_CLOSE).
         if (is_card) { share = share + 0.45 * (1.0 - smoothstep(1.0, CARD_CLOSE, dist)); }
         // Oak and birch thin out in winter: bare branches show through.
