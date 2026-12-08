@@ -325,6 +325,50 @@ pub fn gallery_cells() -> Vec<([i32; 3], BlockId)> {
     out
 }
 
+/// Where the terrain lab stands (`TERRANE_TERRAIN_LAB`): a stone platform far from spawn, in a world that never saves.
+pub const TERRAIN_LAB_AT: [i32; 3] = [1100, 180, 1100];
+
+/// The terrain lab: the five terrain blocks in a row (cubes), their bottom slabs one row over and their top slabs
+/// a row beyond, all on one platform so the shot shows each form and its colour side by side.
+pub fn terrain_lab_cells() -> Vec<([i32; 3], BlockId)> {
+    let [x0, y0, z0] = TERRAIN_LAB_AT;
+    let at = |x: i32, y: i32, z: i32| [x0 + x, y0 + y, z0 + z];
+    let stone = blocks::REGISTRY.id_of("stone").unwrap_or(0);
+    let mut out = Vec::new();
+    for x in 0..=15 {
+        for z in -1..=8 {
+            out.push((at(x, -1, z), stone));
+        }
+    }
+    for (i, &(base, bottom, top)) in blocks::TERRAIN_SLABS.iter().enumerate() {
+        let x = 1 + i as i32 * 3;
+        if let Some(id) = blocks::REGISTRY.id_of(base) {
+            out.push((at(x, 0, 1), id));
+        }
+        if let Some(id) = blocks::REGISTRY.id_of(bottom) {
+            out.push((at(x, 0, 4), id));
+        }
+        if let Some(id) = blocks::REGISTRY.id_of(top) {
+            out.push((at(x, 0, 7), id));
+        }
+    }
+    out
+}
+
+/// Camera poses for the terrain lab: eye, yaw and pitch, as the carpentry lab's are.
+pub fn terrain_lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = TERRAIN_LAB_AT;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("terrain_lab_front", [8.0, 4.0, -7.0], [8.0, 0.5, 4.0]),
+        look("terrain_lab_close", [4.0, 1.9, -2.5], [6.0, 0.5, 3.0]),
+    ]
+}
+
 /// Camera for gallery row `row`: eye, yaw and pitch, looking north (-z) and down at the row.
 pub fn gallery_view(row: usize) -> ([f32; 3], f32, f32) {
     let [x0, y0, z0] = GALLERY_AT;

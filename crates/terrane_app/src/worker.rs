@@ -229,11 +229,13 @@ fn worker(
     let lab = std::env::var_os("TERRANE_LANTERN_LAB").is_some();
     // The carpentry lab (TERRANE_CARPENTRY_LAB): a platform of fences and slabs, built the same way.
     let carpentry = std::env::var_os("TERRANE_CARPENTRY_LAB").is_some();
+    // The terrain lab (TERRANE_TERRAIN_LAB): the five terrain blocks and their slabs on a platform (`block_art`).
+    let terrain = std::env::var_os("TERRANE_TERRAIN_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
     let logs = std::env::var_os("TERRANE_LOG_LAB").is_some();
     // The farm lab (TERRANE_FARM_LAB): wet and dry tilled rows beside a water channel (`orvale_core::farming::lab_cells`).
     let farm = std::env::var_os("TERRANE_FARM_LAB").is_some();
-    let store = if gallery || lab || carpentry || logs || farm {
+    let store = if gallery || lab || carpentry || logs || farm || terrain {
         None
     } else {
         RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
@@ -284,6 +286,11 @@ fn worker(
     let mut lab_wet_pending = farm;
     if logs {
         for ([x, y, z], id) in orvale_core::logs::lab_cells() {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if terrain {
+        for ([x, y, z], id) in orvale_core::block_art::terrain_lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
