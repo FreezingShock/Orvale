@@ -473,7 +473,7 @@ fn bind_row(ui: &mut Ui, beat: Beat, s: &mut Settings, map: &Map, menu: &mut Men
 }
 
 fn interface(ui: &mut Ui, s: &mut Settings, p: f32) {
-    let rows = Rows::new(p, 9);
+    let rows = Rows::new(p, 10);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Interface"));
     if let Some(v) = reveal::element(ui, rows.next(), |ui| {
         widgets::slider(
@@ -492,6 +492,16 @@ fn interface(ui: &mut Ui, s: &mut Settings, p: f32) {
     reveal::element(ui, rows.next(), |ui| {
         widgets::toggle(ui, "FPS counter", &mut s.show_fps, None)
     });
+    if let Some(i) = reveal::element(ui, rows.next(), |ui| {
+        choice(
+            ui,
+            "Shift bar",
+            &["Stack", "Beside"],
+            usize::from(s.shift_bar),
+        )
+    }) {
+        s.shift_bar = i as u8;
+    }
     ui.add_space(18.0);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Minimap"));
     reveal::element(ui, rows.next(), |ui| {

@@ -611,8 +611,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // the old spot at z 12 had a dark pavilion wall across the right half of the frame (seed 7).
             "hud_drops" | "hud_hotbar" | "hud_hotbar_slide" | "hud_title" | "hud_title_rise"
             | "hud_chat_box" | "hud_stamina_full" | "hud_stamina_half" | "hud_stamina_empty"
-            | "hud_stamina_refuse" | "hud_shift_stack" | "hud_shift_ring" | "hud_shift_beside"
-            | "hud_stack_all" => (
+            | "hud_stamina_refuse" | "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
                 std::f32::consts::FRAC_PI_2,
                 -0.4,
