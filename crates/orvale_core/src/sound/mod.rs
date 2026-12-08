@@ -266,6 +266,7 @@ pub fn surface_of(block: u8) -> Option<Surface> {
         "sand" => Surface::Sand,
         "snow" => Surface::Snow,
         "gravel" | "pebble" => Surface::Gravel,
+        "tilled_dirt" | "wet_tilled_dirt" => Surface::Dirt,
         _ => match def.material {
             Material::Wood => Surface::Wood,
             Material::Stone | Material::Metal | Material::Glass => Surface::Stone,

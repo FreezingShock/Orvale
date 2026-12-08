@@ -72,6 +72,12 @@ impl Entry {
 /// Pairs of kinds that share a name on purpose, with the reason. Each one is checked against the list: it must repeat.
 pub const SHARED: &[(&str, Kind, Kind, &str)] = &[
     (
+        "bucket",
+        Kind::Prop,
+        Kind::Material,
+        "the bucket prop is the pail a well draws with, and the carried bucket is the same pail as an item (farming.rs)",
+    ),
+    (
         "wheat",
         Kind::Block,
         Kind::Prop,

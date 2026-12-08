@@ -1267,6 +1267,46 @@ pub fn log() -> Vec<Piece> {
 }
 
 /// A stick: a thin twig with a knot and a side shoot, held like a tool.
+/// The bucket, empty or holding water (`water`): a bevelled pail with a bail handle. The water shows as a gem inlay
+/// across the top, so the two read apart at a glance and both keep the Iron tier's metal.
+pub fn bucket(water: bool) -> Vec<Piece> {
+    let sw = Swatch {
+        gem: water.then_some([0x3C, 0x8C, 0xBE]),
+        ..SWATCHES[1]
+    };
+    extrude(if water { BUCKET_WATER } else { BUCKET_EMPTY }, &sw)
+}
+
+const BUCKET_EMPTY: &[&str] = &[
+    "..HHHHHHHHHHHH..",
+    "..H..........H..",
+    "................",
+    ".KKKKKKKKKKKKKK.",
+    ".LLLLLLLLLLLLLL.",
+    ".MMMMMMMMMMMMMM.",
+    ".MMMMMMMMMMMMMM.",
+    "..MMMMMMMMMMMM..",
+    "..MMMMMMMMMMMM..",
+    "...MMMMMMMMMM...",
+    "...MMMMMMMMMM...",
+    "....KKKKKKKK....",
+];
+
+const BUCKET_WATER: &[&str] = &[
+    "..HHHHHHHHHHHH..",
+    "..H..........H..",
+    "................",
+    ".KKKKKKKKKKKKKK.",
+    ".EEEEEEEEEEEEEE.",
+    ".MMMMMMMMMMMMMM.",
+    ".MMMMMMMMMMMMMM.",
+    "..MMMMMMMMMMMM..",
+    "..MMMMMMMMMMMM..",
+    "...MMMMMMMMMM...",
+    "...MMMMMMMMMM...",
+    "....KKKKKKKK....",
+];
+
 pub fn stick() -> Vec<Piece> {
     let sw = Swatch {
         handle: [0xA8, 0x7B, 0x4B],

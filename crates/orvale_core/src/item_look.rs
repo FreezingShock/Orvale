@@ -555,6 +555,16 @@ fn material_look(key: &str) -> Option<Look> {
             [0xFF, 0xE0, 0x70],
         ),
         "orvale:oak_log" => small(forge::log(), WOOD),
+        "orvale:bucket" => Look {
+            pieces: forge::bucket(false),
+            form: Form::Tool,
+            glow: [0x9A, 0xA8, 0xB8],
+        },
+        "orvale:water_bucket" => Look {
+            pieces: forge::bucket(true),
+            form: Form::Tool,
+            glow: [0x3C, 0x8C, 0xBE],
+        },
         "orvale:stick" => Look {
             pieces: forge::stick(),
             form: Form::Tool,
@@ -949,6 +959,8 @@ mod tests {
         for key in [
             "orvale:oak_log",
             "orvale:stick",
+            "orvale:bucket",
+            "orvale:water_bucket",
             "orvale:sap",
             "orvale:gem_dust",
             "orvale:sapling",
