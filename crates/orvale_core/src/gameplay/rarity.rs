@@ -6,6 +6,7 @@
 //! Legendary.
 
 use super::inventory::Stack;
+use super::item::Gear;
 use crate::theme::{self, Rgb};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,26 +87,28 @@ pub fn material(key: &str) -> Rarity {
 pub fn of(stack: &Stack) -> Rarity {
     match stack {
         Stack::Material { key, .. } => material(key),
-        Stack::Gear(gear) => {
-            let tier = gear.def().map_or(1, |d| d.tier.max(1));
-            let steps = usize::from(tier - 1) + usize::from(gear.prefix.is_some());
-            [
-                Rarity::Common,
-                Rarity::Uncommon,
-                Rarity::Rare,
-                Rarity::Epic,
-                Rarity::Legendary,
-                Rarity::Mythic,
-                Rarity::Divine,
-            ][steps.min(6)]
-        }
+        Stack::Gear(gear) => of_gear(gear),
     }
+}
+
+/// The rarity of one piece of gear: its tier, plus one step when it has a prefix.
+pub fn of_gear(gear: &Gear) -> Rarity {
+    let tier = gear.def().map_or(1, |d| d.tier.max(1));
+    let steps = usize::from(tier - 1) + usize::from(gear.prefix.is_some());
+    [
+        Rarity::Common,
+        Rarity::Uncommon,
+        Rarity::Rare,
+        Rarity::Epic,
+        Rarity::Legendary,
+        Rarity::Mythic,
+        Rarity::Divine,
+    ][steps.min(6)]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gameplay::item::Gear;
 
     #[test]
     fn gear_climbs_with_tier_and_prefix() {
