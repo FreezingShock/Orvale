@@ -66,18 +66,19 @@ fn slab_quads(p: &[u8], quads: &mut Vec<u64>, faces: &mut u32) {
                 let Some(info) = crate::block::slab_info(id) else {
                     continue;
                 };
-                let top = info.half == crate::block::SlabHalf::Top;
+                let top = info.lo >= 8;
                 for face in 0..6usize {
                     let (d, plus) = (face / 2, face % 2 == 0);
                     let mut n = [x as i32 + 1, y as i32 + 1, z as i32 + 1];
                     n[d] += if plus { 1 } else { -1 };
                     let nb = p[pidx(n[0] as usize, n[1] as usize, n[2] as usize)];
                     let whole = class_of(nb) == C_SOLID;
-                    let same_half =
-                        crate::block::slab_info(nb).is_some_and(|o| o.half == info.half);
-                    // The inner flat face (top of a bottom slab, bottom of a top slab) sits at the half: nothing covers it.
-                    let inner = d == 1 && (plus != top);
-                    let hidden = !inner && if d == 1 { whole } else { whole || same_half };
+                    let same_span = crate::block::slab_info(nb)
+                        .is_some_and(|o| o.lo == info.lo && o.hi == info.hi);
+                    // A flat face that sits inside the cell (the top of a span below the cell top, the bottom of a
+                    // span above the cell bottom) is at the cut: nothing covers it.
+                    let inner = d == 1 && if plus { info.hi < 16 } else { info.lo > 0 };
+                    let hidden = !inner && if d == 1 { whole } else { whole || same_span };
                     if hidden {
                         continue;
                     }
@@ -625,6 +626,42 @@ mod tests {
         let f = slab_faces(&mesh_padded(&p));
         assert_eq!(f.len(), 6);
         assert!(f.iter().all(|q| (q >> SLAB_TOP_BIT) & 1 == 1));
+    }
+
+    // A shaved block (tilled dirt): a full cell with its top at 15/16. Its faces are flagged like a slab's, the top
+    // face is the cut (not the cell top), and a neighbour with the same span hides the side between them.
+    const SHAVED: u8 = 250;
+
+    #[test]
+    fn a_shaved_block_is_cut_at_its_top_and_hides_its_twin_neighbour() {
+        crate::block::mark_shaved_block(SHAVED, Block::Dirt as u8, 15);
+        let info = crate::block::slab_info(SHAVED).expect("shaved");
+        assert_eq!((info.lo, info.hi), (0, 15));
+        let mut p = vec![0u8; P * P * P];
+        p[pidx(5, 5, 5)] = SHAVED;
+        let f = slab_faces(&mesh_padded(&p));
+        // A lone shaved cell has six faces, like a slab.
+        assert_eq!(f.len(), 6);
+        assert!(f.iter().all(|q| (q >> 32) & 255 == SHAVED as u64));
+        // Two shaved cells side by side share a face: the shared side is dropped, so 10 faces remain.
+        p[pidx(6, 5, 5)] = SHAVED;
+        let f = slab_faces(&mesh_padded(&p));
+        assert_eq!(f.len(), 10);
+    }
+
+    #[test]
+    fn slab_spans_are_unchanged_by_the_generalisation() {
+        slabs_known();
+        let lo = crate::block::slab_info(LOW).expect("low");
+        let hi = crate::block::slab_info(HIGH).expect("high");
+        assert_eq!(
+            (lo.lo, lo.hi, lo.half),
+            (0, 8, crate::block::SlabHalf::Bottom)
+        );
+        assert_eq!(
+            (hi.lo, hi.hi, hi.half),
+            (8, 16, crate::block::SlabHalf::Top)
+        );
     }
 
     #[test]
