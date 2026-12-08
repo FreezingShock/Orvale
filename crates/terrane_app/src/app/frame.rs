@@ -736,6 +736,7 @@ impl App {
                                 | "hud_tip_verdant"
                                 | "hud_icons_ore"
                                 | "hud_icons_armour"
+                                | "hud_icons_hoe"
                         );
                     self.hud.set_pack_open(pack_on);
                     self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
