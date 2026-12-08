@@ -42,6 +42,7 @@ pub mod sky;
 pub mod spring;
 pub mod terrain;
 pub mod toast;
+pub mod trail;
 pub mod tree;
 pub mod world;
 

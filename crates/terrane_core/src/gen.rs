@@ -115,6 +115,7 @@ impl Generator {
         let blank = Surface {
             h: 0.0,
             on_trail: false,
+            trail_coarse: false,
             water: SEA,
             water_near: SEA,
         };
