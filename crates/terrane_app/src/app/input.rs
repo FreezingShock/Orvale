@@ -603,6 +603,21 @@ impl App {
             };
             return;
         }
+        // With the chat's suggestion list showing, the wheel moves the list: one row a notch up or down. A pixel
+        // delta (a trackpad) counts about 40 pixels a notch, as the map's zoom does.
+        if self.chat.open && y != 0.0 {
+            let rows = self.chat.suggestions().len();
+            if rows > 0 {
+                let notches = match delta {
+                    MouseScrollDelta::LineDelta(..) => y,
+                    MouseScrollDelta::PixelDelta(_) => y / 40.0,
+                };
+                self.chat
+                    .typing
+                    .scroll_selection(-(notches.round() as i32), rows);
+                return;
+            }
+        }
         if self.game.menu_open() || self.hud.pack_open {
             return;
         }

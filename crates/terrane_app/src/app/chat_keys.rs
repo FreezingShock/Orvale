@@ -12,7 +12,7 @@ use terrane_core::chat::Kind;
 
 /// Seconds between samples of the top right readout: four a second.
 const READOUT_INTERVAL: f32 = 0.25;
-use terrane_core::command::{self, Suggestion};
+use terrane_core::command;
 use terrane_core::coord;
 use terrane_core::player::EYE_HEIGHT;
 use winit::event::{ElementState, KeyEvent};
@@ -121,25 +121,25 @@ impl App {
             PhysicalKey::Code(KeyCode::Escape) => self.close_chat(),
             PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => self.send_chat(),
             PhysicalKey::Code(KeyCode::Tab) => {
-                let suggestions = self.chat_suggestions();
+                let suggestions = self.chat.suggestions();
                 if let Some(s) = suggestions.get(self.chat.typing.selected) {
                     let insert = s.insert.clone();
                     self.chat.typing.accept(&insert);
                 }
             }
             PhysicalKey::Code(KeyCode::ArrowUp) => {
-                if self.chat_suggestions().is_empty() {
+                let rows = self.chat.suggestions().len();
+                if rows == 0 {
                     self.chat.typing.history_up();
                 } else {
-                    let rows = self.chat_suggestions().len();
                     self.chat.typing.move_selection(-1, rows);
                 }
             }
             PhysicalKey::Code(KeyCode::ArrowDown) => {
-                if self.chat_suggestions().is_empty() {
+                let rows = self.chat.suggestions().len();
+                if rows == 0 {
                     self.chat.typing.history_down();
                 } else {
-                    let rows = self.chat_suggestions().len();
                     self.chat.typing.move_selection(1, rows);
                 }
             }
@@ -152,11 +152,6 @@ impl App {
             }
         }
         true
-    }
-
-    /// The suggestions for the line as it is now.
-    fn chat_suggestions(&self) -> Vec<Suggestion> {
-        command::suggest(&self.chat.typing.text, commands::SPECS)
     }
 
     /// Open the box with `prefill` in it, and let go of the mouse so it can be used.
@@ -715,15 +710,26 @@ impl App {
     }
 
     /// Capture presets for the chat. `chat_lines` shows the log alone; `chat_box` opens the box on the
-    /// command list; `chat_tp` opens it on `/tp ` to show the coordinate examples. All put a few lines in
-    /// the log first, written a couple of seconds before the shot. `hud_chat_box` is `chat_box` over the HUD:
+    /// command list; `chat_tp` opens it on `/tp ` to show the coordinate examples. `chat_give` opens `/give `
+    /// (the item list, longer than the window, so it shows the scroll bar); `chat_give_later` types a line to
+    /// the third argument, whose rows show the whole command; `chat_give_scrolled` is `chat_give` with the
+    /// highlight moved down the list. All put a few lines in the log first, written a couple of seconds before
+    /// the shot. `hud_chat_box` is `chat_box` over the HUD:
     /// only the `hud_*` presets draw the hotbar, so the chat's place beside it can be checked.
     pub(super) fn chat_preset(&mut self, name: &str) {
         let base = name.split('+').next().unwrap_or(name);
         let base = base.strip_prefix("hud_").unwrap_or(base);
         // Every pose starts with the box closed and an empty log, as a run of that pose alone would. Without this, a
         // chat pose (chat_box leaves the box open on /gamemode) leaks its box and lines into the poses after it.
-        if base != "chat_lines" && base != "chat_box" && base != "chat_tp" {
+        const CHAT_POSES: [&str; 6] = [
+            "chat_lines",
+            "chat_box",
+            "chat_tp",
+            "chat_give",
+            "chat_give_later",
+            "chat_give_scrolled",
+        ];
+        if !CHAT_POSES.contains(&base) {
             self.chat.open = false;
             self.chat.typing.text.clear();
             self.chat.log = Default::default();
@@ -754,6 +760,13 @@ impl App {
             self.open_chat("/gamemode ");
         } else if base == "chat_tp" {
             self.open_chat("/tp ");
+        } else if base == "chat_give" {
+            self.open_chat("/give ");
+        } else if base == "chat_give_later" {
+            self.open_chat("/give oak_log 16 ");
+        } else if base == "chat_give_scrolled" {
+            self.open_chat("/give ");
+            self.chat.typing.selected = 14;
         } else {
             self.chat.open = false;
             self.chat.typing.text.clear();
