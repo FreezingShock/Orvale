@@ -1,9 +1,8 @@
 # Terrain blocks: coarse dirt, forest floor, granite, andesite, slate (8 Dec 2026)
 
 ## Made
-- Five terrain blocks and their ten slabs (bottom and top), appended after the crops in the block table:
-  `coarse_dirt`, `forest_floor`, `granite`, `andesite`, `slate`. Ids 193 to 207 of the table (DEFS 178 to 192 before
-  this change, so new ids are the last 15 of 193; see the table test for exact positions).
+- Five terrain blocks and their ten slabs (bottom and top), appended after the crops: the last 15 ids of the block
+  table (`coarse_dirt` first, `slate_slab_top` last). The table test has the exact positions.
 - Art lines in `orvale_core/src/block_art.rs`: coarse dirt (pebbles), forest floor (soil), granite and andesite
   (rock), slate (layers). Slabs take their base's art through the existing slab lookup.
 - Gallery: the five blocks added at the end of `GALLERY`.
