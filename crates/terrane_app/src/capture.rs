@@ -541,7 +541,8 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             // The first-person hand, standing on the plaza: idle, and mid-swing (the swing is pinned in the app).
             // Holding grass, a cobble block and the axe from hotbar key 1, west of the plaza tree.
             // `hand_hold_<item>` holds any catalogue item on hotbar key 1 (see `demo_hold`).
-            hold if hold.starts_with("hand_hold_") => (
+            // `grip_<class>_<A|B|C>` holds the class's item at the same spot, with that pick (see hud::model::grip_preset).
+            hold if hold.starts_with("hand_hold_") || hold.starts_with("grip_") => (
                 Vec3::new(-5.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.3,

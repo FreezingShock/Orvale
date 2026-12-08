@@ -629,6 +629,7 @@ impl App {
                 self.player.set_eye(p.pos);
                 // The first-person hand presets look out of the eye; every other pose is the usual behind view.
                 let first = p.name.starts_with("hand_")
+                    || p.name.starts_with("grip_")
                     || p.name.starts_with("spectator_")
                     || p.name.starts_with("item_");
                 self.player.view = if first {
@@ -650,9 +651,13 @@ impl App {
                 self.item_title.pin(p.name.starts_with("hud_title"));
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
                 // `night_*_block` presets are the same hold, at night (see capture.rs `presets`).
+                // The grip_ presets hold one item and show one pick of the first-person poses (see hud::model::grip_preset).
+                let grip = crate::hud::model::grip_preset(&p.name);
+                crate::hud::model::set_pick_override(grip.map(|(_, pick)| pick));
                 let held = p
                     .name
                     .strip_prefix("hand_hold_")
+                    .or(grip.map(|(item, _)| item))
                     .or((p.name.starts_with("night_") && p.name.ends_with("_block"))
                         .then_some("block"));
                 if let Some(what) = held {

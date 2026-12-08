@@ -28,8 +28,16 @@ const SWING_SECONDS: f32 = 0.34;
 const STRIKE_AT: f32 = 0.4;
 /// Seconds for the hand to rise into place when the view switches into first person.
 const RAISE_SECONDS: f32 = 0.32;
-/// Where the shoulder sits, in blocks from the eye: right, up, and forward, in the hand's own narrow view.
-const SHOULDER: Vec3 = Vec3::new(0.38, -0.46, 1.05);
+/// The three first-person hand positions (A, B, C): where the shoulder sits, in blocks from the eye, right, up and
+/// forward, in the hand's own narrow view. `hud::model::PICK.hand` chooses one.
+pub(crate) const HAND_POSES: [Vec3; 3] = [
+    // A: the place the hand has always had.
+    Vec3::new(0.38, -0.46, 1.05),
+    // B: lower, further off and to the right, so less arm shows and more of the world.
+    Vec3::new(0.82, -0.66, 1.2),
+    // C: nearer and higher, so the forearm reads.
+    Vec3::new(0.3, -0.5, 0.96),
+];
 /// Walking speed (blocks a second) at which the walk bob is at full size.
 const WALK_FULL: f32 = 5.0;
 /// How much of the walk bob is left at a full sprint (1 keeps it all).
@@ -183,8 +191,9 @@ impl Hand {
         camera * Mat4::from_scale(Vec3::new(k, k, 1.0)) * self.local(model, phase)
     }
 
-    /// The hand in its own narrow view: x right, y up, z forward, in blocks, with the shoulder at `SHOULDER`.
+    /// The hand in its own narrow view: x right, y up, z forward, in blocks, with the shoulder at `HAND_POSES`.
     fn local(&self, model: &Model, phase: f32) -> Mat4 {
+        let shoulder = HAND_POSES[crate::hud::model::pick().hand as usize % HAND_POSES.len()];
         let t = (self.swing / SWING_SECONDS).clamp(0.0, 1.0);
         let arc = strike_arc(t);
         let w = self.bob_scale();
@@ -210,7 +219,7 @@ impl Hand {
         // The model's shoulder pivot goes to the origin, is scaled to blocks (with the view scale) and turned by
         // `hold`, then the turn and the shoulder's place apply.
         let pivot = model.pivot(ARM_R);
-        Mat4::from_translation(SHOULDER + lift + sway + bob)
+        Mat4::from_translation(shoulder + lift + sway + bob)
             * turn
             * hold()
             * Mat4::from_scale(Vec3::splat(model.unit()))
