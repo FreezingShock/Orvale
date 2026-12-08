@@ -14,6 +14,7 @@ use crate::gameplay::action::Action;
 use crate::gameplay::data;
 use crate::gameplay::item::{Gear, Layer};
 use crate::gameplay::profile::Profile;
+use crate::gameplay::rarity;
 use crate::gameplay::reforge::PrefixKind;
 use crate::gameplay::sets;
 use crate::hub::sprites::Sprite;
@@ -347,6 +348,21 @@ pub fn piece_parts(gear: &Gear) -> Vec<Part> {
                     value: line.value * share,
                     label: prefix.name.to_string(),
                 });
+            }
+        }
+        PrefixKind::Attribute { bonuses, .. } => {
+            // The piece's rarity sets the value: a prefixed piece is at least Uncommon (see `rarity::of_gear`).
+            let rarity = rarity::of_gear(gear) as usize;
+            for bonus in bonuses {
+                let value = bonus.by_rarity[rarity];
+                if value != 0.0 {
+                    out.push(Part {
+                        stat: bonus.stat,
+                        source: Source::Reforge,
+                        value,
+                        label: prefix.name.to_string(),
+                    });
+                }
             }
         }
     }
