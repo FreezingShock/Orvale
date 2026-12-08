@@ -15,7 +15,7 @@ use terrane_core::{
     fine::{Place, Prop},
     noise::{fbm, hash, rand, smoothstep},
     plan::WorldPlan,
-    terrain::{grass_for, Biome, Column},
+    terrain::{grass_color, grass_for, Biome, Column},
     CS,
 };
 
@@ -80,9 +80,13 @@ pub const BIOMES: [Biome; 10] = [
     Biome::Snow,
 ];
 
-/// The colour a biome's tinted plants take: its ground block's colour.
+/// The colour a biome's tinted plants take: its grass colour, the same one its ground and leaves take. The desert
+/// keeps the meadow green its plants have always had (its ground is straw, and its tufts are not).
 pub fn ground_tint(biome: Biome) -> [u8; 3] {
-    COLORS[grass_for(biome) as usize]
+    match biome {
+        Biome::Desert => COLORS[grass_for(biome) as usize],
+        _ => grass_color(biome),
+    }
 }
 
 /// The distinct ground colours of `BIOMES`, in a fixed order.
@@ -354,6 +358,18 @@ pub fn place(seed: u64, plan: &WorldPlan, x: i32, z: i32, c: &Column) -> Option<
     if c.height <= c.water + 1 || c.top != grass_for(c.biome) {
         return None;
     }
+    // The desert's olive patches were bare ground before they became grass (8 Dec 2026): keep them bare, so the
+    // desert does not turn green. The same field the terrain uses picks them.
+    if c.biome == Biome::Desert
+        && fbm(
+            seed ^ terrane_core::salt::DESERT_PATCH,
+            x as f32 * 0.06,
+            z as f32 * 0.06,
+            2,
+        ) > 0.56
+    {
+        return None;
+    }
     let rules = rules(c.biome)?;
     // Trees shade the ground: fewer plants under them.
     let density = rules.density * (1.0 - 0.6 * c.tree_density.clamp(0.0, 1.0));
@@ -455,6 +471,7 @@ pub fn jitter(seed: u64, x: i32, z: i32) -> Place {
         dz: off(S_JITTER_Z),
         turn: rand(seed ^ S_TURN, x, z) * std::f32::consts::TAU,
         scale: 1.0,
+        dy: 0.0,
     }
 }
 

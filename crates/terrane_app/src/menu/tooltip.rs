@@ -7,14 +7,15 @@ use egui::{pos2, vec2, Align2, Color32, Context, Id, Painter, Pos2, Rect, Stroke
 
 use crate::hud::{body, display};
 use crate::menu::sprite::{self, Grid};
+use terrane_ui::motion;
 
 /// The size of a row's text, and the height one stat row takes.
 pub const LINE_SIZE: f32 = 15.0;
 /// The stat amounts: Pixelify Sans at the name size, so the digits stay distinct (3 and 8) on the name's middle line.
 pub const AMOUNT_SIZE: f32 = 15.0;
 pub const ROW_H: f32 = 26.0;
-/// A pill's label size.
-pub const PILL_SIZE: f32 = 10.0;
+/// A pill's label size. Pills are the bevelled header labels (rarity and kind) every tooltip shares.
+pub const PILL_SIZE: f32 = 13.0;
 /// The header's icon scale (two points a cell) and its title size.
 const HEAD_PX: f32 = 2.0;
 const HEAD_SIZE: f32 = 16.0;
@@ -127,16 +128,76 @@ pub fn stat_row(
     }
 }
 
+/// How far a timed tooltip has unrolled, from 0 to 1, eased out. `who` names the thing hovered: when it changes, the
+/// reveal restarts from zero. `time` is the seconds the unroll takes. `forced` shows the tooltip whole at once, which
+/// a capture needs because it has no pointer to hover with. `key` keeps the start time for one tooltip between frames.
+pub fn timed_reveal(ctx: &Context, key: Id, who: u64, forced: bool, time: f32) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let since = ctx.data_mut(|d| {
+        let e = d.get_temp_mut_or_insert_with(key, || (who, now));
+        if e.0 != who {
+            *e = (who, now);
+        }
+        e.1
+    });
+    let k = if forced {
+        1.0
+    } else {
+        ((now - since) as f32 / time).min(1.0)
+    };
+    if k < 1.0 {
+        ctx.request_repaint();
+    }
+    motion::out_cubic(k)
+}
+
 /// The width of a pill: its text, the padding, and room for a sparkle on each side when it has them.
 pub fn pill_width(p: &Painter, text: &str, stars: bool) -> f32 {
     let galley = p.layout_no_wrap(text.to_string(), body(PILL_SIZE), Color32::WHITE);
-    galley.size().x + 16.0 + if stars { 2.0 * 14.0 } else { 0.0 }
+    galley.size().x + 18.0 + if stars { 2.0 * 14.0 } else { 0.0 }
 }
 
-/// A sharp pill with its label centred.
-pub fn pill(p: &Painter, r: Rect, text: &str, fill: Color32, edge: Color32, ink: Color32) {
-    p.rect_filled(r, 0.0, fill);
-    p.rect_stroke(r, 0.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
+/// Mixes a colour toward `target` by `t` (0 keeps `base`, 1 is `target`).
+pub fn mix(base: [u8; 3], target: [u8; 3], t: f32) -> [u8; 3] {
+    let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+    [
+        m(base[0], target[0]),
+        m(base[1], target[1]),
+        m(base[2], target[2]),
+    ]
+}
+
+/// A bevelled, shaded pill that fills its rectangle: the one pill every tooltip uses. A gloss lies on its top half,
+/// a darker foot sits along its bottom, a light outline runs round the bevel, a base-colour line sits inside it, and
+/// the label is drawn with a drop shadow. `base` is the rarity or kind colour, `ink_rgb` the label colour, `dark_rgb`
+/// the fill.
+pub fn pill(p: &Painter, r: Rect, text: &str, base: [u8; 3], ink_rgb: [u8; 3], dark_rgb: [u8; 3]) {
+    let cut = 3.0;
+    crate::menu::plate::fill_bevel(p, r, cut, crate::menu::plate::col(dark_rgb, 1.0));
+    let top = Rect::from_min_max(r.min + vec2(2.0, 2.0), pos2(r.right() - 2.0, r.center().y));
+    p.rect_filled(top, 0.0, Color32::from_white_alpha(22));
+    let foot = Rect::from_min_max(
+        pos2(r.left() + 2.0, r.bottom() - 4.0),
+        r.max - vec2(2.0, 2.0),
+    );
+    p.rect_filled(foot, 0.0, Color32::from_black_alpha(46));
+    let outline = mix(base, ink_rgb, 0.5);
+    crate::menu::plate::stroke_bevel(p, r, cut, crate::menu::plate::col(outline, 1.0));
+    crate::menu::plate::stroke_bevel(
+        p,
+        r.shrink(2.0),
+        cut - 1.0,
+        crate::menu::plate::col(base, 1.0),
+    );
+    let ink = crate::menu::plate::col(ink_rgb, 1.0);
+    // A dark shadow one pixel down keeps the label readable on light fills.
+    p.text(
+        r.center() + vec2(0.0, 1.0),
+        Align2::CENTER_CENTER,
+        text,
+        body(PILL_SIZE),
+        Color32::from_black_alpha(200),
+    );
     p.text(
         r.center(),
         Align2::CENTER_CENTER,

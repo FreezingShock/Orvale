@@ -252,7 +252,7 @@ impl App {
                         }
                     }
                 }
-                Ok(Msg::Used(kind, _cell, slot)) => {
+                Ok(Msg::Used(kind, cell, slot)) => {
                     // A bucket trades itself for its partner once the world has done the work: an empty bucket
                     // that scooped water becomes a water bucket, and a water bucket that poured becomes empty.
                     use crate::worker::UseKind;
@@ -265,10 +265,25 @@ impl App {
                             orvale_core::farming::WATER_BUCKET,
                             orvale_core::farming::BUCKET,
                         )),
-                        UseKind::Till => None,
+                        UseKind::Till | UseKind::Plant | UseKind::Fertilize => None,
                     };
                     if let (Some(slot), Some((from, to))) = (slot, swap) {
                         swap_bucket_in(&mut self.profile.inventory, slot, from, to);
+                    }
+                    // A seed or a fertilizer is used up once the world has taken it (survival only: `slot` is None
+                    // in creative). A fertilized crop puts up green motes.
+                    if matches!(kind, UseKind::Plant | UseKind::Fertilize) {
+                        if let Some(slot) = slot {
+                            let _ = self.profile.inventory.take_one(slot);
+                        }
+                    }
+                    if kind == UseKind::Fertilize {
+                        let at = Vec3::new(
+                            cell[0] as f32 + 0.5,
+                            cell[1] as f32 + 0.3,
+                            cell[2] as f32 + 0.5,
+                        );
+                        self.character.sprout(at, 10);
                     }
                 }
                 Ok(Msg::Broke(block, cell)) => {
@@ -293,7 +308,20 @@ impl App {
                     {
                         self.profile.collections.record(key, 1);
                     }
+                    // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
+                    if let Some((key, n)) =
+                        orvale_core::gameplay::loot::seeds_for_block(block, cell)
+                    {
+                        self.profile.collections.record(key, u32::from(n));
+                    }
                     self.hud.broke_n(block, cell, count, mods.ore_luck, now);
+                    let centre = Vec3::new(
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.5,
+                        cell[2] as f32 + 0.5,
+                    );
+                    self.character
+                        .break_burst(centre, orvale_core::blocks::color(block));
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
@@ -648,7 +676,11 @@ impl App {
                 crate::gpu_time::set_label(&p.name);
                 self.fps.capture_on = p.name.starts_with("fps_");
                 self.fps.expanded = matches!(p.name.as_str(), "fps_debug" | "fps_aim" | "fps_ram");
-                self.item_title.pin(p.name.starts_with("hud_title"));
+                self.item_title.pin(
+                    p.name.starts_with("hud_title")
+                        || p.name.starts_with("hud_shift")
+                        || p.name == "hud_stack_all",
+                );
                 // The hand_hold presets put one item on hotbar key 1 and select it, so the hand holds it.
                 // `night_*_block` presets are the same hold, at night (see capture.rs `presets`).
                 // The grip_ presets hold one item and show one pick of the first-person poses (see hud::model::grip_preset).
@@ -985,6 +1017,8 @@ impl App {
         input.speed = self.character.speed * self.cheat_speed;
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
+        self.player.head_bob = self.settings.head_bob;
+        self.player.flush_look(dt, self.settings.smooth_look);
         if !self.mode.mode().uses_stamina() {
             self.player.body.stamina = 1.0;
             self.player.body.exhausted = false;
@@ -1149,6 +1183,10 @@ impl App {
             UseKind::Pour
         } else if orvale_core::farming::is_till_tool(stack) {
             UseKind::Till
+        } else if orvale_core::farming::is_seed(key) {
+            UseKind::Plant
+        } else if orvale_core::farming::is_fertilizer(key) {
+            UseKind::Fertilize
         } else {
             return None;
         };

@@ -117,6 +117,16 @@ impl Profile {
         }
     }
 
+    /// The item key of the bag slot's stack (a material's key, or a piece of gear's item), or `""` when the slot is
+    /// empty. Scripted checks read the bag through this.
+    pub fn bag_key(&self, slot: usize) -> &'static str {
+        match self.inventory.get(slot) {
+            Some(super::inventory::Stack::Material { key, .. }) => key,
+            Some(super::inventory::Stack::Gear(g)) => g.item,
+            None => "",
+        }
+    }
+
     /// The name of the block a block id stands for, as the blocks table names it (its model base for a model
     /// state). `none` when the id is not a block.
     pub fn block_name(&self, block: u8) -> &'static str {
@@ -438,8 +448,8 @@ mod tests {
             p.inventory = Inventory::new(DEFAULT_SLOTS);
         }
         let share = f64::from(perfect) / f64::from(total);
-        // At the cap of 50, Knot adds 25% of Good presses as Perfect.
-        assert!((0.22..0.28).contains(&share), "share was {share}");
+        // At the cap of 50, Knot makes about half of Good presses Perfect.
+        assert!((0.45..0.55).contains(&share), "share was {share}");
     }
 
     #[test]

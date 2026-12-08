@@ -53,3 +53,14 @@ in `PITFALLS.md`. How the code works: `docs/kb/rendering/` and `docs/kb/app/`.
   across the meadow and a dither over the water and far hill look new. Both were already on main (b5250f9, and
   the same frames from #237). Build the baseline from the same commit, then judge. The rendering thread owns the
   ribbon and the dither. Both were seen only on llvmpipe under Xvfb, so check the PC before calling either a bug.
+
+- **Area background takes clicks and lifts the layer.** A full-size egui Area is clickable on its empty background. A click there moved the Pack above the Hearthbook, which then stopped taking clicks. Instead: Set .interactable(false) on a background Area whose children have their own widgets, and test the click on empty space.
+
+- **Held tool facing needs a side-by-side.** The held hoe faced the wrong way, which was only seen in the first-person and third-person captures, not in the icons. Instead: Render the axe hold in the same run and compare the two side by side before merging. Use a software render only as a first check.
+- **Measure and draw a label in the same font.** The health bar value was measured in the number face but drawn in Spectral, so the label's width and its paint did not match. Caught by eye in the 3x capture, not by a test. Instead: Measure and paint with one font call (look::number_font / paint_digits). Check the 3x crop of every label you touch.
+
+- **Blend class change silently changes the colour.** Olive ground was a fixed-colour block; making it grass moved it into the blended path, so desert patches turned green at the meadow edge and grew plants. Only a pixel check showed it. Instead: Before retiring or re-classing a block, list where its colour comes from (is_blended in terrane_app/src/ground_color.rs, or the art table) and probe the columns and pixels before and after. A column probe in a Rust test is cheap.
+
+- **Pixel masks with a luminance threshold hide tint shifts.** A 25-level luminance threshold showed no change in a meadow patch whose red channel moved by about 35 at spots; the mean abs diff over the box was red +7. Judging by eye and by threshold gave different answers. Instead: For a colour change, report the mean absolute difference over a fixed box, per channel, and check the per-channel numbers before calling it clean or dull. Software renders only show the colour trend.
+
+- **Side bar anchored to the screen centre fell off-screen.** Placing the beside-hotbar bar centred on the hotbar's middle put its bottom 18 px below a 720 px screen. Unit tests passed; only the capture showed it. Instead: Anchor a side element to a screen edge it hangs from (here the hotbar's bottom), and assert it is inside the screen in a unit test.

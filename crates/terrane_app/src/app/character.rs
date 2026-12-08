@@ -8,6 +8,7 @@ use super::App;
 use crate::actor::{Frame, Model, Particle, Particles};
 use crate::keys::Action;
 use crate::player::Perspective;
+use crate::worker::Cmd;
 use glam::{Vec2, Vec3};
 use orvale_core::character::{dwarf, Kind};
 use orvale_core::character_fx as fx;
@@ -120,8 +121,35 @@ impl Character {
         }
     }
 
+    /// Debris when a block breaks: a small burst in the block's own colour (and a darker shade), thrown out from
+    /// the cell's centre and falling back. It is the cue the break sound alone did not give.
+    pub(crate) fn break_burst(&mut self, centre: Vec3, rgb: [u8; 3]) {
+        let dark = rgb.map(|c| (c as u16 * 3 / 4) as u8);
+        for (i, d) in fx::ring(&mut self.spin, 12).into_iter().enumerate() {
+            let k = 0.7 + 0.3 * ((i * 7 % 5) as f32 / 4.0);
+            self.particles.add(Particle {
+                pos: centre + Vec3::from_array(d) * 0.3,
+                vel: Vec3::from_array(d) * 2.2 * k + Vec3::Y * 1.6,
+                life: 0.6 * k,
+                max: 0.6 * k,
+                size: 0.09,
+                rgb: if i % 3 == 0 { dark } else { rgb },
+                gravity: 14.0,
+                drag: 2.5,
+                glow: false,
+            });
+        }
+    }
+
     fn sparks(&mut self, at: Vec3, n: usize) {
         for spec in fx::sparks(&mut self.spin, at.to_array(), n) {
+            self.particles.add(spec.into());
+        }
+    }
+
+    /// Green motes over a crop that fertilizer just moved on.
+    pub(super) fn sprout(&mut self, at: Vec3, n: usize) {
+        for spec in fx::sprout(&mut self.spin, at.to_array(), n) {
             self.particles.add(spec.into());
         }
     }
@@ -143,6 +171,8 @@ impl App {
             let force = (b.land_speed / LAND_FULL).clamp(0.1, 1.0);
             let block = self.ground_block();
             self.play_sound(orvale_core::sound::landed(block, force));
+            // A landing on tilled dirt may trample it; a hard landing is more likely to.
+            self.trample_under_feet(0.35 * force);
         }
         let speed = Vec3::new(b.vel[0], 0.0, b.vel[2]).length();
         if b.on_ground && !flying && speed > 0.8 {
@@ -154,10 +184,23 @@ impl App {
                 self.walked -= stride;
                 let block = self.ground_block();
                 self.play_sound(orvale_core::sound::stepped(block, t));
+                // Each footstep on tilled dirt has a small chance to trample it; running is harder on it.
+                self.trample_under_feet(0.03 + 0.03 * t);
             }
         } else {
             self.walked = 0.0;
         }
+    }
+
+    /// Asks the world to trample the tilled dirt the feet stand on, with odds `chance` (see `Cmd::Trample`).
+    fn trample_under_feet(&mut self, chance: f32) {
+        let f = self.player.body.feet;
+        let cell = [
+            f[0].floor() as i32,
+            (f[1] - 0.05).floor() as i32,
+            f[2].floor() as i32,
+        ];
+        let _ = self.to_world.send(Cmd::Trample { cell, chance });
     }
 
     /// The block the feet stand on, or air when there is none.
@@ -415,6 +458,7 @@ impl App {
                 // Capture shots are free-camera views: the player's own figure is never in them.
                 let visible = self.player.figure_visible()
                     && self.capture.is_none()
+                    && !self.hide_body
                     && self.mode.mode().shows_body();
                 if visible {
                     let feet = Vec3::from_array(body.feet);
@@ -466,6 +510,12 @@ impl App {
             .as_ref()
             .filter(|c| !c.done)
             .and_then(|c| stamina_shot(&c.current().name));
+        crate::hud::stack::set_placement(
+            self.capture
+                .as_ref()
+                .and_then(|c| crate::hud::stack::preset_placement(&c.current().name))
+                .unwrap_or_else(|| crate::hud::stack::from_setting(self.settings.shift_bar)),
+        );
         if !menu_open
             && !self.capture_clean()
             && (self.capture.is_none() || showcase.is_some() || pinned.is_some())
@@ -503,7 +553,7 @@ impl App {
                 refusing,
                 fade,
                 self.character.time,
-                self.item_title.lift(),
+                egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(screen[0], screen[1]) / ppp),
             );
             if self.player.third() && self.input.grabbed {
                 crosshair(&mut frame, screen);
@@ -532,6 +582,7 @@ const REFUSE_RED: [u8; 3] = [0xE0, 0x4A, 0x4A];
 fn stamina_shot(name: &str) -> Option<f32> {
     match name.split('+').next().unwrap_or("") {
         "hud_stamina_full" => Some(1.0),
+        "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" => Some(0.5),
         "hud_stamina_half" => Some(0.5),
         "hud_stamina_empty" => Some(0.0),
         "hud_stamina_refuse" => Some(0.2),
@@ -585,8 +636,9 @@ fn sprint_icon(f: &mut Frame, screen: [f32; 2], cx: f32, cy: f32, u: f32, rgba: 
     limb(f, screen, p(-0.4, 2.0), p(-3.2, 5.2), 2.2 * u, rgba);
 }
 
-/// The sprint bar: a sharp, beveled bar with a running-dwarf chip at its left end, in a dusk frame. Its fill
-/// drains with a trail that lags behind it, and it turns rose and pulses while the dwarf is out of breath.
+/// The shift bar: a sharp, beveled bar of ember with a running-dwarf chip at its start, in a dusk frame. Where it sits
+/// comes from `hud::stack`: a bar in the strip above the vitals row (the default), or a tall bar beside the hotbar. Its fill drains with a trail that lags behind it, and it turns rose and pulses while
+/// the dwarf is out of breath. Positions are egui points; `ppp` turns them into the frame's pixels.
 #[allow(clippy::too_many_arguments)]
 fn sprint_bar(
     f: &mut Frame,
@@ -598,161 +650,95 @@ fn sprint_bar(
     refusing: f32,
     fade: f32,
     time: f32,
-    lift: f32,
+    screen_pts: egui::Rect,
 ) {
     if fade <= 0.01 {
         return;
     }
-    let scale = (screen[1] / 1080.0).clamp(0.7, 2.0);
-    let w = 260.0 * scale;
-    let h = 12.0 * scale;
-    let border = 2.0 * scale;
-    let cut = 3.0 * scale;
-    // The chip sits at the bar's left end, its height the bar's plus the border.
-    let chip = h + 2.0 * border + 10.0 * scale;
-    let gap = 4.0 * scale;
-    let total = chip + gap + w;
-    let x0 = (screen[0] - total) * 0.5 + chip + gap;
-    // Above the hotbar with a clear gap (both measured in egui points, so `ppp` turns them into pixels), and up out
-    // of the item title's way while it shows.
-    let rise = (crate::hud::item_title::HOTBAR_RISE
-        + crate::hud::item_title::BAR_GAP
-        + lift * crate::hud::item_title::LIFT)
-        * ppp;
-    let y0 = screen[1] - rise - h;
-    // A refused sprint: the bar shakes sideways, decaying, and its fill and icon tint red.
-    let shake = refusing * 4.0 * scale * (refusing * 60.0).sin();
-    let x0 = x0 + shake;
-    let red = refusing;
+    use crate::hud::stack;
+    let placement = stack::placement();
     let a = |c: f32| (c * fade).clamp(0.0, 1.0);
     let rgb = |c: [u8; 3], al: f32| rgba(c, a(al));
-    // Drop shadow under both pieces.
-    bevel(
-        f,
-        screen,
-        [x0 - border, y0 - border + 3.0 * scale],
-        [x0 + w + border, y0 + h + border + 3.0 * scale],
-        cut,
-        rgb(theme::NIGHT, 0.45),
-    );
-    // Outer frame, then the trough inside it. The frame is the bevel ring that reads as the plate's edge.
-    bevel(
-        f,
-        screen,
-        [x0 - border, y0 - border],
-        [x0 + w + border, y0 + h + border],
-        cut,
-        rgb(theme::STROKE, 0.9),
-    );
-    bevel(
-        f,
-        screen,
-        [x0, y0],
-        [x0 + w, y0 + h],
-        cut * 0.5,
-        rgb(theme::NIGHT, 0.92),
-    );
-    // The chip: the same frame, holding the running dwarf.
-    let cy_chip = y0 + h * 0.5;
-    let chip_min = [x0 - gap - chip, cy_chip - chip * 0.5];
-    let chip_max = [x0 - gap, cy_chip + chip * 0.5];
-    bevel(f, screen, chip_min, chip_max, cut, rgb(theme::STROKE, 0.9));
-    bevel(
-        f,
-        screen,
-        [chip_min[0] + border, chip_min[1] + border],
-        [chip_max[0] - border, chip_max[1] - border],
-        cut * 0.5,
-        rgb(theme::NIGHT, 0.92),
-    );
-    let icon_col = if red > 0.0 {
-        rgba(mix_rgb(theme::CREAM, REFUSE_RED, red), a(0.95))
-    } else if exhausted {
-        let pulse = 0.75 + 0.25 * (time * 7.0).sin();
-        rgba(theme::ROSE, a(pulse))
-    } else {
-        rgb(theme::CREAM, 0.95)
-    };
-    sprint_icon(
-        f,
-        screen,
-        (chip_min[0] + chip_max[0]) * 0.5,
-        cy_chip,
-        scale * 1.5,
-        icon_col,
-    );
-
-    // The drain trail: what was just spent, fading behind the fill.
-    let fill = w * stamina.clamp(0.0, 1.0);
-    let trail = w * ghost.clamp(0.0, 1.0);
-    if trail > fill + 0.5 {
-        f.rect(
-            screen,
-            [x0 + fill, y0],
-            [x0 + trail, y0 + h],
-            rgb(theme::EMBER_PRESSED, 0.55),
-        );
-    }
-    // The fill: a lit top band, the body, and a shaded foot, so it reads as a beveled bar of ember.
+    let fill = stamina.clamp(0.0, 1.0);
+    let trail = ghost.clamp(0.0, 1.0);
+    let red = refusing;
+    let pulse = 0.75 + 0.25 * (time * 7.0).sin();
+    // The body, the lit top edge and the shaded foot of the fill.
     let (main, top, foot) = if red > 0.0 {
         let tint = |c: [u8; 3]| mix_rgb(c, REFUSE_RED, red);
         (
             tint(theme::EMBER),
             tint(theme::GLOW),
-            tint([
-                (theme::EMBER[0] as f32 * 0.6) as u8,
-                (theme::EMBER[1] as f32 * 0.55) as u8,
-                (theme::EMBER[2] as f32 * 0.5) as u8,
-            ]),
+            tint(shade(theme::EMBER, 0.55)),
         )
     } else if exhausted {
-        let pulse = 0.75 + 0.25 * (time * 7.0).sin();
-        let shade = |c: [u8; 3], k: f32| {
-            [c[0] as f32 * k, c[1] as f32 * k, c[2] as f32 * k].map(|v| v as u8)
-        };
         (
-            theme::ROSE,
-            shade(theme::ROSE, 1.2 * pulse),
-            shade(theme::ROSE, 0.6),
+            shade(theme::ROSE, pulse),
+            shade(theme::ROSE, 1.1),
+            shade(theme::ROSE, 0.55 * pulse),
         )
     } else {
-        (
-            theme::EMBER,
-            theme::GLOW,
-            [
-                (theme::EMBER[0] as f32 * 0.6) as u8,
-                (theme::EMBER[1] as f32 * 0.55) as u8,
-                (theme::EMBER[2] as f32 * 0.5) as u8,
-            ],
-        )
+        (theme::EMBER, theme::GLOW, shade(theme::EMBER, 0.55))
     };
-    if fill > 0.5 {
-        f.rect(screen, [x0, y0], [x0 + fill, y0 + h], rgb(main, 1.0));
-        f.rect(screen, [x0, y0], [x0 + fill, y0 + h * 0.3], rgb(top, 0.8));
-        f.rect(
-            screen,
-            [x0, y0 + h * 0.78],
-            [x0 + fill, y0 + h],
-            rgb(foot, 0.9),
-        );
-        // A bright tip at the end of the fill.
-        f.rect(
-            screen,
-            [x0 + fill - 2.0 * scale, y0],
-            [x0 + fill, y0 + h],
-            rgb(theme::FIRST_LIGHT, 0.9),
-        );
+    let icon_col = if red > 0.0 {
+        rgba(mix_rgb(theme::CREAM, REFUSE_RED, red), a(0.95))
+    } else if exhausted {
+        rgba(theme::ROSE, a(pulse))
+    } else {
+        rgb(theme::CREAM, 0.95)
+    };
+    let trail_col = rgb(theme::EMBER_PRESSED, 0.55);
+    let hotbar = crate::hud::hotbar_rect(screen_pts);
+
+    let Some(mut ax) = stack::bar_axis(hotbar, placement) else {
+        return;
+    };
+    // A refused sprint shakes the bar sideways, decaying, and tints it red.
+    let shake = refusing * 4.0 * (refusing * 60.0).sin();
+    if ax.vertical {
+        ax.c0 += shake;
+    } else {
+        ax.a0 += shake;
     }
-    // Segment dividers at quarters: short inset gaps in the trough, not full-height lines, so they read as segments.
-    for q in [0.25, 0.5, 0.75] {
-        let x = x0 + w * q;
-        f.rect(
-            screen,
-            [x - 0.75 * scale, y0 + 2.5 * scale],
-            [x + 0.75 * scale, y0 + h - 2.5 * scale],
-            rgb(theme::NIGHT, 0.85),
-        );
+    let len = stack::bar_len(placement);
+    let (chip_a0, chip_a1) = if ax.vertical {
+        (len + 6.0, len + 22.0)
+    } else {
+        (-22.0, -6.0)
+    };
+    // Drop shadow, then the outer frame, then the trough inside it.
+    let (m, x) = ax.px_rect(ppp, -2.0, len + 2.0, 1.0, 17.0);
+    bevel(f, screen, m, x, 3.0 * ppp, rgb(theme::NIGHT, 0.45));
+    let (m, x) = ax.px_rect(ppp, -2.0, len + 2.0, -2.0, 14.0);
+    bevel(f, screen, m, x, 3.0 * ppp, rgb(theme::STROKE, 0.9));
+    let (m, x) = ax.px_rect(ppp, 0.0, len, 0.0, 12.0);
+    bevel(f, screen, m, x, 1.5 * ppp, rgb(theme::NIGHT, 0.92));
+    // The drain trail: what was just spent, fading behind the fill.
+    if trail > fill + 0.005 {
+        let (m, x) = ax.px_rect(ppp, fill * len, trail * len, 0.0, 12.0);
+        f.rect(screen, m, x, trail_col);
     }
+    // The fill: a lit top band, the body, and a shaded foot.
+    if fill > 0.0 {
+        let (m, x) = ax.px_rect(ppp, 0.0, fill * len, 0.0, 12.0);
+        f.rect(screen, m, x, rgba(main, a(1.0)));
+        let (m, x) = ax.px_rect(ppp, 0.0, fill * len, 0.0, 3.0);
+        f.rect(screen, m, x, rgba(top, a(1.0)));
+        let (m, x) = ax.px_rect(ppp, 0.0, fill * len, 9.0, 12.0);
+        f.rect(screen, m, x, rgba(foot, a(1.0)));
+    }
+    // The chip: the same frame, holding the running dwarf.
+    let (m, x) = ax.px_rect(ppp, chip_a0, chip_a1, -2.0, 14.0);
+    bevel(f, screen, m, x, 3.0 * ppp, rgb(theme::STROKE, 0.9));
+    let (m2, x2) = ax.px_rect(ppp, chip_a0 + 2.0, chip_a1 - 2.0, 0.0, 12.0);
+    bevel(f, screen, m2, x2, 1.5 * ppp, rgb(theme::NIGHT, 0.92));
+    let mid = [(m[0] + x[0]) * 0.5, (m[1] + x[1]) * 0.5];
+    sprint_icon(f, screen, mid[0], mid[1], 1.5 * ppp, icon_col);
+}
+
+/// A colour with its brightness scaled by `k` (never below black).
+fn shade(c: [u8; 3], k: f32) -> [u8; 3] {
+    [0, 1, 2].map(|i| (c[i] as f32 * k).clamp(0.0, 255.0) as u8)
 }
 
 /// A small dot with four ticks in the middle of the screen, for aiming in third person.

@@ -25,7 +25,9 @@ use terrane_ui::reveal;
 
 /// The panel's size in egui points.
 const W: f32 = 546.0;
-const H: f32 = BAG_Y + 3.0 * (SLOT + GAP) + HOTBAR_GAP + SLOT + MARGIN;
+/// The panel's bottom padding. A little under MARGIN so the Pack clears the hotbar's glass panel at 1280 by 720.
+const BOTTOM_PAD: f32 = 20.0;
+const H: f32 = BAG_Y + 3.0 * (SLOT + GAP) + HOTBAR_GAP + SLOT + BOTTOM_PAD;
 const SLOT: f32 = 50.0;
 const GAP: f32 = 6.0;
 /// The most of one kind a crafting cell can hold, one stack's worth.
@@ -253,10 +255,14 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
         liquid::clear_layer(ctx);
     }
 
+    // The Area's background senses hover only. A click sensed by the background would bring the whole Pack to the front,
+    // over the Hearthbook, which then stops taking clicks (#635). Making the Area non-interactable instead (#635's first
+    // fix) also made the bag rows ignore clicks, so the slots and buttons (widgets of their own) keep their clicks here.
     egui::Area::new(Id::new("hud_pack"))
         .fixed_pos(top_o)
         .order(Order::Middle)
         .fade_in(false)
+        .sense(Sense::hover())
         .show(ctx, |ui| {
             ui.set_min_size(rect.size());
             let mut p = ui.painter().clone();
@@ -543,7 +549,12 @@ fn gear_face(
         // A click puts the selected material in the cell as one, or adds one more of the same kind, up to
         // GRID_MAX. The grid's counts are what the recipe is matched on.
         if resp.clicked() && !super::hand_click(ui.ctx(), hud, profile, Slot::Craft(i), r, false) {
-            if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
+            // The material is the Pack's selected bag slot, or the hotbar cell's when that slot holds none.
+            let from = match profile.inventory.get(hud.selected) {
+                Some(Stack::Material { .. }) => Some(hud.selected),
+                _ => profile.hotbar.binding(profile.hotbar.selected()),
+            };
+            if let Some(Stack::Material { key, .. }) = from.and_then(|a| profile.inventory.get(a)) {
                 hud.grid[i] = Some(match hud.grid[i] {
                     Some((k, n)) if k == *key => (k, (n + 1).min(GRID_MAX)),
                     _ => (*key, 1),
@@ -872,16 +883,6 @@ fn bag_grid_with(
     hovered_bag
 }
 
-/// The bag's tooltip for the slot under the pointer, drawn where the pointer is. Public so a page that draws
-/// `bag_grid` can show the same tooltip.
-pub fn bag_tooltip(ctx: &Context, profile: &Profile, slot: Option<usize>) {
-    if let Some(stack) = slot.and_then(|s| profile.inventory.get(s)) {
-        if let Some(at) = ctx.input(|i| i.pointer.hover_pos()) {
-            super::show_tip(ctx, stack, at, Some(profile));
-        }
-    }
-}
-
 /// The panel drawn solid, for when there is no glass: a chamfered fill in the panel colour, a stroke outline, a hard
 /// shadow underneath, and an inner rule. The glass sheet replaces it when the glass is on.
 pub fn panel(p: &Painter, o: egui::Pos2, w: f32, h: f32) {
@@ -986,7 +987,7 @@ mod tests {
 
     #[test]
     fn the_pack_clears_the_hotbar_at_common_sizes() {
-        // The hotbar sits 12 points above the screen's foot and is 64 points tall, so the Pack must end above it.
+        // The Pack must end above the hotbar's glass panel, the real rectangle the hotbar draws.
         for (w, h) in [
             (1024.0, 768.0),
             (1280.0, 720.0),
@@ -995,7 +996,7 @@ mod tests {
         ] {
             let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h));
             let panel = panel_rect(screen);
-            let hotbar_top = h - 12.0 - 64.0;
+            let hotbar_top = crate::hud::hotbar_rect(screen).top();
             assert!(
                 panel.top() >= TOP_CLEAR,
                 "{w}x{h}: the panel starts below the time chip"

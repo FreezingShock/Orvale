@@ -104,11 +104,11 @@ Ranked by risk first, then by cost. Sizes: S is under a day, M is one or two PRs
 Each line: state, PR, how it was checked.
 
 - **1. App-crate tests in CI: done in #612 (CI pending on merge).** Locally on Linux: `terrane_app` 247 passed, 5 ignored; `orvale_game` 12 passed. Windows and macOS runs come from CI.
-- **3. Tooltip painters: waiting.** #613 (pixel number font, draft) touches `menu/tooltip.rs`, and the coordinator asked for this item to land after it. Seven functions are still outside the toolkit (list in item 3).
+- **3. Tooltip painters: partly done.** The Hearthbook blurb uses the toolkit's timed reveal, pill label, row size and title rule (#651, merged; captures in `/mnt/project-files/hearthbook-tooltip/`). The hotbar and empty-slot tips are drawn by the game behind `TipSource` (#652, merged; the drawing lives in `orvale_game/src/hud_tip.rs`). Still outside the toolkit: `creative.rs` `label_tip` and `trash_hint`, `character.rs` `button_tip`. Those files belong to other threads.
 - **4. Pack hotbar test: done in #612.** The test now uses the real hotbar glass panel (`hud::hotbar_rect`). It found a real 2 px overlap at 1280x720 (Pack bottom 634, hotbar top 632). Fixed with a 20 px bottom pad. Checked by the unit test only; no capture yet. Needs a PC look.
 - **5. Ignored benches: needs Nate.** Question: run them in a non-required CI job, or keep them manual?
 - **6. Chamfer helpers: done in #614 (terrane_app).** `plate::bevel_points` removed; `look::chamfer_points` is the one copy. Verified: `terrane_app` 247 passed. The launcher copy stays until a shared crate exists.
-- **7. Large files: partly waiting.** Splitting `hud/mod.rs` waits on item 3, which edits the same tip functions.
+- **7. Large files: partly done.** The item tooltip code left `hud/mod.rs` in #652 (now in `orvale_game/src/hud_tip.rs`). The rest of `hud/mod.rs` (about 100 game references) still needs splitting, so its KNOWN_BREAKS entry stays.
 - **8. Egui 0.37 upgrade: owned by its thread.** #591 (draft). Its PC check failed on pause, season pills and the button line. Not touched here.
 - **9. Splash fix: owned by the PC thread.** Needs a real-window launch with Nate clicking Play. Not launched from here.
 - **9b. Docs drift: open.** Fourteen references to `docs/game/STAT_GEAR_LOOP.md` remain.
@@ -125,4 +125,4 @@ Each line: state, PR, how it was checked.
 
 ## Not verified in this status
 
-- No capture or GPU run for items 3, 4 (pad change), 6 and 7.
+- Captures done under Xvfb with Mesa lavapipe (software GPU, not Nate's PC): items 3 and 7 (hotbar tips, max one channel value difference from before) and the Hearthbook blurb. No GPU or PC run yet for items 3, 4 (pad change), 6 and 7.

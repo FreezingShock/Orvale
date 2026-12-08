@@ -105,6 +105,11 @@ pub struct Settings {
     pub mouse_sensitivity: f32,
     /// Flip the vertical look: moving the mouse up looks down.
     pub invert_y: bool,
+    /// Smooth the mouse look: the turn eases in over a few frames instead of following the mouse count by count.
+    /// Off is the raw feel most players want.
+    pub smooth_look: bool,
+    /// Head bob while walking, and a small dip of the eye when landing from a fall. Off keeps the camera still.
+    pub head_bob: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
     /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
@@ -165,6 +170,9 @@ pub struct Settings {
     pub minimap_span: u16,
     /// Turn the minimap with the player (facing up) instead of keeping north up.
     pub minimap_rotate: bool,
+    /// Where the shift (sprint) bar sits: 0 in the strip above the vitals row (the default), 1 beside the hotbar's
+    /// left end. Options > Interface > Shift bar.
+    pub shift_bar: u8,
     /// Frame rate cap: 0 off (vsync or the monitor decides), 1 is 30 frames a second, 2 is 60. Lower caps use less
     /// power on a laptop. Ignored while `battery_saver` is on, which sets its own cap.
     pub frame_cap: u8,
@@ -186,6 +194,8 @@ impl Default for Settings {
             detail_levels: 5,
             mouse_sensitivity: 1.0,
             invert_y: false,
+            smooth_look: false,
+            head_bob: true,
             gui_scale: 1.0,
             master_volume: 80,
             music_volume: 60,
@@ -212,6 +222,7 @@ impl Default for Settings {
             minimap_size: 180,
             minimap_span: 160,
             minimap_rotate: false,
+            shift_bar: 0,
             frame_cap: 0,
             battery_saver: false,
             auto_battery_saver: cfg!(target_os = "macos"),
@@ -276,6 +287,8 @@ impl Settings {
                     s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
                 }
                 "invert_y" => s.invert_y = parse_bool(value).unwrap_or(s.invert_y),
+                "smooth_look" => s.smooth_look = parse_bool(value).unwrap_or(s.smooth_look),
+                "head_bob" => s.head_bob = parse_bool(value).unwrap_or(s.head_bob),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
@@ -303,6 +316,7 @@ impl Settings {
                 "minimap_rotate" => {
                     s.minimap_rotate = parse_bool(value).unwrap_or(s.minimap_rotate)
                 }
+                "shift_bar" => s.shift_bar = value.parse::<u8>().unwrap_or(s.shift_bar).min(1),
                 _ => {}
             }
         }
@@ -320,6 +334,8 @@ impl Settings {
              detail_levels = {}\n\
              mouse_sensitivity = {}\n\
              invert_y = {}\n\
+             smooth_look = {}\n\
+             head_bob = {}\n\
              gui_scale = {}\n\
              master_volume = {}\n\
              music_volume = {}\n\
@@ -345,6 +361,7 @@ impl Settings {
              minimap_size = {}\n\
              minimap_span = {}\n\
              minimap_rotate = {}\n\
+             shift_bar = {}\n\
              frame_cap = {}\n\
              battery_saver = {}\n\
              auto_battery_saver = {}\n",
@@ -355,6 +372,8 @@ impl Settings {
             self.detail_levels,
             self.mouse_sensitivity,
             self.invert_y,
+            self.smooth_look,
+            self.head_bob,
             self.gui_scale,
             self.master_volume,
             self.music_volume,
@@ -380,6 +399,7 @@ impl Settings {
             self.minimap_size,
             self.minimap_span,
             self.minimap_rotate,
+            self.shift_bar,
             self.frame_cap,
             self.battery_saver,
             self.auto_battery_saver,

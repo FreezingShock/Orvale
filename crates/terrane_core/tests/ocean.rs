@@ -34,6 +34,7 @@ struct Grid {
     step: i32,
     r: i32,
     h: Vec<i32>,
+    wet: Vec<i32>,
     biome: Vec<Biome>,
     top: Vec<Block>,
 }
@@ -41,13 +42,19 @@ struct Grid {
 impl Grid {
     fn new(g: &Generator, r: i32, step: i32) -> Grid {
         let n = (2 * r / step) as usize;
-        let (mut h, mut biome, mut top) = (Vec::with_capacity(n * n), Vec::new(), Vec::new());
+        let (mut h, mut wet, mut biome, mut top) = (
+            Vec::with_capacity(n * n),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
         for j in 0..n {
             for i in 0..n {
                 let x = -r + i as i32 * step;
                 let z = -r + j as i32 * step;
                 let c = g.terrain.column(x, z, 0);
                 h.push(c.height);
+                wet.push(c.water);
                 biome.push(c.biome);
                 top.push(c.top);
             }
@@ -57,6 +64,7 @@ impl Grid {
             step,
             r,
             h,
+            wet,
             biome,
             top,
         }
@@ -164,11 +172,12 @@ fn underwater_is_ocean_with_seabed_material() {
         let grid = Grid::new(&g, 900, 6);
         for k in 0..grid.h.len() {
             let h = grid.h[k];
-            let water = h < SEA;
+            // Sea water only: a lake or river bed sunk under the sea's level is not Ocean (it keeps its land biome).
+            let water = h < SEA && grid.wet[k] <= SEA;
             assert_eq!(
                 water,
                 grid.biome[k] == Biome::Ocean,
-                "seed {seed}: water and Ocean biome disagree at height {h}"
+                "seed {seed}: sea water and Ocean biome disagree at height {h}"
             );
             if water {
                 let (x, z) = grid.xz_of(k);

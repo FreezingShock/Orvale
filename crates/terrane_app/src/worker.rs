@@ -52,6 +52,10 @@ pub(crate) enum UseKind {
     Scoop,
     /// Pours water into the open cell in front of the aimed face.
     Pour,
+    /// Sows a seed in the open cell above tilled dirt.
+    Plant,
+    /// Moves the crop above tilled dirt on by a few stages (see `crops::fertilize`).
+    Fertilize,
 }
 
 pub(crate) enum Cmd {
@@ -80,6 +84,12 @@ pub(crate) enum Cmd {
         dir: [f32; 3],
         kind: UseKind,
         slot: Option<usize>,
+    },
+    /// Someone walked or landed on the cell `cell`: tilled dirt there may be trampled (back to dirt, and any crop in it
+    /// is uprooted). `chance` is the odds for this step or landing, 0 to 1.
+    Trample {
+        cell: [i32; 3],
+        chance: f32,
     },
     /// Where the eye aims, sent each frame while the mouse is captured. `None` hides the target outline.
     Aim(Option<Aim>),
@@ -268,6 +278,8 @@ fn worker(
             world.set_block(x, y, z, id);
         }
     }
+    // The farm lab's wetness starts when the player first comes near it, so a capture can film the spread.
+    let mut lab_wet_pending = farm;
     if logs {
         for ([x, y, z], id) in orvale_core::logs::lab_cells() {
             world.set_block(x, y, z, id);
@@ -306,6 +318,15 @@ fn worker(
     let mut sel_cam = [i32::MIN / 2; 3]; // the camera the current selection was made for
                                          // Flowing water. Breaks and placements touch it; each pass spends `FLUID_BUDGET` cell checks (see below).
     let mut fluid = terrane_core::fluid::Fluid::new();
+    // The world's clock for crops (game ticks since start). Checks run at each multiple of `SCAN_TICKS`, and
+    // `grown_to` is the last one, so no period is counted twice and none is skipped.
+    let clock = Instant::now();
+    let mut grown_to =
+        now_tick(clock) / orvale_core::crops::SCAN_TICKS * orvale_core::crops::SCAN_TICKS;
+    let mut fertilized: u64 = 0;
+    // Tilled cells that are waiting to turn wet or dry, each at the time it does (see `schedule_wetness`).
+    let mut wet_jobs: WetJobs = HashMap::new();
+    let mut trampled: u64 = 0;
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
                                          // crossfade never switches while the old chunks it was drawn against are still the ones shown.
@@ -324,13 +345,22 @@ fn worker(
     let mut inflight: Option<mesher::Pending> = None;
     let mut last_pending: Option<f32> = None; // the last `Msg::Pending` sent
     loop {
-        let first = if queue.is_empty() && !dirty && inflight.is_none() && fluid.pending() == 0 {
+        let first = if queue.is_empty()
+            && !dirty
+            && inflight.is_none()
+            && fluid.pending() == 0
+            && wet_jobs.is_empty()
+        {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(c) => Some(c),
                 Err(mpsc::RecvTimeoutError::Timeout) => None,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
         } else {
+            // Wetness is animated: a tile due in a few tens of milliseconds must not wait for the 100 ms receive.
+            if queue.is_empty() && inflight.is_none() && !wet_jobs.is_empty() {
+                std::thread::sleep(Duration::from_millis(4));
+            }
             None
         };
         let mut cmds: Vec<Cmd> = first.into_iter().collect();
@@ -341,12 +371,25 @@ fn worker(
             let changed = fluid.take_changed();
             for &c in &changed {
                 remesh(&mut sent, c);
-                rehydrate(&mut world, &mut sent, c);
+                schedule_wetness(&mut world, &mut wet_jobs, c, clock);
             }
             !changed.is_empty()
         };
         if fluid_changed {
             dirty = true;
+        }
+        // Tilled cells whose wetness is due now turn over, one at a time (see `schedule_wetness`).
+        if apply_wetness(&mut world, &mut sent, &mut wet_jobs, Instant::now()) {
+            dirty = true;
+        }
+        let scan_at =
+            now_tick(clock) / orvale_core::crops::SCAN_TICKS * orvale_core::crops::SCAN_TICKS;
+        if scan_at > grown_to {
+            let from = grown_to;
+            grown_to = scan_at;
+            if grow_crops(&mut world, &mut sent, from, scan_at) {
+                dirty = true;
+            }
         }
         // A command can change the world, and the batch in flight was prepared before it: send that batch first.
         if !cmds.is_empty() || fluid_changed {
@@ -360,6 +403,14 @@ fn worker(
             match c {
                 Cmd::Camera(p) => {
                     cam = p;
+                    if lab_wet_pending {
+                        let [bx, _, bz] = orvale_core::farming::LAB_BASE;
+                        if (p[0] - bx).abs() <= 24 && (p[2] - bz).abs() <= 24 {
+                            lab_wet_pending = false;
+                            let water = orvale_core::farming::lab_water();
+                            schedule_wetness(&mut world, &mut wet_jobs, water, clock);
+                        }
+                    }
                     // The selection only changes after the camera has moved a few blocks (`Hold` keeps each ring
                     // for half a chunk), so smaller moves skip the whole reselect.
                     let moved = (0..3).map(|a| (p[a] - sel_cam[a]).abs()).max().unwrap_or(0);
@@ -394,7 +445,7 @@ fn worker(
                         break_block(&mut world, &mut sent, eye, dir, expect)
                     {
                         fluid.touch(cell);
-                        rehydrate(&mut world, &mut sent, cell);
+                        schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Broke(block, cell));
@@ -413,7 +464,7 @@ fn worker(
                 } => {
                     if let Some(cell) = place_block(&mut world, &mut sent, eye, dir, block) {
                         fluid.touch(cell);
-                        rehydrate(&mut world, &mut sent, cell);
+                        schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Placed(block, cell, slot));
@@ -425,12 +476,24 @@ fn worker(
                     kind,
                     slot,
                 } => {
-                    if let Some(cell) = use_on(&mut world, &mut sent, eye, dir, kind) {
+                    fertilized += 1;
+                    let uses = Uses {
+                        tick: now_tick(clock),
+                        nonce: fertilized,
+                    };
+                    if let Some(cell) = use_on(&mut world, &mut sent, eye, dir, kind, uses) {
                         fluid.touch(cell);
-                        rehydrate(&mut world, &mut sent, cell);
+                        schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
                         aim_moved = true;
                         let _ = tx.send(Msg::Used(kind, cell, slot));
+                    }
+                }
+                Cmd::Trample { cell, chance } => {
+                    trampled += 1;
+                    if trample(&mut world, &mut sent, cell, chance, trampled) {
+                        dirty = true;
+                        aim_moved = true;
                     }
                 }
                 Cmd::Aim(a) => {
@@ -877,8 +940,45 @@ fn use_on(
     eye: [f32; 3],
     dir: [f32; 3],
     kind: UseKind,
+    uses: Uses,
 ) -> Option<[i32; 3]> {
     match kind {
+        UseKind::Plant => {
+            // Seeds go in the open cell above tilled dirt, wet or dry. A generated plant there is removed first.
+            let hit = edit_hit(world, eye, dir)?;
+            if !orvale_core::farming::is_tilled(hit.id) {
+                return None;
+            }
+            let [x, y, z] = hit.block;
+            if world.get_block(x, y + 1, z) != AIR {
+                return None;
+            }
+            let sprout = orvale_core::farming::crop_id(0)?;
+            world.remove_plant(x, y + 1, z);
+            world.set_block(x, y + 1, z, sprout);
+            remesh(sent, [x, y + 1, z]);
+            Some([x, y + 1, z])
+        }
+        UseKind::Fertilize => {
+            // The aim meets either the crop itself (when a crop is a target) or the tilled dirt under it.
+            let hit = edit_hit(world, eye, dir)?;
+            let [x, y, z] = hit.block;
+            let cell = if orvale_core::farming::crop_stage(hit.id).is_some() {
+                hit.block
+            } else {
+                [x, y + 1, z]
+            };
+            let stage =
+                orvale_core::farming::crop_stage(world.get_block(cell[0], cell[1], cell[2]))?;
+            let (new, moved) = orvale_core::crops::fertilize(stage, cell, uses.tick, uses.nonce);
+            if moved == 0 {
+                return None;
+            }
+            let id = orvale_core::farming::crop_id(new)?;
+            world.set_block(cell[0], cell[1], cell[2], id);
+            remesh(sent, cell);
+            Some(cell)
+        }
         UseKind::Till => {
             let hit = edit_hit(world, eye, dir)?;
             let name = orvale_core::blocks::def(hit.id)?.name;
@@ -919,6 +1019,187 @@ fn use_on(
             terrane_core::block::Block::Water as u8,
         ),
     }
+}
+
+/// The clock a use or a growth check reads: game ticks (20 a second) since the world started.
+fn now_tick(clock: Instant) -> u64 {
+    clock.elapsed().as_millis() as u64 / 50
+}
+
+/// Where a use happens in time and in order: the tick it is at, and a count of uses so far, so two fertilizer uses in
+/// the same tick still differ.
+#[derive(Clone, Copy)]
+struct Uses {
+    tick: u64,
+    nonce: u64,
+}
+
+/// One growth check over every loaded chunk: each crop in `from`..=`to` advances as `crops::grow` says. A changed
+/// crop is re-meshed. The result depends on each crop's cell and the two ticks alone, so the chunk order does not
+/// matter. Returns whether any crop changed.
+fn grow_crops(world: &mut World, sent: &mut HashSet<ChunkPos>, from: u64, to: u64) -> bool {
+    let cs = terrane_core::CS as i32;
+    let mut found: Vec<([i32; 3], u8)> = Vec::new();
+    let mut tilled: Vec<[i32; 3]> = Vec::new();
+    for p in world.loaded_positions() {
+        let chunk = world.chunk(p);
+        // A chunk with no crop or tilled block in its palette has nothing to read.
+        if !chunk.palette.iter().any(|&b| {
+            orvale_core::farming::crop_stage(b).is_some() || orvale_core::farming::is_tilled(b)
+        }) {
+            continue;
+        }
+        for ly in 0..cs {
+            for lz in 0..cs {
+                for lx in 0..cs {
+                    let b = chunk.get(terrane_core::chunk::idx(
+                        lx as usize,
+                        ly as usize,
+                        lz as usize,
+                    ));
+                    let cell = [p.x * cs + lx, p.y * cs + ly, p.z * cs + lz];
+                    if let Some(stage) = orvale_core::farming::crop_stage(b) {
+                        found.push((cell, stage));
+                    } else if orvale_core::farming::is_tilled(b) {
+                        tilled.push(cell);
+                    }
+                }
+            }
+        }
+    }
+    let (dry, wet) = orvale_core::farming::ids();
+    let mut changed = false;
+    // Dry tilled dirt with nothing growing in it: each check may give it back to plain dirt (`DRY_REVERT_CHANCE`).
+    if let Some(dirt) = orvale_core::blocks::REGISTRY.id_of("dirt") {
+        for cell in tilled {
+            let [x, y, z] = cell;
+            if world.get_block(x, y, z) != dry || world.get_block(x, y + 1, z) != AIR {
+                continue;
+            }
+            if orvale_core::crops::unit(x, y, z, to, 0xD1) < orvale_core::crops::DRY_REVERT_CHANCE {
+                world.set_block(x, y, z, dirt);
+                remesh(sent, cell);
+                changed = true;
+            }
+        }
+    }
+    for (cell, stage) in found {
+        let [x, y, z] = cell;
+        let hydrated = world.get_block(x, y - 1, z) == wet;
+        let next = orvale_core::crops::grow(stage, cell, from, to, hydrated);
+        if next != stage {
+            let id = orvale_core::farming::crop_id(next).expect("a crop stage has a block");
+            world.set_block(x, y, z, id);
+            remesh(sent, cell);
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Tilled cells waiting to turn wet or dry, each with the instant it does.
+type WetJobs = HashMap<[i32; 3], Instant>;
+
+/// When a tilled cell `cell` turns after the water changed at `at`: a short step per block of distance, so wetness
+/// visibly spreads outward tile by tile, plus a random part per cell (from its position and the clock) so the steps
+/// do not all fall together.
+fn wet_delay(at: [i32; 3], cell: [i32; 3], clock: Instant) -> Duration {
+    let d = (cell[0] - at[0]).abs().max((cell[2] - at[2]).abs()) as u64;
+    let ms = clock.elapsed().as_millis() as u64;
+    let jitter = orvale_core::crops::unit(cell[0], cell[1], cell[2], ms, 0x5EED);
+    Duration::from_millis(60 * (d + 1) + (jitter * 110.0) as u64)
+}
+
+/// Every tilled cell in reach of the changed cell `at` that would change state gets a job, due at `wet_delay`. A job
+/// already waiting keeps its time, so a steady stream of changes does not push a cell back forever.
+fn schedule_wetness(world: &mut World, jobs: &mut WetJobs, at: [i32; 3], clock: Instant) {
+    let r = orvale_core::farming::HYDRATION_RADIUS;
+    for dy in 0..=1 {
+        for dz in -r..=r {
+            for dx in -r..=r {
+                let t = [at[0] + dx, at[1] + dy, at[2] + dz];
+                let id = world.get_block(t[0], t[1], t[2]);
+                if !orvale_core::farming::is_tilled(id) {
+                    continue;
+                }
+                let wet = orvale_core::farming::hydrated(t, |p| {
+                    terrane_core::block::is_water(world.get_block(p[0], p[1], p[2]))
+                });
+                if orvale_core::farming::tilled_for(wet) != id {
+                    jobs.entry(t)
+                        .or_insert_with(|| Instant::now() + wet_delay(at, t, clock));
+                }
+            }
+        }
+    }
+}
+
+/// Applies the wetness jobs that are due at `now`. Each cell is checked again first, so a job whose water has gone
+/// does nothing. Returns whether any cell changed.
+fn apply_wetness(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    jobs: &mut WetJobs,
+    now: Instant,
+) -> bool {
+    let due: Vec<[i32; 3]> = jobs
+        .iter()
+        .filter(|(_, &at)| at <= now)
+        .map(|(&cell, _)| cell)
+        .collect();
+    let mut changed = false;
+    for cell in due {
+        jobs.remove(&cell);
+        changed |= rehydrate_cell(world, sent, cell);
+    }
+    changed
+}
+
+/// Sets one tilled cell to the wet or dry block its water says, now. Returns whether it changed.
+fn rehydrate_cell(world: &mut World, sent: &mut HashSet<ChunkPos>, t: [i32; 3]) -> bool {
+    let id = world.get_block(t[0], t[1], t[2]);
+    if !orvale_core::farming::is_tilled(id) {
+        return false;
+    }
+    let wet = orvale_core::farming::hydrated(t, |p| {
+        terrane_core::block::is_water(world.get_block(p[0], p[1], p[2]))
+    });
+    let want = orvale_core::farming::tilled_for(wet);
+    if want == id {
+        return false;
+    }
+    world.set_block(t[0], t[1], t[2], want);
+    remesh(sent, t);
+    true
+}
+
+/// Someone walked or landed on the tilled dirt at `cell`. With chance `chance` the dirt goes back to plain dirt and a
+/// crop above it is uprooted. `roll` makes each step its own draw. Returns whether the cell changed.
+fn trample(
+    world: &mut World,
+    sent: &mut HashSet<ChunkPos>,
+    cell: [i32; 3],
+    chance: f32,
+    roll: u64,
+) -> bool {
+    let [x, y, z] = cell;
+    if !orvale_core::farming::is_tilled(world.get_block(x, y, z)) {
+        return false;
+    }
+    if orvale_core::farming::crop_draw(cell, roll) >= chance {
+        return false;
+    }
+    let Some(dirt) = orvale_core::blocks::REGISTRY.id_of("dirt") else {
+        return false;
+    };
+    world.set_block(x, y, z, dirt);
+    remesh(sent, cell);
+    let above = [x, y + 1, z];
+    if orvale_core::farming::crop_stage(world.get_block(x, y + 1, z)).is_some() {
+        world.set_block(x, y + 1, z, AIR);
+        remesh(sent, above);
+    }
+    true
 }
 
 /// Tilled dirt near the changed cell `at` turns wet or dry as the water around it changes. Every tilled cell in reach
@@ -1411,6 +1692,206 @@ mod edit_tests {
             Block::Stone as u8,
             "the aimed block stays"
         );
+    }
+
+    /// A tilled cell at (x, 250, z) in clear air, dry or wet, with the eye above it looking down.
+    fn tilled_scene(x: i32, z: i32, wet: bool) -> (World, [f32; 3]) {
+        orvale_core::ground::mark_prop_blocks();
+        let mut world = World::new(5, 1 << 28, None);
+        clear(&mut world, x, z);
+        let (dry, wet_id) = orvale_core::farming::ids();
+        world.set_block(x, 250, z, if wet { wet_id } else { dry });
+        (world, [x as f32 + 0.5, 256.5, z as f32 + 0.5])
+    }
+
+    fn uses(tick: u64, nonce: u64) -> Uses {
+        Uses { tick, nonce }
+    }
+
+    #[test]
+    fn a_seed_is_sown_in_the_open_cell_above_tilled_dirt_only() {
+        let (mut world, eye) = tilled_scene(20, 20, false);
+        let down = [0.0, -1.0, 0.0];
+        let sprout = orvale_core::farming::crop_id(0).unwrap();
+        assert_eq!(
+            use_on(
+                &mut world,
+                &mut HashSet::new(),
+                eye,
+                down,
+                UseKind::Plant,
+                uses(0, 1)
+            ),
+            Some([20, 251, 20])
+        );
+        assert_eq!(world.get_block(20, 251, 20), sprout);
+        // A second seed has no open cell to go in: the sprout is there.
+        assert_eq!(
+            use_on(
+                &mut world,
+                &mut HashSet::new(),
+                eye,
+                down,
+                UseKind::Plant,
+                uses(0, 2)
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_wet_crop_grows_over_the_ticks_and_a_dry_one_does_not() {
+        let (mut wet, _) = tilled_scene(21, 21, true);
+        let (mut dry, _) = tilled_scene(22, 22, false);
+        let sprout = orvale_core::farming::crop_id(0).unwrap();
+        wet.set_block(21, 251, 21, sprout);
+        dry.set_block(22, 251, 22, sprout);
+        let span = orvale_core::crops::TICKS_PER_STAGE * 2;
+        let mut t = 0;
+        while t < span {
+            grow_crops(
+                &mut wet,
+                &mut HashSet::new(),
+                t,
+                t + orvale_core::crops::SCAN_TICKS,
+            );
+            grow_crops(
+                &mut dry,
+                &mut HashSet::new(),
+                t,
+                t + orvale_core::crops::SCAN_TICKS,
+            );
+            t += orvale_core::crops::SCAN_TICKS;
+        }
+        let stage = |w: &mut World, x: i32, z: i32| {
+            orvale_core::farming::crop_stage(w.get_block(x, 251, z)).unwrap()
+        };
+        assert!(stage(&mut wet, 21, 21) >= 1, "a wet crop grows");
+        assert_eq!(stage(&mut dry, 22, 22), 0, "a dry crop waits");
+    }
+
+    #[test]
+    fn wetness_reaches_near_tiles_before_far_ones() {
+        let (mut world, _) = tilled_scene(30, 30, false);
+        let (dry, wet) = orvale_core::farming::ids();
+        // The water changes at x = 31. The near tile is one block from it, the far tile four, both in its reach.
+        let changed = [31, 250, 30];
+        world.set_block(changed[0], changed[1], changed[2], Block::Water as u8);
+        world.set_block(32, 250, 30, dry);
+        world.set_block(35, 250, 30, dry);
+        let mut jobs: WetJobs = HashMap::new();
+        let clock = Instant::now();
+        schedule_wetness(&mut world, &mut jobs, changed, clock);
+        let near = jobs[&[32, 250, 30]];
+        let far = jobs[&[35, 250, 30]];
+        assert!(near < far, "the near tile turns first");
+        // Nothing is due yet; everything is due after the longest delay.
+        assert!(!apply_wetness(
+            &mut world,
+            &mut HashSet::new(),
+            &mut jobs,
+            clock
+        ));
+        let later = far + Duration::from_millis(1);
+        assert!(apply_wetness(
+            &mut world,
+            &mut HashSet::new(),
+            &mut jobs,
+            later
+        ));
+        assert!(jobs.is_empty());
+        assert_eq!(world.get_block(32, 250, 30), wet);
+        assert_eq!(world.get_block(35, 250, 30), wet);
+    }
+
+    #[test]
+    fn dry_tilled_dirt_with_nothing_in_it_turns_back_to_dirt_within_minutes() {
+        let (mut world, _) = tilled_scene(40, 40, false);
+        let dirt = orvale_core::blocks::REGISTRY.id_of("dirt").unwrap();
+        let mut t = 0;
+        let mut reverted_at = None;
+        while t < 20 * 60 * 20 {
+            grow_crops(
+                &mut world,
+                &mut HashSet::new(),
+                t,
+                t + orvale_core::crops::SCAN_TICKS,
+            );
+            if world.get_block(40, 250, 40) == dirt {
+                reverted_at = Some(t);
+                break;
+            }
+            t += orvale_core::crops::SCAN_TICKS;
+        }
+        assert!(reverted_at.is_some(), "dry tilled dirt reverts");
+    }
+
+    #[test]
+    fn a_crop_keeps_its_tilled_dirt_from_reverting() {
+        let (mut world, _) = tilled_scene(41, 41, false);
+        let sprout = orvale_core::farming::crop_id(0).unwrap();
+        world.set_block(41, 251, 41, sprout);
+        let mut t = 0;
+        while t < 20 * 60 * 20 {
+            grow_crops(
+                &mut world,
+                &mut HashSet::new(),
+                t,
+                t + orvale_core::crops::SCAN_TICKS,
+            );
+            t += orvale_core::crops::SCAN_TICKS;
+        }
+        let (dry, _) = orvale_core::farming::ids();
+        assert_eq!(
+            world.get_block(41, 250, 41),
+            dry,
+            "a planted cell stays tilled"
+        );
+    }
+
+    #[test]
+    fn trampling_turns_tilled_dirt_back_and_uproots_the_crop() {
+        let (mut world, _) = tilled_scene(42, 42, true);
+        let sprout = orvale_core::farming::crop_id(0).unwrap();
+        world.set_block(42, 251, 42, sprout);
+        let dirt = orvale_core::blocks::REGISTRY.id_of("dirt").unwrap();
+        assert!(!trample(
+            &mut world,
+            &mut HashSet::new(),
+            [42, 250, 42],
+            0.0,
+            1
+        ));
+        assert!(trample(
+            &mut world,
+            &mut HashSet::new(),
+            [42, 250, 42],
+            1.0,
+            2
+        ));
+        assert_eq!(world.get_block(42, 250, 42), dirt);
+        assert_eq!(world.get_block(42, 251, 42), AIR);
+    }
+
+    #[test]
+    fn fertilizer_moves_a_crop_on_and_says_how_far() {
+        let (mut world, eye) = tilled_scene(23, 23, true);
+        let sprout = orvale_core::farming::crop_id(0).unwrap();
+        world.set_block(23, 251, 23, sprout);
+        let down = [0.0, -1.0, 0.0];
+        assert_eq!(
+            use_on(
+                &mut world,
+                &mut HashSet::new(),
+                eye,
+                down,
+                UseKind::Fertilize,
+                uses(500, 1)
+            ),
+            Some([23, 251, 23])
+        );
+        let stage = orvale_core::farming::crop_stage(world.get_block(23, 251, 23)).unwrap();
+        assert!((1..=3).contains(&stage), "moved 1 to 3 stages, now {stage}");
     }
 
     #[test]

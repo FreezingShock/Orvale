@@ -30,3 +30,11 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **`xvfb-run` can drop the app's stderr when called directly.** Wrap it: `xvfb-run -a sh -c "app 7 2>file"`. Otherwise `TERRANE_GPU_TIME` prints nothing, and the run looks silent rather than broken.
 - **`Cargo.lock` lists wgpu 30 next to wgpu 24.** Optional dependencies get locked even when nothing builds them.
   Check what is built with `cargo tree -p terrane_app -i wgpu` (must show 24.0.5 only), not with the lock.
+
+- **The game binary also needs ALSA headers on Linux.** The no-default-features note covers terrane_app only. cargo build -p orvale_game still failed in alsa-sys until libasound2-dev and pkg-config were installed. Instead: On a Linux container run: apt-get install -y libasound2-dev pkg-config, then cargo build --release -p orvale_game --locked. Then run captures under xvfb-run with libxkbcommon-x11-0 and mesa-vulkan-drivers.
+
+- **Linux game build needs ALSA headers; headless capture needs X11 libs.** orvale_game failed in alsa-sys with no pkg-config. --no-default-features on orvale_game does not turn audio off (terrane_app defaults it on). Capture then panicked on libxkbcommon-x11. Checked on the cloud box. Instead: Install libasound2-dev and pkg-config first. For Xvfb capture also install libxkbcommon-x11-0, libxkbcommon0, mesa-vulkan-drivers and libgl1 (sudo apt-get install).
+
+- **Headless capture needs more system packages.** xvfb-run capture failed on missing libxkbcommon-x11 after installing only libasound2-dev and mesa-vulkan-drivers. A capture also needs the seed's own camera poses; plant presets are seed 7 positions and show sky on seed 6947. Instead: Install xvfb, mesa-vulkan-drivers, libasound2-dev, libxkbcommon-x11-0 and libxkbcommon0 before a capture. Write seed-specific poses before comparing another seed.
+
+- **Fresh apt index before the Xvfb packages.** apt-get install of libxkbcommon-x11-0 failed with 'Unable to locate package' on a fresh image (launcher capture, 8 Dec 2026). Instead: Run apt-get update first, then install libxkbcommon-x11-0 libxkbcommon0 mesa-vulkan-drivers libvulkan1.

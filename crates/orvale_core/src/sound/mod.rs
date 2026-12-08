@@ -261,8 +261,9 @@ pub fn surface_of(block: u8) -> Option<Surface> {
     }
     let def = crate::blocks::def(block)?;
     Some(match def.name {
-        "grass" | "forest_grass" | "forest_light" | "olive_grass" | "olive_light"
-        | "pine_grass" | "pine_light" | "worn_grass" => Surface::Grass,
+        "grass" | "forest_grass" | "forest_light" | "pine_grass" | "pine_light" | "worn_grass" => {
+            Surface::Grass
+        }
         "sand" => Surface::Sand,
         "snow" => Surface::Snow,
         "gravel" | "pebble" => Surface::Gravel,

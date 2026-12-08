@@ -11,6 +11,8 @@ pub const WARP_Z: u64 = 6;
 pub const HILLS: u64 = 1;
 pub const RIDGE: u64 = 2;
 pub const MOUNTAIN_DETAIL: u64 = 3;
+/// Crags and gullies on the high mountains (added 8 Dec 2026, replaces stepped benches there).
+pub const MOUNTAIN_CRAG: u64 = 0x5BA;
 pub const SEA_FLOOR: u64 = 20;
 // --- terrain.rs: seabed and shore ---
 pub const SEABED_PATCH: u64 = 50;
@@ -37,6 +39,8 @@ pub const ISLAND_SIZE: u64 = 0x63;
 pub const ISLAND_PEAK: u64 = 0x64;
 pub const ISLAND_HILLS: u64 = 0x60;
 pub const ISLAND_WARP_Z: u64 = 0x5E;
+/// Autumn ground: the field that mixes the lighter olive into the grass, so autumn reads as patches of shade.
+pub const AUTUMN_SHADE: u64 = 0x5F;
 pub const WOOD: u64 = 0x90D;
 pub const GROVE: u64 = 0x90E;
 // --- terrain.rs: spawn ring relief (rolling ground past the spawn pad) ---

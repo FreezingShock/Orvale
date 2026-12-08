@@ -45,6 +45,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Iron,
     },
     MaterialDef {
+        key: "orvale:wheat_seeds",
+        name: "Wheat Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:fertilizer",
+        name: "Fertilizer",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:gem_dust",
         name: "Glowstone Dust",
         family: Family::Gems,
@@ -153,10 +163,10 @@ pub const STATS: &[StatDef] = &[
         name: "Knot",
         family: Family::Oak,
         trained_by: TrainedBy::Press(Action::Chop),
-        text: "+0.5% chance per level that a Good press becomes Perfect.",
+        text: "+1% chance per level that a Good press becomes Perfect.",
         effects: &[Effect::ScalePerLevel {
             target: Target::PerfectChance,
-            per_level: 0.005,
+            per_level: 0.01,
             cap: None,
         }],
     },
@@ -929,6 +939,15 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         ingredients: &[("orvale:iron_bars", 3)],
     },
     Recipe {
+        key: "orvale:fertilizer",
+        name: "Fertilizer",
+        makes: Makes::Items {
+            key: "orvale:fertilizer",
+            count: 2,
+        },
+        ingredients: &[("orvale:sap", 2), ("dirt", 1)],
+    },
+    Recipe {
         key: "glass",
         name: "Glass",
         makes: Makes::Items {
@@ -1017,15 +1036,6 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 6,
         },
         ingredients: &[("forest_grass", 3)],
-    },
-    Recipe {
-        key: "olive_grass_slab",
-        name: "Olive Grass Slab",
-        makes: Makes::Items {
-            key: "olive_grass_slab",
-            count: 6,
-        },
-        ingredients: &[("olive_grass", 3)],
     },
     Recipe {
         key: "pine_grass_slab",

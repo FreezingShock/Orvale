@@ -193,10 +193,19 @@ impl App {
             return;
         }
         // While the crafting search has the keyboard, keys are typed into it and do not play: only Escape acts.
-        // Modifiers still count while a menu has the keyboard, so Shift-click works in the creative window.
+        // Modifiers still count while a menu has the keyboard, so Shift-click works in the creative window. The Pack
+        // key still closes the creative window while its search is empty (Nate, 8 Dec): nothing is being typed.
+        let pack_closes_creative = self.hud.creative_open
+            && self.hud.creative_search.is_empty()
+            && self
+                .input
+                .map
+                .key_action(code, Mods::from_keys(&self.input.keys))
+                == Some(Action::Pack);
         if (self.hud.craft_open || self.hud.creative_open)
             && code != KeyCode::Escape
             && !keys::is_modifier(code)
+            && !pack_closes_creative
         {
             self.input.keys.remove(&code);
             return;
@@ -493,7 +502,12 @@ impl App {
     pub(super) fn on_look(&mut self, dx: f64, dy: f64) {
         if self.input.grabbed {
             let dy = if self.settings.invert_y { -dy } else { dy };
-            self.player.look(dx, dy, self.settings.mouse_sensitivity);
+            if self.settings.smooth_look {
+                self.player
+                    .queue_look(dx, dy, self.settings.mouse_sensitivity);
+            } else {
+                self.player.look(dx, dy, self.settings.mouse_sensitivity);
+            }
         }
     }
 }
