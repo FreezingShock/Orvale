@@ -466,18 +466,40 @@ pub fn grip_point(look: &Look) -> Vec3 {
     }
     let (lo, hi) = item_look::bounds(&look.pieces);
     let h = hi[1] - lo[1];
+    let vox = h / 16.0;
+    // The hand closes on the bare shaft, not on a pommel or a shovel's D-grip: from the bottom, the first band a
+    // voxel tall whose pieces are no wider than the shaft (two voxels, with a little slack).
+    let mut band = 0.0;
+    for k in 0..8 {
+        let (y0, y1) = (lo[1] + k as f32 * vox, lo[1] + (k + 1) as f32 * vox);
+        let (mut x0, mut x1, mut any) = (f32::MAX, f32::MIN, false);
+        for p in look
+            .pieces
+            .iter()
+            .filter(|p| p.max[1] > y0 + 1e-4 && p.min[1] < y1 - 1e-4)
+        {
+            x0 = x0.min(p.min[0]);
+            x1 = x1.max(p.max[0]);
+            any = true;
+        }
+        if any && x1 - x0 <= 2.6 * vox {
+            band = k as f32;
+            break;
+        }
+    }
+    let y = lo[1] + (band + 1.6) * vox;
     let low: Vec<_> = look
         .pieces
         .iter()
-        .filter(|p| (p.min[1] + p.max[1]) * 0.5 < lo[1] + 0.2 * h)
+        .filter(|p| p.min[1] < y && p.max[1] > y)
         .collect();
     if low.is_empty() {
-        return Vec3::new(0.0, lo[1] + 0.1 * h, 0.0);
+        return Vec3::new(0.0, y, 0.0);
     }
     let n = low.len() as f32;
     let x = low.iter().map(|p| (p.min[0] + p.max[0]) * 0.5).sum::<f32>() / n;
     let z = low.iter().map(|p| (p.min[2] + p.max[2]) * 0.5).sum::<f32>() / n;
-    Vec3::new(x, lo[1] + 0.1 * h, z)
+    Vec3::new(x, y, z)
 }
 
 /// A turn whose y axis is `y` and whose x axis is as near `x_hint` as it can be, both in the same frame.
@@ -724,7 +746,7 @@ fn swing_turn(held: &HeldMesh, arc: f32) -> Mat4 {
         return Mat4::IDENTITY;
     }
     if held.sword {
-        Mat4::from_rotation_z(0.3 * arc) * Mat4::from_rotation_x(0.4 * arc)
+        Mat4::from_rotation_z(0.75 * arc) * Mat4::from_rotation_x(0.25 * arc)
     } else {
         Mat4::from_rotation_x(0.55 * arc)
     }
@@ -800,7 +822,14 @@ pub fn draw_held(
     frame.boxes_faces(layer, m, &held.boxes, Some(&held.faces), 255);
     if held.form == Form::Tool {
         // The fist closes on the handle, turned with it: y along the handle, thumb toward the body (+x of the arm).
-        let dir = grip.transform_vector3(Vec3::Y);
+        // The wrist turns only half as far as the tool, so the fist stays on the end of the sleeve.
+        let dir = match first {
+            Some(to_arm) => {
+                let half = to_arm * swing_turn(&held, arc * 0.5) * to_arm.inverse();
+                (half * grip_first(&held, to_arm)).transform_vector3(Vec3::Y)
+            }
+            None => grip.transform_vector3(Vec3::Y),
+        };
         let frame_of_fist = aim(dir, Vec3::X);
         let m =
             arm * Mat4::from_translation(at) * frame_of_fist * Mat4::from_scale(Vec3::splat(0.8));
