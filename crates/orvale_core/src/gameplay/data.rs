@@ -196,7 +196,7 @@ pub const STATS: &[StatDef] = &[
     },
 ];
 
-/// A break tool: a pickaxe, axe or shovel of a class and a tier (1 wood, 2 stone, 3 iron, 4 to 6 the alloy picks). Its power is zero:
+/// A break tool: a pickaxe, axe, shovel or hoe of a class and a tier (1 wood, 2 stone, 3 iron, 4 to 8 the alloys). Its power is zero:
 /// a break tool's strength is its tier (`breaking::SPEED_PER_TIER`), not a press power.
 const fn breaker(
     key: &'static str,
@@ -451,6 +451,82 @@ pub const ITEMS: &[ItemDef] = &[
         Tool::Shovel,
         3,
         &[("orvale:oak_log", 1), ("orvale:sap", 1), ("iron_ore", 2)],
+    ),
+    breaker(
+        "orvale:wood_hoe",
+        "Wood Hoe",
+        Tool::Hoe,
+        1,
+        &[("orvale:oak_log", 3), ("orvale:sap", 2)],
+    ),
+    breaker(
+        "orvale:stone_hoe",
+        "Stone Hoe",
+        Tool::Hoe,
+        2,
+        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("cobble", 3)],
+    ),
+    breaker(
+        "orvale:iron_hoe",
+        "Iron Hoe",
+        Tool::Hoe,
+        3,
+        &[("orvale:oak_log", 2), ("orvale:sap", 2), ("iron_ore", 3)],
+    ),
+    breaker(
+        "orvale:sunbrass_hoe",
+        "Sunbrass Hoe",
+        Tool::Hoe,
+        4,
+        &[
+            ("orvale:sunbrass_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
+    ),
+    breaker(
+        "orvale:azure_hoe",
+        "Azure Hoe",
+        Tool::Hoe,
+        5,
+        &[
+            ("orvale:azure_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
+    ),
+    breaker(
+        "orvale:glow_steel_hoe",
+        "Glow Steel Hoe",
+        Tool::Hoe,
+        6,
+        &[
+            ("orvale:glow_steel_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
+    ),
+    breaker(
+        "orvale:rime_hoe",
+        "Rime Hoe",
+        Tool::Hoe,
+        7,
+        &[
+            ("orvale:rime_diamond_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
+    ),
+    breaker(
+        "orvale:verdant_hoe",
+        "Verdant Hoe",
+        Tool::Hoe,
+        8,
+        &[
+            ("orvale:verdant_ingot", 3),
+            ("orvale:oak_log", 2),
+            ("orvale:sap", 2),
+        ],
     ),
     ItemDef {
         key: "orvale:seedling_charm",
@@ -1339,5 +1415,19 @@ mod tests {
         let axe = item("orvale:oak_axe").unwrap();
         assert_eq!(axe.layer, Layer::Tool(Action::Chop));
         assert_eq!(Gear::new("orvale:oak_axe").def(), Some(axe));
+    }
+
+    #[test]
+    fn there_is_one_hoe_per_tier_from_one_to_eight() {
+        use terrane_core::registry::Tool;
+        for tier in 1..=8u8 {
+            let hoes: Vec<_> = ITEMS
+                .iter()
+                .filter(|i| i.layer == Layer::Break(Tool::Hoe) && i.tier == tier)
+                .collect();
+            assert_eq!(hoes.len(), 1, "tier {tier}");
+            assert!(hoes[0].key.ends_with("_hoe"), "{}", hoes[0].key);
+            assert!(hoes[0].power == 0.0, "a break tool has no press power");
+        }
     }
 }

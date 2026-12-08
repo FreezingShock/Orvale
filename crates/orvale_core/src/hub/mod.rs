@@ -376,12 +376,14 @@ pub const fn skill_sprite(s: Skill) -> &'static str {
     }
 }
 
-/// The hub sprite of a break tool: a pick, an axe, or the paddle for a shovel (there is no shovel sprite yet).
+/// The hub sprite of a break tool: a pick, an axe, the sickle for a hoe, or the paddle for a shovel (there is no
+/// shovel sprite yet).
 pub const fn break_sprite(class: terrane_core::registry::Tool) -> &'static str {
     use terrane_core::registry::Tool;
     match class {
         Tool::Pick => "pick",
         Tool::Axe => "axe",
+        Tool::Hoe => "sickle",
         Tool::Shovel | Tool::Hand => "paddle",
     }
 }

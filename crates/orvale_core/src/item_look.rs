@@ -659,6 +659,7 @@ fn break_pieces(class: Tool, tier: u8) -> Vec<Piece> {
         Tool::Pick | Tool::Hand => forge::pickaxe(tier),
         Tool::Axe => forge::axe(tier),
         Tool::Shovel => forge::shovel(tier),
+        Tool::Hoe => forge::hoe(tier),
     }
 }
 

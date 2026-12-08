@@ -1511,10 +1511,12 @@ pub fn armour_demo(hud: &mut Hud, profile: &mut Profile) {
 }
 
 /// Clears the bag and fills it with one set of items for an icon sheet: `hud_icons_ore` shows the ore chain's
-/// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8.
+/// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8, `hud_icons_hoe`
+/// every hoe from wood to tier 8.
 pub fn icons_demo(profile: &mut Profile, preset: &str) {
     use orvale_core::gameplay::data;
     use orvale_core::gameplay::item::Layer;
+    use terrane_core::registry::Tool;
     const ORE: [&str; 13] = [
         "orvale:iron_bars",
         "orvale:gold_bars",
@@ -1540,6 +1542,13 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             } else {
                 let _ = profile.inventory.add_gear(Gear::new(key));
             }
+        }
+    } else if preset == "hud_icons_hoe" {
+        for item in data::ITEMS
+            .iter()
+            .filter(|i| matches!(i.layer, Layer::Break(Tool::Hoe)))
+        {
+            let _ = profile.inventory.add_gear(Gear::new(item.key));
         }
     } else {
         for item in data::ITEMS

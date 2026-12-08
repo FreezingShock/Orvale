@@ -418,6 +418,7 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
                 Tool::Pick => vec![(Stat::MiningSpeed, scale), (Stat::BreakingPower, scale)],
                 Tool::Axe => vec![(Stat::ChopPower, scale)],
                 Tool::Shovel => vec![(Stat::MiningSpeed, scale)],
+                Tool::Hoe => vec![(Stat::FarmingFortune, scale)],
                 Tool::Hand => Vec::new(),
             }
         }

@@ -41,6 +41,7 @@ pub const fn break_kind(class: Tool) -> &'static str {
         Tool::Pick => "PICKAXE",
         Tool::Axe => "AXE",
         Tool::Shovel => "SHOVEL",
+        Tool::Hoe => "HOE",
         Tool::Hand => "TOOL",
     }
 }

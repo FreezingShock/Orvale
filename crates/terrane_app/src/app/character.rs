@@ -803,7 +803,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
     let vel = |facing: f32, s: f32| [facing.cos() * s, 0.0, facing.sin() * s];
     match name {
         "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" | "dwarf_hold_forge"
-        | "dwarf_hold_forge2" => {
+        | "dwarf_hold_forge2" | "dwarf_hold_hoe" => {
             let dist = if name == "dwarf_lineup_far" { 6.0 } else { 3.6 };
             // dwarf_hold gives each dwarf something to hold: grass, a block, the axe and a sapling.
             let held = |i: usize| -> Option<orvale_core::gameplay::inventory::Stack> {
@@ -821,6 +821,13 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         "orvale:sunbrass_pickaxe",
                         "orvale:verdant_ingot",
                         "orvale:redspark_dust",
+                    ],
+                    // The hoes of four tiers, to check the hoe's head in the fist from the third-person camera.
+                    "dwarf_hold_hoe" => &[
+                        "orvale:iron_hoe",
+                        "orvale:sunbrass_hoe",
+                        "orvale:glow_steel_hoe",
+                        "orvale:verdant_hoe",
                     ],
                     _ => &[],
                 };

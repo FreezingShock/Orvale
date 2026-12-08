@@ -69,12 +69,17 @@ fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
         tags.push(action.name().to_uppercase());
     }
     if let Layer::Break(class) = def.layer {
-        let speed = crate::breaking::SPEED_PER_TIER * f32::from(def.tier);
-        lines.push(format!(
-            "Faster on {} blocks: {speed:.0}x",
-            breaks_word(class)
-        ));
-        tags.push(breaks_word(class).to_uppercase());
+        // A hoe speeds up no block yet, so it gets no "faster on" line: its stat line shows its Farming bonus.
+        if class == terrane_core::registry::Tool::Hoe {
+            tags.push("FARMING".to_string());
+        } else {
+            let speed = crate::breaking::SPEED_PER_TIER * f32::from(def.tier);
+            lines.push(format!(
+                "Faster on {} blocks: {speed:.0}x",
+                breaks_word(class)
+            ));
+            tags.push(breaks_word(class).to_uppercase());
+        }
     }
     let set = crate::stats::set_section(def.key);
     if let Some(section) = &set {
@@ -130,6 +135,7 @@ fn breaks_word(class: terrane_core::registry::Tool) -> &'static str {
         Tool::Pick => "stone",
         Tool::Axe => "wood",
         Tool::Shovel => "earth",
+        Tool::Hoe => "crop",
         Tool::Hand => "any",
     }
 }

@@ -353,6 +353,14 @@ pub fn shovel(tier: u8) -> Vec<Piece> {
     extrude(SHOVEL[(t.min(3) - 1) as usize], swatch(t))
 }
 
+/// A hoe of a tier, 1 to 8: a flat blade on the left of the handle's top, as an axe's blade, so the head points
+/// the same way on an icon. Wood, stone and iron have their own heads; the alloys use the iron head in their metal
+/// with a glowing blade edge, so they glow from tier four as the others do.
+pub fn hoe(tier: u8) -> Vec<Piece> {
+    let t = tier.clamp(1, 8);
+    extrude(HOE[(t.min(4) - 1) as usize], swatch(t))
+}
+
 /// A sickle in iron: a crescent blade on a wrapped handle.
 pub fn sickle() -> Vec<Piece> {
     extrude(SICKLE, swatch(3))
@@ -900,6 +908,83 @@ const SHOVEL: [&[&str; 16]; 3] = [
     ],
 ];
 
+/// Hoe patterns by tier, upright, row 0 at the top. Wood, stone and iron (indices 0 to 2) are plain; index 3 is the
+/// iron head of the alloys (tiers 4 to 8) with a glowing `G` edge on its blade.
+const HOE: [&[&str; 16]; 4] = [
+    &[
+        "................",
+        "................",
+        "....SSSSSS......",
+        "..SSMMMMMM......",
+        ".SMMMMMMMM......",
+        ".SMMMMWHHW......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+    ],
+    &[
+        "................",
+        "...SSSSSSS......",
+        "..SMMMMMMMS.....",
+        ".SMMMMMMMMS.....",
+        ".SMMMMWHHW......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+    ],
+    &[
+        "................",
+        "................",
+        "...SSSSSSS......",
+        "..SMMRMMMMS.....",
+        ".SMMMMWHHW......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+    ],
+    &[
+        "................",
+        "................",
+        "...SSSSSSS......",
+        "..SMMRMGGMS.....",
+        ".SMMMMWHHW......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+        ".......HH.......",
+    ],
+];
+
 // ---------------------------------------------------------------------------------------------------------------
 // Materials: shapes on the same grid.
 
@@ -1363,6 +1448,7 @@ mod tests {
             .chain(SWORD.iter())
             .chain(AXE.iter())
             .chain(SHOVEL.iter())
+            .chain(HOE.iter())
         {
             for row in p.iter() {
                 assert_eq!(row.len(), 16, "{row}");
@@ -1385,11 +1471,13 @@ mod tests {
     #[test]
     fn tools_are_about_one_unit_and_glow_only_from_tier_four() {
         for t in 1..=8 {
-            for m in [pickaxe(t), sword(t), axe(t), shovel(t)] {
+            for m in [pickaxe(t), sword(t), axe(t), shovel(t), hoe(t)] {
                 let (lo, hi) = bounds(&m);
                 assert!(hi[1] - lo[1] <= 1.01 && hi[0] - lo[0] <= 1.01, "tier {t}");
             }
-            let glows = pickaxe(t).iter().any(|p| p.glow) || sword(t).iter().any(|p| p.glow);
+            let glows = pickaxe(t).iter().any(|p| p.glow)
+                || sword(t).iter().any(|p| p.glow)
+                || hoe(t).iter().any(|p| p.glow);
             assert_eq!(glows, t >= 4, "tier {t}");
         }
     }
@@ -1399,7 +1487,7 @@ mod tests {
         // hud::model keeps a per-voxel rim up to 320 boxes; past that a drop falls back to a banded outline.
         let mut all = Vec::new();
         for t in 1..=8 {
-            all.extend([pickaxe(t), sword(t), axe(t), shovel(t)]);
+            all.extend([pickaxe(t), sword(t), axe(t), shovel(t), hoe(t)]);
             all.push(ingot(swatch(t)));
             all.extend((0..4).map(|p| armour(p, t)));
         }
