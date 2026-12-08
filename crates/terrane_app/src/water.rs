@@ -342,6 +342,7 @@ impl Renderer {
         time: f32,
         underwater: bool,
         cam: [f32; 3],
+        gate: &dyn Fn(ChunkPos) -> Option<u32>,
     ) {
         queue.write_buffer(
             &self.clock,
@@ -350,11 +351,13 @@ impl Renderer {
         );
         pass.set_bind_group(2, &self.clock_bind, &[]);
         pass.set_pipeline(&self.surface);
-        for (buffer, count) in self.water_chunks.values() {
+        for (pos, (buffer, count)) in self.water_chunks.iter() {
+            // The chunk's reveal state rides in the instance index, like the solid chunks' (see `Pool::chunk_gate`).
+            let Some(code) = gate(*pos) else { continue };
             pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..*count, 0..1);
+            pass.draw(0..*count, code..code + 1);
         }
-        self.glass.draw(pass, cam);
+        self.glass.draw(pass, cam, gate);
         // Shafts cost nothing from above the surface: skip them entirely unless the eye is under water.
         if underwater && self.shafts_on {
             pass.set_pipeline(&self.shafts);
