@@ -233,11 +233,13 @@ fn worker(
     let lab = std::env::var_os("TERRANE_LANTERN_LAB").is_some();
     // The carpentry lab (TERRANE_CARPENTRY_LAB): a platform of fences and slabs, built the same way.
     let carpentry = std::env::var_os("TERRANE_CARPENTRY_LAB").is_some();
+    // The door lab (TERRANE_DOOR_LAB): all eight woods, a double door and an open door on a platform.
+    let door_lab = std::env::var_os("TERRANE_DOOR_LAB").is_some();
     // The log lab (TERRANE_LOG_LAB): every log in its three placements (`orvale_core::logs::lab_cells`).
     let logs = std::env::var_os("TERRANE_LOG_LAB").is_some();
     // The farm lab (TERRANE_FARM_LAB): wet and dry tilled rows beside a water channel (`orvale_core::farming::lab_cells`).
     let farm = std::env::var_os("TERRANE_FARM_LAB").is_some();
-    let store = if gallery || lab || carpentry || logs || farm {
+    let store = if gallery || lab || carpentry || door_lab || logs || farm {
         None
     } else {
         RegionStore::open_with(format!("saves/seed_{seed}"), orvale_core::ids::BLOCK_IDS).ok()
@@ -298,6 +300,11 @@ fn worker(
             orvale_core::carpentry::lab_cells()
         };
         for ([x, y, z], id) in cells {
+            world.set_block(x, y, z, id);
+        }
+    }
+    if door_lab {
+        for ([x, y, z], id) in orvale_core::doors::lab_cells() {
             world.set_block(x, y, z, id);
         }
     }
@@ -523,7 +530,7 @@ fn worker(
                     block: cell,
                     id,
                     other: orvale_core::doors::is_door(id)
-                        .then(|| crate::door_ops::partner_of(&mut world, cell))
+                        .then(|| orvale_core::door_edits::partner_of(&mut world, cell))
                         .flatten(),
                 })
             });
@@ -876,11 +883,11 @@ fn break_block(
     let [x, y, z] = hit.block;
     let was = world.get_block(x, y, z);
     // A door takes its other half with it, and drops once.
-    let other = orvale_core::doors::is_door(was).then(|| crate::door_ops::partner_of(world, hit.block)).flatten();
+    let other = orvale_core::doors::is_door(was).then(|| orvale_core::door_edits::partner_of(world, hit.block)).flatten();
     world.set_block(x, y, z, AIR);
     remesh(sent, hit.block);
     if let Some(o) = other {
-        crate::door_ops::clear(world, sent, o);
+        orvale_core::door_edits::clear(world, &mut |c| remesh(sent, c), o);
     }
     // A model block (a lantern in any state) breaks as its base item, whichever state it was in. A log lying along an
     // axis breaks as the upright log it is a copy of.
@@ -897,7 +904,7 @@ fn drop_unsupported(
 ) -> Vec<(BlockId, [i32; 3])> {
     let leaning = model::dependents(cell, |p| world.get_block(p[0], p[1], p[2]));
     let mut fell = Vec::new();
-    if let Some(door) = crate::door_ops::fall(world, sent, cell) {
+    if let Some(door) = orvale_core::door_edits::fall(world, &mut |c| remesh(sent, c), cell) {
         fell.push(door);
     }
     for (at, id) in leaning {
@@ -934,7 +941,7 @@ fn place_block(
         if overlaps_player(cell, eye) {
             return None;
         }
-        return crate::door_ops::place(world, sent, cell, block, dir, at);
+        return orvale_core::door_edits::place(world, &mut |c| remesh(sent, c), cell, block, dir, at);
     }
     // A slab goes in as the half the aim asks for, or joins a slab of its kind into the whole block.
     if let Some((base, _)) = orvale_core::carpentry::slab_of(block) {
@@ -1057,7 +1064,7 @@ fn use_on(
         }
         UseKind::Door => {
             let hit = ray::cast(world, eye, dir, reach).filter(|h| h.normal != [0; 3])?;
-            crate::door_ops::toggle(world, sent, hit.block)
+            orvale_core::door_edits::toggle(world, &mut |c| remesh(sent, c), hit.block)
         }
         UseKind::Pour => place_block(
             world,

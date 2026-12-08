@@ -333,6 +333,19 @@ pub fn groups() -> Vec<Vec<StateDef>> {
     out
 }
 
+/// The door as an item shows it: both halves stacked, on a 32 grid so the whole door fits one cell, turned to show its face.
+pub fn item_voxels(wood: usize) -> Vec<Voxel> {
+    use terrane_core::model::Dir;
+    let d = Door::new(Dir::West, Dir::North).unwrap();
+    let mut out = Vec::new();
+    for (top, lift) in [(false, 0), (true, 16)] {
+        for v in half_voxels(wood, d, top) {
+            out.push(Voxel { x: v.x + 8, y: v.y + lift, z: v.z + 8, rgb: v.rgb });
+        }
+    }
+    out
+}
+
 /// The cell of the other half of the door at `cell`, given `block_at` for the world.
 pub fn other_half(cell: [i32; 3], block_at: &dyn Fn([i32; 3]) -> BlockId) -> Option<[i32; 3]> {
     let (wood, door) = door_of(block_at(cell))?;
@@ -384,6 +397,64 @@ pub fn can_place(cell: [i32; 3], block_at: &dyn Fn([i32; 3]) -> BlockId) -> bool
         && free([cell[0], cell[1] + 1, cell[2]])
         && !is_door(below)
         && crate::models::supports(below, Attach::Floor)
+}
+
+/// The door lab: a floating stone platform at `LAB_BASE` with a row of all eight woods, a double door, an open door and
+/// a doorway in a wall, for captures and the swing script (`TERRANE_DOOR_LAB`).
+pub const LAB_BASE: [i32; 3] = [1024, 180, 1100];
+
+pub fn lab_cells() -> Vec<([i32; 3], BlockId)> {
+    use terrane_core::model::Dir;
+    let [bx, by, bz] = LAB_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let stone = blocks::REGISTRY.id_of("stone").expect("stone");
+    let mut out = Vec::new();
+    for x in -12..=12 {
+        for z in -8..=8 {
+            out.push((at(x, 0, z), stone));
+        }
+    }
+    let door = |wood: usize, edge: Dir, toward: Dir| door_id(wood, Door::new(edge, toward).unwrap().index());
+    // The eight woods in a row, facing south, each hung from the east.
+    for w in 0..8 {
+        let id = door(w, Dir::North, Dir::East);
+        let x = w as i32 * 2 - 8;
+        out.push((at(x, 1, -4), id));
+        out.push((at(x, 2, -4), id));
+    }
+    // A double door in a stone wall at x 7, 8: two oak leaves that meet in the middle.
+    for x in 5..=10 {
+        for y in 1..=3 {
+            if !((x == 7 || x == 8) && y <= 2) {
+                out.push((at(x, y, 2), stone));
+            }
+        }
+    }
+    for (x, toward) in [(7, Dir::East), (8, Dir::West)] {
+        let id = door(0, Dir::North, toward);
+        out.push((at(x, 1, 2), id));
+        out.push((at(x, 2, 2), id));
+    }
+    // A door standing open (swung to the west edge) and one in a single doorway.
+    let open = Door::new(Dir::North, Dir::East).unwrap().toggled();
+    for y in 1..=2 {
+        out.push((at(-6, y, 2), door_id(3, open.index())));
+    }
+    out
+}
+
+pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = LAB_BASE;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("door_lab_row", [-1.0, 3.0, 2.0], [-1.0, 2.0, -4.0]),
+        look("door_lab_double", [7.5, 2.8, 8.0], [7.5, 2.0, 2.0]),
+        look("door_lab_open", [-6.0, 2.8, 8.0], [-6.0, 2.0, 2.0]),
+    ]
 }
 
 #[cfg(test)]

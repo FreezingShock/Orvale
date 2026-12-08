@@ -10,6 +10,7 @@ pub mod blocks;
 pub mod breaking;
 pub mod buttons;
 pub mod carpentry;
+pub mod door_edits;
 pub mod doors;
 pub mod catalog;
 pub mod changelog;
