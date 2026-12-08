@@ -397,7 +397,7 @@ fn worker(
         // A command can change the world, and the batch in flight was prepared before it: send that batch first.
         if !cmds.is_empty() || fluid_changed {
             if let Some(cur) = inflight.take() {
-                if !send_batch(cur, &mut sent, &mut masks, &tx) {
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
                     return;
                 }
             }
@@ -705,13 +705,13 @@ fn worker(
             (Some(cur), false) => {
                 let nxt = start(&mut world, batch);
                 feed_map(&world, map_cols);
-                if !send_batch(cur, &mut sent, &mut masks, &tx) {
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
                     return;
                 }
                 Some(nxt)
             }
             (Some(cur), true) => {
-                if !send_batch(cur, &mut sent, &mut masks, &tx) {
+                if !send_batch(cur, &wanted, &mut sent, &mut masks, &tx) {
                     return;
                 }
                 None
@@ -772,11 +772,18 @@ fn worker(
 /// has gone away, so the world thread should stop.
 fn send_batch(
     batch: mesher::Pending,
+    wanted: &HashSet<ChunkPos>,
     sent: &mut HashSet<ChunkPos>,
     masks: &mut HashMap<ChunkPos, [bool; 6]>,
     tx: &mpsc::Sender<Msg>,
 ) -> bool {
     for built in batch.wait() {
+        // A batch is prepared before it is meshed, so after a jump or a long step some of its chunks are no longer in
+        // the view. Sending them would put chunks from the old place on screen (and cost an upload each) only to be
+        // dropped at the next housekeeping. A chunk that comes back into view is queued again by the next selection.
+        if !wanted.contains(&built.pos) {
+            continue;
+        }
         sent.insert(built.pos);
         masks.insert(built.pos, built.open);
         // Finest chunks also send their solid and water bits, so the player can walk on what is drawn.
