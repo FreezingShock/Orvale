@@ -464,6 +464,18 @@ const ROADS: [(&[(f32, f32)], bool); 6] = [
     (&[(0.0, -13.0), (0.0, -22.0), (0.0, -34.0)], true),
 ];
 
+/// How far south the avenue's mouth reaches past the pad's last row.
+const PAD_MOUTH_Z: i32 = 7;
+
+/// The ring road: its radius from the cairn (outside the disc, in front of every door) and its half width.
+const RING_R: f32 = 21.5;
+const RING_HALF: f32 = 1.2;
+/// Short cobbled spokes from the plaza's edge to the ring, where no house path or field road already does it.
+const SPOKES: [(&[(f32, f32)], bool); 2] = [
+    (&[(-13.0, 0.0), (-21.5, 0.0)], true),
+    (&[(0.0, 13.0), (0.0, 21.5)], true),
+];
+
 /// The block that tops the spawn plaza's flat ground at a column, or None where the plaza leaves it alone.
 /// `dx` and `dz` are offsets from spawn. The landmark pass and the column top both use this, so the paving
 /// shows at every level of detail: the coarse levels never sample the ground layer (`dy` 0) on their own.
@@ -1179,7 +1191,18 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         if dx.abs().max(dz.abs()) == 5 {
             return Some(B::Grass);
         }
-        return Some(if r > edge - 1.4 { B::Marble } else { B::Cobble });
+        // Marble inlay on the square: the four axes run out from the cairn (the east one is the button avenue's edge)
+        // and one ring circles it, so the paving reads as laid out, not as one grey disc.
+        let inlay = (r >= 7.0 && (dx == 0 || dz == 0)) || (8.0..9.0).contains(&r);
+        return Some(if r > edge - 1.4 || inlay {
+            B::Marble
+        } else {
+            B::Cobble
+        });
+    }
+    // The avenue's mouth: the pad's paving flares out to meet the disc's rim, so the two read as one space.
+    if (13..14).contains(&dx) && (-1..=PAD_MOUTH_Z).contains(&dz) {
+        return Some(B::Cobble);
     }
     if let Some(b) = crate::buttons::layout::ground(dx, dz) {
         return Some(b);
@@ -1252,6 +1275,16 @@ fn path_edge(dx: i32, dz: i32, seed: u64) -> Option<(f32, bool)> {
         consider(d - 1.0, h.stone_path);
     }
     for (pts, stone) in ROADS.iter() {
+        let (e, s) = polyline_edge(px, pz, pts, *stone);
+        consider(e, s);
+    }
+    // The ring road round the village: every house path, spoke and field road meets it, and so does any trail that
+    // runs in from the wild towards the plaza, whichever way it comes (the ring is closed, so it cannot miss).
+    consider(
+        ((px * px + pz * pz).sqrt() - RING_R).abs() - RING_HALF,
+        true,
+    );
+    for (pts, stone) in SPOKES.iter() {
         let (e, s) = polyline_edge(px, pz, pts, *stone);
         consider(e, s);
     }
