@@ -7,6 +7,7 @@ use egui::{pos2, vec2, Align2, Color32, Context, Id, Painter, Pos2, Rect, Stroke
 
 use crate::hud::{body, display};
 use crate::menu::sprite::{self, Grid};
+use terrane_ui::motion;
 
 /// The size of a row's text, and the height one stat row takes.
 pub const LINE_SIZE: f32 = 15.0;
@@ -125,6 +126,29 @@ pub fn stat_row(
         );
         dx += 6.0;
     }
+}
+
+/// How far a timed tooltip has unrolled, from 0 to 1, eased out. `who` names the thing hovered: when it changes, the
+/// reveal restarts from zero. `time` is the seconds the unroll takes. `forced` shows the tooltip whole at once, which
+/// a capture needs because it has no pointer to hover with. `key` keeps the start time for one tooltip between frames.
+pub fn timed_reveal(ctx: &Context, key: Id, who: u64, forced: bool, time: f32) -> f32 {
+    let now = ctx.input(|i| i.time);
+    let since = ctx.data_mut(|d| {
+        let e = d.get_temp_mut_or_insert_with(key, || (who, now));
+        if e.0 != who {
+            *e = (who, now);
+        }
+        e.1
+    });
+    let k = if forced {
+        1.0
+    } else {
+        ((now - since) as f32 / time).min(1.0)
+    };
+    if k < 1.0 {
+        ctx.request_repaint();
+    }
+    motion::out_cubic(k)
 }
 
 /// The width of a pill: its text, the padding, and room for a sparkle on each side when it has them.
