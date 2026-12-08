@@ -533,12 +533,12 @@ pub struct Pick {
     pub block: u8,
 }
 
-/// The chosen first-person poses (all 0 = A, the pose as it stood before this rework).
+/// The chosen first-person poses: hand B, sword C, pickaxe A, block B (Nate, 8 Dec). Material uses the block pick.
 pub const PICK: Pick = Pick {
-    hand: 0,
-    sword: 0,
+    hand: 1,
+    sword: 2,
     tool: 0,
-    block: 0,
+    block: 1,
 };
 
 thread_local! {
@@ -671,16 +671,16 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
                 aim(Vec3::new(-0.1, 1.0, 0.7), Vec3::new(1.0, 0.0, 0.0))
                     * Mat4::from_scale(Vec3::splat(1.0))
             }
-            // C: blade up and out to the right, flat side square to the view.
+            // C: the blade lies along the forearm, from the fist on, and dips a little, as in a downward swing.
             _ => {
-                aim(Vec3::new(0.25, 0.9, 0.5), Vec3::new(0.0, 0.0, 1.0))
+                aim(Vec3::new(-0.5, 0.1, 0.85), Vec3::new(1.0, 0.0, 0.0))
                     * Mat4::from_scale(Vec3::splat(1.0))
             }
         },
         Form::Tool => match p.tool {
-            // A: as before.
+            // A: the head straight up, so the swing reads as a pickaxing stroke.
             0 => {
-                aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
+                aim(Vec3::new(-0.1, 1.0, 0.3), Vec3::new(-1.0, 0.0, 0.0))
                     * Mat4::from_scale(Vec3::splat(1.05))
             }
             // B: the head forward and up, the handle back into the fist.

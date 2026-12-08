@@ -33,8 +33,8 @@ const RAISE_SECONDS: f32 = 0.32;
 pub(crate) const HAND_POSES: [Vec3; 3] = [
     // A: the place the hand has always had.
     Vec3::new(0.38, -0.46, 1.05),
-    // B: lower and further off, so less arm shows and more of the world.
-    Vec3::new(0.46, -0.62, 1.2),
+    // B: lower, further off and to the right, so less arm shows and more of the world.
+    Vec3::new(0.6, -0.62, 1.2),
     // C: nearer and higher, so the forearm reads.
     Vec3::new(0.3, -0.5, 0.96),
 ];
