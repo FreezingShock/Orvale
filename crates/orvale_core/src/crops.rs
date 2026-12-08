@@ -22,7 +22,7 @@ pub const TICKS_PER_STAGE: u64 = 20 * 60;
 
 /// How big a crop is drawn, as a fraction of a full sprite. Set by eye on the 7 Dec captures: full size read too
 /// large next to the tilled patch.
-pub const CROP_SCALE: f32 = 0.7;
+pub const CROP_SCALE: f32 = 0.9;
 
 /// The world checks its crops once every this many ticks (one second). Each check covers the ticks since the last one,
 /// so no crop skips a stage period however often the check runs.
