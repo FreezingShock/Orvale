@@ -17,6 +17,8 @@ pub enum Cat {
     Farming,
     General,
     Special,
+    /// A Recipe Book category only: Collections' `ALL` leaves it out (Carpentry has no collection items yet).
+    Carpentry,
 }
 
 impl Cat {
@@ -35,12 +37,13 @@ impl Cat {
     pub const TOP_ROW: usize = 5;
 
     /// The Recipe Book's categories: the five skills and General. Special and enchanting have no recipes.
-    pub const RECIPES: [Cat; 6] = [
+    pub const RECIPES: [Cat; 7] = [
         Cat::Combat,
-        Cat::Fishing,
-        Cat::Foraging,
         Cat::Mining,
+        Cat::Foraging,
         Cat::Farming,
+        Cat::Fishing,
+        Cat::Carpentry,
         Cat::General,
     ];
 
@@ -53,6 +56,7 @@ impl Cat {
             Cat::Farming => "farming",
             Cat::General => "general",
             Cat::Special => "special",
+            Cat::Carpentry => "carpentry",
         }
     }
 
@@ -69,6 +73,7 @@ impl Cat {
             Cat::Farming => "Farming",
             Cat::General => "General",
             Cat::Special => "Special",
+            Cat::Carpentry => "Carpentry",
         }
     }
 
@@ -82,6 +87,7 @@ impl Cat {
             Cat::Farming => "sickle",
             Cat::General => "dust",
             Cat::Special => "ember",
+            Cat::Carpentry => "hammer",
         }
     }
 
@@ -94,6 +100,7 @@ impl Cat {
             Cat::Farming => "The fields, the flocks and the hives.",
             Cat::General => "Materials that belong to no one skill.",
             Cat::Special => "Rare drops, guardians and one-off finds.",
+            Cat::Carpentry => "Planks, slabs, fences and lanterns.",
         }
     }
 }
