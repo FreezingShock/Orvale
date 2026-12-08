@@ -296,6 +296,9 @@ fn village_materials_follow_the_spawn_biome() {
     assert!(plain > 200, "the plain village has {plain} tile blocks");
     for want in [Biome::Desert, Biome::Snow] {
         let n = tiles(find(want));
-        assert!(n * 4 < plain, "{want:?} village still has {n} tile blocks (plain {plain})");
+        assert!(
+            n * 4 < plain,
+            "{want:?} village still has {n} tile blocks (plain {plain})"
+        );
     }
 }
