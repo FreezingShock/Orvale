@@ -215,6 +215,13 @@ pub struct Player {
     pub orbit: Orbit,
     pub orbit_front: Orbit,
     pub fov: f32,
+    /// Head bob and landing dip are on (the setting `head_bob`). Set from the settings each frame.
+    pub head_bob: bool,
+    /// Mouse look still to apply: yaw and pitch in radians. Only used with smooth look on; raw look applies at once.
+    look_pending: (f32, f32),
+    /// The walk cycle's phase, in radians, and how far the eye is down from a landing (blocks, decays to 0).
+    bob_phase: f32,
+    land_dip: f32,
     /// The figure's procedural animation and this frame's pose.
     pub anim: Animator,
     pub pose: Pose,
@@ -243,6 +250,15 @@ impl Perspective {
 
 /// Seconds a change of perspective takes.
 const VIEW_BLEND_TIME: f32 = 0.35;
+/// Smooth mouse look: how fast a turn catches up with the mouse, per second (about 40 ms to settle most of it).
+const LOOK_SMOOTH_RATE: f32 = 26.0;
+/// Head bob: how far the eye rises and falls at a walk or sprint, in blocks, and its rate per unit of speed (radians).
+const BOB_HEIGHT: f32 = 0.035;
+const BOB_RATE: f32 = 10.5;
+/// Landing dip: the eye drops this many blocks per block-per-second of landing speed, up to the cap, and settles back.
+const LAND_DIP_PER_SPEED: f32 = 0.006;
+const LAND_DIP_MAX: f32 = 0.2;
+const LAND_DIP_DECAY: f32 = 9.0;
 
 /// The camera orbits this far above the feet: just over the figure's head.
 pub const PIVOT_HEIGHT: f32 = 1.55;
@@ -268,6 +284,10 @@ impl Player {
             orbit: Orbit::default(),
             orbit_front: Orbit::default(),
             fov: 1.0,
+            head_bob: true,
+            look_pending: (0.0, 0.0),
+            bob_phase: 0.0,
+            land_dip: 0.0,
             anim: Animator::new(yaw),
             pose: Pose::default(),
         }
@@ -385,6 +405,9 @@ impl Player {
             // The dwarf's hips are 0.4 blocks up (orvale_core::character::PIVOTS).
             leg: 0.4,
         };
+        if let (Some(fall), true) = (motion.landed, self.head_bob) {
+            self.land_dip = (fall * LAND_DIP_PER_SPEED).min(LAND_DIP_MAX);
+        }
         self.pose = self.anim.update(&motion, dt);
     }
 
@@ -466,6 +489,19 @@ impl Player {
             )
         };
         self.pos = eye;
+        // Head bob: the eye rises and falls with each step, only on the ground and only as fast as the walk.
+        // The landing dip settles back over a fraction of a second. Both are off with the head-bob setting.
+        self.land_dip *= (-dt * LAND_DIP_DECAY).exp();
+        let walking = if self.body.on_ground && !self.body.fly {
+            speed.min(1.0)
+        } else {
+            0.0
+        };
+        if self.head_bob {
+            self.bob_phase += dt * speed.clamp(0.0, 1.0) * BOB_RATE;
+            self.pos.y += BOB_HEIGHT * walking * (2.0 * self.bob_phase).sin();
+        }
+        self.pos.y -= self.land_dip;
         self.look = Vec3::new(
             yaw.cos() * pitch.cos(),
             pitch.sin(),
@@ -529,6 +565,27 @@ impl Player {
         let look = LOOK_PER_COUNT * sensitivity;
         self.yaw += dx as f32 * look;
         self.pitch = (self.pitch - dy as f32 * look).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+    }
+
+    /// Smooth look: add a mouse move to the turn still to be applied. `flush_look` eases it in over the frames.
+    pub fn queue_look(&mut self, dx: f64, dy: f64, sensitivity: f32) {
+        let look = LOOK_PER_COUNT * sensitivity;
+        self.look_pending.0 += dx as f32 * look;
+        self.look_pending.1 -= dy as f32 * look;
+    }
+
+    /// Apply part of the queued turn this frame. With smooth look off, all of it goes in at once, so toggling
+    /// the setting never leaves a turn behind.
+    pub fn flush_look(&mut self, dt: f32, smooth: bool) {
+        let share = if smooth {
+            1.0 - (-dt * LOOK_SMOOTH_RATE).exp()
+        } else {
+            1.0
+        };
+        let (dyaw, dpitch) = self.look_pending;
+        self.yaw += dyaw * share;
+        self.pitch = (self.pitch + dpitch * share).clamp(-PITCH_LIMIT, PITCH_LIMIT);
+        self.look_pending = ((1.0 - share) * dyaw, (1.0 - share) * dpitch);
     }
 }
 

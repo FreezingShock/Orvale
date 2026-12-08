@@ -1,0 +1,16 @@
+# Hearthbook gap click: M opens the book, a click on the empty gap above the bag (y 370 at 1280x720) must leave the
+# Hearthbook taking clicks. The Options click after it must open the menu. Checks: expect book open, expect menu open.
+# Run: see docs/workflow/scripted-input.md. Fails on the old Pack Area (egui moved it over the book).
+wait_ms 6000
+click left 640 466
+wait_ms 5000
+key tap KeyM
+wait_ms 2500
+expect book open
+click left 640 370
+wait_ms 600
+click left 565 333
+wait_ms 1200
+shot after_gap_options
+expect menu open
+quit

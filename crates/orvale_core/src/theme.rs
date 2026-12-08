@@ -1,6 +1,6 @@
 //! The Orvale look: sunset palette, type sizes, control sizes and the cairn mark.
-//! The rules behind these values are in `docs/game/ORVALE_LOOK.md`. The look was called "Farcairn"
-//! until 30 Nov 2026 (`memory/decisions/2026/2026-11-30-orvale-look.md`).
+//! The rules behind these values are in `docs/game/ORVALE_LOOK.md`. The naming decision is in
+//! `memory/decisions/2026/2026-11-30-orvale-look.md`.
 //! Colours are plain RGB so any renderer can use them. The shade is blue-purple, never black.
 
 pub type Rgb = [u8; 3];
