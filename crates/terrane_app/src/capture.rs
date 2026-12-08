@@ -742,6 +742,18 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
+            // The rarity mockups: `hud_rarity_hotbar_<look>` stands where the hotbar presets do, and
+            // `hud_rarity_pack_<look>` and `hud_rarity_creative_<look>` where the Pack presets do (see `rarity_capture_look`).
+            rarity if rarity.starts_with("hud_rarity_hotbar") => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.4,
+            ),
+            rarity if rarity.starts_with("hud_rarity_") => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {
