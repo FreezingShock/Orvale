@@ -53,6 +53,7 @@ or "GPU check: differs on <shot>". Give the report path or the pictures. Post at
      gh api -X PUT repos/FreezingShock/Orvale/pulls/<n>/ccr/auto_merge -f merge_method=squash
      ```
 5. Check auto-merge took: `gh api repos/FreezingShock/Orvale/pulls/<n> --jq '{state, merged, auto_merge: (.auto_merge != null)}'`.
+   To pause auto-merge while a change is still open: `gh api -X DELETE repos/FreezingShock/Orvale/pulls/<n>/ccr/auto_merge`. Check the state again before you re-enable it.
 6. If a required check fails, fix it on the same branch. Never disable or skip a test to get green.
 7. Before you call a PR open or merged, check its number with the call above or `git log origin/main`.
 
