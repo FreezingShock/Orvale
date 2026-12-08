@@ -8,6 +8,7 @@
 //! Refused: the model shakes and the rim dims to the shade colour.
 
 use super::Skill;
+use terrane_core::block::BlockId;
 use terrane_core::color::mix_rgb;
 
 /// One box of a model: corners in blocks, colour, and whether it glows (drawn unlit).

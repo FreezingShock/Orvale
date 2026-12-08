@@ -6,20 +6,21 @@ use super::data;
 use super::item::{Cost, Gear};
 use crate::blocks;
 use std::sync::OnceLock;
+use terrane_core::block::BlockId;
 use terrane_core::block::AIR;
 use terrane_core::registry::Material;
 
 /// The block id a bag key stands for, when the key is the name of a block that can be put down. Air is nothing,
 /// and water is terrain that is never placed, so neither is an item. Every other block name is an item: a block
 /// stack is a material stack whose key is the block's name.
-pub fn item_block(key: &str) -> Option<u8> {
+pub fn item_block(key: &str) -> Option<BlockId> {
     let id = blocks::REGISTRY.id_of(key)?;
     let def = blocks::def(id)?;
     (id != AIR && def.material != Material::Water).then_some(id)
 }
 
 /// The block an ingredient that is not itself a block puts down: a log goes down as a trunk block.
-fn placed_as(key: &str) -> Option<u8> {
+fn placed_as(key: &str) -> Option<BlockId> {
     match key {
         "orvale:oak_log" => blocks::REGISTRY.id_of("trunk"),
         _ => None,
@@ -28,7 +29,7 @@ fn placed_as(key: &str) -> Option<u8> {
 
 /// The block a bag stack puts down. `None` for gear, for an ingredient with no block form (sap, gem dust, sapling),
 /// and for an empty slot.
-pub fn placed_block(stack: &Stack) -> Option<u8> {
+pub fn placed_block(stack: &Stack) -> Option<BlockId> {
     match stack {
         Stack::Material { key, .. } => placed_block_of_key(key),
         Stack::Gear(_) => None,
@@ -37,7 +38,7 @@ pub fn placed_block(stack: &Stack) -> Option<u8> {
 
 /// The block a material key puts down, by its key alone. Shared by the bag (`placed_block`) and the item models, so
 /// the held model of an item is always the model of the block it places.
-pub fn placed_block_of_key(key: &str) -> Option<u8> {
+pub fn placed_block_of_key(key: &str) -> Option<BlockId> {
     item_block(key).or_else(|| placed_as(key))
 }
 
@@ -364,7 +365,7 @@ impl Hotbar {
 
     /// The bag slot the selected key is, and the block that stack puts down. `None` for empty hands, gear,
     /// or a material that is not a block.
-    pub fn held_block(&self, bag: &Inventory) -> Option<(usize, u8)> {
+    pub fn held_block(&self, bag: &Inventory) -> Option<(usize, BlockId)> {
         let block = placed_block(bag.get(self.selected)?)?;
         Some((self.selected, block))
     }
@@ -373,7 +374,7 @@ impl Hotbar {
 /// The bag key a picked block is stored under: the block's base, so a lantern in any state picks the lantern item,
 /// and its name when that name is a block that can be put down. `None` for air, water and plants that cannot be put
 /// down, so a middle click on them does nothing.
-pub fn pick_key(block: u8) -> Option<&'static str> {
+pub fn pick_key(block: BlockId) -> Option<&'static str> {
     let base = terrane_core::model::base(block);
     let name = blocks::def(base)?.name;
     item_block(name).map(|_| name)
@@ -383,7 +384,7 @@ pub fn pick_key(block: u8) -> Option<&'static str> {
 /// it, that slot is selected. Otherwise the stack goes into the selected slot when that one is empty, else into the
 /// first empty hotbar slot, and that slot is selected. With no empty slot, nothing changes. Returns whether the hand
 /// now holds the block (false when the block cannot be picked or no slot was free).
-pub fn pick_block(bag: &mut Inventory, hotbar: &mut Hotbar, block: u8) -> bool {
+pub fn pick_block(bag: &mut Inventory, hotbar: &mut Hotbar, block: BlockId) -> bool {
     let Some(key) = pick_key(block) else {
         return false;
     };
@@ -464,7 +465,7 @@ mod tests {
     #[test]
     fn a_block_name_is_an_item_but_air_and_water_are_not() {
         use terrane_core::block::Block;
-        assert_eq!(item_block("cobble"), Some(Block::Cobble as u8));
+        assert_eq!(item_block("cobble"), Some(Block::Cobble as BlockId));
         assert_eq!(
             item_block("grass_tuft"),
             crate::blocks::REGISTRY.id_of("grass_tuft")
@@ -490,13 +491,13 @@ mod tests {
             key: "cobble",
             count: 3,
         };
-        assert_eq!(placed_block(&block), Some(Block::Cobble as u8));
+        assert_eq!(placed_block(&block), Some(Block::Cobble as BlockId));
         let log = Stack::Material {
             key: "orvale:oak_log",
             count: 3,
         };
         // A log has no block of its own name, but goes down as a trunk.
-        assert_eq!(placed_block(&log), Some(Block::Trunk as u8));
+        assert_eq!(placed_block(&log), Some(Block::Trunk as BlockId));
         let sap = Stack::Material {
             key: "orvale:sap",
             count: 1,
@@ -640,8 +641,8 @@ mod pick_tests {
     use super::*;
     use terrane_core::block::{Block, AIR};
 
-    fn cobble() -> u8 {
-        Block::Cobble as u8
+    fn cobble() -> BlockId {
+        Block::Cobble as BlockId
     }
 
     #[test]
@@ -653,7 +654,7 @@ mod pick_tests {
     #[test]
     fn air_and_water_pick_nothing() {
         assert_eq!(pick_key(AIR), None);
-        assert_eq!(pick_key(Block::Water as u8), None);
+        assert_eq!(pick_key(Block::Water as BlockId), None);
     }
 
     #[test]
