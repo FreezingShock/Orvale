@@ -170,8 +170,8 @@ mod tests {
     }
 
     #[test]
-    fn block_names_are_valid_unique_and_fit_one_byte() {
-        BLOCKS.validate(256).expect("the block table is valid");
+    fn block_names_are_valid_unique_and_fit_the_id_space() {
+        BLOCKS.validate(terrane_core::block::ID_SPACE).expect("the block table is valid");
     }
 
     #[test]
