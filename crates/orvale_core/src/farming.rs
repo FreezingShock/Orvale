@@ -39,15 +39,15 @@ pub fn ids() -> (u8, u8) {
     })
 }
 
-/// Marks the two tilled blocks for the engine: a cut block of dirt, topped at `SHAVED_TOP`. Called once at start,
-/// with the other model and cut blocks (`models::register`).
+/// Marks the two tilled blocks for the engine: a cut block topped at `SHAVED_TOP`. Called once at start, with the
+/// other model and cut blocks (`models::register`).
+///
+/// Each one is its own base. The mesher draws a cut block with its base block's art (`look_of`), so a base of dirt
+/// would give wet and dry tilled dirt the same look. Naming the block itself keeps its own art.
 pub fn register() {
-    let dirt = blocks::REGISTRY
-        .id_of("dirt")
-        .expect("dirt is in the table");
     let (dry, wet) = ids();
-    terrane_core::block::mark_shaved_block(dry, dirt, SHAVED_TOP);
-    terrane_core::block::mark_shaved_block(wet, dirt, SHAVED_TOP);
+    terrane_core::block::mark_shaved_block(dry, dry, SHAVED_TOP);
+    terrane_core::block::mark_shaved_block(wet, wet, SHAVED_TOP);
 }
 
 /// Whether a block id is tilled dirt, dry or wet.
