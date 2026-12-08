@@ -1038,11 +1038,10 @@ mod held_name_tests {
     }
 }
 
-/// The part of its cell a block's cracks cover, bottom and top: the half for a slab, else the whole cell.
+/// The part of its cell a block's cracks cover, bottom and top: its span for a slab or shaved block, else the whole cell.
 fn crack_span(id: u8) -> [f32; 2] {
-    match terrane_core::block::slab_info(id).map(|s| s.half) {
-        Some(terrane_core::block::SlabHalf::Bottom) => [0.0, 0.5],
-        Some(terrane_core::block::SlabHalf::Top) => [0.5, 1.0],
+    match terrane_core::block::slab_info(id) {
+        Some(s) => [f32::from(s.lo) / 16.0, f32::from(s.hi) / 16.0],
         None => [0.0, 1.0],
     }
 }
