@@ -145,7 +145,7 @@ Eleven biomes (the `Biome` enum has 11 variants on 4 Dec). The three new ones us
 
 - **Highland**: above 70 blocks, dry (moisture under 0.45), and not snow. Stone scree patches on WornGrass, spruce scattered thinly.
 - **Marsh**: under 12 blocks above the sea on wet, gently sloped ground. PineGrass with clay mud patches, willow stands.
-- **Steppe**: warm and dry, between meadow and desert. OliveGrass with wheat patches, sparse acacias.
+- **Steppe**: warm and dry, between meadow and desert. The grass block in olive colour (the olive blocks were retired 8 Dec 2026), sparse acacias.
 
 Their grass colour fades in over wide height and moisture ramps (Marsh over 24 blocks, Highland over 16). A narrow
 ramp gave 64-level jumps between neighbouring blocks, which `grass_color_changes_gently_across_biome_borders` catches.

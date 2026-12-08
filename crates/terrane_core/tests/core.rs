@@ -277,7 +277,6 @@ fn far_levels_draw_the_near_canopy() {
         B::LightLeaf,
         B::PineLeaf,
         B::ForestLight,
-        B::OliveLight,
         B::PineLight,
         B::LeafMeadow,
         B::LeafForest,
@@ -303,11 +302,6 @@ fn far_levels_draw_the_near_canopy() {
                                 continue;
                             }
                             let (wx, wy, wz) = (ox + i as i32, oy + j as i32, oz + k as i32);
-                            // OliveLight is also a ground block (desert patches): a ground top is not canopy.
-                            if b == B::OliveLight as u8 && wy == g.terrain.column(wx, wz, 0).height
-                            {
-                                continue;
-                            }
                             let p1 = ChunkPos::new(
                                 1,
                                 wx.div_euclid(64),

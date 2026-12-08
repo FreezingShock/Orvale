@@ -38,6 +38,7 @@ pub const LEGACY_BLOCKS_V1: [&str; 66] = [
     "birch",
     "forest_grass",
     "forest_light",
+    // Retired 8 Dec 2026 (see `RETIRED_BLOCKS`): kept so the numbers hold.
     "olive_grass",
     "olive_light",
     "pine_grass",
@@ -113,10 +114,27 @@ pub fn table_source() -> String {
     text
 }
 
+/// Retired blocks and the block each one reads as now. The olive grass blocks went on 8 Dec 2026: the autumn and
+/// steppe ground is the one grass block (`grass`) in an olive colour. Their table entries stay, so the numbers of
+/// every later block hold; nothing generates them, the creative menu hides them, and a save that names one loads
+/// as its grass.
+pub const RETIRED_BLOCKS: [(&str, &str); 4] = [
+    ("olive_grass", "grass"),
+    ("olive_light", "grass"),
+    ("olive_grass_slab", "grass_slab"),
+    ("olive_grass_slab_top", "grass_slab_top"),
+];
+
+/// Whether a block name is retired (see `RETIRED_BLOCKS`).
+pub fn is_retired(name: &str) -> bool {
+    RETIRED_BLOCKS.iter().any(|(old, _)| *old == bare(name))
+}
+
 /// How the game's saves name their blocks: this table, and the names old `TRN2` region files number.
 pub const BLOCK_IDS: BlockIds = BlockIds {
     table: BLOCKS,
     legacy: &LEGACY_BLOCKS_V1,
+    retired: &RETIRED_BLOCKS,
 };
 
 /// A key without its namespace: `orvale:oak_log` gives `oak_log`, and a bare name gives itself.

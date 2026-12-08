@@ -74,8 +74,6 @@ pub fn tillable(name: &str) -> bool {
             | "grass"
             | "forest_grass"
             | "forest_light"
-            | "olive_grass"
-            | "olive_light"
             | "pine_grass"
             | "pine_light"
             | "worn_grass"
