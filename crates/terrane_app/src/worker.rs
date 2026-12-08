@@ -17,8 +17,6 @@ use terrane_core::{edit, gencache::GenCache, lod, region::RegionStore, world::Wo
 /// The chunk size as the column lookup needs it.
 const CS_I: i32 = terrane_core::CS as i32;
 
-/// How far a break or a placement reaches from the eye, in blocks.
-const REACH: f32 = 6.0;
 /// The block a placement puts down when the command names none (tests use it). The app sends the block it
 /// picked from the build palette (`orvale_core::palette`).
 pub(crate) const PLACE_BLOCK: u8 = Block::Cobble as u8;
@@ -60,6 +58,9 @@ pub(crate) enum UseKind {
 
 pub(crate) enum Cmd {
     Camera([i32; 3]),
+    /// The player's Reach in blocks: how far a break, placement or use reaches from the eye. Sent every frame from the
+    /// stat total (`orvale_core::stats::Stat::Reach`), so gear and prefixes count at once.
+    Reach(f32),
     /// Leaf quality 0 to 3 (see `Settings::leaf_quality`).
     Leaf(u8),
     /// Break the target the eye's ray meets: a block becomes air, or a generated plant is removed. `expect` is the
@@ -339,6 +340,8 @@ fn worker(
     let mut failing = false; // the last save failed, so the app has been told
     let mut sync: Option<u64> = None;
     let mut aim: Option<Aim> = None;
+    // The player's reach in blocks, from the last `Cmd::Reach` (the base until the app sends one).
+    let mut reach = orvale_core::stats::Stat::Reach.base();
     let mut target: Option<Aimed> = None; // the block last reported to the UI
     let mut aim_moved = false; // the aim or the world changed, so the target must be found again
                                // The batch being meshed on the pool. Its results are sent in the next step, after the next batch is prepared.
@@ -440,9 +443,15 @@ fn worker(
                     let _ = save_world(&mut world, &tx, &mut failing);
                     return;
                 }
+                Cmd::Reach(r) => {
+                    if r != reach {
+                        reach = r;
+                        aim_moved = true;
+                    }
+                }
                 Cmd::Break { eye, dir, expect } => {
                     if let Some((block, cell)) =
-                        break_block(&mut world, &mut sent, eye, dir, expect)
+                        break_block(&mut world, &mut sent, eye, dir, expect, reach)
                     {
                         fluid.touch(cell);
                         schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
@@ -462,7 +471,7 @@ fn worker(
                     block,
                     slot,
                 } => {
-                    if let Some(cell) = place_block(&mut world, &mut sent, eye, dir, block) {
+                    if let Some(cell) = place_block(&mut world, &mut sent, eye, dir, block, reach) {
                         fluid.touch(cell);
                         schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
@@ -481,7 +490,7 @@ fn worker(
                         tick: now_tick(clock),
                         nonce: fertilized,
                     };
-                    if let Some(cell) = use_on(&mut world, &mut sent, eye, dir, kind, uses) {
+                    if let Some(cell) = use_on(&mut world, &mut sent, eye, dir, kind, uses, reach) {
                         fluid.touch(cell);
                         schedule_wetness(&mut world, &mut wet_jobs, cell, clock);
                         dirty = true;
@@ -505,7 +514,7 @@ fn worker(
         if aim_moved {
             aim_moved = false;
             let now = aim.and_then(|(eye, dir)| {
-                aim_target(&mut world, eye, dir).map(|(cell, id)| Aimed { block: cell, id })
+                aim_target(&mut world, eye, dir, reach).map(|(cell, id)| Aimed { block: cell, id })
             });
             if now != target {
                 target = now;
@@ -803,22 +812,27 @@ fn send_batch(
 /// The block the eye's aim meets, within reach, at or above y = 1 (the bottom layer is not editable).
 /// Water and air are passed through, so this is a solid block or nothing. An eye that starts inside a block
 /// has no face to aim at, so it is no target: breaking would otherwise remove the block the eye is stuck in.
-fn edit_hit(world: &mut World, eye: [f32; 3], dir: [f32; 3]) -> Option<Hit> {
-    ray::cast(world, eye, dir, REACH).filter(|h| h.block[1] >= 1 && h.normal != [0; 3])
+fn edit_hit(world: &mut World, eye: [f32; 3], dir: [f32; 3], reach: f32) -> Option<Hit> {
+    ray::cast(world, eye, dir, reach).filter(|h| h.block[1] >= 1 && h.normal != [0; 3])
 }
 
 /// What the aim meets, as its cell and registry id: a generated plant in front of the first solid block, else that
 /// block. None when the eye starts inside a block (no face to aim at) or nothing is in reach.
-fn aim_target(world: &mut World, eye: [f32; 3], dir: [f32; 3]) -> Option<([i32; 3], u8)> {
-    let cast = ray::cast(world, eye, dir, REACH);
+fn aim_target(
+    world: &mut World,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    reach_max: f32,
+) -> Option<([i32; 3], u8)> {
+    let cast = ray::cast(world, eye, dir, reach_max);
     if matches!(cast, Some(h) if h.normal == [0; 3]) {
         return None;
     }
-    let reach = cast.map_or(REACH, |h| h.distance);
-    if let Some(plant) = orvale_core::ground::plant_along(world, eye, dir, reach) {
+    let along = cast.map_or(reach_max, |h| h.distance);
+    if let Some(plant) = orvale_core::ground::plant_along(world, eye, dir, along) {
         return Some(plant);
     }
-    edit_hit(world, eye, dir).map(|h| (h.block, h.id))
+    edit_hit(world, eye, dir, reach_max).map(|h| (h.block, h.id))
 }
 
 /// Break the target under the aim. A generated plant is removed (its cell is air, and the removal is saved as an
@@ -830,8 +844,9 @@ fn break_block(
     eye: [f32; 3],
     dir: [f32; 3],
     expect: Option<[i32; 3]>,
+    reach: f32,
 ) -> Option<(u8, [i32; 3])> {
-    let (cell, id) = aim_target(world, eye, dir)?;
+    let (cell, id) = aim_target(world, eye, dir, reach)?;
     if expect.is_some_and(|e| e != cell) {
         return None;
     }
@@ -840,7 +855,7 @@ fn break_block(
         remesh(sent, cell);
         return Some((id, cell));
     }
-    let Some(hit) = edit_hit(world, eye, dir) else {
+    let Some(hit) = edit_hit(world, eye, dir, reach) else {
         return None;
     };
     // The game's rules decide what cannot be broken (landmark stonework); the engine only knows the blocks.
@@ -890,8 +905,9 @@ fn place_block(
     eye: [f32; 3],
     dir: [f32; 3],
     block: u8,
+    reach: f32,
 ) -> Option<[i32; 3]> {
-    let hit = edit_hit(world, eye, dir)?;
+    let hit = edit_hit(world, eye, dir, reach)?;
     let cell = hit.cell_in_front()?;
     // A slab goes in as the half the aim asks for, or joins a slab of its kind into the whole block.
     if let Some((base, _)) = orvale_core::carpentry::slab_of(block) {
@@ -941,11 +957,12 @@ fn use_on(
     dir: [f32; 3],
     kind: UseKind,
     uses: Uses,
+    reach: f32,
 ) -> Option<[i32; 3]> {
     match kind {
         UseKind::Plant => {
             // Seeds go in the open cell above tilled dirt, wet or dry. A generated plant there is removed first.
-            let hit = edit_hit(world, eye, dir)?;
+            let hit = edit_hit(world, eye, dir, reach)?;
             if !orvale_core::farming::is_tilled(hit.id) {
                 return None;
             }
@@ -961,7 +978,7 @@ fn use_on(
         }
         UseKind::Fertilize => {
             // The aim meets either the crop itself (when a crop is a target) or the tilled dirt under it.
-            let hit = edit_hit(world, eye, dir)?;
+            let hit = edit_hit(world, eye, dir, reach)?;
             let [x, y, z] = hit.block;
             let cell = if orvale_core::farming::crop_stage(hit.id).is_some() {
                 hit.block
@@ -980,7 +997,7 @@ fn use_on(
             Some(cell)
         }
         UseKind::Till => {
-            let hit = edit_hit(world, eye, dir)?;
+            let hit = edit_hit(world, eye, dir, reach)?;
             let name = orvale_core::blocks::def(hit.id)?.name;
             if !orvale_core::farming::tillable(name) {
                 return None;
@@ -998,9 +1015,9 @@ fn use_on(
         }
         UseKind::Scoop => {
             // Water is not a ray target, so walk the ray up to the first solid block and take the first water in it.
-            let reach = ray::cast(world, eye, dir, REACH).map_or(REACH, |h| h.distance);
+            let along = ray::cast(world, eye, dir, reach).map_or(reach, |h| h.distance);
             let mut t = 0.0_f32;
-            while t <= reach {
+            while t <= along {
                 let cell = [0, 1, 2].map(|a| (eye[a] + dir[a] * t).floor() as i32);
                 if terrane_core::block::is_water(world.get_block(cell[0], cell[1], cell[2])) {
                     world.set_block(cell[0], cell[1], cell[2], AIR);
@@ -1017,6 +1034,7 @@ fn use_on(
             eye,
             dir,
             terrane_core::block::Block::Water as u8,
+            reach,
         ),
     }
 }
@@ -1364,9 +1382,16 @@ fn covered(s: ChunkPos, queued: &HashSet<ChunkPos>, top: u8) -> bool {
     false
 }
 
+/// The base Reach a new player has, in blocks: the value the tests break, place and use from.
+#[cfg(test)]
+fn reach() -> f32 {
+    orvale_core::stats::Stat::Reach.base()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use terrane_core::CS;
 
     /// The box test the worker used before `covered`. Kept here to check the new code against it.
@@ -1480,7 +1505,7 @@ mod edit_tests {
             ),
         ];
         for (eye, dir, cell, state) in cases {
-            let placed = place_block(&mut world, &mut sent, eye, dir, base);
+            let placed = place_block(&mut world, &mut sent, eye, dir, base, reach());
             assert_eq!(placed, Some(cell), "{state}: where it went");
             assert_eq!(
                 world.get_block(cell[0], cell[1], cell[2]),
@@ -1499,8 +1524,8 @@ mod edit_tests {
         // A lantern stands on the stone. A click on the top of the lantern asks for a cell with only a lantern under
         // it, and no side or ceiling there holds anything.
         let eye = [x as f32 + 0.5, 252.9, z as f32 + 0.5];
-        assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base).is_some());
-        let again = place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base);
+        assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base, reach()).is_some());
+        let again = place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base, reach());
         assert_eq!(
             again, None,
             "nothing under or beside the new cell can hold it"
@@ -1510,7 +1535,7 @@ mod edit_tests {
         world.set_block(x + 2, 250, z, Block::Water as u8);
         world.set_block(x + 2, 249, z, Block::Stone as u8);
         let eye = [x as f32 + 2.5, 252.5, z as f32 + 0.5];
-        assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base).is_none());
+        assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], base, reach()).is_none());
     }
 
     #[test]
@@ -1537,7 +1562,7 @@ mod edit_tests {
                 ),
             };
             world.set_block(cell[0], cell[1], cell[2], lantern_id(state));
-            let broke = break_block(&mut world, &mut sent, eye, dir, None);
+            let broke = break_block(&mut world, &mut sent, eye, dir, None, reach());
             assert_eq!(broke, Some((lantern_id("lantern"), cell)), "{state}");
             assert_eq!(world.get_block(cell[0], cell[1], cell[2]), AIR, "{state}");
         }
@@ -1646,7 +1671,7 @@ mod edit_tests {
         let chunk = ChunkPos::new(0, 0, 7, 0);
         sent.insert(chunk);
         let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], None).is_some());
+        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], None, reach()).is_some());
         assert_eq!(world.get_block(x, 250, z), AIR, "the aimed block is gone");
         assert_eq!(
             world.get_block(x, 249, z),
@@ -1671,6 +1696,7 @@ mod edit_tests {
             eye,
             [0.0, 1.0, 0.0],
             Block::Stone as u8,
+            reach(),
         );
         assert_eq!(placed, None);
         assert_eq!(world.get_block(x, 253, z), AIR, "nothing was put down");
@@ -1685,7 +1711,15 @@ mod edit_tests {
         let mut sent = HashSet::new();
         // Eye 5.5 blocks above the marble's top (y = 251), so the body (feet at 255.0) is clear of the cell at 251.
         let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
-        assert!(place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], PLACE_BLOCK).is_some());
+        assert!(place_block(
+            &mut world,
+            &mut sent,
+            eye,
+            [0.0, -1.0, 0.0],
+            PLACE_BLOCK,
+            reach()
+        )
+        .is_some());
         assert_eq!(world.get_block(x, 251, z), PLACE_BLOCK);
         assert_eq!(
             world.get_block(x, 250, z),
@@ -1720,7 +1754,8 @@ mod edit_tests {
                 eye,
                 down,
                 UseKind::Plant,
-                uses(0, 1)
+                uses(0, 1),
+                reach()
             ),
             Some([20, 251, 20])
         );
@@ -1733,7 +1768,8 @@ mod edit_tests {
                 eye,
                 down,
                 UseKind::Plant,
-                uses(0, 2)
+                uses(0, 2),
+                reach()
             ),
             None
         );
@@ -1886,7 +1922,8 @@ mod edit_tests {
                 eye,
                 down,
                 UseKind::Fertilize,
-                uses(500, 1)
+                uses(500, 1),
+                reach()
             ),
             Some([23, 251, 23])
         );
@@ -1904,14 +1941,28 @@ mod edit_tests {
         let eye = [x as f32 + 0.5, 256.5, z as f32 + 0.5];
         world.set_block(x, 250, z, Block::Stone as u8);
         assert_eq!(
-            place_block(&mut world, &mut HashSet::new(), eye, [0.0, -1.0, 0.0], tuft),
+            place_block(
+                &mut world,
+                &mut HashSet::new(),
+                eye,
+                [0.0, -1.0, 0.0],
+                tuft,
+                reach()
+            ),
             None,
             "stone is not ground for a plant"
         );
         assert_eq!(world.get_block(x, 251, z), AIR, "nothing was placed");
         world.set_block(x, 250, z, Block::Grass as u8);
         assert_eq!(
-            place_block(&mut world, &mut HashSet::new(), eye, [0.0, -1.0, 0.0], tuft),
+            place_block(
+                &mut world,
+                &mut HashSet::new(),
+                eye,
+                [0.0, -1.0, 0.0],
+                tuft,
+                reach()
+            ),
             Some([x, 251, z])
         );
         assert_eq!(world.get_block(x, 251, z), tuft);
@@ -1927,7 +1978,14 @@ mod edit_tests {
         // Eye at 252: the feet (1.5 below) reach 250.5, inside the cell at 251, so the placement is refused.
         let eye = [x as f32 + 0.5, 252.0, z as f32 + 0.5];
         assert_eq!(
-            place_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], PLACE_BLOCK),
+            place_block(
+                &mut world,
+                &mut sent,
+                eye,
+                [0.0, -1.0, 0.0],
+                PLACE_BLOCK,
+                reach()
+            ),
             None
         );
         assert_eq!(world.get_block(x, 251, z), AIR);
@@ -1941,24 +1999,45 @@ mod edit_tests {
         world.set_block(x, 250, z, Block::Stone as u8);
         // Eye at 250.5 is inside the marble: no face is entered, so nothing is aimed at and nothing breaks.
         let eye = [x as f32 + 0.5, 250.5, z as f32 + 0.5];
-        assert!(edit_hit(&mut world, eye, [0.0, 1.0, 0.0]).is_none());
-        assert!(break_block(&mut world, &mut HashSet::new(), eye, [0.0, 1.0, 0.0], None).is_none());
+        assert!(edit_hit(&mut world, eye, [0.0, 1.0, 0.0], reach()).is_none());
+        assert!(break_block(
+            &mut world,
+            &mut HashSet::new(),
+            eye,
+            [0.0, 1.0, 0.0],
+            None,
+            reach()
+        )
+        .is_none());
         assert_eq!(world.get_block(x, 250, z), Block::Stone as u8);
     }
 
     #[test]
-    fn the_aim_reaches_six_blocks_and_no_further() {
+    fn the_aim_reaches_the_reach_stat_and_no_further() {
         let mut world = World::new(5, 1 << 28, None);
         let (x, z) = (11, 11);
         clear(&mut world, x, z);
         world.set_block(x, 250, z, Block::Stone as u8);
         let down = [0.0, -1.0, 0.0];
-        // Top of the marble is y = 251. Eye at 256.5 is 5.5 away, in reach; eye at 258.0 is 7 away, not.
+        // Top of the marble is y = 251. Eye at 256.5 is 5.5 away, in reach; eye at 259.0 is 8 away, past the base
+        // Reach (7.5), so not.
         assert_eq!(
-            edit_hit(&mut world, [x as f32 + 0.5, 256.5, z as f32 + 0.5], down).map(|h| h.block),
+            edit_hit(
+                &mut world,
+                [x as f32 + 0.5, 256.5, z as f32 + 0.5],
+                down,
+                reach()
+            )
+            .map(|h| h.block),
             Some([x, 250, z])
         );
-        assert!(edit_hit(&mut world, [x as f32 + 0.5, 258.0, z as f32 + 0.5], down).is_none());
+        assert!(edit_hit(
+            &mut world,
+            [x as f32 + 0.5, 259.0, z as f32 + 0.5],
+            down,
+            reach()
+        )
+        .is_none());
     }
 
     #[test]
@@ -1977,7 +2056,7 @@ mod edit_tests {
             world.set_block(cx, 250, z, AIR);
         }
         let eye = [27.5, 250.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0], None).is_some());
+        assert!(break_block(&mut world, &mut sent, eye, [1.0, 0.0, 0.0], None, reach()).is_some());
         assert!(!sent.contains(&neighbour));
     }
 
@@ -1989,7 +2068,7 @@ mod edit_tests {
         world.set_block(x, 250, z, Block::Marble as u8);
         let mut sent: HashSet<ChunkPos> = HashSet::new();
         let eye = [x as f32 + 0.5, 252.5, z as f32 + 0.5];
-        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], None).is_none());
+        assert!(break_block(&mut world, &mut sent, eye, [0.0, -1.0, 0.0], None, reach()).is_none());
         assert_eq!(
             world.get_block(x, 250, z),
             Block::Marble as u8,
