@@ -115,6 +115,13 @@ pub fn plant_sprite(block: u8) -> Option<&'static str> {
         "pebble" => "pebbles",
         "rose" => "rose",
         "wheat" => "wheat",
+        "wheat_sprout" => "wheat_grow_0",
+        "wheat_seedling" => "wheat_grow_1",
+        "wheat_shoot" => "wheat_grow_2",
+        "wheat_stalk" => "wheat_grow_3",
+        "wheat_joint" => "wheat_grow_4",
+        "wheat_boot" => "wheat_grow_5",
+        "wheat_flower" => "wheat_grow_6",
         _ => return None,
     })
 }
