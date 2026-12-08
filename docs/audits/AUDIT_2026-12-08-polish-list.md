@@ -98,3 +98,31 @@ Ranked by risk first, then by cost. Sizes: S is under a day, M is one or two PRs
 - Nate picks the items. Suggested order: 1, 2, 4, then 3.
 - Item 1 and item 4 can be one small PR once Nate says go, since both touch the test setup.
 - Item 8 waits on Nate's decision, and item 9 waits on a PC run.
+
+## Status, 8 Dec (after Nate's picks)
+
+Each line: state, PR, how it was checked.
+
+- **1. App-crate tests in CI: done in #612 (CI pending on merge).** Locally on Linux: `terrane_app` 247 passed, 5 ignored; `orvale_game` 12 passed. Windows and macOS runs come from CI.
+- **3. Tooltip painters: waiting.** #613 (pixel number font, draft) touches `menu/tooltip.rs`, and the coordinator asked for this item to land after it. Seven functions are still outside the toolkit (list in item 3).
+- **4. Pack hotbar test: done in #612.** The test now uses the real hotbar glass panel (`hud::hotbar_rect`). It found a real 2 px overlap at 1280x720 (Pack bottom 634, hotbar top 632). Fixed with a 20 px bottom pad. Checked by the unit test only; no capture yet. Needs a PC look.
+- **5. Ignored benches: needs Nate.** Question: run them in a non-required CI job, or keep them manual?
+- **6. Chamfer helpers: done in #614 (terrane_app).** `plate::bevel_points` removed; `look::chamfer_points` is the one copy. Verified: `terrane_app` 247 passed. The launcher copy stays until a shared crate exists.
+- **7. Large files: partly waiting.** Splitting `hud/mod.rs` waits on item 3, which edits the same tip functions.
+- **8. Egui 0.37 upgrade: owned by its thread.** #591 (draft). Its PC check failed on pause, season pills and the button line. Not touched here.
+- **9. Splash fix: owned by the PC thread.** Needs a real-window launch with Nate clicking Play. Not launched from here.
+- **9b. Docs drift: open.** Fourteen references to `docs/game/STAT_GEAR_LOOP.md` remain.
+- **10. Farcairn: done in #612.** `theme.rs` no longer names the old look. History stays in `updates.tsv` and the decision files.
+- **11. Balance numbers: questions for Nate** (listed in the project thread).
+- **12. Remote branches: list below.** The proxy refuses branch deletes from Claude. One branch is fully contained in `main`: run `git push origin --delete claude/lantern-light-clamp`.
+
+### Remote branch list (64 branches, from `gh` pull request lookup)
+
+- **Merged PR, branch tip has later commits.** Check each before deleting: `fix-launcher-help-text furnace-stage0 lantern-glow-tune launcher-overhaul morning-fix nearest-first-opaque options-menu paths-around-water project-thread-1ahlop project-thread-1u513f project-thread-30rqkg project-thread-54bhv9 project-thread-7odqgh project-thread-8f60oj project-thread-8qpo23 project-thread-8y1g1c project-thread-cy0z4d project-thread-dhnibq-2 project-thread-jv3hsd project-thread-v0bc79 project-thread-xktdgg stamina-bar-sharp-179659543219170 leaves-biome-grass` (all under `claude/` except the last).
+- **No pull request, or closed without merging. Keep until you recognise them.** `buttons-save block-art-fast-cells capture-determinism flowing-water hud-known-breaks launcher-memory map-anim meadow-copses noise-batch project-thread-1h02v3 project-thread-68dj2w project-thread-be9u2g project-thread-bq0rew project-thread-f4s0fp project-thread-kcchae project-thread-lqshyg project-thread-mkgtt7 project-thread-pxu5yp project-thread-x3edh0 s3-mesher-plants title-polish world-map-views-1796634557 farming-tilled-water frame-time-readout hearthbook-gray-overlay leaf-seam-toggle lighting-lod-fades perf/build-speed underwater-depth-fog` (all under `claude/` unless shown; `perf/` and the rest as written).
+- **Keep, these hold open work:** `claude/launch-splash` and `claude/window-visible-fix` (the splash fix, item 9), and `claude/repo-cleanup` (listed as a stray in the 7 Dec notes; check first).
+- **Open pull request. Keep:** `armour-health-first creative-retro-lesson polish-chamfer-helpers polish-farcairn-pack-test project-thread-dzov3z project-thread-fq7tuw project-thread-nty4yd project-thread-ut1zms`.
+
+## Not verified in this status
+
+- No capture or GPU run for items 3, 4 (pad change), 6 and 7.

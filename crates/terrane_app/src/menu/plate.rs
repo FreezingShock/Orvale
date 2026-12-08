@@ -6,13 +6,12 @@
 //! Every draw function takes `fade` from 0 (invisible) to 1 (full), so a piece that is leaving can fade
 //! with the rest of its group. Text is laid out in white and tinted when it is drawn, so a fade does not
 //! lay the text out again: egui's galley cache keys on the colour, and a fade would miss it every frame.
-use super::look::{body_font, display_font};
+use super::look::{body_font, chamfer_points, display_font};
 use egui::{Align2, Color32, FontId, Painter, Pos2, Rect, Shape, Stroke, Vec2};
 use orvale_core::theme::{self, Rgb};
 
 /// The palette, re-exported for the map and other plate users.
 pub use orvale_core::theme as palette;
-use terrane_core::chamfer::chamfer_corners;
 
 /// Bevel of a small piece: the command box and the key badge, in points.
 pub const BEVEL_SMALL: f32 = 4.0;
@@ -44,22 +43,10 @@ pub fn col(c: Rgb, fade: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(c[0], c[1], c[2], a)
 }
 
-/// The corners of a rectangle cut at 45 degrees.
-pub fn bevel_points(rect: Rect, cut: f32) -> Vec<Pos2> {
-    chamfer_corners(
-        [rect.left(), rect.top()],
-        [rect.right(), rect.bottom()],
-        cut,
-    )
-    .iter()
-    .map(|p| Pos2::new(p[0], p[1]))
-    .collect()
-}
-
 /// A bevelled rectangle, filled.
 pub fn fill_bevel(painter: &Painter, rect: Rect, cut: f32, fill: Color32) {
     painter.add(Shape::convex_polygon(
-        bevel_points(rect, cut),
+        chamfer_points(rect, cut),
         fill,
         Stroke::NONE,
     ));
@@ -110,7 +97,7 @@ pub fn diamond(painter: &Painter, at: Pos2, r: f32, color: Color32) {
 /// The outline of a bevelled rectangle, one point wide.
 pub fn stroke_bevel(painter: &Painter, rect: Rect, cut: f32, color: Color32) {
     painter.add(Shape::closed_line(
-        bevel_points(rect, cut),
+        chamfer_points(rect, cut),
         Stroke::new(1.0_f32, color),
     ));
 }

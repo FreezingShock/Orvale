@@ -10,7 +10,7 @@ use crate::menu::sprite::{self, Grid};
 
 /// The size of a row's text, and the height one stat row takes.
 pub const LINE_SIZE: f32 = 15.0;
-pub const ROW_H: f32 = 30.0;
+pub const ROW_H: f32 = 26.0;
 /// A pill's label size.
 pub const PILL_SIZE: f32 = 10.0;
 /// The header's icon scale (two points a cell) and its title size.
