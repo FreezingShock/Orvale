@@ -20,12 +20,19 @@ pub fn release() -> &'static str {
     }
 }
 
-/// The label to show, for example `v0.1.1 · 3f2a9c1`. The hash part is left out when it is empty.
+/// The label to show, for example `v0.1.1 · 3f2a9c1`. A build with no version tag (a shallow or tagless checkout)
+/// shows `dev` instead of the Cargo milestone, so an old number is never mistaken for the current release.
+/// The hash part is left out when it is empty.
 pub fn label() -> String {
-    if GIT.is_empty() {
-        format!("v{}", release())
+    let name = if TAG_VERSION.is_empty() {
+        "dev".to_string()
     } else {
-        format!("v{} · {GIT}", release())
+        format!("v{}", release())
+    };
+    if GIT.is_empty() {
+        name
+    } else {
+        format!("{name} · {GIT}")
     }
 }
 
@@ -35,7 +42,11 @@ mod tests {
 
     #[test]
     fn label_starts_with_the_release_version() {
-        assert!(label().starts_with(&format!("v{}", release())));
+        if TAG_VERSION.is_empty() {
+            assert!(label().starts_with("dev"));
+        } else {
+            assert!(label().starts_with(&format!("v{}", release())));
+        }
     }
 
     #[test]
