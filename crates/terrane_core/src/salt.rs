@@ -37,6 +37,8 @@ pub const ISLAND_SIZE: u64 = 0x63;
 pub const ISLAND_PEAK: u64 = 0x64;
 pub const ISLAND_HILLS: u64 = 0x60;
 pub const ISLAND_WARP_Z: u64 = 0x5E;
+/// Autumn ground: the field that mixes the lighter olive into the grass, so autumn reads as patches of shade.
+pub const AUTUMN_SHADE: u64 = 0x5F;
 pub const WOOD: u64 = 0x90D;
 pub const GROVE: u64 = 0x90E;
 // --- terrain.rs: spawn ring relief (rolling ground past the spawn pad) ---

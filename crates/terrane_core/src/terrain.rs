@@ -1053,10 +1053,11 @@ impl Terrain {
         let wet = smoothstep(0.42, 0.48, moist);
         let pine = 1.0 - smoothstep(0.36, 0.44, temp);
         let aut = smoothstep(0.58, 0.68, autumn_f);
+        let autumn_w = wet * (1.0 - pine) * aut;
         let weights = [
             (Biome::Meadow, 1.0 - wet),
             (Biome::PineForest, wet * pine),
-            (Biome::Autumn, wet * (1.0 - pine) * aut),
+            (Biome::Autumn, autumn_w),
             (Biome::Forest, wet * (1.0 - pine) * (1.0 - aut)),
         ];
         let mut mix = [0f32; 3];
@@ -1112,6 +1113,23 @@ impl Terrain {
         // a multiple of the same colour, so the leaves that share it still match the ground.
         let patch = fbm(seed ^ salt::GRASS_SHADE, xf * 0.03, zf * 0.03, 3) - 0.5;
         let fine = fbm(seed ^ salt::GRASS_FINE, xf * 0.11, zf * 0.11, 2) - 0.5;
+        // Autumn grass also carries a lighter olive where a slow field is high: the old olive shade block, now as tint
+        // noise on the one grass block. Leaves take the same colour, so the trees match the ground.
+        // It follows the autumn field `aut` (a soft ramp), not the biome or the steep wet ramp, so the edges stay soft.
+        {
+            let olive_light = [188.0, 172.0, 84.0];
+            // The field changes by about 0.04 per block at 0.025 and the ramp is wide, so the step between
+            // neighbouring blocks stays small (the grass-gradient test caps it).
+            let t =
+                aut * smoothstep(
+                    0.45,
+                    0.75,
+                    fbm(seed ^ salt::AUTUMN_SHADE, xf * 0.025, zf * 0.025, 2),
+                ) * 0.5;
+            for (m, &v) in mix.iter_mut().zip(olive_light.iter()) {
+                *m += t * (v - *m);
+            }
+        }
         let litter = 0.06 * tree_density.clamp(0.0, 1.0);
         let shade = 1.0 + patch * 0.70 + fine * 0.12 - litter;
         Column {
