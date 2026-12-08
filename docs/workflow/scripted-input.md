@@ -17,6 +17,9 @@ key. Scripted input (`TERRANE_INPUT`) replays timed input inside the app and che
 
 ## Run it
 
+Linux needs these packages before `cargo build` (Debian or Ubuntu): `libasound2-dev libudev-dev libxkbcommon-dev
+libxkbcommon-x11-0 libwayland-dev pkg-config mesa-vulkan-drivers xvfb`. Without ALSA the build fails in `alsa-sys`.
+
 Linux (CI and cloud containers), under a virtual display:
 
 ```sh
@@ -109,6 +112,8 @@ layout change, run the script once, open the shot, and move the coordinates.
 
 1. Start the game and take a shot of the state before the step, with `shot`.
 2. Write the steps. Put a `wait` or `wait_ms` after any step that needs the app to react.
+   Time a walk or any motion with `wait_ms`, never `wait`: a frame count moves a different distance on each machine.
+   `expect moved <blocks>` needs a `wait_ms` walk (move_after_menus, 8 Dec: 90 frames gave 0.31-0.37 blocks on the PC).
 3. Add `expect` lines for every state that can be checked. A check the game exposes (`pack`, `chat`, `menu`,
    `selected`, `count`) is better than a look at a picture.
 4. Run it, read `report.txt`, and look at the PNGs. A FAIL is either the bug or a wrong coordinate. The
