@@ -23,12 +23,6 @@ const fn line(name: &'static str, per_level: f32, percent: bool) -> Attribute {
     }
 }
 
-const GENERAL: &[Attribute] = &[
-    line("Health", 5.0, false),
-    line("Speed", 0.2, true),
-    line("Crit Chance", 0.1, true),
-    line("Crit Damage", 0.5, true),
-];
 const COMBAT: &[Attribute] = &[
     line("Damage", 0.6, true),
     line("Attack Speed", 0.15, true),
@@ -90,7 +84,8 @@ pub fn tint(name: &str) -> Rgb {
 /// The attribute lines a skill's slot lists, in order.
 pub fn lines(skill: Skill) -> &'static [Attribute] {
     match skill {
-        Skill::General => GENERAL,
+        // General lists the body and bonus stats: `stats::page_stats`, the same list its subpage shows.
+        Skill::General => &[],
         Skill::Combat => COMBAT,
         Skill::Mining => MINING,
         Skill::Foraging => FORAGING,
@@ -402,6 +397,11 @@ mod tests {
     #[test]
     fn every_skill_has_lines_and_unique_names() {
         for skill in Skill::ALL {
+            // General's list is `stats::page_stats`, so only the skills have lines here.
+            if skill == Skill::General {
+                assert!(lines(skill).is_empty());
+                continue;
+            }
             let names: Vec<_> = lines(skill).iter().map(|a| a.name).collect();
             assert!(!names.is_empty());
             let mut sorted = names.clone();
