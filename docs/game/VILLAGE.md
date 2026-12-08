@@ -96,3 +96,10 @@ A closed cobbled ring (`RING_R` 21.5, half width 1.2, wobbled like the other roa
 field roads and two short spokes (`SPOKES`) meet it, so every building connects to every other. It is closed on purpose: a world trail runs in towards
 the plaza from a direction only the plan knows, and a closed ring is crossed by it wherever it comes from, so the outward road joins without the village
 knowing the bearing. Test: `the_ring_road_is_paved_nearly_all_the_way_round`.
+
+## Plaza inlay and the button avenue (V3, 8 Dec 2026)
+
+The disc has a marble inlay: the four axes out from the cairn (from r 7) and a ring at r 8 to 9. The east axis is the button pad's north edge, so the
+six shrines read as one arm of the square. The pad's rim is now two-block marble dashes between cobble (solid marble only at the far end), and its west mouth
+flares to meet the disc (`PAD_MOUTH_Z`). The shrine geometry and the `buttons::layout` API are unchanged. Moving the shrines onto an arc
+inside the disc would need rotated shrines (plates, hit boxes and models are axis-aligned), so it is not done.

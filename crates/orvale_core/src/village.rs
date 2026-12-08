@@ -463,6 +463,9 @@ const ROADS: [(&[(f32, f32)], bool); 6] = [
     (&[(0.0, -13.0), (0.0, -22.0), (0.0, -34.0)], true),
 ];
 
+/// How far south the avenue's mouth reaches past the pad's last row.
+const PAD_MOUTH_Z: i32 = 7;
+
 /// The ring road: its radius from the cairn (outside the disc, in front of every door) and its half width.
 const RING_R: f32 = 21.5;
 const RING_HALF: f32 = 1.2;
@@ -1187,7 +1190,18 @@ fn ground(dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         if dx.abs().max(dz.abs()) == 5 {
             return Some(B::Grass);
         }
-        return Some(if r > edge - 1.4 { B::Marble } else { B::Cobble });
+        // Marble inlay on the square: the four axes run out from the cairn (the east one is the button avenue's edge)
+        // and one ring circles it, so the paving reads as laid out, not as one grey disc.
+        let inlay = (r >= 7.0 && (dx == 0 || dz == 0)) || (8.0..9.0).contains(&r);
+        return Some(if r > edge - 1.4 || inlay {
+            B::Marble
+        } else {
+            B::Cobble
+        });
+    }
+    // The avenue's mouth: the pad's paving flares out to meet the disc's rim, so the two read as one space.
+    if (13..14).contains(&dx) && (-1..=PAD_MOUTH_Z).contains(&dz) {
+        return Some(B::Cobble);
     }
     if let Some(b) = crate::buttons::layout::ground(dx, dz) {
         return Some(b);
