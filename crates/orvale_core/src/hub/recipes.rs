@@ -23,6 +23,7 @@ pub fn category(r: &Recipe) -> Cat {
             },
             Some(Layer::Break(Tool::Pick)) => Cat::Mining,
             Some(Layer::Break(Tool::Axe)) => Cat::Foraging,
+            Some(Layer::Break(Tool::Hoe)) => Cat::Farming,
             Some(Layer::Break(_)) => Cat::Mining,
             Some(Layer::Accessory(_)) => Cat::Farming,
             Some(Layer::Armour(_)) | None => Cat::General,

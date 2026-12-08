@@ -525,7 +525,7 @@ fn grip_third(form: Form) -> Mat4 {
 
 /// How an item sits in the first-person fist, posed in the hand's view axes (x right, y up, z forward), in blocks.
 /// `to_arm` turns view axes into the arm's (`hand::view_to_arm`).
-fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
+fn grip_first(form: Form, mirrored: bool, to_arm: Mat4) -> Mat4 {
     let view = match form {
         // A block sits on the knuckles, turned so its top and two sides show.
         Form::Block => {
@@ -542,6 +542,11 @@ fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
         // A tool is gripped at the end of its handle and leans up, forward into the scene and a little left. Its flat
         // side is turned about fifty degrees off the camera, toward the left, so it reads as held in the hand with
         // its edge and bevel showing, not as a picture laid flat to the view. As large as a forearm.
+        Form::Tool if mirrored => {
+            // A mirrored hoe stands more upright than the axe, so its blade reads on the left at eye level.
+            aim(Vec3::new(-0.3, 0.85, 0.45), Vec3::new(-0.3, -0.9, 0.4))
+                * Mat4::from_scale(Vec3::splat(1.05))
+        }
         Form::Tool => {
             aim(Vec3::new(-0.35, 0.85, 0.45), Vec3::new(-0.71, -0.54, 0.46))
                 * Mat4::from_scale(Vec3::splat(1.05))
@@ -562,7 +567,7 @@ fn grip_first(form: Form, to_arm: Mat4) -> Mat4 {
 pub fn draw_held(frame: &mut Frame, stack: &Stack, arm: Mat4, unit: f32, first: Option<Mat4>) {
     let held = held_mesh(stack);
     let grip = match first {
-        Some(to_arm) => grip_first(held.form, to_arm),
+        Some(to_arm) => grip_first(held.form, held.mirrored, to_arm),
         None => grip_third(held.form),
     };
     // A tool's handle goes through the fist. In first person anything else rests on the knuckles (posed from GRIP);
@@ -595,6 +600,8 @@ pub struct HeldMesh {
     pub faces: Vec<u8>,
     pub form: Form,
     pub grip: Vec3,
+    /// A hoe whose blade is swung to the other side of the hand (see `item_look::holds_mirrored`).
+    pub mirrored: bool,
 }
 
 thread_local! {
@@ -693,15 +700,43 @@ pub fn held_mesh(stack: &Stack) -> Rc<HeldMesh> {
     })
 }
 
+/// Turns a tool's boxes and grip across the handle, so its head swings to the other side of the hand. The axis is
+/// the middle of the handle: the pieces in the lowest part of the model, which are handle alone.
+fn mirror_about_handle(look: &Look, boxes: &mut [Bx], grip: &mut Vec3) {
+    let (lo, hi) = item_look::bounds(&look.pieces);
+    let cut = lo[1] + 0.4 * (hi[1] - lo[1]);
+    let xs: Vec<f32> = look
+        .pieces
+        .iter()
+        .filter(|p| (p.min[1] + p.max[1]) * 0.5 < cut)
+        .map(|p| (p.min[0] + p.max[0]) * 0.5)
+        .collect();
+    if xs.is_empty() {
+        return;
+    }
+    let axis = xs.iter().sum::<f32>() / xs.len() as f32;
+    for b in boxes.iter_mut() {
+        let (a, c) = (b.min[0], b.max[0]);
+        b.min[0] = 2.0 * axis - c;
+        b.max[0] = 2.0 * axis - a;
+    }
+    grip.x = 2.0 * axis - grip.x;
+}
+
 fn build_held(stack: &Stack) -> HeldMesh {
     let look = item_look::of(stack);
-    let boxes = boxes(&look);
+    let mut boxes = boxes(&look);
+    let mut grip = grip_point(&look);
+    if item_look::holds_mirrored(stack) {
+        mirror_about_handle(&look, &mut boxes, &mut grip);
+    }
     let mut faces = vec![0x3Fu8; boxes.len()];
     if look.form == Form::Block {
         hide_shell_faces(&boxes, &mut faces);
     }
     HeldMesh {
-        grip: grip_point(&look),
+        grip,
+        mirrored: item_look::holds_mirrored(stack),
         form: look.form,
         boxes,
         faces,

@@ -874,8 +874,8 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
 /// The hotbar's cell size, gap and lift, from `hotbar`. The bar and the chat's layout both read them, so the chat can
 /// keep clear of the bar.
 pub use hotbar::{
-    set_preview as set_rarity_preview, RarityLook, BAR_GAP, BAR_LIFT, BAR_SLOT, RARITY_LOOK,
-    RARITY_LOOKS,
+    set_preview as set_rarity_preview, RarityLook, BAR_GAP, BAR_LIFT, BAR_SLOT, HALO_REACH,
+    RARITY_LOOK, RARITY_LOOKS,
 };
 /// The bar's keys and the bag's hotbar must be the same size.
 const _: () = assert!(hotbar::KEYS == HOTBAR_SIZE);
@@ -1557,10 +1557,12 @@ pub fn verdant_demo(profile: &mut Profile) {
 }
 
 /// Clears the bag and fills it with one set of items for an icon sheet: `hud_icons_ore` shows the ore chain's
-/// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8.
+/// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8, `hud_icons_hoe`
+/// every hoe from wood to tier 8.
 pub fn icons_demo(profile: &mut Profile, preset: &str) {
     use orvale_core::gameplay::data;
     use orvale_core::gameplay::item::Layer;
+    use terrane_core::registry::Tool;
     const ORE: [&str; 13] = [
         "orvale:iron_bars",
         "orvale:gold_bars",
@@ -1586,6 +1588,13 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             } else {
                 let _ = profile.inventory.add_gear(Gear::new(key));
             }
+        }
+    } else if preset == "hud_icons_hoe" {
+        for item in data::ITEMS
+            .iter()
+            .filter(|i| matches!(i.layer, Layer::Break(Tool::Hoe)))
+        {
+            let _ = profile.inventory.add_gear(Gear::new(item.key));
         }
     } else {
         for item in data::ITEMS
