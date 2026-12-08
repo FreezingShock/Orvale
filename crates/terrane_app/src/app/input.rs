@@ -493,7 +493,12 @@ impl App {
     pub(super) fn on_look(&mut self, dx: f64, dy: f64) {
         if self.input.grabbed {
             let dy = if self.settings.invert_y { -dy } else { dy };
-            self.player.look(dx, dy, self.settings.mouse_sensitivity);
+            if self.settings.smooth_look {
+                self.player
+                    .queue_look(dx, dy, self.settings.mouse_sensitivity);
+            } else {
+                self.player.look(dx, dy, self.settings.mouse_sensitivity);
+            }
         }
     }
 }
