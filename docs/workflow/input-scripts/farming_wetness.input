@@ -1,29 +1,28 @@
-# Farming follow-up: water spreads wetness to dry tilled dirt tile by tile, animated, and trampling. Run on the farm lab.
-# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_FARM_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
-# The dry row is the lab's z = -6 row (world z 1018, x 1530 to 1535). Standing on its near side and pouring a water bucket
-# at the face puts water one cell out, in reach of the whole row, so the row turns wet one tile at a time.
-# Frames are taken every ~150 ms after the pour, so the spread can be seen in order.
+# Farming follow-up: wetness spreads from the lab's water pool across the dry row at z = -6, tile by tile, and the dry
+# row at z = +6 (out of the pool's reach) reverts to dirt after about a minute.
+# Run on the farm lab: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_FARM_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The stand point is the farm_lab_rows view (feet 1542.5 181.88 1021, yaw 2.8345, pitch -0.3249). Wetness starts when the
+# camera first comes within 24 blocks of the lab, which is this stand.
 wait_ms 3000
 click left 640 466
 wait_ms 9000
-stand 1533.5 181 1014.5 0 -0.45
-wait 20
-give orvale:water_bucket 1
-wait 10
-key tap Digit1
-wait 10
-shot wet_0_dry
-click right
-wait_ms 150
-shot wet_1
-wait_ms 150
-shot wet_2
-wait_ms 150
-shot wet_3
-wait_ms 150
-shot wet_4
-wait_ms 300
-shot wet_5
+stand 1542.5 181.88 1021.0 2.8345 -0.3249
+wait 2
+shot spread_0
+wait_ms 120
+shot spread_1
+wait_ms 120
+shot spread_2
+wait_ms 120
+shot spread_3
+wait_ms 120
+shot spread_4
+wait_ms 120
+shot spread_5
 wait_ms 1500
-shot wet_6_settled
+shot spread_settled
+wait_ms 58000
+shot revert_1_about_60s
+wait_ms 60000
+shot revert_2_about_120s
 quit

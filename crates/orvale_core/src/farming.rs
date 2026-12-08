@@ -180,6 +180,9 @@ pub fn lab_cells() -> Vec<([i32; 3], u8)> {
             out.push((at(x, 0, z), dry));
         }
     }
+    // A water source beside the dry rows: a pool one cell in from the dry row at z = -6, in reach of all six of its tiles.
+    // Wetness spreads from it when the player first comes near the lab (see `terrane_app::worker`).
+    out.push((at(-3, 0, -5), water));
     // The stage row: one crop per growth stage, 0 (sprout) to ripe, in a wet row at z = 3. Stage `s` stands at
     // x = -6 + s, so the seven growing stages and the ripe wheat read left to right.
     for stage in 0..=crate::crops::RIPE {
@@ -190,6 +193,12 @@ pub fn lab_cells() -> Vec<([i32; 3], u8)> {
         }
     }
     out
+}
+
+/// The lab's water source (its cell) as the wetness spreads from it.
+pub fn lab_water() -> [i32; 3] {
+    let [bx, by, bz] = LAB_BASE;
+    [bx - 3, by, bz - 5]
 }
 
 /// The views of the farm lab for captures: name, eye (world position), yaw and pitch, as `capture` wants them.

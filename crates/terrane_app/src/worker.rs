@@ -278,6 +278,8 @@ fn worker(
             world.set_block(x, y, z, id);
         }
     }
+    // The farm lab's wetness starts when the player first comes near it, so a capture can film the spread.
+    let mut lab_wet_pending = farm;
     if logs {
         for ([x, y, z], id) in orvale_core::logs::lab_cells() {
             world.set_block(x, y, z, id);
@@ -401,6 +403,14 @@ fn worker(
             match c {
                 Cmd::Camera(p) => {
                     cam = p;
+                    if lab_wet_pending {
+                        let [bx, _, bz] = orvale_core::farming::LAB_BASE;
+                        if (p[0] - bx).abs() <= 24 && (p[2] - bz).abs() <= 24 {
+                            lab_wet_pending = false;
+                            let water = orvale_core::farming::lab_water();
+                            schedule_wetness(&mut world, &mut wet_jobs, water, clock);
+                        }
+                    }
                     // The selection only changes after the camera has moved a few blocks (`Hold` keeps each ring
                     // for half a chunk), so smaller moves skip the whole reselect.
                     let moved = (0..3).map(|a| (p[a] - sel_cam[a]).abs()).max().unwrap_or(0);
