@@ -1427,6 +1427,12 @@ pub fn hand_click(
 ) -> bool {
     if let Some(mut d) = hud.drag.take() {
         if !d.held {
+            // A drag that has been dropped (flying into its slot, or back to where it came from) is only a ghost: its
+            // move was applied at the release. A click then settles it at once and acts as a click on a free hand, so a
+            // quick second click is never swallowed by the animation. A drag still being carried keeps the click.
+            if matches!(d.phase, Phase::Land(_) | Phase::Return) {
+                return hand_click(ctx, hud, profile, slot, rect, one);
+            }
             hud.drag = Some(d);
             return true;
         }
@@ -2723,6 +2729,42 @@ mod tests {
         hud.grid[3] = None;
         hud.drag = Some(new_drag(&ctx, Slot::Bag(0), oak_log(5), rect(), true));
         assert_eq!(hud.owned(&profile, log), 5);
+    }
+
+    #[test]
+    fn a_click_during_a_landing_drag_is_not_swallowed() {
+        let ctx = Context::default();
+        let (mut hud, mut profile) = bag_with_axe();
+        // The drop has landed in cell 0; the ghost is still flying.
+        profile.inventory.set_slot(0, None);
+        hud.grid[0] = Some(("orvale:oak_log", 10));
+        let mut ghost = new_drag(&ctx, Slot::Bag(0), oak_log(10), rect(), false);
+        ghost.phase = Phase::Land(Slot::Craft(0));
+        hud.drag = Some(ghost);
+        // A right click on the cell takes one log at once.
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Craft(0),
+            rect(),
+            true
+        ));
+        assert_eq!(hud.grid[0], Some(("orvale:oak_log", 9)));
+        let d = hud.drag.as_ref().expect("one log is in the hand");
+        assert!(d.held);
+        assert_eq!(d.stack, oak_log(1));
+        // A drag still being carried keeps swallowing clicks.
+        hud.drag = Some(new_drag(&ctx, Slot::Bag(1), oak_log(2), rect(), false));
+        assert!(hand_click(
+            &ctx,
+            &mut hud,
+            &mut profile,
+            Slot::Craft(0),
+            rect(),
+            true
+        ));
+        assert_eq!(hud.grid[0], Some(("orvale:oak_log", 9)));
     }
 }
 

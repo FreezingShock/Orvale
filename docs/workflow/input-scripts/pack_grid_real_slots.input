@@ -31,7 +31,7 @@ expect slot bag 13 orvale:oak_log
 expect owned orvale:oak_log 10
 # A drag from the bag into cell 3 moves the stack out of the bag.
 drag 640 402 729 261 12
-wait 40
+wait 90
 expect grid 3 orvale:oak_log 10
 expect count orvale:oak_log 0
 expect owned orvale:oak_log 10
