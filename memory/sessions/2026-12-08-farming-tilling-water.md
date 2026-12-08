@@ -9,13 +9,17 @@
 - Branched from main with PR #605 (`claude/farming-shaved-top`) merged in.
 
 ## Verified (and how)
+- Headless game under xvfb (release `terrane_app` built with `default-features = false` on terrane_app, which needs no ALSA; Mesa Vulkan for wgpu). `docs/workflow/input-scripts/farming_till.input` PASS: `expect aimed tilled_dirt` after a right-click with a shovel on pine grass. Captures in /mnt/project-files/farming/ (farming_till_0_grass.png, farming_till_1_tilled.png, till_tilled_patch.png).
 - `cargo check --no-default-features -p orvale_core -p terrane_app`: passes (warnings are pre-existing).
 - `cargo test --no-default-features -p orvale_core`: 565 passed, 0 failed, 1 ignored.
 - `cargo test -p terrane_core`: all pass, including the boundary guard.
 - `cargo fmt --all` applied.
 
 ## Not verified
-- Nothing has been seen running yet (see the captures and the input script in the PR, if they are attached).
+- Pouring water was refused at every aim I tried (`/mnt/project-files/farming/pour_attempt_refused.png` shows no water and the bucket still full). Likely cause, not confirmed: the aimed cell sat under the player's feet, so the cell in front overlapped the body (`overlaps_player`). Needs a pour check from a clear spot.
+- Hydration and the wet look were not seen in-game at all. Only the rule is unit-tested (`farming.rs`).
+- Scooping was not tried in-game.
+- Saves persist between runs under the config folder, so an earlier till can already be there.
 - No GPU check. The cut-block shape and the wet and dry colours need a PC run.
 - Not benched: the re-check is per change, not measured on a flood.
 
