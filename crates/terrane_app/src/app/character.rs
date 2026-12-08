@@ -477,7 +477,7 @@ impl App {
             self.capture
                 .as_ref()
                 .and_then(|c| crate::hud::stack::preset_placement(&c.current().name))
-                .unwrap_or(crate::hud::stack::DEFAULT),
+                .unwrap_or_else(|| crate::hud::stack::from_setting(self.settings.shift_bar)),
         );
         if !menu_open
             && !self.capture_clean()
@@ -545,7 +545,7 @@ const REFUSE_RED: [u8; 3] = [0xE0, 0x4A, 0x4A];
 fn stamina_shot(name: &str) -> Option<f32> {
     match name.split('+').next().unwrap_or("") {
         "hud_stamina_full" => Some(1.0),
-        "hud_shift_stack" | "hud_shift_ring" | "hud_shift_beside" | "hud_stack_all" => Some(0.5),
+        "hud_shift_stack" | "hud_shift_beside" | "hud_stack_all" => Some(0.5),
         "hud_stamina_half" => Some(0.5),
         "hud_stamina_empty" => Some(0.0),
         "hud_stamina_refuse" => Some(0.2),
@@ -600,8 +600,7 @@ fn sprint_icon(f: &mut Frame, screen: [f32; 2], cx: f32, cy: f32, u: f32, rgba: 
 }
 
 /// The shift bar: a sharp, beveled bar of ember with a running-dwarf chip at its start, in a dusk frame. Where it sits
-/// comes from `hud::stack`: a bar in the strip above the vitals row (the shipped place), a ring round the crosshair, or
-/// a tall bar beside the hotbar. Its fill drains with a trail that lags behind it, and it turns rose and pulses while
+/// comes from `hud::stack`: a bar in the strip above the vitals row (the default), or a tall bar beside the hotbar. Its fill drains with a trail that lags behind it, and it turns rose and pulses while
 /// the dwarf is out of breath. Positions are egui points; `ppp` turns them into the frame's pixels.
 #[allow(clippy::too_many_arguments)]
 fn sprint_bar(
@@ -619,7 +618,7 @@ fn sprint_bar(
     if fade <= 0.01 {
         return;
     }
-    use crate::hud::stack::{self, Placement};
+    use crate::hud::stack;
     let placement = stack::placement();
     let a = |c: f32| (c * fade).clamp(0.0, 1.0);
     let rgb = |c: [u8; 3], al: f32| rgba(c, a(al));
@@ -653,46 +652,6 @@ fn sprint_bar(
     };
     let trail_col = rgb(theme::EMBER_PRESSED, 0.55);
     let hotbar = crate::hud::hotbar_rect(screen_pts);
-
-    if placement == Placement::Ring {
-        // A ring round the crosshair, filling clockwise from the top. Each segment is a short thick line.
-        let c = screen_pts.center();
-        let r = stack::RING_R;
-        let n = 72usize;
-        let pt = |t: f32| {
-            let th = -std::f32::consts::FRAC_PI_2 + t * std::f32::consts::TAU;
-            [(c.x + r * th.cos()) * ppp, (c.y + r * th.sin()) * ppp]
-        };
-        for i in 0..n {
-            let (t0, t1) = (i as f32 / n as f32, (i + 1) as f32 / n as f32);
-            limb(
-                f,
-                screen,
-                pt(t0),
-                pt(t1),
-                9.0 * ppp,
-                rgb(theme::STROKE, 0.9),
-            );
-        }
-        for i in 0..n {
-            let (t0, t1) = (i as f32 / n as f32, (i + 1) as f32 / n as f32);
-            limb(
-                f,
-                screen,
-                pt(t0),
-                pt(t1),
-                6.0 * ppp,
-                rgb(theme::NIGHT, 0.92),
-            );
-            if t0 < fill {
-                limb(f, screen, pt(t0), pt(t1), 4.0 * ppp, rgba(main, a(1.0)));
-            } else if t0 < trail {
-                limb(f, screen, pt(t0), pt(t1), 4.0 * ppp, trail_col);
-            }
-        }
-        sprint_icon(f, screen, c.x * ppp, c.y * ppp, 1.5 * ppp, icon_col);
-        return;
-    }
 
     let Some(mut ax) = stack::bar_axis(hotbar, placement) else {
         return;

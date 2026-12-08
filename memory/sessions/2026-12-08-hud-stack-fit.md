@@ -24,9 +24,13 @@
 - Not seen on Nate's PC GPU. Headless capture is software rendering. The GPU check is pending after merge.
 - The hover tooltip (`hud_tip`, follows the pointer) is not moved. It can still cover the vitals row when the pointer
   is on the hotbar. The next PR can set its anchor above the stack.
-- Shift-bar placement is a choice for Nate. The default is `Stack`. Ring and Beside show only in their capture presets.
 - The before state was checked by geometry, not by a before-capture.
 
 ## Next
-- Nate picks a shift-bar placement (decision file). Then set `DEFAULT` in `hud/stack.rs` and mark the decision Decided.
 - Anchor the hover tooltip above the stack when the pointer is on the hotbar.
+
+## Update (8 Dec, same thread)
+- Nate chose Stack and Beside, with Stack the default, as a setting in Options > Interface > Shift bar. Ring was dropped.
+  The setting is `shift_bar` (0 Stack, 1 Beside) in `orvale_core/src/settings.rs`.
+- Verified: `cargo test` for orvale_core settings and terrane_app stack/item_title passes; captures options_interface,
+  hud_shift_beside and hud_stack_all viewed. Not seen on GPU.
