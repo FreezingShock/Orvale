@@ -1809,7 +1809,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     let (x, y) = match pointer {
         Some(m) => {
             // Follows the pointer with the shared easing, flipped and clamped at the screen edge.
-            let at = terrane_app::hud::follow_pos(
+            let at = terrane_app::menu::tooltip::follow_pos(
                 ctx,
                 Id::new("hub_tip_pos"),
                 m,

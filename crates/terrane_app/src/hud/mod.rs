@@ -18,6 +18,7 @@ pub mod readout;
 
 use crate::actor::Frame;
 use crate::menu::look;
+use crate::menu::tooltip::{follow_pos, sparkle, stat_row};
 use egui::{
     pos2, vec2, Align2, Color32, Context, FontFamily, FontId, Id, LayerId, Order, Painter, Pos2,
     Rect, Sense, Stroke, Vec2,
@@ -238,6 +239,8 @@ pub struct Hud {
     pub tip: Option<Stack>,
     /// Where a demo tooltip sits, for a capture. Unset, the tooltip sits at the pointer.
     pub tip_at: Option<egui::Pos2>,
+    /// Draw the sample tooltip (six stat lines with breakdowns) instead of the stack's own, for the side-by-side capture.
+    pub tip_sample: bool,
     /// A demo drag or tooltip a capture asked for. Set by the capture script, started by `drag::arm_demo`.
     pub demo: Option<Demo>,
     /// True while the hotbar is drawn under the glass (the Pack is open and glass is on). Set by the app each frame.
@@ -512,6 +515,9 @@ impl Hud {
         self.creative_open = false;
         self.creative_t.go(false);
         self.set_pack_open(false);
+        // The book is a face of the Pack. Closing the Pack closes it too, or the flag stays set and the next M
+        // reopens the Pack already showing the book (Escape hid both, so the book flag was the only stale state).
+        self.set_book_open(false);
         self.craft_open = false;
         self.craft_t.pose(0.0);
     }
@@ -855,11 +861,13 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
     model::paint_icon(p, icon.expand(2.0 * scale), stack);
     if let Stack::Material { count, .. } = stack {
         if *count > 1 {
-            p.text(
+            // The count sits on whole pixels and inside the slot's bottom-right corner.
+            look::paint_digits(
+                p,
                 r.right_bottom() + vec2(-4.0, -2.0),
                 Align2::RIGHT_BOTTOM,
-                count.to_string(),
-                body(14.0),
+                &count.to_string(),
+                14.0,
                 colour(theme::CREAM),
             );
         }
@@ -868,7 +876,10 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
 
 /// The hotbar's cell size, gap and lift, from `hotbar`. The bar and the chat's layout both read them, so the chat can
 /// keep clear of the bar.
-pub use hotbar::{BAR_GAP, BAR_LIFT, BAR_SLOT};
+pub use hotbar::{
+    set_preview as set_rarity_preview, RarityLook, BAR_GAP, BAR_LIFT, BAR_SLOT, HALO_REACH,
+    RARITY_LOOK, RARITY_LOOKS,
+};
 /// The bar's keys and the bag's hotbar must be the same size.
 const _: () = assert!(hotbar::KEYS == HOTBAR_SIZE);
 
@@ -965,7 +976,7 @@ pub fn show_hotbar(ctx: &Context, hud: &mut Hud, profile: &Profile) {
                     hovered: hovered == Some(k),
                     key: Some(k + 1),
                     edge: shown.and_then(rarity_edge),
-                    edge_alpha: hotbar::edge_alpha(hud.hotbar_motion.slide(), k),
+                    edge_alpha: 1.0,
                     look: &look,
                 };
                 hotbar::paint_cell(&p, r, &cell, |p, r, sel| {
@@ -1163,7 +1174,17 @@ pub fn show(
             .take()
             .or_else(|| ctx.input(|i| i.pointer.latest_pos()));
         if let Some(at) = at {
-            show_tip(ctx, &stack, at, Some(profile));
+            if hud.tip_sample {
+                draw_tip(
+                    ctx,
+                    &stack,
+                    &orvale_core::gameplay::tip::sample_content(),
+                    at,
+                    Some(profile),
+                );
+            } else {
+                show_tip(ctx, &stack, at, Some(profile));
+            }
         }
     }
 }
@@ -1244,6 +1265,14 @@ pub enum Demo {
     TipTool,
     /// The tooltip of the Glow Steel helmet in bag slot 6: its set, its piece stat and the set bonus.
     TipArmour,
+    /// The tooltip of the Azure Sword in bag slot 4: its rarity, its kind and its stat rows.
+    TipSword,
+    /// The Azure Chestplate in bag slot 4: the longest kind name and a two-piece set section.
+    TipChest,
+    /// The sample tooltip (six stat lines with breakdowns) on the axe in bag slot 4.
+    TipStats,
+    /// The Verdant helmet in bag slot 6: a set row whose name and value must not run together.
+    TipVerdant,
 }
 
 /// Whether a slot is drawn empty because a drag is taking its stack (or, while a drop lands, the target's).
@@ -1509,11 +1538,34 @@ pub fn armour_demo(hud: &mut Hud, profile: &mut Profile) {
     hud.selected = 5;
 }
 
+/// Puts the Azure Sword in bag slot 4, where the sword tooltip demo looks.
+pub fn sword_demo(profile: &mut Profile) {
+    profile
+        .inventory
+        .set_slot(4, Some(Stack::Gear(Gear::new("orvale:azure_sword"))));
+}
+
+/// Puts the Azure Chestplate in bag slot 4: the longest kind name, and its set section.
+pub fn chest_demo(profile: &mut Profile) {
+    profile
+        .inventory
+        .set_slot(4, Some(Stack::Gear(Gear::new("orvale:azure_chestplate"))));
+}
+
+/// Puts the Verdant helmet in bag slot 6, where its set section is measured.
+pub fn verdant_demo(profile: &mut Profile) {
+    profile
+        .inventory
+        .set_slot(6, Some(Stack::Gear(Gear::new("orvale:verdant_helmet"))));
+}
+
 /// Clears the bag and fills it with one set of items for an icon sheet: `hud_icons_ore` shows the ore chain's
-/// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8.
+/// ingots and pickaxes (tiers 3 to 8), `hud_icons_armour` every armour piece from wood to tier 8, `hud_icons_hoe`
+/// every hoe from wood to tier 8.
 pub fn icons_demo(profile: &mut Profile, preset: &str) {
     use orvale_core::gameplay::data;
     use orvale_core::gameplay::item::Layer;
+    use terrane_core::registry::Tool;
     const ORE: [&str; 13] = [
         "orvale:iron_bars",
         "orvale:gold_bars",
@@ -1540,6 +1592,13 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
                 let _ = profile.inventory.add_gear(Gear::new(key));
             }
         }
+    } else if preset == "hud_icons_hoe" {
+        for item in data::ITEMS
+            .iter()
+            .filter(|i| matches!(i.layer, Layer::Break(Tool::Hoe)))
+        {
+            let _ = profile.inventory.add_gear(Gear::new(item.key));
+        }
     } else {
         for item in data::ITEMS
             .iter()
@@ -1548,6 +1607,43 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             let _ = profile.inventory.add_gear(Gear::new(item.key));
         }
     }
+}
+
+/// The treatment a `hud_rarity_<surface>_<look>` capture forces (`hud_rarity_pack_glow` shows Glow in the Pack).
+/// None for any other name, so a plain `hud_rarity_pack` draws the game's own look.
+pub fn rarity_capture_look(name: &str) -> Option<RarityLook> {
+    let (_, look) = name.strip_prefix("hud_rarity_")?.split_once('_')?;
+    RARITY_LOOKS
+        .iter()
+        .copied()
+        .find(|l| l.capture_name() == look)
+}
+
+/// Clears the bag and fills bag slots 0 to 6 with one item of each rarity, Common to Divine. Hotbar keys 1 to 7 are
+/// those slots (the hotbar is the bag's first nine slots). Divine and Mythic come from armour tiers 7 and 6 (gear climbs one rarity a tier).
+pub fn rarity_demo(profile: &mut Profile) {
+    use orvale_core::gameplay::data;
+    const RARE_ITEMS: [&str; 7] = [
+        "orvale:oak_log",           // Common
+        "orvale:sapling",           // Uncommon
+        "orvale:pearl",             // Rare
+        "orvale:diamond",           // Epic
+        "orvale:verdant_ingot",     // Legendary
+        "orvale:glow_steel_helmet", // Mythic
+        "orvale:rime_helmet",       // Divine
+    ];
+    for i in 0..profile.inventory.slots().len() {
+        profile.inventory.set_slot(i, None);
+    }
+    for (i, &key) in RARE_ITEMS.iter().enumerate() {
+        let stack = if data::material(key).is_some() {
+            Stack::Material { key, count: 1 }
+        } else {
+            Stack::Gear(Gear::new(key))
+        };
+        profile.inventory.set_slot(i, Some(stack));
+    }
+    profile.hotbar.select(0);
 }
 
 pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
@@ -1579,6 +1675,13 @@ pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
         Some(Demo::TipGear) => show_demo_tip(hud, profile, screen, 4),
         Some(Demo::TipTool) => show_demo_tip(hud, profile, screen, 6),
         Some(Demo::TipArmour) => show_demo_tip(hud, profile, screen, 6),
+        Some(Demo::TipSword) => show_demo_tip(hud, profile, screen, 4),
+        Some(Demo::TipStats) => {
+            hud.tip_sample = true;
+            show_demo_tip(hud, profile, screen, 4);
+        }
+        Some(Demo::TipChest) => show_demo_tip(hud, profile, screen, 4),
+        Some(Demo::TipVerdant) => show_demo_tip(hud, profile, screen, 6),
         _ => {}
     }
 }
@@ -1771,22 +1874,20 @@ fn paint_ghost(ctx: &Context, d: &Drag) {
 const TIP_WIDTH: f32 = 264.0;
 const TIP_PAD: f32 = 14.0;
 const TIP_NAME_SIZE: f32 = 22.0;
-const TIP_LINE_SIZE: f32 = 15.0;
+const TIP_LINE_SIZE: f32 = crate::menu::tooltip::LINE_SIZE;
 const TIP_LINE_H: f32 = 20.0;
 /// A stat row: tall enough for its 2x icon (14 cells at 2 points, with the outline) and its text.
-const STAT_ROW_H: f32 = 30.0;
-/// The width of the tooltip's stats section: the content width, from its left edge to the amounts' right edge.
-const TIP_STAT_W: f32 = TIP_WIDTH - 2.0 * TIP_PAD;
+const STAT_ROW_H: f32 = crate::menu::tooltip::ROW_H;
 /// The tooltip header: the preview square, the name's size, and the pills' height and text size.
 const TIP_HEAD_ICON: f32 = 48.0;
+/// The header labels' text size.
+const PILL_TEXT: f32 = 13.0;
 const TIP_HEAD_H: f32 = TIP_HEAD_ICON;
 /// The set bonus label's column (centred "2 PIECES" / "4 PIECES") and the set labels' text size.
 const SET_LABEL_COL: f32 = 76.0;
 const TIP_SET_SIZE: f32 = 12.5;
 const TIP_HEAD_NAME: f32 = 16.0;
-const TIP_PILL_H: f32 = 16.0;
 const TIP_HEAD_CUT: f32 = 6.0;
-const TIP_PILL_SIZE: f32 = 10.0;
 /// How far the tooltip sits from the pointer.
 const TIP_OFFSET: f32 = 18.0;
 
@@ -1823,49 +1924,25 @@ pub fn show_empty_tip(ctx: &Context, name: &str, pointer: Pos2) {
 }
 
 /// Draws the tooltip for `stack` beside `pointer`, kept on the screen.
-/// Where a tooltip of `size` goes for the pointer at `pointer`: `offset` down and to the right of it, flipped to the
-/// left or up when it would leave the screen, and clamped inside the screen edge. The drawn spot eases to that target
-/// within a couple of frames, so it trails the pointer without a visible lag, and it snaps when the tooltip first
-/// appears or jumps far. `key` keeps the spot for one tooltip between frames.
-pub fn follow_pos(ctx: &Context, key: Id, pointer: Pos2, size: Vec2, offset: Vec2) -> Pos2 {
-    const EDGE: f32 = 8.0;
-    let screen = ctx.content_rect();
-    let mut want = pointer + offset;
-    if want.x + size.x > screen.right() - EDGE {
-        want.x = pointer.x - offset.x - size.x;
-    }
-    if want.y + size.y > screen.bottom() - EDGE {
-        want.y = pointer.y - offset.y - size.y;
-    }
-    want.x = want.x.clamp(
-        screen.left() + EDGE,
-        (screen.right() - size.x - EDGE).max(screen.left() + EDGE),
-    );
-    want.y = want.y.clamp(
-        screen.top() + EDGE,
-        (screen.bottom() - size.y - EDGE).max(screen.top() + EDGE),
-    );
-    let dt = ctx.input(|i| i.stable_dt).min(1.0 / 30.0);
-    // About 40 per second: a tooltip reaches the pointer within two frames at 60 fps.
-    let ease = 1.0 - (-dt * 40.0).exp();
-    let shown = ctx.data_mut(|d| {
-        let next = match d.get_temp::<Pos2>(key) {
-            Some(prev) if (prev - want).length() < 240.0 => prev + (want - prev) * ease,
-            _ => want,
-        };
-        d.insert_temp(key, next);
-        next
-    });
-    if (shown - want).length() > 0.25 {
-        ctx.request_repaint();
-    }
-    shown
-}
-
 pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Profile>) {
     let Some(c) = tip::content(stack) else { return };
+    draw_tip(ctx, stack, &c, pointer, profile);
+}
+
+/// Draws the tooltip for `c`, the content of `stack`, beside `pointer`. The stack gives the header's rarity and kind.
+fn draw_tip(
+    ctx: &Context,
+    stack: &Stack,
+    c: &orvale_core::gameplay::tip::Content,
+    pointer: Pos2,
+    profile: Option<&Profile>,
+) {
     let rar = rarity::of(stack).colour();
     let screen = ctx.content_rect();
+    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
+    // The panel grows to hold the header row (the name, and the rarity and kind pills beside each other) and any
+    // set row that runs wider than the standard width, so nothing spills past the plate's right edge.
+    let width = tip_width(&p, stack, c);
 
     let stats_h = if c.stat_lines.is_empty() {
         0.0
@@ -1876,17 +1953,19 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
         10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32
     });
     let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h;
-    let height = TIP_PAD + TIP_HEAD_H + 10.0 + lines_h + TIP_PAD;
+    // The header's gap is only needed when lines follow it; a header-only tooltip ends at its pills, not below them.
+    let head_gap = if lines_h > 0.0 { 10.0 } else { 0.0 };
+    let height = TIP_PAD + TIP_HEAD_H + head_gap + lines_h + TIP_PAD;
 
     let mut at = pointer + vec2(TIP_OFFSET, TIP_OFFSET);
-    if at.x + TIP_WIDTH > screen.right() {
-        at.x = pointer.x - TIP_OFFSET - TIP_WIDTH;
+    if at.x + width > screen.right() {
+        at.x = pointer.x - TIP_OFFSET - width;
     }
     if at.y + height > screen.bottom() {
         at.y = pointer.y - TIP_OFFSET - height;
     }
-    let r = Rect::from_min_size(at, vec2(TIP_WIDTH, height));
-    let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::new("hud_tip")));
+    let r = Rect::from_min_size(at, vec2(width, height));
+    let stat_w = width - 2.0 * TIP_PAD;
 
     // The shared tooltip plate (the shrine tooltip's style), with the outline and inner border in the rarity colour.
     crate::menu::plate::tooltip_plate(&p, r, 1.0, rar, rar);
@@ -1895,10 +1974,10 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
     let x = r.left() + TIP_PAD;
     let mut y = r.top() + TIP_PAD;
     header(&p, x, y, stack, &c.name, rarity::of(stack));
-    y += TIP_HEAD_H + 10.0;
+    y += TIP_HEAD_H + if lines_h > 0.0 { 10.0 } else { 0.0 };
     if !c.stat_lines.is_empty() {
         p.line_segment(
-            [pos2(x, y + 2.0), pos2(x + TIP_STAT_W, y + 2.0)],
+            [pos2(x, y + 2.0), pos2(x + stat_w, y + 2.0)],
             Stroke::new(1.0_f32, colour(theme::RULE)),
         );
         y += 8.0;
@@ -1921,7 +2000,7 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
             info.name,
             colour(orvale_core::profile_page::tint(info.name)),
             &amount,
-            x + TIP_STAT_W,
+            x + stat_w,
         );
         y += STAT_ROW_H;
     }
@@ -1939,7 +2018,7 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
     // gold on every set, and the attribute it raises shows in that attribute's colour, with its icon.
     if let Some(section) = &c.set {
         p.line_segment(
-            [pos2(x, y + 3.0), pos2(x + TIP_STAT_W, y + 3.0)],
+            [pos2(x, y + 3.0), pos2(x + stat_w, y + 3.0)],
             Stroke::new(1.0_f32, colour(theme::RULE)),
         );
         y += 10.0;
@@ -1977,7 +2056,7 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
                 info.name,
                 stat_colour,
                 &amount,
-                x + TIP_STAT_W,
+                x + stat_w,
             );
             y += STAT_ROW_H;
         }
@@ -2012,20 +2091,17 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
         display(TIP_HEAD_NAME),
         colour(light),
     );
-    // The pills sit under the title, to the right of the preview.
+    // The pills sit under the title and run down to the preview's bottom edge, so the two labels and the preview read
+    // as one block.
     let py = y + TIP_HEAD_NAME + 9.0;
+    let pill_h = (y + TIP_HEAD_ICON) - py;
     let label = rar.name().to_uppercase();
     let stars = rar >= Rarity::Legendary;
-    let rarity_w = pill_width(p, &label, stars);
-    let rarity_rect = Rect::from_min_size(pos2(tx, py), vec2(rarity_w, TIP_PILL_H));
-    pill(
-        p,
-        rarity_rect,
-        &label,
-        colour(dark),
-        colour(light),
-        colour(light),
-    );
+    let rarity_w = header_pill_width(p, &label, stars);
+    let rarity_rect = Rect::from_min_size(pos2(tx, py), vec2(rarity_w, pill_h));
+    // Rarity ink is near-white with a dark drop shadow, so it stays legible on every rarity fill.
+    let ink = mix(base_rgb, [255, 255, 255], 0.9);
+    header_pill(p, rarity_rect, &label, base_rgb, ink, dark);
     if stars {
         sparkle(
             p,
@@ -2040,52 +2116,107 @@ fn header(p: &Painter, x: f32, y: f32, stack: &Stack, name: &str, rar: Rarity) {
     }
 
     let kind = orvale_core::gameplay::kind::kind(stack);
-    let kind_w = pill_width(p, kind, false);
-    let kind_rect = Rect::from_min_size(
-        pos2(rarity_rect.right() + 6.0, py),
-        vec2(kind_w, TIP_PILL_H),
-    );
-    pill(
+    let kind_w = header_pill_width(p, kind, false);
+    let kind_rect = Rect::from_min_size(pos2(rarity_rect.right() + 6.0, py), vec2(kind_w, pill_h));
+    header_pill(
         p,
         kind_rect,
         kind,
-        colour([44, 46, 58]),
-        colour([132, 136, 150]),
-        colour([210, 214, 224]),
+        [44, 46, 58],
+        [232, 234, 242],
+        [58, 61, 76],
     );
 }
 
-/// The width of a pill: its text, the padding, and room for a sparkle on each side when it has them.
-fn pill_width(p: &Painter, text: &str, stars: bool) -> f32 {
-    let galley = p.layout_no_wrap(text.to_string(), body(TIP_PILL_SIZE), Color32::WHITE);
-    galley.size().x + 16.0 + if stars { 2.0 * 14.0 } else { 0.0 }
+/// The tooltip's width: the standard width, or wider when the header row or a set row needs more room. The header row
+/// is the preview, the name, and the rarity and kind pills beside each other. A set row is its label column, its icon,
+/// its name and its amount.
+fn tip_width(p: &Painter, stack: &Stack, c: &orvale_core::gameplay::tip::Content) -> f32 {
+    let rar = rarity::of(stack);
+    let label = rar.name().to_uppercase();
+    let stars = rar >= Rarity::Legendary;
+    let kind = orvale_core::gameplay::kind::kind(stack);
+    let name_w = p
+        .layout_no_wrap(c.name.clone(), display(TIP_HEAD_NAME), Color32::WHITE)
+        .size()
+        .x;
+    let pills_w = header_pill_width(p, &label, stars) + 6.0 + header_pill_width(p, kind, false);
+    let head_w = TIP_PAD + TIP_HEAD_ICON + 10.0 + name_w.max(pills_w) + TIP_PAD;
+    let mut need = head_w;
+    // A stat row is its icon, its name, a short leader of dots, and its amount (the breakdown included).
+    let text_w = |text: &str| {
+        p.layout_no_wrap(text.to_string(), body(TIP_LINE_SIZE), Color32::WHITE)
+            .size()
+            .x
+    };
+    for (stat, value) in &c.stat_lines {
+        let parts: Vec<_> = c
+            .stat_parts
+            .iter()
+            .filter(|part| part.stat == *stat)
+            .collect();
+        let amount_w: f32 = amount_segments(*stat, *value, &parts)
+            .iter()
+            .map(|(text, _)| text_w(text))
+            .sum();
+        let row_w = TIP_PAD + 32.0 + text_w(stat.info().name) + 36.0 + amount_w + TIP_PAD;
+        need = need.max(row_w);
+    }
+    if let Some(section) = &c.set {
+        for row in section.rows {
+            let amount = orvale_core::stats::amount_text(row.stat, row.amount);
+            // The name, then at least a short leader of dots, then the amount: a row never runs into its value.
+            let row_w = TIP_PAD
+                + SET_LABEL_COL
+                + 4.0
+                + 32.0
+                + text_w(row.stat.info().name)
+                + 36.0
+                + text_w(&amount)
+                + TIP_PAD;
+            need = need.max(row_w);
+        }
+    }
+    need.max(TIP_WIDTH).ceil()
 }
 
-/// A sharp pill with its label centred.
-fn pill(p: &Painter, r: Rect, text: &str, fill: Color32, edge: Color32, ink: Color32) {
-    p.rect_filled(r, 0.0, fill);
-    p.rect_stroke(r, 0.0, Stroke::new(1.0_f32, edge), egui::StrokeKind::Inside);
+/// The width of a header label: its text at the label size, the padding, and room for a sparkle each side if starred.
+fn header_pill_width(p: &Painter, text: &str, stars: bool) -> f32 {
+    let galley = p.layout_no_wrap(text.to_string(), body(PILL_TEXT), Color32::WHITE);
+    galley.size().x + 18.0 + if stars { 2.0 * 14.0 } else { 0.0 }
+}
+
+/// A header label: a bevelled, shaded pill that fills its rectangle. A gloss lies on its top half, a darker foot
+/// sits along its bottom, a light outline runs round the bevel, a base-colour line sits inside it, and the label
+/// is drawn with a drop shadow.
+fn header_pill(p: &Painter, r: Rect, text: &str, base: Rgb, ink_rgb: Rgb, dark_rgb: Rgb) {
+    let cut = 3.0;
+    crate::menu::plate::fill_bevel(p, r, cut, colour(dark_rgb));
+    let top = Rect::from_min_max(r.min + vec2(2.0, 2.0), pos2(r.right() - 2.0, r.center().y));
+    p.rect_filled(top, 0.0, Color32::from_white_alpha(22));
+    let foot = Rect::from_min_max(
+        pos2(r.left() + 2.0, r.bottom() - 4.0),
+        r.max - vec2(2.0, 2.0),
+    );
+    p.rect_filled(foot, 0.0, Color32::from_black_alpha(46));
+    let outline = mix(base, ink_rgb, 0.5);
+    crate::menu::plate::stroke_bevel(p, r, cut, colour(outline));
+    crate::menu::plate::stroke_bevel(p, r.shrink(2.0), cut - 1.0, colour(base));
+    let ink = colour(ink_rgb);
+    // A dark shadow one pixel down keeps the label readable on light fills.
+    p.text(
+        r.center() + vec2(0.0, 1.0),
+        Align2::CENTER_CENTER,
+        text,
+        body(PILL_TEXT),
+        Color32::from_black_alpha(200),
+    );
     p.text(
         r.center(),
         Align2::CENTER_CENTER,
         text,
-        body(TIP_PILL_SIZE),
+        body(PILL_TEXT),
         ink,
-    );
-}
-
-/// A four-point sparkle: a long cross with short diagonals. Drawn as lines, so it stays sharp at any size.
-fn sparkle(p: &Painter, c: Pos2, ink: Color32) {
-    let stroke = Stroke::new(1.5_f32, ink);
-    p.line_segment([c - vec2(4.0, 0.0), c + vec2(4.0, 0.0)], stroke);
-    p.line_segment([c - vec2(0.0, 4.0), c + vec2(0.0, 4.0)], stroke);
-    p.line_segment(
-        [c - vec2(2.0, 2.0), c + vec2(2.0, 2.0)],
-        Stroke::new(1.0_f32, ink),
-    );
-    p.line_segment(
-        [c - vec2(2.0, -2.0), c + vec2(2.0, -2.0)],
-        Stroke::new(1.0_f32, ink),
     );
 }
 
@@ -2830,101 +2961,6 @@ mod hotbar_bench {
 }
 
 /// Dark version of a colour, for the 1 px drop shadow under text and icons.
-fn shadow_of(c: Color32) -> Color32 {
-    Color32::from_rgb(c.r() / 4, c.g() / 4, c.b() / 4)
-}
-
-/// One stat row in a tooltip. The icon, the name, the dots and the amount sit on whole pixels, and each has a 1 px
-/// dark shadow. The dots are light grey, one every 6 px on the text's baseline, and run from the name to the amount.
-#[allow(clippy::too_many_arguments)]
-fn stat_row(
-    p: &Painter,
-    x: f32,
-    y: f32,
-    icon: &crate::menu::sprite::Grid,
-    name_x: f32,
-    name: &str,
-    name_colour: Color32,
-    amount: &[(String, Color32)],
-    right: f32,
-) {
-    let (x, y) = (x.round(), y.round());
-    let name_x = name_x.round();
-    let right = right.round();
-    // The icon is drawn at 2 points a cell, an integer scale, so every cell is a crisp 2x2 block.
-    let icon_at = pos2(x, y + 1.0);
-    let main = [name_colour.r(), name_colour.g(), name_colour.b()];
-    crate::menu::sprite::draw_mono(p, icon, main, icon_at, 2.0);
-    let font = body(TIP_LINE_SIZE);
-    let shadowed = |at: Pos2, anchor: Align2, text: &str, c: Color32| {
-        p.text(
-            at + vec2(1.0, 1.0),
-            anchor,
-            text,
-            font.clone(),
-            shadow_of(c),
-        );
-        p.text(at, anchor, text, font.clone(), c)
-    };
-    let name_rect = shadowed(pos2(name_x, y), Align2::LEFT_TOP, name, name_colour);
-    // The amount is a line of coloured segments, right-aligned, each with the same 1 px shadow. When the name and the
-    // whole line will not fit side by side, the total stays on the row and the bracketed parts drop to a second line.
-    let job_of = |segs: &[(String, Color32)], shadow: bool| {
-        let mut job = egui::text::LayoutJob::default();
-        for (text, c) in segs {
-            let c = if shadow { shadow_of(*c) } else { *c };
-            job.append(text, 0.0, egui::text::TextFormat::simple(font.clone(), c));
-        }
-        job
-    };
-    let name_w = p
-        .layout_no_wrap(name.to_string(), font.clone(), Color32::WHITE)
-        .size()
-        .x;
-    let full_w = p.layout_job(job_of(amount, false)).size().x;
-    let split = amount.len() > 1 && name_x + name_w + 12.0 + full_w > right;
-    let (row_segs, sub_segs): (&[(String, Color32)], &[(String, Color32)]) = if split {
-        (&amount[..1], &amount[1..])
-    } else {
-        (amount, &[])
-    };
-    let width = p.layout_job(job_of(row_segs, false)).size().x;
-    let amount_left = (right - width).round();
-    for shadow in [true, false] {
-        let at = if shadow {
-            pos2(amount_left + 1.0, y + 1.0)
-        } else {
-            pos2(amount_left, y)
-        };
-        let galley = p.layout_job(job_of(row_segs, shadow));
-        p.galley(at, galley, Color32::WHITE);
-    }
-    if !sub_segs.is_empty() {
-        let sub_y = (y + 14.0).round();
-        for shadow in [true, false] {
-            let at = if shadow {
-                pos2(name_x + 1.0, sub_y + 1.0)
-            } else {
-                pos2(name_x, sub_y)
-            };
-            let galley = p.layout_job(job_of(sub_segs, shadow));
-            p.galley(at, galley, Color32::WHITE);
-        }
-    }
-    let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, STAT_ROW_H));
-    let baseline = (y + TIP_LINE_SIZE * 0.85).round();
-    let mut dx = (name_rect.right() + 6.0).round();
-    while dx < amount_rect.left() - 6.0 {
-        // A round dot of 0.9 points: a 1 point square is snapped away by egui at some positions.
-        p.circle_filled(
-            pos2(dx + 0.5, baseline + 0.5),
-            0.9,
-            Color32::from_rgb(168, 176, 196),
-        );
-        dx += 6.0;
-    }
-}
-
 /// The set's header: its name, and the worn count when the tooltip knows the profile, e.g. `SLATE (2/4)`.
 fn set_title(section: &orvale_core::stats::SetSection, profile: Option<&Profile>) -> String {
     let name = section.name.to_uppercase();
@@ -2945,38 +2981,23 @@ fn amount_segments(
     value: f32,
     parts: &[&orvale_core::stats::Part],
 ) -> Vec<(String, Color32)> {
+    use orvale_core::stats::{amount_text, source_colour, Source};
     let tint = colour(orvale_core::profile_page::tint(stat.info().name));
-    let total = orvale_core::stats::amount_text(stat, value);
-    let reforge: Vec<_> = parts
-        .iter()
-        .filter(|part| part.source == orvale_core::stats::Source::Reforge)
-        .collect();
-    if reforge.is_empty() {
-        return vec![(total, tint)];
+    let total = amount_text(stat, value);
+    let mut out: Vec<(String, Color32)> = Vec::new();
+    // A stat with more than one part shows each part before the total, in its source's colour: a base or item line in
+    // square brackets, a reforge bonus in round brackets. A stat with one part shows its total alone.
+    if parts.len() > 1 {
+        for part in parts {
+            let rgb = source_colour(part.source);
+            let c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+            let text = match part.source {
+                Source::Reforge => format!("({}) ", amount_text(stat, part.value)),
+                _ => format!("[{}] ", amount_text(stat, part.value)),
+            };
+            out.push((text, c));
+        }
     }
-    let mut out = vec![(total, tint), (" (".to_string(), colour(theme::MUTED))];
-    let item: f32 = parts
-        .iter()
-        .filter(|part| part.source == orvale_core::stats::Source::Item)
-        .map(|part| part.value)
-        .sum();
-    let item_rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Item);
-    out.push((
-        format!("{} base", orvale_core::stats::amount_text(stat, item)),
-        Color32::from_rgb(item_rgb[0], item_rgb[1], item_rgb[2]),
-    ));
-    for part in reforge {
-        let rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Reforge);
-        out.push((", ".to_string(), colour(theme::MUTED)));
-        out.push((
-            format!(
-                "{} {}",
-                orvale_core::stats::amount_text(stat, part.value),
-                part.label
-            ),
-            Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
-        ));
-    }
-    out.push((")".to_string(), colour(theme::MUTED)));
+    out.push((total, tint));
     out
 }

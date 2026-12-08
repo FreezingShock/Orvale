@@ -76,6 +76,8 @@ jobs:
           fi
       - name: World map from seed 7 runs
         run: cargo run --release -p terrane_core --bin worldmap -- 7 ci-maps
+      - name: Docs and convention drift check (ratchet, see docs/workflow/drift-baseline.txt)
+        run: sh tools/check_drift.sh --strict
 
   app-windows:
     name: app-windows
@@ -91,8 +93,8 @@ jobs:
           cache-on-failure: true
       - name: Build terrane_app (release)
         run: cargo build --release -p orvale_game -p orvale_launcher --locked
-      - name: Test orvale and the launcher (no GPU; the platform code only runs its own tests here)
-        run: cargo test --release -p orvale_core -p orvale_launcher --locked
+      - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
+        run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   app-macos:
     name: app-macos
@@ -108,8 +110,8 @@ jobs:
           cache-on-failure: true
       - name: Build terrane_app (release)
         run: cargo build --release -p orvale_game -p orvale_launcher --locked
-      - name: Test orvale and the launcher (no GPU; the platform code only runs its own tests here)
-        run: cargo test --release -p orvale_core -p orvale_launcher --locked
+      - name: Test orvale, the game UI, terrane_app and the launcher (no GPU)
+        run: cargo test --release -p orvale_core -p orvale_game -p terrane_app -p orvale_launcher --locked
 
   lint:
     name: lint

@@ -1,7 +1,7 @@
 //! Turns the world plan into blocks, one chunk at a time, at any level of detail.
 //! A chunk never looks at another chunk, so chunks can be generated in any order or in parallel.
 use crate::{
-    block::Block as B,
+    block::{Axis, Block as B},
     chunk::{idx, Chunk},
     content::SpawnContent,
     noise::rand,
@@ -576,7 +576,7 @@ impl Generator {
                     snowy: c.biome == Biome::Snow,
                     seed: seed ^ salt::TREE_SUBSEED,
                 };
-                tree::grow(&tree, &mut |x: i32, y: i32, z: i32, b: B| {
+                tree::grow_axes(&tree, &mut |x: i32, y: i32, z: i32, b: B, axis: Axis| {
                     // A palm block whose cell reaches the water is dropped, so no palm touches the sea.
                     if tree.species == tree::Species::Palm && !self.cell_is_dry(x, z, cell) {
                         return;
@@ -592,7 +592,7 @@ impl Generator {
                     if cell == 1 {
                         if d[a] == 0 || tree::is_wood(b) {
                             d[a] = if tree::is_wood(b) {
-                                tree.species.wood_id()
+                                tree.species.wood_id_along(axis)
                             } else {
                                 b as u8
                             };

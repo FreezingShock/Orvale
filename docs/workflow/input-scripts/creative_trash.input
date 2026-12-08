@@ -1,6 +1,6 @@
 # Creative trash: a hotbar stack dragged onto the creative grid's centre is thrown away, and Shift-click clears a slot.
 # A left click on a grid item takes the stack into the hand, and a click on an empty hotbar cell places it.
-# Window at 1280x720: first grid cell (406, 275), hotbar slots 7 and 8 at (798, 565) and (854, 565), grid centre (640, 420).
+# Window at 1280x720: first grid cell centre (416, 292), hotbar slots 7 and 8 at (752, 596) and (808, 596), grid centre (640, 420).
 # Needs `cheats = true` in the settings file for /gamemode (see docs/workflow/scripted-input.md).
 wait_ms 3000
 click left 640 466
@@ -12,45 +12,45 @@ wait 10
 key tap KeyE
 wait 8
 expect pack open
-expect count autumn_leaf 0
-mouse move 406 275
+expect count acacia_log 0
+mouse move 416 292
 wait 4
-click left 406 275
+click left 416 292
 wait 6
-expect count autumn_leaf 0
-mouse move 854 565
+expect count acacia_log 0
+mouse move 808 596
 wait 4
-click left 854 565
+click left 808 596
 wait 8
-expect count autumn_leaf 99
-mouse move 406 275
+expect count acacia_log 99
+mouse move 416 292
 wait 4
-drag 406 275 798 565 20
+drag 416 292 752 596 20
 wait 8
-expect count autumn_leaf 198
+expect count acacia_log 198
 shot creative_before_trash
 # Dragging slot 8 onto the grid centre throws that stack away: one stack is left.
-mouse move 854 565
+mouse move 808 596
 wait 4
-drag 854 565 640 420 20
+drag 808 596 640 420 20
 wait 12
-expect count autumn_leaf 99
+expect count acacia_log 99
 shot creative_after_trash
 # Refill slot 8 by drag, then Shift-click it: the slot is cleared at once.
-mouse move 406 275
+mouse move 416 292
 wait 4
-drag 406 275 854 565 20
+drag 416 292 808 596 20
 wait 8
-expect count autumn_leaf 198
+expect count acacia_log 198
 key down ShiftLeft
 wait 4
-mouse move 854 565
+mouse move 808 596
 wait 4
-click left 854 565
+click left 808 596
 wait 8
 key up ShiftLeft
 wait 6
-expect count autumn_leaf 99
+expect count acacia_log 99
 shot creative_after_shift_clear
 key tap Escape
 wait 8

@@ -5,6 +5,7 @@ pub mod look;
 pub mod plate;
 pub mod scroll;
 pub mod sprite;
+pub mod tooltip;
 pub mod widgets;
 
 pub use liquid::wanted_by_env;

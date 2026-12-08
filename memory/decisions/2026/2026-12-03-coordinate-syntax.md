@@ -1,5 +1,7 @@
 # Coordinates in typed commands use Minecraft's syntax
 
+Status: Decided
+
 **Decision:** `/tp` (and any future command with coordinates) reads Minecraft's forms, counted from the feet.
 - A plain number is a place on the world's axis. The target is where the feet go.
 - `~` plus a number is an offset from the feet on that axis: `~ ~10 ~` is ten blocks up. `~` alone is no offset.

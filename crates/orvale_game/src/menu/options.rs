@@ -321,7 +321,7 @@ fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu, p: f32) {
         .collect();
     // Heading, sensitivity, invert, Keys heading, caption, search, one heading per section and one row per bind,
     // then Reset all.
-    let rows = Rows::new(p, 7 + sections.len() + shown.len());
+    let rows = Rows::new(p, 9 + sections.len() + shown.len());
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Controls"));
     if let Some(v) = reveal::element(ui, rows.next(), |ui| {
         widgets::slider(
@@ -339,6 +339,12 @@ fn controls(ui: &mut Ui, s: &mut Settings, menu: &mut Menu, p: f32) {
     ui.add_space(10.0);
     reveal::element(ui, rows.next(), |ui| {
         widgets::toggle(ui, "Invert vertical look", &mut s.invert_y, None)
+    });
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Smooth mouse look", &mut s.smooth_look, None)
+    });
+    reveal::element(ui, rows.next(), |ui| {
+        widgets::toggle(ui, "Head bob and landing dip", &mut s.head_bob, None)
     });
     ui.add_space(18.0);
     reveal::element(ui, rows.next(), |ui| widgets::heading(ui, "Keys"));

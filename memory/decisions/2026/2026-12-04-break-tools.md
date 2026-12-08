@@ -1,5 +1,7 @@
 # Break tools: pickaxe, axe and shovel in three tiers (2026-12-04)
 
+Status: Decided
+
 **Status: Decided** (4 Dec 2026, thread "Add tools with break power", from Nathan's pick of tools and break power).
 Numbers are first picks, not tuned by eye. The tiers and the ore gate follow the ore data already in `blocks.rs`.
 

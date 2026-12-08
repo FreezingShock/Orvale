@@ -314,7 +314,7 @@ pub fn hearth_level(p: &Profile) -> HearthLevel {
     }
 }
 
-/// Collection tiers: the count needed for each. Placeholders for the balance pass.
+/// Collection tiers: the count needed for each (balance table: docs/game/BALANCE.md).
 pub use crate::gameplay::collection::{collection_tier, COLLECTION_TIERS};
 
 fn roman(n: u32) -> &'static str {
@@ -376,12 +376,14 @@ pub const fn skill_sprite(s: Skill) -> &'static str {
     }
 }
 
-/// The hub sprite of a break tool: a pick, an axe, or the paddle for a shovel (there is no shovel sprite yet).
+/// The hub sprite of a break tool: a pick, an axe, the sickle for a hoe, or the paddle for a shovel (there is no
+/// shovel sprite yet).
 pub const fn break_sprite(class: terrane_core::registry::Tool) -> &'static str {
     use terrane_core::registry::Tool;
     match class {
         Tool::Pick => "pick",
         Tool::Axe => "axe",
+        Tool::Hoe => "sickle",
         Tool::Shovel | Tool::Hand => "paddle",
     }
 }
@@ -1219,7 +1221,7 @@ mod tests {
     fn hearth_level_grows_with_stats_and_collections() {
         assert_eq!(hearth_level(&Profile::new()).level, 0);
         assert!(hearth_level(&sample_profile()).level >= 1);
-        assert_eq!(collection_tier(64), (2, Some(200)));
+        assert_eq!(collection_tier(64), (2, Some(150)));
     }
 
     #[test]

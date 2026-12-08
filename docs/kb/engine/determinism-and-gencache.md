@@ -17,7 +17,7 @@ run, and the cache knows when its contents are out of date. This file says how e
     `gen.rs`, `noise.rs`, `plan.rs`, `terrain.rs`, `landform.rs`, `tree.rs`, `region.rs`, `seabed.rs`, `salt.rs`). A test
     (`tests/gencache.rs`) fails if `gen.rs` depends on a module not listed.
   - `GenCache`: `open(base, seed, spawn_source)`, `open_default`, `get`, `get_columns`, `put`, `put_columns`, `flush`,
-    `sync`, `set_disk_cap`. `DISK_CAP` = 512 MiB. `DEFAULT_DIR` = `cache/gen`.
+    `sync`, `set_disk_cap`. `DISK_CAP` = 512 MiB. `DEFAULT_DIR` = `gen` (under the cache folder).
   - `encode_chunk` (the record codec, which reuses `region::encode`).
 - `crates/terrane_core/src/world.rs`: `World::with_gen_cache` attaches the cache. `ensure` reads from it first.
 - `crates/orvale_core/src/bin/digest.rs`: the digest tool. Prints one line per seed over the chunks around spawn at three

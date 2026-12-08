@@ -1,5 +1,7 @@
 # Seabed rocks and seagrass are fine-voxel props on the prop layer (4 Dec 2026)
 
+Status: Decided
+
 **Decision.** The seabed's rocks and seagrass are drawn by `terrane_props` like plants, not by a pass of their own
 in `water.rs`. The water pass's prop pipeline and its shaders are gone.
 

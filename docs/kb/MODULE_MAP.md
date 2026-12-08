@@ -19,7 +19,7 @@ Read this file after `docs/INDEX.md` has sent you here. Read the subsystem file 
 | `orvale_game` | `crates/orvale_game` | `src/main.rs` (`fn main`); exe is named `terrane_app.exe` | The game binary and its menus. Game. |
 | `orvale_launcher` | `crates/orvale_launcher` | `src/main.rs` (`fn main`) | Launcher window, update flow, worlds list. Tooling. |
 
-## Engine: `terrane_core/src`
+## Engine: `crates/terrane_core/src`
 
 | Area | Key files | Owning plan (by name) |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ Read this file after `docs/INDEX.md` has sent you here. Read the subsystem file 
 
 Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 files on 6 Dec).
 
-## Engine: rendering and app, `terrane_app/src`
+## Engine: rendering and app, `crates/terrane_app/src`
 
 | Area | Key files | Owning plan (by name) |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Memory, settings of run | `memory.rs`, `ram.rs`, `startup.rs`, `seed.rs`, `keys.rs`, `chat.rs` | `launcher-devtools.md` |
 | Player data (engine side) | `player.rs`, `actor.rs` | `animation-characters.md` |
 
-## Game: `orvale_core/src`
+## Game: `crates/orvale_core/src`
 
 | Area | Key files | Owning plan (by name) |
 | --- | --- | --- |
@@ -67,14 +67,14 @@ Boundary guard: `crates/terrane_core/tests/boundaries.rs` (`KNOWN_BREAKS`, 36 fi
 | Commands | `commands.rs` | none |
 | Bench and dev binaries | `bin/digest.rs` (FNV world digests), `placebench.rs`, `spritebench.rs`, `spritesheet.rs`, `villagesheet.rs` | none |
 
-## Game menus and binary: `orvale_game/src`
+## Game menus and binary: `crates/orvale_game/src`
 
 | Area | Key files | Owning plan (by name) |
 | --- | --- | --- |
 | Title | `menu/title.rs`, `menu/versions.rs` | `menus-ui.md` |
 | Pause | `menu/pause.rs` | `menus-ui.md` |
 | Options | `menu/options.rs` | `menus-ui.md` |
-| Hearthbook | `orvale_game/src/menu/book.rs`, `terrane_app/src/hud/pack.rs` | `menus-ui.md`, `button-hub-v2.md` |
+| Hearthbook | `crates/orvale_game/src/menu/book.rs`, `crates/terrane_app/src/hud/pack.rs` | `menus-ui.md`, `button-hub-v2.md` |
 | Morphs and gallery | `menu/morph.rs`, `menu/gallery.rs`, `menu/mod.rs` | `menus-ui.md` |
 
 ## Launcher and tooling

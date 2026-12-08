@@ -1,0 +1,30 @@
+# Farming, part 1: a held hoe tills pine grass into tilled dirt on right-click (any hoe tier, Tool::Hoe).
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The sample spawn is at -4, 55, -4. Stand at -4 55 -14 (the grass cell under the aim is pine grass), then till it.
+# World edits are saved between runs, so the cell may already be tilled from an earlier run: the check is only the result.
+# Bugs this catches: a hoe that does not till, a till that ignores the cell above, a pine grass cell not tillable.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+chat open
+chat type /give iron_hoe 1
+chat send
+wait 20
+give orvale:water_bucket 1
+wait 10
+stand -4 56 -14 0 -1.2
+wait_ms 4000
+key tap Digit1
+wait 10
+log before_till
+shot farming_till_0_grass
+click right
+wait_ms 1500
+expect aimed tilled_dirt
+log after_till
+shot farming_till_1_tilled
+quit

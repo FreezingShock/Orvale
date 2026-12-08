@@ -97,24 +97,36 @@ pub struct StatDef {
 }
 
 /// Highest stat level.
-pub const MAX_LEVEL: u32 = 99;
+pub const MAX_LEVEL: u32 = 50;
 
-/// Placeholder XP curve: level L needs `40 × L²` total XP. To be tuned in the balance pass.
-const XP_UNIT: f64 = 40.0;
+/// The XP curve (balance table: docs/game/BALANCE.md). Total XP for level L is `20 L + 4 L²`: the step into level L
+/// is `16 + 8 L`, so early levels come quickly and each one asks a little more than the last.
+const LINEAR_XP: f64 = 20.0;
+const QUAD_XP: f64 = 4.0;
 
 /// Total XP needed to reach `level`. Level 0 is untrained (no XP needed). Above `MAX_LEVEL` counts as `MAX_LEVEL`.
 pub fn xp_for_level(level: u32) -> f64 {
     let l = f64::from(level.min(MAX_LEVEL));
-    XP_UNIT * l * l
+    LINEAR_XP * l + QUAD_XP * l * l
 }
 
-/// The level for a total XP. Untrained (0) until 40 XP, capped at `MAX_LEVEL`.
+/// The level for a total XP: the highest level whose total is at or below `xp`, capped at `MAX_LEVEL`.
 pub fn level_from_xp(xp: f64) -> u32 {
     if xp <= 0.0 {
         return 0;
     }
-    // floor(sqrt(xp / 40)) is the level reached.
-    ((xp / XP_UNIT).sqrt().floor() as u32).min(MAX_LEVEL)
+    // Solve 4 L² + 20 L = xp, then correct for float rounding against the curve itself.
+    let mut level = (((LINEAR_XP * LINEAR_XP + 4.0 * QUAD_XP * xp).sqrt() - LINEAR_XP)
+        / (2.0 * QUAD_XP))
+        .floor() as u32;
+    level = level.min(MAX_LEVEL);
+    while level < MAX_LEVEL && xp_for_level(level + 1) <= xp {
+        level += 1;
+    }
+    while level > 0 && xp_for_level(level) > xp {
+        level -= 1;
+    }
+    level
 }
 
 #[cfg(test)]
@@ -139,7 +151,8 @@ mod tests {
     #[test]
     fn untrained_stats_are_level_zero() {
         assert_eq!(level_from_xp(0.0), 0);
-        assert_eq!(level_from_xp(39.0), 0);
+        assert_eq!(level_from_xp(23.0), 0);
+        assert_eq!(level_from_xp(24.0), 1);
     }
 
     #[test]

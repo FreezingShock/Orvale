@@ -26,14 +26,14 @@ Settings (`crates/orvale_core/src/settings.rs`):
 - Keys include `vsync`, `fullscreen`, `fov_deg`, `view_distance`, `detail_levels`, `leaf_quality`, `cloud_quality`,
   `mouse_sensitivity`, `invert_y`, `gui_scale`, `master_volume`, `music_volume`, `effects_volume`, `memory_mb`,
   `worker_threads`, `cheats`, `update_channel`, `auto_update`, `game_folder`, `close_on_play`, `show_fps`, and the rebindable
-  `key_*` names read by `terrane_app/src/keys.rs`.
+  `key_*` names read by `crates/terrane_app/src/keys.rs`.
 - `config_dir()`: Windows `%APPDATA%\Orvale`; macOS `~/Library/Application Support/Orvale`; elsewhere
   `$XDG_CONFIG_HOME/orvale` or `~/.config/orvale`.
 
 Button ledger (`crates/orvale_core/src/buttons/save.rs`): `buttons/<seed>.txt` in the config folder. `key=value` lines. Unknown
 lines skipped; missing ones stay zero.
 
-Other config-folder files (from module headers): `launcher.lock` (single launcher, `orvale_launcher/src/single.rs`),
+Other config-folder files (from module headers): `launcher.lock` (single launcher, `crates/orvale_launcher/src/single.rs`),
 `last_error.txt` (the game's last panic reason, `start_error.rs`), the update history cache (`history.rs`).
 
 ## Player file format (version 2, plain text)
@@ -81,7 +81,7 @@ Settings: the game writes changes into the lent `Settings`; the window notices a
 
 - Saves are small text (one player file per world). Autosave runs every 30 seconds on the window side, not per frame.
 - Writes are atomic renames, so there is no partial write to recover.
-- The launcher passes `memory_mb` as `TERRANE_MEMORY_MB` and `worker_threads` as `TERRANE_MESH_THREADS` (`orvale_launcher/src/main.rs`).
+- The launcher passes `memory_mb` as `TERRANE_MEMORY_MB` and `worker_threads` as `TERRANE_MESH_THREADS` (`crates/orvale_launcher/src/main.rs`).
 
 ## How to test
 

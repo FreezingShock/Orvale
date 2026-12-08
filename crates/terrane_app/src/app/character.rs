@@ -120,6 +120,26 @@ impl Character {
         }
     }
 
+    /// Debris when a block breaks: a small burst in the block's own colour (and a darker shade), thrown out from
+    /// the cell's centre and falling back. It is the cue the break sound alone did not give.
+    pub(crate) fn break_burst(&mut self, centre: Vec3, rgb: [u8; 3]) {
+        let dark = rgb.map(|c| (c as u16 * 3 / 4) as u8);
+        for (i, d) in fx::ring(&mut self.spin, 12).into_iter().enumerate() {
+            let k = 0.7 + 0.3 * ((i * 7 % 5) as f32 / 4.0);
+            self.particles.add(Particle {
+                pos: centre + Vec3::from_array(d) * 0.3,
+                vel: Vec3::from_array(d) * 2.2 * k + Vec3::Y * 1.6,
+                life: 0.6 * k,
+                max: 0.6 * k,
+                size: 0.09,
+                rgb: if i % 3 == 0 { dark } else { rgb },
+                gravity: 14.0,
+                drag: 2.5,
+                glow: false,
+            });
+        }
+    }
+
     fn sparks(&mut self, at: Vec3, n: usize) {
         for spec in fx::sparks(&mut self.spin, at.to_array(), n) {
             self.particles.add(spec.into());
@@ -803,7 +823,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
     let vel = |facing: f32, s: f32| [facing.cos() * s, 0.0, facing.sin() * s];
     match name {
         "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" | "dwarf_hold_forge"
-        | "dwarf_hold_forge2" => {
+        | "dwarf_hold_forge2" | "dwarf_hold_hoe" => {
             let dist = if name == "dwarf_lineup_far" { 6.0 } else { 3.6 };
             // dwarf_hold gives each dwarf something to hold: grass, a block, the axe and a sapling.
             let held = |i: usize| -> Option<orvale_core::gameplay::inventory::Stack> {
@@ -821,6 +841,13 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         "orvale:sunbrass_pickaxe",
                         "orvale:verdant_ingot",
                         "orvale:redspark_dust",
+                    ],
+                    // The hoes of four tiers, to check the hoe's head in the fist from the third-person camera.
+                    "dwarf_hold_hoe" => &[
+                        "orvale:iron_hoe",
+                        "orvale:sunbrass_hoe",
+                        "orvale:glow_steel_hoe",
+                        "orvale:verdant_hoe",
                     ],
                     _ => &[],
                 };
@@ -1655,21 +1682,25 @@ fn button_tip(ctx: &egui::Context, tip: &btn::sidebar::Tip, a: f32) {
     let w = 330.0;
     let rows = 8.0 + tip.perks.len() as f32;
     let h = 26.0 + rows * 22.0;
-    let mut at = screen.center() + Vec2::new(24.0, -h * 0.35);
-    if at.x + w > screen.right() - 8.0 {
-        at.x = screen.center().x - 24.0 - w;
-    }
-    at.y = at.y.clamp(screen.top() + 8.0, screen.bottom() - h - 8.0);
-    let r = Rect::from_min_size(at + Vec2::new(0.0, 6.0 * (1.0 - a)), Vec2::new(w, h));
+    // The shared toolkit places it: it follows the pointer, flips and clamps at the screen edge. With no pointer it
+    // sits at the screen centre.
+    let pointer = ctx
+        .input(|i| i.pointer.latest_pos())
+        .unwrap_or(screen.center());
+    let origin = crate::menu::tooltip::follow_pos(
+        ctx,
+        Id::new("button_tip_pos"),
+        pointer,
+        Vec2::new(w, h),
+        Vec2::new(16.0, 16.0),
+    );
+    let r = Rect::from_min_size(origin + Vec2::new(0.0, 6.0 * (1.0 - a)), Vec2::new(w, h));
     crate::menu::plate::tooltip_plate(&p, r, a, theme::STROKE, theme::EMBER);
     let left = r.left() + 16.0;
     let right = r.right() - 16.0;
     let mut y = r.top() + 22.0;
     let line = |y: f32| {
-        p.line_segment(
-            [Pos2::new(left, y), Pos2::new(right, y)],
-            Stroke::new(1.0_f32, alpha(theme::RULE, a)),
-        );
+        crate::menu::tooltip::rule(&p, left, y, right - left, alpha(theme::RULE, a));
     };
     p.text(
         Pos2::new(left, y),

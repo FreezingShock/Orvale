@@ -34,6 +34,13 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
     if let Some(&(plank, _)) = blocks::FENCES.iter().find(|f| f.1 == name) {
         return art_for(plank, color);
     }
+    // A log lying along an axis wears its upright log's art. The grain (which faces show the rings) is set in `table`.
+    if let Some(&(base, _, _)) = blocks::AXIS_LOGS
+        .iter()
+        .find(|l| l.1 == name || l.2 == name)
+    {
+        return art_for(base, color);
+    }
     match name {
         // Turf: the top is the grass colour itself, the sides hang a fringe of it over soil.
         "grass" | "forest_grass" | "forest_light" | "olive_grass" | "olive_light"
@@ -44,6 +51,9 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
             Art::faces(P::Turf, P::TurfSide, P::UnderSoil, color, SOIL, SOIL_PEBBLE).contrast(104)
         }
         "dirt" => Art::same(P::Soil, SOIL, [94, 66, 58], SOIL_PEBBLE),
+        // Tilled dirt: the same soil, turned. Dry is lighter and drier; wet is darker, the same grain.
+        "tilled_dirt" => Art::same(P::Soil, [122, 92, 66], [94, 70, 50], [146, 112, 82]).seed(5),
+        "wet_tilled_dirt" => Art::same(P::Soil, [34, 18, 22], [22, 10, 14], [52, 30, 34]).seed(5),
         "path" => Art::same(P::Plaster, [150, 124, 100], [118, 96, 80], [176, 152, 126]).seed(3),
         "packed_earth" => {
             Art::same(P::Plaster, [128, 98, 76], [100, 76, 64], [150, 124, 100]).seed(7)
@@ -204,6 +214,8 @@ pub fn table() -> [[u32; 4]; 256] {
     let mut t = [Art::flat([255, 0, 255]).pack(); 256];
     for (i, slot) in t.iter_mut().enumerate().take(DEFS.len()) {
         *slot = art(i as u8).pack();
+        // The grain bits (24 and 25 of the last word): which way a log lies, for the shader's ring faces.
+        slot[3] |= u32::from(terrane_core::block::grain_code(i as u8)) << 24;
     }
     t
 }

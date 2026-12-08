@@ -8,6 +8,7 @@ use orvale_core::buttons::Skill;
 use orvale_core::gameplay::item::Gear;
 use orvale_core::profile_page::{self, Attribute};
 use orvale_core::stats;
+use terrane_app::menu::tooltip;
 
 /// The vertical gap between gear slots.
 const GEAR_ROW_GAP: f32 = 6.0;
@@ -69,6 +70,9 @@ pub(super) fn view(
     let top = inner.top() + HEAD_H + 6.0;
     let bottom = inner.bottom() - FOOT_H - 8.0;
     let column_top = top + LABEL_H + 6.0;
+    // The page's parts rise in one after another, as every Hearthbook page does: the gear label, the gear, the frame,
+    // the skills label and skills, then the footer.
+    let cas = Cascade::new(rp, 6, RISE);
     // One row, balanced: armour, the dwarf's frame, then equipment, with the skills to the right. The Pack's own
     // proportions: slots of its size, a gutter before the frame, and the equipment column touching the frame.
     let slot = GEAR_S.min((bottom - column_top - 3.0 * GEAR_ROW_GAP) / 4.0);
@@ -78,15 +82,16 @@ pub(super) fn view(
     let trinket_x = frame_x + FRAME_W;
     let group_w = trinket_x + slot - gear_x;
     label_panel(
-        &p,
+        &faded(&p, cas.at(0)),
         Rect::from_min_size(Pos2::new(gear_x, top), Vec2::new(group_w, LABEL_H)),
         "GEAR",
     );
+    let gear_p = faded(&p, cas.at(1));
     for i in 0..4 {
         let y = column_top + i as f32 * (slot + GEAR_ROW_GAP);
         gear_slot(
             ui,
-            &p,
+            &gear_p,
             hud,
             profile,
             Pos2::new(gear_x, y),
@@ -96,7 +101,7 @@ pub(super) fn view(
         );
         gear_slot(
             ui,
-            &p,
+            &gear_p,
             hud,
             profile,
             Pos2::new(trinket_x, y),
@@ -109,7 +114,7 @@ pub(super) fn view(
     // The dwarf's frame: the same sharp frame as the Pack's cutout. The figure stands in a smaller cutout inside it,
     // so the dwarf reads smaller than the frame.
     let frame = Rect::from_min_size(Pos2::new(frame_x, column_top), Vec2::new(FRAME_W, group_h));
-    terrane_app::hud::pack::cutout_frame(&p, frame);
+    terrane_app::hud::pack::cutout_frame(&faded(&p, cas.at(2)), frame);
     let figure = frame.shrink2(Vec2::new(FIGURE_INSET_X, FIGURE_INSET_Y));
 
     // The skills: a 3 by 2 grid to the right of the equipment, under an ATTRIBUTES label, centred in the group's height.
@@ -119,10 +124,11 @@ pub(super) fn view(
     let skills_w = skill_s * 3.0 + SKILL_GAP * 2.0;
     let skills_x = region_left + ((region_right - region_left) - skills_w) / 2.0;
     label_panel(
-        &p,
+        &faded(&p, cas.at(3)),
         Rect::from_min_size(Pos2::new(skills_x, top), Vec2::new(skills_w, LABEL_H)),
         "ATTRIBUTES",
     );
+    let skills_p = faded(&p, cas.at(3));
     let grid_h = 2.0 * skill_s + SKILL_GAP;
     let skills_top = column_top + (group_h - grid_h) / 2.0;
     for (i, (skill, key, name)) in SKILLS.iter().enumerate() {
@@ -146,7 +152,7 @@ pub(super) fn view(
         }
         skill_slot(
             ui,
-            &p,
+            &skills_p,
             Rect::from_min_size(at, Vec2::splat(skill_s)),
             key,
             name,
@@ -156,7 +162,7 @@ pub(super) fn view(
         );
     }
 
-    footer(ui, inner, BookPage::Main, nav, Beat::SHOWN);
+    footer(ui, inner, BookPage::Main, nav, cas.at(5));
     figure
 }
 
@@ -283,8 +289,9 @@ fn skill_slot(
     }
 }
 
-/// The hover card for a skill: a header in the skill's accent hue, the level, then each attribute with its own
-/// colour and its value at this level, and a hint. It draws with the universal tooltip plate and sits at the cursor.
+/// The hover card for a skill: a header with the skill's mark, the level, then each attribute as a stat row (its
+/// icon, its name in its colour, the value with a `+`), and a footer hint. It uses the shared tooltip toolkit and
+/// follows the pointer.
 fn attribute_tip(
     ctx: &Context,
     at: Pos2,
@@ -295,92 +302,88 @@ fn attribute_tip(
 ) {
     const W: f32 = 268.0;
     const PAD: f32 = 14.0;
-    const ROW_H: f32 = 22.0;
-    let hue = Some(profile_page::skill_hue(skill)).unwrap_or(theme::EMBER);
-    let rows_top = PAD + 60.0;
-    let rows_end = rows_top + attrs.len() as f32 * ROW_H;
+    let hue = profile_page::skill_hue(skill);
+    let inner_w = W - 2.0 * PAD;
+    let rows_top = PAD + 62.0;
+    let rows_end = rows_top + attrs.len() as f32 * tooltip::ROW_H;
     let hint_rule = rows_end + 6.0;
     let h = hint_rule + 34.0;
-
-    let screen = ctx.content_rect();
-    let x = (at.x + 16.0).clamp(
-        screen.left() + 8.0,
-        (screen.right() - W - 8.0).max(screen.left() + 8.0),
+    let pointer = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(at);
+    let origin = tooltip::follow_pos(
+        ctx,
+        Id::new("profile_attr_tip"),
+        pointer,
+        Vec2::new(W, h),
+        Vec2::new(16.0, 16.0),
     );
-    let y = (at.y + 16.0).clamp(
-        screen.top() + 8.0,
-        (screen.bottom() - h - 8.0).max(screen.top() + 8.0),
-    );
-    let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(W, h));
-
+    let rect = Rect::from_min_size(origin, Vec2::new(W, h));
     let p = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("profile_tip")));
-    terrane_app::menu::plate::tooltip_plate(&p, rect, 1.0, hue, hue);
-
+    plate::tooltip_plate(&p, rect, 1.0, hue, hue);
     let left = rect.left() + PAD;
     let right = rect.right() - PAD;
-    // Header: the skill's name in its hue, and its level beneath.
-    plate::text(
+    tooltip::header(
         &p,
-        Pos2::new(left, rect.top() + PAD + 10.0),
-        Align2::LEFT_CENTER,
+        left,
+        rect.top() + PAD,
+        inner_w,
+        None,
+        plate::col(hue, 1.0),
         &format!("{name} Attributes"),
-        display_font(17.0),
-        hue,
-        1.0,
+        plate::col(hue, 1.0),
+        None,
     );
     plate::text(
         &p,
-        Pos2::new(left, rect.top() + PAD + 34.0),
+        Pos2::new(left, rect.top() + PAD + 36.0),
         Align2::LEFT_CENTER,
         &format!("LEVEL {level}"),
         display_font(10.5),
         theme::STONE_LIGHT,
         1.0,
     );
-    p.line_segment(
-        [
-            Pos2::new(left, rect.top() + PAD + 50.0),
-            Pos2::new(right, rect.top() + PAD + 50.0),
-        ],
-        Stroke::new(1.0_f32, col(hue, 0.5)),
+    tooltip::rule(
+        &p,
+        left,
+        rect.top() + PAD + 52.0,
+        inner_w,
+        plate::col(hue, 0.5),
     );
 
-    // One row per attribute: a diamond in its colour, the name in that colour, the value on the right.
+    // One stat row per attribute: the stat's icon and colour when the name matches a stat, the shared fallback when not.
     for (i, a) in attrs.iter().enumerate() {
-        let y = rect.top() + rows_top + i as f32 * ROW_H + ROW_H / 2.0;
-        let tint = profile_page::tint(a.name);
-        plate::diamond(&p, Pos2::new(left + 4.0, y), 3.5, col(tint, 1.0));
-        plate::text(
+        let y = rect.top() + rows_top + i as f32 * tooltip::ROW_H;
+        let (icon, c) = match profile_page::stat_of(a.name) {
+            Some(stat) => (stat.icon(), stats::colour(stat)),
+            None => (stats::Stat::PerfectYield.icon(), theme::CREAM),
+        };
+        let amount = vec![(
+            format!("+{}", profile_page::text(*a, level)),
+            plate::col(c, 1.0),
+        )];
+        tooltip::stat_row(
             &p,
-            Pos2::new(left + 16.0, y),
-            Align2::LEFT_CENTER,
+            left,
+            y,
+            icon,
+            left + 26.0,
             a.name,
-            body_font(14.0),
-            tint,
-            1.0,
-        );
-        plate::text(
-            &p,
-            Pos2::new(right, y),
-            Align2::RIGHT_CENTER,
-            &profile_page::text(*a, level),
-            body_font(14.0),
-            theme::CREAM,
-            1.0,
+            plate::col(c, 1.0),
+            &amount,
+            right,
         );
     }
 
-    // The hint, styled as a footer in the skill's hue.
-    p.line_segment(
-        [
-            Pos2::new(left, rect.top() + hint_rule),
-            Pos2::new(right, rect.top() + hint_rule),
-        ],
-        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
+    // The footer hint, under a rule, in the skill's hue.
+    tooltip::rule(
+        &p,
+        left,
+        rect.top() + hint_rule,
+        inner_w,
+        plate::col(theme::RULE, 1.0),
     );
     plate::text(
         &p,
-        Pos2::new(rect.center().x, rect.top() + hint_rule + 16.0),
+        Pos2::new(rect.center().x, rect.top() + hint_rule + 17.0),
         Align2::CENTER_CENTER,
         "CLICK TO OPEN THIS SKILL'S PAGE",
         display_font(10.5),
@@ -442,7 +445,10 @@ pub(super) fn attrs_view(
     // Centred on both axes in the body, between the header and the footer.
     let x0 = inner.center().x - grid_w / 2.0;
     let y0 = top + ((bottom - top) - grid_h) / 2.0;
+    // Each stat slot rises in turn, then the footer, as on the other Hearthbook pages.
+    let cas = Cascade::new(rp, list.len() + 1, RISE);
     for (i, stat) in list.iter().enumerate() {
+        let slot_p = faded(&p, cas.at(i));
         let (c, r) = (i % cols, i / cols);
         // A short last row is centred under the full ones, so the whole grid stays centred.
         let in_row = (list.len() - r * cols).min(cols);
@@ -460,7 +466,7 @@ pub(super) fn attrs_view(
         }
         let (resp, hot, _) = hover(ui, Id::new(("attr_slot", i)), rect, false);
         let face = raised(
-            &p,
+            &slot_p,
             rect,
             Look {
                 hot,
@@ -477,7 +483,7 @@ pub(super) fn attrs_view(
         let px = 3.0;
         let s = 12.0 * px;
         terrane_app::menu::sprite::draw_mono(
-            &p,
+            &slot_p,
             stat.icon(),
             stats::colour(*stat),
             face.center() - Vec2::new(s / 2.0, s / 2.0),
@@ -488,109 +494,90 @@ pub(super) fn attrs_view(
         }
     }
 
-    footer(ui, inner, BookPage::Tile(Tile::Profile), nav, Beat::SHOWN);
+    footer(
+        ui,
+        inner,
+        BookPage::Tile(Tile::Profile),
+        nav,
+        cas.at(list.len()),
+    );
 }
 
-/// The hover card for one stat: its name in its colour, its total at the right, what it does, then the parts that
-/// make the total in their source colours. It uses the universal tooltip plate and sits beside the slot.
+/// The hover card for one stat: its header with the stat's icon and total, what it does, then each source of the
+/// total as a stat row in that source's colour. It uses the shared tooltip toolkit and follows the pointer.
 fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, totals: &stats::Totals) {
-    const W: f32 = 260.0;
+    const W: f32 = 268.0;
     const PAD: f32 = 14.0;
-    const PART_H: f32 = 18.0;
     let info = stat.info();
     let tint = stats::colour(stat);
-    let frame = tint;
     let parts = stats::breakdown(profile, stat);
-    let text_w = W - 2.0 * PAD;
+    let inner_w = W - 2.0 * PAD;
     let desc = ctx.fonts_mut(|f| {
         f.layout(
             info.text.to_string(),
             body_font(11.0),
-            col(theme::MUTED, 1.0),
-            text_w,
+            plate::col(theme::MUTED, 1.0),
+            inner_w,
         )
     });
     let desc_h = desc.size().y;
     let parts_h = if parts.is_empty() {
-        PART_H
+        tooltip::ROW_H
     } else {
-        parts.len() as f32 * PART_H
+        parts.len() as f32 * tooltip::ROW_H
     };
-    let h = PAD + 34.0 + 10.0 + desc_h + 12.0 + 16.0 + parts_h + PAD;
-
-    let screen = ctx.content_rect();
-    let x = (at.x + 8.0).clamp(
-        screen.left() + 8.0,
-        (screen.right() - W - 8.0).max(screen.left() + 8.0),
+    let h = PAD + 30.0 + 8.0 + desc_h + 10.0 + 4.0 + parts_h + PAD;
+    let pointer = ctx.input(|i| i.pointer.latest_pos()).unwrap_or(at);
+    let origin = tooltip::follow_pos(
+        ctx,
+        Id::new("stat_attr_tip"),
+        pointer,
+        Vec2::new(W, h),
+        Vec2::new(16.0, 16.0),
     );
-    let y = at.y.clamp(
-        screen.top() + 8.0,
-        (screen.bottom() - h - 8.0).max(screen.top() + 8.0),
-    );
-    let rect = Rect::from_min_size(Pos2::new(x, y), Vec2::new(W, h));
-
-    let p = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::new("attr_tip")));
-    terrane_app::menu::plate::tooltip_plate(&p, rect, 1.0, frame, frame);
+    let rect = Rect::from_min_size(origin, Vec2::new(W, h));
+    let p = ctx.layer_painter(egui::LayerId::new(
+        Order::Tooltip,
+        Id::new("stat_tip_layer"),
+    ));
+    plate::tooltip_plate(&p, rect, 1.0, tint, tint);
     let left = rect.left() + PAD;
     let right = rect.right() - PAD;
-
-    // Header band in the stat's colour, the stat's icon in it, its name and the total on it.
-    let band = Rect::from_min_size(
-        rect.left_top() + Vec2::new(4.0, 4.0),
-        Vec2::new(W - 8.0, PAD + 22.0),
-    );
-    p.rect_filled(band, 0.0, col(tint, 0.22));
-    terrane_app::menu::sprite::draw_mono(
+    let total = stats::total_text(stat, totals.get(stat));
+    tooltip::header(
         &p,
-        stat.icon(),
-        tint,
-        Pos2::new(left, rect.top() + PAD - 2.0),
-        1.5,
-    );
-    plate::text(
-        &p,
-        Pos2::new(left + 26.0, rect.top() + PAD + 10.0),
-        Align2::LEFT_CENTER,
+        left,
+        rect.top() + PAD,
+        inner_w,
+        Some(stat.icon()),
+        plate::col(tint, 1.0),
         info.name,
-        display_font(16.0),
-        theme::CREAM,
-        1.0,
+        plate::col(theme::CREAM, 1.0),
+        Some((total.as_str(), plate::col(tint, 1.0))),
     );
-    plate::text(
+    tooltip::rule(
         &p,
-        Pos2::new(right, rect.top() + PAD + 10.0),
-        Align2::RIGHT_CENTER,
-        &stats::total_text(stat, totals.get(stat)),
-        display_font(16.0),
-        theme::CREAM,
-        1.0,
-    );
-    p.line_segment(
-        [
-            Pos2::new(left, rect.top() + PAD + 26.0),
-            Pos2::new(right, rect.top() + PAD + 26.0),
-        ],
-        Stroke::new(1.0_f32, col(frame, 0.5)),
+        left,
+        rect.top() + PAD + 30.0,
+        inner_w,
+        plate::col(tint, 0.5),
     );
 
     // What it does.
     p.galley(
-        Pos2::new(left, rect.top() + PAD + 34.0),
+        Pos2::new(left, rect.top() + PAD + 38.0),
         desc,
-        col(theme::MUTED, 1.0),
+        plate::col(theme::MUTED, 1.0),
     );
 
-    // Where the total comes from, each part in its source colour.
-    let mut y = rect.top() + PAD + 34.0 + desc_h + 12.0;
-    p.line_segment(
-        [Pos2::new(left, y), Pos2::new(right, y)],
-        Stroke::new(1.0_f32, col(theme::RULE, 1.0)),
-    );
-    y += 8.0;
+    // Where the total comes from: each source a stat row in its colour, or a note when nothing feeds it yet.
+    let mut y = rect.top() + PAD + 38.0 + desc_h + 10.0;
+    tooltip::rule(&p, left, y, inner_w, plate::col(theme::RULE, 1.0));
+    y += 4.0;
     if parts.is_empty() {
         plate::text(
             &p,
-            Pos2::new(left, y + PART_H / 2.0),
+            Pos2::new(left, y + tooltip::ROW_H / 2.0),
             Align2::LEFT_CENTER,
             "No sources yet",
             body_font(11.0),
@@ -605,25 +592,19 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
             stats::Source::Reforge => "Reforge",
             stats::Source::Set => "Set bonus",
         };
-        let c = stats::source_colour(source);
-        plate::text(
+        let c = plate::col(stats::source_colour(source), 1.0);
+        let amount = vec![(stats::amount_text(stat, value), c)];
+        tooltip::stat_row(
             &p,
-            Pos2::new(left, y + PART_H / 2.0),
-            Align2::LEFT_CENTER,
+            left,
+            y,
+            stat.icon(),
+            left + 26.0,
             label,
-            body_font(11.5),
             c,
-            1.0,
+            &amount,
+            right,
         );
-        plate::text(
-            &p,
-            Pos2::new(right, y + PART_H / 2.0),
-            Align2::RIGHT_CENTER,
-            &stats::amount_text(stat, value),
-            body_font(11.5),
-            c,
-            1.0,
-        );
-        y += PART_H;
+        y += tooltip::ROW_H;
     }
 }

@@ -35,6 +35,8 @@ pub enum Tool {
     Pick,
     Axe,
     Shovel,
+    /// A hoe tills the ground. No block's class is `Hoe` yet, so a hoe breaks nothing faster.
+    Hoe,
 }
 
 impl Tool {

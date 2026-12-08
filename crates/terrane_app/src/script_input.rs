@@ -50,6 +50,8 @@ pub enum Check {
         n: u32,
     },
     Pack(bool),
+    /// The book face of the Pack (the Pack's second face): open or closed.
+    Book(bool),
     Chat(bool),
     Menu(bool),
     Selected(usize),
@@ -373,6 +375,7 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             n: num(n)?,
         }))),
         ["expect", "pack", s] => ops.push(Op::Act(Act::Expect(Check::Pack(open(s)?)))),
+        ["expect", "book", s] => ops.push(Op::Act(Act::Expect(Check::Book(open(s)?)))),
         ["expect", "chat", s] => ops.push(Op::Act(Act::Expect(Check::Chat(open(s)?)))),
         ["expect", "menu", s] => ops.push(Op::Act(Act::Expect(Check::Menu(open(s)?)))),
         ["expect", "bind", action, text] => ops.push(Op::Act(Act::Expect(Check::Bind {

@@ -1,6 +1,6 @@
 //! The Orvale look: sunset palette, type sizes, control sizes and the cairn mark.
-//! The rules behind these values are in `docs/game/ORVALE_LOOK.md`. The look was called "Farcairn"
-//! until 30 Nov 2026 (`memory/decisions/2026/2026-11-30-orvale-look.md`).
+//! The rules behind these values are in `docs/game/ORVALE_LOOK.md`. The naming decision is in
+//! `memory/decisions/2026/2026-11-30-orvale-look.md`.
 //! Colours are plain RGB so any renderer can use them. The shade is blue-purple, never black.
 
 pub type Rgb = [u8; 3];
@@ -235,6 +235,9 @@ pub const FONT_DISPLAY: &[u8] = include_bytes!("../assets/fonts/Marcellus-Regula
 pub const FONT_TEXT: &[u8] = include_bytes!("../assets/fonts/Spectral-Regular.ttf");
 /// Spectral SemiBold, for emphasis.
 pub const FONT_TEXT_BOLD: &[u8] = include_bytes!("../assets/fonts/Spectral-SemiBold.ttf");
+/// Pixelify Sans, for numbers only: hotbar counts, bar values and tooltip amounts. Names stay in Spectral.
+/// SIL Open Font License, see `assets/fonts/OFL-PixelifySans.txt`.
+pub const FONT_NUMBERS: &[u8] = include_bytes!("../assets/fonts/PixelifySans-Variable.ttf");
 
 #[cfg(test)]
 mod tests {

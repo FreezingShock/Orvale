@@ -25,7 +25,9 @@ use terrane_ui::reveal;
 
 /// The panel's size in egui points.
 const W: f32 = 546.0;
-const H: f32 = BAG_Y + 3.0 * (SLOT + GAP) + HOTBAR_GAP + SLOT + MARGIN;
+/// The panel's bottom padding. A little under MARGIN so the Pack clears the hotbar's glass panel at 1280 by 720.
+const BOTTOM_PAD: f32 = 20.0;
+const H: f32 = BAG_Y + 3.0 * (SLOT + GAP) + HOTBAR_GAP + SLOT + BOTTOM_PAD;
 const SLOT: f32 = 50.0;
 const GAP: f32 = 6.0;
 /// The most of one kind a crafting cell can hold, one stack's worth.
@@ -253,10 +255,14 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
         liquid::clear_layer(ctx);
     }
 
+    // Not interactable: the Area's own background would otherwise take a click on any empty part of the sheet (the gap
+    // above the bag) and bring the whole Pack to the front, over the Hearthbook, which then stops taking clicks. Its
+    // slots and buttons still get their clicks, because they are widgets of their own.
     egui::Area::new(Id::new("hud_pack"))
         .fixed_pos(top_o)
         .order(Order::Middle)
         .fade_in(false)
+        .interactable(false)
         .show(ctx, |ui| {
             ui.set_min_size(rect.size());
             let mut p = ui.painter().clone();
@@ -986,7 +992,7 @@ mod tests {
 
     #[test]
     fn the_pack_clears_the_hotbar_at_common_sizes() {
-        // The hotbar sits 12 points above the screen's foot and is 64 points tall, so the Pack must end above it.
+        // The Pack must end above the hotbar's glass panel, the real rectangle the hotbar draws.
         for (w, h) in [
             (1024.0, 768.0),
             (1280.0, 720.0),
@@ -995,7 +1001,7 @@ mod tests {
         ] {
             let screen = Rect::from_min_size(pos2(0.0, 0.0), vec2(w, h));
             let panel = panel_rect(screen);
-            let hotbar_top = h - 12.0 - 64.0;
+            let hotbar_top = crate::hud::hotbar_rect(screen).top();
             assert!(
                 panel.top() >= TOP_CLEAR,
                 "{w}x{h}: the panel starts below the time chip"

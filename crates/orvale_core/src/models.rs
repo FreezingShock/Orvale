@@ -284,6 +284,7 @@ pub fn register() {
         .collect();
     // The slabs and fences are model groups too (their boxes, their states, what a break drops).
     let carpentry = crate::carpentry::groups();
+    crate::farming::register();
     let mut groups: Vec<&[StateDef]> = vec![&lantern];
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
     model::register(&groups);

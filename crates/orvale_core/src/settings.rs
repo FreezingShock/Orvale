@@ -105,6 +105,11 @@ pub struct Settings {
     pub mouse_sensitivity: f32,
     /// Flip the vertical look: moving the mouse up looks down.
     pub invert_y: bool,
+    /// Smooth the mouse look: the turn eases in over a few frames instead of following the mouse count by count.
+    /// Off is the raw feel most players want.
+    pub smooth_look: bool,
+    /// Head bob while walking, and a small dip of the eye when landing from a fall. Off keeps the camera still.
+    pub head_bob: bool,
     /// Scale of the menus and the HUD, 0.75 to 1.5. 1.0 is the normal size.
     pub gui_scale: f32,
     /// Sound levels, 0 to 100 percent. Master scales everything. `effects_volume` is the World slider (blocks, feet,
@@ -186,6 +191,8 @@ impl Default for Settings {
             detail_levels: 5,
             mouse_sensitivity: 1.0,
             invert_y: false,
+            smooth_look: false,
+            head_bob: true,
             gui_scale: 1.0,
             master_volume: 80,
             music_volume: 60,
@@ -276,6 +283,8 @@ impl Settings {
                     s.mouse_sensitivity = value.parse().unwrap_or(s.mouse_sensitivity)
                 }
                 "invert_y" => s.invert_y = parse_bool(value).unwrap_or(s.invert_y),
+                "smooth_look" => s.smooth_look = parse_bool(value).unwrap_or(s.smooth_look),
+                "head_bob" => s.head_bob = parse_bool(value).unwrap_or(s.head_bob),
                 "gui_scale" => s.gui_scale = value.parse().unwrap_or(s.gui_scale),
                 "master_volume" => s.master_volume = value.parse().unwrap_or(s.master_volume),
                 "music_volume" => s.music_volume = value.parse().unwrap_or(s.music_volume),
@@ -320,6 +329,8 @@ impl Settings {
              detail_levels = {}\n\
              mouse_sensitivity = {}\n\
              invert_y = {}\n\
+             smooth_look = {}\n\
+             head_bob = {}\n\
              gui_scale = {}\n\
              master_volume = {}\n\
              music_volume = {}\n\
@@ -355,6 +366,8 @@ impl Settings {
             self.detail_levels,
             self.mouse_sensitivity,
             self.invert_y,
+            self.smooth_look,
+            self.head_bob,
             self.gui_scale,
             self.master_volume,
             self.music_volume,

@@ -445,6 +445,25 @@ impl App {
         if self.button_click() || !self.mode.mode().can_place() {
             return;
         }
+        // A held bucket or till tool works on the cell the aim meets, instead of putting a block down.
+        if let Some((slot, kind)) = self.held_use() {
+            // A scoop needs room in the bag for the water bucket, or the water would be lost.
+            if kind == crate::worker::UseKind::Scoop && self.profile.inventory.free_slots() == 0 {
+                return;
+            }
+            self.character.hand.strike();
+            let (eye, dir) = self.aim();
+            // Only a bucket is used up (survival); a tool keeps its durability in the bag.
+            let slot = (kind != crate::worker::UseKind::Till && self.mode.mode().stocks_blocks())
+                .then_some(slot);
+            let _ = self.to_world.send(Cmd::Use {
+                eye,
+                dir,
+                kind,
+                slot,
+            });
+            return;
+        }
         let Some((slot, block)) = self.profile.hotbar.held_block(&self.profile.inventory) else {
             return;
         };
@@ -474,7 +493,12 @@ impl App {
     pub(super) fn on_look(&mut self, dx: f64, dy: f64) {
         if self.input.grabbed {
             let dy = if self.settings.invert_y { -dy } else { dy };
-            self.player.look(dx, dy, self.settings.mouse_sensitivity);
+            if self.settings.smooth_look {
+                self.player
+                    .queue_look(dx, dy, self.settings.mouse_sensitivity);
+            } else {
+                self.player.look(dx, dy, self.settings.mouse_sensitivity);
+            }
         }
     }
 }

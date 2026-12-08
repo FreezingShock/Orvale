@@ -1,5 +1,7 @@
 # Title screen and options: one style, custom controls
 
+Status: Decided
+
 **Decision:** The game now opens on a title screen (Play, Options, Quit). Options has two tabs, Graphics and
 Controls, and is shared by the title screen and the pause menu. Every control in the menus is drawn by the game
 (`crates/terrane_app/src/menu/widgets.rs`): stone buttons, switches, sliders with a stone knob, tabs and headings.

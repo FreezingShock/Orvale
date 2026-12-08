@@ -139,7 +139,12 @@ pub(crate) fn expand(
         let mut block = ((q >> 32) & 255) as usize;
         // A slab face (one cell, cut to its half below) wears its base block's art, biome colour and season.
         let slab = (q >> terrane_core::mesh::SLAB_BIT) & 1 == 1;
-        let slab_top = (q >> terrane_core::mesh::SLAB_TOP_BIT) & 1 == 1;
+        // The cut span of a slab-style block, in cell units: `lo` the bottom, `hi` the top (slab 0..0.5 or 0.5..1,
+        // a tilled dirt block 0..15/16). A whole cell is 0..1.
+        let (lo, hi) = match terrane_core::block::slab_info(block as u8) {
+            Some(s) if slab => (f32::from(s.lo) / 16.0, f32::from(s.hi) / 16.0),
+            _ => (0.0, 1.0),
+        };
         if slab {
             block = terrane_core::block::look_of(block as u8) as usize;
         }
@@ -153,8 +158,7 @@ pub(crate) fn expand(
         }
         if slab && d == 1 {
             // The flat faces of a slab: the outer one is the cell's own top or bottom, the inner one is at the half.
-            base[1] = (q >> 6 & 63) as f32
-                + [[0.0, 0.5], [0.5, 1.0]][usize::from(slab_top)][face % 2 ^ 1];
+            base[1] = (q >> 6 & 63) as f32 + if face % 2 == 0 { hi } else { lo };
         }
         let grass = ground_color::is_blended(block);
         // Bits 6-7 of the alpha byte: 1 follows the seasons, 2 takes snow in winter only (atmosphere.wgsl).
@@ -164,9 +168,9 @@ pub(crate) fn expand(
             p[u] += w * a;
             p[v] += h * b;
             if slab && d != 1 {
-                // A side face is cut at the half: the cell's lower half for a bottom slab, its upper half for a top one.
+                // A side face is cut to its span: `lo` to `hi` up the cell (a slab's half, or a shaved top).
                 let t = if u == 1 { a } else { b };
-                p[1] = base[1] + if slab_top { 0.5 } else { 0.0 } + 0.5 * t;
+                p[1] = base[1] + lo + (hi - lo) * t;
             }
             // Baked block light (TERRANE_BLOCK_LIGHT=1): the four cells touching this corner on the air side of the face.
             let glow = light.map(|l| corner_light(l, base, u, v, d, face % 2 == 0, p[u], p[v]));

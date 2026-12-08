@@ -6,7 +6,7 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
 ## Chunks and coordinates
 
 - **Chunks are 32 blocks (`CS`), not 16.** A test that places a chunk by hand must use `CS` for its row sizes. Check
-  `terrane_core/src/lib.rs` before writing the offsets.
+  `crates/terrane_core/src/lib.rs` before writing the offsets.
 - **The view is 14 by 6 by 14 chunks, not 13 by 5 by 13.** `lod::select` uses inclusive loops, so each level
   draws one chunk more on the + side and one more up. Comments that say 13 by 13 are wrong. Fix the loop or the
   comment on purpose (`docs/audits/AUDIT_2026-11.md` finding 4). Do not "fix" one side only.
@@ -36,4 +36,4 @@ threads. The always-read rules are in `PITFALLS.md`. How the code works: `docs/k
 - **There are no caves, so cave (connectivity) culling hides nothing.** The generator makes a heightfield: stone under
   the ground, air above, plus trees and landmarks. Measured on seed 7 at four cameras, a flood-fill walk through air
   kept 100.0% of quads. Underground stone already meshes to zero quads. What hides geometry is the view: use the
-  frustum (`terrane_app/src/cull.rs`). Revisit cave culling only after the generator makes enclosed air.
+  frustum (`crates/terrane_app/src/cull.rs`). Revisit cave culling only after the generator makes enclosed air.

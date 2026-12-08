@@ -1,0 +1,4 @@
+farcairn docs/game/BRAND_DIRECTIONS.md
+farcairn docs/game/ORVALE_LOOK.md
+painter crates/orvale_game/src/menu/book.rs:tooltip
+painter crates/terrane_app/src/hud/pack.rs:bag_tooltip

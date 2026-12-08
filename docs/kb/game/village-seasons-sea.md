@@ -36,7 +36,7 @@ Sky and sea:
   (`FORMS`), built once from `terrane_core::seabed::shape`, each prop picking its form, turn, mirror and size from its own
   seed. Each form is a 24 x 24 x 24 box on the tenth-block grid. Forms are added after the world's sprites, so no plant id
   moves.
-- The engine side of the seabed is `terrane_core/src/seabed.rs` (depth, which columns get props).
+- The engine side of the seabed is `crates/terrane_core/src/seabed.rs` (depth, which columns get props).
 
 ## Data flow
 

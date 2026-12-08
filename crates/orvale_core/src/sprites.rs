@@ -313,6 +313,29 @@ fn wheat() -> Vec<Voxel> {
     c.flat()
 }
 
+/// A growing wheat stalk at `stage` (0 sprout to 6 flower), the ripe `wheat` shape cut down to size. Each stage is
+/// taller than the last, and the ear only shows from the joint stage on.
+fn wheat_growing(stage: u8) -> Vec<Voxel> {
+    let mut c = Canvas::new();
+    let grow = i32::from(stage) + 2;
+    for z in 0..10i32 {
+        for x in 0..10i32 {
+            let h = hash(x as u32 + 9, z as u32 + 211);
+            if h % 100 >= 48 {
+                continue;
+            }
+            let ht = ((6 + ((h >> 8) % 3) as i32) * grow / 9).max(1);
+            for y in 0..ht {
+                c.set(x, y, z, if y < ht / 2 { DRY_D } else { DRY });
+            }
+            if stage >= 4 {
+                c.set(x, ht, z, GOLD);
+            }
+        }
+    }
+    c.flat()
+}
+
 fn fern_with(dark: Rgb, mid: Rgb, light: Rgb) -> Vec<Voxel> {
     let mut c = Canvas::new();
     c.column(4, 4, 0, 2, dark);
@@ -1253,6 +1276,13 @@ pub fn all() -> Vec<Sprite> {
         s("grass_short_sparse", Grass, grass_short_sparse()),
         s("grass_seed", Grass, grass_seed()),
         s("wheat", Grass, wheat()),
+        s("wheat_grow_0", Grass, wheat_growing(0)),
+        s("wheat_grow_1", Grass, wheat_growing(1)),
+        s("wheat_grow_2", Grass, wheat_growing(2)),
+        s("wheat_grow_3", Grass, wheat_growing(3)),
+        s("wheat_grow_4", Grass, wheat_growing(4)),
+        s("wheat_grow_5", Grass, wheat_growing(5)),
+        s("wheat_grow_6", Grass, wheat_growing(6)),
         s("fern", Grass, fern()),
         s("bracken", Grass, bracken()),
         s("reeds", Grass, reeds()),
@@ -1404,6 +1434,8 @@ pub fn world_entries() -> Vec<Entry> {
 fn sway_of(name: &str) -> f32 {
     match name {
         "grass_tall" | "grass_tall_sparse" | "grass_dry" | "grass_seed" | "wheat" | "reeds" => 1.0,
+        "wheat_sprout" | "wheat_seedling" | "wheat_shoot" | "wheat_stalk" | "wheat_joint"
+        | "wheat_boot" | "wheat_flower" => 1.0,
         "grass_short" | "grass_short_sparse" | "fern" | "bracken" => 0.55,
         "daisy_white" | "daisy_pink" | "aster" | "poppy_red" | "poppy_orange" | "heather"
         | "marigold" | "sunflower" => 0.8,
@@ -1465,7 +1497,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 129);
+        assert_eq!(all.len(), 136);
     }
 
     #[test]

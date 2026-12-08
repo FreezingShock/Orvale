@@ -172,6 +172,8 @@ pub fn mark_prop_blocks() {
     crate::models::register();
     // Each tree species grows from its own log.
     crate::carpentry::register_woods();
+    // The logs that lie along x or z (`logs`).
+    crate::logs::register();
 }
 
 #[cfg(test)]

@@ -135,54 +135,83 @@ pub enum SlabHalf {
     Top,
 }
 
-/// A slab block: a half-height cube drawn by the mesher, not by the prop layer. `base` is the full block it is cut
-/// from: the slab takes that block's art, colour and season, so it matches the world block. The game marks its slabs
-/// once at start (`mark_slab_block`). Nothing is marked by default.
+/// A vertical span in sixteenths of a cell: `lo` is the bottom, `hi` the top, `0 <= lo < hi <= 16`. A slab is a
+/// span of 8 (bottom `0..8`, top `8..16`). A tilled dirt block is `0..15`: the top sixteenth is shaved off.
+pub const SPAN_FULL: u8 = 16;
+
+/// A slab-style block: a cut cell drawn by the mesher, not by the prop layer. `base` is the full block it is cut from:
+/// it takes that block's art, colour and season, so it matches the world block. `lo` and `hi` are its span in
+/// sixteenths (see `SPAN_FULL`); `half` is the slab half, kept for the slab callers (for a shaved block it is `Bottom`).
+/// The game marks these once at start (`mark_slab_block`, `mark_shaved_block`). Nothing is marked by default.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SlabInfo {
     pub base: u8,
     pub half: SlabHalf,
+    pub lo: u8,
+    pub hi: u8,
 }
 
-/// One word per block id: 0 when the block is not a slab, else `1 | half << 1 | base << 8`.
-static SLABS: [std::sync::atomic::AtomicU16; 256] =
-    [const { std::sync::atomic::AtomicU16::new(0) }; 256];
+/// One word per block id: bit 0 marked, bits 1-5 `lo`, bits 6-10 `hi`, bits 16-23 `base`. 0 when not a slab.
+static SLABS: [std::sync::atomic::AtomicU32; 256] =
+    [const { std::sync::atomic::AtomicU32::new(0) }; 256];
 
-/// Marks `id` as a slab of block `base` filling `half` of its cell. A slab collides as its half cell
-/// (`mark_collider` is called for it). Air cannot be marked.
-pub fn mark_slab_block(id: u8, base: u8, half: SlabHalf) {
-    if id == AIR {
+/// Marks `id` as a cut block of block `base` filling the span `lo..hi` (sixteenths) of its cell. It collides as that
+/// span (`mark_collider`). Air cannot be marked. Returns nothing; an out-of-range span is ignored.
+pub fn mark_span_block(id: u8, base: u8, lo: u8, hi: u8) {
+    if id == AIR || lo >= hi || hi > SPAN_FULL {
         return;
     }
-    let h = u16::from(half == SlabHalf::Top);
     SLABS[id as usize].store(
-        1 | h << 1 | (base as u16) << 8,
+        1 | u32::from(lo) << 1 | u32::from(hi) << 6 | u32::from(base) << 16,
         std::sync::atomic::Ordering::Relaxed,
     );
     mark_collider(
         id,
-        match half {
-            SlabHalf::Bottom => [0.0, 0.0, 0.0, 1.0, 0.5, 1.0],
-            SlabHalf::Top => [0.0, 0.5, 0.0, 1.0, 1.0, 1.0],
-        },
+        [
+            0.0,
+            f32::from(lo) / 16.0,
+            0.0,
+            1.0,
+            f32::from(hi) / 16.0,
+            1.0,
+        ],
     );
 }
 
-/// The slab facts of block `b`, or `None` when it is not a slab.
+/// Marks `id` as a slab of block `base` filling `half` of its cell (the span 0..8 or 8..16).
+pub fn mark_slab_block(id: u8, base: u8, half: SlabHalf) {
+    match half {
+        SlabHalf::Bottom => mark_span_block(id, base, 0, 8),
+        SlabHalf::Top => mark_span_block(id, base, 8, 16),
+    }
+}
+
+/// Marks `id` as a full cell of block `base` with its top shaved to `top` sixteenths (tilled dirt is 15).
+pub fn mark_shaved_block(id: u8, base: u8, top: u8) {
+    mark_span_block(id, base, 0, top);
+}
+
+/// The slab facts of block `b`, or `None` when it is not a slab (nor a shaved block).
 #[inline]
 pub fn slab_info(b: u8) -> Option<SlabInfo> {
     let w = SLABS[b as usize].load(std::sync::atomic::Ordering::Relaxed);
-    (w & 1 != 0).then(|| SlabInfo {
-        base: (w >> 8) as u8,
-        half: if w & 2 != 0 {
-            SlabHalf::Top
-        } else {
-            SlabHalf::Bottom
-        },
+    (w & 1 != 0).then(|| {
+        let lo = ((w >> 1) & 31) as u8;
+        let hi = ((w >> 6) & 31) as u8;
+        SlabInfo {
+            base: (w >> 16) as u8,
+            half: if lo >= 8 {
+                SlabHalf::Top
+            } else {
+                SlabHalf::Bottom
+            },
+            lo,
+            hi,
+        }
     })
 }
 
-/// Whether block `b` is a slab.
+/// Whether block `b` is a slab or a shaved block: a cut cell that the mesher draws, not a whole cube.
 #[inline]
 pub fn is_slab(b: u8) -> bool {
     SLABS[b as usize].load(std::sync::atomic::Ordering::Relaxed) & 1 != 0
@@ -274,6 +303,7 @@ pub fn is_leaf(b: u8) -> bool {
 /// tall tree reads as a canopy on open ground rather than a column of blocks running down to the ground.
 #[inline]
 pub fn is_tree(b: u8) -> bool {
+    let b = unvariant(b);
     is_leaf(b)
         || b == Block::Trunk as u8
         || TREE_WOODS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed)
@@ -328,5 +358,138 @@ pub fn water_surface(b: u8) -> f32 {
     match flow_amount(b) {
         Some(a) => a as f32 / FLOW_LEVELS as f32,
         None => 1.0,
+    }
+}
+
+/// Which way a log lies. `X` and `Z` are the variants of a log lying along that axis; `Y` is the upright base block
+/// itself. A placed log takes the axis of the face clicked, and a natural branch takes the axis it runs along.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+/// One word per block id that is an axis variant: 0 when it is not, else `1 | code << 1 | base << 8`, where `code`
+/// is 1 for `X` and 2 for `Z`. The code is also what the block shader reads for the grain (`art.rs`).
+static AXIS_OF: [std::sync::atomic::AtomicU16; 256] =
+    [const { std::sync::atomic::AtomicU16::new(0) }; 256];
+/// The variant ids of each base block: `[base * 2]` is its `X` variant and `[base * 2 + 1]` its `Z` variant, 0 when
+/// it has none.
+static AXIS_VARIANTS: [std::sync::atomic::AtomicU8; 512] =
+    [const { std::sync::atomic::AtomicU8::new(0) }; 512];
+
+/// Marks `id` as the `axis` variant of block `base`: the same block, lying along `axis`. `Axis::Y` marks nothing (the
+/// base is already upright). Air cannot be marked.
+pub fn mark_axis_block(id: u8, base: u8, axis: Axis) {
+    let (code, slot) = match axis {
+        Axis::X => (1u16, 0usize),
+        Axis::Z => (2u16, 1usize),
+        Axis::Y => return,
+    };
+    if id == AIR || base == AIR {
+        return;
+    }
+    AXIS_OF[id as usize].store(
+        1 | code << 1 | (base as u16) << 8,
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    AXIS_VARIANTS[base as usize * 2 + slot].store(id, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The base block and axis of `b` when it is an axis variant, else `None`.
+#[inline]
+pub fn axis_info(b: u8) -> Option<(u8, Axis)> {
+    let w = AXIS_OF[b as usize].load(std::sync::atomic::Ordering::Relaxed);
+    (w & 1 != 0).then(|| {
+        let axis = if (w >> 1) & 3 == 1 { Axis::X } else { Axis::Z };
+        ((w >> 8) as u8, axis)
+    })
+}
+
+/// The grain code the block shader reads: 0 for a block with no axis, 1 when it lies along x, 2 along z.
+#[inline]
+pub fn grain_code(b: u8) -> u8 {
+    let w = AXIS_OF[b as usize].load(std::sync::atomic::Ordering::Relaxed);
+    if w & 1 != 0 {
+        ((w >> 1) & 3) as u8
+    } else {
+        0
+    }
+}
+
+/// The variant of block `base` that lies along `axis`, or `None` when `base` has no such variant (or `axis` is `Y`).
+#[inline]
+pub fn axis_variant(base: u8, axis: Axis) -> Option<u8> {
+    let slot = match axis {
+        Axis::X => 0,
+        Axis::Z => 1,
+        Axis::Y => return None,
+    };
+    let id = AXIS_VARIANTS[base as usize * 2 + slot].load(std::sync::atomic::Ordering::Relaxed);
+    (id != 0).then_some(id)
+}
+
+/// The block to put down for `base` on a face with outward `normal`: the variant along the normal's horizontal axis
+/// when the base has one (a log set against the side of a block lies along that side's axis), else `base`. A top or
+/// bottom face keeps the log upright.
+pub fn oriented(base: u8, normal: [i32; 3]) -> u8 {
+    let axis = if normal[0] != 0 {
+        Axis::X
+    } else if normal[2] != 0 {
+        Axis::Z
+    } else {
+        Axis::Y
+    };
+    axis_variant(base, axis).unwrap_or(base)
+}
+
+/// The block a variant is a copy of (the upright log), or `b` itself when it is not a variant. Breaks, drops and the
+/// tree rules count an axis variant as its base.
+#[inline]
+pub fn unvariant(b: u8) -> u8 {
+    axis_info(b).map_or(b, |(base, _)| base)
+}
+
+#[cfg(test)]
+mod axis_tests {
+    use super::*;
+
+    #[test]
+    fn a_variant_knows_its_base_and_axis() {
+        // Ids high in the table, away from what the other tests mark.
+        mark_axis_block(250, 249, Axis::X);
+        mark_axis_block(251, 249, Axis::Z);
+        assert_eq!(axis_info(250), Some((249, Axis::X)));
+        assert_eq!(axis_info(251), Some((249, Axis::Z)));
+        assert_eq!(axis_info(249), None);
+        assert_eq!(grain_code(250), 1);
+        assert_eq!(grain_code(251), 2);
+        assert_eq!(grain_code(249), 0);
+        assert_eq!(axis_variant(249, Axis::X), Some(250));
+        assert_eq!(axis_variant(249, Axis::Z), Some(251));
+        assert_eq!(axis_variant(249, Axis::Y), None);
+        assert_eq!(unvariant(251), 249);
+        assert_eq!(unvariant(249), 249);
+    }
+
+    #[test]
+    fn a_side_face_lays_the_log_along_its_normal() {
+        mark_axis_block(252, 248, Axis::X);
+        mark_axis_block(253, 248, Axis::Z);
+        assert_eq!(oriented(248, [1, 0, 0]), 252);
+        assert_eq!(oriented(248, [-1, 0, 0]), 252);
+        assert_eq!(oriented(248, [0, 0, 1]), 253);
+        assert_eq!(
+            oriented(248, [0, 1, 0]),
+            248,
+            "a top face keeps the log upright"
+        );
+        assert_eq!(oriented(248, [0, -1, 0]), 248);
+        assert_eq!(
+            oriented(200, [1, 0, 0]),
+            200,
+            "a block with no variant is unchanged"
+        );
     }
 }
