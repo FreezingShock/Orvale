@@ -121,7 +121,7 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2}",
+                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2} hp {:.1}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
                     open_word(self.hud.book_open),
@@ -138,6 +138,7 @@ impl App {
                     self.player.body.feet[0],
                     self.player.body.feet[1],
                     self.player.body.feet[2],
+                    self.vitals.hp,
                 );
                 let text = if label.is_empty() {
                     line
@@ -288,6 +289,13 @@ impl App {
                 (
                     got == item,
                     format!("expect gear {slot} {want} (got {shown})"),
+                )
+            }
+            Check::Health { min, max } => {
+                let hp = self.vitals.hp;
+                (
+                    (*min..=*max).contains(&hp),
+                    format!("expect health {min} to {max} (got {hp:.1})"),
                 )
             }
             Check::Pos { at, tol } => {
