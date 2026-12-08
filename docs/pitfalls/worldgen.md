@@ -57,3 +57,7 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **A high-ground rule must not override the moisture rule.** Highland was "above 70", which turned forested hills
   into bare grey stone (about 10% of seed 7). It now needs dry ground too. Check a rule's share with `worldmap`
   before merging.
+
+- **New relief in the raw height breaks trail grades.** Adding mountain crags to the raw height made tests/trails.rs fail (seed 7 grade 2.59). Trails route over the raw height. Instead: Put new relief in landform extra, which trails route round and shape levels. Then run the trails and lod_match tests.
+
+- **LOD seam limits move with terrain detail.** Crags on mountains raised the seed 2026 level-1 mismatch from 1854 to 2581 (seeds 7 and 1 stayed under limit). The limit was moved in tests/lod_match.rs. Instead: Record the new per-seed numbers in the test comment, move the limit with a reason, and check LOD seams on the GPU (the headless run cannot see them).
