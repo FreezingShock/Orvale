@@ -49,10 +49,8 @@ pub fn content(stack: &Stack) -> Option<Content> {
 
 fn gear_content(gear: &Gear, footer: String) -> Option<Content> {
     let def = gear.def()?;
+    // `def.power` is a placeholder press strength with no stat behind it (combat is not built), so it is not shown.
     let mut lines = Vec::new();
-    if def.power > 0.0 {
-        lines.push(format!("Power {:.1}", def.power));
-    }
     // Stat lines first, each with its icon, as the Your Profile page shows them.
     // Each stat's line is its item line plus any reforge part; the parts keep the split for the breakdown.
     let stat_parts = crate::stats::piece_parts(gear);
