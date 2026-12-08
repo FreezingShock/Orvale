@@ -878,16 +878,6 @@ fn bag_grid_with(
     hovered_bag
 }
 
-/// The bag's tooltip for the slot under the pointer, drawn where the pointer is. Public so a page that draws
-/// `bag_grid` can show the same tooltip.
-pub fn bag_tooltip(ctx: &Context, profile: &Profile, slot: Option<usize>) {
-    if let Some(stack) = slot.and_then(|s| profile.inventory.get(s)) {
-        if let Some(at) = ctx.input(|i| i.pointer.hover_pos()) {
-            super::show_tip(ctx, stack, at, Some(profile));
-        }
-    }
-}
-
 /// The panel drawn solid, for when there is no glass: a chamfered fill in the panel colour, a stroke outline, a hard
 /// shadow underneath, and an inner rule. The glass sheet replaces it when the glass is on.
 pub fn panel(p: &Painter, o: egui::Pos2, w: f32, h: f32) {

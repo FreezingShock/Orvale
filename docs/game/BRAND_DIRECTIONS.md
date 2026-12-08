@@ -1,4 +1,4 @@
-# Brand directions (the look is now the Orvale look, then called Farcairn; Terrane for the engine, 29 Nov 2026)
+# Brand directions (the look is now the Orvale look, renamed from Farcairn; Terrane for the engine, 29 Nov 2026)
 
 Renamed 30 Nov 2026: the game's look is the Orvale look (`ORVALE_LOOK.md`). The old name is kept in this table as history.
 The tokens are in `crates/orvale_core/src/theme.rs`. The rules and the menu styles are in `ORVALE_LOOK.md` and `PLATE_STYLE.md`.
@@ -6,7 +6,7 @@ The tokens are in `crates/orvale_core/src/theme.rs`. The rules and the menu styl
 Replaces Plinky. Names were checked with one web search each and showed no existing game or
 engine. That is not a trademark search.
 
-| | A. Mosswick | B. Farcairn (now the Orvale look) | C. Terrane |
+| | A. Mosswick | B. Formerly Farcairn, now the Orvale look | C. Terrane |
 | --- | --- | --- | --- |
 | What it sells | A cozy sandbox: critters, weather, small projects | A wandering game: long views, hard weather, landmarks | The engine and world editor itself |
 | Tagline | A small world that keeps growing. | Every stack of stones means someone came this way. | Worlds, built to be changed. |
