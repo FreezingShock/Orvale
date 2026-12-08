@@ -1398,7 +1398,9 @@ impl Hud {
             .filter(|(k, _)| *k == item)
             .map(|(_, c)| *c)
             .sum();
-        let held = match self.drag.as_ref().map(|d| &d.stack) {
+        // Only a stack held by click has left the bag. A dragged stack is a ghost: its move was applied at the release,
+        // so while it flies into its slot the items are already counted in the bag or the cells.
+        let held = match self.drag.as_ref().filter(|d| d.held).map(|d| &d.stack) {
             Some(Stack::Material { key, count }) if *key == item => *count,
             _ => 0,
         };
@@ -2701,6 +2703,26 @@ mod tests {
             head(&later).abs() > head(&first).abs(),
             "the head keeps turning"
         );
+    }
+
+    #[test]
+    fn a_dragged_ghost_is_not_counted_twice_but_a_held_stack_is() {
+        let ctx = Context::default();
+        let (mut hud, profile) = bag_with_axe();
+        let log = "orvale:oak_log";
+        assert_eq!(hud.owned(&profile, log), 5);
+        // A drop has landed in cell 3 (the bag slot is empty and the cell holds 5), the ghost is still flying.
+        let mut profile = profile;
+        profile.inventory.set_slot(0, None);
+        hud.grid[3] = Some((log, 5));
+        let mut ghost = new_drag(&ctx, Slot::Bag(0), oak_log(5), rect(), false);
+        ghost.phase = Phase::Land(Slot::Craft(3));
+        hud.drag = Some(ghost);
+        assert_eq!(hud.owned(&profile, log), 5, "the ghost must not add 5 more");
+        // A stack held by click is out of the bag, so it counts.
+        hud.grid[3] = None;
+        hud.drag = Some(new_drag(&ctx, Slot::Bag(0), oak_log(5), rect(), true));
+        assert_eq!(hud.owned(&profile, log), 5);
     }
 }
 
