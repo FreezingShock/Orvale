@@ -109,10 +109,13 @@ const MAIN: [Entry; 13] = [
 const MAIN_ROWS: [usize; 3] = [7, 3, 3];
 /// The gap above the main page's first row (the Pack's header already names the book), and before the last row.
 const MAIN_TOP: f32 = 4.0;
-/// The open space under the Workbench row, before Options, Resume and Waystones. It sets that row apart from the rest.
-const BLANK_H: f32 = 18.0;
+/// The open space under the Workbench row, before Options, Resume and Waystones. It sets that row apart from the rest,
+/// and is kept small so the rows still read as one even grid.
+const BLANK_H: f32 = 10.0;
+/// The name band under each main-page icon (one line, like the Skills labels but without the tag).
+const LABEL_H: f32 = 13.0;
 /// The bounds the row gap may take. Below the minimum the rows touch; above the maximum they float apart.
-const GAP_MIN: f32 = 6.0;
+const GAP_MIN: f32 = 4.0;
 const GAP_MAX: f32 = 40.0;
 
 /// One page of the book.
@@ -890,12 +893,23 @@ fn head(
     Head { icon, icon_on: ion }
 }
 
+/// The name a main-page cell shows under its icon.
+fn main_name(e: Entry) -> &'static str {
+    match e {
+        Entry::Tile(t) => t.name(),
+        Entry::Options => "Options",
+        Entry::Resume => "Resume",
+    }
+}
+
 /// Where the main page puts its slots in `inner`: the wide Profile slot, then every cell of `MAIN` in order. The rows
 /// keep their gap while the well is short and spread out a little when it is tall.
 fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
-    // The rows share one gap that fills the well's height: the room left after the four slot rows, the blank row and
-    // a top and bottom margin, split across the three gaps. The block is then centred in the well.
-    let content = 4.0 * S + BLANK_H;
+    // Each icon row carries its name band under it. The rows share one gap that fills the well's height: the room
+    // left after the profile slot, the three icon rows with their bands, the blank row and a top and bottom margin,
+    // split across the three gaps. The block is then centred in the well.
+    let row_h = S + LABEL_H;
+    let content = S + 3.0 * row_h + BLANK_H;
     let vg = ((inner.height() - content - 2.0 * MAIN_TOP) / 3.0).clamp(GAP_MIN, GAP_MAX);
     let top = inner.top() + (inner.height() - (content + 3.0 * vg)) / 2.0;
     // Seven columns across the full width: the first row fills them, the shorter rows take the middle ones, and the
@@ -922,7 +936,7 @@ fn main_layout(inner: Rect) -> (Rect, Vec<Rect>) {
                 Vec2::splat(S),
             ));
         }
-        y += S + vg;
+        y += row_h + vg;
     }
     (profile, cells)
 }
@@ -1051,6 +1065,18 @@ fn main_view(
                     beat,
                 ),
             };
+            // The name under the icon, moving with it and lit with it.
+            let lp = faded(&p, beat);
+            let lr = rect.translate(Vec2::new(0.0, beat.rise));
+            plate::text(
+                &lp,
+                Pos2::new(lr.center().x, lr.bottom() + LABEL_H / 2.0 + 1.0),
+                Align2::CENTER_CENTER,
+                main_name(e),
+                display_font(11.0),
+                if on { theme::GLOW } else { theme::CREAM },
+                1.0,
+            );
             if on {
                 let tip = match e {
                     Entry::Tile(t) => tile_tip(t, profile),
