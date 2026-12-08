@@ -739,6 +739,14 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
     to_arm * view
 }
 
+/// Where a first-person tool sits, in view axes (blocks): lower and further right than its fist would, so the butt
+/// of the handle leaves the screen.
+const TOOL_OFFSET: Vec3 = Vec3::new(0.12, -0.3, 0.0);
+/// How far a tool moves in a full swing (view axes, blocks): up and forward, so the head stays on screen as it chops.
+const TOOL_LIFT: Vec3 = Vec3::new(-0.05, 0.28, 0.12);
+/// How much larger a first-person tool is drawn than the item model.
+const TOOL_SCALE: f32 = 1.2;
+
 /// How the held item turns in a swing, in the hand's view axes (x right, y up, z forward), about the fist. `arc` is
 /// the swing's progress (0 at rest, 1 at the hit). A tool chops: its head pitches forward and down toward the
 /// crosshair. A sword sweeps: it pitches forward and slashes across from right to left.
@@ -799,7 +807,19 @@ pub fn draw_held(
             // The swing turns the item in view axes before the view is turned into the arm's.
             let g = grip_first(&held, to_arm);
             let turn = to_arm * swing_turn(&held, arc) * to_arm.inverse();
-            turn * g
+            if held.form == Form::Tool {
+                // No arm is drawn (as in Minecraft): the tool is a little larger and sits low and to the right, its
+                // handle running off the bottom of the screen where the hand would be.
+                let off = to_arm
+                    * Mat4::from_translation(TOOL_OFFSET + TOOL_LIFT * arc)
+                    * to_arm.inverse();
+                off * turn * Mat4::from_scale(Vec3::splat(TOOL_SCALE)) * g
+            } else {
+                // A block or material floats low at the right, as it does in Minecraft.
+                let off =
+                    to_arm * Mat4::from_translation(Vec3::new(0.22, -0.1, 0.0)) * to_arm.inverse();
+                off * turn * g
+            }
         }
         None => grip_third(held.form),
     };
@@ -821,7 +841,7 @@ pub fn draw_held(
         Layer::World
     };
     frame.boxes_faces(layer, m, &held.boxes, Some(&held.faces), 255);
-    if held.form == Form::Tool {
+    if held.form == Form::Tool && first.is_none() {
         // The fist closes on the handle, turned with it: y along the handle, thumb toward the body (+x of the arm).
         // The wrist turns only half as far as the tool, so the fist stays on the end of the sleeve.
         let dir = match first {

@@ -319,14 +319,22 @@ impl App {
         let fov = self.settings.fov_rad() * self.player.fov;
         let tan = (fov / 2.0).tan();
         let kind = self.character.kind;
-        self.character.hand.build(
-            frame,
-            kind,
-            self.player.anim.phase,
-            self.player.pos,
-            self.player.view_basis(),
-            tan,
-        );
+        // As in Minecraft: with an item held the view shows the item and no arm; the bare arm is only for an empty hand.
+        if self
+            .profile
+            .hotbar
+            .selected_stack(&self.profile.inventory)
+            .is_none()
+        {
+            self.character.hand.build(
+                frame,
+                kind,
+                self.player.anim.phase,
+                self.player.pos,
+                self.player.view_basis(),
+                tan,
+            );
+        }
         if let Some(stack) = self.profile.hotbar.selected_stack(&self.profile.inventory) {
             let (arm, unit) = self.character.hand.arm_matrix(
                 kind,
