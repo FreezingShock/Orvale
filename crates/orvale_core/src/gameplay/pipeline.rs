@@ -268,7 +268,7 @@ mod tests {
     fn knot_upgrade_is_capped() {
         let mut p = Profile::new();
         p.set_level("knot", crate::gameplay::stat::MAX_LEVEL);
-        // 0.5% a level at the cap of 50 is 25%.
-        assert!(near(derive(&p).perfect_upgrade, 0.25));
+        // 1% a level at the cap of 50 is 50%.
+        assert!(near(derive(&p).perfect_upgrade, 0.5));
     }
 }

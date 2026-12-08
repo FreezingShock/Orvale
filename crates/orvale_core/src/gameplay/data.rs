@@ -163,10 +163,10 @@ pub const STATS: &[StatDef] = &[
         name: "Knot",
         family: Family::Oak,
         trained_by: TrainedBy::Press(Action::Chop),
-        text: "+0.5% chance per level that a Good press becomes Perfect.",
+        text: "+1% chance per level that a Good press becomes Perfect.",
         effects: &[Effect::ScalePerLevel {
             target: Target::PerfectChance,
-            per_level: 0.005,
+            per_level: 0.01,
             cap: None,
         }],
     },
