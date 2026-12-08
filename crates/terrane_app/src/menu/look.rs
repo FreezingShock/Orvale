@@ -2,8 +2,8 @@
 //! Colours come from `orvale_core::theme`. This is game look, so it lives here and not in the engine crate.
 use super::liquid;
 use egui::{
-    Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Margin, Mesh, Painter, Pos2,
-    Rect, RichText, Shape, Stroke, Vec2,
+    pos2, Align2, Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Margin, Mesh,
+    Painter, Pos2, Rect, RichText, Shape, Stroke, Vec2,
 };
 use orvale_core::theme::{self, Rgb};
 use std::sync::Arc;
@@ -34,38 +34,79 @@ pub fn body_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Proportional)
 }
 
-/// The face that draws numbers: the hotbar counts, the health and mana bars, and the tooltip's stat amounts. Names stay
-/// in Spectral. `TERRANE_NUMBER_FONT` picks one for mockups (`pixelify`, `vt323`); unset or `spectral` keeps the current
-/// look. A draft until Nate picks a face.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum NumberFace {
-    Spectral,
-    Pixelify,
-    Vt323,
-    Departure,
-}
-
-pub fn number_face() -> NumberFace {
-    static FACE: std::sync::OnceLock<NumberFace> = std::sync::OnceLock::new();
-    *FACE.get_or_init(|| match std::env::var("TERRANE_NUMBER_FONT").as_deref() {
-        Ok("pixelify") => NumberFace::Pixelify,
-        Ok("vt323") => NumberFace::Vt323,
-        Ok("departure") => NumberFace::Departure,
-        _ => NumberFace::Spectral,
-    })
-}
-
-/// A number font at `size`: the chosen number face, or Spectral when the face is the current look.
+/// Numbers use Pixelify Sans: hotbar counts, the health and mana bar values, and the tooltip's stat amounts. Names stay
+/// in Spectral. `TERRANE_NUMBER_FONT=spectral` switches back to the old face for a before-and-after check.
 pub fn number_font(size: f32) -> FontId {
-    match number_face() {
-        NumberFace::Spectral => body_font(size),
-        _ => FontId::new(size, FontFamily::Name("numbers".into())),
+    static SPECTRAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let spectral =
+        *SPECTRAL.get_or_init(|| std::env::var("TERRANE_NUMBER_FONT").as_deref() == Ok("spectral"));
+    if spectral {
+        body_font(size)
+    } else {
+        FontId::new(size, FontFamily::Name("numbers".into()))
     }
 }
 
 /// Marcellus at `size`, in `c`. Used for titles, buttons and values.
 pub fn display(text: &str, size: f32, c: Rgb) -> RichText {
     RichText::new(text).font(display_font(size)).color(color(c))
+}
+
+/// The advance of a digit in the number face: every digit gets this width, so a column of numbers does not jitter as the
+/// values change (Pixelify Sans has no tabular figures of its own).
+fn digit_advance(p: &Painter, size: f32, color: Color32) -> f32 {
+    p.layout_no_wrap("0".to_owned(), number_font(size), color)
+        .size()
+        .x
+}
+
+/// The width of `text` set by `paint_digits`.
+pub fn digits_width(p: &Painter, text: &str, size: f32, color: Color32) -> f32 {
+    let zero = digit_advance(p, size, color);
+    text.chars()
+        .map(|c| {
+            if c.is_ascii_digit() {
+                zero
+            } else {
+                p.layout_no_wrap(c.to_string(), number_font(size), color)
+                    .size()
+                    .x
+            }
+        })
+        .sum()
+}
+
+/// Paints a number in the number face with each digit on a fixed advance, so the digits line up in columns. Each glyph
+/// is centred vertically on `at`'s row, so digits sit on the same middle line as the Spectral names beside them.
+/// `anchor` places the whole string: its x sets the left, centre or right edge, and its y sets the row.
+pub fn paint_digits(p: &Painter, at: Pos2, anchor: Align2, text: &str, size: f32, color: Color32) {
+    let width = digits_width(p, text, size, color);
+    let mut x = match anchor.x() {
+        egui::Align::Min => at.x,
+        egui::Align::Center => at.x - width / 2.0,
+        egui::Align::Max => at.x - width,
+    };
+    let zero = digit_advance(p, size, color);
+    let font = number_font(size);
+    let glyph_anchor = Align2([egui::Align::Center, anchor.y()]);
+    for c in text.chars() {
+        let advance = if c.is_ascii_digit() {
+            zero
+        } else {
+            p.layout_no_wrap(c.to_string(), font.clone(), color)
+                .size()
+                .x
+        };
+        // The digit is centred in its own advance, so a narrow 1 keeps the same column as a wide 0.
+        p.text(
+            pos2(x + advance / 2.0, at.y),
+            glyph_anchor,
+            c,
+            font.clone(),
+            color,
+        );
+        x += advance;
+    }
 }
 
 /// Fonts and colours from the Orvale look. Call once, when the UI is made.
@@ -85,29 +126,15 @@ pub fn apply(ctx: &Context) {
     );
     fonts.font_data.insert(
         "pixelify".into(),
-        Arc::new(FontData::from_static(theme::FONT_NUMBERS_PIXELIFY)),
-    );
-    fonts.font_data.insert(
-        "vt323".into(),
-        Arc::new(FontData::from_static(theme::FONT_NUMBERS_VT323)),
-    );
-    fonts.font_data.insert(
-        "departure".into(),
-        Arc::new(FontData::from_static(theme::FONT_NUMBERS_DEPARTURE)),
+        Arc::new(FontData::from_static(theme::FONT_NUMBERS)),
     );
     fonts
         .families
         .insert(FontFamily::Name("display".into()), vec!["marcellus".into()]);
-    // Numbers fall back to Spectral for any glyph the pixel face lacks.
-    let number_key = match number_face() {
-        NumberFace::Pixelify => "pixelify",
-        NumberFace::Vt323 => "vt323",
-        NumberFace::Departure => "departure",
-        NumberFace::Spectral => "spectral",
-    };
+    // Numbers fall back to Spectral for any glyph Pixelify lacks.
     fonts.families.insert(
         FontFamily::Name("numbers".into()),
-        vec![number_key.into(), "spectral".into()],
+        vec!["pixelify".into(), "spectral".into()],
     );
     let text = fonts.families.entry(FontFamily::Proportional).or_default();
     text.insert(0, "spectral".into());

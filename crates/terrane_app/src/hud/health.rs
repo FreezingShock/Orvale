@@ -7,7 +7,6 @@
 
 use egui::{pos2, vec2, Align2, Area, Color32, Context, Id, Painter, Rect, Sense};
 
-use super::body;
 use super::hotbar::{self, back_rect, Look};
 use crate::menu::sprite::{draw_mono, Grid};
 
@@ -128,14 +127,7 @@ fn paint_bar(p: &Painter, panel: Rect, bar: &Bar) {
         ICON_PX,
     );
     let label = format!("{:.0}/{:.0}", bar.current, bar.max);
-    let label_w = p
-        .layout_no_wrap(
-            label.clone(),
-            crate::menu::look::number_font(13.0),
-            rgb(LABEL),
-        )
-        .size()
-        .x;
+    let label_w = crate::menu::look::digits_width(p, &label, 13.0, rgb(LABEL));
     let bar_left = inner.left() + 26.0;
     let bar_right = inner.right() - label_w - LABEL_GAP;
     let rect = Rect::from_min_max(
@@ -173,11 +165,12 @@ fn paint_bar(p: &Painter, panel: Rect, bar: &Bar) {
         );
         p.rect_filled(gap, 0.0, rgb(bar.trough).gamma_multiply(0.9));
     }
-    p.text(
+    crate::menu::look::paint_digits(
+        p,
         pos2(bar_right + LABEL_GAP, inner.center().y),
         Align2::LEFT_CENTER,
-        label,
-        body(13.0),
+        &label,
+        13.0,
         rgb(LABEL),
     );
 }
@@ -189,14 +182,7 @@ fn paint_counter(p: &Painter, panel: Rect, counter: &Counter) {
     let icon_w = 12.0 * ICON_PX;
     let gap = 6.0;
     let text = format!("{:.0}", counter.value);
-    let text_w = p
-        .layout_no_wrap(
-            text.clone(),
-            crate::menu::look::number_font(COUNT_SIZE),
-            Color32::WHITE,
-        )
-        .size()
-        .x;
+    let text_w = crate::menu::look::digits_width(p, &text, COUNT_SIZE, Color32::WHITE);
     let x0 = c.x - (icon_w + gap + text_w) / 2.0;
     draw_mono(
         p,
@@ -205,11 +191,12 @@ fn paint_counter(p: &Painter, panel: Rect, counter: &Counter) {
         pos2(x0, c.y - 6.0 * ICON_PX),
         ICON_PX,
     );
-    p.text(
+    crate::menu::look::paint_digits(
+        p,
         pos2(x0 + icon_w + gap, c.y),
         Align2::LEFT_CENTER,
-        text,
-        crate::menu::look::number_font(COUNT_SIZE),
+        &text,
+        COUNT_SIZE,
         rgb(counter.colour),
     );
 }

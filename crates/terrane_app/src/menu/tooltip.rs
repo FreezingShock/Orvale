@@ -83,7 +83,7 @@ pub fn stat_row(
     crate::menu::sprite::draw_mono(p, icon, main, icon_at, 2.0);
     let font = body(LINE_SIZE);
     // Only the amount is set in the number face; the name stays in Spectral.
-    let number = crate::menu::look::number_font(LINE_SIZE);
+    let number = crate::menu::look::number_font(LINE_SIZE + 1.0);
     let shadowed = |at: Pos2, anchor: Align2, text: &str, c: Color32| {
         p.text(
             at + vec2(1.0, 1.0),
