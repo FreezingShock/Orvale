@@ -126,6 +126,12 @@ pub fn water(id: u8) -> bool {
     is_water(id)
 }
 
+/// One draw in `0..1` for a use of tilled dirt at `cell`: `roll` tells one step or landing from the next. Used by
+/// trampling; the wetness and drying rolls use `crops::unit` directly.
+pub fn crop_draw(cell: [i32; 3], roll: u64) -> f32 {
+    crate::crops::unit(cell[0], cell[1], cell[2], roll, 0x7A)
+}
+
 /// Whether a held item key sows a seed on tilled dirt.
 pub fn is_seed(key: &str) -> bool {
     key == SEEDS
