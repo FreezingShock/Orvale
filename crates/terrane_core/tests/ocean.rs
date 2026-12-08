@@ -42,8 +42,12 @@ struct Grid {
 impl Grid {
     fn new(g: &Generator, r: i32, step: i32) -> Grid {
         let n = (2 * r / step) as usize;
-        let (mut h, mut wet, mut biome, mut top) =
-            (Vec::with_capacity(n * n), Vec::new(), Vec::new(), Vec::new());
+        let (mut h, mut wet, mut biome, mut top) = (
+            Vec::with_capacity(n * n),
+            Vec::new(),
+            Vec::new(),
+            Vec::new(),
+        );
         for j in 0..n {
             for i in 0..n {
                 let x = -r + i as i32 * step;

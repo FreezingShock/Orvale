@@ -2,7 +2,11 @@
 //! Flush: dry columns whose ground is exactly at a water top (a block poking up to the surface).
 //! OceanLake: columns labelled Ocean that stand under a lake or river level above the sea.
 //! Rims: wet neighbours of a column that is above the water (a dry shore), counted once per column.
-use terrane_core::{terrain::{Biome, Terrain}, world::World, SEA};
+use terrane_core::{
+    terrain::{Biome, Terrain},
+    world::World,
+    SEA,
+};
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
@@ -12,7 +16,9 @@ fn main() {
     let r: i32 = a.get(4).and_then(|s| s.parse().ok()).unwrap_or(40);
     let show: bool = a.get(5).map_or(false, |s| s == "show");
     let world = World::new(seed, 8 << 20, None);
-    let t = Terrain { plan: world.plan.clone() };
+    let t = Terrain {
+        plan: world.plan.clone(),
+    };
     let (mut flush, mut ocean_lake, mut wet, mut lake_cols, mut under_sea) = (0, 0, 0, 0, 0);
     for z in z0 - r..=z0 + r {
         let mut line = String::new();
@@ -27,15 +33,29 @@ fn main() {
                 if c.height == c.water {
                     flush += 1;
                 }
-            } else if c.height < c.water { under_sea += 1 }
+            } else if c.height < c.water {
+                under_sea += 1
+            }
             wet += (c.height < c.water) as u32;
             if show && (x - x0) % 2 == 0 && (z - z0) % 2 == 0 {
-                let ch = if c.height < c.water { if c.water > SEA { '~' } else { '-' } } else if c.height == c.water { '!' } else { '#' };
+                let ch = if c.height < c.water {
+                    if c.water > SEA {
+                        '~'
+                    } else {
+                        '-'
+                    }
+                } else if c.height == c.water {
+                    '!'
+                } else {
+                    '#'
+                };
                 line.push(ch);
             }
             let _ = s;
         }
-        if show && (z - z0) % 2 == 0 { println!("{line}"); }
+        if show && (z - z0) % 2 == 0 {
+            println!("{line}");
+        }
     }
     println!("seed {seed} r {r} at {x0},{z0}: lake-water columns {lake_cols}, flush dry-at-water {flush}, Ocean-on-lake {ocean_lake}, wet {wet}, sea-under {under_sea}");
 }
