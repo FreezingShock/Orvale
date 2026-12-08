@@ -24,6 +24,11 @@
 - No GPU check. The cut-block shape and the wet and dry colours need a PC run.
 - Not benched: the re-check is per change, not measured on a flood.
 
+## Follow-up (same day, after #621 merged)
+- Tilling now takes any hoe (`Tool::Hoe`, #609): `farming::is_till_tool(stack)`. The shovel stand-in is gone.
+- Wet tests added in `worker.rs` (`hydration_tests`), both pass. Pour fix and scripts are on main via #621.
+- `farming_till.input` and `farming_pour.input` pass in a fresh world with `give iron_hoe 1`.
+
 ## Next
 - PR 2: hoes for all tiers (item_forge style C). Replace `is_till_tool` with the hoe check and drop the shovel stand-in.
 - PR 3: seeds on tilled dirt, wheat as the final crop stage, fertilizer, harvest.
