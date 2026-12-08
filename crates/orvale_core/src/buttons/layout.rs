@@ -62,9 +62,14 @@ pub fn ground(dx: i32, dz: i32) -> Option<B> {
     if !(PAD_X.0..=PAD_X.1).contains(&dx) || !(PAD_Z.0..=PAD_Z.1).contains(&dz) {
         return None;
     }
-    let edge = dx == PAD_X.0 || dx == PAD_X.1 || dz == PAD_Z.0 || dz == PAD_Z.1;
-    if edge {
+    // The rim reads as the plaza's own edging: solid marble at the far end, and on the long sides marble in
+    // two-block dashes between cobble, so the pad is a paved avenue off the square and not a boxed strip.
+    let long_side = dz == PAD_Z.0 || dz == PAD_Z.1;
+    if dx == PAD_X.1 || (long_side && (dx / 2) % 2 == 0) {
         return Some(B::Marble);
+    }
+    if dx == PAD_X.0 || long_side {
+        return Some(B::Cobble);
     }
     if slot_at(dx).is_some() && (PLATE_Z.0..=PLATE_Z.1).contains(&dz) {
         return Some(B::Stone);
