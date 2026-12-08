@@ -1,0 +1,9 @@
+farcairn docs/audits/AUDIT_2026-12-07-merges-437-484.md
+farcairn docs/audits/AUDIT_2026-12-08-polish-list.md
+farcairn docs/game/BRAND_DIRECTIONS.md
+farcairn docs/game/ORVALE_LOOK.md
+missing-path docs/workflow/scoreboard.md: docs/kb/PATTERNS.md
+missing-path docs/workflow/scoreboard.md: docs/workflow/drift-baseline.txt
+missing-path docs/workflow/scoreboard.md: docs/workflow/retro.md
+painter crates/orvale_game/src/menu/book.rs:tooltip
+painter crates/terrane_app/src/hud/pack.rs:bag_tooltip

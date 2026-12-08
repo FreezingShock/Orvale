@@ -1,5 +1,7 @@
 # Forest rim thins into bushes and saplings; ground grass gets soft shade patches
 
+Status: Decided
+
 **Decided** (4 Dec 2026, "Add grass variation and soft forest edges").
 
 **Why:** Nathan approved making the spawn view more beautiful. The grass was one flat tone, and forests stopped at a

@@ -1,5 +1,7 @@
 # Launcher redesign: one round button, sheets, cached feed
 
+Status: Decided
+
 **Decision:** The launcher is a borderless egui (glow) window with one round button in the centre. It shows
 Play when origin/main is not ahead (or the check is offline), and Update in the same place when it is behind.
 Play is locked while behind. Settings and the update feed open as side sheets that slide in from the right.

@@ -1,5 +1,7 @@
 # The menus move to crates/orvale_game (step S2c)
 
+Status: Decided
+
 **Decided** (4 Dec 2026, coordinator, after the game seam in `2026-12-04-game-seam.md`).
 
 - The game's menus (`mod`, `gallery`, `hub`, `hub_storage`, `morph`, `options`, `pause`, `title`, `versions`) move to

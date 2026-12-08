@@ -71,4 +71,4 @@ goes in, one stack is taken in survival (`stocks_blocks`).
 - `memory/decisions/2026/2026-12-03-block-edit-controls.md`: block editing controls in the app.
 - `memory/decisions/2026/2026-12-04-build-palette.md`: number keys pick the block a placement puts down.
 - `memory/decisions/2026/2026-12-04-break-tools.md`: pickaxe, axe and shovel in three tiers.
-- `memory/decisions/2026/2026-12-03-spectator-mode.md` and `2026-12-04-spectator-mode.md`: spectator mode.
+- `memory/decisions/2026/2026-12-04-spectator-mode.md` and `2026-12-04-spectator-mode.md`: spectator mode.
