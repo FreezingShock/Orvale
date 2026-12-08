@@ -1,23 +1,34 @@
 # Keybinds: rebind Walk forward to a Ctrl combo, then to a clash with Walk right, then reset it and unbind it.
 # Then check the game still answers its default binds: E opens the Pack with Shift held (Shift is Run),
 # a digit picks its hotbar slot, and Ctrl+digit does nothing.
-# Coordinates are for 1280x720: Options on the title screen, the Controls tab, and the Walk forward row.
+# Coordinates are for 1280x720: Options on the title screen, the Controls tab, then the list scrolled by its
+# scrollbar so the Walk forward row shows (the search box and the headings sit above it, so it starts off-screen).
+# Note: the Unbind button of the Walk forward row answers a click at y 238 but not at y 226 under
+# the headless renderer (an unexplained hit-area offset), so the unbind clicks there.
 # Bug this catches: a modifier bind firing without its modifier, a clash that moves the other bind, or a
 # reset or unbind that does not stick.
 wait_ms 3000
 expect menu open
 mouse move 640 537
-wait 5
+wait 30
 click left 640 537
 wait 40
 mouse move 326 263
-wait 5
+wait 30
 click left 326 263
 wait 30
 shot controls_default
-mouse move 752 601
+mouse move 1012 177
 wait 5
-click left 752 601
+drag 1012 177 1012 300 20
+wait 30
+mouse move 1012 262
+wait 5
+drag 1012 262 1012 250 20
+wait 30
+mouse move 731 226
+wait 30
+click left 731 226
 wait 10
 key down ControlLeft
 wait 3
@@ -27,10 +38,10 @@ key up ControlLeft
 wait 10
 expect bind forward Ctrl+KeyP
 shot forward_ctrl_p
-mouse move 752 601
-wait 5
-click left 752 601
-wait 10
+mouse move 731 226
+wait 30
+click left 731 226
+wait 30
 key tap KeyD
 wait 10
 expect bind forward KeyD
@@ -38,15 +49,16 @@ expect bind right KeyD
 mouse move 200 690
 wait 20
 shot forward_clash_d
-mouse move 887 601
-wait 5
-click left 887 601
+mouse move 866 226
+wait 30
+click left 866 226
 wait 10
 expect bind forward KeyW
 shot forward_reset
-mouse move 980 601
-wait 5
-click left 980 601
+mouse move 940 238
+wait 30
+click left 940 238
+wait 30
 wait 10
 expect bind forward none
 shot forward_unbound
@@ -55,7 +67,7 @@ wait 30
 key tap Escape
 wait 30
 mouse move 640 466
-wait 5
+wait 30
 click left 640 466
 wait 120
 expect menu closed
