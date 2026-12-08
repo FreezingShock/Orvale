@@ -152,10 +152,11 @@ impl Registry {
     /// Checks the table: at most 256 entries, every name a valid key and unique, and no shape that the mesher
     /// cannot draw yet. Returns the first problem found, naming the id.
     pub fn validate(&self) -> Result<(), String> {
-        if self.defs.len() > 256 {
+        if self.defs.len() > crate::block::ID_SPACE {
             return Err(format!(
-                "{} blocks, but ids are one byte (max 256)",
-                self.defs.len()
+                "{} blocks, but ids are u16 (max {})",
+                self.defs.len(),
+                crate::block::ID_SPACE
             ));
         }
         for (i, d) in self.defs.iter().enumerate() {

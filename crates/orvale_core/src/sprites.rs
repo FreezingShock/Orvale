@@ -1373,6 +1373,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The stairs, one sprite per material, state and shape (`stairs`).
+    .chain(
+        crate::stairs::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     .collect()
 }
 
@@ -1517,7 +1528,7 @@ mod tests {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), all.len());
-        assert_eq!(all.len(), 136);
+        assert_eq!(all.len(), 136 + 400);
     }
 
     #[test]

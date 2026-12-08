@@ -288,6 +288,8 @@ pub fn register() {
     crate::farming::register();
     let mut groups: Vec<&[StateDef]> = vec![&lantern];
     groups.extend(carpentry.iter().map(|g| g.as_slice()));
+    // The stairs: prop blocks with a collision rule, and each state drops the bag's stair (not a model group).
+    crate::stairs::register_shapes();
     model::register(&groups);
     for d in &lantern {
         terrane_core::block::mark_lamp_block(d.id);

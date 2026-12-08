@@ -246,10 +246,32 @@ pub fn is_model(id: BlockId) -> bool {
     info(id).is_some()
 }
 
-/// The base id of a block's group: the block itself when it is not a model state.
+/// Blocks that are not model states but break, and drop, as another block: `mark_drop_base`.
+static DROP_BASES: std::sync::RwLock<Option<std::collections::HashMap<BlockId, BlockId>>> =
+    std::sync::RwLock::new(None);
+
+/// Makes block `id` break as (and drop) block `base`, for a block that is not a model state (a stair's states all
+/// drop the one stair the bag holds). Nothing is marked by default.
+pub fn mark_drop_base(id: BlockId, base: BlockId) {
+    DROP_BASES
+        .write()
+        .unwrap()
+        .get_or_insert_with(Default::default)
+        .insert(id, base);
+}
+
+/// The base id of a block's group: the block itself when it is not a model state (or a marked drop block).
 #[inline]
 pub fn base(id: BlockId) -> BlockId {
-    info(id).map_or(id, |i| i.base)
+    if let Some(i) = info(id) {
+        return i.base;
+    }
+    DROP_BASES
+        .read()
+        .unwrap()
+        .as_ref()
+        .and_then(|m| m.get(&id).copied())
+        .unwrap_or(id)
 }
 
 /// The id of the state `attach` in the group of `id`, if the group has that state.

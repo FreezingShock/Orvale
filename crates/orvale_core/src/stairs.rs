@@ -13,7 +13,200 @@
 //! Shape rules follow Minecraft's (`getStairsShape`): a perpendicular stair in front makes an inner corner, one behind
 //! makes an outer corner, and a stair of the same facing and half on the far side of the neighbour breaks the rule.
 //! Coordinates are in sixteenths of a cell (`GRID`), the same 16 grid the fine-voxel props use.
-use terrane_core::{fine::Voxel, model::Dir};
+use crate::blocks::{FIRST_STAIR_ID, STAIR_BASES, STAIR_STATES};
+use std::sync::OnceLock;
+use terrane_core::{
+    block::{BlockId, Boxes, MAX_BOXES},
+    fine::{Prop, Voxel},
+    model::Dir,
+};
+
+/// The facing of each stair state, in the order the block names are listed (`blocks::STAIR_NAMES`).
+const FACES: [Dir; 4] = [Dir::South, Dir::North, Dir::East, Dir::West];
+/// The five shapes, in the order of the sprite names.
+const SHAPES: [Shape; 5] = [
+    Shape::Straight,
+    Shape::InnerLeft,
+    Shape::InnerRight,
+    Shape::OuterLeft,
+    Shape::OuterRight,
+];
+
+fn face_index(d: Dir) -> usize {
+    FACES
+        .iter()
+        .position(|&f| f == d)
+        .expect("a stair faces a side")
+}
+
+fn shape_index(s: Shape) -> usize {
+    SHAPES.iter().position(|&x| x == s).expect("a known shape")
+}
+
+/// The material and state of a stair block: `None` for any other block.
+pub fn stair_of(id: BlockId) -> Option<(usize, Stair)> {
+    let off = (id as usize).checked_sub(FIRST_STAIR_ID)?;
+    if off >= STAIR_BASES.len() * STAIR_STATES {
+        return None;
+    }
+    let (m, k) = (off / STAIR_STATES, off % STAIR_STATES);
+    let half = if k % 2 == 0 { Half::Bottom } else { Half::Top };
+    Some((
+        m,
+        Stair {
+            facing: FACES[k / 2],
+            half,
+        },
+    ))
+}
+
+/// The block id of material `material` (an index into `blocks::STAIR_BASES`) in a stair state.
+pub fn stair_id(material: usize, s: Stair) -> BlockId {
+    let k = face_index(s.facing) * 2 + usize::from(s.half == Half::Top);
+    (FIRST_STAIR_ID + material * STAIR_STATES + k) as BlockId
+}
+
+/// The horizontal direction a look vector points to (the larger of its x and z).
+pub fn look_dir(dir: [f32; 3]) -> Dir {
+    if dir[0].abs() > dir[2].abs() {
+        if dir[0] > 0.0 {
+            Dir::East
+        } else {
+            Dir::West
+        }
+    } else if dir[2] > 0.0 {
+        Dir::South
+    } else {
+        Dir::North
+    }
+}
+
+/// The stair neighbours of a cell, as `shape_of` wants them: the stair at offset (dx, dz) in the same layer.
+fn neighbours<'a>(
+    near: &'a dyn Fn(i32, i32, i32) -> BlockId,
+) -> impl FnMut(i32, i32) -> Option<Stair> + 'a {
+    move |dx, dz| stair_of(near(dx, 0, dz)).map(|(_, s)| s)
+}
+
+/// The shape and the stair of a block at a cell, from its neighbours.
+pub fn shape_at(id: BlockId, near: &dyn Fn(i32, i32, i32) -> BlockId) -> Option<(Stair, Shape)> {
+    let (_, me) = stair_of(id)?;
+    let shape = shape_of(me, &mut neighbours(near));
+    Some((me, shape))
+}
+
+fn to_boxes(list: &[[f32; 6]]) -> Boxes {
+    let mut out = Boxes {
+        boxes: [[0.0; 6]; MAX_BOXES],
+        n: list.len().min(MAX_BOXES),
+    };
+    out.boxes[..out.n].copy_from_slice(&list[..out.n]);
+    out
+}
+
+/// The collision rule for a stair: its boxes from its shape. The engine calls it for every stair block
+/// (`block::mark_shaped`).
+fn collision_rule(b: BlockId, near: &mut dyn FnMut(i32, i32, i32) -> BlockId) -> Option<Boxes> {
+    let (_, me) = stair_of(b)?;
+    let shape = shape_of(me, &mut |dx, dz| stair_of(near(dx, 0, dz)).map(|(_, s)| s));
+    Some(to_boxes(&boxes(me, shape)))
+}
+
+/// Tells the engine about the stairs: they are prop blocks drawn by the prop layer, their collision rule, and each
+/// state breaks as the bag's stair (the south-facing bottom one). Called once with the models (`models::register`).
+pub fn register_shapes() {
+    for m in 0..STAIR_BASES.len() {
+        for k in 0..STAIR_STATES {
+            let id = (FIRST_STAIR_ID + m * STAIR_STATES + k) as BlockId;
+            terrane_core::block::mark_shaped(id);
+            terrane_core::block::mark_prop_block(id);
+            let drop = (FIRST_STAIR_ID + m * STAIR_STATES) as BlockId;
+            terrane_core::model::mark_drop_base(id, drop);
+        }
+    }
+    terrane_core::block::set_shape_rule(collision_rule);
+}
+
+/// The sprite names: one per material, stair state and shape, `stair_<material>_<state>_<shape>`.
+fn sprite_names() -> &'static [&'static str] {
+    static NAMES: OnceLock<Vec<&'static str>> = OnceLock::new();
+    NAMES.get_or_init(|| {
+        let mut v = Vec::new();
+        for m in 0..STAIR_BASES.len() {
+            for k in 0..STAIR_STATES {
+                for s in 0..SHAPES.len() {
+                    v.push(&*Box::leak(format!("stair_{m}_{k}_{s}").into_boxed_str()));
+                }
+            }
+        }
+        v
+    })
+}
+
+fn sprite_index(m: usize, s: Stair, shape: Shape) -> usize {
+    let k = face_index(s.facing) * 2 + usize::from(s.half == Half::Top);
+    (m * STAIR_STATES + k) * SHAPES.len() + shape_index(shape)
+}
+
+/// Every stair sprite, for the sprite index (`sprites::all`).
+pub fn sprites() -> Vec<(&'static str, Vec<Voxel>)> {
+    let names = sprite_names();
+    let mut out = Vec::with_capacity(names.len());
+    for (m, &base) in STAIR_BASES.iter().enumerate() {
+        let id = crate::blocks::REGISTRY
+            .id_of(base)
+            .expect("stair material block");
+        let art = crate::block_art::art(id);
+        let top = mix(art.base, [255, 236, 200], 0.22);
+        let front = mix(art.base, [0x26, 0x2E, 0x4A], 0.3);
+        for f in FACES {
+            for half in [Half::Bottom, Half::Top] {
+                let me = Stair { facing: f, half };
+                for shape in SHAPES {
+                    let k = sprite_index(m, me, shape);
+                    let v = voxels(me, shape, art.base, top, front);
+                    out.push((names[k], v));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn mix(a: [u8; 3], b: [u8; 3], t: f32) -> [u8; 3] {
+    std::array::from_fn(|k| (a[k] as f32 + (b[k] as f32 - a[k] as f32) * t).round() as u8)
+}
+
+/// The sprite id of a stair in the sprite index, from a table built once.
+fn sprite_id(m: usize, s: Stair, shape: Shape) -> Option<u32> {
+    static IDS: OnceLock<Vec<Option<u32>>> = OnceLock::new();
+    let ids = IDS.get_or_init(|| {
+        let index = crate::ground::sprites();
+        sprite_names()
+            .iter()
+            .map(|n| index.get(n, None, 1))
+            .collect()
+    });
+    ids[sprite_index(m, s, shape)]
+}
+
+/// The prop a placed stair draws: its sprite for its shape (from its neighbours).
+pub fn prop(
+    block: BlockId,
+    x: i32,
+    y: i32,
+    z: i32,
+    near: &dyn Fn(i32, i32, i32) -> BlockId,
+) -> Option<Prop> {
+    let (m, _) = stair_of(block)?;
+    let (me, shape) = shape_at(block, near)?;
+    Some(Prop::at(x, y, z, sprite_id(m, me, shape)?))
+}
+
+/// The stair a click places: the clicked face and the height of the hit pick the half, the look picks the facing.
+pub fn place_from_aim(normal: [i32; 3], hit_y_frac: f32, look: [f32; 3]) -> Stair {
+    place_from(normal, hit_y_frac, look_dir(look))
+}
 
 pub const GRID: i32 = 16;
 const H: i32 = GRID / 2;
@@ -58,7 +251,7 @@ fn perpendicular(a: Dir, b: Dir) -> bool {
 
 /// Works out a stair's shape from its neighbours. `stair_at(dx, dz)` gives the stair at that offset in the same layer
 /// (same y), or `None` when it is not a stair. Only stairs of the same half count.
-pub fn shape_of(me: Stair, stair_at: &dyn Fn(i32, i32) -> Option<Stair>) -> Shape {
+pub fn shape_of(me: Stair, stair_at: &mut dyn FnMut(i32, i32) -> Option<Stair>) -> Shape {
     let fo = me.facing.step();
     let same = |s: &Option<Stair>| s.is_some_and(|s| s.half == me.half);
     // In front: a perpendicular stair makes an inner corner, unless a same-facing stair stands beside us on the
@@ -281,7 +474,7 @@ mod tests {
             facing: Dir::South,
             half: Half::Bottom,
         };
-        assert_eq!(shape_of(me, &none), Shape::Straight);
+        assert_eq!(shape_of(me, &mut none), Shape::Straight);
         // Full bottom layer (16*16*8) plus the back half of the top layer (16*8*8).
         assert_eq!(count(me, Shape::Straight), 2048 + 1024);
     }
@@ -303,7 +496,7 @@ mod tests {
             half: Half::Bottom,
         };
         // In front of us (south) is a stair facing east: the inner corner turns toward east.
-        let s = |dx: i32, dz: i32| {
+        let mut s = |dx: i32, dz: i32| {
             if (dx, dz) == (0, 1) {
                 Some(Stair {
                     facing: Dir::East,
@@ -313,7 +506,7 @@ mod tests {
                 None
             }
         };
-        let shape = shape_of(me, &s);
+        let shape = shape_of(me, &mut s);
         assert!(matches!(shape, Shape::InnerLeft | Shape::InnerRight));
     }
 
@@ -323,7 +516,7 @@ mod tests {
             facing: Dir::South,
             half: Half::Bottom,
         };
-        let s = |dx: i32, dz: i32| {
+        let mut s = |dx: i32, dz: i32| {
             if (dx, dz) == (0, -1) {
                 Some(Stair {
                     facing: Dir::East,
@@ -334,7 +527,7 @@ mod tests {
             }
         };
         assert!(matches!(
-            shape_of(me, &s),
+            shape_of(me, &mut s),
             Shape::OuterLeft | Shape::OuterRight
         ));
     }
@@ -345,7 +538,7 @@ mod tests {
             facing: Dir::South,
             half: Half::Bottom,
         };
-        let s = |dx: i32, dz: i32| {
+        let mut s = |dx: i32, dz: i32| {
             if (dx, dz) == (0, -1) {
                 Some(Stair {
                     facing: Dir::East,
@@ -355,7 +548,7 @@ mod tests {
                 None
             }
         };
-        assert_eq!(shape_of(me, &s), Shape::Straight);
+        assert_eq!(shape_of(me, &mut s), Shape::Straight);
     }
 
     #[test]

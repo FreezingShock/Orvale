@@ -66,6 +66,11 @@ pub fn is_item_state(id: BlockId) -> bool {
     if let Some((_, half)) = crate::carpentry::slab_of(id) {
         return half == SlabHalf::Bottom;
     }
+    // A stair is one item: the south-facing bottom state, which is the first of its group.
+    if let Some((_, s)) = crate::stairs::stair_of(id) {
+        return s.facing == terrane_core::model::Dir::South
+            && s.half == crate::stairs::Half::Bottom;
+    }
     crate::models::attach_of(id).is_none_or(|a| a == Attach::Floor)
 }
 

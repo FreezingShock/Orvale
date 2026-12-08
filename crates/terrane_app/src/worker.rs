@@ -914,6 +914,18 @@ fn place_block(
     if let Some((base, _)) = orvale_core::carpentry::slab_of(block) {
         return place_slab(world, sent, eye, dir, &hit, cell, base);
     }
+    // A stair takes the half the hit asks for and faces the player. It stands in any open cell, like a fence.
+    if let Some((material, _)) = orvale_core::stairs::stair_of(block) {
+        let at_y = eye[1] + dir[1] * hit.distance - hit.block[1] as f32;
+        let stair = orvale_core::stairs::place_from_aim(hit.normal, at_y, dir);
+        let placed = orvale_core::stairs::stair_id(material, stair);
+        if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, placed) {
+            return None;
+        }
+        world.set_block(cell[0], cell[1], cell[2], placed);
+        remesh(sent, cell);
+        return Some(cell);
+    }
     // A fence stands in any open cell: it needs nothing under it.
     if orvale_core::carpentry::is_fence(block) {
         if cell[1] < 1 || overlaps_player(cell, eye) || !may_place(world, cell, block) {

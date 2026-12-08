@@ -727,6 +727,28 @@ fn box_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> Option<[f32; 6]> {
 }
 
 /// Is a cell a whole solid cube? Mantling and ledges only count whole cubes. Everything below the floor is.
+/// Every collision box of cell (x, y, z): a shaped block's (a stair's, from its neighbours), else the one `box_at`
+/// gives. Boxes are for the cell's own block only; a tall collider's spill comes in through `box_at`.
+fn boxes_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> crate::block::Boxes {
+    if y >= 0 {
+        let b = world.block(x, y, z);
+        let shaped =
+            crate::block::shaped_boxes(b, &mut |dx, dy, dz| world.block(x + dx, y + dy, z + dz));
+        if let Some(bx) = shaped {
+            return bx;
+        }
+    }
+    let mut out = crate::block::Boxes {
+        boxes: [[0.0; 6]; crate::block::MAX_BOXES],
+        n: 0,
+    };
+    if let Some(c) = box_at(world, x, y, z) {
+        out.boxes[0] = c;
+        out.n = 1;
+    }
+    out
+}
+
 fn solid_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> bool {
     box_at(world, x, y, z) == Some(FULL)
 }
@@ -761,7 +783,10 @@ fn touches(world: &mut impl Blocks, feet: [f32; 3], water: bool) -> bool {
                 let hit = if water {
                     crate::block::is_water(world.block(x, y, z))
                 } else {
-                    box_at(world, x, y, z).is_some_and(|bx| overlaps(lo, hi, [x, y, z], bx))
+                    boxes_at(world, x, y, z)
+                        .list()
+                        .iter()
+                        .any(|&bx| overlaps(lo, hi, [x, y, z], bx))
                 };
                 if hit {
                     return true;
@@ -799,31 +824,31 @@ fn sweep(world: &mut impl Blocks, feet: [f32; 3], axis: usize, d: f32) -> (f32, 
     for x in r[0].0..=r[0].1 {
         for y in r[1].0..=r[1].1 {
             for z in r[2].0..=r[2].1 {
-                let Some(bx) = box_at(world, x, y, z) else {
-                    continue;
-                };
-                let c = [x, y, z];
-                // Across the move the box must lie under the body's footprint; along it, the box must be ahead.
-                let mut across = true;
-                for o in 0..3 {
-                    if o != axis {
-                        let (bl, bh) = (c[o] as f32 + bx[o], c[o] as f32 + bx[o + 3]);
-                        across &= lo[o] < bh - EPS && hi[o] > bl + EPS;
+                let boxes = boxes_at(world, x, y, z);
+                for &bx in boxes.list() {
+                    let c = [x, y, z];
+                    // Across the move the box must lie under the body's footprint; along it, the box must be ahead.
+                    let mut across = true;
+                    for o in 0..3 {
+                        if o != axis {
+                            let (bl, bh) = (c[o] as f32 + bx[o], c[o] as f32 + bx[o + 3]);
+                            across &= lo[o] < bh - EPS && hi[o] > bl + EPS;
+                        }
                     }
+                    if !across {
+                        continue;
+                    }
+                    let gap = if sign > 0.0 {
+                        c[axis] as f32 + bx[axis] - hi[axis]
+                    } else {
+                        lo[axis] - (c[axis] as f32 + bx[axis + 3])
+                    };
+                    // A part box that lies wholly behind the leading face does not stop the move.
+                    if bx != FULL && gap < -EPS {
+                        continue;
+                    }
+                    best = best.min(gap.max(0.0));
                 }
-                if !across {
-                    continue;
-                }
-                let gap = if sign > 0.0 {
-                    c[axis] as f32 + bx[axis] - hi[axis]
-                } else {
-                    lo[axis] - (c[axis] as f32 + bx[axis + 3])
-                };
-                // A part box that lies wholly behind the leading face does not stop the move.
-                if bx != FULL && gap < -EPS {
-                    continue;
-                }
-                best = best.min(gap.max(0.0));
             }
         }
     }
