@@ -1373,6 +1373,17 @@ pub fn all() -> Vec<Sprite> {
                 voxels,
             }),
     )
+    // The doors: every wood, shape and half, on the same grid.
+    .chain(
+        crate::doors::sprites()
+            .into_iter()
+            .map(|(name, voxels)| Sprite {
+                name,
+                kind: Prop,
+                grid: crate::models::GRID,
+                voxels,
+            }),
+    )
     .collect()
 }
 
