@@ -759,6 +759,50 @@ mod tests {
     }
 
     #[test]
+    fn rebound_and_unbound_forward_walk_on_their_own_key() {
+        // Walk forward is the first action: a bind set to it must replace W, not sit beside it.
+        let mut keys = HashSet::new();
+        keys.insert(KeyCode::KeyW);
+        let w = map(&[]);
+        assert!(w.held(Action::Forward, &keys), "W walks by default");
+
+        let ctrl_p = map(&[(Action::Forward.index(), "Ctrl+KeyP")]);
+        assert!(
+            !ctrl_p.held(Action::Forward, &keys),
+            "W stops walking once Forward is Ctrl+P"
+        );
+        assert_eq!(
+            ctrl_p.key_action(KeyCode::KeyW, none()),
+            None,
+            "W no longer means Forward"
+        );
+        keys.clear();
+        keys.insert(KeyCode::KeyP);
+        keys.insert(KeyCode::ControlLeft);
+        assert!(ctrl_p.held(Action::Forward, &keys), "Ctrl+P walks");
+        assert_eq!(
+            ctrl_p.key_action(
+                KeyCode::KeyP,
+                Mods {
+                    ctrl: true,
+                    ..none()
+                }
+            ),
+            Some(Action::Forward)
+        );
+
+        let unbound = map(&[(Action::Forward.index(), "none")]);
+        keys.clear();
+        keys.insert(KeyCode::KeyW);
+        assert!(
+            !unbound.held(Action::Forward, &keys),
+            "an unbound Forward does not walk on W"
+        );
+        assert_eq!(unbound.bind(Action::Forward), None);
+        assert_eq!(unbound.key_action(KeyCode::KeyW, none()), None);
+    }
+
+    #[test]
     fn mouse_binds_match_with_modifiers() {
         // Pick block defaults to a plain middle click, so it is unbound here to leave the middle button free for Place.
         let m = map(&[
