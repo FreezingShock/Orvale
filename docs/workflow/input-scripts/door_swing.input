@@ -1,0 +1,81 @@
+# Doors in the real spawn world (no lab needed): place an oak door, swing it, spam it, crack it and show its bag icon.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# The paved ground west of the spawn plaza is open at (-6.6, 0.5), y 55. The door goes in the cell the aim meets, two
+# cells tall, on the edge facing the player. A shut door is hit by the aim from the middle of its cell; a swung door is a thin
+# slab on the cell's west side, so the aim passes it from the middle (no target) and hits it when the aim turns a little west (yaw -1.84). The aimed name is
+# the door's wood (all eight shapes read as `oak_door`), so the checks are hit or miss.
+# Bugs this catches: a door that does not place as two cells, a swing that changes one half, a spam of clicks that leaves
+# the door in a state that does not undo, wide block ids (a door id is past 255) that crack or draw wrong, a bag with no
+# door icon. Every check prints PASS or FAIL in report.txt.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+give oak_door 4
+wait 10
+expect count oak_door 4
+# 1. Aim down at the plaza ahead and place: the door stands in the cell above the aimed block.
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 3000
+click right
+wait_ms 800
+stand -6.6 55 0.5 -1.5708 0
+wait_ms 800
+expect aimed oak_door
+shot door_play_1_placed
+# 2. One click swings it to the east edge. Aim along that edge to see it.
+click right
+wait_ms 600
+expect aimed none
+stand -6.6 55 0.5 -1.84 0
+wait_ms 800
+expect aimed oak_door
+shot door_play_2_open
+# 3. Click it shut again, from the middle.
+click right
+wait_ms 600
+stand -6.6 55 0.5 -1.5708 0
+wait_ms 800
+expect aimed oak_door
+shot door_play_3_shut
+# 4. Spam: three swings in a row end open. Each click lands on whichever shape the door has at that moment.
+click right
+stand -6.6 55 0.5 -1.84 0
+wait_ms 400
+click right
+stand -6.6 55 0.5 -1.5708 0
+wait_ms 400
+click right
+wait_ms 600
+stand -6.6 55 0.5 -1.84 0
+wait_ms 800
+expect aimed oak_door
+stand -6.6 55 0.5 -1.5708 0
+wait_ms 800
+expect aimed none
+stand -6.6 55 0.5 -1.84 0
+wait_ms 800
+shot door_play_4_spam
+# 5. Hold the break button on it: the cracks cover the door's own cell, and an id past 255 breaks like any other.
+mouse down left
+wait_ms 1500
+shot door_play_5_crack
+wait_ms 5000
+mouse up left
+wait_ms 800
+stand -6.6 55 0.5 -1.5708 -0.9
+wait_ms 1500
+expect aimed cobble
+shot door_play_6_broken
+# 6. The bag shows the door item.
+key tap KeyE
+wait 8
+expect pack open
+shot door_play_7_bag
+key tap Escape
+wait 8
+log done
+quit
