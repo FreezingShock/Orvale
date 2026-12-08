@@ -19,6 +19,7 @@ Status: Decided by Nate (8 Dec 2026, thread "Add farming with tilling, seeds and
 
 ## PR 2: hoes for every tier
 - Item forge style C (orvale_core/src/item_forge.rs), one hoe per tier, symmetrical, facing the correct way in hand and icons.
+- Ids are `orvale:<tier>_hoe`, matching the pickaxes, with the tool class `Tool::Hoe` (PR #609).
 - Matches the other tier tools' silhouettes and glows.
 
 ## PR 3: seeds, wheat stages, fertilizer, harvest
