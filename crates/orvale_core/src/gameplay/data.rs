@@ -1038,15 +1038,6 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
         ingredients: &[("forest_grass", 3)],
     },
     Recipe {
-        key: "olive_grass_slab",
-        name: "Olive Grass Slab",
-        makes: Makes::Items {
-            key: "olive_grass_slab",
-            count: 6,
-        },
-        ingredients: &[("olive_grass", 3)],
-    },
-    Recipe {
         key: "pine_grass_slab",
         name: "Pine Grass Slab",
         makes: Makes::Items {

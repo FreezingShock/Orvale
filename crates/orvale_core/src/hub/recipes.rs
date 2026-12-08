@@ -61,7 +61,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "palm_log" => "Chop palm trees",
         "palm_plank" => "Crafted from a palm log",
         "dark_plank" => "Break a village building",
-        "grass" | "forest_grass" | "olive_grass" | "pine_grass" => "Dig grass",
+        "grass" | "forest_grass" | "pine_grass" => "Dig grass",
         "dirt" | "peat" | "packed_earth" => "Dig earth",
         "snow" | "gravel" | "path" => "Dig it up",
         "mossy_cobble" | "dark_stone" | "sandstone" => "Break the stone",

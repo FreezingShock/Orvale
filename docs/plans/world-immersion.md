@@ -70,7 +70,7 @@ for the files it touches, so two threads do not edit `world.rs`, `render/mod.rs`
 
 ### W1. Force the autumn village biome at spawn (approved by Nathan, 5 Dec)
 
-- **What.** Every column inside the spawn plaza's flat pad is biome **Autumn** (grass `OliveGrass`, autumn trees), and
+- **What.** Every column inside the spawn plaza's flat pad is biome **Autumn** (grass block in olive, autumn trees; `OliveGrass` is retired), and
   the biome change feathers out over about 16 blocks past the pad, so the grass colour does not show a hard edge.
 - **How (files).** `crates/terrane_core/src/terrain.rs`: in `column_with`, after the biome is chosen from height,
   temperature and moisture, override it when the column is inside the spawn pad (`spawn_lm.rim_distance(x, z)` against

@@ -90,7 +90,8 @@ impl Species {
             (Species::Spruce, _) => [B::LeafPine, B::LeafPineLight],
             (Species::Palm, _) => [B::Palm, B::Palm],
             (_, Biome::Forest) => [B::LeafForest, B::LeafForestLight],
-            (_, Biome::Autumn) => [B::LeafOlive, B::LeafOliveLight],
+            // Autumn leaves are the one blended leaf: they take the autumn grass colour, shade and all.
+            (_, Biome::Autumn) => [B::LeafOlive, B::LeafOlive],
             (_, Biome::Marsh) => [B::LeafPine, B::LeafPineLight],
             _ => [B::LeafMeadow, B::LightLeaf],
         }
