@@ -250,6 +250,25 @@ impl App {
                         }
                     }
                 }
+                Ok(Msg::Used(kind, _cell, slot)) => {
+                    // A bucket trades itself for its partner once the world has done the work: an empty bucket
+                    // that scooped water becomes a water bucket, and a water bucket that poured becomes empty.
+                    use crate::worker::UseKind;
+                    let swap = match kind {
+                        UseKind::Scoop => Some((
+                            orvale_core::farming::BUCKET,
+                            orvale_core::farming::WATER_BUCKET,
+                        )),
+                        UseKind::Pour => Some((
+                            orvale_core::farming::WATER_BUCKET,
+                            orvale_core::farming::BUCKET,
+                        )),
+                        UseKind::Till => None,
+                    };
+                    if let (Some(slot), Some((from, to))) = (slot, swap) {
+                        swap_bucket_in(&mut self.profile.inventory, slot, from, to);
+                    }
+                }
                 Ok(Msg::Broke(block, cell)) => {
                     let now = self.started.elapsed().as_secs_f32();
                     let count = super::character::skill_drop_count(
@@ -1073,5 +1092,58 @@ fn crack_span(id: u8) -> [f32; 2] {
     match terrane_core::block::slab_info(id) {
         Some(s) => [f32::from(s.lo) / 16.0, f32::from(s.hi) / 16.0],
         None => [0.0, 1.0],
+    }
+}
+
+impl App {
+    /// The use a held bucket or till tool makes of the cell it is aimed at, with the bag slot it is held in. `None` when
+    /// the hotbar holds anything else.
+    pub(super) fn held_use(&self) -> Option<(usize, crate::worker::UseKind)> {
+        use crate::worker::UseKind;
+        let slot = self.profile.hotbar.selected();
+        let key = match self
+            .profile
+            .hotbar
+            .selected_stack(&self.profile.inventory)?
+        {
+            orvale_core::gameplay::inventory::Stack::Material { key, .. } => *key,
+            orvale_core::gameplay::inventory::Stack::Gear(gear) => gear.item,
+        };
+        let kind = if key == orvale_core::farming::BUCKET {
+            UseKind::Scoop
+        } else if key == orvale_core::farming::WATER_BUCKET {
+            UseKind::Pour
+        } else if orvale_core::farming::is_till_tool(key) {
+            UseKind::Till
+        } else {
+            return None;
+        };
+        Some((slot, kind))
+    }
+}
+
+/// Trades the bucket in bag `slot` (key `from`) for `to`. The new one goes into the bag first, so a full bag keeps
+/// the old bucket rather than losing it. Nothing happens when the slot no longer holds `from`.
+pub(super) fn swap_bucket_in(
+    inventory: &mut orvale_core::gameplay::inventory::Inventory,
+    slot: usize,
+    from: &str,
+    to: &'static str,
+) {
+    use orvale_core::gameplay::inventory::{Giveable, Stack};
+    let holds = matches!(
+        inventory.get(slot),
+        Some(Stack::Material { key, .. }) if *key == from
+    );
+    if !holds {
+        return;
+    }
+    let name = if to == orvale_core::farming::WATER_BUCKET {
+        "Water Bucket"
+    } else {
+        "Bucket"
+    };
+    if inventory.give(&Giveable { key: to, name }, 1).is_ok() {
+        let _ = inventory.take_one(slot);
     }
 }

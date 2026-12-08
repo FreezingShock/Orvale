@@ -35,6 +35,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Oak,
     },
     MaterialDef {
+        key: "orvale:bucket",
+        name: "Bucket",
+        family: Family::Iron,
+    },
+    MaterialDef {
+        key: "orvale:water_bucket",
+        name: "Water Bucket",
+        family: Family::Iron,
+    },
+    MaterialDef {
         key: "orvale:gem_dust",
         name: "Glowstone Dust",
         family: Family::Gems,
@@ -908,6 +918,15 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 4,
         },
         ingredients: &[("plank", 2)],
+    },
+    Recipe {
+        key: "orvale:bucket",
+        name: "Bucket",
+        makes: Makes::Items {
+            key: "orvale:bucket",
+            count: 1,
+        },
+        ingredients: &[("orvale:iron_bars", 3)],
     },
     Recipe {
         key: "glass",
