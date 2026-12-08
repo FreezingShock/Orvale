@@ -64,7 +64,7 @@ fn bag_of(profile: &Profile) -> Vec<Option<Stack>> {
     profile.inventory.slots().to_vec()
 }
 
-/// The total of all materials in the bag and in the stack held by click.
+/// The total of all materials in the bag, the crafting cells (real slots) and the stack held by click.
 fn items(profile: &Profile, hud: &Hud) -> u64 {
     let bag: u64 = profile
         .inventory
@@ -83,7 +83,8 @@ fn items(profile: &Profile, hud: &Hud) -> u64 {
         },
         _ => 0,
     };
-    bag + hand
+    let cells: u64 = hud.grid.iter().flatten().map(|&(_, n)| u64::from(n)).sum();
+    bag + hand + cells
 }
 
 #[test]
@@ -165,6 +166,8 @@ fn a_run_of_clicks_drags_and_closes_never_loses_or_duplicates_an_item() {
                 // The Pack closes with a stack in hand: it goes back into the bag, or stays held if there is no room.
                 _ => {
                     label = "close pack";
+                    // The crafting cells go back to the bag too, as far as it has room.
+                    slots::return_grid(&mut hud.grid, &mut profile);
                     if let Some(mut d) = hud.drag.take() {
                         if d.held {
                             if let Err(stack) = slots::stow(&mut profile, d.stack.clone()) {
