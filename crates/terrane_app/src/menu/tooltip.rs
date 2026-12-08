@@ -7,7 +7,6 @@ use egui::{pos2, vec2, Align2, Color32, Context, Id, Painter, Pos2, Rect, Stroke
 
 use crate::hud::{body, display};
 use crate::menu::sprite::{self, Grid};
-use orvale_core::theme::Rgb;
 
 /// The size of a row's text, and the height one stat row takes.
 pub const LINE_SIZE: f32 = 15.0;
@@ -135,7 +134,7 @@ pub fn pill_width(p: &Painter, text: &str, stars: bool) -> f32 {
 }
 
 /// Mixes a colour toward `target` by `t` (0 keeps `base`, 1 is `target`).
-pub fn mix(base: Rgb, target: Rgb, t: f32) -> Rgb {
+pub fn mix(base: [u8; 3], target: [u8; 3], t: f32) -> [u8; 3] {
     let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
     [
         m(base[0], target[0]),
@@ -148,7 +147,7 @@ pub fn mix(base: Rgb, target: Rgb, t: f32) -> Rgb {
 /// a darker foot sits along its bottom, a light outline runs round the bevel, a base-colour line sits inside it, and
 /// the label is drawn with a drop shadow. `base` is the rarity or kind colour, `ink_rgb` the label colour, `dark_rgb`
 /// the fill.
-pub fn pill(p: &Painter, r: Rect, text: &str, base: Rgb, ink_rgb: Rgb, dark_rgb: Rgb) {
+pub fn pill(p: &Painter, r: Rect, text: &str, base: [u8; 3], ink_rgb: [u8; 3], dark_rgb: [u8; 3]) {
     let cut = 3.0;
     crate::menu::plate::fill_bevel(p, r, cut, crate::menu::plate::col(dark_rgb, 1.0));
     let top = Rect::from_min_max(r.min + vec2(2.0, 2.0), pos2(r.right() - 2.0, r.center().y));
