@@ -70,6 +70,9 @@ pub(super) fn view(
     let top = inner.top() + HEAD_H + 6.0;
     let bottom = inner.bottom() - FOOT_H - 8.0;
     let column_top = top + LABEL_H + 6.0;
+    // The page's parts rise in one after another, as every Hearthbook page does: the gear label, the gear, the frame,
+    // the skills label and skills, then the footer.
+    let cas = Cascade::new(rp, 6, RISE);
     // One row, balanced: armour, the dwarf's frame, then equipment, with the skills to the right. The Pack's own
     // proportions: slots of its size, a gutter before the frame, and the equipment column touching the frame.
     let slot = GEAR_S.min((bottom - column_top - 3.0 * GEAR_ROW_GAP) / 4.0);
@@ -79,15 +82,16 @@ pub(super) fn view(
     let trinket_x = frame_x + FRAME_W;
     let group_w = trinket_x + slot - gear_x;
     label_panel(
-        &p,
+        &faded(&p, cas.at(0)),
         Rect::from_min_size(Pos2::new(gear_x, top), Vec2::new(group_w, LABEL_H)),
         "GEAR",
     );
+    let gear_p = faded(&p, cas.at(1));
     for i in 0..4 {
         let y = column_top + i as f32 * (slot + GEAR_ROW_GAP);
         gear_slot(
             ui,
-            &p,
+            &gear_p,
             hud,
             profile,
             Pos2::new(gear_x, y),
@@ -97,7 +101,7 @@ pub(super) fn view(
         );
         gear_slot(
             ui,
-            &p,
+            &gear_p,
             hud,
             profile,
             Pos2::new(trinket_x, y),
@@ -110,7 +114,7 @@ pub(super) fn view(
     // The dwarf's frame: the same sharp frame as the Pack's cutout. The figure stands in a smaller cutout inside it,
     // so the dwarf reads smaller than the frame.
     let frame = Rect::from_min_size(Pos2::new(frame_x, column_top), Vec2::new(FRAME_W, group_h));
-    terrane_app::hud::pack::cutout_frame(&p, frame);
+    terrane_app::hud::pack::cutout_frame(&faded(&p, cas.at(2)), frame);
     let figure = frame.shrink2(Vec2::new(FIGURE_INSET_X, FIGURE_INSET_Y));
 
     // The skills: a 3 by 2 grid to the right of the equipment, under an ATTRIBUTES label, centred in the group's height.
@@ -120,10 +124,11 @@ pub(super) fn view(
     let skills_w = skill_s * 3.0 + SKILL_GAP * 2.0;
     let skills_x = region_left + ((region_right - region_left) - skills_w) / 2.0;
     label_panel(
-        &p,
+        &faded(&p, cas.at(3)),
         Rect::from_min_size(Pos2::new(skills_x, top), Vec2::new(skills_w, LABEL_H)),
         "ATTRIBUTES",
     );
+    let skills_p = faded(&p, cas.at(3));
     let grid_h = 2.0 * skill_s + SKILL_GAP;
     let skills_top = column_top + (group_h - grid_h) / 2.0;
     for (i, (skill, key, name)) in SKILLS.iter().enumerate() {
@@ -147,7 +152,7 @@ pub(super) fn view(
         }
         skill_slot(
             ui,
-            &p,
+            &skills_p,
             Rect::from_min_size(at, Vec2::splat(skill_s)),
             key,
             name,
@@ -157,7 +162,7 @@ pub(super) fn view(
         );
     }
 
-    footer(ui, inner, BookPage::Main, nav, Beat::SHOWN);
+    footer(ui, inner, BookPage::Main, nav, cas.at(5));
     figure
 }
 
@@ -452,7 +457,10 @@ pub(super) fn attrs_view(
     // Centred on both axes in the body, between the header and the footer.
     let x0 = inner.center().x - grid_w / 2.0;
     let y0 = top + ((bottom - top) - grid_h) / 2.0;
+    // Each stat slot rises in turn, then the footer, as on the other Hearthbook pages.
+    let cas = Cascade::new(rp, list.len() + 1, RISE);
     for (i, stat) in list.iter().enumerate() {
+        let slot_p = faded(&p, cas.at(i));
         let (c, r) = (i % cols, i / cols);
         // A short last row is centred under the full ones, so the whole grid stays centred.
         let in_row = (list.len() - r * cols).min(cols);
@@ -470,7 +478,7 @@ pub(super) fn attrs_view(
         }
         let (resp, hot, _) = hover(ui, Id::new(("attr_slot", i)), rect, false);
         let face = raised(
-            &p,
+            &slot_p,
             rect,
             Look {
                 hot,
@@ -487,7 +495,7 @@ pub(super) fn attrs_view(
         let px = 3.0;
         let s = 12.0 * px;
         terrane_app::menu::sprite::draw_mono(
-            &p,
+            &slot_p,
             stat.icon(),
             stats::colour(*stat),
             face.center() - Vec2::new(s / 2.0, s / 2.0),
@@ -498,7 +506,13 @@ pub(super) fn attrs_view(
         }
     }
 
-    footer(ui, inner, BookPage::Tile(Tile::Profile), nav, Beat::SHOWN);
+    footer(
+        ui,
+        inner,
+        BookPage::Tile(Tile::Profile),
+        nav,
+        cas.at(list.len()),
+    );
 }
 
 /// The hover card for one stat: its header with the stat's icon and total, what it does, then each source of the
