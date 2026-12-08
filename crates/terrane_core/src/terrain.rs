@@ -221,9 +221,19 @@ pub fn base_parts(seed: u64, x: f32, z: f32) -> BaseParts {
     // routes trails over the ground without them, and `shape` lowers them where a trail passes.
     let mut extra = 0.0;
     // Dry country is stepped: flat benches with short risers, which turn to stone where they are steep.
-    if st.arid > 0.0 && h > sea + 3.0 {
+    // Mountains are left out: the benches stay on the highlands only.
+    let bench_w = st.arid * (1.0 - smoothstep(0.2, 0.6, mountains));
+    if bench_w > 0.0 && h > sea + 3.0 {
         let a = h - sea;
-        extra += (sea + landform::terrace(a, 6.0) - h) * st.arid * 0.85;
+        extra += (sea + landform::terrace(a, 6.0) - h) * bench_w * 0.85;
+    }
+    // Mountains get crags and gullies instead of benches: ridged noise, more relief the higher the ground. It sits
+    // with the landforms, so trails route over the smooth ground and `shape` levels them where they pass.
+    if mountains > 0.0 {
+        let altitude = smoothstep(sea + 8.0, sea + 50.0, h);
+        let crag = landform::ridged(seed ^ salt::MOUNTAIN_CRAG, x * 0.047, z * 0.047, 4) - 0.42;
+        let scree = landform::ridged(seed ^ salt::MOUNTAIN_CRAG ^ 1, x * 0.13, z * 0.13, 2) - 0.45;
+        extra += (crag * 16.0 + scree * 3.0) * mountains * altitude;
     }
     let tor_w = (st.plains * 0.9 + st.woods * 0.3 + st.cold * 0.5).min(1.0) * land;
     if tor_w > 0.05 {
