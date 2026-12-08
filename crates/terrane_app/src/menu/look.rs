@@ -42,6 +42,7 @@ pub enum NumberFace {
     Spectral,
     Pixelify,
     Vt323,
+    Departure,
 }
 
 pub fn number_face() -> NumberFace {
@@ -49,6 +50,7 @@ pub fn number_face() -> NumberFace {
     *FACE.get_or_init(|| match std::env::var("TERRANE_NUMBER_FONT").as_deref() {
         Ok("pixelify") => NumberFace::Pixelify,
         Ok("vt323") => NumberFace::Vt323,
+        Ok("departure") => NumberFace::Departure,
         _ => NumberFace::Spectral,
     })
 }
@@ -89,6 +91,10 @@ pub fn apply(ctx: &Context) {
         "vt323".into(),
         Arc::new(FontData::from_static(theme::FONT_NUMBERS_VT323)),
     );
+    fonts.font_data.insert(
+        "departure".into(),
+        Arc::new(FontData::from_static(theme::FONT_NUMBERS_DEPARTURE)),
+    );
     fonts
         .families
         .insert(FontFamily::Name("display".into()), vec!["marcellus".into()]);
@@ -96,6 +102,7 @@ pub fn apply(ctx: &Context) {
     let number_key = match number_face() {
         NumberFace::Pixelify => "pixelify",
         NumberFace::Vt323 => "vt323",
+        NumberFace::Departure => "departure",
         NumberFace::Spectral => "spectral",
     };
     fonts.families.insert(

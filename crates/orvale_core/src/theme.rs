@@ -240,6 +240,9 @@ pub const FONT_NUMBERS_PIXELIFY: &[u8] =
     include_bytes!("../assets/fonts/PixelifySans-Variable.ttf");
 /// VT323 for numbers only (SIL Open Font License, see `assets/fonts/OFL-VT323.txt`).
 pub const FONT_NUMBERS_VT323: &[u8] = include_bytes!("../assets/fonts/VT323-Regular.ttf");
+/// Departure Mono for numbers only (SIL Open Font License 1.1, see `assets/fonts/OFL-DepartureMono.txt`).
+pub const FONT_NUMBERS_DEPARTURE: &[u8] =
+    include_bytes!("../assets/fonts/DepartureMono-Regular.ttf");
 
 #[cfg(test)]
 mod tests {
