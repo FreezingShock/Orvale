@@ -21,6 +21,7 @@ use crate::sprites;
 use std::sync::OnceLock;
 use terrane_core::art::{Art, Pattern, TEXELS};
 use terrane_core::art_paint;
+use terrane_core::block::BlockId;
 use terrane_core::registry::Tool;
 use terrane_core::registry::{Material, Shape};
 
@@ -102,7 +103,7 @@ fn scale(c: Rgb, k: f32) -> Rgb {
 
 /// The sprite a plant block is drawn with, in the world when placed and as its item. Every cross-shaped block in
 /// `blocks::DEFS` has one (a test checks).
-pub fn plant_sprite(block: u8) -> Option<&'static str> {
+pub fn plant_sprite(block: BlockId) -> Option<&'static str> {
     let name = blocks::def(block)?.name;
     Some(match name {
         "grass_tuft" => "grass_short",
@@ -128,7 +129,7 @@ pub fn plant_sprite(block: u8) -> Option<&'static str> {
 
 /// The sprite an item model uses for a plant block. Usually the placed sprite; grass uses a fuller tuft for its icon
 /// and drop so it reads as grass at 32 pixels, where the sparse short tuft looks like a few green specks.
-fn item_sprite(block: u8) -> Option<&'static str> {
+fn item_sprite(block: BlockId) -> Option<&'static str> {
     match blocks::def(block)?.name {
         "grass_tuft" => Some("grass_tuft_item"),
         _ => plant_sprite(block),
@@ -303,7 +304,7 @@ fn is_patterned(art: &Art) -> bool {
 /// A cube block as its world art: each face is a grid of texels, each painted by `terrane_core::art_paint` exactly as
 /// the block shader paints it. Runs of one colour are merged into one plate, first along a row, then down the
 /// column, so a flat stretch costs one box.
-fn texel_pieces(id: u8, glass: bool) -> Vec<Piece> {
+fn texel_pieces(id: BlockId, glass: bool) -> Vec<Piece> {
     let art = crate::block_art::art(id);
     let mut out = Vec::new();
     for face in 0..6u8 {
@@ -384,7 +385,7 @@ fn texel_pieces(id: u8, glass: bool) -> Vec<Piece> {
 /// The model of a cube block, a whole block in size. A patterned block is its world art, texel by texel (see
 /// `texel_pieces`); leaves keep their tufts (the leaf pass draws the holes in the world); anything else is one box in
 /// its flat colour.
-fn cube_pieces(id: u8) -> Vec<Piece> {
+fn cube_pieces(id: BlockId) -> Vec<Piece> {
     let Some(def) = blocks::def(id) else {
         return vec![boxed([0.0; 3], [1.0; 3], [255, 0, 255])];
     };
@@ -412,7 +413,7 @@ fn cube_pieces(id: u8) -> Vec<Piece> {
 }
 
 /// The model of a block item, a whole block in size.
-pub fn block_look(id: u8) -> Look {
+pub fn block_look(id: BlockId) -> Look {
     let shape = blocks::shape(id);
     let glow = blocks::color(id);
     if shape == Shape::Cross {
@@ -862,7 +863,7 @@ mod tests {
             if item_block(def.name).is_none() {
                 continue;
             }
-            let look = block_look(id as u8);
+            let look = block_look(id as BlockId);
             assert!(!look.pieces.is_empty(), "{} has no model", def.name);
             let (lo, hi) = bounds(&look.pieces);
             for i in 0..3 {
@@ -877,7 +878,7 @@ mod tests {
     fn a_patterned_block_icon_is_its_world_art() {
         let mut checked = 0;
         for (id, def) in blocks::DEFS.iter().enumerate() {
-            let id = id as u8;
+            let id = id as BlockId;
             if def.shape != Shape::Cube {
                 continue;
             }
@@ -977,12 +978,12 @@ mod tests {
                 continue;
             }
             let sprite =
-                plant_sprite(id as u8).unwrap_or_else(|| panic!("{} has no sprite", def.name));
+                plant_sprite(id as BlockId).unwrap_or_else(|| panic!("{} has no sprite", def.name));
             assert!(
                 sprite_table().iter().any(|s| s.name == sprite),
                 "{sprite} is not a sprite"
             );
-            assert_eq!(block_look(id as u8).form, Form::Plant, "{}", def.name);
+            assert_eq!(block_look(id as BlockId).form, Form::Plant, "{}", def.name);
         }
     }
 

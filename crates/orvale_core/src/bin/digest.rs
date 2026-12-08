@@ -25,7 +25,9 @@ fn main() {
                 for y in 0..WORLD_CHUNKS_Y {
                     for z in -3..=3 {
                         let chunk = gen.generate_exact(ChunkPos::new(lod, x, y, z));
-                        feed(&mut h, &chunk.palette);
+                        for id in &chunk.palette {
+                            feed(&mut h, &id.to_le_bytes());
+                        }
                         feed(&mut h, &[chunk.bits]);
                         for word in &chunk.data {
                             feed(&mut h, &word.to_le_bytes());

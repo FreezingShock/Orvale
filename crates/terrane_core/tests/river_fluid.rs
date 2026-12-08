@@ -1,6 +1,7 @@
 //! Flowing water on generated rivers: a river loaded and then settled by the fluid rule does not change, and the
 //! settled result does not depend on the order its chunks were loaded in.
 use std::sync::Arc;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::{is_flow, is_water},
     fluid::Fluid,
@@ -84,7 +85,7 @@ fn cells(chunks: &[ChunkPos]) -> Vec<[i32; 3]> {
     out
 }
 
-fn blocks(w: &mut World, cells: &[[i32; 3]]) -> Vec<u8> {
+fn blocks(w: &mut World, cells: &[[i32; 3]]) -> Vec<BlockId> {
     cells
         .iter()
         .map(|p| w.get_block(p[0], p[1], p[2]))
@@ -97,7 +98,7 @@ fn load_and_settle(
     seed: u64,
     chunks: &[ChunkPos],
     cells: &[[i32; 3]],
-) -> (Vec<u8>, Vec<u8>, usize) {
+) -> (Vec<BlockId>, Vec<BlockId>, usize) {
     let mut w = World::new(seed, 1 << 28, None);
     for &p in chunks {
         w.chunk(p);
