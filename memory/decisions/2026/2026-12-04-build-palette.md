@@ -1,5 +1,7 @@
 # Build palette: number keys pick the block a placement puts down
 
+Status: Decided
+
 **Decided:** placement uses a small palette in `crates/orvale/src/palette.rs`: slot 1 is cobble (the old fixed
 block), slot 2 is glass. The keys 1 and 2 pick the slot, outside chat and menus. The app sends the block with the
 place command (`Cmd::Place { block }`), and the worker writes it.

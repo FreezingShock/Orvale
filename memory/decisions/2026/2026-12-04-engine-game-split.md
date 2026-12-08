@@ -1,5 +1,7 @@
 # Split the engine from the game, in staged PRs
 
+Status: Decided
+
 **Planned** (4 Dec 2026). Stage 0 is decided and in place; stages 1 to 5 follow in order.
 
 **Why:** CLAUDE.md says Terrane never imports game code or game names, and Orvale uses the engine only through its

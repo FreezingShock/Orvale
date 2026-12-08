@@ -1,5 +1,7 @@
 # The spawn village takes the autumn biome for every seed
 
+Status: Decided
+
 **Status: Decided** (5 Dec 2026, from `docs/plans/world-immersion.md` item W1). Nathan approved it for every seed. Not
 built yet; it changes the world for existing seeds.
 

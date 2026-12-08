@@ -1,5 +1,7 @@
 # Sound lives in the game crate, with one voice limiter for every sound
 
+Status: Decided
+
 **Decided** (4 Dec 2026, Nathan's footstep request and his follow-up on sound spam).
 
 **Why:** the sound code sat in `terrane_app` with the rodio playback, and it named no game words, but its clips and

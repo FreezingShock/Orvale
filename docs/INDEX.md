@@ -31,7 +31,7 @@ Each row: the files to read for that area (in addition to the four above), the d
 | Window loop, input, threads | `docs/kb/app/window-loop-and-threads.md`, `docs/engine/APP_STRUCTURE.md`, `docs/workflow/scripted-input.md` (scripted input) | loop, input, thread, pacing, script | `cargo test --release -p terrane_app`; frame log settled; an input script in `docs/workflow/input-scripts/` when the change touches a key or click |
 | Launcher and updater | `docs/kb/tooling/launcher.md`, `docs/workflow/screenshots-and-machines.md` (machines) | launcher | Build the launcher; PC run of `scripts/update_and_run.bat` after merge |
 | Engine and game boundary | `docs/engine/APP_STRUCTURE.md`, `docs/kb/tooling/ci-tools-and-env.md` | engine-game-split, game-seam, menus-to-orvale-game | `core-tests` runs the boundary guard (`crates/terrane_core/tests/boundaries.rs`) |
-| Look, palette, brand | `docs/game/ORVALE_LOOK.md`, `docs/game/BRAND_DIRECTIONS.md`, `docs/pitfalls/look-and-rendering.md`, `brand/` | orvale-look, rustic-look, palette | Capture presets; the Orvale look, never "Farcairn" in new text |
+| Look, palette, brand | `docs/game/ORVALE_LOOK.md`, `docs/game/BRAND_DIRECTIONS.md`, `docs/pitfalls/look-and-rendering.md`, `brand/` | orvale-look, rustic-look, palette | Capture presets; the Orvale look, never the old name in new text |
 | Workflow, CI, GitHub | `docs/WORKFLOW.md`, `docs/workflow/update-rule-setup.md`, `docs/GITHUB_SETUP.md`, `docs/kb/tooling/ci-tools-and-env.md` | ready-prs-auto-merge, pc-checkout-on-main, workflow, up-to-date | Docs-only PRs skip the app builds; check the required checks at the end |
 
 ## Before you write new code, and after a merge

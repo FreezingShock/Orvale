@@ -1,5 +1,7 @@
 # Liquid glass menus: a switchable prototype, stone stays the default
 
+Status: Decided
+
 **Status:** Temporary. Prototype behind `TERRANE_MENU_THEME=glass` and `+glass` capture presets. Stone is the default.
 
 **Decision:** The menus can be drawn as real liquid glass: the finished frame is copied, blurred with a dual filter, and

@@ -70,7 +70,7 @@ Set on the command line or by the launcher. Grouped by use. The capture variable
 
 | Variable | Read in | Effect |
 | --- | --- | --- |
-| `TERRANE_CAPTURE` | `terrane_app/src/capture.rs` | Headless capture: preset list or script file |
+| `TERRANE_CAPTURE` | `crates/terrane_app/src/capture.rs` | Headless capture: preset list or script file |
 | `TERRANE_CAPTURE_SIZE` | `capture.rs` | Picture size `WxH` (default 1280x720) |
 | `TERRANE_CAPTURE_HOLD` | `capture.rs` | Seconds to hold each pose after the world answers |
 | `TERRANE_CAPTURE_NOIMAGE` | `capture.rs` | Time poses without writing pictures |

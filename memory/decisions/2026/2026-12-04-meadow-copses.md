@@ -1,5 +1,7 @@
 # Open meadow gets copses: small clumps of trees, not an even scatter
 
+Status: Decided
+
 **Decided** (4 Dec 2026, follow-up to "Scatter lone trees across open meadow").
 
 **Why:** After #237, open meadow had a base scatter of lone trees and bushes, but the spacing was even. The coordinator

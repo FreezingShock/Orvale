@@ -1,5 +1,7 @@
 # Glass is its own translucent pass (roadmap S5)
 
+Status: Decided
+
 **Decided:** glass quads become triangles in `glass.rs`, built on the worker threads in `mesher.rs` `build_one`
 (next to the water) and drawn by `glass::Pass` after the surface and before the light shafts.
 

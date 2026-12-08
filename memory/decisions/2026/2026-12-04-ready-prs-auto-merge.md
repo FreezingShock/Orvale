@@ -1,5 +1,7 @@
 # Open PRs ready for review, with squash auto-merge on in the same step
 
+Status: Decided
+
 **Decided** (4 Dec 2026, thread "Update repo docs and knowledge", at Nathan's standing rule for merges).
 
 A pull request opens ready for review, not as a draft, and `gh pr merge --auto --squash` (or the REST `ccr/auto_merge`
