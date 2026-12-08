@@ -1,5 +1,7 @@
 # Blocks are data: a registry in the engine, the block list in the game
 
+Status: Decided
+
 **Decided** (4 Dec 2026, thread "Build a full block registry and items", at Nathan's request for a large block set).
 The rest of the plan (shapes, items, particles and sounds, interaction) is **Planned** in the stages below.
 

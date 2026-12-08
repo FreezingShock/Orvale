@@ -235,8 +235,17 @@ const WOOD_DEFS: [BlockDef; 10] = {
 
 /// The first id of the carpentry set: the slabs (bottom, top, in `SLABS` order), then the fences.
 pub const FIRST_CARPENTRY_ID: usize = BASE_DEFS.len();
-const TOTAL: usize =
-    BASE_DEFS.len() + SLABS.len() * 2 + FENCES.len() + WOOD_DEFS.len() + AXIS_LOGS.len() * 2;
+/// The farming blocks, last of all: dry and wet tilled dirt (`farming`). Their ids are the final two.
+const FARM_DEFS: [BlockDef; 2] = [
+    BlockDef::cube("tilled_dirt", [122, 92, 66], 0.6, Material::Earth),
+    BlockDef::cube("wet_tilled_dirt", [34, 18, 22], 0.6, Material::Earth),
+];
+const TOTAL: usize = BASE_DEFS.len()
+    + SLABS.len() * 2
+    + FENCES.len()
+    + WOOD_DEFS.len()
+    + AXIS_LOGS.len() * 2
+    + FARM_DEFS.len();
 
 const fn same_name(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -333,6 +342,12 @@ const fn build() -> [BlockDef; TOTAL] {
         };
         at += 2;
         g += 1;
+    }
+    let mut h = 0;
+    while h < FARM_DEFS.len() {
+        out[at] = FARM_DEFS[h];
+        at += 1;
+        h += 1;
     }
     out
 }
@@ -465,10 +480,20 @@ mod tests {
         // The 72 table blocks, then the eight flowing-water levels (`terrane_core::block::FLOW_BASE`).
         assert_eq!(
             DEFS.len(),
-            85 + SLABS.len() * 2 + FENCES.len() + WOODS.len() * 2 + AXIS_LOGS.len() * 2
+            85 + SLABS.len() * 2
+                + FENCES.len()
+                + WOODS.len() * 2
+                + AXIS_LOGS.len() * 2
+                + FARM_DEFS.len()
         );
+        // The farming blocks come after the logs, last.
+        assert_eq!(DEFS[DEFS.len() - 2].name, "tilled_dirt");
+        assert_eq!(DEFS[DEFS.len() - 1].name, "wet_tilled_dirt");
         // The log variants come last: `trunk_x` is the first of them.
-        assert_eq!(DEFS[DEFS.len() - AXIS_LOGS.len() * 2].name, "trunk_x");
+        assert_eq!(
+            DEFS[DEFS.len() - FARM_DEFS.len() - AXIS_LOGS.len() * 2].name,
+            "trunk_x"
+        );
         // The first carpentry set keeps its ids: 20 slab pairs, then 3 fences, then the species woods, then the rest.
         assert_eq!(DEFS[85].name, "plank_slab");
         assert_eq!(DEFS[85 + FIRST_SLABS * 2].name, "plank_fence");

@@ -1,5 +1,7 @@
 # Keep grass dense and make it cheap, not thin
 
+Status: Decided
+
 **Status: Decided** (5 Dec 2026, Nathan: "i like alot of grass though"). From `docs/plans/world-immersion.md` G1 and G2.
 
 **Why:** The grass spec's thinning targets (meadow 22 to 28 percent cover) would remove grass Nathan likes. The cost is the

@@ -50,6 +50,8 @@ const CAPTURE_WAVE_TIME: f32 = 12.0;
 /// The near clip plane, in blocks. Smaller than the body's half width (0.3), so an eye pressed against a wall does
 /// not see into the block in front of it.
 const NEAR: f32 = 0.1;
+/// A mining tick's level against the world volume. A break's own sound plays at full level.
+const HIT_TICK_GAIN: f32 = 0.33;
 
 /// `spot` with its height set to the ground under it: the top of the highest solid block in its cell, so an item
 /// or a figure set down there stands on the terrain and not inside a block. Keeps the height it had while the
@@ -248,6 +250,25 @@ impl App {
                         if let Some(sound) = orvale_core::sound::placed(block) {
                             self.audio.play(sound, self.settings.world_gain());
                         }
+                    }
+                }
+                Ok(Msg::Used(kind, _cell, slot)) => {
+                    // A bucket trades itself for its partner once the world has done the work: an empty bucket
+                    // that scooped water becomes a water bucket, and a water bucket that poured becomes empty.
+                    use crate::worker::UseKind;
+                    let swap = match kind {
+                        UseKind::Scoop => Some((
+                            orvale_core::farming::BUCKET,
+                            orvale_core::farming::WATER_BUCKET,
+                        )),
+                        UseKind::Pour => Some((
+                            orvale_core::farming::WATER_BUCKET,
+                            orvale_core::farming::BUCKET,
+                        )),
+                        UseKind::Till => None,
+                    };
+                    if let (Some(slot), Some((from, to))) = (slot, swap) {
+                        swap_bucket_in(&mut self.profile.inventory, slot, from, to);
                     }
                 }
                 Ok(Msg::Broke(block, cell)) => {
@@ -660,8 +681,25 @@ impl App {
                     if p.name == "hud_tip_armour" {
                         crate::hud::armour_demo(&mut self.hud, &mut self.profile);
                     }
+                    if p.name == "hud_tip_sword" {
+                        crate::hud::sword_demo(&mut self.profile);
+                    }
+                    if p.name == "hud_tip_chest" {
+                        crate::hud::chest_demo(&mut self.profile);
+                    }
+                    if p.name == "hud_tip_verdant" {
+                        crate::hud::verdant_demo(&mut self.profile);
+                    }
                     if p.name.starts_with("hud_icons_") {
                         crate::hud::icons_demo(&mut self.profile, p.name.as_str());
+                    }
+                    // The rarity captures fill the bag and hotbar with one item of each rarity, and force the treatment
+                    // named in the preset (`hud_rarity_pack_glow`). Every other capture draws the game's own look.
+                    crate::hud::set_rarity_preview(crate::hud::rarity_capture_look(
+                        p.name.as_str(),
+                    ));
+                    if p.name.starts_with("hud_rarity_") {
+                        crate::hud::rarity_demo(&mut self.profile);
                     }
                     self.hud.demo_pointer = crate::hud::demo_look(p.name.as_str());
                     let base = p.name.split('+').next().unwrap_or("");
@@ -679,6 +717,8 @@ impl App {
                     self.item_title
                         .hold((p.name == "hud_title_rise").then_some(0.45));
                     let pack_on = book_shot
+                        || p.name.starts_with("hud_rarity_pack")
+                        || p.name.starts_with("hud_rarity_creative")
                         || crate::hud::demo_look(p.name.as_str()).is_some()
                         || matches!(
                             p.name.as_str(),
@@ -695,8 +735,13 @@ impl App {
                                 | "hud_tools"
                                 | "hud_tip_tool"
                                 | "hud_tip_armour"
+                                | "hud_tip_sword"
+                                | "hud_tip_chest"
+                                | "hud_tip_stats"
+                                | "hud_tip_verdant"
                                 | "hud_icons_ore"
                                 | "hud_icons_armour"
+                                | "hud_icons_hoe"
                         );
                     self.hud.set_pack_open(pack_on);
                     self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
@@ -715,7 +760,8 @@ impl App {
                     self.hud.craft_open = p.name == "hud_craft";
                     // The creative window opens on All, with nothing typed in its search.
                     self.hud.creative_open =
-                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search");
+                        matches!(p.name.as_str(), "hud_creative" | "hud_creative_search")
+                            || p.name.starts_with("hud_rarity_creative");
                     // The capture shows the window settled: no rise, no turn.
                     self.hud
                         .creative_t
@@ -740,6 +786,10 @@ impl App {
                         "hud_tip_gear" => Some(crate::hud::Demo::TipGear),
                         "hud_tip_tool" => Some(crate::hud::Demo::TipTool),
                         "hud_tip_armour" => Some(crate::hud::Demo::TipArmour),
+                        "hud_tip_sword" => Some(crate::hud::Demo::TipSword),
+                        "hud_tip_chest" => Some(crate::hud::Demo::TipChest),
+                        "hud_tip_stats" => Some(crate::hud::Demo::TipStats),
+                        "hud_tip_verdant" => Some(crate::hud::Demo::TipVerdant),
                         _ => None,
                     };
                     // A capture shows the window settled, not partway through its slide.
@@ -773,6 +823,7 @@ impl App {
                     "hud_creative" | "hud_creative_pack" | "hud_creative_search" => {
                         GameMode::Creative
                     }
+                    rarity if rarity.starts_with("hud_rarity_creative") => GameMode::Creative,
                     _ => GameMode::default(),
                 };
                 self.mode.reset(want);
@@ -884,18 +935,45 @@ impl App {
         self.mining.ore_bonus = mining.breaking_power;
         match self.mining.update(dt, mode, held, aimed, holding) {
             Step::Break => {
+                self.last_hit = None;
                 self.break_aimed();
                 None
             }
             // A model block (a lantern) has no cube faces to crack: it shows the break as its own timing only.
             // A slab is a cube face cut at the half, so its cracks cover its half of the cell.
-            Step::Crack(stage) => aimed
-                .filter(|&(_, id)| {
-                    !terrane_core::model::is_model(id)
-                        || terrane_core::block::slab_info(id).is_some()
-                })
-                .map(|(cell, id)| (cell, stage, crack_span(id))),
-            Step::Idle => None,
+            Step::Crack(stage) => {
+                let shown = aimed
+                    .filter(|&(_, id)| {
+                        !terrane_core::model::is_model(id)
+                            || terrane_core::block::slab_info(id).is_some()
+                    })
+                    .map(|(cell, id)| (cell, stage, crack_span(id)));
+                if let (Some((cell, id)), Some(_)) = (aimed, shown) {
+                    self.hit_tick(cell, id, stage);
+                }
+                shown
+            }
+            Step::Idle => {
+                self.last_hit = None;
+                None
+            }
+        }
+    }
+
+    /// A soft tap of the block's own material each time a crack stage starts, so a hold-to-mine has a beat from
+    /// the first touch to the break. It reuses the placing voice at a third of the world volume, and plays once
+    /// per (cell, stage), so a held button does not repeat it between stages.
+    fn hit_tick(&mut self, cell: [i32; 3], id: u8, stage: u8) {
+        if self.last_hit == Some((cell, stage)) {
+            return;
+        }
+        self.last_hit = Some((cell, stage));
+        if self.capture.is_some() {
+            return;
+        }
+        if let Some(sound) = orvale_core::sound::placed(id) {
+            self.audio
+                .play(sound, self.settings.world_gain() * HIT_TICK_GAIN);
         }
     }
 
@@ -1043,11 +1121,63 @@ mod held_name_tests {
     }
 }
 
-/// The part of its cell a block's cracks cover, bottom and top: the half for a slab, else the whole cell.
+/// The part of its cell a block's cracks cover, bottom and top: its span for a slab or shaved block, else the whole cell.
 fn crack_span(id: u8) -> [f32; 2] {
-    match terrane_core::block::slab_info(id).map(|s| s.half) {
-        Some(terrane_core::block::SlabHalf::Bottom) => [0.0, 0.5],
-        Some(terrane_core::block::SlabHalf::Top) => [0.5, 1.0],
+    match terrane_core::block::slab_info(id) {
+        Some(s) => [f32::from(s.lo) / 16.0, f32::from(s.hi) / 16.0],
         None => [0.0, 1.0],
+    }
+}
+
+impl App {
+    /// The use a held bucket or till tool makes of the cell it is aimed at, with the bag slot it is held in. `None` when
+    /// the hotbar holds anything else.
+    pub(super) fn held_use(&self) -> Option<(usize, crate::worker::UseKind)> {
+        use crate::worker::UseKind;
+        let slot = self.profile.hotbar.selected();
+        let stack = self
+            .profile
+            .hotbar
+            .selected_stack(&self.profile.inventory)?;
+        let key = match stack {
+            orvale_core::gameplay::inventory::Stack::Material { key, .. } => *key,
+            orvale_core::gameplay::inventory::Stack::Gear(gear) => gear.item,
+        };
+        let kind = if key == orvale_core::farming::BUCKET {
+            UseKind::Scoop
+        } else if key == orvale_core::farming::WATER_BUCKET {
+            UseKind::Pour
+        } else if orvale_core::farming::is_till_tool(stack) {
+            UseKind::Till
+        } else {
+            return None;
+        };
+        Some((slot, kind))
+    }
+}
+
+/// Trades the bucket in bag `slot` (key `from`) for `to`. The new one goes into the bag first, so a full bag keeps
+/// the old bucket rather than losing it. Nothing happens when the slot no longer holds `from`.
+pub(super) fn swap_bucket_in(
+    inventory: &mut orvale_core::gameplay::inventory::Inventory,
+    slot: usize,
+    from: &str,
+    to: &'static str,
+) {
+    use orvale_core::gameplay::inventory::{Giveable, Stack};
+    let holds = matches!(
+        inventory.get(slot),
+        Some(Stack::Material { key, .. }) if *key == from
+    );
+    if !holds {
+        return;
+    }
+    let name = if to == orvale_core::farming::WATER_BUCKET {
+        "Water Bucket"
+    } else {
+        "Bucket"
+    };
+    if inventory.give(&Giveable { key: to, name }, 1).is_ok() {
+        let _ = inventory.take_one(slot);
     }
 }

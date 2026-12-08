@@ -73,6 +73,24 @@ mod tests {
     }
 
     #[test]
+    fn the_axis_strip_holds_one_log_per_axis() {
+        register();
+        let cells = lab_cells();
+        let at = |dx: i32| {
+            let p = [
+                LAB_BASE[0] + dx,
+                LAB_BASE[1] + 1,
+                LAB_BASE[2] + AXIS_STRIP_Z,
+            ];
+            cells.iter().find(|(q, _)| *q == p).map(|c| c.1).unwrap()
+        };
+        let trunk = blocks::REGISTRY.id_of("trunk").unwrap();
+        assert_eq!(at(-4), blocks::REGISTRY.id_of("trunk_x").unwrap());
+        assert_eq!(at(0), trunk);
+        assert_eq!(at(4), blocks::REGISTRY.id_of("trunk_z").unwrap());
+    }
+
+    #[test]
     fn the_natural_logs_still_lie_sideways() {
         register();
         let gen = Generator::new(Arc::new(WorldPlan::with_spawn(7, &crate::village::SPAWN)));
@@ -144,6 +162,9 @@ mod world_tests {
     }
 }
 
+/// The z of the axis strip in the log lab (see `lab_cells`).
+pub const AXIS_STRIP_Z: i32 = 11;
+
 /// Where the log lab sits (`TERRANE_LOG_LAB`), away from the carpentry and lantern labs.
 pub const LAB_BASE: [i32; 3] = [1024, 180, 1152];
 
@@ -156,10 +177,25 @@ pub fn lab_cells() -> Vec<([i32; 3], u8)> {
     let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
     let mut out = Vec::new();
     for x in -8..=8 {
-        for z in -8..=8 {
+        for z in -8..=12 {
             out.push((at(x, 0, z), id("cobble")));
         }
     }
+    // The axis strip (z 11): a trunk lying along x on the left, one lying along z on the right, and an upright one
+    // between, each far enough from the others that a close pose shows one axis at a time.
+    let trunk = id("trunk");
+    out.push((
+        at(-4, 1, AXIS_STRIP_Z),
+        terrane_core::block::oriented(trunk, [1, 0, 0]),
+    ));
+    out.push((
+        at(0, 1, AXIS_STRIP_Z),
+        terrane_core::block::oriented(trunk, [0, 1, 0]),
+    ));
+    out.push((
+        at(4, 1, AXIS_STRIP_Z),
+        terrane_core::block::oriented(trunk, [0, 0, 1]),
+    ));
     for (row, &(base, _, _)) in AXIS_LOGS.iter().enumerate() {
         let b = id(base);
         let z = -7 + 2 * row as i32;
@@ -183,6 +219,24 @@ pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
     vec![
         look("log_lab_overview", [-9.0, 6.5, -12.0], [0.0, 1.5, 0.0]),
         look("log_lab_close", [-6.0, 3.0, -3.0], [0.0, 1.8, -1.0]),
+    ]
+}
+
+/// Close poses of the axis strip, one per axis: `log_axis_x` looks at the trunk lying along x from its -x end, so its
+/// end (rings) faces the camera; `log_axis_z` looks at the trunk lying along z from its -z end. Same convention as
+/// `lab_views`.
+pub fn axis_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = LAB_BASE;
+    let z = AXIS_STRIP_Z as f32 + 0.5;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    // Each camera stands clear of the lab's rows (they end at z 7), and looks at the centre of its block.
+    vec![
+        look("log_axis_x", [-8.0, 2.4, z], [-3.5, 1.5, z]),
+        look("log_axis_z", [4.5, 2.4, z - 2.5], [4.5, 1.5, z]),
     ]
 }
 

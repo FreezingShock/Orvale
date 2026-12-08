@@ -30,7 +30,7 @@ short notices (toasts), the chat log and its typing state, and the typed-command
 ## Data flow
 
 Clock: game calls `WorldTime::advance` each frame with scaled seconds -> the app reads `sun_dir`, `daylight`,
-`season_weights` for the sky shader and lights (`terrane_app/src/app/sky.rs`).
+`season_weights` for the sky shader and lights (`crates/terrane_app/src/app/sky.rs`).
 Toasts: game pushes a notice -> `Stack::push` -> the app calls `update(now)` each frame and draws `views(now)`.
 Chat: keys edit `Typing`; Enter calls `submit`, which returns the line for `command` to parse; the log holds the results.
 

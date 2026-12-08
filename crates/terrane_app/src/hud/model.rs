@@ -659,6 +659,12 @@ fn grip_first(held: &HeldMesh, to_arm: Mat4) -> Mat4 {
                 * Mat4::from_translation(Vec3::new(0.0, 0.17, 0.0))
                 * Mat4::from_scale(Vec3::splat(0.4))
         }
+        // A mirrored tool (a hoe or an axe) is gripped on the far side of its handle, so its head reads on the left.
+        // A mirrored hoe stands more upright than the axe, so its blade reads on the left at eye level.
+        Form::Tool if held.mirrored => {
+            aim(Vec3::new(-0.3, 0.85, 0.45), Vec3::new(-0.3, -0.9, 0.4))
+                * Mat4::from_scale(Vec3::splat(1.05))
+        }
         // A sword's blade goes up and forward from the fist; a tool's head goes forward. Both are as large as a forearm.
         Form::Tool if held.sword => match p.sword {
             // A: leaning up, forward and a little left, flat side turned off the view (as before).
@@ -738,6 +744,8 @@ pub struct HeldMesh {
     /// A sword (a tool that fights), which holds a different first-person grip from the other tools.
     pub sword: bool,
     pub grip: Vec3,
+    /// A hoe whose blade is swung to the other side of the hand (see `item_look::holds_mirrored`).
+    pub mirrored: bool,
 }
 
 thread_local! {
@@ -836,9 +844,8 @@ pub fn held_mesh(stack: &Stack) -> Rc<HeldMesh> {
     })
 }
 
-/// Turns a tool's boxes and grip across its handle, so the head swings to the other side of the hand. The axis is the
-/// middle of the handle: the pieces in the lowest part of the model, which are handle alone. Nate (8 Dec): the held
-/// axe faced the wrong way. The hoe does the same on #609; when both land, one rule covers them.
+/// Turns a tool's boxes and grip across the handle, so its head swings to the other side of the hand. The axis is
+/// the middle of the handle: the pieces in the lowest part of the model, which are handle alone.
 fn mirror_about_handle(look: &Look, boxes: &mut [Bx], grip: &mut Vec3) {
     let (lo, hi) = item_look::bounds(&look.pieces);
     let cut = lo[1] + 0.4 * (hi[1] - lo[1]);
@@ -860,26 +867,11 @@ fn mirror_about_handle(look: &Look, boxes: &mut [Bx], grip: &mut Vec3) {
     grip.x = 2.0 * axis - grip.x;
 }
 
-/// Is the stack an axe, which is drawn with its head on the far side of the handle in the hand.
-fn is_axe(stack: &Stack) -> bool {
-    match stack {
-        Stack::Gear(gear) => matches!(
-            gear.def().map(|d| d.layer),
-            Some(orvale_core::gameplay::item::Layer::Tool(
-                orvale_core::gameplay::action::Action::Chop
-            )) | Some(orvale_core::gameplay::item::Layer::Break(
-                terrane_core::registry::Tool::Axe
-            ))
-        ),
-        _ => false,
-    }
-}
-
 fn build_held(stack: &Stack) -> HeldMesh {
     let look = item_look::of(stack);
     let mut boxes = boxes(&look);
     let mut grip = grip_point(&look);
-    if is_axe(stack) {
+    if item_look::holds_mirrored(stack) {
         mirror_about_handle(&look, &mut boxes, &mut grip);
     }
     let mut faces = vec![0x3Fu8; boxes.len()];
@@ -888,6 +880,7 @@ fn build_held(stack: &Stack) -> HeldMesh {
     }
     HeldMesh {
         grip,
+        mirrored: item_look::holds_mirrored(stack),
         form: look.form,
         sword: is_sword(stack),
         boxes,

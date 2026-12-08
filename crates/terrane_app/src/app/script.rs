@@ -110,9 +110,10 @@ impl App {
             Act::Shot(_) => {}
             Act::Log(label) => {
                 let line = format!(
-                    "state mode {:?} pack {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2}",
+                    "state mode {:?} pack {} book {} chat {} menu {} selected {} mouse {} held {:?} aimed {} feet {:.2} {:.2} {:.2}",
                     self.mode.mode(),
                     open_word(self.hud.pack_open),
+                    open_word(self.hud.book_open),
                     open_word(self.chat.open),
                     open_word(self.game.menu_open()),
                     self.profile.hotbar.selected(),
@@ -174,6 +175,13 @@ impl App {
                 (
                     got == *want,
                     format!("expect pack {} (got {})", open_word(*want), open_word(got)),
+                )
+            }
+            Check::Book(want) => {
+                let got = self.hud.book_open;
+                (
+                    got == *want,
+                    format!("expect book {} (got {})", open_word(*want), open_word(got)),
                 )
             }
             Check::Chat(want) => {

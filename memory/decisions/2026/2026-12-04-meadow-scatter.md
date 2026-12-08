@@ -1,5 +1,7 @@
 # Open meadows get a base scatter of lone trees and bushes; grass patches get stronger
 
+Status: Decided
+
 **Decided** (4 Dec 2026, follow-up to "Forest rim thins into bushes and saplings").
 
 **Why:** Nathan said the spawn view still had too much blank meadow. The coordinator asked for the change everywhere,

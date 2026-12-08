@@ -5,6 +5,9 @@ click left 640 466
 wait_ms 5000
 key tap KeyM
 wait_ms 2500
+# Fails the run unless M really opened the Hearthbook (the book, not only the Pack).
+expect pack open
+expect book open
 click left 640 145
 wait_ms 1200
 shot c_profile

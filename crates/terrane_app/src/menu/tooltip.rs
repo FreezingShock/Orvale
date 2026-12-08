@@ -10,7 +10,9 @@ use crate::menu::sprite::{self, Grid};
 
 /// The size of a row's text, and the height one stat row takes.
 pub const LINE_SIZE: f32 = 15.0;
-pub const ROW_H: f32 = 30.0;
+/// The stat amounts: Pixelify Sans at the name size, so the digits stay distinct (3 and 8) on the name's middle line.
+pub const AMOUNT_SIZE: f32 = 15.0;
+pub const ROW_H: f32 = 26.0;
 /// A pill's label size.
 pub const PILL_SIZE: f32 = 10.0;
 /// The header's icon scale (two points a cell) and its title size.
@@ -93,28 +95,24 @@ pub fn stat_row(
         p.text(at, anchor, text, font.clone(), c)
     };
     let name_rect = shadowed(pos2(name_x, y), Align2::LEFT_TOP, name, name_colour);
-    // The amount is a line of coloured segments, right-aligned, each with the same 1 px shadow. When the name and the
-    // whole line will not fit side by side, the total stays on the row and the bracketed parts drop to a second line.
-    let job_of = |segs: &[(String, Color32)], shadow: bool| {
-        let mut job = egui::text::LayoutJob::default();
-        for (text, c) in segs {
-            let c = if shadow { shadow_of(*c) } else { *c };
-            job.append(text, 0.0, egui::text::TextFormat::simple(font.clone(), c));
-        }
-        job
-    };
-    // The amount is one line: any reforge bonus sits inline before the total, so there is no second line to drop to.
-    let width = p.layout_job(job_of(amount, false)).size().x;
+    // The amount is a line of coloured runs, right-aligned, each with the same 1 px shadow. Its digits sit on a fixed
+    // advance and share the name's middle line, so the column lines up from row to row.
+    let width = crate::menu::look::digit_runs_width(p, amount, AMOUNT_SIZE);
     let amount_left = (right - width).round();
-    for shadow in [true, false] {
-        let at = if shadow {
-            pos2(amount_left + 1.0, y + 1.0)
-        } else {
-            pos2(amount_left, y)
-        };
-        let galley = p.layout_job(job_of(amount, shadow));
-        p.galley(at, galley, Color32::WHITE);
-    }
+    let mid = name_rect.center().y.round();
+    // The shadow is the same runs in a darker tone, one point down and right.
+    let dark: Vec<(String, Color32)> = amount
+        .iter()
+        .map(|(t, c)| (t.clone(), shadow_of(*c)))
+        .collect();
+    crate::menu::look::paint_digit_runs(
+        p,
+        pos2(amount_left + 1.0, mid + 1.0),
+        &dark,
+        AMOUNT_SIZE,
+        None,
+    );
+    crate::menu::look::paint_digit_runs(p, pos2(amount_left, mid), amount, AMOUNT_SIZE, None);
     let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, ROW_H));
     let baseline = (y + LINE_SIZE * 0.85).round();
     let mut dx = (name_rect.right() + 6.0).round();

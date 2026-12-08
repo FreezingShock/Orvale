@@ -309,6 +309,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             }
             continue;
         }
+        // The farm lab: the wet and dry tilled rows from two views. Run with TERRANE_FARM_LAB=1.
+        if base == "farm_lab" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::farming::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
         // The carpentry lab: fences and slabs, one shot per group. Run with TERRANE_CARPENTRY_LAB=1.
         if base == "carpentry_lab" {
             let rest = &name[base.len()..];
@@ -329,6 +345,22 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
         if base == "log_lab" {
             let rest = &name[base.len()..];
             for (view, eye, yaw, pitch) in orvale_core::logs::lab_views() {
+                out.push(Pose {
+                    name: format!("{view}{rest}"),
+                    pos: Vec3::from_array(eye),
+                    yaw,
+                    pitch,
+                    seed: None,
+                    sun: None,
+                    night: None,
+                });
+            }
+            continue;
+        }
+        // The axis strip of the log lab: one close pose per axis, so the grain can be checked on each.
+        if base == "log_axis" {
+            let rest = &name[base.len()..];
+            for (view, eye, yaw, pitch) in orvale_core::logs::axis_views() {
                 out.push(Pose {
                     name: format!("{view}{rest}"),
                     pos: Vec3::from_array(eye),
@@ -602,8 +634,13 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
             | "hud_tools"
             | "hud_tip_tool"
             | "hud_tip_armour"
+            | "hud_tip_sword"
+            | "hud_tip_chest"
+            | "hud_tip_stats"
+            | "hud_tip_verdant"
             | "hud_icons_ore"
-            | "hud_icons_armour" => (
+            | "hud_icons_armour"
+            | "hud_icons_hoe" => (
                 Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.12,
@@ -643,7 +680,7 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 -0.14,
             ),
             // The lineup east of the plaza tree, each dwarf holding a forged tool or material.
-            "dwarf_hold_forge" | "dwarf_hold_forge2" => (
+            "dwarf_hold_forge" | "dwarf_hold_forge2" | "dwarf_hold_hoe" => (
                 Vec3::new(5.0, ground + 1.9, 12.0),
                 -std::f32::consts::FRAC_PI_2,
                 -0.14,
@@ -743,6 +780,18 @@ fn presets(list: &str, ground: f32) -> Result<Vec<Pose>, String> {
                 let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
                 (Vec3::from_array(eye), yaw, pitch)
             }
+            // The rarity mockups: `hud_rarity_hotbar_<look>` stands where the hotbar presets do, and
+            // `hud_rarity_pack_<look>` and `hud_rarity_creative_<look>` where the Pack presets do (see `rarity_capture_look`).
+            rarity if rarity.starts_with("hud_rarity_hotbar") => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, -14.0),
+                std::f32::consts::FRAC_PI_2,
+                -0.4,
+            ),
+            rarity if rarity.starts_with("hud_rarity_") => (
+                Vec3::new(0.0, ground + terrane_core::player::EYE_HEIGHT, 12.0),
+                -std::f32::consts::FRAC_PI_2,
+                -0.12,
+            ),
             other => return Err(format!("unknown preset '{other}'")),
         };
         out.push(Pose {

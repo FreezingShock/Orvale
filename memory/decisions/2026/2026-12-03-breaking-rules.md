@@ -1,5 +1,7 @@
 # Breaking rules (2026-12-03)
 
+Status: Decided
+
 - Break time is the block's hardness in seconds, by hand (bare hands). Hardness lives in `crates/orvale/src/breaking.rs`.
   The engine only knows block ids.
 - Creative breaks on the press. Survival holds the left button for the hardness time. Adventure never breaks.

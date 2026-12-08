@@ -1,0 +1,36 @@
+# Farming, part 1: a water bucket pours water into the open cell in front of tilled dirt, and the bucket turns empty.
+# Run: XDG_CONFIG_HOME=<temp folder with settings.txt: cheats = true> TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# Stand at -4 55 -14 (the sample spawn area, pine grass under the aim). Till, then pour on the tilled cell.
+# The pour goes to the cell above the aimed face, which is the player's own cell here: water is not solid, so it is allowed.
+# Bugs this catches: a pour refused because the body overlaps the cell (the bug fixed in this PR), and a bucket that is not swapped.
+# World edits persist between runs, so the till may already be there: the checks are on the result.
+wait_ms 3000
+click left 640 466
+wait_ms 9000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+chat open
+chat type /give iron_hoe 1
+chat send
+wait 20
+give orvale:water_bucket 1
+wait 10
+stand -4 56 -14 0 -1.2
+wait_ms 4000
+key tap Digit1
+wait 10
+click right
+wait_ms 1500
+expect aimed tilled_dirt
+key tap Digit2
+wait 10
+expect count orvale:water_bucket 1
+click right
+wait_ms 2000
+expect count orvale:water_bucket 0
+expect count orvale:bucket 1
+log poured
+shot farming_pour_1_water
+quit
