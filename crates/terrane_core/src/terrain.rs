@@ -1114,20 +1114,24 @@ impl Terrain {
         let patch = fbm(seed ^ salt::GRASS_SHADE, xf * 0.03, zf * 0.03, 3) - 0.5;
         let fine = fbm(seed ^ salt::GRASS_FINE, xf * 0.11, zf * 0.11, 2) - 0.5;
         // Autumn grass also carries a lighter olive where a slow field is high: the old olive shade block, now as tint
-        // noise on the one grass block. Leaves take the same colour, so the trees match the ground.
-        // It follows the autumn field `aut` (a soft ramp), not the biome or the steep wet ramp, so the edges stay soft.
+        // noise on the one grass block. It is weighted by the autumn part of the blend (`autumn_w`), so meadow away from
+        // the autumn biome gets nothing, and the step is a constant olive difference, not a pull toward the light colour,
+        // so the border stays as soft as the blend's own. Leaves take the same colour, so the trees match the ground.
         {
             let olive_light = [188.0, 172.0, 84.0];
-            // The field changes by about 0.04 per block at 0.025 and the ramp is wide, so the step between
-            // neighbouring blocks stays small (the grass-gradient test caps it).
-            let t =
-                aut * smoothstep(
+            let t = autumn_w
+                * smoothstep(
                     0.45,
                     0.75,
                     fbm(seed ^ salt::AUTUMN_SHADE, xf * 0.025, zf * 0.025, 2),
-                ) * 0.5;
-            for (m, &v) in mix.iter_mut().zip(olive_light.iter()) {
-                *m += t * (v - *m);
+                )
+                * 0.5;
+            for ((m, &v), &o) in mix
+                .iter_mut()
+                .zip(olive_light.iter())
+                .zip(OLIVE_GRASS.iter())
+            {
+                *m += t * (v - o as f32);
             }
         }
         let litter = 0.06 * tree_density.clamp(0.0, 1.0);
