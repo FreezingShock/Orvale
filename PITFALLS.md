@@ -84,3 +84,7 @@ This file holds what every thread needs: **Code** (rules for any change to the R
 - **Never put `paths-ignore` on the whole CI workflow.** A skipped workflow reports no check, so the
   required checks sit at "waiting" and auto-merge never fires. Skip single jobs with `if:` instead
   (see `changes` in `ci.yml`).
+
+## Added by retrospective
+
+- **Input script with no checks passed silently.** The GPU check read only the exit code, so a scripted-input file that printed no PASS or FAIL line (no `expect` and no `log` check) would pass. Three creative scripts had stale hotbar coordinates and an old item key. Instead: end each script with `expect` lines, and the GPU check now fails any script whose report has no PASS or FAIL line. Measure hotbar and grid coordinates from a screenshot before writing a script.
