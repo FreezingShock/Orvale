@@ -235,6 +235,9 @@ pub const FONT_DISPLAY: &[u8] = include_bytes!("../assets/fonts/Marcellus-Regula
 pub const FONT_TEXT: &[u8] = include_bytes!("../assets/fonts/Spectral-Regular.ttf");
 /// Spectral SemiBold, for emphasis.
 pub const FONT_TEXT_BOLD: &[u8] = include_bytes!("../assets/fonts/Spectral-SemiBold.ttf");
+/// Pixelify Sans, for numbers only: hotbar counts, bar values and tooltip amounts. Names stay in Spectral.
+/// SIL Open Font License, see `assets/fonts/OFL-PixelifySans.txt`.
+pub const FONT_NUMBERS: &[u8] = include_bytes!("../assets/fonts/PixelifySans-Variable.ttf");
 
 #[cfg(test)]
 mod tests {
