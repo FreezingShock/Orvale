@@ -1,0 +1,317 @@
+//! The player's health: what hurts it, how it comes back, and what death does.
+//!
+//! Pure rules, no graphics and no clock of its own: the app feeds it the frame time, the body's height and whether
+//! it is in water. The numbers are placeholders for the balance pass, written where the rule is.
+//!
+//! - Damage is reduced by Defense with the wiki's shape: taken = amount x 100 / (100 + Defense), so Defense 100
+//!   halves a hit (`stats::Totals`, the same Defense the tooltips show).
+//! - Falls: a fall up to `SAFE_FALL` blocks does nothing. Each block past it costs `FALL_PER_BLOCK` health before
+//!   Defense. Water cancels a fall, and so does flight.
+//! - Regeneration: after `REGEN_DELAY` seconds with no hurt, health comes back at `REGEN_BASE` plus the Regeneration
+//!   stat each second, up to the Health total.
+//! - Death: health at zero. The app shows the death screen for `DEATH_SCREEN` seconds, then calls `respawn`.
+
+use crate::stats::{Stat, Totals};
+
+/// Blocks a body can fall with no damage.
+pub const SAFE_FALL: f32 = 3.0;
+/// Health lost per block fallen past `SAFE_FALL`, before Defense.
+pub const FALL_PER_BLOCK: f32 = 5.0;
+/// Seconds without damage before health starts to come back.
+pub const REGEN_DELAY: f32 = 5.0;
+/// Health per second regained with no Regeneration stat.
+pub const REGEN_BASE: f32 = 1.0;
+/// Seconds the bar stays lit after a hit, and the fade time of the damage label.
+pub const HURT_FLASH: f32 = 0.35;
+/// Seconds the damage label rises and fades after a hit.
+pub const LABEL_TIME: f32 = 1.0;
+/// Seconds a hit's screen shake takes to die away.
+pub const SHAKE_TIME: f32 = 0.3;
+/// The largest screen shake, in radians of view turn, for a hit that takes all of the health.
+pub const SHAKE_MAX: f32 = 0.06;
+/// Seconds the death screen lasts before the respawn.
+pub const DEATH_SCREEN: f32 = 2.0;
+
+/// Health's maximum: the Health total, never below 1.
+pub fn max_health(t: &Totals) -> f32 {
+    t.get(Stat::Health).max(1.0)
+}
+
+/// Damage after Defense: `amount x 100 / (100 + defense)`. A negative Defense is treated as zero.
+pub fn after_defense(amount: f32, defense: f32) -> f32 {
+    amount * 100.0 / (100.0 + defense.max(0.0))
+}
+
+/// Health lost from a fall of `blocks`, before Defense. Zero up to `SAFE_FALL`.
+pub fn fall_damage(blocks: f32) -> f32 {
+    (blocks - SAFE_FALL).max(0.0) * FALL_PER_BLOCK
+}
+
+/// Health and its timers. The HUD reads `hp`, `flash`, `label` and `label_age`; the app writes the rest through the methods.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vitals {
+    /// Current health, from 0 to the maximum.
+    pub hp: f32,
+    /// Seconds since the last hit. Regeneration waits for `REGEN_DELAY`.
+    pub since_hurt: f32,
+    /// 1 at the moment of a hit, falling to 0 over `HURT_FLASH`. The HUD bar brightens with it.
+    pub flash: f32,
+    /// The health lost in the latest hit, shown as a label beside the bar. Hits close together add up.
+    pub label: f32,
+    /// Seconds since the label last changed. The label fades over `LABEL_TIME`.
+    pub label_age: f32,
+    /// The view shake left, in radians of turn. Set by a hit in proportion to the loss, and dying away over `SHAKE_TIME`.
+    pub shake: f32,
+    /// Seconds the body has been dead. Zero while alive.
+    pub dead_for: f32,
+    /// Whether the body is dead. Set when health reaches zero, cleared by `respawn`.
+    pub dead: bool,
+}
+
+impl Vitals {
+    /// Full health at the given maximum.
+    pub fn full(max: f32) -> Self {
+        Self {
+            hp: max,
+            since_hurt: REGEN_DELAY,
+            flash: 0.0,
+            label: 0.0,
+            label_age: LABEL_TIME,
+            shake: 0.0,
+            dead_for: 0.0,
+            dead: false,
+        }
+    }
+
+    /// Hurt the body by `amount` before Defense. Returns the health lost. Does nothing while dead. A hit that
+    /// reduces health to zero or below kills the body.
+    pub fn hurt(&mut self, amount: f32, defense: f32, max: f32) -> f32 {
+        if self.dead || amount <= 0.0 {
+            return 0.0;
+        }
+        let taken = after_defense(amount, defense).min(self.hp);
+        self.hp = (self.hp - taken).max(0.0);
+        self.since_hurt = 0.0;
+        self.flash = 1.0;
+        self.label = if self.label_age < LABEL_TIME {
+            self.label + taken
+        } else {
+            taken
+        };
+        self.label_age = 0.0;
+        self.shake = self.shake.max(SHAKE_MAX * (taken / max).min(1.0));
+        if self.hp <= 0.0 {
+            self.dead = true;
+            self.dead_for = 0.0;
+        }
+        self.clamp(max);
+        taken
+    }
+
+    /// Move the timers on by `dt` seconds and regenerate. `regen` is the Regeneration stat.
+    pub fn tick(&mut self, dt: f32, regen: f32, max: f32) {
+        if self.dead {
+            self.dead_for += dt;
+            return;
+        }
+        self.since_hurt += dt;
+        self.flash = (self.flash - dt / HURT_FLASH).max(0.0);
+        self.label_age += dt;
+        self.shake = (self.shake - SHAKE_MAX * dt / SHAKE_TIME).max(0.0);
+        if self.since_hurt >= REGEN_DELAY && self.hp < max {
+            self.hp = (self.hp + (REGEN_BASE + regen.max(0.0)) * dt).min(max);
+        }
+        self.clamp(max);
+    }
+
+    /// Bring the body back to full health at the plaza, with the hit timers cleared.
+    pub fn respawn(&mut self, max: f32) {
+        *self = Self::full(max);
+    }
+
+    fn clamp(&mut self, max: f32) {
+        self.hp = self.hp.clamp(0.0, max);
+    }
+}
+
+impl Default for Vitals {
+    /// Full health at the base maximum (100), before any gear is counted.
+    fn default() -> Self {
+        Self::full(100.0)
+    }
+}
+
+/// Tracks one fall: the highest point of the body since it left the ground, and the landing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fall {
+    airborne: bool,
+    peak: f32,
+}
+
+impl Fall {
+    /// Feed the body's state each frame. Returns the fall in blocks when the body lands, and `None` otherwise.
+    /// Water and flight cancel a fall in progress.
+    pub fn update(
+        &mut self,
+        feet_y: f32,
+        on_ground: bool,
+        in_water: bool,
+        flying: bool,
+    ) -> Option<f32> {
+        if on_ground || in_water || flying {
+            let landed = self.airborne && on_ground && !in_water && !flying;
+            let blocks = if landed { self.peak - feet_y } else { 0.0 };
+            self.airborne = false;
+            self.peak = feet_y;
+            return (blocks > 0.0).then_some(blocks);
+        }
+        if !self.airborne {
+            self.airborne = true;
+            self.peak = feet_y;
+        }
+        self.peak = self.peak.max(feet_y);
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn defense_halves_a_hit_at_one_hundred() {
+        assert!((after_defense(72.0, 100.0) - 36.0).abs() < 1e-4);
+        assert!((after_defense(72.0, 0.0) - 72.0).abs() < 1e-4);
+        assert!(
+            (after_defense(72.0, -5.0) - 72.0).abs() < 1e-4,
+            "negative defense counts as none"
+        );
+    }
+
+    #[test]
+    fn falls_are_safe_to_three_blocks_then_cost_per_block() {
+        assert_eq!(fall_damage(0.5), 0.0);
+        assert_eq!(fall_damage(SAFE_FALL), 0.0);
+        assert!((fall_damage(5.0) - 2.0 * FALL_PER_BLOCK).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_hit_lowers_health_after_defense_and_flashes() {
+        let mut v = Vitals::full(100.0);
+        let lost = v.hurt(40.0, 100.0, 100.0);
+        assert!((lost - 20.0).abs() < 1e-4);
+        assert!((v.hp - 80.0).abs() < 1e-4);
+        assert_eq!(v.flash, 1.0);
+        assert!((v.label - 20.0).abs() < 1e-4, "the label shows the loss");
+        assert!(
+            v.shake > 0.0 && v.shake <= SHAKE_MAX,
+            "a hit shakes the view a little"
+        );
+        assert!(!v.dead);
+    }
+
+    #[test]
+    fn hits_close_together_add_up_on_the_label_and_a_late_hit_restarts_it() {
+        let mut v = Vitals::full(100.0);
+        v.hurt(10.0, 0.0, 100.0);
+        v.tick(0.2, 0.0, 100.0);
+        v.hurt(5.0, 0.0, 100.0);
+        assert!(
+            (v.label - 15.0).abs() < 1e-4,
+            "second hit is added: {}",
+            v.label
+        );
+        v.tick(LABEL_TIME + 0.1, 0.0, 100.0);
+        v.hurt(3.0, 0.0, 100.0);
+        assert!((v.label - 3.0).abs() < 1e-4, "after the fade it restarts");
+    }
+
+    #[test]
+    fn health_never_goes_below_zero_and_death_is_set() {
+        let mut v = Vitals::full(100.0);
+        let lost = v.hurt(500.0, 0.0, 100.0);
+        assert!((lost - 100.0).abs() < 1e-4);
+        assert_eq!(v.hp, 0.0);
+        assert!(v.dead);
+        assert_eq!(
+            v.hurt(10.0, 0.0, 100.0),
+            0.0,
+            "a dead body takes no more damage"
+        );
+    }
+
+    #[test]
+    fn regeneration_waits_then_climbs_to_the_maximum() {
+        let mut v = Vitals::full(100.0);
+        v.hurt(50.0, 0.0, 100.0);
+        v.tick(REGEN_DELAY - 0.5, 0.0, 100.0);
+        assert!((v.hp - 50.0).abs() < 1e-4, "no regen inside the delay");
+        v.tick(1.0, 2.0, 100.0);
+        assert!(
+            v.hp > 50.0 && v.hp < 60.0,
+            "regen runs after the delay: {}",
+            v.hp
+        );
+        v.tick(1000.0, 0.0, 100.0);
+        assert_eq!(v.hp, 100.0);
+    }
+
+    #[test]
+    fn respawn_restores_full_health_and_clears_death() {
+        let mut v = Vitals::full(100.0);
+        v.hurt(1000.0, 0.0, 100.0);
+        v.tick(0.5, 0.0, 100.0);
+        v.respawn(100.0);
+        assert!(!v.dead);
+        assert_eq!(v.hp, 100.0);
+        assert_eq!(v.label, 0.0);
+    }
+
+    #[test]
+    fn a_fall_reports_its_height_on_landing() {
+        let mut f = Fall::default();
+        assert_eq!(
+            f.update(10.0, true, false, false),
+            None,
+            "standing does nothing"
+        );
+        assert_eq!(
+            f.update(10.0, false, false, false),
+            None,
+            "leaving the ground starts it"
+        );
+        assert_eq!(
+            f.update(12.0, false, false, false),
+            None,
+            "rising climbs the peak"
+        );
+        assert_eq!(f.update(9.0, false, false, false), None);
+        assert_eq!(
+            f.update(9.0, true, false, false),
+            Some(3.0),
+            "land: peak 12 to feet 9"
+        );
+    }
+
+    #[test]
+    fn water_and_flight_cancel_a_fall() {
+        let mut f = Fall::default();
+        f.update(20.0, false, false, false);
+        assert_eq!(
+            f.update(10.0, false, true, false),
+            None,
+            "entering water cancels"
+        );
+        assert_eq!(
+            f.update(10.0, true, false, false),
+            None,
+            "landing after water is not a fall"
+        );
+        f.update(20.0, false, false, false);
+        assert_eq!(
+            f.update(10.0, true, false, true),
+            None,
+            "flying lands without damage"
+        );
+    }
+}
