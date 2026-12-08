@@ -35,10 +35,18 @@ pub trait SpawnContent: Sync {
     fn surface_in(&self, _biome: Biome, dx: i32, dz: i32, seed: u64) -> Option<Block> {
         self.surface(dx, dz, seed)
     }
+    /// The bearings (radians, `atan2(dz, dx)` from the plaza centre) where world trails cross a circle of
+    /// `APPROACH_RADIUS` blocks round the plaza, in increasing order. `WorldPlan::with_spawn` calls it once, before any
+    /// block is asked for, so the content can lay a gate and a road where each trail arrives. Pure in `seed`: the
+    /// same seed always gets the same bearings. The default ignores them.
+    fn approaches(&self, _seed: u64, _bearings: &[f32]) {}
     /// The content's own source text. It is hashed into the generated-chunk cache's version, so changing the
     /// content clears the cache. Content with no source returns an empty string.
     fn source(&self) -> &'static str;
 }
+
+/// The radius, in blocks from the plaza centre, at which `SpawnContent::approaches` measures where trails come in.
+pub const APPROACH_RADIUS: f32 = 34.0;
 
 /// The empty plaza: no buildings, no paving, no lanterns.
 pub struct NoSpawn;
