@@ -79,10 +79,10 @@ wait 10
 
 key tap KeyM
 wait 20
-expect pack open
+expect book open
 key tap Escape
 wait 20
-expect pack closed
+expect book closed
 mark
 key down KeyW
 wait 90
