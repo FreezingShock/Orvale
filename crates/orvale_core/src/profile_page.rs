@@ -57,6 +57,28 @@ const FISHING: &[Attribute] = &[
     line("Line Strength", 0.05, false),
 ];
 
+/// The stat an attribute stands for, so its tooltip row can show that stat's icon and colour. Names with no stat yet
+/// return `None` and show the shared fallback icon.
+pub fn stat_of(name: &str) -> Option<crate::stats::Stat> {
+    use crate::stats::Stat;
+    Some(match name {
+        "Health" => Stat::Health,
+        "Speed" => Stat::Speed,
+        "Crit Chance" => Stat::CritChance,
+        "Crit Damage" => Stat::CritDamage,
+        "Damage" => Stat::Strength,
+        "Attack Speed" => Stat::AttackSpeed,
+        "Mining Speed" => Stat::MiningSpeed,
+        "Breaking Power" => Stat::BreakingPower,
+        "Mining Fortune" | "Ore Luck" => Stat::MiningFortune,
+        "Chop Power" => Stat::ChopPower,
+        "Sapling Luck" => Stat::ForagingFortune,
+        "Crop Yield" => Stat::FarmingFortune,
+        "Bite Speed" | "Catch Luck" => Stat::FishingSpeed,
+        _ => return None,
+    })
+}
+
 /// The colour an attribute's name shows in the hover list. Each name has its own hue, from the Orvale palette.
 pub fn tint(name: &str) -> Rgb {
     crate::stats::REGISTRY
