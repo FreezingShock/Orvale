@@ -404,8 +404,8 @@ pub fn gear_lines(gear: &Gear) -> Vec<(Stat, f32)> {
             let tier = sets::set_of(def.key).map_or(0, |set| set.tier);
             let t = f32::from(tier);
             vec![
-                (Stat::Defense, 2.0 + 2.0 * t),
                 (Stat::Health, 5.0 + 5.0 * t),
+                (Stat::Defense, 2.0 + 2.0 * t),
             ]
         }
         Layer::Tool(action) => {
