@@ -20,8 +20,8 @@ game closes. It is a windows-subsystem program on Windows, so it never shows a c
   `reopen_after`, `wait_until_exited`, `is_running`.
 - `crates/orvale_launcher/src/single.rs`: one launcher at a time. An exclusive lock on `launcher.lock` in the config folder,
   owned by the OS (ends with the process, no stale lock). A second launcher is refused (confirm the exact behaviour in `single.rs`).
-- `crates/orvale_launcher/src/worlds.rs`: `load()` lists `saves/seed_<n>/` with each world's `time.txt`; `ago(played)` for
-  "played 3 days ago". Read-only: the game writes these.
+- `crates/orvale_launcher/src/worlds.rs`: `load()` lists `saves/seed_<n>/` and takes each folder's last-written time (from `time.txt`, else the folder); `ago(played)` for
+  "played 3 days ago". The card shows no clock line (removed 8 Dec 2026, PR #660). Read-only: the game writes these.
 - `crates/orvale_launcher/src/ui.rs`: the drawn parts: the cairn mark, the round action button, the progress ring, the
   confirmation tick, small icons. Colours from `orvale_core::theme`.
 - Shared logic in `crates/orvale_core/src/`: `update.rs` (`status_from_count`, `repo_root`, `is_compiling_line`,

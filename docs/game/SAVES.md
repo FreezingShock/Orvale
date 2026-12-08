@@ -10,7 +10,7 @@ Inside it:
 | File | What | Written by |
 | --- | --- | --- |
 | `d.<x>.<y>.<z>.trn` | Block edits, per 16 by 16 by 16 chunk region (terrane_core `region.rs`) | the world thread, every 30 s, on Back to Title, and on Quit |
-| `time.txt` | The world clock, for the launcher's panel | the sky, every 10 s |
+| `time.txt` | The world clock (the game's sky); the launcher reads its modified time only, for "played N ago" | the sky, every 10 s |
 | `player.sav` | The player: bag, hotbar, equipment, progress, mode, pose, crafting grid | the window, every 30 s, on Back to Title, on Quit or window close, and before the seed changes |
 | `player.sav.bak` | The last good `player.sav` before the current one | written with `player.sav` |
 | `player.sav.damaged-<unix>` | A save that could not be read, kept for a person to look at | set aside on load, never deleted |
