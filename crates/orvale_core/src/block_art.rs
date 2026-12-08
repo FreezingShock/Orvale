@@ -385,10 +385,7 @@ mod tests {
     #[test]
     fn table_is_magenta_past_the_blocks() {
         let t = table();
-        assert_eq!(
-            t[terrane_core::block::ID_SPACE - 1][0] & 0xff_ffff,
-            0xff_00ff
-        );
+        assert_eq!(t[t.len() - 1][0] & 0xff_ffff, 0xff_00ff);
         assert_eq!(t[0][3] & 0xff, 128);
     }
 }

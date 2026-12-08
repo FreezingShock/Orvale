@@ -450,6 +450,14 @@ pub fn block_look(id: BlockId) -> Look {
             glow,
         };
     }
+    if let Some((wood, _)) = crate::doors::door_of(id) {
+        // A door item is the whole door, held upright.
+        return Look {
+            pieces: voxel_pieces(&crate::doors::item_voxels(wood), 32),
+            form: Form::Plant,
+            glow,
+        };
+    }
     if let Some(i) = crate::carpentry::fence_index(id) {
         // A fence is its post with a rail either side, held upright like a plant.
         return Look {

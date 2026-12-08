@@ -71,6 +71,10 @@ pub fn is_item_state(id: BlockId) -> bool {
         return s.facing == terrane_core::model::Dir::South
             && s.half == crate::stairs::Half::Bottom;
     }
+    // A door is its first shape; the other seven are what a swing or a placement makes.
+    if let Some((_, d)) = crate::doors::door_of(id) {
+        return d.index() == 0;
+    }
     crate::models::attach_of(id).is_none_or(|a| a == Attach::Floor)
 }
 

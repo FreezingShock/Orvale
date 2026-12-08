@@ -519,6 +519,7 @@ impl Gpu {
             outline_count: 0,
             outline_halo_count: 0,
             outline_block: None,
+            outline_other: None,
             crack,
             crack_buf,
             crack_count: 0,

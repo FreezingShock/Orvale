@@ -316,6 +316,7 @@ impl Player {
     /// `events` holds what happened during this call.
     pub fn step(&mut self, world: &mut impl Blocks, input: Input, dt: f32) {
         self.events = 0;
+        free_soft_cells(world, self.feet);
         let mut left = dt.max(0.0);
         while left > 0.0 {
             let h = left.min(MAX_SUBSTEP);
@@ -681,11 +682,45 @@ fn bounds(feet: [f32; 3]) -> ([f32; 3], [f32; 3]) {
 
 /// Inclusive range of block cells the body overlaps. The edges are shrunk by `EPS`, so a body that
 /// touches a face does not count as inside the block beyond it.
+fn cells_of(feet: [f32; 3]) -> ([i32; 3], [i32; 3]) {
+    cells(feet)
+}
+
 fn cells(feet: [f32; 3]) -> ([i32; 3], [i32; 3]) {
     let (lo, hi) = bounds(feet);
     let a = lo.map(|v| (v + EPS).floor() as i32);
     let b = hi.map(|v| (v - EPS).ceil() as i32 - 1);
     (a, b)
+}
+
+thread_local! {
+    /// Cells holding a soft collider the body was already inside at the start of the step (see
+    /// `block::mark_soft_collider`): they do not block until the body is out of them.
+    static FREED: std::cell::RefCell<Vec<[i32; 3]>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Works out the cells a door has shut on, for this step.
+fn free_soft_cells(world: &mut impl Blocks, feet: [f32; 3]) {
+    let mut cells = Vec::new();
+    if crate::block::has_soft_colliders() {
+        let (a, b) = cells_of(feet);
+        for x in a[0]..=b[0] {
+            for y in a[1]..=b[1] {
+                for z in a[2]..=b[2] {
+                    let id = world.block(x, y, z);
+                    if crate::block::is_soft_collider(id) {
+                        if let Some(bx) = crate::block::collider(id) {
+                            let (lo, hi) = bounds(feet);
+                            if overlaps(lo, hi, [x, y, z], bx) {
+                                cells.push([x, y, z]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    FREED.with(|f| *f.borrow_mut() = cells);
 }
 
 const FULL: [f32; 6] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
@@ -705,6 +740,9 @@ fn cell_box(b: BlockId) -> Option<[f32; 6]> {
 fn box_at(world: &mut impl Blocks, x: i32, y: i32, z: i32) -> Option<[f32; 6]> {
     if y < 0 {
         return Some(FULL);
+    }
+    if crate::block::has_soft_colliders() && FREED.with(|f| f.borrow().contains(&[x, y, z])) {
+        return None;
     }
     let own = cell_box(world.block(x, y, z));
     if y == 0 || !crate::block::has_tall_colliders() {
@@ -1721,6 +1759,29 @@ mod tests {
         crate::block::mark_slab_block(SLAB_HIGH, STONE, crate::block::SlabHalf::Top);
         crate::block::mark_prop_block(FENCE);
         crate::block::mark_collider(FENCE, [0.2, 0.0, 0.2, 0.8, 1.5, 0.8]);
+    }
+
+    const SOFT_DOOR: BlockId = 253;
+
+    #[test]
+    fn a_soft_collider_blocks_a_body_outside_but_lets_one_inside_walk_out() {
+        crate::block::mark_collider(SOFT_DOOR, [0.0, 0.0, 0.0, 1.0, 1.0, 0.25]);
+        crate::block::mark_soft_collider(SOFT_DOOR);
+        let mut w = Grid(|x, y, z| match (x, y, z) {
+            (_, y, _) if y < 10 => STONE,
+            (0, 10..=11, 0) => SOFT_DOOR,
+            _ => AIR,
+        });
+        // Outside, walking into it: stopped.
+        let mut p = walk(0.5, 10.0, -1.0);
+        run(&mut p, &mut w, forward(0.0, 1.0), 1.5);
+        assert!(p.feet[2] < 0.0, "stopped at the door, z {}", p.feet[2]);
+        // Inside it when it shut: walks straight out the far side, and it is solid again behind them.
+        let mut q = walk(0.5, 10.0, 0.1);
+        run(&mut q, &mut w, forward(0.0, 1.0), 1.5);
+        assert!(q.feet[2] > 1.0, "walked out, z {}", q.feet[2]);
+        run(&mut q, &mut w, forward(0.0, -1.0), 1.5);
+        assert!(q.feet[2] > 0.25, "blocked coming back, z {}", q.feet[2]);
     }
 
     #[test]

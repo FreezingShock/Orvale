@@ -314,6 +314,29 @@ pub fn mark_collider(b: BlockId, bounds: [f32; 6]) {
     COLLIDER_MARKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
 }
 
+static SOFT_MARKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+static ANY_SOFT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Marks a collider as soft: it blocks the body, except while the body is already inside it (a door that shut on the
+/// player), so nobody is trapped or shoved by it. Mark the block with `mark_collider` too.
+pub fn mark_soft_collider(b: BlockId) {
+    let (w, m) = bit_of(b);
+    SOFT_MARKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+    ANY_SOFT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[inline]
+pub fn is_soft_collider(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    SOFT_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
+}
+
+#[inline]
+pub fn has_soft_colliders() -> bool {
+    ANY_SOFT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The collision box of block `b`, when it has one of its own. A block with none collides as a whole cell if it is
 /// solid (the body's own rule), and not at all otherwise.
 #[inline]
