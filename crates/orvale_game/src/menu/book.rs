@@ -1856,11 +1856,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     let dark = terrane_app::menu::tooltip::mix(acc, [0, 0, 0], 0.6);
     terrane_app::menu::tooltip::pill(&p, pill_rect, &tag, acc, ink, dark);
     cy += 34.0 + 6.0;
-    p.rect_filled(
-        Rect::from_min_size(Pos2::new(x0, cy), Vec2::new(theme::ORNAMENT_RULE_W, 2.0)),
-        0.0,
-        col(theme::EMBER, a),
-    );
+    terrane_app::menu::tooltip::rule(&p, x0, cy, theme::ORNAMENT_RULE_W, col(theme::EMBER, a));
     cy += 12.0;
     let bh = blurb.size().y;
     p.galley_with_override_text_color(Pos2::new(x0, cy), blurb, col(theme::CREAM, a));
@@ -1875,7 +1871,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             Pos2::new(x0, cy + 13.0),
             Align2::LEFT_CENTER,
             k_,
-            body_font(14.0),
+            body_font(terrane_app::menu::tooltip::LINE_SIZE),
             theme::MUTED,
             a,
         );
@@ -1885,7 +1881,7 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
             Pos2::new(full.right() - 22.0, cy + 13.0),
             Align2::RIGHT_CENTER,
             v,
-            body_font(14.0),
+            body_font(terrane_app::menu::tooltip::LINE_SIZE),
             if gold { theme::EMBER } else { theme::CREAM },
             a,
         );
