@@ -1,0 +1,14 @@
+# Health: a fall of 20 blocks costs about 85 health (17 blocks past the 3 safe, at 5 each), with no gear. From full
+# health (100) the body is left with about 15. Same start and ground as health_ledge_fall_6.input. The waits are long
+# because the body falls slowly on a software renderer (a 20-block drop took about 8 s to land in capture runs).
+wait_ms 5000
+click left 640 466
+wait_ms 4000
+expect menu closed
+expect health 99.5 100.5
+stand -4 75 -4 0 0
+wait_ms 9000
+log after_drop
+expect health 13 17
+shot health_after_20_block_fall
+quit
