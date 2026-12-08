@@ -222,11 +222,37 @@ impl App {
                     format!("expect slot hot {col} {} (got {got})", shown(item)),
                 )
             }
-            Check::Grid { cell, item } => {
-                let got = self.hud.grid[*cell].map_or("", |(k, _)| k);
+            Check::Grid { cell, item, count } => {
+                let (got, n) = self.hud.grid[*cell].map_or(("", 0), |(k, n)| (k, n));
+                let counted = count.is_none_or(|c| c == n);
                 (
-                    got == item,
-                    format!("expect grid {cell} {} (got {})", shown(item), shown(got)),
+                    got == item && counted,
+                    format!(
+                        "expect grid {cell} {} {} (got {} x{n})",
+                        shown(item),
+                        count.map_or(String::new(), |c| format!("x{c}")),
+                        shown(got)
+                    ),
+                )
+            }
+            Check::Owned { item, n } => {
+                use orvale_core::gameplay::inventory::Stack;
+                let in_cells: u32 = self
+                    .hud
+                    .grid
+                    .iter()
+                    .flatten()
+                    .filter(|(k, _)| k == item)
+                    .map(|(_, c)| *c)
+                    .sum();
+                let held = match self.hud.drag.as_ref().map(|d| &d.stack) {
+                    Some(Stack::Material { key, count }) if key == item => *count,
+                    _ => 0,
+                };
+                let got = self.profile.inventory.count(item) + in_cells + held;
+                (
+                    got == *n,
+                    format!("expect owned {item} {n} (bag + grid + hand = {got})"),
                 )
             }
             Check::Hand(held) => {

@@ -190,8 +190,14 @@ pub struct Hud {
     pub craft_open: bool,
     /// How far the crafting window has slid in: a shared `motion::Tween`, 0 just opened to 1 in place.
     pub craft_t: Tween,
-    /// What the crafting search bar holds.
+    /// What the recipe book's search bar holds.
     pub craft_search: String,
+    /// The recipe book's Craftable toggle: only recipes that can be made now (true), or every unlocked one (false).
+    pub craft_craftable: bool,
+    /// The recipe last clicked in the book, kept for its footer.
+    pub craft_pick: Option<&'static str>,
+    /// Seconds until recipes are unlocked from what the player holds again.
+    unlock_in: f32,
     /// The creative window is open (E in Creative mode). It is a face of the Pack: `pack_open` is true too.
     pub creative_open: bool,
     /// The creative window's selected tab: 0 is All, then the categories in order.
@@ -222,8 +228,10 @@ pub struct Hud {
     pub craft_failed: bool,
     /// How far the crafting window's recipe list is scrolled, in points from its top.
     pub craft_scroll: f32,
-    /// The 2 by 2 crafting grid: the material kind and count placed in each cell, `None` when empty.
+    /// The 2 by 2 crafting grid: the materials really held in each cell (they left the bag), `None` when empty.
     pub grid: [Option<(&'static str, u32)>; 4],
+    /// The recipe the recipe book filled the grid for. It wins when two recipes fit the cells; cleared when the grid empties.
+    pub grid_prefer: Option<&'static str>,
     /// The screen this frame, in egui points. Set by `show`.
     pub screen: Option<Rect>,
     /// The Pack's clear cutout, where the dwarf stands, in egui points. Set by the Pack while it is open.
@@ -1413,7 +1421,7 @@ pub fn hand_click(
         }
         return true;
     }
-    let Some(stack) = slots::pick(profile, slot, one) else {
+    let Some(stack) = slots::pick(&mut hud.grid, profile, slot, one) else {
         return false;
     };
     hud.drag = Some(new_drag(ctx, slot, stack, rect, true));
@@ -1468,6 +1476,31 @@ pub fn shift_equip(ctx: &Context, hud: &mut Hud, profile: &mut Profile, bag: usi
         hud.cues.push(orvale_core::sound::Event::Equip);
     }
     worn
+}
+
+/// Shift-click in the Pack, Minecraft's way. Gear goes on (`shift_equip`); any other stack moves between the hotbar and
+/// the storage rows; a stack in a crafting cell or a worn slot goes back to the bag. The crafting grid is never the
+/// target. Returns true when the click was taken (even if nothing had room), so it does not also select or pick up.
+pub fn shift_click(ctx: &Context, hud: &mut Hud, profile: &mut Profile, slot: Slot) -> bool {
+    let shift = hud.shift_held || ctx.input(|i| i.modifiers.shift);
+    if !shift || hud.drag.is_some() {
+        return false;
+    }
+    if let Some(a) = slots::bag_of(slot, profile) {
+        if shift_equip(ctx, hud, profile, a) {
+            return true;
+        }
+    }
+    // Creative shift-click clears the slot instead (`shift_clear`).
+    if hud.creative_mode && matches!(slot, Slot::Bag(_) | Slot::Hotbar(_)) {
+        return false;
+    }
+    let had = slots::source_stack(&hud.grid, profile, slot).is_some();
+    if slots::shift_move(&mut hud.grid, profile, slot) {
+        hud.cues.push(orvale_core::sound::Event::SlotClick);
+        hud.pops.push((slot, 0.0));
+    }
+    had
 }
 
 /// Whether this frame's pointer release puts the stack down. Only a dragged stack is put down by the release; a stack
@@ -1740,6 +1773,26 @@ pub fn update(ctx: &Context, hud: &mut Hud, profile: &mut Profile) {
     let (pointer, released) = ctx.input(|i| (i.pointer.latest_pos(), i.pointer.primary_released()));
     if !hud.creative_open {
         hud.creative_trash = None;
+    }
+    if !hud.pack_open {
+        // Closing the Pack hands the crafting cells back to the bag (what does not fit stays in its cell).
+        slots::return_grid(&mut hud.grid, profile);
+    }
+    if hud.grid.iter().all(Option::is_none) {
+        hud.grid_prefer = None;
+    }
+    // Getting a material unlocks the recipes that use it. Creative has them all.
+    hud.unlock_in -= dt;
+    if hud.unlock_in <= 0.0 {
+        hud.unlock_in = 0.4;
+        let held: Vec<&str> = hud.grid.iter().flatten().map(|&(k, _)| k).collect();
+        if hud.creative_mode {
+            for r in orvale_core::gameplay::recipe::all() {
+                profile.collections.unlock_recipe(r.key);
+            }
+        } else {
+            orvale_core::gameplay::recipe::sync_unlocks(profile, &held);
+        }
     }
     let Some(mut d) = hud.drag.take() else {
         return;

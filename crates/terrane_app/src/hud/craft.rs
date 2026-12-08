@@ -1,7 +1,10 @@
-//! The crafting window, opened by the crafting button in the Pack. A search bar sits over the recipes in the data,
-//! and a click on a recipe crafts it from the bag. The window sits left of the Pack, so the two never cover each
-//! other. Typing goes to the search bar: while this window is open, the app sends no keys to the game (see
-//! `App::on_key`).
+//! The Recipe Book, opened by the crafting button in the Pack. It sits left of the Pack, so the two never cover each
+//! other, and lists the recipes the player has unlocked as a grid of slots: each shows the item it makes, and the number
+//! of times the bag (and the crafting cells) can make it. A Craftable / All toggle and a search bar narrow the grid.
+//! A click on a recipe fills the Pack's 2 by 2 grid from the bag (shift-click fills as many batches as the bag has);
+//! the output slot then crafts it. Hovering a slot shows the item's own tooltip, and the footer lists what the recipe
+//! takes against what the bag holds. Typing goes to the search bar: while this window is open, the app sends no keys
+//! to the game (see `App::on_key`).
 
 use super::pack::panel;
 use super::{body, colour, display, Hud};
@@ -10,26 +13,43 @@ use egui::{
     pos2, vec2, Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke,
     StrokeKind, TextEdit,
 };
+use orvale_core::gameplay::inventory::Stack;
 use orvale_core::gameplay::profile::Profile;
 use orvale_core::gameplay::recipe::{self, Recipe};
 use orvale_core::theme;
 use terrane_core::color::mix_rgb;
 use terrane_ui::motion;
 
-const W: f32 = 300.0;
-const H: f32 = 380.0;
-const ROW: f32 = 60.0;
+/// Slots across, the slot's side and the gap between slots (points).
+const COLS: usize = 5;
+const SLOT: f32 = 52.0;
+const GAP: f32 = 6.0;
+const PAD: f32 = 20.0;
+const W: f32 = PAD * 2.0 + COLS as f32 * SLOT + (COLS - 1) as f32 * GAP;
+const H: f32 = 470.0;
 /// The gap between the Pack's right edge and the window.
-const GAP: f32 = 24.0;
+const GAP_TO_PACK: f32 = 24.0;
 /// How far the window starts to the right of its resting place, in pixels, before it slides in. Its time and ease
 /// come from `motion` (the shared open time, out-cubic).
 const SLIDE_PX: f32 = 56.0;
-/// The recipe list's top, measured from the window's top, and the room kept under it for the note.
-const LIST_TOP: f32 = 116.0;
-const NOTE_ROOM: f32 = 44.0;
+/// The toggle chips' top, and the slot grid's top, measured from the window's top.
+const TOGGLE_TOP: f32 = 110.0;
+const GRID_TOP: f32 = 148.0;
+/// The room kept under the grid for the footer (the recipe's needs and the hint).
+const FOOTER_ROOM: f32 = 96.0;
 
-/// Draws the window to the right of the Pack, whose rectangle is `pack`, sliding it in from the right
-/// when it opens. Clicking a recipe crafts it. Does nothing while the window is closed.
+/// The slots the grid shows for a list of recipes: the recipe, the stack drawn in its slot and how many times the
+/// player can make it now. A gear recipe draws the piece; an item recipe draws one of what it makes (the number in the
+/// corner is the craftable count, not the recipe's output count).
+fn slot_stack(r: &Recipe) -> Stack {
+    match r.output() {
+        Stack::Material { key, .. } => Stack::Material { key, count: 1 },
+        gear => gear,
+    }
+}
+
+/// Draws the Recipe Book to the right of the Pack, whose rectangle is `pack`, sliding it in from the right when it
+/// opens. Clicking a recipe fills the crafting grid. Does nothing while the window is closed.
 pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     // The slide: `craft_t` plays from 0 to 1 while the window is open. Closed, it rests at 0, so the next open slides in.
     if !hud.craft_open {
@@ -44,9 +64,17 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
     }
     let screen = ctx.screen_rect();
     let away = (1.0 - hud.craft_t.eased(motion::out_cubic)) * SLIDE_PX;
-    let x = (pack.right() + GAP + away).min(screen.right() - W - 12.0);
+    let x = (pack.right() + GAP_TO_PACK + away).min(screen.right() - W - 12.0);
     let o = pos2(x, pack.center().y - H * 0.5);
-    let mut craft: Option<Recipe> = None;
+    let rows = recipe::book(
+        profile,
+        hud.creative_mode,
+        &hud.grid,
+        &hud.craft_search,
+        hud.craft_craftable,
+    );
+    let mut fill: Option<(Recipe, bool)> = None;
+    let mut hovered: Option<(Recipe, u32)> = None;
 
     egui::Area::new(Id::new("hud_craft"))
         .fixed_pos(o)
@@ -61,20 +89,20 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
                 panel(&p, o, W, H);
             }
             p.text(
-                o + vec2(20.0, 18.0),
+                o + vec2(PAD, 18.0),
                 Align2::LEFT_TOP,
-                "Crafting",
+                "Recipe Book",
                 display(24.0),
                 colour(theme::CREAM),
             );
             p.rect_filled(
-                Rect::from_min_size(o + vec2(20.0, 52.0), vec2(40.0, 4.0)),
+                Rect::from_min_size(o + vec2(PAD, 52.0), vec2(40.0, 4.0)),
                 0.0,
                 colour(theme::EMBER),
             );
 
             // The search bar. It keeps the keyboard while the window is open.
-            let bar = Rect::from_min_size(o + vec2(20.0, 68.0), vec2(W - 40.0, 34.0));
+            let bar = Rect::from_min_size(o + vec2(PAD, 68.0), vec2(W - 2.0 * PAD, 34.0));
             let search = ui.put(
                 bar,
                 TextEdit::singleline(&mut hud.craft_search)
@@ -83,98 +111,216 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, pack: Rect) {
             );
             search.request_focus();
 
-            // The recipes that match, filtered as the search changes. The list scrolls with the wheel when it is
-            // longer than the window: the rows are clipped to the list's box, and only the ones in it are clickable.
-            let list = recipe::matching(&hud.craft_search);
-            let list_rect =
-                Rect::from_min_max(o + vec2(20.0, LIST_TOP), o + vec2(W - 20.0, H - NOTE_ROOM));
-            let content = list.len() as f32 * ROW;
-            let max_scroll = (content - list_rect.height()).max(0.0);
+            // The toggle: Craftable shows only what can be made now, All shows every unlocked recipe.
+            for (n, (label, all)) in [("Craftable", false), ("All", true)]
+                .into_iter()
+                .enumerate()
+            {
+                let chip = Rect::from_min_size(
+                    o + vec2(PAD + n as f32 * 100.0, TOGGLE_TOP),
+                    vec2(94.0, 28.0),
+                );
+                let resp = ui.interact(chip, Id::new(("book_toggle", n)), Sense::click());
+                let on = hud.craft_craftable != all;
+                look::chamfer_fill(
+                    &p,
+                    chip,
+                    5.0,
+                    colour(if on {
+                        theme::HAZE
+                    } else if resp.hovered() {
+                        theme::PANEL_HI
+                    } else {
+                        theme::DUSK
+                    }),
+                );
+                look::bevel(
+                    &p,
+                    chip,
+                    5.0,
+                    colour(if on { theme::GLOW } else { theme::STROKE }),
+                    if on { 0.5 } else { 0.18 },
+                );
+                p.text(
+                    chip.center(),
+                    Align2::CENTER_CENTER,
+                    label,
+                    display(15.0),
+                    colour(if on {
+                        theme::GLOW
+                    } else if resp.hovered() {
+                        theme::CREAM
+                    } else {
+                        theme::MUTED
+                    }),
+                );
+                if resp.clicked() {
+                    hud.craft_craftable = !all;
+                    hud.craft_scroll = 0.0;
+                }
+            }
+
+            // The grid of recipes. It scrolls with the wheel when it holds more rows than fit: slots are clipped to the
+            // grid's box and only the visible ones are clickable.
+            let list =
+                Rect::from_min_max(o + vec2(PAD, GRID_TOP), o + vec2(W - PAD, H - FOOTER_ROOM));
+            let line = rows.len().div_ceil(COLS) as f32 * (SLOT + GAP) - GAP;
+            let max_scroll = (line - list.height()).max(0.0);
             let over = ctx
                 .pointer_hover_pos()
                 .is_some_and(|pos| Rect::from_min_size(o, vec2(W, H)).contains(pos));
             if over {
-                let wheel = ctx.input(|i| i.raw_scroll_delta.y);
-                hud.craft_scroll -= wheel;
+                hud.craft_scroll -= ctx.input(|i| i.raw_scroll_delta.y);
             }
             hud.craft_scroll = hud.craft_scroll.clamp(0.0, max_scroll);
-            let clipped = p.with_clip_rect(list_rect);
-            if list.is_empty() {
+            let clipped = p.with_clip_rect(list);
+            if rows.is_empty() {
+                let note = if !hud.craft_search.trim().is_empty() {
+                    "No recipe matches."
+                } else if !hud.craft_craftable {
+                    "No recipes yet. Gather materials to unlock them."
+                } else {
+                    "Nothing to craft right now."
+                };
                 p.text(
-                    o + vec2(20.0, 116.0),
+                    list.left_top() + vec2(0.0, 8.0),
                     Align2::LEFT_TOP,
-                    "No recipe matches.",
+                    note,
                     body(15.0),
                     colour(theme::FAINT),
                 );
             }
-            for (n, def) in list.iter().enumerate() {
-                let top = list_rect.top() + n as f32 * ROW - hud.craft_scroll;
-                let r = Rect::from_min_size(pos2(list_rect.left(), top), vec2(W - 40.0, ROW - 6.0));
-                if !r.intersects(list_rect) {
+            for (n, (r, can)) in rows.iter().enumerate() {
+                let (col, row) = (n % COLS, n / COLS);
+                let at = pos2(
+                    list.left() + col as f32 * (SLOT + GAP),
+                    list.top() + row as f32 * (SLOT + GAP) - hud.craft_scroll,
+                );
+                let cell = Rect::from_min_size(at, vec2(SLOT, SLOT));
+                if !cell.intersects(list) {
                     continue;
                 }
-                let seen = r.intersect(list_rect);
-                let resp = ui.interact(seen, Id::new(("craft_row", def.key)), Sense::click());
-                let fill = if resp.hovered() {
-                    theme::HAZE
+                let resp = ui.interact(
+                    cell.intersect(list),
+                    Id::new(("book_slot", r.key)),
+                    Sense::click(),
+                );
+                let stack = slot_stack(r);
+                let lit = resp.hovered() || hud.craft_pick == Some(r.key);
+                super::paint_slot(
+                    &clipped,
+                    cell,
+                    Some(&stack),
+                    hud.craft_pick == Some(r.key),
+                    None,
+                    resp.hovered(),
+                );
+                let _ = lit;
+                if *can == 0 {
+                    // Cannot be made now: the icon is dimmed, and there is no number.
+                    clipped.rect_filled(
+                        cell,
+                        0.0,
+                        Color32::from_rgba_unmultiplied(14, 16, 32, 140),
+                    );
                 } else {
-                    theme::DUSK
-                };
-                clipped.rect_filled(r, 0.0, colour(fill));
-                clipped.rect_stroke(
-                    r,
-                    0.0,
-                    Stroke::new(1.0_f32, colour(theme::STROKE)),
-                    StrokeKind::Inside,
-                );
-                clipped.text(
-                    r.left_top() + vec2(10.0, 6.0),
-                    Align2::LEFT_TOP,
-                    def.name,
-                    display(16.0),
-                    colour(theme::CREAM),
-                );
-                let cost: Vec<String> = def
-                    .ingredients
-                    .iter()
-                    .map(|(key, n)| format!("{n} {}", recipe::kind_name(key)))
-                    .collect();
-                clipped.text(
-                    r.left_top() + vec2(10.0, 30.0),
-                    Align2::LEFT_TOP,
-                    cost.join(" · "),
-                    body(14.0),
-                    colour(theme::MUTED),
-                );
+                    look::paint_digits(
+                        &clipped,
+                        cell.right_bottom() + vec2(-4.0, -2.0),
+                        Align2::RIGHT_BOTTOM,
+                        &can.to_string(),
+                        14.0,
+                        colour(theme::CREAM),
+                    );
+                }
+                if resp.hovered() {
+                    hovered = Some((*r, *can));
+                }
                 if resp.clicked() {
-                    craft = Some(*def);
+                    let shift = hud.shift_held || ctx.input(|i| i.modifiers.shift);
+                    fill = Some((*r, shift));
                 }
             }
 
-            let note = if hud.craft_failed {
-                "Missing materials, or no room in the bag."
-            } else if max_scroll > 0.0 {
-                "Click a recipe to craft it. Scroll for more."
+            // The footer: the hovered recipe, else the last one picked, with what it takes against what the bag holds.
+            let shown = hovered.map(|(r, _)| r).or_else(|| {
+                rows.iter()
+                    .map(|&(r, _)| r)
+                    .find(|r| hud.craft_pick == Some(r.key))
+            });
+            let foot = o + vec2(PAD, H - FOOTER_ROOM + 8.0);
+            if shown.is_none() && !rows.is_empty() {
+                p.text(
+                    foot,
+                    Align2::LEFT_TOP,
+                    "Hover a recipe to see what it takes.",
+                    body(14.0),
+                    colour(theme::FAINT),
+                );
+            }
+            if let Some(r) = shown {
+                p.text(
+                    foot,
+                    Align2::LEFT_TOP,
+                    r.name,
+                    display(16.0),
+                    colour(theme::CREAM),
+                );
+                for (i, &(key, need)) in r.ingredients.iter().enumerate() {
+                    // What the player holds counts the crafting cells too: filling the grid moves the bag's items into them.
+                    let have = profile.inventory.count(key)
+                        + hud
+                            .grid
+                            .iter()
+                            .flatten()
+                            .filter(|(k, _)| *k == key)
+                            .map(|(_, n)| *n)
+                            .sum::<u32>();
+                    let (cx, cy) = (i % 2, i / 2);
+                    p.text(
+                        foot + vec2(cx as f32 * 140.0, 24.0 + cy as f32 * 18.0),
+                        Align2::LEFT_TOP,
+                        format!("{have}/{need} {}", recipe::kind_name(key)),
+                        body(14.0),
+                        colour(if have >= need {
+                            theme::MUTED
+                        } else {
+                            theme::EMBER
+                        }),
+                    );
+                }
+            }
+            let (note, note_colour) = if hud.craft_failed {
+                ("Not enough materials in the bag.", colour(theme::EMBER))
             } else {
-                "Click a recipe to craft it from the bag."
-            };
-            let note_colour = if hud.craft_failed {
-                colour(theme::EMBER)
-            } else {
-                colour(theme::FAINT)
+                (
+                    "Click fills the grid. Shift-click, the most.",
+                    colour(theme::FAINT),
+                )
             };
             p.text(
-                o + vec2(20.0, H - 34.0),
+                o + vec2(PAD, H - 28.0),
                 Align2::LEFT_TOP,
                 note,
-                body(14.0),
+                body(13.0),
                 note_colour,
             );
         });
 
-    if let Some(r) = craft {
-        hud.craft_failed = recipe::craft(&r, &mut profile.inventory).is_err();
+    // The tooltip is the item's own, drawn by the shared tooltip.
+    if let Some((r, _)) = hovered {
+        if hud.drag.is_none() {
+            hud.tip = Some(r.output());
+        }
+    }
+    if let Some((r, max)) = fill {
+        hud.craft_pick = Some(r.key);
+        let times = recipe::fill_cells(&r, &mut hud.grid, &mut profile.inventory, max);
+        hud.craft_failed = times == 0;
+        if times > 0 {
+            hud.grid_prefer = Some(r.key);
+            hud.cues.push(orvale_core::sound::Event::SlotClick);
+        }
     }
 }
 

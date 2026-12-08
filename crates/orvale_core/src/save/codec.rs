@@ -18,7 +18,8 @@
 //! - `hotbar <key 0-8> <bag slot|->`, `selected <key 0-8>`
 //! - `equip tool <action> <item> <prefix|->`, `equip armour <cloak|vest|boots> ...`, `equip accessory <0|1> ...`
 //! - `xp <stat key> <milli-XP>` (v4: a whole number, 1 XP = 1000; v3 and older wrote decimal XP), `press <action key> <count>`, `streak <count>`
-//! - `grid <cell 0-3> <material key|-> <count>`: the count is optional on read (a line without one is 1)
+//! - `grid <cell 0-3> <material key|-> <count>`: what the crafting cell really holds (v6; before, a cell was a copy of a
+//!   kind and the line is dropped on upgrade)
 //!
 //! Reading is forgiving on purpose: an unknown first word is skipped (a newer minor line), a missing line takes its
 //! default, and an item this build does not have is dropped and named in the notes. Only a bad header, a bad
@@ -40,13 +41,19 @@ use std::fmt::Write as _;
 
 pub const MAGIC: &str = "ORVALE-SAVE";
 /// The version this build writes. Files with a higher number are refused (and never overwritten).
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// One migration step: rewrites the body lines from one version to the next.
 pub type Step = fn(&mut Vec<String>);
 
 /// `MIGRATIONS[v - 1]` takes version `v` to `v + 1`. Its length must stay `VERSION - 1` (a test checks it).
-pub const MIGRATIONS: &[Step] = &[to_canonical_keys, to_trinkets, to_milli_xp, to_collections];
+pub const MIGRATIONS: &[Step] = &[
+    to_canonical_keys,
+    to_trinkets,
+    to_milli_xp,
+    to_collections,
+    to_real_grid,
+];
 
 /// Milli-XP per XP. Stat XP is stored as a whole number of thousandths, so a save holds no float and reads back the same.
 pub use crate::gameplay::profile::XP_SCALE;
@@ -79,6 +86,14 @@ fn to_milli_xp(lines: &mut Vec<String>) {
             }
         }
     }
+}
+
+/// Version 5 to 6: the crafting grid holds real items. Before, a cell only named a kind and a count and the bag kept
+/// the materials, so a version 5 `grid` line is a copy. Keeping it would put those items in the grid on top of the
+/// bag's own, so the lines are dropped and the bag stays as it was.
+#[allow(clippy::ptr_arg)]
+fn to_real_grid(lines: &mut Vec<String>) {
+    lines.retain(|l| !l.starts_with("grid "));
 }
 
 /// Version 4 to 5: the Collections store. Its counts were the bag's stacks until now, so each material's bag total
@@ -625,7 +640,10 @@ impl Reader {
             ["grid", cell, key, rest @ ..] => {
                 let count = match rest {
                     [] => Some(1),
-                    [n] => n.parse::<u32>().ok().filter(|n| (1..=64).contains(n)),
+                    [n] => n
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|n| (1..=STACK_LIMIT).contains(n)),
                     _ => None,
                 };
                 match (cell.parse::<usize>(), count) {
@@ -915,7 +933,10 @@ pub(crate) mod tests {
             "the bare key reads as the canonical one"
         );
         assert!(matches!(&bag[1], Some(Stack::Gear(g)) if g.item == "orvale:oak_axe"));
-        assert_eq!(read.snapshot.grid[0], Some(("orvale:sap", 2)));
+        assert_eq!(
+            read.snapshot.grid[0], None,
+            "an old grid line was a copy of the bag, so the upgrade drops it"
+        );
         let again = decode(&encode(&read.snapshot, 1)).expect("the rewritten save reads");
         assert_eq!(
             again.snapshot, read.snapshot,
@@ -923,7 +944,7 @@ pub(crate) mod tests {
         );
         let text = String::from_utf8(encode(&read.snapshot, 1)).unwrap();
         assert!(text.contains("bag 0 material orvale:oak_log 12"), "{text}");
-        assert!(text.contains("grid 0 orvale:sap 2"), "{text}");
+        assert!(!text.contains("grid 0 orvale:sap"), "{text}");
     }
 
     #[test]
@@ -945,7 +966,6 @@ pub(crate) mod tests {
                 "bag 3 material orvale:sap 4",
                 "bag 4 gear orvale:oak_axe -",
                 "equip accessory 0 orvale:seedling_charm orvale:keen",
-                "grid 2 -",
                 "press chop 7",
                 "xp grain 1500",
                 "collect orvale:sap 4 0",
@@ -965,11 +985,33 @@ pub(crate) mod tests {
 
     #[test]
     fn a_grid_line_without_a_count_reads_as_one() {
-        // Saves from before the counts wrote `grid <cell> <key>`: the count defaults to 1.
+        // Saves from before the counts wrote `grid <cell> <key>`: the count defaults to 1 on a current frame.
         let body = "seed 7\ngrid 0 oak_log\nend\n";
         let back = decode(&frame(body)).expect("reads back");
         assert_eq!(back.snapshot.grid[0], Some(("orvale:oak_log", 1)));
         assert_eq!(back.snapshot.grid[1], None);
+    }
+
+    #[test]
+    fn a_version_five_grid_was_a_copy_so_it_loads_empty_and_the_bag_is_kept() {
+        let body =
+            "seed 7\nslots 4\nbag 0 material orvale:oak_log 12\ngrid 0 orvale:oak_log 12\nend\n";
+        let back = decode(&frame_at(5, body)).expect("reads");
+        assert_eq!(back.snapshot.grid, [None; 4]);
+        assert_eq!(back.snapshot.profile.inventory.count("orvale:oak_log"), 12);
+    }
+
+    #[test]
+    fn real_grid_stacks_round_trip_up_to_a_full_stack() {
+        let mut s = sample();
+        s.grid = [
+            Some(("orvale:oak_log", STACK_LIMIT)),
+            None,
+            Some(("orvale:sap", 3)),
+            None,
+        ];
+        let back = decode(&encode(&s, 1)).expect("reads back");
+        assert_eq!(back.snapshot.grid, s.grid);
     }
 
     #[test]
@@ -1404,6 +1446,8 @@ pub(crate) mod tests {
             }
         }
         want.profile.collections.settle();
+        // The v5 to v6 step drops the old grid: its cells were copies of the bag, not items.
+        want.grid = [None; 4];
         assert_eq!(back.snapshot, want);
         assert_eq!(back.saved_at, 1_765_000_000);
         assert!(back.notes.is_empty(), "{:?}", back.notes);
