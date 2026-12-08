@@ -119,6 +119,7 @@ impl App {
         let crack = self.update_mining(dt);
         lap.end(crate::frame_stats::AIM);
         let (fwd, right, up) = self.frame_view();
+        let (fwd, right, up) = self.shaken(fwd, right, up);
         self.build_character_frame();
         let clock = self.wave_clock();
         let eye = self.camera_eye();
@@ -1242,17 +1243,28 @@ impl App {
         let t = totals(&self.profile);
         let max = health::max_health(&t);
         let body = &self.player.body;
-        let landed = self.fall.update(
-            body.feet[1],
-            body.on_ground,
-            body.in_water,
-            self.player.flying(),
-        );
+        // The spawn is set down on the plaza with no fall, and a menu or the title holds the body still: while any
+        // of those is up, the fall tracker is kept empty so it cannot count them as a drop.
+        let settling = self.spawn_settle
+            || self.game.menu_open()
+            || self.title_showing()
+            || self.capture.is_some();
+        let landed = if settling {
+            self.fall = Default::default();
+            None
+        } else {
+            self.fall.update(
+                body.feet[1],
+                body.on_ground,
+                body.in_water,
+                self.player.flying(),
+            )
+        };
         if let Some(blocks) = landed {
             if !self.mode.mode().is_creative() {
                 let loss = health::fall_damage(blocks);
                 if loss > 0.0 {
-                    self.vitals.hurt(loss, t.get(Stat::Defense), max);
+                    self.hurt(loss, t.get(Stat::Defense), max);
                 }
             }
         }
@@ -1280,5 +1292,27 @@ impl App {
         self.player = crate::player::Player::new(glam::Vec3::from_array(eye), yaw, pitch);
         self.vitals.respawn(max);
         self.fall = Default::default();
+    }
+}
+
+impl App {
+    /// A hit: the health loss, the hurt sound, and the screen shake that goes with it.
+    fn hurt(&mut self, amount: f32, defense: f32, max: f32) {
+        if self.vitals.hurt(amount, defense, max) > 0.0 {
+            self.play_event(orvale_core::sound::Event::Hurt);
+        }
+    }
+
+    /// The view basis turned by the hit's shake, for drawing only. Movement and aim use the player's own basis.
+    fn shaken(&self, fwd: Vec3, right: Vec3, up: Vec3) -> (Vec3, Vec3, Vec3) {
+        let a = self.vitals.shake;
+        if a <= 0.0 {
+            return (fwd, right, up);
+        }
+        let t = self.wave_clock();
+        let turned = (fwd + right * a * (t * 61.0).sin() + up * a * (t * 53.0).cos()).normalize();
+        let r = (right - turned * turned.dot(right)).normalize();
+        let u = (up - turned * turned.dot(up)).normalize();
+        (turned, r, u)
     }
 }

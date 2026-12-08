@@ -6,25 +6,39 @@
   (landing height; water and flight cancel), `fall_damage` (safe to 3 blocks, 5 HP per block past that).
 - App wiring (`app/frame.rs` `update_health`): landing hurts in survival only; creative is immune; death shows a
   notice, freezes the body for 2 s, then respawns at the plaza with full health and nothing lost.
-- HUD (`hud/health.rs`, `hud/mod.rs`): the health bar reads `Vitals` (was full at its total), brightens on a hit,
-  and a red full-screen tint shows on a hit and stays dark while knocked out.
+- HUD (`hud/health.rs`, `hud/mod.rs`): the health bar reads `Vitals` (was full at its total) and brightens on a hit.
+  A floating damage label ("-12") rises from the bar and fades over 1 s. Hits close together add up. No red tint
+  (Nate, 8 Dec 22:03: the red flash was removed).
+- View shake on a hit, scaled by the loss (up to 0.06 rad, dies over 0.3 s). Applied to the drawn view only
+  (`app/frame.rs` `shaken`). There is no camera-shake setting, so it always plays.
+- Hurt sound: `Event::Hurt` -> `Ui::Hurt` (a low thud, `orvale_core/src/sound/ui.rs`).
 - Capture presets `hud_health_full`, `hud_health_low`, `hud_health_hit` (`app/character.rs` `health_shot`).
+- Script language: `expect health <min> <max>`, and `log` prints `hp`.
+- Input scripts `docs/workflow/input-scripts/health_ledge_fall_6.input` and `health_ledge_fall_20.input`.
+- Fix found by the scripts: the spawn settle and the title/menu were counted as a fall (hp 58 at spawn). The fall
+  tracker is now kept empty while the spawn settles, a menu or the title is up, or a capture runs.
 
 ## Verified (and how)
 - `cargo test --release -p orvale_core health`: 10 tests pass (defense, fall thresholds, hurt, death, regen timing,
   respawn, fall height on landing, water and flight cancel).
 - `cargo test --release -p terrane_core`: no failures.
 - `cargo build --release -p terrane_app` and `-p orvale_game`: build.
+- `cargo test --release -p orvale_core`: 662 pass, 0 fail.
 - Headless capture (Xvfb, lavapipe): `TERRANE_CAPTURE=preset:hud_health_full,hud_health_low,hud_health_hit`. Pictures
-  in `/mnt/project-files/creatures-combat/health/`. Low shows 30/100, hit shows 60/100 with the red tint.
+  in `/mnt/project-files/creatures-combat/health/`. Low shows 30/100, hit shows 60/100 and the "-12" label.
+- Input scripts (Xvfb, lavapipe, 2 runs each for the 6-block one): 6-block drop: 100 -> 85.8 (loss 14.2). 20-block
+  drop: 100 -> 15.8 (loss 84.2). Both pass their checks. Measured landing height is 5.84 and 19.8 blocks: the first
+  physics frame of a drop is not counted, so the loss is about 0.8 HP less than the ideal 15 and 85.
+- Panic check: on this branch the three health presets exited 101 with `index out of bounds` in `capture.rs:108`
+  (run before the last rebuild). The same run on a fresh build of this branch exits 0, and origin/main (with its
+  own presets) exited 0. Not reproduced after the rebuild; the cause is not known.
 
 ## Not verified
-- No scripted fall in the game: the fall path (landing from 4+ blocks) is tested only as pure logic, not in play.
-- No TERRANE_INPUT script yet.
-- The capture run panics at exit in `capture.rs:108` (`current()` past the last pose). It happens after the PNGs are
-  written. Not checked against main.
-- Not run on GPU. Not seen on Mac or Windows.
+- Water: no drop into water was run. No known sea spot on seed 7 was found, so the "water cancels a fall" rule is
+  tested only as pure logic.
+- Not run on GPU. Not seen on Mac or Windows. The shake and label are seen only in headless captures.
+- The shake is a view turn, not a camera offset; it has not been judged by eye.
 
 ## Next
-- A TERRANE_INPUT script: walk off a ledge of 4+ blocks, check the bar drops.
-- Hostiles (Hollowed delver, Cairn archer) are approved in scope; mockups come before any model work.
+- Water drop test once a sea spot on seed 7 is known.
+- Hostiles (Hollowed delver, Cairn archer): mockups before any model work, then bows, AI, persistence, one PR each.

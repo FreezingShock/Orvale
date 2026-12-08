@@ -21,9 +21,15 @@ pub const FALL_PER_BLOCK: f32 = 5.0;
 pub const REGEN_DELAY: f32 = 5.0;
 /// Health per second regained with no Regeneration stat.
 pub const REGEN_BASE: f32 = 1.0;
-/// Seconds the red edge flash lasts after a hit.
+/// Seconds the bar stays lit after a hit, and the fade time of the damage label.
 pub const HURT_FLASH: f32 = 0.35;
-/// Seconds the bar stays lit as a hit lands and fades.
+/// Seconds the damage label rises and fades after a hit.
+pub const LABEL_TIME: f32 = 1.0;
+/// Seconds a hit's screen shake takes to die away.
+pub const SHAKE_TIME: f32 = 0.3;
+/// The largest screen shake, in radians of view turn, for a hit that takes all of the health.
+pub const SHAKE_MAX: f32 = 0.06;
+/// Seconds the death screen lasts before the respawn.
 pub const DEATH_SCREEN: f32 = 2.0;
 
 /// Health's maximum: the Health total, never below 1.
@@ -41,7 +47,7 @@ pub fn fall_damage(blocks: f32) -> f32 {
     (blocks - SAFE_FALL).max(0.0) * FALL_PER_BLOCK
 }
 
-/// Health and its timers. The HUD reads `hp`, `flash` and `tint`; the app writes the rest through the methods.
+/// Health and its timers. The HUD reads `hp`, `flash`, `label` and `label_age`; the app writes the rest through the methods.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Vitals {
     /// Current health, from 0 to the maximum.
@@ -50,8 +56,12 @@ pub struct Vitals {
     pub since_hurt: f32,
     /// 1 at the moment of a hit, falling to 0 over `HURT_FLASH`. The HUD bar brightens with it.
     pub flash: f32,
-    /// 1 at a hit, falling to 0 over `DEATH_SCREEN`. The screen tint follows it.
-    pub tint: f32,
+    /// The health lost in the latest hit, shown as a label beside the bar. Hits close together add up.
+    pub label: f32,
+    /// Seconds since the label last changed. The label fades over `LABEL_TIME`.
+    pub label_age: f32,
+    /// The view shake left, in radians of turn. Set by a hit in proportion to the loss, and dying away over `SHAKE_TIME`.
+    pub shake: f32,
     /// Seconds the body has been dead. Zero while alive.
     pub dead_for: f32,
     /// Whether the body is dead. Set when health reaches zero, cleared by `respawn`.
@@ -65,7 +75,9 @@ impl Vitals {
             hp: max,
             since_hurt: REGEN_DELAY,
             flash: 0.0,
-            tint: 0.0,
+            label: 0.0,
+            label_age: LABEL_TIME,
+            shake: 0.0,
             dead_for: 0.0,
             dead: false,
         }
@@ -81,7 +93,13 @@ impl Vitals {
         self.hp = (self.hp - taken).max(0.0);
         self.since_hurt = 0.0;
         self.flash = 1.0;
-        self.tint = 1.0;
+        self.label = if self.label_age < LABEL_TIME {
+            self.label + taken
+        } else {
+            taken
+        };
+        self.label_age = 0.0;
+        self.shake = self.shake.max(SHAKE_MAX * (taken / max).min(1.0));
         if self.hp <= 0.0 {
             self.dead = true;
             self.dead_for = 0.0;
@@ -94,12 +112,12 @@ impl Vitals {
     pub fn tick(&mut self, dt: f32, regen: f32, max: f32) {
         if self.dead {
             self.dead_for += dt;
-            self.tint = (self.tint - dt / DEATH_SCREEN).max(0.0);
             return;
         }
         self.since_hurt += dt;
         self.flash = (self.flash - dt / HURT_FLASH).max(0.0);
-        self.tint = (self.tint - dt / HURT_FLASH).max(0.0);
+        self.label_age += dt;
+        self.shake = (self.shake - SHAKE_MAX * dt / SHAKE_TIME).max(0.0);
         if self.since_hurt >= REGEN_DELAY && self.hp < max {
             self.hp = (self.hp + (REGEN_BASE + regen.max(0.0)) * dt).min(max);
         }
@@ -184,7 +202,28 @@ mod tests {
         assert!((lost - 20.0).abs() < 1e-4);
         assert!((v.hp - 80.0).abs() < 1e-4);
         assert_eq!(v.flash, 1.0);
+        assert!((v.label - 20.0).abs() < 1e-4, "the label shows the loss");
+        assert!(
+            v.shake > 0.0 && v.shake <= SHAKE_MAX,
+            "a hit shakes the view a little"
+        );
         assert!(!v.dead);
+    }
+
+    #[test]
+    fn hits_close_together_add_up_on_the_label_and_a_late_hit_restarts_it() {
+        let mut v = Vitals::full(100.0);
+        v.hurt(10.0, 0.0, 100.0);
+        v.tick(0.2, 0.0, 100.0);
+        v.hurt(5.0, 0.0, 100.0);
+        assert!(
+            (v.label - 15.0).abs() < 1e-4,
+            "second hit is added: {}",
+            v.label
+        );
+        v.tick(LABEL_TIME + 0.1, 0.0, 100.0);
+        v.hurt(3.0, 0.0, 100.0);
+        assert!((v.label - 3.0).abs() < 1e-4, "after the fade it restarts");
     }
 
     #[test]
@@ -225,7 +264,7 @@ mod tests {
         v.respawn(100.0);
         assert!(!v.dead);
         assert_eq!(v.hp, 100.0);
-        assert_eq!(v.tint, 0.0);
+        assert_eq!(v.label, 0.0);
     }
 
     #[test]

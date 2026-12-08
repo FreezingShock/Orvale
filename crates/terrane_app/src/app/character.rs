@@ -590,12 +590,12 @@ fn stamina_shot(name: &str) -> Option<f32> {
     }
 }
 
-/// The health a `hud_health_*` capture preset pins the bar to, with the hit tint it shows: full, low, or a fresh hit.
+/// The health a `hud_health_*` capture preset pins the bar to, and the damage label it shows: full, low, or a fresh hit.
 fn health_shot(name: &str) -> Option<(f32, f32)> {
     match name.split('+').next().unwrap_or("") {
         "hud_health_full" => Some((1.0, 0.0)),
         "hud_health_low" => Some((0.3, 0.0)),
-        "hud_health_hit" => Some((0.6, 0.8)),
+        "hud_health_hit" => Some((0.6, 12.0)),
         _ => None,
     }
 }
@@ -1460,12 +1460,13 @@ impl App {
     /// The line's UI state each frame: the aimed shrine, the sidebar's slide, rolling numbers and old ghosts.
     fn ui_frame(&mut self, now: f64, dt: f32, feet: Vec3, live: bool, shot: Option<&str>) {
         let t = self.started.elapsed().as_secs_f32();
-        // Health presets pin the bar and its hit tint, so each one captures the same state every time.
-        if let Some((fraction, tint)) = shot.and_then(health_shot) {
+        // Health presets pin the bar and a damage label, so each one captures the same state every time.
+        if let Some((fraction, label)) = shot.and_then(health_shot) {
             let max = orvale_core::health::max_health(&orvale_core::stats::totals(&self.profile));
             self.vitals.hp = max * fraction;
-            self.vitals.tint = tint;
-            self.vitals.flash = tint;
+            self.vitals.label = label;
+            self.vitals.label_age = 0.2;
+            self.vitals.flash = if label > 0.0 { 1.0 } else { 0.0 };
             self.hud.vitals = self.vitals;
         }
         let blocked = self.game.menu_open() || self.chat.open || self.hud.pack_open;

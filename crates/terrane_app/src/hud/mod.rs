@@ -1159,21 +1159,25 @@ pub fn show(
             &hotbar_look(),
         );
     }
-    // The red edge after a hit, and the deep red while knocked out (the death screen).
-    let tint = if hud.vitals.dead {
-        0.55
-    } else {
-        0.45 * hud.vitals.tint
-    };
-    if tint > 0.0 {
+    // The damage label: the health lost in the latest hit, rising from the bar and fading.
+    if hud.vitals.label > 0.0
+        && hud.vitals.label_age < orvale_core::health::LABEL_TIME
+        && !hud.under_glass
+    {
+        let t = (hud.vitals.label_age / orvale_core::health::LABEL_TIME).clamp(0.0, 1.0);
+        let bar = health::row_rects(hotbar_rect(screen))[0];
+        let pos = egui::pos2(bar.center().x, bar.top() - 4.0 - 18.0 * t);
+        let alpha = ((1.0 - t) * 255.0) as u8;
         ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
-            egui::Id::new("hurt_tint"),
+            egui::Id::new("damage_label"),
         ))
-        .rect_filled(
-            ctx.screen_rect(),
-            0.0,
-            egui::Color32::from_rgba_unmultiplied(0xB0, 0x12, 0x1C, (tint * 255.0) as u8),
+        .text(
+            pos,
+            egui::Align2::CENTER_BOTTOM,
+            format!("-{:.0}", hud.vitals.label),
+            egui::FontId::proportional(15.0),
+            egui::Color32::from_rgba_unmultiplied(0xFF, 0x7A, 0x6A, alpha),
         );
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
