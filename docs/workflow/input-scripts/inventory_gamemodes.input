@@ -53,8 +53,8 @@ wait 8
 expect hand empty
 expect slot hot 8 acacia_log
 log creative_placed
-# In Creative the window's search box takes the keys, so E does not close it: Escape does.
-key tap Escape
+# In Creative, E closes the window while its search is empty (Nate, 8 Dec).
+key tap KeyE
 wait 20
 expect pack closed
 # Back to Survival: the bag rows, the hotbar and the grid work again.
