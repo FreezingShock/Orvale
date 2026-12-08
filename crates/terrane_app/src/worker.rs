@@ -40,6 +40,8 @@ pub(crate) struct WorldStats {
 pub(crate) struct Aimed {
     pub(crate) block: [i32; 3],
     pub(crate) id: BlockId,
+    /// The other half of the door aimed at, so the outline can wrap the whole door.
+    pub(crate) other: Option<[i32; 3]>,
 }
 
 /// What a right-click with a held tool or bucket does to the cell it meets (see `Cmd::Use`).
@@ -517,7 +519,13 @@ fn worker(
         if aim_moved {
             aim_moved = false;
             let now = aim.and_then(|(eye, dir)| {
-                aim_target(&mut world, eye, dir, reach).map(|(cell, id)| Aimed { block: cell, id })
+                aim_target(&mut world, eye, dir, reach).map(|(cell, id)| Aimed {
+                    block: cell,
+                    id,
+                    other: orvale_core::doors::is_door(id)
+                        .then(|| crate::door_ops::partner_of(&mut world, cell))
+                        .flatten(),
+                })
             });
             if now != target {
                 target = now;
