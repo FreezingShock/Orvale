@@ -9,6 +9,7 @@
 //! (`blocks::DEFS` and the biome blend), so a block of grass always matches the leaves of its biome.
 use crate::blocks::{self, DEFS};
 use terrane_core::art::{Art, Pattern as P};
+use terrane_core::block::BlockId;
 
 // Shared tones, so stone, cobble and the ores sit in one family.
 const STONE: [u8; 3] = [138, 135, 140];
@@ -204,23 +205,23 @@ pub fn art_for(name: &str, color: [u8; 3]) -> Art {
 }
 
 /// The art for a block id. An id past the table is flat magenta, as in `blocks::color`.
-pub fn art(id: u8) -> Art {
+pub fn art(id: BlockId) -> Art {
     blocks::def(id).map_or(Art::flat([255, 0, 255]), |d| art_for(d.name, d.color))
 }
 
 /// The packed art of every id, 0 to 255, for the block shader. Ids past the table are flat magenta.
-pub fn table() -> [[u32; 4]; 256] {
-    let mut t = [Art::flat([255, 0, 255]).pack(); 256];
+pub fn table() -> Vec<[u32; 4]> {
+    let mut t = vec![Art::flat([255, 0, 255]).pack(); terrane_core::block::ID_SPACE];
     for (i, slot) in t.iter_mut().enumerate().take(DEFS.len()) {
-        *slot = art(i as u8).pack();
+        *slot = art(i as BlockId).pack();
         // The grain bits (24 and 25 of the last word): which way a log lies, for the shader's ring faces.
-        slot[3] |= u32::from(terrane_core::block::grain_code(i as u8)) << 24;
+        slot[3] |= u32::from(terrane_core::block::grain_code(i as BlockId)) << 24;
     }
     t
 }
 
 /// The block's face colour for icons, drops and anything else drawn flat: the art's base colour.
-pub fn base(id: u8) -> [u8; 3] {
+pub fn base(id: BlockId) -> [u8; 3] {
     art(id).base
 }
 
@@ -288,7 +289,7 @@ const COL_STEP: i32 = 5;
 
 /// The blocks of the gallery: each block in `GALLERY` as a 4 by 4 patch two blocks tall, with one corner stepped down
 /// so a shot shows the top, two sides and an inner corner. Rows of `GALLERY_ROW` patches run along x.
-pub fn gallery_cells() -> Vec<([i32; 3], u8)> {
+pub fn gallery_cells() -> Vec<([i32; 3], BlockId)> {
     let mut out = Vec::new();
     for (i, name) in GALLERY.iter().enumerate() {
         let Some(id) = blocks::REGISTRY.id_of(name) else {

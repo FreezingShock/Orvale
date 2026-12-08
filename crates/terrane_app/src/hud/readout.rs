@@ -10,6 +10,7 @@ use crate::menu::look::body_font;
 use crate::menu::plate;
 use crate::ram::RamUse;
 use egui::{Align2, Context, Id, LayerId, Order, Painter, Pos2, Rect, Stroke, Vec2};
+use terrane_core::block::BlockId;
 use terrane_core::CS;
 use terrane_ui::motion;
 
@@ -37,7 +38,7 @@ const GAP: f32 = 6.0;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Target {
     pub cell: [i32; 3],
-    pub id: u8,
+    pub id: BlockId,
     pub name: String,
 }
 

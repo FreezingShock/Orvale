@@ -1,9 +1,10 @@
 //! A chunk stores 32^3 blocks as a small palette plus bit-packed indices into it.
 //! One block type in the chunk costs a few bytes. Up to 16 types cost 4 bits per block.
+use crate::block::BlockId;
 use crate::CS3;
 #[derive(Clone, PartialEq, Debug)]
 pub struct Chunk {
-    pub palette: Vec<u8>,
+    pub palette: Vec<BlockId>,
     pub bits: u8,
     pub data: Vec<u64>,
 }
@@ -17,22 +18,35 @@ fn bits_for(n: usize) -> u8 {
     }
 }
 impl Chunk {
-    pub fn uniform(block: u8) -> Self {
+    pub fn uniform(block: BlockId) -> Self {
         Self {
             palette: vec![block],
             bits: 0,
             data: vec![],
         }
     }
-    pub fn from_dense(dense: &[u8]) -> Self {
+    pub fn from_dense(dense: &[BlockId]) -> Self {
         debug_assert_eq!(dense.len(), CS3);
-        let mut slot = [255u8; 256];
-        let mut palette = vec![];
+        // The palette is built in first-seen order. Each cell's slot goes in `idx` first, so the packing pass needs
+        // no second search. The palette is a few entries, so a linear search with a last-hit cache is the cheap way.
+        let mut palette: Vec<BlockId> = Vec::new();
+        let mut idx: Vec<u8> = Vec::with_capacity(dense.len());
+        let mut last: (BlockId, u8) = (0, 0);
         for &b in dense {
-            if slot[b as usize] == 255 {
-                slot[b as usize] = palette.len() as u8;
-                palette.push(b);
-            }
+            let s = if !palette.is_empty() && last.0 == b {
+                last.1
+            } else {
+                let s = match palette.iter().position(|&p| p == b) {
+                    Some(s) => s as u8,
+                    None => {
+                        palette.push(b);
+                        (palette.len() - 1) as u8
+                    }
+                };
+                last = (b, s);
+                s
+            };
+            idx.push(s);
         }
         let bits = bits_for(palette.len());
         if bits == 0 {
@@ -46,10 +60,10 @@ impl Chunk {
         // one packed word at a time instead: the same bits land in the same places.
         let per = 64 / bits as usize;
         let mut data = vec![0u64; CS3.div_ceil(per)];
-        for (word, run) in data.iter_mut().zip(dense.chunks(per)) {
+        for (word, run) in data.iter_mut().zip(idx.chunks(per)) {
             let mut w = 0u64;
-            for (j, &b) in run.iter().enumerate() {
-                w |= (slot[b as usize] as u64) << (j * bits as usize);
+            for (j, &s) in run.iter().enumerate() {
+                w |= (s as u64) << (j * bits as usize);
             }
             *word = w;
         }
@@ -60,7 +74,7 @@ impl Chunk {
         }
     }
     #[inline]
-    pub fn get(&self, i: usize) -> u8 {
+    pub fn get(&self, i: usize) -> BlockId {
         if self.bits == 0 {
             return self.palette[0];
         }
@@ -71,7 +85,7 @@ impl Chunk {
         let mask = (1u64 << self.bits) - 1;
         self.palette[((self.data[i >> per_shift] >> shift) & mask) as usize]
     }
-    pub fn set(&mut self, i: usize, block: u8) {
+    pub fn set(&mut self, i: usize, block: BlockId) {
         if self.get(i) == block {
             return;
         }
@@ -94,16 +108,16 @@ impl Chunk {
     /// instead of dividing for every block.
     /// Whether block `b` may be in the chunk. Reads only the palette, so it can say yes for a block the chunk has
     /// since lost, but never no for one it holds: a cheap first test before a full `to_dense`.
-    pub fn may_contain(&self, b: u8) -> bool {
+    pub fn may_contain(&self, b: BlockId) -> bool {
         self.palette.contains(&b)
     }
 
     /// Whether any block of the palette satisfies `f`: the `may_contain` test for a class of blocks (every lamp).
-    pub fn may_contain_any(&self, f: impl Fn(u8) -> bool) -> bool {
+    pub fn may_contain_any(&self, f: impl Fn(BlockId) -> bool) -> bool {
         self.palette.iter().any(|&b| f(b))
     }
 
-    pub fn to_dense(&self) -> Vec<u8> {
+    pub fn to_dense(&self) -> Vec<BlockId> {
         if self.bits == 0 {
             return vec![self.palette[0]; CS3];
         }
@@ -124,7 +138,7 @@ impl Chunk {
         out
     }
     pub fn bytes(&self) -> usize {
-        self.palette.len() + self.data.len() * 8 + 1
+        self.palette.len() * 2 + self.data.len() * 8 + 1
     }
 }
 #[inline]
@@ -141,9 +155,9 @@ mod tests {
     fn to_dense_matches_get_at_every_width() {
         let palettes: [usize; 5] = [1, 2, 3, 9, 40];
         for n in palettes {
-            let mut dense = vec![0u8; CS3];
+            let mut dense = vec![0 as BlockId; CS3];
             for (i, b) in dense.iter_mut().enumerate() {
-                *b = (i % n) as u8 + 1;
+                *b = (i % n) as BlockId + 1;
             }
             let chunk = Chunk::from_dense(&dense);
             let back = chunk.to_dense();

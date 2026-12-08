@@ -1,4 +1,5 @@
 //! The wide light window (`World::wide_padded`) must match a cell-by-cell read of the 27 chunks around a chunk.
+use terrane_core::block::BlockId;
 use terrane_core::{block::Block as B, chunk::idx, light::REACH, world::World, ChunkPos, CS};
 
 /// The window by the slow way: every neighbour cell, one at a time. The fast gather must agree with it exactly.
@@ -14,11 +15,11 @@ fn around(pos: ChunkPos) -> Vec<ChunkPos> {
     v
 }
 
-fn naive(w: &World, pos: ChunkPos) -> Vec<u8> {
+fn naive(w: &World, pos: ChunkPos) -> Vec<BlockId> {
     let m = REACH;
     let n = CS + 2 * m;
     let shared = w.shared_for(&around(pos));
-    let mut out = vec![0u8; n * n * n];
+    let mut out = vec![0 as BlockId; n * n * n];
     for dy in -1..=1i32 {
         for dz in -1..=1i32 {
             for dx in -1..=1i32 {
@@ -56,7 +57,7 @@ fn the_window_matches_a_cell_by_cell_read_across_a_border() {
     let pos = ChunkPos::new(0, 2, 1, 3);
     let (x0, y0, z0) = (pos.x * CS as i32, pos.y * CS as i32, pos.z * CS as i32);
     // A lantern in the +x neighbour, two cells past this chunk's face.
-    w.set_block(x0 + CS as i32 + 2, y0 + 10, z0 + 10, B::Lantern as u8);
+    w.set_block(x0 + CS as i32 + 2, y0 + 10, z0 + 10, B::Lantern as BlockId);
     let shared = w.shared_for(&around(pos));
     let fast = shared.wide_padded(pos).expect("a lantern is in the window");
     assert_eq!(fast, naive(&w, pos));
@@ -69,7 +70,7 @@ fn a_window_with_no_lantern_is_none_and_the_naive_read_agrees() {
     let pos = ChunkPos::new(0, 0, -30, 0);
     let shared = w.shared_for(&around(pos));
     let slow = naive(&w, pos);
-    assert!(!slow.contains(&(B::Lantern as u8)));
+    assert!(!slow.contains(&(B::Lantern as BlockId)));
     assert!(shared.wide_padded(pos).is_none());
 }
 
@@ -108,7 +109,7 @@ fn bench_with(lanterns: usize) {
             base.y * cs + 3,
             base.z * cs + 4 + (i / 8) * 3,
         );
-        w.set_block(x, y, z, B::Lantern as u8);
+        w.set_block(x, y, z, B::Lantern as BlockId);
     }
     w.prepare(&all_pos, 1);
     let mut total_gather = 0.0;

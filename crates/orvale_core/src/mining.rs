@@ -9,6 +9,7 @@
 use crate::blocks;
 use crate::breaking::{break_seconds, Held};
 use crate::mode::GameMode;
+use terrane_core::block::BlockId;
 
 /// The rest after a break before the next target starts, in Survival (seconds).
 pub const SURVIVAL_REST: f32 = 0.25;
@@ -19,7 +20,7 @@ pub const CREATIVE_REST: f32 = 0.12;
 /// Whether a block breaks in one hit with no mining time: the registry's `instabreak` flag (plants, roses, wheat).
 /// Such a block breaks the moment the aim is on it while the button is held, with no rest, so a held button sweeps
 /// across a field of them.
-pub fn is_instabreak(id: u8) -> bool {
+pub fn is_instabreak(id: BlockId) -> bool {
     blocks::def(id).is_some_and(|d| d.instabreak)
 }
 
@@ -74,7 +75,7 @@ impl Mining {
         dt: f32,
         mode: GameMode,
         held: Held,
-        aimed: Option<([i32; 3], u8)>,
+        aimed: Option<([i32; 3], BlockId)>,
         holding: bool,
     ) -> Step {
         self.rest = (self.rest - dt).max(0.0);
@@ -139,8 +140,8 @@ mod tests {
 
     const DT: f32 = 1.0 / 60.0;
 
-    fn id(b: Block) -> u8 {
-        b as u8
+    fn id(b: Block) -> BlockId {
+        b as BlockId
     }
 
     /// Runs `frames` frames of `dt` with the same aim and button, returning how many breaks happened.
@@ -148,7 +149,7 @@ mod tests {
         m: &mut Mining,
         frames: usize,
         mode: GameMode,
-        aimed: Option<([i32; 3], u8)>,
+        aimed: Option<([i32; 3], BlockId)>,
     ) -> usize {
         (0..frames)
             .filter(|_| m.update(DT, mode, Held::HAND, aimed, true) == Step::Break)
@@ -286,7 +287,7 @@ mod tests {
         let grass = blocks::DEFS
             .iter()
             .position(|d| d.name == "tall_grass")
-            .unwrap() as u8;
+            .unwrap() as BlockId;
         let plant = Some(([5, 6, 5], grass));
         assert_eq!(breaks_over(&mut m, 1, GameMode::Survival, plant), 1);
         // And the next plant in the sweep breaks at once too.

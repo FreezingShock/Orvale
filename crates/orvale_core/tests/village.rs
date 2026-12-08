@@ -1,5 +1,6 @@
 //! The spawn village's tests: the plaza's paving, its height bound, and every level of detail. Moved from
 //! terrane_core/tests/core.rs with the village content (S1 of the engine/game split).
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::Block as B,
     chunk::idx,
@@ -54,7 +55,7 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
             );
             assert_eq!(
                 b,
-                B::Air as u8,
+                B::Air as BlockId,
                 "seed {seed}: block {b} at {p:?} blocks the spawn view"
             );
         }
@@ -110,13 +111,13 @@ fn spawn_view_is_clear_and_the_paving_shows_at_every_level() {
                     let got = dense[idx(i, j, k)];
                     if pure {
                         assert!(
-                            got == B::Cobble as u8 || got == B::Marble as u8,
+                            got == B::Cobble as BlockId || got == B::Marble as BlockId,
                             "seed {seed}: the plaza paving cell at ({x0}, {z0}) is {got} at level {lod}"
                         );
                         checked += 1;
                     } else {
                         assert!(
-                            blocks.iter().any(|&b| b as u8 == got),
+                            blocks.iter().any(|&b| b as BlockId == got),
                             "seed {seed}: the mixed paving cell at ({x0}, {z0}) is {got} at level {lod}, not a village block there"
                         );
                         mixed += 1;
@@ -187,7 +188,7 @@ fn village_survives_every_level_of_detail() {
         for lod in 1u8..=3 {
             let cell = 1i32 << lod;
             let span = CS as i32 * cell;
-            let mut chunks: HashMap<(i32, i32, i32), Vec<u8>> = HashMap::new();
+            let mut chunks: HashMap<(i32, i32, i32), Vec<BlockId>> = HashMap::new();
             let mut lost = Vec::new();
             for dz in -40..=40 {
                 for dx in -40..=40 {
@@ -208,7 +209,7 @@ fn village_survives_every_level_of_detail() {
                         let i = (wx - key.0 * span).div_euclid(cell) as usize;
                         let j = (wy - key.1 * span).div_euclid(cell) as usize;
                         let k = (wz - key.2 * span).div_euclid(cell) as usize;
-                        if dense[idx(i, j, k)] == B::Air as u8 {
+                        if dense[idx(i, j, k)] == B::Air as BlockId {
                             lost.push((dx, dy, dz));
                         }
                     }
@@ -236,9 +237,13 @@ fn the_spawn_world_has_the_plaza_cobble_and_the_lantern() {
             None,
         );
         let g = WorldPlan::new(seed).landmarks[0].ground as i32;
-        assert_eq!(w.get_block(10, g, 3), B::Cobble as u8, "seed {seed}");
-        assert_eq!(w.get_block(10, g + 2, 3), B::Air as u8, "seed {seed}");
-        assert_eq!(w.get_block(0, g + 10, 0), B::Lantern as u8, "seed {seed}");
+        assert_eq!(w.get_block(10, g, 3), B::Cobble as BlockId, "seed {seed}");
+        assert_eq!(w.get_block(10, g + 2, 3), B::Air as BlockId, "seed {seed}");
+        assert_eq!(
+            w.get_block(0, g + 10, 0),
+            B::Lantern as BlockId,
+            "seed {seed}"
+        );
     }
 }
 
