@@ -17,16 +17,17 @@
 //! of cell checks per call: the app spends a few thousand a frame, and a settle that is cut short resumes on the next
 //! tick with the same final state. Nothing runs at load: generated water is sources and never changes until an edit
 //! touches it.
+use crate::block::BlockId;
 use crate::block::{flow_block, is_flow, is_water, AIR, FLOW_LEVELS};
 use std::collections::BTreeSet;
 
 /// Where the fluid reads and writes blocks. `World` implements it; tests use a plain grid.
 pub trait Cells {
-    fn block(&mut self, p: [i32; 3]) -> u8;
-    fn put(&mut self, p: [i32; 3], block: u8);
+    fn block(&mut self, p: [i32; 3]) -> BlockId;
+    fn put(&mut self, p: [i32; 3], block: BlockId);
 }
 
-const SOURCE: u8 = crate::block::Block::Water as u8;
+const SOURCE: BlockId = crate::block::Block::Water as BlockId;
 
 /// The six face neighbours of a cell.
 fn around(p: [i32; 3]) -> [[i32; 3]; 6] {
@@ -41,7 +42,7 @@ fn around(p: [i32; 3]) -> [[i32; 3]; 6] {
 }
 
 /// The block a cell should hold, given what it holds now and its neighbours. Only air and flowing water change.
-fn wanted(w: &mut impl Cells, p: [i32; 3], now: u8) -> u8 {
+fn wanted(w: &mut impl Cells, p: [i32; 3], now: BlockId) -> BlockId {
     if p[1] < 0 || (now != AIR && !is_flow(now)) {
         return now;
     }

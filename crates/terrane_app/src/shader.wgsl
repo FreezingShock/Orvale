@@ -188,12 +188,14 @@ fn vs_main(@builtin(instance_index) inst: u32, @location(0) pos: vec3<f32>, @loc
     // In art mode green's bits 1-4 are the baked block light level, turned into the warm gain of mesh.rs `lit`.
     out.bake = vec3<f32>(1.0);
     if ((g8 & 1u) == 0u) {
-        out.art_id = u32(color.r * 255.0 + 0.5);
+        // The block id: red's byte, and the high byte in blue's top six bits and green's bits 5-6 (mesh.rs `by_id`).
+        let hi = ((g8 >> 5u) & 3u) | (((u32(color.b * 255.0 + 0.5) >> 2u) & 63u) << 2u);
+        out.art_id = u32(color.r * 255.0 + 0.5) + hi * 256u;
         let f = f32((g8 >> 1u) & 15u) / 15.0;
         out.bake = vec3<f32>(1.0) + 1.2 * f * vec3<f32>(1.0, 0.74, 0.5);
         out.color = art_rgb(art[out.art_id].x) * out.bake;
     } else {
-        out.art_id = 256u;
+        out.art_id = 65536u;
         out.color = color.rgb;
     }
     out.face = color.a;
@@ -433,7 +435,7 @@ fn fs_crack() -> @location(0) vec4<f32> {
 // the art of TINT_ART). The patterns are fixed in world space, so a patch of blocks tiles with no seams and the
 // same block never repeats exactly. Past the distance where a texel is about a pixel the pattern fades to the
 // block's base colour, so far ground does not shimmer.
-@group(1) @binding(2) var<uniform> art: array<vec4<u32>, 256>;
+@group(1) @binding(2) var<storage, read> art: array<vec4<u32>>;
 // The art used for biome-blended ground: the grass block's id (Block::Grass, checked by the game's block-art tests).
 const TINT_ART: u32 = 1u;
 const P_FLAT: u32 = 0u;
@@ -783,11 +785,11 @@ fn pattern_mean(kind: u32, base: vec3<f32>, a1: vec3<f32>, a2: vec3<f32>) -> Sur
 }
 
 // The colour, glow and turf share of one fragment of a block face, from the art table. `art_id` is the block id in
-// the low byte, with bit 8 set for tint mode (the vertex colour is the base). `turf` is how much of the texel is
+// the low 16 bits, with bit 16 set for tint mode (the vertex colour is the base). `turf` is how much of the texel is
 // grass, which is the part the seasons recolour (soil under the fringe keeps its colour).
 fn surface(in: VOut, face: u32, low: bool) -> Surf {
-    let id = in.art_id & 255u;
-    let tint = (in.art_id & 256u) != 0u;
+    let id = in.art_id & 65535u;
+    let tint = (in.art_id & 65536u) != 0u;
     let w = art[select(id, TINT_ART, tint)];
     // Art mode: the table colour, times the baked block light (1 when off). Tint mode: the vertex colour, lit already.
     let base = select(art_rgb(w.x) * in.bake, in.color, tint);

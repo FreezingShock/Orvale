@@ -1,5 +1,5 @@
-//! Block types. One byte each, one flat color each. Add a block by adding a line in both lists.
-#[repr(u8)]
+//! Block types. Two bytes each (`BlockId`, u16), one flat color each. Add a block by adding a line in both lists.
+#[repr(u16)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Block {
     Air = 0,
@@ -98,37 +98,47 @@ pub const COLORS: [[u8; 3]; 42] = [
     [34, 84, 64],
     [52, 112, 84],
 ];
-pub const AIR: u8 = 0;
+/// A block id: 16 bits, so 65536 blocks. It was 8 bits until Dec 2026, when the 256-id ceiling blocked stairs and doors.
+pub type BlockId = u16;
+/// How many ids the per-id tables hold: every `BlockId` value.
+pub const ID_SPACE: usize = 1 << 16;
+/// Words of a one-bit-per-id set: `ID_SPACE / 64`.
+pub const ID_WORDS: usize = ID_SPACE / 64;
+
+pub const AIR: BlockId = 0;
 /// Glass block id, for the mesher's hot loop.
-pub const GLASS: u8 = Block::Glass as u8;
+pub const GLASS: BlockId = Block::Glass as BlockId;
+
+#[inline]
+fn bit_of(b: BlockId) -> (usize, u64) {
+    ((b >> 6) as usize, 1u64 << (b & 63))
+}
+
 /// Blocks drawn by the prop layer instead of as cubes: a game's walk-through plants. The mesher treats them as air
 /// (no faces, nothing hidden behind them) and the body walks through them; the app draws each as a sprite in its cell.
 /// The game marks them once at start (`mark_prop_block`). Nothing is marked by default, so the engine alone behaves as
 /// before.
-static PROP_BLOCKS: [std::sync::atomic::AtomicU64; 4] = [
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-];
+static PROP_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
 
 /// Marks block `b` as drawn by the prop layer (see `PROP_BLOCKS`). Air cannot be marked.
-pub fn mark_prop_block(b: u8) {
+pub fn mark_prop_block(b: BlockId) {
     if b != AIR {
-        PROP_BLOCKS[(b >> 6) as usize]
-            .fetch_or(1 << (b & 63), std::sync::atomic::Ordering::Relaxed);
+        let (w, m) = bit_of(b);
+        PROP_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
 /// Every mark at once, one bit per block id, for a loop that checks many cells.
-pub fn prop_block_marks() -> [u64; 4] {
+pub fn prop_block_marks() -> [u64; ID_WORDS] {
     std::array::from_fn(|i| PROP_BLOCKS[i].load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// Whether block `b` is drawn by the prop layer rather than as a cube.
 #[inline]
-pub fn is_prop_block(b: u8) -> bool {
-    PROP_BLOCKS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed) & (1 << (b & 63)) != 0
+pub fn is_prop_block(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    PROP_BLOCKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
 }
 
 /// Which half of its cell a slab fills.
@@ -148,24 +158,24 @@ pub const SPAN_FULL: u8 = 16;
 /// The game marks these once at start (`mark_slab_block`, `mark_shaved_block`). Nothing is marked by default.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SlabInfo {
-    pub base: u8,
+    pub base: BlockId,
     pub half: SlabHalf,
     pub lo: u8,
     pub hi: u8,
 }
 
-/// One word per block id: bit 0 marked, bits 1-5 `lo`, bits 6-10 `hi`, bits 16-23 `base`. 0 when not a slab.
-static SLABS: [std::sync::atomic::AtomicU32; 256] =
-    [const { std::sync::atomic::AtomicU32::new(0) }; 256];
+/// One word per block id: bit 0 marked, bits 1-5 `lo`, bits 6-10 `hi`, bits 16-31 `base`. 0 when not a slab.
+static SLABS: [std::sync::atomic::AtomicU64; ID_SPACE] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_SPACE];
 
 /// Marks `id` as a cut block of block `base` filling the span `lo..hi` (sixteenths) of its cell. It collides as that
 /// span (`mark_collider`). Air cannot be marked. Returns nothing; an out-of-range span is ignored.
-pub fn mark_span_block(id: u8, base: u8, lo: u8, hi: u8) {
+pub fn mark_span_block(id: BlockId, base: BlockId, lo: u8, hi: u8) {
     if id == AIR || lo >= hi || hi > SPAN_FULL {
         return;
     }
     SLABS[id as usize].store(
-        1 | u32::from(lo) << 1 | u32::from(hi) << 6 | u32::from(base) << 16,
+        1 | u64::from(lo) << 1 | u64::from(hi) << 6 | u64::from(base) << 16,
         std::sync::atomic::Ordering::Relaxed,
     );
     mark_collider(
@@ -182,7 +192,7 @@ pub fn mark_span_block(id: u8, base: u8, lo: u8, hi: u8) {
 }
 
 /// Marks `id` as a slab of block `base` filling `half` of its cell (the span 0..8 or 8..16).
-pub fn mark_slab_block(id: u8, base: u8, half: SlabHalf) {
+pub fn mark_slab_block(id: BlockId, base: BlockId, half: SlabHalf) {
     match half {
         SlabHalf::Bottom => mark_span_block(id, base, 0, 8),
         SlabHalf::Top => mark_span_block(id, base, 8, 16),
@@ -190,19 +200,19 @@ pub fn mark_slab_block(id: u8, base: u8, half: SlabHalf) {
 }
 
 /// Marks `id` as a full cell of block `base` with its top shaved to `top` sixteenths (tilled dirt is 15).
-pub fn mark_shaved_block(id: u8, base: u8, top: u8) {
+pub fn mark_shaved_block(id: BlockId, base: BlockId, top: u8) {
     mark_span_block(id, base, 0, top);
 }
 
 /// The slab facts of block `b`, or `None` when it is not a slab (nor a shaved block).
 #[inline]
-pub fn slab_info(b: u8) -> Option<SlabInfo> {
+pub fn slab_info(b: BlockId) -> Option<SlabInfo> {
     let w = SLABS[b as usize].load(std::sync::atomic::Ordering::Relaxed);
     (w & 1 != 0).then(|| {
         let lo = ((w >> 1) & 31) as u8;
         let hi = ((w >> 6) & 31) as u8;
         SlabInfo {
-            base: (w >> 16) as u8,
+            base: (w >> 16) as BlockId,
             half: if lo >= 8 {
                 SlabHalf::Top
             } else {
@@ -216,48 +226,24 @@ pub fn slab_info(b: u8) -> Option<SlabInfo> {
 
 /// Whether block `b` is a slab or a shaved block: a cut cell that the mesher draws, not a whole cube.
 #[inline]
-pub fn is_slab(b: u8) -> bool {
+pub fn is_slab(b: BlockId) -> bool {
     SLABS[b as usize].load(std::sync::atomic::Ordering::Relaxed) & 1 != 0
 }
 
 /// The block whose art, colour and season `b` is drawn with: its base when it is a slab, else itself.
 #[inline]
-pub fn look_of(b: u8) -> u8 {
+pub fn look_of(b: BlockId) -> BlockId {
     slab_info(b).map_or(b, |s| s.base)
 }
 
 /// Collision boxes of blocks that do not fill their cell (slabs, fences): `[min x, min y, min z, max x, max y, max z]`
 /// in block units from the cell corner. A box may reach up to 2 high; the part above 1 spills into the cell above
 /// (`player` reads it from the cell below), so a fence is a barrier the body cannot step over.
-static COLLIDER_MARKS: [std::sync::atomic::AtomicU64; 4] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
-static COLLIDER_BOXES: std::sync::RwLock<[[f32; 6]; 256]> = std::sync::RwLock::new([[0.0; 6]; 256]);
+static COLLIDER_MARKS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+static COLLIDER_BOXES: std::sync::RwLock<[[f32; 6]; ID_SPACE]> =
+    std::sync::RwLock::new([[0.0; 6]; ID_SPACE]);
 static TALL_COLLIDERS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Gives block `b` a collision box smaller (or taller) than its cell. Air cannot be marked.
-pub fn mark_collider(b: u8, bounds: [f32; 6]) {
-    if b == AIR {
-        return;
-    }
-    COLLIDER_BOXES.write().unwrap()[b as usize] = bounds;
-    if bounds[4] > 1.0 {
-        TALL_COLLIDERS.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-    COLLIDER_MARKS[(b >> 6) as usize].fetch_or(1 << (b & 63), std::sync::atomic::Ordering::Relaxed);
-}
-
-/// The collision box of block `b`, when it has one of its own. A block with none collides as a whole cell if it is
-/// solid (the body's own rule), and not at all otherwise.
-#[inline]
-pub fn collider(b: u8) -> Option<[f32; 6]> {
-    if COLLIDER_MARKS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed)
-        & (1 << (b & 63))
-        == 0
-    {
-        return None;
-    }
-    Some(COLLIDER_BOXES.read().unwrap()[b as usize])
-}
 
 /// Whether any collider reaches above its cell (so a lookup must read the cell below too).
 #[inline]
@@ -265,99 +251,126 @@ pub fn has_tall_colliders() -> bool {
     TALL_COLLIDERS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Gives block `b` a collision box smaller (or taller) than its cell. Air cannot be marked.
+pub fn mark_collider(b: BlockId, bounds: [f32; 6]) {
+    if b == AIR {
+        return;
+    }
+    COLLIDER_BOXES.write().unwrap()[b as usize] = bounds;
+    if bounds[4] > 1.0 {
+        TALL_COLLIDERS.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    let (w, m) = bit_of(b);
+    COLLIDER_MARKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The collision box of block `b`, when it has one of its own. A block with none collides as a whole cell if it is
+/// solid (the body's own rule), and not at all otherwise.
+#[inline]
+pub fn collider(b: BlockId) -> Option<[f32; 6]> {
+    let (w, m) = bit_of(b);
+    if COLLIDER_MARKS[w].load(std::sync::atomic::Ordering::Relaxed) & m == 0 {
+        return None;
+    }
+    Some(COLLIDER_BOXES.read().unwrap()[b as usize])
+}
+
 /// Blocks that give off light: the lanterns. A bit per block id, like `PROP_BLOCKS`. The lantern of the world's
 /// original palette is marked from the start, so the engine alone behaves as before; a game marks the rest (each
 /// state of a lantern model is its own id) with `mark_lamp_block`.
-static LAMP_BLOCKS: [std::sync::atomic::AtomicU64; 4] = [
-    std::sync::atomic::AtomicU64::new(1 << Block::Lantern as u8),
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-    std::sync::atomic::AtomicU64::new(0),
-];
+static LAMP_BLOCKS: [std::sync::atomic::AtomicU64; ID_WORDS] = {
+    let mut w = [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
+    w[(Block::Lantern as usize) >> 6] =
+        std::sync::atomic::AtomicU64::new(1 << (Block::Lantern as u64 & 63));
+    w
+};
 
 /// Marks block `b` as a light source (see `LAMP_BLOCKS`). Air cannot be marked.
-pub fn mark_lamp_block(b: u8) {
+pub fn mark_lamp_block(b: BlockId) {
     if b != AIR {
-        LAMP_BLOCKS[(b >> 6) as usize]
-            .fetch_or(1 << (b & 63), std::sync::atomic::Ordering::Relaxed);
+        let (w, m) = bit_of(b);
+        LAMP_BLOCKS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
 /// Every lamp mark at once, one bit per block id, for a loop that checks many cells.
-pub fn lamp_marks() -> [u64; 4] {
+pub fn lamp_marks() -> [u64; ID_WORDS] {
     std::array::from_fn(|i| LAMP_BLOCKS[i].load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// Whether block `b` is a light source.
 #[inline]
-pub fn is_lamp(b: u8) -> bool {
-    LAMP_BLOCKS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed) & (1 << (b & 63)) != 0
+pub fn is_lamp(b: BlockId) -> bool {
+    let (w, m) = bit_of(b);
+    LAMP_BLOCKS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
 }
 
 /// Leaf blocks: drawn as a cutout (holes in the canopy) rather than as opaque cubes.
 #[inline]
-pub fn is_leaf(b: u8) -> bool {
-    (Block::Leaf as u8..=Block::GoldLeaf as u8).contains(&b)
-        || b == Block::Palm as u8
-        || (Block::LeafMeadow as u8..=Block::LeafPineLight as u8).contains(&b)
+pub fn is_leaf(b: BlockId) -> bool {
+    (Block::Leaf as BlockId..=Block::GoldLeaf as BlockId).contains(&b)
+        || b == Block::Palm as BlockId
+        || (Block::LeafMeadow as BlockId..=Block::LeafPineLight as BlockId).contains(&b)
 }
 
 /// Blocks of a tree for the world map: its foliage and its trunk. Both are drawn without a wall under them, so a
 /// tall tree reads as a canopy on open ground rather than a column of blocks running down to the ground.
 #[inline]
-pub fn is_tree(b: u8) -> bool {
+pub fn is_tree(b: BlockId) -> bool {
     let b = unvariant(b);
+    let (w, m) = bit_of(b);
     is_leaf(b)
-        || b == Block::Trunk as u8
-        || TREE_WOODS[(b >> 6) as usize].load(std::sync::atomic::Ordering::Relaxed)
-            & (1 << (b & 63))
-            != 0
+        || b == Block::Trunk as BlockId
+        || TREE_WOODS[w].load(std::sync::atomic::Ordering::Relaxed) & m != 0
 }
 
-static TREE_WOODS: [std::sync::atomic::AtomicU64; 4] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 4];
+static TREE_WOODS: [std::sync::atomic::AtomicU64; ID_WORDS] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; ID_WORDS];
 
 /// Marks a wood block a tree can grow as (`tree::set_wood_id`), so the world map treats it like a trunk.
-pub fn mark_tree_wood(id: u8) {
-    TREE_WOODS[(id >> 6) as usize].fetch_or(1 << (id & 63), std::sync::atomic::Ordering::Relaxed);
+pub fn mark_tree_wood(id: BlockId) {
+    let (w, m) = bit_of(id);
+    TREE_WOODS[w].fetch_or(m, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// First id of flowing water. Ids `FLOW_BASE` to `FLOW_BASE + FLOW_LEVELS - 1` are flowing water of amount 1 to 8
 /// (amount 8 is a full block that is not a source). They come after the ids the block tables already use (72 of them),
 /// so no existing id moves. `Block::Water` is the source: it never runs out and never drains.
 /// The block table must hold one definition per flow id, named `flowing_water_<amount>`. A test in the game crate checks it.
-pub const FLOW_BASE: u8 = 72;
+pub const FLOW_BASE: BlockId = 72;
 /// How many amounts of flowing water there are. Amount 8 fills a block; a surface at amount `a` sits at `a / 8` up.
 pub const FLOW_LEVELS: u8 = 8;
 
 /// Whether `b` is any water: the source or a flowing amount. Engine code checks water with this, never `== Water`.
 #[inline]
-pub fn is_water(b: u8) -> bool {
-    b == Block::Water as u8 || is_flow(b)
+pub fn is_water(b: BlockId) -> bool {
+    b == Block::Water as BlockId || is_flow(b)
 }
 
 /// Whether `b` is flowing water (not the source).
 #[inline]
-pub fn is_flow(b: u8) -> bool {
-    (FLOW_BASE..FLOW_BASE + FLOW_LEVELS).contains(&b)
+pub fn is_flow(b: BlockId) -> bool {
+    (FLOW_BASE..FLOW_BASE + BlockId::from(FLOW_LEVELS)).contains(&b)
 }
 
 /// The flowing-water id for amount `a` (1 to 8), or `None` outside that range.
 #[inline]
-pub fn flow_block(a: u8) -> Option<u8> {
-    (1..=FLOW_LEVELS).contains(&a).then(|| FLOW_BASE + a - 1)
+pub fn flow_block(a: u8) -> Option<BlockId> {
+    (1..=FLOW_LEVELS)
+        .contains(&a)
+        .then(|| FLOW_BASE + BlockId::from(a) - 1)
 }
 
 /// The amount of flowing water in `b` (1 to 8), or `None` when `b` is not flowing water.
 #[inline]
-pub fn flow_amount(b: u8) -> Option<u8> {
-    is_flow(b).then(|| b - FLOW_BASE + 1)
+pub fn flow_amount(b: BlockId) -> Option<u8> {
+    is_flow(b).then(|| (b - FLOW_BASE + 1) as u8)
 }
 
 /// Height of the water surface above the bottom of its cell, in blocks. The source and any full cell are 1.0.
 /// Air and solid blocks are not water and have no surface, so the caller checks `is_water` first.
 #[inline]
-pub fn water_surface(b: u8) -> f32 {
+pub fn water_surface(b: BlockId) -> f32 {
     match flow_amount(b) {
         Some(a) => a as f32 / FLOW_LEVELS as f32,
         None => 1.0,
@@ -375,26 +388,26 @@ pub enum Axis {
 
 /// One word per block id that is an axis variant: 0 when it is not, else `1 | code << 1 | base << 8`, where `code`
 /// is 1 for `X` and 2 for `Z`. The code is also what the block shader reads for the grain (`art.rs`).
-static AXIS_OF: [std::sync::atomic::AtomicU16; 256] =
-    [const { std::sync::atomic::AtomicU16::new(0) }; 256];
+static AXIS_OF: [std::sync::atomic::AtomicU32; ID_SPACE] =
+    [const { std::sync::atomic::AtomicU32::new(0) }; ID_SPACE];
 /// The variant ids of each base block: `[base * 2]` is its `X` variant and `[base * 2 + 1]` its `Z` variant, 0 when
 /// it has none.
-static AXIS_VARIANTS: [std::sync::atomic::AtomicU8; 512] =
-    [const { std::sync::atomic::AtomicU8::new(0) }; 512];
+static AXIS_VARIANTS: [std::sync::atomic::AtomicU16; ID_SPACE * 2] =
+    [const { std::sync::atomic::AtomicU16::new(0) }; ID_SPACE * 2];
 
 /// Marks `id` as the `axis` variant of block `base`: the same block, lying along `axis`. `Axis::Y` marks nothing (the
 /// base is already upright). Air cannot be marked.
-pub fn mark_axis_block(id: u8, base: u8, axis: Axis) {
+pub fn mark_axis_block(id: BlockId, base: BlockId, axis: Axis) {
     let (code, slot) = match axis {
-        Axis::X => (1u16, 0usize),
-        Axis::Z => (2u16, 1usize),
+        Axis::X => (1u32, 0usize),
+        Axis::Z => (2u32, 1usize),
         Axis::Y => return,
     };
     if id == AIR || base == AIR {
         return;
     }
     AXIS_OF[id as usize].store(
-        1 | code << 1 | (base as u16) << 8,
+        1 | code << 1 | u32::from(base) << 8,
         std::sync::atomic::Ordering::Relaxed,
     );
     AXIS_VARIANTS[base as usize * 2 + slot].store(id, std::sync::atomic::Ordering::Relaxed);
@@ -402,17 +415,17 @@ pub fn mark_axis_block(id: u8, base: u8, axis: Axis) {
 
 /// The base block and axis of `b` when it is an axis variant, else `None`.
 #[inline]
-pub fn axis_info(b: u8) -> Option<(u8, Axis)> {
+pub fn axis_info(b: BlockId) -> Option<(BlockId, Axis)> {
     let w = AXIS_OF[b as usize].load(std::sync::atomic::Ordering::Relaxed);
     (w & 1 != 0).then(|| {
         let axis = if (w >> 1) & 3 == 1 { Axis::X } else { Axis::Z };
-        ((w >> 8) as u8, axis)
+        ((w >> 8) as BlockId, axis)
     })
 }
 
 /// The grain code the block shader reads: 0 for a block with no axis, 1 when it lies along x, 2 along z.
 #[inline]
-pub fn grain_code(b: u8) -> u8 {
+pub fn grain_code(b: BlockId) -> u8 {
     let w = AXIS_OF[b as usize].load(std::sync::atomic::Ordering::Relaxed);
     if w & 1 != 0 {
         ((w >> 1) & 3) as u8
@@ -423,7 +436,7 @@ pub fn grain_code(b: u8) -> u8 {
 
 /// The variant of block `base` that lies along `axis`, or `None` when `base` has no such variant (or `axis` is `Y`).
 #[inline]
-pub fn axis_variant(base: u8, axis: Axis) -> Option<u8> {
+pub fn axis_variant(base: BlockId, axis: Axis) -> Option<BlockId> {
     let slot = match axis {
         Axis::X => 0,
         Axis::Z => 1,
@@ -436,7 +449,7 @@ pub fn axis_variant(base: u8, axis: Axis) -> Option<u8> {
 /// The block to put down for `base` on a face with outward `normal`: the variant along the normal's horizontal axis
 /// when the base has one (a log set against the side of a block lies along that side's axis), else `base`. A top or
 /// bottom face keeps the log upright.
-pub fn oriented(base: u8, normal: [i32; 3]) -> u8 {
+pub fn oriented(base: BlockId, normal: [i32; 3]) -> BlockId {
     let axis = if normal[0] != 0 {
         Axis::X
     } else if normal[2] != 0 {
@@ -450,7 +463,7 @@ pub fn oriented(base: u8, normal: [i32; 3]) -> u8 {
 /// The block a variant is a copy of (the upright log), or `b` itself when it is not a variant. Breaks, drops and the
 /// tree rules count an axis variant as its base.
 #[inline]
-pub fn unvariant(b: u8) -> u8 {
+pub fn unvariant(b: BlockId) -> BlockId {
     axis_info(b).map_or(b, |(base, _)| base)
 }
 
@@ -474,6 +487,18 @@ mod axis_tests {
         assert_eq!(axis_variant(249, Axis::Y), None);
         assert_eq!(unvariant(251), 249);
         assert_eq!(unvariant(249), 249);
+    }
+
+    #[test]
+    fn ids_past_the_old_byte_ceiling_work() {
+        // The id space is 16 bits: an id of 300 or more marks and reads like any other.
+        mark_axis_block(4000, 3999, Axis::X);
+        mark_prop_block(60000);
+        mark_lamp_block(60001);
+        assert_eq!(axis_info(4000), Some((3999, Axis::X)));
+        assert!(is_prop_block(60000));
+        assert!(is_lamp(60001));
+        assert!(!is_prop_block(60001));
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! `SPEED_PER_TIER` times faster for each tier of the tool (wood 2x, stone 4x, iron 6x). Any other tool, or no tool,
 //! breaks at the block's hardness in seconds. A block with a tier needs a tool of its class at that tier or better:
 //! coal needs wood, iron ore needs stone, gold ore needs iron. A block with no tier is breakable by hand.
+use terrane_core::block::BlockId;
 use terrane_core::registry::Tool;
 
 use crate::blocks;
@@ -61,18 +62,18 @@ pub fn held(stack: Option<&Stack>) -> Held {
 }
 
 /// Seconds to break a block by hand, before any tool. None for a block that cannot be broken.
-pub fn hardness(id: u8) -> Option<f32> {
+pub fn hardness(id: BlockId) -> Option<f32> {
     blocks::def(id).and_then(|d| d.hardness)
 }
 
 /// Whether the game lets this block be broken at all.
-pub fn breakable(id: u8) -> bool {
+pub fn breakable(id: BlockId) -> bool {
     hardness(id).is_some()
 }
 
 /// Seconds the player must hold to break this block in this mode with this held tool. `Some(0.0)` breaks at once,
 /// `None` means no break at all: Adventure, a block that cannot be broken, or a block that needs a better tool.
-pub fn break_seconds(id: u8, mode: GameMode, held: Held) -> Option<f32> {
+pub fn break_seconds(id: BlockId, mode: GameMode, held: Held) -> Option<f32> {
     if !mode.can_break() {
         return None;
     }
@@ -103,8 +104,8 @@ mod tests {
     use crate::gameplay::item::Gear;
     use terrane_core::block::Block;
 
-    fn id(b: Block) -> u8 {
-        b as u8
+    fn id(b: Block) -> BlockId {
+        b as BlockId
     }
 
     fn tool(key: &'static str) -> Held {
