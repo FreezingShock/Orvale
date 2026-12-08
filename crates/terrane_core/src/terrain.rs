@@ -528,6 +528,19 @@ pub fn seal_bank(c: &mut Column, beside: [Surface; 4]) {
     if c.height < c.water {
         return;
     }
+    // A dry column exactly at a lake's or river's water top is a block poking up flush with the surface, a ring of
+    // them round every pond. Sink it one block under that water, as lake bed sand, so the surface stays one level.
+    // At the sea's level only a dry block with water on all four sides is an islet top poking through the sea: a
+    // shore keeps its beach, so the coastline does not move.
+    let wet = |o: &Surface| (o.h.floor() as i32) < o.water && o.water == c.water;
+    let rim = c.water > SEA && beside.iter().all(wet);
+    let islet = c.water == SEA && beside.iter().all(wet);
+    if c.height == c.water && (rim || islet) {
+        c.height -= 1;
+        c.low = c.height;
+        c.top = Block::Sand;
+        return;
+    }
     for o in beside {
         if (o.h.floor() as i32) < o.water && o.water > c.height {
             c.height = o.water;
@@ -883,9 +896,10 @@ impl Terrain {
         let autumn = autumn_f > 0.63;
         // Low ground is beach only on a real coast: a river bank sits low too, but the land it was cut from is
         // high, so it keeps the biome of the country round it.
-        let biome = if above < 0 {
+        // Ocean is the sea's own ground. A lake or river bed sunk under the sea's level keeps the land biome round it.
+        let biome = if above < 0 && water <= SEA {
             Biome::Ocean
-        } else if above <= 2 && coarse_height(seed, xf, zf) < (SEA + 4) as f32 {
+        } else if above >= 0 && above <= 2 && coarse_height(seed, xf, zf) < (SEA + 4) as f32 {
             Biome::Beach
         } else if temp < 0.26 {
             Biome::Snow
