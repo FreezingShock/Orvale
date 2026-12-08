@@ -1,0 +1,43 @@
+# Ocean checks on seed 7, open sea at 300 60 110 (the sea_low pose): teleport in from the spawn and watch it load,
+# fly across the sea above and below the surface, then teleport back. Check by eye: no flat water sheet before the
+# seabed, no see-through walls standing in the water, no seam where LOD rings meet, no ghost chunks after the jump back.
+# Needs cheats = true in the settings file (XDG_CONFIG_HOME at a folder with settings.txt). Shots: ocean_*.
+wait_ms 4000
+click left 640 466
+wait_ms 20000
+say /gamemode creative
+wait_ms 500
+key tap KeyF
+wait_ms 500
+nobody
+say /tp 300 60 110
+shot ocean_0_tp_0s
+wait_ms 500
+shot ocean_1_tp_0p5s
+wait_ms 1500
+shot ocean_2_tp_2s
+wait_ms 4000
+shot ocean_3_tp_6s
+wait_ms 8000
+shot ocean_4_settled
+key down KeyW
+wait_ms 5000
+shot ocean_5_fly_a
+wait_ms 5000
+shot ocean_6_fly_b
+key up KeyW
+say /tp 300 38 110
+wait_ms 8000
+shot ocean_7_under
+key down KeyW
+wait_ms 5000
+shot ocean_8_under_fly
+key up KeyW
+say /tp 0 80 0
+shot ocean_9_back_0s
+wait_ms 3000
+shot ocean_10_back_3s
+wait_ms 8000
+shot ocean_11_back_settled
+log end
+quit
