@@ -115,6 +115,13 @@ pub fn plant_sprite(block: u8) -> Option<&'static str> {
         "pebble" => "pebbles",
         "rose" => "rose",
         "wheat" => "wheat",
+        "wheat_sprout" => "wheat_grow_0",
+        "wheat_seedling" => "wheat_grow_1",
+        "wheat_shoot" => "wheat_grow_2",
+        "wheat_stalk" => "wheat_grow_3",
+        "wheat_joint" => "wheat_grow_4",
+        "wheat_boot" => "wheat_grow_5",
+        "wheat_flower" => "wheat_grow_6",
         _ => return None,
     })
 }
@@ -669,6 +676,7 @@ fn break_pieces(class: Tool, tier: u8) -> Vec<Piece> {
         Tool::Pick | Tool::Hand => forge::pickaxe(tier),
         Tool::Axe => forge::axe(tier),
         Tool::Shovel => forge::shovel(tier),
+        Tool::Hoe => forge::hoe(tier),
     }
 }
 
@@ -687,6 +695,12 @@ fn tool_pieces(action: Action, tier: u8) -> Vec<Piece> {
             boxed([0.07, 0.1, 0.0], [0.07, 0.07, 0.07], [0xC8, 0x3A, 0x32]),
         ],
     }
+}
+
+/// Whether a held hoe is drawn with its blade on the other side of the handle. Only the hand changes: the icon and
+/// the bag keep the blade as the forge draws it (Nate, 8 Dec: the held hoe faced the wrong way).
+pub fn holds_mirrored(stack: &Stack) -> bool {
+    matches!(stack, Stack::Gear(gear) if matches!(gear.def().map(|d| d.layer), Some(Layer::Break(Tool::Hoe))))
 }
 
 /// The model of any bag stack.

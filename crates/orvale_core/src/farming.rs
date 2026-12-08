@@ -6,8 +6,11 @@
 //! `HYDRATION_RADIUS` blocks, in the same layer or one below, keeps it wet. The world thread re-checks it whenever water
 //! or the tilled block changes near it (`terrane_app::worker`).
 use crate::blocks;
+use crate::gameplay::inventory::Stack;
+use crate::gameplay::item::Layer;
 use std::sync::OnceLock;
 use terrane_core::block::is_water;
+use terrane_core::registry::Tool;
 
 /// The dry tilled block. Its top is shaved to `SHAVED_TOP` sixteenths.
 pub const TILLED: &str = "tilled_dirt";
@@ -36,15 +39,15 @@ pub fn ids() -> (u8, u8) {
     })
 }
 
-/// Marks the two tilled blocks for the engine: a cut block of dirt, topped at `SHAVED_TOP`. Called once at start,
-/// with the other model and cut blocks (`models::register`).
+/// Marks the two tilled blocks for the engine: a cut block topped at `SHAVED_TOP`. Called once at start, with the
+/// other model and cut blocks (`models::register`).
+///
+/// Each one is its own base. The mesher draws a cut block with its base block's art (`look_of`), so a base of dirt
+/// would give wet and dry tilled dirt the same look. Naming the block itself keeps its own art.
 pub fn register() {
-    let dirt = blocks::REGISTRY
-        .id_of("dirt")
-        .expect("dirt is in the table");
     let (dry, wet) = ids();
-    terrane_core::block::mark_shaved_block(dry, dirt, SHAVED_TOP);
-    terrane_core::block::mark_shaved_block(wet, dirt, SHAVED_TOP);
+    terrane_core::block::mark_shaved_block(dry, dry, SHAVED_TOP);
+    terrane_core::block::mark_shaved_block(wet, wet, SHAVED_TOP);
 }
 
 /// Whether a block id is tilled dirt, dry or wet.
@@ -101,10 +104,59 @@ pub fn water(id: u8) -> bool {
     is_water(id)
 }
 
-/// The one place that says which held tools till. A hoe of any tier (ids `orvale:hoe_<tier>`, being built in a
-/// separate PR) and, until those land, a shovel stands in for it.
-pub fn is_till_tool(key: &str) -> bool {
-    key.starts_with("orvale:hoe_") || key.ends_with("_shovel")
+/// The one place that says which held tools till: a hoe of any tier (`Tool::Hoe`, the forge's hoes, PR #609).
+pub fn is_till_tool(stack: &Stack) -> bool {
+    matches!(
+        stack,
+        Stack::Gear(gear) if matches!(
+            gear.def().map(|d| d.layer),
+            Some(Layer::Break(Tool::Hoe))
+        )
+    )
+}
+
+/// The farm lab (`TERRANE_FARM_LAB`): wet and dry tilled rows side by side, beside a water channel, so the two looks
+/// can be captured without aiming. It is built into a world that never saves, on a platform of its own.
+pub const LAB_BASE: [i32; 3] = [1536, 180, 1024];
+
+/// The blocks of the farm lab, by world cell. A stone platform, a water channel of six cells, and tilled rows on the
+/// top layer: wet on the rows beside the channel, dry on the rows six blocks away (outside the four-block reach).
+pub fn lab_cells() -> Vec<([i32; 3], u8)> {
+    let id = |n: &str| blocks::REGISTRY.id_of(n).expect(n);
+    let (stone, water) = (id("stone"), terrane_core::block::Block::Water as u8);
+    let (dry, wet) = ids();
+    let [bx, by, bz] = LAB_BASE;
+    let at = |x: i32, y: i32, z: i32| [bx + x, by + y, bz + z];
+    let mut out = Vec::new();
+    for x in -7..=7 {
+        for z in -7..=7 {
+            out.push((at(x, -1, z), stone));
+        }
+    }
+    for x in -6..=-1 {
+        out.push((at(x, 0, 0), water));
+        for z in [-1, 1] {
+            out.push((at(x, 0, z), wet));
+        }
+        for z in [-6, 6] {
+            out.push((at(x, 0, z), dry));
+        }
+    }
+    out
+}
+
+/// The views of the farm lab for captures: name, eye (world position), yaw and pitch, as `capture` wants them.
+pub fn lab_views() -> Vec<(&'static str, [f32; 3], f32, f32)> {
+    let [bx, by, bz] = LAB_BASE;
+    let look = |name, e: [f32; 3], t: [f32; 3]| {
+        let (dx, dy, dz) = (t[0] - e[0], t[1] - e[1], t[2] - e[2]);
+        let eye = [bx as f32 + e[0], by as f32 + e[1], bz as f32 + e[2]];
+        (name, eye, dz.atan2(dx), dy.atan2(dx.hypot(dz)))
+    };
+    vec![
+        look("farm_lab_rows", [6.5, 3.5, -3.0], [-3.5, 0.0, 0.0]),
+        look("farm_lab_channel", [2.5, 1.8, -3.5], [-3.5, 0.0, 0.0]),
+    ]
 }
 
 #[cfg(test)]
@@ -142,11 +194,33 @@ mod tests {
     }
 
     #[test]
-    fn a_shovel_tills_until_the_hoes_land_and_nothing_else_does() {
-        assert!(is_till_tool("orvale:iron_shovel"));
-        assert!(is_till_tool("orvale:hoe_3"));
-        assert!(!is_till_tool("orvale:iron_pickaxe"));
-        assert!(!is_till_tool(BUCKET));
+    fn only_a_hoe_tills() {
+        use crate::gameplay::item::Gear;
+        let gear = |item: &'static str| Stack::Gear(Gear::new(item));
+        assert!(is_till_tool(&gear("orvale:iron_hoe")));
+        assert!(!is_till_tool(&gear("orvale:iron_shovel")));
+        assert!(!is_till_tool(&gear("orvale:iron_pickaxe")));
+        assert!(!is_till_tool(&Stack::Material {
+            key: BUCKET,
+            count: 1
+        }));
+    }
+
+    #[test]
+    fn the_farm_lab_has_wet_rows_beside_the_channel_and_dry_rows_out_of_reach() {
+        let (dry, wet) = ids();
+        let cells = lab_cells();
+        let at = |x: i32, z: i32| {
+            let c = [LAB_BASE[0] + x, LAB_BASE[1], LAB_BASE[2] + z];
+            cells.iter().find(|(p, _)| *p == c).map(|(_, id)| *id)
+        };
+        assert_eq!(at(-3, -1), Some(wet), "a wet row beside the channel");
+        assert_eq!(
+            at(-3, -6),
+            Some(dry),
+            "a dry row six blocks from the channel"
+        );
+        assert_eq!(at(-3, 0), Some(terrane_core::block::Block::Water as u8));
     }
 
     #[test]

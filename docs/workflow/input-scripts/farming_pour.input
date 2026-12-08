@@ -12,7 +12,7 @@ wait 10
 key tap KeyR
 wait_ms 1500
 chat open
-chat type /give iron_shovel 1
+chat type /give iron_hoe 1
 chat send
 wait 20
 give orvale:water_bucket 1

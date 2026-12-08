@@ -120,6 +120,26 @@ impl Character {
         }
     }
 
+    /// Debris when a block breaks: a small burst in the block's own colour (and a darker shade), thrown out from
+    /// the cell's centre and falling back. It is the cue the break sound alone did not give.
+    pub(crate) fn break_burst(&mut self, centre: Vec3, rgb: [u8; 3]) {
+        let dark = rgb.map(|c| (c as u16 * 3 / 4) as u8);
+        for (i, d) in fx::ring(&mut self.spin, 12).into_iter().enumerate() {
+            let k = 0.7 + 0.3 * ((i * 7 % 5) as f32 / 4.0);
+            self.particles.add(Particle {
+                pos: centre + Vec3::from_array(d) * 0.3,
+                vel: Vec3::from_array(d) * 2.2 * k + Vec3::Y * 1.6,
+                life: 0.6 * k,
+                max: 0.6 * k,
+                size: 0.09,
+                rgb: if i % 3 == 0 { dark } else { rgb },
+                gravity: 14.0,
+                drag: 2.5,
+                glow: false,
+            });
+        }
+    }
+
     fn sparks(&mut self, at: Vec3, n: usize) {
         for spec in fx::sparks(&mut self.spin, at.to_array(), n) {
             self.particles.add(spec.into());
@@ -803,7 +823,7 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
     let vel = |facing: f32, s: f32| [facing.cos() * s, 0.0, facing.sin() * s];
     match name {
         "dwarf_lineup" | "dwarf_lineup_far" | "dwarf_hold" | "dwarf_hold_forge"
-        | "dwarf_hold_forge2" => {
+        | "dwarf_hold_forge2" | "dwarf_hold_hoe" => {
             let dist = if name == "dwarf_lineup_far" { 6.0 } else { 3.6 };
             // dwarf_hold gives each dwarf something to hold: grass, a block, the axe and a sapling.
             let held = |i: usize| -> Option<orvale_core::gameplay::inventory::Stack> {
@@ -821,6 +841,13 @@ pub(crate) fn showcase(name: &str, eye: Vec3, yaw: f32) -> Option<Vec<Shown>> {
                         "orvale:sunbrass_pickaxe",
                         "orvale:verdant_ingot",
                         "orvale:redspark_dust",
+                    ],
+                    // The hoes of four tiers, to check the hoe's head in the fist from the third-person camera.
+                    "dwarf_hold_hoe" => &[
+                        "orvale:iron_hoe",
+                        "orvale:sunbrass_hoe",
+                        "orvale:glow_steel_hoe",
+                        "orvale:verdant_hoe",
                     ],
                     _ => &[],
                 };

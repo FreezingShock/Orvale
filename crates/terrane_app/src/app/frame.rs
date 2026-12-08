@@ -50,6 +50,8 @@ const CAPTURE_WAVE_TIME: f32 = 12.0;
 /// The near clip plane, in blocks. Smaller than the body's half width (0.3), so an eye pressed against a wall does
 /// not see into the block in front of it.
 const NEAR: f32 = 0.1;
+/// A mining tick's level against the world volume. A break's own sound plays at full level.
+const HIT_TICK_GAIN: f32 = 0.33;
 
 /// `spot` with its height set to the ground under it: the top of the highest solid block in its cell, so an item
 /// or a figure set down there stands on the terrain and not inside a block. Keeps the height it had while the
@@ -292,6 +294,13 @@ impl App {
                         self.profile.collections.record(key, 1);
                     }
                     self.hud.broke_n(block, cell, count, mods.ore_luck, now);
+                    let centre = Vec3::new(
+                        cell[0] as f32 + 0.5,
+                        cell[1] as f32 + 0.5,
+                        cell[2] as f32 + 0.5,
+                    );
+                    self.character
+                        .break_burst(centre, orvale_core::blocks::color(block));
                     // Only the fields the sound needs, so the borrow of the GPU above does not conflict.
                     if self.capture.is_none() {
                         if let Some(sound) = orvale_core::sound::broke(block) {
@@ -734,6 +743,7 @@ impl App {
                                 | "hud_tip_verdant"
                                 | "hud_icons_ore"
                                 | "hud_icons_armour"
+                                | "hud_icons_hoe"
                         );
                     self.hud.set_pack_open(pack_on);
                     self.hud.pack_motion.pose(if pack_on { 1.0 } else { 0.0 });
@@ -927,18 +937,45 @@ impl App {
         self.mining.ore_bonus = mining.breaking_power;
         match self.mining.update(dt, mode, held, aimed, holding) {
             Step::Break => {
+                self.last_hit = None;
                 self.break_aimed();
                 None
             }
             // A model block (a lantern) has no cube faces to crack: it shows the break as its own timing only.
             // A slab is a cube face cut at the half, so its cracks cover its half of the cell.
-            Step::Crack(stage) => aimed
-                .filter(|&(_, id)| {
-                    !terrane_core::model::is_model(id)
-                        || terrane_core::block::slab_info(id).is_some()
-                })
-                .map(|(cell, id)| (cell, stage, crack_span(id))),
-            Step::Idle => None,
+            Step::Crack(stage) => {
+                let shown = aimed
+                    .filter(|&(_, id)| {
+                        !terrane_core::model::is_model(id)
+                            || terrane_core::block::slab_info(id).is_some()
+                    })
+                    .map(|(cell, id)| (cell, stage, crack_span(id)));
+                if let (Some((cell, id)), Some(_)) = (aimed, shown) {
+                    self.hit_tick(cell, id, stage);
+                }
+                shown
+            }
+            Step::Idle => {
+                self.last_hit = None;
+                None
+            }
+        }
+    }
+
+    /// A soft tap of the block's own material each time a crack stage starts, so a hold-to-mine has a beat from
+    /// the first touch to the break. It reuses the placing voice at a third of the world volume, and plays once
+    /// per (cell, stage), so a held button does not repeat it between stages.
+    fn hit_tick(&mut self, cell: [i32; 3], id: u8, stage: u8) {
+        if self.last_hit == Some((cell, stage)) {
+            return;
+        }
+        self.last_hit = Some((cell, stage));
+        if self.capture.is_some() {
+            return;
+        }
+        if let Some(sound) = orvale_core::sound::placed(id) {
+            self.audio
+                .play(sound, self.settings.world_gain() * HIT_TICK_GAIN);
         }
     }
 
@@ -950,6 +987,8 @@ impl App {
         input.speed = self.character.speed * self.cheat_speed;
         self.switcher_step(dt);
         self.collision.unloaded_air = self.player.flying();
+        self.player.head_bob = self.settings.head_bob;
+        self.player.flush_look(dt, self.settings.smooth_look);
         if !self.mode.mode().uses_stamina() {
             self.player.body.stamina = 1.0;
             self.player.body.exhausted = false;
@@ -1100,11 +1139,11 @@ impl App {
     pub(super) fn held_use(&self) -> Option<(usize, crate::worker::UseKind)> {
         use crate::worker::UseKind;
         let slot = self.profile.hotbar.selected();
-        let key = match self
+        let stack = self
             .profile
             .hotbar
-            .selected_stack(&self.profile.inventory)?
-        {
+            .selected_stack(&self.profile.inventory)?;
+        let key = match stack {
             orvale_core::gameplay::inventory::Stack::Material { key, .. } => *key,
             orvale_core::gameplay::inventory::Stack::Gear(gear) => gear.item,
         };
@@ -1112,7 +1151,7 @@ impl App {
             UseKind::Scoop
         } else if key == orvale_core::farming::WATER_BUCKET {
             UseKind::Pour
-        } else if orvale_core::farming::is_till_tool(key) {
+        } else if orvale_core::farming::is_till_tool(stack) {
             UseKind::Till
         } else {
             return None;
