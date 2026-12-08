@@ -237,6 +237,7 @@ pub fn groups() -> Vec<Vec<StateDef>> {
             free: true,
             prop: false,
             joins: false,
+            base_override: None,
         };
         out.push(vec![
             state(b, Attach::Floor, [0.0, 0.0, 0.0, 1.0, 0.5, 1.0]),
@@ -252,6 +253,7 @@ pub fn groups() -> Vec<Vec<StateDef>> {
             free: true,
             prop: true,
             joins: true,
+            base_override: None,
         }]);
     }
     out
