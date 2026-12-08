@@ -42,6 +42,8 @@ pub(crate) struct Aimed {
     pub(crate) id: BlockId,
     /// The other half of the door aimed at, so the outline can wrap the whole door.
     pub(crate) other: Option<[i32; 3]>,
+    /// A right-click on it swings it (a door) instead of placing a block against it.
+    pub(crate) swings: bool,
 }
 
 /// What a right-click with a held tool or bucket does to the cell it meets (see `Cmd::Use`).
@@ -529,6 +531,7 @@ fn worker(
                 aim_target(&mut world, eye, dir, reach).map(|(cell, id)| Aimed {
                     block: cell,
                     id,
+                    swings: orvale_core::doors::is_door(id),
                     other: orvale_core::doors::is_door(id)
                         .then(|| orvale_core::door_edits::partner_of(&mut world, cell))
                         .flatten(),

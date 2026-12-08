@@ -456,7 +456,7 @@ impl App {
         }
         // A door under the aim swings, whatever is held. Every click swings it once, with no timer, so it can be
         // clicked as fast as the player likes.
-        if self.aimed.is_some_and(|a| orvale_core::doors::is_door(a.id)) {
+        if self.aimed.is_some_and(|a| a.swings) {
             self.character.hand.strike();
             let (eye, dir) = self.aim();
             let _ = self.to_world.send(Cmd::Use {
