@@ -5,6 +5,10 @@
 
 // The globals, sky, light colours and fog come from atmosphere.wgsl, which is put in front of this file.
 
+// How far a chunk starts above its place while it assembles, in blocks. Matches ASSEMBLE_RISE in pool.rs. The chunk's
+// rise rides in the draw's instance index (pool.rs `instance_code`), so water and glass sink and rise with the ground.
+const ASSEMBLE_RISE: f32 = 24.0;
+
 // Detail levels that can crossfade. Must equal RING_SLOTS in render/mod.rs.
 const RINGS: u32 = 6u;
 
@@ -159,11 +163,12 @@ struct SurfOut {
 // damped to nothing at the shore, so the edge stays put.
 // Green and blue carry the corner counts (count times 63); alpha carries face + 8 * level of detail + 64 * ring.
 @vertex
-fn vs_surface(v: SurfIn) -> SurfOut {
+fn vs_surface(@builtin(instance_index) inst: u32, v: SurfIn) -> SurfOut {
     let depth = v.color.r * 255.0;
     let damp = smoothstep(0.5, 2.0, depth);
     let w = wave(v.pos.xz, clock.t.x);
-    let p = vec3<f32>(v.pos.x, v.pos.y - WATER_DROP + w.x * damp, v.pos.z);
+    let rise = f32((inst >> 4u) & 255u) / 255.0 * ASSEMBLE_RISE;
+    let p = vec3<f32>(v.pos.x, v.pos.y - WATER_DROP + w.x * damp + rise, v.pos.z);
     let af_all = round(v.color.a * 255.0);
     let ring_flag = floor(af_all / 64.0);
     let af = af_all - ring_flag * 64.0;
@@ -303,10 +308,11 @@ struct GlassOut {
 };
 
 @vertex
-fn vs_glass(v: GlassIn) -> GlassOut {
+fn vs_glass(@builtin(instance_index) inst: u32, v: GlassIn) -> GlassOut {
     var out: GlassOut;
-    out.clip = g.view_proj * vec4<f32>(v.pos, 1.0);
-    out.world = v.pos;
+    let at = v.pos + vec3<f32>(0.0, f32((inst >> 4u) & 255u) / 255.0 * ASSEMBLE_RISE, 0.0);
+    out.clip = g.view_proj * vec4<f32>(at, 1.0);
+    out.world = at;
     out.tint = v.color.rgb;
     out.face = min(u32(v.color.a * 255.0 + 0.5), 5u);
     return out;
