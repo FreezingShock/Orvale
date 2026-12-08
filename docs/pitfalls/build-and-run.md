@@ -42,3 +42,5 @@ Read when you build, run or capture the game or the launcher. The always-read ru
 - **A terrane_app build does not relink the game.** cargo build -p terrane_app builds the library only. The game binary is the orvale_game package's terrane_app bin, so captures ran a stale binary for an hour. Instead: Build the game with cargo build --release -p orvale_game --locked before any capture, and check the binary's timestamp.
 
 - **Linux needs the ALSA headers before cargo check.** A fresh container failed cargo check on alsa-sys: libasound2-dev was missing and apt had no package list. Instead: Run sh tools/setup_linux.sh first, as docs/WORKFLOW.md says. It runs apt-get update before installing.
+
+- **Linux build needs libasound2-dev first.** A fresh Linux box fails the release build in alsa-sys (pkg-config cannot find alsa). Instead: Install libasound2-dev, libxkbcommon-x11-0, libwayland-dev, pkg-config, mesa-vulkan-drivers and xvfb before cargo build. Checked on a fresh box, 8 Dec: build then passes.
