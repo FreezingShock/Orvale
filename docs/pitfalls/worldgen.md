@@ -61,3 +61,5 @@ a landmark or the spawn plaza's ground. The always-read rules are in `PITFALLS.m
 - **New relief in the raw height breaks trail grades.** Adding mountain crags to the raw height made tests/trails.rs fail (seed 7 grade 2.59). Trails route over the raw height. Instead: Put new relief in landform extra, which trails route round and shape levels. Then run the trails and lod_match tests.
 
 - **LOD seam limits move with terrain detail.** Crags on mountains raised the seed 2026 level-1 mismatch from 1854 to 2581 (seeds 7 and 1 stayed under limit). The limit was moved in tests/lod_match.rs. Instead: Record the new per-seed numbers in the test comment, move the limit with a reason, and check LOD seams on the GPU (the headless run cannot see them).
+
+- **Per-block noise steps can break the gradient test.** A 0.07-frequency fbm changes about 0.1 per block; a smoothstep on it jumped 95 units between neighbours and failed the grass-gradient test. The test caught it before merge. Instead: Keep a colour field's frequency at 0.025 or lower, or ramp it over 0.3 or more, and run the grass gradient test (core.rs) after any colour noise change.
