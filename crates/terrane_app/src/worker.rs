@@ -848,7 +848,9 @@ fn place_block(
         // A log lies along the face it is set against (a top or bottom face keeps it upright).
         terrane_core::block::oriented(block, hit.normal)
     };
-    let walk_through = model::is_model(placed);
+    // A model is walked through; so is water, which the player swims in. Only a solid block cannot go into the body.
+    let walk_through =
+        model::is_model(placed) || orvale_core::blocks::def(placed).is_some_and(|d| !d.solid);
     if cell[1] < 1
         || (!walk_through && overlaps_player(cell, eye))
         || !may_place(world, cell, placed)

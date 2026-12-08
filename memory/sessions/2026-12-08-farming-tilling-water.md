@@ -16,8 +16,9 @@
 - `cargo fmt --all` applied.
 
 ## Not verified
-- Pouring water was refused at every aim I tried (`/mnt/project-files/farming/pour_attempt_refused.png` shows no water and the bucket still full). Likely cause, not confirmed: the aimed cell sat under the player's feet, so the cell in front overlapped the body (`overlaps_player`). Needs a pour check from a clear spot.
-- Hydration and the wet look were not seen in-game at all. Only the rule is unit-tested (`farming.rs`).
+- Pour was refused at every aim before the fix. Cause, confirmed with a log: the cell in front of the tilled dirt was the player's own cell, so `overlaps_player` refused it. Water is not solid, so it is now allowed into the body (`place_block` in `worker.rs`). `farming_pour.input` PASS (bucket swap counts checked). Capture: /mnt/project-files/farming/farming_pour_1_water.png.
+- Hydration and the wet look were not seen in-game. The pour lands above the tilled cell (layer +1), which the rule does not count, so a wet check needs water in the tilled layer, which needs a dug hole. Only the rule is unit-tested (`farming.rs`).
+- The emptied bucket goes to the first free bag slot, not the slot it came from.
 - Scooping was not tried in-game.
 - Saves persist between runs under the config folder, so an earlier till can already be there.
 - No GPU check. The cut-block shape and the wet and dry colours need a PC run.

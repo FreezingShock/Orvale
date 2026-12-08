@@ -7,7 +7,7 @@ Status: Decided (thread "Add tilled dirt, water and buckets", 8 Dec 2026; spec i
 - Two ids, dry (`tilled_dirt`) and wet (`wet_tilled_dirt`), so the look shows the state. Both drop dirt.
 - Water keeps tilled dirt wet when it is within 4 blocks horizontally, in the same layer or one below. Minecraft-style.
 - The world thread re-checks tilled cells in reach whenever water or a tilled block changes near them (`rehydrate` in `terrane_app/src/worker.rs`).
-- Buckets: an empty bucket (3 iron bars) scoops water, a water bucket pours it into the open cell in front. Right-click uses them.
+- Buckets: an empty bucket (3 iron bars) scoops water, a water bucket pours it into the open cell in front. Right-click uses them. Water is not solid, so a pour may go into the player's own cell.
 - Till on use needs a hoe (`orvale:hoe_<tier>`, PR 2). Until then a shovel stands in, behind one check, `orvale_core::farming::is_till_tool`.
 
 ## Why
