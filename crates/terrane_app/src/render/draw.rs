@@ -190,6 +190,7 @@ impl Gpu {
                 self.clock,
                 g.cam[3] > 0.5,
                 [g.cam[0], g.cam[1], g.cam[2]],
+                &|p| self.pool.chunk_gate(p),
             );
             // Figures and particles after the water, then falling snow, then the HUD's flat shapes on top.
             self.actors.draw(&mut pass);
