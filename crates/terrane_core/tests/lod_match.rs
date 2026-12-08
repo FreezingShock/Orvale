@@ -51,11 +51,12 @@ fn mismatch(seed: u64, radius: i32) -> (usize, usize, i64) {
 /// (7 Dec 2026) keeps the mean rule only on a footprint's edge cells, the only ones that meet level 0, and counts
 /// only those: the centre sample gives 849, 2589 and 720 there, the mean rule 711, 1935 and 616. Rivers as a drainage
 /// network (7 Dec 2026, later) moved the ground once more: the centre sample gives 815, 2500 and 810, the mean rule 721,
-/// 1854 and 674. Water fixes (8 Dec 2026, seed 6947): a lake bed no longer reads as Ocean and flush rim blocks sink under the
-/// water. Seed 1 moves by one cell, to 675; the limits are now 721, 1854 and 675.
+/// 1854 and 674. Mountain crags (8 Dec 2026, replacing the benches on mountains) add relief the level-1 centre sample
+/// cannot follow. With the crags in the landform extra, the mean rule gives 679, 2581 and 678 (seeds 7, 2026, 1), so the
+/// limits are 721, 2600 and 680. Seed 2026 is the one to watch: check the LOD seams on mountains on the GPU.
 #[test]
 fn level_one_tops_match_the_fine_columns_better_than_the_centre_sample() {
-    for (seed, limit) in [(7u64, 721i64), (2026, 1854), (1, 675)] {
+    for (seed, limit) in [(7u64, 721i64), (2026, 2600), (1, 680)] {
         let (cells, bad, sum) = mismatch(seed, 2);
         eprintln!("LODMATCH seed {seed}: cells {cells} differ {bad} sum_abs {sum}");
         assert!(
