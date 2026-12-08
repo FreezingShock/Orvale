@@ -1,0 +1,101 @@
+farcairn CLAUDE.md
+farcairn crates/orvale_core/src/theme.rs
+farcairn docs/INDEX.md
+farcairn docs/audits/AUDIT_2026-12-07-merges-437-484.md
+farcairn docs/game/BRAND_DIRECTIONS.md
+farcairn docs/game/ORVALE_LOOK.md
+missing-path CLAUDE.md: FreezingShock/Orvale
+missing-path docs/kb/MODULE_MAP.md: orvale_core/src
+missing-path docs/kb/MODULE_MAP.md: orvale_game/src
+missing-path docs/kb/MODULE_MAP.md: orvale_game/src/menu/book.rs
+missing-path docs/kb/MODULE_MAP.md: src/lib.rs
+missing-path docs/kb/MODULE_MAP.md: src/main.rs
+missing-path docs/kb/MODULE_MAP.md: terrane_app/src
+missing-path docs/kb/MODULE_MAP.md: terrane_app/src/hud/pack.rs
+missing-path docs/kb/MODULE_MAP.md: terrane_core/src
+missing-path docs/kb/app/menus-and-glass.md: terrane_app/src/game.rs
+missing-path docs/kb/app/menus-and-glass.md: terrane_ui/src/motion.rs
+missing-path docs/kb/engine/clock-toast-chat-commands.md: terrane_app/src/app/sky.rs
+missing-path docs/kb/engine/clock-toast-chat-commands.md: tests/core.rs
+missing-path docs/kb/engine/determinism-and-gencache.md: cache/gen
+missing-path docs/kb/engine/determinism-and-gencache.md: tests/gencache.rs
+missing-path docs/kb/engine/determinism-and-gencache.md: tests/load_order.rs
+missing-path docs/kb/engine/determinism-and-gencache.md: tests/noise.rs
+missing-path docs/kb/engine/determinism-and-gencache.md: tests/salt.rs
+missing-path docs/kb/engine/ids-and-blocks.md: tests/codec.rs
+missing-path docs/kb/engine/ids-and-blocks.md: tests/region_edits_in.rs
+missing-path docs/kb/engine/ids-and-blocks.md: tests/region_read.rs
+missing-path docs/kb/engine/player-camera-picking.md: tests/core.rs
+missing-path docs/kb/engine/player-camera-picking.md: tests/ray.rs
+missing-path docs/kb/engine/saves.md: tests/codec.rs
+missing-path docs/kb/engine/saves.md: tests/edits.rs
+missing-path docs/kb/engine/saves.md: tests/region_edits_in.rs
+missing-path docs/kb/engine/saves.md: tests/region_read.rs
+missing-path docs/kb/engine/saves.md: tests/shared.rs
+missing-path docs/kb/engine/world-and-chunks.md: tests/core.rs
+missing-path docs/kb/engine/world-and-chunks.md: tests/edits.rs
+missing-path docs/kb/engine/world-and-chunks.md: tests/load_order.rs
+missing-path docs/kb/engine/world-and-chunks.md: tests/region_edits_in.rs
+missing-path docs/kb/engine/world-and-chunks.md: tests/shared.rs
+missing-path docs/kb/engine/worldgen.md: tests/foliage.rs
+missing-path docs/kb/engine/worldgen.md: tests/gencache.rs
+missing-path docs/kb/engine/worldgen.md: tests/load_order.rs
+missing-path docs/kb/engine/worldgen.md: tests/noise.rs
+missing-path docs/kb/engine/worldgen.md: tests/salt.rs
+missing-path docs/kb/engine/worldgen.md: tests/water_levels.rs
+missing-path docs/kb/game/breaking-modes-mining.md: memory/decisions/2026/2026-12-03-spectator-mode.md
+missing-path docs/kb/game/character-and-sound.md: sound/limit
+missing-path docs/kb/game/character-and-sound.md: tests/character_fx.rs
+missing-path docs/kb/game/items-recipes-loot.md: docs/game/STAT_GEAR_LOOP.md
+missing-path docs/kb/game/player-save-and-settings.md: orvale_launcher/src/main.rs
+missing-path docs/kb/game/player-save-and-settings.md: orvale_launcher/src/single.rs
+missing-path docs/kb/game/player-save-and-settings.md: terrane_app/src/keys.rs
+missing-path docs/kb/game/stats-and-buttons.md: docs/game/STAT_GEAR_LOOP.md
+missing-path docs/kb/game/village-seasons-sea.md: terrane_core/src/seabed.rs
+missing-path docs/kb/game/village-seasons-sea.md: tests/village.rs
+missing-path docs/kb/game/village-seasons-sea.md: tests/village_windows.rs
+missing-path docs/kb/rendering/lod-and-culling.md: tests/core.rs
+missing-path docs/kb/rendering/meshing-and-pool.md: tests/shared.rs
+missing-path docs/kb/rendering/meshing-and-pool.md: tests/water_levels.rs
+missing-path docs/kb/rendering/props-grass-leaves.md: tests/village.rs
+missing-path docs/kb/tooling/ci-tools-and-env.md: terrane_app/src/capture.rs
+missing-path docs/kb/tooling/launcher.md: target/build_failed.txt
+missing-path docs/kb/tooling/launcher.md: target/built_head.txt
+missing-path docs/pitfalls/engine-world-lod-player.md: terrane_app/src/cull.rs
+missing-path docs/pitfalls/engine-world-lod-player.md: terrane_core/src/lib.rs
+missing-path docs/pitfalls/look-and-rendering.md: orvale_core/build.rs
+missing-path docs/pitfalls/worldgen.md: tests/gencache.rs
+missing-path docs/workflow/lanes.md: crates/orvale_core/src/...
+missing-path docs/workflow/lanes.md: orvale/src/...
+missing-path docs/workflow/screenshots-and-machines.md: ./update_and_run.sh
+missing-path docs/workflow/scripted-input.md: captures/input
+missing-path docs/workflow/scripted-input.md: orvale/settings.txt
+missing-path docs/workflow/update-rule-setup.md: FreezingShock/Orvale
+no-status memory/decisions/2026/2026-11-30-launcher-redesign.md
+no-status memory/decisions/2026/2026-11-30-liquid-glass-theme.md
+no-status memory/decisions/2026/2026-11-30-title-options-screens.md
+no-status memory/decisions/2026/2026-12-03-breaking-rules.md
+no-status memory/decisions/2026/2026-12-03-coordinate-syntax.md
+no-status memory/decisions/2026/2026-12-04-block-registry.md
+no-status memory/decisions/2026/2026-12-04-break-tools.md
+no-status memory/decisions/2026/2026-12-04-build-palette.md
+no-status memory/decisions/2026/2026-12-04-engine-game-split.md
+no-status memory/decisions/2026/2026-12-04-fall-physics.md
+no-status memory/decisions/2026/2026-12-04-forest-rim-and-grass-shade.md
+no-status memory/decisions/2026/2026-12-04-game-seam.md
+no-status memory/decisions/2026/2026-12-04-glass-pass.md
+no-status memory/decisions/2026/2026-12-04-lantern-occlusion.md
+no-status memory/decisions/2026/2026-12-04-light-shafts.md
+no-status memory/decisions/2026/2026-12-04-meadow-copses.md
+no-status memory/decisions/2026/2026-12-04-meadow-scatter.md
+no-status memory/decisions/2026/2026-12-04-menus-to-orvale-game.md
+no-status memory/decisions/2026/2026-12-04-pc-checkout-on-main.md
+no-status memory/decisions/2026/2026-12-04-procedural-sound.md
+no-status memory/decisions/2026/2026-12-04-random-seed.md
+no-status memory/decisions/2026/2026-12-04-ready-prs-auto-merge.md
+no-status memory/decisions/2026/2026-12-04-seabed-on-prop-layer.md
+no-status memory/decisions/2026/2026-12-04-sound-in-game-crate.md
+no-status memory/decisions/2026/2026-12-05-dense-grass-made-cheap.md
+no-status memory/decisions/2026/2026-12-05-village-autumn-biome.md
+painter crates/orvale_game/src/menu/book.rs:tooltip
+painter crates/terrane_app/src/hud/pack.rs:bag_tooltip

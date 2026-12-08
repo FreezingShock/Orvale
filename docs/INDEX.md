@@ -7,7 +7,7 @@ Every thread reads four things, in this order, and nothing else until it knows i
 3. `PITFALLS.md`: always-read rules (Code, Repo and parallel threads). Its index says which area file to read too.
 4. `docs/WORKFLOW.md`: the steps, from branch to hand-back.
 
-Every file in the area row is read on demand. How the code works is in `docs/kb/` (one file per
+Every file in the area row is read on demand, and so is `docs/workflow/read-cheaply.md` (read it when you build or search). How the code works is in `docs/kb/` (one file per
 subsystem, listed in `docs/kb/INDEX.md`, read only the file named in your row). The code wins over any doc: if a path has
 moved, fix the doc in your PR. Cheap reading and running (grep first, quiet builds): `docs/workflow/read-cheaply.md`.
 
@@ -33,6 +33,12 @@ Each row: the files to read for that area (in addition to the four above), the d
 | Engine and game boundary | `docs/engine/APP_STRUCTURE.md`, `docs/kb/tooling/ci-tools-and-env.md` | engine-game-split, game-seam, menus-to-orvale-game | `core-tests` runs the boundary guard (`crates/terrane_core/tests/boundaries.rs`) |
 | Look, palette, brand | `docs/game/ORVALE_LOOK.md`, `docs/game/BRAND_DIRECTIONS.md`, `docs/pitfalls/look-and-rendering.md`, `brand/` | orvale-look, rustic-look, palette | Capture presets; the Orvale look, never "Farcairn" in new text |
 | Workflow, CI, GitHub | `docs/WORKFLOW.md`, `docs/workflow/update-rule-setup.md`, `docs/GITHUB_SETUP.md`, `docs/kb/tooling/ci-tools-and-env.md` | ready-prs-auto-merge, pc-checkout-on-main, workflow, up-to-date | Docs-only PRs skip the app builds; check the required checks at the end |
+
+## Before you write new code, and after a merge
+
+- Reusing an existing piece (tooltip, plate, motion, look, digest, capture): `docs/kb/PATTERNS.md`. Check it before you write a painter or a helper.
+- After a merge, five questions and one line per lesson: `docs/workflow/retro.md`, with `tools/lesson.sh`.
+- Drift (stale paths, a second tooltip painter, the old name, a decision with no Status): `sh tools/check_drift.sh`. CI runs it in `core-tests`, so a new problem fails the PR.
 
 ## Finding the rest
 

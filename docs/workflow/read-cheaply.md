@@ -43,6 +43,7 @@ read on demand (the start page does not link it as required reading). Rules that
 - A thread's own machine keeps `target/`. On the PC, put all worktrees on one target folder so dependencies compile once:
   `set CARGO_TARGET_DIR=C:\dev\orvale-target` (PowerShell: `$env:CARGO_TARGET_DIR = "C:\dev\orvale-target"`). Workspace
   crates still rebuild per checkout, but wgpu and the other dependencies are reused.
+- Measured on 4 cores, 7 Dec 2026: a cold `cargo check` of the game and launcher took 35 s, and a check after one edited file took 1 s. A cold release build took 159 s, and a release rebuild after one edit took 17 s. Debug builds skip dependency debug info (see `Cargo.toml`).
 - A cloud session starts with an empty `target/`, so its first build is a cold one (about 160 s for the game and launcher
   in release on 4 cores). `sccache` was tried on 7 Dec 2026: a second cold build into a different target folder got 0 cache
   hits, so it is not used. Use `cargo check` to confirm code compiles (`docs/WORKFLOW.md`, the table's fast loop).
