@@ -1,0 +1,63 @@
+# Doors: a right-click swings the door under the aim (both halves), a double door swings as a pair, and a door can be
+# clicked as fast as the player likes without losing track of its state.
+# Run in the door lab: TERRANE_DOOR_LAB=1 TERRANE_INPUT=<this file> TERRANE_INPUT_OUT=<folder> target/release/terrane_app 7
+# (a floating platform at x, z about 1024, 1100, y 180, see orvale_core::doors::lab_cells). `stand` puts the feet and the
+# view (yaw = atan2(dz, dx), radians; -1.5708 looks north).
+# Bugs this catches: a door that opens one half only, a pair that swings one leaf, a spam of clicks that leaves the door
+# half way or in a state that does not undo, a door that traps the player when it shuts on them.
+wait_ms 3500
+click left 640 466
+wait_ms 3000
+click left 640 360
+wait 10
+key tap KeyR
+wait_ms 1500
+log before
+# 1. The oak door at the west end of the row (rx -8, rz -4), shut.
+stand 1016.5 181 1098.5 -1.5708 0
+wait_ms 9000
+shot door_swing_1_shut
+# 2. One click opens it: the whole door swings about its hinge.
+click right
+wait_ms 600
+shot door_swing_2_open
+# 3. Click it back. An open door is a thin slab on the cell's west edge, so aim along that edge to hit it.
+stand 1016.12 181 1098.5 -1.5708 0
+wait_ms 800
+click right
+wait_ms 600
+shot door_swing_3_shut_again
+# 4. Spam: seven clicks in a row is an odd number, so the door ends open, and it must not be stuck half way. Clicks
+# are fast, so each one lands on whichever shape the door has at that moment: aim at the middle (shut) and the edge (open).
+stand 1016.5 181 1098.5 -1.5708 0
+wait_ms 800
+click right
+stand 1016.12 181 1098.5 -1.5708 0
+wait_ms 400
+click right
+stand 1016.5 181 1098.5 -1.5708 0
+wait_ms 400
+click right
+wait_ms 600
+shot door_swing_4_spam_odd
+# 5. The double door in the wall (rx 7 and 8, rz 2): one click swings both leaves.
+stand 1031.9 181 1104.5 -1.5708 0
+wait_ms 2500
+shot door_swing_5_double_shut
+click right
+wait_ms 600
+shot door_swing_6_double_open
+# The open left leaf lies along the west edge of its cell: aim along it to shut the pair again.
+stand 1031.12 181 1104.5 -1.5708 0
+wait_ms 800
+click right
+wait_ms 600
+shot door_swing_7_double_shut
+# 6. Shut on the player: put the feet inside the shut leaf, and walk forward through it.
+stand 1031.5 181 1102.1 -1.5708 0
+wait_ms 800
+key down KeyW
+wait_ms 1500
+key up KeyW
+shot door_swing_8_walked_through
+log after

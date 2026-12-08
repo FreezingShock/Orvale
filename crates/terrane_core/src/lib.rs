@@ -13,6 +13,7 @@ pub mod color;
 pub mod command;
 pub mod content;
 pub mod coord;
+pub mod door;
 pub mod edit;
 pub mod fine;
 pub mod fluid;

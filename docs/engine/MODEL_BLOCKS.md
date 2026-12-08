@@ -49,3 +49,16 @@ Bench: `cargo run --release -p orvale_core --bin carpentrybench` (add `TERRANE_S
 - Remeshing stays at chunk level (an edit remeshes its chunk and the chunks across the faces and the corner column it touches). A per-block patch of a chunk mesh is not done: the mesh is built whole from the padded grid, and a patch would need a change to the mesh layout.
 - Collision for partial blocks: a collider box per block id in an atomic table read (`block::mark_collider`); slabs and fences add no per-cell work beyond that.
 - Save size: an edit is 3 bytes (cell index and name slot) plus one name in the chunk's name list, so a fence or slab costs the same as any block; there is no per-state data.
+
+## Doors (8 Dec 2026)
+
+Rules in `terrane_core/src/door.rs` (no ids), game table and art in `orvale_core/src/doors.rs`, world edits in `orvale_core/src/door_edits.rs`.
+
+- **Eight shapes per wood, one id each** (`blocks::DOORS`, 64 blocks). A door is a 4/16 thick slab on one cell edge; its state is the edge and the end that holds the handle. Open and closed are the same eight shapes (a door swings about its hinge corner, and the only other place it fits in the cell is the swapped shape), so `Door::toggled` is a swap that undoes itself. There is no timer and no animation state, so any number of fast clicks lands on a real shape.
+- **Two cells tall.** Both cells hold the same block; a cell is the top half (window) when the cell below is a door of the same wood. Placing needs both cells free and a solid block under the bottom. Breaking either half takes both and drops one door (`model::StateDef::base_override` names the wood's shape 0). A door falls when the block under it goes.
+- **Double doors** pair by shape (`Door::partners`): a swing turns the neighbour whose shape mirrors this one, in the same phase. Placing next to a door whose handle points here mirrors it.
+- **Swing**: right click on a door (any held item) is `UseKind::Door`. The outline wraps both halves (`Aimed::other`).
+- **Collision**: each shape has a collider (`mark_collider`) marked soft (`block::mark_soft_collider`): a body already inside it when a step starts ignores it until it is out, so a door that shuts on the player lets them walk out and never shoves them.
+- **Art**: each wood has its own design in code (16x32 face, window cut clean through the top half, 4 voxel edges with hinges and handle, grain on the ends). Sprites `model_<wood>_door[_n]_{bottom,top}` are 128 voxel props on the 16 grid.
+- Testing: `TERRANE_DOOR_LAB=1`, preset `door_lab`, script `docs/workflow/input-scripts/door_swing.input`, unit tests in `door.rs`, `doors.rs` and `player.rs`.
+- Not done: a door does not open by itself, has no sound, and the lantern cannot hang on one.
