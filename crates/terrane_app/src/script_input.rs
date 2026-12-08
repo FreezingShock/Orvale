@@ -50,7 +50,7 @@ pub enum Check {
         n: u32,
     },
     Pack(bool),
-    /// The Hearthbook face of the Pack (M): open or closed.
+    /// The book face of the Pack (the Pack's second face): open or closed.
     Book(bool),
     Chat(bool),
     Menu(bool),
