@@ -20,6 +20,7 @@ pub mod crops;
 pub mod farming;
 pub mod gameplay;
 pub mod ground;
+pub mod health;
 pub mod history;
 pub mod hub;
 pub mod icon;

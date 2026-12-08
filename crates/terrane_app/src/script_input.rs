@@ -95,6 +95,11 @@ pub enum Check {
         at: [f32; 3],
         tol: f32,
     },
+    /// The player's health is within `min` and `max` (inclusive).
+    Health {
+        min: f32,
+        max: f32,
+    },
     /// The settings' bind text for an action, by its file name (`key_<name>`), e.g. `pack` = `Ctrl+KeyP`.
     Bind {
         action: String,
@@ -431,6 +436,10 @@ fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
                 },
             })));
         }
+        ["expect", "health", min, max] => ops.push(Op::Act(Act::Expect(Check::Health {
+            min: num(min)?,
+            max: num(max)?,
+        }))),
         ["expect", "pos", x, y, z] => ops.push(Op::Act(Act::Expect(Check::Pos {
             at: [num(x)?, num(y)?, num(z)?],
             tol: 0.5,
@@ -657,6 +666,13 @@ mod tests {
             Op::Act(Act::Expect(Check::Pos {
                 at: [1.0, 62.0, -3.0],
                 tol: 2.0,
+            }))
+        );
+        assert_eq!(
+            parse("expect health 84 86").unwrap()[0],
+            Op::Act(Act::Expect(Check::Health {
+                min: 84.0,
+                max: 86.0,
             }))
         );
         assert!(

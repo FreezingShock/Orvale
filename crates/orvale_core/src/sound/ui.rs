@@ -36,11 +36,13 @@ pub enum Ui {
     Equip,
     /// Armour comes off: the clink falling away.
     Unequip,
+    /// The player is hurt: a low, short thud with a dull crack over it.
+    Hurt,
 }
 
 impl Ui {
     /// Every interface sound, in the order of `index`.
-    pub const ALL: [Ui; 15] = [
+    pub const ALL: [Ui; 16] = [
         Ui::Hover,
         Ui::MenuOpen,
         Ui::MenuClose,
@@ -56,6 +58,7 @@ impl Ui {
         Ui::CollectionTier,
         Ui::Equip,
         Ui::Unequip,
+        Ui::Hurt,
     ];
 
     /// The place of this sound in `ALL`, and in the names and cache.
@@ -81,6 +84,7 @@ impl Ui {
             Ui::CollectionTier => "ui_collection_tier",
             Ui::Equip => "ui_equip",
             Ui::Unequip => "ui_unequip",
+            Ui::Hurt => "ui_hurt",
         }
     }
 
@@ -302,6 +306,21 @@ impl Ui {
                     hz: 2520.0,
                     gain: 0.07,
                     decay: 0.12,
+                },
+            ],
+            Ui::Hurt => vec![
+                // A low thud: a falling tone under a short dull crack of noise.
+                Ping {
+                    at: 0.0,
+                    hz: 130.0,
+                    gain: 0.30,
+                    decay: 0.16,
+                },
+                Noise {
+                    gain: 0.12,
+                    decay: 0.05,
+                    cutoff: 900.0,
+                    high: false,
                 },
             ],
             Ui::Unequip => vec![
