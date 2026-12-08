@@ -12,7 +12,7 @@ use terrane_app::hud::icons::{self, pixel_icon};
 use terrane_app::hud::pack::{self, HOTBAR_RESERVE, PACK_RISE, TOP_CLEAR};
 use terrane_app::hud::{
     colour, creative_click, paint_held_stack, paint_slot, shift_clear, show_tip,
-    start as drag_start, Hud,
+    start as drag_start, Hud, HALO_REACH,
 };
 use terrane_app::menu::liquid;
 use terrane_app::menu::plate::{self, tooltip_plate};
@@ -359,7 +359,11 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut P
     let tab = TABS[hud.creative_tab.min(TABS.len() - 1)];
     let items = creative::shown(tab, &hud.creative_search);
     let whole = Rect::from_min_size(pos2(o.x + PANEL_X, o.y + GRID_Y), vec2(PANEL_W, PANEL_H));
-    let well = Rect::from_min_size(whole.min + vec2(PAD_X, PAD_Y), vec2(GRID_W, GRID_H));
+    // The well is the grid plus HALO_REACH on each side, so a rarity halo on an edge cell stays inside the clip.
+    let well = Rect::from_min_size(
+        whole.min + vec2(PAD_X - HALO_REACH, PAD_Y - HALO_REACH),
+        vec2(GRID_W + 2.0 * HALO_REACH, GRID_H + 2.0 * HALO_REACH),
+    );
     // A bag or hotbar stack released over the grid is thrown away (see `hud::update`).
     hud.creative_trash = Some(whole);
     let rows = items.len().div_ceil(COLS);
@@ -425,8 +429,8 @@ fn grid(ui: &mut Ui, p: &Painter, o: egui::Pos2, hud: &mut Hud, _profile: &mut P
             let r = Rect::from_min_size(
                 well.min
                     + vec2(
-                        col as f32 * (SLOT + GAP),
-                        (vis_row - frac + frac) * (SLOT + GAP) + rise,
+                        HALO_REACH + col as f32 * (SLOT + GAP),
+                        HALO_REACH + (vis_row - frac + frac) * (SLOT + GAP) + rise,
                     ),
                 vec2(SLOT, SLOT),
             );
