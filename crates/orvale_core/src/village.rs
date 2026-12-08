@@ -627,11 +627,15 @@ pub fn verge_for(biome: Biome) -> Option<B> {
     VERGE.iter().find(|(b, _)| *b == biome).map(|(_, v)| *v)
 }
 
-/// Where the spawn camera starts: in the middle of the village, a few blocks south-west of the cairn on the
-/// flat plaza, looking at the cairn. Returns the eye position, and the yaw and pitch (radians) that look at it.
+/// Where the spawn camera starts: standing on the west spoke just inside the ring road, at eye height, looking up
+/// the spoke at the cairn and its lantern, with the plaza's inlay, the well and the houses fanning out on either side. It
+/// is a walk-in view, not a drop from the sky: the first sight is the village as someone arriving sees it. The eye stands
+/// three blocks off the spoke's axis so the banner post on it (`BANNER_POSTS`) is not in the way. Returns the eye
+/// position, and the yaw and pitch (radians) that look at the cairn.
 pub fn spawn_view(ground: f32) -> ([f32; 3], f32, f32) {
-    let eye = [-4.0f32, ground + 14.0, -4.0];
-    let target = [0.0f32, ground + 4.0, 0.0];
+    // Standing feet at `ground + 1` (on top of the paving), a 1.62 block eye.
+    let eye = [-19.0f32, ground + 2.62, 4.0];
+    let target = [0.0f32, ground + 6.0, 0.0];
     let (dx, dy, dz) = (target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]);
     let yaw = dz.atan2(dx);
     let pitch = dy.atan2((dx * dx + dz * dz).sqrt());
