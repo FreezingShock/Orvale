@@ -255,14 +255,14 @@ pub fn show(ctx: &Context, hud: &mut Hud, profile: &mut Profile, book: super::Bo
         liquid::clear_layer(ctx);
     }
 
-    // Not interactable: the Area's own background would otherwise take a click on any empty part of the sheet (the gap
-    // above the bag) and bring the whole Pack to the front, over the Hearthbook, which then stops taking clicks. Its
-    // slots and buttons still get their clicks, because they are widgets of their own.
+    // The Area's background senses hover only. A click sensed by the background would bring the whole Pack to the front,
+    // over the Hearthbook, which then stops taking clicks (#635). Making the Area non-interactable instead (#635's first
+    // fix) also made the bag rows ignore clicks, so the slots and buttons (widgets of their own) keep their clicks here.
     egui::Area::new(Id::new("hud_pack"))
         .fixed_pos(top_o)
         .order(Order::Middle)
         .fade_in(false)
-        .interactable(false)
+        .sense(Sense::hover())
         .show(ctx, |ui| {
             ui.set_min_size(rect.size());
             let mut p = ui.painter().clone();
@@ -549,7 +549,12 @@ fn gear_face(
         // A click puts the selected material in the cell as one, or adds one more of the same kind, up to
         // GRID_MAX. The grid's counts are what the recipe is matched on.
         if resp.clicked() && !super::hand_click(ui.ctx(), hud, profile, Slot::Craft(i), r, false) {
-            if let Some(Stack::Material { key, .. }) = profile.inventory.get(hud.selected) {
+            // The material is the Pack's selected bag slot, or the hotbar cell's when that slot holds none.
+            let from = match profile.inventory.get(hud.selected) {
+                Some(Stack::Material { .. }) => Some(hud.selected),
+                _ => profile.hotbar.binding(profile.hotbar.selected()),
+            };
+            if let Some(Stack::Material { key, .. }) = from.and_then(|a| profile.inventory.get(a)) {
                 hud.grid[i] = Some(match hud.grid[i] {
                     Some((k, n)) if k == *key => (k, (n + 1).min(GRID_MAX)),
                     _ => (*key, 1),

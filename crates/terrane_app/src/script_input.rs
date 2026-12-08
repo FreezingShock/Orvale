@@ -49,6 +49,23 @@ pub enum Check {
         item: String,
         n: u32,
     },
+    /// The bag slot `n` holds the item key (`none` for empty). Bag slots run 0 to 35; 0 to 8 are the hotbar's.
+    SlotBag {
+        n: usize,
+        item: String,
+    },
+    /// The hotbar cell `col` (0 to 8) points at a bag slot that holds the item key (`none` for empty).
+    SlotHot {
+        col: usize,
+        item: String,
+    },
+    /// The crafting grid cell `cell` (0 to 3) holds the item key (`none` for empty).
+    Grid {
+        cell: usize,
+        item: String,
+    },
+    /// The hand holds a stack (`true`: a stack held by click or dragged) or is empty (`false`).
+    Hand(bool),
     Pack(bool),
     /// The book face of the Pack (the Pack's second face): open or closed.
     Book(bool),
@@ -408,6 +425,38 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             at: [num(x)?, num(y)?, num(z)?],
             tol: num(tol)?,
         }))),
+        ["expect", "slot", "bag", n, item] => {
+            let n: usize = num(n)?;
+            if n > 35 {
+                return Err("the bag has slots 0 to 35".into());
+            }
+            ops.push(Op::Act(Act::Expect(Check::SlotBag {
+                n,
+                item: none_or(item),
+            })));
+        }
+        ["expect", "slot", "hot", col, item] => {
+            let col: usize = num(col)?;
+            if col > 8 {
+                return Err("the hotbar has cells 0 to 8".into());
+            }
+            ops.push(Op::Act(Act::Expect(Check::SlotHot {
+                col,
+                item: none_or(item),
+            })));
+        }
+        ["expect", "grid", cell, item] => {
+            let cell: usize = num(cell)?;
+            if cell > 3 {
+                return Err("the crafting grid has cells 0 to 3".into());
+            }
+            ops.push(Op::Act(Act::Expect(Check::Grid {
+                cell,
+                item: none_or(item),
+            })));
+        }
+        ["expect", "hand", "held"] => ops.push(Op::Act(Act::Expect(Check::Hand(true)))),
+        ["expect", "hand", "empty"] => ops.push(Op::Act(Act::Expect(Check::Hand(false)))),
         ["expect", "held", item] => ops.push(Op::Act(Act::Expect(Check::Held(item.to_string())))),
         ["expect", "aimed", name] => ops.push(Op::Act(Act::Expect(Check::Aimed(name.to_string())))),
         ["expect", "selected", n] => {
@@ -472,6 +521,15 @@ fn button(s: &str) -> Result<MouseKey, String> {
         "right" => Ok(MouseKey::Right),
         "middle" => Ok(MouseKey::Middle),
         _ => Err("the mouse button is left, right or middle".into()),
+    }
+}
+
+/// An item key from a script, where `none` means empty.
+fn none_or(item: &str) -> String {
+    if item == "none" {
+        String::new()
+    } else {
+        item.to_string()
     }
 }
 

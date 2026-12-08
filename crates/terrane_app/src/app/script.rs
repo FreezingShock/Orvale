@@ -204,6 +204,43 @@ impl App {
                     format!("expect menu {} (got {})", open_word(*want), open_word(got)),
                 )
             }
+            Check::SlotBag { n, item } => {
+                let got = self.profile.bag_key(*n);
+                (
+                    got == item,
+                    format!("expect slot bag {n} {} (got {got})", shown(item)),
+                )
+            }
+            Check::SlotHot { col, item } => {
+                let got = self
+                    .profile
+                    .hotbar
+                    .binding(*col)
+                    .map_or("", |b| self.profile.bag_key(b));
+                (
+                    got == item,
+                    format!("expect slot hot {col} {} (got {got})", shown(item)),
+                )
+            }
+            Check::Grid { cell, item } => {
+                let got = self.hud.grid[*cell].map_or("", |(k, _)| k);
+                (
+                    got == item,
+                    format!("expect grid {cell} {} (got {})", shown(item), shown(got)),
+                )
+            }
+            Check::Hand(held) => {
+                // A stack in the hand: one held by click or dragged from the bag, or one taken from the creative grid.
+                let got = self.hud.drag.is_some() || self.hud.creative_hand.is_some();
+                (
+                    got == *held,
+                    format!(
+                        "expect hand {} (got {})",
+                        if *held { "held" } else { "empty" },
+                        if got { "held" } else { "empty" }
+                    ),
+                )
+            }
             Check::Held(item) => {
                 let got = self.profile.held_key();
                 (got == item, format!("expect held {item} (got {got})"))
@@ -273,6 +310,15 @@ impl App {
         if run.failed > 0 {
             eprintln!("script: {} check(s) failed", run.failed);
         }
+    }
+}
+
+/// How a key shows in a report: `none` for an empty one.
+fn shown(item: &str) -> &str {
+    if item.is_empty() {
+        "none"
+    } else {
+        item
     }
 }
 

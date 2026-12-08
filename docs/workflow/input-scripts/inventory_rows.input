@@ -1,0 +1,132 @@
+# Inventory rows, survival (audit for the #635 regression). Every row takes a left click and a right click, the hotbar
+# and the bag trade stacks both ways, shift-click on a material does nothing to the bag, and the crafting grid takes
+# a material from the hand or from the selected hotbar cell. Each expect prints PASS or FAIL.
+# Coordinates at 1280x720: bag columns at x = 416 + 56*col; bag rows 0, 1, 2 at y = 402, 458, 514 (bag slots 9 to 35);
+# hotbar row at y = 584 (cell k is bag slot k); crafting cells at (673,204), (729,204), (673,260), (729,260).
+# Needs no settings. Run: see docs/workflow/scripted-input.md.
+wait_ms 6000
+click left 640 466
+wait_ms 2500
+give orvale:oak_log 5
+wait_ms 1500
+key tap KeyE
+wait 30
+expect pack open
+expect slot hot 0 orvale:oak_log
+shot rows_before
+# Left click, hotbar to bag row 0: pick up from hotbar 0, place in bag slot 9.
+click left 416 584
+wait 10
+expect hand held
+click left 416 402
+wait 10
+expect hand empty
+expect slot bag 9 orvale:oak_log
+expect count orvale:oak_log 5
+# Left click, bag row 0 to bag row 1 (slot 26, the last column).
+click left 416 402
+wait 10
+expect hand held
+click left 864 458
+wait 10
+expect hand empty
+expect slot bag 26 orvale:oak_log
+# Left click, bag row 1 to bag row 2 (slot 27, the first column).
+click left 864 458
+wait 10
+expect hand held
+click left 416 514
+wait 10
+expect hand empty
+expect slot bag 27 orvale:oak_log
+# Left click, bag row 2 back to the hotbar's last cell (bag slot 8).
+click left 416 514
+wait 10
+expect hand held
+click left 864 584
+wait 10
+expect hand empty
+expect slot bag 8 orvale:oak_log
+expect slot hot 8 orvale:oak_log
+expect count orvale:oak_log 5
+# Left click, hotbar last cell back to hotbar cell 0, which is the selected key.
+click left 864 584
+wait 10
+expect hand held
+click left 416 584
+wait 10
+expect hand empty
+expect slot hot 0 orvale:oak_log
+expect count orvale:oak_log 5
+shot rows_after_left
+# Right click, hotbar 0 gives one item to the hand, then bag row 2 (slot 35) takes it.
+click right 416 584
+wait 10
+expect hand held
+expect count orvale:oak_log 4
+click right 864 514
+wait 10
+expect hand empty
+expect slot bag 35 orvale:oak_log
+expect count orvale:oak_log 5
+# Right click on bag slot 35 takes one (the hand is empty), and a right click on bag row 0 (slot 10) places it.
+click right 864 514
+wait 10
+expect hand held
+click right 472 402
+wait 10
+expect hand empty
+expect slot bag 10 orvale:oak_log
+expect count orvale:oak_log 5
+# Left click on the stack in slot 10 picks it up, a left click on bag row 1 (slot 19) places it.
+click left 472 402
+wait 10
+expect hand held
+click left 472 458
+wait 10
+expect hand empty
+expect slot bag 19 orvale:oak_log
+expect count orvale:oak_log 5
+# Shift click on a material in survival: nothing is cleared, the stack is only picked up as a click would.
+key down ShiftLeft
+wait 4
+click left 472 458
+wait 10
+key up ShiftLeft
+wait 4
+expect hand held
+expect slot bag 19 none
+click left 472 458
+wait 10
+expect hand empty
+expect slot bag 19 orvale:oak_log
+expect count orvale:oak_log 5
+# Crafting grid, from the hand: pick up the stack, a left click on cell 0 places its kind and the hand keeps it.
+click left 416 584
+wait 10
+expect hand held
+click left 673 204
+wait 10
+expect hand held
+expect grid 0 orvale:oak_log
+# A right click with the hand full adds nothing, and a right click on the cell with the hand empty clears it.
+click left 416 584
+wait 10
+expect hand empty
+click right 673 204
+wait 10
+expect grid 0 none
+# Crafting grid, from the selected hotbar cell: the hand is empty, cell 2 takes the selected material.
+expect selected 0
+click left 673 260
+wait 10
+expect grid 2 orvale:oak_log
+click right 673 260
+wait 10
+expect grid 2 none
+shot crafting_after
+key tap KeyE
+wait 20
+expect pack closed
+log done
+quit
