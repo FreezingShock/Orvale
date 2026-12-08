@@ -327,6 +327,7 @@ pub fn groups() -> Vec<Vec<StateDef>> {
                 joins: false,
                 base_override: Some(base_of(w)),
             }]);
+            terrane_core::block::mark_soft_collider(door_id(w, s));
         }
     }
     out
