@@ -16,6 +16,7 @@
 
 use crate::menu::{liquid, plate};
 use egui::{pos2, vec2, Align2, Color32, Context, FontId, Painter, Rect, Stroke, StrokeKind};
+use std::sync::atomic::{AtomicU8, Ordering};
 use terrane_ui::motion;
 
 /// An RGB colour, as the caller's palette gives them.
@@ -64,6 +65,70 @@ pub struct Look {
     pub glow: Rgb,
     pub ember: Rgb,
     pub muted: Rgb,
+}
+
+/// How a rarity shows on a slot. Every treatment draws outside the slot's own frame or on its well, so the bevel and
+/// lined border stay as they are. `RARITY_LOOK` is the pick; `set_preview` lets the mockup captures draw each one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RarityLook {
+    /// A sharp two-point ring in the gap just outside the cell's bevel. The cleanest read, with no fill.
+    Halo,
+    /// A soft glow: a full ring just outside the bevel and a dimmer one beyond it, like an icon's light spill.
+    Glow,
+    /// A rarity wash inside the well that fades out toward the bottom, under the item.
+    Tint,
+    /// Rarity corner brackets on the lined border, one at each corner.
+    Corners,
+    /// A solid rarity bar along the bottom of the well.
+    Strip,
+    /// The old inner ring, drawn over the bevel. Kept as the baseline to compare against.
+    InnerRing,
+}
+
+/// The treatment the game draws. Change this constant to switch the look.
+pub const RARITY_LOOK: RarityLook = RarityLook::Halo;
+
+/// Every treatment, in the order the mockups list them.
+pub const RARITY_LOOKS: [RarityLook; 6] = [
+    RarityLook::Halo,
+    RarityLook::Glow,
+    RarityLook::Tint,
+    RarityLook::Corners,
+    RarityLook::Strip,
+    RarityLook::InnerRing,
+];
+
+impl RarityLook {
+    /// The name a `hud_rarity_<surface>_<name>` capture uses.
+    pub const fn capture_name(self) -> &'static str {
+        match self {
+            RarityLook::Halo => "halo",
+            RarityLook::Glow => "glow",
+            RarityLook::Tint => "tint",
+            RarityLook::Corners => "corners",
+            RarityLook::Strip => "strip",
+            RarityLook::InnerRing => "inner_ring",
+        }
+    }
+}
+
+/// The treatment a capture forces, as an index into `RARITY_LOOKS`. `u8::MAX` means none: the game's constant.
+static PREVIEW: AtomicU8 = AtomicU8::new(u8::MAX);
+
+/// Forces every slot to draw `look` (None goes back to `RARITY_LOOK`). Only the `hud_rarity_*` captures set it.
+pub fn set_preview(look: Option<RarityLook>) {
+    let index = look
+        .and_then(|l| RARITY_LOOKS.iter().position(|x| *x == l))
+        .map_or(u8::MAX, |i| i as u8);
+    PREVIEW.store(index, Ordering::Relaxed);
+}
+
+/// The treatment in use this frame.
+fn active_look() -> RarityLook {
+    RARITY_LOOKS
+        .get(PREVIEW.load(Ordering::Relaxed) as usize)
+        .copied()
+        .unwrap_or(RARITY_LOOK)
 }
 
 /// One cell's state for a frame: whether it is selected and hovered, its key number, and the edge colour its item
@@ -150,6 +215,10 @@ impl Motion {
 /// How much cell `k`'s rarity edge shows while the slide is at `slide`: full when the outline has arrived on it,
 /// gone once the slide is a fifth of a key away, so the edges do not fight the outline as it passes.
 pub fn edge_alpha(slide: f32, k: usize) -> f32 {
+    // A rarity capture shows every cell's rarity at once, so the mockups compare all the treatments on the bar.
+    if PREVIEW.load(Ordering::Relaxed) != u8::MAX {
+        return 1.0;
+    }
     let d = (slide - k as f32).abs();
     1.0 - ((d - 0.05) / 0.15).clamp(0.0, 1.0)
 }
@@ -180,6 +249,64 @@ pub fn bar_height() -> f32 {
 /// The glass panel around the resting row: the same margin above and below.
 pub fn back_rect(bar: Rect) -> Rect {
     bar.expand2(vec2(PANEL_PAD_X, PANEL_PAD_Y))
+}
+
+/// Draws one slot's rarity in `look`, at `alpha`. The outside treatments sit in the gap between cells (BAR_GAP is 10),
+/// so neighbours never touch.
+fn paint_rarity(p: &Painter, r: Rect, rgb: Rgb, alpha: f32, look: RarityLook) {
+    let full = c(rgb, alpha);
+    match look {
+        RarityLook::Halo => {
+            // Two one-point rings, 3 and 4 points out, cut to the same corner as the bevel.
+            for grow in [3.0, 4.0] {
+                plate::stroke_bevel(p, r.expand(grow), CELL_CUT + grow, full);
+            }
+        }
+        RarityLook::Glow => {
+            plate::stroke_bevel(p, r.expand(3.0), CELL_CUT + 3.0, full);
+            plate::stroke_bevel(p, r.expand(5.0), CELL_CUT + 5.0, c(rgb, alpha * 0.35));
+        }
+        RarityLook::Tint => {
+            // Six bands from the top of the well, each fainter than the last, so the wash steps down like pixel art.
+            let well = r.shrink(6.0);
+            const BANDS: usize = 6;
+            for i in 0..BANDS {
+                let top = i as f32 / BANDS as f32;
+                let bottom = (i + 1) as f32 / BANDS as f32;
+                let band = Rect::from_min_max(
+                    pos2(well.left(), well.top() + well.height() * top),
+                    pos2(well.right(), well.top() + well.height() * bottom),
+                );
+                p.rect_filled(band, 0.0, c(rgb, alpha * 0.30 * (1.0 - top)));
+            }
+        }
+        RarityLook::Corners => {
+            // An L of two points at each corner of the lined border.
+            let q = r.shrink(4.0);
+            const ARM: f32 = 6.0;
+            let stroke = Stroke::new(2.0, full);
+            for (x, y, dx, dy) in [
+                (q.left(), q.top(), 1.0, 1.0),
+                (q.right(), q.top(), -1.0, 1.0),
+                (q.left(), q.bottom(), 1.0, -1.0),
+                (q.right(), q.bottom(), -1.0, -1.0),
+            ] {
+                p.line_segment([pos2(x, y), pos2(x + dx * ARM, y)], stroke);
+                p.line_segment([pos2(x, y), pos2(x, y + dy * ARM)], stroke);
+            }
+        }
+        RarityLook::Strip => {
+            // Three points tall, along the bottom of the well and clear of the bevel corners.
+            let bar = Rect::from_min_max(
+                pos2(r.left() + CELL_CUT + 2.0, r.bottom() - 9.0),
+                pos2(r.right() - CELL_CUT - 2.0, r.bottom() - 6.0),
+            );
+            p.rect_filled(bar, 0.0, full);
+        }
+        RarityLook::InnerRing => {
+            plate::stroke_bevel(p, r.shrink(6.0), (CELL_CUT - 3.0).max(1.0), full);
+        }
+    }
 }
 
 /// Paints one cell: the beveled well, its lined border, the selection's gold, the item (through `item`, which gets the
@@ -214,14 +341,9 @@ pub fn paint_cell(p: &Painter, r: Rect, cell: &Cell, item: impl FnOnce(&Painter,
     // The outline: stone grey at rest, gold on the selected cell only.
     let edge = if cell.selected { l.glow } else { l.stroke };
     plate::stroke_bevel(p, r, CELL_CUT, c(edge, 1.0));
+    // The rarity layer. It never touches the bevel above, except for the old inner ring baseline.
     if let Some(rgb) = cell.edge.filter(|_| cell.edge_alpha > 0.0) {
-        // The rarity ring follows the cell's bevel and sits inside the selection outline, so the two never overlap.
-        plate::stroke_bevel(
-            p,
-            r.shrink(6.0),
-            (CELL_CUT - 3.0).max(1.0),
-            c(rgb, cell.edge_alpha),
-        );
+        paint_rarity(p, r, rgb, cell.edge_alpha, active_look());
     }
     item(p, r, cell.selected);
     if let Some(k) = cell.key {

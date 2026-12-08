@@ -869,7 +869,10 @@ fn paint_stack(p: &Painter, r: Rect, stack: &Stack, scale: f32) {
 
 /// The hotbar's cell size, gap and lift, from `hotbar`. The bar and the chat's layout both read them, so the chat can
 /// keep clear of the bar.
-pub use hotbar::{BAR_GAP, BAR_LIFT, BAR_SLOT};
+pub use hotbar::{
+    set_preview as set_rarity_preview, RarityLook, BAR_GAP, BAR_LIFT, BAR_SLOT, RARITY_LOOK,
+    RARITY_LOOKS,
+};
 /// The bar's keys and the bag's hotbar must be the same size.
 const _: () = assert!(hotbar::KEYS == HOTBAR_SIZE);
 
@@ -1549,6 +1552,43 @@ pub fn icons_demo(profile: &mut Profile, preset: &str) {
             let _ = profile.inventory.add_gear(Gear::new(item.key));
         }
     }
+}
+
+/// The treatment a `hud_rarity_<surface>_<look>` capture forces (`hud_rarity_pack_glow` shows Glow in the Pack).
+/// None for any other name, so a plain `hud_rarity_pack` draws the game's own look.
+pub fn rarity_capture_look(name: &str) -> Option<RarityLook> {
+    let (_, look) = name.strip_prefix("hud_rarity_")?.split_once('_')?;
+    RARITY_LOOKS
+        .iter()
+        .copied()
+        .find(|l| l.capture_name() == look)
+}
+
+/// Clears the bag and fills bag slots 0 to 6 with one item of each rarity, Common to Divine. Hotbar keys 1 to 7 are
+/// those slots (the hotbar is the bag's first nine slots). Divine and Mythic come from armour tiers 7 and 6 (gear climbs one rarity a tier).
+pub fn rarity_demo(profile: &mut Profile) {
+    use orvale_core::gameplay::data;
+    const RARE_ITEMS: [&str; 7] = [
+        "orvale:oak_log",           // Common
+        "orvale:sapling",           // Uncommon
+        "orvale:pearl",             // Rare
+        "orvale:diamond",           // Epic
+        "orvale:verdant_ingot",     // Legendary
+        "orvale:glow_steel_helmet", // Mythic
+        "orvale:rime_helmet",       // Divine
+    ];
+    for i in 0..profile.inventory.slots().len() {
+        profile.inventory.set_slot(i, None);
+    }
+    for (i, &key) in RARE_ITEMS.iter().enumerate() {
+        let stack = if data::material(key).is_some() {
+            Stack::Material { key, count: 1 }
+        } else {
+            Stack::Gear(Gear::new(key))
+        };
+        profile.inventory.set_slot(i, Some(stack));
+    }
+    profile.hotbar.select(0);
 }
 
 pub fn arm_demo(hud: &mut Hud, profile: &Profile, screen: Rect) {
