@@ -590,6 +590,16 @@ fn stamina_shot(name: &str) -> Option<f32> {
     }
 }
 
+/// The health a `hud_health_*` capture preset pins the bar to, with the hit tint it shows: full, low, or a fresh hit.
+fn health_shot(name: &str) -> Option<(f32, f32)> {
+    match name.split('+').next().unwrap_or("") {
+        "hud_health_full" => Some((1.0, 0.0)),
+        "hud_health_low" => Some((0.3, 0.0)),
+        "hud_health_hit" => Some((0.6, 0.8)),
+        _ => None,
+    }
+}
+
 /// A beveled, sharp-cornered rectangle, filled: its corners cut at `cut`, the same silhouette as the hotbar's slot plates.
 fn bevel(f: &mut Frame, screen: [f32; 2], min: [f32; 2], max: [f32; 2], cut: f32, rgba: [u8; 4]) {
     f.poly(
@@ -1450,6 +1460,14 @@ impl App {
     /// The line's UI state each frame: the aimed shrine, the sidebar's slide, rolling numbers and old ghosts.
     fn ui_frame(&mut self, now: f64, dt: f32, feet: Vec3, live: bool, shot: Option<&str>) {
         let t = self.started.elapsed().as_secs_f32();
+        // Health presets pin the bar and its hit tint, so each one captures the same state every time.
+        if let Some((fraction, tint)) = shot.and_then(health_shot) {
+            let max = orvale_core::health::max_health(&orvale_core::stats::totals(&self.profile));
+            self.vitals.hp = max * fraction;
+            self.vitals.tint = tint;
+            self.vitals.flash = tint;
+            self.hud.vitals = self.vitals;
+        }
         let blocked = self.game.menu_open() || self.chat.open || self.hud.pack_open;
         let aimed = if live { self.aimed_button() } else { None };
         // The tooltip and sidebar presets: a sample ledger, Foraging aimed, the sidebar pinned and in.

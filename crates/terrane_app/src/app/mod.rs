@@ -141,6 +141,10 @@ struct App {
     switcher: switcher::Switcher,
     /// Dropped items and the Pack's open state (see `hud`).
     hud: crate::hud::Hud,
+    /// The player's health and its timers (`orvale_core::health`).
+    vitals: orvale_core::health::Vitals,
+    /// The body's fall since it last left the ground.
+    fall: orvale_core::health::Fall,
     /// The bag, hotbar and equipment the HUD and the Pack use.
     profile: orvale_core::gameplay::profile::Profile,
     /// Writes the player's save for the open world (see `persist.rs`).
@@ -286,6 +290,8 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         last_hit: None,
         switcher: switcher::Switcher::default(),
         hud: Default::default(),
+        vitals: Default::default(),
+        fall: Default::default(),
         profile: crate::hud::fresh_profile(),
         save: orvale_core::save::Saver::new(orvale_core::save::SAVES),
         hud_panels: Vec::new(),

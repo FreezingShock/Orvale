@@ -1047,6 +1047,7 @@ impl App {
         let frozen = self.game.menu_open()
             || self.capture.is_some()
             || self.spawn_settle
+            || self.vitals.dead
             || !self
                 .collision
                 .loaded(self.player.body.feet, self.player.fall_reach(dt));
@@ -1056,6 +1057,7 @@ impl App {
             self.movement_effects(dt);
             self.walk_sounds(dt);
         }
+        self.update_health(dt);
         // Sounds the Hud asked for this frame, and a hotbar change (the slot is read here, so every way of changing it
         // plays the same sound).
         let slot = self.profile.hotbar.selected();
@@ -1228,5 +1230,55 @@ pub(super) fn swap_bucket_in(
     };
     if inventory.give(&Giveable { key: to, name }, 1).is_ok() {
         let _ = inventory.take_one(slot);
+    }
+}
+
+impl App {
+    /// Health for this frame: a landing hurts (survival only), regeneration and the hit timers run, and a body
+    /// that has been dead for the death screen's time respawns at the plaza with full health.
+    fn update_health(&mut self, dt: f32) {
+        use orvale_core::health;
+        use orvale_core::stats::{totals, Stat};
+        let t = totals(&self.profile);
+        let max = health::max_health(&t);
+        let body = &self.player.body;
+        let landed = self.fall.update(
+            body.feet[1],
+            body.on_ground,
+            body.in_water,
+            self.player.flying(),
+        );
+        if let Some(blocks) = landed {
+            if !self.mode.mode().is_creative() {
+                let loss = health::fall_damage(blocks);
+                if loss > 0.0 {
+                    self.vitals.hurt(loss, t.get(Stat::Defense), max);
+                }
+            }
+        }
+        if self.vitals.dead && self.vitals.dead_for == 0.0 {
+            self.notify(
+                orvale_core::notice::Kind::Announcement,
+                "You were knocked out.",
+                Some("Back at the plaza, with full health. Nothing was lost."),
+            );
+        }
+        self.vitals.tick(dt, t.get(Stat::Regeneration), max);
+        if self.vitals.dead && self.vitals.dead_for >= health::DEATH_SCREEN {
+            self.respawn_at_plaza(max);
+        }
+        self.hud.vitals = self.vitals;
+    }
+
+    /// Put the body back on the plaza with full health. Uses the same view as the first spawn.
+    fn respawn_at_plaza(&mut self, max: f32) {
+        let ground = self
+            .collision
+            .ground_under(self.player.body.feet)
+            .unwrap_or(self.player.body.feet[1]);
+        let (eye, yaw, pitch) = orvale_core::village::spawn_view(ground);
+        self.player = crate::player::Player::new(glam::Vec3::from_array(eye), yaw, pitch);
+        self.vitals.respawn(max);
+        self.fall = Default::default();
     }
 }

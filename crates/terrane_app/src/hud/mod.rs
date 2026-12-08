@@ -150,6 +150,9 @@ fn landing_height(age: f32) -> f32 {
 /// The HUD's state. The bag, hotbar and equipment are in the `Profile`, which the app owns.
 #[derive(Default)]
 pub struct Hud {
+    /// The player's health, copied in by the app each frame (see `orvale_core::health`). The bar and the red
+    /// screen edge read it.
+    pub vitals: orvale_core::health::Vitals,
     /// Sounds the Hud asks for this frame (a pickup, a drop, a Pack or book change). The app drains them each frame and
     /// plays them, so the Hud itself never touches audio.
     pub cues: Vec<orvale_core::sound::Event>,
@@ -1116,11 +1119,12 @@ pub fn show(
     arm_demo(hud, profile, screen);
     if !hud.under_glass {
         show_hotbar(ctx, hud, profile);
-        // Current health and mana are not tracked yet, so both bars read full at their totals.
+        // Health is the app's Vitals; mana is not tracked yet, so its bar reads full at its total.
         use orvale_core::stats::{colour as stat_colour, totals, Stat};
         let t = totals(profile);
+        let max = orvale_core::health::max_health(&t);
         let (health, defence, mana) = (
-            t.get(Stat::Health).max(0.0),
+            hud.vitals.hp.clamp(0.0, max),
             t.get(Stat::Defense),
             t.get(Stat::Intelligence).max(0.0),
         );
@@ -1129,12 +1133,13 @@ pub fn show(
             hotbar_rect(screen),
             health::Bar {
                 current: health,
-                max: health,
+                max,
                 icon: Stat::Health.icon(),
                 fill: stat_colour(Stat::Health),
                 fill_hi: [0xF0, 0x7A, 0x6A],
                 fill_lo: [0x9A, 0x20, 0x22],
                 trough: [0x2A, 0x08, 0x0C],
+                flash: hud.vitals.flash,
             },
             health::Counter {
                 value: defence,
@@ -1149,8 +1154,26 @@ pub fn show(
                 fill_hi: [0x9A, 0xF6, 0xFA],
                 fill_lo: [0x1A, 0x80, 0x8C],
                 trough: [0x0E, 0x2A, 0x33],
+                flash: 0.0,
             },
             &hotbar_look(),
+        );
+    }
+    // The red edge after a hit, and the deep red while knocked out (the death screen).
+    let tint = if hud.vitals.dead {
+        0.55
+    } else {
+        0.45 * hud.vitals.tint
+    };
+    if tint > 0.0 {
+        ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            egui::Id::new("hurt_tint"),
+        ))
+        .rect_filled(
+            ctx.screen_rect(),
+            0.0,
+            egui::Color32::from_rgba_unmultiplied(0xB0, 0x12, 0x1C, (tint * 255.0) as u8),
         );
     }
     // The Pack plays its open and close motion, so it is drawn while that runs, not only while it is open.
