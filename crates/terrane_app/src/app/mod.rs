@@ -110,6 +110,8 @@ struct App {
     script: Option<crate::script_input::Runner>,
     /// Set for the whole run of a scripted-input run. `script` is taken out while a step runs, so it cannot tell.
     scripted: bool,
+    /// Set by the `nobody` script line: the player's own figure is kept out of the frame, for overhead captures.
+    pub hide_body: bool,
     /// What is drawn over the world and what the player asks for in it (see `game`).
     game: Box<dyn Game<Settings = Settings, Profile = Profile>>,
     /// Set when a scripted-input run failed an expect: the process exits with status 1 after the report.
@@ -268,6 +270,7 @@ pub fn run(seed: u64, game: Box<dyn Game<Settings = Settings, Profile = Profile>
         triangles: 0,
         capture,
         scripted: script.is_some(),
+        hide_body: false,
         script,
         script_failed: false,
         game,

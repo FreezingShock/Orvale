@@ -99,6 +99,10 @@ pub enum Act {
     },
     Scroll(f32),
     Look(f64, f64),
+    /// Turns on flight for the rest of the run: no gravity and no falling, so a `stand` view holds still.
+    Hold,
+    /// Keeps the player's own figure out of the frame for the rest of the run (overhead views).
+    NoBody,
     /// Puts the feet at `at` and turns the view to `yaw` and `pitch` (radians, `yaw = atan2(dz, dx)`), with no fall.
     Stand {
         at: [f32; 3],
@@ -362,6 +366,8 @@ fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
             yaw: num(yaw)?,
             pitch: num(pitch)?,
         })),
+        ["hold"] => ops.push(Op::Act(Act::Hold)),
+        ["nobody"] => ops.push(Op::Act(Act::NoBody)),
         ["chat", "open"] => ops.push(Op::Act(Act::Chat(true))),
         ["chat", "close"] => ops.push(Op::Act(Act::Chat(false))),
         ["chat", "send"] => ops.push(Op::Act(Act::ChatSend)),
