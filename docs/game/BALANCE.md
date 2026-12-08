@@ -66,7 +66,7 @@ Tiers are now 10, 40, 150, 400 and 1,000 items (were 10, 50, 200, 500 and 1,500)
 
 - `gameplay/stat.rs`: the XP curve and the level cap of 50.
 - `gameplay/collection.rs`: the collection tier counts.
-- Tests updated where they pinned the old numbers: the untrained level now starts at 24 XP, Knot at the cap is 25 percent (was 49.5 percent at level 99), and one saved collection tier is 5.
+- Tests updated where they pinned the old numbers: the untrained level now starts at 24 XP, Knot at the cap is 50 percent after its bonus doubled to 1 percent a level, and one saved collection tier is 5.
 
 ## Not wired, and the decision it needs
 
