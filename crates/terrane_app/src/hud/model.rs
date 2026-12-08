@@ -836,15 +836,58 @@ pub fn held_mesh(stack: &Stack) -> Rc<HeldMesh> {
     })
 }
 
+/// Turns a tool's boxes and grip across its handle, so the head swings to the other side of the hand. The axis is the
+/// middle of the handle: the pieces in the lowest part of the model, which are handle alone. Nate (8 Dec): the held
+/// axe faced the wrong way. The hoe does the same on #609; when both land, one rule covers them.
+fn mirror_about_handle(look: &Look, boxes: &mut [Bx], grip: &mut Vec3) {
+    let (lo, hi) = item_look::bounds(&look.pieces);
+    let cut = lo[1] + 0.4 * (hi[1] - lo[1]);
+    let xs: Vec<f32> = look
+        .pieces
+        .iter()
+        .filter(|p| (p.min[1] + p.max[1]) * 0.5 < cut)
+        .map(|p| (p.min[0] + p.max[0]) * 0.5)
+        .collect();
+    if xs.is_empty() {
+        return;
+    }
+    let axis = xs.iter().sum::<f32>() / xs.len() as f32;
+    for b in boxes.iter_mut() {
+        let (a, c) = (b.min[0], b.max[0]);
+        b.min[0] = 2.0 * axis - c;
+        b.max[0] = 2.0 * axis - a;
+    }
+    grip.x = 2.0 * axis - grip.x;
+}
+
+/// Is the stack an axe, which is drawn with its head on the far side of the handle in the hand.
+fn is_axe(stack: &Stack) -> bool {
+    match stack {
+        Stack::Gear(gear) => matches!(
+            gear.def().map(|d| d.layer),
+            Some(orvale_core::gameplay::item::Layer::Tool(
+                orvale_core::gameplay::action::Action::Chop
+            )) | Some(orvale_core::gameplay::item::Layer::Break(
+                terrane_core::registry::Tool::Axe
+            ))
+        ),
+        _ => false,
+    }
+}
+
 fn build_held(stack: &Stack) -> HeldMesh {
     let look = item_look::of(stack);
-    let boxes = boxes(&look);
+    let mut boxes = boxes(&look);
+    let mut grip = grip_point(&look);
+    if is_axe(stack) {
+        mirror_about_handle(&look, &mut boxes, &mut grip);
+    }
     let mut faces = vec![0x3Fu8; boxes.len()];
     if look.form == Form::Block {
         hide_shell_faces(&boxes, &mut faces);
     }
     HeldMesh {
-        grip: grip_point(&look),
+        grip,
         form: look.form,
         sword: is_sword(stack),
         boxes,
