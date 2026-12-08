@@ -75,6 +75,11 @@ impl App {
                 }
             }
             Act::Look(dx, dy) => self.on_look(dx, dy),
+            Act::Hold => {
+                // Flight: no gravity, no collision, so the camera stays where a `stand` put it.
+                self.player.body.fly = true;
+                self.player.body.vel = [0.0; 3];
+            }
             Act::Stand { at, yaw, pitch } => {
                 // No settle at the spawn: the script puts the body where it means it to be.
                 self.spawn_settle = false;
