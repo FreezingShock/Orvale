@@ -515,6 +515,9 @@ impl Hud {
         self.creative_open = false;
         self.creative_t.go(false);
         self.set_pack_open(false);
+        // The book is a face of the Pack. Closing the Pack closes it too, or the flag stays set and the next M
+        // reopens the Pack already showing the book (Escape hid both, so the book flag was the only stale state).
+        self.set_book_open(false);
         self.craft_open = false;
         self.craft_t.pose(0.0);
     }
