@@ -134,6 +134,15 @@ impl Typing {
         self.selected = ((self.selected as i32 + delta).rem_euclid(n)) as usize;
     }
 
+    /// Move the highlight by `delta` rows, stopping at the first and last row (the wheel). Does nothing with no rows.
+    pub fn scroll_selection(&mut self, delta: i32, rows: usize) {
+        if rows == 0 {
+            return;
+        }
+        let last = rows as i32 - 1;
+        self.selected = (self.selected as i32 + delta).clamp(0, last) as usize;
+    }
+
     /// Replace the line with a suggestion's full text (Tab).
     pub fn accept(&mut self, insert: &str) {
         self.text = insert.to_string();

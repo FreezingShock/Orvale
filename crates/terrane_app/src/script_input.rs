@@ -279,19 +279,26 @@ impl Runner {
 pub fn parse(text: &str) -> Result<Vec<Op>, String> {
     let mut ops = Vec::new();
     for (i, raw) in text.lines().enumerate() {
-        let line = raw.split('#').next().unwrap_or("").trim();
+        let code = raw.split('#').next().unwrap_or("");
+        let line = code.trim();
         if line.is_empty() {
             continue;
         }
         let at = |msg: String| format!("line {}: {msg} ('{line}')", i + 1);
-        parse_line(line, &mut ops).map_err(at)?;
+        parse_line(line, code, &mut ops).map_err(at)?;
     }
     Ok(ops)
 }
 
-fn parse_line(line: &str, ops: &mut Vec<Op>) -> Result<(), String> {
-    // The text of `chat type` keeps its spaces and slashes, so it is taken from the raw line.
-    if let Some(text) = line.trim().strip_prefix("chat type ") {
+/// One script line. `line` is the line without its comment or outer spaces; `code` is the same text with only the
+/// comment cut, so `chat type` keeps a trailing space (`chat type /give ` opens the argument list).
+fn parse_line(line: &str, code: &str, ops: &mut Vec<Op>) -> Result<(), String> {
+    // The text of `chat type` keeps its spaces and slashes, so it is taken from the code.
+    if let Some(text) = code
+        .trim_start()
+        .trim_end_matches('\r')
+        .strip_prefix("chat type ")
+    {
         ops.push(Op::Act(Act::ChatType(text.to_string())));
         return Ok(());
     }

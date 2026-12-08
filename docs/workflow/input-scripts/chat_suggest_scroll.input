@@ -1,0 +1,29 @@
+# Chat suggestions: the first-argument list of /give scrolls with the wheel, the wheel moves the list and not the
+# hotbar, and a later-argument row shows the whole command. Sends no command, so it needs no cheats.
+# Bugs this catches: the list stopping at a few rows, the wheel stepping the hotbar while the list shows, and
+# later-argument rows showing only the value.
+wait_ms 3000
+click left 640 466
+wait_ms 2500
+chat open
+wait 5
+chat type /give 
+wait 10
+shot 01_give_first_arg
+expect chat open
+scroll -10
+wait 10
+shot 02_give_wheel_down
+expect selected 0
+scroll 20
+wait 10
+shot 03_give_wheel_back_to_top
+chat close
+chat open
+wait 5
+chat type /give oak_log 16 
+wait 10
+shot 04_give_later_arg
+expect chat open
+log chat suggestions
+quit
