@@ -878,10 +878,10 @@ mod border_tests {
     fn coarse_water_keeps_only_its_top_faces() {
         use crate::mesh::{mesh_padded_depth, pidx, P, WATER};
         // A stone floor with a single water column: top plus four side faces, all against air.
-        let mut p = vec![0u8; P * P * P];
+        let mut p = vec![0 as crate::block::BlockId; P * P * P];
         for z in 0..P {
             for x in 0..P {
-                p[pidx(x, 1, z)] = crate::block::Block::Stone as u8;
+                p[pidx(x, 1, z)] = crate::block::Block::Stone as crate::block::BlockId;
             }
         }
         p[pidx(5, 2, 5)] = WATER;
