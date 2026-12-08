@@ -1,4 +1,4 @@
-//! The block art table on the GPU: one uniform buffer of 256 entries, four words each, made once at start from the
+//! The block art table on the GPU: one storage buffer with an entry per block id (65536, four words each), made once at start from the
 //! table the game hands over (`terrane_core::art` describes the layout). The block shader reads it: the vertex stage
 //! for a block's base colour, the fragment stage for its pattern (`surface` in shader.wgsl).
 //!
@@ -14,7 +14,7 @@ pub fn enabled() -> bool {
 }
 
 /// The table as the shader reads it, with the patterns flag set when `on`.
-pub fn words(mut table: [[u32; 4]; 256], on: bool) -> Vec<u32> {
+pub fn words(mut table: Vec<[u32; 4]>, on: bool) -> Vec<u32> {
     if on {
         table[0][3] |= ART_ON;
     } else {
@@ -23,15 +23,15 @@ pub fn words(mut table: [[u32; 4]; 256], on: bool) -> Vec<u32> {
     table.iter().flatten().copied().collect()
 }
 
-/// Upload the table once. 4 KiB, well inside the 16 KiB uniform minimum every backend gives.
-pub fn upload(device: &wgpu::Device, table: [[u32; 4]; 256]) -> wgpu::Buffer {
+/// Upload the table once: one entry per block id, 1 MiB. A storage buffer, because a uniform buffer is capped at 64 KiB.
+pub fn upload(device: &wgpu::Device, table: Vec<[u32; 4]>) -> wgpu::Buffer {
     let on = enabled();
     eprintln!("block art: {}", if on { "patterns" } else { "flat" });
     let data = words(table, on);
     let buf = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("block art"),
         size: (data.len() * 4) as u64,
-        usage: wgpu::BufferUsages::UNIFORM,
+        usage: wgpu::BufferUsages::STORAGE,
         mapped_at_creation: true,
     });
     buf.slice(..)
@@ -47,9 +47,9 @@ mod tests {
 
     #[test]
     fn the_flag_rides_on_air_only() {
-        let t = [[7u32, 0, 0, 128]; 256];
-        let on = words(t, true);
-        assert_eq!(on.len(), 1024);
+        let t = vec![[7u32, 0, 0, 128]; terrane_core::block::ID_SPACE];
+        let on = words(t.clone(), true);
+        assert_eq!(on.len(), terrane_core::block::ID_SPACE * 4);
         assert_eq!(on[3], 128 | ART_ON);
         assert_eq!(on[7], 128);
         let off = words(t, false);
@@ -70,7 +70,7 @@ mod tests {
             let line = format!("const {name}: u32 = {}u;", p as u8);
             assert!(src.contains(&line), "{line}");
         }
-        assert!(src.contains("var<uniform> art: array<vec4<u32>, 256>;"));
+        assert!(src.contains("var<storage, read> art: array<vec4<u32>>;"));
         assert!(src.contains("0x1000000u"));
         assert_eq!(ART_ON, 0x100_0000);
     }

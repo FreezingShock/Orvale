@@ -7,10 +7,11 @@
 //!
 //! Hardness is in seconds by hand, as the break rules have always been: stone 2.0, wood 1.2, soft ground 0.6.
 //! `None` means the block cannot be broken (marble, water, air).
+use terrane_core::block::BlockId;
 use terrane_core::registry::{BlockDef, Material, Registry, Shape, Tool};
 
 /// The first id of a block that is not in the world's original palette. Ids below this are the legacy blocks.
-pub const FIRST_NEW_ID: u8 = 42;
+pub const FIRST_NEW_ID: BlockId = 42;
 
 /// The hand-written blocks, ids 0 to 84. `DEFS` is these, then the carpentry set built from them (`SLABS`, `FENCES`).
 const BASE_DEFS: [BlockDef; 85] = [
@@ -426,17 +427,17 @@ const fn plant(name: &'static str, color: [u8; 3]) -> BlockDef {
 pub const REGISTRY: Registry = Registry::new(&DEFS);
 
 /// The definition for a block id, or `None` past the table.
-pub fn def(id: u8) -> Option<&'static BlockDef> {
+pub fn def(id: BlockId) -> Option<&'static BlockDef> {
     REGISTRY.get(id)
 }
 
 /// The flat colour a block is drawn in. An id past the table draws magenta, so a missing block is easy to spot.
-pub fn color(id: u8) -> [u8; 3] {
+pub fn color(id: BlockId) -> [u8; 3] {
     def(id).map_or([255, 0, 255], |d| d.color)
 }
 
 /// The shape a block fills its cell with. Only cubes are drawn so far.
-pub fn shape(id: u8) -> Shape {
+pub fn shape(id: BlockId) -> Shape {
     def(id).map_or(Shape::Cube, |d| d.shape)
 }
 
@@ -552,13 +553,13 @@ mod flow_tests {
     #[test]
     fn every_flow_id_has_its_amount_name_and_water_rules() {
         for a in 1..=FLOW_LEVELS {
-            let id = FLOW_BASE + a - 1;
+            let id = FLOW_BASE + BlockId::from(a) - 1;
             let d = &DEFS[id as usize];
             assert_eq!(d.name, format!("flowing_water_{a}"));
             assert!(!d.solid && d.hardness.is_none(), "{}", d.name);
             assert_eq!(flow_amount(id), Some(a));
         }
-        assert!(is_flow(FLOW_BASE) && !is_flow(FLOW_BASE + FLOW_LEVELS));
+        assert!(is_flow(FLOW_BASE) && !is_flow(FLOW_BASE + BlockId::from(FLOW_LEVELS)));
         assert_eq!(REGISTRY.len(), DEFS.len());
     }
 }

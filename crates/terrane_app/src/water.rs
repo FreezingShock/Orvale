@@ -5,6 +5,7 @@
 use crate::mesh::Vertex;
 use crate::render::make_pipeline;
 use std::collections::BTreeMap;
+use terrane_core::block::BlockId;
 use terrane_core::{ChunkPos, CS, SEA};
 use wgpu::util::DeviceExt;
 
@@ -118,12 +119,12 @@ pub fn water_vertices(
         // Flowing water tops out at its own level: amount `a` reaches `a / 8` of the cell. The source and full
         // cells reach the top, so their quads are unchanged. Only vertices at the top of the cell move.
         let cell_y = base[1] - if d == 1 && face % 2 == 0 { 1.0 } else { 0.0 };
-        let block = ((q >> 32) & 255) as u8;
+        let block = ((q >> 32) & 0xffff) as BlockId;
         let surface = terrane_core::block::water_surface(block);
         // Alpha: the face (0 to 5), plus eight times the level of detail, plus 64 when the cell's own seabed is
         // one block down. That flag marks the outer ring of the shallows for the offshore foam, which must stay
         // on whole cells, so it is not interpolated (see water.wgsl).
-        let ring = if (q >> 40) & 255 == 1 { 64 } else { 0 };
+        let ring = if (q >> 48) & 255 == 1 { 64 } else { 0 };
         // Baked block light at the water cell, in four steps (0 to 3), in alpha bits 4 and 5 (see water.wgsl).
         // Water lets light through, so the cell's own level is the light it sits in.
         let lamp = match light {
