@@ -7,10 +7,9 @@ use terrane_core::terrain::Biome;
 /// Seconds the player must stay in a new biome before it counts as entered. Walking along a border and back
 /// inside this time shows nothing.
 pub const DWELL: f32 = 2.0;
-/// Seconds before the same biome can announce itself again. Stops a border from re-announcing on every crossing.
-pub const COOLDOWN: f32 = 90.0;
-/// Seconds between any two cards, so two biomes entered at once do not stack.
-pub const GAP: f32 = 6.0;
+/// Seconds before the same biome can announce itself again. DWELL already stops a brief border crossing, so this only
+/// stops a player pacing back and forth inside one biome's edge from getting a card every few seconds.
+pub const COOLDOWN: f32 = 15.0;
 
 /// Seconds the name takes to reveal.
 pub const REVEAL: f32 = 0.55;
@@ -19,8 +18,8 @@ pub const LINES_AT: f32 = 0.15;
 pub const LINES_FOR: f32 = 0.7;
 /// Seconds the plate takes to fade in.
 pub const FADE_IN: f32 = 0.25;
-/// Seconds the card stays fully shown before it leaves.
-pub const HOLD: f32 = 2.4;
+/// Seconds the card stays fully shown before it leaves. Long enough to read the name at a walk.
+pub const HOLD: f32 = 3.4;
 /// Seconds the card takes to fade out.
 pub const FADE_OUT: f32 = 0.6;
 /// The whole life of one card.
@@ -36,16 +35,13 @@ pub struct BiomeEntry {
     candidate: Option<(Biome, f32)>,
     /// When each biome last showed a card.
     shown: Vec<(Biome, f32)>,
-    /// When the last card showed, of any biome.
-    last_card: Option<f32>,
 }
 
 impl BiomeEntry {
     /// One sample: the biome under the player at `now` (seconds on the app's clock). Returns the biome to announce.
     ///
     /// The first sample only sets the starting biome, so a new world does not announce the place it starts in.
-    /// A biome that is still inside its cooldown, or that falls within `GAP` of the last card, is counted as entered
-    /// without a card, so the player is not told about it twice.
+    /// A biome that is still inside its cooldown is counted as entered without a card.
     pub fn observe(&mut self, biome: Biome, now: f32) -> Option<Biome> {
         let Some(current) = self.current else {
             self.current = Some(biome);
@@ -67,9 +63,6 @@ impl BiomeEntry {
         }
         self.current = Some(biome);
         self.candidate = None;
-        if self.last_card.is_some_and(|t| now - t < GAP) {
-            return None;
-        }
         if self
             .shown
             .iter()
@@ -77,7 +70,6 @@ impl BiomeEntry {
         {
             return None;
         }
-        self.last_card = Some(now);
         match self.shown.iter_mut().find(|(b, _)| *b == biome) {
             Some(entry) => entry.1 = now,
             None => self.shown.push((biome, now)),
@@ -181,10 +173,14 @@ mod tests {
         let mut e = BiomeEntry::default();
         let mut s = walk(Biome::Meadow, 0.0, 5.0);
         s.extend(walk(Biome::Forest, 5.5, 8.0)); // announces at 7.5
-        s.extend(walk(Biome::Meadow, 8.5, 12.0)); // back: Meadow's dwell passes 3 s after the card, inside GAP
-        s.extend(walk(Biome::Forest, 12.5, 20.0)); // Forest again: 12.5+2 is inside 90 s of 7.5
+        s.extend(walk(Biome::Meadow, 8.5, 12.0)); // Meadow was never shown, so its dwell at 10.5 announces
+        s.extend(walk(Biome::Forest, 12.5, 20.0)); // Forest again at 14.5: inside 15 s of 7.5, so no card
         let got = run(&mut e, &s);
-        assert_eq!(got.len(), 1, "only the first Forest entry shows: {got:?}");
+        assert_eq!(
+            got.iter().map(|g| g.0).collect::<Vec<_>>(),
+            vec![Biome::Forest, Biome::Meadow],
+            "{got:?}"
+        );
     }
 
     #[test]
@@ -192,24 +188,40 @@ mod tests {
         let mut e = BiomeEntry::default();
         let mut s = walk(Biome::Meadow, 0.0, 5.0);
         s.extend(walk(Biome::Forest, 5.5, 8.0)); // Forest at 7.5
-        s.extend(walk(Biome::Meadow, 8.5, 100.0));
+        s.extend(walk(Biome::Meadow, 8.5, 100.0)); // Meadow at 10.5
         s.extend(walk(Biome::Forest, 100.5, 105.0)); // dwell passes at 102.5, 95 s after the first card
         let got = run(&mut e, &s);
-        // Meadow's dwell passes at 10.5, only 3 s after the card, so it is inside GAP and shows nothing.
         assert_eq!(
             got.iter().map(|g| g.0).collect::<Vec<_>>(),
-            vec![Biome::Forest, Biome::Forest]
+            vec![Biome::Forest, Biome::Meadow, Biome::Forest]
         );
     }
 
     #[test]
-    fn two_new_biomes_in_quick_succession_do_not_stack() {
+    fn two_new_biomes_in_quick_succession_both_show() {
         let mut e = BiomeEntry::default();
         let mut s = walk(Biome::Meadow, 0.0, 5.0);
         s.extend(walk(Biome::Forest, 5.5, 7.5)); // announces at 7.5
-        s.extend(walk(Biome::Desert, 8.0, 12.0)); // dwell passes at 10.0, 2.5 s after the card, inside GAP
+        s.extend(walk(Biome::Desert, 8.0, 12.0)); // announces at 10.0: the second card replaces the first
         let got = run(&mut e, &s);
-        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(
+            got.iter().map(|g| g.0).collect::<Vec<_>>(),
+            vec![Biome::Forest, Biome::Desert],
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn a_border_pacing_inside_the_cooldown_shows_one_card() {
+        let mut e = BiomeEntry::default();
+        let mut s = walk(Biome::Meadow, 0.0, 5.0);
+        // Forest held for 2.5 s, then back, then Forest again 6 s later: only the first counts within 15 s.
+        s.extend(walk(Biome::Forest, 5.5, 8.0)); // announces at 7.5
+        s.extend(walk(Biome::Meadow, 8.5, 12.0));
+        s.extend(walk(Biome::Forest, 13.0, 16.0)); // dwell passes at 15.0, 7.5 s after the first card
+        let got = run(&mut e, &s);
+        let forests = got.iter().filter(|g| g.0 == Biome::Forest).count();
+        assert_eq!(forests, 1, "{got:?}");
     }
 
     #[test]
