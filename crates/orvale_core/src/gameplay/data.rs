@@ -45,6 +45,16 @@ pub const MATERIALS: &[MaterialDef] = &[
         family: Family::Iron,
     },
     MaterialDef {
+        key: "orvale:wheat_seeds",
+        name: "Wheat Seeds",
+        family: Family::Oak,
+    },
+    MaterialDef {
+        key: "orvale:fertilizer",
+        name: "Fertilizer",
+        family: Family::Oak,
+    },
+    MaterialDef {
         key: "orvale:gem_dust",
         name: "Glowstone Dust",
         family: Family::Gems,
@@ -153,10 +163,10 @@ pub const STATS: &[StatDef] = &[
         name: "Knot",
         family: Family::Oak,
         trained_by: TrainedBy::Press(Action::Chop),
-        text: "+0.5% chance per level that a Good press becomes Perfect.",
+        text: "+1% chance per level that a Good press becomes Perfect.",
         effects: &[Effect::ScalePerLevel {
             target: Target::PerfectChance,
-            per_level: 0.005,
+            per_level: 0.01,
             cap: None,
         }],
     },
@@ -927,6 +937,15 @@ pub const BLOCK_RECIPES: &[Recipe] = &[
             count: 1,
         },
         ingredients: &[("orvale:iron_bars", 3)],
+    },
+    Recipe {
+        key: "orvale:fertilizer",
+        name: "Fertilizer",
+        makes: Makes::Items {
+            key: "orvale:fertilizer",
+            count: 2,
+        },
+        ingredients: &[("orvale:sap", 2), ("dirt", 1)],
     },
     Recipe {
         key: "glass",

@@ -448,8 +448,8 @@ mod tests {
             p.inventory = Inventory::new(DEFAULT_SLOTS);
         }
         let share = f64::from(perfect) / f64::from(total);
-        // At the cap of 50, Knot adds 25% of Good presses as Perfect.
-        assert!((0.22..0.28).contains(&share), "share was {share}");
+        // At the cap of 50, Knot makes about half of Good presses Perfect.
+        assert!((0.45..0.55).contains(&share), "share was {share}");
     }
 
     #[test]

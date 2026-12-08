@@ -66,6 +66,29 @@ pub fn dust(spin: &mut u32, at: [f32; 3], n: usize, speed: f32, up: f32, size: f
         .collect()
 }
 
+/// `n` green motes that rise from `at`: a crop moved on by fertilizer. Two greens, alternated, and no glow.
+pub fn sprout(spin: &mut u32, at: [f32; 3], n: usize) -> Vec<Spec> {
+    ring(spin, n)
+        .into_iter()
+        .enumerate()
+        .map(|(i, d)| Spec {
+            pos: [at[0] + d[0] * 0.3, at[1] + 0.1, at[2] + d[2] * 0.3],
+            vel: [d[0] * 0.5, 1.1 + (i % 3) as f32 * 0.35, d[2] * 0.5],
+            life: 0.8,
+            max: 0.8,
+            size: 0.07,
+            rgb: if i % 2 == 0 {
+                [0x6F, 0xB4, 0x4C]
+            } else {
+                [0xC4, 0xEA, 0x82]
+            },
+            gravity: -0.3,
+            drag: 1.5,
+            glow: false,
+        })
+        .collect()
+}
+
 /// `n` glowing sparks thrown out from `at` (a landing, a hard stop).
 pub fn sparks(spin: &mut u32, at: [f32; 3], n: usize) -> Vec<Spec> {
     ring(spin, n)

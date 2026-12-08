@@ -30,6 +30,7 @@ const KNOWN_BREAKS: &[&str] = &[
     "terrane_app/src/capture.rs",
     "terrane_app/src/chat.rs",
     "terrane_app/src/hud/craft.rs",
+    // Item tooltips moved to orvale_game (hud_tip.rs) behind TipSource; the rest of the HUD (bag, creative, sample data) still names the game.
     "terrane_app/src/hud/mod.rs",
     "terrane_app/src/hud/model.rs",
     "terrane_app/src/hud/pack.rs",
