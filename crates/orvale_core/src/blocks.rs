@@ -238,7 +238,7 @@ pub const FIRST_CARPENTRY_ID: usize = BASE_DEFS.len();
 /// The farming blocks, last of all: dry and wet tilled dirt (`farming`). Their ids are the final two.
 const FARM_DEFS: [BlockDef; 2] = [
     BlockDef::cube("tilled_dirt", [122, 92, 66], 0.6, Material::Earth),
-    BlockDef::cube("wet_tilled_dirt", [78, 56, 44], 0.6, Material::Earth),
+    BlockDef::cube("wet_tilled_dirt", [34, 18, 22], 0.6, Material::Earth),
 ];
 const TOTAL: usize = BASE_DEFS.len()
     + SLABS.len() * 2
