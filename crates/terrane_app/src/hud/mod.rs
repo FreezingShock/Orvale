@@ -15,6 +15,7 @@ pub mod model;
 pub mod pack;
 pub(crate) mod preview;
 pub mod readout;
+pub mod stack;
 
 use crate::actor::Frame;
 use crate::menu::look;

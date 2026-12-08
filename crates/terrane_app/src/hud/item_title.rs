@@ -1,6 +1,5 @@
 //! The equipped-item title: when the selected hotbar key changes, the name of the item in it shows in a sharp plate
-//! just above the hotbar, fades in, and fades out after a short hold. While it shows, the sprint bar lifts out of
-//! its way (`lift`), and settles back when the title goes.
+//! just above the vitals row (the spot `hud::stack` picks), fades in, and fades out after a short hold.
 //!
 //! The file takes names and colours from its callers, so it names no game look and needs no game crate. The caller
 //! reads the item name and passes it to `update`. The plate is the shared sharp style (`menu/plate.rs`).
@@ -16,19 +15,8 @@ pub type Rgb = [u8; 3];
 const HOLD: f32 = 1.6;
 /// How fast the title fades in and out. A higher number settles sooner.
 const FADE_RATE: f32 = 9.0;
-/// How fast the sprint bar eases out of the way and back. Smooth, without lagging the change.
-const LIFT_RATE: f32 = 12.0;
-/// Height of the hotbar's top edge above the bottom of the screen, in egui points: its bottom margin (12) and its
-/// height (64). The selected slot sits at this height, so the bars above it measure from here.
-pub const HOTBAR_RISE: f32 = crate::hud::hotbar::PANEL_RISE;
-/// Gap between the sprint bar and the hotbar's top edge, in points.
-pub const BAR_GAP: f32 = 16.0;
-/// Height from the bottom of the screen to the bottom of the title, in points: the hotbar's top plus a gap.
-pub const ABOVE_HOTBAR: f32 = HOTBAR_RISE + 10.0;
-/// How far the sprint bar moves up while the title shows, in points: the title's height plus a gap.
-pub const LIFT: f32 = H + 10.0;
 /// Height of the title's plate, in points.
-const H: f32 = 30.0;
+pub const H: f32 = 30.0;
 /// Padding either side of the item name, in points.
 const PAD: f32 = 22.0;
 /// How far the title rises into place as it appears, in points. It eases out, so it arrives fast and settles.
@@ -63,8 +51,6 @@ pub struct ItemTitle {
     pinned: bool,
     /// 0 to 1: how far the title is in view.
     show: f32,
-    /// 0 to 1: how far the sprint bar has lifted out of the way.
-    lift: f32,
     /// A capture holds the title at this share of its rise, `None` in play.
     held: Option<f32>,
 }
@@ -96,12 +82,9 @@ impl ItemTitle {
         let live = self.name.is_some() && (self.age < HOLD || self.pinned);
         let target = if live { 1.0 } else { 0.0 };
         self.show += (target - self.show) * (1.0 - (-dt * FADE_RATE).exp());
-        self.lift += (target - self.lift) * (1.0 - (-dt * LIFT_RATE).exp());
         self.show = self.show.clamp(0.0, 1.0);
-        self.lift = self.lift.clamp(0.0, 1.0);
         if let Some(h) = self.held {
             self.show = h.clamp(0.0, 1.0);
-            self.lift = h.clamp(0.0, 1.0);
         }
     }
 
@@ -113,11 +96,6 @@ impl ItemTitle {
     /// Keep the title up (`on`), for a capture shot. Off again, it fades after its hold.
     pub fn pin(&mut self, on: bool) {
         self.pinned = on;
-    }
-
-    /// How far the sprint bar has lifted out of the way: 0 when the title is away, 1 when it is fully up.
-    pub fn lift(&self) -> f32 {
-        self.lift
     }
 }
 
@@ -133,7 +111,10 @@ pub fn show(ctx: &Context, title: &ItemTitle, look: &Look) {
     let screen = ctx.screen_rect();
     let fade = title.show;
     // The rise eases out: most of the move happens early, so the title lands crisply.
-    let bottom = screen.bottom() - ABOVE_HOTBAR + (1.0 - motion::out_cubic(fade)) * DROP;
+    let bottom = crate::hud::stack::title_bottom(
+        crate::hud::hotbar_rect(screen),
+        crate::hud::stack::placement(),
+    ) + (1.0 - motion::out_cubic(fade)) * DROP;
     let r = Rect::from_min_size(
         Pos2::new(screen.center().x - w * 0.5, bottom - H),
         Vec2::new(w, H),
@@ -169,7 +150,6 @@ mod tests {
         t.update(0.1, 0, Some("Axe"));
         t.update(0.1, 0, Some("Axe"));
         assert!(t.show < 0.01);
-        assert!(t.lift() < 0.01);
     }
 
     #[test]
@@ -181,13 +161,11 @@ mod tests {
             t.update(1.0 / 60.0, 2, Some("Axe"));
         }
         assert!(t.show > 0.95, "show was {}", t.show);
-        assert!(t.lift() > 0.95, "lift was {}", t.lift());
         // Well past the hold, the title is gone and the bar has settled back.
         for _ in 0..600 {
             t.update(1.0 / 60.0, 2, Some("Axe"));
         }
         assert!(t.show < 0.01, "show was {}", t.show);
-        assert!(t.lift() < 0.01, "lift was {}", t.lift());
     }
 
     #[test]
@@ -223,6 +201,6 @@ mod tests {
         let mut t = ItemTitle::default();
         t.update(0.1, 0, None);
         t.update(f32::NAN, 1, Some("Axe"));
-        assert!(t.show.is_finite() && t.lift().is_finite());
+        assert!(t.show.is_finite());
     }
 }
