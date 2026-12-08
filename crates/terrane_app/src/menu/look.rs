@@ -109,17 +109,20 @@ pub fn paint_digits(p: &Painter, at: Pos2, anchor: Align2, text: &str, size: f32
     }
 }
 
-/// The width of coloured runs set by `paint_digit_runs`: digits on the fixed advance, other glyphs at their own width.
+/// The width of coloured runs set by `paint_digit_runs`. Only the last run (the total) puts its digits on the fixed
+/// advance, so its column lines up row to row. Earlier runs (the bracketed breakdown) keep proportional spacing.
 pub fn digit_runs_width(p: &Painter, runs: &[(String, Color32)], size: f32) -> f32 {
     let font = number_font(size);
     let zero = p
         .layout_no_wrap("0".to_owned(), font.clone(), Color32::WHITE)
         .size()
         .x;
+    let last = runs.len().saturating_sub(1);
     runs.iter()
-        .flat_map(|(text, c)| text.chars().map(move |ch| (ch, *c)))
-        .map(|(ch, c)| {
-            if ch.is_ascii_digit() {
+        .enumerate()
+        .flat_map(|(i, (text, c))| text.chars().map(move |ch| (i == last, ch, *c)))
+        .map(|(fixed, ch, c)| {
+            if fixed && ch.is_ascii_digit() {
                 zero
             } else {
                 p.layout_no_wrap(ch.to_string(), font.clone(), c).size().x
@@ -128,8 +131,9 @@ pub fn digit_runs_width(p: &Painter, runs: &[(String, Color32)], size: f32) -> f
         .sum()
 }
 
-/// Paints coloured runs of a number in the number face, left to right from `left`, every digit on the fixed advance
-/// and centred on `left.y`. `shadow` paints the same glyphs in a darker tone for a 1 px drop shadow.
+/// Paints coloured runs of a number in the number face, left to right from `left`, centred on `left.y`. Only the last
+/// run's digits sit on the fixed advance (see `digit_runs_width`). `shadow` is unused by callers that pass pre-shaded
+/// runs; pass `None`.
 pub fn paint_digit_runs(
     p: &Painter,
     left: Pos2,
@@ -142,11 +146,12 @@ pub fn paint_digit_runs(
         .layout_no_wrap("0".to_owned(), font.clone(), Color32::WHITE)
         .size()
         .x;
+    let last = runs.len().saturating_sub(1);
     let mut x = left.x;
-    for (text, c) in runs {
+    for (i, (text, c)) in runs.iter().enumerate() {
         let c = shadow.unwrap_or(*c);
         for ch in text.chars() {
-            let advance = if ch.is_ascii_digit() {
+            let advance = if i == last && ch.is_ascii_digit() {
                 zero
             } else {
                 p.layout_no_wrap(ch.to_string(), font.clone(), c).size().x
