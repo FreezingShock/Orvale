@@ -15,6 +15,7 @@ use super::look::{body_font, display_font};
 use super::plate::{self, col};
 use egui::{Align2, Color32, Context, Id, Order, Painter, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use orvale_core::buttons::Skill;
+use orvale_core::gameplay::inventory::Stack;
 pub use orvale_core::gameplay::profile::Profile;
 use orvale_core::hub::accent;
 use orvale_core::hub::collections::Cat;
@@ -23,6 +24,7 @@ use orvale_core::hub::{self, sprites, LevelState, Slot, Tile};
 use orvale_core::profile_page;
 use orvale_core::theme::{self, Rgb};
 use terrane_app::game::{BookAct, BookFrame, HudAct};
+use terrane_app::hud::model::paint_icon;
 use terrane_app::hud::{icons, Hud};
 use terrane_ui::motion::{self, Tween};
 use terrane_ui::reveal::{self, Beat, Cascade, RISE};
@@ -33,6 +35,9 @@ mod profile;
 pub const HEAD_ICON: usize = usize::MAX;
 /// The corner cut of the header's sharp chips.
 const SHARP_CUT: f32 = 2.0;
+
+/// Wheel distance (points) that scrolls a category by one row.
+const SCROLL_STEP: f32 = 40.0;
 
 /// The Pack's slot and the gap between slots: the one size every slot in the book has, and nine fit the well.
 const S: f32 = 50.0;
@@ -145,6 +150,11 @@ pub struct Book {
     pub pose: Option<f32>,
     /// The Workbench's grid and tab. It keeps what the player laid out while the book is open.
     bench: workbench::Bench,
+    /// A scrolling category's first shown row, the most it can scroll (set by the page as it draws), and the wheel's
+    /// leftover distance between steps.
+    scroll: std::cell::Cell<usize>,
+    scroll_max: std::cell::Cell<usize>,
+    scroll_acc: std::cell::Cell<f32>,
 }
 
 impl Default for Book {
@@ -162,6 +172,9 @@ impl Default for Book {
             turned: false,
             pose: None,
             bench: Default::default(),
+            scroll: Default::default(),
+            scroll_max: Default::default(),
+            scroll_acc: Default::default(),
         }
     }
 }
@@ -181,6 +194,9 @@ impl Book {
     /// Move to `page`: it rises into place, the old one gone at once.
     pub fn go(&mut self, page: BookPage) {
         self.page = page;
+        self.scroll.set(0);
+        self.scroll_max.set(0);
+        self.scroll_acc.set(0.0);
         self.slide.pose(0.0);
         self.slide.go(true);
         self.turned = true;
@@ -289,6 +305,8 @@ struct Tip {
     hint: String,
     /// The colour that tints the tooltip's border and bar. None keeps the gold accent.
     accent: Option<Rgb>,
+    /// A real item drawn in place of the sprite (a recipe's output).
+    item: Option<Stack>,
 }
 
 /// `p` with `beat`'s fade applied: everything painted through it fades by `beat.alpha`.
@@ -519,6 +537,7 @@ fn slot(
     look_: Look,
     forced: bool,
     beat: Beat,
+    item: Option<&Stack>,
 ) -> (egui::Response, bool) {
     let rect = rect.translate(Vec2::new(0.0, beat.rise));
     let (resp, hot, on) = hover(ui, id, rect, forced);
@@ -540,13 +559,21 @@ fn slot(
     } else {
         face.center().y - s / 2.0
     };
-    sprite(
-        p,
-        key,
-        Pos2::new(face.center().x - s / 2.0, top),
-        PX,
-        look_.locked,
-    );
+    match item.filter(|_| !look_.locked) {
+        // A recipe shows the real item it makes, the same icon the crafting Recipe Book draws.
+        Some(stack) => paint_icon(
+            p,
+            Rect::from_center_size(Pos2::new(face.center().x, top + s / 2.0), Vec2::splat(30.0)),
+            stack,
+        ),
+        None => sprite(
+            p,
+            key,
+            Pos2::new(face.center().x - s / 2.0, top),
+            PX,
+            look_.locked,
+        ),
+    }
     let fade = if look_.locked { 0.55 } else { 1.0 };
     if let Some(n) = pips {
         let y = face.bottom() - 6.0;
@@ -657,6 +684,7 @@ fn tile_tip(t: Tile, profile: &Profile) -> Tip {
         lines: hub::tile_lines(t, profile),
         hint: "Click to open".into(),
         accent: None,
+        item: None,
     }
 }
 
@@ -680,6 +708,7 @@ fn slot_tip(s: &Slot) -> Tip {
         }
         .into(),
         accent: accent::of_sprite(s.sprite),
+        item: s.stack.clone(),
     }
 }
 
@@ -1026,6 +1055,7 @@ fn main_view(
                         Look::default(),
                         forced,
                         beat,
+                        None,
                     )
                 }
                 Entry::Options => slot(
@@ -1038,6 +1068,7 @@ fn main_view(
                     Look::default(),
                     forced,
                     beat,
+                    None,
                 ),
                 Entry::Resume => slot(
                     ui,
@@ -1049,6 +1080,7 @@ fn main_view(
                     Look::default(),
                     forced,
                     beat,
+                    None,
                 ),
             };
             if on {
@@ -1062,6 +1094,7 @@ fn main_view(
                         lines: vec![],
                         hint: "Click to open".into(),
                         accent: None,
+                        item: None,
                     },
                     Entry::Resume => Tip {
                         sprite: "resume",
@@ -1071,6 +1104,7 @@ fn main_view(
                         lines: vec![],
                         hint: format!("Click, or press {}", hub_key),
                         accent: None,
+                        item: None,
                     },
                 };
                 *tips = Some((rect, index, tip));
@@ -1110,6 +1144,8 @@ struct PageSpec {
     rows: Option<Vec<usize>>,
     /// Rows start at the page's left edge instead of centred (a category's items).
     align_left: bool,
+    /// More rows than fit scroll with the wheel (a Recipe Book category).
+    scrolls: bool,
     /// Keys the slots' ids, so two pages never share one.
     id: String,
 }
@@ -1135,10 +1171,11 @@ fn tile_spec(tile: Tile, profile: &Profile) -> PageSpec {
         rows: match tile {
             Tile::Skills => Some(vec![HubSkill::ALL.len()]),
             Tile::Collections => Some(vec![Cat::TOP_ROW, Cat::ALL.len() - Cat::TOP_ROW]),
-            Tile::Recipes => Some(vec![3, 3]),
+            Tile::Recipes => Some(vec![4, 3]),
             _ => None,
         },
         align_left: false,
+        scrolls: false,
         id: tile.key().into(),
     }
 }
@@ -1153,6 +1190,7 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         lines: lines.into_iter().map(|(k, v)| (k.to_string(), v)).collect(),
         hint: "You are on this page".into(),
         accent: None,
+        item: None,
     };
     PageSpec {
         tile,
@@ -1167,6 +1205,7 @@ fn category_spec(tile: Tile, cat: Cat, profile: &Profile) -> PageSpec {
         spread: false,
         rows: None,
         align_left: true,
+        scrolls: tile == Tile::Recipes,
         id: format!("{}_{}", tile.key(), cat.key()),
     }
 }
@@ -1251,14 +1290,32 @@ fn page_view(
     let rows = rows_len.len();
     let label_h = spec.label_h;
     let note_h = if view.note.is_some() { 22.0 } else { 0.0 };
-    let crumb_h = if spec.crumb.is_some() { 22.0 } else { 0.0 };
+    let crumb_h = match (spec.crumb.is_some(), spec.scrolls) {
+        (false, _) => 0.0,
+        // A scrolling page keeps its crumb to 20 so two rows of slots fit above the footer.
+        (true, true) => 20.0,
+        (true, false) => 22.0,
+    };
     // A row is its slots and, when they have labels, the labels under them; rows are GAP apart.
     let row_h = S + label_h;
     let row_pitch = row_h + GAP;
-    let grid_h = if rows == 0 {
+    // A scrolling page shows only the rows that fit between its crumb and its footer.
+    let (first_row, shown_rows) = if spec.scrolls && rows > 0 {
+        let top_of_grid = inner.top() + HEAD_STACK_H + HEAD_GAP + crumb_h;
+        // The footer buttons sit 5 below the top of their strip, so the grid may use that margin.
+        let fit = ((inner.bottom() - FOOT_H + 5.0 - top_of_grid + GAP) / row_pitch).floor();
+        let fit = (fit.max(1.0) as usize).min(rows);
+        book.scroll_max.set(rows - fit);
+        let first = book.scroll.get().min(rows - fit);
+        book.scroll.set(first);
+        (first, fit)
+    } else {
+        (0, rows)
+    };
+    let grid_h = if shown_rows == 0 {
         0.0
     } else {
-        rows as f32 * row_h + (rows as f32 - 1.0) * GAP
+        shown_rows as f32 * row_h + (shown_rows as f32 - 1.0) * GAP
     };
     let top0 = inner.top() + HEAD_STACK_H + HEAD_GAP;
     let room = inner.bottom() - FOOT_H - top0;
@@ -1326,6 +1383,11 @@ fn page_view(
     }
     let mut first = 0;
     for (r, &in_row) in rows_len.iter().enumerate() {
+        if r < first_row || r >= first_row + shown_rows {
+            first += in_row;
+            continue;
+        }
+        let r = r - first_row;
         let row_w = in_row as f32 * S + (in_row as f32 - 1.0) * GAP;
         let x0 = if spec.align_left {
             inner.left()
@@ -1362,6 +1424,7 @@ fn page_view(
                 look_,
                 book.tip == Some(i),
                 cas.at(i + 1),
+                s.stack.as_ref(),
             );
             if on {
                 *tips = Some((rect, i, slot_tip(s)));
@@ -1398,6 +1461,26 @@ fn page_view(
             }
         }
         first += in_row;
+    }
+    if shown_rows < rows {
+        // A thin track and thumb at the right edge show where the wheel has scrolled to.
+        let fp = faded(ui.painter(), cas.at(n + 1));
+        let track = Rect::from_min_size(
+            Pos2::new(inner.right() - 4.0, grid_top),
+            Vec2::new(3.0, grid_h),
+        );
+        fp.rect_filled(track, 0.0, col(theme::SHADE, 1.0));
+        let thumb_h = (grid_h * shown_rows as f32 / rows as f32).max(12.0);
+        let travel = (grid_h - thumb_h).max(0.0);
+        let at = travel * first_row as f32 / (rows - shown_rows) as f32;
+        fp.rect_filled(
+            Rect::from_min_size(
+                Pos2::new(track.left(), track.top() + at),
+                Vec2::new(3.0, thumb_h),
+            ),
+            0.0,
+            col(spec.hue.unwrap_or(theme::GLOW), 1.0),
+        );
     }
     if let Some(note) = view.note {
         let y = grid_top + grid_h + 4.0 + note_h / 2.0;
@@ -1654,6 +1737,7 @@ fn track_view(
                     lines: l.lines.clone(),
                     hint: "".into(),
                     accent: Some(state_c),
+                    item: None,
                 },
             ));
         }
@@ -1696,6 +1780,22 @@ impl Book {
         let inner = frame.rect.shrink2(Vec2::new(PAD_X, PAD_Y));
         let mut nav = Nav::default();
         let mut tips: Tips = None;
+        // The wheel steps a category with more rows than fit, one row a notch.
+        if frame.live && matches!(self.page, BookPage::Category(Tile::Recipes, _)) {
+            let over = ctx
+                .pointer_hover_pos()
+                .is_some_and(|pos| frame.rect.contains(pos));
+            if over {
+                let acc = self.scroll_acc.get() + ctx.input(|i| i.raw_scroll_delta.y);
+                let steps = (acc / SCROLL_STEP).trunc();
+                self.scroll_acc.set(acc - steps * SCROLL_STEP);
+                if steps != 0.0 {
+                    let next =
+                        (self.scroll.get() as f32 - steps).clamp(0.0, self.scroll_max.get() as f32);
+                    self.scroll.set(next as usize);
+                }
+            }
+        }
         let book: &Book = self;
         // The Your Profile page gives the Pack a cutout for the player figure; every other page gives none.
         let mut figure = None;
@@ -1837,7 +1937,14 @@ fn tooltip(ctx: &Context, forced: bool, page_key: String, tip: Tips) {
     let x0 = full.left() + 22.0;
     let mut cy = full.top() + 18.0;
     let s = sprite_size(PX_TIP);
-    sprite(&p, t.sprite, Pos2::new(x0 - 3.0, cy - 2.0), PX_TIP, false);
+    match &t.item {
+        Some(stack) => paint_icon(
+            &p,
+            Rect::from_min_size(Pos2::new(x0 - 3.0, cy - 2.0), Vec2::splat(s)),
+            stack,
+        ),
+        None => sprite(&p, t.sprite, Pos2::new(x0 - 3.0, cy - 2.0), PX_TIP, false),
+    }
     plate::text(
         &p,
         Pos2::new(x0 + s + 6.0, cy + 9.0),
