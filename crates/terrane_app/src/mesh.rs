@@ -2,6 +2,7 @@
 //! for every chunk it meshes; the renderer reads the `Vertex` layout that `pool` expects.
 use crate::ground_color;
 use crate::pool::{self, Ranges};
+use terrane_core::block::BlockId;
 use terrane_core::{mesh::Mesh, ChunkPos};
 
 #[repr(C)]
@@ -95,7 +96,7 @@ pub(crate) fn expand(
     mesh: &Mesh,
     gen: &terrane_core::gen::Generator,
     leaf: u8,
-    color_of: fn(u8) -> [u8; 3],
+    color_of: fn(BlockId) -> [u8; 3],
     light: Option<&[u8]>,
 ) -> (Vec<Vertex>, Ranges) {
     let cell = pos.cell() as f32;
@@ -141,12 +142,12 @@ pub(crate) fn expand(
         let slab = (q >> terrane_core::mesh::SLAB_BIT) & 1 == 1;
         // The cut span of a slab-style block, in cell units: `lo` the bottom, `hi` the top (slab 0..0.5 or 0.5..1,
         // a tilled dirt block 0..15/16). A whole cell is 0..1.
-        let (lo, hi) = match terrane_core::block::slab_info(block as u8) {
+        let (lo, hi) = match terrane_core::block::slab_info(block as BlockId) {
             Some(s) if slab => (f32::from(s.lo) / 16.0, f32::from(s.hi) / 16.0),
             _ => (0.0, 1.0),
         };
         if slab {
-            block = terrane_core::block::look_of(block as u8) as usize;
+            block = terrane_core::block::look_of(block as BlockId) as usize;
         }
         // Occlusion key from the mesher: two bits per corner, corner index ca + 2 cb (see mesh::ao in terrane_core).
         let key = ((q >> 48) & 255) as u8;
@@ -181,7 +182,7 @@ pub(crate) fn expand(
                 let c = ground.corner_rgb(p);
                 tinted(glow.map_or(c, |lv| lit(c, lv)))
             } else {
-                by_id(block as u8, glow.unwrap_or(0))
+                by_id(block as BlockId, glow.unwrap_or(0))
             };
             p[u] += grow * (2.0 * a - 1.0);
             p[v] += grow * (2.0 * b - 1.0);
@@ -288,7 +289,7 @@ fn push_cards(
     q: u64,
     origin: [f32; 3],
     cell: f32,
-    color_of: fn(u8) -> [u8; 3],
+    color_of: fn(BlockId) -> [u8; 3],
 ) {
     let mut base = [
         (q & 63) as f32,
@@ -311,7 +312,7 @@ fn push_cards(
     n[d] = sign;
     let mut vdir = [0.0f32; 3];
     vdir[v] = 1.0;
-    let rgb = color_of(block as u8);
+    let rgb = color_of(block as BlockId);
     let seasonal = season_mode(block);
     // Level 3 in the alpha byte: no occlusion on cards (they are thin and sit in open air).
     let alpha = face as u8 | (LEAF_CARD << 3) | (3 << 6);
@@ -383,8 +384,15 @@ pub(crate) fn tinted(rgb: [u8; 3]) -> [u8; 3] {
 /// so the shader reads the block's colours and pattern from the art table. Green's bits 1-4 carry the baked block
 /// light level (0 to LIGHT_MAX), which the shader turns into the same warm gain as `lit`. Blue keeps only the
 /// season bits, which `emit` adds.
-pub(crate) fn by_id(block: u8, light: u8) -> [u8; 3] {
-    [block, light.min(terrane_core::light::LIGHT_MAX) << 1, 0]
+pub(crate) fn by_id(block: terrane_core::block::BlockId, light: u8) -> [u8; 3] {
+    // The id's high byte rides in green's bits 5-6 (its low two bits) and blue's bits 2-7 (the rest). `emit` keeps
+    // blue's bits 2-7 and sets its low two bits to the season mode.
+    let hi = (block >> 8) as u8;
+    [
+        block as u8,
+        (light.min(terrane_core::light::LIGHT_MAX) << 1) | ((hi & 3) << 5),
+        (hi >> 2) << 2,
+    ]
 }
 
 /// How a block takes the seasons: 1 for green grass (meadow, forest, pine wood and marsh) and the leaves of the

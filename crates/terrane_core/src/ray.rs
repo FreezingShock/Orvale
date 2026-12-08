@@ -1,6 +1,7 @@
 //! Picking: the first solid block a ray meets. The walk visits the voxel grid one cell at a time (Amanatides and
 //! Woo, "A Fast Voxel Traversal Algorithm", 1987), so no block is skipped. Air and water are not targets: the ray
 //! passes through them, so a player can break a block under the water and place a block into it.
+use crate::block::BlockId;
 use crate::{
     block::{is_water, AIR},
     model,
@@ -16,7 +17,7 @@ pub struct Hit {
     /// World position of the block that was hit.
     pub block: [i32; 3],
     /// Its block id.
-    pub id: u8,
+    pub id: BlockId,
     /// The outward direction of the face the ray entered through: a unit step on one axis. Zero when the ray
     /// started inside the block, because then no face was entered.
     pub normal: [i32; 3],
@@ -100,7 +101,7 @@ fn joined_sides(world: &mut World, info: &model::Info, v: [i32; 3]) -> [bool; 4]
 }
 
 /// Targets: anything but air and water.
-fn solid(b: u8) -> bool {
+fn solid(b: BlockId) -> bool {
     b != AIR && !is_water(b)
 }
 
@@ -126,7 +127,7 @@ pub fn cast(world: &mut World, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -
     let top = WORLD_CHUNKS_Y * CS as i32;
 
     // Block at a cell, or None below the world. Above the world the cells are air.
-    let at = |w: &mut World, v: [i32; 3]| -> Option<u8> {
+    let at = |w: &mut World, v: [i32; 3]| -> Option<BlockId> {
         if v[1] < 0 {
             None
         } else if v[1] >= top {

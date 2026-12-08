@@ -1,3 +1,4 @@
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::Block as B,
     chunk::{idx, Chunk},
@@ -13,7 +14,9 @@ use terrane_core::{
 
 #[test]
 fn palette_chunk_round_trips() {
-    let dense: Vec<u8> = (0..CS3).map(|i| ((i * 7 + i / 1000) % 11) as u8).collect();
+    let dense: Vec<BlockId> = (0..CS3)
+        .map(|i| ((i * 7 + i / 1000) % 11) as BlockId)
+        .collect();
     let c = Chunk::from_dense(&dense);
     assert_eq!(c.to_dense(), dense);
     assert_eq!(c.bits, 4);
@@ -23,17 +26,17 @@ fn palette_chunk_round_trips() {
     assert_eq!(u.get(5), 3);
     assert_eq!(u.get(6), 0);
     assert_eq!(u.bits, 1);
-    for b in 0..40u8 {
+    for b in 0..40 as BlockId {
         u.set(b as usize * 3, b);
     }
-    for b in 0..40u8 {
+    for b in 0..40 as BlockId {
         assert_eq!(u.get(b as usize * 3), b);
     }
     assert_eq!(decode(&encode(&c)).unwrap(), c);
 }
 #[test]
 fn mesher_merges_faces() {
-    let mut p = vec![0u8; P * P * P];
+    let mut p = vec![0 as BlockId; P * P * P];
     p[pidx(5, 5, 5)] = 1;
     let m = mesh_padded(&p);
     assert_eq!((m.quads.len(), m.faces), (6, 6));
@@ -129,7 +132,7 @@ fn edits_survive_eviction_and_restart() {
     let _ = std::fs::remove_dir_all(&dir);
     let mut w = World::new(5, 60_000, Some(RegionStore::open(&dir).unwrap()));
     let g = w.plan.landmarks[0].ground as i32;
-    w.set_block(3, g + 20, 4, B::Marble as u8);
+    w.set_block(3, g + 20, 4, B::Marble as BlockId);
     for x in 0..12 {
         for y in 0..8 {
             w.chunk(ChunkPos::new(0, x, y, 9));
@@ -142,13 +145,13 @@ fn edits_survive_eviction_and_restart() {
         w.memory(),
         w.budget
     );
-    assert_eq!(w.get_block(3, g + 20, 4), B::Marble as u8);
-    w.set_block(-70, g + 30, 80, B::Lantern as u8);
+    assert_eq!(w.get_block(3, g + 20, 4), B::Marble as BlockId);
+    w.set_block(-70, g + 30, 80, B::Lantern as BlockId);
     assert!(w.flush().unwrap() > 0);
     drop(w);
     let mut w2 = World::new(5, 1 << 26, Some(RegionStore::open(&dir).unwrap()));
-    assert_eq!(w2.get_block(3, g + 20, 4), B::Marble as u8);
-    assert_eq!(w2.get_block(-70, g + 30, 80), B::Lantern as u8);
+    assert_eq!(w2.get_block(3, g + 20, 4), B::Marble as BlockId);
+    assert_eq!(w2.get_block(-70, g + 30, 80), B::Lantern as BlockId);
     assert_eq!(w2.stats.loaded, 2);
     let _ = std::fs::remove_dir_all(&dir);
     let _ = idx(0, 0, 0);
@@ -231,7 +234,7 @@ fn open_walls_only_add_faces() {
 }
 #[test]
 fn every_species_grows_within_its_reach_and_is_stable() {
-    let wood = [B::Trunk as u8, B::Birch as u8];
+    let wood = [B::Trunk as BlockId, B::Birch as BlockId];
     for (n, &species) in SPECIES.iter().enumerate() {
         let t = Tree {
             species,
@@ -243,8 +246,8 @@ fn every_species_grows_within_its_reach_and_is_stable() {
             seed: 9,
         };
         let (mut a, mut b) = (Vec::new(), Vec::new());
-        grow(&t, &mut |x, y, z, blk| a.push((x, y, z, blk as u8)));
-        grow(&t, &mut |x, y, z, blk| b.push((x, y, z, blk as u8)));
+        grow(&t, &mut |x, y, z, blk| a.push((x, y, z, blk as BlockId)));
+        grow(&t, &mut |x, y, z, blk| b.push((x, y, z, blk as BlockId)));
         assert_eq!(a, b, "{species:?} is not stable");
         let wood_count = a.iter().filter(|v| wood.contains(&v.3)).count();
         // Bushes and saplings are small on purpose: a stub or a thin stem, and a smaller tuft of leaves.
@@ -286,7 +289,7 @@ fn far_levels_draw_the_near_canopy() {
         B::LeafPine,
         B::LeafPineLight,
     ];
-    let mut far: HashMap<ChunkPos, Vec<u8>> = HashMap::new();
+    let mut far: HashMap<ChunkPos, Vec<BlockId>> = HashMap::new();
     let mut tested = 0;
     for cx in -6..6 {
         for cz in -6..6 {
@@ -298,7 +301,7 @@ fn far_levels_draw_the_near_canopy() {
                     for j in 0..CS {
                         for i in 0..CS {
                             let b = near[idx(i, j, k)];
-                            if !leaves.iter().any(|l| *l as u8 == b) {
+                            if !leaves.iter().any(|l| *l as BlockId == b) {
                                 continue;
                             }
                             let (wx, wy, wz) = (ox + i as i32, oy + j as i32, oz + k as i32);
@@ -317,7 +320,7 @@ fn far_levels_draw_the_near_canopy() {
                             )];
                             assert_ne!(
                                 c,
-                                B::Air as u8,
+                                B::Air as BlockId,
                                 "near leaf at {wx},{wy},{wz} is missing from the far level"
                             );
                             tested += 1;

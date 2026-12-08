@@ -14,6 +14,7 @@ use orvale_core::character::{dwarf, Kind};
 use orvale_core::character_fx as fx;
 use orvale_core::theme;
 use terrane_core::anim::{Animator, Motion, Pose};
+use terrane_core::block::BlockId;
 use terrane_core::color::mix_rgb;
 use terrane_core::player::{
     EV_AIR_JUMP, EV_EXHAUSTED, EV_HARD_LAND, EV_JUMP, EV_LAND, EV_MANTLE, EV_SLIDE_START,
@@ -204,7 +205,7 @@ impl App {
     }
 
     /// The block the feet stand on, or air when there is none.
-    fn ground_block(&mut self) -> u8 {
+    fn ground_block(&mut self) -> BlockId {
         let f = self.player.body.feet;
         // The feet rest on the top of the block below, so look just under them.
         terrane_core::player::Blocks::block(
@@ -1602,7 +1603,7 @@ impl App {
 pub(super) fn skill_drop_count(
     line: &mut ButtonLine,
     ledger: &btn::Ledger,
-    block: u8,
+    block: BlockId,
     cell: [i32; 3],
 ) -> u32 {
     let Some(perk) =

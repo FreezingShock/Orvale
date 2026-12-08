@@ -11,6 +11,7 @@
 //! This is Orvale content: the spawn plaza that the engine gives its ground. The engine receives it through
 //! `terrane_core::content::SpawnContent` (`WorldPlan::with_spawn`), so the engine never names it (docs/game/GAME.md).
 use crate::models::lantern_id;
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::Block as B,
     content::SpawnContent,
@@ -33,7 +34,7 @@ impl SpawnContent for Spawn {
     fn block(&self, dx: i32, dy: i32, dz: i32, seed: u64) -> Option<B> {
         block(dx, dy, dz, seed)
     }
-    fn state_block(&self, dx: i32, dy: i32, dz: i32, _seed: u64) -> Option<u8> {
+    fn state_block(&self, dx: i32, dy: i32, dz: i32, _seed: u64) -> Option<BlockId> {
         state_block(dx, dy, dz)
     }
     fn surface(&self, dx: i32, dz: i32, seed: u64) -> Option<B> {
@@ -1025,7 +1026,7 @@ fn lamppost_arm(x: i32, z: i32) -> (i32, i32) {
 /// The fence pieces of the lamppost at (`x`, `z`): a post of four fences and one more at its top, out over the way in,
 /// which the post's top joins with a rail (`carpentry`). The lantern that hangs from the arm is a state block too
 /// (`lamppost_lantern`). Fences are state blocks, so they exist at full detail only, like the lanterns.
-fn lamppost_fence(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<u8> {
+fn lamppost_fence(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     let fence = crate::carpentry::fence_id(0);
     if (dx, dz) == (x, z) && (1..=4).contains(&dy) {
         return Some(fence);
@@ -1037,7 +1038,7 @@ fn lamppost_fence(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<u8> {
 }
 
 /// The lantern under the arm of the lamppost at (`x`, `z`), if (`dx`, `dy`, `dz`) is its cell.
-fn lamppost_lantern(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<u8> {
+fn lamppost_lantern(x: i32, z: i32, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     let (ax, az) = lamppost_arm(x, z);
     ((dx, dz) == (x + ax, z + az) && dy == 3).then_some(lantern_id(Attach::Ceiling))
 }
@@ -1051,7 +1052,7 @@ const MARKET_LANTERN: (i32, i32, i32) = (-1, 2, 16);
 /// each side of the door, at window height. The smithy's front is open, so its lantern hangs from the beam over the
 /// opening. A wall lantern goes on the outside of the wall (local `lz = -1`) and leans on the wall block behind it.
 /// The cell must be clear (a test checks it), and so must the block it leans on.
-fn house_lantern(h: &House, dx: i32, dy: i32, dz: i32) -> Option<u8> {
+fn house_lantern(h: &House, dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     if !(2..=h.wall).contains(&dy) {
         return None;
     }
@@ -1092,7 +1093,7 @@ fn dir_of(x: i32, z: i32) -> Dir {
 /// spawn. They lean on blocks that `block` describes, so the two together are the village; the lantern cell itself
 /// is clear in `block`. Standing lanterns (the cairn, the bell tower tip, the forge) are plain `Block::Lantern`,
 /// which is the lantern's floor state.
-pub fn state_block(dx: i32, dy: i32, dz: i32) -> Option<u8> {
+pub fn state_block(dx: i32, dy: i32, dz: i32) -> Option<BlockId> {
     if !(1..=9).contains(&dy) {
         return None;
     }

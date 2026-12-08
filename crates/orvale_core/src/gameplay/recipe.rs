@@ -11,6 +11,7 @@ use super::data;
 use super::inventory::{InvError, Inventory, Stack};
 use super::item::{self, Cost, Gear};
 use crate::blocks;
+use terrane_core::block::BlockId;
 use terrane_core::block::AIR;
 
 /// What a recipe makes.
@@ -634,7 +635,7 @@ mod tests {
         names.extend(data::BLOCK_RECIPES.iter().map(|r| r.name.to_string()));
         for (id, def) in blocks::DEFS.iter().enumerate().skip(1) {
             // Flowing water is a level of the water, not an item a player holds, so it has no name to show.
-            if terrane_core::block::flow_amount(id as u8).is_some() {
+            if terrane_core::block::flow_amount(id as BlockId).is_some() {
                 continue;
             }
             names.push(kind_name(def.name));

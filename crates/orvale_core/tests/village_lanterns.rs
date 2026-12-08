@@ -2,6 +2,7 @@
 //! stand in a clear cell, and come out the same on every call. Lanterns belong on the sides and overhangs of buildings and
 //! on lampposts, never inside a wall or on top of a log.
 use orvale_core::{blocks, carpentry, models, village};
+use terrane_core::block::BlockId;
 use terrane_core::{
     block::Block,
     model::{Attach, Dir},
@@ -10,11 +11,11 @@ use terrane_core::{
 const SEED: u64 = 7;
 
 /// The block of the village at an offset, as an id. Air is 0. A state block wins over the plain block, as in the generator.
-fn id_at(dx: i32, dy: i32, dz: i32) -> u8 {
+fn id_at(dx: i32, dy: i32, dz: i32) -> BlockId {
     if let Some(s) = village::state_block(dx, dy, dz) {
         return s;
     }
-    village::block(dx, dy, dz, SEED).map_or(0, |b| b as u8)
+    village::block(dx, dy, dz, SEED).map_or(0, |b| b as BlockId)
 }
 
 /// Every lantern of the village within the plaza's reach: its cell and its state.
@@ -73,8 +74,16 @@ fn no_lantern_sits_on_top_of_a_log() {
             continue;
         }
         let below = id_at(cell[0], cell[1] - 1, cell[2]);
-        assert_ne!(below, Block::Trunk as u8, "a lantern on a log at {cell:?}");
-        assert_ne!(below, Block::Birch as u8, "a lantern on a log at {cell:?}");
+        assert_ne!(
+            below,
+            Block::Trunk as BlockId,
+            "a lantern on a log at {cell:?}"
+        );
+        assert_ne!(
+            below,
+            Block::Birch as BlockId,
+            "a lantern on a log at {cell:?}"
+        );
     }
 }
 

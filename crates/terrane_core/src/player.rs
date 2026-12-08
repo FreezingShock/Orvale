@@ -8,6 +8,7 @@
 //! Fly mode drops gravity. It still collides with blocks unless `noclip` is set, which makes a free camera that
 //! passes through them.
 
+use crate::block::BlockId;
 use crate::block::AIR;
 use crate::world::World;
 
@@ -122,7 +123,7 @@ const MAX_SUBSTEP: f32 = 1.0 / 60.0;
 const UNSTICK_STEPS: u32 = 400;
 
 #[cfg(test)]
-const WATER: u8 = crate::block::Block::Water as u8;
+const WATER: BlockId = crate::block::Block::Water as BlockId;
 
 /// Jump launch speed that reaches `JUMP_HEIGHT` under `GRAVITY` (v = sqrt(2gh)).
 pub fn jump_speed() -> f32 {
@@ -145,18 +146,18 @@ pub fn gravity_step(vy: f32, h: f32) -> f32 {
 
 /// What the body reads from the world. `World` implements it; tests use their own grid.
 pub trait Blocks {
-    fn block(&mut self, x: i32, y: i32, z: i32) -> u8;
+    fn block(&mut self, x: i32, y: i32, z: i32) -> BlockId;
 }
 
 impl Blocks for World {
-    fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+    fn block(&mut self, x: i32, y: i32, z: i32) -> BlockId {
         self.get_block(x, y, z)
     }
 }
 
 /// Air, water and the walk-through plants the game draws as props (`block::is_prop_block`) are passable. Every
 /// other block is solid.
-pub fn is_solid(b: u8) -> bool {
+pub fn is_solid(b: BlockId) -> bool {
     b != AIR && !crate::block::is_water(b) && !crate::block::is_prop_block(b)
 }
 
@@ -691,7 +692,7 @@ const FULL: [f32; 6] = [0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
 
 /// The box a block fills in its cell: the whole cell when it is solid, its own collider when it has one (a slab, a
 /// fence), nothing otherwise. Water and air are nothing.
-fn cell_box(b: u8) -> Option<[f32; 6]> {
+fn cell_box(b: BlockId) -> Option<[f32; 6]> {
     if let Some(c) = crate::block::collider(b) {
         return Some(c);
     }
@@ -892,19 +893,19 @@ mod tests {
     use crate::block::Block;
 
     const DT: f32 = 1.0 / 60.0;
-    const STONE: u8 = Block::Stone as u8;
+    const STONE: BlockId = Block::Stone as BlockId;
 
     /// A block grid made from a function of the cell position.
-    struct Grid<F: Fn(i32, i32, i32) -> u8>(F);
+    struct Grid<F: Fn(i32, i32, i32) -> BlockId>(F);
 
-    impl<F: Fn(i32, i32, i32) -> u8> Blocks for Grid<F> {
-        fn block(&mut self, x: i32, y: i32, z: i32) -> u8 {
+    impl<F: Fn(i32, i32, i32) -> BlockId> Blocks for Grid<F> {
+        fn block(&mut self, x: i32, y: i32, z: i32) -> BlockId {
             (self.0)(x, y, z)
         }
     }
 
     /// Stone floor whose top is at y = 10 (cells with y < 10 are stone), air above.
-    fn floor() -> Grid<impl Fn(i32, i32, i32) -> u8> {
+    fn floor() -> Grid<impl Fn(i32, i32, i32) -> BlockId> {
         Grid(|_, y, _| if y < 10 { STONE } else { AIR })
     }
 
@@ -1658,10 +1659,10 @@ mod tests {
         // Floor at y <= 9 (top 10). A flow of amount 4 (surface 10.5) in the cell y = 10 under the body, and the
         // eye at height 10.2 (in the cell y = 10, below its surface 10.5): submerged.
         let water = flow_block(4).unwrap();
-        let grid = |eye_water: u8| {
+        let grid = |eye_water: BlockId| {
             move |x: i32, y: i32, _z: i32| {
                 if y < 0 || y <= 9 {
-                    Block::Stone as u8
+                    Block::Stone as BlockId
                 } else if y == 10 && x == 0 {
                     water
                 } else if y == 11 && x == 0 {
@@ -1678,13 +1679,17 @@ mod tests {
         assert!(!p.submerged, "eye in air must not be submerged");
         // Deep: a source fills the eye's cell, eye at 11.62 is below its top at 12.
         let mut q = Player::new([0.5, 10.0, 0.5]);
-        q.step(&mut Grid(grid(Block::Water as u8)), Input::default(), 0.01);
+        q.step(
+            &mut Grid(grid(Block::Water as BlockId)),
+            Input::default(),
+            0.01,
+        );
         assert!(q.submerged);
     }
     // Block ids for the collision-box tests. The marks are global, so these ids are the ones nothing else uses.
-    const SLAB_LOW: u8 = 250;
-    const SLAB_HIGH: u8 = 251;
-    const FENCE: u8 = 252;
+    const SLAB_LOW: BlockId = 250;
+    const SLAB_HIGH: BlockId = 251;
+    const FENCE: BlockId = 252;
 
     fn mark_shapes() {
         crate::block::mark_slab_block(SLAB_LOW, STONE, crate::block::SlabHalf::Bottom);
