@@ -77,7 +77,11 @@ pub fn sprout(spin: &mut u32, at: [f32; 3], n: usize) -> Vec<Spec> {
             life: 0.8,
             max: 0.8,
             size: 0.07,
-            rgb: if i % 2 == 0 { [0x6F, 0xB4, 0x4C] } else { [0xC4, 0xEA, 0x82] },
+            rgb: if i % 2 == 0 {
+                [0x6F, 0xB4, 0x4C]
+            } else {
+                [0xC4, 0xEA, 0x82]
+            },
             gravity: -0.3,
             drag: 1.5,
             glow: false,

@@ -202,7 +202,10 @@ mod tests {
             let id = crop_id(stage).expect("a block per stage");
             assert_eq!(crop_stage(id), Some(stage));
         }
-        assert_eq!(crop_stage(blocks::REGISTRY.id_of("grass_tuft").unwrap()), None);
+        assert_eq!(
+            crop_stage(blocks::REGISTRY.id_of("grass_tuft").unwrap()),
+            None
+        );
         assert!(is_seed(SEEDS) && !is_seed(FERTILIZER));
         assert!(is_fertilizer(FERTILIZER) && !is_fertilizer(BUCKET));
     }

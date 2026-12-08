@@ -313,23 +313,34 @@ fn wheat() -> Vec<Voxel> {
     c.flat()
 }
 
-/// A growing wheat stalk at `stage` (0 sprout to 6 flower), the ripe `wheat` shape cut down to size. Each stage is
-/// taller than the last, and the ear only shows from the joint stage on.
+/// A growing wheat plant at `stage` (0 sprout to 6 golden), built in green and turning gold as it grows. Stage 7 is
+/// the ripe `wheat` shape above. Each stage has its own height range and colours, so the seven read apart:
+/// 0 sprout (a few green blades), 1 leafy, 2 tall green, 3 heading (light green tips), 4 joint (first gold), 5 boot
+/// (gold ears forming), 6 golden (ears nearly ripe).
 fn wheat_growing(stage: u8) -> Vec<Voxel> {
+    // (filled share out of 100, lowest and highest stalk height, stalk low colour, stalk high colour, ear colour)
+    let (fill, lo, hi, low, high, ear): (u32, i32, i32, Rgb, Rgb, Option<Rgb>) = match stage {
+        0 => (30, 1, 2, LEAF_D, LEAF, None),
+        1 => (42, 2, 4, LEAF_D, LEAF, None),
+        2 => (50, 5, 7, LEAF_D, LEAF_L, None),
+        3 => (50, 7, 8, LEAF, LEAF_L, Some(LEAF_L)),
+        4 => (50, 8, 9, LEAF, DRY, Some(DRY_L)),
+        5 => (50, 8, 9, DRY_D, DRY, Some(GOLD)),
+        _ => (50, 9, 9, DRY_D, DRY, Some(GOLD)),
+    };
     let mut c = Canvas::new();
-    let grow = i32::from(stage) + 2;
     for z in 0..10i32 {
         for x in 0..10i32 {
             let h = hash(x as u32 + 9, z as u32 + 211);
-            if h % 100 >= 48 {
+            if h % 100 >= fill {
                 continue;
             }
-            let ht = ((6 + ((h >> 8) % 3) as i32) * grow / 9).max(1);
+            let ht = lo + ((h >> 8) % (hi - lo + 1) as u32) as i32;
             for y in 0..ht {
-                c.set(x, y, z, if y < ht / 2 { DRY_D } else { DRY });
+                c.set(x, y, z, if y < ht / 2 { low } else { high });
             }
-            if stage >= 4 {
-                c.set(x, ht, z, GOLD);
+            if let Some(ear) = ear {
+                c.set(x, ht, z, ear);
             }
         }
     }

@@ -164,7 +164,8 @@ mod tests {
     #[test]
     fn ripe_wheat_gives_one_to_three_seeds_and_nothing_else_does() {
         for x in 0..40 {
-            let (key, n) = seeds_for_block(Block::Wheat as u8, [x, 4, 9]).expect("wheat gives seeds");
+            let (key, n) =
+                seeds_for_block(Block::Wheat as u8, [x, 4, 9]).expect("wheat gives seeds");
             assert_eq!(key, crate::farming::SEEDS);
             assert!((1..=3).contains(&n), "{n} seeds");
         }

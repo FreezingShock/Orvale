@@ -306,7 +306,8 @@ fn worker(
     // The world's clock for crops (game ticks since start). Checks run at each multiple of `SCAN_TICKS`, and
     // `grown_to` is the last one, so no period is counted twice and none is skipped.
     let clock = Instant::now();
-    let mut grown_to = now_tick(clock) / orvale_core::crops::SCAN_TICKS * orvale_core::crops::SCAN_TICKS;
+    let mut grown_to =
+        now_tick(clock) / orvale_core::crops::SCAN_TICKS * orvale_core::crops::SCAN_TICKS;
     let mut fertilized: u64 = 0;
     let mut hold = lod::Hold::default(); // keeps each ring still until the camera leaves its band
                                          // The ring footprints for the newest selection. Sent once that selection is fully on screen, so the
@@ -350,7 +351,8 @@ fn worker(
         if fluid_changed {
             dirty = true;
         }
-        let scan_at = now_tick(clock) / orvale_core::crops::SCAN_TICKS * orvale_core::crops::SCAN_TICKS;
+        let scan_at =
+            now_tick(clock) / orvale_core::crops::SCAN_TICKS * orvale_core::crops::SCAN_TICKS;
         if scan_at > grown_to {
             let from = grown_to;
             grown_to = scan_at;
@@ -920,7 +922,8 @@ fn use_on(
             } else {
                 [x, y + 1, z]
             };
-            let stage = orvale_core::farming::crop_stage(world.get_block(cell[0], cell[1], cell[2]))?;
+            let stage =
+                orvale_core::farming::crop_stage(world.get_block(cell[0], cell[1], cell[2]))?;
             let (new, moved) = orvale_core::crops::fertilize(stage, cell, uses.tick, uses.nonce);
             if moved == 0 {
                 return None;
@@ -1544,13 +1547,27 @@ mod edit_tests {
         let down = [0.0, -1.0, 0.0];
         let sprout = orvale_core::farming::crop_id(0).unwrap();
         assert_eq!(
-            use_on(&mut world, &mut HashSet::new(), eye, down, UseKind::Plant, uses(0, 1)),
+            use_on(
+                &mut world,
+                &mut HashSet::new(),
+                eye,
+                down,
+                UseKind::Plant,
+                uses(0, 1)
+            ),
             Some([20, 251, 20])
         );
         assert_eq!(world.get_block(20, 251, 20), sprout);
         // A second seed has no open cell to go in: the sprout is there.
         assert_eq!(
-            use_on(&mut world, &mut HashSet::new(), eye, down, UseKind::Plant, uses(0, 2)),
+            use_on(
+                &mut world,
+                &mut HashSet::new(),
+                eye,
+                down,
+                UseKind::Plant,
+                uses(0, 2)
+            ),
             None
         );
     }
@@ -1565,8 +1582,18 @@ mod edit_tests {
         let span = orvale_core::crops::TICKS_PER_STAGE * 2;
         let mut t = 0;
         while t < span {
-            grow_crops(&mut wet, &mut HashSet::new(), t, t + orvale_core::crops::SCAN_TICKS);
-            grow_crops(&mut dry, &mut HashSet::new(), t, t + orvale_core::crops::SCAN_TICKS);
+            grow_crops(
+                &mut wet,
+                &mut HashSet::new(),
+                t,
+                t + orvale_core::crops::SCAN_TICKS,
+            );
+            grow_crops(
+                &mut dry,
+                &mut HashSet::new(),
+                t,
+                t + orvale_core::crops::SCAN_TICKS,
+            );
             t += orvale_core::crops::SCAN_TICKS;
         }
         let stage = |w: &mut World, x: i32, z: i32| {
@@ -1583,7 +1610,14 @@ mod edit_tests {
         world.set_block(23, 251, 23, sprout);
         let down = [0.0, -1.0, 0.0];
         assert_eq!(
-            use_on(&mut world, &mut HashSet::new(), eye, down, UseKind::Fertilize, uses(500, 1)),
+            use_on(
+                &mut world,
+                &mut HashSet::new(),
+                eye,
+                down,
+                UseKind::Fertilize,
+                uses(500, 1)
+            ),
             Some([23, 251, 23])
         );
         let stage = orvale_core::farming::crop_stage(world.get_block(23, 251, 23)).unwrap();

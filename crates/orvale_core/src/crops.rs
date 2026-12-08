@@ -20,6 +20,10 @@ pub const FERTILIZER_MAX: u8 = 3;
 /// Ticks a crop needs at each stage before it can advance. The world's tick is in game ticks (20 a second).
 pub const TICKS_PER_STAGE: u64 = 20 * 60;
 
+/// How big a crop is drawn, as a fraction of a full sprite. Set by eye on the 7 Dec captures: full size read too
+/// large next to the tilled patch.
+pub const CROP_SCALE: f32 = 0.7;
+
 /// The world checks its crops once every this many ticks (one second). Each check covers the ticks since the last one,
 /// so no crop skips a stage period however often the check runs.
 pub const SCAN_TICKS: u64 = 20;

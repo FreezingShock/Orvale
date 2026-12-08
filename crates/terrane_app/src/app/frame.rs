@@ -309,7 +309,9 @@ impl App {
                         self.profile.collections.record(key, 1);
                     }
                     // Ripe wheat also gives its seeds (1 to 3), counted the same way the world spawns them.
-                    if let Some((key, n)) = orvale_core::gameplay::loot::seeds_for_block(block, cell) {
+                    if let Some((key, n)) =
+                        orvale_core::gameplay::loot::seeds_for_block(block, cell)
+                    {
                         self.profile.collections.record(key, u32::from(n));
                     }
                     self.hud.broke_n(block, cell, count, mods.ore_luck, now);
