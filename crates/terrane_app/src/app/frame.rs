@@ -969,7 +969,7 @@ impl App {
     /// seconds, then the held button goes on to the next block after a short rest, and Creative repeats at a
     /// steady pace. Returns the crack stage to show on the aimed block, or None when no break is in progress. A
     /// capture preset can show a stage without breaking anything.
-    fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8, [f32; 2])> {
+    fn update_mining(&mut self, dt: f32) -> Option<([i32; 3], u8, [f32; 6])> {
         use orvale_core::mining::Step;
         let mode = self.mode.mode();
         let holding = self.input.mouse_left
@@ -998,15 +998,9 @@ impl App {
                 self.break_aimed();
                 None
             }
-            // A model block (a lantern) has no cube faces to crack: it shows the break as its own timing only.
-            // A slab is a cube face cut at the half, so its cracks cover its half of the cell.
+            // The cracks cover the block's own box: a slab's half, a door's slab, a lantern's body.
             Step::Crack(stage) => {
-                let shown = aimed
-                    .filter(|&(_, id)| {
-                        !terrane_core::model::is_model(id)
-                            || terrane_core::block::slab_info(id).is_some()
-                    })
-                    .map(|(cell, id)| (cell, stage, crack_span(id)));
+                let shown = aimed.map(|(cell, id)| (cell, stage, crack_span(id)));
                 if let (Some((cell, id)), Some(_)) = (aimed, shown) {
                     self.hit_tick(cell, id, stage);
                 }
@@ -1184,12 +1178,20 @@ mod held_name_tests {
     }
 }
 
-/// The part of its cell a block's cracks cover, bottom and top: its span for a slab or shaved block, else the whole cell.
-fn crack_span(id: BlockId) -> [f32; 2] {
-    match terrane_core::block::slab_info(id) {
-        Some(s) => [f32::from(s.lo) / 16.0, f32::from(s.hi) / 16.0],
-        None => [0.0, 1.0],
+/// The box of its cell a block's cracks cover: a slab or shaved block's span, a model's own box (a door's slab, a lantern),
+/// else the whole cell.
+fn crack_span(id: BlockId) -> [f32; 6] {
+    if let Some(s) = terrane_core::block::slab_info(id) {
+        return [
+            0.0,
+            f32::from(s.lo) / 16.0,
+            0.0,
+            1.0,
+            f32::from(s.hi) / 16.0,
+            1.0,
+        ];
     }
+    terrane_core::model::info(id).map_or([0.0, 0.0, 0.0, 1.0, 1.0, 1.0], |i| i.bounds)
 }
 
 impl App {
