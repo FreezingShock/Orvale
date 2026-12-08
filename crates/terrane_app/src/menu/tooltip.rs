@@ -107,14 +107,9 @@ pub fn stat_row(
         .layout_no_wrap(name.to_string(), font.clone(), Color32::WHITE)
         .size()
         .x;
-    let full_w = p.layout_job(job_of(amount, false)).size().x;
-    let split = amount.len() > 1 && name_x + name_w + 12.0 + full_w > right;
-    let (row_segs, sub_segs): (&[(String, Color32)], &[(String, Color32)]) = if split {
-        (&amount[..1], &amount[1..])
-    } else {
-        (amount, &[])
-    };
-    let width = p.layout_job(job_of(row_segs, false)).size().x;
+    // The amount is one line: any reforge bonus sits inline before the total, so there is no second line to drop to.
+    let _ = name_w;
+    let width = p.layout_job(job_of(amount, false)).size().x;
     let amount_left = (right - width).round();
     for shadow in [true, false] {
         let at = if shadow {
@@ -122,20 +117,8 @@ pub fn stat_row(
         } else {
             pos2(amount_left, y)
         };
-        let galley = p.layout_job(job_of(row_segs, shadow));
+        let galley = p.layout_job(job_of(amount, shadow));
         p.galley(at, galley, Color32::WHITE);
-    }
-    if !sub_segs.is_empty() {
-        let sub_y = (y + 14.0).round();
-        for shadow in [true, false] {
-            let at = if shadow {
-                pos2(name_x + 1.0, sub_y + 1.0)
-            } else {
-                pos2(name_x, sub_y)
-            };
-            let galley = p.layout_job(job_of(sub_segs, shadow));
-            p.galley(at, galley, Color32::WHITE);
-        }
     }
     let amount_rect = Rect::from_min_size(pos2(amount_left, y), vec2(width, ROW_H));
     let baseline = (y + LINE_SIZE * 0.85).round();
@@ -193,31 +176,38 @@ pub fn header(
     x: f32,
     y: f32,
     w: f32,
-    icon: &Grid,
+    icon: Option<&Grid>,
     tint: Color32,
     title: &str,
     title_colour: Color32,
     right: Option<(&str, Color32)>,
 ) -> f32 {
     let size = HEAD_PX * 12.0;
-    let icon_main = [tint.r(), tint.g(), tint.b()];
-    sprite::draw_mono(
-        p,
-        icon,
-        icon_main,
-        pos2(x.round(), (y + 2.0).round()),
-        HEAD_PX,
-    );
+    // With no icon the title starts at the left edge; with one, it sits beside the icon.
+    let text_x = match icon {
+        Some(icon) => {
+            let icon_main = [tint.r(), tint.g(), tint.b()];
+            sprite::draw_mono(
+                p,
+                icon,
+                icon_main,
+                pos2(x.round(), (y + 2.0).round()),
+                HEAD_PX,
+            );
+            x + size + 8.0
+        }
+        None => x,
+    };
     let cy = y + size * 0.5;
     p.text(
-        pos2((x + size + 8.0).round() + 1.0, cy + 1.0),
+        pos2(text_x.round() + 1.0, cy + 1.0),
         Align2::LEFT_CENTER,
         title,
         display(HEAD_SIZE),
         shadow_of(title_colour),
     );
     p.text(
-        pos2((x + size + 8.0).round(), cy),
+        pos2(text_x.round(), cy),
         Align2::LEFT_CENTER,
         title,
         display(HEAD_SIZE),

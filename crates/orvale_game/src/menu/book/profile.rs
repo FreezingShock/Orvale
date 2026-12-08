@@ -289,18 +289,6 @@ fn skill_slot(
     }
 }
 
-/// The stat whose icon heads a skill's card: one stat per skill, so each card has its own mark.
-fn skill_stat(skill: Skill) -> stats::Stat {
-    match skill {
-        Skill::General => stats::Stat::Health,
-        Skill::Combat => stats::Stat::Strength,
-        Skill::Mining => stats::Stat::MiningSpeed,
-        Skill::Foraging => stats::Stat::ChopPower,
-        Skill::Farming => stats::Stat::FarmingFortune,
-        Skill::Fishing => stats::Stat::FishingSpeed,
-    }
-}
-
 /// The hover card for a skill: a header with the skill's mark, the level, then each attribute as a stat row (its
 /// icon, its name in its colour, the value with a `+`), and a footer hint. It uses the shared tooltip toolkit and
 /// follows the pointer.
@@ -338,7 +326,7 @@ fn attribute_tip(
         left,
         rect.top() + PAD,
         inner_w,
-        skill_stat(skill).icon(),
+        None,
         plate::col(hue, 1.0),
         &format!("{name} Attributes"),
         plate::col(hue, 1.0),
@@ -561,7 +549,7 @@ fn stat_tip(ctx: &Context, at: Pos2, stat: stats::Stat, profile: &Profile, total
         left,
         rect.top() + PAD,
         inner_w,
-        stat.icon(),
+        Some(stat.icon()),
         plate::col(tint, 1.0),
         info.name,
         plate::col(theme::CREAM, 1.0),

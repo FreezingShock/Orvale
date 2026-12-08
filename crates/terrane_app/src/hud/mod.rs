@@ -1838,7 +1838,9 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
         10.0 + TIP_LINE_H + STAT_ROW_H * s.rows.len() as f32
     });
     let lines_h = stats_h + c.lines.len() as f32 * TIP_LINE_H + set_h;
-    let height = TIP_PAD + TIP_HEAD_H + 10.0 + lines_h + TIP_PAD;
+    // The header's gap is only needed when lines follow it; a header-only tooltip ends at its pills, not below them.
+    let head_gap = if lines_h > 0.0 { 10.0 } else { 0.0 };
+    let height = TIP_PAD + TIP_HEAD_H + head_gap + lines_h + TIP_PAD;
 
     let mut at = pointer + vec2(TIP_OFFSET, TIP_OFFSET);
     if at.x + TIP_WIDTH > screen.right() {
@@ -1857,7 +1859,7 @@ pub fn show_tip(ctx: &Context, stack: &Stack, pointer: Pos2, profile: Option<&Pr
     let x = r.left() + TIP_PAD;
     let mut y = r.top() + TIP_PAD;
     header(&p, x, y, stack, &c.name, rarity::of(stack));
-    y += TIP_HEAD_H + 10.0;
+    y += TIP_HEAD_H + if lines_h > 0.0 { 10.0 } else { 0.0 };
     if !c.stat_lines.is_empty() {
         p.line_segment(
             [pos2(x, y + 2.0), pos2(x + TIP_STAT_W, y + 2.0)],
@@ -2780,36 +2782,19 @@ fn amount_segments(
 ) -> Vec<(String, Color32)> {
     let tint = colour(orvale_core::profile_page::tint(stat.info().name));
     let total = orvale_core::stats::amount_text(stat, value);
-    let reforge: Vec<_> = parts
+    // Each reforge bonus sits inline before the total as `(+1)`, in the reforge's colour.
+    let rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Reforge);
+    let reforge_c = Color32::from_rgb(rgb[0], rgb[1], rgb[2]);
+    let mut out: Vec<(String, Color32)> = parts
         .iter()
         .filter(|part| part.source == orvale_core::stats::Source::Reforge)
+        .map(|part| {
+            (
+                format!("({}) ", orvale_core::stats::amount_text(stat, part.value)),
+                reforge_c,
+            )
+        })
         .collect();
-    if reforge.is_empty() {
-        return vec![(total, tint)];
-    }
-    let mut out = vec![(total, tint), (" (".to_string(), colour(theme::MUTED))];
-    let item: f32 = parts
-        .iter()
-        .filter(|part| part.source == orvale_core::stats::Source::Item)
-        .map(|part| part.value)
-        .sum();
-    let item_rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Item);
-    out.push((
-        format!("{} base", orvale_core::stats::amount_text(stat, item)),
-        Color32::from_rgb(item_rgb[0], item_rgb[1], item_rgb[2]),
-    ));
-    for part in reforge {
-        let rgb = orvale_core::stats::source_colour(orvale_core::stats::Source::Reforge);
-        out.push((", ".to_string(), colour(theme::MUTED)));
-        out.push((
-            format!(
-                "{} {}",
-                orvale_core::stats::amount_text(stat, part.value),
-                part.label
-            ),
-            Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
-        ));
-    }
-    out.push((")".to_string(), colour(theme::MUTED)));
+    out.push((total, tint));
     out
 }
