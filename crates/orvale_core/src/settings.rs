@@ -170,6 +170,9 @@ pub struct Settings {
     pub minimap_span: u16,
     /// Turn the minimap with the player (facing up) instead of keeping north up.
     pub minimap_rotate: bool,
+    /// Where the shift (sprint) bar sits: 0 in the strip above the vitals row (the default), 1 beside the hotbar's
+    /// left end. Options > Interface > Shift bar.
+    pub shift_bar: u8,
     /// Frame rate cap: 0 off (vsync or the monitor decides), 1 is 30 frames a second, 2 is 60. Lower caps use less
     /// power on a laptop. Ignored while `battery_saver` is on, which sets its own cap.
     pub frame_cap: u8,
@@ -219,6 +222,7 @@ impl Default for Settings {
             minimap_size: 180,
             minimap_span: 160,
             minimap_rotate: false,
+            shift_bar: 0,
             frame_cap: 0,
             battery_saver: false,
             auto_battery_saver: cfg!(target_os = "macos"),
@@ -312,6 +316,7 @@ impl Settings {
                 "minimap_rotate" => {
                     s.minimap_rotate = parse_bool(value).unwrap_or(s.minimap_rotate)
                 }
+                "shift_bar" => s.shift_bar = value.parse::<u8>().unwrap_or(s.shift_bar).min(1),
                 _ => {}
             }
         }
@@ -356,6 +361,7 @@ impl Settings {
              minimap_size = {}\n\
              minimap_span = {}\n\
              minimap_rotate = {}\n\
+             shift_bar = {}\n\
              frame_cap = {}\n\
              battery_saver = {}\n\
              auto_battery_saver = {}\n",
@@ -393,6 +399,7 @@ impl Settings {
             self.minimap_size,
             self.minimap_span,
             self.minimap_rotate,
+            self.shift_bar,
             self.frame_cap,
             self.battery_saver,
             self.auto_battery_saver,

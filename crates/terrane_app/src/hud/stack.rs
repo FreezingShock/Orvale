@@ -5,8 +5,8 @@
 //! other. Every height and side now comes from this file. Positions are egui points, and the frame's own quads (the
 //! shift bar) convert them with `pixels_per_point`, so the two painters cannot disagree.
 //!
-//! The shift bar has three places (`Placement`). `DEFAULT` is the one that ships until Nate picks; the other two are
-//! shown by their own capture presets (`hud_shift_ring`, `hud_shift_beside`).
+//! The shift bar has two places (`Placement`), picked in Options > Interface > Shift bar. `Stack` is the default;
+//! `hud_shift_beside` captures the other.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -21,8 +21,7 @@ pub const SLOT: f32 = 16.0;
 /// The shift bar's inner length: across the stack, and up the side when it sits beside the hotbar.
 pub const STACK_LEN: f32 = 260.0;
 pub const SIDE_LEN: f32 = 120.0;
-/// The ring's radius around the screen centre, and the gap between a side bar and the hotbar's left edge.
-pub const RING_R: f32 = 26.0;
+/// The gap between a side bar and the hotbar's left edge.
 pub const SIDE_GAP: f32 = 14.0;
 
 /// Where the shift bar sits.
@@ -30,13 +29,11 @@ pub const SIDE_GAP: f32 = 14.0;
 pub enum Placement {
     /// A bar in the strip, between the vitals row and the item title. The title moves up to make room.
     Stack = 0,
-    /// A ring round the screen centre, filling clockwise from the top.
-    Ring = 1,
     /// A tall bar at the hotbar's left end, filling up from the bottom.
-    Beside = 2,
+    Beside = 1,
 }
 
-/// The shipped placement. Change it when Nate picks one.
+/// The placement a new install gets (Options > Interface > Shift bar).
 pub const DEFAULT: Placement = Placement::Stack;
 
 static PLACEMENT: AtomicU8 = AtomicU8::new(0);
@@ -49,9 +46,17 @@ pub fn set_placement(p: Placement) {
 /// The placement in use this frame.
 pub fn placement() -> Placement {
     match PLACEMENT.load(Ordering::Relaxed) {
-        1 => Placement::Ring,
-        2 => Placement::Beside,
+        1 => Placement::Beside,
         _ => Placement::Stack,
+    }
+}
+
+/// The placement the setting names: 0 is `Stack`, 1 is `Beside`.
+pub fn from_setting(v: u8) -> Placement {
+    if v == 1 {
+        Placement::Beside
+    } else {
+        Placement::Stack
     }
 }
 
@@ -59,7 +64,6 @@ pub fn placement() -> Placement {
 pub fn preset_placement(name: &str) -> Option<Placement> {
     match name {
         "hud_shift_stack" | "hud_stack_all" => Some(Placement::Stack),
-        "hud_shift_ring" => Some(Placement::Ring),
         "hud_shift_beside" => Some(Placement::Beside),
         _ => None,
     }
@@ -120,7 +124,6 @@ pub fn bar_axis(hotbar: Rect, p: Placement) -> Option<Axis> {
                 c0: hotbar.left() - SIDE_GAP - SLOT + 2.0,
             })
         }
-        Placement::Ring => None,
     }
 }
 
@@ -199,7 +202,7 @@ mod tests {
     fn without_a_stack_slot_the_title_sits_on_the_vitals_row() {
         let hb = hotbar720();
         let [left, _, _] = vitals(hb);
-        for p in [Placement::Ring, Placement::Beside] {
+        for p in [Placement::Beside] {
             assert!(stack_slot(hb, p).is_none());
             assert!((title_bottom(hb, p) - (left.top() - GAP)).abs() < 1e-4);
         }
